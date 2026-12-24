@@ -1606,8 +1606,8 @@ TEST_CASE_ISOLATED("game: with a menu over the battle the pointer is the menus',
 /// <summary>
 /// What the player had pressed in the battle as MENU, a question or another program takes the mouse is given up: the
 /// ground under a held button takes no order, a box being drawn selects no one, and a support aimed isn't called but
-/// waits on for its target. The next click is a click like any other. In single player and in a match. Red before: the
-/// battle took the button as let go there, under the menu.
+/// waits on for its target. The next click is a click like any other, and so is one made whole before the menu came. In
+/// single player and in a match. Red before: the battle took the button as let go there, under the menu.
 /// </summary>
 TEST_CASE_ISOLATED("game: a press held in the battle as a menu, a question or another program comes up does nothing")
 {
@@ -1867,13 +1867,34 @@ TEST_CASE_ISOLATED("game: a press held in the battle as a menu, a question or an
         dropsUnheld(away);
     }
 
-    // A whole click still sends them.
-    stop();
-    selectAll();
-    const MCPoint ground = MoveToSpot(movable);
-    MCScreenInput::RealClick(ground.x, ground.y);
-    RunFrames(OrderFrames);
-    CHECK(ordered());
+    // A whole click still sends them, MENU's key in the same slow frame or not.
+    for (const bool slow : {false, true})
+    {
+        MCTest::Scope scope(slow ? "a click and MENU in one frame" : "a click");
+        stop();
+        selectAll();
+        MoveToSpot(movable);
+        MCScreenInput::SendButton(true);
+
+        if (slow)
+        {
+            MCScreenInput::SendButton(false);
+            MCScreenInput::SendKeyEvent(SDL_SCANCODE_ESCAPE, true);
+            MCScreenInput::SendKeyEvent(SDL_SCANCODE_ESCAPE, false);
+            RunFrames(SettleFrames);
+            REQUIRE(MCPauseScreen::Shows());
+            menu.Close();
+        }
+        else
+        {
+            RunFrames(1);
+            MCScreenInput::RealButton(false);
+        }
+
+        RunFrames(OrderFrames);
+        CHECK(ordered());
+        CHECK(letGo());
+    }
 }
 
 /// <summary>

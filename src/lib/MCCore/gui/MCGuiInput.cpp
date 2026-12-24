@@ -1251,31 +1251,20 @@ auto InitFullScreen() -> void
 
 auto CheckMouse() -> void
 {
+    // Port-only: with a remade screen up the mouse is that one's: a press still held is given up. A click made whole as
+    // the screen came (one slow frame saw both) goes out below like any other.
+    if (MCInput::LayerShowsScreen() &&
+        std::ranges::any_of(std::array{VK_LBUTTON, VK_RBUTTON, VK_MBUTTON}, MCInput::IsKeyDown))
+    {
+        DropPress();
+    }
+
     const int16_t alt = MCInput::GetAsyncKeyState(VK_MENU);
     const int16_t ctrl = MCInput::GetAsyncKeyState(VK_CONTROL);
     const int16_t shift = MCInput::GetAsyncKeyState(VK_SHIFT);
     const int16_t left = MCInput::GetAsyncKeyState(VK_LBUTTON);
     const int16_t right = MCInput::GetAsyncKeyState(VK_RBUTTON);
     const auto held = [](int16_t state) -> uint8_t { return (static_cast<uint16_t>(state) >> 15) & 1; };
-
-    // Port-only: with a remade screen up the mouse is that one's, the game's cursor following it all the same (it has to
-    // be in place as the screen closes). What the game had under it is left, and gone into again, moved or not, once the
-    // screen has closed; what was pressed there is given up.
-    if (MCInput::LayerShowsScreen())
-    {
-        DropPress();
-        MCGuiSystem& gui = GuiSystem();
-
-        if (const std::shared_ptr<MCGuiObject> current = gui.CurrentObject(); current != nullptr)
-        {
-            current->Leave();
-            gui.SetCurrentObject({});
-        }
-
-        OldMouseX = NotSeen;
-        OldMouseY = NotSeen;
-        return;
-    }
 
     // The left button: down when any state bit shows, up when the held bit clears.
     if (!LeftMouseButtonDown ? left != 0 : (left & 0x8000) == 0)
@@ -1307,6 +1296,23 @@ auto CheckMouse() -> void
         event.X = MouseScreenX;
         event.Y = MouseScreenY;
         DispatchGuiEvent(event);
+    }
+
+    // The game's cursor follows the mouse under the screen all the same (it has to be in place as the screen closes). What
+    // the game had under it is left, and gone into again, moved or not, once the screen has closed.
+    if (MCInput::LayerShowsScreen())
+    {
+        MCGuiSystem& gui = GuiSystem();
+
+        if (const std::shared_ptr<MCGuiObject> current = gui.CurrentObject(); current != nullptr)
+        {
+            current->Leave();
+            gui.SetCurrentObject({});
+        }
+
+        OldMouseX = NotSeen;
+        OldMouseY = NotSeen;
+        return;
     }
 
     if (OldMouseX != MouseScreenX || OldMouseY != MouseScreenY)
