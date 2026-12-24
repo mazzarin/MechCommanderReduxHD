@@ -208,6 +208,11 @@ namespace MCFakeGames
         /// service's lock: it may only read the game.
         /// </summary>
         std::function<void()> HostRemoves;
+        /// <summary>
+        /// Port-only (Redux HD): called as a guest's own close, its leaving, reaches the service, on the thread that closes
+        /// it, under the service's lock: it may only read the game.
+        /// </summary>
+        std::function<void()> GuestLeaves;
 
         /// <summary>
         /// Port-only (Redux HD): the host's socket is lost, its game going on: its place kept, its guests told it's away.
@@ -552,6 +557,11 @@ namespace MCFakeGames
             {
                 EndGame(line);
                 return;
+            }
+
+            if (!line.Host && GuestLeaves)
+            {
+                GuestLeaves();
             }
 
             line.Open = false;
