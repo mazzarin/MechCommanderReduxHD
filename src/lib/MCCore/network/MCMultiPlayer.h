@@ -780,7 +780,8 @@ public:
     /// Port-only (Redux HD): shows chat <paramref name="text"/> on this game alone, as <paramref name="kind"/>: what each
     /// game says for itself when no game can say it for everyone (a co-op mission's host gone, PlayerLeftGame).
     /// </summary>
-    void ShowChat(std::string_view text, MCChatKind kind);
+    /// <returns>The line (MCLogChat::HistoryLine::Id); none with no session, which shows nothing.</returns>
+    std::optional<uint64_t> ShowChat(std::string_view text, MCChatKind kind);
 
     /// <summary>Whom a line the player said went to (<see cref="SayInChat"/>).</summary>
     enum class MCSent : uint8_t
@@ -1140,7 +1141,7 @@ public:
     /// <see cref="HostSilentMs"/>: once for each silence, and nothing when the host's is back. Time this game itself stood
     /// still (loading, paused, its window held) doesn't count. Its link to the host known to be gone (an internet game's:
     /// MCSessionManager::HostLink), it isn't said any more, but "Reconnecting to BOB's game..." once that is, in the same
-    /// way, after the other line or alone.
+    /// way: in the other line's place, if this silence had it (nor do both stand the other way round).
     /// </summary>
     void WatchHost(uint64_t now);
 
@@ -1709,6 +1710,8 @@ public:
         bool Said = false;
         /// <summary>That the game is reconnecting, said too.</summary>
         bool SaidReconnecting = false;
+        /// <summary>The one line of the two the chat has of this silence (MCLogChat::HistoryLine::Id): the last said.</summary>
+        std::optional<uint64_t> Line;
     } HostSilence;
     /// <summary>
     /// The update periods in seconds, as InitUpdateFrequencies settled them: mover updates, turret updates, world-state

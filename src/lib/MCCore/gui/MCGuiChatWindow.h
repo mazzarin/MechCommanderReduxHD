@@ -128,6 +128,8 @@ public:
         std::string Text;
         /// <summary>Its height as the formatter lays it out.</summary>
         int32_t Height = 0;
+        /// <summary>Port-only (Redux HD): which of the chat's lines it is (MCLogChat::HistoryLine::Id).</summary>
+        uint64_t Id = 0;
     };
 
     /// <summary>
@@ -160,10 +162,9 @@ private:
     int32_t _ShownTop = 0;
     /// <summary>How far back from the newest line it's scrolled, in pixel rows; 0 follows it.</summary>
     int32_t _Back = 0;
-    /// <summary>The chat as last read (MCLogChat's Version, Match and Dropped); none before.</summary>
+    /// <summary>The chat as last read (MCLogChat's Version and Match); none before.</summary>
     std::optional<uint64_t> _Seen;
     std::optional<uint64_t> _Match;
-    uint64_t _Dropped = 0;
     /// <summary>Where a finger on the lines was last.</summary>
     int32_t _FingerY = 0;
     /// <summary>Whether the wheel was down last frame; where it was pressed over the lines, and the part of a row over.</summary>

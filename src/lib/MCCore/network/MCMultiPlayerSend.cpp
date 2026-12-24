@@ -309,15 +309,16 @@ int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text, MCChatKind
     return 0;
 }
 
-void MCMultiPlayer::ShowChat(std::string_view text, MCChatKind kind)
+std::optional<uint64_t> MCMultiPlayer::ShowChat(std::string_view text, MCChatKind kind)
 {
     if (SessionManager == nullptr || SessionManager->MyPlayer() == nullptr)
     {
         SDL_Log("MCMultiPlayer: chat line not shown, no session: %.*s", static_cast<int>(text.size()), text.data());
-        return;
+        return std::nullopt;
     }
 
     ShowBuiltChat(BuildChat(0, text, kind));
+    return Chat.Lines.back().Id;
 }
 
 int32_t MCMultiPlayer::SendPlayerRules()

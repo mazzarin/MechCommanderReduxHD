@@ -138,25 +138,31 @@ auto MCLogChat::AddMcoLine(std::string_view line) -> void
     Append(HistoryLine{.Text = std::move(text), .Sender = std::move(sayer), .FromMco = true});
 }
 
+auto MCLogChat::TakeBack(uint64_t line) -> void
+{
+    if (std::erase_if(Lines, [line](const HistoryLine& said) { return said.Id == line; }) > 0)
+    {
+        Version = NextVersion();
+    }
+}
+
 auto MCLogChat::Append(HistoryLine line) -> void
 {
     // The original moved the history picture up by the text's height, wiped the strip along the bottom and wrote the
     // text there, so it kept what the pane held. Port-only (hotfix 0.8.1): the remade chat scrolls back through the
     // last MostLines.
-    Lines.push_back(std::move(line));
     Version = NextVersion();
+    line.Id = Version;
+    Lines.push_back(std::move(line));
 
     if (Lines.size() > MostLines)
     {
-        const size_t past = Lines.size() - MostLines;
-        Lines.erase(Lines.begin(), Lines.begin() + static_cast<std::ptrdiff_t>(past));
-        Dropped += past;
+        Lines.erase(Lines.begin(), Lines.begin() + static_cast<std::ptrdiff_t>(Lines.size() - MostLines));
     }
 }
 
 auto MCLogChat::Clear() -> void
 {
-    Dropped += Lines.size();
     Lines.clear();
     Version = NextVersion();
     Match = Version;

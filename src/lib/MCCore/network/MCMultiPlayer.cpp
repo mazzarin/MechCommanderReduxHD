@@ -2039,11 +2039,22 @@ void MCMultiPlayer::WatchHost(uint64_t now)
         return;
     }
 
+    // One line for one silence: what it said before goes as this comes.
+    const auto say = [this](std::string_view text)
+    {
+        if (HostSilence.Line.has_value())
+        {
+            Chat.TakeBack(*HostSilence.Line);
+        }
+
+        HostSilence.Line = ShowChat(text, MCChatKind::Notice);
+    };
+
     if (const MCHostLink link = SessionManager->HostLink(); link != MCHostLink::Up)
     {
         if (link == MCHostLink::Reconnecting && !std::exchange(HostSilence.SaidReconnecting, true))
         {
-            ShowChat(MCChatView::AsNameBytes(MCRoomEnd::ReconnectingLine()), MCChatKind::Notice);
+            say(MCChatView::AsNameBytes(MCRoomEnd::ReconnectingLine()));
         }
 
         return;
@@ -2061,7 +2072,7 @@ void MCMultiPlayer::WatchHost(uint64_t now)
         HostSilence.Said = true;
         SDL_Log("MultiPlayer: nothing from player %u, whose game runs the battle, for %llu ms: the chat says it waits",
                 ServerID, static_cast<unsigned long long>(now - HostSilence.Since));
-        ShowChat(std::format("Waiting for {}'s game.", MCChatView::AsNameBytes(host->Name)), MCChatKind::Notice);
+        say(std::format("Waiting for {}'s game.", MCChatView::AsNameBytes(host->Name)));
     }
 }
 

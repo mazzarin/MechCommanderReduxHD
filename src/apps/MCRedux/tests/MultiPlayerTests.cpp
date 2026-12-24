@@ -6254,7 +6254,8 @@ TEST_CASE("network: the host's game gone mid-match, its mechs go to the teammate
 /// come from it for three seconds: once for each silence, and nothing when it's back. An ordinary slow line's gaps say
 /// nothing, nor does the time this game itself stood still (paused, loading), nor a battle that has ended. Only the
 /// guest's own chat has it. Red before: the host's game froze and nothing said so. Then his link gone, an internet game's
-/// guest reads once that it's reconnecting, never again that it waits.
+/// guest reads once that it's reconnecting, in the place of that it waits: one line for one loss, the earlier silences' and
+/// what was said meanwhile left. Red before: both stood in the chat, one under the other.
 /// </summary>
 TEST_CASE("network: a guest's battle says it's waiting for the host's game after three silent seconds, once each time")
 {
@@ -6373,6 +6374,27 @@ TEST_CASE("network: a guest's battle says it's waiting for the host's game after
     CHECK(ExchangeAmong({bob, ann}, [round = 0]() mutable { return ++round > Rounds; }));
     CHECK(!std::ranges::contains(bobHeard, static_cast<uint16_t>(MCMPMessageType::Chat)));
 
+    const std::string waits = "Waiting for BOB's game.";
+    const std::string reconnecting = "Reconnecting to BOB's game...";
+    const auto texts = [&]
+    {
+        std::vector<std::string> said;
+        std::ranges::transform(game.Chat.Lines, std::back_inserter(said),
+                               [](const auto& line) { return MCChatView::ReadLine(line).Text; });
+        return said;
+    };
+
+    {
+        const MCTest::Scope again("reconnected, and nothing from his game then");
+        REQUIRE(hear());
+        pass(FrameMs);
+        game.HostSilence.SaidReconnecting = true;
+        game.HostSilence.Line = game.ShowChat(reconnecting, MCChatKind::Notice);
+        CHECK((texts() == std::vector{waits, waits, reconnecting}));
+        pass(2 * MCMultiPlayer::HostSilentMs);
+        CHECK((texts() == std::vector{waits, waits, waits}));
+    }
+
     {
         const MCTest::Scope gone("silent for three seconds, then his link gone, the service never answering");
         uint64_t linkNow = 0;
@@ -6384,18 +6406,17 @@ TEST_CASE("network: a guest's battle says it's waiting for the host's game after
                                         .Answer = [] { return MCHostAnswer::Awaited; }});
         REQUIRE(hear());
         pass(MCMultiPlayer::HostSilentMs + FrameMs);
-        CHECK_EQ(lines(), 3u);
+        CHECK_EQ(lines(), 4u);
+        CHECK(game.SayInChat("Bob?", false) == MCMultiPlayer::MCSent::Everyone);
         bob.DirectPlay->Leave();
         REQUIRE(ExchangeAmong({ann}, [&] { return ann.DirectPlay->RollingOver(); }));
         pass(2 * MCMultiPlayer::HostSilentMs);
-        CHECK_EQ(lines(), 3u);
+        CHECK_EQ(lines(), 5u);
         linkNow += static_cast<uint64_t>(MCDirectPlay::ReconnectingAfter.count());
         ann.DirectPlay->Pump();
         pass(2 * MCMultiPlayer::HostSilentMs);
-        REQUIRE_EQ(lines(), 4u);
-        const MCChatView::MCLine line = MCChatView::ReadLine(game.Chat.Lines.back());
-        CHECK(line.Game);
-        CHECK_EQ(line.Text, std::string("Reconnecting to BOB's game..."));
+        CHECK((texts() == std::vector<std::string>{waits, waits, waits, "Bob?", reconnecting}));
+        CHECK(MCChatView::ReadLine(game.Chat.Lines.back()).Game);
         ann.DirectPlay->SetClockForTests({});
     }
 }
