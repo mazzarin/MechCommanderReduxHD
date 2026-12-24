@@ -671,6 +671,12 @@ bool MCPlanningActions::AnswersAll(uint16_t number)
     return (TheOut.empty() || TheOut.back().Number == number) && !Holding() && !TheKnobWanted.has_value();
 }
 
+bool MCPlanningActions::MoreAfter(uint16_t number)
+{
+    return std::ranges::contains(TheOut, number, &MCOut::Number) &&
+           (TheOut.back().Number != number || TheKnobWanted.has_value());
+}
+
 uint64_t MCPlanningActions::Replaced()
 {
     return MCCoopCompany::ImagesRead() + TheChangesElsewhere;
@@ -744,13 +750,13 @@ void MCPlanningActions::Tend()
     SendOwnSeat();
 }
 
-void MCPlanningActions::SendOwnSeat()
+void MCPlanningActions::SendOwnSeat(bool over)
 {
     const MCOptionalRef<MCCoopSession> session = Planning();
 
     // Nor under the host's hand (a deal's window, a carry, a knob): a save that isn't made undoes the change, its lists
     // read back.
-    if (!session.has_value() || !TheOwnSeatChanged || HandBusy() || !session->get().Hosting)
+    if (!session.has_value() || !TheOwnSeatChanged || (!over && HandBusy()) || !session->get().Hosting)
     {
         return;
     }

@@ -82,6 +82,11 @@ namespace MCPlanningActions
     /// leaves nothing more of this game's on its way: no later order, no knob's place unsent, nothing in hand.
     /// </summary>
     bool AnswersAll(uint16_t number);
+    /// <summary>
+    /// Port-only (Redux HD): whether order <paramref name="number"/> of this game's is out with a later one, or a knob's
+    /// place, still to be answered after it.
+    /// </summary>
+    bool MoreAfter(uint16_t number);
 
     /// <summary>
     /// Port-only (Redux HD): while it lives, what a screen holds in hand out of its place (<see cref="PickUpSpare"/>,
@@ -119,9 +124,10 @@ namespace MCPlanningActions
 
     /// <summary>
     /// The co-op host's own seat sent now if a change waits (<see cref="Tend"/>), as its drop readies (MCDeploy::Begin):
-    /// every game holds the seat as the host leaves the planning with it.
+    /// every game holds the seat as the host leaves the planning with it. Not under the host's hand (a deal's window, a
+    /// carry, a knob), unless the planning is <paramref name="over"/>: what's in hand is saved in its place.
     /// </summary>
-    void SendOwnSeat();
+    void SendOwnSeat(bool over = false);
     /// <summary>
     /// What waits to go to the other games sent now, before this player says it's ready (MCDeploy::Begin): the co-op
     /// host's own seat (<see cref="SendOwnSeat"/>), a guest's repair slider's last place.

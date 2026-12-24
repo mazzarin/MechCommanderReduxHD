@@ -7,6 +7,7 @@
 #include "iface/MCMechBar.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
+#include "lib/MCKeptReads.h"
 #include "main/MCGamePaths.h"
 #include "vfx/MCVfxFunctions.h"
 #include "platform/MCCursor.h"
@@ -489,6 +490,18 @@ auto MCGuiSystem::ActivatePalette(std::span<const uint8_t> colors, int32_t first
 
 auto MCGuiSystem::ActivatePaletteFromTga(std::string_view fileName, MCPaletteChange change) -> void
 {
+    // Port-only: a palette shown already, when the caller says so, is no change and no fade (a co-op guest's planning
+    // read its palette again with each answer from the host, and the whole screen went black and back on every buy or
+    // sale), nor its file read again. Every other caller fades as the original did, even to the same palette: screens'
+    // changes rely on it.
+    static MCKeptReads<std::string, MCTgaPalette> read;
+
+    if (const MCOptionalRef<const MCTgaPalette> kept = read.Find(std::string(fileName));
+        change == MCPaletteChange::UnlessShown && kept.has_value() && Shown(kept->get(), PaletteColours))
+    {
+        return;
+    }
+
     std::string path = std::format("{}{}", std::string_view(ArtPath), fileName);
     // Port: through MCShapeFile, so with a version 2 pack its colours come from the pack's copy.
     MCShapeFile tgaFile;
@@ -520,9 +533,8 @@ auto MCGuiSystem::ActivatePaletteFromTga(std::string_view fileName, MCPaletteCha
     std::array<MCVfxRgb, 256> palette = {};
     std::ranges::copy(RgbEntries(bytes), palette.begin());
 
-    // Port-only: a palette shown already, when the caller says so, is no change and no fade (a co-op guest's planning
-    // read its palette again with each answer from the host, and the whole screen went black and back on every buy or
-    // sale). Every other caller fades as the original did, even to the same palette: screens' changes rely on it.
+    read.Keep(std::string(fileName), bytes);
+
     if (change == MCPaletteChange::UnlessShown && Shown(bytes, PaletteColours))
     {
         return;

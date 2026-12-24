@@ -280,6 +280,12 @@ public:
     /// </summary>
     static void LetGo();
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): each frame of the menus: a campaign let go of
+    /// (<see cref="LetGo"/>) whose last write the disk refused is said in a dialog, once the screens have changed: its
+    /// room's chat has gone.
+    /// </summary>
+    static void TendLastWrite();
+    /// <summary>
     /// The room's tick (MCRoomModel::Tend): the host tells the newcomers the seats, and frees a gone player's seat.
     /// Port-only (the workspace's SPEC-coop.md, "Joining"): it puts every player on the room's first team, as the co-op
     /// room's start wants them (MCRoomModel::CheckGoodToGo), and tells everyone the seats again when its Preferences'
@@ -521,10 +527,22 @@ public:
     /// </summary>
     bool TakeStateAsHeld(const MCCoopImageHead& head, std::span<const uint8_t> state);
     /// <summary>
-    /// Port-only (the user's, 9 Dec): a guest's seat states held while its screen was busy (MCPlanningActions::Holding)
-    /// taken now, in the order they came.
+    /// Port-only (Redux HD): whether the host's answer to an order of this game's (<paramref name="head"/>, with
+    /// <paramref name="state"/>) is taken with the seat left as shown: done, as every one held with it, and a later order
+    /// still out, whose own answer says whether the seat is the host's (<see cref="TakeStateAsHeld"/>). So quick clicks
+    /// read the seat once at most, not once each.
     /// </summary>
-    void TakeHeldSeatStates();
+    bool TakeStateBetween(const MCCoopImageHead& head, std::span<const uint8_t> state);
+    /// <summary>
+    /// Port-only (the user's, 9 Dec): a guest's seat states held while its screen was busy (MCPlanningActions::Holding)
+    /// taken now, in the order they came; with <paramref name="launch"/>, whatever the screen holds: the mission starts.
+    /// </summary>
+    void TakeHeldSeatStates(bool launch = false);
+    /// <summary>
+    /// Port-only (Redux HD): a guest: whether it holds each seat as its host told it last: none asked for whole and still to
+    /// come (<see cref="TakeSeatChange"/>). The mission can't start from it otherwise.
+    /// </summary>
+    bool HoldsEverySeat() const;
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): how long a change of the planning's waits at
     /// most before it's written to this game's copy of the campaign (<see cref="SaveIfDue"/>), in ms.
@@ -537,7 +555,8 @@ public:
     /// planning (MCPlanningActions::Tend) and of the room: the campaign as this game holds it in memory written to its copy,
     /// off the game's thread, once its oldest change not yet there has waited <see cref="WriteAfter"/>; with
     /// <paramref name="now"/>, any change at once (the planning over: <see cref="TakeOwnSeatOut"/>). One the disk refused is
-    /// said, once until one is written, and tried again as a change is; it undoes nothing.
+    /// said, once until one is written, and tried again as a change is; it undoes nothing. A guest's waits while a seat it
+    /// asked for whole is still to come: the others' newer shop beside that seat's older company is no save of the host's.
     /// </summary>
     void SaveIfDue(bool now);
     /// <summary>
@@ -645,7 +664,8 @@ public:
     std::expected<MCCoopPacked, std::string> PackSeats();
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a guest's: the host's save at the serial it
-    /// follows, made of the seats' images as the host sent them (nothing of this game's own still unanswered in it).
+    /// follows, made of the seats' images as the host sent them (nothing of this game's own still unanswered in it), those
+    /// its busy screen holds back (<see cref="HoldsStateOf"/>) too.
     /// </summary>
     std::expected<std::vector<uint8_t>, std::string> HeldSave();
     /// <summary>
@@ -914,8 +934,11 @@ private:
     /// when it makes none, that seat asked for whole, what comes of it till then dropped but for the answers.
     /// </summary>
     void TakeSeatChange(MCToldState told);
-    /// <summary>A guest: the seat <paramref name="told"/> names is as the host has it.</summary>
-    void TakeSeatState(MCToldState told);
+    /// <summary>
+    /// A guest: the seat <paramref name="told"/> names is as the host has it: at once, or with <paramref name="mayWait"/>
+    /// once the screen holds nothing.
+    /// </summary>
+    void TakeSeatState(MCToldState told, bool mayWait = true);
     /// <summary>
     /// A guest: another player's seat is as <paramref name="told"/> has it, its company not read now but once it's needed
     /// (<see cref="ReadSeats"/>), and the shop read only when it changed. False with nothing done when it's this game's own
@@ -1020,6 +1043,11 @@ private:
     /// bytes came, or as a planning's seat states made it (<see cref="KeepHeld"/>); none until then.
     /// </summary>
     std::vector<uint8_t> _HostsSave;
+    /// <summary>
+    /// Port-only (Redux HD): a guest's: the logistics <see cref="_HostsSave"/> was read in, no planning begun since: the
+    /// same save sent again (as each player sits down, or after the results') isn't read again.
+    /// </summary>
+    std::weak_ptr<MCLogistics> _HostsSaveReadIn;
     /// <summary>
     /// The host's, its room taken over (<see cref="TakeOverRoom"/>): that save isn't this game's copy yet (its own line is,
     /// or its disk didn't take the host's): kept as the planning begins, or with the campaign's next change.

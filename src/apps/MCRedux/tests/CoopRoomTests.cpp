@@ -187,6 +187,13 @@ namespace
     constexpr std::string_view UnreadPort = "29955";
     constexpr std::string_view WriteMomentsPort = "29956";
     constexpr std::string_view WentWithCompanyPort = "29960";
+    constexpr std::string_view HeldWritePort = "29961";
+    constexpr std::string_view HandSavePort = "29962";
+    constexpr std::string_view QuickClicksPort = "29963";
+    constexpr std::string_view LastWriteLostPort = "29964";
+
+    /// <summary>A start file no mission is loaded from.</summary>
+    constexpr std::string_view UnusedStartFile = "mc_unused";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -6265,6 +6272,7 @@ TEST_CASE_ISOLATED("game: a co-op planning whose host leaves as the session is l
     StartRoomGame(pinned);
     const std::unique_ptr<Guest> ironside = PlanWithIronside(HostGoneAndLostPort);
     MakeGuestOf(*ironside);
+    Session().Hosting = false;
     const std::string id = Session().Campaign.Id;
     MCCoopHostSide::MCHostsGame host;
     host.Change([] { ResourcePoints++; });
@@ -6990,7 +6998,7 @@ namespace
 /// for no seat there is, is dropped.
 /// </summary>
 TEST_CASE_ISOLATED(
-    "game: a co-op order is told in one message to a game that takes changes, and whole to one before it")
+    "game: a co-op order is told as what it changed to a game that takes changes, and whole to one before it")
 {
     if (!MCTestGame::Available())
     {
@@ -6999,6 +7007,8 @@ TEST_CASE_ISOLATED(
 
     // (A whole state is 21 to 33 messages: at least this many times a change's bytes, over the list.)
     constexpr size_t LessSent = 20;
+    // The most messages one order's change takes.
+    constexpr size_t MostChangeMessages = 3;
     const MCTestGame::KeepPrefs keptPrefs;
     std::optional<MCTestGame::PinnedSaves> pinned;
     StartRoomGame(pinned);
@@ -7057,7 +7067,10 @@ TEST_CASE_ISOLATED(
             }
 
             same();
-            CHECK_EQ(changes().size() - before, size_t{Session().Revision - revision});
+            // (Two 'Mechs' profiles are more than a message holds.)
+            const size_t told = changes().size() - before;
+            CHECK(told >= size_t{Session().Revision - revision});
+            CHECK(told <= MostChangeMessages * size_t{Session().Revision - revision});
         }
     }
 
@@ -7167,7 +7180,19 @@ TEST_CASE_ISOLATED("game: a co-op guest asks for its seat whole when a change do
     }
 
     CHECK((asked() == std::vector{static_cast<int32_t>(*Session().OwnSeatIn)}));
+    // Till it comes, no write of this game's and no mission from it: its seats aren't of one moment of the host's.
+    const std::string id = Session().Campaign.Id;
+    Session().SaveIfDue(true);
+    MCCoopCampaign::FinishKeeping();
+    const std::expected<std::vector<uint8_t>, std::string> copy = MCCoopCampaign::ReadCopy(id);
+    CHECK(!Session().HoldsEverySeat());
+    CHECK(GlobalLog()->PrepareScenario(GlobalLog()->MpMissionName, UnusedStartFile) != 0);
+    CHECK(MCCoopCampaign::ReadCopy(id) == copy);
     host.TellWhole();
+    CHECK(Session().HoldsEverySeat());
+    Session().SaveIfDue(true);
+    MCCoopCampaign::FinishKeeping();
+    CHECK(MCCoopCampaign::ReadCopy(id) == Session().HeldSave());
     CHECK(!MCPlanningActions::Waiting());
     CHECK_EQ(Session().OrdersAnswered, Session().OrdersSent);
     CHECK_EQ(Session().LastAnswer, MCCoopAnswer::Done);
@@ -7181,6 +7206,133 @@ TEST_CASE_ISOLATED("game: a co-op guest asks for its seat whole when a change do
     CHECK(!MCPlanningActions::Waiting());
     asHosts();
     CHECK_EQ(asked().size(), size_t{1});
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op guest with a window open (its seats'
+/// states held back) when another player buys, then gone: what the host told it is in its copy, the window open or not.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's copy has what its host told it while a window was open")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(HeldWritePort);
+    static_cast<void>(SeatForOrders());
+    const std::string id = Session().Campaign.Id;
+    const MCAsGuestOf guest(*ironside);
+    MCCoopHostSide::MCHostsGame host;
+    const int32_t points = ResourcePoints;
+    const uint32_t serial = Session().Campaign.Serial;
+    MCPlanningActions::Busy();
+    host.Change([] { ResourcePoints++; });
+    host.TellWhole();
+    CHECK_EQ(ResourcePoints, points);
+    CHECK_EQ(Session().Campaign.Serial, serial);
+    const std::expected<std::vector<uint8_t>, std::string> told = Session().HeldSave();
+    REQUIRE(told.has_value());
+    Session().SaveIfDue(true);
+    MCCoopCampaign::FinishKeeping();
+    CHECK(MCCoopCampaign::ReadCopy(id) == told);
+    const std::optional<uint32_t> kept = KeptSerial(id);
+    REQUIRE(kept.has_value());
+    CHECK(MCSerialBefore(serial, *kept));
+
+    // The window closed: the seat is as that copy has it.
+    MCPlanningActions::Tend();
+    MCPlanningActions::Tend();
+    CHECK_EQ(ResourcePoints, points + 1);
+    CHECK_EQ(Session().Campaign.Serial, *kept);
+    CHECK(Session().HeldSave() == told);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op host whose change is still under its
+/// hand (a repair's slider held, a window open) when it leaves the planning: the change is in its save.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's change made under its hand is saved as it leaves the planning")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCPlanningRoom room(HandSavePort, TwoSeats);
+    const std::string id = Session().Campaign.Id;
+    const size_t own = *Session().OwnSeatIn;
+    ResourcePoints = PlentyOfPoints;
+    MCTestGame::StockStore(PlentyOfStock);
+    MCPlanningActions::Busy();
+    BuyOnePart();
+    const int32_t points = ResourcePoints;
+    CHECK(points < PlentyOfPoints);
+    MCPlanningActions::SendOwnSeat();
+    MCCoopSession::TakeOwnSeatOut();
+    MCCoopCampaign::FinishKeeping();
+    CHECK_EQ(CompanyOf(own).ResourcePoints, points);
+    const std::expected<std::vector<uint8_t>, std::string> copy = MCCoopCampaign::ReadCopy(id);
+    REQUIRE(copy.has_value());
+    const std::expected<MCCoopImages, std::string> images = MCCoopCampaign::Images(*copy);
+    REQUIRE(images.has_value());
+    const std::expected<MCCoopCompany, std::string> company = MCCoopCompany::FromImage(images->Seats[own]);
+    REQUIRE(company.has_value());
+    CHECK_EQ(company->ResourcePoints, points);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op guest's quick clicks: the answers that
+/// come while later orders are out are taken as they come, the seat left as shown; the last finds it the host's. No
+/// company is read. A refused one among them is undone at once.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's quick purchases are answered with its company never read again")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Clicks = 3;
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(QuickClicksPort);
+    static_cast<void>(SeatForOrders());
+    MCTestGame::StockStore(2 * PlentyOfStock);
+    const MCAsGuestOf guest(*ironside);
+    MCCoopHostSide::MCHostsGame host;
+    // (The store just stocked is the host's too once a first purchase is answered.)
+    BuyOnePart();
+    CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
+    const uint64_t read = MCCoopCompany::ImagesRead();
+
+    for (int32_t click = 0; click < Clicks; click++)
+    {
+        BuyOnePart();
+    }
+
+    const int32_t points = ResourcePoints;
+    host.TakeOrders();
+
+    for (int32_t click = 0; click < Clicks; click++)
+    {
+        CHECK(MCPlanningActions::Waiting());
+        CHECK_EQ(host.Answer(), MCCoopAnswer::Done);
+        CHECK_EQ(ResourcePoints, points);
+    }
+
+    CHECK(!MCPlanningActions::Waiting());
+    CHECK_EQ(MCCoopCompany::ImagesRead(), read);
+    const std::expected<std::vector<uint8_t>, std::string> made = Session().MakeSave();
+    REQUIRE(made.has_value());
+    CHECK(Session().HeldSave() == made);
 }
 
 /// <summary>
@@ -7331,6 +7483,36 @@ TEST_CASE_ISOLATED("game: a co-op planning's changes are saved together after a 
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op guest whose host is lost, the last change it was
+/// told refused by its own disk: said at the LAN games, after who left, the room's chat having gone with the room.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest whose last copy isn't saved as the room goes is told so at the LAN games")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(LastWriteLostPort);
+    MakeGuestOf(*ironside);
+    Session().Hosting = false;
+    const std::string id = Session().Campaign.Id;
+    MCCoopHostSide::MCHostsGame host;
+    host.Change([] { ResourcePoints++; });
+    host.TellWhole();
+    MCTestGuest::BlockCoopCopy(id);
+    LoseSession(*ironside);
+    REQUIRE(SettleUntil(BackAtLanGames));
+    CHECK_EQ(MCTestGuest::DialogText(), std::format("{} has left the game.", IronsideName));
+    MCRmlDialogs::Dialog()->PressMain();
+    CHECK(SettleUntil([] { return MCTestGuest::DialogText() == MCCoopSession::CopyNotSavedText; }));
+    MCTestGuest::UnblockCoopCopy(id);
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op player who goes during the planning, a purchase
 /// just made: their company as it then stood is in every save after it, still kept for them, as the others' orders go on.
 /// </summary>
@@ -7360,7 +7542,7 @@ TEST_CASE_ISOLATED("game: a co-op player who leaves the planning has their compa
     const int32_t points = CompanyOf(IronsideSeat).ResourcePoints;
     CHECK(points < PlentyOfPoints);
     room.Leave(IronsideSeat);
-    REQUIRE(SettleUntil([player] { return !Session().Campaign.SeatOf(player).has_value(); }));
+    REQUIRE(SettleUntil([player] { return MultiPlayer()->SessionManager->GetPlayer(player) == nullptr; }));
     CHECK_EQ(CompanyOf(IronsideSeat).ResourcePoints, points);
     buys(KestrelSeat);
     MCCoopHostSide::WriteCopy(Session());

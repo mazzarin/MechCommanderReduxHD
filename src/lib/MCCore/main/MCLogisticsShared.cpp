@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "main/MCLogisticsShared.h"
+#include "lib/MCKeptReads.h"
 #include "main/MCGameStrings.h"
 #include "sound/MCSoundSystem.h"
 
@@ -64,6 +65,33 @@ auto ReadText(MCFitIniFile& file, std::string_view name, size_t maxLength, std::
 
     text = std::move(*value);
     return true;
+}
+
+auto OpenKept(MCFitIniFile& file, const std::string& path) -> int32_t
+{
+    static MCKeptReads<std::string, std::vector<uint8_t>> kept;
+
+    if (const MCOptionalRef<const std::vector<uint8_t>> bytes = kept.Find(path); bytes.has_value())
+    {
+        return file.OpenImage(path, *bytes);
+    }
+
+    MCFile whole;
+
+    if (const int32_t opened = whole.Open(path); opened != 0)
+    {
+        return opened;
+    }
+
+    std::vector<uint8_t> bytes(whole.FileSize());
+
+    if (const int32_t read = whole.Read(bytes); std::cmp_not_equal(read, bytes.size()))
+    {
+        SDL_Log("Logistics: %s read short (%d of %zu bytes)", path.c_str(), read, bytes.size());
+        return READ_ERR;
+    }
+
+    return file.OpenImage(path, kept.Keep(path, std::move(bytes)));
 }
 
 auto ReadRequiredText(MCFitIniFile& file, std::string_view name, size_t maxLength, std::string_view message)

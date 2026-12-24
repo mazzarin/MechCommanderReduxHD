@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCCoopSession.h"
+#include "gui/MCScreenChange.h"
 #include "logistics/MCPlanningActions.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
@@ -618,7 +619,7 @@ void MCCoopSession::SaveIfDue(bool now)
 {
     TendKeeping();
 
-    if (_UnwrittenSince.has_value() && (now || SDL_GetTicks() - *_UnwrittenSince >= WriteAfter))
+    if (_UnwrittenSince.has_value() && HoldsEverySeat() && (now || SDL_GetTicks() - *_UnwrittenSince >= WriteAfter))
     {
         _UnwrittenSince.reset();
 
@@ -935,8 +936,9 @@ void MCCoopSession::SendSave(uint32_t player)
                         .Next = seat.has_value() ? NextNumber(*seat) : 0},
                        _Save);
     _Guests[player].Serial = Campaign.Serial;
-    // What each seat's next state is told as a change of (MCCoopStates).
-    _States.Begin(SeatImages);
+    // What each seat's next state is told as a change of (MCCoopStates). Once the planning has begun the others hold
+    // states told since: each seat's next goes whole, to every guest.
+    _States.Begin(OwnSeatIn.has_value() ? std::span<const std::vector<uint8_t>>{} : SeatImages);
 }
 
 void MCCoopSession::SendSeatState(size_t seat, uint16_t order, MCCoopAnswer answer, MCSentAs as)
@@ -1084,6 +1086,18 @@ void MCCoopSession::ForgetRoomLeft()
     LetGo();
 }
 
+namespace
+{
+    /// <summary>The last write of a campaign let go of, still to be heard of (MCCoopSession::TendLastWrite), and whether it was the host's.</summary>
+    struct MCLastWrite
+    {
+        uint64_t Write = 0;
+        bool Hosts = false;
+    };
+
+    std::optional<MCLastWrite> TheLastWrite;
+}
+
 void MCCoopSession::LetGo()
 {
     const MCOptionalRef<MCCoopSession> current = Current();
@@ -1095,7 +1109,38 @@ void MCCoopSession::LetGo()
 
     SDL_Log("Co-op: campaign %s let go of, with the room it was played in", current->get().Campaign.Id.c_str());
     TakeOwnSeatOut();
+
+    // Port-only (Redux HD): what becomes of its last write is said once it's known, unless its chat said it already.
+    if (const MCCoopSession& session = *current; session._Keeping.has_value() && !session._CopyNotKept)
+    {
+        TheLastWrite = MCLastWrite{.Write = session._Keeping->Write, .Hosts = session.Hosting};
+    }
+
     MultiPlayer()->CoopSession.reset();
+}
+
+void MCCoopSession::TendLastWrite()
+{
+    // (After the change of screen, whose end would take the dialog with it; never over another's question.)
+    if (!TheLastWrite.has_value() || MCScreenChange::Running() || MCRmlDialogs::Shown())
+    {
+        return;
+    }
+
+    const std::optional<MCCoopKept> kept = MCCoopCampaign::KeptLater(TheLastWrite->Write);
+
+    if (!kept.has_value())
+    {
+        return;
+    }
+
+    const bool hosts = std::exchange(TheLastWrite, std::nullopt)->Hosts;
+
+    if (*kept == MCCoopKept::NotWritten || *kept == MCCoopKept::Refused)
+    {
+        SDL_Log("Co-op: the last write of a campaign let go of wasn't kept");
+        MCRmlDialogs::Show(MCRmlDialog::MCSay{.Text = std::string(hosts ? NotSavedText : CopyNotSavedText)});
+    }
 }
 
 void MCCoopSession::TendRoom()
@@ -1286,6 +1331,7 @@ bool MCCoopSession::PutOwnSeatIn()
 
     MCCoopSession& session = *current;
     TakeOwnSeatOut();
+    session._HostsSaveReadIn.reset();
     const std::optional<size_t> own = session.OwnSeat();
 
     if (!own.has_value() || *own >= session.SeatImages.size())
@@ -1360,7 +1406,7 @@ void MCCoopSession::TakeOwnSeatOut()
     // what it changed goes to this game's copy, a change of the host's own made just before with it.
     if (!session._SeatLogistics.expired())
     {
-        MCPlanningActions::SendOwnSeat();
+        MCPlanningActions::SendOwnSeat(true);
     }
 
     session.SaveIfDue(true);
@@ -1674,20 +1720,27 @@ bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
         return true;
     }
 
-    // (Checked whole as it's read, once: it came with each player who sat down.)
-    std::expected<MCCoopCampaign, std::string> read = MCCoopCampaign::FromImage(save);
-
-    if (!read.has_value() || read->Id != _Table.CampaignId)
+    // Port-only (Redux HD): the one held, read already: every seat and opening is as it says.
+    if (Campaign.Id != _Table.CampaignId || _HostsSaveReadIn.lock() != GlobalLog() ||
+        !std::ranges::equal(_HostsSave, save))
     {
-        return dropped();
+        // (Checked whole as it's read, once: it came with each player who sat down.)
+        std::expected<MCCoopCampaign, std::string> read = MCCoopCampaign::FromImage(save);
+
+        if (!read.has_value() || read->Id != _Table.CampaignId)
+        {
+            return dropped();
+        }
+
+        if (!TakeCampaign(std::move(*read), save))
+        {
+            return false;
+        }
+
+        _HostsSave.assign(save.begin(), save.end());
+        _HostsSaveReadIn = OwnSeatIn.has_value() ? nullptr : GlobalLog();
     }
 
-    if (!TakeCampaign(std::move(*read), save))
-    {
-        return false;
-    }
-
-    _HostsSave.assign(save.begin(), save.end());
     SeatAsTold();
     SDL_Log("Co-op: the host's save of campaign %s taken, serial %u", Campaign.Id.c_str(), Campaign.Serial);
     KeepHosts(Campaign.Id, save, Campaign.Serial);
@@ -2001,6 +2054,7 @@ void MCCoopSession::DoOrder(uint32_t from, const MCCoopOrder& order)
     MCPlanningActions::SendOwnSeat();
 
     MCCoopAnswer answer = MCCoopAnswer::Refused;
+    const uint32_t next = NextNumber(*seat);
 
     {
         const MCCoopSeatInUse inUse(Campaign.Seats[*seat].Company);
@@ -2008,8 +2062,9 @@ void MCCoopSession::DoOrder(uint32_t from, const MCCoopOrder& order)
     }
 
     // The campaign's newest state from now on (a newer serial), written to the disk later (SaveIfDue): the seat stays as
-    // the order left it, what its save leaves out sent with it.
-    if (answer == MCCoopAnswer::Done && !HoldChange(*seat))
+    // the order left it, what its save leaves out sent with it. A refused purchase's too: the numbers it used up are in
+    // the seat's save, which every guest's is to be byte for byte.
+    if ((answer == MCCoopAnswer::Done || NextNumber(*seat) != next) && !HoldChange(*seat))
     {
         answer = MCCoopAnswer::Refused;
     }
@@ -2153,11 +2208,16 @@ bool MCCoopSession::HoldsStateOf(size_t seat) const
     return std::ranges::any_of(_HeldSeatStates, [seat](const MCToldState& held) { return held.Head.Seat == seat; });
 }
 
-void MCCoopSession::TakeHeldSeatStates()
+bool MCCoopSession::HoldsEverySeat() const
+{
+    return _StatesAsked.empty();
+}
+
+void MCCoopSession::TakeHeldSeatStates(bool launch)
 {
     for (MCToldState& held : std::exchange(_HeldSeatStates, {}))
     {
-        TakeSeatState(std::move(held));
+        TakeSeatState(std::move(held), !launch);
     }
 
     // (Left once this game's seat is another by now: no own state took them.)
@@ -2206,7 +2266,7 @@ bool MCCoopSession::HoldsSeatOf(const MCCoopImageHead& head) const
     return true;
 }
 
-void MCCoopSession::TakeSeatState(MCToldState told)
+void MCCoopSession::TakeSeatState(MCToldState told, bool mayWait)
 {
     if (!HoldsSeatOf(told.Head))
     {
@@ -2215,7 +2275,7 @@ void MCCoopSession::TakeSeatState(MCToldState told)
 
     const MCCoopImageHead head = told.Head;
     const bool own = OwnSeatIn == head.Seat;
-    const bool holding = OwnSeatIn.has_value() && MCPlanningActions::Holding();
+    const bool holding = mayWait && OwnSeatIn.has_value() && MCPlanningActions::Holding();
     const auto held =
         std::ranges::find(_HeldSeatStates, head.Seat, [](const MCToldState& state) { return state.Head.Seat; });
 
@@ -2238,17 +2298,21 @@ void MCCoopSession::TakeSeatState(MCToldState told)
 
     if (holding)
     {
+        // (The host's already, so this game's save's: HeldSave.)
         _HeldSeatStates.push_back(std::move(told));
+        NoteUnwritten();
         return;
     }
 
-    if (own ? TakeStateAsHeld(head, told.State) : TakeStateUnread(told))
+    const bool between = own && mayWait && TakeStateBetween(head, told.State);
+
+    if (between || (own ? TakeStateAsHeld(head, told.State) : TakeStateUnread(told)))
     {
         Revision = head.Revision;
 
         if (own)
         {
-            TakeAnswers(head, true);
+            TakeAnswers(head, !between);
         }
 
         FollowSerial(head.Serial);
@@ -2303,6 +2367,7 @@ void MCCoopSession::HoldState(size_t seat, MCCoopSeatState state)
     if (state.Image != SeatImages[seat])
     {
         NoteUnwritten();
+        _HostsSaveReadIn.reset();
     }
 
     if (std::expected<std::vector<uint8_t>, std::string> shop = MCCoopShopOf(state.Image); shop.has_value())
@@ -2352,6 +2417,26 @@ bool MCCoopSession::TakeStateUnread(const MCToldState& told)
     return true;
 }
 
+namespace
+{
+    /// <summary><paramref name="shop"/> (MCCoopShopOf) in each of <paramref name="images"/>; one that doesn't take it stays as it is (logged).</summary>
+    void GiveShop(std::vector<std::vector<uint8_t>>& images, std::span<const uint8_t> shop)
+    {
+        for (std::vector<uint8_t>& image : images)
+        {
+            if (std::expected<std::vector<uint8_t>, std::string> even = MCCoopWithShop(image, shop); even.has_value())
+            {
+                image = std::move(*even);
+            }
+            else
+            {
+                SDL_Log("Co-op: a seat's or an opening's image stays with the shop it came with: %s",
+                        even.error().c_str());
+            }
+        }
+    }
+}
+
 void MCCoopSession::EvenShops()
 {
     if (_Shop.empty())
@@ -2359,22 +2444,8 @@ void MCCoopSession::EvenShops()
         return;
     }
 
-    for (std::vector<std::vector<uint8_t>>* const images : {&SeatImages, &_OpeningImages})
-    {
-        for (std::vector<uint8_t>& image : *images)
-        {
-            if (std::expected<std::vector<uint8_t>, std::string> even = MCCoopWithShop(image, _Shop); even.has_value())
-            {
-                image = std::move(*even);
-            }
-            else
-            {
-                SDL_Log("Co-op: an image of campaign %s stays with the shop it came with: %s", Campaign.Id.c_str(),
-                        even.error().c_str());
-            }
-        }
-    }
-
+    GiveShop(SeatImages, _Shop);
+    GiveShop(_OpeningImages, _Shop);
     _Shop.clear();
 }
 
@@ -2400,7 +2471,39 @@ void MCCoopSession::ReadSeats()
 std::expected<std::vector<uint8_t>, std::string> MCCoopSession::HeldSave()
 {
     EvenShops();
-    return Campaign.SaveOf(MCCoopImages{.Seats = SeatImages, .Openings = _OpeningImages});
+    MCCoopImages images{.Seats = SeatImages, .Openings = _OpeningImages};
+    uint32_t serial = Campaign.Serial;
+    std::vector<uint8_t> shop;
+
+    // Each state its busy screen holds back, in the order they came: the last's shop is the newest.
+    for (const MCToldState& held : _HeldSeatStates)
+    {
+        std::optional<MCCoopSeatState> state = MCReadCoopState(held.State);
+
+        if (!state.has_value() || held.Head.Seat >= images.Seats.size() || MCCoopImageRefusal(state->Image).has_value())
+        {
+            continue;
+        }
+
+        if (std::expected<std::vector<uint8_t>, std::string> its = MCCoopShopOf(state->Image); its.has_value())
+        {
+            shop = std::move(*its);
+        }
+
+        images.Seats[held.Head.Seat] = std::move(state->Image);
+        serial = MCSerialBefore(serial, held.Head.Serial) ? held.Head.Serial : serial;
+    }
+
+    if (!shop.empty())
+    {
+        GiveShop(images.Seats, shop);
+        GiveShop(images.Openings, shop);
+    }
+
+    const uint32_t shown = std::exchange(Campaign.Serial, serial);
+    std::expected<std::vector<uint8_t>, std::string> save = Campaign.SaveOf(std::move(images));
+    Campaign.Serial = shown;
+    return save;
 }
 
 bool MCCoopSession::TakeStateAsHeld(const MCCoopImageHead& head, std::span<const uint8_t> state)
@@ -2428,6 +2531,29 @@ bool MCCoopSession::TakeStateAsHeld(const MCCoopImageHead& head, std::span<const
         }
 
         read->Unsaved.GiveTo(company);
+    }
+
+    HoldState(head.Seat, std::move(*read));
+    RaiseNextNumber(head.Seat, head.Next);
+    return true;
+}
+
+bool MCCoopSession::TakeStateBetween(const MCCoopImageHead& head, std::span<const uint8_t> state)
+{
+    const auto done = [](const std::pair<uint16_t, MCCoopAnswer>& answer)
+    { return answer.second == MCCoopAnswer::Done; };
+
+    if (_SeatLogistics.expired() || head.Answer != MCCoopAnswer::Done || !std::ranges::all_of(_HeldAnswers, done) ||
+        !MCPlanningActions::MoreAfter(head.Order))
+    {
+        return false;
+    }
+
+    std::optional<MCCoopSeatState> read = MCReadCoopState(state);
+
+    if (!read.has_value() || MCCoopImageRefusal(read->Image).has_value())
+    {
+        return false;
     }
 
     HoldState(head.Seat, std::move(*read));

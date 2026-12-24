@@ -65,6 +65,14 @@ template <MCFitValue T> bool ReadEntry(MCFitIniFile& file, std::string_view name
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): opens the game's own <paramref name="path"/> to
+/// read, its bytes kept from the first time (lib/MCKeptReads.h): what a company or the shop is read with, again with
+/// each co-op answer that replaces one. Never a file the game writes.
+/// </summary>
+/// <returns>0, or why it doesn't open (nothing kept).</returns>
+int32_t OpenKept(MCFitIniFile& file, const std::string& path);
+
+/// <summary>
 /// The text of entry <paramref name="name"/>, as the original's <c>readIdString</c> into a buffer of
 /// <paramref name="maxLength"/> bytes left it: a text of <paramref name="maxLength"/> characters or more is an error
 /// (BufferTooSmall), cut to <paramref name="maxLength"/> characters in <paramref name="text"/>.

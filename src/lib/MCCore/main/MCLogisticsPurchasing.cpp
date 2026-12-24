@@ -322,8 +322,9 @@ auto MCLogistics::SetUpCampaignPurchasing(std::string_view purchaseFile, MCPacke
 auto MCLogistics::BeginCampaignShop(std::string_view purchaseFile, MCPacketFile& file) -> std::shared_ptr<MCShopReading>
 {
     MCFitIniFile purchasing;
-    OpenPurchaseFile(purchasing, purchaseFile, " could not open purchasing file ");
-    int32_t result = purchasing.SeekBlock("PurchaseCosts");
+    int32_t result = OpenKept(purchasing, GamePath(MissionPath, purchaseFile, ".fit"));
+    Assert(result == 0, 0, " could not open purchasing file ");
+    result = purchasing.SeekBlock("PurchaseCosts");
     Assert(result == 0, static_cast<uint32_t>(result), "Could not find PurchaseCosts block in purchasing file");
     ArmorCost = ReadRequired<int32_t>(purchasing, "Armor", "Could not read Armor in purchasing file");
     InternalCost = ReadRequired<int32_t>(purchasing, "Internal", "Could not read Internal in purchasing file");
