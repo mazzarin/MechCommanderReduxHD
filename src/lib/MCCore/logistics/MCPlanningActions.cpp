@@ -144,12 +144,13 @@ namespace
         return session.has_value() && session->get().Hosting;
     }
 
-    /// <summary>The co-op host's own seat changed here: sent at a frame's end (Tend).</summary>
+    /// <summary>The co-op host's own seat changed here: sent at a frame's end (Tend), its save due from now on.</summary>
     void Changed()
     {
         if (Hosting())
         {
             TheOwnSeatChanged = true;
+            Planning()->get().NoteUnwritten();
         }
     }
 
@@ -725,6 +726,12 @@ void MCPlanningActions::Tend()
         TheOwnSeatChanged = false;
         TheOwnSeatSent.reset();
         return;
+    }
+
+    // (A change of the host's own still under its hand by then goes in this save, not another minute on.)
+    if (session->get().SaveDue())
+    {
+        SendOwnSeat(true);
     }
 
     session->get().SaveIfDue(false);

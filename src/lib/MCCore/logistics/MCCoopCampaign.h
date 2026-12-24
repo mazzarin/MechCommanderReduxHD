@@ -183,6 +183,13 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopWithShop(std::span<const 
                                                                 std::span<const uint8_t> shop);
 
 /// <summary>
+/// Port-only (Redux HD): <paramref name="shop"/> (<see cref="MCCoopShopOf"/>'s) as <paramref name="company"/>'s image
+/// holds it: the MechWarriors that company has marked as it has them (<see cref="OwnPilotStatus"/>). An opening's are
+/// copies of the seats': alive there while a seat's is dead or sold.
+/// </summary>
+std::vector<uint8_t> MCCoopShopFor(const MCCoopCompany& company, std::span<const uint8_t> shop);
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): while it lives, a co-op seat's company is
 /// GlobalLog()'s (or the logistics given), so every logistics function (the store, the mech bay, the drop, the save)
 /// works on that seat unchanged; the logistics' own holdings are back once it goes. Scopes nest: an inner one gives back

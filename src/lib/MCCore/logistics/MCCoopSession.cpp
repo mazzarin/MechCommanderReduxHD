@@ -615,11 +615,16 @@ bool MCCoopSession::Written() const
     return !_UnwrittenSince.has_value() && !_Keeping.has_value();
 }
 
+bool MCCoopSession::SaveDue() const
+{
+    return _UnwrittenSince.has_value() && SDL_GetTicks() - *_UnwrittenSince >= WriteAfter;
+}
+
 void MCCoopSession::SaveIfDue(bool now)
 {
     TendKeeping();
 
-    if (_UnwrittenSince.has_value() && HoldsEverySeat() && (now || SDL_GetTicks() - *_UnwrittenSince >= WriteAfter))
+    if (_UnwrittenSince.has_value() && HoldsEverySeat() && (now || SaveDue()))
     {
         _UnwrittenSince.reset();
 
@@ -1118,8 +1123,8 @@ void MCCoopSession::LetGo()
 MCCoopSession::~MCCoopSession()
 {
     // Port-only (Redux HD): gone with a room left, or with a match done with (DONE at its results): what becomes of its
-    // last write is said once it's known, unless its chat said it already.
-    if (_Keeping.has_value() && (!_CopyNotKept || _NotSavedUntold))
+    // last write is said once it's known, its chat gone with it.
+    if (_Keeping.has_value())
     {
         TheLastWrite = MCLastWrite{.Write = _Keeping->Write, .Hosts = Hosting};
     }
@@ -2202,6 +2207,9 @@ void MCCoopSession::TakeSeatChange(MCToldState told)
 
         SDL_Log("Co-op: seat %zu's change (serial %u) not taken: %s; its state asked for whole", seat, told.Head.Serial,
                 state.error().c_str());
+        // What this game holds is of one moment of the host's until then: written now, or a host gone before the seat
+        // comes would take every change since the last write with it.
+        SaveIfDue(true);
         _StatesAsked.insert(seat);
         SendWord({.Op = MCCoopOp::StateWanted, .Index = static_cast<int16_t>(seat)});
     }
@@ -2351,6 +2359,7 @@ void MCCoopSession::TakeSeatState(MCToldState told, bool mayWait)
 
     if (own)
     {
+        _ShopReadAnew = false;
         // Port-only (the user's, 9 Dec: "show it now"): this game's orders still out shown again on its seat as replaced,
         // before its drop goes back: a unit one of them put in the force was missing till then, and the drop was emptied.
         ReplaceOwnSeat(std::move(read->Company), [this, &head] { TakeAnswers(head, true); });
@@ -2417,6 +2426,8 @@ bool MCCoopSession::TakeStateUnread(const MCToldState& told)
             return false;
         }
 
+        // (Without what this game's orders still out bought of it, which its next answer shows again: TakeStateBetween.)
+        _ShopReadAnew = _ShopReadAnew || MCPlanningActions::Waiting();
         MCPlanningActions::ChangedElsewhere();
     }
 
@@ -2428,12 +2439,22 @@ bool MCCoopSession::TakeStateUnread(const MCToldState& told)
 
 namespace
 {
-    /// <summary><paramref name="shop"/> (MCCoopShopOf) in each of <paramref name="images"/>; one that doesn't take it stays as it is (logged).</summary>
-    void GiveShop(std::vector<std::vector<uint8_t>>& images, std::span<const uint8_t> shop)
+    /// <summary>
+    /// <paramref name="shop"/> (MCCoopShopOf) in each of <paramref name="images"/>, as its company of
+    /// <paramref name="companies"/> has it (MCCoopShopFor; none: as it is); one that doesn't take it stays as it is
+    /// (logged).
+    /// </summary>
+    void GiveShop(std::vector<std::vector<uint8_t>>& images, std::span<const uint8_t> shop,
+                  std::span<const MCCoopCompany> companies = {})
     {
-        for (std::vector<uint8_t>& image : images)
+        for (size_t each = 0; each < images.size(); each++)
         {
-            if (std::expected<std::vector<uint8_t>, std::string> even = MCCoopWithShop(image, shop); even.has_value())
+            std::vector<uint8_t>& image = images[each];
+
+            if (std::expected<std::vector<uint8_t>, std::string> even =
+                    each < companies.size() ? MCCoopWithShop(image, MCCoopShopFor(companies[each], shop))
+                                            : MCCoopWithShop(image, shop);
+                even.has_value())
             {
                 image = std::move(*even);
             }
@@ -2454,7 +2475,7 @@ void MCCoopSession::EvenShops()
     }
 
     GiveShop(SeatImages, _Shop);
-    GiveShop(_OpeningImages, _Shop);
+    GiveShop(_OpeningImages, _Shop, Campaign.Openings);
     _Shop.clear();
 }
 
@@ -2506,7 +2527,7 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopSession::HeldSave()
     if (!shop.empty())
     {
         GiveShop(images.Seats, shop);
-        GiveShop(images.Openings, shop);
+        GiveShop(images.Openings, shop, Campaign.Openings);
     }
 
     const uint32_t shown = std::exchange(Campaign.Serial, serial);
@@ -2542,6 +2563,7 @@ bool MCCoopSession::TakeStateAsHeld(const MCCoopImageHead& head, std::span<const
         read->Unsaved.GiveTo(company);
     }
 
+    _ShopReadAnew = false;
     HoldState(head.Seat, std::move(*read));
     RaiseNextNumber(head.Seat, head.Next);
     return true;
@@ -2552,8 +2574,8 @@ bool MCCoopSession::TakeStateBetween(const MCCoopImageHead& head, std::span<cons
     const auto done = [](const std::pair<uint16_t, MCCoopAnswer>& answer)
     { return answer.second == MCCoopAnswer::Done; };
 
-    if (_SeatLogistics.expired() || head.Answer != MCCoopAnswer::Done || !std::ranges::all_of(_HeldAnswers, done) ||
-        !MCPlanningActions::MoreAfter(head.Order))
+    if (_SeatLogistics.expired() || _ShopReadAnew || head.Answer != MCCoopAnswer::Done ||
+        !std::ranges::all_of(_HeldAnswers, done) || !MCPlanningActions::MoreAfter(head.Order))
     {
         return false;
     }

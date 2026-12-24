@@ -2,6 +2,8 @@
 #include "main/MCLogisticsShared.h"
 #include "lib/MCKeptReads.h"
 #include "main/MCGameStrings.h"
+#include "main/MCLogWarrior.h"
+#include "main/MCLogWarriorList.h"
 #include "sound/MCSoundSystem.h"
 
 auto LogWeightClass(float tonnage) -> int32_t
@@ -186,6 +188,28 @@ auto PrepareInfoDescription(std::string& description) -> void
     {
         description[3] = '9';
     }
+}
+
+auto OwnPilotStatus(const MCLogWarriorList& spare, const MCLogWarriorList& assigned, int32_t descIndex, int32_t status)
+    -> int32_t
+{
+    const auto of = [descIndex](const MCLogWarriorList& list)
+    {
+        std::optional<int32_t> own;
+
+        for (const std::shared_ptr<MCLogWarrior>& warrior : list.Warriors)
+        {
+            if (warrior->DescIndex == descIndex)
+            {
+                own = warrior->Sold ? 3 : (0.0f < warrior->Health ? 1 : 2);
+            }
+        }
+
+        return own;
+    };
+
+    const std::optional<int32_t> own = of(spare);
+    return own.has_value() ? *own : of(assigned).value_or(status);
 }
 
 auto ComponentForm(uint8_t masterID) -> MCComponentForm

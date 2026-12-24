@@ -23,6 +23,7 @@
 #include "main/MCLogVehicle.h"
 #include "main/MCLogVehicleList.h"
 #include "main/MCLogWarriorList.h"
+#include "main/MCLogisticsShared.h"
 #include "main/MCWeaponBans.h"
 #include "network/MCCoopSeatMessages.h"
 #include "network/MCNameFilter.h"
@@ -1331,6 +1332,39 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopWithShop(std::span<const 
 
     parts->back().assign(shop.begin(), shop.end());
     return MCCoopImageOf(*parts);
+}
+
+std::vector<uint8_t> MCCoopShopFor(const MCCoopCompany& company, std::span<const uint8_t> shop)
+{
+    // A MechWarrior's two lines in the purchase file, as the save writes them (MCMissionLogisticsBridge's
+    // WritePurchaseFile).
+    constexpr std::string_view Profile = "st Profile=\"";
+    constexpr std::string_view Status = "\"\r\nl Status=";
+    constexpr char LineEnd = '\r';
+    std::string text(shop.begin(), shop.end());
+
+    for (size_t name = text.find(Profile); name != std::string::npos; name = text.find(Profile, name))
+    {
+        name += Profile.size();
+        const size_t nameEnd = text.find(Status, name);
+        const size_t status = nameEnd == std::string::npos ? nameEnd : nameEnd + Status.size();
+        const size_t end = text.find(LineEnd, status);
+
+        if (end == std::string::npos)
+        {
+            break;
+        }
+
+        const int32_t descIndex = MCPurPilotList::ReadPilot(text.substr(name, nameEnd - name)).DescIndex;
+
+        if (const int32_t own = OwnPilotStatus(*company.WarriorList, *company.AssignedWarriorList, descIndex, -1);
+            own != -1)
+        {
+            text.replace(status, end - status, std::to_string(own));
+        }
+    }
+
+    return {text.begin(), text.end()};
 }
 
 uint64_t MCCoopCompany::ImagesRead()

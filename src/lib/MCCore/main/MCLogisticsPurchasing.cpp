@@ -266,23 +266,6 @@ namespace
 
         return false;
     }
-
-    /// <summary>
-    /// A pilot's status in the shop from the player's own copy of it (matched by DescIndex): 3 sold, 1 alive, 2 dead;
-    /// <paramref name="status"/> when the player has none. The last match wins.
-    /// </summary>
-    int32_t OwnPilotStatus(const MCLogWarriorList& list, int32_t descIndex, int32_t status)
-    {
-        for (const std::shared_ptr<MCLogWarrior>& warrior : list.Warriors)
-        {
-            if (warrior->DescIndex == descIndex)
-            {
-                status = warrior->Sold ? 3 : (0.0f < warrior->Health ? 1 : 2);
-            }
-        }
-
-        return status;
-    }
 }
 
 namespace
@@ -423,14 +406,7 @@ auto MCLogistics::EndCampaignShop(MCShopReading& shop) -> std::string
         const std::string profile = ReadPurchaseWarrior(purchasing, warrior, status);
         const int32_t descIndex = MCPurPilotList::ReadPilot(profile).DescIndex;
         // A pilot the player has (or had) shows as sold, alive or dead.
-        int32_t ownStatus = OwnPilotStatus(*WarriorList, descIndex, -1);
-
-        if (ownStatus == -1)
-        {
-            ownStatus = OwnPilotStatus(*AssignedWarriorList, descIndex, -1);
-        }
-
-        PurPilotList->AddPilot(profile, ownStatus != -1 ? ownStatus : status);
+        PurPilotList->AddPilot(profile, OwnPilotStatus(*WarriorList, *AssignedWarriorList, descIndex, status));
     }
 
     purchasing.Close();

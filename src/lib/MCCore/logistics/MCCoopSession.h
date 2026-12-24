@@ -556,6 +556,10 @@ public:
     static constexpr uint64_t WriteGap = 60'000;
     /// <summary><see cref="WriteGap"/>, or a test's shorter.</summary>
     uint64_t WriteAfter = WriteGap;
+    /// <summary>The campaign held changed, its copy on the disk not yet (<see cref="SaveIfDue"/>).</summary>
+    void NoteUnwritten();
+    /// <summary>Whether the oldest change not yet on the disk has waited <see cref="WriteAfter"/>.</summary>
+    bool SaveDue() const;
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the host's and a guest's, each frame of the
     /// planning (MCPlanningActions::Tend) and of the room: the campaign as this game holds it in memory written to its copy,
@@ -796,8 +800,6 @@ private:
     /// False when no save could be made of it (logged): the seat and the shop are read back as they were.
     /// </summary>
     bool HoldChange(size_t seat);
-    /// <summary>The campaign held changed, its copy on the disk not yet (<see cref="SaveIfDue"/>).</summary>
-    void NoteUnwritten();
     /// <summary>
     /// The campaign not kept on the disk, or no save made of it: said once until one is kept, on the room's or the
     /// planning's next frame (at the results there is no chat), and tried again as a change is.
@@ -1128,6 +1130,11 @@ private:
     std::map<size_t, std::optional<float>> _Unread;
     /// <summary>A guest's: the shop of the last state told since every image held had the same (<see cref="EvenShops"/>); empty: they do.</summary>
     std::vector<uint8_t> _Shop;
+    /// <summary>
+    /// A guest's: the shop shown was read from another seat's state with this game's orders out: its next own answer reads
+    /// its seat too, the orders still out shown on it again (<see cref="TakeStateBetween"/>).
+    /// </summary>
+    bool _ShopReadAnew = false;
     /// <summary>The openings' images of the campaign's save, which a planning's orders change nothing of but the shop.</summary>
     std::vector<std::vector<uint8_t>> _OpeningImages;
     /// <summary>The host's: the mission's results applied already, as they came up (<see cref="TakeResults"/>).</summary>

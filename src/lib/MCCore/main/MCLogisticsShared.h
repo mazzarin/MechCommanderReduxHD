@@ -8,6 +8,8 @@
 #include "lib/MCFitIniFile.h"
 #include "object/MCMasterComponent.h"
 
+class MCLogWarriorList;
+
 /// <summary>The object packet file under <c>ObjectPath</c> the chassis profiles are read from.</summary>
 inline constexpr std::string_view ObjectPakName = "object2.pak";
 
@@ -110,6 +112,14 @@ uint32_t InternalClassString(int32_t internals);
 /// code's digit) becomes '9' (a shorter one is left).
 /// </summary>
 void PrepareInfoDescription(std::string& description);
+
+/// <summary>
+/// A pilot's status in the shop from the player's own copy of it (matched by <paramref name="descIndex"/>), the spare
+/// pilots' (<paramref name="spare"/>) before the assigned ones': 3 sold, 1 alive, 2 dead; <paramref name="status"/> when
+/// the player has none. The last match of a list wins.
+/// </summary>
+int32_t OwnPilotStatus(const MCLogWarriorList& spare, const MCLogWarriorList& assigned, int32_t descIndex,
+                       int32_t status);
 
 /// <summary>The form of master component <paramref name="masterID"/>.</summary>
 MCComponentForm ComponentForm(uint8_t masterID);
