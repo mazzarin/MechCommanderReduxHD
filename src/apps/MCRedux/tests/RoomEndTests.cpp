@@ -51,6 +51,7 @@
 #include "ui/MCMenusStyle.h"
 #include "ui/MCRmlDialog.h"
 
+#include <RmlUi/Core/ElementUtilities.h>
 #include <thread>
 
 // Port-only (Redux HD): where a game the menus took to its room goes when the room ends (network/MCRoomEnd.h): back to
@@ -1930,17 +1931,29 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD): the results of a match of six, the five other players' names in the match's own list all
-    /// <paramref name="name"/>, as the host's is, before any has chosen and with REMATCH beside each: the line stands whole
-    /// at its row's end, each name still there and giving way to it, and the results' own screen (the mission's) has nothing
-    /// spilling, at 4:3, 16:9 and 21:9. A picture of each in <paramref name="look"/>'s name, asked for.
+    /// Whether RmlUi draws <paramref name="text"/> cut in <paramref name="element"/>, which cuts what it has no room for: by
+    /// its own measure (ElementText's), the least part of a pixel short.
     /// </summary>
-    void CheckLineWholeOnResultsOfSix(std::string_view name, std::string_view look)
+    bool IsCut(Rml::Element& element, std::string_view text)
+    {
+        return static_cast<float>(Rml::ElementUtilities::GetStringWidth(&element, std::string(text))) >
+               element.GetBox().GetSize(Rml::BoxArea::Padding).x;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the results of a match of six, the five other players' names in the match's own list all
+    /// <paramref name="name"/>, before any has chosen and with REMATCH beside each: the line stands whole at its row's end,
+    /// each name still there and giving way to it (whole itself if the row has room for all: <paramref name="fits"/>), and
+    /// the results' own screen (the mission's) has nothing spilling, at 4:3, 16:9 and 21:9, and at an interface size of
+    /// 1.25. A picture of each in <paramref name="look"/>'s name, asked for.
+    /// </summary>
+    void CheckLineWholeOnResultsOfSix(std::string_view name, bool fits, std::string_view look)
     {
         constexpr size_t PlayersMost = 6;
         // The match's players' ids, none of the session's own.
         constexpr uint32_t FirstOfSix = 9000;
-        constexpr std::array<MCMenusPictures::MCWindowSize, 3> Windows{{{640, 480}, {1280, 720}, {1680, 720}}};
+        constexpr std::array<MCMenusPictures::MCWindowSize, 4> Windows{
+            {{640, 480}, {1280, 720}, {1680, 720}, {2560, 1440}}};
         const std::span<const MCRematch::MCPlayer> now = MCRematch::Players();
         const std::vector<MCRematch::MCPlayer> match(now.begin(), now.end());
         std::vector<MCRematch::MCPlayer> six(PlayersMost, MCRematch::MCPlayer{.Name = std::string(name)});
@@ -1986,7 +1999,9 @@ namespace
                 REQUIRE_EQ(others.size(), PlayersMost - 1);
                 CheckWholeBeside(*line, *others.back());
                 CHECK(std::ranges::all_of(others, [](Rml::Element* other)
-                                          { return other->GetFirstChild()->GetClientWidth() > 0.0f; }));
+                                          { return other->GetFirstChild()->GetBox().GetSize().x > 0.0f; }));
+                CHECK((!fits || std::ranges::none_of(others, [&name](Rml::Element* other)
+                                                     { return IsCut(*other->GetFirstChild(), name); })));
                 CHECK_EQ(MCRmlChecks::BoxProblems(mission.Context()) +
                              MCRmlChecks::Illegible(mission.Context(), mission.Unit()),
                          "");
@@ -2057,7 +2072,7 @@ namespace
 
             if (at == MCPlayerAt::Results)
             {
-                CheckLineWholeOnResultsOfSix(longest, LookOf(classic));
+                CheckLineWholeOnResultsOfSix(longest, false, LookOf(classic));
             }
             else if (!classic)
             {
@@ -2072,6 +2087,11 @@ namespace
 
         host.Name = name;
         Settle();
+
+        if (at == MCPlayerAt::Results)
+        {
+            CheckLineWholeOnResultsOfSix("DAN", true, LookOf(classic));
+        }
     }
 
     /// <summary>
@@ -2108,9 +2128,10 @@ namespace
         const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
         MCInternetSpots::MCBobsGame bobsGame;
         JoinBobsInternetGame(manager, bobsGame);
-        // The computer's clock, which a wait can be skipped on.
+        // The computer's clock, which a wait can be skipped on, and which can be held.
         const auto skipped = std::make_shared<uint64_t>(0);
-        manager.DirectPlay->SetClockForTests([skipped] { return SDL_GetTicks() + *skipped; });
+        const auto held = std::make_shared<std::optional<uint64_t>>();
+        manager.DirectPlay->SetClockForTests([skipped, held] { return held->value_or(SDL_GetTicks()) + *skipped; });
         // (F7 changes the look, and the room's letters with it.)
         const auto reads = [&]
         {
@@ -2147,7 +2168,11 @@ namespace
         {
             const std::shared_ptr<MCFidpPlayer> host = manager.GetPlayer(bob.Id());
             REQUIRE(host != nullptr);
+            // The wait stands still meanwhile: on a busy computer all those windows take longer than it.
+            *held = SDL_GetTicks();
             CheckLongNameFits(at, *host, classic);
+            *skipped -= SDL_GetTicks() - **held;
+            held->reset();
         }
 
         // F7 in the middle of it: the other look says it too, and this one again.
