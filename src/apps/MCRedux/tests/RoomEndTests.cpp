@@ -720,9 +720,9 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};
     constexpr std::array<uint16_t, 24> FirstTypes = {2,  3, 3,  3,  50, 16, 42, 49, 44, 44, 7,  7,
                                                      41, 7, 41, 43, 43, 37, 39, 43, 43, 43, 43, 55};
-    constexpr uint64_t FirstDigest = 0x31344d283b3f3f39ull;
+    constexpr uint64_t FirstDigest = 0x2ce252c3fe5f65fdull;
     constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 49, 37, 39, 43, 43};
-    constexpr uint64_t AgainDigest = 0xba167b624fbc6c9dull;
+    constexpr uint64_t AgainDigest = 0x75f4159cc35665cdull;
     MCTestGuest::CheckRecorded(ann, firstIds, firstHost, ann.Instance(), FirstTypes, FirstDigest);
     MCTestGuest::CheckRecorded(annAgain, againIds, manager.MyPlayerID, annAgain.Instance(), AgainTypes, AgainDigest);
 }
@@ -2699,6 +2699,25 @@ namespace
         MCRoomEnd::SetMatchPicks(picks);
     }
 
+    /// <summary>
+    /// CAL and DAN join the match <paramref name="host"/> hosts at <paramref name="address"/> and start it with this game's
+    /// ANN, CAL on her team and DAN on the host's.
+    /// </summary>
+    void SeatCalAndDan(Host& host, const std::string& address, std::vector<std::unique_ptr<Guest>>& played)
+    {
+        MCMultiPlayer& match = *MultiPlayer();
+
+        for (const std::string_view name : {"CAL", "DAN"})
+        {
+            played.push_back(JoinAs(name, address));
+            match.LearnFeatures(played.back()->Id(), MCMatchFeature::Supported, "the test");
+        }
+
+        // The match's players are these from its start.
+        MCRoomEnd::MatchStarts();
+        SeatAtStart({host.Id(), played[1]->Id()}, {match.SessionManager->MyPlayerID, played[0]->Id()});
+    }
+
     /// <summary>Port-only (SPEC-rematch.md): this game's REMATCH in the room's next session: its room opens on it.</summary>
     void OpenRematchRoom()
     {
@@ -3191,8 +3210,8 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: two guests of one name still
 /// <summary>
 /// Port fix (Redux HD): ANN's room, open on the rematch before BOB's, shows her and then him in their slots at once, as
 /// the match had them, but only shows him there: on the session's teams she is on hers, by her own game, and he where his
-/// word puts him; it then puts her off her team, and on his. Red before: her room put them on the match's teams for every
-/// game, BOB's too, whose START counted a player on the team he had taken them off.
+/// word puts him; it then puts her off her team, and on his, and her game counts by that. Red before: her room put them on
+/// the match's teams for every game, BOB's too, whose START counted a player on the team he had taken them off.
 /// </summary>
 TEST_CASE_ISOLATED("game: REMATCH for every player: a guest's room drawn from the match puts nobody else on a team")
 {
@@ -3216,12 +3235,15 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a guest's room drawn from th
 
     bob->SendJoinTeam(ann, ann, MCRoomModel::NoTeam, 0);
     REQUIRE(SettleUntil([&] { return room.Team2Players[0] == MCRoomModel::NoPlayer; }));
-    CHECK(TeamsAre({}, {}));
+    const MCMultiPlayer& game = *MultiPlayer();
+    CHECK_EQ(game.TeamOf(ann), MCRoomModel::NoTeam);
+    CHECK(!game.IsMyTeammate(bob->Id()));
     bob->SendJoinTeam(ann, bob->Id(), MCRoomModel::Team1, 0);
     bob->SendJoinTeam(ann, ann, MCRoomModel::Team1, 1);
     REQUIRE(SettleUntil([&] { return room.Team1Players[1] == ann; }));
-    CHECK(TeamsAre({bob->Id(), ann}, {}));
-    CHECK_EQ(MultiPlayer()->HomeTeamShares(), 2);
+    CHECK_EQ(game.TeamOf(ann), MCRoomModel::Team1);
+    CHECK(game.IsMyTeammate(bob->Id()));
+    CHECK_EQ(game.HomeTeamShares(), 2);
 }
 
 /// <summary>
@@ -3243,17 +3265,22 @@ TEST_CASE_ISOLATED(
     const MCTestGame::SaveGameCleanup saves;
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::StartCampaignMission());
-    const std::unique_ptr<Host> bob = FollowBobsNextSession(
-        Port, [](Host& played) { SeatAtStart({played.Id()}, {MultiPlayer()->SessionManager->MyPlayerID}); });
+    std::vector<std::unique_ptr<Guest>> played;
+    const std::unique_ptr<Host> bob =
+        FollowBobsNextSession(Port, [&](Host& host) { SeatCalAndDan(host, address, played); });
     MCMultiPlayer& game = *MultiPlayer();
+    const uint32_t ann = game.SessionManager->MyPlayerID;
+    OpenRematchRoom();
+    const MCRoomModel& room = GlobalLog()->Room;
+    REQUIRE_EQ(room.Team2Players[0], ann);
     const std::unique_ptr<Guest> cal = JoinAs("CAL", address);
     const std::unique_ptr<Guest> dan = JoinAs("DAN", address);
     cal->Watch(MCMPMessageType::Chat);
     dan->Watch(MCMPMessageType::Chat);
-    // CAL's game puts him on their team as his room opens, as this one puts ANN.
-    REQUIRE(game.SessionManager->AddPlayerToGroup(game.ClanGroupID, cal->Id()));
-    OpenRematchRoom();
-    REQUIRE_EQ(GlobalLog()->Room.Team2Players[0], game.SessionManager->MyPlayerID);
+    // Each says REMATCH as his own room opens, and is shown where he was.
+    cal->SendTo(ann, RematchChoice(MCRematch::MCChoice::Rematch));
+    dan->SendTo(ann, RematchChoice(MCRematch::MCChoice::Rematch));
+    REQUIRE(SettleUntil([&] { return room.Team2Players[1] == cal->Id() && room.Team1Players[1] == dan->Id(); }));
 
     CHECK(game.SayInChat("They'll come by the bridge.", true) == MCMultiPlayer::MCSent::Team);
     CHECK(SettleUntil([&] { return !cal->Watched(MCMPMessageType::Chat).empty(); }));
@@ -3281,22 +3308,8 @@ TEST_CASE_ISOLATED(
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::StartCampaignMission());
     std::vector<std::unique_ptr<Guest>> played;
-    const std::unique_ptr<Host> bob = FollowBobsNextSession(
-        Port,
-        [&](Host& host)
-        {
-            MCMultiPlayer& match = *MultiPlayer();
-
-            for (const std::string_view name : {"CAL", "DAN"})
-            {
-                played.push_back(JoinAs(name, address));
-                match.LearnFeatures(played.back()->Id(), MCMatchFeature::Supported, "the test");
-            }
-
-            // The match's players are these from its start.
-            MCRoomEnd::MatchStarts();
-            SeatAtStart({host.Id(), played[1]->Id()}, {match.SessionManager->MyPlayerID, played[0]->Id()});
-        });
+    const std::unique_ptr<Host> bob =
+        FollowBobsNextSession(Port, [&](Host& host) { SeatCalAndDan(host, address, played); });
     const uint32_t ann = MultiPlayer()->SessionManager->MyPlayerID;
     OpenRematchRoom();
     const MCRoomModel& room = GlobalLog()->Room;

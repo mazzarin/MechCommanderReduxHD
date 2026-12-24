@@ -4808,7 +4808,7 @@ TEST_CASE_ISOLATED(
     MCTestGuest::Settle();
     CHECK(Scenario() == nullptr);
     REQUIRE(MCRmlDialogs::Shown());
-    CHECK_EQ(MCTestGuest::DialogText(), MCRmlDialogs::AsSentence(MCRoomEnd::GuestLine()));
+    CHECK_EQ(MCTestGuest::DialogText(), std::string("Lost the connection to COMMANDER's game."));
     bool ended = false;
 
     try
