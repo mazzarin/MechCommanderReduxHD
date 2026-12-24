@@ -371,6 +371,7 @@ TEST_CASE_ISOLATED("game: a guest whose game sends an offensive name is PLAYER a
     const uint32_t me = manager.MyPlayerID;
     const uint32_t mapData = MCMissionDataHash(GamePath(SavePath, Map, ".mpk"));
     REQUIRE(mapData != 0);
+    MultiPlayer()->HashSharedDataNow();
 
     // What each player's game is sent by this one. (DirectPlay's own list of who's in the session, which it tells each
     // computer, keeps the names as they came: it tells the players apart by them after a change of host.)
@@ -471,8 +472,19 @@ TEST_CASE_ISOLATED("game: a guest whose game sends an offensive name is PLAYER a
         back.AnswerFiles(mapData);
         back.VerifyMessages();
         back.RecordAll(again);
-        REQUIRE(MCTestGuest::JoinSeatingInPlace(back, address));
-        CHECK(SettleUntil([&] { return GlobalLog()->Room.Team2Players[at] == back.Id(); }));
+        REQUIRE(MCTestGuest::JoinSeatingInPlace(back, address, false));
+        // In the group the room's file inquiries go to, as each game's own group message puts it: a check of everyone still
+        // under way as it joins is its check too.
+        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, back.Id()));
+        // Shown, in its place, and its word that it has the map's file taken: the room gives it five seconds, the host's
+        // own look at its files first, then asks everyone again behind a dialog (and seats nobody meanwhile).
+        CHECK(MCTestGuest::SettleAsPlayed(
+            [&]
+            {
+                const MCRoomModel& room = GlobalLog()->Room;
+                return room.ShowsName(back.Id()) && room.Team2Players[at] == back.Id() && !room.AskingFiles() &&
+                       DialogText().empty();
+            }));
     }
 
     Settle();
