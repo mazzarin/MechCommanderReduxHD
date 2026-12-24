@@ -952,10 +952,11 @@ namespace
     /// <summary>
     /// Port-only (SPEC-rematch.md): whether the host begins its room's next session now, its results up: someone chose
     /// REMATCH, or every guest's build takes REMATCH for every player (an older guest is pulled to it only on a REMATCH).
+    /// Never as they close on a DONE: a guest made the host in that moment would call the others to a room it leaves.
     /// </summary>
     bool NextDue(MCMultiPlayer& game)
     {
-        if (!game.IsHost || Next.has_value() || Ending.has_value() || !AtResults() ||
+        if (!game.IsHost || Next.has_value() || Ending.has_value() || !AtResults() || Mission()->LeavingResults() ||
             game.SessionManager->CurrentSession() == nullptr || !MCRoomEnd::OffersRematchAll())
         {
             return false;

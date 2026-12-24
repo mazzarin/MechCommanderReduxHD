@@ -4259,6 +4259,38 @@ TEST_CASE_ISOLATED("game: DONE on the new host's results waits for a guest's gam
     }
 }
 
+/// <summary>
+/// Port fix (Redux HD): ANN presses DONE with nothing to wait for, and BOB's game goes as her results fade out: made the
+/// host in that moment, her game calls DAN to no rematch she is leaving. Red before: it hosted the rematch's room and told
+/// him to follow.
+/// </summary>
+TEST_CASE_ISOLATED("game: a host gone as a guest's results close on DONE leaves no rematch begun by that guest")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    auto bob = std::make_unique<Host>();
+    const std::vector<std::unique_ptr<Guest>> others = JoinBobsMatchWith(*bob, "28672", {"DAN"});
+    Guest& dan = *others.front();
+    MCMultiPlayer& game = *MultiPlayer();
+    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+    REQUIRE(results != nullptr);
+    results->MoveOn();
+    REQUIRE(Mission()->LeavingResults());
+    bob.reset();
+    REQUIRE(SettleUntil([&] { return game.IsHost != 0 || Mission()->State != MCMissionState::Results; }));
+    CHECK(game.IsHost != 0);
+    CHECK(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
+    Settle();
+    CHECK(dan.RoomEnds().empty());
+    IsMPlayerGame = false;
+}
+
 /// <summary>Port fix (Redux HD): the same, DAN's game never back: DONE goes 5 seconds after its press. Red before: at once.</summary>
 TEST_CASE_ISOLATED("game: DONE on the new host's results waits 5 seconds at most for a guest's game to come back")
 {
