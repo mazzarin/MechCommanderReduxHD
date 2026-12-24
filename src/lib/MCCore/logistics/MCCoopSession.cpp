@@ -595,8 +595,9 @@ void MCCoopSession::CommitLater(size_t seat, std::optional<MCOrdered> order)
         return;
     }
 
-    const uint64_t write =
-        MCCoopCampaign::KeepLater(Campaign.Id, made->Save, {.Hosts = _SaveUnkept, .BackUp = OwnLineKept()});
+    // (Backed up only as a room's first save replaces this game's own line, as KeepSave: never with each order.)
+    const uint64_t write = MCCoopCampaign::KeepLater(Campaign.Id, made->Save,
+                                                     {.Hosts = _SaveUnkept, .BackUp = _SaveUnkept && OwnLineKept()});
     _Committing = MCCommitting{.Write = write, .Made = std::move(*made), .Seat = seat, .Order = std::move(order)};
 }
 
@@ -1356,6 +1357,14 @@ void MCCoopSession::TakeOwnSeatOut()
 
     MCCoopSession& session = *current;
     session.FinishCommits();
+
+    // (A change undone there lets go of a seat whose logistics went.)
+    if (!session.OwnSeatIn.has_value())
+    {
+        session._SeatLogistics.reset();
+        session.MissionTons = 0;
+        return;
+    }
 
     // Taken out of the logistics it was put in (one gone took the seat's lists with it: the seat's image stays).
     if (const std::shared_ptr<MCLogistics> logistics = session._SeatLogistics.lock(); logistics != nullptr)

@@ -6776,6 +6776,11 @@ TEST_CASE_ISOLATED("game: a co-op host does every kind of order with no file wor
             }
         }
     }
+
+    // Each save takes the last one's place, none of them backed up beside it.
+    CHECK(MCFileSystem::FindFiles(
+              GamePath(SavePath, std::format("{}-*", Session().Campaign.Id), MCCoopCampaign::BackupExtension))
+              .empty());
 }
 
 /// <summary>
@@ -6834,7 +6839,7 @@ TEST_CASE_ISOLATED("game: a co-op guest takes the host's answers with no file wo
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): orders that come while the campaign's save is on
 /// its way to the disk wait in line: each is done, saved and answered in the order it came, none told before the disk has
-/// it, and a change of the host's own made meanwhile is saved after them.
+/// it, and a change of the host's own made meanwhile goes before the next in line.
 /// </summary>
 TEST_CASE_ISOLATED("game: co-op orders that come while the campaign is being saved are done in turn")
 {
@@ -6850,6 +6855,8 @@ TEST_CASE_ISOLATED("game: co-op orders that come while the campaign is being sav
     const size_t own = *Session().OwnSeatIn;
     ReadyForList(IronsideSeat);
     ReadyForList(own);
+    // (The states are counted as they reach the guest: those of the seats made ready first.)
+    Settle();
     const uint32_t serial = Session().Campaign.Serial;
     const size_t statesBefore = room.StatesSent().size();
     constexpr uint16_t Orders = 2;
@@ -6913,6 +6920,8 @@ TEST_CASE_ISOLATED("game: a co-op order whose save the disk refuses is undone wi
     MCPlanningRoom room(LineRefusedPort, TwoSeats);
     ReadyForList(IronsideSeat);
     ReadyForList(*Session().OwnSeatIn);
+    // (The states are counted as they reach the guest: those of the seats made ready first.)
+    Settle();
     const std::string id = Session().Campaign.Id;
     const uint32_t serial = Session().Campaign.Serial;
     const std::vector<std::string> guests = FieldsOfHosts(IronsideSeat);
