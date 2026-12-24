@@ -1039,6 +1039,15 @@ namespace
         Next->In = true;
         game.InMission = true;
         NumLanPlayers = static_cast<int32_t>(game.SessionManager->GetPlayers(nullptr).size());
+
+        // Port fix (Redux HD): its host's room isn't open there until it says so, by the match's options
+        // (HandleAppMatchOptions): RESTART took his REMATCH for it, a moment before.
+        if (const std::shared_ptr<MCFidpPlayer> host = game.SessionManager->GetPlayer(game.SessionManager->HubPlayer());
+            host != nullptr)
+        {
+            host->RoomClosed = true;
+        }
+
         SDL_Log("Room end: in the room's next session under the results");
         Next->TellWhenNumbered = true;
 

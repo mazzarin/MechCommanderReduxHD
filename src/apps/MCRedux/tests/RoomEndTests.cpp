@@ -3435,8 +3435,9 @@ TEST_CASE_ISOLATED("game: a guest whose room is open tells the room's new host s
 
 /// <summary>
 /// Port fix (Redux HD): a guest's RESTART waits for its host's room, as the host's does for its guests': on his results,
-/// before his REMATCH or in a next match of the same session, BOB's game takes no word of it and keeps no place for ANN.
-/// Red before: RESTART at once, and she came back to a room that took her for a newcomer.
+/// before his REMATCH or in a next match of the same session, BOB's game takes no word of it and keeps no place for ANN;
+/// nor in the moment from his REMATCH to his room, which says it's open. Red before: RESTART at once, and she came back to
+/// a room that took her for a newcomer.
 /// </summary>
 TEST_CASE_ISOLATED("game: a guest's restart waits for its host's room to open again after the match")
 {
@@ -3464,7 +3465,13 @@ TEST_CASE_ISOLATED("game: a guest's restart waits for its host's room to open ag
     Settle();
     CHECK(!MCLobbyUpdate::CanRestart());
     CHECK(!MCLobbyUpdate::ReadyText().empty());
+
+    // His REMATCH is not his room being open yet: that says the match's options.
     bob->SendTo(ann, RematchChoice(MCRematch::MCChoice::Rematch));
+    REQUIRE(SettleUntil([] { return MCRematch::ChoiceOf("BOB") == MCRematch::MCChoice::Rematch; }));
+    Settle();
+    CHECK(!MCLobbyUpdate::CanRestart());
+    BobsRoomOpens(*bob, manager);
     CHECK(SettleUntil(MCLobbyUpdate::CanRestart));
 
     // The next match here, ANN's room open first: BOB's opens with his match options. (Said in the battle, they're a new
