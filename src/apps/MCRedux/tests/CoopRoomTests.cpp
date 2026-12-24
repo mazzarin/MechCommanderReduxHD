@@ -2546,11 +2546,13 @@ TEST_CASE_ISOLATED("game: a co-op guest asks the room's next host for its seat, 
 
     toldAgain();
     CHECK_EQ(asks(), size_t{1});
-    constexpr uint32_t BackAs = 1000;
-    const uint32_t me = std::exchange(MultiPlayer()->SessionManager->MyPlayerID, BackAs);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    uint32_t backAs = 0;
+    REQUIRE_EQ(manager.DirectPlay->CreatePlayer(backAs, DPNAME{std::string(HostName), std::nullopt}, {}, 0), DP_OK);
+    const uint32_t me = std::exchange(manager.MyPlayerID, backAs);
     toldAgain();
     toldAgain();
-    MultiPlayer()->SessionManager->MyPlayerID = me;
+    manager.MyPlayerID = me;
     CHECK_EQ(asks(), size_t{2});
 
     LoseSaveHeld();

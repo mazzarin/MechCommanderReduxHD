@@ -365,7 +365,7 @@ TEST_CASE_ISOLATED("game: the way back from a mission's results is made in its f
     std::vector<MCShown> shown;
     const std::weak_ptr<MCLogistics> before = GlobalLog();
     const size_t rehearsed = RehearsalsRun();
-    const size_t noted = MCFilesAhead::Noted().size();
+    const size_t looked = MCFilesAhead::LookedCount();
     const size_t taken = MCFilesAhead::TakenCount();
     MCTestGame::OnPresent = [&]
     {
@@ -390,8 +390,10 @@ TEST_CASE_ISOLATED("game: the way back from a mission's results is made in its f
              std::string(MCRmlArt::MapScheme) + Mission()->Scenarios[current + 1]);
 
     // The screens were made of files read ahead from the click (those logistics looked for in the archives before),
-    // most of what it looked for there (555 of 585, 14 Nov); none is held past the fade.
-    CHECK(MCFilesAhead::TakenCount() - taken >= noted / 2);
+    // most of what they opened there (what planning keeps in memory isn't opened again); none is held past the fade.
+    const size_t opens = MCFilesAhead::LookedCount() - looked;
+    REQUIRE(opens > 0);
+    CHECK(MCFilesAhead::TakenCount() - taken >= opens / 2);
     CHECK_EQ(MCFilesAhead::HeldCount(), 0u);
 
     // After the work, the fade did what a fade into the briefing does: the briefing rehearsed (no 1998 screen slides in

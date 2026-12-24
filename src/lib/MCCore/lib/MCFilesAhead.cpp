@@ -69,6 +69,7 @@ namespace
         /// <summary>Whether a read ahead is pending or held (Drop and Take look first, without the lock).</summary>
         std::atomic<bool> Any = false;
         size_t Taken = 0;
+        size_t Looks = 0;
         /// <summary>The noting thread (none: not noting), and the files noted, by key and in order.</summary>
         std::optional<std::thread::id> Noting;
         std::unordered_set<std::string> NotedKeys;
@@ -516,7 +517,14 @@ void MCFilesAhead::Looked(std::string_view gamePath)
     State& state = TheState();
     std::scoped_lock lock(state.Lock);
 
-    if (state.Noting == std::this_thread::get_id() && state.NotedKeys.insert(KeyOf(gamePath)).second)
+    if (state.Noting != std::this_thread::get_id())
+    {
+        return;
+    }
+
+    ++state.Looks;
+
+    if (state.NotedKeys.insert(KeyOf(gamePath)).second)
     {
         state.Noted.emplace_back(gamePath);
     }
@@ -648,6 +656,13 @@ size_t MCFilesAhead::TakenCount()
     State& state = TheState();
     std::scoped_lock lock(state.Lock);
     return state.Taken;
+}
+
+size_t MCFilesAhead::LookedCount()
+{
+    State& state = TheState();
+    std::scoped_lock lock(state.Lock);
+    return state.Looks;
 }
 
 size_t MCFilesAhead::HeldCount()

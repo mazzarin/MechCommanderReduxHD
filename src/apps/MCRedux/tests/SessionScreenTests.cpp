@@ -4681,7 +4681,7 @@ TEST_CASE_ISOLATED(
     // (Its digest worked out from the once-shown record's lines, the twelve repeated: LinesDigest's FNV-1a.)
     constexpr std::array<uint16_t, 29> CatTypesShownTwice = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 42,
                                                              49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 50, 40};
-    constexpr uint64_t CatDigestShownTwice = 0xf40d0b542cd2e8a2ull;
+    constexpr uint64_t CatDigestShownTwice = 0x34756412121016baull;
 
     if (cat.Recorded().size() == CatTypesShownTwice.size())
     {

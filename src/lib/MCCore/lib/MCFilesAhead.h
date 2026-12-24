@@ -95,8 +95,12 @@ namespace MCFilesAhead
     /// <summary>Lets go of what was read ahead and not taken, stopping the reads still running.</summary>
     void Forget();
 
-    /// <summary>For the tests: the opens that took a file read ahead since the game started, and the files held now.</summary>
+    /// <summary>
+    /// For the tests: the opens that took a file read ahead since the game started, all those noted (<see cref="Looked"/>),
+    /// and the files held now.
+    /// </summary>
     size_t TakenCount();
+    size_t LookedCount();
     size_t HeldCount();
 
     /// <summary>
