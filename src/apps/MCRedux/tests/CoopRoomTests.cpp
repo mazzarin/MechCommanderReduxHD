@@ -153,6 +153,7 @@ namespace
     constexpr std::string_view LeftNewcomerPort = "29645";
     constexpr std::string_view LeftNewPort = "29647";
     constexpr std::string_view LeftAskedPort = "29648";
+    constexpr std::string_view LeftAsItOpensPort = "28726";
     /// <summary>The co-op room left for the games, and the ordinary match hosted after it.</summary>
     constexpr std::string_view LeftForGamesPort = "29652";
     constexpr std::string_view LeftPlanningPort = "29654";
@@ -1960,6 +1961,33 @@ TEST_CASE_ISOLATED("game: a co-op room left to a guest before its mission has lo
 }
 
 /// <summary>
+/// Port fix (Redux HD): a co-op host who leaves as the next mission's room opens, before sending the campaign's save again,
+/// leaves it to this game, which holds that very save since the last mission: the room goes on, at the same campaign and
+/// seats. Red before: the room's first word had this game drop it, and everyone was sent back to their games.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room left to a guest as its next mission's room opens goes on")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(LeftAsItOpensPort, TwoSeats);
+    const std::vector<uint8_t> saved = KeptBytes(Session().Campaign.Id);
+    MCCoopSeatTable next = Session().TableShown();
+    AsGuestTold(next, saved);
+    MCCoopSignTable(next, MCRandomId(), MCTestGuest::CoopSecretFor(IronsideSeat));
+    MCCoopSession::TakeSeatTable(next);
+    HostGone();
+    REQUIRE(Session().Hosting);
+    CHECK(SaveHeld() == saved);
+    CheckRoomGoesOn();
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a guest seated before the room lists it (two joining at
 /// once: its ask read a moment before the room's seats are filled) keeps its seat, and loses it as it leaves the
 /// session. Red before: the host's next look at the room took it for a player gone, and it never asked again.
@@ -2357,10 +2385,11 @@ TEST_CASE_ISOLATED("game: a co-op room left to a guest with no seat, or without 
     StartRoomGame(pinned);
     HostKeptRoom(LeftNoSavePort, TwoSeats);
     const std::string id = Session().Campaign.Id;
-    // (Its copy is the room's very save, which nothing tells it; the save it was sent is the host's last room's.)
+    // (Its copy is the save it was sent, the host's last room's: the next room's is a later one.)
     const std::vector<uint8_t> own = KeptBytes(id);
     MCCoopSeatTable next = Session().TableShown();
     AsGuestTold(next, own);
+    next.Serial++;
     MCCoopSignTable(next, MCRandomId(), MCTestGuest::CoopSecretFor(IronsideSeat));
     MCCoopSession::TakeSeatTable(next);
     HostGone();
