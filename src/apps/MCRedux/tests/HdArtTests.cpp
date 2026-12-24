@@ -11605,7 +11605,7 @@ TEST_CASE_ISOLATED("game: the kept view's trees show as a frame drawing them, a 
 /// shows as the same frame drawing its trees itself, pixel for pixel, and finding where the drops come before a tree
 /// takes a bounded number of comparisons, however many fall. A thin shower's trees are copied from the kept view, those
 /// under its drops drawn again in patches. As a thick one falls the trees leave the view, and a while after it's over
-/// they come back: those very frames show as drawn too.
+/// they come back: those very frames show as drawn too. Over the ground of a new mission the view holds them at once.
 /// </summary>
 TEST_CASE_ISOLATED("game: thousands of drops over a forest are bounded work, its trees shown as a frame drawing them")
 {
@@ -11721,6 +11721,21 @@ TEST_CASE_ISOLATED("game: thousands of drops over a forest are bounded work, its
         CHECK(out < MostOut);
         CHECK_EQ(ShownDifferingFromDrawn(*scene, std::format("the trees back after {}", shower.Name)), 0);
     }
+
+    // The mission over in the rain, its ground let go of with its terrain: the next one's first frame keeps its trees.
+    GHdWeather = HdWeatherDownpour;
+    int32_t falling = 0;
+
+    while (falling < FallFrames && showsKeptTreesFalling())
+    {
+        ++falling;
+    }
+
+    CHECK(falling < FallFrames);
+    StopWeather();
+    MCTerrainForgetMesh();
+    CHECK(ShowsKeptTrees(*scene));
+    CHECK_EQ(ShownDifferingFromDrawn(*scene, "a new mission's trees"), 0);
 }
 
 namespace

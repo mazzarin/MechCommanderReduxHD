@@ -1192,7 +1192,8 @@ private:
         std::vector<std::pair<uint64_t, MCRect>> ViewOverlays;
         /// <summary>
         /// Port-only (SPEC-kept-forest.md, part 2): the frames still to draw their trees themselves, the view without
-        /// them (TreesOutFrames from the last that had too many patches); 0: the view holds the trees.
+        /// them (TreesOutFrames from the last that had too many patches, but none over a new mesh); 0: the view holds the
+        /// trees.
         /// </summary>
         int32_t TreesOut = 0;
     };

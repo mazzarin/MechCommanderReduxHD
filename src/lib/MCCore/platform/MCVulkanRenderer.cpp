@@ -6919,6 +6919,9 @@ std::expected<void, std::string> MCVulkanRenderer::UploadTerrainMesh(const MCTer
 
     // Port-only: a frame running reads the mesh, and the uploads go up on command buffers of their own, after its.
     WaitForRunning();
+    // Port-only (SPEC-kept-forest.md, part 2): a new mission's view holds its trees from its first frame, however many
+    // patches the last one's had (over a new mesh it's drawn whole anyway).
+    _KeptGround.TreesOut = 0;
 
     // The mesh's place and cells, and which upload it is (the kept ground's drawn from one).
     const auto placeMesh = [&]
