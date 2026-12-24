@@ -766,6 +766,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A co-op player who joined from the menus goes on with the others when the host's launcher started the
   host's game and the host presses NEXT MISSION. Before, they waited on their results for good. A guest's NEXT MISSION
   also goes from the results once the host has left.
+- **Redux HD.** A player who keeps the game's folder inside the user folder can join MechCommander Online's rooms.
+  Before, the game data there was counted twice, and never matched a room's.
 - **Redux HD.** The code shown in a room hosted from MechCommander Online's launcher lets a friend in from
   INTERNET. Before, their game couldn't connect. The friend needs this version, not the host.
 - **Redux HD.** A co-op mission's chat no longer says who called an artillery strike, a sensor probe or a camera drone.
@@ -792,6 +794,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   as that game ends after its match.
 - **Redux HD.** A co-op player whose host leaves while the mission loads is told so, and goes back to the list of games.
   Before, their game crashed.
+- **Redux HD.** A player who loses the connection, or whose host closes the game, just as a mission starts to load is
+  told so, and goes back to the list of games. Before, their game crashed.
+- **Redux HD.** A co-op player whose host leaves the planning as the connection is lost too goes back to the list of
+  games, told who left. Before, they were sent to the main menu.
 - When a match's host leaves while the battle loads, the others play on. Before, nobody's units moved. A map's own
   Elementals no longer end the next host's game as it takes over, in the battle too.
 - **Redux HD.** Two players joining a co-op room at the same moment both get their seats. Before, one could be left

@@ -13,8 +13,9 @@
 /// WINDOWS.FIT, .mpk or .pkk, nor under DATA/SAVEGAME/, DATA/MISSIONS/ or DATA/TERRAIN/; and an .fst holding only maps'
 /// files (DATA/MISSIONS/, DATA/TERRAIN/) left out unless it is ART, MISC, MISSION, SHAPES or TERRAIN.FST. The user
 /// folder overlays the game's data (MCFileSystem): its files of those kinds under DATA/OBJECTS/, and its .fst anywhere,
-/// by the same rules but for the Redux, Temp and Tmp folders, stand in for the game folder's of the same name. A link
-/// is never followed. Names are upper-cased as ASCII (the retail game's are).
+/// by the same rules but for the Redux, Temp and Tmp folders, stand in for the game folder's of the same name; a game
+/// folder inside the user folder isn't counted there again. A link is never followed. Names are upper-cased as ASCII
+/// (the retail game's are).
 /// </summary>
 namespace MCMcoContent
 {

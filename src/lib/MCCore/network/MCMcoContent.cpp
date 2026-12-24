@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "network/MCMcoContent.h"
 
+#include "lib/MCOptionalRef.h"
 #include "lib/MCSha256.h"
 #include "platform/MCUtf8Path.h"
 
@@ -179,11 +180,23 @@ namespace
     }
 
     /// <summary>
+    /// Whether <paramref name="folder"/> is <paramref name="other"/> on the disk, however either is written; not where
+    /// the disk doesn't say.
+    /// </summary>
+    bool IsSameFolder(const std::filesystem::path& folder, const std::filesystem::path& other)
+    {
+        std::error_code error;
+        return std::filesystem::equivalent(folder, other, error) && !error;
+    }
+
+    /// <summary>
     /// The files counted in <paramref name="folder"/> (<paramref name="what"/> names it), each standing in for any of its
-    /// name already in <paramref name="files"/>.
+    /// name already in <paramref name="files"/>; none in the folder <paramref name="leftOut"/>, if the walk comes to
+    /// it.
     /// </summary>
     std::expected<void, std::string> Collect(const std::filesystem::path& folder, MCPass pass, std::string_view what,
-                                             MCFiles& files)
+                                             MCFiles& files,
+                                             MCOptionalRef<const std::filesystem::path> leftOut = std::nullopt)
     {
         std::error_code error;
         auto it = std::filesystem::recursive_directory_iterator(folder, error);
@@ -195,8 +208,11 @@ namespace
             std::ranges::replace(relative, '\\', '/');
             const std::string name = Upper(std::move(relative));
 
-            // A link is never followed (MCO's skips reparse points); nor are Redux HD's own folders read.
-            if (entry.is_symlink(error) || (entry.is_directory(error) && Among(name, OurFolders)))
+            // A link is never followed (MCO's skips reparse points); nor are Redux HD's own folders read, nor one left
+            // out.
+            if (entry.is_symlink(error) ||
+                (entry.is_directory(error) &&
+                 (Among(name, OurFolders) || (leftOut.has_value() && IsSameFolder(entry.path(), *leftOut)))))
             {
                 if (entry.is_directory(error))
                 {
@@ -245,7 +261,9 @@ namespace MCMcoContent
 
         if (!userFolder.empty() && std::filesystem::is_directory(userFolder, error))
         {
-            if (auto collected = Collect(userFolder, MCPass::User, "user folder", files); !collected)
+            // Port fix (Redux HD): a game folder kept inside the user folder was counted above: its archives counted
+            // again by their names from there made a value no other player has.
+            if (auto collected = Collect(userFolder, MCPass::User, "user folder", files, gameFolder); !collected)
             {
                 return std::unexpected(collected.error());
             }

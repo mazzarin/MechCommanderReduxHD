@@ -9,6 +9,9 @@
 
 #ifdef __APPLE__
 #include <sys/sysctl.h>
+#elif !defined(_WIN32)
+#include <cerrno>
+#include <sys/utsname.h>
 #endif
 
 namespace
@@ -67,9 +70,20 @@ namespace
                 .Build = SysctlText("kern.osversion"),
                 .SystemCpu = rosetta ? "Arm64" : appCpu,
                 .AppCpu = appCpu};
-#else
+#elif defined(_WIN32)
         // Windows' version needs Windows.h, which this file (built with the precompiled header) can't include.
         return {.Family = "Windows", .SystemCpu = appCpu, .AppCpu = appCpu};
+#else
+        // Any other system by the name and release it gives itself ("Linux", "6.8.0"): it was called Windows.
+        utsname named{};
+
+        if (uname(&named) != 0)
+        {
+            SDL_Log("MechCommander Online: this system's name can't be read (%s)", std::strerror(errno));
+            return {.Family = "Unknown", .SystemCpu = appCpu, .AppCpu = appCpu};
+        }
+
+        return {.Family = named.sysname, .Release = named.release, .SystemCpu = appCpu, .AppCpu = appCpu};
 #endif
     }
 }

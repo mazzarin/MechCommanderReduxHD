@@ -11,6 +11,7 @@
 #include "platform/MCSocket.h"
 #include "platform/MCTlsLink.h"
 #include "platform/MCTlsThreading.h"
+#include "platform/MCUtf8Path.h"
 
 #include <mbedtls/ctr_drbg.h>
 #include <mbedtls/entropy.h>
@@ -463,6 +464,36 @@ TEST_CASE("mco relay: the data's fingerprint is MCO's, the user folder overlayin
     const auto noUser = MCMcoContent::Fingerprint(game, scratch.Path() / "no such folder");
     REQUIRE(noUser.has_value());
     CHECK_EQ(*noUser, *alone);
+
+    // The game folder kept inside the user folder is the game, not more of the user's: the values are those of the same
+    // two folders apart, however the game's is written. Red before: its archives were counted again by their names from
+    // the user folder ("GAMES/MECHCOMMANDER GOLD/ART.FST"), and MCO's rooms refused the player.
+    constexpr auto AsLaid = std::filesystem::copy_options::recursive | std::filesystem::copy_options::copy_symlinks;
+    const std::filesystem::path holder = scratch.Path() / "holder";
+    const std::filesystem::path held = holder / "games" / "MechCommander Gold";
+    std::filesystem::create_directories(held.parent_path());
+    std::filesystem::copy(game, held, AsLaid);
+    const auto heldAlone = MCMcoContent::Fingerprint(held, holder);
+    REQUIRE(heldAlone.has_value());
+    CHECK_EQ(*heldAlone, *alone);
+    std::filesystem::copy(user, holder, AsLaid);
+    std::vector<std::filesystem::path> written = {held, holder / "games" / ".." / "games" / "MechCommander Gold"};
+    // Through a link too, where links can be made.
+    const std::filesystem::path link = scratch.Path() / "link";
+    std::filesystem::create_directory_symlink(held, link, linked);
+
+    if (!linked)
+    {
+        written.push_back(link);
+    }
+
+    for (const std::filesystem::path& path : written)
+    {
+        const MCTest::Scope scope(MCFileSystem::ToUtf8(path));
+        const auto inside = MCMcoContent::Fingerprint(path, holder);
+        REQUIRE(inside.has_value());
+        CHECK_EQ(*inside, *overlaid);
+    }
 
     const std::filesystem::path empty = scratch.Path() / "empty";
     std::filesystem::create_directories(empty);

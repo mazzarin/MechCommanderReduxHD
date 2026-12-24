@@ -181,16 +181,21 @@ namespace MCSaveText
 }
 
 /// <summary>
-/// An enum's values by the names the code gives them, as the compiler spells them (clang's __PRETTY_FUNCTION__, Visual
-/// C++'s __FUNCSIG__): a save keeps its meaning when a later build numbers them anew.
+/// An enum's values by the names the code gives them, as the compiler spells them (clang's and GCC's
+/// __PRETTY_FUNCTION__, Visual C++'s __FUNCSIG__): a save keeps its meaning when a later build numbers them anew.
 /// </summary>
+/// <remarks>
+/// The functions whose spelling is read return auto: GCC says what a name in a function's signature stands for after
+/// its template arguments ("[with T = MCMoveState; std::string_view = std::basic_string_view<char>]"), so with the type
+/// written every name came out empty, and a save held bare numbers no other build's names could be read by.
+/// </remarks>
 namespace MCEnumNames
 {
     /// <summary>The numbers looked at: -1 and on.</summary>
     inline constexpr int FirstValue = -1;
     inline constexpr size_t ValueCount = 130;
 
-    template <typename T, T Value> consteval std::string_view Spelled()
+    template <typename T, T Value> consteval auto Spelled()
     {
 #if defined(_MSC_VER) && !defined(__clang__)
         constexpr std::string_view Whole = __FUNCSIG__;
@@ -214,7 +219,7 @@ namespace MCEnumNames
         // A number without a name is spelled as a cast, "(MCMoveState)5" or "(enum MCMoveState)0x5".
         if (name.empty() || (name.front() >= '0' && name.front() <= '9') || start == 0 || upToEnd[start - 1] != ':')
         {
-            return {};
+            return std::string_view{};
         }
 
         return name;
@@ -233,7 +238,7 @@ namespace MCEnumNames
     template <typename T> inline constexpr auto Table = Names<T>();
 
     /// <summary>The enum's own name, as the compiler spells it: "MCMoveState", "MCCameraDrone::MCState".</summary>
-    template <typename T> consteval std::string_view TypeName()
+    template <typename T> consteval auto TypeName()
     {
 #if defined(_MSC_VER) && !defined(__clang__)
         constexpr std::string_view Whole = __FUNCSIG__;
@@ -247,6 +252,14 @@ namespace MCEnumNames
         constexpr size_t From = Whole.find(Before) + Before.size();
         return Whole.substr(From, Whole.rfind(After) - From);
     }
+
+    // A compiler that spells them another way stops here: its saves would hold numbers for names, and it would refuse
+    // the other builds' saves.
+    static_assert(Spelled<MCSaveFault, MCSaveFault::Unread>() == "Unread",
+                  "an enum's value isn't spelled as read here");
+    static_assert(Spelled<MCSaveFault, static_cast<MCSaveFault>(FirstValue)>().empty(),
+                  "a number without a name isn't spelled as read here");
+    static_assert(TypeName<MCSaveFault>() == "MCSaveFault", "an enum's own name isn't spelled as read here");
 
     template <typename T> std::string_view NameOf(T value)
     {

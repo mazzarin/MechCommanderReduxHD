@@ -174,7 +174,10 @@ void HandleAppStart(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>The lost-connection dialog's exit: drops the multiplayer game (a lobby game ends the program).</summary>
 void LostConnectionDialogExit();
 
-/// <summary>This machine's player was removed from the session (or the session was lost).</summary>
+/// <summary>
+/// This machine's player was removed from the session (or the session was lost, or its host ended it). Port fix (Redux
+/// HD): with the host's start heard and the scenario not made yet, it's held for that (TakeHeldSessionLoss).
+/// </summary>
 void HandleLocalPlayerRemoved();
 
 /// <summary>
@@ -185,8 +188,8 @@ void HandleLocalPlayerRemoved();
 void LeaveUnloadedMatch(std::string_view why = {});
 
 /// <summary>
-/// Port-only (Redux HD): a session lost while the scenario started up (MCMultiPlayer::SessionLostHeld), taken as
-/// HandleLocalPlayerRemoved takes it once the game waits for the host's start or its mission's start-up turns have
+/// Port-only (Redux HD): a session lost while the mission loaded or started up (MCMultiPlayer::SessionLostHeld), taken
+/// as HandleLocalPlayerRemoved takes it once the game waits for the host's start or its mission's start-up turns have
 /// ended (as the original held it through them; the results wait for them too).
 /// </summary>
 void TakeHeldSessionLoss();

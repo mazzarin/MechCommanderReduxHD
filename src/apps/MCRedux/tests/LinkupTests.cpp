@@ -1387,6 +1387,108 @@ TEST_CASE("linkup: what a guest says after leaving one room isn't said in the ne
 }
 
 /// <summary>
+/// Port-only (Redux HD): a message that has the game leave its session (a co-op planning's host gone, the session lost,
+/// the host closing its room, this player removed) takes what came behind it along, the system's messages and the
+/// game's own: nothing is acted on in a session left, and the next one's messages are all heard. Red before: the
+/// session's loss, heard in the same pass as its host's leaving, was acted on after it; a player removed heard nothing
+/// in the next.
+/// </summary>
+TEST_CASE("linkup: what came behind the message that had a guest leave its session goes with it")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t Behind = 1;
+    constexpr uint32_t InNext = 2;
+    constexpr auto Removed = static_cast<uint16_t>(MCLinkupMessageType::PlayerRemoved);
+    MCSessionManager host(TestApplication);
+    MCSessionManager guest(TestApplication);
+    // The type of each system message acted on, then of each of the game's, and what those said.
+    std::vector<uint32_t> system;
+    std::vector<uint32_t> types;
+    std::vector<uint32_t> values;
+    bool leaves = false;
+    const auto leave = [&]
+    {
+        if (leaves)
+        {
+            guest.LeaveSession();
+        }
+    };
+
+    guest.SystemCallback = [&](MCFidpMessage& msg)
+    {
+        system.push_back(ReadLinkupMessage<DPMSG_GENERIC>(msg.Buffer()).dwType);
+        leave();
+    };
+
+    guest.ApplicationCallback = [&](MCFidpMessage& msg)
+    {
+        types.push_back(msg.Type());
+        KeepBurstValue(msg, values);
+        leave();
+    };
+
+    const auto queue = [&host](std::deque<std::shared_ptr<MCFidpMessage>>& to, auto message, bool fromHost)
+    {
+        auto queued = std::make_shared<MCFidpMessage>(0, static_cast<uint32_t>(sizeof(message)));
+        queued->SetMessageBuffer(LinkupBytes(message));
+        queued->FromID = fromHost ? host.MyPlayerID : DPID_SYSMSG;
+        to.push_back(std::move(queued));
+    };
+
+    const auto word = [](uint16_t type, uint32_t value)
+    {
+        MCFIValueMessage message;
+        message.Header = type;
+        message.Value = value;
+        return message;
+    };
+
+    // The guest in a session at an address, a message the first it hears there, a loss and a word behind it.
+    const auto leavesOn = [&](std::string_view address, std::optional<uint32_t> systemType, uint16_t type)
+    {
+        HostWithGuest(host, guest, address);
+        system.clear();
+        types.clear();
+        leaves = true;
+
+        if (systemType.has_value())
+        {
+            queue(guest.SystemMessages,
+                  DPMSG_DESTROYPLAYERORGROUP{
+                      .dwType = *systemType, .dwPlayerType = DPPLAYERTYPE_PLAYER, .dpId = host.MyPlayerID},
+                  false);
+            queue(guest.SystemMessages, DPMSG_GENERIC{.dwType = DPSYS_SESSIONLOST}, false);
+        }
+        else
+        {
+            queue(guest.ApplicationMessages, word(type, 0), true);
+        }
+
+        queue(guest.ApplicationMessages, word(BurstType, Behind), true);
+        guest.ProcessMessages();
+        leaves = false;
+        CHECK_EQ(guest.MyPlayerID, 0u);
+        CHECK(system == (systemType.has_value() ? std::vector{*systemType} : std::vector<uint32_t>{}));
+        CHECK(types == (systemType.has_value() ? std::vector<uint32_t>{} : std::vector<uint32_t>{type}));
+        CHECK(guest.SystemMessages.empty());
+        CHECK(guest.ApplicationMessages.empty());
+        REQUIRE(host.LeaveSession());
+    };
+
+    leavesOn("127.0.0.1:29716", DPSYS_DESTROYPLAYERORGROUP, 0);
+    leavesOn("127.0.0.1:29717", DPSYS_SESSIONLOST, 0);
+    leavesOn("127.0.0.1:29889", std::nullopt, BurstType);
+    leavesOn("127.0.0.1:29890", std::nullopt, Removed);
+
+    HostWithGuest(host, guest, "127.0.0.1:29891");
+    values.clear();
+    SendBurstMessage(host, guest, InNext);
+    REQUIRE(Exchange(host, guest, [&values] { return !values.empty(); }));
+    CHECK(values == std::vector<uint32_t>{InNext});
+}
+
+/// <summary>
 /// Port-only (Redux HD; the release 16 review): no more than MostWaiting messages ever wait for a player that answers
 /// slower than it's sent them: one more and it's removed from the game, its line dropped.
 /// </summary>
