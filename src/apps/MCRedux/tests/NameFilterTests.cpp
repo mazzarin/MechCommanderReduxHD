@@ -138,6 +138,14 @@ TEST_CASE("name filter: a slur's name gives way to PLAYER and its own two digits
 
     // Two such names have a number each (they share one about 1 time in 68).
     std::set<std::string> numbers;
+    // Written out, not worked out here: Windows and the Mac, and every version from the first that checks names, give a name
+    // the same number, or a room would show one player as two.
+    for (const MCRefusedNames::MCNumbered& numbered : MCRefusedNames::NumberedNames)
+    {
+        CHECK_EQ(MCNameFilter::PlayerName(numbered.Name), std::format("PLAYER {}", numbered.Number));
+        CHECK_EQ(MCNameFilter::GameName(numbered.Name), std::format("GAME {}", numbered.Number));
+    }
+
     size_t slurs = 0;
 
     for (const MCNameAnswer& answer : NameAnswers)

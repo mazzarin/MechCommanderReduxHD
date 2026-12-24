@@ -14,7 +14,7 @@
 #include <vector>
 
 // Port-only (Redux HD): the names the tests of offensive names use (network/MCNameFilter.h), taken from the names the
-// games service's tests read too: no test spells one out.
+// games service's tests read too: no test spells one out, and here only those whose numbers must never change.
 
 namespace MCRefusedNames
 {
@@ -29,6 +29,16 @@ namespace MCRefusedNames
     inline constexpr MCNameAnswer NameAnswers[] = {
 #include "MCNameAnswers.inc"
     };
+
+    /// <summary>A refused name and the number its stand-in has.</summary>
+    struct MCNumbered
+    {
+        std::string_view Name;
+        int Number;
+    };
+
+    /// <summary>Three of them, one of digits, one of two words and one of letters: their numbers as 0.9.5 gives them.</summary>
+    inline constexpr MCNumbered NumberedNames[] = {{"1488", 64}, {"14 Words", 81}, {"Himmler", 55}};
 
     /// <summary>The first name of the service's tests with <paramref name="mark"/>.</summary>
     inline std::string NameMarked(MCNameMark mark)

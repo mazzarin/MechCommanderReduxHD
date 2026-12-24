@@ -39,8 +39,8 @@ namespace MCNameFilter
     bool HoldsSlur(std::string_view name);
 
     /// <summary>
-    /// <paramref name="name"/> itself, or, when it holds a slur, the name its player goes by: PLAYER and a number from 10
-    /// to 99 (a seat's goes to 6). The same name gets the same number everywhere, however its spaces and accents came.
+    /// <paramref name="name"/> itself, or, when it holds a slur, the name its player goes by: PLAYER and a number from 20
+    /// to 87 (a seat's goes to 6). The same name gets the same number everywhere, however its spaces and accents came.
     /// </summary>
     std::string PlayerName(std::string_view name);
 
