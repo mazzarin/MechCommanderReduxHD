@@ -2422,7 +2422,8 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID, bool heldSession)
     // launcher's to two) ends.
     const bool coopGoesOn = MCCoopIds::InForce() || MCCoopSession::Playing();
 
-    if (!coopGoesOn && (!LaunchedFromLobby ? NumPlayers() < 2 : NumPlayers() == 2))
+    // (Port fix, Redux HD: a match whose end was heard ends by its result, not by who has gone since.)
+    if (ScenarioResult == 0 && !coopGoesOn && (!LaunchedFromLobby ? NumPlayers() < 2 : NumPlayers() == 2))
     {
         Mission()->EndScenarioRequested = EndFromNetwork;
     }
@@ -2548,8 +2549,7 @@ void MCMultiPlayer::TakeSessionHost()
         return;
     }
 
-    // The old host's set-up of this game went with it: a leave is handled before what was sent just before it. The groups
-    // it made are the session's still, by their names.
+    // The old host went before it had set this game up. The groups it made are the session's still, by their names.
     const auto named = [this](std::string_view name)
     {
         const auto group = std::ranges::find(SessionManager->Groups, name, &MCFidpGroup::Name);

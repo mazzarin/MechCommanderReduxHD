@@ -885,6 +885,11 @@ private:
     /// <summary>Hands each player's in-order guaranteed messages to the application handler.</summary>
     void ProcessGuaranteedMessages();
     /// <summary>
+    /// Hands <paramref name="player"/>'s to it (none for this game's own, or a player no longer here). False when this
+    /// game left the session on one.
+    /// </summary>
+    bool ProcessGuaranteedMessagesFrom(std::shared_ptr<MCFidpPlayer> player);
+    /// <summary>
     /// Port-only (Redux HD): whether the game has left the session it was in as player <paramref name="playerId"/>, on
     /// the message just handled. What came behind that one was the session's, and goes with it: nothing is acted on in
     /// a session left, nor in the next.

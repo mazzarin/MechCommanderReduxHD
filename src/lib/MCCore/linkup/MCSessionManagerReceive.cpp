@@ -208,6 +208,15 @@ int MCSessionManager::ProcessSystemMessages()
     for (; i < numMessages && !SystemMessages.empty(); i++)
     {
         std::shared_ptr<MCFidpMessage> msg = SystemMessages.front();
+
+        // Port fix (Redux HD): what a player sent before leaving, read in the same pass as its leave, is acted on first: a
+        // host's end of the match went unread, as its slots went with it.
+        if (SystemTypeOf(*msg) == DPSYS_DESTROYPLAYERORGROUP &&
+            !ProcessGuaranteedMessagesFrom(GetPlayer(ReadLinkupMessage<DPMSG_DESTROYPLAYERORGROUP>(msg->Bytes()).dpId)))
+        {
+            return -1;
+        }
+
         HandlePreSystemMessage(*msg);
         SystemMessages.pop_front();
 
@@ -238,27 +247,35 @@ int MCSessionManager::ProcessSystemMessages()
 
 void MCSessionManager::ProcessGuaranteedMessages()
 {
-    const uint32_t playerId = MyPlayerID;
-
     for (size_t i = 0; i < Players.size(); i++)
     {
-        const std::shared_ptr<MCFidpPlayer> player = Players[i];
-
-        if (IsMyPlayer(*player))
+        if (!ProcessGuaranteedMessagesFrom(Players[i]))
         {
-            continue;
-        }
-
-        while (const std::shared_ptr<MCFidpMessage> msg = player->NextMessageToProcess())
-        {
-            HandleApplicationMessage(msg);
-
-            if (LeftSince(playerId) || msg->Type() == PlayerRemovedType)
-            {
-                return;
-            }
+            return;
         }
     }
+}
+
+bool MCSessionManager::ProcessGuaranteedMessagesFrom(std::shared_ptr<MCFidpPlayer> player)
+{
+    if (player == nullptr || IsMyPlayer(*player))
+    {
+        return true;
+    }
+
+    const uint32_t playerId = MyPlayerID;
+
+    while (const std::shared_ptr<MCFidpMessage> msg = player->NextMessageToProcess())
+    {
+        HandleApplicationMessage(msg);
+
+        if (LeftSince(playerId) || msg->Type() == PlayerRemovedType)
+        {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 int MCSessionManager::ProcessApplicationMessages()
@@ -270,8 +287,7 @@ int MCSessionManager::ProcessApplicationMessages()
     {
         const std::shared_ptr<MCFidpMessage> msg = ApplicationMessages.front();
 
-        // Port-only (Redux HD, H010): one queued in a hold (HoldMessages) whose sender has left since goes unread, as
-        // those still in a leaver's slots do.
+        // Port-only (Redux HD, H010): one queued in a hold (HoldMessages) whose sender has left since goes unread.
         if (!IsPlainOrRemoved(LinkupHeaderOf(msg->Bytes())) && GetPlayer(msg->FromID) == nullptr)
         {
             ApplicationMessages.pop_front();

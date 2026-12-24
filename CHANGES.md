@@ -917,6 +917,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the new host. Before, they could wait for it for good.
 - An order you give in another player's match that is over at once, such as a move to where the unit already stands, no
   longer leaves its marker on your map until the unit's next order (OB-316). In the original, and in 0.9.4, it did.
+- **Redux HD.** A match ends for everyone when its host ends it and goes at once, for a player whose game was held up too.
+  Before, that game could go on with the battle alone, or say in a match of two that the losing side had won.
 - **Redux HD.** A player the host takes off a team in a rematch's room stays off it when another player comes back
   from the results. Before, both went back to the teams they had played on.
 - **Redux HD.** In a rematch's room, a team's points and weight count only the players the room shows on it. Before, a

@@ -3582,6 +3582,7 @@ namespace
     constexpr size_t ThreePlayers = 3;
     constexpr std::string_view RoomLeftPort = "29840";
     constexpr std::string_view BattleLeftPort = "29842";
+    constexpr std::string_view EndHeardLatePort = "28760";
 
     /// <summary>BOB's word that ANN is in its room, for CAT to come after her: the next host is the first to join.</summary>
     constexpr std::string_view AnnInRoomSignal = "ann-in-room";
@@ -3592,6 +3593,7 @@ namespace
     constexpr std::string_view RoomTakenWord = "room-taken";
     constexpr std::string_view PlanningWord = "planning";
     constexpr std::string_view InBattleWord = "in-battle";
+    constexpr std::string_view StandsStillWord = "stands-still";
     constexpr std::string_view HeardWord = "heard";
     constexpr std::string_view StandsWord = "stands";
     constexpr std::string_view UnitsWord = "units";
@@ -4083,6 +4085,58 @@ namespace
     }
 
     /// <summary>
+    /// A guest's part of the third three-game test: ANN's game stands still as BOB ends the match and goes. The same
+    /// results on both guests'.
+    /// </summary>
+    void HearEndLateAsGuest(const std::filesystem::path& folder, std::string_view name)
+    {
+        constexpr std::chrono::seconds StandsStill{5};
+        REQUIRE(MCTestGame::StartLogistics());
+        JoinRoomOfThree(folder, EndHeardLatePort, name);
+        IntoTheBattle();
+        Say(WordOf(folder, InBattleWord, name), "1");
+
+        if (name == GuestName)
+        {
+            PlayTo("CAT's battle",
+                   [&folder] { return std::filesystem::exists(WordOf(folder, InBattleWord, ThirdName)); });
+            PlayToSecond(ScenarioTime + EndingBattleSeconds);
+            const auto until = std::chrono::steady_clock::now() + StandsStill;
+            Say(WordOf(folder, StandsStillWord, name), "1");
+            CHECK(WordFromGone(folder / HostActedSignal));
+            std::this_thread::sleep_until(until);
+        }
+
+        const std::string places = PlacesOf(ResultsUp());
+        CHECK_EQ(ScenarioResult, BothSidesLost);
+        Say(WordOf(folder, PlacesWord, name), places);
+        CHECK_EQ(Said(WaitForWord(folder, PlacesWord, name == GuestName ? ThirdName : GuestName)), places);
+        Say(WordOf(folder, DoneWord, name), "1");
+    }
+
+    /// <summary>BOB's part of the third three-game test: the match ended, and his game gone from its results.</summary>
+    void HearEndLateAsHost(const std::filesystem::path& folder, const MCGameEnded& ended)
+    {
+        constexpr auto Places = std::to_array<MCPlaceInRoom>(
+            {{.Name = HostName}, {.Name = ThirdName, .Slot = 1}, {.Name = GuestName, .Team = MCRoomModel::Team2}});
+        REQUIRE(MCTestGame::StartLogistics());
+        OpenRoomForThree(folder, EndHeardLatePort, Places, ended);
+        BeginPlanning();
+        IntoTheBattle();
+        WaitForWord(folder, StandsStillWord, GuestName, ended);
+        ScenarioResult = BothSidesLost;
+        MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
+        ResultsUp();
+        DropLinks();
+        Say(folder / HostActedSignal, "1");
+
+        for (const std::string_view name : {GuestName, ThirdName})
+        {
+            CHECK(WordFromGone(WordOf(folder, DoneWord, name), [&] { return ended(name); }));
+        }
+    }
+
+    /// <summary>
     /// A test of three games: this one's BOB, who hosts (<paramref name="host"/>), or a guest of the name its options say
     /// (<paramref name="guest"/>), in a process of its own.
     /// </summary>
@@ -4150,4 +4204,14 @@ TEST_CASE_ISOLATED("game: three games' battle, then their rematch's room, lose t
                    "ever after it")
 {
     PlayThree(BattleLeftPort, LoseHostInBattleAsHost, LoseHostInBattleAsGuest);
+}
+
+/// <summary>
+/// Port fix (Redux HD): three games: ANN's stands still for five seconds as BOB ends the match and leaves its results, so
+/// it hears both at once: her results are CAT's. Red before: his end went unread, and her game ran the battle on alone.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: three games' match has one end for a guest whose game stood still as its host ended it and went")
+{
+    PlayThree(EndHeardLatePort, HearEndLateAsHost, HearEndLateAsGuest);
 }

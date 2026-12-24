@@ -1312,6 +1312,55 @@ TEST_CASE("linkup: a host's last word read together with the end of its session 
 }
 
 /// <summary>
+/// Port fix (Redux HD): a host's last word (the match's end) and its leaving the session to its guest, both read in one
+/// pass: the word is acted on, then the leaving. A word that has the guest leave takes the rest along: the next word, the
+/// leaving and the session with them. Red before: the leaving came first, and the word went unread.
+/// </summary>
+TEST_CASE("linkup: a host's last word read together with its leaving is acted on before it")
+{
+    for (const bool leaves : {false, true})
+    {
+        MCTestContextScope scope;
+        scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+        std::optional<MCSessionManager> host(std::in_place, TestApplication);
+        MCSessionManager guest(TestApplication);
+        HostWithGuest(*host, guest, "127.0.0.1:29150");
+        std::vector<uint32_t> received;
+        std::vector<size_t> receivedAtLeave;
+        guest.ApplicationCallback = [&](MCFidpMessage& msg)
+        {
+            KeepBurstValue(msg, received);
+
+            if (leaves)
+            {
+                guest.LeaveSession();
+            }
+        };
+
+        guest.SystemCallback = [&](MCFidpMessage& msg)
+        {
+            if (ReadLinkupMessage<DPMSG_GENERIC>(msg.Buffer()).dwType == DPSYS_DESTROYPLAYERORGROUP)
+            {
+                receivedAtLeave.push_back(received.size());
+            }
+        };
+
+        // All of it waits for the guest's next pass.
+        SendBurstMessage(*host, guest, 0);
+        SendBurstMessage(*host, guest, 1);
+        host->ProcessMessages();
+        REQUIRE(host->HandsOn);
+        host->LeaveSession();
+        host.reset();
+        guest.ProcessMessages();
+        CHECK(received == InOrder(leaves ? 1 : 2));
+        CHECK((receivedAtLeave == (leaves ? std::vector<size_t>{} : std::vector<size_t>{2})));
+        CHECK_EQ(guest.IsHost, !leaves);
+        CHECK_EQ(guest.MyPlayerID == 0, leaves);
+    }
+}
+
+/// <summary>
 /// Port-only (Redux HD): a guest leaves its session with what came while its window was held not acted on yet: none of it
 /// is, then or in the next session. Red before: the first of it was, with no session to act on it in.
 /// </summary>

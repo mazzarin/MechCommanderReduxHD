@@ -280,7 +280,9 @@ auto MCScenario::Run() -> int32_t
                 abl.MissionMessageParam = 0;
             }
 
-            if (MultiPlayer()->IsServer == 0)
+            // Port fix (Redux HD): the end as the last server said it counts on a game its leaving has just made the
+            // server too, and isn't said again: everyone heard it.
+            if (MultiPlayer()->IsServer == 0 || MultiPlayer()->ScenarioResult != 0)
             {
                 ScenarioResult = static_cast<uint32_t>(MultiPlayer()->ScenarioResult);
             }

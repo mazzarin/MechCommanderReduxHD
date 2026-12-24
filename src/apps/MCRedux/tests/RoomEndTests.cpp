@@ -40,6 +40,7 @@
 #include "main/MCLogistics.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
+#include "mission/MCMissionEnd.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
 #include "network/MCCoopSeatMessages.h"
@@ -3888,6 +3889,24 @@ TEST_CASE_ISOLATED("game: a match left by its host as its battle loads keeps his
 namespace
 {
     /// <summary>
+    /// This game stands still, only its links going on, until they say player <paramref name="id"/> has left its session
+    /// (another player's game holding it then): all that came meanwhile waits for its next frame.
+    /// </summary>
+    void StandStillUntilGone(uint32_t id)
+    {
+        MCDirectPlay& links = *MultiPlayer()->SessionManager->DirectPlay;
+        const auto until = std::chrono::steady_clock::now() + MCTestGuest::AnswerWait;
+        const auto gone = [&links, id] { return !links.PlayerIp(id).has_value() && !links.RollingOver(); };
+
+        while (!gone() && std::chrono::steady_clock::now() < until)
+        {
+            links.Pump();
+        }
+
+        REQUIRE(gone());
+    }
+
+    /// <summary>
     /// BOB's session says player <paramref name="server"/>'s game runs the match, as a 0.9.3 host's does at START: the
     /// machine with the most memory, the session still its own.
     /// </summary>
@@ -4546,6 +4565,132 @@ TEST_CASE_ISOLATED("game: a launcher's game left its match's results by the host
 
 namespace
 {
+    /// <summary>Whose game reads BOB's end and his leaving in one pass (<see cref="CheckEndHeardAsHeGoes"/>).</summary>
+    enum class MCHeardBy : uint8_t
+    {
+        /// <summary>ANN's, the next in line, DAN's after her.</summary>
+        NextInLine,
+        /// <summary>ANN's, CAT's the next in line.</summary>
+        AnotherGuest,
+        /// <summary>ANN's, nobody else in the match.</summary>
+        OneOfTwo,
+    };
+
+    /// <summary>
+    /// Port fix (Redux HD): BOB ends the match, which ANN has lost, and goes, her game held up for a moment
+    /// (<paramref name="by"/>): it reads the end and his leaving in one pass, and her match ends by it, said to nobody
+    /// else (each heard it from him). Without his end (<paramref name="ends"/>), his leaving alone.
+    /// </summary>
+    void CheckEndHeardAsHeGoes(std::string_view port, MCHeardBy by, bool ends = true)
+    {
+        constexpr uint32_t ClansWon = 2;
+        constexpr uint8_t AfterItsSetup = 2;
+        const MCTestGame::SaveGameCleanup saves;
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        auto bob = std::make_unique<Host>();
+        std::unique_ptr<Guest> cat;
+        std::vector<std::unique_ptr<Guest>> others;
+
+        if (by == MCHeardBy::AnotherGuest)
+        {
+            bob->MakesGroups();
+            REQUIRE(bob->Open(port, "BOB", "BOB'S GAME", GameSessionFlags));
+            cat = std::make_unique<Guest>("CAT", MCMatchRule::Supported);
+            cat->SayItHas(MCMatchFeature::Supported);
+            MCDirectPlay noHostHere;
+            REQUIRE(cat->Join(noHostHere, std::format("127.0.0.1:{}", port)));
+            MCSessionManager& manager = JoinBobsMatch(*bob, port);
+            bob->SendNumbers(manager.MyPlayerID, {bob->Id(), cat->Id(), manager.MyPlayerID});
+            REQUIRE(SettleUntil([&] { return manager.ServerID == bob->Id() && manager.HasPlayerNumber; }));
+            bob->SendSetup(manager.MyPlayerID);
+            REQUIRE(SettleUntil([] { return MultiPlayer()->HostID != 0; }));
+        }
+        else if (by == MCHeardBy::NextInLine)
+        {
+            others = JoinBobsMatchWith(*bob, port, {"DAN"});
+            others.front()->Watch(MCMPMessageType::EndScenario);
+        }
+        else
+        {
+            others = JoinBobsMatchWith(*bob, port, {});
+        }
+
+        MCMultiPlayer& game = *MultiPlayer();
+        // (As a joined game counts them.)
+        NumLanPlayers = static_cast<int32_t>(game.SessionManager->GetPlayers(nullptr).size());
+        REQUIRE(Mission()->State == MCMissionState::Scenario);
+
+        if (ends)
+        {
+            MCMPLongMessage end{};
+            end.Header = GuaranteedHeader(MCMPMessageType::EndScenario);
+            end.Tagger.SendCount.fill(AfterItsSetup);
+            end.Value = static_cast<int32_t>(ClansWon);
+            bob->SendTo(game.SessionManager->MyPlayerID, end);
+        }
+
+        bob->HandOn();
+        StandStillUntilGone(bob->Id());
+        REQUIRE_EQ(game.ScenarioResult, 0);
+        CHECK(SettleUntil([] { return Mission()->State == MCMissionState::Results; }));
+        CHECK_EQ(ScenarioResult, ends ? ClansWon : 0u);
+        CHECK_EQ(MCMissionEnd::Lost(), ends);
+
+        if (by == MCHeardBy::NextInLine)
+        {
+            Settle();
+            CHECK(others.front()->Watched(MCMPMessageType::EndScenario).empty());
+        }
+
+        IsMPlayerGame = false;
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): <see cref="CheckEndHeardAsHeGoes"/>, ANN next in line. Red before: the leaving came first and the
+/// end went unread, and her game, the match's server then, ran its script on.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's end and its host's leaving, read at once by the next in line, end it by his result")
+{
+    if (MCTestGame::Available())
+    {
+        CheckEndHeardAsHeGoes("28750", MCHeardBy::NextInLine);
+    }
+}
+
+/// <summary>Port fix (Redux HD): the same, CAT next in line. Red before: ANN fought on in a battle nobody ran.</summary>
+TEST_CASE_ISOLATED("game: a match's end and its host's leaving, read at once by another guest, end it by his result")
+{
+    if (MCTestGame::Available())
+    {
+        CheckEndHeardAsHeGoes("28752", MCHeardBy::AnotherGuest);
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): the same in a match of two, which his leaving ends by itself. Red before, and with the going still
+/// ending it: no result, and ANN read that she had won.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match of two's end and its host's leaving, read at once, say who lost it")
+{
+    if (MCTestGame::Available())
+    {
+        CheckEndHeardAsHeGoes("28754", MCHeardBy::OneOfTwo);
+    }
+}
+
+/// <summary>A match of two whose host goes with nothing said ends by his leaving, the one left the winner.</summary>
+TEST_CASE_ISOLATED("game: a match of two whose host leaves the battle is over, and won")
+{
+    if (MCTestGame::Available())
+    {
+        CheckEndHeardAsHeGoes("28756", MCHeardBy::OneOfTwo, false);
+    }
+}
+
+namespace
+{
     /// <summary>This game says its room stays open from one match to the next, which no game does yet.</summary>
     class SaysKeepsRoom
     {
@@ -4885,13 +5030,7 @@ TEST_CASE_ISOLATED("game: a player who leaves a kept room's session after REMATC
         // CAL's word and his leave, both here before the game reads either: held in one pass, his leave first.
         cal->SendTo(manager.MyPlayerID, RematchChoice(MCRematch::MCChoice::Rematch));
         cal->Leave();
-        const auto until = std::chrono::steady_clock::now() + MCTestGuest::AnswerWait;
-
-        while (manager.DirectPlay->PlayerIp(cal->Id()).has_value() && std::chrono::steady_clock::now() < until)
-        {
-            manager.DirectPlay->Pump();
-        }
-
+        StandStillUntilGone(cal->Id());
         manager.HoldMessages();
         const std::deque<std::shared_ptr<MCFidpMessage>>& held = manager.HeldInOrder;
         REQUIRE(!held.empty());
