@@ -186,6 +186,7 @@ namespace
     constexpr std::string_view WantedPort = "29954";
     constexpr std::string_view UnreadPort = "29955";
     constexpr std::string_view WriteMomentsPort = "29956";
+    constexpr std::string_view WentWithCompanyPort = "29960";
     /// <summary>Two vehicles' profiles, of two kinds.</summary>
     constexpr std::array<std::string_view, 2> VehicleProfiles = {"PV20600", "PV21800"};
     /// <summary>A win's result (ScenarioResult: 4 or 5).</summary>
@@ -515,6 +516,9 @@ namespace
 
         /// <summary>The player number of the guest who began in seat <paramref name="seat"/>.</summary>
         uint32_t Player(size_t seat) const { return _Guests[seat - IronsideSeat]->Id(); }
+
+        /// <summary>The guest who began in seat <paramref name="seat"/> leaves the session.</summary>
+        void Leave(size_t seat) { _Guests[seat - IronsideSeat]->Leave(); }
 
         /// <summary>The messages of <paramref name="type"/> the guest who began in seat <paramref name="seat"/> was sent.</summary>
         std::vector<std::vector<uint8_t>> Sent(size_t seat, MCMPMessageType type) const
@@ -6247,7 +6251,7 @@ namespace
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op guest told in one frame that its planning's
 /// host has left and that the session is lost (the game that takes it over goes as well, its planning ended too) goes
 /// back to the LAN games, told who left. Red before: the loss was acted on in the session the leave had this game
-/// leave, which has no players to ask (an assertion).
+/// leave, which has no players to ask (an assertion). The last change its host told, a moment before, is in its copy.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op planning whose host leaves as the session is lost ends at the LAN games, saying who")
 {
@@ -6261,11 +6265,19 @@ TEST_CASE_ISOLATED("game: a co-op planning whose host leaves as the session is l
     StartRoomGame(pinned);
     const std::unique_ptr<Guest> ironside = PlanWithIronside(HostGoneAndLostPort);
     MakeGuestOf(*ironside);
+    const std::string id = Session().Campaign.Id;
+    MCCoopHostSide::MCHostsGame host;
+    host.Change([] { ResourcePoints++; });
+    host.TellWhole();
+    const std::expected<std::vector<uint8_t>, std::string> told = Session().HeldSave();
+    REQUIRE(told.has_value());
+    CHECK(MCCoopCampaign::ReadCopy(id) != told);
     LoseSession(*ironside);
     REQUIRE(SettleUntil(BackAtLanGames));
     Settle();
     CHECK(MCTestGuest::OnLan());
     CHECK_EQ(MCTestGuest::DialogText(), std::format("{} has left the game.", IronsideName));
+    CHECK(MCCoopCampaign::ReadCopy(id) == told);
 }
 
 /// <summary>
@@ -7301,4 +7313,50 @@ TEST_CASE_ISOLATED("game: a co-op planning's changes are saved together after a 
         MCFileSystem::FindFiles(GamePath(SavePath, std::format("{}-*", id), MCCoopCampaign::BackupExtension)).empty());
     CHECK_EQ(MCFileSystem::FindFiles(GamePath(SavePath, std::format("{}*", id), MCCoopCampaign::CopyExtension)).size(),
              size_t{1});
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op player who goes during the planning, a purchase
+/// just made: their company as it then stood is in every save after it, still kept for them, as the others' orders go on.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op player who leaves the planning has their company kept as it stood")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    MCPlanningRoom room(WentWithCompanyPort, ThreeSeats, IronsideSeat);
+    const std::string id = Session().Campaign.Id;
+    const std::string key = MCCoopSeatKey(id, MCTestGuest::CoopSecretFor(IronsideSeat));
+    const uint32_t player = room.Player(IronsideSeat);
+    const auto buys = [&room](size_t seat)
+    {
+        CompanyOf(seat).ResourcePoints = PlentyOfPoints;
+        CHECK_EQ(room.Order(seat, {.Op = MCCoopOp::BuyParts, .Index = MCStore::ListedParts().front()->MasterID}).Answer,
+                 MCCoopAnswer::Done);
+    };
+
+    buys(IronsideSeat);
+    const std::vector<uint8_t> left = Session().SeatImages[IronsideSeat];
+    const int32_t points = CompanyOf(IronsideSeat).ResourcePoints;
+    CHECK(points < PlentyOfPoints);
+    room.Leave(IronsideSeat);
+    REQUIRE(SettleUntil([player] { return !Session().Campaign.SeatOf(player).has_value(); }));
+    CHECK_EQ(CompanyOf(IronsideSeat).ResourcePoints, points);
+    buys(KestrelSeat);
+    MCCoopHostSide::WriteCopy(Session());
+    const std::expected<std::vector<uint8_t>, std::string> copy = MCCoopCampaign::ReadCopy(id);
+    REQUIRE(copy.has_value());
+    CHECK(MCCoopCampaign::Keeps(*copy, key));
+    const std::expected<MCCoopImages, std::string> images = MCCoopCampaign::Images(*copy);
+    REQUIRE(images.has_value());
+    // (Kestrel's purchase changed the shop every seat's image holds, and nothing else of Ironside's.)
+    const std::expected<std::vector<uint8_t>, std::string> shop = MCCoopShopOf(images->Seats[IronsideSeat]);
+    REQUIRE(shop.has_value());
+    CHECK(
+        (MCCoopWithShop(left, *shop) == std::expected<std::vector<uint8_t>, std::string>(images->Seats[IronsideSeat])));
 }

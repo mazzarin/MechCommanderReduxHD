@@ -3472,6 +3472,15 @@ TEST_CASE_ISOLATED("game: co-op save: a copy kept off the game's thread is kept 
     CHECK(keep(second, {.Hosts = true, .Line = line}) == MCCoopKept::Kept);
     CHECK_EQ(backups(), size_t{2});
 
+    // One kept on the game's thread while another waits: that one's written first, never after it. An older one asked
+    // for next takes nothing's place.
+    static_cast<void>(MCCoopCampaign::KeepLater(id, second, {.Hosts = true}));
+    CHECK(MCCoopCampaign::KeepCopy(third) == MCCoopKept::Kept);
+    static_cast<void>(MCCoopCampaign::KeepLater(id, first, {}));
+    CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(id), std::expected<std::vector<uint8_t>, std::string>(third)),
+             std::optional<size_t>());
+    CHECK(keep(second, {.Hosts = true, .Line = line}) == MCCoopKept::Kept);
+
     // Another campaign's save isn't kept as this one's.
     const std::expected<std::vector<uint8_t>, std::string> others = DealtCampaign(2).Image();
     REQUIRE(others.has_value());
@@ -3604,6 +3613,15 @@ TEST_CASE_ISOLATED("game: co-op states: a seat told as what changed is the host'
     // A state that isn't one leaves nothing to change.
     guest.Hold(Seat, std::vector<uint8_t>{1});
     CHECK(!guest.Take(Seat, step(400).Change).has_value());
+
+    // A save of a few kilobytes that unpacks past what a state is laid out in: not one to change.
+    constexpr size_t Parts = 3;
+    const std::vector<std::vector<uint8_t>> zeros(Parts, std::vector<uint8_t>(MCCoopMostLaidOut / (Parts - 1)));
+    const std::expected<std::vector<uint8_t>, std::string> vast = MCCoopImageOf(zeros);
+    REQUIRE(vast.has_value());
+    CHECK(vast->size() * 100 < size_t{MCCoopMostLaidOut});
+    CHECK(!MCCoopImageParts(*vast).has_value());
+    CHECK(MCCoopImageParts(*MCCoopImageOf(std::span(zeros).first(Parts - 1))).has_value());
 
     // A size no state has, a lightest drop that's no number.
     MCCoopSeatChange bad = next.Change;

@@ -1253,17 +1253,23 @@ std::expected<std::vector<std::vector<uint8_t>>, std::string> MCCoopImageParts(s
         return std::unexpected(std::move(*refused));
     }
 
+    // (Another game's bytes: the parts together held to what a state is laid out in, not each one alone.)
     std::vector<std::vector<uint8_t>> parts;
+    size_t left = MCCoopMostLaidOut;
 
     for (int32_t packet = 0; packet < file.GetNumPackets(); packet++)
     {
+        // (None left is one byte, which no packet left fits either: 0 would be any size.)
+        file.SetMostUnpacked(static_cast<int32_t>(std::clamp(left, size_t{1}, static_cast<size_t>(MostSeatPacket))));
         std::optional<std::vector<uint8_t>> part = PacketBytes(file, packet);
 
-        if (!part.has_value())
+        if (!part.has_value() || part->size() > left)
         {
-            return std::unexpected(std::format("its packet {} of {} doesn't read", packet, file.GetNumPackets()));
+            return std::unexpected(std::format("its packet {} of {} doesn't read, or takes it past {} bytes", packet,
+                                               file.GetNumPackets(), MCCoopMostLaidOut));
         }
 
+        left -= part->size();
         parts.push_back(std::move(*part));
     }
 

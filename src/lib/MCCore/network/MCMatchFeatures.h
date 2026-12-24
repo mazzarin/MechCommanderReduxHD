@@ -144,7 +144,7 @@ namespace MCMatchFeature
     /// co-op seat's state as what changed in it (MCMPMessageType::CoopSeatChange). A host sends an earlier build each state
     /// whole.
     /// </summary>
-    inline constexpr uint32_t CoopChanges = 131072;
+    inline constexpr uint32_t CoopChanges = 524288;
     /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
