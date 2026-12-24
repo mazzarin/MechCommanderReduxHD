@@ -1827,6 +1827,7 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
         host->NextTurretUpdateTime = ScenarioTime + WorldStateSeconds;
         host->NextEarlyShotsTime = ScenarioTime + moment.ToEarlyShots;
         host->NextMoverUpdateTime = ScenarioTime + moment.ToMoverUpdate;
+        host->LastMoverUpdateTime = host->NextMoverUpdateTime - MoverSeconds;
         host->AddToMoverRoster(mechs[i * 2]);
         guest->InMission = true;
         guest->AddToMoverRoster(mechs[i * 2 + 1]);
