@@ -637,18 +637,19 @@ void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
 
     const bool begins = !std::exchange(game.InMission, true);
     game.PrepareScenarioReceived = false;
-    // Port fix (Redux HD): every player's game has come this far, so nothing said of the last match is still to come.
-    MCRoomEnd::RoomsClose();
-    MCRematch::BattleStarts();
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a new mission, whatever host the last one lost.
     game.CoopHostGone = false;
     // Port fix (Redux HD): the server gone as the battle loaded, the game that took over ran nobody's units.
     game.TakeOverAtStart();
 
-    // Port-only (Redux HD): the match's report has its network's part from here, every game loaded. (Not a start said again
-    // for another player, MCMultiPlayer::BattleJustStarted: what this game has noted since is the same match's.)
+    // Not at a start said again for another player (MCMultiPlayer::BattleJustStarted): what this game has noted since is
+    // this match's.
     if (begins)
     {
+        // Port fix (Redux HD): every player's game has come this far, so nothing said of the last match is still to come.
+        MCRoomEnd::RoomsClose();
+        MCRematch::BattleStarts();
+        // Port-only (Redux HD): the match's report has its network's part from here, every game loaded.
         game.OrderTimes = {};
         const bool guest = !game.IsServer && game.SessionManager != nullptr;
         MCTelemetry::MatchBegan(game.IsServer,

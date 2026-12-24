@@ -3869,6 +3869,47 @@ TEST_CASE("network: a battle's start said again to a player already in it leaves
 }
 
 /// <summary>
+/// Port-only (Redux HD): a battle's start said again to a player already in it (above) takes nothing back that another
+/// has done since: BOB, soon out of a short match, is on its results, his choice made and his room open again. The next
+/// match's start ends both. Red before: his REMATCH was forgotten and his room taken for closed.
+/// </summary>
+TEST_CASE("network: a battle's start said again to a player already in it takes back nobody's choice after the match")
+{
+    constexpr uint32_t BobId = 2;
+    constexpr uint32_t AnnId = 3;
+    ClientGame client;
+    MCMultiPlayer& game = *client.Game;
+    REQUIRE_EQ(game.Start(), 0);
+    const auto bob = std::make_shared<MCFidpPlayer>(BobId, DPNAME{"BOB", "BOB"}, 0);
+    game.SessionManager->Players = {bob, std::make_shared<MCFidpPlayer>(AnnId, DPNAME{"ANN", "ANN"}, 0)};
+    game.SessionManager->MyPlayerID = AnnId;
+    MCMPStartScenarioMessage start{};
+    start.Header = GuaranteedHeader(MCMPMessageType::StartScenario);
+    MCRematch::MatchStarts({{.Name = "BOB", .Chooses = true, .HeardFrom = BobId},
+                            {.Name = "ANN", .Me = true, .Chooses = true, .HeardFrom = AnnId}});
+    bob->SeatsInPlace = true;
+    game.InMission = false;
+    HandleAppStartScenario(BobId, LinkupBytes(start));
+    CHECK(bob->RoomClosed);
+    CHECK(!bob->SeatsInPlace);
+
+    MCRematch::Heard(BobId, std::to_underlying(MCRematch::MCChoice::Rematch));
+    bob->SeatsInPlace = true;
+    bob->RoomClosed = false;
+    HandleAppStartScenario(AnnId, LinkupBytes(start));
+    CHECK(!bob->RoomClosed);
+    CHECK(bob->SeatsInPlace);
+    CHECK(MCRematch::Players()[0].Choice == MCRematch::MCChoice::Rematch);
+
+    game.InMission = false;
+    HandleAppStartScenario(BobId, LinkupBytes(start));
+    CHECK(bob->RoomClosed);
+    CHECK(!bob->SeatsInPlace);
+    CHECK(MCRematch::Players()[0].Choice == MCRematch::MCChoice::None);
+    MCRematch::Forget();
+}
+
+/// <summary>
 /// A guest's order to no point says zeros for its way point, not the last message's bytes (a chat's letters): the hosts
 /// of earlier releases check it for every order.
 /// </summary>
