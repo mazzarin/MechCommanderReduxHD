@@ -25,11 +25,12 @@
                     <div class="button small" id="style-button" data-hint="Classic look">Classic</div>
                     <div class="status"><div class="eyebrow" data-if="rp != ''">RP</div><div class="money points figures" data-if="rp != ''"><span data-for="g : rpFigures" data-class-digit="g.digit">{{g.text}}</span></div><div class="vrule" data-if="rp != ''"></div><div class="money figures"><span data-for="g : clockFigures" data-class-digit="g.digit">{{g.text}}</span></div></div>
                 </div>
-                <div class="players" data-if="mp">
+                <div class="players" data-if="mp" data-class-cut="reconnecting != ''">
                     <div class="team" data-if="ours.size > 0"><div class="team-name">Your team</div><div class="player" data-for="p : ours"><div class="light" data-class-ready="p.ready"></div><span data-attr-class="p.colour">{{p.name}}</span></div></div>
                     <div class="team" data-if="theirs.size > 0"><div class="team-name">Enemy</div><div class="player" data-for="p : theirs"><div class="light" data-class-ready="p.ready"></div><span data-attr-class="p.colour">{{p.name}}</span></div></div>
                     <div class="grow"></div>
-                    <div class="count"><span class="cream">{{readyCount}}</span> of {{playerCount}} ready</div>
+                    <div class="count" data-if="reconnecting == ''"><span class="cream">{{readyCount}}</span> of {{playerCount}} ready</div>
+                    <div class="lost-link" data-if="reconnecting != ''">{{reconnecting}}</div>
                 </div>
             </div>
         </div>

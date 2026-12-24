@@ -52,6 +52,8 @@ namespace
     constexpr std::string_view ClosedSentence = "{} closed the game.";
     constexpr std::string_view LostSentence = "Lost the connection to {}'s game.";
     constexpr std::string_view SomeHostSentence = "the host";
+    /// <summary>Port-only (Redux HD): what a guest reads while its link to its host is gone and its game still tries.</summary>
+    constexpr std::string_view ReconnectingFormat = "Reconnecting to {}'s game...";
     /// <summary>Port-only (Redux HD; SPEC-mco-hosting.md): the room handed to an MCO player, as its host and guests say it.</summary>
     constexpr std::string_view NowHostSentence = "{} is now the host.";
     constexpr std::string_view HandedOnSentence = "{} handed the room to {}.";
@@ -1756,6 +1758,25 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
     return true;
 }
 
+auto MCRoomEnd::ReconnectingLine(bool named) -> std::string
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr || game->SessionManager == nullptr ||
+        game->SessionManager->HostLink() != MCHostLink::Reconnecting)
+    {
+        return {};
+    }
+
+    // A co-op mission ends with its host's game, and its results have DONE alone: nothing to come back to.
+    if (game->CoopHostGone && AtResults())
+    {
+        return {};
+    }
+
+    return std::format(ReconnectingFormat, named ? HostName(*game, false) : std::string(SomeHostSentence));
+}
+
 auto MCRoomEnd::SessionLost() -> bool
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
@@ -1796,7 +1817,8 @@ auto MCRoomEnd::SessionLost() -> bool
         // Port-only (SPEC-rematch.md): the room's next session gone under the results (nobody took it on): no REMATCH.
         if (Next.has_value() && Next->In)
         {
-            NextLine = SentenceOf(closedBy, Next->HostName.empty() ? HostName(*game, false) : Next->HostName);
+            // (The host it has now, as ReconnectingLine names it: another player's game may have had it from the one followed.)
+            NextLine = SentenceOf(closedBy, HostName(*game, false));
             Next.reset();
         }
 

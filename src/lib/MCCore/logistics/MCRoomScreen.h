@@ -336,6 +336,8 @@ private:
     bool _CanTeamChat = false;
     std::string _UpdateLine;
     std::string _Waits;
+    /// <summary>Port-only (Redux HD): the foot's line first of all while this game's link to the room is gone.</summary>
+    std::string _Reconnecting;
     std::string _WaitName;
     std::string _WaitColour;
     std::string _WaitWhat;

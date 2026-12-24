@@ -18,6 +18,7 @@
 #include <functional>
 
 enum class MCServiceRefusal;
+enum class MCHostLink : uint8_t;
 class MCDirectPlay;
 class MCInternetGame;
 
@@ -175,8 +176,9 @@ class MCSessionManager
 {
 public:
     /// <summary>
-    /// Port-only (Redux HD): how long an internet game's rollover waits (MCDirectPlay::SetRolloverReach): the new host
-    /// taking the game over on the service, then each guest's link to it through the relays.
+    /// Port-only (Redux HD): how long, out of a battle, the next in line asks the games service for the game of a host its
+    /// link to has ended; and how long a guest has, once the service has named the game's new host, for its link to that one
+    /// through the relays (MCDirectPlay::SetRolloverReach).
     /// </summary>
     static constexpr std::chrono::milliseconds InternetRolloverWait{30000};
     /// <summary>
@@ -290,6 +292,11 @@ public:
     /// </summary>
     /// <returns>Whether a session was left.</returns>
     bool LeaveSession();
+    /// <summary>
+    /// Port-only (Redux HD), a guest: how its link to its internet game's host stands (MCDirectPlay::HostLink); Up with no
+    /// session.
+    /// </summary>
+    MCHostLink HostLink() const;
     /// <summary>
     /// Port-only (Redux HD), a host in its room: whether another player's game has the room by now, as the games service
     /// says (this game's place there is gone): it took it over while this one's line and its socket there were both down.

@@ -2,6 +2,7 @@
 #include "MCTest.h"
 #include "MCFakeUpdaterBackend.h"
 #include "MCInternetSpots.h"
+#include "MCMenusPictures.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
@@ -12,17 +13,23 @@
 #include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
+#include "iface/MCTacticalInterface.h"
 #include "lib/MCFile.h"
 #include "lib/MCRandomId.h"
 #include "linkup/MCFidpGroup.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCampaignClassic.h"
+#include "logistics/MCCampaignMenu.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCGamesScreen.h"
+#include "logistics/MCLoadingMenu.h"
+#include "logistics/MCLogChat.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuDialog.h"
 #include "logistics/MCMenuScreens.h"
+#include "logistics/MCRoomClassic.h"
 #include "logistics/MCRoomScreen.h"
 #include "MCPort.h"
 #include "main/MCGameContext.h"
@@ -39,9 +46,12 @@
 #include "network/MCRematch.h"
 #include "network/MCRemove.h"
 #include "network/MCRoomEnd.h"
+#include "platform/MCDirectPlay.h"
 #include "sprite/MCWeather.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlDialog.h"
 
+#include <RmlUi/Core/ElementUtilities.h>
 #include <thread>
 
 // Port-only (Redux HD): where a game the menus took to its room goes when the room ends (network/MCRoomEnd.h): back to
@@ -1713,6 +1723,728 @@ TEST_CASE_ISOLATED("game: an internet host's computer gone without a word, the n
     }
 }
 
+namespace
+{
+    /// <summary>Where this game's player is as its link to its host's game breaks (<see cref="CheckReconnecting"/>).</summary>
+    enum class MCPlayerAt
+    {
+        Room,
+        Planning,
+        /// <summary>The loading screen, this game's load done, waiting for the others' games.</summary>
+        Loading,
+        Battle,
+        Results,
+    };
+
+    /// <summary>How the wait after that ends.</summary>
+    enum class MCLinkWait
+    {
+        /// <summary>BOB's game goes, and the service gives it to this one.</summary>
+        NewHost,
+        /// <summary>BOB plays on: the service never gives his game to this one.</summary>
+        GivenUp,
+    };
+
+    constexpr std::string_view ReconnectingToBob = "Reconnecting to BOB's game...";
+    /// <summary>The same in CLASSIC's room, whose foot is in capitals.</summary>
+    constexpr std::string_view ReconnectingToBobCapitals = "RECONNECTING TO BOB'S GAME...";
+
+    /// <summary>
+    /// Port-only (Redux HD): this game in BOB's game on <paramref name="port"/> as ANN, the next in line, its player
+    /// <paramref name="at"/> (a battle's and its results' the campaign mission standing in for the match), after whoever
+    /// <paramref name="othersJoin"/> brings into it.
+    /// </summary>
+    MCSessionManager& IntoBobsGame(
+        Host& bob, std::string_view port, MCPlayerAt at, const std::function<void()>& othersJoin = [] {})
+    {
+        static constexpr std::string_view Map = "ARENA";
+        const bool fought = at == MCPlayerAt::Battle || at == MCPlayerAt::Results;
+        REQUIRE(MCTestGame::StartLogistics());
+
+        if (fought)
+        {
+            REQUIRE(MCTestGame::StartCampaignMission());
+        }
+        else
+        {
+            MCTestGuest::OpenLan();
+        }
+
+        REQUIRE(bob.Open(port, "BOB", "BOB'S GAME", DPSESSION_KEEPALIVE | DPSESSION_MIGRATEHOST));
+        othersJoin();
+
+        if (fought)
+        {
+            JoinBobsMatch(bob, port);
+        }
+        else
+        {
+            JoinFromLan(port, "ANN");
+        }
+
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        MCSessionManager& manager = *game->SessionManager;
+        const uint32_t me = manager.MyPlayerID;
+        bob.SendNumbers(me, {bob.Id(), me});
+        REQUIRE(SettleUntil([&] { return manager.ServerID == bob.Id() && manager.HasPlayerNumber; }));
+        game->HostID = game->ServerID = bob.Id();
+
+        if (at == MCPlayerAt::Results)
+        {
+            REQUIRE(PlayToResults() != nullptr);
+        }
+
+        if (at == MCPlayerAt::Battle)
+        {
+            // (A match of three, as the battle counts them: one of two ends as BOB's game leaves it.)
+            NumLanPlayers = 3;
+            // The battle's controls made again in the match, which has CHAT for SALVAGE, and its page up.
+            const MCInterfaceStyle style = MCTestGame::BootOptions.BattleStyle;
+            TacticalInterface()->SetStyle(style == MCInterfaceStyle::Classic ? MCInterfaceStyle::Modern
+                                                                             : MCInterfaceStyle::Classic);
+            TacticalInterface()->SetStyle(style);
+            Settle();
+            RealKey(SDL_SCANCODE_RETURN);
+        }
+
+        if (!fought)
+        {
+            bob.SendLoadMission(me, GamePath(SavePath, Map, ".mpk"));
+            bob.SendJoinTeam(me, bob.Id(), MCRoomModel::Team1, 0);
+            bob.SendJoinTeam(me, me, MCRoomModel::Team2, 0);
+            REQUIRE(SettleUntil(
+                [me] { return GlobalLog()->Room.LoadedMission == Map && GlobalLog()->Room.Team2Players[0] == me; }));
+        }
+
+        game->Chat.ProcessChatString(bob.Id(), "Everyone ready?", MCLogChat::ToAllColour);
+
+        if (at == MCPlayerAt::Planning || at == MCPlayerAt::Loading)
+        {
+            bob.SendStart(me, Map);
+            REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
+            game->InLogistics = true;
+        }
+
+        // (BOB's game has no groups of its teams for this one to start on: its loading screen is put up as its start does.)
+        if (at == MCPlayerAt::Loading)
+        {
+            game->PrepareScenarioReceived = true;
+            MCLoadingMenu::Show();
+            MCLoadingMenu::Loaded();
+            Settle();
+            REQUIRE(MCLoadingMenu::Shown());
+            CHECK_EQ(MCLoadingMenu::Screen()->get().What(), std::string(MCLoadingMenu::WaitingForOthersText));
+        }
+
+        Settle();
+        return manager;
+    }
+
+    /// <summary>What the player reads where it would say that the game is reconnecting: the screen's line, or the last of
+    /// the battle's chat.</summary>
+    std::string ReadWhere(MCPlayerAt at)
+    {
+        switch (at)
+        {
+            case MCPlayerAt::Room:
+            {
+                const MCGuiHandle<MCRoomScreen> room = RoomScreen();
+                REQUIRE(room);
+                const MCOptionalRef<MCRoomClassic> classic = room->Classic();
+                std::string foot;
+
+                for (const std::string& line :
+                     classic.has_value() ? classic->get().Seen().Waits : std::vector{room->Seen().Status})
+                {
+                    foot += (foot.empty() ? "" : " ") + line;
+                }
+
+                return foot;
+            }
+
+            case MCPlayerAt::Planning:
+            {
+                const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+                REQUIRE(screen.has_value());
+                const MCOptionalRef<MCCampaignClassic> classic = screen->get().Classic();
+                return classic.has_value() ? classic->get().TickerLine() : screen->get().Reconnecting();
+            }
+
+            case MCPlayerAt::Loading:
+            {
+                REQUIRE(MCLoadingMenu::Screen().has_value());
+                return MCLoadingMenu::Screen()->get().What();
+            }
+
+            case MCPlayerAt::Battle:
+            {
+                const auto& lines = MultiPlayer()->Chat.Lines;
+                return lines.empty() ? std::string() : MCChatView::ReadLine(lines.back()).Text;
+            }
+
+            case MCPlayerAt::Results:
+            {
+                const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+                REQUIRE(results.has_value());
+                return results->get().ChoicesText();
+            }
+        }
+
+        return {};
+    }
+
+    /// <summary>
+    /// Whether <paramref name="read"/> has it that the game is reconnecting, to whomever's game, in either look's letters.
+    /// </summary>
+    bool SaysReconnecting(std::string_view read)
+    {
+        return read.contains("Reconnecting") || read.contains("RECONNECTING");
+    }
+
+    /// <summary>How many of the chat's lines are <paramref name="text"/>.</summary>
+    ptrdiff_t TimesInChat(std::string_view text)
+    {
+        return std::ranges::count_if(MultiPlayer()->Chat.Lines,
+                                     [text](const auto& line) { return MCChatView::ReadLine(line).Text == text; });
+    }
+
+    /// <summary>A look's name in its pictures' names.</summary>
+    std::string_view LookOf(bool classic)
+    {
+        return classic ? "classic" : "modern";
+    }
+
+    /// <summary>
+    /// Checks that <paramref name="line"/> shows whole inside the row it's in, right of <paramref name="beside"/>.
+    /// </summary>
+    void CheckWholeBeside(Rml::Element& line, Rml::Element& beside)
+    {
+        // RmlUi's layout is floats.
+        constexpr float Slack = 0.5f;
+        const auto left = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).x; };
+        const auto right = [&left](Rml::Element& element)
+        { return left(element) + element.GetBox().GetSize(Rml::BoxArea::Border).x; };
+        CHECK(line.IsVisible(true));
+        CHECK(line.GetScrollWidth() <= line.GetClientWidth() + Slack);
+        CHECK(right(line) <= right(*line.GetParentNode()) + Slack);
+        CHECK(right(beside) <= left(line) + Slack);
+    }
+
+    /// <summary>
+    /// Whether RmlUi draws <paramref name="text"/> cut in <paramref name="element"/>, which cuts what it has no room for: by
+    /// its own measure (ElementText's), the least part of a pixel short.
+    /// </summary>
+    bool IsCut(Rml::Element& element, std::string_view text)
+    {
+        return static_cast<float>(Rml::ElementUtilities::GetStringWidth(&element, std::string(text))) >
+               element.GetBox().GetSize(Rml::BoxArea::Padding).x;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the results of a match of six, the five other players' names in the match's own list all
+    /// <paramref name="name"/>, before any has chosen and with REMATCH beside each: the line stands whole at its row's end,
+    /// each name still there and giving way to it (whole itself if the row has room for all: <paramref name="fits"/>), and
+    /// the results' own screen (the mission's) has nothing spilling, at 4:3, 16:9 and 21:9, and at an interface size of
+    /// 1.25. A picture of each in <paramref name="look"/>'s name, asked for.
+    /// </summary>
+    void CheckLineWholeOnResultsOfSix(std::string_view name, bool fits, std::string_view look)
+    {
+        constexpr size_t PlayersMost = 6;
+        // The match's players' ids, none of the session's own.
+        constexpr uint32_t FirstOfSix = 9000;
+        constexpr std::array<MCMenusPictures::MCWindowSize, 4> Windows{
+            {{640, 480}, {1280, 720}, {1680, 720}, {2560, 1440}}};
+        const std::span<const MCRematch::MCPlayer> now = MCRematch::Players();
+        const std::vector<MCRematch::MCPlayer> match(now.begin(), now.end());
+        std::vector<MCRematch::MCPlayer> six(PlayersMost, MCRematch::MCPlayer{.Name = std::string(name)});
+        six.front().Me = true;
+
+        for (size_t player = 0; player < six.size(); player++)
+        {
+            six[player].HeardFrom = FirstOfSix + static_cast<uint32_t>(player);
+        }
+
+        MCDisplay& display = *MCInput::Display();
+        int width = 0;
+        int height = 0;
+        REQUIRE(SDL_GetWindowSizeInPixels(&display.Window(), &width, &height));
+        const MCRmlLayer& mission = MCMenusPictures::GameMenus().Mission();
+
+        for (const bool chosen : {false, true})
+        {
+            MCRematch::MatchStarts(six);
+
+            for (const MCRematch::MCPlayer& player : six)
+            {
+                if (chosen && !player.Me)
+                {
+                    MCRematch::Heard(player.HeardFrom, std::to_underlying(MCRematch::MCChoice::Rematch));
+                }
+            }
+
+            for (const auto& [windowWidth, windowHeight] : Windows)
+            {
+                const MCTest::Scope scope(
+                    std::format("{}x{}, {}", windowWidth, windowHeight, chosen ? "chosen" : "none chosen"));
+                REQUIRE(MCMenusPictures::SetWindowPixels(display, windowWidth, windowHeight));
+                Settle();
+                Rml::Element* row = MCRemadeTest::Find(MCResultsMenu::Screen()->get(), "choices");
+                REQUIRE(row != nullptr);
+                Rml::Element* line = row->QuerySelector(".said");
+                REQUIRE(line != nullptr);
+                Rml::ElementList others;
+                row->QuerySelectorAll(others, ".who");
+                // (The hidden element that the list's rows are made from is among them.)
+                std::erase_if(others, [](Rml::Element* other) { return !other->IsVisible(); });
+                REQUIRE_EQ(others.size(), PlayersMost - 1);
+                CheckWholeBeside(*line, *others.back());
+                CHECK(std::ranges::all_of(others, [](Rml::Element* other)
+                                          { return other->GetFirstChild()->GetBox().GetSize().x > 0.0f; }));
+                CHECK((!fits || std::ranges::none_of(others, [&name](Rml::Element* other)
+                                                     { return IsCut(*other->GetFirstChild(), name); })));
+                CHECK_EQ(MCRmlChecks::BoxProblems(mission.Context()) +
+                             MCRmlChecks::Illegible(mission.Context(), mission.Unit()),
+                         "");
+
+                if (MCTest::Option("shots").has_value())
+                {
+                    SaveWindowShot(std::format("results of six {} {} {}x{}{}", look, name, windowWidth, windowHeight,
+                                               chosen ? " chosen" : ""));
+                }
+            }
+        }
+
+        REQUIRE(MCMenusPictures::SetWindowPixels(display, width, height));
+        MCRematch::MatchStarts(match);
+        Settle();
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): MODERN's planning in a match of six, each name as long as the host's: at every window the
+    /// players' reports name, the line stands whole at the bar's right, the teams' names giving way to it.
+    /// </summary>
+    void CheckLineWholeBesideSix(MCCampaignScreen& screen)
+    {
+        constexpr int32_t PlayersATeam = 3;
+        REQUIRE(screen.Document().has_value());
+        Rml::ElementDocument& document = screen.Document()->get();
+        Rml::ElementList teams;
+        document.QuerySelectorAll(teams, ".players .team");
+        REQUIRE_EQ(teams.size(), size_t{2});
+
+        for (Rml::Element* team : teams)
+        {
+            for (int32_t player = 1; player < PlayersATeam; ++player)
+            {
+                team->AppendChild(team->QuerySelector(".player")->Clone());
+            }
+        }
+
+        Rml::Element* line = document.QuerySelector(".players .lost-link");
+        REQUIRE(line != nullptr);
+
+        for (const MCMenusPictures::MCWindowSize& window : MCMenusPictures::PlayersWindows)
+        {
+            const MCTest::Scope scope(std::format("{}x{}", window.Width, window.Height));
+            MCMenusPictures::MenusAt(window);
+            CheckWholeBeside(*line, *teams.back());
+        }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): a screen's line with its host's name the longest there is, and the widest: whole, nothing over
+    /// anything else or past its room at every window the players' reports name (the remade screens'), nor beside five other
+    /// players' as long on the results; CLASSIC's ticker, as wide as 1998's at 4:3, without the name where it has no room
+    /// for it.
+    /// </summary>
+    void CheckLongNameFits(MCPlayerAt at, MCFidpPlayer& host, bool classic)
+    {
+        const std::string name = host.Name;
+
+        for (const std::string_view longest : {"WOLFHOUND LEADER", "WWWWWWWWWWWWWWWW"})
+        {
+            host.Name = std::string(longest);
+            Settle();
+            const std::string line = ReadWhere(at);
+            const MCTest::Scope scope(line);
+            CHECK((line.contains(longest) ||
+                   (classic && at == MCPlayerAt::Planning && line == "Reconnecting to the host's game...")));
+
+            if (at == MCPlayerAt::Results)
+            {
+                CheckLineWholeOnResultsOfSix(longest, false, LookOf(classic));
+            }
+            else if (!classic)
+            {
+                CHECK_EQ(MCMenusPictures::MenusProblems(), "");
+            }
+        }
+
+        if (!classic && at == MCPlayerAt::Planning)
+        {
+            CheckLineWholeBesideSix(MCCampaignMenu::Screen()->get());
+        }
+
+        host.Name = name;
+        Settle();
+
+        if (at == MCPlayerAt::Results)
+        {
+            CheckLineWholeOnResultsOfSix("DAN", true, LookOf(classic));
+        }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the user's, 23 Dec: "Show it"): this game's own link to BOB's breaks, its player
+    /// <paramref name="at"/>, the menus and the battle in <paramref name="style"/>: nothing at first, then "Reconnecting to
+    /// BOB's game..." where the screen says what it waits for (the battle's chat: once), until this game hosts his or gives
+    /// it up (<paramref name="ends"/>), which reads as it always has.
+    /// </summary>
+    void CheckReconnecting(std::string_view port, MCPlayerAt at, MCInterfaceStyle style, MCLinkWait ends)
+    {
+        // Longer than the silence that has the battle's chat say that it waits for the host.
+        constexpr auto SilentHost = std::chrono::milliseconds(MCMultiPlayer::HostSilentMs + 500);
+        const bool classic = style == MCInterfaceStyle::Classic;
+        const std::string shot = std::format("reconnecting {} {}", std::to_underlying(at), LookOf(classic));
+        const MCTest::Scope scope(shot);
+        MCTestGame::BootOptions.MenusStyle = style;
+        MCTestGame::BootOptions.BattleStyle = style;
+        MCServiceScript::ListScript list;
+        MCFakeGames::MCFakeGamesService service;
+        const MCInternetSpots::MCServicesScope services(list, service);
+        MCInternetSpots::LinksOnLoopback();
+        const MCTestGame::SaveGameCleanup saves;
+        std::optional<MCTest::ExpectAssert> campaign;
+
+        if (at == MCPlayerAt::Battle)
+        {
+            // The campaign mission's pilots follow the orders it gave them, which a match's guest leaves to the server.
+            campaign.emplace("mainDecisionTree: client", MCTest::ExpectAssert::AnyCount);
+        }
+
+        Host bob;
+        MCSessionManager& manager = IntoBobsGame(bob, port, at);
+        // (Kept past the session's end, which lets go of it.)
+        const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
+        MCInternetSpots::MCBobsGame bobsGame;
+        JoinBobsInternetGame(manager, bobsGame);
+        // The computer's clock, which a wait can be skipped on, and which can be held.
+        const auto skipped = std::make_shared<uint64_t>(0);
+        const auto held = std::make_shared<std::optional<uint64_t>>();
+        manager.DirectPlay->SetClockForTests([skipped, held] { return held->value_or(SDL_GetTicks()) + *skipped; });
+        // (F7 changes the look, and the room's letters with it.)
+        const auto reads = [&]
+        {
+            return ReadWhere(at).contains(MCMenusStyle::Classic() && at == MCPlayerAt::Room ? ReconnectingToBobCapitals
+                                                                                            : ReconnectingToBob);
+        };
+
+        const auto says = [at] { return SaysReconnecting(ReadWhere(at)); };
+        const auto waits = [] { return TimesInChat("Waiting for BOB's game."); };
+
+        if (at == MCPlayerAt::Room || at == MCPlayerAt::Planning)
+        {
+            CHECK_EQ(MCMenusStyle::Classic(), classic);
+        }
+
+        // His game speaks up to its end, as one does with its pings.
+        BobSaysWhatItHas(bob, manager);
+        Settle();
+        CHECK(!says());
+        const ptrdiff_t waited = waits();
+
+        bob.HandOn();
+        REQUIRE(SettleUntil([&] { return manager.DirectPlay->RollingOver(); }));
+        CHECK(!says());
+        REQUIRE(SettleUntil(reads));
+        CHECK(!manager.Internet->Hosting());
+
+        if (MCTest::Option("shots").has_value())
+        {
+            MCTestGuest::CoopFramesShot(shot);
+        }
+
+        if (at != MCPlayerAt::Battle)
+        {
+            const std::shared_ptr<MCFidpPlayer> host = manager.GetPlayer(bob.Id());
+            REQUIRE(host != nullptr);
+            // The wait stands still meanwhile: on a busy computer all those windows take longer than it.
+            *held = SDL_GetTicks();
+            CheckLongNameFits(at, *host, classic);
+            *skipped -= SDL_GetTicks() - **held;
+            held->reset();
+        }
+
+        // F7 in the middle of it: the other look says it too, and this one again.
+        if (at == MCPlayerAt::Room || at == MCPlayerAt::Planning)
+        {
+            for (const bool other : {true, false})
+            {
+                RealKey(SDL_SCANCODE_F7);
+                Settle();
+                CHECK_EQ(MCMenusStyle::Classic(), classic != other);
+                CHECK(reads());
+            }
+        }
+
+        // The results of a co-op mission that ended with its host's game have nothing to come back to: DONE alone.
+        if (at == MCPlayerAt::Results)
+        {
+            match->CoopHostGone = true;
+            Settle();
+            CHECK(!says());
+            match->CoopHostGone = false;
+            Settle();
+            CHECK(reads());
+        }
+
+        // The battle's chat says it once, and not that it waits for a silent host too, his link known to be gone.
+        if (at == MCPlayerAt::Battle)
+        {
+            const auto said = std::chrono::steady_clock::now();
+            REQUIRE(SettleUntil([&] { return std::chrono::steady_clock::now() - said > SilentHost; }));
+            CHECK_EQ(TimesInChat(ReconnectingToBob), ptrdiff_t{1});
+            CHECK_EQ(waits(), waited);
+        }
+
+        if (ends == MCLinkWait::NewHost)
+        {
+            service.HostSilent = true;
+            REQUIRE(SettleUntil([&] { return manager.Internet->Place().has_value(); }));
+            Settle();
+            CHECK(InSession());
+            CHECK((at == MCPlayerAt::Battle || !says()));
+        }
+        else
+        {
+            *skipped = static_cast<uint64_t>(MCSessionManager::InternetRolloverWait.count());
+            REQUIRE(SettleUntil([] { return !InSession(); }));
+            Settle();
+
+            if (at == MCPlayerAt::Results)
+            {
+                CHECK(Mission()->State == MCMissionState::Results);
+                CHECK(!says());
+            }
+            else
+            {
+                CHECK_EQ(DialogText(), std::string("Lost the connection to BOB's game."));
+            }
+        }
+
+        // (Before the stand-in service goes: its game's sockets are to it.)
+        manager.LeaveSession();
+        IsMPlayerGame = false;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): this game's player in the room, BOB's game gone from it: whether the room says that it's
+    /// reconnecting, in any frame until <paramref name="done"/> and for longer than it waits before saying so after.
+    /// </summary>
+    bool RoomSaysReconnecting(const std::function<bool()>& done)
+    {
+        bool read = false;
+        const auto looked = [&read](const std::function<bool()>& until)
+        {
+            return SettleUntil(
+                [&]
+                {
+                    read = read || SaysReconnecting(ReadWhere(MCPlayerAt::Room));
+                    return until();
+                });
+        };
+
+        REQUIRE(looked(done));
+        const auto since = std::chrono::steady_clock::now();
+        REQUIRE(looked([&] { return std::chrono::steady_clock::now() - since > 2 * MCDirectPlay::ReconnectingAfter; }));
+        return read;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; <see cref="CheckReconnecting"/>): in the room, at its foot. Red before: the room
+/// stood as it was for the half minute, and then was gone.
+/// </summary>
+TEST_CASE_ISOLATED("game: a guest whose link to its internet host is gone reads that it's reconnecting, in the room")
+{
+    if (MCTestGame::Available())
+    {
+        CheckReconnecting("28508", MCPlayerAt::Room, MCInterfaceStyle::Modern, MCLinkWait::NewHost);
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same in CLASSIC, whose foot has 1998's capitals.</summary>
+TEST_CASE_ISOLATED(
+    "game: a guest whose link to its internet host is gone reads that it's reconnecting, in the room in CLASSIC")
+{
+    if (MCTestGame::Available())
+    {
+        CheckReconnecting("28510", MCPlayerAt::Room, MCInterfaceStyle::Classic, MCLinkWait::GivenUp);
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same in the planning, on MODERN's bar.</summary>
+TEST_CASE_ISOLATED("game: a guest whose link to its internet host is gone reads that it's reconnecting, as it plans")
+{
+    if (MCTestGame::Available())
+    {
+        CheckReconnecting("28512", MCPlayerAt::Planning, MCInterfaceStyle::Modern, MCLinkWait::GivenUp);
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same in CLASSIC, on its ticker.</summary>
+TEST_CASE_ISOLATED(
+    "game: a guest whose link to its internet host is gone reads that it's reconnecting, as it plans in CLASSIC")
+{
+    if (MCTestGame::Available())
+    {
+        CheckReconnecting("28514", MCPlayerAt::Planning, MCInterfaceStyle::Classic, MCLinkWait::NewHost);
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same as the battle loads, on the loading screen's foot (one look for both).</summary>
+TEST_CASE_ISOLATED("game: a guest whose link to its internet host is gone reads that it's reconnecting, as it loads")
+{
+    if (MCTestGame::Available())
+    {
+        CheckReconnecting("28516", MCPlayerAt::Loading, MCInterfaceStyle::Modern, MCLinkWait::NewHost);
+        MCLoadingMenu::Hide();
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same in the battle, once in its chat.</summary>
+TEST_CASE_ISOLATED("game: a guest whose link to its internet host is gone reads that it's reconnecting, in the battle")
+{
+    if (MCTestGame::Available())
+    {
+        CheckReconnecting("28518", MCPlayerAt::Battle, MCInterfaceStyle::Modern, MCLinkWait::NewHost);
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same in CLASSIC.</summary>
+TEST_CASE_ISOLATED(
+    "game: a guest whose link to its internet host is gone reads that it's reconnecting, in the battle in CLASSIC")
+{
+    if (MCTestGame::Available())
+    {
+        CheckReconnecting("28520", MCPlayerAt::Battle, MCInterfaceStyle::Classic, MCLinkWait::GivenUp);
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same on the match's results, which stay up once it's given up.</summary>
+TEST_CASE_ISOLATED("game: a guest whose link to its internet host is gone reads that it's reconnecting, on its results")
+{
+    if (MCTestGame::Available())
+    {
+        CheckReconnecting("28522", MCPlayerAt::Results, MCInterfaceStyle::Modern, MCLinkWait::NewHost);
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same in CLASSIC.</summary>
+TEST_CASE_ISOLATED(
+    "game: a guest whose link to its internet host is gone reads that it's reconnecting, on its results in CLASSIC")
+{
+    if (MCTestGame::Available())
+    {
+        CheckReconnecting("28524", MCPlayerAt::Results, MCInterfaceStyle::Classic, MCLinkWait::GivenUp);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): an internet game's host who leaves is replaced before the guest reads anything of it: the service
+/// gives this game his at once.
+/// </summary>
+TEST_CASE_ISOLATED("game: a guest whose internet host leaves never reads that it's reconnecting")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope services(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    Host bob;
+    MCSessionManager& manager = IntoBobsGame(bob, "28526", MCPlayerAt::Room);
+    MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(manager, bobsGame);
+    service.HostSilent = true;
+    bob.HandOn();
+    CHECK(!RoomSaysReconnecting([&] { return manager.IsHost; }));
+    CHECK(InSession());
+    manager.LeaveSession();
+}
+
+/// <summary>
+/// Port-only (Redux HD): this game was away from the games service for longer than its place there is kept, its link to BOB's
+/// game up. That one goes too, CAT the next in line: this game could never hear who has his game, so its session is lost at
+/// once, in the same words, and nobody reads that it's reconnecting. Red before: it said so for half a minute first.
+/// </summary>
+TEST_CASE_ISOLATED("game: a guest whose place on the games service is gone for good never reads that it's reconnecting")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28536";
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope services(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    Host bob;
+    Guest cat("CAT");
+    MCDirectPlay noHostHere;
+    MCSessionManager& manager = IntoBobsGame(bob, Port, MCPlayerAt::Room,
+                                             [&] { REQUIRE(cat.Join(noHostHere, std::format("127.0.0.1:{}", Port))); });
+    MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(manager, bobsGame);
+    // (What a player back in touch too late is told: until then it tries on.)
+    service.TellGuests(R"({"t":"expired"})");
+    REQUIRE(SettleUntil([&] { return manager.Internet->Refusal() == MCServiceRefusal::PlaceGone; }));
+    CHECK(InSession());
+
+    cat.Hold(true);
+    bob.HandOn();
+    bool read = false;
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            read = read || (RoomScreen() && SaysReconnecting(ReadWhere(MCPlayerAt::Room)));
+            return !InSession();
+        }));
+    CHECK(!read);
+    REQUIRE(SettleUntil([] { return MCTestGuest::OnInternet() || OnLan(); }));
+    Settle();
+    CHECK_EQ(DialogText(), std::string("Lost the connection to BOB's game."));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a LAN game's guest reads nothing of it, however long it waits: BOB leaves, and CAT, whose game is
+/// to have his, is slow to take it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a LAN guest who waits for the game's next host never reads that it's reconnecting")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28528";
+    Host bob;
+    Guest cat("CAT");
+    MCDirectPlay noHostHere;
+    MCSessionManager& manager = IntoBobsGame(bob, Port, MCPlayerAt::Room,
+                                             [&] { REQUIRE(cat.Join(noHostHere, std::format("127.0.0.1:{}", Port))); });
+    cat.Hold(true);
+    bob.HandOn();
+    CHECK(!RoomSaysReconnecting([&] { return manager.DirectPlay->RollingOver(); }));
+    CHECK(manager.DirectPlay->RollingOver());
+    CHECK(InSession());
+    manager.LeaveSession();
+}
+
 /// <summary>
 /// Port-only (SPEC-rematch.md): a guest still in battle as its host moves the room: BOB's word, then his leave, come
 /// before this game's results; its battle plays on to them, and it follows his room's next session once they show.
@@ -2022,6 +2754,19 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a rematch's room left by its
 namespace
 {
     /// <summary>
+    /// Port-only (SPEC-rematch.md): <paramref name="bob"/>'s word at the results that his room goes on to its next session,
+    /// which this game leaves the battle's on (<paramref name="manager"/>); his game's gone from it then.
+    /// </summary>
+    void BobMovesHisRoom(std::unique_ptr<Host>& bob, const MCSessionManager& manager)
+    {
+        bob->Lock();
+        bob->SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+        REQUIRE(SettleUntil([] { return !InSession(); }));
+        bob->Close();
+        bob.reset();
+    }
+
+    /// <summary>
     /// Port-only (SPEC-rematch.md): BOB's match on <paramref name="port"/> with this game in it as ANN (the campaign mission
     /// standing in for it), <paramref name="played"/> done as it starts, played to its results; then his room's next
     /// session, this game in it on its results, which BOB leaves to it at once (his DONE), what he sent it as it joined
@@ -2034,11 +2779,7 @@ namespace
         MCSessionManager& manager = JoinBobsMatch(*bob, port);
         played(*bob);
         REQUIRE(PlayToResults() != nullptr);
-        bob->Lock();
-        bob->SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
-        REQUIRE(SettleUntil([] { return !InSession(); }));
-        bob->Close();
-        bob.reset();
+        BobMovesHisRoom(bob, manager);
         auto bobNext = std::make_unique<Host>();
         bobNext->MakesGroups();
         REQUIRE(bobNext->Open(port, "BOB", "BOB'S GAME", GameSessionFlags));
@@ -2052,6 +2793,62 @@ namespace
         CHECK(Mission()->State == MCMissionState::Results);
         return manager;
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD): the room's next session, this game in it on its results, passes from BOB's game to CAT's, and then
+/// CAT's goes too, nobody given its game: the results say "Reconnecting to CAT's game..." and then that the connection to
+/// CAT's game is lost. Red before: to BOB's, whom it had followed.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: the results name one host as the link to the next session's goes and "
+    "as it's given up")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28534";
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope services(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME"));
+    MCSessionManager& manager = JoinBobsMatch(*bob, Port);
+    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+    REQUIRE(results != nullptr);
+    BobMovesHisRoom(bob, manager);
+
+    // CAT is in his next session before this game, so it's hers as he leaves it.
+    Host bobNext;
+    REQUIRE(bobNext.Open(Port, "BOB", "BOB'S GAME", GameSessionFlags));
+    auto cat = std::make_unique<Guest>("CAT");
+    MCDirectPlay noHostHere;
+    REQUIRE(cat->Join(noHostHere, std::format("127.0.0.1:{}", Port)));
+    REQUIRE(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
+    const uint32_t cats = cat->Id();
+    bobNext.HandOn();
+    REQUIRE(SettleUntil([&] { return manager.DirectPlay->IsSessionHostPlayer(cats); }));
+
+    // On the internet from here, where this game asks the service for her game as it goes, and isn't given it.
+    MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(manager, bobsGame);
+    const auto skipped = std::make_shared<uint64_t>(0);
+    manager.DirectPlay->SetClockForTests([skipped] { return SDL_GetTicks() + *skipped; });
+    cat.reset();
+    REQUIRE(SettleUntil([&] { return SaysReconnecting(results->ChoicesText()); }));
+    CHECK(results->ChoicesText().contains("Reconnecting to CAT's game..."));
+    *skipped = static_cast<uint64_t>(MCSessionManager::InternetRolloverWait.count());
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    Settle();
+    CHECK(Mission()->State == MCMissionState::Results);
+    CHECK(results->ChoicesText().contains("Lost the connection to CAT's game."));
+    IsMPlayerGame = false;
 }
 
 /// <summary>

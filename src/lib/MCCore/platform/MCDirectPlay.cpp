@@ -147,6 +147,8 @@ namespace
     /// past them isn't an answer.
     /// </summary>
     constexpr uint64_t HostAskEveryMs = 2000;
+    /// <summary>Port-only (Redux HD): MCDirectPlay::ReconnectingAfter, in the waits' unit.</summary>
+    constexpr uint64_t ReconnectingAfterMs = uint64_t{MCDirectPlay::ReconnectingAfter.count()};
     /// <summary>
     /// Port-only (Redux HD): how long it asks as often with its link to the host up, silent, and none of its questions
     /// answered, and how often it asks after that: the service's tries a minute are its whole network's.
@@ -727,6 +729,7 @@ struct MCDirectPlay::Impl
         uint32_t Successor = 0;
         /// <summary>Where it is reached: its own listener, at its address or (an internet game) the game's.</summary>
         MCSocket::Address Address;
+        /// <summary>When it's given up (<see cref="RollWait"/>).</summary>
         uint64_t Until = 0;
         /// <summary>When it next tries to connect.</summary>
         uint64_t NextTry = 0;
@@ -774,6 +777,16 @@ struct MCDirectPlay::Impl
     };
 
     HubQuestion Question;
+
+    /// <summary>The end of a joiner's link to its hub, the games service gone by since (MCDirectPlay::HostLink).</summary>
+    struct LinkEnd
+    {
+        uint64_t At = 0;
+        /// <summary>It has been gone for long enough for its player to read that the game is reconnecting.</summary>
+        bool Told = false;
+    };
+
+    std::optional<LinkEnd> HubLinkEnd;
     /// <summary>The tests' clock (MCDirectPlay::SetClockForTests), else none.</summary>
     std::function<uint64_t()> TestClock;
 
@@ -2114,10 +2127,14 @@ struct MCDirectPlay::Impl
         Flush(Server);
 
         // (Once what had come is read: a hub is silent only if nothing was waiting.)
-        if (const std::optional<MCHostWords> words =
-                HostService.has_value() && RollsOn() ? HostService->Words() : std::nullopt)
+        if (const std::optional<MCHostWords> words = RollsOn() ? SaidByService() : std::nullopt)
         {
             GoByService(*words);
+
+            if (IsRollingOver() && !HubLinkEnd.has_value())
+            {
+                HubLinkEnd = LinkEnd{.At = NowMs()};
+            }
         }
         else if (Server.Dead)
         {
@@ -2131,6 +2148,51 @@ struct MCDirectPlay::Impl
                 LoseSession("its host has gone");
             }
         }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD), a joiner: whether its link to the hub has ended with the session going on
+    /// (MCDirectPlay::RollingOver).
+    /// </summary>
+    bool IsRollingOver() const { return Roll.has_value() || Question.Until.has_value(); }
+
+    /// <summary>
+    /// Port-only (Redux HD): looks, after each pump, at a link to the hub that has ended (<see cref="HubLinkEnd"/>): long
+    /// enough ago for its player to read that the game is reconnecting, or no longer anything to read. The log says both.
+    /// </summary>
+    void WatchLinkEnd()
+    {
+        if (!HubLinkEnd.has_value())
+        {
+            return;
+        }
+
+        if (!IsRollingOver())
+        {
+            ForgetLinkEnd(State == Mode::Host ? "this machine hosts it now" : "given up");
+        }
+        else if (!HubLinkEnd->Told && NowMs() - HubLinkEnd->At >= ReconnectingAfterMs)
+        {
+            HubLinkEnd->Told = true;
+            SDL_Log("MCDirectPlay: the link to the host of \"%s\" has been gone for %llu ms; reconnecting",
+                    Session.Name.c_str(), static_cast<unsigned long long>(NowMs() - HubLinkEnd->At));
+        }
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the link's end is nothing to read any more, for the log if its player read of it
+    /// (<paramref name="why"/>).
+    /// </summary>
+    void ForgetLinkEnd(std::string_view why)
+    {
+        if (HubLinkEnd.has_value() && HubLinkEnd->Told)
+        {
+            SDL_Log("MCDirectPlay: no longer reconnecting to \"%s\", %llu ms after its host's link ended: %.*s",
+                    Session.Name.c_str(), static_cast<unsigned long long>(NowMs() - HubLinkEnd->At),
+                    static_cast<int>(why.size()), why.data());
+        }
+
+        HubLinkEnd.reset();
     }
 
     /// <summary>Port-only (Redux HD), a joiner: whether its session goes on to another machine once its hub is gone.</summary>
@@ -2305,12 +2367,20 @@ struct MCDirectPlay::Impl
     }
 
     /// <summary>
+    /// Port-only (Redux HD), a joiner: what the games service has said of the hub so far; none with no service to go by.
+    /// </summary>
+    std::optional<MCHostWords> SaidByService() const
+    {
+        return HostService.has_value() ? HostService->Words() : std::nullopt;
+    }
+
+    /// <summary>
     /// Port-only (Redux HD), a joiner under a hub it has just reached: what the games service has said until now was of
     /// another.
     /// </summary>
     void SeeHostWords()
     {
-        WordsSeen = (HostService.has_value() ? HostService->Words() : std::nullopt).value_or(WordsSeen);
+        WordsSeen = SaidByService().value_or(WordsSeen);
         Word = HubWord::None;
         Question = {};
     }
@@ -2365,11 +2435,24 @@ struct MCDirectPlay::Impl
         roll.Successor = successor->Id;
         roll.Address = successor->Address;
         roll.Address.Ip = MCDirectPlay::RolloverIp(successor->Address.Ip, hubAddress.Ip);
-        roll.Until = NowMs() + RolloverWait;
+        roll.Until = NowMs() + RollWait();
         roll.NextKey = NewKey();
         Roll = roll;
         SDL_Log("MCDirectPlay: the host of \"%s\" has gone; machine %u takes over, at %s", Session.Name.c_str(),
                 roll.Successor, MCSocket::ToString(roll.Address).c_str());
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD), a joiner whose hub has gone: how long it waits from now for the machine taking over. In a game
+    /// on the games service, until that machine can no longer be given the game: the time the next in line asks for it
+    /// here, and that its last question's answer has. Once it has the game (and in any other game, from the start), a
+    /// rollover's whole wait, to be reached and to answer.
+    /// </summary>
+    uint64_t RollWait() const
+    {
+        return SaidByService().has_value() && Word != HubWord::Moved
+                   ? static_cast<uint64_t>(HostService->AskFor().count()) + HostAnswerMs
+                   : RolloverWait;
     }
 
     /// <summary>
@@ -2438,6 +2521,22 @@ struct MCDirectPlay::Impl
     void PumpRollover()
     {
         Rolling& roll = *Roll;
+
+        if (const std::optional<MCHostWords> words = SaidByService(); words.has_value() && Word != HubWord::Moved)
+        {
+            if (words->Moved != WordsSeen.Moved)
+            {
+                // The service has given the game to another machine: its wait from here on is that one's.
+                HearHostWords(*words);
+                roll.Until = NowMs() + RollWait();
+            }
+            else if (HostService->Answer() == MCHostAnswer::Never)
+            {
+                // It would never hear which machine that is.
+                LoseSession("its host has gone, and this machine is no longer in the game");
+                return;
+            }
+        }
 
         if (Server.Socket == MCSocket::InvalidHandle)
         {
@@ -2522,6 +2621,8 @@ struct MCDirectPlay::Impl
         }
 
         HubMachine = Roll->Successor;
+        // Here, not at the next look (WatchLinkEnd): the new hub's link may have ended by then, a moment of its own.
+        ForgetLinkEnd("it has a new host");
         SeeHostWords();
         Key = Roll->NextKey;
         EndRollover();
@@ -3088,6 +3189,8 @@ struct MCDirectPlay::Impl
 
     void Shutdown()
     {
+        ForgetLinkEnd("it was left");
+
         for (Link& link : Joiners)
         {
             MCSocket::Close(link.Socket);
@@ -3492,7 +3595,14 @@ uint32_t MCDirectPlay::Leave()
 
 bool MCDirectPlay::RollingOver() const
 {
-    return _Impl->Roll.has_value() || _Impl->Question.Until.has_value();
+    return _Impl->IsRollingOver();
+}
+
+MCHostLink MCDirectPlay::HostLink() const
+{
+    return !_Impl->HubLinkEnd.has_value() ? MCHostLink::Up
+           : _Impl->HubLinkEnd->Told      ? MCHostLink::Reconnecting
+                                          : MCHostLink::JustEnded;
 }
 
 uint32_t MCDirectPlay::RolloverIp(uint32_t sharedIp, uint32_t hubIp)
@@ -4240,6 +4350,7 @@ void MCDirectPlay::Pump()
         case Impl::Mode::Joiner:
         {
             _Impl->JoinerPump();
+            _Impl->WatchLinkEnd();
             break;
         }
 

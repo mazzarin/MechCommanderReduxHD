@@ -4,6 +4,7 @@
 #include "logistics/MCRoomScreen.h"
 #include "main/MCLogistics.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRoomEnd.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlModel.h"
@@ -97,7 +98,8 @@ void MCLoadingScreen::SetUp()
 
     _Map = mission.MapSource.empty() ? std::string(MCCampaignScreen::NoPicture)
                                      : std::format("image({} contain center top)", mission.MapSource);
-    _What = MCLoadingMenu::LoadingText;
+    _Foot = MCLoadingMenu::LoadingText;
+    _What = _Foot;
     _Percent = 0;
     _Loaded = false;
     _Who.clear();
@@ -180,14 +182,21 @@ bool MCLoadingScreen::FillPlayers()
     }
 
     std::string count = _Host ? std::format(MCLoadingMenu::CountFormat, in, players.size()) : std::string();
-    std::string what = _What;
 
     // The foot once this game is in, until the match starts (it keeps its words as the screen fades out).
     if (_Loaded && !game->InMission)
     {
-        what = _Host && !waitingFor.empty() ? std::format(MCLoadingMenu::WaitingForFormat, MCNamesJoined(waitingFor))
-               : _Host                      ? _What
-                                            : std::string(MCLoadingMenu::WaitingForOthersText);
+        _Foot = _Host && !waitingFor.empty() ? std::format(MCLoadingMenu::WaitingForFormat, MCNamesJoined(waitingFor))
+                : _Host                      ? _Foot
+                                             : std::string(MCLoadingMenu::WaitingForOthersText);
+    }
+
+    // Port-only (Redux HD): its own link to the match gone, it says so instead.
+    std::string what = MCRoomEnd::ReconnectingLine();
+
+    if (what.empty())
+    {
+        what = _Foot;
     }
 
     if (players == _Players && count == _Count && what == _What)

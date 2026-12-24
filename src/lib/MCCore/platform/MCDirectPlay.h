@@ -78,6 +78,20 @@ enum class MCHostAnswer : uint8_t
 };
 
 /// <summary>
+/// Port-only (Redux HD): how a guest's link to its internet game's host stands, for its player to be told
+/// (MCDirectPlay::HostLink).
+/// </summary>
+enum class MCHostLink : uint8_t
+{
+    /// <summary>Nothing to tell: it's up, or this machine hosts, or the game has no service to go by.</summary>
+    Up,
+    /// <summary>It has only just ended: a host who leaves is replaced within about a second.</summary>
+    JustEnded,
+    /// <summary>It ended a moment ago (MCDirectPlay::ReconnectingAfter), and this machine still tries to go on.</summary>
+    Reconnecting,
+};
+
+/// <summary>
 /// Port-only (Redux HD): an internet game's service, which alone says who hosts the game, as a guest goes by it
 /// (MCDirectPlay::SetHostService).
 /// </summary>
@@ -90,11 +104,14 @@ struct MCHostService
     /// a live host's too): what the service says is taken in, and waits.
     /// </summary>
     std::function<bool()> Loading;
-    /// <summary>How long it's asked, the link to the host gone, before the session is lost.</summary>
+    /// <summary>
+    /// How long it's asked, the link to the host gone, before the session is lost; a machine that waits for the next in line
+    /// gives that one as long.
+    /// </summary>
     std::function<std::chrono::milliseconds()> AskFor;
     /// <summary>Asks it, once, to make this machine the game's host in the one's place.</summary>
     std::function<void()> Ask;
-    /// <summary>Its answer to that.</summary>
+    /// <summary>Its answer to that; asked or not, Never once this machine's place in the game is gone for good.</summary>
     std::function<MCHostAnswer()> Answer;
 };
 
@@ -489,6 +506,17 @@ public:
     bool RollingOver() const;
 
     /// <summary>
+    /// Port-only (Redux HD), a joiner of an internet game (<see cref="SetHostService"/>): how its link to its host stands,
+    /// the one place that says so: its player reads that the game is reconnecting (MCRoomEnd::ReconnectingLine) from
+    /// <see cref="ReconnectingAfter"/> after the link's end until the session goes on, under this machine or another, or is
+    /// lost. Up on a LAN and wherever no service says who hosts, whose games never say it.
+    /// </summary>
+    MCHostLink HostLink() const;
+
+    /// <summary>How long that link has been gone before its player reads it: a host who leaves is replaced sooner.</summary>
+    static constexpr std::chrono::milliseconds ReconnectingAfter{1500};
+
+    /// <summary>
     /// Port-only (Redux HD), a host: whether another machine in its session takes the session over should this one leave
     /// (<see cref="Leave"/>): a build that rolls over, which takes connections.
     /// </summary>
@@ -506,8 +534,8 @@ public:
     /// <summary>
     /// Port-only (Redux HD): whether the machine a rollover goes to can be connected to now (<paramref name="ready"/>:
     /// an internet game's link to the game's new host open), asked before each try; none, at once. A machine then waits
-    /// up to <paramref name="wait"/> for the machine taking over, and a new hub <paramref name="back"/> for each machine
-    /// to come back.
+    /// up to <paramref name="wait"/> for the machine taking over (an internet game's once its service has given it the
+    /// game: <see cref="SetHostService"/>), and a new hub <paramref name="back"/> for each machine to come back.
     /// </summary>
     void SetRolloverReach(std::function<bool()> ready, std::chrono::milliseconds wait, std::chrono::milliseconds back);
 
@@ -520,7 +548,8 @@ public:
     /// after half a minute every 10, till the host is heard. That link gone, it asks again every 2 for
     /// <see cref="MCHostService::AskFor"/>, then loses the session (a question still out then has 5 seconds more for its
     /// answer). The others go to the machine the service has given the game to as soon as it says so, whatever the old host
-    /// says.
+    /// says; one whose link is gone waits for that as long as the next in line can still be given it, those 5 seconds too,
+    /// and then loses the session.
     /// </summary>
     void SetHostService(MCHostService service);
 

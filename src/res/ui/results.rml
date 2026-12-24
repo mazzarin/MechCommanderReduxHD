@@ -33,7 +33,7 @@
                     <div class="ways row"><div class="button" id="rematch" data-if="rematch" data-class-off="rematchChosen">{{rematchWord}}</div><div class="button" id="retry" data-if="retry">{{retryWord}}</div><div class="button main" id="move-on" data-first>{{moveOn}}</div></div>
                 </div>
                 <div class="choices" id="choices" data-if="choicesShown">
-                    <div class="who" data-for="c : choices"><div data-attr-class="c.colour">{{c.name}}</div><div data-attr-class="c.wordClass" data-if="c.word != ''">{{c.word}}</div></div>
+                    <div class="who" data-for="c : choices"><div data-attr-class="'name cut ' + c.colour">{{c.name}}</div><div data-attr-class="c.wordClass" data-if="c.word != ''">{{c.word}}</div></div>
                     <div class="grow"></div><div class="said" data-if="choicesSaid != ''">{{choicesSaid}}</div>
                 </div>
                 <div class="result-body cards">

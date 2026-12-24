@@ -5688,7 +5688,8 @@ TEST_CASE("network: the host's game gone mid-match, its mechs go to the teammate
 /// Port-only (Redux HD; the user's, 23 Dec): a guest's battle says it is waiting for the host's game once nothing at all has
 /// come from it for three seconds: once for each silence, and nothing when it's back. An ordinary slow line's gaps say
 /// nothing, nor does the time this game itself stood still (paused, loading), nor a battle that has ended. Only the
-/// guest's own chat has it. Red before: the host's game froze and nothing said so.
+/// guest's own chat has it. Red before: the host's game froze and nothing said so. Then his link gone, an internet game's
+/// guest reads once that it's reconnecting, never again that it waits.
 /// </summary>
 TEST_CASE("network: a guest's battle says it's waiting for the host's game after three silent seconds, once each time")
 {
@@ -5697,7 +5698,7 @@ TEST_CASE("network: a guest's battle says it's waiting for the host's game after
     MCMultiPlayer& game = InstallGame(scope);
     REQUIRE_EQ(game.Start(), 0);
     MCSessionManager& ann = *game.SessionManager;
-    constexpr std::string_view address = "127.0.0.1:29787";
+    constexpr std::string_view address = "127.0.0.1:29987";
     MCSessionManager bob(MultiPlayerAppGuid);
     bob.ConnectTcp(address);
     MCFidpSession hosted(MultiPlayerAppGuid);
@@ -5806,6 +5807,32 @@ TEST_CASE("network: a guest's battle says it's waiting for the host's game after
     constexpr int32_t Rounds = 20;
     CHECK(ExchangeAmong({bob, ann}, [round = 0]() mutable { return ++round > Rounds; }));
     CHECK(!std::ranges::contains(bobHeard, static_cast<uint16_t>(MCMPMessageType::Chat)));
+
+    {
+        const MCTest::Scope gone("silent for three seconds, then his link gone, the service never answering");
+        uint64_t linkNow = 0;
+        ann.DirectPlay->SetClockForTests([&linkNow] { return linkNow; });
+        ann.DirectPlay->SetHostService({.Words = [] { return std::optional(MCHostWords{}); },
+                                        .Loading = [] { return false; },
+                                        .AskFor = [] { return MCSessionManager::InternetBattleAskFor; },
+                                        .Ask = [] {},
+                                        .Answer = [] { return MCHostAnswer::Awaited; }});
+        REQUIRE(hear());
+        pass(MCMultiPlayer::HostSilentMs + FrameMs);
+        CHECK_EQ(lines(), 3u);
+        bob.DirectPlay->Leave();
+        REQUIRE(ExchangeAmong({ann}, [&] { return ann.DirectPlay->RollingOver(); }));
+        pass(2 * MCMultiPlayer::HostSilentMs);
+        CHECK_EQ(lines(), 3u);
+        linkNow += static_cast<uint64_t>(MCDirectPlay::ReconnectingAfter.count());
+        ann.DirectPlay->Pump();
+        pass(2 * MCMultiPlayer::HostSilentMs);
+        REQUIRE_EQ(lines(), 4u);
+        const MCChatView::MCLine line = MCChatView::ReadLine(game.Chat.Lines.back());
+        CHECK(line.Game);
+        CHECK_EQ(line.Text, std::string("Reconnecting to BOB's game..."));
+        ann.DirectPlay->SetClockForTests({});
+    }
 }
 
 /// <summary>

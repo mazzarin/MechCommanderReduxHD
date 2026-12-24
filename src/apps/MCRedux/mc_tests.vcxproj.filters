@@ -696,6 +696,9 @@
     <ClInclude Include="tests\MCTestHost.h">
       <Filter>tests</Filter>
     </ClInclude>
+    <ClInclude Include="tests\MCTestLog.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\MCTestMenus.h">
       <Filter>tests</Filter>
     </ClInclude>

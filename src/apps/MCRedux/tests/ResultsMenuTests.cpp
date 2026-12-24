@@ -892,7 +892,9 @@ TEST_CASE_ISOLATED("game: a match's results show the choices of two players of o
         // (The rows' template, which RmlUi keeps hidden, has no name of its own.)
         if (name->GetInnerRML() == Shared)
         {
-            shown.push_back(name->GetClassNames());
+            const auto colour =
+                std::ranges::find_if(colours, [name](const std::string& mine) { return name->IsClassSet(mine); });
+            shown.push_back(colour != colours.end() ? *colour : name->GetClassNames());
         }
     }
 

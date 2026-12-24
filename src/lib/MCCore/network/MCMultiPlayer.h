@@ -1138,7 +1138,9 @@ public:
     /// Port-only (Redux HD; the user's, 23 Dec): a guest's battle, each frame of it at <paramref name="now"/> (ms), says
     /// "Waiting for BOB's game." in its own chat once nothing at all has come from the host's game for
     /// <see cref="HostSilentMs"/>: once for each silence, and nothing when the host's is back. Time this game itself stood
-    /// still (loading, paused, its window held) doesn't count.
+    /// still (loading, paused, its window held) doesn't count. Its link to the host known to be gone (an internet game's:
+    /// MCSessionManager::HostLink), it isn't said any more, but "Reconnecting to BOB's game..." once that is, in the same
+    /// way, after the other line or alone.
     /// </summary>
     void WatchHost(uint64_t now);
 
@@ -1702,6 +1704,8 @@ public:
         uint64_t Since = 0;
         uint64_t LookedAt = 0;
         bool Said = false;
+        /// <summary>That the game is reconnecting, said too.</summary>
+        bool SaidReconnecting = false;
     } HostSilence;
     /// <summary>
     /// The update periods in seconds, as InitUpdateFrequencies settled them: mover updates, turret updates, world-state
