@@ -34,6 +34,7 @@
 
 using MCMechHandover::MCHanded;
 using MCMechHandover::MCTaker;
+using MCTestGuest::MoveOrder;
 
 namespace
 {
@@ -404,40 +405,6 @@ namespace
     float GroundDistance(const MCVector3D& a, const MCVector3D& b)
     {
         return std::hypot(a.X - b.X, a.Y - b.Y);
-    }
-
-    /// <summary>A move order to <paramref name="goal"/>, as a click on the ground gives it.</summary>
-    MCTacticalOrder MoveOrder(const MCVector3D& goal)
-    {
-        const MCWayPathPoint point{goal, false};
-        MCTacticalOrder order;
-        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
-        order.InitWayPath(std::span(&point, 1));
-        order.MoveParams.Wait = 0;
-        return order;
-    }
-
-    /// <summary>
-    /// A move order to <paramref name="goal"/> from <paramref name="guest"/>'s game, player number
-    /// <paramref name="player"/>, for its units in <paramref name="slots"/>, as it sends one to the server's.
-    /// </summary>
-    void SendMoveOrder(MCTestGuest::Guest& guest, int8_t player, std::span<const int32_t> slots, const MCVector3D& goal)
-    {
-        MCTacticalOrder order = MoveOrder(goal);
-
-        for (const int32_t slot : slots)
-        {
-            order.SetGroupFlag(slot, true);
-        }
-
-        order.Pack();
-        MCMPPlayerOrderMessage message{};
-        message.Header = PlainHeader(MCMPMessageType::PlayerOrder);
-        message.CheckInId = player;
-        message.OrderParam1 = std::bit_cast<uint32_t>(goal.X);
-        message.OrderParam2 = std::bit_cast<uint32_t>(goal.Y);
-        message.PackedOrder = {order.Data[0], order.Data[1]};
-        guest.SendTo(MultiPlayer()->SessionManager->MyPlayer()->Id, message);
     }
 
     /// <summary>Whether <paramref name="unit"/>'s pilot runs a player's move order.</summary>

@@ -41,6 +41,11 @@
 #include <map>
 #include <set>
 
+class MCLogMech;
+class MCTacticalOrder;
+class MCVector3D;
+struct MCDeployForce;
+
 // The tests' side of a multiplayer session the game hosts: a second player joining over the loopback with DirectPlay's
 // stand-in (platform/MCDirectPlay.h), on a thread of its own, answering as a game's build would as far as a test asks.
 
@@ -251,6 +256,18 @@ namespace MCTestGuest
         std::vector<std::vector<uint8_t>> _Recorded;
     };
 
+    /// <summary>A message a guest took as it came (<see cref="Guest::Heard"/>).</summary>
+    struct MCHeard
+    {
+        /// <summary>The player who sent it.</summary>
+        uint32_t From = 0;
+        std::vector<uint8_t> Bytes;
+        /// <summary>
+        /// The same bytes had come already: a guaranteed message sent again until it's acknowledged, or any that came twice.
+        /// </summary>
+        bool Again = false;
+    };
+
     /// <summary>
     /// A second player in the game's session, on the test's side: it joins over the loopback and then only takes in
     /// (and drops) what it is sent, on its own thread, so the host keeps it.
@@ -339,7 +356,22 @@ namespace MCTestGuest
         /// is sent: marked <paramref name="kind"/> after its NUL as this build marks it (MCChatKind), or unmarked, as an
         /// earlier build's or 1998's.
         /// </summary>
-        void SendChat(uint32_t to, std::string_view text, std::optional<MCChatKind> kind);
+        void SendChat(uint32_t to, std::string_view text, std::optional<MCChatKind> kind)
+        {
+            SendChatLine(to, text, kind, true);
+        }
+
+        /// <summary>
+        /// Says <paramref name="text"/> to player <paramref name="to"/> as a line to their team, as a game sends one to each
+        /// teammate (MCMultiPlayer::SayInChat).
+        /// </summary>
+        void SendTeamChat(uint32_t to, std::string_view text) { SendChatLine(to, text, MCChatKind::Said, false); }
+
+        /// <summary>
+        /// Puts <paramref name="force"/> in this guest's share of its team's drop, telling every player, as its game's
+        /// briefing does (MCLogistics::SendAddMechMessage).
+        /// </summary>
+        void SendDeploy(const MCDeployForce& force);
 
         /// <summary>The host's messages taking every player to the session screen (its room shown again).</summary>
         int32_t SessionScreens() const { return _SessionScreens; }
@@ -389,6 +421,12 @@ namespace MCTestGuest
         /// <summary>The messages of <paramref name="type"/> (one <see cref="Watch"/> named), in the order they came.</summary>
         std::vector<std::vector<uint8_t>> Watched(MCMPMessageType type);
 
+        /// <summary>
+        /// Every message of <paramref name="type"/> (one <see cref="Watch"/> named) as it came and from whom, in order, one
+        /// that came again among them (<see cref="Watched"/> has it once).
+        /// </summary>
+        std::vector<MCHeard> Heard(MCMPMessageType type);
+
         /// <summary>What the chat's messages said (<see cref="Watch"/> asked to keep them), in the order they came.</summary>
         std::vector<std::string> ChatHeard();
 
@@ -415,6 +453,9 @@ namespace MCTestGuest
         void AskSeat(uint32_t to, const MCCoopSeatAsk& seat) { SendCounted(to, MCCoopSeatMessage(seat)); }
 
     private:
+        /// <summary><see cref="SendChat"/>'s line, said to everyone (<paramref name="toAll"/>) or to the team.</summary>
+        void SendChatLine(uint32_t to, std::string_view text, std::optional<MCChatKind> kind, bool toAll);
+
         /// <summary>Sends <paramref name="message"/> counted as a game counts its guaranteed ones (<see cref="AskSeat"/>).</summary>
         void SendCounted(uint32_t to, std::vector<uint8_t> message);
 
@@ -442,8 +483,10 @@ namespace MCTestGuest
 
         void Take(uint32_t from, std::span<const uint8_t> message) override;
 
-        /// <summary>Keeps <paramref name="message"/> if it is of a watched type, the first time it comes.</summary>
-        void KeepWatched(std::span<const uint8_t> message);
+        /// <summary>
+        /// Keeps <paramref name="message"/> from player <paramref name="from"/> if it is of a watched type, each time it comes.
+        /// </summary>
+        void KeepWatched(uint32_t from, std::span<const uint8_t> message);
 
         /// <summary>A ping, while <see cref="Ping"/>'s time lasts; the inquiries kept, once no longer held.</summary>
         void EachPass() override;
@@ -508,7 +551,7 @@ namespace MCTestGuest
         std::set<std::vector<uint8_t>> _Kept;
         /// <summary>The messages of the watched types taken, and kept by type.</summary>
         std::set<std::vector<uint8_t>> _WatchedTaken;
-        std::map<uint16_t, std::vector<std::vector<uint8_t>>> _WatchedMessages;
+        std::map<uint16_t, std::vector<MCHeard>> _WatchedMessages;
         /// <summary>Until when the guest pings (<see cref="Ping"/>), and its next ping (the listener's own).</summary>
         std::atomic<std::chrono::steady_clock::time_point> _PingUntil{};
         std::chrono::steady_clock::time_point _NextPing{};
@@ -585,6 +628,12 @@ namespace MCTestGuest
 
         /// <summary>The players who joined, by id, as DirectPlay announced them.</summary>
         std::vector<uint32_t> Joined();
+
+        /// <summary>
+        /// Port-only (Redux HD): whether a machine in its session would take it over should this host go
+        /// (MCDirectPlay::HasSuccessor), as the listener last saw it.
+        /// </summary>
+        bool HasSuccessor() const { return _HasSuccessor; }
 
         /// <summary>
         /// The guests whose games said, as their rooms opened, that they seat a player who joins after them
@@ -719,6 +768,7 @@ namespace MCTestGuest
         /// <summary>The session as hosted, and what the test wants of its new players.</summary>
         DPSESSIONDESC2 _Desc{};
         std::atomic<Admit> _AdmitWanted = Admit::AsIs;
+        std::atomic<bool> _HasSuccessor = false;
         /// <summary>Whether its session has groups (<see cref="MakesGroups"/>), and their ids (as GroupNames has them).</summary>
         bool _MakesGroups = false;
         std::array<uint32_t, GroupNames.size()> _Groups{};
@@ -822,6 +872,48 @@ namespace MCTestGuest
     /// room asked the group just before, on a busy machine: whether it has the mission, and the room waited on.
     /// </summary>
     void IntoRoom(const Guest& guest);
+
+    /// <summary>A guest's place in the match the game's room plans: its team (1 or 2) and its slot on it.</summary>
+    struct MCRoomPlace
+    {
+        std::reference_wrapper<Guest> Player;
+        int32_t Team = 0;
+        int32_t Slot = 0;
+    };
+
+    /// <summary>
+    /// The room's match planned by its host, this game: its player (in the first slot of <paramref name="myTeam"/>) and
+    /// <paramref name="guests"/> (all in the room) on their teams, <paramref name="mission"/> (a bare name) picked, its
+    /// file the guests' too, and the room's BEGIN PLANNING pressed, until the match's briefing shows.
+    /// <paramref name="inRoom"/> runs before the press, <paramref name="onTheWay"/> after it, the briefing yet to show.
+    /// </summary>
+    void PlanFromRoom(int32_t myTeam, std::span<const MCRoomPlace> guests, std::string_view mission,
+                      const std::function<void(MCRoomScreen&)>& inRoom = {},
+                      const std::function<void()>& onTheWay = {});
+
+    /// <summary>
+    /// A game's word to the host <paramref name="hostId"/> of <paramref name="type"/> (its BEGIN MISSION's, or its load
+    /// done), sent for <paramref name="guest"/>, the match's player number <paramref name="number"/>.
+    /// </summary>
+    void SendCheckIn(Guest& guest, uint32_t hostId, MCMPMessageType type, int32_t number);
+
+    /// <summary>
+    /// A deploy message's unit (<see cref="Guest::SendDeploy"/>): <paramref name="model"/> made over with its components,
+    /// for <paramref name="team"/>'s drop slot <paramref name="slot"/> (MCDeploy::Slots), its MechWarrior number
+    /// <paramref name="pilot"/> in netwars.rsp's list.
+    /// </summary>
+    MCDeployForce DeployForceOf(const MCLogMech& model, int32_t team, size_t slot, uint8_t pilot);
+
+    /// <summary>A move order to <paramref name="goal"/>, as a click on the ground gives it.</summary>
+    MCTacticalOrder MoveOrder(const MCVector3D& goal);
+
+    /// <summary>
+    /// A move order to <paramref name="goal"/> from <paramref name="guest"/>'s game, player number
+    /// <paramref name="player"/>, for its units in <paramref name="slots"/>, as it sends one to the server's, with
+    /// <paramref name="flags"/> (MCMPPlayerOrderMessage::Flags).
+    /// </summary>
+    void SendMoveOrder(Guest& guest, int8_t player, std::span<const int32_t> slots, const MCVector3D& goal,
+                       uint8_t flags = 0);
 
     /// <summary>
     /// <paramref name="player"/>'s game, or <paramref name="host"/>'s, whose session the next machine then runs, gone as

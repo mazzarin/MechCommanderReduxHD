@@ -2636,15 +2636,24 @@ TEST_CASE("directplay: a host's game timed by its answers to searches, by the wa
     constexpr uint16_t port = 28616;
     constexpr uint16_t helperPort = 28994;
     constexpr uint16_t nobodysPort = 28995;
+    constexpr uint16_t lossyPort = 28996;
     constexpr auto trip = std::chrono::milliseconds(60);
-    constexpr uint64_t waitMs = 3000;
+    // How long an answer is waited for before it's asked for again.
+    constexpr auto askedAgain = std::chrono::milliseconds(1000);
+    constexpr size_t timedAnswers = 3;
+    constexpr uint64_t waitMs = 5000;
     MCDirectPlay host;
     REQUIRE_EQ(Connect(host, std::format("127.0.0.1:{}", port)), DP_OK);
     REQUIRE_EQ(Host(host, "MCO 0123456789ab", 6), DP_OK);
     MCFakeMcoHelper::MCHelper helper(helperPort, port, "MCO 0123456789ab", trip);
     REQUIRE(helper.Listening());
+    // As far, its first answer lost on the way.
+    MCFakeMcoHelper::MCHelper lossy(lossyPort, port, "MCO 0123456789ab", trip,
+                                    [first = true]() mutable { return std::exchange(first, false); });
+    REQUIRE(lossy.Listening());
     MCSocketTransport sockets;
     MCSearchTimer straight(sockets, {MCSocket::LoopbackIp, port}, TestApplication);
+    MCSearchTimer patient(sockets, {MCSocket::LoopbackIp, lossyPort}, TestApplication);
     MCSearchTimer relayed(sockets, {MCSocket::LoopbackIp, helperPort}, TestApplication);
     MCSearchTimer nobody(sockets, {MCSocket::LoopbackIp, nobodysPort}, TestApplication);
     CHECK(!straight.Middle().has_value());
@@ -2654,7 +2663,11 @@ TEST_CASE("directplay: a host's game timed by its answers to searches, by the wa
     while (!done && SDL_GetTicks() < until)
     {
         const bool straightDone = straight.Update();
-        done = relayed.Update() && straightDone;
+        const bool relayedDone = relayed.Update();
+        const bool patientDone = patient.Update();
+        done = straightDone && relayedDone && patientDone;
+        // One of three still awaited: no time to go by yet.
+        CHECK_EQ(patient.Middle().has_value(), patientDone);
         CHECK(!nobody.Update());
         host.Pump();
         SDL_Delay(1);
@@ -2666,6 +2679,12 @@ TEST_CASE("directplay: a host's game timed by its answers to searches, by the wa
     CHECK(!nobody.Middle().has_value());
     CHECK(*relayed.Middle() >= static_cast<double>(trip.count()));
     CHECK(*straight.Middle() < *relayed.Middle());
+    // The answer lost was asked for once more, and its wait is no part of the time.
+    REQUIRE(patient.Middle().has_value());
+    CHECK_EQ(lossy.Questions(), timedAnswers + 1);
+    CHECK_EQ(lossy.Answers(), timedAnswers);
+    CHECK(*patient.Middle() >= static_cast<double>(trip.count()));
+    CHECK(*patient.Middle() < static_cast<double>(askedAgain.count()));
     // Asking joins nothing: the helper's one connection is there still.
     CHECK_EQ(helper.Connections(), size_t{0});
 }
