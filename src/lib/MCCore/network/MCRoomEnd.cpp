@@ -219,8 +219,8 @@ namespace
     /// <summary>The host said it closed the room (its name), the guest's leave coming.</summary>
     std::optional<std::string> ClosedBy;
     /// <summary>
-    /// Port-only (Redux HD): the host whose game left as this one's co-op mission loaded (MCRoomEnd::HostLeft): named as
-    /// the session's end is said, the session being another's by then.
+    /// Port-only (Redux HD): the host whose game left as this one's co-op mission loaded, or before this one had its number
+    /// in the session (MCRoomEnd::HostLeft): named as the session's end is said, the session being another's by then.
     /// </summary>
     std::optional<std::string> GoneHost;
     /// <summary>Port-only (Redux HD): the host said it removed this game's player (its name), the guest's leave coming.</summary>

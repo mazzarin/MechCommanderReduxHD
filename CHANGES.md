@@ -836,6 +836,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   when someone joins, and its new host has RESTART. Before, everyone was shown the room again.
 - **Redux HD.** On Windows, a player whose game a launcher started comes back to their own place after RESTART. Before,
   the room took them for a new player.
+- **Redux HD.** A player who gets to a rematch's room just as its host's game goes is told that the connection was lost.
+  Before, their REMATCH opened a room with no host.
 
 ### Graphics and Text
 

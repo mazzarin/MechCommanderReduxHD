@@ -1024,6 +1024,14 @@ namespace
         return message;
     }
 
+    /// <summary>The remade results, when this game is on them.</summary>
+    std::shared_ptr<MCResultsScreen> ResultsShown()
+    {
+        return Mission()->State == MCMissionState::Results
+                   ? MCRemadeTest::OnTop<MCResultsScreen>(MCRemadeTest::MCLayer::Mission)
+                   : nullptr;
+    }
+
     /// <summary>Port-only (SPEC-rematch.md): the match's end, played on to its remade results; the results.</summary>
     std::shared_ptr<MCResultsScreen> PlayToResults()
     {
@@ -1037,9 +1045,7 @@ namespace
             Step();
         }
 
-        return Mission()->State == MCMissionState::Results
-                   ? MCRemadeTest::OnTop<MCResultsScreen>(MCRemadeTest::MCLayer::Mission)
-                   : nullptr;
+        return ResultsShown();
     }
 
     /// <summary>Port-only (SPEC-rematch.md): this game hosting the match's room on <paramref name="address"/>.</summary>
@@ -2004,9 +2010,9 @@ namespace
     /// <summary>
     /// Port-only (SPEC-rematch.md): BOB's match on <paramref name="port"/> with this game in it as ANN (the campaign mission
     /// standing in for it), <paramref name="played"/> done as it starts, played to its results; then his room's next
-    /// session, this game in it on its results: BOB's game there.
+    /// session, this game in it on its results, its number there not come yet: BOB's game there.
     /// </summary>
-    std::unique_ptr<Host> FollowBobsNextSession(std::string_view port, const std::function<void(Host& bob)>& played)
+    std::unique_ptr<Host> FollowBobsUnnumbered(std::string_view port, const std::function<void(Host& bob)>& played)
     {
         auto bob = std::make_unique<Host>();
         REQUIRE(bob->Open(port, "BOB", "BOB'S GAME"));
@@ -2022,6 +2028,17 @@ namespace
         bobNext->MakesGroups();
         REQUIRE(bobNext->Open(port, "BOB", "BOB'S GAME", GameSessionFlags));
         REQUIRE(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
+        return bobNext;
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): the same (<see cref="FollowBobsUnnumbered"/>), BOB's game having numbered this one and
+    /// set it up.
+    /// </summary>
+    std::unique_ptr<Host> FollowBobsNextSession(std::string_view port, const std::function<void(Host& bob)>& played)
+    {
+        std::unique_ptr<Host> bobNext = FollowBobsUnnumbered(port, played);
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
         const uint32_t ann = manager.MyPlayerID;
         bobNext->SendNumbers(ann, {bobNext->Id(), ann});
         REQUIRE(SettleUntil([&] { return manager.ServerID == bobNext->Id() && manager.HasPlayerNumber; }));
@@ -2470,6 +2487,34 @@ TEST_CASE_ISOLATED("game: a rematch's room whose host never comes back from its 
     REQUIRE(SettleUntil([] { return DialogText() == "Couldn't join the room again: it has closed."; }));
     CHECK(!MCRoomEnd::InNextSession());
     CHECK(!MCRoomEnd::LeftBehind());
+}
+
+/// <summary>
+/// Port fix (Redux HD): BOB's game goes once ANN's is in his room's next session, before her number there has come: the
+/// session goes with him, her results saying so at once, with no REMATCH. Red before: her REMATCH stayed, the session her
+/// machine's though her game never knew it: a room nobody hosted.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMATCH for every player: a host gone before a guest had its number in the next session is "
+                   "said to be")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    std::unique_ptr<Host> bob = FollowBobsUnnumbered("29959", [](Host& /*bob*/) {});
+    const std::shared_ptr<MCResultsScreen> results = ResultsShown();
+    REQUIRE(results != nullptr);
+    REQUIRE(results->RematchShown());
+    bob.reset();
+    CHECK(SettleUntil([] { return !InSession(); }));
+    CHECK_EQ(MCRoomEnd::ResultsLine(), std::string("Lost the connection to BOB's game."));
+    CHECK(SettleUntil([&] { return !results->RematchShown(); }));
+    CHECK(Mission()->State == MCMissionState::Results);
+    IsMPlayerGame = false;
 }
 
 /// <summary>

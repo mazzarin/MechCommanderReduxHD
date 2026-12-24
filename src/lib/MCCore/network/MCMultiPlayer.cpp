@@ -2043,6 +2043,19 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID, bool heldSession)
         NumLanPlayers--;
     }
 
+    // Port fix (Redux HD): the host gone from a rematch's next session this game has only just followed it to, before its
+    // number there came, and the session its machine's to run now: its game doesn't know who else is in it, by which
+    // numbers, nor what they play, so it can't host it. Lost, as one nobody takes over is. It stayed, its REMATCH opening
+    // a room without a host.
+    if (heldSession && MCRoomEnd::InNextSession() && !SessionManager->HasPlayerNumber &&
+        SessionManager->HubPlayer() == SessionManager->MyPlayerID)
+    {
+        const std::shared_ptr<MCFidpPlayer> host = SessionManager->GetPlayer(playerID);
+        MCRoomEnd::HostLeft(host != nullptr ? std::optional(host->Name) : std::nullopt);
+        HandleLocalPlayerRemoved();
+        return;
+    }
+
     if (EventsToMissionResultsScreen != 0)
     {
         // Port-only (SPEC-rematch.md): the room's host gone, from the match's session or the room's next: this game may
