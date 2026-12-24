@@ -113,8 +113,8 @@ enum class MCServiceRefusal
     /// <summary>Anything else the service refused.</summary>
     Refused,
     /// <summary>
-    /// The service couldn't be reached, or a dropped socket couldn't come back while its place waited (never a host's that
-    /// was in: it tries on).
+    /// The service couldn't be reached, or a host hosting again couldn't come back while its place waited (a player that
+    /// was in tries on).
     /// </summary>
     Unreachable,
 };
@@ -194,9 +194,13 @@ inline constexpr MCRetryDelay MCServiceComebackTries{
 /// </summary>
 inline constexpr std::chrono::minutes MCServiceRemovedFor{10};
 
-/// <summary>How long a dropped socket's place waits (the service's 5 minutes), and the tries at coming back to it.</summary>
+/// <summary>The tries at coming back to a dropped socket's place.</summary>
 struct MCServiceComeback
 {
+    /// <summary>
+    /// How long the place waits (the service's 5 minutes), which a host hosting again tries for (HostAgain). A player that
+    /// was in tries for as long as it's in the room.
+    /// </summary>
     std::chrono::milliseconds PlaceKept = std::chrono::minutes(5);
     MCRetryDelay Tries = MCServiceComebackTries;
     /// <summary>Port-only (Redux HD): how long the host keeps a REMOVE the service hasn't answered (a test's shorter).</summary>
@@ -308,8 +312,9 @@ public:
     /// joined, the same code (SPEC-host-rollover.md): a socket to the service's /takeover with this game's place's token.
     /// The service gives it once the host's socket is away, gone or silent. This game's socket to the game stays until it
     /// has, which closes it: that socket's own close would be its player leaving, which frees the place the takeover needs.
-    /// The service tells the game's other guests to reach it. Not asked while an earlier question is still out, nor while
-    /// this game's own socket is on its way back to its place, whose coming in would close the new host's.
+    /// The service tells the game's other guests to reach it. Not asked while an earlier question is still out. The place
+    /// is what's asked with, wherever this game's own socket is: one on its way back to the place is let go of, as its
+    /// coming in would close the new host's, and none is opened till the answer.
     /// </summary>
     void AskToTakeOver(std::string_view game);
     /// <summary>

@@ -691,6 +691,50 @@ TEST_CASE("internet game: a guest whose yes from the service was lost asks again
 }
 
 /// <summary>
+/// Port-only (Redux HD): the service is out of reach of a game of three for a while, their links going on, and is back
+/// just as the host's game crashes. Ann's game, the next in line, is not back in its place, its next try an hour off: it
+/// asks for the game with its place's token all the same, and hosts it. An outage longer than a dropped place waits is the
+/// same: each guest goes on trying to come back, and Cat's, back in her place, is told of Ann's game and reaches it. Red
+/// before: Ann's asked nothing until its own socket was back, and past that time neither ever tried again.
+/// </summary>
+TEST_CASE("internet game: a guest not yet back at the service after an outage takes the game over all the same")
+{
+    constexpr auto Outage = std::chrono::milliseconds(300);
+    constexpr auto LongAfter = std::chrono::hours(1);
+
+    for (const bool pastItsPlace : {false, true})
+    {
+        MCFakeGamesService service;
+        const MCInternetSetupScope restore(service);
+        MCInternetSetup setup = MCInternetGame::SetupNow();
+        setup.Comeback =
+            pastItsPlace ? MCServiceComeback{.PlaceKept = StepWait, .Tries = {.First = StepWait, .Most = StepWait}}
+                         : MCServiceComeback{.PlaceKept = LongAfter,
+                                             .Tries = {.First = LongAfter, .Most = LongAfter, .FirstSpread = StepWait}};
+        MCInternetGame::Setup(std::move(setup));
+        GameOfThree games;
+        const std::unique_ptr<MCInternetGame>& ann = games.Ann;
+        const std::unique_ptr<MCInternetGame>& cat = games.Cat;
+
+        service.OutOfReach = true;
+        const auto since = Clock::now();
+        REQUIRE(Until(*ann, *cat, [&] { return Clock::now() - since > Outage; }));
+        CHECK(ann->Update() == MCInternetGame::Stage::Ready);
+        CHECK(cat->Update() == MCInternetGame::Stage::Ready);
+
+        // (The host's game is never moved along again: its socket doesn't come back.)
+        service.LoseHost();
+        service.OutOfReach = false;
+        TakesOver(*ann, *cat);
+
+        if (pastItsPlace)
+        {
+            REQUIRE(Until(*ann, *cat, [&] { return cat->HostReached(); }));
+        }
+    }
+}
+
+/// <summary>
 /// Port-only (Redux HD): the host's game leaves (SPEC-host-rollover.md): the service keeps the game, its guests told the
 /// host is away, and Ann's game, which the session rolled over to, takes it over as its host, the same code, its room
 /// for the list its own; Cat's game is told the game has a new host and reaches it there by the code, a new link, which
