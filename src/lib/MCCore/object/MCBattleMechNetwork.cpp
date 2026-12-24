@@ -8,7 +8,6 @@
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
-#include "mission/MCCoopIds.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCAIControl.h"
 #include "object/MCMiscTerrainObject.h"
@@ -527,9 +526,10 @@ auto MCBattleMech::HandleStatusChunk(int32_t updateAge, uint32_t chunk) -> int32
         return 0;
     }
 
-    // Port-only (Redux HD): in co-op the ejection comes among the host's hits, in their order (MCBattleMech::
-    // HandleEjection); the update's flag could come before hits the host's game made first.
-    if (EjectOrderGiven == 0 && StatusChunk.EjectOrderGiven != 0 && !MCCoopIds::InForce())
+    // Port-only (Redux HD): in co-op, and in a match whose every game takes it so, the ejection comes among the host's
+    // hits, in their order (MCBattleMech::HandleEjection); the update's flag could come before hits the host's game made
+    // first.
+    if (EjectOrderGiven == 0 && StatusChunk.EjectOrderGiven != 0 && !MCMultiPlayer::EjectionsInOrder())
     {
         EjectOrderGiven = 1;
         HandleEjection();

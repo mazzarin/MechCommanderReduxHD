@@ -22,6 +22,7 @@
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
+#include "network/MCCoopDrift.h"
 #include "network/MCRematch.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCChatView.h"
@@ -1718,12 +1719,38 @@ TEST_CASE("network: a co-op host's shots wait for the update after its digest")
     CHECK(shotFrames() != HostGame::NothingSent);
 }
 
+namespace
+{
+    /// <summary>The hits weapon hit update <paramref name="message"/> tells of, ejections (co-op's kind) or the rest.</summary>
+    int32_t HitsIn(std::span<const uint8_t> message, bool ejections)
+    {
+        // The header, the count, then a word a hit (HandleAppWeaponHitUpdate).
+        constexpr size_t FirstHitAt = 9;
+        int32_t hits = 0;
+
+        for (size_t at = FirstHitAt; at + sizeof(uint32_t) <= message.size(); at += sizeof(uint32_t))
+        {
+            MCWeaponHitChunk hit = EmptyWeaponHitChunk();
+            hit.Data = ReadLinkupMessage<uint32_t>(message.subspan(at));
+            hit.Unpack();
+            hits += (hit.Ejection != 0) == ejections ? 1 : 0;
+        }
+
+        return hits;
+    }
+}
+
 /// <summary>
 /// Port-only (Redux HD): a match's pilot who ejects comes to the same end on a guest's game as on the host's, alive or
-/// dead by the last of his wounds, whichever of a hit on his cockpit and his ejection was first. The ejection goes to the
-/// guest in its unit's next update, the hits in messages of their own: the host sends the hits it holds as he ejects,
-/// and none early for a tenth of a second after, by when the update that tells of an ordered one has gone (one that a hit
-/// forced the guest's game makes itself). Red before: each of the three came out the other way on the guest.
+/// dead by the last of his wounds, whichever of a hit on his cockpit and his ejection was first. Where every game takes
+/// it so, the ejection goes among the hits, in their order (MCMatchFeature::EjectionsInOrder), and the unit's update's
+/// flag is left alone. Red before: with the update going in the same pass, or another pilot ejecting before it went, the
+/// guest's pilot came to the other end.
+///
+/// With an older game in the match, the ejection goes to the guests in its unit's next update, the hits in messages of
+/// their own: the host sends the hits it holds as he ejects, and none early for a tenth of a second after, by when the
+/// update that tells of an ordered one has gone (one that a hit forced the guest's game makes itself). Red before: each
+/// of the first three came out the other way on the guest. The two above still do there: they're counted, not held.
 /// </summary>
 TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a guest's game as on the host's")
 {
@@ -1756,9 +1783,16 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
         /// <summary>His wounds and status then (MCMechWarrior::Status), on both games.</summary>
         float EndWounds = 0.0f;
         int32_t EndStatus = 0;
+        /// <summary>Another pilot ejects straight after, before the update that tells of him may go.</summary>
+        bool AnotherAfter = false;
+        /// <summary>With an older game in the match, the guest's pilot may come to the other end.</summary>
+        bool RacedWithOlder = false;
+        /// <summary>What the match has in force: how its ejections are told.</summary>
+        uint32_t Features = MCMatchFeature::EjectionsInOrder;
     };
 
-    const std::array moments{
+    constexpr float OnePassSeconds = MoverSeconds * 0.4f;
+    std::vector moments{
         // A mover update just gone, no shots lately: the hit went at once, and the ejection's update came after it.
         MCMoment{.Name = "a hit as he ejects costs him nothing",
                  .Wounds = 4.0f,
@@ -1782,13 +1816,52 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
                  .ToMoverUpdate = MCMultiPlayer::EarlyShotsSeconds / 2.0f,
                  .EndWounds = 5.0f,
                  .EndStatus = Ejected},
+        // The last mover update long enough ago for the ejection's to go at once: the guest has both in one pass, and
+        // takes the update first.
+        MCMoment{.Name = "a hit just before he ejects, told of in one pass, kills him",
+                 .Wounds = 4.0f,
+                 .ToMoverUpdate = OnePassSeconds,
+                 .OrderedAfter = true,
+                 .EndWounds = DeadlyWounds,
+                 .EndStatus = Dead,
+                 .RacedWithOlder = true},
+        MCMoment{.Name = "a hit as he ejects, told of in one pass, costs him nothing",
+                 .Wounds = 4.0f,
+                 .ToMoverUpdate = OnePassSeconds,
+                 .OrderedBefore = true,
+                 .EndWounds = 5.0f,
+                 .EndStatus = Ejected},
+        // A mover update just gone: the second ejection sends the hits held, before the first's update.
+        MCMoment{.Name = "a hit as he ejects costs him nothing, another ejecting after him",
+                 .Wounds = 4.0f,
+                 .ToMoverUpdate = MoverSeconds,
+                 .OrderedBefore = true,
+                 .EndWounds = 5.0f,
+                 .EndStatus = Ejected,
+                 .AnotherAfter = true,
+                 .RacedWithOlder = true},
+        MCMoment{.Name = "a hit just before he ejects kills him, another ejecting after him",
+                 .Wounds = 4.0f,
+                 .ToMoverUpdate = MoverSeconds,
+                 .OrderedAfter = true,
+                 .EndWounds = DeadlyWounds,
+                 .EndStatus = Dead,
+                 .AnotherAfter = true},
     };
 
-    // A 'Mech for the host's game and one for the guest's to each moment.
+    // Each with every game this build's, then with an older one in the match.
+    for (size_t i = 0, count = moments.size(); i < count; i++)
+    {
+        MCMoment older = moments[i];
+        older.Features = 0;
+        moments.push_back(older);
+    }
+
+    // A 'Mech for the host's game and one for the guest's, and another two whose pilots eject after them.
+    constexpr size_t MechsNeeded = 4;
     std::vector<std::shared_ptr<MCBattleMech>> mechs;
 
-    for (int32_t part = MCMover::FirstPartId; mechs.size() < moments.size() * 2 && part < MCBusyBattle::FarEnemyPart;
-         part++)
+    for (int32_t part = MCMover::FirstPartId; mechs.size() < MechsNeeded && part < MCBusyBattle::FarEnemyPart; part++)
     {
         if (auto mech = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(part));
             mech != nullptr && mech->IsDisabled() == 0 && mech->GetPilot() != nullptr)
@@ -1797,12 +1870,39 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
         }
     }
 
-    REQUIRE_EQ(mechs.size(), moments.size() * 2);
+    REQUIRE_EQ(mechs.size(), MechsNeeded);
+    const std::vector staged = mechs;
+    const std::array others{staged[2], staged[3]};
+    std::vector<MCCoopUnitState> unhurt;
+    std::ranges::transform(staged, std::back_inserter(unhurt),
+                           [](const std::shared_ptr<MCBattleMech>& mech) { return MCCoopStateOf(*mech, 0); });
+    int32_t raced = 0;
+    int32_t otherEnds = 0;
+
+    // The same two at every moment.
+    mechs.resize(2);
+
+    while (mechs.size() < moments.size() * 2)
+    {
+        mechs.push_back(staged[mechs.size() % 2]);
+    }
 
     for (size_t i = 0; i < moments.size(); i++)
     {
         const MCMoment& moment = moments[i];
-        const MCTest::Scope scope{std::string(moment.Name)};
+        const MCTest::Scope scope{
+            std::format("{}{}", moment.Name, moment.Features == 0 ? ", an older game there" : "")};
+        const MCFeaturesInForce told(moment.Features);
+
+        // Unhurt again, their pilots in them (as a co-op host's word brings a unit back).
+        for (size_t unit = 0; unit < staged.size(); unit++)
+        {
+            staged[unit]->GetPilot()->ClearCurTacOrder(0, 0);
+            REQUIRE(MCCoopSetState(*staged[unit], unhurt[unit]));
+            REQUIRE_EQ(staged[unit]->IsDisabled(), 0);
+            REQUIRE_EQ(staged[unit]->EjectOrderGiven, 0);
+        }
+
         MCBattleMech& mech = *mechs[i * 2];
         const std::shared_ptr<MCMechWarrior> pilot = mech.GetPilot();
         const std::shared_ptr<MCMechWarrior> guestPilot = mechs[i * 2 + 1]->GetPilot();
@@ -1831,6 +1931,8 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
         host->AddToMoverRoster(mechs[i * 2]);
         guest->InMission = true;
         guest->AddToMoverRoster(mechs[i * 2 + 1]);
+        host->AddToMoverRoster(others[0]);
+        guest->AddToMoverRoster(others[1]);
 
         // What the host sends, sent nowhere: the guest's game is given it below.
         MCSessionManager& session = *host->SessionManager;
@@ -1873,10 +1975,16 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
         CHECK_EQ(pilot->Wounds, moment.EndWounds);
         CHECK_EQ(pilot->Status, moment.EndStatus);
 
+        if (moment.AnotherAfter)
+        {
+            others[0]->HandleEjection();
+        }
+
         // The guest takes each frame's messages in that frame, the plain ones (the unit's update) first, as its game does
         // (MCSessionManager::ProcessApplicationMessages).
         const float landed = ScenarioTime;
         std::optional<float> hitTold;
+        int32_t ejectionsTold = 0;
 
         while (ScenarioTime < landed + MoverSeconds + FrameSeconds)
         {
@@ -1898,7 +2006,12 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
                 else if (type == MCMPMessageType::WeaponHitUpdate)
                 {
                     HandleAppWeaponHitUpdate(1, message);
-                    hitTold = ScenarioTime;
+                    ejectionsTold += HitsIn(message, true);
+
+                    if (HitsIn(message, false) != 0)
+                    {
+                        hitTold = ScenarioTime;
+                    }
                 }
             }
 
@@ -1906,13 +2019,26 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
             MCGameContext::Current().SetMultiPlayer(host);
         }
 
-        CHECK_EQ(guestPilot->Wounds, moment.EndWounds);
-        CHECK_EQ(guestPilot->Status, moment.EndStatus);
+        if (moment.RacedWithOlder && moment.Features == 0)
+        {
+            raced++;
+            otherEnds += guestPilot->Status != moment.EndStatus ? 1 : 0;
+        }
+        else
+        {
+            CHECK_EQ(guestPilot->Wounds, moment.EndWounds);
+            CHECK_EQ(guestPilot->Status, moment.EndStatus);
+        }
+
+        // An older game is sent none among the hits, which it couldn't read.
+        CHECK_EQ(ejectionsTold, moment.Features == 0 ? 0 : (moment.AnotherAfter ? 2 : 1));
         // No hit waits for it longer than for any other early sending.
         REQUIRE(hitTold.has_value());
         CHECK(*hitTold < landed + MCMultiPlayer::EarlyShotsSeconds + 2.0f * FrameSeconds);
     }
 
+    std::cout << std::format("  with an older game there, {} of {} raced moments end the other way on the guest's\n",
+                             otherEnds, raced);
     MCGameContext::Current().SetMultiPlayer(nullptr);
     NumLanPlayers = players;
 }
@@ -4941,10 +5067,11 @@ TEST_CASE("network: the weather's play and the night lights are needs a game has
     CHECK(MCIsPluralRow("UNITS"));
     CHECK(!MCIsPluralRow("SENSORS"));
 
-    // REMATCH for every player, the MCO room's hand-over and the menus' start are no map's needs: none has a word.
+    // REMATCH for every player, the MCO room's hand-over, the menus' start and a match's ejections among the hits are no
+    // map's needs: none has a word.
     CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCMatchFeature::Supported)).Features,
-             MCMatchFeature::Supported &
-                 ~(MCMatchFeature::RematchAll | MCMatchFeature::McoHandOn | MCMatchFeature::FromMenus));
+             MCMatchFeature::Supported & ~(MCMatchFeature::RematchAll | MCMatchFeature::McoHandOn |
+                                           MCMatchFeature::FromMenus | MCMatchFeature::EjectionsInOrder));
     CHECK_EQ(MCNeedsWords(MCMatchFeature::WeatherPlay | (1u << 30)), std::string("WeatherPlay"));
     CHECK(MCNeedsWords(0).empty());
     CHECK((MCMatchNeedsOf("weatherplay NIGHTLIGHTS").Features == environment));
@@ -5918,6 +6045,70 @@ TEST_CASE("network: a game that became the server as the battle loaded runs ever
     CHECK_EQ(start(true, true), size_t{1});
     CHECK_EQ(start(true, false), size_t{0});
     CHECK_EQ(start(false, true), size_t{0});
+}
+
+/// <summary>
+/// Port-only (Redux HD): the match's server gone, the game that takes its place tells again of every pilot who has
+/// ejected, where the match tells of them among the hits: the old server's word may not have reached every game, and the
+/// mover update's flag is left alone there. Red before: no game that had missed an ejection ever heard of it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's new server tells again of who has ejected")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(MCBusyBattle::StageSegment));
+    // A unit another game runs, as a guest's game loads it, and a 'Mech's control data.
+    constexpr uint32_t NetworkControl = 3;
+    constexpr uint32_t MechData = 0xffffffff;
+    const int32_t players = NumLanPlayers;
+    std::array<std::shared_ptr<MCMover>, 2> units;
+
+    for (size_t unit = 0; unit < units.size(); unit++)
+    {
+        units[unit] = GetMoverFromPartId(MCBusyBattle::PlayerPart + static_cast<int32_t>(unit));
+        REQUIRE(units[unit] != nullptr);
+    }
+
+    const std::shared_ptr<MCMover>& out = units.front();
+    out->HandleEjection();
+    REQUIRE(out->EjectOrderGiven != 0);
+
+    for (const uint32_t features : {MCMatchFeature::EjectionsInOrder, 0u})
+    {
+        MCTest::Scope scope(features != 0 ? "every game takes them so" : "an older game there");
+        const MCFeaturesInForce told(features);
+        const auto game = std::make_shared<MCMultiPlayer>();
+        MCGameContext::Current().SetMultiPlayer(game);
+        REQUIRE_EQ(game->Start(), 0);
+        NumLanPlayers = 2;
+        game->InMission = true;
+
+        for (const std::shared_ptr<MCMover>& unit : units)
+        {
+            game->AddToMoverRoster(unit);
+            REQUIRE_EQ(unit->SetControl(NetworkControl, MechData, -1), 0);
+        }
+
+        // (As the battle starts; in the middle of one the units are taken over the same way.)
+        game->IsServer = true;
+        game->TakeOverAtStart();
+        REQUIRE_EQ(game->WeaponHitChunks.size(), size_t{features != 0 ? 1u : 0u});
+
+        if (features != 0)
+        {
+            MCWeaponHitChunk chunk = EmptyWeaponHitChunk();
+            chunk.Data = game->WeaponHitChunks.front();
+            chunk.Unpack();
+            CHECK_EQ(chunk.Ejection, 1);
+            CHECK(LockObject(game->MoverRoster[static_cast<size_t>(chunk.TargetId)]) == out);
+        }
+    }
+
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+    NumLanPlayers = players;
 }
 
 /// <summary>

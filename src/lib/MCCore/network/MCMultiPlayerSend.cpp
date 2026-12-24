@@ -359,7 +359,7 @@ int32_t MCMultiPlayer::SendMatchRules()
     return 0;
 }
 
-int32_t MCMultiPlayer::SendMatchOptions()
+int32_t MCMultiPlayer::SendMatchOptions(uint32_t having)
 {
     // What every player's build plays of the host's choices, so a build without the host's weather (one that never
     // said its rules, as the original's) keeps every player to the mission's own.
@@ -373,7 +373,21 @@ int32_t MCMultiPlayer::SendMatchOptions()
     // Port-only (Redux HD): what the map needs, after the options, which an earlier build doesn't read.
     options.Features = Played.Features;
     PutMessage(options);
-    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPMatchFeaturesMessage)));
+
+    if (having == 0)
+    {
+        SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPMatchFeaturesMessage)));
+        return 0;
+    }
+
+    for (const uint32_t player : SessionManager->OtherIds())
+    {
+        if ((FeaturesOf(player) & having) == having)
+        {
+            SessionManager->SendMessageToPlayerGuaranteed(player, Outgoing(sizeof(MCMPMatchFeaturesMessage)), true);
+        }
+    }
+
     return 0;
 }
 
@@ -424,9 +438,14 @@ void MCMultiPlayer::SendPlayersRules()
 
 void MCMultiPlayer::UpdateMatchOptions()
 {
-    if (IsHost && PlayedOptions() != Played)
+    MCMatchOptions playing = IsHost ? PlayedOptions() : Played;
+
+    if (playing != Played)
     {
-        SendMatchOptions();
+        // Port-only (Redux HD): how a match tells of its ejections is nothing to an earlier game: when that alone
+        // changes, as one comes or goes, only the games that take it are told, and the earlier ones hear what they did.
+        playing.Features ^= MCMatchFeature::EjectionsInOrder;
+        SendMatchOptions(playing == Played ? MCMatchFeature::EjectionsInOrder : 0);
     }
 }
 
