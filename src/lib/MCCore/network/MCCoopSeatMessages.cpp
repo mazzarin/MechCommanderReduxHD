@@ -6,6 +6,7 @@
 #include "logistics/MCMechBay.h"
 #include "network/MCCoopDrift.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCNameFilter.h"
 
 #include <algorithm>
 #include <utility>
@@ -219,7 +220,8 @@ std::optional<MCCoopSeatAsk> MCReadCoopSeat(std::span<const uint8_t> message)
         return std::nullopt;
     }
 
-    return MCCoopSeatAsk{.Key = std::move(key), .Signature = head.Signature, .Name = std::move(*name)};
+    // Port-only (Redux HD): the player's name checked here (ReadName reads 'Mechs' and pilots' too).
+    return MCCoopSeatAsk{.Key = std::move(key), .Signature = head.Signature, .Name = MCNameFilter::PlayerName(*name)};
 }
 
 std::vector<uint8_t> MCCoopSeatsMessage(const MCCoopSeatTable& table)
@@ -324,7 +326,7 @@ std::optional<MCCoopSeatTable> MCReadCoopSeats(std::span<const uint8_t> message)
             return std::nullopt;
         }
 
-        table.Rows.push_back({.Name = std::move(*name),
+        table.Rows.push_back({.Name = MCNameFilter::PlayerName(*name),
                               .Player = entry->Player,
                               .Present = entry->Present != 0,
                               .Stock = {.Mechs = entry->Mechs, .Pilots = entry->Pilots, .Points = entry->Points}});

@@ -2,6 +2,7 @@
 #include "network/MCMcoRooms.h"
 
 #include "network/MCInternetGame.h"
+#include "network/MCNameFilter.h"
 #include "platform/MCUtf8Path.h"
 
 #include <nlohmann/json.hpp>
@@ -449,13 +450,14 @@ void MCMcoRooms::DoResume(bool quiet)
     if (kept->AccountToken.empty())
     {
         _Resumed = true;
-        // A guest's profile goes on as it was (a lapsed peer token is renewed at its next request).
-        _Peer = {.ClientId = kept->ClientId, .PeerToken = kept->PeerToken, .Username = kept->Username};
+        // A guest's profile goes on as it was (a lapsed peer token is renewed at its next request), an offensive name an
+        // earlier version kept as a guest's with none.
+        _Peer = {.ClientId = kept->ClientId, .PeerToken = kept->PeerToken, .Username = GuestName(kept->Username)};
         Show(
             [&](MCMcoSeen& seen)
             {
                 seen.Account = MCMcoAccount::Guest;
-                seen.Username = kept->Username;
+                seen.Username = _Peer.Username;
             });
         return;
     }
@@ -1153,7 +1155,7 @@ void MCMcoRooms::Join(std::string roomId, std::string password, std::string gues
             const auto listed =
                 std::ranges::find_if(seen.Rooms, [&](const MCMcoApi::MCRoom& each) { return each.RoomId == roomId; });
             const std::string shown =
-                listed != seen.Rooms.end() ? MCMcoApi::Printable(listed->Name) : std::string(SomeRoom);
+                listed != seen.Rooms.end() ? MCMcoApi::RoomShown(listed->Name) : std::string(SomeRoom);
             seen.Busy = true;
             seen.Doing = std::vformat(JoiningFormat, std::make_format_args(shown));
             seen.Refusal.clear();
@@ -1213,7 +1215,7 @@ void MCMcoRooms::DoJoin(const std::string& roomId, std::string password)
         return;
     }
 
-    const std::string shown = MCMcoApi::Printable(room->Name);
+    const std::string shown = MCMcoApi::RoomShown(room->Name);
 
     // As MCO's launcher holds a room to the player's data (a room naming none is joined, its match held to it).
     if (!room->EngineContent.empty() && !MCMcoApi::SameId(room->EngineContent, _Content))
@@ -2606,7 +2608,8 @@ std::optional<MCMcoChatLine> MCMcoRooms::ChatLineOf(const MCMcoApi::MCRoomMessag
         }
         else
         {
-            line.Text = MCMcoApi::Printable(message.Text);
+            // Port-only (Redux HD): a sentence of MCO's own can have a name in it: a slur in it starred out.
+            line.Text = MCMcoApi::Printable(MCNameFilter::Starred(message.Text));
         }
 
         return line.Text.empty() ? std::nullopt : std::optional<MCMcoChatLine>(std::move(line));

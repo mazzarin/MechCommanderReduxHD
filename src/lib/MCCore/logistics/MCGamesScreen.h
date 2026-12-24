@@ -46,7 +46,8 @@ public:
     void PressHost() const;
 
     /// <summary>
-    /// The game's name the window offers player <paramref name="player"/> ("Fox's game"; "Player's game" for none), and
+    /// The game's name the window offers player <paramref name="player"/> ("Fox's game"; "Player's game" for none; "Game"
+    /// for one whose name a public game's can't have, <see cref="RefusesGame"/>), and
     /// a name typed as it's hosted ("Game" for none). Port-only (the workspace's SPEC-coop.md, "Hosting"): the co-op
     /// HOST GAME's too.
     /// </summary>
@@ -58,6 +59,19 @@ public:
     /// one (the co-op HOST GAME's too).
     /// </summary>
     static bool Named(std::string_view player);
+
+    /// <summary>
+    /// Port-only (Redux HD): whether <paramref name="player"/>, a player's name as typed, is refused (an offensive one:
+    /// network/MCNameFilter.h), said in a dialog of <paramref name="eyebrow"/>'s whose OK does <paramref name="back"/>
+    /// (the keys back in its box): nothing is saved, sent or hosted then. INTERNET's, LAN's and the co-op HOST GAME's.
+    /// </summary>
+    static bool RefusesPlayer(std::string_view player, std::string eyebrow, std::function<void()> back);
+
+    /// <summary>
+    /// The same of a game's name as it's hosted; swearing too in one <paramref name="listed"/>, whom strangers see (a
+    /// public game on INTERNET), which the service's list would leave out without a word to its host.
+    /// </summary>
+    static bool RefusesGame(std::string_view game, bool listed, std::string eyebrow, std::function<void()> back);
 
     /// <summary>The fewest and the most players a game takes (a game rule).</summary>
     static constexpr int32_t FewestPlayers = 2;
@@ -193,7 +207,9 @@ public:
     /// <summary>HOST GAME's window (none before HOST GAME first opened it).</summary>
     MCGuiHandle<MCHostWindow> HostWindow() const { return _HostWindow; }
 
-    /// <summary>Hosts a game as <paramref name="host"/> says (HOST GAME's window's HOST GAME).</summary>
+    /// <summary>
+    /// Hosts a game as <paramref name="host"/> says (HOST GAME's window's HOST GAME), the player's name remembered.
+    /// </summary>
     void Host(const MCHostWindow::MCHost& host);
 
     /// <summary>

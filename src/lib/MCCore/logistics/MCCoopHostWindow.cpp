@@ -425,9 +425,18 @@ void MCCoopHostWindow::PressHost()
         return;
     }
 
+    choices.GameName = MCHostWindow::HostedName(choices.GameName);
+
+    // Port-only (Redux HD): an offensive name, the player's or the game's, is said so, nothing saved or hosted.
+    if (MCHostWindow::RefusesPlayer(choices.PlayerName, _Eyebrow, TypeAgainIn(PlayerId)) ||
+        MCHostWindow::RefusesGame(choices.GameName, choices.Where == MCGamesWhere::Internet && choices.Public, _Eyebrow,
+                                  TypeAgainIn(NameId)))
+    {
+        return;
+    }
+
     // Remembered, as INTERNET's HOST GAME keeps it: the games screen hosts under the name remembered.
     SaveUserName(choices.PlayerName);
-    choices.GameName = MCHostWindow::HostedName(choices.GameName);
     _Last = choices;
     SDL_Log("Co-op: HOST GAME hosts %s's %s as \"%s\" on %s", std::string(MCMainMenuModel::TitleOf(_Campaign)).c_str(),
             _Rows[static_cast<size_t>(_Picked)].Id.value_or("new campaign").c_str(), choices.GameName.c_str(),

@@ -25,6 +25,7 @@
 #include "mission/MCResultsReads.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRematch.h"
 #include "network/MCRoomEnd.h"
 #include "object/MCBattleMech.h"
 #include "object/MCForces.h"
@@ -844,6 +845,59 @@ TEST_CASE_ISOLATED("game: a match's results name a vehicle's card by its vehicle
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     RunWhileChanging();
     CHECK(Mission()->State == MCMissionState::Logistics);
+}
+
+/// <summary>
+/// Port-only (SPEC-rematch.md): two players of one name in the line of the others' choices, each in its own colour, as
+/// the commanders' list has them (both were the first one's).
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's results show the choices of two players of one name each in its own colour")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Shared = "PLAYER 47";
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    const std::shared_ptr<MCMultiPlayer> game = MakeMatch();
+    REQUIRE(HomeCommander() != nullptr);
+    const int32_t home = HomeCommander()->GetId();
+    const int32_t enemy = WakeFirstEnemy();
+    REQUIRE(enemy >= 0);
+    REQUIRE(enemy != home);
+    AddPlayer(*game->SessionManager, 1, Shared.data(), home);
+    AddPlayer(*game->SessionManager, 2, Shared.data(), enemy);
+    EndMission(Won, false);
+    const std::shared_ptr<MCResultsScreen> results = TheResults();
+    REQUIRE(results != nullptr);
+    REQUIRE_EQ(std::ranges::count(results->Places(), Shared, &MCResultsScreen::MCPlaceRow::Name), 2);
+
+    const std::vector<std::string> colours = {MCChatView::ColourOf(home), MCChatView::ColourOf(enemy)};
+    REQUIRE(colours[0] != colours[1]);
+    MCRematch::MatchStarts({{.Name = std::string(Shared), .Colour = colours[0], .Chooses = true, .HeardFrom = 1},
+                            {.Name = std::string(Shared), .Colour = colours[1], .Chooses = true, .HeardFrom = 2}});
+    MCRematch::Heard(1, std::to_underlying(MCRematch::MCChoice::Rematch));
+    MCRematch::Heard(2, std::to_underlying(MCRematch::MCChoice::Done));
+    RunFrames(SettleFrames);
+    REQUIRE(results->Document().has_value());
+    Rml::ElementList names;
+    results->Document()->get().QuerySelectorAll(names, "#choices .who > div:first-child");
+    std::vector<std::string> shown;
+
+    for (const Rml::Element* name : names)
+    {
+        // (The rows' template, which RmlUi keeps hidden, has no name of its own.)
+        if (name->GetInnerRML() == Shared)
+        {
+            shown.push_back(name->GetClassNames());
+        }
+    }
+
+    CHECK_EQ(shown, colours);
+    MCRematch::Forget();
 }
 
 /// <summary>

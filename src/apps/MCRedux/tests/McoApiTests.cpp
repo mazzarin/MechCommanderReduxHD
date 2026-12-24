@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "../MCHttpGet.h"
+#include "MCRefusedNames.h"
 #include "MCTest.h"
 #include "fakes/MCFakeMcoService.h"
 #include "lib/MCSha256.h"
@@ -1010,6 +1011,66 @@ TEST_CASE("mco api: a room's poll carries its cursor and, while a match runs, it
     CHECK(!another->Stale);
 }
 
+TEST_CASE(
+    "mco api: a room's offensive players' names are read as PLAYER and their numbers, in its list, its chat, its host "
+    "request and who took the player out")
+{
+    const std::vector<std::string> refused = MCRefusedNames::Slurs(3);
+    const auto shown = [&refused](size_t at) { return MCNameFilter::PlayerName(refused[at]); };
+    MCFakeMco mco;
+    MCMcoApi::MCService service(mco, TestClient());
+    MCMcoApi::MCPeer peer = Registered();
+    MCMcoApi::MCSeat seat{.Room = "Solaris Night", .RoomId = RoomId, .Ready = true};
+    mco.AnswerJson(
+        Success({{"peers",
+                  {{{"client_id", Hex('7', 32)}, {"username", refused[0]}, {"is_ready", 1}, {"is_host", 1}},
+                   {{"client_id", ClientId}, {"username", "PILOT"}, {"is_ready", 0}, {"is_host", 0}}}},
+                 {"messages",
+                  {{{"id", 30}, {"sender_client_id", Hex('7', 32)}, {"username", refused[0]}, {"message", "gl hf"}},
+                   {{"id", 31}, {"sender_client_id", ""}, {"username", "System"}, {"event_player", refused[1]}}}},
+                 {"host_request",
+                  {{"request_id", Hex('9', 32)},
+                   {"status", "pending"},
+                   {"incoming", true},
+                   {"name", refused[1]},
+                   {"host_name", refused[0]},
+                   {"rejection", {{"request_id", Hex('6', 32)}, {"host_name", refused[2]}}}}},
+                 {"peer", {{"client_id", ClientId}, {"room_id", RoomId}, {"room", "Solaris Night"}}}}));
+
+    const auto state = service.RoomPoll(peer, seat);
+    REQUIRE(state);
+    REQUIRE_EQ(state->Players.size(), size_t{2});
+    CHECK_EQ(state->Players[0].Username, shown(0));
+    CHECK_EQ(state->Players[1].Username, std::string("PILOT"));
+    REQUIRE_EQ(state->Messages.size(), size_t{2});
+    CHECK_EQ(state->Messages[0].Username, shown(0));
+    CHECK_EQ(state->Messages[0].Text, std::string("gl hf"));
+    CHECK(state->Messages[1].System);
+    CHECK_EQ(state->Messages[1].EventPlayer, shown(1));
+    REQUIRE(state->HostRequest.has_value());
+    CHECK_EQ(state->HostRequest->Name, shown(1));
+    CHECK_EQ(state->HostRequest->HostName, shown(0));
+    CHECK_EQ(state->HostRequest->RejectedBy, shown(2));
+
+    mco.AnswerJson(Success({{"removed", true}, {"exit_reason", {{"kind", "kicked"}, {"by", refused[0]}}}}));
+    const auto removed = service.RoomPoll(peer, seat);
+    REQUIRE(removed);
+    CHECK(removed->Gone);
+    CHECK_EQ(removed->GoneBy, shown(0));
+
+    // An account made under one elsewhere: signed in to, and back from the token kept.
+    Json login = LoginAnswer();
+    login["profile"]["username"] = refused[0];
+    mco.AnswerJson(login);
+    const auto signedIn = service.Login("pilot@example.com", "pass");
+    REQUIRE(signedIn);
+    CHECK_EQ(signedIn->Username, shown(0));
+    mco.AnswerJson(login);
+    const auto resumed = service.Resume(AccountToken, ClientId);
+    REQUIRE(resumed);
+    CHECK_EQ(resumed->Username, shown(0));
+}
+
 /// <summary>
 /// Port-only (Redux HD): MCO's stock ask also lists the Redux HD builds it lets play (the well formed ones, by name); a
 /// game hosts as its own HD build when listed, else the newest listed, else as stock; an HD room is hosted, started and
@@ -1170,6 +1231,40 @@ TEST_CASE("mco api: a lobby's rooms and a room's players are kept to their most,
     REQUIRE_EQ(state->Players.size(), MCMcoApi::PlayersKept);
     CHECK_EQ(state->Players.front().ClientId.size(), MCMcoApi::MessageFieldMost);
     CHECK_EQ(state->Players.front().Username.size(), MCMcoApi::MessageFieldMost);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the names an answer lists are checked and drawn to MCMcoApi::NameShownMost bytes, more than any
+/// screen can show: the check of one as long as an answer may be (MCMcoApi::ReplyMost) held the menus up for seconds. The
+/// room keeps MCO's name whole, which it's asked for by.
+/// </summary>
+TEST_CASE("mco api: a room's name and its host's are checked and shown to what a screen can show, however long")
+{
+    MCFakeMco mco;
+    MCMcoApi::MCService service(mco, TestClient());
+    MCMcoApi::MCPeer peer = Registered();
+    // Three bytes a character: the cut falls between two.
+    std::string longName;
+
+    while (longName.size() < MCMcoApi::NameShownMost * 4)
+    {
+        longName += "\xe6\x9d\x8e";
+    }
+
+    const Json room = {{"room_id", "r1"}, {"name", longName}, {"host", longName}, {"engine", "redux"}};
+    mco.AnswerJson(Success({{"peers", Json::array()}, {"rooms", Json::array({room})}}));
+    const auto lobby = service.Lobby(peer);
+    REQUIRE(lobby);
+    REQUIRE_EQ(lobby->Rooms.size(), size_t{1});
+    CHECK(lobby->Rooms.front().Name == longName);
+
+    for (const std::string& shown : {MCMcoApi::RoomShown(lobby->Rooms.front().Name), lobby->Rooms.front().Host})
+    {
+        CHECK_EQ(shown.size(), MCMcoApi::NameShownMost / 3 * 3);
+        CHECK(longName.starts_with(shown));
+    }
+
+    CHECK_EQ(MCMcoApi::RoomShown("Steel Rain"), std::string("Steel Rain"));
 }
 
 TEST_CASE("mco api: START asks for the match with the room's engine and no countdown, held to what the launcher "

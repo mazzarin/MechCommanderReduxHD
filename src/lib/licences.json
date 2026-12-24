@@ -38,6 +38,7 @@
             "Note": "Public domain (Unlicense) or MIT No Attribution, at your choice (dr_flac.h)."
         },
         { "Folder": "sqlite-3.50.4", "Name": "SQLite 3.50.4", "Note": "Public domain (https://sqlite.org/copyright.html)." },
+        { "Folder": "obscenity-0.4.6", "Name": "obscenity 0.4.6's English word list", "File": "LICENSE.md" },
         { "Folder": "zstd-1.5.7", "Name": "Zstandard 1.5.7", "File": "LICENSE" }
     ]
 }

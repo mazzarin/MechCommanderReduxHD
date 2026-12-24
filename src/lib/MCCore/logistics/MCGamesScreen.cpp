@@ -16,6 +16,7 @@
 #include "network/MCMcoRooms.h"
 #include "network/MCMcoSeats.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCNameFilter.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
 #include "ui/MCRmlKit.h"
@@ -108,13 +109,36 @@ namespace
     constexpr const char* ListId = "list";
     /// <summary>RETRY's button, under the list's line while it's offline or not answering.</summary>
     constexpr const char* RetryId = "retry";
-    /// <summary>PLAYER NAME's box.</summary>
+    /// <summary>PLAYER NAME's box, and HOST GAME's window's for the game's name.</summary>
     constexpr const char* NameId = "name";
+    constexpr const char* GameNameId = "game-name";
+    /// <summary>A refused name's dialog's titles.</summary>
+    constexpr std::string_view PlayerNameTitle = "Player name";
+    constexpr std::string_view GameNameTitle = "Game name";
     /// <summary>The look's class for a button that's off.</summary>
     constexpr const char* OffClass = "off";
     constexpr const char* ValueAttribute = "value";
     constexpr const char* Display = "display";
     constexpr const char* NoDisplay = "none";
+
+    /// <summary>The place's name, as its screen and its dialogs say it.</summary>
+    const char* PlaceName(MCGamesWhere where)
+    {
+        return where == MCGamesWhere::Internet ? InternetPlace : LanPlace;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the dialog of a refused name (<paramref name="text"/> under <paramref name="title"/>), its OK
+    /// doing <paramref name="back"/>.
+    /// </summary>
+    void SayRefused(std::string eyebrow, std::string_view title, std::string_view text, std::function<void()> back)
+    {
+        MCRmlDialogs::Show(MCRmlDialog::MCSay{.Eyebrow = std::move(eyebrow),
+                                              .Heading = std::string(title),
+                                              .Text = std::string(text),
+                                              .Main = std::string(OkWord),
+                                              .OnMain = std::move(back)});
+    }
 
     /// <summary>A text box's value (RmlUi keeps it as its value attribute).</summary>
     std::string ValueOf(const Rml::Element& element)
@@ -236,7 +260,7 @@ void MCHostWindow::OnLoaded(Rml::ElementDocument& document)
 
     if (Rml::Element* where = document.GetElementById("where"); where != nullptr)
     {
-        where->SetInnerRML(_Where == MCGamesWhere::Internet ? InternetPlace : LanPlace);
+        where->SetInnerRML(PlaceName(_Where));
     }
 
     // A LAN game is this network's: no one else can find it, so there's no one to keep out.
@@ -276,7 +300,7 @@ MCHostWindow::MCHost MCHostWindow::Choices() const
         return host;
     }
 
-    if (Rml::Element* name = document->get().GetElementById("game-name"); name != nullptr)
+    if (Rml::Element* name = document->get().GetElementById(GameNameId); name != nullptr)
     {
         host.GameName = ValueOf(*name);
     }
@@ -303,7 +327,7 @@ void MCHostWindow::SetChoices(const MCHost& host)
         return;
     }
 
-    if (Rml::Element* name = document->get().GetElementById("game-name"); name != nullptr)
+    if (Rml::Element* name = document->get().GetElementById(GameNameId); name != nullptr)
     {
         name->SetAttribute(ValueAttribute, host.GameName);
     }
@@ -321,7 +345,9 @@ void MCHostWindow::SetChoices(const MCHost& host)
 
 std::string MCHostWindow::OfferedName(std::string_view player)
 {
-    return std::format(GameNameFormat, player.empty() ? NoPlayerName : player);
+    return MCNameFilter::MarkOf(player).has_value()
+               ? std::string(NoGameName)
+               : std::format(GameNameFormat, player.empty() ? NoPlayerName : player);
 }
 
 std::string MCHostWindow::HostedName(std::string_view typed)
@@ -334,10 +360,40 @@ bool MCHostWindow::Named(std::string_view player)
     return std::ranges::any_of(player, [](char c) { return std::isspace(static_cast<unsigned char>(c)) == 0; });
 }
 
+bool MCHostWindow::RefusesPlayer(std::string_view player, std::string eyebrow, std::function<void()> back)
+{
+    if (!MCNameFilter::HoldsSlur(player))
+    {
+        return false;
+    }
+
+    SayRefused(std::move(eyebrow), PlayerNameTitle, MCNameFilter::PlayerRefusedText, std::move(back));
+    return true;
+}
+
+bool MCHostWindow::RefusesGame(std::string_view game, bool listed, std::string eyebrow, std::function<void()> back)
+{
+    const std::optional<MCNameMark> mark = MCNameFilter::MarkOf(game);
+
+    if (!mark.has_value() || (*mark != MCNameMark::Slur && !listed))
+    {
+        return false;
+    }
+
+    SayRefused(std::move(eyebrow), GameNameTitle, MCNameFilter::GameRefusedText, std::move(back));
+    return true;
+}
+
 void MCHostWindow::PressHost() const
 {
     MCHost host = Choices();
     host.GameName = HostedName(host.GameName);
+
+    if (RefusesGame(host.GameName, _Where == MCGamesWhere::Internet && host.Public, PlaceName(_Where),
+                    TypeAgainIn(GameNameId)))
+    {
+        return;
+    }
 
     if (Hosting)
     {
@@ -477,7 +533,7 @@ MCGamesScreen::~MCGamesScreen() = default;
 
 std::string MCGamesScreen::Place() const
 {
-    return _Where == MCGamesWhere::Internet ? InternetPlace : LanPlace;
+    return PlaceName(_Where);
 }
 
 void MCGamesScreen::MakeModels(Rml::Context& context)
@@ -1288,7 +1344,7 @@ void MCGamesScreen::PressUpdate()
 
 void MCGamesScreen::PressJoin()
 {
-    if (_Join.Pending())
+    if (_Join.Pending() || MCHostWindow::RefusesPlayer(_PlayerName, Place(), TypeAgainIn(NameId)))
     {
         return;
     }
@@ -1354,12 +1410,10 @@ void MCGamesScreen::PressJoin()
 
 void MCGamesScreen::PressHost()
 {
-    if (_Join.Pending())
+    if (_Join.Pending() || MCHostWindow::RefusesPlayer(_PlayerName, Place(), TypeAgainIn(NameId)))
     {
         return;
     }
-
-    SaveUserName(_PlayerName);
 
     if (!_HostWindow)
     {
@@ -1383,6 +1437,8 @@ void MCGamesScreen::PressHost()
 
 void MCGamesScreen::Host(const MCHostWindow::MCHost& host)
 {
+    // Port-only (Redux HD): remembered once the window's names are both taken: a game's that is refused saves nothing.
+    SaveUserName(_PlayerName);
     _HostAhead.reset();
     _RoomUp = nullptr;
     BeginHost(host);
@@ -1922,7 +1978,7 @@ void MCGamesScreen::ShowMcoRoom(const MCMcoSeen& seen)
             chat.push_back(MCRoomChatLine{.Name = said.Name, .Text = said.Text, .Event = said.Name.empty()});
         }
 
-        name = MCMcoApi::Printable(seen.Room->Name);
+        name = MCMcoApi::RoomShown(seen.Room->Name);
         const std::string host = MCMcoApi::Printable(seen.Room->Host);
         line = std::format(WaitingFormat, host.empty() ? SomeHost : std::string_view(host));
 
@@ -2097,7 +2153,7 @@ void MCGamesScreen::HostReclaimed(const MCMcoSeen& seen)
     SDL_Log("%s: MechCommander Online made this game the host of room %s: hosting it as an internet game",
             Place().c_str(), seen.Reclaim->RoomId.c_str());
     BeginHost(MCHostWindow::MCHost{
-        .GameName = MCMcoApi::Printable(seen.Reclaim->Name),
+        .GameName = MCMcoApi::RoomShown(seen.Reclaim->Name),
         .MaxPlayers = std::clamp(seen.Reclaim->MaxPlayers, MCHostWindow::FewestPlayers, MCHostWindow::MostPlayers),
         .Public = !seen.Reclaim->Locked});
 }
@@ -2248,7 +2304,7 @@ void MCGamesScreen::TendMcoMatch(const MCMcoSeen& seen)
             }
 
             Begin(MCGameJoin::MCAsk{.Where = MCGamesWhere::Mco,
-                                    .Shown = MCMcoApi::Printable(seen.Room->Name),
+                                    .Shown = MCMcoApi::RoomShown(seen.Room->Name),
                                     .PlayerName = seen.MatchName,
                                     .Port = seen.GamePort,
                                     .Code = seen.GameCode,

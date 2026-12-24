@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "linkup/MCFidpSession.h"
+#include "network/MCMcoApi.h"
+#include "network/MCNameFilter.h"
 #include "platform/MCUtf8Path.h"
 
 MCFidpSession::MCFidpSession(const _GUID& application)
@@ -55,9 +57,14 @@ namespace
     }
 }
 
+std::string MCFidpSession::CheckedName(std::string_view name)
+{
+    return MCMcoApi::LauncherSessionKey(name).has_value() ? std::string(name) : MCNameFilter::GameName(name);
+}
+
 void MCFidpSession::SetName(std::optional<std::string_view> sessionName)
 {
-    Name = sessionName.has_value() ? std::string(SessionText(*sessionName)) : std::string("No name");
+    Name = sessionName.has_value() ? CheckedName(SessionText(*sessionName)) : std::string("No name");
     SessionDesc.SessionName = Name;
 }
 

@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "MCRefusedNames.h"
 #include "MCTest.h"
 #include "MCInternetSpots.h"
 #include "MCMenusPictures.h"
@@ -484,6 +485,87 @@ TEST_CASE_ISOLATED("game: INTERNET starts with the name entered before, never th
     // A name entered before: INTERNET starts with it.
     SaveUserName("Falcon");
     CHECK_EQ(openInternet().PlayerName(), std::string("Falcon"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): an offensive name typed on INTERNET: JOIN GAME and HOST GAME say it isn't allowed and go back to
+/// its box, with nothing saved or hosted; HOST GAME's window the same for the game's name, swearing with it in a public
+/// game's alone (a private one's friends know it). A player whose own name swears is offered "Game" for their game's, and
+/// one saved that is offensive is none: its box is empty.
+/// </summary>
+TEST_CASE_ISOLATED("game: INTERNET says an offensive player's or game's name typed isn't allowed, saving and hosting "
+                   "nothing, and a saved one's box is empty")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view PlayerRefused = "That player name isn't allowed.";
+    constexpr std::string_view GameRefused = "That game name isn't allowed.";
+    const std::string refused = MCRefusedNames::Slurs(1).front();
+    const std::string swearing = MCRefusedNames::NameMarked(MCNameMark::Swearing);
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCServicesScope scope(list, service);
+    REQUIRE(MCTestGame::StartLogistics());
+    SaveUserName("Falcon");
+    MCGamesScreen& screen = OpenInternetScreen(list);
+    const auto focused = [](const MCRmlScreen& on)
+    {
+        const Rml::Element* element = on.Layer().Context().GetFocusElement();
+        return element != nullptr ? element->GetId() : std::string();
+    };
+
+    // The player's name, by JOIN GAME with a code typed and by HOST GAME.
+    screen.SetPlayerName(refused);
+    screen.SetCode(std::string(MCFakeGames::GameCode));
+    Settle();
+    REQUIRE(screen.Seen().CanJoin);
+    screen.PressJoin();
+    CHECK_EQ(DialogText(), PlayerRefused);
+    MCTestGuest::PressDialogOk();
+    CHECK_EQ(focused(screen), std::string("name"));
+    screen.PressHost();
+    CHECK_EQ(DialogText(), PlayerRefused);
+    CHECK(!screen.HostWindow());
+    MCTestGuest::PressDialogOk();
+    CHECK(!MCTestGuest::InSession());
+    CHECK_EQ(SavedPlayerName().value_or(std::string()), std::string("Falcon"));
+
+    // The game's name: a slur anywhere, swearing where strangers see it.
+    screen.SetCode({});
+    screen.SetPlayerName(swearing);
+    screen.PressHost();
+    REQUIRE(screen.HostWindow());
+    MCHostWindow& window = *screen.HostWindow();
+    CHECK_EQ(window.Choices().GameName, std::string("Game"));
+    CHECK_EQ(MCHostWindow::OfferedName("Falcon"), std::string("Falcon's game"));
+
+    for (const auto& [name, open] : {std::pair{refused, false}, std::pair{refused, true}, std::pair{swearing, true}})
+    {
+        window.SetChoices({.GameName = name, .MaxPlayers = 4, .Public = open});
+        window.PressHost();
+        CHECK_EQ(DialogText(), GameRefused);
+        MCTestGuest::PressDialogOk();
+        CHECK_EQ(focused(window), std::string("game-name"));
+        CHECK(window.Shown());
+        CHECK(!MCTestGuest::InSession());
+    }
+
+    CHECK(!service.Room().has_value());
+    window.SetChoices({.GameName = swearing, .MaxPlayers = 4, .Public = false});
+    window.PressHost();
+    REQUIRE(SettleUntil([] { return MCTestGuest::InRoom() && MCTestGuest::InSession(); }));
+    CHECK(DialogText().empty());
+
+    // One saved before (an earlier version's): none.
+    SaveUserName(refused);
+    CHECK(!SavedPlayerName().has_value());
+    const MCLobbyLaunchArgs before = LobbyLaunchArgs;
+    LobbyLaunchArgs.PlayerName.clear();
+    CHECK_EQ(LaunchPlayerName(), std::string("Player"));
+    LobbyLaunchArgs = before;
 }
 
 /// <summary>

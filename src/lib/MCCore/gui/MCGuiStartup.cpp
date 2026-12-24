@@ -9,6 +9,7 @@
 #include "lib/MCFitIniFile.h"
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
+#include "linkup/MCFidpSession.h"
 #include "linkup/MCLinkupMessages.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCMatchMaps.h"
@@ -21,6 +22,7 @@
 #include "main/MCPreviewMap.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCNameFilter.h"
 #include "network/MCRejoinNote.h"
 #include "network/MCRoomEnd.h"
 #include "platform/MCFileSystem.h"
@@ -605,7 +607,8 @@ auto ParseCommandLine(std::string_view commandLine) -> void
                 }
                 else
                 {
-                    LobbyLaunchArgs.SessionName = next;
+                    // Port-only (Redux HD): an offensive one is its stand-in from here, as a session found has it.
+                    LobbyLaunchArgs.SessionName = MCFidpSession::CheckedName(next);
                 }
             }
         }
@@ -630,7 +633,7 @@ auto ParseCommandLine(std::string_view commandLine) -> void
         {
             if (hasArgument)
             {
-                LobbyLaunchArgs.SessionName = words[++i];
+                LobbyLaunchArgs.SessionName = MCFidpSession::CheckedName(words[++i]);
             }
         }
         else if (MCIEquals(word, "-maxplayers") || MCIEquals(word, "--maxplayers"))
@@ -754,7 +757,8 @@ auto ParseCommandLine(std::string_view commandLine) -> void
             if (i + 3 < words.size())
             {
                 MPGamePlayer player;
-                player.Name = words[i + 1];
+                // Port-only (Redux HD): as the session has the player it names (MCFidpPlayer), who is found by it.
+                player.Name = MCNameFilter::PlayerName(words[i + 1]);
                 player.Team = static_cast<int8_t>(std::atoi(words[i + 2].c_str()));
                 player.Slot = static_cast<int8_t>(std::atoi(words[i + 3].c_str()));
                 GameConfiguration.Roster.push_back(std::move(player));

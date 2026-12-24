@@ -57,6 +57,7 @@ namespace MCTestGuest
                             std::span<const uint8_t>(buffer).first(std::min<size_t>(size, buffer.size()));
                         NoteSession(from, message);
                         Take(from, message);
+                        KeepRecorded(from, message);
                     }
 
                     SendWaiting();
@@ -156,6 +157,42 @@ namespace MCTestGuest
             std::memcpy(&type, message.data(), sizeof(type));
             _Lost = _Lost || type == DPSYS_SESSIONLOST;
             _Hosts = _Hosts || type == DPSYS_HOST;
+        }
+    }
+
+    void Peer::RecordAll(std::optional<uint32_t> from)
+    {
+        _RecordedFrom = from.value_or(0);
+        _Recording = true;
+    }
+
+    std::vector<std::vector<uint8_t>> Peer::Recorded()
+    {
+        const std::lock_guard lock(_Mutex);
+        return _Recorded;
+    }
+
+    void Peer::KeepRecorded(uint32_t from, std::span<const uint8_t> message)
+    {
+        if (!_Recording || message.size() < sizeof(MCFIMessageHeader) || (_RecordedFrom != 0 && from != _RecordedFrom))
+        {
+            return;
+        }
+
+        const uint16_t type = ReadLinkupMessage<MCFIMessageHeader>(message).Type();
+
+        if (type == static_cast<uint16_t>(MCLinkupMessageType::Verify) ||
+            type == static_cast<uint16_t>(MCLinkupMessageType::Ping) ||
+            type == static_cast<uint16_t>(MCLinkupMessageType::Latency))
+        {
+            return;
+        }
+
+        const std::lock_guard lock(_Mutex);
+
+        if (_RecordedTaken.emplace(message.begin(), message.end()).second)
+        {
+            _Recorded.emplace_back(message.begin(), message.end());
         }
     }
 
@@ -323,18 +360,6 @@ namespace MCTestGuest
         return lines;
     }
 
-    void Guest::RecordAll(std::optional<uint32_t> from)
-    {
-        _RecordedFrom = from.value_or(0);
-        _Recording = true;
-    }
-
-    std::vector<std::vector<uint8_t>> Guest::Recorded()
-    {
-        const std::lock_guard lock(_Mutex);
-        return _Recorded;
-    }
-
     void Guest::AskSeat(uint32_t to, std::string_view secret)
     {
         const MCOptionalRef<MCCoopSession> host = MCCoopSession::Current();
@@ -426,31 +451,6 @@ namespace MCTestGuest
         SaySaveTaken(from, message);
         Keep(message);
         KeepWatched(message);
-        KeepRecorded(from, message);
-    }
-
-    void Guest::KeepRecorded(uint32_t from, std::span<const uint8_t> message)
-    {
-        if (!_Recording || message.size() < sizeof(MCFIMessageHeader) || (_RecordedFrom != 0 && from != _RecordedFrom))
-        {
-            return;
-        }
-
-        const uint16_t type = ReadLinkupMessage<MCFIMessageHeader>(message).Type();
-
-        if (type == static_cast<uint16_t>(MCLinkupMessageType::Verify) ||
-            type == static_cast<uint16_t>(MCLinkupMessageType::Ping) ||
-            type == static_cast<uint16_t>(MCLinkupMessageType::Latency))
-        {
-            return;
-        }
-
-        const std::lock_guard lock(_Mutex);
-
-        if (_RecordedTaken.emplace(message.begin(), message.end()).second)
-        {
-            _Recorded.emplace_back(message.begin(), message.end());
-        }
     }
 
     void Guest::KeepWatched(std::span<const uint8_t> message)

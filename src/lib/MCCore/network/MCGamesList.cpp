@@ -551,7 +551,7 @@ std::vector<MCListedGame> MCGamesList::McoGames() const
         }
 
         games.push_back(MCListedGame{.Key = std::format("{}{}", McoKeyPrefix, room.RoomId),
-                                     .Name = MCMcoApi::Printable(room.Name),
+                                     .Name = MCMcoApi::RoomShown(room.Name),
                                      .Players = {MCMcoApi::Printable(room.Host)},
                                      .Max = room.MaxPlayers,
                                      .InBattle = room.InGame || room.AdmissionClosed,

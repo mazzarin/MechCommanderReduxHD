@@ -92,7 +92,8 @@ public:
     /// <summary>
     /// Port-only (hotfix 0.8.1): adds a line of MechCommander Online's room (the chat's bytes, as its waiting players'
     /// lines come: "name: text"; network/MCMcoSeats.h), its sayer kept apart so the remade chat shows the name as a
-    /// player's; a line with no name before its ": " (MCO's own: who joined, who left) is the game's, as AddLine's.
+    /// player's ("Player" for one those bytes have nothing of); a line with no ": " (MCO's own: who joined, who left) is
+    /// the game's, as AddLine's.
     /// </summary>
     void AddMcoLine(std::string_view line);
 

@@ -9,6 +9,7 @@
 #include "network/MCInternetGame.h"
 #include "network/MCMcoRooms.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCNameFilter.h"
 #include "network/MCRemove.h"
 #include "network/MCRoomEnd.h"
 #include "platform/MCDirectPlay.h"
@@ -1566,7 +1567,8 @@ std::optional<MCMcoHandedOn> MCMcoSeats::HandedOnSaidIn(std::span<const uint8_t>
         return std::nullopt;
     }
 
-    std::string shown = MCMcoApi::Printable(*host);
+    // Port-only (Redux HD): an earlier version's host says MCO's names as it had them.
+    std::string shown = MCMcoApi::Printable(MCNameFilter::PlayerName(*host));
 
     if (shown.empty())
     {
@@ -2311,7 +2313,8 @@ std::optional<std::vector<MCMcoSeats::MCWaiting>> MCMcoSeats::WaitingSaidIn(std:
             return std::nullopt;
         }
 
-        waiting.push_back({.Name = std::move(*name), .Ready = message.Players[i].Ready == 1});
+        // Port-only (Redux HD): an earlier version's host says MCO's names as it had them.
+        waiting.push_back({.Name = MCNameFilter::PlayerName(*name), .Ready = message.Players[i].Ready == 1});
     }
 
     return waiting;

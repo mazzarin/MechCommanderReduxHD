@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "MCRefusedNames.h"
 #include "MCTest.h"
 #include "logistics/MCLogChat.h"
 #include "network/MCMcoSeats.h"
@@ -410,6 +411,24 @@ TEST_CASE("mco seats: who waits in the host's MCO room reaches its guests whole,
     bad = message;
     bad.Players[0].Ready = 2;
     CHECK(!MCMcoSeats::WaitingSaidIn(LinkupBytes(bad)).has_value());
+}
+
+TEST_CASE("mco seats: an offensive name an earlier version's host says of MCO's players is PLAYER and its number")
+{
+    using MCMcoSeats::MCWaiting;
+    const std::vector<std::string> refused = MCRefusedNames::Slurs(2);
+    MCMPMcoWaitingMessage waiting =
+        MCMcoSeats::WaitingMessage({{.Name = refused[0], .Ready = true}, {.Name = "CLANNER", .Ready = false}});
+    CHECK(MCMcoSeats::WaitingSaidIn(LinkupBytes(waiting)) ==
+          std::optional(std::vector<MCWaiting>{{.Name = MCNameFilter::PlayerName(refused[0]), .Ready = true},
+                                               {.Name = "CLANNER", .Ready = false}}));
+
+    const std::string room(MCMcoApi::ClientIdDigits, 'a');
+    MCMPMcoHandedOnMessage handed = MCMcoSeats::HandedOnMessage({.RoomId = room, .Host = refused[1]});
+    const std::optional<MCMcoHandedOn> said = MCMcoSeats::HandedOnSaidIn(LinkupBytes(handed));
+    REQUIRE(said.has_value());
+    CHECK_EQ(said->Host, MCNameFilter::PlayerName(refused[1]));
+    CHECK_EQ(said->RoomId, room);
 }
 
 /// <summary>

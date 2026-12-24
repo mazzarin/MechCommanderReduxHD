@@ -3,6 +3,7 @@
 
 #include "lib/MCThreadKeeper.h"
 #include "network/MCMcoApi.h"
+#include "network/MCNameFilter.h"
 #include "platform/MCServices.h"
 
 #include <nlohmann/json.hpp>
@@ -234,7 +235,8 @@ namespace
                 return std::nullopt;
             }
 
-            game.Players.push_back(std::move(*playerName));
+            // Port-only (Redux HD): checked as every name that comes in is, whatever words the service has.
+            game.Players.push_back(MCNameFilter::PlayerName(*playerName));
         }
 
         // The mission, and the battle's time, are null until the host picks one and its battle starts.
@@ -263,7 +265,7 @@ namespace
         game.Private = *isPrivate;
         game.Code = game.Private ? std::string() : *code;
         game.Key = game.Private ? *key : std::string();
-        game.Name = *name;
+        game.Name = MCNameFilter::GameName(*name);
         game.Max = static_cast<int32_t>(*max);
         game.Region = *region;
         game.Version = *version;

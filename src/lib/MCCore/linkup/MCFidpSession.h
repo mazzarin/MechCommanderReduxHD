@@ -31,7 +31,15 @@ public:
     void Initialize(const DPSESSIONDESC2& desc);
 
     /// <summary>
-    /// Sets the name (cut to 63 characters or at a null; "No name" when none) and gives the description a copy.
+    /// Port-only (Redux HD): session name <paramref name="name"/> as it's shown and found: GAME and its number for an
+    /// offensive one, but never for an MCO session's (MCMcoApi::LauncherSessionKey), whose digits its launcher made and
+    /// finds it by.
+    /// </summary>
+    static std::string CheckedName(std::string_view name);
+
+    /// <summary>
+    /// Sets the name (cut to 63 characters or at a null; "No name" when none; <see cref="CheckedName"/>) and gives the
+    /// description a copy.
     /// </summary>
     void SetName(std::optional<std::string_view> sessionName);
 
