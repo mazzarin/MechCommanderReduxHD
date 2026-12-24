@@ -418,23 +418,53 @@ namespace
         return warriorNumber;
     }
 
-    /// <summary>A co-op start file's groups: per commander, its units' part numbers at their places in its lance.</summary>
-    using MCCoopGroups = std::map<int32_t, std::array<int32_t, MCMoverGroup::MaxMovers>>;
+    /// <summary>The lance two co-op players share (MCLogistics::ShareCoopThirdLance).</summary>
+    constexpr size_t CoopThirdLance = 2;
 
-    /// <summary>Writes <paramref name="groups"/>, a group a commander, as a co-op start file has them.</summary>
+    /// <summary>
+    /// A co-op start file's groups: per commander, per lance it has units in, their part numbers at their places. A
+    /// commander's lances are its groups in turn, as single player's are (MCLogistics::WriteStartFile).
+    /// </summary>
+    using MCCoopGroups = std::map<int32_t, std::map<size_t, std::array<int32_t, MCMoverGroup::MaxMovers>>>;
+
+    /// <summary>
+    /// Puts part <paramref name="partNumber"/> at place <paramref name="place"/> of <paramref name="commander"/>'s lance
+    /// <paramref name="lance"/>, the lances taken in order; the number of its group.
+    /// </summary>
+    int32_t GroupCoopPart(MCCoopGroups& groups, int32_t commander, size_t lance, size_t place, int32_t partNumber)
+    {
+        auto& lances = groups[commander];
+        lances[lance][place] = partNumber;
+        return static_cast<int32_t>(lances.size()) - 1;
+    }
+
+    /// <summary>How many groups the host's units take in <paramref name="groups"/>, at least the one its lance is.</summary>
+    int32_t HostGroupsOf(const MCCoopGroups& groups)
+    {
+        constexpr int32_t HostCommander = 0;
+        const auto host = groups.find(HostCommander);
+        return host != groups.end() ? static_cast<int32_t>(host->second.size()) : 1;
+    }
+
+    /// <summary>Writes <paramref name="groups"/>, a group a commander's lance, as a co-op start file has them.</summary>
     void WriteCoopGroups(MCTextStream& out, const MCCoopGroups& groups)
     {
-        for (const auto& [commander, mates] : groups)
+        for (const auto& [commander, lances] : groups)
         {
-            out << "[Commander" << commander << "Group:0]" << '\n';
-            out << "l[12] Mates             = ";
+            int32_t group = 0;
 
-            for (size_t mate = 0; mate < mates.size(); mate++)
+            for (const auto& [lance, mates] : lances)
             {
-                out << mates[mate] << (mate + 1 < mates.size() ? ", " : "\n");
-            }
+                out << "[Commander" << commander << "Group:" << group++ << "]" << '\n';
+                out << "l[12] Mates             = ";
 
-            out << '\n';
+                for (size_t mate = 0; mate < mates.size(); mate++)
+                {
+                    out << mates[mate] << (mate + 1 < mates.size() ? ", " : "\n");
+                }
+
+                out << '\n';
+            }
         }
     }
 
@@ -695,6 +725,29 @@ auto MCLogistics::SetupSlotsForMultiplayer(int32_t playerIndex, int32_t numPlaye
     {
         LocalDropSlot[static_cast<size_t>(slot)] = true;
     }
+}
+
+auto MCLogistics::ShareCoopThirdLance(size_t zones) -> void
+{
+    const uint32_t localId = MultiPlayer()->SessionManager->MyPlayerID;
+    const std::vector<uint32_t> players = MultiPlayer()->Match.TeamPlayerIds(true, localId);
+    CoopThirdLanceShared = zones > CoopThirdLance && (MultiPlayer()->Played.Features & MCMatchFeature::CoopLances) != 0;
+
+    if (players.size() != CoopSharers)
+    {
+        return;
+    }
+
+    for (size_t place = 0; place < LanceSlots; place++)
+    {
+        LocalDropSlot[CoopThirdLance * LanceSlots + place] =
+            CoopThirdLanceShared && players[CoopPlayerAt(CoopThirdLance, place)] == localId;
+    }
+}
+
+auto MCLogistics::CoopPlayerAt(size_t lance, size_t place) const -> size_t
+{
+    return CoopThirdLanceShared && lance == CoopThirdLance ? place / (LanceSlots / CoopSharers) : lance;
 }
 
 auto MCLogistics::DestroyMultiplayer() -> void
@@ -1414,7 +1467,7 @@ auto MCLogistics::CoopForceText(int32_t warriors, int32_t parts) -> MCCoopForce
     const int32_t controlType = PlayersControlType();
     const uint32_t weaponBans = MCPlayedWeaponBans();
     int32_t partNumber = parts + 1;
-    // Each player's lance: its units' part numbers in its slots' order, a group of its commander's.
+    // Each player's lances: their units' part numbers in their slots' order, a group of its commander's each.
     MCCoopGroups groups;
 
     for (size_t lance = 0; lance < NumLances; lance++)
@@ -1451,26 +1504,19 @@ auto MCLogistics::CoopForceText(int32_t warriors, int32_t parts) -> MCCoopForce
                            .TeamId = MCForces::InnerSphereId,
                            .Commander = part->CommanderID,
                            .PlayerPart = part->LocalPart != 0,
-                           .Colour = lance,
+                           .Colour = CoopPlayerAt(lance, place),
                            .Zone = DropZonePositions[lance],
                            .Place = DeploySlotPlacements[lance][place],
                            .WeaponBans = weaponBans,
                            .MechPilot = mechPilot},
                           numWarriors);
-            auto [group, made] = groups.try_emplace(part->CommanderID);
-
-            if (made)
-            {
-                group->second.fill(0);
-            }
-
-            group->second[place] = partNumber;
+            GroupCoopPart(groups, part->CommanderID, lance, place, partNumber);
             partNumber++;
         }
     }
 
     WriteCoopGroups(out, groups);
-    return {.Text = out.Text(), .Warriors = numWarriors, .Parts = partNumber - 1};
+    return {.Text = out.Text(), .Warriors = numWarriors, .Parts = partNumber - 1, .HostGroups = HostGroupsOf(groups)};
 }
 
 auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, int32_t parts) -> MCCoopForce
@@ -1558,7 +1604,7 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
                                         .TeamId = MCForces::InnerSphereId,
                                         .Commander = *commander,
                                         .PlayerPart = true,
-                                        .Colour = lance,
+                                        .Colour = CoopPlayerAt(lance, place),
                                         .Zone = DropZonePositions[lance],
                                         .Place = DeploySlotPlacements[lance][place],
                                         .WeaponBans = weaponBans};
@@ -1567,7 +1613,6 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
                                  .Unit = index,
                                  .Part = partNumber,
                                  .Warrior = warriorNumber,
-                                 .PartId = MCUnitPartId(*commander, 0, static_cast<int32_t>(place)),
                                  .Commander = *commander,
                                  .Lance = lance,
                                  .Beside = lance >= ZoneMarks.Zones};
@@ -1634,14 +1679,8 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
             }
 
             WritePartBlock(out, part, facts, profileName, warriorNumber);
-            auto [group, made] = groups.try_emplace(*commander);
-
-            if (made)
-            {
-                group->second.fill(0);
-            }
-
-            group->second[place] = partNumber;
+            const int32_t group = GroupCoopPart(groups, *commander, lance, place, partNumber);
+            record.PartId = MCUnitPartId(*commander, group, static_cast<int32_t>(place));
             session.Fielded.push_back(std::move(record));
             fielded++;
         }
@@ -1650,7 +1689,11 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
     WriteCoopGroups(out, groups);
     SDL_Log("MCLogistics: the co-op start file fields %d units from campaign %s's %zu seats", fielded,
             session.Campaign.Id.c_str(), seats);
-    return {.Text = out.Text(), .Warriors = warriors + fielded, .Parts = parts + fielded, .Written = written};
+    return {.Text = out.Text(),
+            .Warriors = warriors + fielded,
+            .Parts = parts + fielded,
+            .Written = written,
+            .HostGroups = HostGroupsOf(groups)};
 }
 
 auto MCLogistics::FindMPMechList(uint32_t playerID, bool teammate) -> MCOptionalRef<MCLogMechList>

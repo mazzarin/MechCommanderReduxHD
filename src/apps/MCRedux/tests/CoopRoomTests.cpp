@@ -131,6 +131,7 @@ namespace
     constexpr std::string_view HostBlockedPort = "29425";
     constexpr std::string_view ReadyBuyPort = "29411";
     constexpr std::string_view DropToldPort = "29412";
+    constexpr std::string_view ThirdLancePort = "29416";
     constexpr std::string_view WinWholePort = "29472";
     constexpr std::string_view WinVehiclePort = "29473";
     constexpr std::string_view OrdersByRowPort = "29474";
@@ -5883,15 +5884,15 @@ namespace
         uint32_t _SessionServer;
     };
 
-    /// <summary>The first of this player's units that can drop, sent into it: its slot.</summary>
-    size_t DropOne()
+    /// <summary>The first of this player's units that can drop, sent into it (to <paramref name="group"/>): its slot.</summary>
+    size_t DropOne(std::optional<size_t> group = std::nullopt)
     {
         std::vector<std::shared_ptr<MCLogPart>> units = MCDeploy::ReadyUnits();
         std::erase_if(units, [](const std::shared_ptr<MCLogPart>& unit)
                       { return MCDeploy::CantDrop(*unit) != MCDeploy::MCRefusal::None; });
         REQUIRE(!units.empty());
         REQUIRE(MCDeploy::Lift(*units.front()) == MCDeploy::MCRefusal::None);
-        REQUIRE(MCDeploy::Send(*units.front(), std::nullopt) == MCDeploy::MCRefusal::None);
+        REQUIRE(MCDeploy::Send(*units.front(), group) == MCDeploy::MCRefusal::None);
         const std::optional<size_t> slot = MCDeploy::SlotOf(*units.front());
         REQUIRE(slot.has_value());
         return *slot;
@@ -6726,15 +6727,123 @@ namespace
         REQUIRE(MCPlanningActions::BuyParts(part, 1, MasterComponentList[part.MasterID].ResourcePoints, spare));
     }
 
-    /// <summary>The spare <paramref name="vehicle"/> put in the force, as the 'MECH BAY does, and into the drop's first open slot.</summary>
-    void JoinAndDrop(const std::shared_ptr<MCLogVehicle>& vehicle)
+    /// <summary>
+    /// The spare <paramref name="vehicle"/> put in the force, as the 'MECH BAY does, and into the first open slot of the
+    /// drop (of <paramref name="group"/>).
+    /// </summary>
+    void JoinAndDrop(const std::shared_ptr<MCLogVehicle>& vehicle, std::optional<size_t> group = std::nullopt)
     {
         const MCPlanningActions::MCActed<bool> joined = MCPlanningActions::JoinForce(*vehicle);
         REQUIRE(joined.has_value());
         REQUIRE(*joined);
         REQUIRE(MCDeploy::Lift(*vehicle) == MCDeploy::MCRefusal::None);
-        REQUIRE(MCDeploy::Send(*vehicle, std::nullopt) == MCDeploy::MCRefusal::None);
+        REQUIRE(MCDeploy::Send(*vehicle, group) == MCDeploy::MCRefusal::None);
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): two co-op players share the third lance of a
+/// mission with a third drop zone, two places each, the host's first (a 0.9.4 player's report: neither could use 1-5's
+/// forward zone), where the host says so. It stays shut on a mission without one, beside a build that would write its
+/// units over the other lance's, which hears nothing of it, and for a player alone; a third player's lance is its own, as
+/// before. Each player's sends to it find its own places.
+/// </summary>
+TEST_CASE_ISOLATED("game: two co-op players share a mission's third lance, two places each")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(ThirdLancePort);
+    MCLogistics& logistics = *GlobalLog();
+    MCMultiPlayer& game = *MultiPlayer();
+    // 1-5 (three zones, the third of two places), 1-1 (one zone).
+    constexpr std::string_view ThreeZones = "mis0105";
+    constexpr std::string_view OneZone = "mis0101";
+    constexpr size_t ThirdLance = 2;
+    const auto openIn = [&logistics](std::string_view mission)
+    {
+        const std::string planned = std::exchange(logistics.MpMissionName, std::string(mission));
+        logistics.GetCurrentMission();
+        logistics.MpMissionName = planned;
+        std::vector<size_t> open;
+
+        for (size_t slot = 0; slot < MCDeploy::Slots; slot++)
+        {
+            if (MCDeploy::Open(slot))
+            {
+                open.push_back(slot);
+            }
+        }
+
+        return open;
+    };
+
+    const std::vector<size_t> ownLance{0, 1, 2, 3};
+    const auto openOwnLance = [&logistics]
+    {
+        logistics.LocalDropSlot.fill(false);
+        std::fill_n(logistics.LocalDropSlot.begin(), MCLogistics::LanceSlots, true);
+    };
+
+    // Both games have it: agreed as the room started.
+    CHECK((game.Played.Features & MCMatchFeature::CoopLances) != 0);
+    CHECK_EQ(openIn(ThreeZones), (std::vector<size_t>{0, 1, 2, 3, 8, 9}));
+    CHECK_EQ(openIn(OneZone), ownLance);
+
+    // The guest's places, as its game works them out (its own lance's are set as its match's logistics start).
+    const uint32_t host = std::exchange(game.SessionManager->MyPlayerID, ironside->Id());
+    CHECK_EQ(openIn(ThreeZones), (std::vector<size_t>{0, 1, 2, 3, 10, 11}));
+
+    // Its unit sent to the lance goes past the host's places there.
+    constexpr size_t GuestsFirst = 10;
+    CHECK_EQ(DropOne(ThirdLance), GuestsFirst);
+    MCDeploy::CountTons();
+    CHECK_EQ(CurDeployTonnage, static_cast<int32_t>(MCDeploy::SlotUnit(GuestsFirst)->CurTonnage));
+    CHECK(MCDeploy::TakeOut(GuestsFirst));
+    game.SessionManager->MyPlayerID = host;
+
+    // A vehicle alone in it is weighed.
+    const std::shared_ptr<MCLogVehicle> vehicle = SeatForOrders();
+    openOwnLance();
+    CHECK_EQ(openIn(ThreeZones), (std::vector<size_t>{0, 1, 2, 3, 8, 9}));
+    MaxDeployTonnage = RoomyDropTons;
+    JoinAndDrop(vehicle, ThirdLance);
+    MCDeploy::CountTons();
+    CHECK(CurDeployTonnage > 0);
+    CHECK_EQ(CurDeployTonnage, static_cast<int32_t>(vehicle->CurTonnage));
+
+    // A build before it in the room (0.9.4's): the host says it's shut, but not to that build, which is told nothing new.
+    CHECK((ironside->MatchFeatures() & MCMatchFeature::CoopLances) != 0);
+    game.LearnFeatures(ironside->Id(), MCMatchFeature::Supported & ~MCMatchFeature::CoopLances, "the test");
+    game.UpdateMatchOptions();
+    Settle();
+    CHECK_EQ(game.Played.Features & (MCMatchFeature::CoopLances | MCCoopNeeds), MCCoopNeeds);
+    CHECK((ironside->MatchFeatures() & MCMatchFeature::CoopLances) != 0);
+    CHECK_EQ(openIn(ThreeZones), ownLance);
+    game.LearnFeatures(ironside->Id(), MCMatchFeature::Supported, "the test");
+    game.UpdateMatchOptions();
+    CHECK_EQ(openIn(ThreeZones), (std::vector<size_t>{0, 1, 2, 3, 8, 9}));
+
+    // A third player's lance is the third, all its own: the host says nothing of sharing it.
+    constexpr uint32_t Third = 0x7001;
+    const uint32_t sharedFeatures = std::exchange(game.Played.Features, MCCoopNeeds);
+    logistics.LocalDropSlot.fill(false);
+    std::fill_n(logistics.LocalDropSlot.begin() + ThirdLance * MCLogistics::LanceSlots, MCLogistics::LanceSlots, true);
+    game.Match.Team1Players[2] = Third;
+    CHECK_EQ(openIn(ThreeZones), (std::vector<size_t>{8, 9, 10, 11}));
+    game.Match.Team1Players[2] = MCRoomModel::NoPlayer;
+    game.Played.Features = sharedFeatures;
+
+    // The host alone: nobody to share it with.
+    CHECK((game.PlayedOptions().Features & MCMatchFeature::CoopLances) != 0);
+    ironside->Leave();
+    REQUIRE(SettleUntil([&game] { return game.SessionManager->OtherIds().empty(); }));
+    CHECK((game.PlayedOptions().Features & MCMatchFeature::CoopLances) == 0);
 }
 
 /// <summary>

@@ -111,6 +111,8 @@ public:
     static constexpr size_t LanceSlots = 4;
     /// <summary>The drop slots (three lances of four: the force size, a game rule).</summary>
     static constexpr size_t NumDropSlots = NumLances * LanceSlots;
+    /// <summary>Port-only (Redux HD): how many co-op players share a mission's third lance (three have one each).</summary>
+    static constexpr size_t CoopSharers = 2;
     /// <summary>The drop zones a mission has at most: three for each side (asserted when read).</summary>
     static constexpr size_t MaxDropZones = 6;
     /// <summary>The players of one side whose units logistics keeps (six players in all, three a side).</summary>
@@ -687,12 +689,13 @@ public:
     /// mech, 2-1's Hunchback IIC, 1-2's APC), written as single player writes them, after the players' warriors and
     /// parts (<paramref name="warriors"/>, <paramref name="parts"/>: the highest numbers so far): the host's game's
     /// (commander 0), in single player's order and at its places (1998's Raven system writes each kind's last first, at
-    /// its first's place), inactive until the script switches it on, in the host's second group,
-    /// where single player's force of one lance has them (the scripts' PLAYER_LANCE1: 2-1 fails its escort at once
-    /// without the Hunchback IIC there). Its pilot's profile is the mission's, a vehicle's crew its profile's.
+    /// its first's place), inactive until the script switches it on, in the host's group <paramref name="group"/>, the
+    /// one after its lances', where single player has them (after one lance, the scripts' PLAYER_LANCE1: 2-1 fails its
+    /// escort at once without the Hunchback IIC there). Its pilot's profile is the mission's, a vehicle's crew its
+    /// profile's.
     /// </summary>
     static MCHeldParts WriteCoopHeldParts(MCFitIniFile& in, MCFitIniFile& out, int32_t warriors, int32_t parts,
-                                          uint32_t controlType);
+                                          uint32_t controlType, int32_t group = 1);
 
     /// <summary>Port-only (Redux HD): a co-op start file's players' units (<see cref="CoopForceText"/>).</summary>
     struct MCCoopForce
@@ -704,6 +707,8 @@ public:
         int32_t Parts = 0;
         /// <summary>Port-only (the r16 review): whether every profile they name was written (the start file fails if not).</summary>
         bool Written = true;
+        /// <summary>The host's groups, a lance each: the mission's held parts' comes after them (WriteCoopHeldParts).</summary>
+        int32_t HostGroups = 1;
     };
 
     /// <summary>
@@ -711,8 +716,8 @@ public:
     /// mission's own <paramref name="warriors"/> warriors and <paramref name="parts"/> parts: their pilots, each with a
     /// profile of its own as single player's start writes its pilots' (its skills, experience and wounds as its player's
     /// campaign has them: another player's from their deploy message, MCDeployForce::Pilot), their units as a match's
-    /// start file writes them (each under its player's commander at its lance's places), and a group a player of its
-    /// lance.
+    /// start file writes them (each under its player's commander at its lance's places), and a group a player for each
+    /// lance it has units in.
     /// </summary>
     MCCoopForce CoopForceText(int32_t warriors, int32_t parts);
 
@@ -745,6 +750,23 @@ public:
 protected:
     /// <summary>Marks which of the 12 drop slots are the local player's.</summary>
     void SetupSlotsForMultiplayer(int32_t playerIndex, int32_t numPlayers);
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Between missions"): with two co-op players, the third lance of
+    /// a mission of <paramref name="zones"/> drop zones is theirs to share, two places each, the host's first, where the
+    /// host says so (MCMatchFeature::CoopLances); shut on a mission with fewer zones. Three have a lance each.
+    /// </summary>
+    void ShareCoopThirdLance(size_t zones);
+
+    /// <summary>
+    /// Port-only (Redux HD): the co-op player, by the team's order, whose drop place <paramref name="place"/> of
+    /// <paramref name="lance"/> is, and whose paint its unit wears: a lance each, but for a shared third
+    /// (<see cref="ShareCoopThirdLance"/>).
+    /// </summary>
+    size_t CoopPlayerAt(size_t lance, size_t place) const;
+
+    /// <summary>Port-only (Redux HD): whether two co-op players share this mission's third lance.</summary>
+    bool CoopThirdLanceShared = false;
 
     /// <summary>
     /// The mech list of player <paramref name="playerID"/> (on the local side when <paramref name="teammate"/>); none

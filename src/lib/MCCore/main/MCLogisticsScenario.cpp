@@ -311,11 +311,9 @@ auto MCLogistics::WriteCoopBlocks(MCFitIniFile& mission, MCFitIniFile& out) cons
 }
 
 auto MCLogistics::WriteCoopHeldParts(MCFitIniFile& in, MCFitIniFile& out, int32_t warriors, int32_t parts,
-                                     uint32_t controlType) -> MCHeldParts
+                                     uint32_t controlType, int32_t group) -> MCHeldParts
 {
-    // The host's commander, and its group after its own lance's.
     constexpr int32_t HostCommander = 0;
-    constexpr int32_t HeldGroup = 1;
     const auto check = [](bool ok, std::string_view message) { MCScenarioCopier::Check(ok, message); };
 
     // A held part as the mission has it: its profile and object, its pilot's profile (a vehicle's crew's), its place.
@@ -420,7 +418,7 @@ auto MCLogistics::WriteCoopHeldParts(MCFitIniFile& in, MCFitIniFile& out, int32_
 
     if (!held.empty())
     {
-        check(out.WriteBlock(std::format("Commander{}Group:{}", HostCommander, HeldGroup)) > 0 &&
+        check(out.WriteBlock(std::format("Commander{}Group:{}", HostCommander, group)) > 0 &&
                   out.WriteIdLongArray("Mates", mates) > 0,
               " Could not write the host's held group ");
     }
@@ -1101,7 +1099,8 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
     {
         const MCCoopForce force = CoopForceText(firstForceWarrior - 1, firstForcePart - 1);
         check(out.WriteText(force.Text) > 0, " Could not write the players' units ");
-        const MCHeldParts held = WriteCoopHeldParts(in, out, force.Warriors, force.Parts, coopControlType);
+        const MCHeldParts held =
+            WriteCoopHeldParts(in, out, force.Warriors, force.Parts, coopControlType, force.HostGroups);
         writeCounts(held.Warriors + 1, held.Parts + 1);
         writeTrains();
         WriteCoopBlocks(in, out);

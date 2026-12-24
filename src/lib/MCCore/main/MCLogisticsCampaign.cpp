@@ -1825,10 +1825,11 @@ auto MCLogistics::GetCurrentMission() -> void
     }
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op player's lance past the
-    // mission's zones drops beside one of them (MCCoopLancesBeside).
+    // mission's zones drops beside one of them (MCCoopLancesBeside); two players share its third zone.
     if (MCCoopIds::Played() && numDropZones > 0)
     {
         MCCoopLancesBeside(DropZonePositions, DeploySlotPlacements, static_cast<size_t>(numDropZones));
+        ShareCoopThirdLance(static_cast<size_t>(numDropZones));
     }
 
     file.Close();
