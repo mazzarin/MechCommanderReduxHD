@@ -1456,6 +1456,35 @@ TEST_CASE_ISOLATED("game: a capture of what is taken already, or destroyed, ends
     }
 }
 
+/// <summary>
+/// A capture is made on the very building the order holds. Red before: it was looked for again by its number, which a
+/// ninth object on one spot of the map shares with the eighth, and the other was taken in its place.
+/// </summary>
+TEST_CASE_ISOLATED("game: a capture takes the building it was ordered to, whatever else has its number")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCCaptureStage stage = StageCapture();
+    const std::shared_ptr<MCGameObject>& prize = stage.Prizes[0];
+    const std::shared_ptr<MCGameObject>& other = stage.Prizes[1];
+    MCMover& unit = *stage.Units.front();
+    MCVector3D spot = prize->GetPosition();
+    other->SetPosition(spot);
+    prize->SetPartId(other->PartId);
+    REQUIRE(ObjectList()->FindObjectFromPart(prize->PartId) == other);
+    MCTestGame::SetDownBy(unit, *prize, FirstMeters);
+    OrderCapture(unit, prize);
+    REQUIRE(RunUntil(OrderTakenSeconds, [&unit] { return Captures(unit); }));
+    REQUIRE(RunUntil(CaptureWalkSeconds, [&unit] { return !Captures(unit); }));
+    CHECK(prize->IsCaptured() != 0);
+    CHECK_EQ(prize->GetAlignment(), HomeTeam()->Alignment);
+    CHECK_EQ(other->IsCaptured(), 0);
+    CHECK(other->GetAlignment() != HomeTeam()->Alignment);
+}
+
 namespace
 {
     /// <summary>How far past the spot it was repaired on a mech that walked out of its bay is (two cells: ~14 m).</summary>
