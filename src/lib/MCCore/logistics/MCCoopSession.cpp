@@ -1658,7 +1658,7 @@ bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
         }
 
         // (One the disk didn't take is tried again on the way back, which says it and tells the host.)
-        KeepHosts(save);
+        KeepHosts(facts->Id, save);
         _WinSave.assign(save.begin(), save.end());
         SDL_Log("Co-op: the host's save of campaign %s kept at the results, serial %u", facts->Id.c_str(),
                 facts->Serial);
@@ -1681,11 +1681,11 @@ bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
     _HostsSave.assign(save.begin(), save.end());
     SeatAsTold();
     SDL_Log("Co-op: the host's save of campaign %s taken, serial %u", Campaign.Id.c_str(), Campaign.Serial);
-    KeepHosts(save, Campaign.Serial);
+    KeepHosts(Campaign.Id, save, Campaign.Serial);
     return true;
 }
 
-void MCCoopSession::KeepHosts(std::span<const uint8_t> save, std::optional<uint32_t> taken)
+void MCCoopSession::KeepHosts(std::string_view id, std::span<const uint8_t> save, std::optional<uint32_t> taken)
 {
     TendKeeping();
 
@@ -1695,7 +1695,7 @@ void MCCoopSession::KeepHosts(std::span<const uint8_t> save, std::optional<uint3
     if (!_LineJudged)
     {
         // (Read once the copies asked for are written: the line is this thread's then.)
-        const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(Campaign.Id);
+        const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(id);
         _Line->Own = kept.has_value() && !std::ranges::equal(*kept, save) && !std::ranges::equal(*kept, _Line->Kept);
         _LineJudged = true;
 
@@ -1710,7 +1710,7 @@ void MCCoopSession::KeepHosts(std::span<const uint8_t> save, std::optional<uint3
 
             SDL_Log("Co-op: this game's copy of campaign %s (serial %u) isn't the host's (serial %u): the room plays "
                     "the host's, this copy backed up before the host's takes its place",
-                    Campaign.Id.c_str(), serial(*kept), serial(save));
+                    std::string(id).c_str(), serial(*kept), serial(save));
         }
     }
 
@@ -1729,8 +1729,7 @@ void MCCoopSession::KeepHosts(std::span<const uint8_t> save, std::optional<uint3
     // A refusal or a disk that didn't take it (logged): the session goes on with the save it holds, and the next save is
     // tried as this one was, a backup not written with it. (Written in place of one still waiting, whose serial the host
     // may wait to hear of.)
-    const uint64_t write =
-        MCCoopCampaign::KeepLater(Campaign.Id, {save.begin(), save.end()}, {.Hosts = _Played, .Line = _Line});
+    const uint64_t write = MCCoopCampaign::KeepLater(id, {save.begin(), save.end()}, {.Hosts = _Played, .Line = _Line});
     _Keeping = MCKeeping{.Write = write, .Taken = taken.has_value() || !_Keeping.has_value() ? taken : _Keeping->Taken};
 }
 
@@ -2481,7 +2480,7 @@ void MCCoopSession::KeepIfDue()
         // the disk didn't take is the player's to know, below: the host's planning waits for none.)
         if (std::expected<std::vector<uint8_t>, std::string> save = MakeSave(); save.has_value())
         {
-            KeepHosts(*save);
+            KeepHosts(Campaign.Id, *save);
             _HostsSave = std::move(*save);
         }
         else

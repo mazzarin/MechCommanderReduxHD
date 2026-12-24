@@ -860,7 +860,7 @@ private:
     /// <summary>A guest: the save the host sent taken.</summary>
     bool TakeHostSave(std::span<const uint8_t> save);
     /// <summary>
-    /// A guest: the host's save <paramref name="save"/> kept as its copy of the campaign, off the game's thread
+    /// A guest: the host's save <paramref name="save"/> of campaign <paramref name="id"/> kept as its copy of it, off the game's thread
     /// (MCCoopCampaign::KeepLater; what became of it: <see cref="TendKeeping"/>): once the planning has begun
     /// in this room, whatever the serial of the copy kept (backed up first if it's this game's own line: as far on as
     /// the room's first save from the host or further, and not it); before, only a newer one
@@ -868,7 +868,7 @@ private:
     /// host is told it was taken at that serial once the disk has it, or has refused it (MCCoopOp::SaveTaken), and at once
     /// for one held back over this game's own line.
     /// </summary>
-    void KeepHosts(std::span<const uint8_t> save, std::optional<uint32_t> taken = std::nullopt);
+    void KeepHosts(std::string_view id, std::span<const uint8_t> save, std::optional<uint32_t> taken = std::nullopt);
     /// <summary>
     /// A guest, each frame of the room and the planning: what became of the save it's keeping (<see cref="KeepHosts"/>).
     /// One the disk didn't take is said in the chat (<see cref="CopyNotSavedText"/>), once until one is kept again, and the
