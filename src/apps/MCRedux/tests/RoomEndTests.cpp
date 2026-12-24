@@ -3906,6 +3906,94 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a REMATCH the host's leaving
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="CheckRoomLeftAtResults"/> in an internet game, whose next host the games service
+    /// names: BOB leaves his match's results, and ANN's game is given his game on the service. The room is hers: her
+    /// REMATCH (<paramref name="pressed"/>) opens it, on the game's code, with BOB's match options. (No DAN: this
+    /// process's connections are all her internet game's, so his game couldn't come back to hers.)
+    /// </summary>
+    void CheckInternetRoomLeftAtResults(std::string_view port, MCPressed pressed)
+    {
+        MCServiceScript::ListScript list;
+        MCFakeGames::MCFakeGamesService service;
+        const MCInternetSpots::MCServicesScope scope(list, service);
+        MCInternetSpots::LinksOnLoopback();
+        const MCTestGame::SaveGameCleanup saves;
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        auto bob = std::make_unique<Host>();
+        REQUIRE(JoinBobsMatchWith(*bob, port, {}).empty());
+        MCMultiPlayer& game = *MultiPlayer();
+        MCInternetSpots::MCBobsGame bobsGame;
+        JoinBobsInternetGame(*game.SessionManager, bobsGame);
+        // The room is an internet game's from the match's start.
+        MCRoomEnd::MatchStarts();
+        game.OwnOptions = game.MatchOptions = MCMatchOptions{.Rules = MCMatchRule::NoMines};
+        game.Played.Weather = MCWeatherKind::Rain;
+        const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+        REQUIRE(results != nullptr);
+
+        if (pressed == MCPressed::BeforeHeGoes)
+        {
+            results->Rematch();
+        }
+
+        bobsGame.Game->End();
+        bob.reset();
+        REQUIRE(SettleUntil([&] { return game.SessionManager->IsHost; }));
+        CHECK(game.IsHost);
+        CHECK(game.IsServer);
+        CHECK_EQ(game.HostID, game.SessionManager->MyPlayerID);
+
+        if (pressed == MCPressed::OnceHosting)
+        {
+            CHECK(service.HostIn());
+            CHECK(Mission()->State == MCMissionState::Results);
+            CHECK(results->RematchShown());
+            results->Rematch();
+        }
+
+        REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Room()); }));
+        CHECK(MCRoomEnd::InNextSession());
+        CHECK(MultiPlayer()->IsHost);
+        CHECK(MultiPlayer()->MatchOptions.Weather == MCWeatherKind::Rain);
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        REQUIRE(manager.Internet != nullptr);
+        CHECK(manager.Internet->Hosting());
+        const std::optional<MCInternetPlace> place = manager.Internet->Place();
+        REQUIRE(place.has_value());
+        CHECK_EQ(place->Code, std::string(MCFakeGames::GameCode));
+        CHECK(service.HostIn());
+        // (Before the stand-in service goes: this game's sockets are to it.)
+        manager.LeaveSession();
+        IsMPlayerGame = false;
+    }
+}
+
+/// <summary>Port-only (Redux HD): <see cref="CheckInternetRoomLeftAtResults"/>, REMATCH pressed once BOB has gone.</summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: an internet host gone from his match's results leaves the room to the "
+    "next in line")
+{
+    if (MCTestGame::Available())
+    {
+        CheckInternetRoomLeftAtResults("28540", MCPressed::OnceHosting);
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same, REMATCH pressed just before he went.</summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: a REMATCH an internet host's leaving left waiting opens the room under "
+    "the next in line")
+{
+    if (MCTestGame::Available())
+    {
+        CheckInternetRoomLeftAtResults("28542", MCPressed::BeforeHeGoes);
+    }
+}
+
 /// <summary>
 /// Port fix (Redux HD): the same with ANN's game a launcher's, which hosts no rematch: DAN's game, from the menus, hears so
 /// as the room comes to hers, as in the match. Red before: his REMATCH stayed, for a room that never came.
