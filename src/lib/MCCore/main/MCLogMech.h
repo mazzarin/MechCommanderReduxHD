@@ -88,6 +88,16 @@ public:
 
     /// <summary>Recomputes the battle rating from the components.</summary>
     int32_t CalcBR();
+    /// <summary>
+    /// Whether a mech's payload weight counts the component <paramref name="masterID"/>: a weapon, ammunition or a sensor,
+    /// ECM, probe or jammer.
+    /// </summary>
+    static bool InPayload(uint8_t masterID);
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="WeaponTonnage"/> and <see cref="UsedTonnage"/> counted again from the inventory, as
+    /// the profile's reader counts them: a teammate's mech, whose inventory comes after its profile's.
+    /// </summary>
+    void CountPayload();
 
     /// <summary>
     /// Puts copy <paramref name="itemNum"/> (damage <paramref name="hits"/>) of component <paramref name="masterID"/>

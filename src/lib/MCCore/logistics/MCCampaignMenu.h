@@ -187,8 +187,8 @@ public:
         /// <summary>A vehicle: its name in its own case over VEHICLE, as a 'Mech without a MechWarrior's card.</summary>
         bool Vehicle = false;
         /// <summary>
-        /// A match's teammate's unit in their share of the drop: its card dim, not the player's to move (no hint, no
-        /// focus); <see cref="Owner"/> names them.
+        /// A match's teammate's unit in their share of the drop: its card dim, not the player's to move (no hint), a press
+        /// showing its loadout alone; <see cref="Owner"/> names them.
         /// </summary>
         bool Mate = false;
         /// <summary>

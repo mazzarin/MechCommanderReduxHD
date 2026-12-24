@@ -1740,6 +1740,11 @@ auto MCLogistics::AddMechFromNetworkMessage(MCLogMechList& list, const MCDeployF
     }
 
     ReadDeployItems(*mech, force);
+    // Port fix (Redux HD): its payload's weight, its rating and what its MechWarrior takes off it, as it is outfitted. The
+    // original left the profile's, which the briefing showed for a mech its player had refitted.
+    mech->CountPayload();
+    mech->CalcBR();
+    mech->CalcPilotModifier();
     return mech;
 }
 

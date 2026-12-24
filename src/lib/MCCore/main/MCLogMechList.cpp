@@ -407,8 +407,7 @@ auto MCLogMechList::AddMech(MCFitIniFile& file, bool required, bool sorted, bool
         const MCMasterComponent& master = MasterComponentList[masterID];
         mech->UsedTonnage += master.Tonnage;
 
-        if (weapon || master.Form == MCComponentForm::Sensor || master.Form == MCComponentForm::Ecm ||
-            master.Form == MCComponentForm::Probe || master.Form == MCComponentForm::Jammer)
+        if (weapon || MCLogMech::InPayload(masterID))
         {
             mech->WeaponTonnage += master.Tonnage;
         }

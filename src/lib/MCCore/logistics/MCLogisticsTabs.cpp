@@ -1176,6 +1176,34 @@ void MCLogisticsTabs::DeclareUnitRow(MCRmlModel& model)
         std::pair{"target", &MCUnitRow::Target});
 }
 
+void MCLogisticsTabs::FillPayload(MCCampaignScreen::MCUnitRow& row, const MCLogPart& unit) const
+{
+    const bool lab = LabUnit().get() == &unit;
+    // In 1998's order: the short-, medium- and long-range weapons, each by damage, lowest first, then the equipment;
+    // the picked row's parts are the lab's (FillLab's fits, in this order), picked and taken out from here.
+    const std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(unit);
+
+    for (size_t at = 0; at < copies.size(); ++at)
+    {
+        const MCMechBay::MCFittedCopy& fitted = copies[at];
+        const size_t range = RangeOf(fitted.Item->MasterID);
+
+        if (row.Groups.empty() || row.Groups.back().Range != RangeClasses[range])
+        {
+            row.Groups.push_back({.Range = std::string(RangeClasses[range]), .Name = std::string(RangeWords[range])});
+        }
+
+        const MCThing thing{
+            .Part = fitted.Item, .ItemNum = static_cast<uint8_t>(fitted.Copy->ItemNum), .Place = MCPlace::Fitted};
+        row.Groups.back().Lines.push_back(
+            {.Name = fitted.Item->Name,
+             .Tons = std::format(TenthsFormat, MCMechBay::FittedTons(fitted.Item->MasterID)),
+             .State = fitted.Copy->Hits != 0 ? std::string(DamagedWord) : std::string(),
+             .Fit = lab ? static_cast<int>(at) : -1,
+             .Picked = lab && _Picked.has_value() && _Picked->Same(thing)});
+    }
+}
+
 MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) const
 {
     const MCLogistics& logistics = *GlobalLog();
@@ -1190,9 +1218,10 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
     row.Condition = card.Condition;
     row.Shade = card.Shade;
 
-    // A vehicle: its name, tons and diagram alone.
+    // A vehicle: its name, tons and diagram, and its weapons and equipment, as CLASSIC's box lists them.
     if (unit.PartType != MechPart)
     {
+        FillPayload(row, unit);
         return row;
     }
 
@@ -1260,36 +1289,14 @@ MCCampaignScreen::MCUnitRow MCLogisticsTabs::UnitRow(const MCLogPart& unit) cons
         row.Free = std::format(FreeFormat, free);
     }
 
-    // A match lists only the player's own 'Mechs' weapons (1998's ShowsInventory).
-    if (!ListsStoredWeapons() && own == nullptr)
+    // A match lists only the force's weapons (1998's ShowsInventory). Port-only (Redux HD): and a teammate's in the drop,
+    // as CLASSIC's box does.
+    if (!ListsStoredWeapons() && own == nullptr && mech.LocalPart != 0)
     {
         return row;
     }
 
-    // In 1998's order: the short-, medium- and long-range weapons, each by damage, lowest first, then the equipment;
-    // the picked row's parts are the lab's (FillLab's fits, in this order), picked and taken out from here.
-    const std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(mech);
-
-    for (size_t at = 0; at < copies.size(); ++at)
-    {
-        const MCMechBay::MCFittedCopy& fitted = copies[at];
-        const size_t range = RangeOf(fitted.Item->MasterID);
-
-        if (row.Groups.empty() || row.Groups.back().Range != RangeClasses[range])
-        {
-            row.Groups.push_back({.Range = std::string(RangeClasses[range]), .Name = std::string(RangeWords[range])});
-        }
-
-        const MCThing thing{
-            .Part = fitted.Item, .ItemNum = static_cast<uint8_t>(fitted.Copy->ItemNum), .Place = MCPlace::Fitted};
-        row.Groups.back().Lines.push_back(
-            {.Name = fitted.Item->Name,
-             .Tons = std::format(TenthsFormat, MCMechBay::FittedTons(fitted.Item->MasterID)),
-             .State = fitted.Copy->Hits != 0 ? std::string(DamagedWord) : std::string(),
-             .Fit = lab ? static_cast<int>(at) : -1,
-             .Picked = lab && _Picked.has_value() && _Picked->Same(thing)});
-    }
-
+    FillPayload(row, unit);
     return row;
 }
 

@@ -537,6 +537,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** In CLASSIC's 'MECH BAY one press on a 'Mech you haven't picked works its REPAIR ALL, REFIT ALL, sliders and
   weapon list, and one drag moves it, its MechWarrior or a weapon. The first press used to pick the 'Mech and do nothing
   else, and with a vehicle too. The right button's first press still only picks.
+- **Redux HD.** In MODERN's BRIEFING a press on a teammate's 'Mech or vehicle shows its loadout along the foot, as
+  CLASSIC's does, in a match and in co-op. Before, it did nothing. The payload's weight and COMBAT EFFECTIVENESS there are
+  the 'Mech's as its player outfitted it, in CLASSIC too: they were its variant's as sold.
+- **Redux HD.** MODERN's BRIEFING lists a vehicle's weapons and equipment, as CLASSIC's does.
 - **Redux HD.** CLASSIC's room draws ALL and CAMPAIGN as it draws I.S., CLAN and LOAD MAP beside them. Without the HD
   art, ALL's corners were magenta and both buttons were blurred; with HD ART on and no HD pack, both were HD alone.
 - **Redux HD.** The menus draw sooner on a PC drawing without its graphics card, most of all with HD art on. Every

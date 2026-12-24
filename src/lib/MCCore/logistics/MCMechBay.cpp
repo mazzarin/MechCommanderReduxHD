@@ -922,12 +922,12 @@ std::vector<size_t> MCMechBay::DamageOrder(std::span<const float> damages)
     return order;
 }
 
-std::vector<MCMechBay::MCFittedCopy> MCMechBay::FittedCopies(const MCLogMech& mech)
+std::vector<MCMechBay::MCFittedCopy> MCMechBay::FittedCopies(const MCLogPart& unit)
 {
     constexpr size_t Lists = static_cast<size_t>(MCFitList::Equipment) + 1;
     std::array<std::vector<MCFittedCopy>, Lists> lists;
 
-    for (const std::shared_ptr<MCLogInventoryItem>& item : mech.Inventory->Items)
+    for (const std::shared_ptr<MCLogInventoryItem>& item : unit.Inventory->Items)
     {
         if (const std::optional<MCFitList> list = FitListOf(item->MasterID); list.has_value())
         {

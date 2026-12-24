@@ -202,6 +202,8 @@ public:
     /// (there the lab's row is picked, its sliders live and its payload's parts the lab's).
     /// </summary>
     MCCampaignScreen::MCUnitRow UnitRow(const MCLogPart& unit) const;
+    /// <summary>The parts <paramref name="unit"/> carries, by range, into <paramref name="row"/>.</summary>
+    void FillPayload(MCCampaignScreen::MCUnitRow& row, const MCLogPart& unit) const;
     /// <summary>The model let go of: the campaign's goes as its screen is destroyed, before these tabs.</summary>
     void Unbind() { _Model.reset(); }
 

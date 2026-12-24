@@ -99,7 +99,7 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
    teammate's and empty), striped and outlined, as 1998 covered it with a plate, and nothing more said. A match's
    teammate's unit in their slot: its card as the player's own, dim as one out of reach (.off), the teammate's name in
    their colour after its tons, as the bar and the chat name them, cut at the card's edge if longer than the room left
-   (the bar names them whole); theirs to move, so no hint, and the keys pass it by. */
+   (the bar names them whole); theirs to move, so no hint: a press, or Space, shows its loadout along the foot. */
 .card.empty { background-color: var(--c-sunk); }
 .card.closed { background-color: transparent; border: var(--line) var(--c-edge); decorator: image(art/closed.png cover left top); }
 .card .t.owned { display: flex; flex-direction: row; }
@@ -142,9 +142,10 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 /* A refused send's reason, in READY AREA's card's last line. */
 .card .why-line { color: var(--c-red); }
 .card { tab-index: auto; nav: auto; focus: auto; }
-.card.closed, .card.empty, .card.mate { tab-index: none; }
-/* A unit carried by the keys: the arrows move it over the open slots too. */
+.card.closed, .card.empty { tab-index: none; }
+/* A unit carried by the keys: the arrows move it over the open slots too, and over no teammate's. */
 .keyscarry .card.empty { tab-index: auto; }
+.keyscarry .card.mate { tab-index: none; }
 .card.empty.target, .card.unit.target { border: var(--line) var(--c-cyan); }
 .card.refuse, .card.target.refuse { border: var(--line) var(--c-red); }  /* a slot refusing the unit held over it: red */
 .dragged { z-index: 10; width: 136dp; pointer-events: none; }
