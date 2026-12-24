@@ -11676,12 +11676,16 @@ TEST_CASE_ISOLATED("game: thousands of drops over a forest are bounded work, its
         MCWeather::Clear();
         std::optional<int32_t> leaving;
 
+        // Each frame until the trees have left is compared, the one they leave in too: the renderer's own count says which
+        // that is, and a frame that lost its trees could still count them as copied.
         for (int32_t frame = 0; frame < FallFrames; ++frame)
         {
-            if (!showsKeptTreesFalling() && !leaving.has_value())
+            const bool kept = showsKeptTreesFalling();
+
+            if (!leaving.has_value())
             {
-                leaving = frame;
-                CHECK_EQ(ShownDifferingFromDrawn(*scene, std::format("the trees leaving in {}", shower.Name)), 0);
+                CHECK_EQ(ShownDifferingFromDrawn(*scene, std::format("frame {} of {}", frame, shower.Name)), 0);
+                leaving = kept ? std::nullopt : std::optional(frame);
             }
         }
 
@@ -11706,19 +11710,26 @@ TEST_CASE_ISOLATED("game: thousands of drops over a forest are bounded work, its
             continue;
         }
 
-        // Over: the view holds the trees again, neither at once nor much later.
+        // Over: the view holds the trees again, neither at once nor much later. Nothing moves now: until then each frame
+        // shows the same (one drawing them over the view's would count none copied).
         StopWeather();
+        std::optional<std::vector<SDL_Color>> still;
         int32_t out = 0;
+        int32_t unlike = 0;
 
-        while (out < MostOut && !ShowsKeptTrees(*scene))
+        for (; out < MostOut && !ShowsKeptTrees(*scene); ++out)
         {
-            ++out;
+            auto shown = MCInput::Display()->ReadFrame();
+            REQUIRE(shown.has_value());
+            unlike += still.has_value() && !std::ranges::equal(*shown, *still, SameColor) ? 1 : 0;
+            still = std::move(*shown);
         }
 
         std::cout << std::format("  {}: the trees out of the view from frame {} on, and for {} frames after it\n",
                                  shower.Name, leaving.value_or(FallFrames), out);
         CHECK(out >= LeastOut);
         CHECK(out < MostOut);
+        CHECK_EQ(unlike, 0);
         CHECK_EQ(ShownDifferingFromDrawn(*scene, std::format("the trees back after {}", shower.Name)), 0);
     }
 
