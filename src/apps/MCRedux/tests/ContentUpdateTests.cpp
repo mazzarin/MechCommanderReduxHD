@@ -980,6 +980,62 @@ TEST_CASE("content list: a package over others names them, bottom first, each a 
     CHECK(!MCContentList::Read(notNames.dump()).has_value());
 }
 
+TEST_CASE("content list: a part this game doesn't know is found wherever it is, unless the list says it's optional; "
+          "every part of the lists released is known")
+{
+    // Every part there is: zips, files with a patch and their earlier hashes (which the release script keeps there, and
+    // no game reads), a variant, and a package's facts, all of them given.
+    MCContentList::MCList list{.Format = 2, .Release = 14, .LowestProgram = 1};
+    list.Zips = {{"base-14.zip", 100, MCSha256::Of("base")}};
+    list.Files = {Listed("data/a.fit", "a", "base-14.zip"), Listed("HD/terrain.hda", "terrain", "base-14.zip", "hd")};
+    list.Files.back().Patches = {{MCSha256::Of("before"), "patches/terrain.hdiff", 5, MCSha256::Of("patch")}};
+    list.Variants = {Listed("HD/terrain.hda", "2x", "base-14.zip", "hd2x")};
+    list.Packages = {{.Id = "dh42", .Version = "4.2", .Name = "Darkest Hours 4.2"},
+                     {.Id = "over",
+                      .Version = "1",
+                      .Name = "Over it",
+                      .Campaigns = {{.Slot = "original",
+                                     .Name = "Over it",
+                                     .Authors = {"A fan"},
+                                     .Missions = 24,
+                                     .Includes = {"Another (24)"},
+                                     .Credit = "A fan",
+                                     .CreditPage = "A fan, with another"}},
+                      .SharedHd = true,
+                      .Definitive = true,
+                      .Solos = 3,
+                      .Over = {"dh42"}}};
+    MCUpdateJson::MCJson known = MCUpdateJson::Object(MCContentList::Write(list));
+    known["files"][1]["earlier"] = {MCSha256::Hex(MCSha256::Of("before"))};
+    known["variants"][0]["earlier"] = known["files"][1]["earlier"];
+
+    const auto unknownPart = [](const MCUpdateJson::MCJson& json)
+    {
+        const auto read = MCContentList::Read(json.dump());
+        return read.has_value() ? read->UnknownPart : std::string("refused");
+    };
+
+    CHECK_EQ(unknownPart(known), std::string());
+
+    using MCPointer = MCUpdateJson::MCJson::json_pointer;
+
+    for (const char* const place :
+         {"", "/zips/0", "/files/1", "/files/1/patches/0", "/variants/0", "/packages/1", "/packages/1/campaigns/0"})
+    {
+        const MCTest::Scope scope{std::format("a part added at '{}'", place)};
+        MCUpdateJson::MCJson later = known;
+        later[MCPointer(place)]["later"] = 1;
+        CHECK_EQ(unknownPart(later), std::string("later"));
+        later["optional"] = {"another", "later"};
+        CHECK_EQ(unknownPart(later), std::string());
+    }
+
+    // "optional" that isn't a list of names is refused, as any part not as it must be.
+    MCUpdateJson::MCJson notNames = known;
+    notNames["optional"] = true;
+    CHECK_EQ(unknownPart(notNames), std::string("refused"));
+}
+
 TEST_CASE("content list: paths outside the folder, alike but for case, or that Windows can't hold are refused")
 {
     for (const std::string_view good :

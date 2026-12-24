@@ -4,9 +4,9 @@ How to install and run Redux HD, what its options do, how a launcher sets up a m
 [README](README.md) has the short version.
 
 - [The HD Options](#the-hd-options)
-- [Running the Game](#running-the-game): [Installing](#installing), [Keys](#keys),
-  [Command-Line Options](#command-line-options), [Premade Matches](#premade-matches),
-  [Saves and Settings](#saves-and-settings)
+- [Running the Game](#running-the-game): [Installing](#installing), [Keys](#keys), [Playing with
+  Others](#playing-with-others), [Command-Line Options](#command-line-options),
+  [Premade Matches](#premade-matches), [Saves and Settings](#saves-and-settings)
 - [Reports](#reports)
 - [Mission Editor](#mission-editor): [A Mission's Time of Day](#a-missions-time-of-day),
   [A Mission's Weather](#a-missions-weather), [Match Maps for Redux HD](#match-maps-for-redux-hd)
@@ -96,6 +96,14 @@ The original's keys work as they did. Redux HD adds these:
 CONTROLS, in Preferences, lists every battle key and changes any of them. LAPTOP there sets keys every laptop has, with
 no keypad or F-keys. On a Mac, Command works as Ctrl.
 
+### Playing with Others
+
+- **Removing a player.** The host can remove a player who has walked away. In the room, right-click the player. On the
+  planning screens, right-click their name in the bar, or in CLASSIC their light. Enter does the same with the keys on
+  the player. The game asks first, and the player can't come back for 10 minutes.
+- **Chat.** What's said in the room is still there in the planning and the battle, and back in the room. The battle's
+  CHAT scrolls back with the mouse wheel over it, by dragging its lines, and with Page Up and Page Down while you type.
+
 ### Command-Line Options
 
 ```
@@ -143,7 +151,7 @@ mission, points, tech bases and teams set. Guests need no extra options.
 | Option (host only)                    | Description                                                                          |
 |---------------------------------------|--------------------------------------------------------------------------------------|
 | `-matchmap <name>`                    | The multiplayer mission (`.mpk`), without folder or extension. Every player needs the same file in the same place. |
-| `-team1rp <n>`, `-team2rp <n>`        | Resource points for **each player** of the team (the session screen's figure is a team's pool, shared out among its players). Without them the mission file's figures are kept. |
+| `-team1rp <n>`, `-team2rp <n>`        | Resource points for **each player** of the team (the session screen's figure is a team's pool, shared out among its players). Without them each team has the points the map's room shows. |
 | `-team1tech <is\|clan\|all>`, `-team2tech <is\|clan\|all>` | The team's tech base; `all` sells both sides' 'Mechs and components, when every player's game has it. Without them the mission's are kept. |
 | `-slot <player> <team> <slot>`        | Puts the player named `-player` on team 1 or 2, in slot 0 to 2 (the slot decides the player's drop zones). One per player, up to six. |
 | `-matchweather <weather>`             | The match's weather: `clear`, `rain`, `downpour`, `lightsnow`, `snow` or `blizzard`. Without it (or with `mission`), the mission's own. It changes play as [A Mission's Weather](#a-missions-weather) says. |
@@ -164,12 +172,13 @@ bases. The game checks only that each player has a file of the mission's name, n
 launcher should check the files match.
 
 The host picks the same options in the game, under the room's **MATCH OPTIONS**, and a host started with them but no
-`-matchmap` opens the room with them chosen. Each is played only if every player's game has it: every build says what
-it has when the session screen opens (and when asked for a mission file), the host passes on what each said, and while
-a player's game lacks an option, the match plays the mission's own (artillery, probes, sensors, mines, elite pilots and
-every weapon on, units finding their way as in the original) and every player's MATCH OPTIONS names the players whose games lack it. A game that
-says nothing, as the original's, lacks them all. A player with WEATHER or HD LIGHTING off still sees the original's
-clear day.
+`-matchmap` opens the room with them chosen. That room can play a co-op campaign too: it offers CHOOSE CAMPAIGN
+(CAMPAIGN in CLASSIC) while three players or fewer are in it. Each option is played only if every player's game has it:
+every build says what it has when the session screen opens (and when asked for a mission file), the host passes on what
+each said, and while a player's game lacks an option, the match plays the mission's own (artillery, probes, sensors,
+mines, elite pilots and every weapon on, units finding their way as in the original) and every player's MATCH OPTIONS
+names the players whose games lack it. A game that says nothing, as the original's, lacks them all. A player with
+WEATHER or HD LIGHTING off still sees the original's clear day.
 
 ### Saves and Settings
 
@@ -422,5 +431,6 @@ The easiest way to use it is a shortcut: right-click `MCEditor.exe`, choose **Cr
 | *"... isn't a MechCommander Gold folder: it has no SYSTEM.CFG."* | `MCEditor.exe` isn't in your game folder. Move it there (step 2), or start it with `--data` and your game folder. |
 | *"... has neither the Mission Editor's files (a Teditor folder) nor its setup ..."* | The folder you chose isn't the CD, a mounted CD image, or an installed editor. Click **Browse** and choose the CD's drive itself (for example `D:\`), or the folder that contains the old editor's `Teditor` folder. |
 | *"Couldn't make ..."*, *"Couldn't copy ..."* or *"Couldn't write ..."* | Windows didn't let the editor write into your game folder. This usually happens when the game is installed under `C:\Program Files` or `C:\Program Files (x86)`, which normal programs aren't allowed to change. The best fix is to move (or reinstall) MechCommander Gold to a folder of your own, such as `C:\Games\MechCommander Gold`, because the editor also saves your missions there. Running `MCEditor.exe` as administrator (right-click, **Run as administrator**) also works. |
+| *"Couldn't write ..."* and a map's or mission's file, as you save | The file is read-only, or another program has it open. No file was changed. Close the other program, or clear **Read-only** in the file's **Properties**, and save again. |
 | You clicked **Exit** in the setup window by mistake | Nothing was changed. Start the editor again and it asks again. |
 | **Help > Help Topics** (or **Help** on a right-click menu) doesn't open | The original help file uses Windows Help (`.hlp`), which Windows 10 and 11 can no longer show. This doesn't affect the rest of the editor. |

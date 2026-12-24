@@ -4,6 +4,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCFilesAhead.h"
 #include "lib/MCFirstUse.h"
+#include "lib/MCKeptReads.h"
 #include "logistics/MCLogPort.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogVehicle.h"
@@ -2218,7 +2219,7 @@ namespace
 
 namespace
 {
-    /// <summary>Port-only (CLASSIC): the 'Mechs' repair shapes (<c>mechrep##.shp</c>), each read at its first use.</summary>
+    /// <summary>Port-only (CLASSIC): the 'Mechs' repair shapes (<c>mechrep##.shp</c>).</summary>
     constexpr int32_t RepairShapeFiles = 24;
     constexpr std::string_view RepairShapesFormat = "mechrep{:02}";
     constexpr std::string_view ShapesExtension = ".shp";
@@ -2246,30 +2247,27 @@ namespace
         {.FirstFrame = ArmourFrames, .Drawn = MCRmlArt::ClassicArmourDrawn, .Colours = MCRmlArt::ClassicArmourShades},
     }};
 
-    std::span<const uint8_t> RepairShapes(int32_t mech)
+    /// <summary>
+    /// The repair shape file <paramref name="name"/> (<c>mechrep00</c>, <c>vr103</c>), empty when missing: read at its
+    /// first use and kept while the game reads the same files, as a fan campaign may have its own. The game's thread's;
+    /// what it gives stays till the next call.
+    /// </summary>
+    std::span<const uint8_t> RepairShapes(const std::string& name)
     {
-        static std::array<std::optional<std::vector<uint8_t>>, RepairShapeFiles> read;
-        std::optional<std::vector<uint8_t>>& shapes = read[static_cast<size_t>(mech)];
+        static MCKeptReads<std::string, std::vector<uint8_t>> kept;
+        return kept.Of(name,
+                       [&name]
+                       {
+                           const std::string path = GamePath(ArtPath, name, ShapesExtension);
+                           std::expected<std::vector<uint8_t>, std::string> shapes = ReadGameBytes(path);
 
-        if (!shapes.has_value())
-        {
-            shapes.emplace();
-            MCShapeFile file;
-            const std::string path = GamePath(ArtPath, std::format(RepairShapesFormat, mech), ShapesExtension);
+                           if (!shapes)
+                           {
+                               SDL_Log("CLASSIC: the repair shapes can't be read: %s", shapes.error().c_str());
+                           }
 
-            if (file.Open(path) != 0)
-            {
-                SDL_Log("CLASSIC: the repair shapes %s can't be opened", path.c_str());
-            }
-            else
-            {
-                shapes->resize(file.GetLength());
-                file.Read(*shapes);
-                file.Close();
-            }
-        }
-
-        return *shapes;
+                           return std::move(shapes).value_or(std::vector<uint8_t>());
+                       });
     }
 
     /// <summary>
@@ -2384,7 +2382,8 @@ namespace
             return std::unexpected(std::format("'{}' isn't a diagram release 12 drew", source));
         }
 
-        const std::span<const uint8_t> table = given.has_value() ? *given : RepairShapes(mech);
+        const std::span<const uint8_t> table =
+            given.has_value() ? *given : RepairShapes(std::format(RepairShapesFormat, mech));
         const std::expected<std::array<SDL_Color, ColorCount>, std::string> colors = LogisticsOutlineColors();
 
         if (table.empty() || !colors)
@@ -2454,32 +2453,6 @@ namespace
     constexpr size_t ShapeFileDigits = 2;
     /// <summary>A <c>classic-shapes:</c> source's drawn colours: every pixel, or one palette entry's in hex.</summary>
     constexpr std::string_view EveryPixel = "all";
-
-    /// <summary>The repair shape file <paramref name="name"/> (<c>vr103</c>), read at its first use; empty when missing.</summary>
-    std::span<const uint8_t> NamedShapes(const std::string& name)
-    {
-        static std::map<std::string, std::vector<uint8_t>, std::less<>> read;
-
-        if (const auto found = read.find(name); found != read.end())
-        {
-            return found->second;
-        }
-
-        std::vector<uint8_t>& shapes = read[name];
-        MCShapeFile file;
-        const std::string path = GamePath(ArtPath, name, ShapesExtension);
-
-        if (file.Open(path) != 0)
-        {
-            SDL_Log("CLASSIC: the repair shapes %s can't be opened", path.c_str());
-            return shapes;
-        }
-
-        shapes.resize(file.GetLength());
-        file.Read(shapes);
-        file.Close();
-        return shapes;
-    }
 
     /// <summary>
     /// A <c>classic-shapes:</c> source's picture (MCRmlArt::ClassicShapesScheme): its frames in order, their hot spot at
@@ -2566,7 +2539,7 @@ namespace
             list = comma == std::string_view::npos ? std::string_view() : list.substr(comma + 1);
         }
 
-        const std::span<const uint8_t> table = given.has_value() ? *given : NamedShapes(std::string(file));
+        const std::span<const uint8_t> table = given.has_value() ? *given : RepairShapes(std::string(file));
         const std::expected<std::array<SDL_Color, ColorCount>, std::string> colors = LogisticsOutlineColors();
 
         if (table.empty() || !colors)
