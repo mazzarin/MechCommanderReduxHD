@@ -475,6 +475,13 @@ bool MCPurchaseClassic::OnTheRight(int list)
 void MCPurchaseClassic::Mouse(int kind, int x, int y, int button)
 {
     _MouseY = y;
+
+    // Port fix (Redux HD): as the 'MECH BAY's (MCMechBayClassic::Mouse): new lists first, then the press.
+    if (kind == MousePress && !Holds())
+    {
+        CatchUp();
+    }
+
     // Port-only: on a wide stage the store is 1998's moved right (MCCampaignClassic::PagePoint); the inventory takes the
     // width itself.
     const int extra = _Host.LeftExtra();

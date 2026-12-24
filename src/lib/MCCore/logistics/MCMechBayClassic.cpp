@@ -367,6 +367,13 @@ void MCMechBayClassic::Mouse(int kind, int x, int y, int button)
 {
     _MouseY = y;
 
+    // Port fix (Redux HD): a co-op guest's lists replaced since the last frame: caught up with before the press, not in
+    // the frame after it, which let go of what it had just taken hold of.
+    if (kind == MousePress && !Holds())
+    {
+        CatchUp();
+    }
+
     // A row's button is drawn up again as the mouse button that pressed it comes up (1998's HandleDrop, DrawButtons).
     if (kind == MouseRelease && _ButtonHeld.has_value() && button == _ButtonHeld->MouseButton)
     {

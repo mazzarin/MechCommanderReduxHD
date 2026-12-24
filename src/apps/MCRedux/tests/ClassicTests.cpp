@@ -122,6 +122,7 @@ namespace
     constexpr std::string_view GuestVariantAddress = "127.0.0.1:29683";
     constexpr std::string_view GuestWhyAddress = "127.0.0.1:29684";
     constexpr std::string_view HostSavesAddress = "127.0.0.1:28629";
+    constexpr std::string_view GuestPressAddress = "127.0.0.1:28631";
     constexpr std::string_view ClassicCoopGame = "Classic campaign";
     constexpr int32_t ClassicCoopPlayers = 2;
     constexpr int32_t ClassicCoopMission = 5;
@@ -4711,6 +4712,52 @@ TEST_CASE_ISOLATED("game: a weapon a co-op host drags off a 'Mech goes where it'
     MCTestGame::RunFrame(Frame);
     LetGo(InventoryColumn);
     CHECK_EQ(fitted().size(), before.size() - 1);
+}
+
+/// <summary>
+/// Port fix (Redux HD): the host's state read in the frame before a co-op guest's press on CLASSIC's pages: the press
+/// takes hold. The page let go of what it held as it found its lists new, a slider or a store's 'Mech picked up since
+/// among them, and the drag did nothing.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's press on CLASSIC's pages takes hold as the host's state comes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestPressAddress);
+    SwitchTo(true);
+    // From a place on the page to another, the state read once the pointer is there.
+    const auto dragAsItComes = [&guest](std::pair<int32_t, int32_t> from, std::pair<int32_t, int32_t> to)
+    {
+        const auto [x, y] = OnStage(from.first, from.second);
+        PixelMove(x, y, Frame);
+        guest.HostsSeat(SetUpMechBay);
+        PixelButton(LeftButton, true, x, y, Frame);
+        const auto [endX, endY] = OnStage(to.first, to.second);
+        PixelMove(endX, endY, Frame);
+        PixelButton(LeftButton, false, endX, endY, Frame);
+    };
+
+    guest.HostsSeat(SetUpMechBay);
+    SettleSlid();
+    static_cast<void>(WorkOnFirst());
+    using MCKnob = MCMechBay::MCKnob;
+    const auto [top, bottom] = MCClassicTokens::MechBay::KnobRows[static_cast<size_t>(MCKnob::Armor)];
+    const std::pair<int32_t, int32_t> knob =
+        OnFirstRow(MCMechBay::KnobAt(*GlobalLog()->ForceMechList->Mechs.front(), MCKnob::Armor), (top + bottom) / 2);
+    const int32_t points = ResourcePoints;
+    dragAsItComes(knob, {MCClassicTokens::MechBay::UnitsLeft + MCMechBay::KnobRight, knob.second});
+    CHECK(ResourcePoints < points);
+    static_cast<void>(TakeOrders(*MCCoopSession::Current()));
+
+    // A store's 'Mech onto the INVENTORY: the deal's window opens.
+    OpenShelf(MCPlanningTab::Purchasing, MCShelf::Mechs);
+    SettleSlid();
+    dragAsItComes(StoreRow.Stage, InventoryColumn.Stage);
+    CHECK(ClassicPages().Purchase().Holds());
 }
 
 /// <summary>

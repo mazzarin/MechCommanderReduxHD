@@ -997,6 +997,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   everyone was sent back to their games.
 - **Redux HD.** A weapon a co-op host drags off a 'Mech in MODERN's 'MECH BAY goes where it's let go, even if the campaign
   is saved meanwhile. Before, nothing happened.
+- **Redux HD.** In CLASSIC's PURCHASING and 'MECH BAY, what a co-op guest picks up stays in hand even if another player's
+  change came in just before. Before, it could be let go at once.
 
 ### Graphics and Text
 
