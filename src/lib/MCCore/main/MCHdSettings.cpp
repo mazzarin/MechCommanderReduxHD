@@ -4,6 +4,7 @@
 #include "camera/MCCamera.h"
 #include "engine/MCCraterManager.h"
 #include "iface/MCInterfaceTypes.h"
+#include "iface/MCJumpRing.h"
 #include "iface/MCRangeRings.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
@@ -99,9 +100,16 @@ namespace
         MCSetting{.Key = "CampaignAllTech", .Value = GCampaignAllTech, .Personal = 0, .Gameplay = true},
         // RepairWalkOut (gameplay) has a mech repaired at a repair bay walk out of it by itself (ai/MCRefit.h).
         MCSetting{.Key = "RepairWalkOut", .Value = GRepairWalkOut, .Gameplay = true},
-        // RangeRings lets RANGE RINGS show the selected units' weapons' ranges on the ground (iface/MCRangeRings.h); it
-        // needs none of the pack, so it's on in a copy without HD too.
-        MCSetting{.Key = "RangeRings", .Value = GRangeRings, .NeedsNoHd = true},
+        // RangeRings lets RANGE RINGS show the selected units' weapons' ranges on the ground, held or pressed
+        // (iface/MCRangeRings.h); it needs none of the pack, so it's on (held) in a copy without HD too.
+        MCSetting{.Key = "RangeRings",
+                  .Value = GRangeRings,
+                  .Most = RangeRingsToggle,
+                  .Personal = RangeRingsHold,
+                  .NeedsNoHd = true},
+        // JumpRing shows the ground the selected units can all jump to while a jump is aimed (iface/MCJumpRing.h); as
+        // RangeRings, on in a copy without HD too.
+        MCSetting{.Key = "JumpRing", .Value = GJumpRing, .NeedsNoHd = true},
         // MenusStyle picks CLASSIC's menus (0.7.3's) or MODERN's for the room, briefing, PURCHASING and MECH BAY
         // (ui/MCMenusStyle.h): F7 there switches it, no row does.
         MCSetting{.Key = "MenusStyle",
@@ -182,7 +190,9 @@ auto MCHdSettings::Read(MCFitIniFile& file) -> void
         }
         else if (setting.Boolean)
         {
-            setting.Value.get() = file.Read<bool>(setting.Key).value_or(Default(setting) != 0) ? 1 : 0;
+            int value = 0;
+            const bool kept = file.ReadIdBoolean(setting.Key, value) == 0;
+            setting.Value.get() = std::clamp(kept ? value : Default(setting), setting.Least, setting.Most);
         }
         else
         {
@@ -202,7 +212,11 @@ auto MCHdSettings::Write(MCFitIniFile& file) -> void
             continue;
         }
 
-        if (setting.Boolean)
+        if (setting.Boolean && setting.Most > 1)
+        {
+            file.WriteIdNumberedBoolean(setting.Key, setting.Value.get());
+        }
+        else if (setting.Boolean)
         {
             file.WriteIdBoolean(setting.Key, setting.Value.get() != 0);
         }

@@ -28,6 +28,7 @@ class MCOrderSink;
 class MCTacticalOrder;
 class MCViewWindow;
 struct MCHdMovieHold;
+struct MCJumpReach;
 struct MCSmackTag;
 
 /// <summary>
@@ -92,7 +93,7 @@ public:
     /// <summary>
     /// Port: takes the player's key bindings (<see cref="MCKeyBindings::Player"/>), with the salvage page's key
     /// swapped for the chat page's in multiplayer unless the player gave it another (StartScenario calls it, and
-    /// Preferences' ACCEPT over a mission).
+    /// Preferences' ACCEPT over a mission). Range rings toggled on go when no press can hide them now.
     /// </summary>
     void TakePlayerKeys();
     /// <summary>Drops the selection, parser, buttons, lance icons and reserve icons, and empties the battle model.</summary>
@@ -333,6 +334,11 @@ public:
     /// <paramref name="fromWayPoint"/>). Original name lost.
     /// </summary>
     bool CanSelectionJumpTo(MCVector3D position, std::shared_ptr<MCGameObject> target, bool fromWayPoint) const;
+    /// <summary>
+    /// Port-only (Redux HD): into <paramref name="jumps"/>, what <see cref="CanSelectionJumpTo"/> checks a jump's length
+    /// against with <paramref name="fromWayPoint"/>: each selected unit's reach, and from where (the jump ring's too).
+    /// </summary>
+    void SelectionJumps(bool fromWayPoint, std::vector<MCJumpReach>& jumps) const;
 
     /// <summary>Sets the battle model's mode, for more than one order (MCBattleModel::OneShot cleared).</summary>
     void SetMode(MCInterfaceMode mode);
@@ -351,7 +357,7 @@ public:
 
     /// <summary>
     /// Lets go of every held key: the scroll keys, RANGE RINGS, a forced order's, a mode's and a support's (their
-    /// key-ups never come once the window loses focus, or go to a menu over the battle).
+    /// key-ups never come once the window loses focus, or go to a menu over the battle). Range rings a press showed stay.
     /// </summary>
     void ReleaseHeldKeys();
     /// <summary>
@@ -423,6 +429,11 @@ public:
     bool TacMapShown = false;
     /// <summary>Port-only (Redux HD): whether RANGE RINGS is held (<see cref="MCKeyCommand::RangeRings"/>).</summary>
     bool RangeRingsHeld = false;
+    /// <summary>
+    /// Port-only (Redux HD): whether a press of RANGE RINGS has the rings on where it toggles them (iface/MCRangeRings.h);
+    /// off as each mission starts, a loaded one too, and once another setting is accepted.
+    /// </summary>
+    bool RangeRingsOn = false;
     /// <summary>The floating tags shown over movers (kept: one per mover of a full force).</summary>
     std::array<MCGuiHandle<MCFloatHelp>, MaxSelectedMovers> FloatingTags;
     /// <summary>Whether a forced-order key is held: the next click's order is queued.</summary>

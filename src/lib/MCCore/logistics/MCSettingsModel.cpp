@@ -4,6 +4,7 @@
 #include "gui/MCGuiInput.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCKeyBindings.h"
+#include "iface/MCRangeRings.h"
 #include "logistics/MCRegistrySettings.h"
 #include "main/MCArtModes.h"
 #include "main/MCHdSettings.h"
@@ -68,6 +69,7 @@ namespace
     constexpr std::string_view HdAudioKey = "HDAudio";
     constexpr std::string_view ReportsKey = "Reports";
     constexpr std::string_view RangeRingsKey = "RangeRings";
+    constexpr std::string_view JumpRingKey = "JumpRing";
 
     /// <summary>Whether REPORTS changed on the screen open now: the player's answer, given as it's kept.</summary>
     bool ReportsChanged = false;
@@ -648,23 +650,38 @@ namespace
                                 },
                                 .UseDefault = [] { GScrollSpeed = AutoScrollSpeed; },
                                 .Quick = MCQuick::View});
-        // Port-only (Redux HD): the range rings, shown while their key is held; a view of play, not HD's art, so
-        // ORIGINAL leaves it (Look false).
+        // Port-only (Redux HD): the range rings, shown while their key is held or from one press to the next; a view of
+        // play, not HD's art, so ORIGINAL leaves it (Look false).
         MCSetting rangeRings = HdSetting({.Id = "range-rings",
                                           .Section = MCSection::Display,
                                           .Group = PictureGroup,
                                           .Name = "Range rings",
                                           .Key = RangeRingsKey,
-                                          .Choices = OffOn,
+                                          .Choices = {"Off", "Hold", "Toggle"},
                                           .Look = false});
         rangeRings.Line = []
         {
             const std::string key =
                 MCKeyBindings::KeyLabel(MCKeyBindings::Player()[static_cast<size_t>(MCKeyCommand::RangeRings)]);
-            return key.empty() ? std::string("Needs a key in Controls.") : std::format("Hold {} in a mission.", key);
+
+            if (key.empty())
+            {
+                return std::string("Needs a key in Controls.");
+            }
+
+            return GRangeRings == RangeRingsToggle ? std::format("Press {} in a mission to show or hide them.", key)
+                                                   : std::format("Hold {} in a mission.", key);
         };
 
         all.push_back(std::move(rangeRings));
+        // Port-only (Redux HD): the ground a jump being aimed reaches (iface/MCJumpRing.h), beside them.
+        all.push_back(HdSetting({.Id = "jump-range",
+                                 .Section = MCSection::Display,
+                                 .Group = PictureGroup,
+                                 .Name = "Jump range",
+                                 .Key = JumpRingKey,
+                                 .Choices = OffOn,
+                                 .Look = false}));
 
         // HD: the pack (a game that manages its content), the art, lighting, effects and motion.
         if (managed)

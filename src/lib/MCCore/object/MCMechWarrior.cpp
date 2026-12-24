@@ -479,6 +479,12 @@ auto MCMechWarrior::GetTacOrderQueueSize() const -> int32_t
     return (PlayerOrderFromQueue != 0 ? 1 : 0) + QueuedOrders.Size();
 }
 
+auto MCMechWarrior::GetLastQueuedPoint() -> MCVector3D
+{
+    return QueuedOrders.Size() > 0 ? QueuedOrders.Orders().back().Point
+                                   : TacOrderOf(MCOrderState::Player).GetWayPoint(0);
+}
+
 auto MCMechWarrior::UpdateClientOrderQueue(int32_t tacOrderId) -> void
 {
     MCTacticalOrder order;

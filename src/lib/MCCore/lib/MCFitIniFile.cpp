@@ -685,6 +685,11 @@ int32_t MCFitIniFile::WriteIdBoolean(std::string_view varName, bool value)
     return WriteText(std::format("b {}={}\r\n", varName, value ? "TRUE" : "FALSE"));
 }
 
+int32_t MCFitIniFile::WriteIdNumberedBoolean(std::string_view varName, int32_t value)
+{
+    return WriteText(std::format("b {}={}\r\n", varName, value));
+}
+
 int32_t MCFitIniFile::WriteIdLong(std::string_view varName, int32_t value)
 {
     return WriteText(std::format("l {}={}\r\n", varName, value));

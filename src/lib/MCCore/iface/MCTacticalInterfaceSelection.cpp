@@ -3,6 +3,7 @@
 #include "ai/MCMoveSystem.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
+#include "iface/MCJumpRing.h"
 #include "iface/MCMechBar.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
@@ -37,29 +38,14 @@ namespace
     }
 
     /// <summary>
-    /// Whether <paramref name="mover"/> can jump from where it will be (its last queued order's point when
-    /// <paramref name="fromWayPoint"/> and it has queued orders, else where it is) to <paramref name="position"/>.
+    /// How far <paramref name="mover"/> can jump, from where it will be (its last queued order's point when
+    /// <paramref name="fromWayPoint"/> and it has queued orders, else where it is).
     /// </summary>
-    bool InJumpRange(MCMover& mover, const MCVector3D& position, bool fromWayPoint)
+    MCJumpReach JumpReachOf(MCMover& mover, bool fromWayPoint)
     {
-        MCVector3D from;
-        const int32_t numQueued = mover.GetPilot()->GetTacOrderQueueSize();
-
-        if (numQueued > 0 && fromWayPoint)
-        {
-            from = mover.GetPilot()->GetTacOrderQueue().back().Point;
-        }
-        else
-        {
-            from = mover.GetPosition();
-        }
-
-        // The x87 code keeps dx and dy at full precision and rounds dz to a float.
-        const double dx = static_cast<double>(from.X) - position.X;
-        const double dy = static_cast<double>(from.Y) - position.Y;
-        const float dz = from.Z - position.Z;
-        const auto distance = static_cast<float>(std::sqrt(dy * dy + static_cast<double>(dz) * dz + dx * dx));
-        return !(mover.GetJumpRange() < distance);
+        const std::shared_ptr<MCMechWarrior> pilot = mover.GetPilot();
+        const bool queued = fromWayPoint && pilot->GetTacOrderQueueSize() > 0;
+        return {.From = queued ? pilot->GetLastQueuedPoint() : mover.GetPosition(), .Range = mover.GetJumpRange()};
     }
 }
 
@@ -315,14 +301,22 @@ auto MCTacticalInterface::CanSelectionJumpTo(MCVector3D position, std::shared_pt
         return false;
     }
 
+    std::vector<MCJumpReach> jumps;
+    SelectionJumps(fromWayPoint, jumps);
+    return std::ranges::all_of(jumps, [&](const MCJumpReach& jump) { return !(jump.Spare(position) < 0.0f); });
+}
+
+auto MCTacticalInterface::SelectionJumps(bool fromWayPoint, std::vector<MCJumpReach>& jumps) const -> void
+{
+    jumps.clear();
+
     for (int32_t partId : SelectedMovers)
     {
         std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
 
-        if (IsMoverClass(object->ObjectClass) && static_cast<MCMover&>(*object).GetPilot() != nullptr &&
-            !InJumpRange(static_cast<MCMover&>(*object), position, fromWayPoint))
+        if (IsMoverClass(object->ObjectClass) && static_cast<MCMover&>(*object).GetPilot() != nullptr)
         {
-            return false;
+            jumps.push_back(JumpReachOf(static_cast<MCMover&>(*object), fromWayPoint));
         }
     }
 
@@ -336,17 +330,15 @@ auto MCTacticalInterface::CanSelectionJumpTo(MCVector3D position, std::shared_pt
             continue;
         }
 
-        for (const std::shared_ptr<MCMover>& mover : group->GetMovers())
+        for (int32_t i = 0; i < group->NumMovers(); i++)
         {
-            if (IsMoverClass(mover->ObjectClass) && mover->GetPilot() != nullptr &&
-                !InJumpRange(*mover, position, true))
+            if (const std::shared_ptr<MCMover> mover = group->GetMover(i);
+                IsMoverClass(mover->ObjectClass) && mover->GetPilot() != nullptr)
             {
-                return false;
+                jumps.push_back(JumpReachOf(*mover, true));
             }
         }
     }
-
-    return true;
 }
 
 auto MCTacticalInterface::SetCursorOffset(MCVector2D screenPos) -> void

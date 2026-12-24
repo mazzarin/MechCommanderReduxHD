@@ -88,13 +88,15 @@ The original's keys work as they did. Redux HD adds these:
 |----------|-------------|--------------------------------------------------------------------------------------------|
 | F6       | Ctrl+S      | Quick save, in a single-player battle                                                      |
 | F8       | Ctrl+L      | Quick load: back to the quick save                                                         |
-| V (hold) | V (hold)    | Shows how far the selected units' weapons reach                                            |
+| V        | V           | Shows how far the selected units' weapons reach: held, or a press on and a press off       |
 | X        | X           | In co-op, marks the spot under the cursor for the other players                            |
 | N        | N           | Turns the selected units' headlights off or on ([night](#a-missions-time-of-day))          |
 | F7       | F7          | Switches the menus between CLASSIC, the original's look, and MODERN                        |
 
 CONTROLS, in Preferences, lists every battle key and changes any of them. LAPTOP there sets keys every laptop has, with
 no keypad or F-keys. On a Mac, Command works as Ctrl.
+
+In Preferences, RANGE RINGS sets whether V is held or pressed, and JUMP RANGE shows how far a jump you're aiming can go.
 
 ### Playing with Others
 

@@ -35,7 +35,10 @@ namespace MCHdSettings
         /// <summary>Its choices, Least to Most (PREFS values outside them are clamped).</summary>
         int32_t Least = 0;
         int32_t Most = 1;
-        /// <summary>Written as a boolean (else as a number).</summary>
+        /// <summary>
+        /// Written as a boolean (else as a number): one of more choices than two keeps its number as a boolean's
+        /// (MCFitIniFile::WriteIdNumberedBoolean), so an older build, which knew only off and on, reads the rest as on.
+        /// </summary>
         bool Boolean = true;
         /// <summary>What it reads as when PREFS lacks it: the original's game, and the personal build.</summary>
         int32_t Original = 0;

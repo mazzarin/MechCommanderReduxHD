@@ -83,8 +83,8 @@ namespace
 
         if (MCHdSettings::Find(key).Boolean)
         {
-            const MCFitResult<bool> value = prefs.Read<bool>(key);
-            return value.has_value() ? std::optional<int32_t>(*value ? 1 : 0) : std::nullopt;
+            int value = 0;
+            return prefs.ReadIdBoolean(key, value) == 0 ? std::optional<int32_t>(value) : std::nullopt;
         }
 
         const MCFitResult<int32_t> value = prefs.Read<int32_t>(key);
@@ -111,8 +111,9 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
         CHECK(setting.Personal >= setting.Least);
         CHECK(setting.Personal <= setting.Most);
         // A choice of two is written as a boolean, but the fleck style's and the menus' style's, numbers; the interface
-        // style is one (CLASSIC alone offered).
-        CHECK_EQ(setting.Boolean, setting.Most == 1 && setting.Key != "HDFlecks" && setting.Key != "MenusStyle");
+        // style is one (CLASSIC alone offered). The range rings', once off or on, stay a boolean's number with three.
+        CHECK_EQ(setting.Boolean, setting.Key == "RangeRings" ||
+                                      (setting.Most == 1 && setting.Key != "HDFlecks" && setting.Key != "MenusStyle"));
         CHECK((setting.Personal != setting.Original) ==
               (setting.Key != "HDFlecks" && setting.Key != "InterfaceStyle" && setting.Key != "MenusStyle" &&
                setting.Key != "MechBraking" && setting.Key != "CampaignAllTech" && !setting.Player));
@@ -121,15 +122,16 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
         CHECK_EQ(setting.Gameplay, setting.Key == "MechBraking" || setting.Key == "MoreUnits" ||
                                        setting.Key == "BetterPathfinding" || setting.Key == "RepairWalkOut" ||
                                        setting.Key == "CampaignAllTech");
-        CHECK_EQ(setting.NeedsNoHd, setting.Key == "RangeRings" || setting.Key == "FastestRoute");
+        CHECK_EQ(setting.NeedsNoHd,
+                 setting.Key == "RangeRings" || setting.Key == "JumpRing" || setting.Key == "FastestRoute");
     }
 
-    CHECK_EQ(keys.size(), size_t{26});
+    CHECK_EQ(keys.size(), size_t{27});
 }
 
 /// <summary>
 /// A copy without HD, its looks the original's: MoreUnits and RepairWalkOut, which play rather than look and need
-/// nothing of the pack, and the range rings, a view of play, still read as on when PREFS lacks them (BRAKING, off by
+/// nothing of the pack, and the range rings and the jump ring, views of play, still read as on when PREFS lacks them (BRAKING, off by
 /// default since 7 Dec, as off); the HD answer then turns the looks on too.
 /// </summary>
 TEST_CASE_ISOLATED(
@@ -149,6 +151,7 @@ TEST_CASE_ISOLATED(
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("BetterPathfinding")), 1);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("RepairWalkOut")), 1);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("RangeRings")), 1);
+    CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("JumpRing")), 1);
     CHECK_EQ(MCHdSettings::Default(MCHdSettings::Find("HDArt")), 0);
 
     // PREFS without MoreUnits: the personal build's player may own 200 units, and the setting at its default isn't
@@ -706,7 +709,7 @@ TEST_CASE_ISOLATED("game: the HD OPTIONS page sets the HD settings with a player
 /// A run that asked for the GPU renderer and draws on the CPU, the GPU having failed to start (the display's
 /// fallback): Preferences' RENDERER says "Vulkan (failed)" and keeps VULKAN for the next start; the HD settings only the
 /// GPU draws are held, each line saying it needs Vulkan, and refuse a click; the ones the CPU keeps (HD AUDIO,
-/// FOOTPRINTS, the mechs' motion, BRAKING, REPORTS, RANGE RINGS, a campaign's tech base) aren't. With SOFTWARE chosen they stay held; a run on the software
+/// FOOTPRINTS, the mechs' motion, BRAKING, REPORTS, RANGE RINGS, JUMP RANGE, a campaign's tech base) aren't. With SOFTWARE chosen they stay held; a run on the software
 /// renderer by choice with VULKAN chosen for the next start holds none of them for the GPU.
 /// </summary>
 TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what only the GPU draws and RENDERER says so")
@@ -743,9 +746,9 @@ TEST_CASE_ISOLATED("game: after the GPU fails to start, HD OPTIONS dims what onl
     constexpr std::array<std::string_view, 11> gpuOnly = {"hd-art",        "hd-lighting",   "sun-shadows",  "relief",
                                                           "cloud-shadows", "swaying-trees", "particles",    "flecks",
                                                           "screen-shake",  "weather",       "smooth-motion"};
-    constexpr std::array<std::string_view, 10> cpuKeeps = {
-        "hd-audio", "footprints",  "smooth-turns",  "held-strides",       "braking",
-        "reports",  "range-rings", "campaign-tech", "better-pathfinding", "network-route"};
+    constexpr std::array<std::string_view, 11> cpuKeeps = {
+        "hd-audio",    "footprints",    "smooth-turns",       "held-strides",  "braking",   "reports",
+        "range-rings", "campaign-tech", "better-pathfinding", "network-route", "jump-range"};
     // Held for HD ART, off here (DISPLAY's).
     constexpr std::array<std::string_view, 1> artOnly = {"smooth-font"};
     CHECK_EQ(gpuOnly.size() + cpuKeeps.size() + artOnly.size() + Unlisted.size(), MCHdSettings::All().size());

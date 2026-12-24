@@ -11,6 +11,7 @@
 #include "gui/MCFloatHelp.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCKeyBindings.h"
+#include "iface/MCRangeRings.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
 #include "lib/MCFatal.h"
@@ -626,6 +627,8 @@ auto MCTacticalInterface::StartScenario() -> void
 
     DragTarget.reset();
     ForcingOrder = false;
+    RangeRingsHeld = false;
+    RangeRingsOn = false;
     TakePlayerKeys();
 }
 
@@ -654,6 +657,13 @@ auto MCTacticalInterface::TakePlayerKeys() -> void
     if (salvageKey == MCKeyBindings::Defaults()[static_cast<size_t>(MCKeyCommand::SalvagePage)])
     {
         MCKeyBindings::BindKey(salvageKey, MultiPlayer() != nullptr ? 0x2e : 0x1f, 0);
+    }
+
+    // Port-only (Redux HD): range rings toggled on that no press can hide now, another setting accepted or their key
+    // cleared: off, and off when TOGGLE is accepted again. (Preferences shows a setting as it's tried; CANCEL leaves them.)
+    if (GRangeRings != RangeRingsToggle || Key(MCKeyCommand::RangeRings) == MCKeyBindings::NoKey)
+    {
+        RangeRingsOn = false;
     }
 }
 

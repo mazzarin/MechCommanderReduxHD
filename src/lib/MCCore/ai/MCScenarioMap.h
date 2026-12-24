@@ -36,6 +36,9 @@ struct MCMapTile
         return (Cells & (0x4000u << shift)) >> (shift + 14);
     }
 
+    /// <summary>The elevation level of the tile's top left corner, over the map's base (bits 7-12; port helper).</summary>
+    int32_t Elevation() const { return static_cast<int32_t>((Cells >> 7) & 0x3f); }
+
     /// <summary>How many of the tile's cells can't be entered (0 to MapCellDim * MapCellDim; port helper).</summary>
     uint32_t BlockedCells() const
     {

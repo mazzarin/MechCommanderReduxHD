@@ -1395,7 +1395,8 @@ TEST_CASE_ISOLATED(
 /// A scroll key held as F8 loads this mission's quick save, its release lost with the screen the load leaves: the view
 /// doesn't scroll on after it. The load let go of the keys the platform holds, not the battle's own, and the view
 /// scrolled on till the key was pressed and let go again. An order's mode held by its key ends with it (EJECT's held
-/// over a refusal ejected the pilot of the card clicked next); the palette's one-shot mode stays.
+/// over a refusal ejected the pilot of the card clicked next); the palette's one-shot mode stays. Range rings a press of V
+/// showed (TOGGLE) are off in the battle loaded, as in any that starts.
 /// </summary>
 TEST_CASE_ISOLATED("mission save: a scroll key held through F8's load doesn't scroll the view on after it")
 {
@@ -1426,6 +1427,7 @@ TEST_CASE_ISOLATED("mission save: a scroll key held through F8's load doesn't sc
         held.ScrollKeysHeld[0] = true;
         held.ScrollDirection = 0;
         held.SetMode(MCInterfaceMode::Eject);
+        held.RangeRingsOn = true;
     };
 
     const auto letGo = [](std::string_view when)
@@ -1446,6 +1448,7 @@ TEST_CASE_ISOLATED("mission save: a scroll key held through F8's load doesn't sc
     hold(*tactical);
     REQUIRE(WaitFor([] { return !MCScreenChange::Running(); }));
     letGo("after the load");
+    CHECK(!TacticalInterface()->RangeRingsOn);
 }
 
 namespace

@@ -104,10 +104,16 @@ adds are in the [README](README.md#what-redux-hd-adds).
   each range the payload screen lists their weapons under (short, medium and long, in the colours of the command
   palette's S, M and L buttons), as far as the farthest of them shoots. With several units selected, each range is
   one outline round their reach together. A weapon destroyed or out of ammo no longer counts. The Preferences
-  screen's RANGE RINGS turns it on or off; the key can be changed on the CONTROLS screen.
+  screen's RANGE RINGS turns it off, shows it while V is held (HOLD), or has one press of V show it and the next hide it
+  (TOGGLE); the key can be changed on the CONTROLS screen.
 - **Redux HD.** Without HD art, a range ring is about two pixels wide in a 1080-line window, whatever the interface size,
   as near as the picture's own pixels allow at each zoom; in a taller one it's as much wider. Before, zoomed out, it was
   thin and full of gaps.
+- **Redux HD.** While you aim a jump, a dashed yellow line on the ground shows how far it can go: with several units
+  selected, the ground they can all reach. It comes in where the ground is higher or lower, in gentle bends, and starts
+  from the last way point when the jump will. A click past it is refused, as before; inside it, so is one on ground nobody
+  can stand on. On a slope, a click right beside the line can go either way. The PREFERENCES screen's JUMP RANGE turns it
+  on or off; the original's game has it off.
 
 ### Mouse
 
@@ -148,6 +154,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** ABORT MISSION, and Enter while the Pause key has the mission paused, ask first. The original ended the
   mission at once.
 - **Redux HD.** Any key or click ends a movie. In the original, only Escape did.
+- **Redux HD.** With the mouse over the empty end of the units' bar, a key does its work once, as anywhere else. Before,
+  the headlights went off and on again.
+- **Redux HD.** Letting go of V leaves the order you're aiming as it was. Before, a jump picked on the command palette
+  became a walk.
 - The system's input methods (an IME, or macOS's accent menu on a held letter) work in text fields only, so they no
   longer hold back or swallow mission keys.
 - The CONTROLS screen names keys as your keyboard types them: on a German keyboard the keys right of 0 show as ß and

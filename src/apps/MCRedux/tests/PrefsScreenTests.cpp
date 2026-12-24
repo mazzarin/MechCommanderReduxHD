@@ -19,6 +19,7 @@
 #include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCKeyBindings.h"
+#include "iface/MCRangeRings.h"
 #include "iface/MCTacticalInterface.h"
 #include "iface/MCTouchpadNotice.h"
 #include "lib/MCFitIniFile.h"
@@ -407,12 +408,12 @@ TEST_CASE_ISOLATED("game: Preferences from the keys: sections, rows, Escape puts
         CHECK(prefs->Section() == MCSection::Display);
 
         // The scroll speed's stepper: Up goes to the row above (the arrows stay in the rows), Tab from the section's
-        // last row (RANGE RINGS) to the buttons at the foot, and Right on the speed changes it as it moves.
+        // last row (JUMP RANGE) to the buttons at the foot, and Right on the speed changes it as it moves.
         Rml::Element& speed = Find(*prefs, "scroll-speed");
         speed.Focus();
         MCScreenInput::RealKey(SDL_SCANCODE_UP);
         CHECK(Menus().Menus().Context().GetFocusElement() == &Find(*prefs, "renderer"));
-        Find(*prefs, "range-rings").Focus();
+        Find(*prefs, "jump-range").Focus();
         MCScreenInput::RealKey(SDL_SCANCODE_TAB);
         CHECK(Menus().Menus().Context().GetFocusElement() == &Find(*prefs, "cancel"));
         const std::string speedWords = StepWords(speed);
@@ -1323,6 +1324,63 @@ TEST_CASE_ISOLATED("game: a key changed from the pause works as the battle resum
     CHECK(!MCPauseScreen::Shows());
     CHECK(!GamePaused);
     CHECK_EQ(tactical->Key(row->Command), changed);
+}
+
+/// <summary>
+/// DISPLAY's RANGE RINGS changed over the battlefield with TOGGLE's rings on: tried and cancelled, they're there as the
+/// battle resumes (red before: the frames drawn while it was tried put them away); accepted, they're gone, and TOGGLE
+/// accepted after it starts with them off.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: range rings toggled on come back with Preferences' CANCEL, and go with another setting accepted")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    const MCTestGame::SaveGameCleanup saves;
+    StartBattle();
+    GRangeRings = RangeRingsToggle;
+    MCScreenInput::RealKey(SDL_SCANCODE_V);
+    REQUIRE(MCRangeRings::Shown());
+
+    // The setting one step along (TOGGLE to HOLD by Left, back by Right), a few frames looked at, and the button pressed.
+    const auto change = [](SDL_Scancode step, const std::string& button)
+    {
+        PressEscape();
+        const std::shared_ptr<MCPauseScreen> pause = ThePause();
+        REQUIRE(pause != nullptr);
+        ClickOn(Find(*pause, "all"));
+        const std::shared_ptr<MCPrefsScreen> prefs = MCRemadeTest::OnTop<MCPrefsScreen>(MCRemadeTest::MCLayer::Mission);
+        REQUIRE(prefs != nullptr);
+        prefs->ShowSection(MCSection::Display);
+        RunFrames(SettleFrames);
+        const int before = GRangeRings;
+        Find(*prefs, "range-rings").Focus();
+        MCScreenInput::RealKey(step);
+        RunFrames(SettleFrames);
+        CHECK(GRangeRings != before);
+        ClickOn(Find(*prefs, button));
+        RunFrames(SettleFrames);
+        REQUIRE(ThePause() == pause);
+        ClickOn(Find(*pause, "resume"));
+        RunFrames(SettleFrames);
+        CHECK(!GamePaused);
+    };
+
+    change(SDL_SCANCODE_LEFT, "cancel");
+    CHECK_EQ(GRangeRings, static_cast<int>(RangeRingsToggle));
+    CHECK(MCRangeRings::Shown());
+
+    change(SDL_SCANCODE_LEFT, "accept");
+    CHECK_EQ(GRangeRings, static_cast<int>(RangeRingsHold));
+    CHECK(!MCRangeRings::Shown());
+
+    change(SDL_SCANCODE_RIGHT, "accept");
+    CHECK_EQ(GRangeRings, static_cast<int>(RangeRingsToggle));
+    CHECK(!MCRangeRings::Shown());
 }
 
 /// <summary>
