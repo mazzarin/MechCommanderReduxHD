@@ -35,6 +35,7 @@
 #include "iface/MCKeyBindings.h"
 #include "lib/MCFatal.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCCoopCampaign.h"
 #include "main/MCPrefs.h"
 #include "MCPort.h"
 #include "platform/MCAllocator.h"
@@ -1079,6 +1080,7 @@ namespace
     {
         // The test before's saves of the settings (written off the game's thread) land in its folder, not this one's.
         FinishPrefsWrites();
+        MCCoopCampaign::FinishKeeping();
         const std::filesystem::path& folder = SettingsPath();
         std::error_code error;
         std::filesystem::remove_all(folder, error);
@@ -1549,6 +1551,7 @@ int main(int argc, char** argv)
     MCHdArt::StopReaders();
     // The settings' last save written first (the WIP 16 review: the writer's thread was left running at exit).
     FinishPrefsWrites();
+    MCCoopCampaign::FinishKeeping();
 
     // This process's settings folder, named by its id, goes with it, so the runs' folders don't pile up.
     {

@@ -1167,7 +1167,7 @@ auto MCLogistics::ReadCampaignComponents(MCCampaignReading& reading) -> int32_t
     // Every component the game knows (allcomp.fit), with no copies.
     {
         MCFitIniFile allComponents;
-        result = allComponents.Open(GamePath(ObjectPath, "allcomp", ".fit"));
+        result = OpenKept(allComponents, GamePath(ObjectPath, "allcomp", ".fit"));
         Assert(result == 0, static_cast<uint32_t>(result), " Couldn't find allcomp.fit ");
         result = allComponents.SeekBlock("Components");
         Assert(result == 0, 0, " could not read component block ");
@@ -1466,7 +1466,7 @@ auto MCLogistics::ReadCampaignShop(MCCampaignReading& reading) -> int32_t
     {
         // The purchase options of this point in the campaign, and an automatic save when a new mission starts.
         MCFitIniFile masterFile;
-        result = masterFile.Open(GamePath(MissionPath, MissionName, ".fit"));
+        result = OpenKept(masterFile, GamePath(MissionPath, MissionName, ".fit"));
         Assert(result == 0, 0, " could not open master mission file ");
         result = masterFile.SeekBlock("OpInfo");
         Assert(result == 0, 0, " could not find operation information in master mission file");
@@ -1484,6 +1484,21 @@ auto MCLogistics::ReadCampaignShop(MCCampaignReading& reading) -> int32_t
         ReadyStoreDescriptions();
     }
 
+    return 0;
+}
+
+auto MCLogistics::ReadShopOf(std::string_view name, std::span<const uint8_t> image) -> int32_t
+{
+    MCPacketFile file;
+
+    if (const int32_t opened = OpenSaveImage(file, std::string(name), image); opened != 0)
+    {
+        SDL_Log("MCLogistics: %.*s's shop doesn't open (%d)", static_cast<int>(name.size()), name.data(), opened);
+        return opened;
+    }
+
+    static_cast<void>(SetUpCampaignPurchasing(PurchaseFile, file));
+    ReadyStoreDescriptions();
     return 0;
 }
 

@@ -61,6 +61,9 @@ struct MCLogInventoryItem : std::enable_shared_from_this<MCLogInventoryItem>
     int32_t InventoryIndex = 0;
     /// <summary>The row of the spare components list the item is shown at (-1 = none: no copies left).</summary>
     int32_t ListIndex = 0;
+
+    /// <summary>Port-only: another item alike, with copies of its own.</summary>
+    std::shared_ptr<MCLogInventoryItem> Copied() const;
 };
 
 /// <summary>A list of components, from the highest master id down, each with its copies.</summary>
@@ -99,6 +102,8 @@ public:
 
     /// <summary>Frees every item and its copies.</summary>
     void Clear();
+    /// <summary>Port-only: another list alike, its items and their copies its own.</summary>
+    std::unique_ptr<MCInventoryList> Copied() const;
 
     /// <summary>
     /// Adds copy <paramref name="stat"/> of component <paramref name="masterID"/>; a new item is listed (its inventory

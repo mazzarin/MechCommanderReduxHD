@@ -86,6 +86,12 @@ public:
     MCFastFileSet& FastFiles() const;
 
     /// <summary>
+    /// Port-only (Redux HD): the number of this context's game files, never another's nor again its own once its
+    /// FastFiles have gone or been replaced: what's kept of them outside the context is known by it (lib/MCKeptReads.h).
+    /// </summary>
+    uint64_t FilesNumber() const { return _FilesNumber; }
+
+    /// <summary>
     /// Port: the gameplay data's hashes (network/MCGameDataHash.h), each part's kept while its files are the same. This
     /// context's own, never the one it was installed over's, so a test's files are hashed afresh; the game's session
     /// drops them with its FastFiles, which they were read from.
@@ -377,6 +383,9 @@ private:
     void Clear();
 
     /// <summary>Where the services this context doesn't own come from; null only for the first context.</summary>
+    /// <summary>A number no context's files have had (<see cref="FilesNumber"/>).</summary>
+    static uint64_t NextFilesNumber();
+
     std::shared_ptr<MCGameContext> _Parent;
     std::unique_ptr<MCClock> _Clock;
     std::unique_ptr<MCRandom> _Random;
@@ -386,6 +395,7 @@ private:
     std::shared_ptr<MCAudioDevice> _Audio;
     std::unique_ptr<MCNetTransport> _Net;
     std::unique_ptr<MCFastFileSet> _FastFiles;
+    uint64_t _FilesNumber = NextFilesNumber();
     std::shared_ptr<MCKeptDataHashes> _KeptDataHashes;
     std::shared_ptr<const MCDescriptionTexts> _DescriptionTexts;
     std::unique_ptr<MCPalette> _Palette;

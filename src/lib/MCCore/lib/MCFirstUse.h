@@ -1,7 +1,7 @@
 #pragma once
 
 // Port-only (the workspace's SPEC-first-use.md, its guard): what the game's thread reads, unpacks or waits on for the
-// first time while a mission plays, counted. The rule is that it does none of it: everything play uses is read and
+// first time while a mission plays, counted (and, by the tests, while a menu or a planning screen is used). The rule is that it does none of it: everything play uses is read and
 // unpacked under the loading bar or by HD art's readers ahead. Each place that reads from the disk, unpacks, decodes a
 // sound or waits on a reader notes itself here (MCFirstUseScope); only the outermost of nested notes counts (an HD
 // entry's read holds its disk read and its unpacking). Counting costs a flag's read where nothing is counted.
@@ -33,6 +33,8 @@ enum class MCFirstUseKind : uint8_t
     Movie,
     /// <summary>Port-only (SPEC-menus.md: no stutter): a menus' document read (parsed) and styled.</summary>
     Build,
+    /// <summary>A file written whole and flushed to the disk (PutBytesDurably): ten milliseconds on a fast one.</summary>
+    Write,
 };
 
 /// <summary>One thing the game's thread did in play (see <see cref="MCFirstUseKind"/>).</summary>

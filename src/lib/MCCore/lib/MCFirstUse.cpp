@@ -127,6 +127,8 @@ std::string_view MCFirstUses::KindName(MCFirstUseKind kind)
             return "movie";
         case MCFirstUseKind::Build:
             return "build";
+        case MCFirstUseKind::Write:
+            return "write";
     }
 
     return "unknown";

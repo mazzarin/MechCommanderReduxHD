@@ -217,12 +217,11 @@ namespace
 
     /// <summary>
     /// Reads Warrior# block <paramref name="warrior"/>'s Profile (and Status into <paramref name="status"/> when it
-    /// isn't null) and opens the profile's General block.
+    /// isn't null).
     /// </summary>
-    std::string ReadPurchaseWarrior(MCFitIniFile& file, int32_t warrior, MCOptionalRef<int32_t> status,
-                                    MCFitIniFile& pilotFile)
+    std::string ReadPurchaseWarrior(MCFitIniFile& file, int32_t warrior, MCOptionalRef<int32_t> status)
     {
-        int32_t result = file.SeekBlock(std::format("Warrior{}", warrior));
+        const int32_t result = file.SeekBlock(std::format("Warrior{}", warrior));
         Assert(result == 0, static_cast<uint32_t>(result), " Could not find Purchasing Warrior block");
         std::string profile = ReadRequiredText(file, "Profile", 0x7f, " Could not find Purchasing Warrior profile");
 
@@ -231,10 +230,6 @@ namespace
             status->get() = ReadRequired<int32_t>(file, "Status", " Could not find Purchasing Warrior Status");
         }
 
-        result = pilotFile.Open(GamePath(WarriorPath, profile, ".fit"));
-        Assert(result == 0, static_cast<uint32_t>(result), " could not open Purchasing Pilot profile file ");
-        result = pilotFile.SeekBlock("General");
-        Assert(result == 0, static_cast<uint32_t>(result), " Could find General Block in PIlot file ");
         return profile;
     }
 
@@ -270,23 +265,6 @@ namespace
         }
 
         return false;
-    }
-
-    /// <summary>
-    /// A pilot's status in the shop from the player's own copy of it (matched by DescIndex): 3 sold, 1 alive, 2 dead;
-    /// <paramref name="status"/> when the player has none. The last match wins.
-    /// </summary>
-    int32_t OwnPilotStatus(const MCLogWarriorList& list, int32_t descIndex, int32_t status)
-    {
-        for (const std::shared_ptr<MCLogWarrior>& warrior : list.Warriors)
-        {
-            if (warrior->DescIndex == descIndex)
-            {
-                status = warrior->Sold ? 3 : (0.0f < warrior->Health ? 1 : 2);
-            }
-        }
-
-        return status;
     }
 }
 
@@ -327,8 +305,9 @@ auto MCLogistics::SetUpCampaignPurchasing(std::string_view purchaseFile, MCPacke
 auto MCLogistics::BeginCampaignShop(std::string_view purchaseFile, MCPacketFile& file) -> std::shared_ptr<MCShopReading>
 {
     MCFitIniFile purchasing;
-    OpenPurchaseFile(purchasing, purchaseFile, " could not open purchasing file ");
-    int32_t result = purchasing.SeekBlock("PurchaseCosts");
+    int32_t result = OpenKept(purchasing, GamePath(MissionPath, purchaseFile, ".fit"));
+    Assert(result == 0, 0, " could not open purchasing file ");
+    result = purchasing.SeekBlock("PurchaseCosts");
     Assert(result == 0, static_cast<uint32_t>(result), "Could not find PurchaseCosts block in purchasing file");
     ArmorCost = ReadRequired<int32_t>(purchasing, "Armor", "Could not read Armor in purchasing file");
     InternalCost = ReadRequired<int32_t>(purchasing, "Internal", "Could not read Internal in purchasing file");
@@ -424,20 +403,10 @@ auto MCLogistics::EndCampaignShop(MCShopReading& shop) -> std::string
     for (int32_t warrior = 0; warrior < header.NumWarriors; ++warrior)
     {
         int32_t status = 0;
-        MCFitIniFile pilotFile;
-        const std::string profile = ReadPurchaseWarrior(purchasing, warrior, status, pilotFile);
-        const auto descIndex =
-            ReadRequired<int32_t>(pilotFile, "DescIndex", " Could not find DescIndex in General Block ");
-        pilotFile.Close();
+        const std::string profile = ReadPurchaseWarrior(purchasing, warrior, status);
+        const int32_t descIndex = MCPurPilotList::ReadPilot(profile).DescIndex;
         // A pilot the player has (or had) shows as sold, alive or dead.
-        int32_t ownStatus = OwnPilotStatus(*WarriorList, descIndex, -1);
-
-        if (ownStatus == -1)
-        {
-            ownStatus = OwnPilotStatus(*AssignedWarriorList, descIndex, -1);
-        }
-
-        PurPilotList->AddPilot(profile, ownStatus != -1 ? ownStatus : status);
+        PurPilotList->AddPilot(profile, OwnPilotStatus(*WarriorList, *AssignedWarriorList, descIndex, status));
     }
 
     purchasing.Close();
@@ -468,11 +437,8 @@ auto MCLogistics::SetUpMPPurchasing(std::string_view purchaseFile, std::string_v
 
     for (int32_t warrior = 0; warrior < header.NumWarriors; ++warrior)
     {
-        MCFitIniFile pilotFile;
-        const std::string profile = ReadPurchaseWarrior(purchasing, warrior, std::nullopt, pilotFile);
-        const std::string callsign =
-            ReadRequiredText(pilotFile, "Callsign", 0xff, " Could not find Callsign in General Block ");
-        pilotFile.Close();
+        const std::string profile = ReadPurchaseWarrior(purchasing, warrior, std::nullopt);
+        const std::string callsign = MCPurPilotList::ReadPilot(profile).Callsign;
 
         // Only pilots the player does not already have are for hire.
         if (!WarriorList->Exists(callsign) && !AssignedWarriorList->Exists(callsign))
@@ -641,11 +607,7 @@ auto MCLogistics::SetUpOldPurchasing(std::string_view purchaseFile) const -> voi
     for (int32_t warrior = 0; warrior < header.NumWarriors; ++warrior)
     {
         int32_t status = -1;
-        MCFitIniFile pilotFile;
-        ReadPurchaseWarrior(purchasing, warrior, status, pilotFile);
-        const auto descIndex =
-            ReadRequired<int32_t>(pilotFile, "DescIndex", " Could not find DescIndex in General Block ");
-        pilotFile.Close();
+        const int32_t descIndex = MCPurPilotList::ReadPilot(ReadPurchaseWarrior(purchasing, warrior, status)).DescIndex;
 
         // Status 4 takes a pilot for hire off the shop; status 0 puts one back.
         for (int32_t i = 0; i < PurPilotList->GetPilotCount(); ++i)

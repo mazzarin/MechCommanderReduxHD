@@ -107,16 +107,16 @@ auto ReadProfileString(MCFitIniFile& file, std::string_view name, size_t maxLeng
 }
 
 auto OpenProfile(MCFitIniFile& file, std::string_view dir, std::string_view name, bool bareName, std::string_view error)
-    -> void
+    -> bool
 {
     if (file.Open(GamePath(dir, name, ".fit")) == 0)
     {
-        return;
+        return true;
     }
 
     if (file.Open(GamePath(ProfilePath, name, ".fit")) == 0)
     {
-        return;
+        return true;
     }
 
     int32_t result = file.Open(GamePath(SaveTempPath, name, ".fit"));
@@ -124,11 +124,12 @@ auto OpenProfile(MCFitIniFile& file, std::string_view dir, std::string_view name
     if (result == 0 || !bareName)
     {
         Assert(result == 0, result, error);
-        return;
+        return false;
     }
 
     result = file.Open(GamePath(SaveTempPath, name));
     Assert(result == 0, result, error);
+    return false;
 }
 
 auto ReadInventory(MCFitIniFile& file, MCInventoryList& inventory, uint8_t numOther, uint8_t numWeapons,

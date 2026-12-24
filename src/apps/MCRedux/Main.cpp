@@ -17,6 +17,7 @@
 #include "abl/MCAblRuntime.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiStartup.h"
+#include "logistics/MCCoopCampaign.h"
 #include "main/MCBenchmark.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCHdSettings.h"
@@ -1129,6 +1130,7 @@ int main(int argc, char** argv)
     MCHdArt::StopReaders();
     // The settings' last save (written off the game's thread, main/MCPrefs.h) is on the disk before the game goes.
     FinishPrefsWrites();
+    MCCoopCampaign::FinishKeeping();
 
     // A clean quit: staging stops (what's staged stays for the next try), and the reports' black box marks the run as
     // ended.

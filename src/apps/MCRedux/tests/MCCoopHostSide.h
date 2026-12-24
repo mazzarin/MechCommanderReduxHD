@@ -7,6 +7,7 @@
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCCoopStates.h"
 #include "logistics/MCCoopUnsaved.h"
 #include "logistics/MCPlanningActions.h"
 #include "logistics/MCPurMechList.h"
@@ -22,6 +23,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -56,6 +58,17 @@ namespace MCCoopHostSide
         std::unique_ptr<MCPurPilotList> _Pilots;
         std::unique_ptr<MCInventoryList> _Parts;
     };
+
+    /// <summary>
+    /// The campaign as this game holds it written to its copy now, as the planning's end does (MCCoopSession::SaveIfDue), the
+    /// disk's answer heard.
+    /// </summary>
+    inline void WriteCopy(MCCoopSession& session)
+    {
+        session.SaveIfDue(true);
+        MCCoopCampaign::FinishKeeping();
+        session.SaveIfDue(false);
+    }
 
     /// <summary>The host's game to this one, a co-op guest planning with nothing out: its seat and shop as they are now.</summary>
     class MCHostsGame
@@ -128,24 +141,47 @@ namespace MCCoopHostSide
         /// <returns>What it answered.</returns>
         MCCoopAnswer Answer(bool readable = true)
         {
-            REQUIRE(!_Answers.empty());
-            MCAnswer answer = std::move(_Answers.front());
-            _Answers.pop_front();
+            MCAnswer answer = Oldest();
+            _Told.Hold(_Seat, answer.State);
 
             if (!readable)
             {
                 answer.State.resize(1);
             }
 
-            for (const std::vector<uint8_t>& message :
-                 MCCoopImageMessages(MCMPMessageType::CoopSeatState, answer.Head, answer.State))
-            {
-                std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
-                REQUIRE(piece.has_value());
-                MCCoopSession::TakeSeatStatePiece(std::move(*piece));
-            }
-
+            Give(MCMPMessageType::CoopSeatState, answer.Head, answer.State);
             return answer.Head.Answer;
+        }
+
+        /// <summary>
+        /// The oldest answer not yet given, taken by the guest's game as what changed since the last (CoopSeatChange); with
+        /// <paramref name="lastHeld"/> false, since a state the guest doesn't hold. The guest must have had one whole
+        /// (<see cref="Answer"/>).
+        /// </summary>
+        /// <returns>What it answered.</returns>
+        MCCoopAnswer AnswerAsChange(bool lastHeld = true)
+        {
+            const MCAnswer answer = Oldest();
+            const std::optional<MCCoopSeatState> state = MCReadCoopState(answer.State);
+            REQUIRE(state.has_value());
+            std::optional<MCCoopSeatChange> change = _Told.Tell(_Seat, state->Unsaved, state->Image);
+            REQUIRE(change.has_value());
+            change->Base += lastHeld ? 0 : 1;
+            Give(MCMPMessageType::CoopSeatChange, answer.Head, MCCoopChangeImage(*change));
+            return answer.Head.Answer;
+        }
+
+        /// <summary>The guest's seat and shop as they are now, whole, as the host answers a guest who asks for them (MCCoopOp::StateWanted).</summary>
+        void TellWhole()
+        {
+            _Told.Hold(_Seat, _State);
+            Give(MCMPMessageType::CoopSeatState,
+                 {.CampaignId = Session().Campaign.Id,
+                  .Serial = _Serial,
+                  .Revision = ++_Revision,
+                  .Seat = static_cast<uint8_t>(_Seat),
+                  .Next = _Next},
+                 _State);
         }
 
         /// <summary>The guest's orders out done and every answer given; the last one's.</summary>
@@ -171,6 +207,34 @@ namespace MCCoopHostSide
             MCCoopImageHead Head;
             std::vector<uint8_t> State;
         };
+
+        /// <summary>The oldest answer not yet given.</summary>
+        MCAnswer Oldest()
+        {
+            REQUIRE(!_Answers.empty());
+            MCAnswer answer = std::move(_Answers.front());
+            _Answers.pop_front();
+            return answer;
+        }
+
+        /// <summary><paramref name="image"/> taken by the guest's game off <paramref name="type"/>'s messages.</summary>
+        static void Give(MCMPMessageType type, const MCCoopImageHead& head, std::span<const uint8_t> image)
+        {
+            for (const std::vector<uint8_t>& message : MCCoopImageMessages(type, head, image))
+            {
+                std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
+                REQUIRE(piece.has_value());
+
+                if (type == MCMPMessageType::CoopSeatChange)
+                {
+                    MCCoopSession::TakeSeatChangePiece(std::move(*piece));
+                }
+                else
+                {
+                    MCCoopSession::TakeSeatStatePiece(std::move(*piece));
+                }
+            }
+        }
 
         static MCCoopSession& Session()
         {
@@ -201,5 +265,6 @@ namespace MCCoopHostSide
         uint16_t _Taken = 0;
         std::vector<uint8_t> _State;
         std::deque<MCAnswer> _Answers;
+        MCCoopStates _Told;
     };
 }

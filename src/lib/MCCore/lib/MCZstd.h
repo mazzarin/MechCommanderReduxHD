@@ -7,7 +7,8 @@ struct ZSTD_DDict_s;
 /// <summary>
 /// Port-only: Zstandard decoding for the version 2 HD art pack's streams (the workspace's SPEC-pack-v2.md, which packs
 /// them with zstd at level 19, small pieces against a trained dictionary from the pack's <c>dicts.hdd</c>): Zstandard's
-/// decompressor (src/lib/zstd-1.5.7), on one frame that carries its content checksum.
+/// decompressor (src/lib/zstd-1.5.7), on one frame that carries its content checksum. And bytes packed as what changed
+/// in them since others both ends hold (<see cref="PackChange"/>).
 /// </summary>
 namespace MCZstd
 {
@@ -82,4 +83,21 @@ namespace MCZstd
     /// </summary>
     std::expected<std::vector<uint8_t>, std::string> Unpack(std::span<const uint8_t> packed, size_t size,
                                                             MCOptionalRef<const Dictionary> dictionary = std::nullopt);
+
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="bytes"/> packed as what changed in them since <paramref name="base"/>, which
+    /// the end that unpacks them holds too (Zstandard's patches: the base a prefix the frame refers back into); or why
+    /// they weren't packed.
+    /// </summary>
+    std::expected<std::vector<uint8_t>, std::string> PackChange(std::span<const uint8_t> bytes,
+                                                                std::span<const uint8_t> base);
+
+    /// <summary>
+    /// Port-only (Redux HD): the <paramref name="size"/> bytes <paramref name="packed"/> (<see cref="PackChange"/>'s) makes
+    /// of <paramref name="base"/>, or what is wrong with it: it isn't one whole frame, it was packed against another base,
+    /// it's damaged (its checksum fails either way), or it unpacks to another size. Never writes past
+    /// <paramref name="size"/>.
+    /// </summary>
+    std::expected<std::vector<uint8_t>, std::string> UnpackChange(std::span<const uint8_t> packed, size_t size,
+                                                                  std::span<const uint8_t> base);
 }

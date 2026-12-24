@@ -216,6 +216,7 @@
     <ClCompile Include="logistics\MCCoopRoomView.cpp" />
     <ClCompile Include="logistics\MCCoopRows.cpp" />
     <ClCompile Include="logistics\MCCoopSession.cpp" />
+    <ClCompile Include="logistics\MCCoopStates.cpp" />
     <ClCompile Include="logistics\MCCoopUnsaved.cpp" />
     <ClCompile Include="logistics\MCDeploy.cpp" />
     <ClCompile Include="logistics\MCDueArtNotice.cpp" />
@@ -855,8 +856,10 @@
     <ClInclude Include="lib\MCFrameOfRef.h" />
     <ClInclude Include="lib\MCIDString.h" />
     <ClInclude Include="lib\MCInflate.h" />
+    <ClInclude Include="lib\MCKeptReads.h" />
     <ClInclude Include="lib\MCLz.h" />
     <ClInclude Include="lib\MCMsvcSort.h" />
+    <ClInclude Include="lib\MCNewestJob.h" />
     <ClInclude Include="lib\MCOptionalRef.h" />
     <ClInclude Include="lib\MCPacketFile.h" />
     <ClInclude Include="lib\MCPriorityQueue.h" />
@@ -898,6 +901,7 @@
     <ClInclude Include="logistics\MCCoopRoomView.h" />
     <ClInclude Include="logistics\MCCoopRows.h" />
     <ClInclude Include="logistics\MCCoopSession.h" />
+    <ClInclude Include="logistics\MCCoopStates.h" />
     <ClInclude Include="logistics\MCCoopUnsaved.h" />
     <ClInclude Include="logistics\MCDeploy.h" />
     <ClInclude Include="logistics\MCDueArtNotice.h" />

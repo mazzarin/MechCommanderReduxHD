@@ -4,6 +4,7 @@
 #include "update/MCUpdateDisk.h"
 #include "MCPort.h"
 
+#include "lib/MCFirstUse.h"
 #include "platform/MCUtf8Path.h"
 
 #include <SDL3/SDL_log.h>
@@ -822,6 +823,8 @@ void SweepBeside(const std::filesystem::path& path)
 
 bool PutBytesDurably(MCUpdateDisk& disk, const std::filesystem::path& path, std::string_view bytes)
 {
+    // Port-only (lib/MCFirstUse.h): a wait on the disk's flushes, which no frame has.
+    const MCFirstUseScope use(MCFirstUseKind::Write, [&path] { return MCFirstUses::FileName(path); }, bytes.size());
     const std::filesystem::path beside = BesideName(path);
 
     if (disk.WriteFlushed(beside, bytes) && disk.Rename(beside, path) && disk.FlushFolder(path.parent_path()))

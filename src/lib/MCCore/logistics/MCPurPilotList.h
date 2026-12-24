@@ -54,6 +54,12 @@ public:
     /// <summary>Frees every pilot.</summary>
     void Clear();
 
+    /// <summary>
+    /// Port-only: pilot <paramref name="fileName"/> as its profile has them, no price or status yet: a copy of its first
+    /// reading, while the game's files are the same (lib/MCKeptReads.h).
+    /// </summary>
+    static MCPurPilotData ReadPilot(std::string_view fileName);
+
     /// <summary>Reads pilot <paramref name="fileName"/> with <paramref name="status"/> and inserts it.</summary>
     void AddPilot(std::string_view fileName, int32_t status);
 

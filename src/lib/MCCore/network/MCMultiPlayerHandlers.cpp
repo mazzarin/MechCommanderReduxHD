@@ -1660,20 +1660,38 @@ void HandleAppCoopOrder(uint32_t fromID, std::span<const uint8_t> msg)
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="msg"/>, a piece of <paramref name="what"/> ("a co-op seat's state"), handed to
+    /// <paramref name="take"/> when it's well formed and the room's co-op host's.
+    /// </summary>
+    void TakeSeatPiece(uint32_t fromID, std::span<const uint8_t> msg, std::string_view what,
+                       void (*take)(MCCoopImagePiece))
+    {
+        std::optional<MCCoopImagePiece> piece = MCReadCoopImage(msg);
+
+        if (!piece.has_value())
+        {
+            Dropped(std::format("a malformed piece of {}", what), fromID);
+            return;
+        }
+
+        if (CoopSeatsMessageTaken(fromID, false, std::format("a piece of {}", what)))
+        {
+            take(std::move(*piece));
+        }
+    }
+}
+
 void HandleAppCoopSeatState(uint32_t fromID, std::span<const uint8_t> msg)
 {
-    std::optional<MCCoopImagePiece> piece = MCReadCoopImage(msg);
+    TakeSeatPiece(fromID, msg, "a co-op seat's state", MCCoopSession::TakeSeatStatePiece);
+}
 
-    if (!piece.has_value())
-    {
-        Dropped("a malformed piece of a co-op seat's state", fromID);
-        return;
-    }
-
-    if (CoopSeatsMessageTaken(fromID, false, "a piece of a co-op seat's state"))
-    {
-        MCCoopSession::TakeSeatStatePiece(std::move(*piece));
-    }
+void HandleAppCoopSeatChange(uint32_t fromID, std::span<const uint8_t> msg)
+{
+    TakeSeatPiece(fromID, msg, "a co-op seat's change", MCCoopSession::TakeSeatChangePiece);
 }
 
 void HandleAppCoopPause(uint32_t fromID, std::span<const uint8_t> msg)
@@ -2412,6 +2430,7 @@ namespace
             case MCMPMessageType::CoopUnits:
             case MCMPMessageType::CoopSeats:
             case MCMPMessageType::CoopSeatState:
+            case MCMPMessageType::CoopSeatChange:
             case MCMPMessageType::CoopPause:
             case MCMPMessageType::CoopResults:
             case MCMPMessageType::CoopSpoils:
@@ -2699,6 +2718,12 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
         case MCMPMessageType::CoopSeatState:
         {
             HandleAppCoopSeatState(fromID, bytes);
+            break;
+        }
+
+        case MCMPMessageType::CoopSeatChange:
+        {
+            HandleAppCoopSeatChange(fromID, bytes);
             break;
         }
 
