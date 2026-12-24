@@ -362,10 +362,11 @@ namespace
         MCFreezes Freezes;
         MCLate Late;
         /// <summary>
-        /// Port-only (Redux HD): whether all of it was measured for its freezes and late frames: not with play an older
-        /// build kept in reports.cfg, of which only its own could be said.
+        /// Port-only (Redux HD): whether the histogram, the freezes and the late frames are of all of it: not with play a
+        /// build before the freezes kept in reports.cfg. Its histogram, on one line, never reads back right (OB-135): it
+        /// fails, or is taken with some of its counts wrong. Its minutes and its worst frame are still right.
         /// </summary>
-        bool FreezesKnown = true;
+        bool FramesKnown = true;
         int32_t MoviesBehind = 0;
         /// <summary>The seconds the HD weather threw fewer of its pieces to keep up.</summary>
         double WeatherThinnedSeconds = 0.0;
@@ -389,7 +390,7 @@ namespace
             WorstMilliseconds = std::max(WorstMilliseconds, other.WorstMilliseconds);
             Freezes.Add(other.Freezes);
             Late.Add(other.Late);
-            FreezesKnown = FreezesKnown && other.FreezesKnown;
+            FramesKnown = FramesKnown && other.FramesKnown;
             MoviesBehind += other.MoviesBehind;
             WeatherThinnedSeconds += other.WeatherThinnedSeconds;
             WeatherLeast = std::min(WeatherLeast, other.WeatherLeast);
@@ -442,6 +443,8 @@ namespace
         bool Loading = false;
         bool Running = false;
         bool Match = false;
+        /// <summary>Port-only (Redux HD): the ID reports went under as it loaded; empty when they didn't (BattleCounts).</summary>
+        std::string Id;
         std::string Mission;
         int32_t Players = 0;
         bool Server = false;
@@ -753,6 +756,34 @@ namespace
     }
 
     /// <summary>
+    /// A frame of the battle's, the HD weather's share of its pieces thrown in it <paramref name="weather"/>; and every
+    /// few seconds of them, the computer's heat and power.
+    /// </summary>
+    void CountBattleFrame(double milliseconds, const MCFrameParts& parts, float weather)
+    {
+        MCTally& tally = Play.Tally;
+        CountFrame(tally, milliseconds, parts);
+
+        if (weather < 1.0f)
+        {
+            tally.WeatherThinnedSeconds += milliseconds / MillisecondsPerSecond;
+            tally.WeatherLeast = std::min(tally.WeatherLeast, weather);
+        }
+
+        Box.get().PlaySeconds = static_cast<float>(tally.Seconds);
+        Play.SincePower += milliseconds / MillisecondsPerSecond;
+
+        if (Play.SincePower >= PowerSeconds)
+        {
+            Play.SincePower = 0.0;
+            const MCTelemetry::MCPower power = Backend->Power();
+            tally.Thermal = std::max(tally.Thermal, power.Thermal);
+            tally.Battery = tally.Battery || power.Battery;
+            tally.LowPower = tally.LowPower || power.LowPower;
+        }
+    }
+
+    /// <summary>
     /// The next frame is measured from its own start, as the time before it wasn't play (or was another stretch's): a
     /// freeze in it doesn't go on from the last one either.
     /// </summary>
@@ -786,6 +817,27 @@ namespace
     bool Decided()
     {
         return State.Seen > 0;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the battle up can be reported: reports go, under the ID they went under as it loaded.
+    /// One REPORTS was off for, whole or in part (on again makes another ID), never is.
+    /// </summary>
+    bool BattleCounts()
+    {
+        return MCTelemetry::Reporting() && !State.Id.empty() && Play.Id == State.Id;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the frame that ends now goes in a report: a battle's (<see cref="BattleCounts"/>), or
+    /// the menus' (a report's "menus") once reports go (the copy has its ID: a switch turned on and not yet kept isn't
+    /// leave) and not while a screen fades into another or into a load. No other frame's clocks are read.
+    /// </summary>
+    bool Measured()
+    {
+        return Play.Running ? BattleCounts()
+                            : InMenus(Box.get().Phase) && MCTelemetry::Reporting() && !State.Id.empty() &&
+                                  !MCScreenChange::Running();
     }
 
     /// <summary>
@@ -909,7 +961,8 @@ namespace
         tally.Freezes.ShowMilliseconds = file.Read<float>("FreezesShowMs").value_or(0.0f);
         const bool freezesKept = ReadCounts(file, "FreezesSlices", tally.Freezes.Slices);
         const bool lateKept = ReadCounts(file, "LateSlices", tally.Late.Slices);
-        tally.FreezesKnown = (freezesKept && lateKept) || tally.Seconds <= 0.0;
+        const bool histogramKept = ReadCounts(file, "Histogram", tally.Histogram);
+        tally.FramesKnown = (freezesKept && lateKept && histogramKept) || tally.Seconds <= 0.0;
         tally.Freezes.Bursts = CountKept(file.Read<int32_t>("FreezesBursts").value_or(0));
 
         if (const MCFitResult<int32_t> timeouts = file.Read<int32_t>("FreezesWaitTimeouts"); timeouts.has_value())
@@ -927,7 +980,6 @@ namespace
         tally.Thermal = file.Read<int32_t>("Thermal").value_or(0);
         tally.Battery = file.Read<bool>("Battery").value_or(false);
         tally.LowPower = file.Read<bool>("LowPower").value_or(false);
-        ReadCounts(file, "Histogram", tally.Histogram);
         return tally;
     }
 
@@ -995,7 +1047,7 @@ namespace
         file.WriteIdFloat("LoadSeconds", static_cast<float>(tally.LoadSeconds));
         file.WriteIdFloat("Worst", static_cast<float>(tally.WorstMilliseconds));
 
-        if (tally.FreezesKnown)
+        if (tally.FramesKnown)
         {
             KeepFreezes(file, tally);
         }
@@ -1237,28 +1289,28 @@ namespace
     /// <summary>
     /// A tally's frame times, added to <paramref name="json"/>: how long, the percentiles, the worst, and the frames as
     /// long as a hitch and a stall; and those stalls' "freezes" (MCFreezes) and the "late" frames (MCLate), with none too,
-    /// so a report without them is one that can't say (MCTally::FreezesKnown).
+    /// so a report without them is one that can't say: then only how long and the worst (MCTally::FramesKnown).
     /// </summary>
     MCJsonObject& FrameTimes(MCJsonObject& json, const MCTally& tally)
     {
-        json.Number("minutes", tally.Seconds / SecondsPerMinute)
-            .Number("p50", MCTelemetry::Percentile(tally.Histogram, MedianShare))
+        json.Number("minutes", tally.Seconds / SecondsPerMinute);
+
+        if (!tally.FramesKnown)
+        {
+            return json.Number("worst", tally.WorstMilliseconds);
+        }
+
+        return json.Number("p50", MCTelemetry::Percentile(tally.Histogram, MedianShare))
             .Number("p95", MCTelemetry::Percentile(tally.Histogram, SlowShare))
             .Number("p99", MCTelemetry::Percentile(tally.Histogram, 0.99))
             .Number("worst", tally.WorstMilliseconds)
             .Integer("over33", static_cast<int64_t>(FramesOver(tally.Histogram, HitchMilliseconds)))
-            .Integer("over100", static_cast<int64_t>(FramesOver(tally.Histogram, StallMilliseconds)));
-
-        if (tally.FreezesKnown)
-        {
-            json.Raw("freezes", FreezesJson(tally.Freezes))
-                .Raw("late", MCJsonObject()
-                                 .Integer("count", static_cast<int64_t>(Total(tally.Late.Slices)))
-                                 .Raw("slices", CountsJson(tally.Late.Slices))
-                                 .Close());
-        }
-
-        return json;
+            .Integer("over100", static_cast<int64_t>(FramesOver(tally.Histogram, StallMilliseconds)))
+            .Raw("freezes", FreezesJson(tally.Freezes))
+            .Raw("late", MCJsonObject()
+                             .Integer("count", static_cast<int64_t>(Total(tally.Late.Slices)))
+                             .Raw("slices", CountsJson(tally.Late.Slices))
+                             .Close());
     }
 
     /// <summary>
@@ -2090,16 +2142,15 @@ auto MCTelemetry::MCProcessorTimes::Since(const MCProcessorTimes& start) const -
 
 auto MCTelemetry::Frame() -> void
 {
-    // Of the frame that just ended, or of one that isn't measured: taken either way, so never counted in the next.
-    const MCFrameLog::MCWaits waits = MCFrameLog::TakeWaits();
-
-    if (Backend == nullptr)
+    // No clock is read for a frame no report can come of.
+    if (Backend == nullptr || !Measured())
     {
-        FrameWeather = 1.0f;
-        DropFrame();
+        Unseen();
         return;
     }
 
+    const MCFrameLog::MCWaits waits = MCFrameLog::TakeWaits();
+    MCFrameLog::TimeWaits(true);
     // By the time awake, so a frame across the machine asleep counts only its waking part.
     const MCFrameStart now{.Awake = Backend->Awake(), .Used = Backend->ProcessorTimes()};
     const std::optional<MCFrameStart> last = std::exchange(LastFrame, now);
@@ -2123,7 +2174,9 @@ auto MCTelemetry::Frame() -> void
 
 auto MCTelemetry::Unseen() -> void
 {
+    // Its waits are taken, so never counted in the next frame's, and none is timed until a frame is measured again.
     MCFrameLog::TakeWaits();
+    MCFrameLog::TimeWaits(false);
     FrameWeather = 1.0f;
     DropFrame();
 
@@ -2142,45 +2195,22 @@ auto MCTelemetry::Frame(double milliseconds, const MCFrameParts& parts) -> void
         return;
     }
 
+    // Before the replies are handled: a freeze's place in the minute is when it ended, not when reports.cfg was written.
+    if (!Measured())
+    {
+        DropFrame();
+    }
+    else if (Play.Running)
+    {
+        CountBattleFrame(milliseconds, parts, weather);
+    }
+    else
+    {
+        CountFrame(Menus, milliseconds, parts);
+        CountWork(Menus, milliseconds, parts);
+    }
+
     Tick();
-
-    if (!Play.Running)
-    {
-        // Port-only (Redux HD): a frame of the menus (a report's "menus"), once reports go (the copy has its ID: a switch
-        // turned on and not yet kept isn't leave), and not while a screen fades into another or into a load.
-        if (InMenus(Box.get().Phase) && Reporting() && !State.Id.empty() && !MCScreenChange::Running())
-        {
-            CountFrame(Menus, milliseconds, parts);
-            CountWork(Menus, milliseconds, parts);
-        }
-        else
-        {
-            Menus.Freezes.SinceLast = MCFreezes::Never;
-        }
-
-        return;
-    }
-
-    MCTally& tally = Play.Tally;
-    CountFrame(tally, milliseconds, parts);
-
-    if (weather < 1.0f)
-    {
-        tally.WeatherThinnedSeconds += milliseconds / MillisecondsPerSecond;
-        tally.WeatherLeast = std::min(tally.WeatherLeast, weather);
-    }
-
-    Box.get().PlaySeconds = static_cast<float>(tally.Seconds);
-    Play.SincePower += milliseconds / MillisecondsPerSecond;
-
-    if (Play.SincePower >= PowerSeconds)
-    {
-        Play.SincePower = 0.0;
-        const MCPower power = Backend->Power();
-        tally.Thermal = std::max(tally.Thermal, power.Thermal);
-        tally.Battery = tally.Battery || power.Battery;
-        tally.LowPower = tally.LowPower || power.LowPower;
-    }
 }
 
 auto MCTelemetry::PlayLoading(std::string_view mission, bool match) -> void
@@ -2190,6 +2220,7 @@ auto MCTelemetry::PlayLoading(std::string_view mission, bool match) -> void
     Play = {};
     Play.Loading = true;
     Play.Match = match;
+    Play.Id = Reporting() ? State.Id : std::string();
     Play.Mission = mission;
     Play.LoadStart = Clock::now();
     SetField(Box.get().Mission, mission);
@@ -2244,7 +2275,7 @@ auto MCTelemetry::PlayEnded() -> void
 
     SetPhase(MCPhase::Results);
 
-    if (Reporting() && Play.Tally.Seconds >= MinimumPlaySeconds)
+    if (BattleCounts() && Play.Tally.Seconds >= MinimumPlaySeconds)
     {
         if (Play.Match)
         {

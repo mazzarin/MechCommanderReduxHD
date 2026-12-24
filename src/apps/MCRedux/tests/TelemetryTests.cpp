@@ -14,6 +14,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
+#include "gui/MCUpdateDisplay.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
@@ -1435,6 +1436,110 @@ namespace
 }
 
 /// <summary>
+/// Port-only (Redux HD): REPORTS turned off is a promise that what's played meanwhile isn't sent: a battle it was off for,
+/// whole or in part, is never reported, nor is any of it with the next.
+/// </summary>
+TEST_CASE("reports: a battle is reported only when reports went all through it, under one ID")
+{
+    MCFakeReports reports;
+    StartReporting(reports);
+    const auto choose = [](int on)
+    {
+        GReports = on;
+        MCTelemetry::Chosen();
+    };
+
+    const auto battle = [](bool match, const std::function<void()>& between)
+    {
+        MCTelemetry::PlayLoading(match ? "mc2mp_01" : "mis0101", match);
+        MCTelemetry::PlayStarted(1, false);
+        PlaySteadily(130.0);
+        between();
+        PlaySteadily(130.0);
+        MCTelemetry::PlayEnded();
+    };
+
+    for (const bool match : {true, false})
+    {
+        // Off and on again within it, off to its end, and on only from its middle.
+        battle(match,
+               [&choose]
+               {
+                   choose(0);
+                   MCTelemetry::Frame(500.0);
+                   choose(1);
+               });
+        CHECK(reports.Log->Requests.empty());
+        battle(match, [&choose] { choose(0); });
+        CHECK(reports.Log->Requests.empty());
+        battle(match, [&choose] { choose(1); });
+        CHECK(reports.Log->Requests.empty());
+
+        // Changed on the page and put back, never kept: reports went all through it.
+        battle(match,
+               []
+               {
+                   GReports = 0;
+                   GReports = 1;
+               });
+        REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+        CHECK(Holds(reports.Log->Requests[0].second, R"("play":{"count":1,"minutes":4.33,)"));
+        CHECK(Holds(reports.Log->Requests[0].second, R"("over100":0,)"));
+        reports.Reply(0, HttpOk);
+        reports.Log->Requests.clear();
+        reports.Log->Replies.clear();
+    }
+}
+
+/// <summary>Port-only (Redux HD): a frame's clocks are read only where a report can come of it.</summary>
+TEST_CASE("reports: with REPORTS off, or no answer yet, no frame's clocks are read")
+{
+    int32_t waitReads = 0;
+    MCFrameLog::SetClockForTests([&waitReads] { return static_cast<uint64_t>(++waitReads); });
+    MCFakeReports reports;
+    // Frames of the menus and of a battle, each with a wait to be shown and a hold: the clocks read in them.
+    const auto reads = [&reports, &waitReads]
+    {
+        const auto frames = []
+        {
+            for (int32_t frame = 0; frame < 3; frame++)
+            {
+                MCTelemetry::Frame();
+                {
+                    const MCFrameLog::ShowScope show("present.show");
+                }
+
+                const MCFrameLog::HoldScope held;
+            }
+        };
+
+        waitReads = 0;
+        reports.Log->ClockReads = 0;
+        frames();
+        MCTelemetry::PlayLoading("mis0101", false);
+        frames();
+        MCTelemetry::PlayStarted(1, false);
+        frames();
+        MCTelemetry::PlayEnded();
+        return std::pair(reports.Log->ClockReads, waitReads);
+    };
+
+    constexpr std::pair None{0, 0};
+    // The menus' three frames and the battle's three: the time awake and the processor's once each, a wait's and a hold's
+    // clock twice each. The load's own aren't read.
+    constexpr std::pair Read{2 * 3 * 2, 2 * 3 * 4};
+    MCTelemetry::Start();
+    CHECK(reads() == None);
+    reports.Reply(0, HttpOk, R"({"country":"US","ask":false})");
+    MCTelemetry::Answered(true);
+    CHECK(reads() == Read);
+    GReports = 0;
+    MCTelemetry::Chosen();
+    CHECK(reads() == None);
+    MCFrameLog::SetClockForTests(nullptr);
+}
+
+/// <summary>
 /// Port-only (Redux HD): a report's "freezes", the frames of 100 ms or more in a battle and in the menus: their time in
 /// all, how much of it was the wait to show them, and how many ended in each 5 s of the clock's minute.
 /// </summary>
@@ -1766,11 +1871,9 @@ TEST_CASE("reports: a freeze's wait to be shown is its own frame's, and the menu
     CHECK(menus.contains(R"("workP50":10.50,"workP95":14.50})"));
 }
 
-TEST_CASE("reports: a mission's freezes are kept over a restart, and play an older build kept says none of its own")
+TEST_CASE("reports: a mission's freezes are kept over a restart, and play an older build kept says no frame times")
 {
     constexpr double PlaySeconds = 130.0;
-    constexpr std::string_view FreezesKey = R"("freezes":)";
-    constexpr std::string_view LateKey = R"("late":)";
     constexpr std::string_view Kept =
         R"("freezes":{"ms":150.50,"showMs":120.25,"slices":[1,0,0,0,0,0,0,0,0,0,0,0],"bursts":1,"waitTimeouts":1,)"
         R"("cpuMs":31.25,"busyMs":300.00,"capacityMs":602.00},"late":{"count":1,"slices":[1,0,0,0,0,0,0,0,0,0,0,0]})";
@@ -1804,8 +1907,7 @@ TEST_CASE("reports: a mission's freezes are kept over a restart, and play an old
     CHECK(Holds(reports.Log->Requests[0].second, Both));
     reports.Reply(0, ServerError);
 
-    // The same file as a build before the freezes leaves it: the stalls are counted, but no more is said of them, as
-    // half of them would be said as all.
+    // The same file as 0.9.4 leaves it: no freezes, and the histogram on one line, which never reads back right.
     const std::filesystem::path path = MCTest::SettingsFolder() / StateFile;
     std::string older;
     {
@@ -1813,19 +1915,43 @@ TEST_CASE("reports: a mission's freezes are kept over a restart, and play an old
 
         for (std::string line; std::getline(file, line);)
         {
-            older += line.contains("Freezes") || line.contains("Late") ? std::string() : line + "\n";
+            if (line.contains("Freezes") || line.contains("Late"))
+            {
+                continue;
+            }
+
+            // The array's next line goes on from its last: its line end is taken off.
+            if (!line.empty() && std::isdigit(static_cast<unsigned char>(line.front())) != 0)
+            {
+                older.resize(older.size() - std::string_view("\r\n").size());
+            }
+
+            older += line + "\n";
         }
     }
 
-    CHECK(older.contains("Histogram"));
+    const size_t histogram = older.find("l[501] Histogram=");
+    REQUIRE(histogram != std::string::npos);
+    CHECK(older.find("\r\n", histogram) - histogram > size_t{1000});
     REQUIRE(std::ofstream(path, std::ios::binary | std::ios::trunc) << older);
+
+    // Its minutes and worst frame are said, with this build's mission; no percentile, hitch or freeze of either. And as
+    // this build keeps them in turn, not taken.
+    for (const std::string_view minutes :
+         {R"("play":{"count":3,"minutes":6.51,)", R"("play":{"count":4,"minutes":8.68,)"})
+    {
+        reports.Restart();
+        MCTelemetry::Start();
+        mission();
+        REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+        CHECK(From(reports, R"("play":)").starts_with(std::format(R"({}"worst":150.50,"loadSeconds":)", minutes)));
+        reports.Reply(0, ServerError);
+    }
+
     reports.Restart();
     MCTelemetry::Start();
     mission();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
-    CHECK(Holds(reports.Log->Requests[0].second, R"("over100":3,"loadSeconds":)"));
-    CHECK(!Holds(reports.Log->Requests[0].second, FreezesKey));
-    CHECK(!Holds(reports.Log->Requests[0].second, LateKey));
 
     // Taken: the play after it is this build's alone, and says them.
     reports.Reply(0, HttpOk);
@@ -1946,6 +2072,56 @@ TEST_CASE_ISOLATED("game: the main menu shows the reports' notice once, and its 
     CHECK(MCTelemetry::Reporting());
     MCTestGame::RunFrame(1.0f / 15.0f);
     CHECK(MCMainMenuScreens::MainOnTop());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a battle that stands still isn't play for the reports: paused, or (a match's wait for the
+/// others) behind its loading screen. What the loop asks of each frame.
+/// </summary>
+TEST_CASE_ISOLATED("game: the reports count no frame of a battle paused or behind its loading screen")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Frames = 13000;
+    constexpr std::chrono::milliseconds Steady{10};
+    constexpr std::chrono::milliseconds Long{400};
+    const MCTestGame::KeepPrefs prefs;
+    MCFakeReports reports;
+    REQUIRE(MCTestGame::StartMission(1));
+    StartReporting(reports);
+    // The mission's own start came before reports went: another's, in its battle.
+    MCTelemetry::PlayLoading("mis0101", false);
+    MCTelemetry::PlayStarted(1, false);
+    const auto frame = [&reports](std::chrono::milliseconds time)
+    {
+        GuiSystem().ReportFrame();
+        reports.Log->Awake += time;
+    };
+
+    for (int32_t shown = 0; shown < Frames; shown++)
+    {
+        frame(Steady);
+    }
+
+    for (bool* const still : {&GamePaused, &LoadingScreenUp})
+    {
+        REQUIRE(!*still);
+        *still = true;
+        frame(Long);
+        frame(Long);
+        frame(Long);
+        *still = false;
+        frame(Steady);
+    }
+
+    frame(std::chrono::milliseconds(150));
+    GuiSystem().ReportFrame();
+    MCTelemetry::PlayEnded();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("worst":150.00,"over33":1,"over100":1,"freezes":{"ms":150.00,)"));
 }
 
 /// <summary>

@@ -94,6 +94,21 @@ namespace
         return RefreshOf(display);
     }
 
+    /// <summary>Whether a mission is up in its battle, played or not.</summary>
+    bool InBattle()
+    {
+        return Scenario() != nullptr && Mission() != nullptr && Mission()->State == MCMissionState::Scenario;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the battle up stands still: paused, behind the loading screen, or a match waiting for
+    /// its host's start (MCScenario::Run).
+    /// </summary>
+    bool BattleStandsStill()
+    {
+        return InBattle() && (GamePaused || LoadingScreenUp || (MultiPlayer() != nullptr && !MultiPlayer()->InMission));
+    }
+
     /// <summary>
     /// Port-only: whether the drawing threads run a step up now (MCRaiseDrawingThreads): while a mission the CPU draws
     /// is played (not paused, nor behind the loading screen, where a match waits for its players), in front, with vsync
@@ -101,9 +116,7 @@ namespace
     /// </summary>
     bool RaisesDrawing(const MCDisplay& display)
     {
-        const bool played = Scenario() != nullptr && Mission() != nullptr &&
-                            Mission()->State == MCMissionState::Scenario && !GamePaused && !LoadingScreenUp &&
-                            !MCScreenChange::Dark();
+        const bool played = InBattle() && !GamePaused && !LoadingScreenUp && !MCScreenChange::Dark();
         return played && GVSync && display.Presenter().Kind() == MCRendererKind::Software &&
                !display.Presenter().DeviceLost() &&
                (SDL_GetWindowFlags(&display.Window()) & SDL_WINDOW_INPUT_FOCUS) != 0;
@@ -572,14 +585,37 @@ double MCFrameCounts(int64_t start, int64_t stop)
 
 auto MCGuiSystem::PumpMessages() -> bool
 {
-    return MCInput::PumpMessages(
-        []
+    bool held = false;
+    const bool goesOn = MCInput::PumpMessages(
+        [&held]
         {
+            held = true;
+
             if (Mission() != nullptr)
             {
                 Mission()->TendNetwork();
             }
         });
+
+    // Port-only (Redux HD): the player's own hold of the window (its title bar, an edge, its menu) is no freeze.
+    if (held)
+    {
+        MCTelemetry::Unseen();
+    }
+
+    return goesOn;
+}
+
+auto MCGuiSystem::ReportFrame() -> void
+{
+    if ((_Display == nullptr || _Display->Seen()) && !BattleStandsStill())
+    {
+        MCTelemetry::Frame();
+    }
+    else
+    {
+        MCTelemetry::Unseen();
+    }
 }
 
 auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
@@ -659,15 +695,7 @@ auto MCGuiSystem::Run() -> void
             MCTelemetry::WeatherDrawn(MCWeatherPacing::Share());
         }
 
-        // Port (personal): a frame the player can't see (the window minimized or covered) isn't play.
-        if (_Display == nullptr || _Display->Seen())
-        {
-            MCTelemetry::Frame();
-        }
-        else
-        {
-            MCTelemetry::Unseen();
-        }
+        ReportFrame();
 
         // Port (personal): the updater's content work, done on a thread of its own (main/MCUpdater.h); its downloads
         // wait while a match's mission plays, and while a benchmark or a map's preview runs (Redux HD,

@@ -337,7 +337,13 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     if (!uploaded && _Direct3D->DeviceGone())
     {
         SDL_Log("MCSdlPresenter: %s; the graphics device is gone, SDL makes another", uploaded.error().c_str());
-        SDL_RenderPresent(_Renderer.get());
+        part.reset();
+        {
+            const MCFrameLog::ShowScope show("present.show");
+            SDL_RenderPresent(_Renderer.get());
+        }
+
+        part.emplace("present.frame");
         uploaded = Upload(frame);
     }
 

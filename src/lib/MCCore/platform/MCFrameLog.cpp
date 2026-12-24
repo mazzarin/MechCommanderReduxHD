@@ -119,6 +119,8 @@ namespace
         uint64_t ShowWait = 0;
         uint64_t Held = 0;
         std::optional<uint32_t> ShowTimeouts;
+        /// <summary>Whether they're timed (MCFrameLog::TimeWaits).</summary>
+        bool WaitsTimed = false;
     };
 
     /// <summary>A frame's parts, counts and notes, taken from the state to be written.</summary>
@@ -146,6 +148,12 @@ namespace
     {
         const MCFrameLog::MCClock& clock = testClock();
         return clock ? clock() : SDL_GetPerformanceCounter();
+    }
+
+    /// <summary>When a wait or a hold begins, for the reports; none, and no clock read, while they don't ask (MCFrameLog::TimeWaits).</summary>
+    std::optional<uint64_t> waitStart()
+    {
+        return state().WaitsTimed ? std::optional(now()) : std::nullopt;
     }
 
     /// <summary>The writer's thread: writes the text handed it as it comes, until stopped with none left.</summary>
@@ -730,22 +738,33 @@ namespace MCFrameLog
         }
     }
 
-    ShowScope::ShowScope(std::string_view name) : _Part(name), _Start(now())
+    ShowScope::ShowScope(std::string_view name) : _Part(name), _Start(waitStart())
     {
     }
 
     ShowScope::~ShowScope()
     {
-        state().ShowWait += now() - _Start;
+        if (_Start.has_value())
+        {
+            state().ShowWait += now() - *_Start;
+        }
     }
 
-    HoldScope::HoldScope() : _Start(now())
+    HoldScope::HoldScope() : _Start(waitStart())
     {
     }
 
     HoldScope::~HoldScope()
     {
-        state().Held += now() - _Start;
+        if (_Start.has_value())
+        {
+            state().Held += now() - *_Start;
+        }
+    }
+
+    void TimeWaits(bool timed)
+    {
+        state().WaitsTimed = timed;
     }
 
     void NoteScreenWaits(uint32_t timeouts)

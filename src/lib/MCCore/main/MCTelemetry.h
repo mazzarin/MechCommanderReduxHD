@@ -435,7 +435,8 @@ namespace MCTelemetry
     /// <summary>
     /// One frame of the game's loop that the player didn't see (the window minimized or covered), or the wait while
     /// the game wasn't the active window: in place of <see cref="Frame()"/>. It isn't play, nor is the time until the
-    /// next frame seen; the replies still come in.
+    /// next frame seen; the replies still come in. Port-only (Redux HD): as is a battle's frame while it stands still
+    /// (MCGuiSystem::ReportFrame), and one the system held the window in (MCGuiSystem::PumpMessages).
     /// </summary>
     void Unseen();
 

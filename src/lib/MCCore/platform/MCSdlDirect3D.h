@@ -27,8 +27,16 @@ struct SDL_Renderer;
 class MCScreenWaits
 {
 public:
-    /// <summary>One wait on the waitable, at most <c>longest</c>: whether it came.</summary>
-    using Wait = std::function<bool(std::chrono::milliseconds longest)>;
+    /// <summary>How a wait on the waitable ended: one that failed is paused for as one timed out, but isn't counted as one.</summary>
+    enum class MCEnd : uint8_t
+    {
+        Came,
+        TimedOut,
+        Failed,
+    };
+
+    /// <summary>One wait on the waitable, at most <c>longest</c>.</summary>
+    using Wait = std::function<MCEnd(std::chrono::milliseconds longest)>;
 
     /// <summary>A new swap chain's waitable: its count the latency, no frame queued; a wait due before its first frame.</summary>
     void Begin();

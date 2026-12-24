@@ -182,13 +182,21 @@ namespace
                 return ++ticks;
             });
 
-        for (int32_t frame = 0; frame < Frames; frame++)
+        // Timed while it's asked, and no clock read while it isn't.
+        for (const bool timed : {true, false})
         {
-            MCTestGame::RunFrame(1.0f / 15.0f);
-            MCFrameLog::TakeWaits();
-            CHECK(display.Present().has_value());
-            display.ShowPresented();
-            CHECK(MCFrameLog::TakeWaits().ShowMilliseconds > 0.0);
+            MCFrameLog::TimeWaits(timed);
+
+            for (int32_t frame = 0; frame < Frames; frame++)
+            {
+                MCTestGame::RunFrame(1.0f / 15.0f);
+                MCFrameLog::TakeWaits();
+                const uint64_t before = ticks;
+                CHECK(display.Present().has_value());
+                display.ShowPresented();
+                CHECK_EQ(ticks > before, timed);
+                CHECK_EQ(MCFrameLog::TakeWaits().ShowMilliseconds > 0.0, timed);
+            }
         }
 
         MCFrameLog::SetClockForTests(nullptr);
@@ -1066,12 +1074,13 @@ namespace
     using Ms = std::chrono::milliseconds;
 
     /// <summary>
-    /// A waitable for MCScreenWaits' counting test: <see cref="Counts"/> waits come, then each times out; every wait's
-    /// longest kept.
+    /// A waitable for MCScreenWaits' counting test: <see cref="Counts"/> waits come, then each times out, or ends as
+    /// <see cref="After"/> says; every wait's longest kept.
     /// </summary>
     struct ScriptedWaitable
     {
         uint32_t Counts = 0;
+        MCScreenWaits::MCEnd After = MCScreenWaits::MCEnd::TimedOut;
         std::vector<Ms> Asked;
 
         MCScreenWaits::Wait Wait()
@@ -1082,14 +1091,33 @@ namespace
 
                 if (Counts == 0)
                 {
-                    return false;
+                    return After;
                 }
 
                 --Counts;
-                return true;
+                return MCScreenWaits::MCEnd::Came;
             };
         }
     };
+}
+
+/// <summary>
+/// Port-only (Redux HD): a wait the system failed pauses the waits as one that timed out does, and the reports don't take
+/// it for one: it didn't last the 100 ms.
+/// </summary>
+TEST_CASE("presenter: a wait for the screen that fails pauses the waits, and isn't counted as timed out")
+{
+    constexpr uint64_t Now = MCScreenWaits::RetryEvery;
+
+    for (const MCScreenWaits::MCEnd end : {MCScreenWaits::MCEnd::Failed, MCScreenWaits::MCEnd::TimedOut})
+    {
+        MCScreenWaits waits;
+        ScriptedWaitable waitable{.After = end};
+        waits.Begin();
+        CHECK_EQ(waits.WaitForScreen(waitable.Wait(), 1, Now), 0u);
+        CHECK(waits.Paused());
+        CHECK_EQ(waits.TakeTimeouts(), end == MCScreenWaits::MCEnd::TimedOut ? 1u : 0u);
+    }
 }
 
 /// <summary>
@@ -1301,7 +1329,10 @@ TEST_CASE("presenter: the screen's waits keep a modelled waitable's queue to its
     {
         if (waits.WaitDue(now))
         {
-            waits.WaitForScreen([&screen](Ms longest) { return screen.Wait(longest); }, screen.Latency, now);
+            waits.WaitForScreen(
+                [&screen](Ms longest)
+                { return screen.Wait(longest) ? MCScreenWaits::MCEnd::Came : MCScreenWaits::MCEnd::TimedOut; },
+                screen.Latency, now);
         }
     };
 

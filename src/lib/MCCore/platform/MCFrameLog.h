@@ -143,7 +143,8 @@ namespace MCFrameLog
     /// <summary>
     /// A part that waits to show the frame (for the screen to take it, or the graphics chip to finish those before it):
     /// the frame log's part as <see cref="Scope"/>'s, timed with no log open too (the clock read twice), for the reports'
-    /// freezes (<see cref="TakeWaits"/>). On the game's thread, never one inside another: both would count.
+    /// freezes (<see cref="TakeWaits"/>), while they ask it (<see cref="TimeWaits"/>). On the game's thread, never one
+    /// inside another: both would count.
     /// </summary>
     class ShowScope
     {
@@ -156,13 +157,14 @@ namespace MCFrameLog
 
     private:
         Scope _Part;
-        uint64_t _Start;
+        /// <summary>When it began; none while the waits aren't timed.</summary>
+        std::optional<uint64_t> _Start;
     };
 
     /// <summary>
     /// The game's own hold of a frame to its pace (a frame the screen isn't holding, the 15 fps lock's), round its sleep:
-    /// timed with no log open too, for the reports to tell a frame's work from it (<see cref="TakeWaits"/>). On the game's
-    /// thread, no <see cref="ShowScope"/> inside.
+    /// timed with no log open too, for the reports to tell a frame's work from it (<see cref="TakeWaits"/>), while they ask
+    /// it (<see cref="TimeWaits"/>). On the game's thread, no <see cref="ShowScope"/> inside.
     /// </summary>
     class HoldScope
     {
@@ -173,8 +175,14 @@ namespace MCFrameLog
         HoldScope& operator=(const HoldScope&) = delete;
 
     private:
-        uint64_t _Start;
+        std::optional<uint64_t> _Start;
     };
+
+    /// <summary>
+    /// Whether the waits and holds that begin from now on are timed for <see cref="TakeWaits"/>: only while a report can
+    /// come of them, as their clocks are read in every frame; off at first. On the game's thread.
+    /// </summary>
+    void TimeWaits(bool timed);
 
     /// <summary>The waits in the frames since they were last taken (<see cref="TakeWaits"/>).</summary>
     struct MCWaits
