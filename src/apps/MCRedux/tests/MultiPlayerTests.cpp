@@ -1322,13 +1322,17 @@ TEST_CASE("network: a host sends its guests shots and hits as they happen")
     CHECK(host.SendsAfterLeastTime(ScenarioTime));
     CHECK(host.Sent == updateOrder);
 
-    // The next match's clock starts again from 0: its first shots wait for nothing from the last one's.
+    // The next match's clock starts again from 0: its first shots and mover update wait for nothing from the last one's.
     CHECK(game.NextEarlyShotsTime > 0.0f);
+    game.LastMoverUpdateTime = ScenarioTime;
     game.ResetForNewGame();
     CHECK_EQ(game.NextEarlyShotsTime, 0.0f);
+    CHECK(!game.LastMoverUpdateTime.has_value());
     game.NextEarlyShotsTime = ScenarioTime;
+    game.LastMoverUpdateTime = ScenarioTime;
     game.InitStartupParameters();
     CHECK_EQ(game.NextEarlyShotsTime, 0.0f);
+    CHECK(!game.LastMoverUpdateTime.has_value());
 }
 
 /// <summary>
