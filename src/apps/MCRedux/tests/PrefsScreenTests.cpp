@@ -407,12 +407,12 @@ TEST_CASE_ISOLATED("game: Preferences from the keys: sections, rows, Escape puts
         CHECK(prefs->Section() == MCSection::Display);
 
         // The scroll speed's stepper: Up goes to the row above (the arrows stay in the rows), Tab from the section's
-        // last row (RANGE RINGS) to the buttons at the foot, and Right on the speed changes it as it moves.
+        // last row (JUMP RANGE) to the buttons at the foot, and Right on the speed changes it as it moves.
         Rml::Element& speed = Find(*prefs, "scroll-speed");
         speed.Focus();
         MCScreenInput::RealKey(SDL_SCANCODE_UP);
         CHECK(Menus().Menus().Context().GetFocusElement() == &Find(*prefs, "renderer"));
-        Find(*prefs, "range-rings").Focus();
+        Find(*prefs, "jump-range").Focus();
         MCScreenInput::RealKey(SDL_SCANCODE_TAB);
         CHECK(Menus().Menus().Context().GetFocusElement() == &Find(*prefs, "cancel"));
         const std::string speedWords = StepWords(speed);

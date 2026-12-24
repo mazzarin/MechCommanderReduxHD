@@ -7,6 +7,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCCommandParser.h"
+#include "iface/MCJumpRing.h"
 #include "iface/MCKeyBindings.h"
 #include "iface/MCRangeRings.h"
 #include "iface/MCTacticalInterface.h"
@@ -17,6 +18,7 @@
 #include "main/MCHdSettings.h"
 #include "object/MCBattleMech.h"
 #include "object/MCMasterComponent.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
@@ -25,12 +27,14 @@
 #include "terrain/MCTerrain.h"
 
 // Port-only (Redux HD): range rings (iface/MCRangeRings.h). V, held or pressed, shows each selected unit's weapons' reach
-// on the ground, a ring for each of the payload screen's range bands it has a working weapon in.
+// on the ground, a ring for each of the payload screen's range bands it has a working weapon in. While a jump is aimed, the
+// jump ring (iface/MCJumpRing.h) shows the ground every selected unit can jump to.
 
 namespace
 {
     using MCMechBay::MCFitList;
     using MCRangeRings::MCRing;
+    using MCRangeRings::MCRingKind;
 
     /// <summary>RANGE RINGS' default key: V, a scan code no other command has in either key set.</summary>
     constexpr uint32_t RingsKey = 0x2f;
@@ -838,4 +842,464 @@ TEST_CASE_ISOLATED(
     "range rings: without HD art a ring is about two pixels thick on the screen at every zoom, on the GPU")
 {
     RingsShowThick(MCGpuDrawing::On);
+}
+
+/// <summary>
+/// PREFS "JumpRing" is off in the original's game and on in the personal build, with HD or without (NeedsNoHd), not a
+/// gameplay setting; DISPLAY's "Jump range" row, beside the range rings', turns it off or on, and ORIGINAL (HD's) leaves it.
+/// Its colour is none of the weapons' rings'.
+/// </summary>
+TEST_CASE(
+    "jump ring: the option is off by default, on in the personal build with HD or without, and DISPLAY's row sets it")
+{
+    const MCHdSettings::MCSetting& setting = MCHdSettings::Find("JumpRing");
+    CHECK(&setting.Value.get() == &GJumpRing);
+    CHECK_EQ(setting.Original, 0);
+    CHECK_EQ(setting.Personal, 1);
+    CHECK(setting.Boolean);
+    CHECK(!setting.Gameplay);
+    CHECK(setting.NeedsNoHd);
+    CHECK_EQ(MCHdSettings::Default(setting), 0);
+
+    const MCOptionalRef<const MCSettingsModel::MCSetting> found = MCSettingsModel::Find("jump-range");
+    REQUIRE(found.has_value());
+    const MCSettingsModel::MCSetting& row = found->get();
+    const MCOptionalRef<const MCSettingsModel::MCSetting> rings = MCSettingsModel::Find("range-rings");
+    REQUIRE(rings.has_value());
+    CHECK(row.Section == rings->get().Section);
+    CHECK_EQ(row.Group, rings->get().Group);
+    CHECK_EQ(row.Name, "Jump range");
+    const std::vector<std::string> choices = {"Off", "On"};
+    CHECK(row.Choices() == choices);
+    CHECK(!row.UseOriginal);
+
+    const int kept = GJumpRing;
+    row.Set(1);
+    CHECK_EQ(GJumpRing, 1);
+    row.UseDefault();
+    CHECK_EQ(GJumpRing, 0);
+    GJumpRing = kept;
+
+    for (const MCFitList band : {MCFitList::ShortRange, MCFitList::MediumRange, MCFitList::LongRange})
+    {
+        CHECK(MCRangeRings::JumpRingColor() != MCRangeRings::ColorOf(band));
+    }
+}
+
+namespace
+{
+    /// <summary>The jump ring's lines on the main view's picture now.</summary>
+    std::vector<MCRangeRings::MCRingLine> JumpLines()
+    {
+        return MCRangeRings::Lines(*Eye(), true, MCRingKind::Jump);
+    }
+
+    /// <summary>Whether <paramref name="point"/> of the world's picture is inside what <paramref name="lines"/> enclose.</summary>
+    bool Enclosed(std::span<const MCRangeRings::MCRingLine> lines, const MCVector2D& point)
+    {
+        bool inside = false;
+
+        for (const MCRangeRings::MCRingLine& line : lines)
+        {
+            if ((line.From.Y > point.Y) != (line.To.Y > point.Y) &&
+                point.X < line.From.X + (line.To.X - line.From.X) * (point.Y - line.From.Y) / (line.To.Y - line.From.Y))
+            {
+                inside = !inside;
+            }
+        }
+
+        return inside;
+    }
+
+    /// <summary>How far <paramref name="point"/> is from the nearest of <paramref name="lines"/>, in pixels.</summary>
+    float FromEdge(std::span<const MCRangeRings::MCRingLine> lines, const MCVector2D& point)
+    {
+        float nearest = std::numeric_limits<float>::max();
+
+        for (const MCRangeRings::MCRingLine& line : lines)
+        {
+            const float dx = line.To.X - line.From.X;
+            const float dy = line.To.Y - line.From.Y;
+            const float square = dx * dx + dy * dy;
+            const float along =
+                square > 0.0f
+                    ? std::clamp(((point.X - line.From.X) * dx + (point.Y - line.From.Y) * dy) / square, 0.0f, 1.0f)
+                    : 0.0f;
+            nearest =
+                std::min(nearest, std::hypot(line.From.X + dx * along - point.X, line.From.Y + dy * along - point.Y));
+        }
+
+        return nearest;
+    }
+
+    /// <summary>
+    /// The jump ring held against the click's own check, MCTacticalInterface::CanSelectionJumpTo at the point a click there
+    /// gives, at points <paramref name="off"/> pixels from its edge all the way round, on either side of it: what it
+    /// encloses is accepted (but where nobody can stand) and what it doesn't is refused. Returns the share it has wrong.
+    /// </summary>
+    float ShareWrong(const MCTacticalInterface& iface, float off)
+    {
+        constexpr float Rounding = 0.1f;
+        constexpr size_t FewestLines = 60;
+        const std::vector<MCRangeRings::MCRingLine> lines = JumpLines();
+        REQUIRE(lines.size() >= FewestLines);
+        int32_t accepted = 0;
+        int32_t refused = 0;
+        int32_t wrong = 0;
+
+        for (const MCRangeRings::MCRingLine& line : lines)
+        {
+            const float length = std::hypot(line.To.X - line.From.X, line.To.Y - line.From.Y);
+
+            if (length < 1.0f)
+            {
+                continue;
+            }
+
+            for (const float side : {-off, off})
+            {
+                const MCVector2D at((line.From.X + line.To.X) / 2.0f - (line.To.Y - line.From.Y) / length * side,
+                                    (line.From.Y + line.To.Y) / 2.0f + (line.To.X - line.From.X) / length * side);
+                MCVector3D click;
+                Eye()->InverseProject(at, click);
+
+                // Beside a step of the edge, another part of it is nearer.
+                if (GameMap().CellPassable(click) == 0 || FromEdge(lines, at) < off - Rounding)
+                {
+                    continue;
+                }
+
+                const bool enclosed = Enclosed(lines, at);
+                (enclosed ? accepted : refused)++;
+                wrong += iface.CanSelectionJumpTo(click, nullptr, iface.ForcingOrder) != enclosed ? 1 : 0;
+            }
+        }
+
+        // Trees and water stand under some of it.
+        CHECK(accepted * 2 >= static_cast<int32_t>(lines.size()));
+        CHECK(refused * 2 >= static_cast<int32_t>(lines.size()));
+        return static_cast<float>(wrong) / static_cast<float>(accepted + refused);
+    }
+
+    /// <summary>
+    /// The jump ring's edge is where the click's own check stops accepting the jump: to six pixels but for a point here and
+    /// there (a strip of a slope's tile narrower than the ring's grid, or the ground's tiles drawn on whole pixels), and
+    /// to ten everywhere.
+    /// </summary>
+    void CheckEdgeIsTheClicks(const MCTacticalInterface& iface)
+    {
+        constexpr float JustOff = 6.0f;
+        constexpr float FewWrong = 0.01f;
+        constexpr float ClearlyOff = 10.0f;
+        CHECK(ShareWrong(iface, JustOff) <= FewWrong);
+        CHECK_EQ(ShareWrong(iface, ClearlyOff), 0.0f);
+    }
+
+    /// <summary>
+    /// The most a point of the jump ring falls short of <paramref name="range"/> round <paramref name="from"/>, level
+    /// ground's circle, in world units.
+    /// </summary>
+    float MostShort(const MCVector3D& from, float range)
+    {
+        float most = 0.0f;
+
+        for (const MCRangeRings::MCRingLine& line : JumpLines())
+        {
+            MCVector3D point;
+            Eye()->InverseProject(line.From, point);
+            most = std::max(most, range - std::hypot(point.X - from.X, point.Y - from.Y));
+        }
+
+        return most;
+    }
+}
+
+/// <summary>
+/// Mission 12's hills, on the CPU: J held, the jump ring's edge is where the click's own check stops accepting the jump, all
+/// the way round: for one 'Mech, for two apart (the ground both reach), and for one with a queued order while a forced jump
+/// is aimed (from its last way point). None with a 'Mech that can't jump among them, where two share no ground, or with V
+/// alone; and none of the weapons' rings with it. A still selection's lines are worked out once, the view scrolled or not.
+/// With --shots, each.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "jump ring: on hills its edge is where the click's own check stops accepting the jump, all the way round")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t HillsMission = 12;
+    constexpr int WindowWidth = 1920;
+    constexpr int WindowHeight = 1080;
+    // The whole ring on the picture, wherever its 'Mech stands on it.
+    constexpr float Lines = 1440.0f;
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    constexpr uint8_t LeadJets = 4;
+    constexpr uint8_t MateJets = 3;
+    MCTestGame::BootOptions.WindowWidth = WindowWidth;
+    MCTestGame::BootOptions.WindowHeight = WindowHeight;
+    MCTestGame::BootOptions.FixedZoomHeight = Lines;
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::Off);
+    REQUIRE(MCTestGame::StartMission(HillsMission));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    REQUIRE(iface != nullptr);
+    const auto lead = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(MCMover::FirstPartId));
+    const auto mate = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(MCMover::FirstPartId + 1));
+    REQUIRE(lead != nullptr);
+    REQUIRE(mate != nullptr);
+    lead->NumJumpJets = LeadJets;
+    mate->NumJumpJets = MateJets;
+    GJumpRing = 1;
+
+    const auto select = [&iface](std::initializer_list<int32_t> parts)
+    {
+        iface->ClearMechSelection();
+
+        for (const int32_t part : parts)
+        {
+            iface->SelectMech(part);
+            iface->CommandParser->AddSubject(part);
+        }
+    };
+
+    const auto shown = [] { return MCRangeRings::Shown(MCRingKind::Jump); };
+    const auto putAt = [](MCBattleMech& mech, float x, float y)
+    {
+        MCVector3D at(x, y, 0.0f);
+        at.Z = MCTerrain::GetTerrainElevation(at);
+        mech.SetPosition(at);
+    };
+
+    const auto settle = [&]
+    {
+        Eye()->ChangeTarget(lead, true);
+
+        for (int32_t frame = 0; frame < 3; frame++)
+        {
+            MCTestGame::RunFrame(FrameSeconds);
+        }
+    };
+
+    // One 'Mech. V alone shows none; J, held, the jump's alone.
+    select({lead->PartId});
+    settle();
+    GRangeRings = RangeRingsHold;
+    CHECK(!shown());
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, true, SDL_KMOD_NONE);
+    CHECK(MCRangeRings::Shown());
+    CHECK(!shown());
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, false, SDL_KMOD_NONE);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, true, SDL_KMOD_NONE);
+    CHECK(iface->CurrentMode() == MCInterfaceMode::Jump);
+    CHECK(shown());
+    CHECK(!MCRangeRings::Shown());
+    settle();
+    CheckEdgeIsTheClicks(*iface);
+    MCScreenInput::SaveShot("jump_ring_one", MCScreenInput::ScreenHash());
+    // The hills bring it in somewhere from the circle it is on level ground.
+    constexpr float BroughtIn = 8.0f;
+    CHECK(MostShort(lead->GetPosition(), lead->GetJumpRange()) > BroughtIn);
+
+    // Standing still, and the view scrolled: the lines worked out before.
+    {
+        constexpr float ScrollPixels = 6.0f;
+        const uint64_t rebuilds = MCRangeRings::Rebuilds(MCRingKind::Jump);
+        MCTestGame::RunFrame(FrameSeconds);
+        Eye()->ScrollCamera(ScrollPixels, ScrollPixels);
+        MCTestGame::RunFrame(FrameSeconds);
+        CHECK_EQ(MCRangeRings::Rebuilds(MCRingKind::Jump), rebuilds);
+        Eye()->ScrollCamera(-ScrollPixels, -ScrollPixels);
+        MCTestGame::RunFrame(FrameSeconds);
+        CHECK_EQ(MCRangeRings::Rebuilds(MCRingKind::Jump), rebuilds);
+        CHECK(JumpLines() == MCRangeRings::Lines(*Eye(), false, MCRingKind::Jump));
+    }
+
+    // Two apart: the ground both reach.
+    select({lead->PartId, mate->PartId});
+    settle();
+    CheckEdgeIsTheClicks(*iface);
+    MCScreenInput::SaveShot("jump_ring_two", MCScreenInput::ScreenHash());
+
+    // One of them without jets: none.
+    mate->NumJumpJets = 0;
+    CHECK(shown());
+    CHECK(JumpLines().empty());
+    mate->NumJumpJets = MateJets;
+    CHECK(!JumpLines().empty());
+
+    // Too far apart to share any ground: none.
+    const MCVector3D matesPlace = mate->GetPosition();
+    const float tooFar = lead->GetJumpRange() + mate->GetJumpRange() + MCTerrain::MetersPerVertex;
+    putAt(*mate, lead->GetPosition().X - tooFar, lead->GetPosition().Y);
+    CHECK(JumpLines().empty());
+    putAt(*mate, matesPlace.X, matesPlace.Y);
+
+    // A queued order: a jump forced from there is aimed from its point, a plain one from where the 'Mech stands.
+    select({lead->PartId});
+    const std::vector<MCRangeRings::MCRingLine> fromHere = JumpLines();
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, false, SDL_KMOD_NONE);
+    CHECK(!shown());
+    constexpr float WayPointAway = 160.0f;
+    MCTacticalOrder order;
+    order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+    MCWayPathPoint wayPoint;
+    wayPoint.Location = lead->GetPosition();
+    wayPoint.Location.X -= WayPointAway;
+    wayPoint.Location.Z = MCTerrain::GetTerrainElevation(wayPoint.Location);
+    order.InitWayPath(std::span(&wayPoint, 1));
+    order.Pack();
+    REQUIRE_EQ(lead->GetPilot()->AddQueuedTacOrder(order), 0);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, true, SDL_KMOD_NONE);
+    CHECK(JumpLines() == fromHere);
+    iface->ForcingOrder = true;
+    CHECK(JumpLines() != fromHere);
+    CheckEdgeIsTheClicks(*iface);
+    iface->ForcingOrder = false;
+
+    // The option off: none, however long J is held.
+    GJumpRing = 0;
+    CHECK(!shown());
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, false, SDL_KMOD_NONE);
+    MCInput::SetCapture();
+    GRangeRings = RangeRingsOff;
+}
+
+/// <summary>
+/// Mission 1 on the CPU: the jump ring is there while a jump is aimed and drawn on the ground, whichever way it was picked
+/// (J, the command palette's button), and gone as the aim ends: by the click that gives the jump, by Escape, and by a
+/// key that picks another selection. While J stays held over a new selection the ring is the new one's.
+/// </summary>
+TEST_CASE_ISOLATED("jump ring: it shows while a jump is aimed, and goes with a click, Escape or a new selection")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    constexpr uint8_t Jets = 4;
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::Off);
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    REQUIRE(iface != nullptr);
+
+    for (int32_t part = MCMover::FirstPartId; part < MCMover::FirstPartId + 3; part++)
+    {
+        if (const auto mech = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(part)); mech != nullptr)
+        {
+            mech->NumJumpJets = Jets;
+        }
+    }
+
+    const std::shared_ptr<MCMover> lead = GetMoverFromPartId(MCMover::FirstPartId);
+    REQUIRE(lead != nullptr);
+    iface->ClearMechSelection();
+    iface->SelectMech(lead->PartId);
+    iface->CommandParser->AddSubject(lead->PartId);
+    Eye()->ChangeTarget(lead, true);
+    GJumpRing = 1;
+    const float zoomWas = MCFixedZoomHeight;
+    MCFixedZoomHeight = MCViewWindow::ZoomFurthest;
+
+    for (int32_t settle = 0; settle < 4; settle++)
+    {
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    const auto shown = [] { return MCRangeRings::Shown(MCRingKind::Jump); };
+    // How much of the ring's edge shows its colour on the world's picture.
+    const auto shareDrawn = [&](std::span<const MCRangeRings::MCRingLine> lines)
+    {
+        const std::shared_ptr<MCViewWindow> view = Eye()->View();
+        const std::span<const uint8_t> world = view->WorldWindow->Bytes();
+        int32_t drawn = 0;
+
+        for (const MCRangeRings::MCRingLine& line : lines)
+        {
+            const auto x = static_cast<int32_t>(std::lround(line.From.X));
+            const auto y = static_cast<int32_t>(std::lround(line.From.Y));
+            const bool on = x >= 0 && x < view->WorldWidth() && y >= 0 && y < view->WorldHeight();
+            drawn += on && world[static_cast<size_t>(y) * static_cast<size_t>(view->WorldWidth()) +
+                                 static_cast<size_t>(x)] == MCRangeRings::JumpRingColor()
+                         ? 1
+                         : 0;
+        }
+
+        return static_cast<float>(drawn) / static_cast<float>(std::max(lines.size(), size_t{1}));
+    };
+
+    constexpr float MostDrawn = 0.75f;
+    constexpr float NoneDrawn = 0.1f;
+
+    // J held, then let go.
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, true, SDL_KMOD_NONE);
+    MCTestGame::RunFrame(FrameSeconds);
+    CHECK(shown());
+    const std::vector<MCRangeRings::MCRingLine> leads = JumpLines();
+    CHECK(shareDrawn(leads) >= MostDrawn);
+    MCScreenInput::SaveShot("jump_ring_on", MCScreenInput::ScreenHash());
+
+    // Another selected with J still down: the ring is theirs.
+    iface->ClearMechSelection();
+    iface->SelectMech(lead->PartId + 1);
+    iface->CommandParser->AddSubject(lead->PartId + 1);
+    CHECK(shown());
+    CHECK(JumpLines() != leads);
+    iface->ClearMechSelection();
+    CHECK(JumpLines().empty());
+    iface->SelectMech(lead->PartId);
+    iface->CommandParser->AddSubject(lead->PartId);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, false, SDL_KMOD_NONE);
+    MCTestGame::RunFrame(FrameSeconds);
+    CHECK(!shown());
+    CHECK(shareDrawn(leads) <= NoneDrawn);
+
+    // Escape with J held: the pause comes up and the aim is over, the menu gone too.
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, true, SDL_KMOD_NONE);
+    CHECK(shown());
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    CHECK(!shown());
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    MCTestGame::RunFrame(FrameSeconds);
+    CHECK(!shown());
+
+    // The palette's button, then a key that selects (F1, the first lance): its key-up ends the aim.
+    iface->SetOneShotMode(MCInterfaceMode::Jump);
+    MCTestGame::RunFrame(FrameSeconds);
+    CHECK(shown());
+    MCScreenInput::RealKey(SDL_SCANCODE_F1);
+    CHECK(!shown());
+
+    // The palette's button, then the click that gives the jump.
+    iface->ClearMechSelection();
+    iface->SelectMech(lead->PartId);
+    iface->CommandParser->AddSubject(lead->PartId);
+    iface->SetOneShotMode(MCInterfaceMode::Jump);
+    MCTestGame::RunFrame(FrameSeconds);
+    CHECK(shown());
+    std::optional<MCVector2D> spot;
+
+    for (float x = lead->GetPosition().X - lead->GetJumpRange() / 2.0f;
+         x < lead->GetPosition().X + lead->GetJumpRange() / 2.0f && !spot.has_value();
+         x += MCTerrain::MetersPerVertexDivMapcellDim)
+    {
+        MCVector3D at(x, lead->GetPosition().Y, 0.0f);
+        at.Z = MCTerrain::GetTerrainElevation(at);
+        const MCVector2D onScreen = MCMainView()->WorldToScreen(Eye()->Project(at));
+
+        if (iface->CanSelectionJumpTo(at, nullptr, false) &&
+            ScreenWindow()->FindObject(static_cast<int32_t>(onScreen.X), static_cast<int32_t>(onScreen.Y)) ==
+                MCMainView())
+        {
+            spot = onScreen;
+        }
+    }
+
+    REQUIRE(spot.has_value());
+    MCScreenInput::RealClick(static_cast<int32_t>(spot->X), static_cast<int32_t>(spot->Y));
+    CHECK(!shown());
+    MCFixedZoomHeight = zoomWas;
+    MCInput::SetCapture();
+    GJumpRing = 0;
 }

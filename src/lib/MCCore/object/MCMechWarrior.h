@@ -153,6 +153,8 @@ public:
     std::vector<MCQueuedTacOrder> GetTacOrderQueue();
     /// <summary>How many orders <see cref="GetTacOrderQueue"/> gives.</summary>
     int32_t GetTacOrderQueueSize() const;
+    /// <summary>Port-only: the point of the last order <see cref="GetTacOrderQueue"/> gives (it must have one).</summary>
+    MCVector3D GetLastQueuedPoint();
     /// <summary>
     /// On a client: drops the queued orders the server has executed (those before <paramref name="tacOrderId"/>,
     /// or the last executed one when 0). Port fix (Redux HD): and counts on from an order it didn't give.

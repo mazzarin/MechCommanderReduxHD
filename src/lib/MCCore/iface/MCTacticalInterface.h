@@ -28,6 +28,7 @@ class MCOrderSink;
 class MCTacticalOrder;
 class MCViewWindow;
 struct MCHdMovieHold;
+struct MCJumpReach;
 struct MCSmackTag;
 
 /// <summary>
@@ -333,6 +334,11 @@ public:
     /// <paramref name="fromWayPoint"/>). Original name lost.
     /// </summary>
     bool CanSelectionJumpTo(MCVector3D position, std::shared_ptr<MCGameObject> target, bool fromWayPoint) const;
+    /// <summary>
+    /// Port-only (Redux HD): into <paramref name="jumps"/>, what <see cref="CanSelectionJumpTo"/> checks a jump's length
+    /// against with <paramref name="fromWayPoint"/>: each selected unit's reach, and from where (the jump ring's too).
+    /// </summary>
+    void SelectionJumps(bool fromWayPoint, std::vector<MCJumpReach>& jumps) const;
 
     /// <summary>Sets the battle model's mode, for more than one order (MCBattleModel::OneShot cleared).</summary>
     void SetMode(MCInterfaceMode mode);

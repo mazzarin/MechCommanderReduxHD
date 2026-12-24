@@ -4,6 +4,7 @@
 #include "camera/MCCamera.h"
 #include "engine/MCCraterManager.h"
 #include "iface/MCInterfaceTypes.h"
+#include "iface/MCJumpRing.h"
 #include "iface/MCRangeRings.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
@@ -106,6 +107,9 @@ namespace
                   .Most = RangeRingsToggle,
                   .Personal = RangeRingsHold,
                   .NeedsNoHd = true},
+        // JumpRing shows the ground the selected units can all jump to while a jump is aimed (iface/MCJumpRing.h); as
+        // RangeRings, on in a copy without HD too.
+        MCSetting{.Key = "JumpRing", .Value = GJumpRing, .NeedsNoHd = true},
         // MenusStyle picks CLASSIC's menus (0.7.3's) or MODERN's for the room, briefing, PURCHASING and MECH BAY
         // (ui/MCMenusStyle.h): F7 there switches it, no row does.
         MCSetting{.Key = "MenusStyle",

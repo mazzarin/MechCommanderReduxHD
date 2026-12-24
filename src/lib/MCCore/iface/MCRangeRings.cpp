@@ -8,6 +8,7 @@
 #include "engine/MCElementBuffer.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCCommandParser.h"
+#include "iface/MCJumpRing.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
 #include "logistics/MCMechBay.h"
@@ -27,6 +28,9 @@ namespace
 {
     using MCMechBay::MCFitList;
     using MCRangeRings::MCRing;
+    using MCRangeRings::MCRingKind;
+    /// <summary>A line of a ring on the terrain's projection.</summary>
+    using MCRingSegment = MCJumpRing::MCLine;
 
     /// <summary>The bands a ring stands for, in the order a mover's rings come: the payload screen's weapon lists.</summary>
     constexpr std::array RingBands = {MCFitList::ShortRange, MCFitList::MediumRange, MCFitList::LongRange};
@@ -42,6 +46,13 @@ namespace
     constexpr uint8_t ShortColor = 0xe2;  // #009800
     constexpr uint8_t MediumColor = 0xe5; // #00387c
     constexpr uint8_t LongColor = 0xee;   // #a80000
+
+    /// <summary>
+    /// The jump ring's, the objectives' numbers' yellow on the map: none of theirs nor the queued orders' lines' (0xeb), as
+    /// they are the same in every mission's palette, and the one of the palette's brighter ones that shows on grass, bare
+    /// ground, snow, water and at night.
+    /// </summary>
+    constexpr uint8_t JumpColor = 0xf2; // #e4f400
 
     /// <summary>
     /// The rings' group in the draw list: after the ground's (the terrain, the craters, buildings' tiles, the terrain's
@@ -95,15 +106,8 @@ namespace
                a.Radius == b.Radius;
     }
 
-    /// <summary>A line from one point to the next on the world's picture.</summary>
-    struct MCRingSegment
-    {
-        MCVector2D From;
-        MCVector2D To;
-    };
-
     /// <summary>
-    /// A ring's lines in its band's colour, placed by the terrain's projection (MCTerrain::ProjectTerrain) before the
+    /// A ring's lines in its colour, placed by the terrain's projection (MCTerrain::ProjectTerrain) before the
     /// camera's place is taken off: the same however the view scrolls.
     /// </summary>
     struct MCRingPath
@@ -115,9 +119,10 @@ namespace
     using MCRingPaths = std::vector<MCRingPath>;
 
     /// <summary>
-    /// Everything the rings' lines are worked out from: the selection's rings, the world's picture's scale on the
-    /// screen (how many points a ring has), the camera's angle, the terrain's projection and the map under them (each
-    /// point's height). While all are the same the lines are too, and a frame draws the ones worked out before.
+    /// Everything the rings' lines are worked out from: the selection's rings (or its jumps, for the jump ring), the
+    /// world's picture's scale on the screen (how many points a ring has), the camera's angle, the terrain's projection
+    /// and the map under them (each point's height). While all are the same the lines are too, and a frame draws the ones
+    /// worked out before.
     /// </summary>
     /// <remarks>
     /// A bridge or wall knocked down under a ring's edge changes the ground's height there without changing these: the
@@ -126,6 +131,7 @@ namespace
     struct MCRingInputs
     {
         std::vector<MCGroundRing> Rings;
+        std::vector<MCJumpReach> Jumps;
         float Scale = 0.0f;
         float CosAngle = 0.0f;
         float SinAngle = 0.0f;
@@ -144,7 +150,7 @@ namespace
                a.ProjectionCos == b.ProjectionCos && a.ProjectionSin == b.ProjectionSin &&
                a.TopLeft2d.X == b.TopLeft2d.X && a.TopLeft2d.Y == b.TopLeft2d.Y && a.TopLeft3d.X == b.TopLeft3d.X &&
                a.TopLeft3d.Y == b.TopLeft3d.Y && a.TopLeft3d.Z == b.TopLeft3d.Z && a.Map == b.Map &&
-               a.Tiles == b.Tiles && std::ranges::equal(a.Rings, b.Rings, SameRing);
+               a.Tiles == b.Tiles && std::ranges::equal(a.Rings, b.Rings, SameRing) && a.Jumps == b.Jumps;
     }
 
     /// <summary>Working space for a ring's lines, kept from one ring and frame to the next.</summary>
@@ -157,6 +163,8 @@ namespace
         /// <summary>Each point's place on the terrain's projection, once worked out (PointMade 1).</summary>
         std::vector<MCVector2D> Points;
         std::vector<uint8_t> PointMade;
+        /// <summary>The jump ring's.</summary>
+        MCJumpRing::MCWork Jump;
     };
 
     /// <summary>
@@ -174,10 +182,11 @@ namespace
         uint64_t Rebuilds = 0;
     };
 
-    MCRingCache& Cache()
+    /// <summary>The weapons' rings' and the jump ring's: either shows with or without the other.</summary>
+    MCRingCache& Cache(MCRingKind kind)
     {
-        static MCRingCache cache;
-        return cache;
+        static std::array<MCRingCache, MCRangeRings::RingKinds.size()> caches;
+        return caches[std::to_underlying(kind)];
     }
 
     /// <summary>
@@ -253,7 +262,7 @@ namespace
         return std::max(static_cast<int32_t>(std::lround(width / (scale * shown))), 1);
     }
 
-    /// <summary>Rings' lines on the world's picture, each ring in its band's colour.</summary>
+    /// <summary>Rings' lines on the world's picture, each ring in its colour.</summary>
     class MCRingElement : public MCElement
     {
     public:
@@ -457,9 +466,19 @@ namespace
         }
     }
 
-    /// <summary>Into <paramref name="paths"/>, the lines of every ring of <paramref name="inputs"/>, in order.</summary>
-    void RingPaths(const MCRingInputs& inputs, MCRingWork& work, MCRingPaths& paths)
+    /// <summary>
+    /// Into <paramref name="paths"/>, the lines of every ring of <paramref name="inputs"/>, in order, or the jump ring's.
+    /// </summary>
+    void RingPaths(MCRingKind kind, const MCRingInputs& inputs, MCRingWork& work, MCRingPaths& paths)
     {
+        if (kind == MCRingKind::Jump)
+        {
+            paths.resize(1);
+            paths.front().Color = JumpColor;
+            MCJumpRing::Outline(inputs.Jumps, work.Jump, paths.front().Segments);
+            return;
+        }
+
         paths.resize(inputs.Rings.size());
 
         for (size_t ring = 0; ring < inputs.Rings.size(); ring++)
@@ -469,22 +488,12 @@ namespace
         }
     }
 
-    /// <summary>
-    /// Into <paramref name="inputs"/>, what the selection's rings for <paramref name="camera"/> are worked out from now
-    /// (its rings' buffer kept); false when the interface has no command parser.
-    /// </summary>
-    bool GatherInputs(const MCCamera& camera, MCRingInputs& inputs)
+    /// <summary>Into <paramref name="rings"/>, the weapons' rings of <paramref name="iface"/>'s selection.</summary>
+    void GatherRings(const MCTacticalInterface& iface, std::vector<MCGroundRing>& rings)
     {
-        const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+        rings.clear();
 
-        if (iface == nullptr || iface->CommandParser == nullptr)
-        {
-            return false;
-        }
-
-        inputs.Rings.clear();
-
-        for (const std::shared_ptr<MCMover>& mover : iface->CommandParser->SubjectMovers())
+        for (const std::shared_ptr<MCMover>& mover : iface.CommandParser->SubjectMovers())
         {
             if (mover->IsDestroyed() != 0)
             {
@@ -493,13 +502,50 @@ namespace
 
             for (const MCRing& ring : MCRangeRings::RingsOf(*mover))
             {
-                inputs.Rings.push_back(
-                    MCGroundRing{.Centre = mover->Position, .Band = ring.Band, .Radius = ring.Radius});
+                rings.push_back(MCGroundRing{.Centre = mover->Position, .Band = ring.Band, .Radius = ring.Radius});
             }
+        }
+    }
+
+    /// <summary>
+    /// Into <paramref name="jumps"/>, what a click now checks the jump of <paramref name="iface"/>'s selection against;
+    /// none when one of them can't jump.
+    /// </summary>
+    void GatherJumps(const MCTacticalInterface& iface, std::vector<MCJumpReach>& jumps)
+    {
+        iface.SelectionJumps(iface.ForcingOrder, jumps);
+
+        if (!std::ranges::all_of(jumps, [](const MCJumpReach& jump) { return jump.Range > 0.0f; }))
+        {
+            jumps.clear();
+        }
+    }
+
+    /// <summary>
+    /// Into <paramref name="inputs"/>, what the selection's rings for <paramref name="camera"/> are worked out from now
+    /// (its rings' and jumps' buffers kept); false when the interface has no command parser.
+    /// </summary>
+    bool GatherInputs(MCRingKind kind, const MCCamera& camera, MCRingInputs& inputs)
+    {
+        const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+
+        if (iface == nullptr || iface->CommandParser == nullptr)
+        {
+            return false;
+        }
+
+        if (kind == MCRingKind::Jump)
+        {
+            GatherJumps(*iface, inputs.Jumps);
+        }
+        else
+        {
+            GatherRings(*iface, inputs.Rings);
         }
 
         const MCOptionalRef<const MCScenarioMap> map = LoadedGameMap();
-        inputs.Scale = std::max(MCOverlay.ScaleX, MCOverlay.ScaleY);
+        // The jump ring's lines are the same at every zoom.
+        inputs.Scale = kind == MCRingKind::Jump ? 0.0f : std::max(MCOverlay.ScaleX, MCOverlay.ScaleY);
         inputs.CosAngle = camera.CosAngle;
         inputs.SinAngle = camera.SinAngle;
         inputs.ProjectionCos = MCTerrain::ProjectionCos;
@@ -515,11 +561,11 @@ namespace
     /// The selection's rings' lines for <paramref name="camera"/> now: the ones worked out before while nothing they
     /// come from has changed, else worked out again; none when the interface has no command parser.
     /// </summary>
-    std::shared_ptr<const MCRingPaths> CurrentPaths(const MCCamera& camera)
+    std::shared_ptr<const MCRingPaths> CurrentPaths(MCRingKind kind, const MCCamera& camera)
     {
-        MCRingCache& cache = Cache();
+        MCRingCache& cache = Cache(kind);
 
-        if (!GatherInputs(camera, cache.Now))
+        if (!GatherInputs(kind, camera, cache.Now))
         {
             return nullptr;
         }
@@ -534,7 +580,7 @@ namespace
                 cache.Paths = std::make_shared<MCRingPaths>();
             }
 
-            RingPaths(cache.Inputs, cache.Work, *cache.Paths);
+            RingPaths(kind, cache.Inputs, cache.Work, *cache.Paths);
             cache.Valid = true;
             cache.Rebuilds++;
         }
@@ -559,6 +605,40 @@ namespace
         }
 
         return lines;
+    }
+
+    /// <summary>Adds the rings of <paramref name="kind"/> to the draw list for <paramref name="camera"/> when they show.</summary>
+    void DrawRings(MCRingKind kind, const MCCamera& camera)
+    {
+        if (!MCRangeRings::Shown(kind))
+        {
+            // Shown again, they're worked out afresh.
+            Cache(kind).Valid = false;
+            return;
+        }
+
+        // The main view's camera only (the world's units place themselves by it).
+        if (&camera != Eye().get())
+        {
+            return;
+        }
+
+        const std::shared_ptr<const MCRingPaths> paths = CurrentPaths(kind, camera);
+
+        if (paths == nullptr || paths->empty())
+        {
+            return;
+        }
+
+        MCElementBuffer& elements = ElementList();
+        elements.OpenGroup(RingDepth, false);
+
+        if (std::ranges::any_of(*paths, [](const MCRingPath& path) { return !path.Segments.empty(); }))
+        {
+            const float scale = std::max(MCOverlay.ScaleX, MCOverlay.ScaleY);
+            elements.Add(elements.Make<MCRingElement>(
+                paths, camera.ScreenUL, MCVector2D(camera.HalfWidth, camera.HalfHeight), scale > 0.0f ? scale : 1.0f));
+        }
     }
 }
 
@@ -625,13 +705,23 @@ auto MCRangeRings::ColorOf(MCFitList band) -> uint8_t
     FatalMsg(std::format("MCRangeRings::ColorOf: band {} has no ring", static_cast<int32_t>(band)));
 }
 
-auto MCRangeRings::Shown() -> bool
+auto MCRangeRings::JumpRingColor() -> uint8_t
+{
+    return JumpColor;
+}
+
+auto MCRangeRings::Shown(MCRingKind kind) -> bool
 {
     const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
 
     if (iface == nullptr)
     {
         return false;
+    }
+
+    if (kind == MCRingKind::Jump)
+    {
+        return GJumpRing != 0 && iface->CurrentMode() == MCInterfaceMode::Jump;
     }
 
     // The keys go to a text line (the chat's, opened with V still down): V's key-up won't reach the interface.
@@ -646,59 +736,34 @@ auto MCRangeRings::Shown() -> bool
 
 auto MCRangeRings::Draw(const MCCamera& camera) -> void
 {
-    if (!Shown())
+    for (const MCRingKind kind : RingKinds)
     {
-        // Held again, they're worked out afresh.
-        Cache().Valid = false;
-        return;
-    }
-
-    // The main view's camera only (the world's units place themselves by it).
-    if (&camera != Eye().get())
-    {
-        return;
-    }
-
-    const std::shared_ptr<const MCRingPaths> paths = CurrentPaths(camera);
-
-    if (paths == nullptr || paths->empty())
-    {
-        return;
-    }
-
-    MCElementBuffer& elements = ElementList();
-    elements.OpenGroup(RingDepth, false);
-
-    if (std::ranges::any_of(*paths, [](const MCRingPath& path) { return !path.Segments.empty(); }))
-    {
-        const float scale = std::max(MCOverlay.ScaleX, MCOverlay.ScaleY);
-        elements.Add(elements.Make<MCRingElement>(
-            paths, camera.ScreenUL, MCVector2D(camera.HalfWidth, camera.HalfHeight), scale > 0.0f ? scale : 1.0f));
+        DrawRings(kind, camera);
     }
 }
 
-auto MCRangeRings::Lines(const MCCamera& camera, bool cached) -> std::vector<MCRingLine>
+auto MCRangeRings::Lines(const MCCamera& camera, bool cached, MCRingKind kind) -> std::vector<MCRingLine>
 {
     if (cached)
     {
-        const std::shared_ptr<const MCRingPaths> paths = CurrentPaths(camera);
+        const std::shared_ptr<const MCRingPaths> paths = CurrentPaths(kind, camera);
         return paths == nullptr ? std::vector<MCRingLine>{} : PlacedLines(*paths, camera);
     }
 
     MCRingInputs inputs;
 
-    if (!GatherInputs(camera, inputs))
+    if (!GatherInputs(kind, camera, inputs))
     {
         return {};
     }
 
     MCRingWork work;
     MCRingPaths paths;
-    RingPaths(inputs, work, paths);
+    RingPaths(kind, inputs, work, paths);
     return PlacedLines(paths, camera);
 }
 
-auto MCRangeRings::Rebuilds() -> uint64_t
+auto MCRangeRings::Rebuilds(MCRingKind kind) -> uint64_t
 {
-    return Cache().Rebuilds;
+    return Cache(kind).Rebuilds;
 }

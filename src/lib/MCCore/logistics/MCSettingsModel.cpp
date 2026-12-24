@@ -69,6 +69,7 @@ namespace
     constexpr std::string_view HdAudioKey = "HDAudio";
     constexpr std::string_view ReportsKey = "Reports";
     constexpr std::string_view RangeRingsKey = "RangeRings";
+    constexpr std::string_view JumpRingKey = "JumpRing";
 
     /// <summary>Whether REPORTS changed on the screen open now: the player's answer, given as it's kept.</summary>
     bool ReportsChanged = false;
@@ -673,6 +674,14 @@ namespace
         };
 
         all.push_back(std::move(rangeRings));
+        // Port-only (Redux HD): the ground a jump being aimed reaches (iface/MCJumpRing.h), beside them.
+        all.push_back(HdSetting({.Id = "jump-range",
+                                 .Section = MCSection::Display,
+                                 .Group = PictureGroup,
+                                 .Name = "Jump range",
+                                 .Key = JumpRingKey,
+                                 .Choices = OffOn,
+                                 .Look = false}));
 
         // HD: the pack (a game that manages its content), the art, lighting, effects and motion.
         if (managed)

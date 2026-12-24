@@ -37,6 +37,15 @@ enum MCRangeRingsSetting : int
 
 namespace MCRangeRings
 {
+    /// <summary>The rings drawn: the selection's weapons' reach, and the ground it can jump to (iface/MCJumpRing.h).</summary>
+    enum class MCRingKind : uint8_t
+    {
+        Weapons,
+        Jump,
+    };
+
+    inline constexpr std::array RingKinds = {MCRingKind::Weapons, MCRingKind::Jump};
+
     /// <summary>
     /// A ring: the range band it stands for, and how far its weapons reach on the ground, in world units: their long
     /// range (metres) over the mission's MetersPerWorldUnit, the distance at which the game (MCGameObject::DistanceFrom)
@@ -59,23 +68,27 @@ namespace MCRangeRings
     /// <summary>The palette index a ring of <paramref name="band"/> is drawn in (a weapon band's: short, medium or long).</summary>
     uint8_t ColorOf(MCMechBay::MCFitList band);
 
+    /// <summary>The palette index the jump ring is drawn in.</summary>
+    uint8_t JumpRingColor();
+
     /// <summary>
-    /// Whether the rings show now: a mission's interface is up and RANGE RINGS is held, or pressed on where the option
-    /// toggles them. A text line (the chat's) having the keys lets go of a held RANGE RINGS: its key-up would go to the
-    /// line, never the interface.
+    /// Whether the rings of <paramref name="kind"/> show now. The weapons': a mission's interface is up and RANGE RINGS is
+    /// held, or pressed on where the option toggles them. A text line (the chat's) having the keys lets go of a held RANGE
+    /// RINGS: its key-up would go to the line, never the interface. The jump ring: its option is on and a jump is being
+    /// aimed, however it was picked.
     /// </summary>
-    bool Shown();
+    bool Shown(MCRingKind kind = MCRingKind::Weapons);
 
     /// <summary>
     /// Adds the selected units' rings to the draw list for <paramref name="camera"/> when they show, each following
-    /// the ground, under every unit and object, the markers and the interface; where a ring of one unit lies inside
-    /// another's of its band, it isn't drawn (each band one outline). Their lines are worked out again only when the
+    /// the ground, under every unit and object, the markers and the interface; where a weapons' ring of one unit lies
+    /// inside another's of its band, it isn't drawn (each band one outline). Their lines are worked out again only when the
     /// selection's rings, the zoom, the camera's angle or the map change: a still selection's draw the same lines each
     /// frame, the view's scroll taken off as they're drawn.
     /// </summary>
     void Draw(const MCCamera& camera);
 
-    /// <summary>Port-only, for tests: a line of the rings on the world's picture, in its band's colour.</summary>
+    /// <summary>Port-only, for tests: a line of the rings on the world's picture, in its ring's colour.</summary>
     struct MCRingLine
     {
         uint8_t Color = 0;
@@ -94,8 +107,8 @@ namespace MCRangeRings
     /// <see cref="Draw"/> draws them: from the lines kept from before while nothing they come from has changed
     /// (<paramref name="cached"/>), or worked out afresh.
     /// </summary>
-    std::vector<MCRingLine> Lines(const MCCamera& camera, bool cached);
+    std::vector<MCRingLine> Lines(const MCCamera& camera, bool cached, MCRingKind kind = MCRingKind::Weapons);
 
     /// <summary>Port-only, for tests: how many times the rings' lines have been worked out for drawing.</summary>
-    uint64_t Rebuilds();
+    uint64_t Rebuilds(MCRingKind kind = MCRingKind::Weapons);
 }

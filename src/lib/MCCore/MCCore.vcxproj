@@ -148,6 +148,7 @@
     <ClCompile Include="iface\MCConsoleCommands.cpp" />
     <ClCompile Include="iface\MCCoopBanner.cpp" />
     <ClCompile Include="iface\MCFriendlyMechIcon.cpp" />
+    <ClCompile Include="iface\MCJumpRing.cpp" />
     <ClCompile Include="iface\MCKeyBindings.cpp" />
     <ClCompile Include="iface\MCLanceIcon.cpp" />
     <ClCompile Include="iface\MCMechBar.cpp" />
@@ -835,6 +836,7 @@
     <ClInclude Include="iface\MCCoopBanner.h" />
     <ClInclude Include="iface\MCFriendlyMechIcon.h" />
     <ClInclude Include="iface\MCInterfaceTypes.h" />
+    <ClInclude Include="iface\MCJumpRing.h" />
     <ClInclude Include="iface\MCKeyBindings.h" />
     <ClInclude Include="iface\MCLanceIcon.h" />
     <ClInclude Include="iface\MCMechBar.h" />
