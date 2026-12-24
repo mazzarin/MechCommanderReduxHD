@@ -209,6 +209,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   are asked again who is ready. Before, a room or a battle's start could go on waiting for them.
 - **Redux HD.** The battle's results give the host REMATCH beside DONE: everyone comes back to the same room, with the
   same players, teams and picks. Not in a launcher's games, whose rooms are the launcher's.
+- **Redux HD.** A room hosted from a launcher can play a co-op campaign whatever size the launcher gave it: it offers
+  CHOOSE CAMPAIGN (CLASSIC's CAMPAIGN) while three players or fewer are in it, and is a room for three once a campaign is
+  chosen. Before, only a room the launcher made for two or three offered it.
+- **Redux HD.** A room whose co-op campaign was called off, as when a player's game doesn't have its mission, plays a
+  match again once its host chooses a map. Before, everyone was put back on Team 1 and START never lit.
 - **Redux HD.** A multiplayer game's chat carries on: what's said in the room is there in the planning, in the battle and
   in the room again, until another room is joined or hosted. Before, the battle's chat started empty, and so did the
   room after it. A line typed and not sent is dropped as the match starts, so it goes to nobody it wasn't typed for.
@@ -960,6 +965,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   join. Before, their game took in nothing said there until it was closed.
 - **Redux HD.** RESTART in a room you host on the internet shows once the games service has the room. Before, one pressed
   sooner did nothing, and no room had RESTART after that until the game was closed.
+- **Redux HD.** A player whose launcher starts their game into a room that is full is told so. Before, they were told only
+  that the connection was unsuccessful.
 
 ### Graphics and Text
 

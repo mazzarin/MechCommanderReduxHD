@@ -43,6 +43,7 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignClassic.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCChooseCampaignModel.h"
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCCoopCampaign.h"
@@ -9531,6 +9532,8 @@ namespace
     constexpr std::string_view CoopLauncherPort = "29120";
     constexpr std::string_view CoopLauncherDonePort = "29482";
     constexpr std::string_view CoopLauncherPlanningPort = "29122";
+    /// <summary>The launcher's room's players: MCO's launcher's own number.</summary>
+    constexpr int32_t LauncherRoomPlayers = 6;
     constexpr std::string_view LauncherGuestMissionSignal = "guest-mission";
     constexpr std::string_view LauncherGuestRoomFile = "guest-room";
     /// <summary>The host's word that the mission is about to end: a slow guest stands still over it.</summary>
@@ -9626,15 +9629,15 @@ namespace
     }
 
     /// <summary>
-    /// The launcher tests' host started by its launcher (-host) into its room for two, <paramref name="ann"/>'s game in
-    /// it: a new co-op campaign hosted on the room's one side, the guest seated by its key and sent the save, and BEGIN
-    /// PLANNING pressed; the guest's player.
+    /// The launcher tests' host started by its launcher (-host) into its room for six, <paramref name="ann"/>'s game in
+    /// it: a new co-op campaign chosen there (CHOOSE CAMPAIGN), the room one for three from then on, the guest seated by
+    /// its key and sent the save, and BEGIN PLANNING pressed; the guest's player.
     /// </summary>
     uint32_t HostLauncherCoopToPlanning(const std::filesystem::path& folder, std::string_view port,
                                         MCTestGuest::PeerProcess& ann)
     {
         REQUIRE(MCTestGame::StartLobby(
-            std::format("-host -port {} -player {} -maxplayers {}", port, CoopHostName, CoopPlayers)));
+            std::format("-host -port {} -player {} -maxplayers {}", port, CoopHostName, LauncherRoomPlayers)));
         REQUIRE(LaunchedFromLobby);
         std::ofstream(folder / CoopHostingSignal).put('1');
 
@@ -9652,9 +9655,9 @@ namespace
                                       std::ranges::contains(everyone->Players, guest);
                            });
 
-        GlobalLog()->Room.Assign(manager.MyPlayerID, 1, 0);
-        GlobalLog()->Room.Assign(guest, 1, 1);
-        REQUIRE(MCCoopSession::HostNew(CoopStartFile));
+        REQUIRE(MCChooseCampaignModel::Offered(GlobalLog()->Room));
+        REQUIRE(MCChooseCampaignModel::Host({.Campaign = MCSaves::MCCampaign::Original}));
+        CHECK_EQ(GlobalLog()->Room.Most(), static_cast<int32_t>(MCCoopCampaign::MostSeats));
         MCTwoGames::PlayTo("the guest seated",
                            [] { return GlobalLog()->Room.CanStart && MCTestGuest::DialogText().empty(); });
         const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
@@ -9678,6 +9681,8 @@ namespace
         const std::shared_ptr<MCFidpSession> session = manager.CurrentSession();
         const uint32_t me = manager.MyPlayerID;
         MCTwoGames::PlayTo("the host's campaign", HoldsHostsCampaign);
+        // Its room says three players at most too, joined as one for six.
+        CHECK_EQ(GlobalLog()->Room.Most(), static_cast<int32_t>(MCCoopCampaign::MostSeats));
         IntoTheCoopMission(1);
         MCTwoGames::Say(folder / LauncherGuestMissionSignal, "1");
 
@@ -9835,6 +9840,7 @@ namespace
         CHECK_EQ(manager.MyPlayerID, me);
         CHECK(!manager.SessionLocked());
         CHECK((session->SessionDesc.dwFlags & DPSESSION_NEWPLAYERSDISABLED) == 0);
+        CHECK_EQ(GlobalLog()->Room.Most(), static_cast<int32_t>(MCCoopCampaign::MostSeats));
 
         // Alone: the campaign at 1-2, this player in its seat.
         if (leaving == MCLauncherGuest::ChoosesDone)

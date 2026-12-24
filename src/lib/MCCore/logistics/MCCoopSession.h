@@ -262,7 +262,8 @@ public:
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Hosting"): CAMPAIGNS' and LOAD GAME's co-op HOST GAME once its room is
     /// up (logistics/MCCoopHostWindow): this game put on the room's first team's first place, as the co-op room's start
-    /// wants its players (MCRoomModel's: no one on the second team), then the copy it keeps of campaign
+    /// wants its players (MCRoomModel's: no one on the second team), a launcher's room for more made one for a campaign's
+    /// seats (refused with more in; its size again if the campaign isn't hosted), then the copy it keeps of campaign
     /// <paramref name="kept"/> hosted (<see cref="HostKept"/>), or with none a new campaign from start file
     /// <paramref name="startFile"/> (<see cref="HostNew"/>, ALL with <paramref name="allTech"/>). Whether it could be
     /// (logged when not).
@@ -282,7 +283,8 @@ public:
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Leaving"): this game has left its room for the games: the campaign it
     /// held there, its own or its host's, is let go of, this game's seat out of the logistics. The next room it hosts or
-    /// joins starts with none. (On its own way to the room's next session, a rematch's, it keeps the campaign.)
+    /// joins starts with none. (On its own way to the room's next session, a rematch's, it keeps the campaign.) And its
+    /// room, the campaign called off there, plays a match instead (MCRoomModel::ChooseMission).
     /// </summary>
     static void LetGo();
     /// <summary>

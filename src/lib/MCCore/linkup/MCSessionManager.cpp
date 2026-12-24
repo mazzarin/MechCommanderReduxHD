@@ -824,7 +824,7 @@ uint32_t MCSessionManager::SetupLobbyConnection(const std::function<void()>& sho
 
         MCFidpSession session(_AppGuid);
         session.SetName(sessionName);
-        session.SessionDesc.dwMaxPlayers = static_cast<uint32_t>(std::clamp(LobbyLaunchArgs.MaxPlayers, 2, 6));
+        session.SessionDesc.dwMaxPlayers = static_cast<uint32_t>(LobbyLaunchArgs.RoomPlayers());
 
         const int32_t result = HostSession(session, playerName);
 
@@ -1595,6 +1595,55 @@ void MCSessionManager::AdmitNewPlayers(bool admit)
     }
 
     DirectPlay->SetSessionDesc(session->SessionDesc, 0);
+}
+
+int32_t MCSessionManager::PlayersIn() const
+{
+    int32_t in = 0;
+
+    if (DirectPlay != nullptr)
+    {
+        // (None in, with no session open.)
+        DirectPlay->EnumPlayers(
+            [&in](uint32_t, uint32_t, const DPNAME&, uint32_t)
+            {
+                in++;
+                return true;
+            },
+            0);
+    }
+
+    return in;
+}
+
+bool MCSessionManager::LimitPlayers(int32_t most)
+{
+    const std::shared_ptr<MCFidpSession> session = CurrentSession();
+
+    if (session == nullptr || !IsHost || DirectPlay == nullptr)
+    {
+        return false;
+    }
+
+    if (const int32_t in = PlayersIn(); in > most)
+    {
+        SDL_Log("MCSessionManager: \"%s\" isn't limited to %d players: %d are in", session->Name.c_str(), most, in);
+        return false;
+    }
+
+    DPSESSIONDESC2 limited = session->SessionDesc;
+    limited.dwMaxPlayers = static_cast<uint32_t>(most);
+
+    if (const uint32_t result = DirectPlay->SetSessionDesc(limited, 0); result != DP_OK)
+    {
+        SDL_Log("MCSessionManager: \"%s\" couldn't be limited to %d players (0x%08x)", session->Name.c_str(), most,
+                result);
+        return false;
+    }
+
+    session->SessionDesc = limited;
+    SDL_Log("MCSessionManager: \"%s\" takes at most %d players", session->Name.c_str(), most);
+    return true;
 }
 
 int32_t MCSessionManager::Dial()

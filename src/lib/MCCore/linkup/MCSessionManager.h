@@ -14,6 +14,7 @@
 #include "linkup/MCLinkupMessages.h"
 #include "network/MCInternetPlace.h"
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 
@@ -57,6 +58,15 @@ struct MCLobbyLaunchArgs
     std::string PlayerName;
     std::string SessionName;
     int32_t MaxPlayers = 6;
+
+    /// <summary>The players a host's room takes: <see cref="MaxPlayers"/>, within a match's.</summary>
+    int32_t RoomPlayers() const
+    {
+        constexpr int32_t Fewest = 2;
+        constexpr int32_t Most = 6;
+        return std::clamp(MaxPlayers, Fewest, Most);
+    }
+
     /// <summary>
     /// Port-only (the personal build): the start is a rejoin (-rejoin, from network/MCRejoinNote.h): a join that fails
     /// says why (the room gone, full or started).
@@ -439,6 +449,17 @@ public:
     std::string RefusalReason() const;
     /// <summary>Port-only (the personal build): opens the hosted session to new players again, or closes it (rejoins).</summary>
     void AdmitNewPlayers(bool admit);
+    /// <summary>
+    /// Port-only (Redux HD): how many players are in the session as DirectPlay counts them for its limit: one who came in
+    /// this frame too, before <see cref="Players"/> has heard of them.
+    /// </summary>
+    int32_t PlayersIn() const;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): the hosted session takes at most
+    /// <paramref name="most"/> players from now on, those in counted; with more in already it stays as it is. Whether it
+    /// does (logged when not).
+    /// </summary>
+    bool LimitPlayers(int32_t most);
     /// <summary>
     /// Port-only (the personal build): whether the host has locked this session (<see cref="LockSession"/>, as its first
     /// match started). Before that its room takes players until START.

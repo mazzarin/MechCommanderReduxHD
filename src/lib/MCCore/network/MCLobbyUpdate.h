@@ -194,8 +194,8 @@ namespace MCLobbyUpdate
 
     /// <summary>
     /// The lobby's join (or a host's room) at the game's start failed: a guest's rejoin (from the note) says why, a
-    /// host's that it couldn't open the room again, another start the original's message; each OK ends the game. Port
-    /// (Redux HD): a room the menus opened (-menus) says it over the INTERNET screen instead.
+    /// host's that it couldn't open the room again, another start that its room is full or the original's message; each OK
+    /// ends the game. Port (Redux HD): a room the menus opened (-menus) says it over the INTERNET screen instead.
     /// </summary>
     void JoinFailed();
 
