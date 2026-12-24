@@ -65,12 +65,26 @@ namespace
         return me != Match.end() ? &*me : nullptr;
     }
 
-    /// <summary>Whether session player <paramref name="playerId"/> is in this game's session.</summary>
+    /// <summary>
+    /// Whether session player <paramref name="playerId"/> is in this game's session: one who leaves is out of it with their
+    /// number, though the session still lists them as this game hears of it.
+    /// </summary>
     bool InSession(uint32_t playerId)
     {
         const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-        return playerId != 0 && game != nullptr && game->SessionManager != nullptr &&
-               game->SessionManager->GetPlayer(playerId) != nullptr;
+        const std::shared_ptr<MCFidpPlayer> player = playerId != 0 && game != nullptr && game->SessionManager != nullptr
+                                                         ? game->SessionManager->GetPlayer(playerId)
+                                                         : nullptr;
+        return player != nullptr && player->HasPlayerNumber;
+    }
+
+    /// <summary>
+    /// Whether the match's <paramref name="player"/> is another session player than <paramref name="playerId"/>, still
+    /// here: a newcomer of their name isn't them.
+    /// </summary>
+    bool IsAnother(const MCRematch::MCPlayer& player, uint32_t playerId)
+    {
+        return player.HeardFrom != playerId && InSession(player.HeardFrom);
     }
 
     /// <summary>
@@ -109,7 +123,7 @@ namespace
     /// </summary>
     bool SpeaksFor(MCRematch::MCPlayer& player, uint32_t playerId)
     {
-        if (player.HeardFrom != playerId && InSession(player.HeardFrom))
+        if (IsAnother(player, playerId))
         {
             SDL_Log("Rematch: player %u says it's %s, heard from player %u still here; ignored", playerId,
                     player.Name.c_str(), player.HeardFrom);
@@ -284,7 +298,8 @@ auto MCRematch::JoinedAgain(uint32_t playerId) -> void
 
     MCPlayer* player = PlayerOf(playerId, name);
 
-    if (player != nullptr && !player->Me && player->Choice == MCChoice::Done && SpeaksFor(*player, playerId))
+    if (player != nullptr && !player->Me && player->HeardFrom != playerId && player->Choice == MCChoice::Done &&
+        SpeaksFor(*player, playerId))
     {
         SDL_Log("Rematch: %s had left and joins again: it chose REMATCH", player->Name.c_str());
         Set(*player, MCChoice::Rematch);
@@ -320,7 +335,7 @@ auto MCRematch::Other(std::string_view name) -> const MCPlayer*
 auto MCRematch::OtherOf(uint32_t playerId) -> const MCPlayer*
 {
     const MCPlayer* player = PlayerOf(playerId, NameOf(playerId));
-    return player != nullptr && !player->Me ? player : nullptr;
+    return player != nullptr && !player->Me && !IsAnother(*player, playerId) ? player : nullptr;
 }
 
 auto MCRematch::AtStart(uint32_t playerId) -> uint32_t
@@ -338,8 +353,7 @@ auto MCRematch::AtStart(uint32_t playerId) -> uint32_t
 
     MCPlayer* player = PlayerOf(playerId, NameOf(playerId));
 
-    // A newcomer of the name of one of the match's still here isn't that player.
-    if (player == nullptr || player->Me || (player->HeardFrom != playerId && InSession(player->HeardFrom)))
+    if (player == nullptr || player->Me || IsAnother(*player, playerId))
     {
         return 0;
     }

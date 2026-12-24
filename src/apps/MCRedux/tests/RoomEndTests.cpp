@@ -1065,15 +1065,18 @@ namespace
         return ResultsShown();
     }
 
-    /// <summary>Port-only (SPEC-rematch.md): this game hosting the match's room on <paramref name="address"/>.</summary>
-    MCSessionManager& HostMatchRoom(const std::string& address)
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): this game hosting the match's room on <paramref name="address"/>, for
+    /// <paramref name="players"/>.
+    /// </summary>
+    MCSessionManager& HostMatchRoom(const std::string& address, int32_t players = 4)
     {
         auto host = std::make_shared<MCMultiPlayer>();
         MCGameContext::Current().SetMultiPlayer(host);
         REQUIRE_EQ(host->Start(), 0);
         MCSessionManager& manager = *host->SessionManager;
         manager.ConnectTcp(address);
-        REQUIRE_EQ(host->CreateSession("COMMANDER'S GAME", "COMMANDER", 4), 0);
+        REQUIRE_EQ(host->CreateSession("COMMANDER'S GAME", "COMMANDER", players), 0);
         return manager;
     }
 
@@ -4922,7 +4925,7 @@ namespace
     {
         REQUIRE(MCTestGame::StartLogistics());
         REQUIRE(MCTestGame::StartCampaignMission());
-        MCSessionManager& manager = HostMatchRoom(address);
+        MCSessionManager& manager = HostMatchRoom(address, MCRoomModel::MaxPlayers);
         MCMultiPlayer& game = *MultiPlayer();
         std::vector<std::unique_ptr<Guest>> guests;
         MCRoomPicks picks;
@@ -5383,6 +5386,216 @@ TEST_CASE_ISOLATED("game: a kept room: a match given up at its planning leaves n
     CHECK(!MCRoomEnd::KeepsRoom());
     CHECK(!MCRematch::Kept());
     CHECK(OnScreen(MCMenuScreens::Room()));
+}
+
+namespace
+{
+    /// <summary><paramref name="name"/>'s game in this game's open room, seated there (REQUIREd).</summary>
+    std::unique_ptr<Guest> SeatedAs(std::string_view name, std::string_view address)
+    {
+        auto guest = std::make_unique<Guest>(std::string(name), MCMatchRule::Supported);
+        guest->SayItHas(MCMatchFeature::Supported);
+        REQUIRE(MCTestGuest::JoinSeatingInPlace(*guest, address));
+        return guest;
+    }
+
+    /// <summary>What everyone in the match chose, in its order.</summary>
+    std::vector<MCRematch::MCChoice> Choices()
+    {
+        std::vector<MCRematch::MCChoice> choices;
+        std::ranges::transform(MCRematch::Players(), std::back_inserter(choices), &MCRematch::MCPlayer::Choice);
+        return choices;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a player whose line drops joins a kept room again before his old link is given up. Until then he
+/// is a newcomer of that name, on no team; as his old self goes he has his place, from the results or the room; another in
+/// it, the first free one on his team, and none with the team full or once the host had taken him off it. Red before: on
+/// no team, shown on the results for good, and START took him out.
+/// </summary>
+TEST_CASE_ISOLATED("game: a kept room: a player back before their old self has gone has their place as it goes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string address = "127.0.0.1:28788";
+    const SaysKeepsRoom says;
+    const MCTestGame::SaveGameCleanup saves;
+    std::vector<std::unique_ptr<Guest>> guests = HostKept(address, {"DAN", "CAL", "BEA"});
+    std::unique_ptr<Guest>& dan = guests[0];
+    std::unique_ptr<Guest>& cal = guests[1];
+    std::unique_ptr<Guest>& bea = guests[2];
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+    REQUIRE(PlayToResults() != nullptr);
+    OpenRematchRoom();
+    MCRoomModel& room = GlobalLog()->Room;
+    CHECK(TeamsAre({host}, {}));
+    const auto comesBack = [&](std::unique_ptr<Guest>& player, std::string_view name)
+    {
+        std::unique_ptr<Guest> again = SeatedAs(name, address);
+        CHECK(!MCRoomEnd::OnResults(again->Id()));
+        CHECK_EQ(room.PlaceOf(again->Id()).Team, MCRoomModel::NoTeam);
+        LeaveSession(*player);
+        player = std::move(again);
+        CHECK(!MCRoomEnd::OnResults(player->Id()));
+    };
+
+    // On his results as his line drops, then in the room.
+    for (int32_t time = 0; time < 2; time++)
+    {
+        comesBack(dan, "DAN");
+        CHECK_EQ(room.Team2Players[0], dan->Id());
+        CHECK(TeamsAre({host}, {dan->Id()}));
+    }
+
+    // Taken off by the host.
+    room.AssignPlayer(dan->Id(), MCRoomModel::NoTeam, 0, false);
+    comesBack(dan, "DAN");
+    CHECK(TeamsAre({host}, {}));
+
+    // EVE in CAL's place.
+    const std::unique_ptr<Guest> eve = SeatedAs("EVE", address);
+    eve->Watch(MCMPMessageType::JoinTeam);
+    room.AssignPlayer(eve->Id(), MCRoomModel::Team2, 1, false);
+    comesBack(cal, "CAL");
+    CHECK_EQ(room.Team2Players[0], cal->Id());
+    CHECK(TeamsAre({host}, {cal->Id(), eve->Id()}));
+    CHECK(SettleUntil(
+        [&]
+        {
+            const std::vector<std::vector<uint8_t>> told = eve->Watched(MCMPMessageType::JoinTeam);
+            return !told.empty() && ReadLinkupMessage<MCMPJoinTeamMessage>(told.back()).PlayerID == cal->Id() &&
+                   ReadLinkupMessage<MCMPJoinTeamMessage>(told.back()).Team == MCRoomModel::Team2;
+        }));
+
+    // The team full before BEA is back.
+    room.AssignPlayer(dan->Id(), MCRoomModel::Team2, 2, false);
+    comesBack(bea, "BEA");
+    CHECK(TeamsAre({host}, {cal->Id(), eve->Id(), dan->Id()}));
+    CHECK(MCRoomEnd::StartQuestion().empty());
+    CHECK(!room.CanStart);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the same in a guest's room, BOB's: ANN's shows DAN back in his place by itself, and one whose
+/// place BOB has given to EVE on no team until BOB's word. Red before: DAN on the results there for good.
+/// </summary>
+TEST_CASE_ISOLATED("game: a kept room: a guest's room has a player back in his place as his old self goes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28790";
+    const std::string address = std::format("127.0.0.1:{}", Port);
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    Host bob;
+    const std::vector<std::unique_ptr<Guest>> others = JoinBobsMatchWith(bob, Port, {"DAN", "CAL"});
+    StartKept(bob, others);
+    const uint32_t ann = MultiPlayer()->SessionManager->MyPlayerID;
+    SeatAtStart({ann}, {others[0]->Id(), others[1]->Id()});
+    REQUIRE(PlayToResults() != nullptr);
+    bob.Unlock();
+    OpenRematchRoom();
+    const MCRoomModel& room = GlobalLog()->Room;
+    std::vector<uint32_t> ids{bob.Id(), ann, others[0]->Id(), others[1]->Id()};
+    const auto joins = [&](std::string_view name)
+    {
+        std::unique_ptr<Guest> guest = JoinAs(name, address);
+        ids.push_back(guest->Id());
+        bob.SendNumbers(ann, ids);
+        REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(guest->Id()); }));
+        return guest;
+    };
+
+    const auto leaves = [&ids](Guest& guest)
+    {
+        LeaveSession(guest);
+        std::erase(ids, guest.Id());
+    };
+
+    const std::unique_ptr<Guest> dan = joins("DAN");
+    CHECK(!MCRoomEnd::OnResults(dan->Id()));
+    leaves(*others[0]);
+    CHECK(!MCRoomEnd::OnResults(dan->Id()));
+    CHECK_EQ(room.Team2Players[0], dan->Id());
+
+    const std::unique_ptr<Guest> eve = joins("EVE");
+    bob.SendJoinTeam(ann, eve->Id(), MCRoomModel::Team2, 1);
+    REQUIRE(SettleUntil([&] { return room.Team2Players[1] == eve->Id(); }));
+    const std::unique_ptr<Guest> cal = joins("CAL");
+    leaves(*others[1]);
+    CHECK(!MCRoomEnd::OnResults(cal->Id()));
+    CHECK_EQ(room.PlaceOf(cal->Id()).Team, MCRoomModel::NoTeam);
+    bob.SendJoinTeam(ann, cal->Id(), MCRoomModel::Team2, 2);
+    REQUIRE(SettleUntil([&] { return room.Team2Players[2] == cal->Id(); }));
+    CHECK_EQ(room.Team2Players[0], dan->Id());
+}
+
+/// <summary>
+/// Port-only (Redux HD): players who chose DONE in a kept room stay done as they and others leave: DAN, gone himself, and
+/// one CAL still in the session as the other CAL goes. (Red with a leave taken for a player's coming back.)
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a kept room: a player who chose DONE is done as they leave, and as another of their name does")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using enum MCRematch::MCChoice;
+    const std::string address = "127.0.0.1:28792";
+    const SaysKeepsRoom says;
+    const MCTestGame::SaveGameCleanup saves;
+    const std::vector<std::unique_ptr<Guest>> guests = HostKept(address, {"DAN", "CAL", "CAL"});
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+    REQUIRE(PlayToResults() != nullptr);
+    guests[0]->SendTo(host, RematchChoice(Done));
+    guests[1]->SendTo(host, RematchChoice(Done));
+    REQUIRE(SettleUntil([] { return std::ranges::count(Choices(), Done) == 2; }));
+    LeaveSession(*guests[0]);
+    CHECK(Choices() == std::vector({None, Done, Done, None}));
+    LeaveSession(*guests[2]);
+    CHECK(Choices() == std::vector({None, Done, Done, Done}));
+}
+
+/// <summary>
+/// Port-only (SPEC-rematch.md): in a room that isn't kept, guests who follow its host in another order than they first
+/// joined are each on their results until their own room opens.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: guests back in another order are on their results until their rooms "
+    "open")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string address = "127.0.0.1:28794";
+    const MCTestGame::SaveGameCleanup saves;
+    HostNextSession(address, {"ANN", "CAL"}, [](std::span<const std::unique_ptr<Guest>> guests)
+                    { SeatAtStart({MultiPlayer()->SessionManager->MyPlayerID}, {guests[0]->Id(), guests[1]->Id()}); });
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+    OpenRematchRoom();
+    const std::unique_ptr<Guest> cal = JoinAs("CAL", address);
+    const std::unique_ptr<Guest> ann = JoinAs("ANN", address);
+    Settle();
+    CHECK(MCRoomEnd::OnResults(ann->Id()));
+    CHECK(MCRoomEnd::OnResults(cal->Id()));
+    OpensItsRoom(*cal);
+    CHECK(MCRoomEnd::OnResults(ann->Id()));
+    CHECK(TeamsAre({host}, {cal->Id()}));
+    OpensItsRoom(*ann);
+    CHECK(TeamsAre({host}, {ann->Id(), cal->Id()}));
+    CHECK(!MCRoomEnd::AnyOnResults());
 }
 
 /// <summary>

@@ -2348,6 +2348,8 @@ void MultiPlayerSystemCallback(MCFidpMessage& msg)
                 // Port-only (Redux HD; SPEC-rematch.md): one of the match's players gone without REMATCH chose DONE.
                 MCRoomEnd::PlayerLeft(destroy.dpId);
                 Game().PlayerLeftGame(destroy.dpId, (destroy.dwFlags & DPPLAYER_SERVERPLAYER) != 0);
+                // Port-only (Redux HD): behind it: the room gives the place back as it takes the old player out.
+                MCRoomEnd::PlayerGone();
             }
 
             break;

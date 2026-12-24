@@ -321,6 +321,13 @@ namespace MCRoomEnd
     bool StaysInRoom();
 
     /// <summary>
+    /// Port-only (Redux HD): a player has left the room as well as the session: in a kept room, one of the match's who
+    /// joined again before their old self was gone (a dropped line, given up only half a minute later) is that player from
+    /// now on, their REMATCH and their place theirs again.
+    /// </summary>
+    void PlayerGone();
+
+    /// <summary>
     /// Port-only (Redux HD): the match goes back from its planning to its room: nothing of it is left for the room, nor for
     /// what follows a match.
     /// </summary>

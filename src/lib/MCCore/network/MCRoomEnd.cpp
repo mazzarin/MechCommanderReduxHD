@@ -2247,6 +2247,23 @@ auto MCRoomEnd::PlayerLeft(uint32_t playerId) -> void
     }
 }
 
+auto MCRoomEnd::PlayerGone() -> void
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (!RoomKept || !InNextSession() || game == nullptr || game->SessionManager == nullptr)
+    {
+        return;
+    }
+
+    std::ranges::for_each(game->SessionManager->OtherIds(), MCRematch::JoinedAgain);
+
+    if (GlobalLog() != nullptr && GlobalLog()->Room.Made())
+    {
+        PlaceReturning(GlobalLog()->Room);
+    }
+}
+
 auto MCRoomEnd::OnResults(uint32_t playerId) -> bool
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
