@@ -1069,7 +1069,8 @@ private:
     std::map<uint32_t, MCGuest> _Guests;
     /// <summary>The host's: the players in the room told the seat table.</summary>
     std::set<uint32_t> _Told;
-    /// <summary>A guest's: the host's last table, and the room it asked its seat in (its campaign's id, nonce and host's key).</summary>
+    /// <summary>A guest's: the host's last table, and the room it asked its seat in (its campaign's id, nonce and host's key) and
+    /// the player it asked as.</summary>
     MCCoopSeatTable _Table;
     std::string _AskedIn;
     /// <summary>

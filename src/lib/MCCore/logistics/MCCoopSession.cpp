@@ -1957,17 +1957,21 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
         return MCCoopAsksIn(table, kept.has_value() ? std::span<const uint8_t>(*kept) : std::span<const uint8_t>());
     };
 
-    if (!seated && session._AskedIn != room && !hostKnown && !asksIn())
+    // (Port fix: and once more as each player it joins the room as: a guest back after its host's RESTART was called off
+    // never asked again, and nobody could start.)
+    const std::string asked = std::format("{} {}", room, me);
+
+    if (!seated && session._AskedIn != asked && !hostKnown && !asksIn())
     {
-        session._AskedIn = room;
+        session._AskedIn = asked;
         SDL_Log("Co-op: no seat asked in campaign %s: %s", table.CampaignId.c_str(),
                 MCCoopTableSigned(table) ? "its room's host holds no seat in this game's copy"
                                          : "its room's host didn't sign it");
     }
 
-    if (!seated && session._AskedIn != room)
+    if (!seated && session._AskedIn != asked)
     {
-        session._AskedIn = room;
+        session._AskedIn = asked;
         const MCCoopSeatAsk ask = MCCoopSignedAsk(table, MCCoopSeatSecret(), OwnName(), me);
         SDL_Log("Co-op: this game asks for a seat in campaign %s (its key %.*s...)", table.CampaignId.c_str(),
                 static_cast<int>(LoggedKey), ask.Key.c_str());

@@ -2536,9 +2536,26 @@ TEST_CASE_ISOLATED("game: a co-op guest asks the room's next host for its seat, 
     CHECK_EQ(asks(), size_t{0});
     told(true);
     CHECK_EQ(asks(), size_t{1});
+    // The same room told again: asked once. In it again as another player, its host's RESTART called off after this game
+    // had left to wait for it: asked again.
+    const auto toldAgain = [&table]
+    {
+        MCCoopSession::TakeSeatTable(table);
+        Settle();
+    };
+
+    toldAgain();
+    CHECK_EQ(asks(), size_t{1});
+    constexpr uint32_t BackAs = 1000;
+    const uint32_t me = std::exchange(MultiPlayer()->SessionManager->MyPlayerID, BackAs);
+    toldAgain();
+    toldAgain();
+    MultiPlayer()->SessionManager->MyPlayerID = me;
+    CHECK_EQ(asks(), size_t{2});
+
     LoseSaveHeld();
     told(true);
-    CHECK_EQ(asks(), size_t{1});
+    CHECK_EQ(asks(), size_t{2});
     MultiPlayer()->SessionManager->ServerID = MultiPlayer()->SessionManager->MyPlayerID;
 }
 
