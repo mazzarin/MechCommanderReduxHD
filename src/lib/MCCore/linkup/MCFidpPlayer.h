@@ -148,6 +148,11 @@ public:
     /// <summary>Whether the player has a number (guaranteed messages are only resent to such players).</summary>
     bool HasPlayerNumber = true;
     /// <summary>
+    /// Port-only (Redux HD): on the host, whether it removed this player (MCRemove::Player), who is still here until their
+    /// game has left: no battle loads meanwhile.
+    /// </summary>
+    bool Removed = false;
+    /// <summary>
     /// Port-only (the personal build): on the host, whether this guest has pinged it. A guest pings from its room's
     /// screen (the session screen as it opens; an older build's ready room), so its game is up to be shown the room.
     /// </summary>

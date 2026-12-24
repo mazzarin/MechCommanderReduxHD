@@ -96,6 +96,8 @@ bool MCRemove::Player(uint32_t playerId)
         return false;
     }
 
+    player->Removed = true;
+
     // Port-only (Redux HD): its machine not back yet from this host's takeover: removed once it is (Frame).
     if (manager.DirectPlay->ComingBack(playerId))
     {

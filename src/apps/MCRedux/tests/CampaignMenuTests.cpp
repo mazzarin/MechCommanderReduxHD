@@ -3762,6 +3762,7 @@ namespace
     constexpr std::string_view RemoveEnemyPort = "29905";
     constexpr std::string_view RemoveLoadPort = "29907";
     constexpr std::string_view RemoveRowPort = "29909";
+    constexpr std::string_view RemoveReadyPort = "29973";
     constexpr std::string_view AwayPort = "29911";
     constexpr std::string_view AwayLauncherPort = "29913";
     constexpr std::string_view AwayReadyPort = "29915";
@@ -3971,6 +3972,35 @@ TEST_CASE_ISOLATED(
     CHECK(!MultiPlayer()->PrepareScenarioReceived);
     CHECK(std::ranges::contains(MCChatView::Read(MultiPlayer()->Chat), std::string(MCRoomEnd::NoOpponentsText),
                                 &MCChatView::MCLine::Text));
+}
+
+/// <summary>
+/// REMOVE on a player who was ready, everyone else ready before their game has left (it takes MCRoomEnd::LeaveWait where
+/// it doesn't answer): the battle loads without them, never with a player on the way out.
+/// </summary>
+TEST_CASE_ISOLATED("game: a ready player the host REMOVEs is out before the battle loads")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCCampaignScreen& screen = PlanMatch(bob, RemoveReadyPort, InnerSphereTeam, ann);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const uint32_t annId = ann.Id();
+    SendCheckIn(ann, manager.MyPlayerID, MCMPMessageType::ReadyForBattle, manager.GetPlayer(annId)->PlayerNumber);
+    REQUIRE(MCTestGuest::SettleUntil([&screen] { return screen.ReadyCount() == "1"; }));
+    ClickOn(BarPlayer(screen, "ANN"), SDL_BUTTON_RIGHT);
+    MCRemadeTest::Answer(true);
+    MultiPlayer()->SendReadyForBattle();
+    SendCheckIn(bob, manager.MyPlayerID, MCMPMessageType::ReadyForBattle, manager.GetPlayer(bob.Id())->PlayerNumber);
+    REQUIRE(MCTestGuest::SettleUntil([&screen] { return screen.ReadyCount() == "3" || MCLoadingMenu::Shown(); }));
+    CHECK(manager.GetPlayer(annId) != nullptr);
+    REQUIRE(MCTestGuest::SettleUntil([] { return MCLoadingMenu::Shown(); }));
+    CHECK(manager.GetPlayer(annId) == nullptr);
+    CHECK(manager.GetPlayer(bob.Id()) != nullptr);
 }
 
 /// <summary>REMOVE's question still up as everyone is ready: it goes as the load begins, nothing of it over LOADING.</summary>

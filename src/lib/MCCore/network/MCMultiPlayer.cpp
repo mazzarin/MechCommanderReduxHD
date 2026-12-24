@@ -1888,7 +1888,8 @@ bool MCMultiPlayer::AllPlayersCheckedIn()
 
                                    Assert(player->PlayerNumber >= 0 && player->PlayerNumber <= 5, 0,
                                           "Invalid player number");
-                                   return PlayerCheckedIn[player->PlayerNumber] != 0;
+                                   // Port-only (Redux HD): one the host removed is waited out, never taken into battle.
+                                   return PlayerCheckedIn[player->PlayerNumber] != 0 && !player->Removed;
                                });
 }
 
