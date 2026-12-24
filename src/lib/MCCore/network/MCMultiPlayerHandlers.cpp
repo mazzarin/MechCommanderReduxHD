@@ -1808,9 +1808,12 @@ namespace
             return;
         }
 
-        // Its pilot ejecting, where the host's did: none when its own hits here ejected it already (HandleEjection).
+        // Its pilot ejecting, where the host's did: none when its own hits here ejected it already (HandleEjection). A
+        // match's critical hits come in their own message and wait for the unit's next turn: those here now are the ones
+        // the host's made before it (one on its ammunition wounds the pilot).
         if (chunk.Ejection != 0)
         {
+            mover->UpdateCriticalHitChunks(1);
             mover->EjectOrderGiven = 1;
             mover->HandleEjection();
             return;

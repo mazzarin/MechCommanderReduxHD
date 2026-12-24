@@ -1832,7 +1832,7 @@ namespace
 /// dead by the last of his wounds, whichever of a hit on his cockpit and his ejection was first. Where every game takes
 /// it so, the ejection goes among the hits, in their order (MCMatchFeature::EjectionsInOrder), and the unit's update's
 /// flag is left alone. Red before: with the update going in the same pass, or another pilot ejecting before it went, the
-/// guest's pilot came to the other end.
+/// guest's pilot came to the other end; and with a critical hit that wounded him told of in one pass with his ejection.
 ///
 /// With an older game in the match, the ejection goes to the guests in its unit's next update, the hits in messages of
 /// their own: the host sends the hits it holds as he ejects, and none early for a tenth of a second after, by when the
@@ -1874,6 +1874,10 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
         bool AnotherAfter = false;
         /// <summary>With an older game in the match, the guest's pilot may come to the other end.</summary>
         bool RacedWithOlder = false;
+        /// <summary>The hit is a critical one on his 'Mech's ammunition (two wounds), not one on his cockpit (one).</summary>
+        bool OnAmmunition = false;
+        /// <summary>The seconds since the host's last world-state update: its next sends all the host holds.</summary>
+        float SinceWorldState = 0.0f;
         /// <summary>What the match has in force: how its ejections are told.</summary>
         uint32_t Features = MCMatchFeature::EjectionsInOrder;
     };
@@ -1934,6 +1938,16 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
                  .EndWounds = DeadlyWounds,
                  .EndStatus = Dead,
                  .AnotherAfter = true},
+        // A critical hit goes in a message of its own and waits for the unit's turn on the guest's game: an ejection come
+        // in the same pass was made first there.
+        MCMoment{.Name = "his ammunition hit just before he ejects, told of in one pass, kills him",
+                 .Wounds = 3.0f,
+                 .ToMoverUpdate = MoverSeconds,
+                 .OrderedAfter = true,
+                 .EndWounds = DeadlyWounds,
+                 .EndStatus = Dead,
+                 .OnAmmunition = true,
+                 .SinceWorldState = WorldStateSeconds},
     };
 
     // Each with every game this build's, then with an older one in the match.
@@ -1965,6 +1979,34 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
                            [](const std::shared_ptr<MCBattleMech>& mech) { return MCCoopStateOf(*mech, 0); });
     int32_t raced = 0;
     int32_t otherEnds = 0;
+
+    // A critical space that holds ammunition on both.
+    const auto ammunitionIn = [](MCBattleMech& mech, int32_t location, int32_t space) -> MCOptionalRef<MCInventoryItem>
+    {
+        const int32_t first = mech.NumOther + mech.NumWeapons;
+        const int32_t item = mech.BodyAt(location).CriticalSpaces[static_cast<size_t>(space)].InventoryID;
+        return item >= first && item < first + mech.NumAmmos
+                   ? MCOptionalRef<MCInventoryItem>(mech.Inventory[static_cast<size_t>(item)])
+                   : std::nullopt;
+    };
+
+    std::optional<std::pair<int32_t, int32_t>> ammunition;
+
+    for (int32_t location = 0; location < staged[0]->NumBodyLocations(); location++)
+    {
+        const size_t spaces = std::min(staged[0]->BodyAt(location).CriticalSpaces.size(),
+                                       staged[1]->BodyAt(location).CriticalSpaces.size());
+
+        for (int32_t space = 0; space < static_cast<int32_t>(spaces) && !ammunition.has_value(); space++)
+        {
+            if (ammunitionIn(*staged[0], location, space) && ammunitionIn(*staged[1], location, space))
+            {
+                ammunition.emplace(location, space);
+            }
+        }
+    }
+
+    REQUIRE(ammunition.has_value());
 
     // The same two at every moment.
     mechs.resize(2);
@@ -2010,7 +2052,7 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
         host->InMission = true;
         host->MoverUpdateFrequency = MoverSeconds;
         host->WorldStateUpdateFrequency = WorldStateSeconds;
-        host->NextWorldStateUpdateTime = ScenarioTime + WorldStateSeconds;
+        host->NextWorldStateUpdateTime = ScenarioTime + WorldStateSeconds - moment.SinceWorldState;
         host->NextTurretUpdateTime = ScenarioTime + WorldStateSeconds;
         host->NextEarlyShotsTime = ScenarioTime + moment.ToEarlyShots;
         host->NextMoverUpdateTime = ScenarioTime + moment.ToMoverUpdate;
@@ -2049,10 +2091,28 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
             orderedOut();
         }
 
-        constexpr float CockpitDamage = 2.0f;
-        MCWeaponShotInfo shot;
-        shot.Init(nullptr, mech.Inventory[mech.NumOther].MasterID, CockpitDamage, MechHead, 0.0f);
-        mech.HandleWeaponHit(shot, 1);
+        if (moment.OnAmmunition)
+        {
+            const auto [location, space] = *ammunition;
+
+            // The last of its rounds shot off: it wounds him, and does the 'Mech nothing.
+            for (size_t unit = 0; unit < 2; unit++)
+            {
+                MCInventoryItem& bin = ammunitionIn(*staged[unit], location, space)->get();
+                bin.Health = 1;
+                bin.Amount = 0;
+            }
+
+            mech.AddCriticalHitChunk(0, location, space);
+            mech.HandleCriticalHit(location, space);
+        }
+        else
+        {
+            constexpr float CockpitDamage = 2.0f;
+            MCWeaponShotInfo shot;
+            shot.Init(nullptr, mech.Inventory[mech.NumOther].MasterID, CockpitDamage, MechHead, 0.0f);
+            mech.HandleWeaponHit(shot, 1);
+        }
 
         if (moment.OrderedAfter)
         {
@@ -2100,8 +2160,15 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
                         hitTold = ScenarioTime;
                     }
                 }
+                else if (type == MCMPMessageType::MoverCriticalHitUpdate)
+                {
+                    HandleAppMoverCriticalHitUpdate(1, message);
+                    hitTold = ScenarioTime;
+                }
             }
 
+            // The unit's turn there (MCMechNetControl::Update).
+            mechs[i * 2 + 1]->UpdateCriticalHitChunks(1);
             sent.clear();
             MCGameContext::Current().SetMultiPlayer(host);
         }
