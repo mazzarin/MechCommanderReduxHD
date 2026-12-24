@@ -3763,6 +3763,8 @@ namespace
     constexpr std::string_view RemoveLoadPort = "29907";
     constexpr std::string_view RemoveRowPort = "29909";
     constexpr std::string_view RemoveReadyPort = "29973";
+    constexpr std::string_view RemovedGuestPort = "29957";
+    constexpr std::string_view RemoveNewHostPort = "29975";
     constexpr std::string_view AwayPort = "29911";
     constexpr std::string_view AwayLauncherPort = "29913";
     constexpr std::string_view AwayReadyPort = "29915";
@@ -4215,6 +4217,7 @@ TEST_CASE_ISOLATED("game: a player away from an internet match's planning is ask
     CHECK_EQ(MCTestGuest::DialogText(), std::string("You were away too long and were taken out of the game."));
     CHECK(!MCTestGuest::InSession());
     CHECK(!MCIdleCheck::Asking());
+    CHECK(MCTestGuest::SettleUntil([&ann] { return ann.Hosts(); }));
     MCIdleCheck::SetClock({});
 }
 
@@ -4284,8 +4287,119 @@ TEST_CASE_ISOLATED("game: a player ready in an internet match's planning is neve
     MCIdleCheck::SetClock({});
 }
 
+namespace
+{
+    /// <summary>
+    /// Player <paramref name="ann"/> (this game, <paramref name="bob"/>'s guest) into the planning of his match, each of
+    /// <paramref name="enemies"/> on the other team.
+    /// </summary>
+    void PlanAsGuest(MCTestGuest::Host& bob, uint32_t ann, std::initializer_list<uint32_t> enemies = {})
+    {
+        bob.SendJoinTeam(ann, ann, InnerSphereTeam, 0);
+        int32_t slot = 0;
+
+        for (const uint32_t enemy : enemies)
+        {
+            bob.SendJoinTeam(ann, enemy, ClanTeam, slot++);
+        }
+
+        bob.SendLoadMission(ann, GamePath(SavePath, MatchMission, ".mpk"));
+        MCTestGuest::Settle();
+        bob.SendStart(ann, MatchMission);
+        REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
+        RunWhileChanging();
+        MultiPlayer()->InLogistics = true;
+    }
+}
+
+/// <summary>A guest in the planning is offered nobody's REMOVE, and removed by the host, reads who did it.</summary>
+TEST_CASE_ISOLATED("game: a guest the host REMOVEs in the planning goes back to the LAN games, told by whom")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    MCTestGuest::Host bob;
+    REQUIRE(bob.Open(RemovedGuestPort, "BOB", "BOB'S GAME"));
+    MCTestGuest::JoinFromLan(RemovedGuestPort, "ANN");
+    const uint32_t ann = MultiPlayer()->SessionManager->MyPlayerID;
+    PlanAsGuest(bob, ann, {bob.Id()});
+    MCCampaignScreen& screen = Shown();
+    PointAt(BarPlayer(screen, "BOB"));
+    CHECK(!MCRemadeTest::Visible(screen, MouseHint));
+    ClickOn(BarPlayer(screen, "BOB"), SDL_BUTTON_RIGHT);
+    CHECK_EQ(MCRemadeTest::Asked(), std::string());
+    bob.SendRoomEnds(ann, std::to_underlying(MCRoomEnd::MCHow::Removed));
+    REQUIRE(MCTestGuest::SettleUntil([] { return !MCTestGuest::InSession(); }));
+    MCTestGuest::Settle();
+    CHECK(MCTestGuest::OnLan());
+    CHECK_EQ(MCTestGuest::DialogText(), std::string("BOB removed you from the game."));
+    bob.Close();
+}
+
 /// <summary>
-/// The same with the planning's host the one to leave, not ready, and the session this game's: it knew who was ready all
+/// The planning's host gone, the session this game's: its REMOVE is on the names from then on, on a player whose own game
+/// isn't back from the host's going too, who is out once it is.
+/// </summary>
+TEST_CASE_ISOLATED("game: a guest who becomes the planning's host can REMOVE, a player still on the way back too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    auto bob = std::make_unique<MCTestGuest::Host>();
+    REQUIRE(bob->Open(RemoveNewHostPort, "BOB", "BOB'S GAME", DPSESSION_KEEPALIVE | DPSESSION_MIGRATEHOST));
+    MCTestGuest::JoinFromLan(RemoveNewHostPort, "ANN");
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    MCTestGuest::Guest cat("CAT", MCMatchRule::Supported);
+    REQUIRE(cat.Join(*manager.DirectPlay, std::format("127.0.0.1:{}", RemoveNewHostPort)));
+    const uint32_t catId = cat.Id();
+    REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(catId) != nullptr; }));
+    int32_t number = 0;
+
+    for (const uint32_t id : {bob->Id(), manager.MyPlayerID, catId})
+    {
+        const std::shared_ptr<MCFidpPlayer> player = manager.GetPlayer(id);
+        REQUIRE(player != nullptr);
+        player->HasPlayerNumber = true;
+        player->PlayerNumber = number++;
+    }
+
+    manager.ServerID = bob->Id();
+    game.ServerID = bob->Id();
+    game.HostID = bob->Id();
+    PlanAsGuest(*bob, manager.MyPlayerID, {bob->Id(), catId});
+    MCCampaignScreen& screen = Shown();
+    PointAt(BarPlayer(screen, "CAT"));
+    CHECK(!MCRemadeTest::Visible(screen, MouseHint));
+    cat.Hold(true);
+    bob.reset();
+    REQUIRE(MCTestGuest::SettleUntil([&] { return game.IsHost && manager.DirectPlay->ComingBack(catId); }));
+    MCTestGame::RunFrame(FlowFrame);
+    PointAt(BarPlayer(screen, "CAT"));
+    CHECK(MCRemadeTest::Visible(screen, MouseHint));
+    ClickOn(BarPlayer(screen, "CAT"), SDL_BUTTON_RIGHT);
+    CHECK_EQ(MCRemadeTest::Asked(), std::string("Remove CAT from the game? They can't come back for 10 minutes."));
+    MCRemadeTest::Answer(true);
+    MCTestGuest::Settle();
+    CHECK(manager.GetPlayer(catId) != nullptr);
+    cat.Hold(false);
+    REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(catId) == nullptr && cat.Lost(); }));
+    CHECK((cat.RoomEnds() == std::vector<int32_t>{std::to_underlying(MCRoomEnd::MCHow::Removed)}));
+    MCTestGuest::Settle();
+    CHECK(MCCampaignMenu::Shown());
+    CHECK_EQ(BarPlayers(screen).size(), size_t{1});
+}
+
+/// <summary>
+/// The last player not ready leaving, and it is the planning's host, the session this game's: it knew who was ready all
 /// along (a ready message reaches every game), so the match starts. BOB is made the match's host to this game, its
 /// session's all the same, so his leaving makes it the host as a session rolled over does. Red before: only the host
 /// counted who was ready, and the new one started at nobody.
@@ -4338,18 +4452,7 @@ TEST_CASE_ISOLATED(
     REQUIRE(bob.Open(EmptyTeamGuestPort, "BOB", "BOB'S GAME"));
     MCTestGuest::JoinFromLan(EmptyTeamGuestPort, "ANN");
     const uint32_t ann = MultiPlayer()->SessionManager->MyPlayerID;
-    const auto plan = [&]
-    {
-        bob.SendJoinTeam(ann, ann, InnerSphereTeam, 0);
-        bob.SendLoadMission(ann, GamePath(SavePath, MatchMission, ".mpk"));
-        MCTestGuest::Settle();
-        bob.SendStart(ann, MatchMission);
-        REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
-        RunWhileChanging();
-        MultiPlayer()->InLogistics = true;
-    };
-
-    plan();
+    PlanAsGuest(bob, ann);
     CHECK(!MultiPlayer()->PlayersOnHomeTeam().has_value());
     CHECK_EQ(MaxDeployTonnage, MatchMissionTons());
     CHECK(ResourcePoints > 0);
@@ -4360,7 +4463,7 @@ TEST_CASE_ISOLATED(
     CHECK(!MultiPlayer()->InLogistics);
     CHECK(MCTestGuest::InSession());
 
-    plan();
+    PlanAsGuest(bob, ann);
     REQUIRE(!MultiPlayer()->BothTeamsHavePlayers());
     bob.SendPrepareScenario(ann);
     REQUIRE(MCTestGuest::SettleUntil([] { return !MCTestGuest::InSession(); }));
