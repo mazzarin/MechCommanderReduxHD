@@ -885,6 +885,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** In multiplayer, the host tells the other players' games of a unit's order (a move, a stop, a jump) as
   soon as the unit has its way planned, not at its next regular update up to a fifth of a second later: a guest's units
   answer a little sooner (typically by 0.07 seconds, the slowest by 0.12), whatever the connection.
+- **Redux HD.** Rain and snow over a forest no longer slow the game to a crawl. With rain or snow picked in HD OPTIONS or
+  for a match, a forest your units had uncovered took a mission from 120 frames a second to 40 on a fast Mac, and a
+  thick one to a frame every two seconds.
 - **Redux HD.** The HD ground on the expansion's maps (and the maps made in its colours) is the expansion's lifeless
   grey-tan, as in the original, not violet with blue specks or the original campaign's green: its HD art was coloured
   from the original campaign's palette, which the expansion's recolours.
