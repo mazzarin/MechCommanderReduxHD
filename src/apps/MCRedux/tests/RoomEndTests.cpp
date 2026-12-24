@@ -1907,6 +1907,103 @@ namespace
                                      [text](const auto& line) { return MCChatView::ReadLine(line).Text == text; });
     }
 
+    /// <summary>A look's name in its pictures' names.</summary>
+    std::string_view LookOf(bool classic)
+    {
+        return classic ? "classic" : "modern";
+    }
+
+    /// <summary>
+    /// Checks that <paramref name="line"/> shows whole inside the row it's in, right of <paramref name="beside"/>.
+    /// </summary>
+    void CheckWholeBeside(Rml::Element& line, Rml::Element& beside)
+    {
+        // RmlUi's layout is floats.
+        constexpr float Slack = 0.5f;
+        const auto left = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).x; };
+        const auto right = [&left](Rml::Element& element)
+        { return left(element) + element.GetBox().GetSize(Rml::BoxArea::Border).x; };
+        CHECK(line.IsVisible(true));
+        CHECK(line.GetScrollWidth() <= line.GetClientWidth() + Slack);
+        CHECK(right(line) <= right(*line.GetParentNode()) + Slack);
+        CHECK(right(beside) <= left(line) + Slack);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): the results of a match of six, the five other players' names in the match's own list all
+    /// <paramref name="name"/>, as the host's is, before any has chosen and with REMATCH beside each: the line stands whole
+    /// at its row's end, each name still there and giving way to it, and the results' own screen (the mission's) has nothing
+    /// spilling, at 4:3, 16:9 and 21:9. A picture of each in <paramref name="look"/>'s name, asked for.
+    /// </summary>
+    void CheckLineWholeOnResultsOfSix(std::string_view name, std::string_view look)
+    {
+        constexpr size_t PlayersMost = 6;
+        // The match's players' ids, none of the session's own.
+        constexpr uint32_t FirstOfSix = 9000;
+        constexpr std::array<MCMenusPictures::MCWindowSize, 3> Windows{{{640, 480}, {1280, 720}, {1680, 720}}};
+        const std::span<const MCRematch::MCPlayer> now = MCRematch::Players();
+        const std::vector<MCRematch::MCPlayer> match(now.begin(), now.end());
+        std::vector<MCRematch::MCPlayer> six(PlayersMost, MCRematch::MCPlayer{.Name = std::string(name)});
+        six.front().Me = true;
+
+        for (size_t player = 0; player < six.size(); player++)
+        {
+            six[player].HeardFrom = FirstOfSix + static_cast<uint32_t>(player);
+        }
+
+        MCDisplay& display = *MCInput::Display();
+        int width = 0;
+        int height = 0;
+        REQUIRE(SDL_GetWindowSizeInPixels(&display.Window(), &width, &height));
+        const MCRmlLayer& mission = MCMenusPictures::GameMenus().Mission();
+
+        for (const bool chosen : {false, true})
+        {
+            MCRematch::MatchStarts(six);
+
+            for (const MCRematch::MCPlayer& player : six)
+            {
+                if (chosen && !player.Me)
+                {
+                    MCRematch::Heard(player.HeardFrom, std::to_underlying(MCRematch::MCChoice::Rematch));
+                }
+            }
+
+            for (const auto& [windowWidth, windowHeight] : Windows)
+            {
+                const MCTest::Scope scope(
+                    std::format("{}x{}, {}", windowWidth, windowHeight, chosen ? "chosen" : "none chosen"));
+                REQUIRE(MCMenusPictures::SetWindowPixels(display, windowWidth, windowHeight));
+                Settle();
+                Rml::Element* row = MCRemadeTest::Find(MCResultsMenu::Screen()->get(), "choices");
+                REQUIRE(row != nullptr);
+                Rml::Element* line = row->QuerySelector(".said");
+                REQUIRE(line != nullptr);
+                Rml::ElementList others;
+                row->QuerySelectorAll(others, ".who");
+                // (The hidden element that the list's rows are made from is among them.)
+                std::erase_if(others, [](Rml::Element* other) { return !other->IsVisible(); });
+                REQUIRE_EQ(others.size(), PlayersMost - 1);
+                CheckWholeBeside(*line, *others.back());
+                CHECK(std::ranges::all_of(others, [](Rml::Element* other)
+                                          { return other->GetFirstChild()->GetClientWidth() > 0.0f; }));
+                CHECK_EQ(MCRmlChecks::BoxProblems(mission.Context()) +
+                             MCRmlChecks::Illegible(mission.Context(), mission.Unit()),
+                         "");
+
+                if (MCTest::Option("shots").has_value())
+                {
+                    SaveWindowShot(std::format("results of six {} {} {}x{}{}", look, name, windowWidth, windowHeight,
+                                               chosen ? " chosen" : ""));
+                }
+            }
+        }
+
+        REQUIRE(MCMenusPictures::SetWindowPixels(display, width, height));
+        MCRematch::MatchStarts(match);
+        Settle();
+    }
+
     /// <summary>
     /// Port-only (Redux HD): MODERN's planning in a match of six, each name as long as the host's: at every window the
     /// players' reports name, the line stands whole at the bar's right, the teams' names giving way to it.
@@ -1914,13 +2011,8 @@ namespace
     void CheckLineWholeBesideSix(MCCampaignScreen& screen)
     {
         constexpr int32_t PlayersATeam = 3;
-        // RmlUi's layout is floats.
-        constexpr float Slack = 0.5f;
         REQUIRE(screen.Document().has_value());
         Rml::ElementDocument& document = screen.Document()->get();
-        const auto left = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).x; };
-        const auto right = [&left](Rml::Element& element)
-        { return left(element) + element.GetBox().GetSize(Rml::BoxArea::Border).x; };
         Rml::ElementList teams;
         document.QuerySelectorAll(teams, ".players .team");
         REQUIRE_EQ(teams.size(), size_t{2});
@@ -1940,21 +2032,18 @@ namespace
         {
             const MCTest::Scope scope(std::format("{}x{}", window.Width, window.Height));
             MCMenusPictures::MenusAt(window);
-            CHECK(line->IsVisible(true));
-            CHECK(line->GetScrollWidth() <= line->GetClientWidth() + Slack);
-            CHECK(right(*line) <= right(*line->GetParentNode()) + Slack);
-            CHECK(right(*teams.back()) <= left(*line) + Slack);
+            CheckWholeBeside(*line, *teams.back());
         }
     }
 
     /// <summary>
     /// Port-only (Redux HD): a screen's line with its host's name the longest there is, and the widest: whole, nothing over
-    /// anything else or past its room at every window the players' reports name (the remade screens'); CLASSIC's ticker, as
-    /// wide as 1998's at 4:3, without the name where it has no room for it.
+    /// anything else or past its room at every window the players' reports name (the remade screens'), nor beside five other
+    /// players' as long on the results; CLASSIC's ticker, as wide as 1998's at 4:3, without the name where it has no room
+    /// for it.
     /// </summary>
     void CheckLongNameFits(MCPlayerAt at, MCFidpPlayer& host, bool classic)
     {
-        const bool remade = !classic || at == MCPlayerAt::Results;
         const std::string name = host.Name;
 
         for (const std::string_view longest : {"WOLFHOUND LEADER", "WWWWWWWWWWWWWWWW"})
@@ -1966,7 +2055,11 @@ namespace
             CHECK((line.contains(longest) ||
                    (classic && at == MCPlayerAt::Planning && line == "Reconnecting to the host's game...")));
 
-            if (remade)
+            if (at == MCPlayerAt::Results)
+            {
+                CheckLineWholeOnResultsOfSix(longest, LookOf(classic));
+            }
+            else if (!classic)
             {
                 CHECK_EQ(MCMenusPictures::MenusProblems(), "");
             }
@@ -1992,8 +2085,7 @@ namespace
         // Longer than the silence that has the battle's chat say that it waits for the host.
         constexpr auto SilentHost = std::chrono::milliseconds(MCMultiPlayer::HostSilentMs + 500);
         const bool classic = style == MCInterfaceStyle::Classic;
-        const std::string shot =
-            std::format("reconnecting {} {}", std::to_underlying(at), classic ? "classic" : "modern");
+        const std::string shot = std::format("reconnecting {} {}", std::to_underlying(at), LookOf(classic));
         const MCTest::Scope scope(shot);
         MCTestGame::BootOptions.MenusStyle = style;
         MCTestGame::BootOptions.BattleStyle = style;
