@@ -955,6 +955,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   told by the new host. Before, everyone waited for them at LOADING.
 - **Redux HD.** A co-op player paused by the host in a mission's first moments is let go when the host's game goes. Before,
   their mission stood still for good.
+- **Redux HD.** A player whose launcher started their game is told when the host is lost as the match loads, and OK closes
+  the game. Before, the message went with the loading screen and left them at a menu.
 
 ### Graphics and Text
 

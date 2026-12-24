@@ -3019,6 +3019,7 @@ namespace
     constexpr std::string_view GuestSharesPort = "28127";
     /// <summary>The ports of a match whose guest has loaded before its host, and of a launcher's guest's host lost.</summary>
     constexpr std::string_view SlowHostPort = "28129";
+    constexpr std::string_view LauncherLostLoadingPort = "28131";
     /// <summary>The port of a launcher's match a player leaves as the others are still asked for its mission.</summary>
     constexpr std::string_view LaunchersLeaverPort = "28139";
     /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
@@ -4780,6 +4781,46 @@ TEST_CASE_ISOLATED("game: a match whose session is lost as its loading screen wa
     CHECK(Scenario() == nullptr);
     CHECK(Mission()->State == MCMissionState::Logistics);
     CHECK_EQ(MCTestGuest::DialogText(), std::string("Lost the connection to COMMANDER's game."));
+}
+
+/// <summary>
+/// Port fix (Redux HD): the same in a launcher's guest's game, which has no games screen to go back to: once the loading
+/// screen has faded out the box says why, and its OK ends the game. Red before: the change of screen the loss came in
+/// took the box with it, and the player was left with a menu that said nothing.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a launcher's guest whose host is lost as the match loads is told so, and its OK ends the game")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    LoadToTheWait(ann, LauncherLostLoadingPort);
+    // As a launcher's guest's game has it (here once the match has loaded, the way in being LAN's host's).
+    LaunchedFromLobby = true;
+    MultiPlayer()->IsHost = false;
+    MultiPlayer()->IsServer = false;
+    LoseSession();
+    REQUIRE(MCTestGuest::SettleUntil([] { return !MCLoadingMenu::Shown() && !MCScreenChange::Running(); }));
+    MCTestGuest::Settle();
+    CHECK(Scenario() == nullptr);
+    REQUIRE(MCRmlDialogs::Shown());
+    CHECK_EQ(MCTestGuest::DialogText(), MCRmlDialogs::AsSentence(MCRoomEnd::GuestLine()));
+    bool ended = false;
+
+    try
+    {
+        MCRmlDialogs::Dialog()->PressMain();
+        MCTestGuest::Settle();
+    }
+    catch (const MCGameQuit&)
+    {
+        ended = true;
+    }
+
+    CHECK(ended);
 }
 
 /// <summary>
