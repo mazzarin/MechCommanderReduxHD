@@ -1466,7 +1466,8 @@ TEST_CASE_ISOLATED("game: a LET IN whose MechCommander Online players all leave 
 /// Port-only (Redux HD; SPEC-mco-hosting.md's "The rematch"): an internet game's host's REMATCH keeps the game's MCO room
 /// through the match's session's end, and the room hosted again in its place on the service takes it over: the same MCO
 /// room, neither left nor hosted afresh, and KERENSKY, who waited in it, waits in the rematch's room for LET IN. Left as
-/// the match's session ended, it closed with him in it, and the room hosted again was a new one he wasn't in.
+/// the match's session ended, it closed with him in it, and the room hosted again was a new one he wasn't in. The game's
+/// room isn't kept, as with a player of an earlier version.
 /// </summary>
 TEST_CASE_ISOLATED("game: an internet host's REMATCH keeps its MechCommander Online room, its waiting player waiting "
                    "in the room hosted again")
@@ -1476,6 +1477,7 @@ TEST_CASE_ISOLATED("game: an internet host's REMATCH keeps its MechCommander Onl
         return;
     }
 
+    const MCTestGuest::SaysKeepsRoom unsaid(false);
     const MCSwitchRestore restore;
     MCStandIns standIns;
     REQUIRE(MCTestGame::StartLogistics());

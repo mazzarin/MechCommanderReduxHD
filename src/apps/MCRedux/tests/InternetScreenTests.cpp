@@ -1862,7 +1862,8 @@ TEST_CASE_ISOLATED("game: INTERNET's UPDATE with no update known looks for one a
 /// Port-only (Redux HD): an internet host's REMATCH (network/MCRoomEnd.h): its game keeps its place on the service
 /// through the match's session's end and comes back to it (the same code, no game hosted afresh), and its room is
 /// hosted again, a new session with the same name and the match's mission, listed out of battle (the match's start
-/// stayed on it, so the service turned its guests away: the 21 Nov playtest).
+/// stayed on it, so the service turned its guests away: the 21 Nov playtest). The room isn't kept, as with a player of an
+/// earlier version.
 /// </summary>
 TEST_CASE_ISOLATED("game: an internet host's REMATCH hosts its room again on the same code")
 {
@@ -1871,6 +1872,7 @@ TEST_CASE_ISOLATED("game: an internet host's REMATCH hosts its room again on the
         return;
     }
 
+    const MCTestGuest::SaysKeepsRoom unsaid(false);
     MCServiceScript::ListScript list;
     MCFakeGames::MCFakeGamesService service;
     const MCServicesScope scope(list, service);
