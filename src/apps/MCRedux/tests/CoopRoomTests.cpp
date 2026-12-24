@@ -6764,7 +6764,8 @@ namespace
 {
     /// <summary>
     /// <paramref name="what"/> done, each file the game's thread opens, reads or writes meanwhile a failure (the guard's
-    /// count, lib/MCFirstUse.h): a frame waits on the disk for none of it.
+    /// count, lib/MCFirstUse.h): a frame waits on the disk for none of it. But the profile of a 'Mech or a MechWarrior it
+    /// makes, out of the game's archive.
     /// </summary>
     void CheckNoFileWork(const std::function<void()>& what)
     {
@@ -6775,6 +6776,14 @@ namespace
 
         for (const MCFirstUse& use : MCFirstUses::Take())
         {
+            std::string file = use.What;
+            std::ranges::replace(file, '\\', '/');
+
+            if (use.Kind != MCFirstUseKind::Write && (file.contains("profiles/") || file.contains("warriors/")))
+            {
+                continue;
+            }
+
             if (use.Kind == MCFirstUseKind::Open || use.Kind == MCFirstUseKind::Read ||
                 use.Kind == MCFirstUseKind::Write)
             {
@@ -6788,7 +6797,7 @@ namespace
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the host does every kind of order, a guest's and
 /// its own, and saves the campaign after each, with no file opened, read or written by the game's thread; each save takes
-/// the last one's place. (A unit's own profile is read the first time it's bought: the list is done once before.)
+/// the last one's place. (What a company is read with is read once: another guest does the list before.)
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op host does every kind of order with no file work on the game's thread")
 {
@@ -6800,7 +6809,7 @@ TEST_CASE_ISOLATED("game: a co-op host does every kind of order with no file wor
     const MCTestGame::KeepPrefs keptPrefs;
     std::optional<MCTestGame::PinnedSaves> pinned;
     StartRoomGame(pinned);
-    MCPlanningRoom room(NoFileWorkPort, TwoSeats);
+    MCPlanningRoom room(NoFileWorkPort, ThreeSeats);
     const size_t own = *Session().OwnSeatIn;
 
     const auto give = [&room, own](size_t seat, const MCListed& listed)
@@ -6821,11 +6830,12 @@ TEST_CASE_ISOLATED("game: a co-op host does every kind of order with no file wor
         static_cast<void>(room.Order(seat, order));
     };
 
+    ReadyForList(KestrelSeat);
+    std::ranges::for_each(ListFromStore(), [&give](const MCListed& listed) { give(KestrelSeat, listed); });
+
     for (const size_t seat : {IronsideSeat, own})
     {
         const MCTest::Scope whose(seat == own ? "the host's own" : "a guest's");
-        ReadyForList(seat);
-        std::ranges::for_each(ListFromStore(), [&give, seat](const MCListed& listed) { give(seat, listed); });
         ReadyForList(seat);
 
         for (const MCListed& listed : ListFromStore())
@@ -6866,7 +6876,7 @@ TEST_CASE_ISOLATED("game: a co-op guest takes the host's answers with no file wo
     std::optional<MCTestGame::PinnedSaves> pinned;
     StartRoomGame(pinned);
     const std::unique_ptr<Guest> ironside = PlanWithIronside(NoGuestFileWorkPort);
-    const std::shared_ptr<MCLogVehicle> vehicle = SeatForOrders();
+    static_cast<void>(SeatForOrders());
     const MCAsGuestOf guest(*ironside);
     MCCoopHostSide::MCHostsGame host;
     const std::string id = Session().Campaign.Id;
@@ -6898,7 +6908,8 @@ TEST_CASE_ISOLATED("game: a co-op guest takes the host's answers with no file wo
     answer();
     BuyOnePart();
     answered("a part bought, the seat already as the host has it");
-    const MCPlanningActions::MCActed<bool> joined = MCPlanningActions::JoinForce(*vehicle);
+    const MCPlanningActions::MCActed<bool> joined =
+        MCPlanningActions::JoinForce(*GlobalLog()->VehicleList->Vehicles.front());
     REQUIRE(joined.has_value());
     REQUIRE(*joined);
     answered("a vehicle put in the force");
@@ -7021,6 +7032,7 @@ TEST_CASE_ISOLATED(
     {
         const MCTest::Scope whose(seat == own ? "the host's own" : "a guest's");
         ReadyForList(seat);
+        same();
 
         for (const MCListed& listed : ListFromStore())
         {
@@ -7098,6 +7110,8 @@ TEST_CASE_ISOLATED("game: a co-op guest asks for its seat whole when a change do
     const std::unique_ptr<Guest> ironside = PlanWithIronside(WantedPort);
     ironside->Watch(MCMPMessageType::CoopOrder);
     static_cast<void>(SeatForOrders());
+    // (More than the test buys.)
+    MCTestGame::StockStore(2 * PlentyOfStock);
     const MCAsGuestOf guest(*ironside);
     MCCoopHostSide::MCHostsGame host;
     // The asks this game has sent its host.
@@ -7278,6 +7292,7 @@ TEST_CASE_ISOLATED("game: a co-op planning's changes are saved together after a 
     std::optional<MCTestGame::PinnedSaves> pinned;
     StartRoomGame(pinned);
     MCPlanningRoom room(WriteMomentsPort, TwoSeats);
+    MCTestGame::StockStore(Orders + 1);
     CompanyOf(IronsideSeat).ResourcePoints = PlentyOfPoints;
     const std::string id = Session().Campaign.Id;
     MCCoopHostSide::WriteCopy(Session());

@@ -546,9 +546,11 @@ std::optional<MCCoopSession::MCMadeSave> MCCoopSession::MakeNextSave()
     }
 
     made.Save = std::move(*save);
-    // The seats' images as the save holds them, the openings' after them left out.
-    packed->Images.resize(Campaign.Seats.size());
-    made.Images = std::move(packed->Images);
+    // The seats' images as the save holds them, the openings' after them.
+    const auto openings = packed->Images.begin() + static_cast<ptrdiff_t>(Campaign.Seats.size());
+    std::move(openings, packed->Images.end(), std::back_inserter(made.Images.Openings));
+    packed->Images.erase(openings, packed->Images.end());
+    made.Images.Seats = std::move(packed->Images);
     std::ranges::transform(Campaign.Seats, std::back_inserter(made.Unsaved),
                            [](const MCCoopSeat& seat) { return MCCoopUnsaved::Of(seat.Company); });
     return made;
@@ -558,7 +560,8 @@ void MCCoopSession::HoldSave(MCMadeSave made)
 {
     Campaign.Serial = made.Serial;
     _Save = std::move(made.Save);
-    SeatImages = std::move(made.Images);
+    SeatImages = std::move(made.Images.Seats);
+    _OpeningImages = std::move(made.Images.Openings);
     _SeatUnsaved = std::move(made.Unsaved);
 }
 
@@ -3790,8 +3793,10 @@ bool MCCoopSession::TakeOverRoom()
     session._HeldSeatStates.clear();
     session._HeldAnswers.clear();
     session.ForgetStatesAsked();
-    // (Before the planning this game's own line stays: PutOwnSeatIn.)
+    // (Before the planning this game's own line stays: PutOwnSeatIn.) The campaign its own to keep from now on: a disk
+    // that doesn't take it is said again, as a host's.
     session._UnwrittenSince.reset();
+    session._CopyNotKept = false;
 
     session.Hosting = true;
     session._Save = std::move(save);

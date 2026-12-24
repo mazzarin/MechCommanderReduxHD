@@ -752,8 +752,8 @@ private:
     {
         uint32_t Serial = 0;
         std::vector<uint8_t> Save;
-        /// <summary>Each seat's image in it, and what they leave out (<see cref="SeatImages"/>, <see cref="_SeatUnsaved"/>).</summary>
-        std::vector<std::vector<uint8_t>> Images;
+        /// <summary>Each seat's image in it and each opening's, and what the seats' leave out (<see cref="SeatImages"/>, <see cref="_SeatUnsaved"/>).</summary>
+        MCCoopImages Images;
         std::vector<MCCoopUnsaved> Unsaved;
     };
 
@@ -1089,7 +1089,7 @@ private:
     std::map<size_t, std::optional<float>> _Unread;
     /// <summary>A guest's: the shop of the last state told since every image held had the same (<see cref="EvenShops"/>); empty: they do.</summary>
     std::vector<uint8_t> _Shop;
-    /// <summary>A guest's: the openings' images of the host's save, which a planning's orders change nothing of but the shop.</summary>
+    /// <summary>The openings' images of the campaign's save, which a planning's orders change nothing of but the shop.</summary>
     std::vector<std::vector<uint8_t>> _OpeningImages;
     /// <summary>The host's: the mission's results applied already, as they came up (<see cref="TakeResults"/>).</summary>
     bool _TookResults = false;

@@ -7951,6 +7951,7 @@ namespace
             PlanInCarriedRoom(folder);
         }
 
+        MCCoopHostSide::WriteCopy(CoopSessionHeld());
         const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(id);
         REQUIRE(kept.has_value());
         CHECK(*kept == BytesSaid(folder / ThreeAfterFile));
