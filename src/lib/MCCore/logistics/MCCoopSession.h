@@ -691,8 +691,20 @@ public:
     bool Hosting = false;
     /// <summary>The campaign (a guest's: its copy of the host's; none dealt or taken yet: no Id).</summary>
     MCCoopCampaign Campaign;
-    /// <summary>Each seat's image (MCCoopCompany::Image), as last made or taken: what a seat is loaded from.</summary>
-    std::vector<std::vector<uint8_t>> SeatImages;
+    /// <summary>
+    /// Each seat's image (MCCoopCompany::Image), as last made or taken: what a seat is loaded from. The host's: what its
+    /// planning's orders changed since they were packed, packed now (<see cref="EvenShops"/>).
+    /// </summary>
+    const std::vector<std::vector<uint8_t>>& SeatImages();
+    /// <summary>The seats' images as a save holds them (<see cref="SeatImages"/>): what they leave out is nothing known.</summary>
+    void HoldImages(MCCoopImages images);
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the host: the campaign as a planning's change of
+    /// seat <paramref name="seat"/> left it is its save from now on, in memory, nothing of it packed: that waits until the
+    /// save is written (<see cref="SaveIfDue"/>) or asked for (<see cref="Save"/>). An order changes its own seat and the
+    /// shop alone. False when no save could be made of it (logged): the seat and the shop are read back as they were.
+    /// </summary>
+    bool HoldChange(size_t seat);
     /// <summary>The seat put into GlobalLog() for the planning, while it is (<see cref="PutOwnSeatIn"/>).</summary>
     std::optional<size_t> OwnSeatIn;
     /// <summary>
@@ -797,11 +809,22 @@ private:
     /// <summary>The host: <paramref name="made"/> is the campaign's save from now on.</summary>
     void HoldSave(MCMadeSave made);
     /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the host: the campaign as a planning's change of
-    /// seat <paramref name="seat"/> left it is its save from now on, in memory: written later (<see cref="SaveIfDue"/>).
-    /// False when no save could be made of it (logged): the seat and the shop are read back as they were.
+    /// The host's: the campaign's save as it holds it, packed now if a planning's order changed it since
+    /// (<see cref="HoldChange"/>); empty when there's none, or it couldn't be made (logged).
     /// </summary>
-    bool HoldChange(size_t seat);
+    std::span<const uint8_t> Save();
+    /// <summary>
+    /// <paramref name="shop"/> is the newest (<see cref="_Newer"/>), each opening's with it (MCCoopShopFor): made now, of the
+    /// openings its images are of. (One given a player is gone from the campaign before its next save is made.)
+    /// </summary>
+    void HoldShop(std::vector<uint8_t> shop);
+    /// <summary><paramref name="shop"/> as each opening's image holds it (MCCoopShopFor).</summary>
+    std::vector<std::vector<uint8_t>> OpeningShops(std::span<const uint8_t> shop) const;
+    /// <summary>
+    /// The host's: seat <paramref name="seat"/>'s save's parts (MCCoopCompany::Parts) as the campaign's newest holds them,
+    /// the shop too; or why its image doesn't read.
+    /// </summary>
+    std::expected<std::reference_wrapper<const MCCoopParts>, std::string> HeldParts(size_t seat);
     /// <summary>
     /// The campaign not kept on the disk, or no save made of it: said once until one is kept, on the room's or the
     /// planning's next frame (at the results there is no chat), and tried again as a change is.
@@ -963,10 +986,11 @@ private:
     /// <summary>A guest: seat <paramref name="seat"/>'s image, what it leaves out and the shop are <paramref name="state"/>'s, the newest.</summary>
     void HoldState(size_t seat, MCCoopSeatState state);
     /// <summary>
-    /// A guest: the newest shop its host told (<see cref="_Shop"/>) in every image held, as the host's save has it: a seat's
-    /// state brings its own image alone.
+    /// The newest shop (<see cref="_Newer"/>) in every image held, as the host's save has it: a guest's, a seat's state
+    /// brings its own image alone; the host's, each seat changed since they were packed packed again with it. False when an
+    /// image doesn't take it (logged): it's still newer than them, tried again as they're next asked for.
     /// </summary>
-    void EvenShops();
+    bool EvenShops();
     /// <summary>A guest: no state is waited for whole any more.</summary>
     void ForgetStatesAsked();
     /// <summary>
@@ -993,14 +1017,12 @@ private:
     void TakeAnswers(const MCCoopImageHead& head, bool replaced);
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Planning orders"): what each seat's image leaves out (MCCoopUnsaved), taken
-    /// with it (the host's: <see cref="MakeNextSave"/>, sent with the image; a guest's: <see cref="HoldState"/>), and given
+    /// with it (the host's: <see cref="HoldChange"/>, sent with the seat; a guest's: <see cref="HoldState"/>), and given
     /// back to the seat as it's read. None for a planning's seats until its first order, held as their images read.
     /// </summary>
     std::vector<MCCoopUnsaved> _SeatUnsaved;
-    /// <summary>The seats' images as a save holds them (<see cref="SeatImages"/>): what they leave out is nothing known.</summary>
-    void HoldImages(MCCoopImages images);
     /// <summary>Seat <paramref name="seat"/> as last saved: its image read, with what it leaves out; none when it doesn't read (logged).</summary>
-    std::optional<MCCoopCompany> SeatAsSaved(size_t seat) const;
+    std::optional<MCCoopCompany> SeatAsSaved(size_t seat);
     /// <summary>
     /// Seat <paramref name="seat"/> held as last saved again (<see cref="SeatAsSaved"/>), the shop with it: an order undone
     /// that no save could be made of. An order done is never read back.
@@ -1030,8 +1052,7 @@ private:
     /// cref="ApplyResults"/>), the shop's MechWarriors killed there added to <paramref name="killed"/>; none when they
     /// don't read (logged). The campaign's own seat is left as it is.
     /// </summary>
-    std::optional<MCCoopCompany> SeatAfter(size_t seat, const MCCoopAfterMission& after,
-                                           std::set<int32_t>& killed) const;
+    std::optional<MCCoopCompany> SeatAfter(size_t seat, const MCCoopAfterMission& after, std::set<int32_t>& killed);
     /// <summary>
     /// After a mission, the campaign moved on and saved or kept where it was (a lost mission, a seat's results unread, a
     /// save not made): every seat read from its image, which also leaves the logistics, made new on the way back from the
@@ -1131,8 +1152,20 @@ private:
     std::vector<std::pair<uint16_t, MCCoopAnswer>> _AnswersAsked;
     /// <summary>A guest's: the other seats whose last state isn't read yet (<see cref="TakeStateUnread"/>), each with its lightest drop.</summary>
     std::map<size_t, std::optional<float>> _Unread;
-    /// <summary>A guest's: the shop of the last state told since every image held had the same (<see cref="EvenShops"/>); empty: they do.</summary>
-    std::vector<uint8_t> _Shop;
+    /// <summary>Each seat's image (<see cref="SeatImages"/>), the host's as of the last time they were packed.</summary>
+    std::vector<std::vector<uint8_t>> _SeatImages;
+    /// <summary>
+    /// What's newer than the images held, until <see cref="EvenShops"/>: the shop of the last state told (a guest's), or of
+    /// the last change held (the host's: <see cref="HoldChange"/>), none while every image has the same; and the host's
+    /// seats changed since, or told from, as their saves' parts (<see cref="HeldParts"/>).
+    /// </summary>
+    MCCoopNewer _Newer;
+    /// <summary>
+    /// The host's: its save's header as of the last change held, while the save's bytes are from before it (<see cref="Save"/>);
+    /// none: they're its newest. (As of then: the campaign is changed, a seat's player or its mission, before the save with
+    /// that is made, and the one before it is what that is judged newer than, and put back from.)
+    /// </summary>
+    std::optional<MCCoopHeader> _SaveBehind;
     /// <summary>
     /// A guest's: the shop shown was read from another seat's state with this game's orders out: its next own answer reads
     /// its seat too, the orders still out shown on it again (<see cref="TakeStateBetween"/>).
