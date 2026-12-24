@@ -2171,6 +2171,12 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a player who drops from the 
     cal = joins("CAL");
     CHECK_EQ(room.Team2Players[1], ann->Id());
     CHECK_EQ(room.Team2Players[0], MCRoomModel::NoPlayer);
+
+    // ANN gone from it: a slot is given back by whose it was at START, so not his again by her leave.
+    LeaveSession(*ann);
+    LeaveSession(*cal);
+    cal = joins("CAL");
+    CHECK(TeamsAre({MultiPlayer()->SessionManager->MyPlayerID}, {}));
 }
 
 /// <summary>
