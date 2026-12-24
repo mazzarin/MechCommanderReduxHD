@@ -2173,14 +2173,22 @@ auto MCRoomEnd::AwayPlaces() -> std::vector<MCAway>
         return away;
     }
 
-    const auto& players = game->SessionManager->GetPlayers(nullptr);
+    MCSessionManager& manager = *game->SessionManager;
+    const auto& players = manager.GetPlayers(nullptr);
 
     for (const MCRematch::MCPlayer& player : MCRematch::Players())
     {
-        // (By its number, not its name: this game's own may be another of that name.)
-        const auto inSession =
-            std::ranges::find_if(players, [&player](const std::shared_ptr<MCFidpPlayer>& present)
-                                 { return present != nullptr && MCRematch::OtherOf(present->Id) == &player; });
+        // (By its number, not its name: this game's own may be another of that name. One of two of a name, neither heard
+        // from yet, is either.)
+        const auto inSession = std::ranges::find_if(
+            players,
+            [&](const std::shared_ptr<MCFidpPlayer>& present)
+            {
+                const MCRematch::MCPlayer* other = present != nullptr ? MCRematch::OtherOf(present->Id) : nullptr;
+                return other == &player ||
+                       (other != nullptr && other->HeardFrom != present->Id && present->Name == player.Name &&
+                        manager.GetPlayer(player.HeardFrom) == nullptr);
+            });
         const bool in = inSession != players.end();
         // Still on its results in the session, or a rematcher not in it yet; any other is in the room, or gone.
         const bool rejoining = !in && player.Choice == MCRematch::MCChoice::Rematch && NextRoomOpened.has_value() &&

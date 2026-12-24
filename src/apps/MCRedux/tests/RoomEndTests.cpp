@@ -2252,6 +2252,38 @@ TEST_CASE_ISOLATED(
 }
 
 /// <summary>
+/// Port fix (Redux HD): two guests of one name, both still on the match's results as the host's room opens: both are shown
+/// away, and one alone once the other is back. Red before: told apart by their numbers, not yet known, one was shown.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMATCH for every player: two guests of one name still on the results are both shown away")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Address = "127.0.0.1:29963";
+    const MCTestGame::SaveGameCleanup saves;
+    HostNextSession(std::string(Address), {"CAL", "CAL"}, [](std::span<const std::unique_ptr<Guest>> guests)
+                    { SeatAtStart({MultiPlayer()->SessionManager->MyPlayerID}, {guests[0]->Id(), guests[1]->Id()}); });
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+    const std::unique_ptr<Guest> first = JoinAs("CAL", Address);
+    const std::unique_ptr<Guest> second = JoinAs("CAL", Address);
+    OpenRematchRoom();
+    CHECK_EQ(MCRoomEnd::AwayPlaces().size(), 2u);
+
+    for (const auto& [guest, away] : {std::pair{first.get(), size_t{1}}, std::pair{second.get(), size_t{0}}})
+    {
+        guest->SendTo(host, RematchChoice(MCRematch::MCChoice::Rematch));
+        guest->SendSeatsInPlace(host);
+        REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(guest->Id()); }));
+        CHECK_EQ(MCRoomEnd::AwayPlaces().size(), away);
+    }
+
+    CHECK(TeamsAre({host}, {first->Id(), second->Id()}));
+}
+
+/// <summary>
 /// Port fix (Redux HD): ANN's room, open on the rematch before BOB's, shows her and then him in their slots at once, as
 /// the match had them, but only shows him there: on the session's teams she is on hers, by her own game, and he where his
 /// word puts him; it then puts her off her team, and on his. Red before: her room put them on the match's teams for every
