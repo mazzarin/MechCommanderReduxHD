@@ -168,6 +168,12 @@ namespace MCScreenInput
 
     void RealButton(bool down)
     {
+        SendButton(down);
+        MCTestGame::RunFrame(1.0f / 15.0f);
+    }
+
+    void SendButton(bool down)
+    {
         const std::shared_ptr<MCDisplay> display = MCInput::Display();
         SDL_Event button{};
         button.type = down ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP;
@@ -178,7 +184,6 @@ namespace MCScreenInput
         display->LogicalToWindow(static_cast<float>(MouseScreenX) + 0.5f, static_cast<float>(MouseScreenY) + 0.5f,
                                  button.button.x, button.button.y);
         MCInput::HandleEvent(button);
-        MCTestGame::RunFrame(1.0f / 15.0f);
     }
 
     /// <summary>The window's points a pixel (SDL's events are in points).</summary>

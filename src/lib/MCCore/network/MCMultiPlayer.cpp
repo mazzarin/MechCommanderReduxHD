@@ -2368,6 +2368,7 @@ void MCMultiPlayer::ClearMatch()
     CoopCars.clear();
     PlayerTeams = {};
     NextMoverUpdateTime = 0.0f;
+    LastMoverUpdateTime.reset();
     MoverUpdateSequence = 0;
     NextTurretUpdateTime = 0.0f;
     TurretUpdateSequence = 0;

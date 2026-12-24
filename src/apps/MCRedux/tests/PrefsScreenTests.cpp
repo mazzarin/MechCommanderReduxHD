@@ -1,10 +1,12 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "MCTestGuest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
+#include "camera/MCViewWindow.h"
 #include "gui/MCFloatHelp.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiInput.h"
@@ -13,6 +15,7 @@
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCCommandParser.h"
 #include "iface/MCKeyBindings.h"
 #include "iface/MCTacticalInterface.h"
 #include "iface/MCTouchpadNotice.h"
@@ -34,6 +37,8 @@
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCGameObject.h"
+#include "object/MCMechWarrior.h"
+#include "object/MCMover.h"
 #include "object/MCObjectList.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCDisplay.h"
@@ -42,6 +47,8 @@
 #include "platform/MCPresenter.h"
 #include "save/MCQuickSave.h"
 #include "sound/MCHdAudio.h"
+#include "terrain/MCArtilleryButton.h"
+#include "terrain/MCTacticalMap.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlLayer.h"
@@ -1594,6 +1601,313 @@ TEST_CASE_ISOLATED("game: with a menu over the battle the pointer is the menus',
     PressEscape();
     RunFrames(1);
     CHECK(building->Selected != 0);
+}
+
+/// <summary>
+/// What the player had pressed in the battle as MENU, a question or another program takes the mouse is given up: the
+/// ground under a held button takes no order, a box being drawn selects no one, and a support aimed isn't called but
+/// waits on for its target. The next click is a click like any other, and so is one made whole before the menu came. In
+/// single player and in a match. Red before: the battle took the button as let go there, under the menu.
+/// </summary>
+TEST_CASE_ISOLATED("game: a press held in the battle as a menu, a question or another program comes up does nothing")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr size_t SensorButton = 2;
+    constexpr int32_t Sensor = MCBattleModel::SupportCommands[SensorButton];
+    constexpr int32_t Strikes = 2;
+    constexpr int32_t OrderFrames = 5;
+    constexpr std::string_view Port = "29585";
+    const MCTestGame::KeepPrefs keptPrefs;
+    StartBattle();
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    const MCBattleModel& battle = iface->Battle();
+    const std::shared_ptr<MCGuiObject> pane = MainHolder()->GetActivePane();
+    const auto selectAll = [&iface]
+    {
+        for (const std::shared_ptr<MCForceUnit>& unit : iface->Battle().Force)
+        {
+            iface->SelectMech(unit->PartId);
+            iface->CommandParser->AddSubject(unit->PartId);
+        }
+    };
+
+    // An order given, taken up by its pilot yet or not.
+    const auto ordered = [&battle]
+    {
+        return std::ranges::any_of(battle.Force,
+                                   [](const std::shared_ptr<MCForceUnit>& unit)
+                                   {
+                                       const std::shared_ptr<MCMechWarrior> pilot =
+                                           GetMoverFromPartId(unit->PartId)->GetPilot();
+                                       return pilot->CurTacOrder.Code != MCTacticalOrderCode::None ||
+                                              pilot->GetTacOrderQueueSize() > 0 ||
+                                              pilot->NewTacOrderReceivedOf(MCOrderState::Player) != 0;
+                                   });
+    };
+
+    const auto stop = [&battle]
+    {
+        for (const std::shared_ptr<MCForceUnit>& unit : battle.Force)
+        {
+            const std::shared_ptr<MCMechWarrior> pilot = GetMoverFromPartId(unit->PartId)->GetPilot();
+            pilot->ClearTacOrderQueue();
+            pilot->ClearCurTacOrder(1, 0);
+            pilot->NewTacOrderReceivedOf(MCOrderState::Player) = 0;
+        }
+    };
+
+    // Open ground the units may be sent to.
+    const auto movable = []
+    {
+        return GuiSystem().CurrentCursor == static_cast<MCCursorType>(MCInterfaceCursor::Move) &&
+               UnderMouse() == nullptr;
+    };
+
+    // Nothing of the press is left: no button held, nothing with the mouse, the pointer shown.
+    const auto letGo = [&iface]
+    {
+        return !iface->MouseDown && iface->DragTarget.expired() && GuiSystem().GrabbedObject() == nullptr &&
+               !GuiSystem().CursorHidden && MCInput::GetAsyncKeyState(VK_LBUTTON) >= 0;
+    };
+
+    // What takes the mouse from the battle, and gives it back; what the player does first, before the press.
+    struct MCOver
+    {
+        const char* Name;
+        std::function<void()> First;
+        std::function<void()> Open;
+        std::function<void()> Close;
+    };
+
+    const MCOver menu{"MENU", [] {},
+                      []
+                      {
+                          PressEscape();
+                          REQUIRE(MCPauseScreen::Shows());
+                          RunFrames(SettleFrames);
+                      },
+                      []
+                      {
+                          PressEscape();
+                          RunFrames(SettleFrames);
+                          REQUIRE(!MCPauseScreen::Shows());
+                      }};
+    const MCOver question{"the Pause key's question",
+                          []
+                          {
+                              MCScreenInput::RealKey(SDL_SCANCODE_PAUSE);
+                              REQUIRE(GamePaused);
+                          },
+                          []
+                          {
+                              MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+                              REQUIRE(AbortQuestion() != nullptr);
+                              RunFrames(SettleFrames);
+                          },
+                          []
+                          {
+                              PressEscape();
+                              PressEscape();
+                              RunFrames(SettleFrames);
+                              REQUIRE(!GamePaused);
+                          }};
+    const auto front = [](uint32_t type)
+    {
+        SDL_Event event{};
+        event.type = type;
+        event.window.windowID = SDL_GetWindowID(&MCInput::Display()->Window());
+        MCInput::HandleEvent(event);
+        RunFrames(SettleFrames);
+    };
+
+    const MCOver away{"another program", [] {}, [&front] { front(SDL_EVENT_WINDOW_FOCUS_LOST); },
+                      [&front] { front(SDL_EVENT_WINDOW_FOCUS_GAINED); }};
+
+    const auto drops = [&](const MCOver& over)
+    {
+        MCTest::Scope scope(over.Name);
+        const auto held = [&over]
+        {
+            over.Open();
+            MCScreenInput::RealButton(false);
+            over.Close();
+        };
+
+        // The ground, units selected: sent nowhere.
+        iface->ClearMechSelection();
+        selectAll();
+        REQUIRE(iface->AnySelected(true));
+        const MCPoint ground = MoveToSpot(movable);
+        stop();
+        REQUIRE(!ordered());
+        over.First();
+        MCScreenInput::RealButton(true);
+        REQUIRE(iface->MouseDown);
+        held();
+        RunFrames(OrderFrames);
+        CHECK(!ordered());
+        CHECK(iface->AnySelected(true));
+        CHECK(letGo());
+
+        // Escape opens no MENU while a box or a support has the mouse.
+        if (&over == &menu)
+        {
+            return;
+        }
+
+        // A box drawn over them: no one selected.
+        over.First();
+        iface->ClearMechSelection();
+        MCScreenInput::RealMove(ground.x, ground.y);
+        MCScreenInput::RealButton(true);
+        MCScreenInput::RealMove(pane->GlobalX() + pane->Width() * 3 / 4, pane->GlobalY() + pane->Height() * 3 / 4);
+        const std::shared_ptr<MCViewWindow> dragged = iface->DragTarget.lock();
+        REQUIRE(dragged != nullptr);
+        held();
+        CHECK(!iface->AnySelected(true));
+        CHECK(letGo());
+        CHECK((dragged->SelectionBox == std::array<float, 4>{}));
+
+        // (A support aimed under the question has its click again with the battle: "the Pause key's box has Enter and
+        // Escape before a support being aimed".)
+        if (&over == &question)
+        {
+            return;
+        }
+
+        // A support aimed, its target's click held as the mouse goes: not called, and still with the pointer.
+        MCScreenInput::RealMove(ground.x, ground.y);
+        HomeCommander()->SetNumSensorStrikes(Strikes);
+        RunFrames(1);
+        iface->ClickSupport(SensorButton);
+        REQUIRE(battle.IsArmed(Sensor));
+
+        MCScreenInput::RealButton(true);
+        held();
+        RunFrames(OrderFrames);
+        CHECK_EQ(HomeCommander()->NumSensorStrikes, Strikes);
+        CHECK(battle.IsArmed(Sensor));
+        CHECK(iface->HoldsSupport(Sensor));
+
+        // The next click calls it, once.
+        MCScreenInput::RealClick(ground.x, ground.y);
+        RunFrames(OrderFrames);
+        CHECK(!battle.IsArmed(Sensor));
+        CHECK_EQ(HomeCommander()->NumSensorStrikes, Strikes - 1);
+        CHECK(letGo());
+    };
+
+    // What takes a press without holding the mouse: a support's button hears no click it never had, and the minimap is
+    // dragged no more.
+    const auto dropsUnheld = [&](const MCOver& over)
+    {
+        MCTest::Scope scope(over.Name);
+        const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+        const auto pressOn = [&over](MCGuiObject& object, uint8_t button, const std::function<bool()>& taken)
+        {
+            float scaleX = 1.0f;
+            float scaleY = 1.0f;
+            MCInput::Display()->PixelScale(scaleX, scaleY);
+            const float x = (static_cast<float>(object.GlobalX()) + static_cast<float>(object.Width()) / 2.0f) * scaleX;
+            const float y =
+                (static_cast<float>(object.GlobalY()) + static_cast<float>(object.Height()) / 2.0f) * scaleY;
+            MCScreenInput::PixelMove(x, y, FrameSeconds);
+            RunFrames(1);
+            MCScreenInput::PixelButton(button, true, x, y, FrameSeconds);
+            REQUIRE(taken());
+            over.Open();
+            MCScreenInput::PixelButton(button, false, x, y, FrameSeconds);
+            over.Close();
+        };
+
+        const auto under = [](const MCGuiObject& object) { return GuiSystem().CurrentObject().get() == &object; };
+        MCGuiObject& support = *map->ArtilleryButtons[SensorButton];
+        HomeCommander()->SetNumSensorStrikes(Strikes);
+        RunFrames(1);
+        pressOn(support, SDL_BUTTON_RIGHT, [&] { return under(support); });
+        CHECK(!battle.IsArmed(Sensor));
+        CHECK(letGo());
+
+        pressOn(*map, SDL_BUTTON_LEFT, [&map] { return map->MapDragging; });
+        CHECK(!map->MapDragging);
+        CHECK(letGo());
+
+        // CHAT's tab, blinking for a line not read yet (a match's).
+        if (MultiPlayer() != nullptr)
+        {
+            map->BlinkChatTab();
+            MCGuiObject& blinker = *map->ChatBlinkerOff.Lock();
+            pressOn(blinker, SDL_BUTTON_RIGHT, [&] { return under(blinker); });
+            CHECK(letGo());
+        }
+    };
+
+    // In front, as in play (a test's hidden window isn't).
+    front(SDL_EVENT_WINDOW_FOCUS_GAINED);
+    drops(menu);
+    drops(question);
+    drops(away);
+    dropsUnheld(menu);
+    dropsUnheld(away);
+
+    {
+        MCTest::Scope scope("a match");
+        REQUIRE(MCTestGuest::HostMatch(Port, "ANN", "HELDPRESS", 2) != nullptr);
+        // CLASSIC's HUD made again, a match's: CHAT's tab for SALVAGE's.
+        iface->SetStyle(MCInterfaceStyle::Modern);
+        iface->SetStyle(MCInterfaceStyle::Classic);
+        RunFrames(SettleFrames);
+        drops(menu);
+        drops(away);
+        dropsUnheld(menu);
+        dropsUnheld(away);
+
+        // The view stays where it is with the mouse left at the window's edge, the match playing on behind the other
+        // program; back in front, it scrolls.
+        constexpr int32_t ScrollFrames = 15;
+        away.Open();
+        MCScreenInput::RealMove(0, pane->GlobalY() + pane->Height() / 2);
+        const MCVector3D eye = Eye()->Position;
+        RunFrames(ScrollFrames);
+        CHECK_EQ(Eye()->Position.X, eye.X);
+        CHECK_EQ(Eye()->Position.Y, eye.Y);
+        away.Close();
+        RunFrames(ScrollFrames);
+        CHECK((Eye()->Position.X != eye.X || Eye()->Position.Y != eye.Y));
+    }
+
+    // A whole click still sends them, MENU's key in the same slow frame or not.
+    for (const bool slow : {false, true})
+    {
+        MCTest::Scope scope(slow ? "a click and MENU in one frame" : "a click");
+        stop();
+        selectAll();
+        MoveToSpot(movable);
+        MCScreenInput::SendButton(true);
+
+        if (slow)
+        {
+            MCScreenInput::SendButton(false);
+            MCScreenInput::SendKeyEvent(SDL_SCANCODE_ESCAPE, true);
+            MCScreenInput::SendKeyEvent(SDL_SCANCODE_ESCAPE, false);
+            RunFrames(SettleFrames);
+            REQUIRE(MCPauseScreen::Shows());
+            menu.Close();
+        }
+        else
+        {
+            RunFrames(1);
+            MCScreenInput::RealButton(false);
+        }
+
+        RunFrames(OrderFrames);
+        CHECK(ordered());
+        CHECK(letGo());
+    }
 }
 
 /// <summary>

@@ -2,8 +2,6 @@
 #include "logistics/MCPauseScreen.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCScreenChange.h"
-#include "iface/MCBattleModel.h"
-#include "iface/MCTacticalInterface.h"
 #include "iface/MCTouchpadNotice.h"
 #include "main/MCPreviewMap.h"
 #include "ui/MCRmlFlow.h"
@@ -96,17 +94,6 @@ namespace
         }
 
         return pause;
-    }
-
-    /// <summary>What takes the keys and the mouse from the battle: what it had held down is let go, or it would act on after.</summary>
-    void LetGoOfHeld()
-    {
-        MCInput::LetGoOfKeys();
-
-        if (const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface(); tactical != nullptr)
-        {
-            tactical->ReleaseHeldKeys();
-        }
     }
 
     std::string_view QuickGroup(MCQuick quick)
@@ -374,7 +361,8 @@ void MCPauseScreen::OpenOverMission()
     pause->_CoopPause = multiplayer && MCCoopMission::CanPause();
     pause->ShowWords();
 
-    LetGoOfHeld();
+    // (A press held on the battlefield is given up under it: gui/MCGuiInput's CheckMouse.)
+    MCQuickSave::LetGoOfHeldKeys();
 
     // Single player: the mission waits behind it (1998's pause); a match plays on; a co-op host's mission waits on
     // every game.
@@ -410,17 +398,6 @@ void MCPauseScreen::AskFromKeyBox()
 {
     const std::shared_ptr<MCPauseScreen> pause = KeptPause(MultiPlayer() != nullptr);
     MCQuickSave::LetGoOfHeldKeys();
-
-    // The mouse's buttons too, but for a support being aimed, which CANCEL hands back: its click let go here would call
-    // it under the question.
-    const std::shared_ptr<MCTacticalInterface> tactical = TacticalInterface();
-
-    if (tactical == nullptr || std::ranges::none_of(MCBattleModel::SupportCommands, [&tactical](int32_t support)
-                                                    { return tactical->HoldsSupport(support); }))
-    {
-        MCInput::LetGoOfKeys();
-    }
-
     pause->AskToLeave();
 }
 

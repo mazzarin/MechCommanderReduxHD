@@ -347,6 +347,41 @@ TEST_CASE("gui: a button runs its callback when released over it after being pre
     CHECK_EQ(left, 1);
 }
 
+/// <summary>
+/// A button turned off while it's held (a palette's order as its unit is lost) lets go of the mouse as the player does,
+/// and does nothing (OB-315). Red before: it kept the mouse for good, and nothing else took a click.
+/// </summary>
+TEST_CASE("gui: a button turned off while it's held lets go of the mouse with the release (OB-315)")
+{
+    GuiScreen screen;
+    auto window = Make(100, 100, 200, 200, *ScreenWindow());
+    int32_t runs = 0;
+
+    const auto check = [&](const auto& button)
+    {
+        button->Callback().SetExec([&] { runs++; });
+        button->RightCallback().SetExec([&] { runs++; });
+
+        for (const auto& [down, up] : {std::pair(MCGuiEventType::LeftButtonDown, MCGuiEventType::LeftButtonUp),
+                                       std::pair(MCGuiEventType::RightButtonDown, MCGuiEventType::RightButtonUp)})
+        {
+            button->Disabled = false;
+            MCGuiEvent press = Mouse(down, 115, 115);
+            button->HandleEvent(press);
+            REQUIRE(button == screen.Gui->GrabbedObject());
+            button->Disabled = true;
+            MCGuiEvent release = Mouse(up, 115, 115);
+            button->HandleEvent(release);
+            CHECK(screen.Gui->GrabbedObject() == nullptr);
+            screen.Gui->Release();
+        }
+    };
+
+    check(Make<MCGuiButton>(10, 10, 40, 20, *window));
+    check(Make<MCGuiCloseButton>(10, 10, 40, 20, *window));
+    CHECK_EQ(runs, 0);
+}
+
 TEST_CASE("gui: a tool button flips and runs its callback on each press")
 {
     GuiScreen screen;

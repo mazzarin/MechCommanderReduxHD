@@ -56,6 +56,12 @@ namespace
                 return;
             }
 
+            // A press given up (gui/MCGuiInput's DropPress) arms nothing.
+            if (event.Type == MCGuiEventType::LeftButtonUp && !GuiSystem().Grabs(*this))
+            {
+                return;
+            }
+
             MCTacticalInterface& iface = *TacticalInterface();
             iface.SupportEvent(iface.AimedSupport(), event, *this);
         }
@@ -78,6 +84,11 @@ auto MCTacticalInterface::HoldsSupport(int32_t commandId) const -> bool
 {
     const std::shared_ptr<MCGuiObject> aim = _SupportAim.Lock();
     return aim != nullptr && _AimedSupport == commandId && GuiSystem().Grabs(*aim);
+}
+
+auto MCTacticalInterface::AimsSupport() const -> bool
+{
+    return HoldsSupport(_AimedSupport) && _Battle->IsArmed(_AimedSupport);
 }
 
 auto MCTacticalInterface::DrawSupports(std::optional<int32_t> commandId) -> void

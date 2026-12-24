@@ -7,6 +7,7 @@
 #include "RemadeScreens.h"
 #include "TestGame.h"
 #include "ai/MCTacticalOrder.h"
+#include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "camera/MCViewWindow.h"
 #include "engine/MCByteFlag.h"
@@ -1665,6 +1666,8 @@ TEST_CASE_ISOLATED(
     constexpr int32_t Settle = 2;
 
     MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+    // The zoom as in play, not fixed.
+    MCTestGame::BootOptions.FixedZoomHeight = 0.0f;
     REQUIRE(MCTestGame::StartMission(1));
     REQUIRE(MCTestGuest::HostMatch(Port, "ANN", "CHATSCROLL", Places) != nullptr);
     const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
@@ -1799,8 +1802,74 @@ TEST_CASE_ISOLATED(
     CHECK_EQ(top(), letGo);
     CHECK(!bottom().ends_with("On my way"));
 
-    // Opened again, it shows the newest.
+    // The mouse is CHAT's while a finger drags its lines or the wheel is held down on them, wherever it goes: the wheel
+    // turned scrolls on and zooms nothing, a click orders no one, and the view stays at the window's edge.
+    const std::shared_ptr<MCGuiObject> pane = MainHolder()->GetActivePane();
+    // Open ground, off the deck and the unit in the view's middle.
+    MCPoint ground;
+
+    for (const int32_t quarters : {1, 3, 5, 7})
+    {
+        ground = {pane->GlobalX() + (quarters % 4) * pane->Width() / 4,
+                  pane->GlobalY() + (quarters < 4 ? 1 : 3) * pane->Height() / 4};
+
+        if (ScreenWindow()->FindObject(ground.x, ground.y) == pane)
+        {
+            break;
+        }
+    }
+
+    REQUIRE(ScreenWindow()->FindObject(ground.x, ground.y) == pane);
+    const auto battleX = static_cast<float>(ground.x) * scaleX;
+    const auto battleY = static_cast<float>(ground.y) * scaleY;
+
+    for (const uint8_t held : {SDL_BUTTON_LEFT, SDL_BUTTON_MIDDLE})
+    {
+        MCTest::Scope scope(held == SDL_BUTTON_LEFT ? "a finger" : "the wheel held");
+        MCScreenInput::PixelMove(px, py, FrameSeconds);
+        Frames(Settle);
+        MCScreenInput::PixelButton(held, true, px, py, FrameSeconds);
+        MCScreenInput::PixelMove(battleX, battleY, FrameSeconds);
+        Frames(Settle);
+        CHECK(GuiSystem().GrabbedObject() == chat);
+        MCScreenInput::RealWheel(1);
+        CHECK_EQ(MCMainView()->ZoomTarget, zoom);
+
+        if (held == SDL_BUTTON_MIDDLE)
+        {
+            MCScreenInput::PixelButton(SDL_BUTTON_LEFT, true, battleX, battleY, FrameSeconds);
+            CHECK(!iface->MouseDown);
+            MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, battleX, battleY, FrameSeconds);
+            CHECK(GuiSystem().GrabbedObject() == chat);
+        }
+
+        const MCVector3D eye = Eye()->Position;
+        MCScreenInput::PixelMove(0.0f, battleY, FrameSeconds);
+        Frames(Said / 2);
+        CHECK_EQ(Eye()->Position.X, eye.X);
+        CHECK_EQ(Eye()->Position.Y, eye.Y);
+        MCScreenInput::PixelMove(battleX, battleY, FrameSeconds);
+        MCScreenInput::PixelButton(held, false, battleX, battleY, FrameSeconds);
+        Frames(Settle);
+        CHECK(GuiSystem().GrabbedObject() == nullptr);
+    }
+
+    // Let go, the same turn and the same click are the battle's.
+    MCScreenInput::RealWheel(1);
+    CHECK(MCMainView()->ZoomTarget != zoom);
+    MCScreenInput::PixelButton(SDL_BUTTON_LEFT, true, battleX, battleY, FrameSeconds);
+    CHECK(iface->MouseDown);
+    MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, battleX, battleY, FrameSeconds);
+
+    // Put away with the wheel held (a key), it has the mouse no more.
+    MCScreenInput::PixelMove(px, py, FrameSeconds);
+    MCScreenInput::PixelButton(SDL_BUTTON_MIDDLE, true, px, py, FrameSeconds);
     iface->ShowPage(MCTacmapPage::Map);
+    Frames(Settle);
+    CHECK(GuiSystem().GrabbedObject() == nullptr);
+    MCScreenInput::PixelButton(SDL_BUTTON_MIDDLE, false, px, py, FrameSeconds);
+
+    // Opened again, it shows the newest.
     Frames(Settle);
     iface->ShowPage(MCTacmapPage::Salvage);
     Frames(Settle);

@@ -325,6 +325,12 @@ namespace MCInput
     void LetGoOfKeyboard();
 
     /// <summary>
+    /// Port-only: the mouse's buttons down taken as let go, the keyboard's keys left as they are, and a press not yet
+    /// asked for forgotten: a press given up (gui/MCGuiInput's DropPress).
+    /// </summary>
+    void LetGoOfMouse();
+
+    /// <summary>
     /// Port-only (SPEC-menus.md): a layer over the game that sees the mouse's and keys' events first (the remade menus,
     /// while they show): when it takes one (returns true), the game doesn't see it, but its cursor still follows a taken
     /// mouse event (<see cref="GetCursorPos"/>). None: the game sees them all. Window events (closing, resizing, focus)
