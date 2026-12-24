@@ -1260,7 +1260,7 @@ public:
     /// <summary>
     /// The server's world-state update, on its timer or before a co-op resend: the co-op script's effects, the world
     /// state, and the fire, hits and critical hits it holds. Port-only (Redux HD): or as shots and hits happen
-    /// (<see cref="HoldsShots"/>).
+    /// (<see cref="HoldsShots"/>), and as a match's pilot ejects (MCBattleMech::HandleEjection).
     /// </summary>
     void SendHeldUpdates();
 
@@ -1620,7 +1620,8 @@ public:
     float WorldStateUpdateFrequency = 0;
     /// <summary>
     /// Port-only (Redux HD): scenarioTime from which shots and hits (<see cref="HoldsShots"/>) go before the next
-    /// world-state update: <see cref="EarlyShotsSeconds"/> after the held updates last went.
+    /// world-state update: <see cref="EarlyShotsSeconds"/> after the held updates last went, or that update's own time
+    /// after one that took a co-op digest.
     /// </summary>
     float NextEarlyShotsTime = 0;
     /// <summary>Port-only (Redux HD): the least seconds from one sending of the held updates to an early one.</summary>
