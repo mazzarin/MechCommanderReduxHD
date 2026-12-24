@@ -144,11 +144,13 @@ namespace
         std::map<std::string, uint64_t> Kicked;
         /// <summary>
         /// The room's chat as last heard, the newest of its ids looked at for the session, and the names of MCO's players
-        /// who have waited in it (as its lines name them).
+        /// who have waited in it (as its lines name them). WaitedIds: the MCO ids of those waiting, and of those gone from
+        /// it as they waited, but for one the host removed: whose lines are brought in.
         /// </summary>
         std::vector<MCMcoChatLine> Chat;
         int64_t ChatSeen = 0;
         std::set<std::string> Waited;
+        std::set<std::string> WaitedIds;
     };
 
     /// <summary>A guest's seat in its host's MCO room.</summary>
@@ -339,6 +341,7 @@ namespace
                 Host.Described.reset();
                 Host.ChatSeen = 0;
                 Host.Waited.clear();
+                Host.WaitedIds.clear();
                 Host.RoomFrom = now;
                 Host.Heard.clear();
                 Host.Arrived.clear();
@@ -739,13 +742,18 @@ namespace
     /// </summary>
     void BringChatIn(MCMultiPlayer& game, MCSessionManager& manager)
     {
-        std::set<std::string> waitingIds;
         std::set<std::string> waitingNames;
+
+        // (In the room and not waiting: in the game, or on the way to it.)
+        for (const MCMcoApi::MCRoomPlayer& seat : Host.RoomSeats)
+        {
+            Host.WaitedIds.erase(seat.ClientId);
+        }
 
         for (const MCMcoSeats::MCWaiting& one : Host.Waiting)
         {
             waitingNames.insert(MCMcoApi::Printable(one.Name));
-            waitingIds.insert(one.ClientId);
+            Host.WaitedIds.insert(one.ClientId);
         }
 
         std::set<std::string> inGame;
@@ -758,7 +766,7 @@ namespace
         MCMcoSeats::NoteWaited(Host.Waited, waitingNames, inGame);
         const std::vector<std::string> lines =
             Host.Live ? std::vector<std::string>()
-                      : MCMcoSeats::SessionLinesOf(Host.Chat, Host.ChatSeen, waitingIds, waitingNames, Host.Waited);
+                      : MCMcoSeats::SessionLinesOf(Host.Chat, Host.ChatSeen, Host.WaitedIds, waitingNames, Host.Waited);
 
         for (const MCMcoChatLine& line : Host.Chat)
         {
@@ -1652,6 +1660,7 @@ bool MCMcoSeats::KeepOut(std::optional<uint32_t> playerId, std::string_view name
     const auto ofSeat = [&](const MCWaiting& one) { return one.ClientId == *clientId; };
     std::erase_if(Host.Waiting, ofSeat);
     std::erase_if(Host.Held, ofSeat);
+    Host.WaitedIds.erase(*clientId);
 
     if (Host.RoomId.empty() || !MCMcoRooms::Available())
     {
@@ -1908,7 +1917,7 @@ void MCMcoSeats::HostSaidChat(uint32_t fromId, std::span<const uint8_t> bytes)
 }
 
 std::vector<std::string> MCMcoSeats::SessionLinesOf(std::span<const MCMcoChatLine> chat, int64_t after,
-                                                    const std::set<std::string>& waitingIds,
+                                                    const std::set<std::string>& waitedIds,
                                                     const std::set<std::string>& waitingNames,
                                                     const std::set<std::string>& waited)
 {
@@ -1924,9 +1933,8 @@ std::vector<std::string> MCMcoSeats::SessionLinesOf(std::span<const MCMcoChatLin
 
         if (line.Event.empty())
         {
-            // A waiting player's line; a picture's is said as what it was, its sayer named in it. Port fix (Redux HD): and
-            // that of one who waited and has gone since they said it: no longer waiting, their last words were lost.
-            if (waitingIds.contains(line.SenderId) || waited.contains(line.Name))
+            // A waiting player's line, or one's gone since; a picture's is said as what it was, its sayer named in it.
+            if (waitedIds.contains(line.SenderId))
             {
                 lines.push_back(SaidAs(line));
             }

@@ -434,7 +434,8 @@ TEST_CASE("mco seats: an offensive name an earlier version's host says of MCO's 
 /// <summary>
 /// SPEC-mco-hosting.md's "The chat": the host brings in only MCO's waiting players' lines and MCO's own about them, each
 /// once; its own, a seated guest's and a player's let in stay out. Port fix (Redux HD): what one said and left before the
-/// host next looked is said too (red before: it was lost, as they were no longer waiting by then).
+/// host next looked is said too (red before: it was lost, as they were no longer waiting by then), theirs by their id:
+/// not what another of their name says.
 /// </summary>
 TEST_CASE("mco seats: MCO's room lines the host brings into the session: its waiting players' and MCO's own about them")
 {
@@ -447,23 +448,24 @@ TEST_CASE("mco seats: MCO's room lines the host brings into the session: its wai
         {.Id = 6, .Text = "BOB joined the room.", .Event = "joined", .About = "BOB"},
         {.Id = 7, .Text = "ANN renamed the room.", .Event = "name_changed", .About = "ANN"},
         {.Id = 8, .Name = "SHINOBI", .Text = "sorry, dinner", .SenderId = "shinobi"},
+        {.Id = 8, .Name = "SHINOBI", .Text = "not me", .SenderId = "removed"},
         {.Id = 8, .Text = "SHINOBI lost their connection.", .Event = "disconnected", .About = "SHINOBI"},
         {.Id = 9, .Text = "KERENSKY left the room.", .Event = "left", .About = "KERENSKY"},
         {.Name = "ANN", .Text = "on its way", .RequestId = "r1"},
     };
 
     // CLANNER waits; SHINOBI waited and has gone; KERENSKY waited and was let in; BOB is a seated guest.
-    const std::set<std::string> waitingIds{"clanner"};
+    const std::set<std::string> waitedIds{"clanner", "shinobi"};
     const std::set<std::string> waitingNames{"CLANNER"};
     const std::set<std::string> waited{"CLANNER", "SHINOBI"};
-    CHECK((MCMcoSeats::SessionLinesOf(chat, 0, waitingIds, waitingNames, waited) ==
+    CHECK((MCMcoSeats::SessionLinesOf(chat, 0, waitedIds, waitingNames, waited) ==
            std::vector<std::string>{"CLANNER joined.", "CLANNER: anyone up for a match", "CLANNER sent a GIF.",
                                     "SHINOBI: sorry, dinner", "SHINOBI left."}));
 
     // Those looked at already, once each.
-    CHECK((MCMcoSeats::SessionLinesOf(chat, 3, waitingIds, waitingNames, waited) ==
+    CHECK((MCMcoSeats::SessionLinesOf(chat, 3, waitedIds, waitingNames, waited) ==
            std::vector<std::string>{"CLANNER sent a GIF.", "SHINOBI: sorry, dinner", "SHINOBI left."}));
-    CHECK(MCMcoSeats::SessionLinesOf(chat, 9, waitingIds, waitingNames, waited).empty());
+    CHECK(MCMcoSeats::SessionLinesOf(chat, 9, waitedIds, waitingNames, waited).empty());
     // No one waiting: nothing.
     CHECK(MCMcoSeats::SessionLinesOf(chat, 0, {}, {}, {}).empty());
 }
