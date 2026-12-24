@@ -441,25 +441,25 @@ TEST_CASE("ice: a link fails when the other end sends more than this end holds u
 #ifndef _WIN32
 /// <summary>
 /// Port fix (Redux HD): red before: the program ended at the send (SIGPIPE), as it did in a game whose Mac's firewall blocked it.
+/// In a process of its own: what a program does at the signal is the whole program's.
 /// </summary>
-TEST_CASE("ice: a send the system refuses fails, and the game goes on")
+TEST_CASE_ISOLATED("ice: a send the system refuses fails, and the game goes on")
 {
-    const auto was = std::signal(SIGPIPE, SIG_DFL);
-    const std::unique_ptr<MCIceLink> link = MCIceLink::Offer(OnThisMachine);
-    const auto withLink = std::signal(SIGPIPE, SIG_DFL);
-    CHECK(MCSocketTransport().Startup());
-    const auto withSockets = std::signal(SIGPIPE, was);
-    CHECK(link != nullptr);
-    CHECK(withLink == SIG_IGN);
-    REQUIRE(withSockets == SIG_IGN);
-
     std::array<int, 2> ends{};
     REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, ends.data()) == 0);
-    MCSocket::OutliveRefusedSends();
     close(ends[1]);
-    constexpr char Byte = 1;
-    CHECK_EQ(send(ends[0], &Byte, sizeof(Byte), 0), ssize_t{-1});
-    CHECK_EQ(errno, EPIPE);
+    const auto refused = [&ends]
+    {
+        constexpr char Byte = 1;
+        return send(ends[0], &Byte, sizeof(Byte), 0) == -1 && errno == EPIPE;
+    };
+
+    // Each way in by itself: a link's, then the sockets', with the system's own answer to the signal back between them.
+    CHECK(MCIceLink::Offer(OnThisMachine) != nullptr);
+    CHECK(refused());
+    std::signal(SIGPIPE, SIG_DFL);
+    CHECK(MCSocketTransport().Startup());
+    CHECK(refused());
     close(ends[0]);
 }
 #endif
