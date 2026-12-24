@@ -156,6 +156,18 @@ auto MCTacticalInterface::QueueForcedOrder(MCTacticalOrder& order) -> void
     }
 }
 
+auto MCTacticalInterface::DropPress() -> void
+{
+    MouseDown = false;
+
+    if (const std::shared_ptr<MCViewWindow> dragWindow = DragTarget.lock(); dragWindow != nullptr)
+    {
+        dragWindow->SelectionBox = {};
+        DragTarget.reset();
+        GuiSystem().CursorHidden = false;
+    }
+}
+
 auto MCTacticalInterface::HandleMouse(MCGuiEvent& event) -> void
 {
     switch (event.Type)

@@ -546,6 +546,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Every spare part you hold has its own INVENTORY row (OB-293). The original numbered the rows up to the count of
   kinds, so a part outside the sort file's places, or one past that count, shared the first row.
 
+- **Redux HD.** A mouse button you hold in the battle as MENU, a question or another program comes up does nothing there.
+  Before, and in 0.9.4, your selected units set off for the spot under the mouse, a box you were drawing picked its units,
+  and a strike you were aiming was called. The strike waits for you to pick its target again.
+
 ### Mission Scripts
 
 - A mission's countdowns stop while the game is paused, and go on with the time they had left (OB-295). The original's

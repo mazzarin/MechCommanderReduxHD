@@ -1576,6 +1576,17 @@ namespace MCInput
         }
     }
 
+    void LetGoOfMouse()
+    {
+        MCInputState& input = state();
+
+        for (const int button : MouseButtons)
+        {
+            input.Down[button] = false;
+            input.Pressed[button] = false;
+        }
+    }
+
     int VirtualKeyFromScancode(SDL_Scancode scancode, SDL_Keycode key, bool numLock)
     {
         if (scancode >= SDL_SCANCODE_A && scancode <= SDL_SCANCODE_Z)

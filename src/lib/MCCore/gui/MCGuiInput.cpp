@@ -99,6 +99,56 @@ namespace
     /// <summary>OldMouseX and OldMouseY's place that no mouse is at: its next look is a move, wherever it stands.</summary>
     constexpr int NotSeen = -1;
 
+    /// <summary>
+    /// Port fix: what the player had pressed in the game is given up as a screen over it, or another program, takes the
+    /// mouse: it's let go off everything, so nothing is clicked. The game took the button as let go where it was: units
+    /// set off, a box picked its units and a strike was called, under a menu. A support being aimed stays with the
+    /// pointer, and its target's click with it while the button is down (a question that hands the battle back leaves it:
+    /// MCPauseScreen::AskFromKeyBox).
+    /// </summary>
+    void DropPress()
+    {
+        const std::shared_ptr<MCTacticalInterface> battle = TacticalInterface();
+
+        if (battle != nullptr && battle->AimsSupport())
+        {
+            LeftMouseButtonDown = LeftMouseButtonDown && MCInput::IsKeyDown(VK_LBUTTON);
+            RightMouseButtonDown = RightMouseButtonDown && MCInput::IsKeyDown(VK_RBUTTON);
+            return;
+        }
+
+        MCInput::LetGoOfMouse();
+
+        if (!LeftMouseButtonDown && !RightMouseButtonDown)
+        {
+            return;
+        }
+
+        LeftMouseButtonDown = false;
+        RightMouseButtonDown = false;
+
+        if (battle != nullptr)
+        {
+            battle->DropPress();
+        }
+
+        MCGuiSystem& gui = GuiSystem();
+        const std::shared_ptr<MCGuiObject> grabbed = gui.GrabbedObject();
+        const std::shared_ptr<MCGuiObject> pressed = grabbed != nullptr ? grabbed : gui.CurrentObject();
+        gui.Release();
+
+        // What repeats while it's held (a page's arrow) stops with the release.
+        if (pressed != nullptr)
+        {
+            MCGuiEvent event;
+            event.Type = MCGuiEventType::LeftButtonUp;
+            event.X = NotSeen;
+            event.Y = NotSeen;
+            event.Target = pressed;
+            pressed->HandleEvent(event);
+        }
+    }
+
     /// <summary>Alt+Enter switches between full screen and a window (always on in MCX.EXE).</summary>
     constexpr bool AllowMagicWindowSwitching = true;
 
@@ -1062,9 +1112,14 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
                 FollowMaximized();
             }
 
-            if (wParam == 0 && TacticalInterface() != nullptr)
+            if (wParam == 0)
             {
-                TacticalInterface()->ReleaseHeldKeys();
+                if (TacticalInterface() != nullptr)
+                {
+                    TacticalInterface()->ReleaseHeldKeys();
+                }
+
+                DropPress();
             }
 
             // A multiplayer game keeps running while another window has the front. Port-only: the original also left
@@ -1200,6 +1255,25 @@ auto CheckMouse() -> void
     const int16_t right = MCInput::GetAsyncKeyState(VK_RBUTTON);
     const auto held = [](int16_t state) -> uint8_t { return (static_cast<uint16_t>(state) >> 15) & 1; };
 
+    // Port-only: with a remade screen up the mouse is that one's, the game's cursor following it all the same (it has to
+    // be in place as the screen closes). What the game had under it is left, and gone into again, moved or not, once the
+    // screen has closed; what was pressed there is given up.
+    if (MCInput::LayerShowsScreen())
+    {
+        DropPress();
+        MCGuiSystem& gui = GuiSystem();
+
+        if (const std::shared_ptr<MCGuiObject> current = gui.CurrentObject(); current != nullptr)
+        {
+            current->Leave();
+            gui.SetCurrentObject({});
+        }
+
+        OldMouseX = NotSeen;
+        OldMouseY = NotSeen;
+        return;
+    }
+
     // The left button: down when any state bit shows, up when the held bit clears.
     if (!LeftMouseButtonDown ? left != 0 : (left & 0x8000) == 0)
     {
@@ -1230,24 +1304,6 @@ auto CheckMouse() -> void
         event.X = MouseScreenX;
         event.Y = MouseScreenY;
         DispatchGuiEvent(event);
-    }
-
-    // Port-only: with a remade screen up the mouse is that one's, the game's cursor following it all the same (it has to
-    // be in place as the screen closes). What the game had under it is left, and gone into again, moved or not, once the
-    // screen has closed.
-    if (MCInput::LayerShowsScreen())
-    {
-        MCGuiSystem& gui = GuiSystem();
-
-        if (const std::shared_ptr<MCGuiObject> current = gui.CurrentObject(); current != nullptr)
-        {
-            current->Leave();
-            gui.SetCurrentObject({});
-        }
-
-        OldMouseX = NotSeen;
-        OldMouseY = NotSeen;
-        return;
     }
 
     if (OldMouseX != MouseScreenX || OldMouseY != MouseScreenY)

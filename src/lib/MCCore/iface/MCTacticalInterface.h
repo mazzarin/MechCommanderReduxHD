@@ -256,6 +256,8 @@ public:
     void ClickSupport(size_t index);
     /// <summary>Port-only (Redux HD): whether support <paramref name="commandId"/> holds the mouse, pressed or armed.</summary>
     bool HoldsSupport(int32_t commandId) const;
+    /// <summary>Port-only: whether an armed support holds the mouse, waiting for its target.</summary>
+    bool AimsSupport() const;
     /// <summary>
     /// Port-only (Redux HD): the world point on the map shown under screen point (<paramref name="x"/>,
     /// <paramref name="y"/>), CLASSIC's map page's or MODERN's well's; none off it (a support's target).
@@ -352,6 +354,11 @@ public:
     /// key-ups never come once the window loses focus, or go to a menu over the battle).
     /// </summary>
     void ReleaseHeldKeys();
+    /// <summary>
+    /// Port-only: a press of the mouse on the battlefield given up (gui/MCGuiInput's DropPress): its release will give no
+    /// order, and the box being drawn is gone, the selection as it was.
+    /// </summary>
+    void DropPress();
 
     /// <summary>Restores every live mech bar mover's armour, internal structure, weapons and ammunition (a cheat).</summary>
     void CheatHealAll() const;
