@@ -292,6 +292,18 @@ TEST_CASE("name filter: a slur with another alphabet's letters in it is one, as 
         CHECK_EQ(MCNameFilter::PlayerName(name), name);
     }
 
+    // Serbian surnames half in each of its alphabets: without the Cyrillic letters alone they'd be refused, but no one is
+    // sent that, as their accented last letter goes too.
+    for (const std::string_view name :
+         {"Sp\xd0\xb0\xd1\x81i\xc4\x87", "\xc5\xa0p\xd0\xb0\xd0\xbd\xd0\xbe\xd0\xb2i\xc4\x87",
+          "\xc5\xa0\xd0\xb0pi\xc4\x87"})
+    {
+        MCTest::Scope text(name);
+        REQUIRE(!MCNameFilter::HoldsSlur(MCServiceName(name, MCServicePlayerNameMost, {})));
+        CHECK(!MCNameFilter::MarkOf(name));
+        CHECK_EQ(MCNameFilter::PlayerName(name), name);
+    }
+
     // A name all of another alphabet, a number at each end: the two aren't read as one.
     const auto code = std::ranges::find_if(NameAnswers,
                                            [](const MCNameAnswer& answer)

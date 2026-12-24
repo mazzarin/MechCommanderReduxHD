@@ -616,8 +616,9 @@ namespace
     /// The refused words in a name; one with controls read with a space for each and then without them, and one with other
     /// alphabets' letters in its words with them and then without (<see cref="Unmixed"/>).
     /// </summary>
-    std::vector<MCFound> FindIn(const MCReading& name)
+    std::vector<MCFound> FindIn(const MCNameLetters& letters)
     {
+        const MCReading& name = letters.Plain;
         std::vector<MCFound> found;
         std::vector<MCFound> unmixed;
         const auto read = [&](const MCReading& way)
@@ -640,9 +641,16 @@ namespace
         }
 
         // Its slurs alone: swearing is refused only as a public game's name, which goes to the games service without them,
-        // and is checked there as it arrives (an Igbo word swears so).
-        std::ranges::copy_if(unmixed, std::back_inserter(found),
-                             [](const MCFound& word) { return word.Mark == MCNameMark::Slur; });
+        // and is checked there as it arrives (an Igbo word swears so). And only if one is what's sent: an accented letter
+        // Windows-1252 lacks is left out there too, so a Serbian surname half in each of its alphabets isn't one.
+        const auto isSlur = [](const MCFound& word) { return word.Mark == MCNameMark::Slur; };
+
+        if (std::ranges::any_of(unmixed, isSlur) &&
+            std::ranges::any_of(FindIn(LettersOf(MCServiceName(letters.Name, std::string::npos, {}))), isSlur))
+        {
+            std::ranges::copy_if(unmixed, std::back_inserter(found), isSlur);
+        }
+
         return found;
     }
 
@@ -667,7 +675,7 @@ namespace MCNameFilter
 {
     std::optional<MCNameMark> MarkOf(std::string_view name)
     {
-        const std::vector<MCFound> found = FindIn(LettersOf(name).Plain);
+        const std::vector<MCFound> found = FindIn(LettersOf(name));
 
         if (found.empty())
         {
@@ -698,7 +706,7 @@ namespace MCNameFilter
         std::vector<bool> starred(letters.Starts.size());
         bool any = false;
 
-        for (const MCFound& found : FindIn(letters.Plain))
+        for (const MCFound& found : FindIn(letters))
         {
             if (found.Mark == MCNameMark::Slur)
             {
