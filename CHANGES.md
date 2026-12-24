@@ -992,6 +992,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   their mission stood still for good.
 - **Redux HD.** A player whose launcher started their game is told when the host is lost as the match loads, and OK closes
   the game. Before, the message went with the loading screen and left them at a menu.
+- **Redux HD.** A player whose launcher started their game reads the host's name as typed when the host is lost in
+  battle. Before, it was all in small letters.
 - **Redux HD.** The briefing and the loading screen of a launcher's match name every player in it. Before, one who had
   joined just before it started was missing.
 - **Redux HD.** When the host leaves a match's results, DONE waits up to 5 seconds for the players whose games are still

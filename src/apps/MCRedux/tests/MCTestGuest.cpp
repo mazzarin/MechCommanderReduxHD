@@ -1,7 +1,13 @@
 #include "stdafx.h"
 #include "MCTestGuest.h"
 #include "linkup/MCFidpGroup.h"
+#include "ai/MCTacticalOrder.h"
 #include "logistics/MCCampaignMenu.h"
+#include "logistics/MCDeploy.h"
+#include "main/MCForceMessages.h"
+#include "main/MCInventoryList.h"
+#include "main/MCLogMech.h"
+#include "network/MCGameDataHash.h"
 
 // The bodies of MCTestGuest.h's: some 34 files include it, and a change here compiles this one alone.
 
@@ -341,11 +347,11 @@ namespace MCTestGuest
         Send(hostId, message);
     }
 
-    void Guest::SendChat(uint32_t to, std::string_view text, std::optional<MCChatKind> kind)
+    void Guest::SendChatLine(uint32_t to, std::string_view text, std::optional<MCChatKind> kind, bool toAll)
     {
         MCMPChatMessage chat{};
         chat.Header = PlainHeader(MCMPMessageType::Chat);
-        chat.ToAll = 1;
+        chat.ToAll = toAll ? 1 : 0;
         const std::span<const uint8_t> header = LinkupBytes(chat);
         std::vector<uint8_t> message(header.begin(), header.end());
         message.insert(message.end(), text.begin(), text.end());
@@ -358,6 +364,11 @@ namespace MCTestGuest
         }
 
         SendBytes(to, message);
+    }
+
+    void Guest::SendDeploy(const MCDeployForce& force)
+    {
+        SendCounted(DPID_ALLPLAYERS, PackDeployForce(force));
     }
 
     void Guest::AnswerData(std::vector<uint8_t> answer)
@@ -374,9 +385,24 @@ namespace MCTestGuest
 
     std::vector<std::vector<uint8_t>> Guest::Watched(MCMPMessageType type)
     {
+        std::vector<std::vector<uint8_t>> once;
+
+        for (MCHeard& heard : Heard(type))
+        {
+            if (!heard.Again)
+            {
+                once.push_back(std::move(heard.Bytes));
+            }
+        }
+
+        return once;
+    }
+
+    std::vector<MCHeard> Guest::Heard(MCMPMessageType type)
+    {
         const std::lock_guard lock(_Mutex);
         const auto watched = _WatchedMessages.find(static_cast<uint16_t>(type));
-        return watched != _WatchedMessages.end() ? watched->second : std::vector<std::vector<uint8_t>>();
+        return watched != _WatchedMessages.end() ? watched->second : std::vector<MCHeard>();
     }
 
     std::vector<std::string> Guest::ChatHeard()
@@ -478,10 +504,10 @@ namespace MCTestGuest
         Answer(from, message);
         SaySaveTaken(from, message);
         Keep(message);
-        KeepWatched(message);
+        KeepWatched(from, message);
     }
 
-    void Guest::KeepWatched(std::span<const uint8_t> message)
+    void Guest::KeepWatched(uint32_t from, std::span<const uint8_t> message)
     {
         if (message.size() < sizeof(MCFIGuaranteedMessageHeader))
         {
@@ -491,9 +517,11 @@ namespace MCTestGuest
         const std::lock_guard lock(_Mutex);
         const auto watched = _WatchedMessages.find(ReadLinkupMessage<MCFIGuaranteedMessageHeader>(message).Type());
 
-        if (watched != _WatchedMessages.end() && _WatchedTaken.emplace(message.begin(), message.end()).second)
+        if (watched != _WatchedMessages.end())
         {
-            watched->second.emplace_back(message.begin(), message.end());
+            const bool first = _WatchedTaken.emplace(message.begin(), message.end()).second;
+            watched->second.push_back(
+                {.From = from, .Bytes = std::vector<uint8_t>(message.begin(), message.end()), .Again = !first});
         }
     }
 
@@ -852,6 +880,7 @@ namespace MCTestGuest
 
     void Host::EachPass()
     {
+        _HasSuccessor = _DirectPlay.HasSuccessor();
         const Admit wanted = _AdmitWanted.exchange(Admit::AsIs);
 
         if (wanted == Admit::AsIs)
@@ -1133,6 +1162,107 @@ namespace MCTestGuest
 
             REQUIRE(!MCCampaignMenu::Shown());
         }
+    }
+
+    void PlanFromRoom(int32_t myTeam, std::span<const MCRoomPlace> guests, std::string_view mission,
+                      const std::function<void(MCRoomScreen&)>& inRoom, const std::function<void()>& onTheWay)
+    {
+        const uint32_t sameData = MCMissionDataHash(GamePath(SavePath, mission, ".mpk"));
+        REQUIRE(sameData != 0);
+        MCRoomModel& room = GlobalLog()->Room;
+        room.AssignPlayer(MultiPlayer()->SessionManager->MyPlayerID, myTeam, 0, false);
+
+        for (const MCRoomPlace& place : guests)
+        {
+            Guest& guest = place.Player;
+            guest.AnswerFiles(sameData);
+            room.AssignPlayer(guest.Id(), place.Team, place.Slot, false);
+        }
+
+        room.LoadMission(mission);
+        REQUIRE(SettleUntil(
+            [&]
+            {
+                return std::ranges::all_of(guests, [](const MCRoomPlace& place)
+                                           { return place.Player.get().MissionsLoaded() == 1; }) &&
+                       DialogText().empty();
+            }));
+        Settle();
+        const MCGuiHandle<MCRoomScreen> remade = RoomScreen();
+        REQUIRE(remade);
+        REQUIRE(remade->Seen().CanBegin);
+
+        if (inRoom)
+        {
+            inRoom(*remade);
+        }
+
+        remade->PressBegin();
+
+        if (onTheWay)
+        {
+            onTheWay();
+        }
+
+        REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown(); }));
+    }
+
+    void SendCheckIn(Guest& guest, uint32_t hostId, MCMPMessageType type, int32_t number)
+    {
+        MCMPPlayerCheckInMessage message{};
+        message.Header = PlainHeader(type);
+        message.CheckInId = static_cast<int8_t>(number);
+        guest.SendTo(hostId, message);
+    }
+
+    MCDeployForce DeployForceOf(const MCLogMech& model, int32_t team, size_t slot, uint8_t pilot)
+    {
+        constexpr int32_t VariantBits = 3;
+        MCDeployForce force{.IsMech = true,
+                            .ClanSide = team == MCRoomModel::Team2,
+                            .NameVariant = static_cast<uint8_t>(model.NameVariant & VariantBits),
+                            .Lance = static_cast<uint8_t>(slot / MCDeploy::GroupSlots),
+                            .Slot = static_cast<uint8_t>(slot % MCDeploy::GroupSlots),
+                            .NameIndex = static_cast<uint8_t>(model.NameIndex),
+                            .PilotNameIndex = pilot};
+
+        for (const std::shared_ptr<MCLogInventoryItem>& item : model.Inventory->Items)
+        {
+            force.Items.insert(force.Items.end(), item->Stats.size(), item->MasterID);
+        }
+
+        return force;
+    }
+
+    MCTacticalOrder MoveOrder(const MCVector3D& goal)
+    {
+        const MCWayPathPoint point{goal, false};
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+        order.InitWayPath(std::span(&point, 1));
+        order.MoveParams.Wait = 0;
+        return order;
+    }
+
+    void SendMoveOrder(Guest& guest, int8_t player, std::span<const int32_t> slots, const MCVector3D& goal,
+                       uint8_t flags)
+    {
+        MCTacticalOrder order = MoveOrder(goal);
+
+        for (const int32_t slot : slots)
+        {
+            order.SetGroupFlag(slot, true);
+        }
+
+        order.Pack();
+        MCMPPlayerOrderMessage message{};
+        message.Header = PlainHeader(MCMPMessageType::PlayerOrder);
+        message.CheckInId = player;
+        message.Flags = flags;
+        message.OrderParam1 = std::bit_cast<uint32_t>(goal.X);
+        message.OrderParam2 = std::bit_cast<uint32_t>(goal.Y);
+        message.PackedOrder = {order.Data[0], order.Data[1]};
+        guest.SendTo(MultiPlayer()->SessionManager->MyPlayer()->Id, message);
     }
 
     void GoneBeforeBriefing(Guest& player)

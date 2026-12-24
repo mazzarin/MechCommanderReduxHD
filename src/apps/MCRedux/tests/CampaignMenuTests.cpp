@@ -3067,59 +3067,24 @@ namespace
         MCTestGuest::HostFromLan(address, "COMMANDER", "COMMANDER'S GAME", 4);
         MCTestGuest::Settle();
         MCSessionManager& manager = *MultiPlayer()->SessionManager;
-        const uint32_t sameData = MCMissionDataHash(GamePath(SavePath, MatchMission, ".mpk"));
-        REQUIRE(sameData != 0);
-        std::vector<std::reference_wrapper<MCTestGuest::Guest>> guests{ann};
+        std::vector<MCTestGuest::MCRoomPlace> guests{
+            {.Player = ann, .Team = myTeam == InnerSphereTeam ? ClanTeam : InnerSphereTeam}};
 
         if (mate.has_value())
         {
-            guests.push_back(mate->get());
+            guests.push_back({.Player = *mate, .Team = myTeam, .Slot = 1});
         }
 
-        for (MCTestGuest::Guest& guest : guests)
+        for (const MCTestGuest::MCRoomPlace& place : guests)
         {
+            MCTestGuest::Guest& guest = place.Player;
             REQUIRE(guest.Join(*manager.DirectPlay, address));
             REQUIRE(MCTestGuest::SettleUntil(
                 [&] { return MCTestGuest::RoomShows(guest.Id()) && guest.SessionScreens() == 1; }));
             REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest.Id()));
-            guest.AnswerFiles(sameData);
         }
 
-        MCRoomModel& room = GlobalLog()->Room;
-        room.AssignPlayer(manager.MyPlayerID, myTeam, 0, false);
-        room.AssignPlayer(ann.Id(), myTeam == InnerSphereTeam ? ClanTeam : InnerSphereTeam, 0, false);
-
-        if (mate.has_value())
-        {
-            room.AssignPlayer(mate->get().Id(), myTeam, 1, false);
-        }
-
-        room.LoadMission(MatchMission);
-        REQUIRE(MCTestGuest::SettleUntil(
-            [&]
-            {
-                return std::ranges::all_of(guests, [](const MCTestGuest::Guest& guest)
-                                           { return guest.MissionsLoaded() == 1; }) &&
-                       MCTestGuest::DialogText().empty();
-            }));
-        MCTestGuest::Settle();
-        const MCGuiHandle<MCRoomScreen> remade = RoomScreen();
-        REQUIRE(remade);
-        REQUIRE(remade->Seen().CanBegin);
-
-        if (inRoom)
-        {
-            inRoom(*remade);
-        }
-
-        remade->PressBegin();
-
-        if (onTheWay)
-        {
-            onTheWay();
-        }
-
-        REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
+        MCTestGuest::PlanFromRoom(myTeam, guests, MatchMission, inRoom, onTheWay);
         RunWhileChanging();
         return Shown();
     }
@@ -3143,18 +3108,6 @@ namespace
         REQUIRE(screen.Document().has_value());
         const Rml::Element* button = screen.Document()->get().GetElementById("repair-force");
         return button != nullptr && button->IsVisible(true);
-    }
-
-    /// <summary>
-    /// A game's word to the host <paramref name="hostId"/> of <paramref name="type"/> (its BEGIN MISSION's, or its load
-    /// done), sent for <paramref name="guest"/>, the match's player number <paramref name="number"/>.
-    /// </summary>
-    void SendCheckIn(MCTestGuest::Guest& guest, uint32_t hostId, MCMPMessageType type, int32_t number)
-    {
-        MCMPPlayerCheckInMessage message{};
-        message.Header = PlainHeader(type);
-        message.CheckInId = static_cast<int8_t>(number);
-        guest.SendTo(hostId, message);
     }
 
     /// <summary>
@@ -5148,31 +5101,14 @@ TEST_CASE_ISOLATED("game: a match's BRIEFING shows a teammate's unit in their sl
     // BOB's 'Mech as his game sends it (MCLogistics::SendAddMechMessage): a 'Mech of the side's, COMMANDER's own made
     // over, with its components, in the first slot of BOB's share.
     const auto& model = static_cast<const MCLogMech&>(*own);
-    MCDeployForce force{.IsMech = true,
-                        .ClanSide = MultiPlayer()->HomeTeamGroupID != MultiPlayer()->InnerSphereGroupID,
-                        .NameVariant = static_cast<uint8_t>(model.NameVariant & 3),
-                        .Lance = static_cast<uint8_t>(his0 / MCDeploy::GroupSlots),
-                        .Slot = static_cast<uint8_t>(his0 % MCDeploy::GroupSlots),
-                        .NameIndex = static_cast<uint8_t>(model.NameIndex),
-                        .PilotNameIndex = MatePilot};
+    MCDeployForce force = MCTestGuest::DeployForceOf(model, InnerSphereTeam, his0, MatePilot);
 
     // (BOB took one of its weapons out.)
-    std::optional<uint8_t> takenOut;
-
-    for (const std::shared_ptr<MCLogInventoryItem>& item : model.Inventory->Items)
-    {
-        size_t copies = item->Stats.size();
-
-        if (!takenOut.has_value() && IsWeapon(MasterComponentList[item->MasterID].Form))
-        {
-            takenOut = item->MasterID;
-            --copies;
-        }
-
-        force.Items.insert(force.Items.end(), copies, item->MasterID);
-    }
-
-    REQUIRE(takenOut.has_value());
+    const auto out =
+        std::ranges::find_if(force.Items, [](uint8_t item) { return IsWeapon(MasterComponentList[item].Form); });
+    REQUIRE(out != force.Items.end());
+    const uint8_t takenOut = *out;
+    force.Items.erase(out);
     GlobalLog()->HandleDeployForceMessage(bob.Id(), PackDeployForce(force));
     MCTestGame::RunFrame(FlowFrame);
     const std::shared_ptr<MCLogPart> mate = MCDeploy::SlotUnit(his0);
@@ -5185,7 +5121,7 @@ TEST_CASE_ISOLATED("game: a match's BRIEFING shows a teammate's unit in their sl
     // Its figures are its own as he outfitted it, not its variant's: the payload's weight and the rating without the
     // weapon he took out, and what its MechWarrior takes off that.
     const auto& mateMech = static_cast<const MCLogMech&>(*mate);
-    const MCMasterComponent& weapon = MasterComponentList[*takenOut];
+    const MCMasterComponent& weapon = MasterComponentList[takenOut];
     constexpr float Hundredth = 0.01f;
     constexpr int32_t RatingPerRank = 0x400;
     CHECK(std::abs(mateMech.WeaponTonnage - (model.WeaponTonnage - weapon.Tonnage)) < Hundredth);
@@ -5354,7 +5290,7 @@ TEST_CASE_ISOLATED("game: a match's BRIEFING shows a teammate's unit in their sl
                                 .ClanSide = force.ClanSide,
                                 .Lance = static_cast<uint8_t>(his1 / MCDeploy::GroupSlots),
                                 .Slot = static_cast<uint8_t>(his1 % MCDeploy::GroupSlots),
-                                .Items = {*takenOut}};
+                                .Items = {takenOut}};
     GlobalLog()->HandleDeployForceMessage(bob.Id(), PackDeployForce(vehicle));
     MCTestGame::RunFrame(FlowFrame);
     REQUIRE(MCDeploy::SlotUnit(his1) != nullptr);

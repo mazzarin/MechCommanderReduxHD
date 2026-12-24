@@ -719,7 +719,7 @@ public:
 
     /// <summary>Moves it along, never waiting: whether it has every answer it asks for.</summary>
     bool Update();
-    /// <summary>The middle of the answers' round trips, in ms; none before a few have come.</summary>
+    /// <summary>The middle of the answers' round trips, in ms; none before they've all come.</summary>
     std::optional<double> Middle() const;
 
 private:

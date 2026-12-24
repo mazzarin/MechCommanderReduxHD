@@ -57,6 +57,11 @@ namespace MCFakeMcoHelper
             std::optional<uint16_t> AnswerPort;
             /// <summary>How much later than it comes each answer to a search goes on: the way's round trip.</summary>
             std::chrono::milliseconds AnswerAfter{0};
+            /// <summary>
+            /// Asked of each of the game's answers to searches as it comes (on its thread): whether it's lost on the way;
+            /// none: every one goes on.
+            /// </summary>
+            std::function<bool()> Loses;
             /// <summary>Told each connection's bytes as they pass, from the caller or the game (on its thread).</summary>
             std::function<void(bool fromCaller, std::span<const uint8_t> bytes)> Passing;
             /// <summary>Done each pass (on its thread).</summary>
@@ -86,7 +91,7 @@ namespace MCFakeMcoHelper
         size_t Connections() const { return _Taken; }
         /// <summary>The connections open now.</summary>
         size_t Open() const { return _Open; }
-        /// <summary>The searches' questions carried to the game, and its answers carried back.</summary>
+        /// <summary>The searches' questions carried to the game, and its answers carried back (none lost on the way).</summary>
         size_t Questions() const { return _Questions; }
         size_t Answers() const { return _Answered; }
 
@@ -226,6 +231,11 @@ namespace MCFakeMcoHelper
             {
                 for (int size = 0; (size = _GameNet.ReceiveFrom(socket, buffer, from)) > 0;)
                 {
+                    if (_Options.Loses && _Options.Loses())
+                    {
+                        continue;
+                    }
+
                     const std::span<uint8_t> answer = std::span(buffer).first(static_cast<size_t>(size));
 
                     if (_Options.AnswerPort.has_value())
@@ -309,15 +319,17 @@ namespace MCFakeMcoHelper
         /// <summary>
         /// At <paramref name="port"/>, the host's game (hosting <paramref name="sessionName"/>) on
         /// <paramref name="gamePort"/>, its answers to searches <paramref name="trip"/> later than they come: MCO's
-        /// relay's round trip.
+        /// relay's round trip; <paramref name="loses"/> says which are lost on the way (MCPortCarry's Loses).
         /// </summary>
-        MCHelper(uint16_t port, uint16_t gamePort, std::string_view sessionName, std::chrono::milliseconds trip = {})
+        MCHelper(uint16_t port, uint16_t gamePort, std::string_view sessionName, std::chrono::milliseconds trip = {},
+                 std::function<bool()> loses = {})
             : _SessionName(sessionName)
             , _Port(port)
             , _Carry(_Port.Port(), _GameSockets, MCSocket::Address{MCSocket::LoopbackIp, gamePort},
                      {.Connections = 1,
                       .AnswerPort = port,
                       .AnswerAfter = trip,
+                      .Loses = std::move(loses),
                       .Passing = [this](bool fromGame, std::span<const uint8_t> bytes) { Hear(fromGame, bytes); },
                       .EachPass = {}})
         {
