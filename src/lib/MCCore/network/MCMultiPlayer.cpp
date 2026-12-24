@@ -1877,7 +1877,8 @@ bool MCMultiPlayer::BothTeamsHavePlayers(uint32_t leaving) const
 
 bool MCMultiPlayer::BattleJustStarted() const
 {
-    return InMission && !MCCoopIds::InForce() && ScenarioTime < JustStartedSeconds;
+    // (InMission stays through the results, and the battle's time as it was.)
+    return InMission && EventsToMissionResultsScreen == 0 && !MCCoopIds::InForce() && ScenarioTime < JustStartedSeconds;
 }
 
 bool MCMultiPlayer::AllPlayersCheckedIn()

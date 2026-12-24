@@ -5320,15 +5320,22 @@ TEST_CASE(
 /// Port-only (Redux HD): the host's game gone as it starts the battle, its start heard by one player and not by the other,
 /// who still waits for it. This game, in the battle, takes the match over: it answers the other's check-in with the start.
 /// Or the other does, and waits for every player's check-in: this game says it's loaded. Not later in a battle, when every
-/// player has long started. Red before: neither was said, and the one waiting waited for good.
+/// player has long started; nor once a short match is over, its results up. Red before: neither was said, and the one
+/// waiting waited for good; and the results' check-in started the battle again for everyone.
 /// </summary>
 TEST_CASE("network: the host's game gone as the battle starts, a player already in it has the other start too")
 {
-    struct ClockScope
+    struct BattleScope
     {
-        float Saved = ScenarioTime;
-        ~ClockScope() { ScenarioTime = Saved; }
-    } const clock;
+        float Time = ScenarioTime;
+        int Results = EventsToMissionResultsScreen;
+
+        ~BattleScope()
+        {
+            ScenarioTime = Time;
+            EventsToMissionResultsScreen = Results;
+        }
+    } const battle;
 
     constexpr float JustStarted = 30.0f;
     constexpr float LongStarted = 600.0f;
@@ -5378,19 +5385,38 @@ TEST_CASE("network: the host's game gone as the battle starts, a player already 
                                   { return game.ServerID == first.MyPlayerID && other.ServerID == first.MyPlayerID; }));
 
             // The other, waiting for the start, checks in with the game that took over, as every build's does.
+            const auto checkIn = [&other]
+            {
+                MCMPPlayerCheckInMessage message{};
+                message.Header = GuaranteedHeader(MCMPMessageType::PlayerCheckIn);
+                message.CheckInId = static_cast<int8_t>(other.MyPlayer()->PlayerNumber);
+                other.SendMessageToServerGuaranteed(LinkupBytes(message));
+            };
+
             if (takesOver)
             {
-                MCMPPlayerCheckInMessage checkIn{};
-                checkIn.Header = GuaranteedHeader(MCMPMessageType::PlayerCheckIn);
-                checkIn.CheckInId = static_cast<int8_t>(other.MyPlayer()->PlayerNumber);
-                other.SendMessageToServerGuaranteed(LinkupBytes(checkIn));
+                checkIn();
             }
 
             const auto wanted =
                 static_cast<uint16_t>(takesOver ? MCMPMessageType::StartScenario : MCMPMessageType::PlayerCheckIn);
-            int32_t passes = 0;
-            REQUIRE(ExchangeAmong({mine, other}, [&] { return ++passes > PassesToHear; }));
-            CHECK_EQ(std::ranges::count(heard, wanted), started == JustStarted ? 1 : 0);
+            const auto timesHeard = [&]
+            {
+                int32_t passes = 0;
+                REQUIRE(ExchangeAmong({mine, other}, [&] { return ++passes > PassesToHear; }));
+                return std::ranges::count(heard, wanted);
+            };
+
+            CHECK_EQ(timesHeard(), started == JustStarted ? 1 : 0);
+
+            if (takesOver && started == JustStarted)
+            {
+                EventsToMissionResultsScreen = 1;
+                checkIn();
+                CHECK_EQ(timesHeard(), 1);
+                EventsToMissionResultsScreen = 0;
+            }
+
             CHECK(game.InMission);
             NumLanPlayers = 1;
         }

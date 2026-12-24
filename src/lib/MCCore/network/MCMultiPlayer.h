@@ -1296,7 +1296,7 @@ public:
     /// <summary>
     /// Port-only (Redux HD): whether a match's battle has started here a moment ago at most: long enough for another player's
     /// game to have taken over from a host's that went as it started it, a player who hadn't heard the start waiting still.
-    /// Never a co-op mission, which ends as its host goes.
+    /// Never on the results of a short one, nor a co-op mission, which ends as its host goes.
     /// </summary>
     bool BattleJustStarted() const;
     /// <summary>Whether every numbered player has checked in.</summary>
