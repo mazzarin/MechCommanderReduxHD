@@ -598,7 +598,10 @@ struct MCDirectPlay::Impl
     std::map<uint32_t, Entity> Entities;
     std::set<uint32_t> LocalPlayers;
     std::deque<Incoming> Inbox;
-    /// <summary>Host: the next id to give a player or group.</summary>
+    /// <summary>
+    /// Host: the next id to give a player or group. Port fix (Redux HD): on a joiner, past every player it has seen leave
+    /// the session, whose ids it gives nobody once it takes the session over (TakeOver).
+    /// </summary>
     uint32_t NextId = 0;
 
     /// <summary>Host: the listening TCP socket. Host and searcher: the UDP socket.</summary>
@@ -1042,6 +1045,7 @@ struct MCDirectPlay::Impl
 
     void QueueDestroyed(const Entity& entity)
     {
+        NextId = std::max(NextId, entity.Id + 1);
         Incoming message;
         message.SystemType = DPSYS_DESTROYPLAYERORGROUP;
         message.Subject = entity;
@@ -2571,7 +2575,9 @@ struct MCDirectPlay::Impl
             highest = std::max(highest, id);
         }
 
-        NextId = highest + 1;
+        // Port fix (Redux HD): and from the highest gone (QueueDestroyed): a player away updating has its place in the room
+        // kept by its id, which the next to join was given, with the place.
+        NextId = std::max(NextId, highest + 1);
 
         // F048: the connections held until now, their machines having found the host gone first, have their time to ask
         // from here: nothing of theirs was read while they were held.
@@ -3021,6 +3027,7 @@ struct MCDirectPlay::Impl
         SelfMachine = 0;
         HubMachine = 0;
         NextMachine = 1;
+        NextId = 0;
         RollsOver = false;
         Ending = false;
         ListenPort = 0;

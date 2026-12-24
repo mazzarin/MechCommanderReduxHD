@@ -838,6 +838,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the room took them for a new player.
 - **Redux HD.** A player who gets to a rematch's room just as its host's game goes is told that the connection was lost.
   Before, their REMATCH opened a room with no host.
+- **Redux HD.** A player away for an update keeps their place in the room when its host leaves meanwhile. Before, the next
+  player to join could be given it.
 
 ### Graphics and Text
 
