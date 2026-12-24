@@ -32,12 +32,11 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 .players .player { display: flex; flex-direction: row; align-items: center; gap: var(--s-4); }
 .players .player > * { flex: 0 0 auto; }
 /* Port-only (Redux HD): a name the host can remove, lit under the pointer and the keys: its ground reaches half the gap to
-   the next, so nothing moves. "Remove" stands after the names, over the count's place where the row has no room. */
+   the next, so nothing moves. "Remove" stands after the names, or in the count's place where the row has no room. */
 .players .player.removable { padding: 0 6dp /* place */; margin: 0 -6dp /* place */; line-height: 14dp /* place */; tab-index: auto; nav: auto; focus: auto; }
 .players .player.removable:hover, .players .player.removable:focus-visible { background-color: var(--c-raised-hover); }
 .players .remove-hint { position: absolute; top: 0; display: flex; flex-direction: row; align-items: center; height: 18dp; font-size: var(--font-fine); font-weight: var(--weight-text); color: var(--c-grey); visibility: hidden; pointer-events: none; }
 .players .remove-hint.shown { visibility: visible; }
-.players.full .remove-hint { background-color: var(--c-raised); }
 .players.full .count { visibility: hidden; }
 .players .light { box-sizing: border-box; width: 6dp; height: 6dp; border-radius: 3dp /* place */; border: var(--line) var(--c-dim); }
 .players .light.ready { background-color: var(--c-green); border-color: var(--c-green); }

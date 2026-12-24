@@ -4026,11 +4026,12 @@ TEST_CASE_ISOLATED("game: REMOVE's question over a match's planning goes as the 
 }
 
 /// <summary>
-/// "Remove" in the planning's row of six players: whole at every window the players' reports name, the names where they
-/// were, in the count's place where the row has no room for both; over the names' end only where they run past that
-/// place themselves. Nobody pointed at, the row is as it was.
+/// "Remove" in the planning's row of six players, by the pointer and by the keys: whole at every window the players'
+/// reports name, the names where they were, in the count's place where the row has no room for both; not shown where the
+/// names run past that place themselves (it lay over them), a right-click asking there all the same. Nobody pointed at,
+/// the row is as it was.
 /// </summary>
-TEST_CASE_ISOLATED("game: REMOVE's words stand whole in the planning's row of six players, long names and all")
+TEST_CASE_ISOLATED("game: REMOVE's words stand whole in the planning's row of six players, and never over a name")
 {
     if (!MCTestGame::Available())
     {
@@ -4040,6 +4041,8 @@ TEST_CASE_ISOLATED("game: REMOVE's words stand whole in the planning's row of si
     constexpr size_t PlayersATeam = 3;
     // RmlUi's layout is floats.
     constexpr float Slack = 0.5f;
+    // A lit name's ground goes this far past its letters (campaign.rcss), in the menus' units.
+    constexpr float LitPast = 6.0f;
     using MCNames = std::array<std::string_view, 2 * PlayersATeam>;
     // Nine letters each, and up to a name's most (16).
     constexpr std::array<MCNames, 2> Rows = {{
@@ -4066,7 +4069,6 @@ TEST_CASE_ISOLATED("game: REMOVE's words stand whole in the planning's row of si
     const auto left = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).x; };
     const auto right = [&left](Rml::Element& element)
     { return left(element) + element.GetBox().GetSize(Rml::BoxArea::Border).x; };
-    Rml::Element& hint = ElementOf(screen, MouseHint);
     Rml::Element& row = *document.QuerySelector(".players");
     Rml::Element& count = *document.QuerySelector(".players .count");
     MCSessionManager& manager = *MultiPlayer()->SessionManager;
@@ -4094,44 +4096,65 @@ TEST_CASE_ISOLATED("game: REMOVE's words stand whole in the planning's row of si
             context.ProcessMouseMove(0, 0, 0);
             screen.OnFrame();
             MCMenusPictures::MenusAt(window);
-            CHECK(!hint.IsVisible(true));
+            CHECK(!MCRemadeTest::Visible(screen, MouseHint));
+            CHECK(!MCRemadeTest::Visible(screen, KeysHint));
             CHECK(count.IsVisible(true));
             const float unit = MCRmlMenus::MenusUnit(window.Width, window.Height);
             const std::string before = MCRmlChecks::BoxProblems(context) + MCRmlChecks::Illegible(context, unit);
             std::vector<float> places;
             std::ranges::transform(players, std::back_inserter(places),
                                    [&](Rml::Element* player) { return left(*player->QuerySelector("span")); });
+            Rml::Element& pointed = *players[PlayersATeam];
 
-            const Rml::Vector2f at = Middle(*players[PlayersATeam]);
-            context.ProcessMouseMove(static_cast<int>(at.x), static_cast<int>(at.y), 0);
-            screen.OnFrame();
-            MCMenusPictures::MenusDrawnAt(
-                window, std::format("planning remove six {} {}x{}", names.back(), window.Width, window.Height));
-            CHECK(hint.IsVisible(true));
-            CHECK(hint.GetScrollWidth() <= hint.GetClientWidth() + Slack);
-            CHECK(left(hint) >= left(row) - Slack);
-            CHECK(right(hint) <= right(row) + Slack);
-            CHECK((!count.IsVisible(true) || right(hint) <= left(count) + Slack));
-
-            for (size_t player = 0; player < names.size(); ++player)
+            for (const char* by : {MouseHint, KeysHint})
             {
-                CHECK(std::abs(left(*players[player]->QuerySelector("span")) - places[player]) <= Slack);
-                // On one line, the host's own and those lit under the pointer.
-                CHECK(std::abs(BaselineOf(*players[player]) - BaselineOf(*players.front())) <= Slack);
-            }
+                const MCTest::Scope way(by);
+                Rml::Element& hint = ElementOf(screen, by);
 
-            // The names end before it, unless they run into its place at the row's end themselves.
-            const float namesEnd = right(*players.back()->QuerySelector("span"));
-            const bool clear = namesEnd <= left(hint) + Slack;
-            CHECK((clear || std::abs(right(hint) - right(row)) <= Slack));
-            // Over them it has its own ground, so no letters show through, and the count is out of the way.
-            CHECK((clear || (!count.IsVisible(true) && hint.GetComputedValues().background_color().alpha == 255)));
+                if (by == MouseHint)
+                {
+                    const Rml::Vector2f at = Middle(pointed);
+                    context.ProcessMouseMove(static_cast<int>(at.x), static_cast<int>(at.y), 0);
+                }
+                else
+                {
+                    pointed.Focus(true);
+                }
 
-            if (clear)
-            {
+                screen.OnFrame();
+                MCMenusPictures::MenusDrawnAt(
+                    window, std::format("planning {} six {} {}x{}", by, names.back(), window.Width, window.Height));
+                const float namesEnd = right(*players.back()->QuerySelector("span")) + LitPast * unit;
+                const float width = hint.GetBox().GetSize(Rml::BoxArea::Border).x;
                 CHECK_EQ(MCRmlChecks::BoxProblems(context) + MCRmlChecks::Illegible(context, unit),
                          count.IsVisible(true) ? before : std::string());
+
+                for (size_t player = 0; player < names.size(); ++player)
+                {
+                    CHECK(std::abs(left(*players[player]->QuerySelector("span")) - places[player]) <= Slack);
+                    // On one line, the host's own and those lit under the pointer.
+                    CHECK(std::abs(BaselineOf(*players[player]) - BaselineOf(*players.front())) <= Slack);
+                }
+
+                if (!hint.IsVisible(true))
+                {
+                    CHECK(namesEnd + width > right(row) - Slack);
+                    CHECK(count.IsVisible(true));
+                    context.ProcessMouseButtonDown(1, 0);
+                    context.ProcessMouseButtonUp(1, 0);
+                    CHECK(MCRemadeTest::Asked().starts_with(std::format("Remove {} from", names[PlayersATeam])));
+                    MCRemadeTest::Answer(false);
+                    continue;
+                }
+
+                CHECK(hint.GetScrollWidth() <= hint.GetClientWidth() + Slack);
+                CHECK(left(hint) >= namesEnd - Slack);
+                CHECK(right(hint) <= right(row) + Slack);
+                CHECK((!count.IsVisible(true) || right(hint) <= left(count) + Slack));
             }
+
+            // The keys elsewhere: the ring off the names.
+            ElementOf(screen, "mainmenu").Focus();
         }
     }
 }

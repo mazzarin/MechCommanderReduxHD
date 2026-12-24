@@ -84,6 +84,8 @@ namespace
     constexpr const char* RemoveByMouseId = "remove-mouse";
     constexpr const char* RemoveByKeysId = "remove-keys";
     constexpr const char* PlayersRoomId = "players-room";
+    /// <summary>How far before that room "Remove" may start, in the menus' units: to the last name's lit ground.</summary>
+    constexpr float RemoveReach = 18.0f;
     constexpr const char* TabsId = "tabs";
     constexpr const char* MapId = "bf-map";
     /// <summary>BRIEFING's foot row's box: the picked unit's row.</summary>
@@ -1090,9 +1092,9 @@ bool MCCampaignScreen::ShowRemoveHint()
     // Port-only (Redux HD): the keys' name while its ring shows, else the pointer's.
     Rml::Context& context = Layer().Context();
     const MCOptionalRef<Rml::Element> focused = MCRemovable::Around(MCOptionalOf(context.GetFocusElement()));
-    const std::string by = focused.has_value() && focused->get().IsPseudoClassSet(FocusVisible)       ? RemoveByKeysId
-                           : MCRemovable::Around(MCOptionalOf(context.GetHoverElement())).has_value() ? RemoveByMouseId
-                                                                                                      : "";
+    std::string by = focused.has_value() && focused->get().IsPseudoClassSet(FocusVisible)       ? RemoveByKeysId
+                     : MCRemovable::Around(MCOptionalOf(context.GetHoverElement())).has_value() ? RemoveByMouseId
+                                                                                                : "";
     const MCOptionalRef<Rml::Element> hint = by.empty() ? MCOptionalRef<Rml::Element>() : ElementById(by);
     float left = 0.0f;
     bool full = false;
@@ -1102,8 +1104,18 @@ bool MCCampaignScreen::ShowRemoveHint()
         // Laid out unseen, so its width is known before it shows.
         const float width = hint->get().GetBox().GetSize(Rml::BoxArea::Border).x;
         const float start = room->get().GetOffsetLeft();
-        left = std::min(start, room->get().GetParentNode()->GetBox().GetSize().x - width);
-        full = left < start || left + width > start + room->get().GetBox().GetSize().x;
+        const float place = std::min(start, room->get().GetParentNode()->GetBox().GetSize().x - width);
+
+        // Nor in the count's place, the names running on past it: they stay whole, and the right-click still asks.
+        if (start - place > RemoveReach * Layer().Unit())
+        {
+            by.clear();
+        }
+        else
+        {
+            left = place;
+            full = place < start || place + width > start + room->get().GetBox().GetSize().x;
+        }
     }
 
     const bool changed = std::tie(by, left, full) != std::tie(_RemoveBy, _RemoveLeft, _RemoveFull);

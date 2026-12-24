@@ -647,7 +647,8 @@ private:
     void EmptySayLeft();
     /// <summary>
     /// Port-only (Redux HD): "Remove" shown while the pointer, or the keys, are on a name in the bar the host can remove:
-    /// after the names, or in the count's place in a row with no room left; whether it changed.
+    /// after the names, or in the count's place in a row with no room left (never over a name: not shown where the names
+    /// run past that place); whether it changed.
     /// </summary>
     bool ShowRemoveHint();
     /// <summary>A press, release or move of the mouse over the document.</summary>
