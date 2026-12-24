@@ -1429,7 +1429,18 @@ namespace
         if (hosting)
         {
             GlobalLog()->Room.JoinTeam(game->SessionManager->MyPlayerID, MCRoomModel::Team1);
-            MCCoopSession::RoomReopened();
+
+            // Port fix (Redux HD): the host gone since its NEXT MISSION, its session this game's: its campaign is hosted on
+            // here, as in a room it leaves. The room opened with a host and no campaign.
+            if (const MCOptionalRef<MCCoopSession> coop = MCCoopSession::Current();
+                coop.has_value() && !coop->get().Hosting)
+            {
+                GlobalLog()->Room.TakeOverRoom({});
+            }
+            else
+            {
+                MCCoopSession::RoomReopened();
+            }
         }
 
         return true;

@@ -968,8 +968,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Before, a match started at once left the others out, told the connection was lost.
 - **Redux HD.** A side whose players have all left the battle loses it at once. Before, the other side had to hunt down
   every unit left standing.
-- **Redux HD.** When a co-op host leaves as the next mission's room opens, the room goes on with its campaign. Before,
-  everyone was sent back to their games.
+- **Redux HD.** When a co-op host leaves as the next mission's room opens, or just before it does, the room goes on with
+  its campaign. Before, everyone was sent back to their games, or was left in a room that couldn't start.
 
 ### Graphics and Text
 
