@@ -1385,8 +1385,9 @@ TEST_CASE_ISOLATED("game: a LET IN whose MechCommander Online players all leave 
 
     // LET IN: MCO's match on through the relay, KERENSKY's place held while his game comes.
     room.LetIn();
+    // (MCO's own thread says what the room hears on the game's next frame, here and as the match is called off.)
     REQUIRE(SettleUntil([] { return MCMcoRooms::Now().Seen().Match == MCMcoMatchStage::Playing; }));
-    REQUIRE(room.Admitting());
+    REQUIRE(SettleUntil([&room] { return room.Admitting(); }));
     CHECK(MCMcoSeats::Waiting().empty());
 
     // KERENSKY leaves MCO's room before his game joins: the match is called off then, not ArriveWait later.
@@ -1394,7 +1395,7 @@ TEST_CASE_ISOLATED("game: a LET IN whose MechCommander Online players all leave 
     standIns.Mco.Leave(roomId, "KERENSKY");
     REQUIRE(SettleUntil([] { return MCMcoRooms::Now().Seen().Match == MCMcoMatchStage::None; }));
     CHECK_EQ(standIns.Mco.Closed().size(), closed + 1);
-    CHECK(!room.Admitting());
+    CHECK(SettleUntil([&room] { return !room.Admitting(); }));
     CHECK(!MCMcoSeats::LetInFailed());
 
     // VANESSA comes to the room: she waits, LET IN in BEGIN PLANNING's place for her, with no failure said.
