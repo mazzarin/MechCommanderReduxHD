@@ -1530,9 +1530,18 @@ namespace
 
 auto MCMover::IsRevealed() -> int
 {
+    // Port fix: a unit the mission's script has yet to bring in has no place on the map, so it's never seen (its card
+    // shows where the mission was started without logistics, and a right-click puts the camera on it).
+    const std::shared_ptr<const MCObjectPosition> position = ObjPosition.lock();
+
+    if (position == nullptr)
+    {
+        return 0;
+    }
+
     // The home side's visibility bits (the names are the original's, swapped).
     MCByteFlag& bits = Terrain()->HomeVisibleBits();
-    return TileVisible(bits, *ObjPosition.lock());
+    return TileVisible(bits, *position);
 }
 
 auto MCMover::GetDamageClass(int32_t& damageClass, int& shutDown) -> void
