@@ -6,6 +6,10 @@ after adding, moving or deleting a .cpp/.h: it rewrites the project's source Ite
 ClInclude items) from the files on disk. A file's own settings (PrecompiledHeader and the like, and comments inside its
 item) are kept from the current project. Filter GUIDs come from the folder's path, so reruns don't churn.
 
+The game's and its tests' projects also copy each menu file (src/res/ui) beside the program, one item a file: the Mac
+build takes the whole folder, so a file left out here would be missing on Windows alone. New files' items go after the
+others, which keep their order.
+
 Usage:
     python scripts/ci/sync_projects.py          # update every project and its .filters
     python scripts/ci/sync_projects.py --check  # report projects that are out of date; exit 1 if any
@@ -49,6 +53,14 @@ PROJECTS = [
     ("apps/MCEditor/MCEditor.vcxproj", "tree"),
     ("apps/MCInstaller/MCInstaller.vcxproj", "tree"),
 ]
+
+# The projects that copy the menu files, and which files those are, as src/mac/CMakeLists.txt's MC_UI_FILES has them.
+MENU_PROJECTS = {"apps/MCRedux/MCRedux.vcxproj", "apps/MCRedux/mc_tests.vcxproj"}
+MENU_FOLDER = "res/ui"
+MENU_EXTENSIONS = (".rml", ".rcss", ".ttf", ".txt", ".png", ".json")
+MENU_PREFIX = "..\\..\\res\\ui\\"
+MENU_ITEM = re.compile(r'[ \t]*<CopyFileToFolders Include="' + re.escape(MENU_PREFIX) +
+                       r'([^"]+)">.*?</CopyFileToFolders>[ \t]*\r?\n', re.S)
 
 ITEM = re.compile(r'[ \t]*<(ClCompile|ClInclude) Include="([^"]+)"\s*(?:/>|>(.*?)</\1>)[ \t]*\r?\n?', re.S)
 ITEM_GROUP = re.compile(r"[ \t]*<ItemGroup>\s*\r?\n(?:(?!</ItemGroup>).)*?<Cl(?:Compile|Include) .*?</ItemGroup>", re.S)
@@ -166,6 +178,45 @@ def render_filters(files, newline):
     return newline.join(lines) + newline
 
 
+def menu_files():
+    """Every menu file, as Windows-style paths relative to its folder."""
+    root = os.path.join(SRC, MENU_FOLDER)
+    return {os.path.relpath(os.path.join(directory, name), root).replace("/", "\\")
+            for directory, _, files in os.walk(root) for name in files
+            if os.path.splitext(name)[1].lower() in MENU_EXTENSIONS}
+
+
+def menu_item(path, newline):
+    """The item that copies the menu file path to its folder beside the program."""
+    folder = "\\".join(["ui", *path.split("\\")[:-1]])
+    return newline.join([f'    <CopyFileToFolders Include="{MENU_PREFIX}{path}">',
+                         f"      <DestinationFolders>$(OutDir){folder}</DestinationFolders>",
+                         "    </CopyFileToFolders>", ""])
+
+
+def sync_menu_files(project, text, newline):
+    """The project's text with an item for each menu file: those of files gone taken out, those of new ones after the
+    last. Each file it adds or takes out is printed."""
+    items = list(MENU_ITEM.finditer(text))
+
+    if not items:
+        sys.exit(f"{project}: no CopyFileToFolders items for {MENU_FOLDER}")
+
+    files = menu_files()
+    listed = {item.group(1) for item in items}
+    new = sorted(files - listed, key=str.lower)
+
+    for path in new:
+        print(f"{project}: {MENU_FOLDER}'s {path} isn't listed")
+
+    for path in sorted(listed - files, key=str.lower):
+        print(f"{project}: {MENU_FOLDER}'s {path} is listed but isn't there")
+
+    end = items[-1].end()
+    text = text[:end] + "".join(menu_item(path, newline) for path in new) + text[end:]
+    return MENU_ITEM.sub(lambda item: menu_item(item.group(1), newline) if item.group(1) in files else "", text)
+
+
 def read_text(path):
     """The file's text (BOM stripped), whether it had a BOM, and its newline."""
     with open(path, "rb") as file:
@@ -200,6 +251,10 @@ def sync(project, owns, check):
     files = project_files(root, owns)
     indent = re.match(r"[ \t]*", group.group(0)).group(0)
     updated = text[:group.start()] + render_items(files, existing, indent, newline) + text[group.end():]
+
+    if project in MENU_PROJECTS:
+        updated = sync_menu_files(project, updated, newline)
+
     changed = []
 
     if updated != text:

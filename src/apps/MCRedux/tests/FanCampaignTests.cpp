@@ -3,6 +3,7 @@
 #include "MCGameFilesFixture.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
+#include "MCTestShapes.h"
 #include "fakes/MCNullAudioDevice.h"
 #include "TestGame.h"
 #include "gameos/MCSoundResource.h"
@@ -17,6 +18,7 @@
 #include "platform/MCServices.h"
 #include "sprite/MCHdArt.h"
 #include "ui/MCRmlArt.h"
+#include "ui/MCRmlSystem.h"
 #include "update/MCUpdateWork.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCGameContext.h"
@@ -168,12 +170,17 @@ namespace
         MCTestContextScope _Scope;
     };
 
+    /// <summary>The game's folder <paramref name="folder"/> (SavePath, ArtPath) under <paramref name="root"/>.</summary>
+    std::filesystem::path FolderIn(const std::filesystem::path& root, std::string folder)
+    {
+        std::ranges::replace(folder, '\\', '/');
+        return root / MCFileSystem::FromUtf8(folder);
+    }
+
     /// <summary>The save folder (SavePath, the tests' own or the game's) under <paramref name="root"/>.</summary>
     std::filesystem::path SaveFolderIn(const std::filesystem::path& root)
     {
-        std::string folder = SavePath;
-        std::ranges::replace(folder, '\\', '/');
-        return root / MCFileSystem::FromUtf8(folder);
+        return FolderIn(root, SavePath);
     }
 
     /// <summary>The names <paramref name="saves"/> lists of <paramref name="package"/>'s (none: the release's), sorted.</summary>
@@ -617,6 +624,67 @@ TEST_CASE("fan campaign: a change of the data waits for a map picture's read bef
     MCHdArt::SetMapPictureReadForTests(nullptr);
     GHdArt = previous;
     MCHdArt::SetPackFolder({});
+}
+
+/// <summary>
+/// CLASSIC's damage diagrams and repair shapes drawn after a change of the data are the campaign's in play, each way: a
+/// package may have repair shapes of its own (<c>mechrep##.shp</c>), and those read before the change aren't kept.
+/// </summary>
+TEST_CASE(
+    "fan campaign: CLASSIC's diagrams and repair shapes are drawn from the campaign in play, never the last one's")
+{
+    // Shapes of every frame a diagram draws (the armour's 11, then the structure's 8), each one line in the colour the
+    // armour is drawn from: a pixel long in the install, two in the package.
+    constexpr size_t Frames = 19;
+    const auto shapes = [](int32_t pixels)
+    {
+        // The encoder's run (twice its length, its colour), and the line's end.
+        const std::array<uint8_t, 3> line = {static_cast<uint8_t>(2 * pixels), MCRmlArt::ClassicArmourDrawn, 0};
+        const std::vector<MCTestShapes::TableFrame> frames(Frames, {0, 0, pixels, 1, line});
+        return Text(MCTestShapes::FramesTable(frames));
+    };
+
+    const MCCampaignFolders folders("classic-shapes");
+    const std::filesystem::path art = FolderIn(folders.Install.Path(), ArtPath);
+    const std::vector<uint8_t> pixel = {0};
+    Write(art / "logart" / "lsrupm05.tga", Text(MCTestShapes::PictureTga(1, 1, pixel)));
+    Write(art / "mechrep00.shp", shapes(1));
+    Write(FolderIn(PackageIn(folders.Install.Path()), ArtPath) / "mechrep00.shp", shapes(2));
+    const MCCampaignFiles campaign(folders, false);
+    const MCRmlFiles files(folders.User.Path());
+    // The colours an earlier test's game drew them in forgotten, and this one's at its end.
+    MCRmlArt::GameDataChanged();
+
+    for (const std::string& source : {std::format("{}0/{}", MCRmlArt::ClassicDiagramScheme,
+                                                  std::string(2 * MCRmlArt::ClassicDiagramLocations, '0')),
+                                      std::format("{}mechrep00/0/all", MCRmlArt::ClassicShapesScheme)})
+    {
+        // How many of the picture's first two pixels are drawn.
+        const auto drawn = [&source, &files]
+        {
+            constexpr size_t PixelBytes = 4;
+            constexpr size_t AlphaAt = 3;
+            const auto loaded = MCRmlArt::Load(source, false, files);
+
+            if (!loaded.has_value())
+            {
+                FAIL(loaded.error());
+            }
+
+            const std::vector<uint8_t>& pixels = loaded->Texture->Pixels;
+            REQUIRE(pixels.size() >= 2 * PixelBytes);
+            return (pixels[AlphaAt] != 0 ? 1 : 0) + (pixels[PixelBytes + AlphaAt] != 0 ? 1 : 0);
+        };
+
+        const MCTest::Scope scope{source};
+        CHECK_EQ(drawn(), 1);
+        REQUIRE(MCFanCampaign::Change(std::string(Id)));
+        CHECK_EQ(drawn(), 2);
+        REQUIRE(MCFanCampaign::Change(std::nullopt));
+        CHECK_EQ(drawn(), 1);
+    }
+
+    MCRmlArt::GameDataChanged();
 }
 
 /// <summary>

@@ -227,8 +227,9 @@ namespace
     /// (<see cref="PlanFor"/>).
     /// </summary>
     /// <returns>
-    /// The content, its plan empty; none for a list in a format this game can't read; or why there's none (NewerProgram
-    /// when it needs a newer program than <paramref name="build"/>).
+    /// The content, its plan empty; none for a list in a format this game can't read, or with a part it doesn't know
+    /// (MCList::UnknownPart); or why there's none (NewerProgram when it needs a newer program than
+    /// <paramref name="build"/>).
     /// </returns>
     std::expected<std::shared_ptr<MCContent>, MCFailure> FetchList(const MCSetup& setup, MCUpdateDisk& disk,
                                                                    MCContentStage::MCSource& source,
@@ -278,6 +279,13 @@ namespace
         {
             SDL_Log("Updates: release %llu's list is format %llu, newer than this game reads",
                     static_cast<unsigned long long>(list.Release), static_cast<unsigned long long>(read->Format));
+            return nullptr;
+        }
+
+        if (!read->UnknownPart.empty())
+        {
+            SDL_Log("Updates: release %llu's list has \"%s\", which this game doesn't know: a newer game reads it",
+                    static_cast<unsigned long long>(list.Release), read->UnknownPart.c_str());
             return nullptr;
         }
 
