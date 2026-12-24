@@ -532,6 +532,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** The main menu cuts a fan campaign's long name short of UPDATE. Before, the button was drawn over it.
 - **Redux HD.** A skipped version's game files come once you have that version all the same. Before, it played the old
   files until the next version came out.
+- **Redux HD.** UPDATE says when a version's game files wait for you to start Redux HD yourself, as a launcher's start is
+  too short for them, and what has kept them out at three starts. Before, the old files played and nothing was said.
 
 ### Mission Scripts
 

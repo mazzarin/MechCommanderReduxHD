@@ -143,6 +143,15 @@ namespace
     MCUpdater::MCHdPack Hd;
     /// <summary>This run's start left its change for a later one, another copy running (MCUpdater::NoteCopyRunningAtStart).</summary>
     bool CopyRanAtStart = false;
+
+    /// <summary>The release whose files this run's start put back, and why: empty, for want of time.</summary>
+    struct MCPutBack
+    {
+        uint64_t Release = 0;
+        std::string Failure;
+    };
+
+    std::optional<MCPutBack> PutBackAtStart;
     /// <summary>
     /// The copy's record, read once as the content's updater is set: nothing changes it until the next start's swap,
     /// so HD OPTIONS never reads it again on the main thread.
@@ -1411,6 +1420,23 @@ namespace
         Changed();
     }
 
+    /// <summary>
+    /// The update whose files this run's start put back (<see cref="PutBackAtStart"/>) waits: the page says it installs at a
+    /// start of the player's own, or why it failed. Its program came in before its files, so its version is the one running.
+    /// </summary>
+    void ShowPutBack(const std::string& failure)
+    {
+        Step = MCStep::Armed;
+        Current = {.Stage = failure.empty() ? MCStage::Ready : MCStage::Failed,
+                   .Version = Content->RunningVersion,
+                   .Brings = MCBrings::Files,
+                   .Error = Printable(failure, MaxErrorLength, false),
+                   .GoesIn = MCUpdater::MCGoesIn::PlayersStart};
+        SDL_Log("Updater: %s's files wait: the start put them back (%s)", Current.Version.c_str(),
+                failure.empty() ? "for want of time" : failure.c_str());
+        Changed();
+    }
+
     /// <summary>The check's end: nothing, an update to show, or one to look for the program of first.</summary>
     void CheckDone(const std::string& error, std::optional<MCOffer> offer)
     {
@@ -1689,6 +1715,7 @@ auto MCUpdater::ClearContent() -> void
 {
     ResetContent();
     CopyRanAtStart = false;
+    PutBackAtStart.reset();
     GameLock.reset();
     Content.reset();
     MakeSource = nullptr;
@@ -1904,6 +1931,11 @@ auto MCUpdater::NoteCopyRunningAtStart() -> void
     Changed();
 }
 
+auto MCUpdater::NotePutBackAtStart(uint64_t release, std::string failure) -> void
+{
+    PutBackAtStart = {.Release = release, .Failure = std::move(failure)};
+}
+
 auto MCUpdater::Available() -> bool
 {
     return Backend != nullptr || Content.has_value();
@@ -1954,6 +1986,12 @@ auto MCUpdater::CheckAtStart() -> void
     if (!Content)
     {
         Backend->Check(std::nullopt);
+        return;
+    }
+
+    if (PutBackAtStart && PutBackAtStart->Release != Record.Release)
+    {
+        ShowPutBack(PutBackAtStart->Failure);
         return;
     }
 

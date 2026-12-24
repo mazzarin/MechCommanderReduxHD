@@ -2739,6 +2739,93 @@ TEST_CASE("content updater: an update whose program never went in leaves its fil
     release.CheckIsRelease2();
 }
 
+namespace
+{
+    /// <summary>
+    /// What UPDATE says at a start of the copy, out of the host's reach, once the start's swap ended:
+    /// <paramref name="line"/>, a launcher's with no time for it, or none, the player's own.
+    /// </summary>
+    std::string SaidAtStart(const MCHostedRelease& release, std::string_view line, MCContentSwap::MCOutcome expected)
+    {
+        const std::unique_ptr<MCUpdateLock> lock = MCUpdateLock::Open(release.Game.Path(), MCUpdateLock::GameLock);
+        REQUIRE(lock != nullptr);
+        const auto swapped = MCContentAtStart::SwapStaged({.GameFolder = release.Game.Path(),
+                                                           .RunningBuild = release.Build,
+                                                           .Content = release.Setup(),
+                                                           .LobbyTime = {}},
+                                                          line, *lock);
+        REQUIRE(swapped.has_value());
+        CHECK(swapped->Outcome == expected);
+        MCUpdaterScope scope(release, true, [nowhere = release.Host.Path() / "nowhere"]
+                             { return std::make_unique<MCFolderSource>(nowhere); });
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        CHECK(!UpdateRestartOffered());
+        CHECK_EQ(MCUpdater::Waiting(), !MCUpdateScreen::StatusText(MCUpdater::Status(), RunningShown).empty());
+        return MCUpdateScreen::StatusText(MCUpdater::Status(), RunningShown);
+    }
+}
+
+TEST_CASE("updater: an update a launcher's start has no time to put in says it installs at the player's own start, at "
+          "each such start; one with something in its way is told from its third start")
+{
+    MCHostedRelease release("put-back");
+    const std::filesystem::path& game = release.Game.Path();
+    const std::filesystem::path changed = game / "data" / "changed.fit";
+    release.Publish(1, 2, NewerBuild);
+    release.Build = NewerBuild;
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    const auto arm = [&]
+    {
+        MCFolderSource source(release.Host.Path());
+        const auto offer = Offered(release.Setup(), source);
+        REQUIRE(offer.has_value());
+        REQUIRE(MCContentUpdater::Stage(release.Setup(), *disk, source, *offer, GoOn).has_value());
+        REQUIRE(MCContentUpdater::Arm(release.Setup(), *disk, *offer).has_value());
+    };
+
+    using MCContentSwap::MCOutcome;
+
+    // Its program in, its files put back: told nothing, a player only a launcher starts would never have them, nor any
+    // later version.
+    arm();
+    const std::string waits =
+        std::format("Version {} installs when you start Redux HD yourself.", ReleaseOf(release.Setup().RunningVersion));
+
+    for (int start = 0; start < 2; ++start)
+    {
+        CHECK_EQ(SaidAtStart(release, LauncherJoin, MCOutcome::PutBack), waits);
+        CHECK_EQ(Read(changed), std::string("changed v1"));
+    }
+
+    // Something in a file's way, the player's own starts too: tried again, then told.
+    std::filesystem::remove(changed);
+    Write(changed / "in-the-way.txt", "a folder");
+    CHECK_EQ(SaidAtStart(release, "", MCOutcome::PutBack), std::string());
+    CHECK_EQ(SaidAtStart(release, "", MCOutcome::PutBack), std::string());
+
+    for (int start = 0; start < 2; ++start)
+    {
+        CHECK_EQ(SaidAtStart(release, "", MCOutcome::PutBack),
+                 std::string("The update failed: data/changed.fit: a folder is in its place."));
+    }
+
+    // Out of the way, it goes in, and nothing is said.
+    std::filesystem::remove_all(changed);
+    Write(changed, "changed v1");
+    CHECK_EQ(SaidAtStart(release, "", MCOutcome::Swapped), std::string());
+    release.CheckIsRelease2();
+
+    // A change of sets put back is no version's update: its own pages show it.
+    REQUIRE(MCContentUpdater::Choose(*disk, game, WithoutHd).has_value());
+    MCFolderSource source(release.Host.Path());
+    const auto removal = MCContentUpdater::CheckSets(release.Setup(), *disk, source);
+    REQUIRE(removal.has_value());
+    REQUIRE(removal->has_value());
+    REQUIRE(MCContentUpdater::Arm(release.Setup(), *disk, **removal).has_value());
+    CHECK_EQ(SaidAtStart(release, LauncherJoin, MCOutcome::PutBack), std::string());
+}
+
 TEST_CASE(
     "updater: a release to download by hand is shown, with nothing to install: INSTALL does nothing, SKIP keeps it "
     "off, asking shows it again, and the HD pack changes meanwhile")

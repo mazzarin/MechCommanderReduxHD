@@ -24,6 +24,9 @@ namespace
     constexpr std::string_view HeldHeading = "THE GAME'S FILES ARE DOWNLOADED.";
     constexpr std::string_view HeldText = "ANOTHER COPY OF THE GAME IS RUNNING. CLOSE IT, THEN TRY AGAIN.";
 
+    /// <summary>The starts a swap must fail, for the same or another file in its way, before the player is told.</summary>
+    constexpr uint64_t ToldFailedStarts = 3;
+
     /// <summary>The way on when HD, chosen in the setup, doesn't fit the disk: the game without it.</summary>
     constexpr std::string_view WithoutHdButton = "PLAY WITHOUT HD";
 
@@ -173,7 +176,7 @@ std::optional<MCContentSwap::MCResult> MCContentAtStart::SwapStaged(const MCStar
 
     if (StartsInLobby(commandLine))
     {
-        deadline = std::chrono::steady_clock::now() + MCContentSwap::LobbyStartTime;
+        deadline = std::chrono::steady_clock::now() + start.LobbyTime;
     }
 
     const bool setupWaits =
@@ -198,6 +201,11 @@ std::optional<MCContentSwap::MCResult> MCContentAtStart::SwapStaged(const MCStar
             if (result.CopyRunning)
             {
                 MCUpdater::NoteCopyRunningAtStart();
+            }
+            else if (result.TooLate || result.FailedStarts >= ToldFailedStarts)
+            {
+                // UPDATE says so: with an update waiting, the updater looks for no other, and nothing else would.
+                MCUpdater::NotePutBackAtStart(result.Release, result.TooLate ? std::string() : result.Error);
             }
 
             break;

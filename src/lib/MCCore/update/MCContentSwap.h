@@ -104,6 +104,11 @@ namespace MCContentSwap
         MCInstalled::MCRecord Record;
         /// <summary>The lowest program build the content needs (its list's; 0 in a journal from before).</summary>
         uint64_t LowestProgram = 0;
+        /// <summary>
+        /// The starts so far that began it and put it back for something in its way, not for want of time (0 in a
+        /// journal from before they were counted).
+        /// </summary>
+        uint64_t FailedStarts = 0;
     };
 
     enum class MCOutcome : uint8_t
@@ -134,6 +139,11 @@ namespace MCContentSwap
         std::string Error;
         /// <summary>Put back as another copy of the game, still running, held the folder (RunAtStart).</summary>
         bool CopyRunning = false;
+        /// <summary>Put back once begun: its release, and whether only the deadline was in its way.</summary>
+        uint64_t Release = 0;
+        bool TooLate = false;
+        /// <summary>...or else how many starts something in its way has stopped (<see cref="MCJournal::FailedStarts"/>).</summary>
+        uint64_t FailedStarts = 0;
     };
 
     std::string JournalText(const MCJournal& journal);

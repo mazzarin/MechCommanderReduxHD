@@ -436,7 +436,9 @@ void MCUpdateScreen::Refresh()
     const MCStatus& status = MCUpdater::Status();
     const std::string release(ReleaseOf(status.Version));
     SetWords(document, VersionId, release.empty() ? std::string() : std::format(VersionFormat, release));
-    SetWords(document, BringsId, release.empty() ? std::string() : std::format(BringsFormat, release));
+    // An update that waits from an earlier start has no notes kept: no head over nothing.
+    SetWords(document, BringsId,
+             release.empty() || status.Notes.empty() ? std::string() : std::format(BringsFormat, release));
     ShowNotes(status);
 
     // The download's size while it's to come or coming.

@@ -414,6 +414,15 @@ namespace MCUpdater
     /// </summary>
     void NoteCopyRunningAtStart();
 
+    /// <summary>
+    /// The start put release <paramref name="release"/>'s files back, still waiting for a later one: for want of time (a
+    /// launcher's start has little, one of the player's own no limit), or for <paramref name="failure"/>, which has
+    /// stopped several. Said before the content's updater is set (SetContent), <see cref="CheckAtStart"/> shows it in
+    /// place of a look: installing at a start of the player's own, or failed. Not for a change of sets, whose release is
+    /// the one installed: HD OPTIONS and CAMPAIGNS show those.
+    /// </summary>
+    void NotePutBackAtStart(uint64_t release, std::string failure);
+
     /// <summary>The HD pack (HD OPTIONS' HD PACK row).</summary>
     const MCHdPack& HdPack();
 

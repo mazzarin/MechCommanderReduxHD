@@ -702,6 +702,17 @@ TEST_CASE("content swap: a file held open puts the old set back and keeps the up
     CHECK(held.Outcome == MCOutcome::PutBack);
     CHECK(held.Error.find("HD/terrain.hda") != std::string::npos);
     CHECK(update.IsOldAndReady(disk.Files()));
+    CHECK(!held.TooLate);
+    CHECK_EQ(held.FailedStarts, uint64_t{1});
+    CHECK_EQ(held.Release, uint64_t{2});
+
+    // Each start it stops is counted, a launcher's cut short aside, for the player to be told.
+    CHECK_EQ(MCContentSwap::Run(disk, Game).FailedStarts, uint64_t{2});
+    const MCContentSwap::MCResult late = MCContentSwap::Run(disk, Game, std::chrono::steady_clock::now());
+    CHECK(late.TooLate);
+    CHECK_EQ(late.FailedStarts, uint64_t{0});
+    CHECK_EQ(MCContentSwap::Run(disk, Game).FailedStarts, uint64_t{3});
+    CHECK(update.IsOldAndReady(disk.Files()));
 
     // Let go, the next start swaps it in.
     disk.HoldOpen({});
@@ -762,6 +773,7 @@ TEST_CASE("content swap: past a lobby's deadline the old set goes back, but a co
     const MCContentSwap::MCResult tooLate = MCContentSwap::Run(late, Game, passed);
     CHECK(tooLate.Outcome == MCOutcome::PutBack);
     CHECK(tooLate.Error.find("lobby") != std::string::npos);
+    CHECK(tooLate.TooLate);
     CHECK(update.IsOldAndReady(late.Files()));
     CHECK(MCContentSwap::Run(late, Game).Outcome == MCOutcome::Swapped);
     CHECK(update.IsNew(late.Files()));
