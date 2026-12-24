@@ -858,6 +858,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** Buying, fitting and repairing between co-op missions no longer make the game hitch, whoever does it.
   Before, each change by any player had every game save the campaign to disk, sent that player's whole company to
   everyone, and had their games read it and the shop again.
+- **Redux HD.** A co-op player who comes back to the room after the host's RESTART was called off gets their seat again.
+  Before, and in 0.9.4, they waited for one that never came, and nobody could START until they left and joined again.
 - **Redux HD.** A co-op player whose launcher started their game has NEXT MISSION on their results too, which waits for
   the host's. Before, they had DONE alone, which closes their game.
 - **Redux HD.** Hits, movement and turrets show as promptly in a match whose host's launcher started the host's game as
