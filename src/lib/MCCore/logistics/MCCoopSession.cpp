@@ -1766,6 +1766,14 @@ void MCCoopSession::TendKeeping()
     }
 }
 
+void MCCoopSession::OweNoWord()
+{
+    if (_Keeping.has_value())
+    {
+        _Keeping->Taken.reset();
+    }
+}
+
 void MCCoopSession::SendSaveTaken(uint32_t serial, MCCoopCopyKept copy)
 {
     if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && game->SessionManager != nullptr)
@@ -1836,12 +1844,7 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
         session._Played = false;
         session._LineJudged = false;
 
-        // (The last room's host waits for no word of a save still on its way to the disk.)
-        if (session._Keeping.has_value())
-        {
-            session._Keeping->Taken.reset();
-        }
-
+        session.OweNoWord();
         session._HostsSave.clear();
 
         // Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the campaign's save is the one before the win
@@ -3571,7 +3574,8 @@ bool MCCoopSession::TakeOverRoom()
         return false;
     }
 
-    // What it owed the player to say, or the host to take, as its guest.
+    // What it owed the player to say as the host's guest (the host itself has gone).
+    session.OweNoWord();
     MCCoopCampaign::FinishKeeping();
     session.TendKeeping();
     session.TellNotSaved();

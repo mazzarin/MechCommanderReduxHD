@@ -875,6 +875,8 @@ private:
     /// next is tried as any.
     /// </summary>
     void TendKeeping();
+    /// <summary>A guest: the host that waited to hear of the save on its way to the disk is no longer its host.</summary>
+    void OweNoWord();
     /// <summary>A guest: the host told that its save of serial <paramref name="serial"/> was taken, and what became of the copy.</summary>
     static void SendSaveTaken(uint32_t serial, MCCoopCopyKept copy);
     /// <summary>A guest: the seats' players as the host's table last told them.</summary>
