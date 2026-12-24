@@ -5696,8 +5696,6 @@ TEST_CASE_ISOLATED("game: a launcher's match on a fan map starts with the points
     REQUIRE(copied.Copy(FanMapsCopied, FanMap));
     GameConfiguration.Team2RpPerPlayer = GivenPoints;
     MCMultiPlayer& game = HostLaunchersMatch(FanMap, Address);
-    // The host's own files are hashed before it waits for ANN's word on hers: that wait is by the game's clock, which
-    // runs fast here, and on a slower disk the hashing outlasted it.
     game.HashSharedDataNow();
 
     Guest ann("ANN", MCMatchRule::Supported);
@@ -5707,7 +5705,8 @@ TEST_CASE_ISOLATED("game: a launcher's match on a fan map starts with the points
     REQUIRE(ann.Join(*game.SessionManager->DirectPlay, Address));
     REQUIRE(SettleUntil([&] { return game.SessionManager->GetPlayer(ann.Id()) != nullptr; }));
     REQUIRE(game.SessionManager->AddPlayerToGroup(game.AllPlayerGroupID, ann.Id()));
-    REQUIRE(SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::StartMatch).empty(); }));
+    // The host gives ANN 15 seconds to say she has the map's files, its own look at them first.
+    REQUIRE(MCTestGuest::SettleAsPlayed([&ann] { return !ann.Watched(MCMPMessageType::StartMatch).empty(); }));
     const auto start = ReadLinkupMessage<MCMPStartMatchMessage>(ann.Watched(MCMPMessageType::StartMatch).front());
     CHECK_EQ(start.Team1Points, 600'000);
     CHECK_EQ(start.Team2Points, GivenPoints);

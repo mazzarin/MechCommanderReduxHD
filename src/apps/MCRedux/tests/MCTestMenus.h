@@ -10,6 +10,8 @@
 
 #include <RmlUi/Core/Element.h>
 
+#include <chrono>
+
 // The tests' way through the menus as a player goes, by presses on what they show. Apart from MCTestGuest.h, its network
 // players, so a change to those doesn't compile the tests that only use the menus again (HdArtTests.cpp's 25,000 lines
 // among them).
@@ -32,6 +34,25 @@ namespace MCTestGuest
     /// Runs frames until <paramref name="done"/> says so, for <see cref="AnswerWait"/> at most; whether it did.
     /// </summary>
     bool SettleUntil(const std::function<bool()>& done);
+
+    /// <summary>The least a frame by the clock on the wall takes (<see cref="ClockFrame"/>).</summary>
+    inline constexpr std::chrono::milliseconds LeastClockFrame{16};
+
+    /// <summary>
+    /// Runs a frame as long as the wall's clock has gone on since <paramref name="last"/>, <paramref name="speed"/> times
+    /// over (the game's longest frame at most), and sets <paramref name="last"/> to now.
+    /// </summary>
+    void ClockFrame(std::chrono::steady_clock::time_point& last, float speed);
+
+    /// <summary>The most <see cref="SettleAsPlayed"/> waits: longer than the game does for anything in its room.</summary>
+    inline constexpr std::chrono::seconds PlayedWait{60};
+
+    /// <summary>
+    /// <see cref="SettleUntil"/> with the game's clock never ahead of the wall's, as in play: for what the game itself gives
+    /// up on after some seconds of its clock, as a guest's word that it has the mission file. The tests' other frames, each
+    /// a fifteenth of a second done in a few milliseconds, run those seconds out before a slow machine has read its files.
+    /// </summary>
+    bool SettleAsPlayed(const std::function<bool()>& done);
 
     /// <summary>The player of the session named <paramref name="name"/>, if one is.</summary>
     std::shared_ptr<MCFidpPlayer> PlayerNamed(std::string_view name);
