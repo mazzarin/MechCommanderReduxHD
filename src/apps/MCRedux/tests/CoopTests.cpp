@@ -6763,6 +6763,8 @@ namespace
             { return item->Count != 0 && MasterComponentList[item->MasterID].ResourcePoints <= points; });
         REQUIRE(part != store.end());
         CHECK(MCCoopOrders::BuyParts((*part)->MasterID, 1) == std::optional(MCCoopAnswer::Done));
+        // (Told to the guest once the disk has its save.)
+        CoopSessionHeld().FinishCommits();
     }
 
     /// <summary>
