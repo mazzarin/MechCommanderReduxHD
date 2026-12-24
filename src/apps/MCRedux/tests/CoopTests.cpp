@@ -5743,8 +5743,8 @@ namespace
     /// <summary>How long, in the mission's seconds, a guest's game may take to show what an order came to.</summary>
     constexpr float CaptureSeenSeconds = 20.0f;
     /// <summary>
-    /// The capture test's steps, a file each: the host's word that a step is ready for the guest, then what the guest's
-    /// game shows of the buildings once it has done its part ("capture-guest-N").
+    /// The capture test's steps, a file each: the host's word that a step is ready for the guest, the part to take in it,
+    /// then what the guest's game shows of that once it has done its part ("capture-guest-N").
     /// </summary>
     constexpr std::string_view CaptureHostFile = "capture-host-{}";
     constexpr std::string_view CaptureGuestFile = "capture-guest-{}";
@@ -5764,10 +5764,28 @@ namespace
         Count,
     };
 
+    /// <summary>
+    /// What each step's part is to the players after it, on both games (PrizeSeen's words). A vehicle taken keeps its
+    /// side, as in 1998: only a building changes hands.
+    /// </summary>
+    constexpr std::array<std::string_view, static_cast<size_t>(MCCaptureStep::Count)> CaptureShown{
+        "theirs, not captured, to capture, an enemy too near", "ours, captured, nothing to capture, no enemy near",
+        "ours, captured, nothing to capture, no enemy near",   "ours, captured, nothing to capture, no enemy near",
+        "theirs, captured, nothing to capture, no enemy near",
+    };
+
     /// <summary>The capture test's file <paramref name="name"/> of <paramref name="step"/>.</summary>
     std::filesystem::path CaptureFile(const std::filesystem::path& folder, std::string_view name, MCCaptureStep step)
     {
         return RoundFile(folder, name, static_cast<int32_t>(step));
+    }
+
+    /// <summary>What is numbered <paramref name="part"/>, the same on both games.</summary>
+    std::shared_ptr<MCGameObject> PrizeOf(int32_t part)
+    {
+        const auto prize = std::dynamic_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(part));
+        REQUIRE(prize != nullptr);
+        return prize;
     }
 
     /// <summary>
@@ -5776,15 +5794,12 @@ namespace
     /// </summary>
     std::shared_ptr<MCGameObject> CapturePrize(size_t which)
     {
-        const auto prize = std::dynamic_pointer_cast<MCGameObject>(
-            ObjectList()->FindObjectFromPart(MCTestGame::TerrainObjectPart(MCTestGame::MissionOneCaptures[which])));
-        REQUIRE(prize != nullptr);
-        return prize;
+        return PrizeOf(MCTestGame::TerrainObjectPart(MCTestGame::MissionOneCaptures[which]));
     }
 
     /// <summary>
     /// The first of the mission's enemy vehicles up without a weapon, by number, as a convoy's to capture (an armed one
-    /// up blocks its own capture): the same one on both games.
+    /// up blocks its own capture). An enemy's: an ally's or a neutral one isn't the players' either.
     /// </summary>
     std::shared_ptr<MCGameObject> VehiclePrize()
     {
@@ -5792,7 +5807,7 @@ namespace
         {
             if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
                 mover != nullptr && mover->ObjectClass == MCObjectClass::GroundVehicle &&
-                mover->GetAlignment() != HomeTeam()->Alignment && mover->NumWeapons == 0 && mover->GetAwake() != 0 &&
+                mover->GetAlignment() == ClanTeam()->Alignment && mover->NumWeapons == 0 && mover->GetAwake() != 0 &&
                 mover->IsDisabled() == 0 && mover->GetExists() != 0)
             {
                 return mover;
@@ -5803,21 +5818,6 @@ namespace
         return nullptr;
     }
 
-    /// <summary>What the players take, or try to, at the capture test's <paramref name="step"/>.</summary>
-    std::shared_ptr<MCGameObject> StepPrize(MCCaptureStep step)
-    {
-        switch (step)
-        {
-            case MCCaptureStep::HostTook:
-            case MCCaptureStep::TakenAlready:
-                return CapturePrize(1);
-            case MCCaptureStep::Vehicle:
-                return VehiclePrize();
-            default:
-                return CapturePrize(0);
-        }
-    }
-
     /// <summary>
     /// What this game's player is shown of <paramref name="prize"/>, by what the pointer over it goes by: its side,
     /// whether it is captured or to capture, and whether an enemy too near blocks that.
@@ -5825,7 +5825,7 @@ namespace
     std::string PrizeSeen(MCGameObject& prize)
     {
         const int32_t side = HomeTeam()->Alignment;
-        return std::format("{}, {}captured, {}, {}\n", prize.GetAlignment() == side ? "ours" : "theirs",
+        return std::format("{}, {}captured, {}, {}", prize.GetAlignment() == side ? "ours" : "theirs",
                            prize.IsCaptured() != 0 ? "" : "not ",
                            prize.IsCaptureable() != 0 ? "to capture" : "nothing to capture",
                            prize.GetCaptureBlocker(side) != nullptr ? "an enemy too near" : "no enemy near");
@@ -5875,13 +5875,18 @@ namespace
     void CaptureAsHost(const std::filesystem::path& folder, const MCTestGuest::PeerProcess& ann)
     {
         MCTwoGames::PlayTo("the capture test's moment", [] { return ScenarioTime >= FocusActAt; });
-        const auto guestSees = [&folder, &ann](MCCaptureStep step)
+        const auto guestTakes = [&folder, &ann](MCCaptureStep step, MCGameObject& prize)
         {
+            MCTwoGames::Say(CaptureFile(folder, CaptureHostFile, step),
+                            std::to_string(static_cast<int32_t>(prize.PartId)));
             const std::filesystem::path said = CaptureFile(folder, CaptureGuestFile, step);
             MCTwoGames::PlayTo("the guest's look at what was taken",
                                [&said, &ann] { return std::filesystem::exists(said) || ann.Ended(); });
             std::ifstream file(said);
-            CHECK_EQ(std::string(std::istreambuf_iterator<char>(file), {}), PrizeSeen(*StepPrize(step)));
+            const std::string_view shown = CaptureShown[static_cast<size_t>(step)];
+            MCTest::Scope scope(std::format("step {}", static_cast<int32_t>(step)));
+            CHECK_EQ(std::string(std::istreambuf_iterator<char>(file), {}), shown);
+            CHECK_EQ(PrizeSeen(prize), shown);
         };
 
         const std::shared_ptr<MCGameObject> guests = CapturePrize(0);
@@ -5896,33 +5901,25 @@ namespace
         MCTestGame::SetDownBy(RosterMech(CommandersMechs(1).front()), *guests, CapturerMeters);
         std::cout << std::format("  an enemy blocks a capture within {:.0f} m\n", BlockCaptureRange);
         REQUIRE(guests->GetCaptureBlocker(HomeTeam()->Alignment) != nullptr);
-        MCTwoGames::Say(CaptureFile(folder, CaptureHostFile, MCCaptureStep::Guarded), "1");
-        guestSees(MCCaptureStep::Guarded);
-        CHECK_EQ(guests->IsCaptured(), 0);
+        guestTakes(MCCaptureStep::Guarded, *guests);
 
         PutGuardsToSleep(*guests);
-        MCTwoGames::Say(CaptureFile(folder, CaptureHostFile, MCCaptureStep::Asleep), "1");
-        guestSees(MCCaptureStep::Asleep);
-        CHECK(guests->IsCaptured() != 0);
+        guestTakes(MCCaptureStep::Asleep, *guests);
 
         PutGuardsToSleep(*ours);
         const uint16_t mech = CommandersMechs(0).front();
         MCTestGame::SetDownBy(RosterMech(mech), *ours, CapturerMeters);
         OrderCaptureOf(mech, ours);
         MCTwoGames::PlayTo("the host's capture", [&ours] { return ours->IsCaptured() != 0; });
-        MCTwoGames::Say(CaptureFile(folder, CaptureHostFile, MCCaptureStep::HostTook), "1");
-        guestSees(MCCaptureStep::HostTook);
-        MCTwoGames::Say(CaptureFile(folder, CaptureHostFile, MCCaptureStep::TakenAlready), "1");
-        guestSees(MCCaptureStep::TakenAlready);
+        guestTakes(MCCaptureStep::HostTook, *ours);
+        guestTakes(MCCaptureStep::TakenAlready, *ours);
 
-        const std::shared_ptr<MCGameObject> vehicle = StepPrize(MCCaptureStep::Vehicle);
+        const std::shared_ptr<MCGameObject> vehicle = VehiclePrize();
         static_cast<void>(MCAblEffects::Make(
             {.Routine = MCAblRoutineKey::SetCaptureable, .Integers = {MCCoopIds::ToScript(vehicle->PartId), 1}}));
         PutGuardsToSleep(*vehicle);
         MCTestGame::SetDownBy(RosterMech(CommandersMechs(1).front()), *vehicle, CapturerMeters);
-        MCTwoGames::Say(CaptureFile(folder, CaptureHostFile, MCCaptureStep::Vehicle), "1");
-        guestSees(MCCaptureStep::Vehicle);
-        CHECK(vehicle->IsCaptured() != 0);
+        guestTakes(MCCaptureStep::Vehicle, *vehicle);
     }
 
     /// <summary>
@@ -5941,7 +5938,9 @@ namespace
             const auto step = static_cast<MCCaptureStep>(at);
             const std::filesystem::path word = CaptureFile(folder, CaptureHostFile, step);
             MCTwoGames::PlayTo("the host's word", [&word] { return std::filesystem::exists(word); });
-            const std::shared_ptr<MCGameObject> prize = StepPrize(step);
+            int32_t part = 0;
+            REQUIRE(static_cast<bool>(std::ifstream(word) >> part));
+            const std::shared_ptr<MCGameObject> prize = PrizeOf(part);
             const float from = ScenarioTime;
 
             if (step != MCCaptureStep::HostTook)
