@@ -788,6 +788,13 @@ namespace MCTestGuest
     bool HostLobbyRoom(std::string_view port, std::initializer_list<std::reference_wrapper<Guest>> guests);
 
     /// <summary>
+    /// Waits for the host's room to show <paramref name="guest"/>, just joined, and to be shown to it; the guest in every
+    /// player's group from the first, as a game is once told the groups. Put there after the wait, it missed what the
+    /// room asked the group just before, on a busy machine: whether it has the mission, and the room waited on.
+    /// </summary>
+    void IntoRoom(const Guest& guest);
+
+    /// <summary>
     /// <paramref name="guest"/> joins the game's room at <paramref name="address"/> as this build's game does: its rules,
     /// then its word that it seats a player who joins after it (MCMPMessageType::SeatsInPlace) as its room opens, then
     /// its pings (its room up); whether the game's room came to show it (unless <paramref name="untilShown"/> is false:

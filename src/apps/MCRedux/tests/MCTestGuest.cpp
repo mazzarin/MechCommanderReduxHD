@@ -949,6 +949,14 @@ namespace MCTestGuest
         return digest;
     }
 
+    void IntoRoom(const Guest& guest)
+    {
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        REQUIRE(SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
+        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest.Id()));
+        REQUIRE(SettleUntil([&guest] { return RoomShows(guest.Id()) && guest.SessionScreens() > 0; }));
+    }
+
     void CheckRecorded(Guest& guest, std::span<const MCNamedId> ids, uint32_t idBase, const _GUID& instance,
                        std::span<const uint16_t> types, uint64_t digest)
     {

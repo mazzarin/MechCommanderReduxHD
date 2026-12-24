@@ -340,8 +340,7 @@ namespace
         guest->SayItHas(features);
         guest->AnswerFiles(MCMissionDataHash(GlobalLog()->Room.MissionFile));
         REQUIRE(guest->Join(*manager.DirectPlay, std::format(HostAddressFormat, port)));
-        REQUIRE(SettleUntil([&guest] { return MCTestGuest::RoomShows(guest->Id()) && guest->SessionScreens() > 0; }));
-        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest->Id()));
+        MCTestGuest::IntoRoom(*guest);
         guest->SendRules(manager.MyPlayerID, MCMatchRule::Supported, features);
         return guest;
     }
@@ -2470,9 +2469,7 @@ TEST_CASE_ISOLATED("game: a host who leaves its co-op room for the games hosts a
     ironside->Watch(MCMPMessageType::CoopSave);
     ironside->AnswerFiles(MCMissionDataHash(GamePath(SavePath, MatchAfterMission, ".mpk")));
     REQUIRE(ironside->Join(*manager.DirectPlay, address));
-    REQUIRE(
-        SettleUntil([&ironside] { return MCTestGuest::RoomShows(ironside->Id()) && ironside->SessionScreens() > 0; }));
-    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, ironside->Id()));
+    MCTestGuest::IntoRoom(*ironside);
     MCRoomModel& room = GlobalLog()->Room;
     room.AssignPlayer(manager.MyPlayerID, MCRoomModel::Team1, 0, false);
     room.AssignPlayer(ironside->Id(), MCRoomModel::Team2, 0, false);
@@ -2646,8 +2643,7 @@ TEST_CASE_ISOLATED("game: a co-op room plays the host's save, never a guest's co
     talon.AnswerFiles(MCMissionDataHash(GlobalLog()->Room.MissionFile));
     talon.Watch(MCMPMessageType::CoopSeats);
     REQUIRE(talon.Join(*manager.DirectPlay, std::format(HostAddressFormat, NewerCopyPort)));
-    REQUIRE(SettleUntil([&talon] { return MCTestGuest::RoomShows(talon.Id()) && talon.SessionScreens() > 0; }));
-    REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, talon.Id()));
+    MCTestGuest::IntoRoom(talon);
     talon.SendRules(hostId, MCMatchRule::Supported, MCMatchFeature::Supported);
     MCCoopSession::TakeSeatAsk(talon.Id(), MCCoopSignedAsk(Session().TableShown(), talonSecret, TalonName, talon.Id()));
     REQUIRE(Session().Asked(talon.Id()));
