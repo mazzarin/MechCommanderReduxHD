@@ -552,9 +552,9 @@ namespace MCUpdater
 
     /// <summary>
     /// Port-only (Redux HD): whether the update shown brings the HD art a program installed alone came for
-    /// (MCContentUpdater::MCOffer::Due, planned with the HD set): until a start puts it in, the game shows the old art
-    /// (SPEC-install-and-updates.md's Forced art), as the main menu's line and a notice say
-    /// (logistics/MCUpdatePage.h, logistics/MCDueArtNotice.h).
+    /// (MCContentUpdater::MCOffer::DueArt): until a start puts it in, the game shows the old art
+    /// (SPEC-install-and-updates.md's Forced art), as the main menu's line and a notice say (logistics/MCUpdatePage.h,
+    /// logistics/MCDueArtNotice.h).
     /// </summary>
     bool DueArt();
 

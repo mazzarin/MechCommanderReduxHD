@@ -3650,6 +3650,75 @@ TEST_CASE(
     }
 }
 
+TEST_CASE("updater on Windows: a program that went in without its files brings them by itself at its first check, "
+          "fetching none of them again, for the next start: the game stopped before they were armed, or another copy's "
+          "start put them aside while the setup ran")
+{
+    for (const bool stopped : {true, false})
+    {
+        MCHostedRelease release(stopped ? "files-stopped" : "files-late-setup");
+        const std::filesystem::path& game = release.Game.Path();
+        PublishProgram(release, stopped ? 1 : 2, 1);
+        MCContentUpdater::MCSetup setup = release.Setup();
+        setup.Platform = MCReleaseFile::WindowsPlatform;
+
+        {
+            MCSetupScope scope(release);
+            InstallUntilDone();
+            REQUIRE(Stage() == MCStage::Ready);
+
+            if (!stopped)
+            {
+                MCUpdater::Quit();
+                REQUIRE_EQ(scope.Log->Started.size(), size_t{1});
+            }
+        }
+
+        const std::unique_ptr<MCUpdateLock> lock = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+        REQUIRE(lock != nullptr);
+        const auto start = [&]
+        {
+            return MCContentAtStart::SwapStaged({.GameFolder = game, .RunningBuild = release.Build, .Content = setup},
+                                                "", *lock)
+                ->Outcome;
+        };
+
+        if (stopped)
+        {
+            std::filesystem::remove(game / "Redux update" / "ready.json");
+        }
+        else
+        {
+            CHECK(start() == MCContentSwap::MCOutcome::Disarmed);
+        }
+
+        // The program is in, and all of its files are here: the host has none of them left to fetch.
+        release.Build = NewerBuild;
+        setup.RunningBuild = NewerBuild;
+        CHECK(start() == MCContentSwap::MCOutcome::Nothing);
+        REQUIRE(!release.Armed());
+
+        for (const std::string_view hosted : {"base-1.zip", "update-2.zip", "patches"})
+        {
+            REQUIRE(std::filesystem::remove_all(release.Host.Path() / hosted) > 0);
+        }
+
+        {
+            MCSetupScope scope(release);
+            MCUpdater::CheckAtStart();
+            REQUIRE(FramesUntil(
+                [] { return Stage() == MCStage::Ready || Stage() == MCStage::Failed || Stage() == MCStage::Found; }));
+            CHECK_EQ(MCUpdater::Status().Error, std::string());
+            CHECK(Stage() == MCStage::Ready);
+            CHECK(MCUpdater::Status().GoesIn == MCUpdater::MCGoesIn::NextStart);
+        }
+
+        CHECK(start() == MCContentSwap::MCOutcome::Swapped);
+        release.CheckIsRelease2();
+        CHECK(!MCInstalled::ReadDue(*MakeDisk(), game).has_value());
+    }
+}
+
 TEST_CASE("updater on Windows: the setup is told the copy's folder in full, with no separator at its end")
 {
     // A folder in full on this system ("C:\..." on Windows, "/..." on the Mac).
@@ -6616,24 +6685,37 @@ TEST_CASE_ISOLATED("game: a copy with no release due says nothing of new HD art:
     CHECK(!GlobalLog()->Message->IsShowing());
 }
 
-TEST_CASE("updater: the art a program installed alone came for, without HD (the player took it out), is no new HD "
-          "art: the line names the version downloading, then in")
+TEST_CASE("updater: the files a program went in without, with no HD in them (the player took it out, or the release "
+          "changes none), are no new HD art: the line names the version downloading, then in")
 {
-    MCHostedRelease release("due-without-hd");
-    NoteRelease2Due(release);
-    REQUIRE(MCContentUpdater::Choose(*MakeDisk(), release.Game.Path(), WithoutHd, MCContentUpdater::MCPicked::Player)
-                .has_value());
-    std::vector<std::string> lines;
-    MCUpdaterScope scope(release, false);
-    MCUpdater::SetListener([&] { lines.push_back(UpdateLineText()); });
-    MCUpdater::CheckAtStart();
-    const bool ready = FramesUntil([] { return Stage() == MCStage::Ready; });
-    MCUpdater::SetListener(nullptr);
-    REQUIRE(ready);
-    CHECK(std::ranges::find(lines, std::format("DOWNLOADING VERSION {} ({})", ReleaseVersion, RunningBuild)) !=
-          lines.end());
-    CHECK(std::ranges::none_of(lines, [](const std::string& line) { return line.starts_with("NEW HD ART"); }));
-    CHECK_EQ(UpdateLineText(), std::format("VERSION {} ({}) IS IN", ReleaseVersion, RunningBuild));
+    for (const bool hd : {false, true})
+    {
+        MCHostedRelease release(hd ? "due-same-hd" : "due-without-hd");
+        const std::filesystem::path& game = release.Game.Path();
+        NoteRelease2Due(release);
+
+        if (hd)
+        {
+            Write(game / "HD" / "terrain.hda", Text(MCFilePatchFixture::PatchNew()));
+        }
+        else
+        {
+            REQUIRE(
+                MCContentUpdater::Choose(*MakeDisk(), game, WithoutHd, MCContentUpdater::MCPicked::Player).has_value());
+        }
+
+        std::vector<std::string> lines;
+        MCUpdaterScope scope(release, false);
+        MCUpdater::SetListener([&] { lines.push_back(UpdateLineText()); });
+        MCUpdater::CheckAtStart();
+        const bool ready = FramesUntil([] { return Stage() == MCStage::Ready; });
+        MCUpdater::SetListener(nullptr);
+        REQUIRE(ready);
+        CHECK(std::ranges::find(lines, std::format("DOWNLOADING VERSION {} ({})", ReleaseVersion, RunningBuild)) !=
+              lines.end());
+        CHECK(std::ranges::none_of(lines, [](const std::string& line) { return line.starts_with("NEW HD ART"); }));
+        CHECK_EQ(UpdateLineText(), std::format("VERSION {} ({}) IS IN", ReleaseVersion, RunningBuild));
+    }
 }
 
 namespace

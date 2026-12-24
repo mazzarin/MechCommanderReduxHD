@@ -192,13 +192,16 @@ namespace MCContentUpdater
         /// </summary>
         bool Forced = false;
         /// <summary>
-        /// Its content brings the art a program installed alone came for (MCInstalled::DueFor), its release or a later
-        /// one: it downloads by itself, skipped or not, planned as any download (the machine's HD art where the player
-        /// didn't pick its size), and the player isn't asked (SPEC-install-and-updates.md's Forced art).
+        /// Its content is due (MCInstalled::DueFor): the art a program installed alone came for, or the files a program
+        /// went in without; its release or a later one. It downloads by itself, skipped or not, planned as any download
+        /// (the machine's HD art where the player didn't pick its size), and the player isn't asked
+        /// (SPEC-install-and-updates.md's Forced art).
         /// </summary>
         bool Due = false;
         /// <summary>Due, and its release is a later one than the art's: a release of its own besides the art.</summary>
         bool Later = false;
+        /// <summary>Due, and it changes the HD pack's files: until it's in, the game shows the old art.</summary>
+        bool DueArt = false;
 
         /// <summary>What the content downloads.</summary>
         uint64_t ContentBytes() const;
@@ -310,6 +313,12 @@ namespace MCContentUpdater
 
     /// <summary>Arms <paramref name="offer"/>'s staged content: the next start swaps it in.</summary>
     std::expected<void, std::string> Arm(const MCSetup& setup, MCUpdateDisk& disk, const MCOffer& offer);
+
+    /// <summary>
+    /// Notes <paramref name="offer"/>'s content due with its program (MCInstalled::NoteDue): once that runs without it, the
+    /// check brings it by itself (<see cref="MCOffer::Due"/>). The content's swap clears the note.
+    /// </summary>
+    std::expected<void, std::string> NoteDue(const MCSetup& setup, MCUpdateDisk& disk, const MCOffer& offer);
 
     /// <summary>The player skipped <paramref name="offer"/>: its release isn't offered again (a higher one is).</summary>
     std::expected<void, std::string> Skip(const MCSetup& setup, MCUpdateDisk& disk, const MCOffer& offer);

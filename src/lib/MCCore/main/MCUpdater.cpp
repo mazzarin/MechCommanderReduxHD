@@ -599,7 +599,7 @@ namespace
         }
         else if (Offer->Due)
         {
-            SDL_Log("Updater: release %llu downloads by itself: it brings the art this program was installed for",
+            SDL_Log("Updater: release %llu downloads by itself: it brings files this program went in without",
                     static_cast<unsigned long long>(Offer->Release.Number));
             InstallAgain = MCAgain::Looking;
         }
@@ -668,6 +668,16 @@ namespace
                                 !armed)
                             {
                                 return std::unexpected(armed.error());
+                            }
+
+                            // Noted before the program goes in: should it start without them (a crash before they
+                            // were armed, or an older copy's start that disarmed them while its installer still ran),
+                            // its own check brings them by itself, from what's staged. Without the note it offers them.
+                            if (const auto noted = offer.ProgramBuild ? MCContentUpdater::NoteDue(setup, *disk, offer)
+                                                                      : std::expected<void, std::string>();
+                                !noted)
+                            {
+                                SDL_Log("Updater: the update's files aren't noted due: %s", noted.error().c_str());
                             }
 
                             return {};
@@ -2602,8 +2612,7 @@ auto MCUpdater::Waiting() -> bool
 
 auto MCUpdater::DueArt() -> bool
 {
-    return Content && Offer && Offer->Due && Offer->Content != nullptr &&
-           Offer->Content->Plan.Record.Sets.contains(MCContentList::HdSet);
+    return Content && Offer && Offer->DueArt;
 }
 
 auto MCUpdater::DueArtAlone() -> bool

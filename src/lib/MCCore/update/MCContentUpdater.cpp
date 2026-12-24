@@ -572,6 +572,13 @@ namespace
                             .ByHand = ByHand(setup, release)};
     }
 
+    /// <summary>Whether <paramref name="step"/> brings a file of the HD pack, full or 2x.</summary>
+    bool ChangesHd(const MCContentPlan::MCStep& step)
+    {
+        return (step.Action == MCContentPlan::MCAction::Fetch || step.Action == MCContentPlan::MCAction::Patch) &&
+               (step.File->Set == MCContentList::HdSet || step.File->Set == MCContentList::Hd2xSet);
+    }
+
     /// <summary>Where the release <paramref name="installed"/> records comes in the order releases are taken.</summary>
     MCReleaseFile::MCOrder InstalledOrder(const MCInstalled::MCRecord& installed)
     {
@@ -658,8 +665,8 @@ std::expected<std::optional<MCOffer>, std::string> MCContentUpdater::Check(const
         return std::unexpected(installed.error());
     }
 
-    // The art a program installed alone came for (a list its old game couldn't read) comes with its release or a later
-    // one.
+    // The files a program went in without (alone, its list one its old game couldn't read, or stopped before they were
+    // armed) come with its release or a later one.
     const std::optional<MCInstalled::MCDue> due =
         MCInstalled::DueFor(disk, setup.GameFolder, *installed, setup.RunningBuild);
     const bool bringsDue = due && MCReleaseFile::OrderOf(release) >= MCReleaseFile::MCOrder{due->Epoch, due->Release};
@@ -775,10 +782,11 @@ std::expected<std::optional<MCOffer>, std::string> MCContentUpdater::Check(const
     // The art due comes by itself, unasked; with a later release than the art's, that release comes too.
     offer.Due = bringsDue && offer.Content != nullptr;
     offer.Later = offer.Due && MCReleaseFile::OrderOf(release) > MCReleaseFile::MCOrder{due->Epoch, due->Release};
+    offer.DueArt = offer.Due && std::ranges::any_of(offer.Content->Plan.Steps, ChangesHd);
 
     if (offer.Due)
     {
-        SDL_Log("Updates: release %llu brings the art build %llu was installed alone for (release %llu's): it "
+        SDL_Log("Updates: release %llu brings the files build %llu went in without (release %llu's): it "
                 "downloads by itself",
                 static_cast<unsigned long long>(release.Number), static_cast<unsigned long long>(due->LowestProgram),
                 static_cast<unsigned long long>(due->Release));
@@ -1186,14 +1194,21 @@ std::expected<void, std::string> MCContentUpdater::Arm(const MCSetup& setup, MCU
             return {};
         }
 
-        // The program alone (a list this game can't read): its first start fetches the release's content. The list's
-        // own lowest program isn't known here; the build armed, the release's, takes its content.
-        return MCInstalled::NoteDue(
-            disk, setup.GameFolder,
-            {.Epoch = offer.Release.Epoch, .Release = offer.Release.Number, .LowestProgram = *offer.ProgramBuild});
+        // The program alone (a list this game can't read): its first start fetches the release's content.
+        return NoteDue(setup, disk, offer);
     }
 
     return MCContentStage::Arm(disk, setup.GameFolder, offer.Content->Plan);
+}
+
+std::expected<void, std::string> MCContentUpdater::NoteDue(const MCSetup& setup, MCUpdateDisk& disk,
+                                                           const MCOffer& offer)
+{
+    // The list's own lowest program may not be known here; the build armed, the release's, takes its content.
+    return MCInstalled::NoteDue(disk, setup.GameFolder,
+                                {.Epoch = offer.Release.Epoch,
+                                 .Release = offer.Release.Number,
+                                 .LowestProgram = offer.ProgramBuild.value_or(setup.RunningBuild)});
 }
 
 namespace
