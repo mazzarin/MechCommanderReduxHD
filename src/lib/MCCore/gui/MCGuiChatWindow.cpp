@@ -504,18 +504,23 @@ auto MCGuiChatWindow::MouseWheel(int32_t steps, int32_t /*xPos*/, int32_t /*yPos
 auto MCGuiChatWindow::HandleEvent(MCGuiEvent& event) -> void
 {
     MCGuiSystem& gui = GuiSystem();
+    // The wheel held down on the lines has the mouse till it's let go: a click meanwhile is no finger's.
+    const bool finger = !_WheelFrom.has_value();
 
     switch (event.Type)
     {
         case MCGuiEventType::LeftButtonDown:
         {
-            gui.Grab(weak_from_this());
-            _FingerY = event.Y;
+            if (finger)
+            {
+                gui.Grab(weak_from_this());
+                _FingerY = event.Y;
+            }
             break;
         }
         case MCGuiEventType::MouseMove:
         {
-            if (gui.Grabs(*this))
+            if (finger && gui.Grabs(*this))
             {
                 ScrollBack(event.Y - std::exchange(_FingerY, event.Y));
             }
@@ -523,7 +528,7 @@ auto MCGuiChatWindow::HandleEvent(MCGuiEvent& event) -> void
         }
         case MCGuiEventType::LeftButtonUp:
         {
-            if (gui.Grabs(*this))
+            if (finger && gui.Grabs(*this))
             {
                 gui.Release();
             }
@@ -536,20 +541,41 @@ auto MCGuiChatWindow::HandleEvent(MCGuiEvent& event) -> void
     MCGuiObject::HandleEvent(event);
 }
 
+auto MCGuiChatWindow::ShowGuiWindow(bool show) -> void
+{
+    MCGuiObject::ShowGuiWindow(show);
+
+    // Put away (another page's key), it scrolls no more, and the mouse is the battle's.
+    if (!show)
+    {
+        EndPressedWheel();
+    }
+}
+
+auto MCGuiChatWindow::EndPressedWheel() -> void
+{
+    if (std::exchange(_WheelFrom, std::nullopt).has_value() && GuiSystem().Grabs(*this))
+    {
+        GuiSystem().Release();
+    }
+}
+
 auto MCGuiChatWindow::FollowPressedWheel() -> void
 {
+    MCGuiSystem& gui = GuiSystem();
     const bool wasDown = std::exchange(_WheelDown, MCInput::GetAsyncKeyState(VK_MBUTTON) < 0);
 
     if (!_WheelDown || MCInput::LayerShowsScreen())
     {
-        _WheelFrom.reset();
+        EndPressedWheel();
         return;
     }
 
     const MCPoint mouse = MCInput::GetCursorPos();
 
-    if (!wasDown && ScreenWindow()->FindObject(mouse.x, mouse.y).get() == this)
+    if (!wasDown && gui.GrabbedObject() == nullptr && ScreenWindow()->FindObject(mouse.x, mouse.y).get() == this)
     {
+        gui.Grab(weak_from_this());
         _WheelFrom = mouse.y;
         _WheelRows = 0.0f;
     }

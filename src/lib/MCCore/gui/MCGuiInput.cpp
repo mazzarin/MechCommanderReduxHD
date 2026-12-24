@@ -3,6 +3,7 @@
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "camera/MCViewWindow.h"
+#include "gui/MCGuiChatWindow.h"
 #include "gui/MCGuiConsole.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiSmackerWindow.h"
@@ -838,10 +839,12 @@ auto ScrollScreen() -> void
 
         if (TacticalInterface()->ScrollDirection == -1)
         {
-            // Scroll by the mouse at the screen's edge, after the interface's start delay.
+            // Scroll by the mouse at the screen's edge, after the interface's start delay. Port-only (Redux HD): not
+            // while CHAT's lines have it, dragged or by the wheel held down, however far it goes.
             const MCPoint cursor = MCInput::GetCursorPos();
+            const bool scrollsChat = std::dynamic_pointer_cast<MCGuiChatWindow>(GuiSystem().GrabbedObject()) != nullptr;
 
-            if (PtInRect(scrollArea, POINT{cursor.x, cursor.y}) == 0)
+            if (!scrollsChat && PtInRect(scrollArea, POINT{cursor.x, cursor.y}) == 0)
             {
                 if (ScrollWait == 0)
                 {
