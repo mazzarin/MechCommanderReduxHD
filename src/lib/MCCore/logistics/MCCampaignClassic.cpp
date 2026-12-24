@@ -11,6 +11,7 @@
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCOperationVideo.h"
+#include "logistics/MCRemovable.h"
 #include "logistics/MCSmuti.h"
 #include "logistics/MCStore.h"
 #include "logistics/MCUnitLimits.h"
@@ -20,6 +21,7 @@
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRemove.h"
 #include "network/MCRoomEnd.h"
 #include "sprite/MCHdArt.h"
 #include "ui/MCRmlArt.h"
@@ -445,7 +447,7 @@ void MCCampaignClassic::Leave()
     OnHide();
     _Model.reset();
     // The mouse is over nothing here as it comes back.
-    _Ticker.clear();
+    ShowHelp(std::nullopt);
 }
 
 MCClassicInventory::MCTab MCCampaignClassic::KindShown() const
@@ -746,6 +748,7 @@ void MCCampaignClassic::MessageMouse(int kind, int x, int y, int button)
 void MCCampaignClassic::ShowHelp(std::optional<uint32_t> id)
 {
     _Ticker = id.has_value() ? GameString(*id) : std::string();
+    _TickerPlayer = 0;
 }
 
 std::string MCCampaignClassic::TickerLine() const
@@ -762,28 +765,40 @@ std::string MCCampaignClassic::TickerLine() const
         }
     }
 
+    // Port-only (Redux HD): a player's name with what their light's right-click does, while it does it (not once they
+    // have left), if there's room for both.
+    if (std::string removes = std::format("{} {}", MCRemovable::TickerHelp, _Ticker);
+        MCRemove::Can(_TickerPlayer) && fits(removes))
+    {
+        return removes;
+    }
+
     // Wider than its line, release 12 drew none of it (OB-072).
     return fits(_Ticker) ? _Ticker : std::string();
+}
+
+std::optional<MCRoomModel::MCPlayer> MCCampaignClassic::PlayerAt(int x, int y) const
+{
+    const int light = MCClassicMatch::LightAt(x - MCClassicTokens::Lights::LightsLeft - LeftExtra(), _Lights.size());
+    const std::vector<MCRoomModel::MCPlayer> players =
+        GlobalLog() != nullptr ? GlobalLog()->Room.Players() : std::vector<MCRoomModel::MCPlayer>();
+    const bool on =
+        light > 0 && static_cast<size_t>(light) <= players.size() && y >= 0 && y < MCClassicTokens::Lights::LightHeight;
+    return on ? std::optional(players[static_cast<size_t>(light) - 1]) : std::nullopt;
 }
 
 bool MCCampaignClassic::BarHover(int x, int y)
 {
     // Release 12's screens put every button's light off first (DrawScreenButtons), then lit the one under the mouse.
     _Lit.reset();
+    _TickerPlayer = 0;
 
     // A match's light names its player on the ticker, which keeps it (release 12's MCMPPlayerLightsView).
-    if (const int light =
-            MCClassicMatch::LightAt(x - MCClassicTokens::Lights::LightsLeft - LeftExtra(), _Lights.size());
-        light > 0 && y >= 0 && y < MCClassicTokens::Lights::LightHeight && GlobalLog() != nullptr)
+    if (const std::optional<MCRoomModel::MCPlayer> player = PlayerAt(x, y); player.has_value())
     {
-        const std::vector<MCRoomModel::MCPlayer> players = GlobalLog()->Room.Players();
-
-        if (static_cast<size_t>(light) <= players.size())
-        {
-            // The session's UTF-8 in the fonts' bytes, as the painter's words are.
-            _Ticker = MCFontGlyphs::TextOf(players[static_cast<size_t>(light) - 1].Name);
-        }
-
+        // The session's UTF-8 in the fonts' bytes, as the painter's words are.
+        _Ticker = MCFontGlyphs::TextOf(player->Name);
+        _TickerPlayer = player->Id;
         return true;
     }
 
@@ -880,6 +895,23 @@ void MCCampaignClassic::OnMouse(int kind, int x, int y, int button)
     {
         MessageMouse(kind, stageX, stageY, button);
         return;
+    }
+
+    // Port-only (Redux HD): the host's REMOVE on a player's light, on every page, before the page takes the mouse. Only
+    // on the player the ticker names: as one before them leaves, another's light comes under a pointer that hasn't moved.
+    if (const std::optional<MCRoomModel::MCPlayer> player = PlayerAt(stageX, stageY);
+        kind == MousePress && button == RightButton && player.has_value())
+    {
+        if (player->Id != _TickerPlayer)
+        {
+            BarHover(stageX, stageY);
+            return;
+        }
+
+        if (_Screen.PressRemove(player->Id))
+        {
+            return;
+        }
     }
 
     if (_Page == MCTab::MechBay)
@@ -1894,6 +1926,12 @@ void MCCampaignClassic::Ask(std::string text, std::function<void()> ok)
     _Message->Strip = std::move(ok);
 }
 
+void MCCampaignClassic::AskWhile(std::function<bool()> stands, std::string text, std::function<void()> ok)
+{
+    Ask(std::move(text), std::move(ok));
+    _Message->Stands = std::move(stands);
+}
+
 void MCCampaignClassic::FollowChat(MCRmlModel& model)
 {
     const bool open = ChatOpen();
@@ -2625,6 +2663,12 @@ void MCCampaignClassic::Show(MCRmlModel& model)
                                                                  : std::vector<MCClassicMatch::MCLight>();
     FollowChat(model);
     TakeAnswer();
+
+    if (_Message.has_value() && _Message->Stands && !_Message->Stands())
+    {
+        _Message.reset();
+    }
+
     Open().Unit.Follow();
 
     if (_Page == MCTab::Purchasing)

@@ -31,6 +31,14 @@ public:
                                                    std::function<void()> yes, std::string refuse,
                                                    std::function<void()> no);
 
+    /// <summary>
+    /// Port-only (Redux HD): whether there's still something to ask, looked at each frame: once it isn't, the window goes,
+    /// unanswered (REMOVE's player gone, or the load begun). None: it stays until it's answered.
+    /// </summary>
+    std::function<bool()> Stands;
+
+    void OnFrame() override;
+
 protected:
     void OnLoaded(Rml::ElementDocument& document) override;
 

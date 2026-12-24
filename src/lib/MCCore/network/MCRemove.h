@@ -23,8 +23,15 @@ namespace MCRemove
     inline constexpr std::chrono::minutes KeptOutFor{10};
 
     /// <summary>
+    /// Whether this game can remove the session's player <paramref name="playerId"/> now (<see cref="Player"/>): the host,
+    /// in the room or its planning, another's player still in the session.
+    /// </summary>
+    bool Can(uint32_t playerId);
+
+    /// <summary>
     /// The host removes the session's player <paramref name="playerId"/>, never its own: its game told, its machine
-    /// dropped a moment later, the player kept out on the side it came from. Only in the room, never in a battle.
+    /// dropped a moment later, the player kept out on the side it came from. In the room and its planning, never once
+    /// the battle loads.
     /// </summary>
     /// <returns>Whether it did.</returns>
     bool Player(uint32_t playerId);

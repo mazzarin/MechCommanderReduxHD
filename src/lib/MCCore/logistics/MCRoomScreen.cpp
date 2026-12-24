@@ -16,6 +16,7 @@
 #include "logistics/MCMatchOptionsWindow.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCMissionNames.h"
+#include "logistics/MCRemovable.h"
 #include "logistics/MCUpdateModel.h"
 #include "logistics/MCUpdateScreen.h"
 #include "main/MCGameSession.h"
@@ -76,25 +77,17 @@ namespace
     constexpr std::string_view LetInFailedFormat = "Couldn't let {} in. Try again.";
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): the host's REMOVE on another player's card (room.rml's
-    /// removable cards in the teams' column: a player's id, or MCO's waiting player's name), asked first.
+    /// removable cards in the teams' column, MCRemovable's: a player's id, or MCO's waiting player's name), asked first.
     /// </summary>
     constexpr const char* TeamsId = "teams";
-    constexpr const char* RemovableClass = "removable";
-    constexpr const char* RemoveAttribute = "data-remove";
     constexpr const char* RemoveNameAttribute = "data-remove-name";
     constexpr const char* RemoveSeatAttribute = "data-remove-seat";
-    /// <summary>REMOVE's question names the player and how long they're kept out (MCRemove::KeptOutFor, every side's).</summary>
-    constexpr std::string_view RemoveQuestionFormat = "Remove {} from the game? They can't come back for {} minutes.";
-    static_assert(MCRemove::KeptOutFor > std::chrono::minutes(1), "REMOVE's question says the minutes in the plural");
-    constexpr std::string_view RemoveWord = "Remove";
     /// <summary>Port-only (Redux HD; SPEC-mco-hosting.md): an MCO player's request for the room, put to its host.</summary>
     constexpr std::string_view HostAskFormat = "{} asks to host the room.";
     constexpr std::string_view AcceptWord = "Accept";
     constexpr std::string_view DeclineWord = "Decline";
     /// <summary>The asker when MCO's name for it has nothing printable.</summary>
     constexpr std::string_view SomePlayer = "A player";
-    /// <summary>RmlUi's mouse buttons' numbers: the right one's.</summary>
-    constexpr int RightButton = 1;
     /// <summary>The hint line's keys: ENTER says the chat's line, or removes the player whose card has the keys.</summary>
     constexpr std::string_view EnterKey = "ENTER";
     constexpr std::string_view EscapeKey = "ESC";
@@ -535,18 +528,9 @@ void MCRoomScreen::ListenForRemove()
     Listen(TeamsId, Rml::EventId::Mousedown,
            [this](Rml::Event& event)
            {
-               if (event.GetParameter<int>("button", 0) != RightButton)
+               if (const MCOptionalRef<Rml::Element> card = MCRemovable::RightPressed(event); card.has_value())
                {
-                   return;
-               }
-
-               for (const Rml::Element* card = event.GetTargetElement(); card != nullptr; card = card->GetParentNode())
-               {
-                   if (card->IsClassSet(RemovableClass))
-                   {
-                       RemoveCard(*card);
-                       return;
-                   }
+                   RemoveCard(card->get());
                }
            });
 }
@@ -715,8 +699,8 @@ MCOptionalRef<const Rml::Element> MCRoomScreen::CardWithKeys() const
                                       : nullptr;
 
     // Only the card itself: its TEAM 1 and TEAM 2 take their own Enter.
-    return focused != nullptr && focused->IsClassSet(RemovableClass) ? MCOptionalRef<const Rml::Element>(*focused)
-                                                                     : std::nullopt;
+    return focused != nullptr && focused->IsClassSet(MCRemovable::Class) ? MCOptionalRef<const Rml::Element>(*focused)
+                                                                         : std::nullopt;
 }
 
 void MCRoomScreen::PressRemove(uint32_t playerId)
@@ -729,14 +713,7 @@ void MCRoomScreen::PressRemove(uint32_t playerId)
         return;
     }
 
-    AskRemove(*name,
-              [playerId, name = *name]
-              {
-                  if (!MCRemove::Player(playerId))
-                  {
-                      SDL_Log("Room: %s couldn't be removed (gone, or the room's battle begun)", name.c_str());
-                  }
-              });
+    AskRemove(*name, [playerId] { MCRemove::Player(playerId); });
 }
 
 void MCRoomScreen::PressRemoveWaiting(const std::string& name, const std::string& seat)
@@ -767,8 +744,8 @@ void MCRoomScreen::AskRemove(std::string_view name, std::function<void()> remove
     }
 
     SDL_Log("Room: REMOVE asked of %.*s", static_cast<int>(name.size()), name.data());
-    _Question = MCQuestionWindow::Ask(*this, std::format(RemoveQuestionFormat, name, MCRemove::KeptOutFor.count()),
-                                      std::string(RemoveWord), std::move(remove), {});
+    _Question = MCQuestionWindow::Ask(*this, MCRemovable::Question(name), std::string(MCRemovable::Word),
+                                      std::move(remove), {});
 }
 
 void MCRoomScreen::TendHostAsk()
@@ -822,9 +799,9 @@ void MCRoomScreen::RemoveCard(const Rml::Element& card)
         return;
     }
 
-    if (const int playerId = card.GetAttribute<int>(RemoveAttribute, 0); playerId > 0)
+    if (const uint32_t playerId = MCRemovable::PlayerOf(card); playerId != 0)
     {
-        PressRemove(static_cast<uint32_t>(playerId));
+        PressRemove(playerId);
     }
 }
 
@@ -864,7 +841,7 @@ std::optional<std::string> MCRoomScreen::OtherPlayerName(uint32_t playerId) cons
 
 void MCRoomScreen::ShowCardKeys()
 {
-    const std::string_view enter = CardWithKeys().has_value() ? RemoveWord : SayWord;
+    const std::string_view enter = CardWithKeys().has_value() ? MCRemovable::Word : SayWord;
 
     if (Keys.empty() || Keys.front().Does != enter)
     {

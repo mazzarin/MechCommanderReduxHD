@@ -79,6 +79,8 @@ public:
         std::string Colour;
         /// <summary>BEGIN MISSION pressed: the light green (a ring while they plan).</summary>
         bool Ready = false;
+        /// <summary>Port-only (Redux HD): the player's id while this game can remove them (MCRemove::Can), else 0.</summary>
+        int Remove = 0;
 
         bool operator==(const MCBarPlayer&) const = default;
     };
@@ -468,6 +470,14 @@ public:
     void PressBegin();
 
     /// <summary>
+    /// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): the host's right-click on player <paramref name="playerId"/>'s
+    /// name in the bar (Enter with the keys on it), or on their light in CLASSIC: the room's REMOVE's question, over the
+    /// planning in the style it's in. False, asking nothing, for a guest, on the host's own, or with something held half
+    /// done.
+    /// </summary>
+    bool PressRemove(uint32_t playerId);
+
+    /// <summary>
     /// BRIEFING's V (and its AutoPlay): the operation's video in its window over the briefing. No button plays it
     /// (the user's, 27 Nov: "just the keyboard command is fine"). Space carries a unit there now (1998's DEPLOYMENT).
     /// </summary>
@@ -635,6 +645,12 @@ private:
     /// the team it was typed for (MCChatView::TeamLeft), TEAM as each style starts it.
     /// </summary>
     void EmptySayLeft();
+    /// <summary>
+    /// Port-only (Redux HD): "Remove" shown while the pointer, or the keys, are on a name in the bar the host can remove:
+    /// after the names, or in the count's place in a row with no room left (never over a name: not shown where the names
+    /// run past that place); whether it changed.
+    /// </summary>
+    bool ShowRemoveHint();
     /// <summary>A press, release or move of the mouse over the document.</summary>
     void OnMouse(Rml::Event& event);
 
@@ -765,6 +781,13 @@ private:
     std::string _ReadyCount;
     std::string _PlayerCount;
     std::string _Reconnecting;
+    /// <summary>
+    /// Port-only (Redux HD): the bar's "Remove" as it shows (<see cref="ShowRemoveHint"/>): the pointer's or the keys'
+    /// (that hint's id; none: empty), its left edge in the row, and whether the row is full: it takes the count's place.
+    /// </summary>
+    std::string _RemoveBy;
+    float _RemoveLeft = 0.0f;
+    bool _RemoveFull = false;
     /// <summary>A match's chat as the document binds it (stage 4's, the room's too).</summary>
     MCChatView _Chat;
     /// <summary>The line being typed, one in all the chat's places (each box's value).</summary>

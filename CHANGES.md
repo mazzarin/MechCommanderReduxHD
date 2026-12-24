@@ -219,7 +219,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   where you're reading as new lines come, and follows them again from the end or once you say something. Before, it
   showed only the last lines.
 - **Redux HD.** A player away from a room for 10 minutes is asked "ARE YOU STILL THERE?", and leaves the room without an
-  answer within a minute. Never in battle.
+  answer within a minute. Never in battle. An internet match's planning asks too, until the player presses BEGIN
+  MISSION: the others wait for them. Co-op's doesn't.
+- **Redux HD.** The host can REMOVE a player in the planning, as in the room, so one who has walked away no longer holds
+  the others up: a right-click on their name in the bar (on their light in CLASSIC), or Enter with the keys on it. It
+  asks first, and they can't come back for 10 minutes.
 - **Redux HD.** No ready room: hosting or joining a game, from the menu or a launcher's `-host` and `-join`, goes
   straight to the session screen, which takes players until START. A player who joins sees the room as it stands
   (teams, mission, points, options) and the host's picks stay; one who leaves is taken off the screen and the game

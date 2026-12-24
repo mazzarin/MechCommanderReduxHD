@@ -8,6 +8,7 @@
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCMatchOptionRows.h"
+#include "logistics/MCRemovable.h"
 #include "logistics/MCRoomScreen.h"
 #include "logistics/MCSmuti.h"
 #include "main/MCGameStrings.h"
@@ -93,8 +94,6 @@ namespace
 
     constexpr const char* ValueAttribute = "value";
 
-    /// <summary>Port-only: what a right-click on a player the host can remove does, said on the ticker.</summary>
-    constexpr std::string_view RemoveHelp = "RIGHT-CLICK: REMOVE";
     constexpr std::string_view LockedHint = "THE HOST SETS THESE.";
     constexpr std::string_view DifficultyLabel = "DIFFICULTY";
     constexpr std::string_view DifficultyLine = "APPLIES TO EVERY PLAYER.";
@@ -269,8 +268,9 @@ void MCRoomClassic::Bind(MCRmlModel& model)
                     _Screen.PressBegin();
                 });
     model.Event("c_update", [this](const Rml::VariantList&) { MCRoomScreen::PressUpdate(); });
-    model.Event("c_remove_help", [this, argument](const Rml::VariantList& arguments)
-                { Set("c_help", _Help, argument(arguments, 0) != 0 ? std::string(RemoveHelp) : std::string()); });
+    model.Event(
+        "c_remove_help", [this, argument](const Rml::VariantList& arguments)
+        { Set("c_help", _Help, argument(arguments, 0) != 0 ? std::string(MCRemovable::TickerHelp) : std::string()); });
     model.Event("c_switch_help",
                 [this, argument](const Rml::VariantList& arguments)
                 {

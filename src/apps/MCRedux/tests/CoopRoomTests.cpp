@@ -222,6 +222,7 @@ namespace
     constexpr std::string_view ReturnedNewPort = "29693";
     constexpr std::string_view SharedKeyPort = "29875";
     constexpr std::string_view RefusedNamePort = "29943";
+    constexpr std::string_view RemovedPort = "29917";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
     constexpr int32_t GuestDropTons = 20;
     /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
@@ -5997,6 +5998,42 @@ namespace
 
         CHECK(game.PrepareScenarioReceived);
     }
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "REMOVE" in co-op's planning: a right-click on Ironside's name asks, and REMOVE takes them out;
+/// the planning goes on, their seat and company still the campaign's, in the save too.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest the host removes in the planning leaves their company in the campaign's save")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const std::unique_ptr<Guest> ironside = PlanWithIronside(RemovedPort);
+    const uint32_t id = ironside->Id();
+    const std::string company = BooksOfSeat(IronsideSeat);
+    const std::vector<uint8_t> save = SaveHeld();
+    REQUIRE(!save.empty());
+    Rml::ElementList players;
+    MCCampaignMenu::Screen()->get().Document()->get().QuerySelectorAll(players, ".players .player");
+    const auto name = std::ranges::find_if(
+        players, [](Rml::Element* player)
+        { return player->IsVisible(true) && player->QuerySelector("span")->GetInnerRML() == IronsideName; });
+    REQUIRE(name != players.end());
+    MCRemadeTest::ClickOn(**name, SDL_BUTTON_RIGHT);
+    CHECK_EQ(MCRemadeTest::Asked(), std::string("Remove Ironside from the game? They can't come back for 10 minutes."));
+    MCRemadeTest::Answer(true);
+    REQUIRE(SettleUntil([&] { return ironside->Lost() && MultiPlayer()->SessionManager->GetPlayer(id) == nullptr; }));
+    Settle();
+    CHECK(MCCampaignMenu::Shown());
+    REQUIRE_EQ(Session().Campaign.Seats.size(), TwoSeats.size());
+    CHECK_EQ(BooksOfSeat(IronsideSeat), company);
+    CHECK((SaveHeld() == save));
 }
 
 /// <summary>

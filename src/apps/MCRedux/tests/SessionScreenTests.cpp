@@ -1913,22 +1913,6 @@ namespace
 {
     /// <summary>The REMOVE test's host's address, beside the MCO waiting test's (--jobs).</summary>
     constexpr std::string_view RemoveHostAddress = "127.0.0.1:29013";
-
-    /// <summary>REMOVE's question over the room: its heading; empty while none shows.</summary>
-    std::string RemoveQuestion()
-    {
-        const std::shared_ptr<MCQuestionWindow> question = MCRemadeTest::OnTop<MCQuestionWindow>();
-        return question != nullptr ? MCRemadeTest::Words(*question, "heading") : std::string();
-    }
-
-    /// <summary>REMOVE's question answered with its REMOVE.</summary>
-    void PressRemoveAnswer()
-    {
-        const std::shared_ptr<MCQuestionWindow> question = MCRemadeTest::OnTop<MCQuestionWindow>();
-        REQUIRE(question != nullptr);
-        REQUIRE(MCRemadeTest::Press(*question, "yes"));
-        Settle();
-    }
 }
 
 /// <summary>
@@ -1987,13 +1971,13 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a room's card asks first, by a ri
     // A left click asks nothing; a right-click asks, and Escape keeps Ann.
     MCTestGuest::RealClickOn(*cardOf("data-remove", annId));
     Settle();
-    CHECK_EQ(RemoveQuestion(), std::string());
+    CHECK_EQ(MCRemadeTest::Asked(), std::string());
     MCTestGuest::RealClickOn(*cardOf("data-remove", annId), SDL_BUTTON_RIGHT);
     Settle();
-    CHECK_EQ(RemoveQuestion(), std::string("Remove Ann from the game? They can't come back for 10 minutes."));
+    CHECK_EQ(MCRemadeTest::Asked(), std::string("Remove Ann from the game? They can't come back for 10 minutes."));
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     Settle();
-    CHECK_EQ(RemoveQuestion(), std::string());
+    CHECK_EQ(MCRemadeTest::Asked(), std::string());
     CHECK(MCTestGuest::RoomShows(ann.Id()));
     CHECK(ann.RoomEnds().empty());
 
@@ -2011,9 +1995,10 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a room's card asks first, by a ri
     CheckMenusFrames("room remove card", {0xb15f10f7, 0x58ac723c, 0x8bbb39f6});
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Settle();
-    REQUIRE_EQ(RemoveQuestion(), std::string("Remove Ann from the game? They can't come back for 10 minutes."));
+    REQUIRE_EQ(MCRemadeTest::Asked(), std::string("Remove Ann from the game? They can't come back for 10 minutes."));
     CheckMenusFrames("room remove", {0xe30458f8, 0xc53b78e9, 0x55cdfb8c});
-    PressRemoveAnswer();
+    MCRemadeTest::Answer(true);
+    Settle();
     REQUIRE(SettleUntil([&] { return ann.Lost(); }));
     Settle();
     CHECK((ann.RoomEnds() == std::vector<int32_t>{std::to_underlying(MCRoomEnd::MCHow::Removed)}));
@@ -2025,10 +2010,12 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a room's card asks first, by a ri
     cardOf("data-remove-name", "Clanner")->Focus(true);
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Settle();
-    REQUIRE_EQ(RemoveQuestion(), std::string("Remove Clanner from the game? They can't come back for 10 minutes."));
-    PressRemoveAnswer();
+    REQUIRE_EQ(MCRemadeTest::Asked(),
+               std::string("Remove Clanner from the game? They can't come back for 10 minutes."));
+    MCRemadeTest::Answer(true);
+    Settle();
     CHECK(room.Seen().Waiting.empty());
-    CHECK_EQ(RemoveQuestion(), std::string());
+    CHECK_EQ(MCRemadeTest::Asked(), std::string());
     CHECK_EQ(room.Keys.front().Does, std::string("Say"));
 
     // Port-only (Redux HD; review #18): two waiting players MCO names alike: REMOVE on the second card takes out that
@@ -2041,8 +2028,9 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a room's card asks first, by a ri
     cardOf("data-remove-seat", "seat-2")->Focus(true);
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     Settle();
-    REQUIRE_EQ(RemoveQuestion(), std::string("Remove Player from the game? They can't come back for 10 minutes."));
-    PressRemoveAnswer();
+    REQUIRE_EQ(MCRemadeTest::Asked(), std::string("Remove Player from the game? They can't come back for 10 minutes."));
+    MCRemadeTest::Answer(true);
+    Settle();
     CHECK((MCMcoSeats::Waiting() == std::vector{firstPlayer}));
     MCRemove::SetClockForTests({});
 }
