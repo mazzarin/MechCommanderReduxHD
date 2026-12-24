@@ -309,9 +309,29 @@ namespace MCRoomEnd
     /// Port-only (Redux HD): whether the room of the match last started stays open after it, its players in it: a LAN or
     /// internet room of the menus, no co-op, every game in it at START saying it keeps its room
     /// (MCMatchFeature::KeepsRoom). Every game answers alike, by the host's word just before START, until the next START,
-    /// whoever leaves or takes the room over meanwhile. Nothing goes by it yet.
+    /// whoever leaves or takes the room over meanwhile.
     /// </summary>
     bool KeepsRoom();
+
+    /// <summary>
+    /// Port-only (Redux HD): the match is over: in a kept room (<see cref="KeepsRoom"/>) its session is the room's next one
+    /// already (<see cref="InNextSession"/>), everyone in it as they were, a leave from then on handing it on.
+    /// </summary>
+    /// <returns>Whether this game stays: not in another room, nor once a rematch has started without it.</returns>
+    bool StaysInRoom();
+
+    /// <summary>
+    /// Port-only (Redux HD): a player has left the room as well as the session: in a kept room, one of the match's who
+    /// joined again before their old self was gone (a dropped line, given up only half a minute later) is that player from
+    /// now on, their REMATCH and their place theirs again.
+    /// </summary>
+    void PlayerGone();
+
+    /// <summary>
+    /// Port-only (Redux HD): the match goes back from its planning to its room: nothing of it is left for the room, nor for
+    /// what follows a match.
+    /// </summary>
+    void ForgetMatch();
 
     /// <summary>
     /// Port fix (Redux HD): DONE pressed on a match's results, which may wait a moment before they close (a co-op guest's,

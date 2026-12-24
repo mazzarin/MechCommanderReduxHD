@@ -945,8 +945,12 @@ adds are in the [README](README.md#what-redux-hd-adds).
   and its marker stayed on your map.
 - **Redux HD.** The waypoints you queue for a unit you were handed by a player who left stay on your map until the unit
   gets to them. In 0.9.4, they all went from it as the unit set off for the first.
+- **Redux HD.** A match ends for everyone when its host ends it and goes at once, for a player whose game was held up too.
+  Before, that game could go on with the battle alone, or say in a match of two that the losing side had won.
 - **Redux HD.** A player the host takes off a team in a rematch's room stays off it when another player comes back
   from the results. Before, both went back to the teams they had played on.
+- **Redux HD.** A player whose room opens just as the rematch starts without them is told that it has started. Before, they
+  were told that the connection was lost.
 - **Redux HD.** In a rematch's room, a team's points and weight count only the players the room shows on it. Before, a
   player moved while others were still on the results, or just as the host left, could count for both teams.
 - **Redux HD.** Two players with the same name keep their own teams when a match goes back from its planning to its

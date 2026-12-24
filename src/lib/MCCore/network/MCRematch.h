@@ -56,7 +56,7 @@ namespace MCRematch
 
     /// <summary>
     /// The match's player session player <paramref name="playerId"/> is, other than this game's: the one it was in the
-    /// battle, else one of its name (two players of one name each their own).
+    /// battle, else one of its name (two players of one name each their own), not one who is still here as another.
     /// </summary>
     const MCPlayer* OtherOf(uint32_t playerId);
 
@@ -99,7 +99,8 @@ namespace MCRematch
     /// Player <paramref name="playerId"/> joins this game's session: one of the match's who had left it (DONE, or its game
     /// gone) comes back as any player joins, its room opening, so it chose REMATCH after all. (A game still on its results
     /// follows without having left: its choice stands, and with another of its name it can't be told from that one, it
-    /// waits for its room's opening, <see cref="RoomOpenedBy"/>.)
+    /// waits for its room's opening, <see cref="RoomOpenedBy"/>.) Asked again of everyone as a player leaves a kept room:
+    /// one back before their old self had gone is that player from then on, and nobody else's choice changes.
     /// </summary>
     void JoinedAgain(uint32_t playerId);
 

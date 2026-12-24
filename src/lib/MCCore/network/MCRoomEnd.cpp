@@ -1184,13 +1184,28 @@ namespace
                                             : MatchRoom.has_value() ? MatchRoom->From
                                                                     : MCRoomEnd::MCGames::Lan;
             SDL_Log("Room end: the room's next session went before its room opened; back to the games");
-            MCRoomEnd::ShowGames(from, {});
+            // (Copied: ShowGames forgets the room, and it with it.)
+            MCRoomEnd::ShowGames(from, std::string(NextLine));
             return;
         }
 
         MCSessionManager& manager = *game->SessionManager;
+
+        // The match's own session, kept: the match's state goes first (InLogistics, the start's: the room took no team,
+        // map or points).
+        if (RoomKept)
+        {
+            game->ResetForNewGame();
+        }
+
         game->TakeSessionHost();
         game->InMission = false;
+
+        // REMATCH there is said only now, the room opening for whoever hears it (MCRoomEnd::Rematch).
+        if (RoomKept)
+        {
+            MCRematch::Choose(MCRematch::MCChoice::Rematch);
+        }
 
         if (MatchRoom.has_value())
         {
@@ -1760,22 +1775,20 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
         return false;
     }
 
-    // Port-only (Redux HD; SPEC-rematch.md): the rematch has started without this game, still on its results: it leaves
-    // the room's next session, its REMATCH gone.
+    // Port-only (Redux HD; SPEC-rematch.md): the rematch has started without this game: on its results it leaves the
+    // room's next session, its REMATCH gone; in its room, just open, it goes back to its games, told the same. Between the
+    // two, or in the battle still (a kept room's: the word overtakes the match's end), the line waits for its removal.
     if (how == std::to_underlying(MCHow::Started))
     {
-        if (!AtResults() || !Next.has_value())
+        if (!Next.has_value() && !(RoomKept && game->InMission))
         {
-            SDL_Log("Room end: the host's start of the rematch, ignored: this game isn't on its results");
+            SDL_Log("Room end: the host's start of the rematch, ignored: this game isn't after a match");
             return false;
         }
 
-        SDL_Log("Room end: the rematch has started without this game");
         MCRematch::Started();
         NextLine = std::string(RematchStartedText);
-        Next.reset();
-        game->LeaveSession();
-        game->InMission = true;
+        LeaveRoomSaying(RematchStartedText);
         return false;
     }
 
@@ -1927,7 +1940,8 @@ auto MCRoomEnd::SessionLost() -> bool
     const bool mcoMatch = games == MCGames::Mco && (game->PrepareScenarioReceived || game->InMission);
     const bool mcoSaid = games == MCGames::Mco && MCMcoRooms::Available() && !MCMcoRooms::Now().Seen().Left.empty();
     const std::string hostName = goneHost.value_or(HostName(*game));
-    std::string line = removedBy.has_value()     ? MCRemove::RemovedLine(*removedBy)
+    std::string line = !NextLine.empty()         ? NextLine
+                       : removedBy.has_value()   ? MCRemove::RemovedLine(*removedBy)
                        : handedToMco.has_value() ? std::format(HandedOnSentence, handedToMco->From, handedToMco->To)
                        : mcoSaid                 ? std::string()
                        : mcoMatch                ? std::format(MCMcoRooms::MatchEndedFormat, hostName)
@@ -2002,9 +2016,7 @@ auto MCRoomEnd::PlanningBackToRoom() -> bool
 
     SDL_Log("Room end: nobody is left on one of the match's teams; back to the room");
     MCRoomPicks picks = GlobalLog()->Room.Picks();
-    MatchRoom.reset();
-    MCRematch::Forget();
-    MCMcoSeats::MatchOver();
+    ForgetMatch();
     game->ResetForNewGame();
 
     if (!game->SessionManager->ReopenSession())
@@ -2023,6 +2035,14 @@ auto MCRoomEnd::PlanningBackToRoom() -> bool
     game->SendChat(0, std::string(NoOpponentsText), MCChatKind::Notice);
     game->HandleOwnMessages = false;
     return true;
+}
+
+auto MCRoomEnd::ForgetMatch() -> void
+{
+    MatchRoom.reset();
+    RoomKept = false;
+    MCRematch::Forget();
+    MCMcoSeats::MatchOver();
 }
 
 auto MCRoomEnd::MatchStarts() -> void
@@ -2047,7 +2067,9 @@ auto MCRoomEnd::MatchStarts() -> void
     {
         // Port fix (Redux HD): the host this match loses, not one lost before it (its room's, or an earlier match's).
         game->HostLeft = false;
-        game->NamesAtStart.clear();
+        // Port-only (Redux HD): nor the last match's end, heard in the room (a next host's, who played that match out).
+        game->ScenarioResult = 0;
+        game->NamePlayersAtStart();
         RoomsClose();
 
         for (const std::shared_ptr<MCFidpPlayer>& player : game->SessionManager->GetPlayers(nullptr))
@@ -2055,7 +2077,6 @@ auto MCRoomEnd::MatchStarts() -> void
             if (player != nullptr)
             {
                 const bool me = player->Id == game->SessionManager->MyPlayerID;
-                game->NamesAtStart[player->PlayerNumber] = player->Name;
                 players.push_back(MCRematch::MCPlayer{.Name = player->Name,
                                                       .Me = me,
                                                       .Colour = MCChatView::ColourOf(player->PlayerNumber),
@@ -2114,6 +2135,22 @@ auto MCRoomEnd::KeepsRoom() -> bool
     return RoomKept;
 }
 
+auto MCRoomEnd::StaysInRoom() -> bool
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (!RoomKept || !MatchRoom.has_value() || !NextLine.empty() || game == nullptr ||
+        game->SessionManager == nullptr || game->SessionManager->CurrentSession() == nullptr)
+    {
+        return false;
+    }
+
+    SDL_Log("Room end: the match is over; its room stays open under the results");
+    game->SessionManager->HandsOn = true;
+    Next = MCNext{.In = true, .From = MatchRoom->From};
+    return true;
+}
+
 auto MCRoomEnd::DonePressed() -> void
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
@@ -2168,6 +2205,23 @@ auto MCRoomEnd::PlayerLeft(uint32_t playerId) -> void
     if (!moving)
     {
         MCRematch::PlayerLeft(playerId);
+    }
+}
+
+auto MCRoomEnd::PlayerGone() -> void
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (!RoomKept || !InNextSession() || game == nullptr || game->SessionManager == nullptr)
+    {
+        return;
+    }
+
+    std::ranges::for_each(game->SessionManager->OtherIds(), MCRematch::JoinedAgain);
+
+    if (GlobalLog() != nullptr && GlobalLog()->Room.Made())
+    {
+        PlaceReturning(GlobalLog()->Room);
     }
 }
 
@@ -2397,7 +2451,12 @@ auto MCRoomEnd::Rematch() -> void
     // once this game is in the room's next session (the host's begins it, its room opening once it's hosted).
     if (OffersRematchAll())
     {
-        MCRematch::Choose(MCRematch::MCChoice::Rematch);
+        // A kept room's is said as this game's room opens (OpenNextRoom): said now, a host whose own opens a moment later
+        // showed everyone the room again, and this game's match, not over yet, took it off its team.
+        if (!RoomKept)
+        {
+            MCRematch::Choose(MCRematch::MCChoice::Rematch);
+        }
 
         if (Next.has_value() && Next->In)
         {
@@ -2792,6 +2851,15 @@ auto MCRoomEnd::Frame() -> void
         else if (Next.has_value() && !Next->Hosting && !FollowHeard && !Next->In && AtResults())
         {
             TryFollow();
+        }
+
+        // A kept room's session takes joins again as its match ends, whoever hosts it by then. Not in a match: START forgets
+        // the next session as it closes this one.
+        if (const std::shared_ptr<MCFidpSession> session = game->SessionManager->CurrentSession();
+            RoomKept && MCRoomEnd::InNextSession() && game->IsHost && session != nullptr &&
+            game->SessionManager->Started(*session))
+        {
+            game->SessionManager->ReopenSession();
         }
 
         // A REMATCH whose host never said it hosts the next session. Not once the room is this game's to host, which begins

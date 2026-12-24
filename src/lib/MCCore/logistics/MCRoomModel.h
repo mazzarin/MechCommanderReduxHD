@@ -473,8 +473,9 @@ public:
     /// <summary>
     /// Port-only (Redux HD): each player on the screen with a slot in <paramref name="picks"/>, by its number at START
     /// (MCRematch::AtStart), goes back to it if it's on no team and the slot is free: the host tells everyone, a guest only
-    /// shows it. Once: its slot in <paramref name="picks"/> is then empty, so a player the host moves off its team stays off
-    /// as another comes back.
+    /// shows it. In a kept room (MCRoomEnd::KeepsRoom) its host gives one whose slot another has the team's first free one.
+    /// Once: its slot in <paramref name="picks"/> is then empty, so a player the host moves off its team stays off as
+    /// another comes back.
     /// </summary>
     void PlaceReturning(MCRoomPicks& picks);
 
