@@ -3483,10 +3483,10 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     constexpr std::array<uint16_t, 49> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7, 7,  41,  7,  41, 43, 43,
                                                    37, 39, 43, 43, 43, 43, 49, 3,  2,  50, 7, 42, 49,  41, 41, 44, 44,
                                                    43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5, 13, 260, 50, 40};
-    constexpr uint64_t AnnDigest = 0xf5cab477b61f831cull;
+    constexpr uint64_t AnnDigest = 0x43abdc3e21b14284ull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0x28b33c37772dc302ull;
+    constexpr uint64_t CalDigest = 0xfe3d14a1e73355daull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
@@ -4673,7 +4673,7 @@ TEST_CASE_ISOLATED(
     const std::array ids = {MCTestGuest::MCNamedId{bobId, "BOB"}, MCTestGuest::MCNamedId{ann, "ANN"},
                             MCTestGuest::MCNamedId{cat.Id(), "CAT"}};
     constexpr std::array<uint16_t, 17> CatTypes = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 50, 40};
-    constexpr uint64_t CatDigest = 0xd25016aaff00f657ull;
+    constexpr uint64_t CatDigest = 0x8e1d619f432ff72full;
     // Or the room shown to CAT twice, the second the first's twelve messages again: when CAT's first ping to ANN's game
     // as the host comes after that game's first room tick as the host, the takeover's show finds CAT not yet heard, and
     // WatchRoom shows the room again once it is (its guest "shown the room before its game was up"). Which comes first

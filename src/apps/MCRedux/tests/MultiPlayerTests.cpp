@@ -5038,10 +5038,11 @@ TEST_CASE("network: the weather's play and the night lights are needs a game has
     CHECK(MCIsPluralRow("UNITS"));
     CHECK(!MCIsPluralRow("SENSORS"));
 
-    // REMATCH for every player, the MCO room's hand-over and the menus' start are no map's needs: none has a word.
+    // REMATCH for every player, the MCO room's hand-over, the menus' start and co-op's changes are no map's needs: none has
+    // a word.
     CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCMatchFeature::Supported)).Features,
-             MCMatchFeature::Supported &
-                 ~(MCMatchFeature::RematchAll | MCMatchFeature::McoHandOn | MCMatchFeature::FromMenus));
+             MCMatchFeature::Supported & ~(MCMatchFeature::RematchAll | MCMatchFeature::McoHandOn |
+                                           MCMatchFeature::FromMenus | MCMatchFeature::CoopChanges));
     CHECK_EQ(MCNeedsWords(MCMatchFeature::WeatherPlay | (1u << 30)), std::string("WeatherPlay"));
     CHECK(MCNeedsWords(0).empty());
     CHECK((MCMatchNeedsOf("weatherplay NIGHTLIGHTS").Features == environment));
