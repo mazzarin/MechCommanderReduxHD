@@ -622,15 +622,24 @@ TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, playing on
     const int32_t savedTurn = Turn;
     Press(SDL_SCANCODE_F6);
     // "Saved." shows for two seconds of the player's, not of the battle's, which may take longer over these turns.
-    bool told = false;
-    const auto look = [&told]
+    using Clock = std::chrono::steady_clock;
+    std::optional<Clock::time_point> toldAt;
+    std::optional<Clock::time_point> goneAt;
+    const auto look = [&toldAt, &goneAt]
     {
-        told = told || NoticeWords() == MCQuickSave::SavedText;
-        return told;
+        if (std::optional<Clock::time_point>& at = toldAt.has_value() ? goneAt : toldAt;
+            !at.has_value() && (NoticeWords() == MCQuickSave::SavedText) != toldAt.has_value())
+        {
+            at = Clock::now();
+        }
+
+        return toldAt.has_value();
     };
 
     const std::string turns = Play(SavedAfter, PlayedOn, look);
-    CHECK(WaitFor(look));
+    REQUIRE(WaitFor(look));
+    // It stays up for two real seconds. Timed from frame to frame it can read a long frame short, so one second is asked for.
+    CHECK((!goneAt.has_value() || *goneAt - *toldAt >= std::chrono::seconds(1)));
     REQUIRE(std::filesystem::exists(QuickSaveFile()));
     MCScreenInput::SaveWindowShot("quick_saved");
 
