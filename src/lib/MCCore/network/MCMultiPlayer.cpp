@@ -138,6 +138,13 @@ namespace
                 pilot->ClearCurTacOrder(0, 0);
                 pilot->OrderState = MCOrderState::General;
             }
+
+            // Port-only (Redux HD): who has ejected is told again: the last server's word of one may not have reached
+            // every game before it went, and nothing else tells them. One that has it changes nothing.
+            if (mover->EjectOrderGiven != 0 && MCMultiPlayer::EjectionsInOrder())
+            {
+                multiPlayer.AddEjectionChunk(*mover);
+            }
         }
     }
 
@@ -693,6 +700,11 @@ int32_t MCMultiPlayer::AddEjectionChunk(MCMover& mover)
     MCWeaponHitChunk chunk = EmptyWeaponHitChunk();
     chunk.BuildEjection(mover.NetRosterIndex);
     return AddWeaponHitChunk(chunk);
+}
+
+bool MCMultiPlayer::EjectionsInOrder()
+{
+    return MCCoopIds::InForce() || MCMatchHas(MCMatchFeature::EjectionsInOrder);
 }
 
 size_t MCMultiPlayer::GrabWeaponHitChunks(std::span<uint32_t> chunks)
@@ -1622,7 +1634,9 @@ MCMatchOptions MCMultiPlayer::PlayedOptions() const
     }
 
     MCMatchOptions played = MCPlayedOptions(MatchOptions, WantedRules(), AgreedRules(MCMatchRule::Supported));
-    played.Features = features;
+    // Port-only (Redux HD): and how the battle tells of its ejections: among the hits where every game takes them so.
+    played.Features =
+        features | (PlayersLacking(MCMatchFeature::EjectionsInOrder).empty() ? MCMatchFeature::EjectionsInOrder : 0);
     return played;
 }
 

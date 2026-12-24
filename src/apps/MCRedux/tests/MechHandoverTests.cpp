@@ -170,6 +170,16 @@ TEST_CASE("mech handover: every game moves the units the server names into their
         // What BOB's leave hands on: those still in the fight.
         CHECK((MCMechHandover::UnitsToHand(game, Bob) == std::vector<int32_t>{bobFirst->PartId, bobSecond->PartId}));
 
+        // The host has told of the first's forty-first order, and has gone round to the second's first again.
+        constexpr int32_t LastTold = 41;
+        constexpr int32_t LastNumber = 255;
+        const auto firstPilot = std::make_shared<MCMechWarrior>();
+        const auto secondPilot = std::make_shared<MCMechWarrior>();
+        bobFirst->Pilot = firstPilot;
+        bobSecond->Pilot = secondPilot;
+        firstPilot->UpdateClientOrderQueue(LastTold);
+        secondPilot->UpdateClientOrderQueue(LastNumber);
+
         const std::vector<uint8_t> handover =
             HandoverBytes(Bob, {{bobFirst->PartId, Ann, 1}, {bobSecond->PartId, Ann, 2}});
         Deliver(OtherId, handover);
@@ -203,6 +213,32 @@ TEST_CASE("mech handover: every game moves the units the server names into their
             CHECK_EQ(order.GetGroup(Ann, ordered, point), 2);
             CHECK(ordered[0] == bobFirst);
             CHECK(ordered[1] == bobSecond);
+
+            CHECK_EQ(firstPilot->NextTacOrderId, LastTold + 1);
+            CHECK_EQ(secondPilot->NextTacOrderId, 1);
+
+            // The host's game runs on through what BOB had queued. Her orders are numbered on from the last of it the host
+            // has told of: its word of the first of two waypoints she queues leaves both on her map, and of the second,
+            // the second.
+            constexpr int32_t BobsLast = LastTold + 2;
+            firstPilot->UpdateClientOrderQueue(LastTold + 1);
+            firstPilot->UpdateClientOrderQueue(BobsLast);
+
+            for (int32_t wayPoint = 1; wayPoint <= 2; wayPoint++)
+            {
+                order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint);
+                order.SetId(*firstPilot);
+                CHECK_EQ(order.Id, BobsLast + wayPoint);
+                REQUIRE_EQ(firstPilot->AddQueuedTacOrder(order), 0);
+            }
+
+            constexpr int32_t HersNext = BobsLast + 3;
+            firstPilot->UpdateClientOrderQueue(BobsLast + 1);
+            CHECK_EQ(firstPilot->QueuedOrders.Size(), 2);
+            CHECK_EQ(firstPilot->NextTacOrderId, HersNext);
+            firstPilot->UpdateClientOrderQueue(BobsLast + 2);
+            CHECK_EQ(firstPilot->QueuedOrders.Size(), 1);
+            CHECK_EQ(firstPilot->NextTacOrderId, HersNext);
         }
         else
         {

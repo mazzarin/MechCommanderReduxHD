@@ -1457,6 +1457,72 @@ TEST_CASE_ISOLATED("game: a capture of what is taken already, or destroyed, ends
 }
 
 /// <summary>
+/// An enemy by a building stops the unit sent to capture it as it comes in sight of the building, as in 1998 and in
+/// 0.9.4; the pilot says he can't capture it only while there is something to capture (OB-314): nothing is said of one
+/// taken already, or destroyed. Red before: the unit walked on up to such a building, past the enemy there.
+/// </summary>
+TEST_CASE_ISOLATED("game: an enemy by a building ends its capture, without a word where it's lost already")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCCaptureStage stage = StageCapture();
+    MCMover& unit = *stage.Units.front();
+    const std::shared_ptr<MCMechWarrior> pilot = unit.GetPilot();
+    std::shared_ptr<MCMover> guard;
+
+    for (int32_t part = MCMover::FirstPartId; part < MCMover::EndPartId && guard == nullptr; part++)
+    {
+        if (std::shared_ptr<MCMover> mover = GetMoverFromPartId(part);
+            mover != nullptr && mover->GetAlignment() != unit.GetAlignment() && mover->NumWeapons != 0 &&
+            mover->IsDisabled() == 0 && mover->IsMarine() == 0)
+        {
+            guard = std::move(mover);
+        }
+    }
+
+    REQUIRE(guard != nullptr);
+    const std::shared_ptr<MCGameObject>& prize = stage.Prizes.front();
+    MCVector3D posted = guard->GetPosition();
+    constexpr int32_t DestroyedStatus = 2;
+    const auto says = [&pilot](float from)
+    {
+        return pilot->LastMessageType == static_cast<int32_t>(MCRadioMessageType::CannotCapture) &&
+               pilot->LastMessageTime >= from;
+    };
+
+    // Standing, then lost on the way: the enemy asleep as the unit sets off, awake once it is walking.
+    for (const bool lost : {false, true})
+    {
+        MCTest::Scope scope(lost ? "lost already" : "to be captured");
+        guard->SetPosition(posted);
+        guard->SetAwake(0);
+        MCTestGame::SetDownBy(*guard, *prize, FirstMeters);
+        REQUIRE(prize->GetCaptureBlocker(unit.GetAlignment()) == nullptr);
+        MCTestGame::SetDownBy(unit, *prize, SecondMeters);
+        OrderCapture(unit, prize);
+        REQUIRE(RunUntil(OrderTakenSeconds,
+                         [&] { return Captures(unit) && pilot->GetMovePath().NumStepsWhenNotPaused != 0; }));
+
+        if (lost)
+        {
+            prize->Status = DestroyedStatus;
+        }
+
+        const float from = ScenarioTime;
+        guard->SetAwake(1);
+        REQUIRE(prize->GetCaptureBlocker(unit.GetAlignment()) != nullptr);
+        CHECK(RunUntil(OrderTakenSeconds, [&unit] { return !Captures(unit); }));
+        MCVector3D there = prize->GetPosition();
+        std::cout << std::format("  {:.0f} m from it as the order ended\n", unit.DistanceFrom(there));
+        CHECK(unit.DistanceFrom(there) > FirstMeters);
+        CHECK_EQ(says(from), !lost);
+    }
+}
+
+/// <summary>
 /// A capture is made on the very building the order holds. Red before: it was looked for again by its number, which a
 /// ninth object on one spot of the map shares with the eighth, and the other was taken in its place.
 /// </summary>

@@ -730,10 +730,19 @@ public:
     int32_t AddCriticalHitChunk(MCMover& mover, int32_t bodyLocation, int32_t criticalSpace);
 
     /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): queues a co-op host's <paramref name="mover"/>'s
-    /// pilot ejecting among the weapon hits, where it falls (MCWeaponHitChunk::BuildEjection).
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): queues the host's <paramref name="mover"/>'s pilot
+    /// ejecting among the weapon hits, where it falls (MCWeaponHitChunk::BuildEjection), in a battle that tells of its
+    /// ejections so (<see cref="EjectionsInOrder"/>).
     /// </summary>
     int32_t AddEjectionChunk(MCMover& mover);
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the battle's ejections are told among its host's hits (<see
+    /// cref="AddEjectionChunk"/>), and the mover update's flag left alone, on every game in it: a co-op mission's, and a
+    /// match's whose every game takes them so (MCMatchFeature::EjectionsInOrder), as agreed before it loaded: whoever
+    /// leaves or takes over as its host, it stays so to the end.
+    /// </summary>
+    static bool EjectionsInOrder();
 
     /// <summary>Moves up to <paramref name="chunks"/>' size of the queued weapon-hit words into it.</summary>
     /// <returns>How many.</returns>
@@ -842,9 +851,10 @@ public:
 
     /// <summary>
     /// Port, the host: sends everyone what the match plays of its <see cref="MatchOptions"/> (the session screen's
-    /// MATCH OPTIONS; <see cref="PlayedOptions"/>), and keeps it as <see cref="Played"/>.
+    /// MATCH OPTIONS; <see cref="PlayedOptions"/>), and keeps it as <see cref="Played"/>. Port-only (Redux HD): only
+    /// the players whose games have the features <paramref name="having"/> (MCMatchFeature), where it names any.
     /// </summary>
-    int32_t SendMatchOptions();
+    int32_t SendMatchOptions(uint32_t having = 0);
 
     /// <summary>
     /// Port, the host: sends everyone the rules each player's build plays by as it heard them (<see cref="PlayerRules"/>,

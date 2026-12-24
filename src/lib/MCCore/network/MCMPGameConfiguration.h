@@ -50,7 +50,8 @@ struct MCMatchOptions
     std::optional<uint32_t> Rules;
     /// <summary>
     /// Port-only (Redux HD): never the host's choice: of the room's map's needs (<c>MCMultiPlayer::RoomNeeds</c>,
-    /// <c>MCMatchFeature</c> bits), those every player's game has. The match starts only with them all.
+    /// <c>MCMatchFeature</c> bits), those every player's game has. The match starts only with them all. And how it tells
+    /// of its ejections (<c>MCMatchFeature::EjectionsInOrder</c>), which holds up no start.
     /// </summary>
     uint32_t Features = 0;
 

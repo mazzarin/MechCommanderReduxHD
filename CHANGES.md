@@ -886,6 +886,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A READY pressed just as the host leaves no longer reaches the host of the next room its player joins.
 - An order you give in another player's match that is over at once, such as a move to where the unit already stands, no
   longer leaves its marker on your map until the unit's next order (OB-316). In the original, and in 0.9.4, it did.
+- **Redux HD.** A jump you queue at the end of a long walk in another player's match is made once the 'Mech gets there.
+  In 0.9.4, the host measured it from where the 'Mech stood as you gave the order: too far from there, it was never made,
+  and its marker stayed on your map.
+- **Redux HD.** The waypoints you queue for a unit you were handed by a player who left stay on your map until the unit
+  gets to them. In 0.9.4, they all went from it as the unit set off for the first.
 
 ### Graphics and Text
 
@@ -939,9 +944,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the slowest by 0.21), whatever the connection, and their damage within a tenth of a second of their landing. A guest
   whose connection has fallen behind gets them as before, and so do co-op's guests for a third of a second in every
   four, just after the host's check that the games are alike.
-- **Redux HD.** In a match, the host sends the other players' games the hits it holds as a pilot ejects, before they
-  hear of the ejection. The hit that got a pilot out alive often reached a guest after it and cost the pilot one more
-  wound, so the results there listed a pilot as killed who had lived.
+- **Redux HD.** In a match, a pilot who ejects comes to the same end in every player's results, however close the last hit
+  on the cockpit. The hit that got a pilot out alive often reached the other players' games after the ejection and cost
+  the pilot one more wound, so the results there listed a pilot as killed who had lived. With a game of 0.9.4 or earlier
+  in the match, it can still happen, but rarely.
 - **Redux HD.** Rain and snow over a forest no longer slow the game to a crawl. With rain or snow picked in HD OPTIONS or
   for a match, a forest your units had uncovered took a mission from 120 frames a second to as low as 40 on a fast Mac,
   and a thick one to a frame every two seconds.

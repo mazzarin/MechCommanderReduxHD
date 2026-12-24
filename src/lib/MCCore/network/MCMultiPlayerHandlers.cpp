@@ -1795,11 +1795,12 @@ namespace
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): makes a co-op host's critical hit
     /// <paramref name="chunk"/> on this guest's game where it falls among the host's hits, as its mover makes the ones
     /// it queues (UpdateCriticalHitChunks, which skips a location or space the mover doesn't have). One outside co-op,
-    /// or naming no mover of the roster, is dropped.
+    /// or naming no mover of the roster, is dropped, but for an ejection in a match that tells of them so.
     /// </summary>
     void MakeCoopCriticalHit(MCMultiPlayer& game, const MCWeaponHitChunk& chunk, uint32_t fromID)
     {
-        const std::shared_ptr<MCMover> mover = MCCoopIds::InForce() ? game.RosterMover(chunk.TargetId) : nullptr;
+        const bool taken = chunk.Ejection != 0 ? MCMultiPlayer::EjectionsInOrder() : MCCoopIds::InForce();
+        const std::shared_ptr<MCMover> mover = taken ? game.RosterMover(chunk.TargetId) : nullptr;
 
         if (mover == nullptr)
         {
@@ -1807,9 +1808,12 @@ namespace
             return;
         }
 
-        // Its pilot ejecting, where the host's did: none when its own hits here ejected it already (HandleEjection).
+        // Its pilot ejecting, where the host's did: none when its own hits here ejected it already (HandleEjection). A
+        // match's critical hits come in their own message and wait for the unit's next turn: those here now are the ones
+        // the host's made before it (one on its ammunition wounds the pilot).
         if (chunk.Ejection != 0)
         {
+            mover->UpdateCriticalHitChunks(1);
             mover->EjectOrderGiven = 1;
             mover->HandleEjection();
             return;

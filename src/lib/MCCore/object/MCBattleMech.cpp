@@ -1862,24 +1862,26 @@ auto MCBattleMech::HandleEjection() -> int
         return 1;
     }
 
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's ejection goes among its hits where it
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): the host's ejection goes among its hits where it
     // falls, before the hits it leads to, so a guest's game ejects the pilot with the wounds the host's had then. The
     // mover update's flag (HandleStatusChunk) could reach it before hits the host's made first (one more wound: the
     // ejection killed the pilot there, not on the guest's).
     if (MultiPlayer() != nullptr && MultiPlayer()->IsServer != 0)
     {
-        if (MCCoopIds::InForce())
+        // Port-only (Redux HD): a match's hits held so far go first, its critical ones too, which go in a message of
+        // their own after the rest. With an earlier build's game there, the ejection goes in the mover update's flag, as
+        // 1998's, and that is all that keeps their order: none goes early for MCMultiPlayer::EarlyShotsSeconds after, by
+        // when an ordered ejection's update has gone (EarlyMoverUpdateShare). (Two cases are left there: a guest that
+        // takes the hits and the update in one pass takes the update first, as in 0.9.4, and another pilot ejecting
+        // before the update sends the hits made since.)
+        if (MCCoopIds::MatchInForce())
+        {
+            MultiPlayer()->SendHeldUpdates();
+        }
+
+        if (MCMultiPlayer::EjectionsInOrder())
         {
             MultiPlayer()->AddEjectionChunk(*this);
-        }
-        else
-        {
-            // Port-only (Redux HD): a match's goes in the mover update's flag, as 1998's. The hits held so far go before
-            // it, the one that ejects the pilot among them, and none goes early for MCMultiPlayer::EarlyShotsSeconds
-            // after, by when an ordered ejection's update has gone (EarlyMoverUpdateShare): a hit on the wrong side of
-            // it left a pilot dead on a guest's game and alive on the host's, or the other way. (One case is left, as in
-            // 0.9.4: a guest that takes the hits and the update in one pass takes the update first.)
-            MultiPlayer()->SendHeldUpdates();
         }
     }
 

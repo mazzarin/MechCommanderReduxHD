@@ -497,6 +497,14 @@ auto MCMechWarrior::UpdateClientOrderQueue(int32_t tacOrderId) -> void
 
     LastTacOrderId = tacOrderId;
 
+    // Port fix (Redux HD): another player's order: this game's count goes on from it, as the host's does, for when the
+    // unit is handed to it (network/MCMechHandover.h) or it becomes the host. It stayed at 1, and the host's word of the
+    // first waypoint queued for a unit handed on took them all off its queue.
+    if (CompareTacOrderId(NextTacOrderId, tacOrderId) <= 0)
+    {
+        NextTacOrderId = NextTacOrderIdAfter(tacOrderId);
+    }
+
     while (result == 0 && CompareTacOrderId(order.Id, tacOrderId) < 0)
     {
         RemoveQueuedTacOrder(order);
