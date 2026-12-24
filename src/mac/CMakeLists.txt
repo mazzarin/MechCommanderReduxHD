@@ -195,8 +195,8 @@ function(mc_vendored_items out folder extension)
   set(${out} ${items} PARENT_SCOPE)
 endfunction()
 
-set(MC_MBEDTLS_DIR ${MC_SRC}/lib/mbedtls-3.6.7)
-mc_vendored_items(MC_MBEDTLS_ITEMS mbedtls-3.6.7 c)
+set(MC_MBEDTLS_DIR ${MC_SRC}/lib/mbedtls-3.6.8)
+mc_vendored_items(MC_MBEDTLS_ITEMS mbedtls-3.6.8 c)
 add_library(mc_mbedtls STATIC ${MC_MBEDTLS_ITEMS})
 # The game's additions to its configuration (mc/mc_mbedtls_config.h: its locks), for everything that includes it.
 target_compile_definitions(mc_mbedtls PUBLIC "MBEDTLS_USER_CONFIG_FILE=<mc_mbedtls_config.h>")

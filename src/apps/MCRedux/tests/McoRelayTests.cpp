@@ -559,17 +559,47 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
         return std::span(reinterpret_cast<const unsigned char*>(pem.data()), pem.size() + 1);
     }
 
+    /// <summary>
+    /// In the hello, a TLS 1.2 server's first record: its version, after the record's 5 bytes and the message's 4; its
+    /// session's length, after the version and 32 random bytes; the cipher suite is after that session.
+    /// </summary>
+    constexpr size_t HelloVersionAt = 9;
+    constexpr size_t HelloSessionAt = HelloVersionAt + 2 + 32;
+
+    /// <summary><paramref name="hello"/>, a TLS 1.2 server's, naming TLS 1.3 and a suite of its own instead.</summary>
+    void ClaimTls13(std::span<uint8_t> hello)
+    {
+        const auto put = [hello](size_t at, uint16_t value)
+        {
+            hello[at] = static_cast<uint8_t>(value >> 8);
+            hello[at + 1] = static_cast<uint8_t>(value);
+        };
+
+        put(HelloVersionAt, MBEDTLS_SSL_VERSION_TLS1_3);
+        put(HelloSessionAt + 1 + hello[HelloSessionAt], MBEDTLS_TLS1_3_AES_128_GCM_SHA256);
+    }
+
     /// <summary>The test server's connection, as Mbed TLS's callbacks reach it.</summary>
     struct MCServerSocket
     {
         MCSocketTransport& Sockets;
         MCSocket::Handle Socket;
+        /// <summary>Whether the hello, still to be sent, is to name TLS 1.3 (<see cref="ClaimTls13"/>).</summary>
+        bool ClaimsTls13;
     };
 
     int ServerSend(void* context, const unsigned char* data, size_t size)
     {
         MCServerSocket& server = *static_cast<MCServerSocket*>(context);
-        const int sent = server.Sockets.Send(server.Socket, std::span<const uint8_t>(data, size));
+        std::vector<uint8_t> bytes(data, data + size);
+
+        if (server.ClaimsTls13)
+        {
+            ClaimTls13(bytes);
+        }
+
+        const int sent = server.Sockets.Send(server.Socket, bytes);
+        server.ClaimsTls13 = server.ClaimsTls13 && sent <= 0;
         return sent > 0 ? sent : sent == 0 ? MBEDTLS_ERR_SSL_WANT_WRITE : MBEDTLS_ERR_NET_SEND_FAILED;
     }
 
@@ -584,6 +614,8 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
     /// A TLS server on 127.0.0.1 for one connection, with the test authority's certificate for localhost: it speaks
     /// <see cref="MCSetup::Alpn"/> (none: no protocol) and echoes what it's sent; or, not <see cref="MCSetup::Speaks"/>,
     /// takes the connection and never answers; or, not <see cref="MCSetup::Reads"/>, never reads past the handshake.
+    /// <see cref="MCSetup::Tls12"/>: it speaks nothing newer than TLS 1.2, and with <see cref="MCSetup::ClaimsTls13"/> its
+    /// hello claims TLS 1.3 all the same.
     /// </summary>
     class MCTlsServer
     {
@@ -593,6 +625,8 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
             std::string Alpn{MCMcoRelay::Alpn};
             bool Speaks = true;
             bool Reads = true;
+            bool Tls12 = false;
+            bool ClaimsTls13 = false;
         };
 
         explicit MCTlsServer(MCSetup setup) : _Setup(std::move(setup))
@@ -662,7 +696,7 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
             mbedtls_ssl_config_init(&config);
             mbedtls_ssl_init(&ssl);
             std::array<const char*, 2> alpn{_Setup.Alpn.c_str(), nullptr};
-            MCServerSocket connection{_Sockets, socket};
+            MCServerSocket connection{_Sockets, socket, _Setup.ClaimsTls13};
             const auto serverPem = PemBytes(ServerPem);
             const auto authorityPem = PemBytes(TestAuthorityPem);
             const auto keyPem = PemBytes(ServerKeyPem);
@@ -677,6 +711,12 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
             if (ready)
             {
                 mbedtls_ssl_conf_rng(&config, mbedtls_ctr_drbg_random, &random);
+
+                if (_Setup.Tls12)
+                {
+                    mbedtls_ssl_conf_max_tls_version(&config, MBEDTLS_SSL_VERSION_TLS1_2);
+                }
+
                 ready = mbedtls_ssl_conf_own_cert(&config, &chain, &key) == 0 &&
                         (_Setup.Alpn.empty() || mbedtls_ssl_conf_alpn_protocols(&config, alpn.data()) == 0) &&
                         mbedtls_ssl_setup(&ssl, &config) == 0;
@@ -857,6 +897,30 @@ TEST_CASE("mco relay: a TLS link refuses a server another authority vouches for,
         const auto link = MCTlsLink::Connect(settings);
         REQUIRE(!link.has_value());
         CHECK_EQ(link.error(), std::string("no trust to check the server's certificates by"));
+    }
+}
+
+TEST_CASE(
+    "mco relay: a TLS link takes a TLS 1.2 server, and refuses one claiming TLS 1.3 in a TLS 1.2 hello at that hello")
+{
+    {
+        MCTlsServer server({.Tls12 = true});
+        const auto link = MCTlsLink::Connect(TestSettings(server.Port()));
+
+        if (!link.has_value())
+        {
+            FAIL_CHECK(link.error());
+        }
+    }
+
+    {
+        // CVE-2026-115490: Mbed TLS before 3.6.8 took such a hello and went on as TLS 1.3 with no keys agreed. This server
+        // goes on as TLS 1.2, so such a link failed at its certificate: only the refusal's reason tells them apart.
+        MCTlsServer server({.Tls12 = true, .ClaimsTls13 = true});
+        const auto link = MCTlsLink::Connect(TestSettings(server.Port()));
+        REQUIRE(!link.has_value());
+        CHECK_EQ(link.error().substr(link.error().rfind('(') + 1),
+                 std::format("-0x{:04x})", static_cast<unsigned>(-MBEDTLS_ERR_SSL_BAD_PROTOCOL_VERSION)));
     }
 }
 
