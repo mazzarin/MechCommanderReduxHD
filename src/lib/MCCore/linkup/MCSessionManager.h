@@ -297,6 +297,11 @@ public:
     /// </summary>
     void ForgetLock() { _SessionLocked = false; }
     /// <summary>
+    /// Whether <paramref name="session"/>, this host's, is past its room (START's lock, the start itself, or closed by the
+    /// host it came from): in battle to the service's list, which nobody who picks it could join.
+    /// </summary>
+    bool Started(const MCFidpSession& session) const;
+    /// <summary>
     /// Closes this machine's player and the session, and recreates the DirectPlay object. Port-only (Redux HD): a host's
     /// session goes on under another machine (MCDirectPlay::Leave) while <see cref="HandsOn"/>, else it ends for
     /// everyone (MCDirectPlay::Close); <see cref="HandsOn"/> is set again for the next session.
@@ -794,12 +799,6 @@ private:
     int32_t EndJoin(uint32_t result, uint32_t playerID);
     /// <summary>This machine's player made (<see cref="MyPlayerID"/>): its messages, its number on the host, the session's players and groups read.</summary>
     void PlayerCreated();
-
-    /// <summary>
-    /// Whether <paramref name="session"/>, this host's, is past its room (START's lock, the start itself, or closed by the
-    /// host it came from): in battle to the service's list, which nobody who picks it could join.
-    /// </summary>
-    bool Started(const MCFidpSession& session) const;
 
     /// <summary>The closed sessions' links pumped, each dropped once its joiners have closed theirs.</summary>
     void PumpClosedLinks();

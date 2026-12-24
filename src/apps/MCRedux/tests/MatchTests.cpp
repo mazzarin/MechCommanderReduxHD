@@ -3583,6 +3583,7 @@ namespace
     constexpr std::string_view RoomLeftPort = "29840";
     constexpr std::string_view BattleLeftPort = "29842";
     constexpr std::string_view EndHeardLatePort = "28760";
+    constexpr std::string_view RoomKeptPort = "28786";
 
     /// <summary>BOB's word that ANN is in its room, for CAT to come after her: the next host is the first to join.</summary>
     constexpr std::string_view AnnInRoomSignal = "ann-in-room";
@@ -4137,6 +4138,178 @@ namespace
     }
 
     /// <summary>
+    /// The whole of this game's room: its players' numbers, each team's slots and its group's players, and the match as
+    /// picked, its rules too.
+    /// </summary>
+    std::string RoomWhole()
+    {
+        const MCMultiPlayer& game = *MultiPlayer();
+        MCSessionManager& manager = *game.SessionManager;
+
+        if (GlobalLog() == nullptr || !GlobalLog()->Room.Made())
+        {
+            return "no room";
+        }
+
+        const auto numbers = [](const auto& ids)
+        {
+            std::string said;
+
+            for (const uint32_t id : ids)
+            {
+                said += std::format(" {:x}", id);
+            }
+
+            return said;
+        };
+
+        const auto group = [&](uint32_t id)
+        {
+            const std::shared_ptr<MCFidpGroup> team = manager.GetGroup(id);
+            return team != nullptr ? numbers(std::set(team->Players.begin(), team->Players.end())) : " none";
+        };
+
+        std::set<uint32_t> players;
+        std::ranges::transform(manager.GetPlayers(nullptr), std::inserter(players, players.end()),
+                               [](const std::shared_ptr<MCFidpPlayer>& player) { return player->Id; });
+        const MCRoomModel& room = GlobalLog()->Room;
+        return std::format("players{}, slots{} against{}, teams{} against{}, {}, rules {:x}", numbers(players),
+                           numbers(room.Team1Players), numbers(room.Team2Players), group(game.InnerSphereGroupID),
+                           group(game.ClanGroupID), MatchAsPicked(), game.Played.Rules.value_or(0));
+    }
+
+    /// <summary>
+    /// One of the three's part (<paramref name="name"/>) in three matches of one room that every game keeps, from the room
+    /// on: each match over, everyone's REMATCH, BOB's first or last, is the same room (<see cref="RoomWhole"/>) in every
+    /// game. In the second CAT is on ANN's team, moved there on BOB's screen: the drop's weight shared as the room has the
+    /// teams, and the same units in every battle.
+    /// </summary>
+    void PlayInKeptRoom(const std::filesystem::path& folder, std::string_view name, const MCGameEnded& ended)
+    {
+        constexpr int32_t Matches = 3;
+        const bool hosts = name == HostName;
+        const std::shared_ptr<MCFidpSession> session = MultiPlayer()->SessionManager->CurrentSession();
+        int32_t match = 0;
+        const auto numbered = [&match](std::string_view word) { return std::format("{}-{}", word, match); };
+        const auto say = [&](std::string_view word, std::string_view text = "1")
+        { Say(WordOf(folder, numbered(word), name), text); };
+        const auto wait = [&](std::string_view word, std::string_view other)
+        { return WaitForWord(folder, numbered(word), other, ended); };
+        const auto everyone = [&](std::string_view word)
+        {
+            say(word);
+
+            for (const std::string_view other : {HostName, GuestName, ThirdName})
+            {
+                wait(word, other);
+            }
+        };
+
+        for (; match < Matches; ++match)
+        {
+            // CAT on BOB's team in the first match, on ANN's from the second on.
+            const std::string_view alone = match == 0 ? GuestName : HostName;
+
+            if (hosts)
+            {
+                WaitForDataCheck();
+                say(SeesRoomWord, RoomWhole());
+            }
+
+            const std::string room = Said(wait(SeesRoomWord, HostName));
+            std::cout << std::format("  match {}: {}\n", match + 1, room);
+            PlayTo("the room as BOB has it", [&room] { return RoomWhole() == room; });
+            everyone(RoomTakenWord);
+
+            if (hosts)
+            {
+                BeginPlanning();
+            }
+
+            PlayTo("the match's briefing", [] { return MCCampaignMenu::Shown(); });
+            say(PlanningWord, std::format("{}", MaxDeployTonnage));
+            const std::string whole = Said(wait(PlanningWord, alone));
+            CHECK_EQ(name == alone ? MaxDeployTonnage : 2 * MaxDeployTonnage, std::stoi(whole));
+            IntoTheBattle();
+            SayUnits(WordOf(folder, numbered(InBattleWord), name), Units());
+
+            for (const std::string_view other : {HostName, GuestName, ThirdName})
+            {
+                CompareUnits(wait(InBattleWord, other), Units());
+            }
+
+            everyone(HeardWord);
+
+            if (hosts)
+            {
+                ScenarioResult = BothSidesLost;
+                MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
+            }
+
+            MCResultsScreen& results = ResultsUp();
+            CHECK(MCRoomEnd::InNextSession());
+            everyone(PlacesWord);
+            const bool hostFirst = match != 1;
+
+            if (hosts != hostFirst)
+            {
+                wait(RoomAgainWord, hostFirst ? HostName : GuestName);
+                wait(RoomAgainWord, hostFirst ? HostName : ThirdName);
+            }
+
+            RematchToTheRoom(results);
+            say(RoomAgainWord);
+            PlayTo("everyone in the room as they were", [&room] { return RoomWhole() == room; });
+            CHECK(!MCRoomEnd::AnyOnResults());
+            CHECK(MultiPlayer()->SessionManager->CurrentSession() == session);
+            everyone(DoneWord);
+
+            if (hosts && match == 0)
+            {
+                constexpr auto Places =
+                    std::to_array<MCPlaceInRoom>({{.Name = ThirdName, .Team = MCRoomModel::Team2, .Slot = 1}});
+                PutInPlaces(Places);
+                PlayTo("CAT on ANN's team",
+                       [&room]
+                       {
+                           const std::string now = RoomWhole();
+                           return now != room && MCTestGuest::TeamsAre({MCTestGuest::PlayerNamed(HostName)->Id},
+                                                                       {MCTestGuest::PlayerNamed(GuestName)->Id,
+                                                                        MCTestGuest::PlayerNamed(ThirdName)->Id});
+                       });
+            }
+        }
+    }
+
+    /// <summary>A guest's part of the kept room's test (<see cref="PlayInKeptRoom"/>).</summary>
+    void PlayInKeptRoomAsGuest(const std::filesystem::path& folder, std::string_view name)
+    {
+        MCSayKeepsRoomForTests(true);
+        REQUIRE(MCTestGame::StartLogistics());
+        JoinRoomOfThree(folder, RoomKeptPort, name);
+        PlayInKeptRoom(folder, name, [](std::string_view) { return false; });
+        Say(WordOf(folder, DoneWord, name), "1");
+    }
+
+    /// <summary>BOB's part of it, who hosts.</summary>
+    void PlayInKeptRoomAsHost(const std::filesystem::path& folder, const MCGameEnded& ended)
+    {
+        constexpr auto Places = std::to_array<MCPlaceInRoom>(
+            {{.Name = HostName}, {.Name = ThirdName, .Slot = 1}, {.Name = GuestName, .Team = MCRoomModel::Team2}});
+        MCSayKeepsRoomForTests(true);
+        REQUIRE(MCTestGame::StartLogistics());
+        OpenRoomForThree(folder, RoomKeptPort, Places, ended);
+        PlayInKeptRoom(folder, HostName, ended);
+
+        for (const std::string_view name : {GuestName, ThirdName})
+        {
+            WaitForWord(folder, DoneWord, name, ended);
+        }
+
+        MCSayKeepsRoomForTests(false);
+    }
+
+    /// <summary>
     /// A test of three games: this one's BOB, who hosts (<paramref name="host"/>), or a guest of the name its options say
     /// (<paramref name="guest"/>), in a process of its own.
     /// </summary>
@@ -4214,4 +4387,16 @@ TEST_CASE_ISOLATED(
     "game: three games' match has one end for a guest whose game stood still as its host ended it and went")
 {
     PlayThree(EndHeardLatePort, HearEndLateAsHost, HearEndLateAsGuest);
+}
+
+/// <summary>
+/// Port-only (Redux HD): three games that keep their room play three matches in it, in one session: after each, everyone's
+/// REMATCH, in any order, is the room as it was, each player with their number, slot, team and the match's options, and a
+/// team changed in the second is changed in every game (<see cref="PlayInKeptRoom"/>). Red without the last match's state
+/// gone as the room opens: a room that takes no team, map or points.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: three games that keep their room play three matches in one session, a team changed between them")
+{
+    PlayThree(RoomKeptPort, PlayInKeptRoomAsHost, PlayInKeptRoomAsGuest);
 }

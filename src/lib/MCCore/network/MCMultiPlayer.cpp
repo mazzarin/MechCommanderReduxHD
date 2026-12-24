@@ -9,6 +9,7 @@
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCMcoSeats.h"
 #include "network/MCNameFilter.h"
+#include "network/MCRematch.h"
 #include "network/MCRoomEnd.h"
 #include "network/MCRemove.h"
 #include "gui/MCUpdateDisplay.h"
@@ -2543,6 +2544,9 @@ void MCMultiPlayer::TakeSessionHost()
     {
         GlobalLog()->Room.TellOpen();
     }
+
+    // Port-only (Redux HD): a choice made while the last host was going went with it, for whoever hosts now.
+    MCRematch::TellAgain();
 
     if (!IsHost || AllPlayerGroupID != 0)
     {

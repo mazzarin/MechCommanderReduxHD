@@ -12,6 +12,7 @@
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCRematch.h"
+#include "network/MCRoomEnd.h"
 #include "object/MCForces.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
@@ -385,7 +386,9 @@ auto MCMissionEnd::LeaveBattle() -> void
 
     // Port-only (Redux HD): a battle over, this game's leave ends its session for everyone, as the original's sessions
     // ended with each battle; a game that quit a battle still going on hands its session on (MCSessionManager::HandsOn).
-    if (game != nullptr && game->SessionManager != nullptr)
+    // Not one whose room is kept, the battle over (MCRoomEnd::StaysInRoom).
+    if (game != nullptr && game->SessionManager != nullptr &&
+        (Mission()->EndScenarioRequested < 0 || !MCRoomEnd::StaysInRoom()))
     {
         game->SessionManager->HandsOn = Mission()->EndScenarioRequested < 0;
 
