@@ -3307,6 +3307,44 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a guest's room drawn from th
 }
 
 /// <summary>
+/// Port fix (Redux HD): a 0.9.4 BOB's rematch: he takes the slot ANN's room was drawn with her in, then puts her on the
+/// other team. She is on that one alone, by her own game, as a 0.9.4 guest's does it: his only adds her there. Red before:
+/// she was on both, and he had half his team's points and drop weight, his lines to it hers to read.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: a guest an earlier build's host moves off the team her room was drawn "
+    "with is on one team")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    const std::unique_ptr<Host> bob = FollowBobsNextSession(
+        "28746", [](Host& played) { SeatAtStart({played.Id()}, {MultiPlayer()->SessionManager->MyPlayerID}); });
+    MCMultiPlayer& game = *MultiPlayer();
+    const uint32_t ann = game.SessionManager->MyPlayerID;
+    game.LearnFeatures(bob->Id(), MCMatchFeature::Supported & ~MCMatchFeature::TeamsBySlots, "the test");
+    OpenRematchRoom();
+    const MCRoomModel& room = GlobalLog()->Room;
+    bob->SendTo(ann, RematchChoice(MCRematch::MCChoice::Rematch));
+    REQUIRE(SettleUntil([&] { return room.Team1Players[0] == bob->Id(); }));
+    CHECK(TeamsAre({}, {ann}));
+
+    bob->PutInGroup(game.ClanGroupID, bob->Id(), true);
+    bob->SendJoinTeam(ann, bob->Id(), MCRoomModel::Team2, 0);
+    REQUIRE(SettleUntil([&] { return room.Team2Players[0] == bob->Id(); }));
+    bob->PutInGroup(game.InnerSphereGroupID, ann, true);
+    bob->SendJoinTeam(ann, ann, MCRoomModel::Team1, 0);
+    REQUIRE(SettleUntil([&] { return room.Team1Players[0] == ann; }));
+    Settle();
+    CHECK(TeamsAre({ann}, {bob->Id()}));
+}
+
+/// <summary>
 /// Port fix (Redux HD): ANN's and CAL's rooms, open on the rematch before BOB's, show them on the team they had: what she
 /// says to it there reaches CAL, and not DAN on the other. Red before: her room drew her on it and put her on none, so
 /// her line, TEAM on, went to everyone.

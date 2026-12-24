@@ -1344,14 +1344,15 @@ public:
     /// Port fix (Redux HD): on the host, player <paramref name="playerID"/> put in the session's group of their team
     /// (<see cref="TeamOf"/>) and out of the other's. The two groups are for earlier builds' games, which talk to their
     /// team and count its players by them, and are the host's alone to change: a guest's game that changed them as it
-    /// heard of a move could put back one its host had made since. Nothing here goes by them but an earlier host's shares
+    /// heard of a move could put back one its host had made since. (Under an earlier build's host, whose own guests change
+    /// them, a guest's game does so for its own player.) Nothing here goes by them but an earlier host's shares
     /// (<see cref="TeamShares"/>).
     /// </summary>
     void PutOnTeam(uint32_t playerID);
 
     /// <summary>
-    /// <see cref="PutOnTeam"/> for every player in the session: in the room and the match each frame, for what an earlier
-    /// build's game's late word changed.
+    /// On the host, <see cref="PutOnTeam"/> for every player in the session: in the room and the match each frame, for
+    /// what an earlier build's game's late word changed.
     /// </summary>
     void PutOnTeams();
 

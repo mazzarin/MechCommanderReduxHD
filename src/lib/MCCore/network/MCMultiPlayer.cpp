@@ -1017,7 +1017,11 @@ void MCMultiPlayer::TakeOwnTeam(int8_t team)
 
 void MCMultiPlayer::PutOnTeam(uint32_t playerID)
 {
-    if (!IsHost || SessionManager->GetPlayer(playerID) == nullptr)
+    // Under an earlier build's host a guest's game puts its own player there, as that build's own does: its host may only
+    // add them to their new team, never taking them off the one their room was drawn with.
+    const bool ours = IsHost || (playerID == SessionManager->MyPlayerID && !HostHas(MCMatchFeature::TeamsBySlots));
+
+    if (!ours || SessionManager->GetPlayer(playerID) == nullptr)
     {
         return;
     }
@@ -1041,6 +1045,13 @@ void MCMultiPlayer::PutOnTeam(uint32_t playerID)
 
 void MCMultiPlayer::PutOnTeams()
 {
+    // A guest's game puts its own player there as it hears of their team, not each frame: the host's change may be ahead of
+    // its word.
+    if (!IsHost)
+    {
+        return;
+    }
+
     for (const std::shared_ptr<MCFidpPlayer>& player : SessionManager->Players)
     {
         PutOnTeam(player->Id);
