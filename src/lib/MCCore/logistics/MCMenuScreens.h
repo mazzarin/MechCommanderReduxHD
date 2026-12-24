@@ -109,12 +109,13 @@ namespace MCMenuScreens
 
     /// <summary>
     /// Port-only (stage 8): a match left from its briefing: the original's leaving (LeaveMatch), landing on the games
-    /// list it came from (the LAN games, INTERNET) as a room's end does; 1998 went to the main menu.
+    /// list it came from (the LAN games, INTERNET) as a room's end does, saying <paramref name="line"/> over it (nothing
+    /// when empty); 1998 went to the main menu.
     /// </summary>
-    void ExitToGames();
+    void ExitToGames(std::string_view line = {});
 
     /// <summary>A match left at its question's OK: a launcher's game ended, else <see cref="ExitToGames"/>.</summary>
-    void ExitMatch();
+    void ExitMatch(std::string_view line = {});
 
     /// <summary>
     /// The room opened at a network's word (a join, the host's word to show it, a lobby's room, a rematch): its set-up at

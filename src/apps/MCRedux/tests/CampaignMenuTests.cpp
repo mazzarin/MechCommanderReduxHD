@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ClassicStage.h"
 #include "MCTest.h"
+#include "MCInternetSpots.h"
 #include "MCMenusPictures.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
@@ -19,6 +20,7 @@
 #include "logistics/MCClassicParts.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCIdleCheck.h"
 #include "logistics/MCLoadingMenu.h"
 #include "logistics/MCLogChat.h"
 #include "logistics/MCLogisticsTabs.h"
@@ -3754,12 +3756,15 @@ TEST_CASE_ISOLATED("game: a match whose last player not ready leaves its plannin
 
 namespace
 {
-    /// <summary>The REMOVE tests' matches' ports, their own so they run beside the others (--jobs).</summary>
+    /// <summary>The REMOVE and away tests' matches' ports, their own so they run beside the others (--jobs).</summary>
     constexpr std::string_view RemovePort = "29901";
     constexpr std::string_view RemoveLastPort = "29903";
     constexpr std::string_view RemoveEnemyPort = "29905";
     constexpr std::string_view RemoveLoadPort = "29907";
     constexpr std::string_view RemoveRowPort = "29909";
+    constexpr std::string_view AwayPort = "29911";
+    constexpr std::string_view AwayLauncherPort = "29913";
+    constexpr std::string_view AwayReadyPort = "29915";
     constexpr std::string_view RemoveAnnAsks = "Remove ANN from the game? They can't come back for 10 minutes.";
     constexpr const char* MouseHint = "remove-mouse";
     constexpr const char* KeysHint = "remove-keys";
@@ -4096,6 +4101,131 @@ TEST_CASE_ISOLATED("game: REMOVE's words stand whole in the planning's row of si
             }
         }
     }
+}
+
+/// <summary>
+/// A player away from an internet match's planning, the others waiting for their BEGIN MISSION: asked STILL THERE? after
+/// 10 minutes without input, and a minute without an answer has them leave it as its EXIT does, told why over INTERNET.
+/// Never on the LAN, nor in co-op.
+/// </summary>
+TEST_CASE_ISOLATED("game: a player away from an internet match's planning is asked STILL THERE?, and leaves without an "
+                   "answer")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    auto now = std::chrono::steady_clock::now();
+    MCIdleCheck::SetClock([&now] { return now; });
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    PlanMatch(ann, AwayPort);
+    MCMultiPlayer& game = *MultiPlayer();
+    const auto awayAsks = [&now]
+    {
+        MCIdleCheck::Input();
+        now += MCIdleCheck::AwayTime;
+        MCTestGuest::Settle();
+        return MCIdleCheck::Asking();
+    };
+
+    CHECK(!awayAsks());
+    REQUIRE(game.SessionManager->BeginInternet(true, {}, false));
+    REQUIRE(MCTestGuest::SettleUntil([&service] { return service.Room().has_value(); }));
+
+    // Co-op's planning, by what every game in it agreed.
+    const auto features = game.Played.Features;
+    game.Played.Features |= MCMatchFeature::Coop;
+    CHECK(!awayAsks());
+    game.Played.Features = features;
+
+    // Asked; any input keeps the player in.
+    CHECK(awayAsks());
+    CHECK_EQ(MCTestGuest::DialogText(), std::string("Are you still there?"));
+    MCIdleCheck::Input();
+    MCTestGuest::Settle();
+    CHECK(!MCIdleCheck::Asking());
+    CHECK_EQ(MCTestGuest::DialogText(), std::string());
+    CHECK(MCCampaignMenu::Shown());
+
+    // Asked again, and no answer: at INTERNET, told why, ANN's game going on without this one.
+    REQUIRE(awayAsks());
+    now += MCIdleCheck::AnswerTime;
+    REQUIRE(MCTestGuest::SettleUntil([] { return MCTestGuest::OnInternet() && !MCTestGuest::DialogText().empty(); }));
+    CHECK_EQ(MCTestGuest::DialogText(), std::string("You were away too long and were taken out of the game."));
+    CHECK(!MCTestGuest::InSession());
+    CHECK(!MCIdleCheck::Asking());
+    MCIdleCheck::SetClock({});
+}
+
+/// <summary>A launcher's player away from an internet match's planning, no answer given: their game ends, as at EXIT.</summary>
+TEST_CASE_ISOLATED("game: a launcher's player away from an internet match's planning has their game end")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    auto now = std::chrono::steady_clock::now();
+    MCIdleCheck::SetClock([&now] { return now; });
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    PlanMatch(ann, AwayLauncherPort);
+    REQUIRE(MultiPlayer()->SessionManager->BeginInternet(true, {}, false));
+    REQUIRE(MCTestGuest::SettleUntil([&service] { return service.Room().has_value(); }));
+    // As a launcher's command line sets it (here once the match is planned, the way in being LAN's).
+    LaunchedFromLobby = true;
+    now += MCIdleCheck::AwayTime;
+    REQUIRE(MCTestGuest::SettleUntil([] { return MCIdleCheck::Asking(); }));
+    now += MCIdleCheck::AnswerTime;
+    bool ended = false;
+
+    try
+    {
+        MCTestGuest::Settle();
+    }
+    catch (const MCGameQuit& quit)
+    {
+        ended = quit.ExitCode == 0;
+    }
+
+    CHECK(ended);
+    MCIdleCheck::SetClock({});
+}
+
+/// <summary>A player who has pressed BEGIN MISSION in an internet match's planning holds nobody up: never asked.</summary>
+TEST_CASE_ISOLATED("game: a player ready in an internet match's planning is never asked STILL THERE?")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    auto now = std::chrono::steady_clock::now();
+    MCIdleCheck::SetClock([&now] { return now; });
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCCampaignScreen& screen = PlanMatch(ann, AwayReadyPort);
+    REQUIRE(MultiPlayer()->SessionManager->BeginInternet(true, {}, false));
+    REQUIRE(MCTestGuest::SettleUntil([&service] { return service.Room().has_value(); }));
+    CurDeployTonnage = DroppedTons;
+    REQUIRE(MCDeploy::CanBegin());
+    screen.PressBegin();
+    REQUIRE(MCDeploy::Locked());
+    now += MCIdleCheck::AwayTime;
+    MCTestGuest::Settle();
+    CHECK(!MCIdleCheck::Asking());
+    MCIdleCheck::SetClock({});
 }
 
 /// <summary>

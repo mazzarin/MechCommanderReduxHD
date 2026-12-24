@@ -1,9 +1,12 @@
 #include "stdafx.h"
 #include "logistics/MCIdleCheck.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCampaignMenu.h"
+#include "logistics/MCDeploy.h"
 #include "logistics/MCMenuDialog.h"
 #include "logistics/MCMenuScreens.h"
 #include "main/MCLogistics.h"
+#include "mission/MCCoopIds.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCRoomEnd.h"
 #include "network/MCMultiPlayer.h"
@@ -39,14 +42,25 @@ namespace
         return *LastInput;
     }
 
-    /// <summary>Whether this game shows an internet game's room, before its match.</summary>
-    bool InInternetRoom()
+    /// <summary>
+    /// Whether this player holds up a match's planning (<paramref name="game"/>'s): BEGIN MISSION not pressed. Never in
+    /// co-op, where a host taken out ends it for everyone, with what they all bought since it began.
+    /// </summary>
+    bool HoldsPlanning(const MCMultiPlayer& game)
+    {
+        return MCCampaignMenu::Shown() && game.InLogistics && !game.PrepareScenarioReceived && !game.InMission &&
+               !MCDeploy::Locked() && !MCCoopIds::Played();
+    }
+
+    /// <summary>Whether an internet game waits for this player: in its room before its match, or planning it.</summary>
+    bool InternetGameWaits()
     {
         const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
         const std::shared_ptr<MCLogistics> logistics = GlobalLog();
         return game != nullptr && game->SessionManager != nullptr && game->SessionManager->Internet != nullptr &&
                game->SessionManager->CurrentSession() != nullptr && logistics != nullptr &&
-               MCMenuScreens::Top() == MCMenuScreens::Room() && !MCLobbyUpdate::MatchUnderWay();
+               ((MCMenuScreens::Top() == MCMenuScreens::Room() && !MCLobbyUpdate::MatchUnderWay()) ||
+                HoldsPlanning(*game));
     }
 
     /// <summary>The question is over: its message closes, if it still shows.</summary>
@@ -61,13 +75,20 @@ namespace
         }
     }
 
-    /// <summary>No answer: the player leaves the room as its EXIT does, and is told why back at the games.</summary>
+    /// <summary>No answer: the player leaves the room or the planning as its EXIT does, told why back at the games.</summary>
     void LeaveAway()
     {
-        SDL_Log("Idle: no answer to STILL THERE?: leaving the room");
+        SDL_Log("Idle: no answer to STILL THERE?: leaving the game");
         EndQuestion();
         // The away time starts again: the room, still shown for the frames its leaving takes, never asks again.
         LastInput = Now();
+
+        // The planning's: the match goes on from another's game, and a launcher's own ends.
+        if (HoldsPlanning(*MultiPlayer()))
+        {
+            MCMenuScreens::ExitMatch(LeftText);
+            return;
+        }
 
         // A lobby's game goes back to its lobby, as its room's EXIT does.
         if (LaunchedFromLobby)
@@ -103,8 +124,8 @@ void MCIdleCheck::Frame()
         return;
     }
 
-    // Out of the room (left, or its match begun) there's nothing to answer.
-    if (!InInternetRoom())
+    // Out of the room and the planning (left, or ready to begin) there's nothing to answer.
+    if (!InternetGameWaits())
     {
         if (AskedAt.has_value())
         {

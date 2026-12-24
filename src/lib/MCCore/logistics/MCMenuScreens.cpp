@@ -392,7 +392,8 @@ auto MCMenuScreens::LeaveCampaign() -> void
         if (MCCampaignMenu::Shown())
         {
             // Port-only (CLASSIC): over release 12's pages, its question in its message box (CheckExit's).
-            if (MCCampaignMenu::AskInClassic(LoadGameString(ExitMultiplayerString, GameStringBuffer), ExitMatch))
+            if (MCCampaignMenu::AskInClassic(LoadGameString(ExitMultiplayerString, GameStringBuffer),
+                                             [] { ExitMatch(); }))
             {
                 return;
             }
@@ -404,7 +405,7 @@ auto MCMenuScreens::LeaveCampaign() -> void
                                                              LoadGameString(ExitMultiplayerString, GameStringBuffer)),
                                    .Main = std::string(launcher ? LeaveWord : ExitWord),
                                    .Other = std::string(CancelWord),
-                                   .OnMain = ExitMatch,
+                                   .OnMain = [] { ExitMatch(); },
                                    .Leaves = true};
 
             MCRmlDialogs::Show(std::move(say));
@@ -420,7 +421,7 @@ auto MCMenuScreens::LeaveCampaign() -> void
     MCScreenFlow::Change("campaign back", [] { GlobalLog()->SetUpMainScreen(); });
 }
 
-auto MCMenuScreens::ExitMatch() -> void
+auto MCMenuScreens::ExitMatch(std::string_view line) -> void
 {
     if (LaunchedFromLobby != 0)
     {
@@ -430,10 +431,10 @@ auto MCMenuScreens::ExitMatch() -> void
         return;
     }
 
-    ExitToGames();
+    ExitToGames(line);
 }
 
-auto MCMenuScreens::ExitToGames() -> void
+auto MCMenuScreens::ExitToGames(std::string_view line) -> void
 {
     const MCRoomEnd::MCGames games = MCRoomEnd::GamesOf();
 
@@ -445,7 +446,7 @@ auto MCMenuScreens::ExitToGames() -> void
     }
 
     LeaveMatch();
-    MCRoomEnd::ShowGames(games, {});
+    MCRoomEnd::ShowGames(games, line);
 }
 
 auto MCMenuScreens::PrepareRoom() -> void
