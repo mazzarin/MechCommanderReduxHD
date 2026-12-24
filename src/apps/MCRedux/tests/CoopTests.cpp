@@ -10034,7 +10034,7 @@ TEST_CASE_ISOLATED(
 /// went a tenth of a second after the digest, and the guest asked for a 'Mech it had right).
 /// </summary>
 TEST_CASE_ISOLATED(
-    "game: two games in co-op, a guest taking the host's digest and a later hit in one frame asks nothing")
+    "game: two games in co-op, a guest taking the host's digest and the hits around it in one frame asks nothing")
 {
     PlayCoop(CoopDigestHitPort, MCCoopPlay::DigestHit);
 }
