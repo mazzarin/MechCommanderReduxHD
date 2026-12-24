@@ -2,7 +2,7 @@
 
 // Port: Mbed TLS's locks. libdatachannel calls Mbed TLS from its own threads (a DTLS link per player, the WebSockets'
 // TLS, PSA's shared key store), so Mbed TLS is built to lock its shared state with mutexes the game hands it
-// (MBEDTLS_THREADING_ALT, src/lib/mbedtls-3.6.7/mc). Until then every lock of its fails, so nothing of it runs
+// (MBEDTLS_THREADING_ALT, src/lib/mbedtls-3.6.8/mc). Until then every lock of its fails, so nothing of it runs
 // unlocked.
 
 /// <summary>

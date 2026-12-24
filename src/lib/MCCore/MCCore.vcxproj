@@ -4600,982 +4600,982 @@
     </ClCompile>
   </ItemGroup>
   <!-- Begin: the internet games' networking (tools/vendor/ice_itemgroups.py writes this block). -->
-  <!-- Mbed TLS 3.6.7 (src\lib\mbedtls-3.6.7, Apache 2.0): the encryption of libdatachannel's links (DTLS) and of
+  <!-- Mbed TLS 3.6.8 (src\lib\mbedtls-3.6.8, Apache 2.0): the encryption of libdatachannel's links (DTLS) and of
        its WebSockets (TLS). Every C file its library\CMakeLists.txt builds, with its default configuration and the
        game's additions (mc\mc_mbedtls_config.h: its locks, the game's mutexes, MCTlsThreading), which every unit
        including its headers reads (MBEDTLS_USER_CONFIG_FILE, MechCommander.props). Outside MCCore, so its own
        ItemGroup, which sync_projects.py leaves alone; src\mac\CMakeLists.txt reads the list from here. -->
   <ItemGroup>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\aes.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\aes.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\aesce.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\aesce.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\aesni.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\aesni.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\aria.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\aria.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\asn1parse.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\asn1parse.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\asn1write.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\asn1write.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\base64.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\base64.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\bignum.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\bignum.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\bignum_core.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\bignum_core.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\bignum_mod.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\bignum_mod.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\bignum_mod_raw.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\bignum_mod_raw.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\block_cipher.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\block_cipher.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\camellia.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\camellia.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ccm.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ccm.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\chacha20.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\chacha20.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\chachapoly.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\chachapoly.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\cipher.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\cipher.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\cipher_wrap.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\cipher_wrap.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\cmac.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\cmac.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\constant_time.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\constant_time.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ctr_drbg.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ctr_drbg.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\debug.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\debug.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\des.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\des.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\dhm.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\dhm.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ecdh.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ecdh.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ecdsa.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ecdsa.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ecjpake.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ecjpake.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ecp.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ecp.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ecp_curves.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ecp_curves.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\entropy.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\entropy.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\entropy_poll.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\entropy_poll.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\error.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\error.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\gcm.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\gcm.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\hkdf.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\hkdf.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\hmac_drbg.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\hmac_drbg.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\lmots.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\lmots.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\lms.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\lms.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\md.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\md.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\md5.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\md5.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\memory_buffer_alloc.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\memory_buffer_alloc.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\mps_reader.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\mps_reader.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\mps_trace.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\mps_trace.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\net_sockets.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\net_sockets.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\nist_kw.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\nist_kw.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\oid.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\oid.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\padlock.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\padlock.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\pem.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\pem.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\pk.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\pk.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\pk_ecc.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\pk_ecc.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\pk_wrap.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\pk_wrap.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\pkcs12.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\pkcs12.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\pkcs5.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\pkcs5.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\pkcs7.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\pkcs7.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\pkparse.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\pkparse.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\pkwrite.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\pkwrite.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\platform.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\platform.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\platform_util.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\platform_util.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\poly1305.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\poly1305.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_aead.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_aead.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_cipher.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_cipher.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_client.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_client.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_driver_wrappers_no_static.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_driver_wrappers_no_static.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_ecp.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_ecp.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_ffdh.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_ffdh.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_hash.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_hash.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_mac.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_mac.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_pake.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_pake.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_random.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_random.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_rsa.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_rsa.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_se.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_se.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_slot_management.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_slot_management.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_crypto_storage.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_crypto_storage.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_its_file.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_its_file.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\psa_util.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\psa_util.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ripemd160.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ripemd160.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\rsa.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\rsa.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\rsa_alt_helpers.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\rsa_alt_helpers.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\sha1.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\sha1.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\sha256.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\sha256.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\sha3.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\sha3.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\sha512.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\sha512.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_cache.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_cache.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_ciphersuites.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_ciphersuites.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_client.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_client.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_cookie.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_cookie.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_debug_helpers_generated.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_debug_helpers_generated.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_msg.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_msg.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_ticket.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_ticket.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_tls.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_tls.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_tls12_client.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_tls12_client.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_tls12_server.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_tls12_server.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_tls13_client.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_tls13_client.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_tls13_generic.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_tls13_generic.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_tls13_keys.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_tls13_keys.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\ssl_tls13_server.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\ssl_tls13_server.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\threading.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\threading.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\timing.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\timing.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\version.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\version.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\version_features.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\version_features.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\x509.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\x509.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\x509_create.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\x509_create.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\x509_crl.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\x509_crl.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\x509_crt.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\x509_crt.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\x509_csr.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\x509_csr.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\x509write.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\x509write.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\x509write_crt.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\x509write_crt.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <ClCompile Include="$(MCLibDir)mbedtls-3.6.7\library\x509write_csr.c">
+    <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\x509write_csr.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)mbedtls\library\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.7\library;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)mbedtls-3.6.8\library;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemGroup>
@@ -6000,7 +6000,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\candidate.cpp">
@@ -6010,7 +6010,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\capi.cpp">
@@ -6020,7 +6020,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\channel.cpp">
@@ -6030,7 +6030,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\configuration.cpp">
@@ -6040,7 +6040,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\datachannel.cpp">
@@ -6050,7 +6050,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\dependencydescriptor.cpp">
@@ -6060,7 +6060,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\description.cpp">
@@ -6070,7 +6070,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\global.cpp">
@@ -6080,7 +6080,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\h264rtpdepacketizer.cpp">
@@ -6090,7 +6090,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\h264rtppacketizer.cpp">
@@ -6100,7 +6100,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\h265nalunit.cpp">
@@ -6110,7 +6110,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\h265rtpdepacketizer.cpp">
@@ -6120,7 +6120,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\h265rtppacketizer.cpp">
@@ -6130,7 +6130,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\iceudpmuxlistener.cpp">
@@ -6140,7 +6140,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\certificate.cpp">
@@ -6150,7 +6150,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\channel.cpp">
@@ -6160,7 +6160,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\datachannel.cpp">
@@ -6170,7 +6170,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\dtlssrtptransport.cpp">
@@ -6180,7 +6180,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\dtlstransport.cpp">
@@ -6190,7 +6190,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\http.cpp">
@@ -6200,7 +6200,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\httpproxytransport.cpp">
@@ -6210,7 +6210,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\icetransport.cpp">
@@ -6220,7 +6220,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\iceudpmuxlistener.cpp">
@@ -6230,7 +6230,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\init.cpp">
@@ -6240,7 +6240,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\logcounter.cpp">
@@ -6250,7 +6250,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\peerconnection.cpp">
@@ -6260,7 +6260,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\pollinterrupter.cpp">
@@ -6270,7 +6270,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\pollservice.cpp">
@@ -6280,7 +6280,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\processor.cpp">
@@ -6290,7 +6290,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\sctptransport.cpp">
@@ -6300,7 +6300,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\sha.cpp">
@@ -6310,7 +6310,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\tcpserver.cpp">
@@ -6320,7 +6320,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\tcptransport.cpp">
@@ -6330,7 +6330,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\threadpool.cpp">
@@ -6340,7 +6340,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\tls.cpp">
@@ -6350,7 +6350,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\tlstransport.cpp">
@@ -6360,7 +6360,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\track.cpp">
@@ -6370,7 +6370,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\transport.cpp">
@@ -6380,7 +6380,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\utils.cpp">
@@ -6390,7 +6390,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\verifiedtlstransport.cpp">
@@ -6400,7 +6400,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\websocket.cpp">
@@ -6410,7 +6410,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\websocketserver.cpp">
@@ -6420,7 +6420,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\wshandshake.cpp">
@@ -6430,7 +6430,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\impl\wstransport.cpp">
@@ -6440,7 +6440,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\impl\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\mediahandler.cpp">
@@ -6450,7 +6450,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\message.cpp">
@@ -6460,7 +6460,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\nalunit.cpp">
@@ -6470,7 +6470,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\pacinghandler.cpp">
@@ -6480,7 +6480,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\peerconnection.cpp">
@@ -6490,7 +6490,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\plihandler.cpp">
@@ -6500,7 +6500,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\rembhandler.cpp">
@@ -6510,7 +6510,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\rtcpnackresponder.cpp">
@@ -6520,7 +6520,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\rtcpreceivingsession.cpp">
@@ -6530,7 +6530,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\rtcpsrreporter.cpp">
@@ -6540,7 +6540,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\rtp.cpp">
@@ -6550,7 +6550,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\rtpdepacketizer.cpp">
@@ -6560,7 +6560,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\rtppacketizationconfig.cpp">
@@ -6570,7 +6570,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\rtppacketizer.cpp">
@@ -6580,7 +6580,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\track.cpp">
@@ -6590,7 +6590,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\websocket.cpp">
@@ -6600,7 +6600,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\websocketserver.cpp">
@@ -6610,7 +6610,7 @@
       <WarningLevel>TurnOffAllWarnings</WarningLevel>
       <SDLCheck>false</SDLCheck>
       <ObjectFileName>$(IntDir)libdatachannel\src\</ObjectFileName>
-      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.7\include;$(MCLibDir)mbedtls-3.6.7\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(MCLibDir)libdatachannel-0.24.6\include;$(MCLibDir)libdatachannel-0.24.6\include\rtc;$(MCLibDir)libdatachannel-0.24.6\src;$(MCLibDir)plog-94899e0b\include;$(MCLibDir)usrsctp-fec583d5\usrsctplib;$(MCLibDir)libjuice-1.7.4\include;$(MCLibDir)mbedtls-3.6.8\include;$(MCLibDir)mbedtls-3.6.8\mc;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <PreprocessorDefinitions>WIN32_LEAN_AND_MEAN;NOMINMAX;_CRT_SECURE_NO_WARNINGS;RTC_EXPORTS;USE_MBEDTLS=1;USE_GNUTLS=0;USE_NICE=0;RTC_SYSTEM_JUICE=0;RTC_SYSTEM_SRTP=0;JUICE_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemGroup>
