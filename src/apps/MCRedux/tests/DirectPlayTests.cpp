@@ -2633,7 +2633,7 @@ TEST_CASE(
 
 TEST_CASE("directplay: a host's game timed by its answers to searches, by the way they come")
 {
-    constexpr uint16_t port = 28993;
+    constexpr uint16_t port = 28616;
     constexpr uint16_t helperPort = 28994;
     constexpr uint16_t nobodysPort = 28995;
     constexpr auto trip = std::chrono::milliseconds(60);

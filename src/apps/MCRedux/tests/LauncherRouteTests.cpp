@@ -201,7 +201,7 @@ TEST_CASE_ISOLATED("launcher route: a guest's game started by MCO's launcher pla
         return;
     }
 
-    MCLauncherMatch match(28930, {});
+    MCLauncherMatch match(28600, {});
     MCSessionManager& manager = *MultiPlayer()->SessionManager;
     REQUIRE(manager.Internet != nullptr);
     CHECK(manager.McoMatch);
@@ -253,7 +253,7 @@ TEST_CASE_ISOLATED("launcher route: STANDARD joins the launcher's match over MCO
         return;
     }
 
-    MCLauncherMatch match(28932, {.Fastest = false});
+    MCLauncherMatch match(28602, {.Fastest = false});
     match.CheckOverMco();
     CHECK(!match.AskedService());
 }
@@ -269,7 +269,7 @@ TEST_CASE_ISOLATED("launcher route: a match whose host takes no sign-ins is join
         return;
     }
 
-    MCLauncherMatch match(28934, {.SignIns = false});
+    MCLauncherMatch match(28604, {.SignIns = false});
     match.CheckOverMco();
     CHECK(!match.AskedService());
 }
@@ -281,7 +281,7 @@ TEST_CASE_ISOLATED("launcher route: a match our service doesn't have is joined o
         return;
     }
 
-    MCLauncherMatch match(28936, {.OnService = false});
+    MCLauncherMatch match(28606, {.OnService = false});
     match.CheckOverMco();
     CHECK(match.AskedService());
 }
@@ -293,7 +293,7 @@ TEST_CASE_ISOLATED("launcher route: a match our links don't reach is joined over
         return;
     }
 
-    MCLauncherMatch match(28938, {.Links = false});
+    MCLauncherMatch match(28608, {.Links = false});
     match.CheckOverMco();
     CHECK(match.AskedService());
 }
@@ -306,7 +306,7 @@ TEST_CASE_ISOLATED("launcher route: a match no nearer over our links is joined o
         return;
     }
 
-    MCLauncherMatch match(28944, {.McoTrip = std::chrono::milliseconds(0)});
+    MCLauncherMatch match(28614, {.McoTrip = std::chrono::milliseconds(0)});
     match.CheckOverMco();
     CHECK(match.AskedService());
     CHECK(match.JoinedService());
@@ -324,10 +324,10 @@ TEST_CASE_ISOLATED("launcher route: a launcher's host plays with a guest over MC
         return;
     }
 
-    constexpr uint16_t AnnsHelperPort = 28941;
-    constexpr uint16_t CatsHelperPort = 28942;
-    constexpr uint16_t CatsLinkPort = 28943;
-    constexpr uint16_t HostPort = 28940;
+    constexpr uint16_t AnnsHelperPort = 28611;
+    constexpr uint16_t CatsHelperPort = 28612;
+    constexpr uint16_t CatsLinkPort = 28613;
+    constexpr uint16_t HostPort = 28610;
     constexpr size_t EveryoneIn = 3;
     constexpr size_t GuestsTiming = 5;
 
