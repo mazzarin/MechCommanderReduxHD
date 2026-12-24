@@ -830,6 +830,15 @@ auto MCLobbyUpdate::MatchUnderWay() -> bool
 namespace
 {
     /// <summary>
+    /// Port fix (Redux HD): whether this game is a launcher's guest its room was left to by its host: its launcher's words
+    /// join a host, so started again with them it looked for one at an address that has none, its room gone.
+    /// </summary>
+    bool HostsAsLaunchersGuest()
+    {
+        return LobbyLaunchArgs.Active && !LobbyLaunchArgs.IsHost && MultiPlayer()->IsHost != 0;
+    }
+
+    /// <summary>
     /// Whether the room can restart into the update, but for a game that hasn't opened it yet (RoomsUp): a guest away
     /// updating can't be told, so the room restarts only once it is back; the new version comes back only with the
     /// note, which needs the build it starts as; a room keeps a guest's place once.
@@ -837,7 +846,8 @@ namespace
     bool RoomRejoins()
     {
         return MCLobbyUpdate::InRoom() && MCUpdater::CanStartAgain() && !MCLobbyUpdate::MatchUnderWay() &&
-               Coming.empty() && !NoteUnwritten && !OwnPlaceUsed() && MCUpdater::ExpectedBuild().has_value() &&
+               !HostsAsLaunchersGuest() && Coming.empty() && !NoteUnwritten && !OwnPlaceUsed() &&
+               MCUpdater::ExpectedBuild().has_value() &&
                std::ranges::all_of(MultiPlayer()->SessionManager->OtherPlayers(),
                                    [](const auto& player) { return Rejoins(*player); });
     }

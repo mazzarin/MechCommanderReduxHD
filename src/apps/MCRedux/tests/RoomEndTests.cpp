@@ -3487,6 +3487,44 @@ TEST_CASE_ISOLATED("game: a guest's restart waits for its host's room to open ag
 }
 
 /// <summary>
+/// Port fix (Redux HD): a launcher's guest left its room by its host has no RESTART: its launcher's words join a host, and
+/// started again with them it looked for one that isn't there, its room gone. The update goes in after the match, as where
+/// the way back can't be said. Red before: RESTART was offered, "Everyone will rejoin."
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's guest its room was left to has no restart")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29971";
+    const MCTestUpdater::MCFakeUpdater updater;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    auto bob = std::make_unique<Host>();
+    bob->MakesGroups();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME", GameSessionFlags));
+    JoinFromLan(Port, "ANN");
+    LobbyLaunchArgs.Active = true;
+    LobbyLaunchArgs.PlayerName = "ANN";
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const uint32_t ann = manager.MyPlayerID;
+    bob->SendNumbers(ann, {bob->Id(), ann});
+    REQUIRE(SettleUntil([&] { return manager.ServerID == bob->Id() && manager.HasPlayerNumber; }));
+    bob->SendSetup(ann);
+    BobSaysWhatItHas(*bob, manager);
+    UpdateReady();
+    REQUIRE(SettleUntil(MCLobbyUpdate::CanRestart));
+
+    bob.reset();
+    REQUIRE(SettleUntil([&] { return manager.IsHost && MultiPlayer()->IsHost != 0; }));
+    Settle();
+    CHECK(!MCLobbyUpdate::CanRestart());
+    CHECK_EQ(MCLobbyUpdate::ReadyText(), std::string("DOWNLOADED. IT WILL INSTALL AFTER THE MATCH."));
+}
+
+/// <summary>
 /// Port-only (Redux HD): the match's server moved to ANN's game, as a 0.9.3 host moves it to the machine with the most
 /// memory, and DAN, no host, leaves on the results: the room is BOB's still, its one host. Seen failing with every leave
 /// on the results taken for the host's: ANN's game hosted the room's next session beside BOB's.

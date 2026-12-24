@@ -842,6 +842,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   player to join could be given it.
 - **Redux HD.** When the host leaves a match's results, REMATCH waits for as long as the next host may wait for the other
   players. Before, it could give up after half a minute, with the rematch's room about to open.
+- **Redux HD.** A player whose game a launcher started has no RESTART in a room its host has left to them: the update
+  installs after the match. Before, RESTART closed the room, and nobody could come back to it.
 
 ### Graphics and Text
 
