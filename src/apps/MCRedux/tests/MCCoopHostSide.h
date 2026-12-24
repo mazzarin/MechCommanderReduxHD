@@ -164,7 +164,7 @@ namespace MCCoopHostSide
             const MCAnswer answer = Oldest();
             const std::optional<MCCoopSeatState> state = MCReadCoopState(answer.State);
             REQUIRE(state.has_value());
-            std::optional<MCCoopSeatChange> change = _Told.Tell(_Seat, state->Unsaved, state->Image);
+            std::optional<MCCoopSeatChange> change = _Told.Tell(_Seat, state->Unsaved, *MCCoopImageParts(state->Image));
             REQUIRE(change.has_value());
             change->Base += lastHeld ? 0 : 1;
             Give(MCMPMessageType::CoopSeatChange, answer.Head, MCCoopChangeImage(*change));

@@ -18,9 +18,9 @@ namespace
     using MCPartBytes = uint32_t;
 
     /// <summary>The parts of a save <paramref name="laid"/> holds one after another, each after its length; none when cut short.</summary>
-    std::optional<std::vector<std::vector<uint8_t>>> PartsLaid(std::span<const uint8_t> laid)
+    std::optional<MCCoopParts> PartsLaid(std::span<const uint8_t> laid)
     {
-        std::vector<std::vector<uint8_t>> parts;
+        MCCoopParts parts;
 
         while (!laid.empty())
         {
@@ -50,16 +50,15 @@ namespace
 std::expected<std::vector<uint8_t>, std::string> MCCoopLaidOut(const MCCoopUnsaved& unsaved,
                                                                std::span<const uint8_t> image)
 {
-    const std::expected<std::vector<std::vector<uint8_t>>, std::string> parts = MCCoopImageParts(image);
+    return MCCoopImageParts(image).transform([&unsaved](const MCCoopParts& parts)
+                                             { return MCCoopLaidOut(unsaved, parts); });
+}
 
-    if (!parts.has_value())
-    {
-        return std::unexpected(parts.error());
-    }
-
+std::vector<uint8_t> MCCoopLaidOut(const MCCoopUnsaved& unsaved, const MCCoopParts& parts)
+{
     std::vector<uint8_t> laid;
 
-    for (const std::vector<uint8_t>& part : *parts)
+    for (const std::vector<uint8_t>& part : parts)
     {
         const auto bytes = static_cast<MCPartBytes>(part.size());
         const auto length = std::bit_cast<std::array<uint8_t, sizeof(bytes)>>(bytes);
@@ -73,8 +72,7 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopLaidOut(const MCCoopUnsav
 std::expected<std::vector<uint8_t>, std::string> MCCoopStateOf(std::span<const uint8_t> laid)
 {
     const std::optional<MCCoopSeatState> state = MCReadCoopState(laid);
-    const std::optional<std::vector<std::vector<uint8_t>>> parts =
-        state.has_value() ? PartsLaid(state->Image) : std::nullopt;
+    const std::optional<MCCoopParts> parts = state.has_value() ? PartsLaid(state->Image) : std::nullopt;
 
     if (!parts.has_value())
     {
@@ -92,22 +90,15 @@ void MCCoopStates::Begin(std::span<const std::vector<uint8_t>> images)
                            [](const std::vector<uint8_t>& image) { return MCTold{.Image = image}; });
 }
 
-std::optional<MCCoopSeatChange> MCCoopStates::Tell(size_t seat, const MCCoopUnsaved& unsaved,
-                                                   std::span<const uint8_t> image)
+std::optional<MCCoopSeatChange> MCCoopStates::Tell(size_t seat, const MCCoopUnsaved& unsaved, const MCCoopParts& parts)
 {
-    std::expected<std::vector<uint8_t>, std::string> laid = MCCoopLaidOut(unsaved, image);
-
-    if (!laid.has_value())
-    {
-        SDL_Log("Co-op: seat %zu's state is sent whole: %s", seat, laid.error().c_str());
-        return std::nullopt;
-    }
-
+    std::vector<uint8_t> laid = MCCoopLaidOut(unsaved, parts);
     const std::expected<std::span<const uint8_t>, std::string> last = Last(seat);
     const uint64_t base = last.has_value() ? DigestOf(*last) : 0;
     std::expected<std::vector<uint8_t>, std::string> packed =
-        last.and_then([&laid](std::span<const uint8_t> before) { return MCZstd::PackChange(*laid, before); });
-    const auto size = static_cast<uint32_t>(laid->size());
+        last.and_then([&laid](std::span<const uint8_t> before) { return MCZstd::PackChange(laid, before); });
+    const auto size = static_cast<uint32_t>(laid.size());
+    const uint64_t made = DigestOf(laid);
 
     // (Told whole or not, it's the last told.)
     if (seat >= _Told.size())
@@ -115,7 +106,7 @@ std::optional<MCCoopSeatChange> MCCoopStates::Tell(size_t seat, const MCCoopUnsa
         _Told.resize(seat + 1);
     }
 
-    _Told[seat] = {.Laid = std::move(*laid)};
+    _Told[seat] = {.Laid = std::move(laid)};
 
     if (!packed.has_value())
     {
@@ -123,8 +114,7 @@ std::optional<MCCoopSeatChange> MCCoopStates::Tell(size_t seat, const MCCoopUnsa
         return std::nullopt;
     }
 
-    return MCCoopSeatChange{
-        .Base = base, .Made = DigestOf(MCCoopStateImage(unsaved, image)), .Size = size, .Packed = std::move(*packed)};
+    return MCCoopSeatChange{.Base = base, .Made = made, .Size = size, .Packed = std::move(*packed)};
 }
 
 std::expected<std::vector<uint8_t>, std::string> MCCoopStates::Take(size_t seat, const MCCoopSeatChange& change)
@@ -148,12 +138,13 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopStates::Take(size_t seat,
         return std::unexpected(std::move(laid.error()));
     }
 
-    std::expected<std::vector<uint8_t>, std::string> state = MCCoopStateOf(*laid);
-
-    if (state.has_value() && DigestOf(*state) != change.Made)
+    if (DigestOf(*laid) != change.Made)
     {
         return std::unexpected("the state it makes isn't the host's");
     }
+
+    // (The same parts pack into the same bytes: the host's save's.)
+    std::expected<std::vector<uint8_t>, std::string> state = MCCoopStateOf(*laid);
 
     if (state.has_value())
     {

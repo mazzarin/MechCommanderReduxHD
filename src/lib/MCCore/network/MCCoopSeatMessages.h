@@ -299,7 +299,7 @@ std::optional<MCCoopSeatState> MCReadCoopState(std::span<const uint8_t> bytes);
 /// </summary>
 struct MCCoopSeatChange
 {
-    /// <summary>The digests of the state it changes, laid out, and of the one it makes.</summary>
+    /// <summary>The digests of the state it changes and of the one it makes, each laid out (MCCoopLaidOut).</summary>
     uint64_t Base = 0;
     uint64_t Made = 0;
     /// <summary>The bytes the state it makes is laid out in.</summary>

@@ -3568,7 +3568,7 @@ TEST_CASE_ISOLATED("game: co-op states: a seat told as what changed is the host'
         const MCCoopUnsaved unsaved{.Vehicles = {{.Number = 70'005, .Price = points}}};
         const std::expected<std::vector<uint8_t>, std::string> image = company.Image();
         REQUIRE(image.has_value());
-        std::optional<MCCoopSeatChange> change = host.Tell(Seat, unsaved, *image);
+        std::optional<MCCoopSeatChange> change = host.Tell(Seat, unsaved, *MCCoopImageParts(*image));
         REQUIRE(change.has_value());
         // Its bytes on the wire and back: one message.
         change->Lightest = 25.0f;

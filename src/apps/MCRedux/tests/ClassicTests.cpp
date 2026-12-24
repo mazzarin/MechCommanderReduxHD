@@ -5295,7 +5295,7 @@ TEST_CASE_ISOLATED("game: a co-op host's spare carried on CLASSIC's 'MECH BAY is
     Settle();
     CHECK(MCCampaignMenu::Screen()->get().Classic()->get().MechBay().Holds());
     CHECK_EQ(SparesIn(*GlobalLog()->ComponentInventory), spares - 1);
-    const std::vector<uint8_t> carried = session.SeatImages[*own];
+    const std::vector<uint8_t> carried = session.SeatImages()[*own];
 
     // Put down where it was picked up: back.
     PixelButton(LeftButton, false, rowX, rowY, Frame);
