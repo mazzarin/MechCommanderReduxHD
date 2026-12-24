@@ -2571,6 +2571,22 @@ auto MCRoomEnd::PlaceReturning(MCRoomModel& room) -> void
     }
 }
 
+auto MCRoomEnd::LeftSlot(uint32_t playerId, int8_t team, size_t slot) -> void
+{
+    if (!Returning.has_value() || !MatchRoom.has_value())
+    {
+        return;
+    }
+
+    const auto starters = team == MCRoomModel::Team1 ? &MCRoomPicks::Team1 : &MCRoomPicks::Team2;
+    const uint32_t starter = (MatchRoom->Picks.*starters)[slot];
+
+    if (starter != MCRoomModel::NoPlayer && MCRematch::AtStart(playerId) == starter)
+    {
+        ((*Returning).*starters)[slot] = starter;
+    }
+}
+
 auto MCRoomEnd::TakesOnAfterMatch() -> bool
 {
     if (Way.has_value())

@@ -400,10 +400,17 @@ namespace MCRoomEnd
 
     /// <summary>
     /// A room is shown again (MCRoomModel::ShowRoomAgain), or a newcomer seated in it (MCRoomModel::SeatNewcomer): a
-    /// rematch's player who returned goes back to its team and slot, once. The host tells everyone; a guest's room shows it
-    /// there too.
+    /// rematch's player who returned goes back to its team and slot, once each time it comes (<see cref="LeftSlot"/>). The
+    /// host tells everyone; a guest's room shows it there too.
     /// </summary>
     void PlaceReturning(MCRoomModel& room);
+
+    /// <summary>
+    /// Port fix (Redux HD): player <paramref name="playerId"/> has left the room from slot <paramref name="slot"/> of team
+    /// <paramref name="team"/> (MCRoomModel::Team1 or Team2): the slot is its own again if it had it at the match's START,
+    /// so back before the next, it goes back to it (<see cref="PlaceReturning"/>). It did the first time alone.
+    /// </summary>
+    void LeftSlot(uint32_t playerId, int8_t team, size_t slot);
 
     /// <summary>
     /// Leaves the session (the room's way out, the original's CancelToConnect): from the LAN games back to the main menu,

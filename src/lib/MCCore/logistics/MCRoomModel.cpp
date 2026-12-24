@@ -1743,11 +1743,13 @@ auto MCRoomModel::RemovePlayer(uint32_t playerId) -> void
     // Each game takes it off its own room (its own place-keeping times it out), so nothing is sent.
     if (const int32_t slot = FindSlot(Team1Players, playerId); slot >= 0)
     {
+        MCRoomEnd::LeftSlot(playerId, Team1, static_cast<size_t>(slot));
         Team1Players[static_cast<size_t>(slot)] = NoPlayer;
         MultiPlayer()->SessionManager->RemovePlayerFromGroup(MultiPlayer()->InnerSphereGroupID, playerId);
     }
     else if (const int32_t team2Slot = FindSlot(Team2Players, playerId); team2Slot >= 0)
     {
+        MCRoomEnd::LeftSlot(playerId, Team2, static_cast<size_t>(team2Slot));
         Team2Players[static_cast<size_t>(team2Slot)] = NoPlayer;
         MultiPlayer()->SessionManager->RemovePlayerFromGroup(MultiPlayer()->ClanGroupID, playerId);
     }

@@ -2121,6 +2121,59 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a player the host took off a
 }
 
 /// <summary>
+/// Port fix (Redux HD): a match's player who comes back to the rematch's room, drops and joins again goes back to the
+/// slot they had, each time; not once the host has moved them off it, nor when another has it. Red before: the slot was
+/// theirs once, and from the second time on they were on no team.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMATCH for every player: a player who drops from the rematch's room goes back to their team "
+                   "each time")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string address = "127.0.0.1:29969";
+    const MCTestGame::SaveGameCleanup saves;
+    HostNextSession(address, {"ANN", "CAL"}, [](std::span<const std::unique_ptr<Guest>> guests)
+                    { SeatAtStart({MultiPlayer()->SessionManager->MyPlayerID}, {guests[0]->Id(), guests[1]->Id()}); });
+    OpenRematchRoom();
+    MCRoomModel& room = GlobalLog()->Room;
+    const auto joins = [&address](std::string_view name)
+    {
+        auto guest = std::make_unique<Guest>(std::string(name), MCMatchRule::Supported);
+        guest->SayItHas(MCMatchFeature::Supported);
+        REQUIRE(MCTestGuest::JoinSeatingInPlace(*guest, address));
+        return guest;
+    };
+
+    for (int32_t time = 0; time < 3; time++)
+    {
+        const std::unique_ptr<Guest> ann = joins("ANN");
+        CHECK_EQ(room.Team2Players[0], ann->Id());
+        LeaveSession(*ann);
+        CHECK_EQ(room.Team2Players[0], MCRoomModel::NoPlayer);
+    }
+
+    // Taken off by the host.
+    std::unique_ptr<Guest> ann = joins("ANN");
+    CHECK_EQ(room.Team2Players[0], ann->Id());
+    room.AssignPlayer(ann->Id(), MCRoomModel::NoTeam, 0, false);
+    LeaveSession(*ann);
+    ann = joins("ANN");
+    CHECK_EQ(room.Team2Players[0], MCRoomModel::NoPlayer);
+
+    // Gone, and the slot given to ANN.
+    std::unique_ptr<Guest> cal = joins("CAL");
+    CHECK_EQ(room.Team2Players[1], cal->Id());
+    LeaveSession(*cal);
+    room.AssignPlayer(ann->Id(), MCRoomModel::Team2, 1, false);
+    cal = joins("CAL");
+    CHECK_EQ(room.Team2Players[1], ann->Id());
+    CHECK_EQ(room.Team2Players[0], MCRoomModel::NoPlayer);
+}
+
+/// <summary>
 /// Port fix (Redux HD): two players of one name, on a team each, the match going back from its planning to its room: each
 /// is on its own team again, by its number. Red before: by name, the first of them took the first slot, so they changed
 /// teams, and the session had both on both.
