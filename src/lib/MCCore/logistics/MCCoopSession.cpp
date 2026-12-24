@@ -1129,7 +1129,7 @@ void MCCoopSession::LetGo()
         return;
     }
 
-    SDL_Log("Co-op: campaign %s let go of, with the room it was played in", current->get().Campaign.Id.c_str());
+    SDL_Log("Co-op: campaign %s let go of", current->get().Campaign.Id.c_str());
     TakeOwnSeatOut();
     // (One refused before, in the room or the planning, is tried once more.)
     current->get().SaveIfDue(true);

@@ -99,6 +99,10 @@ namespace
     constexpr std::string_view LauncherOfferPort = "28640";
     constexpr std::string_view LauncherFourthPort = "28642";
     constexpr std::string_view LauncherLimitPort = "28644";
+    constexpr std::string_view LauncherCalledOffPort = "28648";
+    /// <summary>A match's map, and what a game without a map's file (the original game, of a co-op mission's) answers of it.</summary>
+    constexpr std::string_view MatchMap = "ARENA";
+    constexpr uint32_t NoFile = 0;
     /// <summary>The room's places (room.rml's): CHOOSE MAP, CHOOSE CAMPAIGN, a co-op room's CHANGE; the well's words.</summary>
     constexpr const char* ChooseMapId = "choose-map";
     constexpr const char* ChangeMapId = "change-map";
@@ -975,6 +979,52 @@ TEST_CASE_ISOLATED("game: a campaign chosen in a launcher's room for six makes i
     AnswerAndAsk(*kestrel, MCTestGuest::CoopSecretFor(KestrelSeat));
     CHECK_EQ(Session().Campaign.SeatOf(kestrel->Id()), std::optional(KestrelSeat));
     CHECK_EQ(GlobalLog()->Room.Most(), RoomPlayers);
+}
+
+/// <summary>
+/// Port fix (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a campaign called off in a launcher's room, a guest's game
+/// without its mission (the original game's), is let go of as the host chooses a match's map: the room is for six again,
+/// its guest stays on Team 2 and it can start. Red before: it stayed for three, the guest was put back on Team 1 and the
+/// start waited for a seat nobody would ask for.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a launcher's room whose campaign was called off is a match's again once its host chooses a map")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    const MCRoomScreen& shown = HostLaunchedRoom(LauncherCalledOffPort, pinned);
+    MCRoomModel& room = GlobalLog()->Room;
+    const std::unique_ptr<Guest> ironside = JoinRoom(LauncherCalledOffPort, IronsideName, false);
+    ChooseNewCampaign();
+    REQUIRE(MCCoopSession::Current().has_value());
+    REQUIRE_EQ(room.Most(), RoomPlayers);
+
+    // Ironside's game hasn't the campaign's mission: the host is told whose, and its OK calls the campaign off.
+    ironside->AnswerFiles(NoFile);
+    ironside->ReleaseFileAnswers();
+    REQUIRE(SettleUntil([] { return MCTestGuest::DialogText().ends_with(IronsideName); }));
+    MCTestGuest::PressDialogOk();
+    REQUIRE(!room.HasMission());
+
+    // A match's map, which Ironside's game has, and the two on a side each.
+    ironside->AnswerFiles(MCMissionDataHash(GamePath(SavePath, MatchMap, MCMatchMapExtension)));
+    room.ChooseMission(MatchMap);
+    REQUIRE(SettleUntil([&ironside] { return ironside->MissionsLoaded() == 1 && MCTestGuest::DialogText().empty(); }));
+    room.Assign(MultiPlayer()->SessionManager->MyPlayerID, MCRoomModel::Team1, 0);
+    room.Assign(ironside->Id(), MCRoomModel::Team2, 0);
+    Settle();
+    CHECK(!MCCoopSession::Current().has_value());
+    CHECK_EQ(room.Team2Players[0], ironside->Id());
+    CHECK(shown.Seen().CanBegin);
+    CHECK_EQ(room.Most(), LauncherPlayers);
+
+    // It takes a fourth again.
+    const std::unique_ptr<Guest> kestrel = JoinRoom(LauncherCalledOffPort, KestrelName);
+    CHECK(LetIn(LauncherCalledOffPort, TalonName));
 }
 
 /// <summary>

@@ -604,10 +604,26 @@ auto MCRoomModel::SetPoints(int8_t team, int32_t points) -> void
 
 auto MCRoomModel::ChooseMission(std::string_view mission) -> void
 {
-    if (Made() && CanChangeTeams())
+    if (!Made() || !CanChangeTeams())
     {
-        LoadMission(mission);
+        return;
     }
+
+    // Port fix (Redux HD): a match's map after a campaign called off (a guest's game lacked its mission): the campaign
+    // goes, which went on putting everyone on Team 1 and holding the start for its seats, and a launcher's room is as big
+    // as its launcher made it again (MCCoopSession::HostInRoom).
+    if (const MCOptionalRef<MCCoopSession> campaign = MCCoopSession::Current();
+        campaign.has_value() && campaign->get().Hosting)
+    {
+        MCCoopSession::LetGo();
+
+        if (Where() == MCWhere::Launcher)
+        {
+            Manager()->get().LimitPlayers(LobbyLaunchArgs.RoomPlayers());
+        }
+    }
+
+    LoadMission(mission);
 }
 
 auto MCRoomModel::ReadyCoopMission(std::string_view mission) const -> bool

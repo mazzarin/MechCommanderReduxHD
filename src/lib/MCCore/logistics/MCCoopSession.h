@@ -283,7 +283,8 @@ public:
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Leaving"): this game has left its room for the games: the campaign it
     /// held there, its own or its host's, is let go of, this game's seat out of the logistics. The next room it hosts or
-    /// joins starts with none. (On its own way to the room's next session, a rematch's, it keeps the campaign.)
+    /// joins starts with none. (On its own way to the room's next session, a rematch's, it keeps the campaign.) And its
+    /// room, the campaign called off there, plays a match instead (MCRoomModel::ChooseMission).
     /// </summary>
     static void LetGo();
     /// <summary>

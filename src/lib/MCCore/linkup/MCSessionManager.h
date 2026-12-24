@@ -14,6 +14,7 @@
 #include "linkup/MCLinkupMessages.h"
 #include "network/MCInternetPlace.h"
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
 
@@ -55,6 +56,15 @@ struct MCLobbyLaunchArgs
     std::string PlayerName;
     std::string SessionName;
     int32_t MaxPlayers = 6;
+
+    /// <summary>The players a host's room takes: <see cref="MaxPlayers"/>, within a match's.</summary>
+    int32_t RoomPlayers() const
+    {
+        constexpr int32_t Fewest = 2;
+        constexpr int32_t Most = 6;
+        return std::clamp(MaxPlayers, Fewest, Most);
+    }
+
     /// <summary>
     /// Port-only (the personal build): the start is a rejoin (-rejoin, from network/MCRejoinNote.h): a join that fails
     /// says why (the room gone, full or started).

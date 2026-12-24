@@ -807,7 +807,7 @@ uint32_t MCSessionManager::SetupLobbyConnection(const std::function<void()>& sho
 
         MCFidpSession session(_AppGuid);
         session.SetName(sessionName);
-        session.SessionDesc.dwMaxPlayers = static_cast<uint32_t>(std::clamp(LobbyLaunchArgs.MaxPlayers, 2, 6));
+        session.SessionDesc.dwMaxPlayers = static_cast<uint32_t>(LobbyLaunchArgs.RoomPlayers());
 
         const int32_t result = HostSession(session, playerName);
 
