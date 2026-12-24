@@ -722,6 +722,7 @@ struct MCDirectPlay::Impl
         uint32_t Successor = 0;
         /// <summary>Where it is reached: its own listener, at its address or (an internet game) the game's.</summary>
         MCSocket::Address Address;
+        /// <summary>When it's given up (<see cref="RollWait"/>).</summary>
         uint64_t Until = 0;
         /// <summary>When it next tries to connect.</summary>
         uint64_t NextTry = 0;
@@ -2119,8 +2120,7 @@ struct MCDirectPlay::Impl
         Flush(Server);
 
         // (Once what had come is read: a hub is silent only if nothing was waiting.)
-        if (const std::optional<MCHostWords> words =
-                HostService.has_value() && RollsOn() ? HostService->Words() : std::nullopt)
+        if (const std::optional<MCHostWords> words = RollsOn() ? SaidByService() : std::nullopt)
         {
             GoByService(*words);
 
@@ -2348,12 +2348,20 @@ struct MCDirectPlay::Impl
     }
 
     /// <summary>
+    /// Port-only (Redux HD), a joiner: what the games service has said of the hub so far; none with no service to go by.
+    /// </summary>
+    std::optional<MCHostWords> SaidByService() const
+    {
+        return HostService.has_value() ? HostService->Words() : std::nullopt;
+    }
+
+    /// <summary>
     /// Port-only (Redux HD), a joiner under a hub it has just reached: what the games service has said until now was of
     /// another.
     /// </summary>
     void SeeHostWords()
     {
-        WordsSeen = (HostService.has_value() ? HostService->Words() : std::nullopt).value_or(WordsSeen);
+        WordsSeen = SaidByService().value_or(WordsSeen);
         Word = HubWord::None;
         Question = {};
     }
@@ -2408,11 +2416,24 @@ struct MCDirectPlay::Impl
         roll.Successor = successor->Id;
         roll.Address = successor->Address;
         roll.Address.Ip = MCDirectPlay::RolloverIp(successor->Address.Ip, hubAddress.Ip);
-        roll.Until = NowMs() + RolloverWait;
+        roll.Until = NowMs() + RollWait();
         roll.NextKey = NewKey();
         Roll = roll;
         SDL_Log("MCDirectPlay: the host of \"%s\" has gone; machine %u takes over, at %s", Session.Name.c_str(),
                 roll.Successor, MCSocket::ToString(roll.Address).c_str());
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD), a joiner whose hub has gone: how long it waits from now for the machine taking over. In a game
+    /// on the games service, until that machine can no longer be given the game: the time the next in line asks for it
+    /// here, and that its last question's answer has. Once it has the game (and in any other game, from the start), a
+    /// rollover's whole wait, to be reached and to answer.
+    /// </summary>
+    uint64_t RollWait() const
+    {
+        return SaidByService().has_value() && Word != HubWord::Moved
+                   ? static_cast<uint64_t>(HostService->AskFor().count()) + HostAnswerMs
+                   : RolloverWait;
     }
 
     /// <summary>
@@ -2481,6 +2502,14 @@ struct MCDirectPlay::Impl
     void PumpRollover()
     {
         Rolling& roll = *Roll;
+
+        if (const std::optional<MCHostWords> words = SaidByService();
+            words.has_value() && Word != HubWord::Moved && words->Moved != WordsSeen.Moved)
+        {
+            // The service has given the game to another machine: its wait from here on is that one's.
+            HearHostWords(*words);
+            roll.Until = NowMs() + RollWait();
+        }
 
         if (Server.Socket == MCSocket::InvalidHandle)
         {

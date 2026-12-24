@@ -176,8 +176,9 @@ class MCSessionManager
 {
 public:
     /// <summary>
-    /// Port-only (Redux HD): how long an internet game's rollover waits (MCDirectPlay::SetRolloverReach): the new host
-    /// taking the game over on the service, then each guest's link to it through the relays.
+    /// Port-only (Redux HD): how long, out of a battle, the next in line asks the games service for the game of a host its
+    /// link to has ended; and how long a guest has, once the service has named the game's new host, for its link to that one
+    /// through the relays (MCDirectPlay::SetRolloverReach).
     /// </summary>
     static constexpr std::chrono::milliseconds InternetRolloverWait{30000};
     /// <summary>

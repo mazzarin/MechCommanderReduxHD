@@ -104,7 +104,10 @@ struct MCHostService
     /// a live host's too): what the service says is taken in, and waits.
     /// </summary>
     std::function<bool()> Loading;
-    /// <summary>How long it's asked, the link to the host gone, before the session is lost.</summary>
+    /// <summary>
+    /// How long it's asked, the link to the host gone, before the session is lost; a machine that waits for the next in line
+    /// gives that one as long.
+    /// </summary>
     std::function<std::chrono::milliseconds()> AskFor;
     /// <summary>Asks it, once, to make this machine the game's host in the one's place.</summary>
     std::function<void()> Ask;
@@ -531,8 +534,8 @@ public:
     /// <summary>
     /// Port-only (Redux HD): whether the machine a rollover goes to can be connected to now (<paramref name="ready"/>:
     /// an internet game's link to the game's new host open), asked before each try; none, at once. A machine then waits
-    /// up to <paramref name="wait"/> for the machine taking over, and a new hub <paramref name="back"/> for each machine
-    /// to come back.
+    /// up to <paramref name="wait"/> for the machine taking over (an internet game's once its service has given it the
+    /// game: <see cref="SetHostService"/>), and a new hub <paramref name="back"/> for each machine to come back.
     /// </summary>
     void SetRolloverReach(std::function<bool()> ready, std::chrono::milliseconds wait, std::chrono::milliseconds back);
 
@@ -544,7 +547,8 @@ public:
     /// waits. A no leaves the session as it is, its link to the host still up; with no answer it asks again every 2 seconds
     /// till the host is heard. That link gone, it asks again as often for <see cref="MCHostService::AskFor"/>, then loses
     /// the session (a question still out then has 5 seconds more for its answer). The others go to the machine the service
-    /// has given the game to as soon as it says so, whatever the old host says.
+    /// has given the game to as soon as it says so, whatever the old host says; one whose link is gone waits for that as
+    /// long as the next in line can still be given it, those 5 seconds too, and then loses the session.
     /// </summary>
     void SetHostService(MCHostService service);
 

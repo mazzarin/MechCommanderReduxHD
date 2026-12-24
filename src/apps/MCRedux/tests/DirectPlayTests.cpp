@@ -1342,6 +1342,8 @@ namespace
     constexpr auto Silent = std::chrono::milliseconds(5001);
     /// <summary>A silence longer than any of the waits.</summary>
     constexpr auto LongSilence = std::chrono::seconds(60);
+    /// <summary>How long a question out as the time to ask is up has yet for its answer (HostAnswerMs).</summary>
+    constexpr auto AnswerTakes = std::chrono::milliseconds(5000);
 }
 
 /// <summary>
@@ -1597,8 +1599,6 @@ TEST_CASE("directplay: a guest the service never gives its host's game asks ever
     constexpr auto Just = std::chrono::milliseconds(1);
     constexpr auto InARoom = MCSessionManager::InternetRolloverWait;
     constexpr auto InBattle = std::chrono::milliseconds(10000);
-    // How long a question out as her time is up has yet for its answer.
-    constexpr auto AnswerTakes = std::chrono::milliseconds(5000);
 
     /// <summary>What the service says to every question but the last, for how long it's asked, and whether it gives in.</summary>
     struct Tries
@@ -1871,6 +1871,8 @@ TEST_CASE("directplay: a guest whose link to its internet host is gone is told s
         told(machines);
         machines.Pass(MCSessionManager::InternetRolloverWait);
         CHECK(ClockedMachines::Lost(machines.Session.AnnMachine));
+        // (Her last answer has had its time too, then.)
+        machines.Pass(AnswerTakes);
         CHECK(ClockedMachines::Lost(machines.Session.CatMachine));
         CHECK(machines.Session.AnnMachine.HostLink() == MCHostLink::Up);
         CHECK(machines.Session.CatMachine.HostLink() == MCHostLink::Up);
@@ -1900,6 +1902,64 @@ TEST_CASE("directplay: a guest whose link to its internet host is gone is told s
         machines.CheckNothingChanged();
         CHECK(machines.Session.AnnMachine.HostLink() == MCHostLink::Up);
         CHECK(machines.Session.CatMachine.HostLink() == MCHostLink::Up);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): Cat, her link to her internet host gone, waits for Ann, the next in line, for as long as Ann can be
+/// given the game and no longer: the time it's asked for (30 seconds in a room, 10 in a battle) and the 5 its last answer
+/// has. Given it in the last of that, Ann has a rollover's whole wait to be reached. She goes in her turn, and Cat, next now,
+/// asks for as long as anyone. Red before: in a battle Cat waited 30 seconds, 20 of them after Ann had given up.
+/// </summary>
+TEST_CASE("directplay: a guest waits for the next in line for as long as that one can be given the game")
+{
+    constexpr auto Just = std::chrono::milliseconds(1);
+
+    for (const auto askFor : {MCSessionManager::InternetRolloverWait, MCSessionManager::InternetBattleAskFor})
+    {
+        for (const bool given : {false, true})
+        {
+            const MCTest::Scope scope(
+                std::format("asked for {} ms, {}", askFor.count(), given ? "given" : "never given"));
+            ClockedMachines machines(28530);
+            machines.OnInternet();
+            ThreeMachines& session = machines.Session;
+            MCDirectPlay& cat = session.CatMachine;
+            machines.ToCat.AskFor = askFor;
+            machines.HostIsHeard();
+            machines.CutCatsLink();
+            machines.CheckAsItWas(cat);
+            CHECK(cat.RollingOver());
+            machines.Pass(askFor + AnswerTakes);
+            machines.CheckAsItWas(cat);
+            CHECK(cat.RollingOver());
+
+            if (!given)
+            {
+                machines.Pass(Just);
+                CHECK(ClockedMachines::Lost(cat));
+                CHECK_EQ(machines.ToCat.Asked, 0);
+                continue;
+            }
+
+            machines.ToCat.Words.Moved++;
+            machines.CheckAsItWas(cat);
+            machines.Pass(MCSessionManager::InternetRolloverWait);
+            machines.CheckAsItWas(cat);
+            machines.CutAnnsLink();
+            REQUIRE(machines.AnnTakesOver());
+            CHECK(HubLeft(Drain(cat, {session.AnnMachine}), session.Bob, session.Team));
+            CHECK(cat.IsSessionHostPlayer(session.Ann));
+
+            machines.ToCat.Answer = MCHostAnswer::Refused;
+            machines.Net.Close(machines.Net.Accepted().back());
+            CHECK(Drain(cat, {}).empty());
+            machines.Pass(askFor - Just);
+            CHECK(Drain(cat, {}).empty());
+            CHECK(cat.RollingOver());
+            machines.Pass(Just);
+            CHECK(ClockedMachines::Lost(cat));
+        }
     }
 }
 
