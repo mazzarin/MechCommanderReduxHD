@@ -53,6 +53,13 @@ namespace MCSocket
         return (ip & linkMask) == 0;
     }
 
+    /// <summary>
+    /// Port fix (Redux HD): has a send the system refuses fail, as on Windows. Elsewhere the program is ended there and then
+    /// unless it says otherwise (SIGPIPE), with no crash report: a Mac whose firewall was told to block the game closed it
+    /// as it joined an internet game. For every socket of the program, the libraries' too.
+    /// </summary>
+    void OutliveRefusedSends();
+
     /// <summary>Starts the socket library (once per process; later calls do nothing).</summary>
     /// <returns>Whether sockets are usable.</returns>
     bool Startup();

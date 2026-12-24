@@ -2,6 +2,7 @@
 // (winsock2.h drags in windows.h), which must not meet the game's Win32 stand-ins.
 
 #include "platform/MCIceLink.h"
+#include "platform/MCSocket.h"
 #include "platform/MCTlsThreading.h"
 
 #include <SDL3/SDL_log.h>
@@ -54,6 +55,7 @@ namespace
     void StartLibraries()
     {
         MCStartTlsThreading();
+        MCSocket::OutliveRefusedSends();
         static std::once_flag logging;
         std::call_once(logging,
                        []

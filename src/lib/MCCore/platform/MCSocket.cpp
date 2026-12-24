@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <csignal>
 #include <cstring>
 #include <mutex>
 #include <random>
@@ -466,6 +467,13 @@ namespace MCSocket
     }
 }
 
+void MCSocket::OutliveRefusedSends()
+{
+#ifndef _WIN32
+    std::signal(SIGPIPE, SIG_IGN);
+#endif
+}
+
 bool MCSocketTransport::Startup()
 {
 #ifdef _WIN32
@@ -479,6 +487,7 @@ bool MCSocketTransport::Startup()
                    });
     return started;
 #else
+    MCSocket::OutliveRefusedSends();
     return true;
 #endif
 }

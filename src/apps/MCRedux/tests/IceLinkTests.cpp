@@ -3,6 +3,12 @@
 #include "platform/MCIceLink.h"
 #include "platform/MCSocket.h"
 
+#ifndef _WIN32
+#include <csignal>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+
 // The internet games' links (platform/MCIceLink: libdatachannel's data channels over libjuice's ICE), two ends in one
 // process trading their signals directly, as the service will pass them. Both ends on the loopback (BindAddress), with
 // no STUN or relay: the Mac's firewall holds the packets an unsigned program gets from the machine's other addresses
@@ -431,6 +437,32 @@ TEST_CASE("ice: a link fails when the other end sends more than this end holds u
 
     CHECK(host->GetState() == MCIceLink::State::Failed);
 }
+
+#ifndef _WIN32
+/// <summary>
+/// Port fix (Redux HD): red before: the program ended at the send (SIGPIPE), as it did in a game whose Mac's firewall blocked it.
+/// </summary>
+TEST_CASE("ice: a send the system refuses fails, and the game goes on")
+{
+    const auto was = std::signal(SIGPIPE, SIG_DFL);
+    const std::unique_ptr<MCIceLink> link = MCIceLink::Offer(OnThisMachine);
+    const auto withLink = std::signal(SIGPIPE, SIG_DFL);
+    CHECK(MCSocketTransport().Startup());
+    const auto withSockets = std::signal(SIGPIPE, was);
+    CHECK(link != nullptr);
+    CHECK(withLink == SIG_IGN);
+    REQUIRE(withSockets == SIG_IGN);
+
+    std::array<int, 2> ends{};
+    REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, ends.data()) == 0);
+    MCSocket::OutliveRefusedSends();
+    close(ends[1]);
+    constexpr char Byte = 1;
+    CHECK_EQ(send(ends[0], &Byte, sizeof(Byte), 0), ssize_t{-1});
+    CHECK_EQ(errno, EPIPE);
+    close(ends[0]);
+}
+#endif
 
 TEST_CASE("ice: a link never looks up a name the other end offers as its address")
 {

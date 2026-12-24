@@ -951,6 +951,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A READY pressed just as the host leaves no longer reaches the host of the next room its player joins.
 - **Redux HD.** A player hears the host's REMATCH, REMOVE or LEAVE even when the host's game goes at once after it.
   Before, a game that got both together said only that the connection was lost, and wasn't taken along to a rematch.
+- **Redux HD.** On a Mac whose firewall is set to block the game, joining or hosting an internet game no longer closes the
+  game without a word.
 - **Redux HD.** A player removed from an internet game stays out of it even if the host's connection to the games
   service was down just then. Before, they could join again as soon as it was back.
 - **Redux HD.** When the host's game goes just as it starts a battle, a player who hadn't had the start yet has it from
