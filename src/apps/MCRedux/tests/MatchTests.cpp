@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "../MCTelemetryBackend.h"
+#include <numeric>
 #include "MCTest.h"
 #include "MCMenusPictures.h"
 #include "MCScratchFolder.h"
@@ -1404,6 +1406,19 @@ namespace
     /// From the room's BEGIN PLANNING to the battle, as each player goes: the 'Mechs and MechWarriors bought, the drop
     /// filled, BEGIN MISSION, the load, and the match started by the host once both are in.
     /// </summary>
+    // PROBE, never merge.
+    constexpr double ProbeMenusSeconds = 20.0;
+    constexpr double ProbeStallsAfterSeconds = 20.0;
+    constexpr double ProbeBattleSeconds = 60.0;
+    constexpr double ProbeAnswerSeconds = 8.0;
+    constexpr std::chrono::milliseconds ProbeStall{300};
+
+    void ProbeHold(double seconds)
+    {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+        PlayTo("the probe's hold", [end] { return std::chrono::steady_clock::now() >= end; });
+    }
+
     void IntoTheBattle()
     {
         PlayTo("the match's briefing", [] { return MCCampaignMenu::Shown(); });
@@ -3479,11 +3494,46 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
     REQUIRE(MCTestGame::StartLogistics());
     MCReportsTest::MCFakeReports reports;
     MCReportsTest::StartReporting(reports);
+    const char* const probe = MCTwoGames::ProbeServer();
+
+    if (probe != nullptr)
+    {
+        auto backend = MCMakeTelemetryBackend(MCFileSystem::UserRoot(), probe);
+        REQUIRE(backend != nullptr);
+        MCTelemetry::SetBackend(std::move(backend));
+        MCTelemetry::Start();
+        REQUIRE(MCTelemetry::Reporting());
+        MCTwoGames::ProbeReports = true;
+    }
+
     MakeThirdSideMap(made);
     RoomToPlanning(folder.Path(), port, made.has_value() ? std::string(ThirdSideMapName) : map, ann);
 
+    if (probe != nullptr)
+    {
+        ProbeHold(ProbeMenusSeconds);
+    }
+
     IntoTheBattle();
-    MCTelemetry::Frame(ReportedPlayMilliseconds);
+
+    if (probe != nullptr)
+    {
+        // The battle, and two stalls of a known length: one the game's thread works through, one it sleeps through.
+        ProbeHold(ProbeStallsAfterSeconds);
+        const auto busyUntil = std::chrono::steady_clock::now() + ProbeStall;
+
+        while (std::chrono::steady_clock::now() < busyUntil)
+        {
+        }
+
+        ProbeHold(ProbeStallsAfterSeconds);
+        std::this_thread::sleep_for(ProbeStall);
+        ProbeHold(ProbeBattleSeconds);
+    }
+    else
+    {
+        MCTelemetry::Frame(ReportedPlayMilliseconds);
+    }
 
     // Port-only (Redux HD): the Starbase's hold in place of the minute's battle.
     if (HoldLimit().has_value())
@@ -3496,7 +3546,36 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
     }
 
     const std::string places = Leave();
-    CheckNetworkReported(reports, true);
+
+    if (probe != nullptr)
+    {
+        // The report's answer, and what this test's own clock says of the battle's frames.
+        ProbeHold(ProbeAnswerSeconds);
+        std::vector<double>& frames = MCTwoGames::ProbeFrames;
+        REQUIRE(!frames.empty());
+        const double total = std::accumulate(frames.begin(), frames.end(), 0.0);
+        const auto over = [&frames](double least)
+        { return std::ranges::count_if(frames, [least](double ms) { return ms >= least; }); };
+        const auto over100 = over(100.0);
+        double long100 = 0.0;
+
+        for (const double ms : frames)
+        {
+            long100 += ms >= 100.0 ? ms : 0.0;
+        }
+
+        std::ranges::sort(frames);
+        std::cout << std::format(
+            "  probe's own clock: {} frames, {:.2f} min, p50 {:.2f}, p95 {:.2f}, worst {:.1f}, over 33: {}, "
+            "over 100: {} ({:.0f} ms)\n",
+            frames.size(), total / 60000.0, frames[frames.size() / 2], frames[frames.size() * 95 / 100], frames.back(),
+            over(33.0), over100, long100);
+    }
+    else
+    {
+        CheckNetworkReported(reports, true);
+    }
+
     CHECK(ann.Passed(MCTest::Option(MapOption).has_value()));
     std::ifstream guestPlaces(folder.Path() / GuestPlacesFile);
     CHECK_EQ(std::string(std::istreambuf_iterator<char>(guestPlaces), {}), places);

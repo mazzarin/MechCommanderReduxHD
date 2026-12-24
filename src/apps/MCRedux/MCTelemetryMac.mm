@@ -504,7 +504,8 @@ std::unique_ptr<MCTelemetry::MCBackend> MCMakeTelemetryBackend(const std::filesy
                                                    encoding:NSUTF8StringEncoding];
         NSURL* url = address != nil ? [NSURL URLWithString:address] : nil;
 
-        if (url == nil || ![url.scheme isEqualToString:@"https"])
+        // PROBE, never merge: or this machine's own test server.
+        if (url == nil || (![url.scheme isEqualToString:@"https"] && ![url.host isEqualToString:@"127.0.0.1"]))
         {
             return nullptr;
         }

@@ -22,9 +22,21 @@
 #include <string_view>
 #include <system_error>
 #include <thread>
+#include <vector>
+#include "gui/MCGuiSystem.h"
 
 namespace MCTwoGames
 {
+    // PROBE, never merge: MC_MATCH_REPORT=<http://127.0.0.1:port>: the match at the clock's pace, the host's game in a shown
+    // window with this platform's own reports, sent there.
+    inline const char* ProbeServer()
+    {
+        return std::getenv("MC_MATCH_REPORT");
+    }
+
+    /// <summary>Set in the host's game once its own reports are on, and each battle frame's length by this test's clock.</summary>
+    inline bool ProbeReports = false;
+    inline std::vector<double> ProbeFrames;
     /// <summary>While set, <see cref="StepFrame"/>'s frames are drawn and shown, for a shot of the window.</summary>
     inline bool DrawSteps = false;
 
@@ -38,9 +50,9 @@ namespace MCTwoGames
     };
 
     /// <summary>How long a game waits for the other, which boots and loads beside it on a loaded machine.</summary>
-    inline constexpr std::chrono::seconds PeerWait{90};
+    inline const std::chrono::seconds PeerWait{ProbeServer() != nullptr ? 900 : 90};
     /// <summary>The match's seconds in one of the clock's, the same in both games, and the least time a frame takes.</summary>
-    inline constexpr float MatchSpeed = 4.0f;
+    inline const float MatchSpeed = ProbeServer() != nullptr ? 1.0f : 4.0f;
     inline constexpr std::chrono::milliseconds LeastFrame{16};
 
     /// <summary>The guest's: the host's word that its test has ended (none in the host's own game).</summary>
@@ -218,11 +230,26 @@ namespace MCTwoGames
             return;
         }
 
-        std::this_thread::sleep_until(last + LeastFrame);
+        if (!ProbeReports)
+        {
+            std::this_thread::sleep_until(last + LeastFrame);
+        }
+
         const auto now = std::chrono::steady_clock::now();
         const float seconds = std::chrono::duration<float>(now - last).count() * MatchSpeed;
+
+        if (ProbeReports && StepTime() != OutOfMission && ScenarioResult == 0)
+        {
+            ProbeFrames.push_back(std::chrono::duration<double, std::milli>(now - last).count());
+        }
+
         last = now;
         MCTestGame::RunFrame(std::min(seconds, MCScenario::MaxFrameLength));
+
+        if (ProbeReports)
+        {
+            GuiSystem().ReportFrame();
+        }
 
         if (!StepFolder.empty())
         {

@@ -163,7 +163,8 @@ namespace
         parts.dwHostNameLength = static_cast<DWORD>(-1);
         parts.dwUrlPathLength = static_cast<DWORD>(-1);
 
-        if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS)
+        if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts) ||
+            (parts.nScheme != INTERNET_SCHEME_HTTPS && !url.starts_with(L"http://127.0.0.1:")))
         {
             return {0, {}};
         }
@@ -178,11 +179,11 @@ namespace
         }
 
         const MCWinHttp::MCHandle connection(WinHttpConnect(session.get(), host.c_str(), parts.nPort, 0));
-        const MCWinHttp::MCHandle request(connection != nullptr
-                                              ? WinHttpOpenRequest(connection.get(), body.empty() ? L"GET" : L"POST",
-                                                                   path.c_str(), nullptr, WINHTTP_NO_REFERER,
-                                                                   WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
-                                              : nullptr);
+        const MCWinHttp::MCHandle request(
+            connection != nullptr ? WinHttpOpenRequest(connection.get(), body.empty() ? L"GET" : L"POST", path.c_str(),
+                                                       nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                       parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0)
+                                  : nullptr);
         const wchar_t* headers = body.empty() ? WINHTTP_NO_ADDITIONAL_HEADERS : L"Content-Type: application/json";
         const auto size = static_cast<DWORD>(body.size());
         // Port-only (0.9.3): why a secure connection was refused, which WinHTTP tells only a callback (this thread's,
@@ -487,7 +488,7 @@ std::unique_ptr<MCTelemetry::MCBackend> MCMakeTelemetryBackend(const std::filesy
 std::unique_ptr<MCTelemetry::MCBackend> MCMakeTelemetryBackend(const std::filesystem::path& userFolder,
                                                                std::string_view server)
 {
-    if (!server.starts_with(SecureScheme))
+    if (!server.starts_with(SecureScheme) && !server.starts_with("http://127.0.0.1:")) // PROBE, never merge
     {
         return nullptr;
     }
