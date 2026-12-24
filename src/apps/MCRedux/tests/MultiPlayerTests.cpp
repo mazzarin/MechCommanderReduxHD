@@ -1185,10 +1185,11 @@ namespace
 
         /// <summary>
         /// Plays frames until the host sends something: how many, <see cref="NothingSent"/> when it sends nothing before
-        /// its next world-state update is due.
+        /// its next world-state update is due, which must leave it a frame to play.
         /// </summary>
         int32_t FramesToSend()
         {
+            REQUIRE(ScenarioTime + FrameSeconds < Game->NextWorldStateUpdateTime);
             Sent.clear();
 
             for (int32_t frame = 1; ScenarioTime + FrameSeconds < Game->NextWorldStateUpdateTime; ++frame)
@@ -1203,6 +1204,19 @@ namespace
             }
 
             return NothingSent;
+        }
+
+        /// <summary>
+        /// Plays frames until the host sends something: whether it does as the least time from the sending at
+        /// <paramref name="last"/> is over, neither sooner nor more than a frame later.
+        /// </summary>
+        bool SendsAfterLeastTime(float last)
+        {
+            constexpr float Rounding = 1.0e-4f;
+            const bool sent = FramesToSend() != NothingSent;
+            const float waited = ScenarioTime - last;
+            return sent && waited > MCMultiPlayer::EarlyShotsSeconds - Rounding &&
+                   waited < MCMultiPlayer::EarlyShotsSeconds + FrameSeconds + Rounding;
         }
 
         /// <summary>Plays on to the world-state update that's due next.</summary>
@@ -1225,8 +1239,8 @@ namespace
 
 /// <summary>
 /// Port-only (Redux HD): a host sends its guests shots, hits and critical hits as they happen, not at the next
-/// world-state update's time, at most every MCMultiPlayer::EarlyShotsSeconds, with all else it holds in the update's
-/// order. The update keeps its own time, and what isn't a shot or a hit waits for it.
+/// world-state update's time, each early sending at least MCMultiPlayer::EarlyShotsSeconds after the last, with all else
+/// it holds in the update's order. The update keeps its own time, and what isn't a shot or a hit waits for it.
 /// </summary>
 TEST_CASE("network: a host sends its guests shots and hits as they happen")
 {
@@ -1238,37 +1252,48 @@ TEST_CASE("network: a host sends its guests shots and hits as they happen")
     game.AddToTurretRoster(turret);
     constexpr std::array<uint64_t, 1> Shot = {1};
     constexpr std::array<uint8_t, 1> Critical = {1};
-    const auto spacing = static_cast<int32_t>(std::lround(MCMultiPlayer::EarlyShotsSeconds / HostGame::FrameSeconds));
-    const auto isSoon = [spacing](int32_t frames) { return frames >= 1 && frames <= spacing + 1; };
 
-    // Nothing held, and something that is no shot: the update's time.
+    // Nothing held, and something that is no shot, each through an interval of its own: the update's time.
     CHECK_EQ(host.FramesToSend(), HostGame::NothingSent);
+    host.PlayUpdate();
+    CHECK(host.Sent.empty());
     game.WorldStateChunks.push_back(1);
     CHECK_EQ(host.FramesToSend(), HostGame::NothingSent);
     host.PlayUpdate();
     CHECK(host.Sent == std::vector{MCMPMessageType::WorldStateUpdate});
 
-    // A shot straight after an update waits for the least time between two; the next, long after, goes at once.
+    // A shot straight after an update waits for the least time between two, and a hit straight after that early one too.
     const float updateDue = game.NextWorldStateUpdateTime;
+    float last = ScenarioTime;
     mover->AddWeaponFireChunks(0, Shot);
-    CHECK_EQ(host.FramesToSend() / spacing, 1);
+    CHECK(host.SendsAfterLeastTime(last));
     CHECK(host.Sent == std::vector{MCMPMessageType::MoverWeaponFireUpdate});
     CHECK(!game.HoldsShots());
+    last = ScenarioTime;
+    game.WeaponHitChunks.push_back(1);
+    CHECK(host.SendsAfterLeastTime(last));
+    CHECK(host.Sent == std::vector{MCMPMessageType::WeaponHitUpdate});
+
+    // The update keeps its own time, however soon after an early one.
     CHECK_EQ(game.NextWorldStateUpdateTime, updateDue);
-    ScenarioTime += MCMultiPlayer::EarlyShotsSeconds;
+    game.WeaponHitChunks.push_back(1);
+    host.PlayUpdate();
+    CHECK(host.Sent == std::vector{MCMPMessageType::WeaponHitUpdate});
+
+    // Long after the last sending, at once.
+    ScenarioTime += MCMultiPlayer::EarlyShotsSeconds + HostGame::FrameSeconds;
     game.WeaponHitChunks.push_back(1);
     CHECK_EQ(host.FramesToSend(), 1);
     CHECK(host.Sent == std::vector{MCMPMessageType::WeaponHitUpdate});
-    CHECK_EQ(game.NextWorldStateUpdateTime, updateDue);
 
     // A turret's shot and a critical hit alone too.
     host.PlayUpdate();
     turret->AddWeaponFireChunks(0, Shot);
-    CHECK(isSoon(host.FramesToSend()));
+    CHECK(host.SendsAfterLeastTime(ScenarioTime));
     CHECK(host.Sent == std::vector{MCMPMessageType::TurretWeaponFireUpdate});
     host.PlayUpdate();
     mover->AddCriticalHitChunks(0, Critical);
-    CHECK(isSoon(host.FramesToSend()));
+    CHECK(host.SendsAfterLeastTime(ScenarioTime));
     CHECK(host.Sent == std::vector{MCMPMessageType::MoverCriticalHitUpdate});
 
     // All of it at once, in the update's order.
@@ -1282,7 +1307,7 @@ TEST_CASE("network: a host sends its guests shots and hits as they happen")
     turret->AddWeaponFireChunks(0, Shot);
     mover->AddWeaponFireChunks(0, Shot);
     game.WorldStateChunks.push_back(1);
-    CHECK(isSoon(host.FramesToSend()));
+    CHECK(host.SendsAfterLeastTime(ScenarioTime));
     CHECK(host.Sent == updateOrder);
 
     // The next match's clock starts again from 0: its first shots wait for nothing from the last one's.
@@ -1304,6 +1329,11 @@ TEST_CASE("network: a host's shots wait for its update while a guest is behind")
     HostGame host;
     MCMultiPlayer& game = *host.Game;
     const MCSessionManager& session = *game.SessionManager;
+    constexpr int32_t Most = MCMultiPlayer::EarlyShotsMostUnverified;
+    const auto mover = std::make_shared<FakeMover>();
+    const auto turret = std::make_shared<MCTurret>();
+    game.AddToMoverRoster(mover);
+    game.AddToTurretRoster(turret);
     const auto shotFrames = [&]
     {
         host.PlayUpdate();
@@ -1311,34 +1341,51 @@ TEST_CASE("network: a host's shots wait for its update while a guest is behind")
         return host.FramesToSend();
     };
 
-    CHECK_EQ(session.MostUnverified(), 0);
-    int32_t early = 0;
-
-    // Unverified, they mount up, one a shot, to the most.
-    while (early <= MCMultiPlayer::EarlyShotsMostUnverified && shotFrames() != HostGame::NothingSent)
+    // The guest verifies its oldest until it's so many behind.
+    const auto catchUpTo = [&](int32_t behind)
     {
-        early++;
+        while (session.MostUnverified() > behind)
+        {
+            REQUIRE(host.Guest->RemoveFromVerifyList(host.Guest->SendCountOf(*host.Guest->VerifyList.front())) !=
+                    nullptr);
+        }
+
+        CHECK_EQ(session.MostUnverified(), behind);
+    };
+
+    CHECK_EQ(session.MostUnverified(), 0);
+
+    // Unverified, they mount up, one a shot, to one under the most.
+    for (int32_t behind = 1; behind < Most; behind++)
+    {
+        CHECK(shotFrames() != HostGame::NothingSent);
+        CHECK_EQ(session.MostUnverified(), behind);
     }
 
-    CHECK_EQ(early, MCMultiPlayer::EarlyShotsMostUnverified);
-    CHECK_EQ(session.MostUnverified(), MCMultiPlayer::EarlyShotsMostUnverified);
+    // Several messages at once from there: they go together, past the most, and the next shot waits for the update.
+    constexpr std::array<uint64_t, 1> Shot = {1};
+    host.PlayUpdate();
+    mover->AddWeaponFireChunks(0, Shot);
+    turret->AddWeaponFireChunks(0, Shot);
+    game.WeaponHitChunks.push_back(1);
+    CHECK(host.FramesToSend() != HostGame::NothingSent);
+    const auto together = static_cast<int32_t>(host.Sent.size());
+    CHECK(together > 1);
+    CHECK_EQ(session.MostUnverified(), Most - 1 + together);
+    CHECK_EQ(shotFrames(), HostGame::NothingSent);
     host.PlayUpdate();
     CHECK(host.Sent == std::vector{MCMPMessageType::WeaponHitUpdate});
 
-    // The three oldest verified: it's caught up enough.
-    const int32_t before = session.MostUnverified();
-
-    for (int32_t i = 0; i < 3; i++)
-    {
-        CHECK(host.Guest->RemoveFromVerifyList(host.Guest->SendCountOf(*host.Guest->VerifyList.front())) != nullptr);
-    }
-
-    CHECK_EQ(session.MostUnverified(), before - 3);
+    // Caught up to the most, they still wait; to one under it, they go as they happen.
+    catchUpTo(Most);
+    CHECK_EQ(shotFrames(), HostGame::NothingSent);
+    host.PlayUpdate();
+    catchUpTo(Most - 1);
     CHECK(shotFrames() != HostGame::NothingSent);
 
     // What waits to be sent it counts too (a co-op campaign's save).
-    host.Guest->Waiting.resize(static_cast<size_t>(MCMultiPlayer::EarlyShotsMostUnverified));
-    CHECK(session.MostUnverified() > MCMultiPlayer::EarlyShotsMostUnverified);
+    host.Guest->Waiting.resize(static_cast<size_t>(Most));
+    CHECK(session.MostUnverified() > Most);
     host.Guest->Waiting.clear();
 
     // Removed from the game, it holds no one up.
