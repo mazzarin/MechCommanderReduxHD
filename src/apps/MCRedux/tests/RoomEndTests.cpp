@@ -721,9 +721,9 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};
     constexpr std::array<uint16_t, 24> FirstTypes = {2,  3, 3,  3,  50, 16, 42, 49, 44, 44, 7,  7,
                                                      41, 7, 41, 43, 43, 37, 39, 43, 43, 43, 43, 55};
-    constexpr uint64_t FirstDigest = 0x2ce252c3fe5f65fdull;
+    constexpr uint64_t FirstDigest = 0x4c68c34116517f9eull;
     constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 49, 37, 39, 43, 43};
-    constexpr uint64_t AgainDigest = 0x75f4159cc35665cdull;
+    constexpr uint64_t AgainDigest = 0x817643c7d9bcebc3ull;
     MCTestGuest::CheckRecorded(ann, firstIds, firstHost, ann.Instance(), FirstTypes, FirstDigest);
     MCTestGuest::CheckRecorded(annAgain, againIds, manager.MyPlayerID, annAgain.Instance(), AgainTypes, AgainDigest);
 }

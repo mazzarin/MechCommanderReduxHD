@@ -144,7 +144,7 @@ namespace MCMatchFeature
     /// host counts by the session's groups, where a player can be on both teams, so its guests share out the points and
     /// the drop's weight as it does (MCMultiPlayer::TeamShares).
     /// </summary>
-    inline constexpr uint32_t TeamsBySlots = 262144;
+    inline constexpr uint32_t TeamsBySlots = 1048576;
     /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
