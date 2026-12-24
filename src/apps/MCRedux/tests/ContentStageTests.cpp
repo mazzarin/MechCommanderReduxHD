@@ -1213,6 +1213,8 @@ TEST_CASE_ISOLATED("tool: --content-install installs a release's content from a 
     }
 
     REQUIRE(list.has_value());
+    // A part of the list this program doesn't know would go uninstalled with nothing said.
+    CHECK_EQ(list->UnknownPart, std::string());
     std::filesystem::create_directories(game);
     const auto installed = MCInstalled::Read(game);
     REQUIRE(installed.has_value());
