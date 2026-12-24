@@ -1201,15 +1201,22 @@ auto MCTacticalOrder::CaptureStatus(MCMechWarrior& pilot) const -> bool
     // OB-314 (fixed): taken already, or destroyed, it's nothing to capture: the unit walks up to it, as in 1998, and its
     // order is over there, without a word. The original's stood by it, still capturing, and what was queued after never
     // ran. (A match's building may be taken back: it stays one to capture.)
-    if (prize->IsCaptureable() == 0 && (prize->IsCaptured() != 0 || prize->IsDestroyed() != 0))
-    {
-        return beside || (pilot.GetMovePath().NumStepsWhenNotPaused == 0 && pilot.MovePathRequest.lock() == nullptr);
-    }
+    const bool lost = prize->IsCaptureable() == 0 && (prize->IsCaptured() != 0 || prize->IsDestroyed() != 0);
 
+    // An enemy guarding it stops the unit, as in 1998, one that's lost too, though there's nothing to say of that.
     if (prize->GetCaptureBlocker(alignment) != nullptr)
     {
-        pilot.RadioMessage(MCRadioMessageType::CannotCapture, 1);
+        if (!lost)
+        {
+            pilot.RadioMessage(MCRadioMessageType::CannotCapture, 1);
+        }
+
         return true;
+    }
+
+    if (lost)
+    {
+        return beside || (pilot.GetMovePath().NumStepsWhenNotPaused == 0 && pilot.MovePathRequest.lock() == nullptr);
     }
 
     if (!beside || prize->IsCaptureable() == 0)
