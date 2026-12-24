@@ -6218,6 +6218,24 @@ namespace
         pumper.join();
         return joined == 0;
     }
+
+    /// <summary>
+    /// <paramref name="bob"/> hosts a battle at <paramref name="address"/>, and <paramref name="first"/> (ANN), who takes
+    /// it over as he goes, then <paramref name="second"/> (CAT) join it: all numbered, each known to all.
+    /// </summary>
+    void JoinInTurn(MCSessionManager& bob, std::string_view address, MCSessionManager& first, MCSessionManager& second)
+    {
+        bob.ConnectTcp(address);
+        MCFidpSession hosted(MultiPlayerAppGuid);
+        hosted.SetName("Battle");
+        REQUIRE_EQ(bob.HostSession(hosted, "BOB"), 0);
+        REQUIRE(JoinRolling(first, bob, address, "ANN"));
+        REQUIRE(ExchangeAmong({bob, first}, [&] { return first.HasPlayerNumber; }));
+        REQUIRE(JoinRolling(second, bob, address, "CAT"));
+        REQUIRE(ExchangeAmong(
+            {bob, first, second},
+            [&] { return second.HasPlayerNumber && first.Players.size() == 3 && second.Players.size() == 3; }));
+    }
 }
 
 /// <summary>
@@ -6367,22 +6385,12 @@ TEST_CASE("network: the host's game gone as the battle starts, a player already 
             MCMultiPlayer& game = InstallGame(scope);
             REQUIRE_EQ(game.Start(), 0);
             MCSessionManager& mine = *game.SessionManager;
-            constexpr std::string_view address = "127.0.0.1:28976";
             std::optional<MCSessionManager> bob(std::in_place, MultiPlayerAppGuid);
-            bob->ConnectTcp(address);
-            MCFidpSession hosted(MultiPlayerAppGuid);
-            hosted.SetName("Starting battle");
-            REQUIRE_EQ(bob->HostSession(hosted, "BOB"), 0);
             MCSessionManager other(MultiPlayerAppGuid);
             // The earliest joined takes over.
             MCSessionManager& first = takesOver ? mine : other;
             MCSessionManager& second = takesOver ? other : mine;
-            REQUIRE(JoinRolling(first, *bob, address, "ANN"));
-            REQUIRE(ExchangeAmong({*bob, first}, [&] { return first.HasPlayerNumber; }));
-            REQUIRE(JoinRolling(second, *bob, address, "CAT"));
-            REQUIRE(ExchangeAmong(
-                {*bob, first, second},
-                [&] { return second.HasPlayerNumber && first.Players.size() == 3 && second.Players.size() == 3; }));
+            JoinInTurn(*bob, "127.0.0.1:28976", first, second);
             std::vector<uint16_t> heard;
             other.ApplicationCallback = [&heard](MCFidpMessage& msg)
             { heard.push_back(static_cast<uint16_t>(msg.Type())); };
@@ -6457,18 +6465,9 @@ TEST_CASE("network: the host gone as it sends the word to load, the next one tel
         MCMultiPlayer& game = InstallGame(scope);
         REQUIRE_EQ(game.Start(), 0);
         MCSessionManager& mine = *game.SessionManager;
-        constexpr std::string_view address = "127.0.0.1:28137";
         std::optional<MCSessionManager> bob(std::in_place, MultiPlayerAppGuid);
-        bob->ConnectTcp(address);
-        MCFidpSession hosted(MultiPlayerAppGuid);
-        hosted.SetName("Loading battle");
-        REQUIRE_EQ(bob->HostSession(hosted, "BOB"), 0);
         MCSessionManager cat(MultiPlayerAppGuid);
-        REQUIRE(JoinRolling(mine, *bob, address, "ANN"));
-        REQUIRE(ExchangeAmong({*bob, mine}, [&] { return mine.HasPlayerNumber; }));
-        REQUIRE(JoinRolling(cat, *bob, address, "CAT"));
-        REQUIRE(ExchangeAmong({*bob, mine, cat}, [&]
-                              { return cat.HasPlayerNumber && mine.Players.size() == 3 && cat.Players.size() == 3; }));
+        JoinInTurn(*bob, "127.0.0.1:28137", mine, cat);
         std::vector<uint16_t> heard;
         cat.ApplicationCallback = [&heard](MCFidpMessage& msg) { heard.push_back(static_cast<uint16_t>(msg.Type())); };
         mine.ApplicationCallback = [](MCFidpMessage& msg) { MultiPlayerApplicationCallback(msg); };
@@ -6501,6 +6500,49 @@ TEST_CASE("network: the host gone as it sends the word to load, the next one tel
         CHECK(game.PrepareScenarioReceived);
         // Its own load to come, it isn't counted as loaded: CAT's done first would start the battle without it.
         CHECK(!std::ranges::contains(game.PlayerCheckedIn, static_cast<int32_t>(mine.MyPlayerID)));
+        NumLanPlayers = 1;
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): the match's host gone while the battle loads, ANN's game the next: this one, a guest, tells it at
+/// once that it's loaded only when it is; a load still to come says so as it ends. Red before: ANN's game counted it as
+/// loaded, and could start the battle without it.
+/// </summary>
+TEST_CASE("network: the host gone as the battle loads, a guest says it's loaded to the next one only once it is")
+{
+    // The passes in which what one says at once has surely come (in this process).
+    constexpr int32_t PassesToHear = 40;
+
+    for (const bool loaded : {false, true})
+    {
+        const MCTest::Scope load(loaded ? "loaded" : "still to load");
+        MCTestContextScope scope;
+        scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+        scope.Context().SetScenario(loaded ? std::make_unique<MCScenario>() : nullptr);
+        MCMultiPlayer& game = InstallGame(scope);
+        REQUIRE_EQ(game.Start(), 0);
+        MCSessionManager& mine = *game.SessionManager;
+        std::optional<MCSessionManager> bob(std::in_place, MultiPlayerAppGuid);
+        MCSessionManager ann(MultiPlayerAppGuid);
+        JoinInTurn(*bob, "127.0.0.1:28666", ann, mine);
+        std::vector<uint16_t> heard;
+        ann.ApplicationCallback = [&heard](MCFidpMessage& msg) { heard.push_back(static_cast<uint16_t>(msg.Type())); };
+        mine.ApplicationCallback = [](MCFidpMessage& msg) { MultiPlayerApplicationCallback(msg); };
+
+        NumLanPlayers = 3;
+        game.InLogistics = true;
+        game.PrepareScenarioReceived = true;
+        game.ServerID = bob->MyPlayerID;
+        game.HostID = bob->MyPlayerID;
+        game.CheckInId = mine.MyPlayer()->PlayerNumber;
+        bob.reset();
+        REQUIRE(ExchangeAmong({mine, ann},
+                              [&] { return game.ServerID == ann.MyPlayerID && ann.ServerID == ann.MyPlayerID; }));
+        int32_t passes = 0;
+        REQUIRE(ExchangeAmong({mine, ann}, [&] { return ++passes > PassesToHear; }));
+        CHECK_EQ(std::ranges::count(heard, static_cast<uint16_t>(MCMPMessageType::PlayerCheckIn)), loaded ? 1 : 0);
+        CHECK(!game.IsServer);
         NumLanPlayers = 1;
     }
 }
