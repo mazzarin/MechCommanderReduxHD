@@ -1180,6 +1180,13 @@ std::string MCCampaignScreen::Typed()
 
 bool MCCampaignScreen::SayTyped(const std::string& typed)
 {
+    // Port fix (Redux HD): Enter with one of CLASSIC's messages or questions up is its answer, though the chat's box still
+    // has the keys (REMOVE's question comes by a right-click, which leaves them there): what's typed stays, unsaid.
+    if (_Classic != nullptr && _Classic->OnKey(Rml::Input::KI_RETURN))
+    {
+        return false;
+    }
+
     // As the room's chat says it: to the team or to all, sent to the room and put in the chat. Its player may have left
     // the team it's for since the last frame, or its last other player has.
     if (_Chat.TeamLeft(!typed.empty(), ToTeam()))

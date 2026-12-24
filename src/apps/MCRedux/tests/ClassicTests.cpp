@@ -125,6 +125,7 @@ namespace
     constexpr std::string_view HostSavesAddress = "127.0.0.1:28629";
     constexpr std::string_view GuestPressAddress = "127.0.0.1:28631";
     constexpr std::string_view GuestWaitingAddress = "127.0.0.1:28660";
+    constexpr std::string_view RemoveTypingAddress = "127.0.0.1:28662";
     constexpr std::string_view ClassicCoopGame = "Classic campaign";
     constexpr int32_t ClassicCoopPlayers = 2;
     constexpr int32_t ClassicCoopMission = 5;
@@ -5234,6 +5235,57 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a player's light in CLASSIC's pla
     CHECK((ann->RoomEnds() == std::vector<int32_t>{std::to_underlying(MCRoomEnd::MCHow::Removed)}));
     CHECK(manager.GetPlayer(annId) == nullptr);
     CHECK(MCCampaignMenu::Shown());
+}
+
+/// <summary>
+/// Port fix (Redux HD): the host's chat box on CLASSIC's BRIEFING still has the keys as REMOVE's question comes up: Enter
+/// answers the question, with a line half typed or none, and the line stays, said to nobody. Red before: Enter said it to
+/// everyone, the player asked about too, and the question stayed.
+/// </summary>
+TEST_CASE_ISOLATED("game: Enter answers REMOVE's question over CLASSIC's BRIEFING, the chat's box still with the keys")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    struct MCRemoved
+    {
+        std::reference_wrapper<Guest> Player;
+        std::string_view Asks;
+        int32_t Light;
+        std::string_view HalfTyped;
+    };
+
+    const MCTestGame::KeepPrefs kept;
+    Guest bob("BOB", MCMatchRule::Supported);
+    const std::unique_ptr<Guest> ann = PlanClassicMatch(RemoveTypingAddress, bob);
+    const std::vector<MCLogChat::HistoryLine>& said = MultiPlayer()->Chat.Lines;
+    const auto say = []() -> Rml::Element&
+    { return MCRemadeTest::ElementOf(SwitchScreen(), MCCampaignMenu::ClassicSayId); };
+    say().Focus();
+
+    for (const auto& [player, asks, light, halfTyped] :
+         {MCRemoved{.Player = bob,
+                    .Asks = "Remove BOB from the game? They can't come back for 10 minutes.",
+                    .Light = 3,
+                    .HalfTyped = {}},
+          MCRemoved{.Player = *ann, .Asks = RemoveAnnAsks, .Light = 2, .HalfTyped = "Are you th"}})
+    {
+        const MCTest::Scope box(halfTyped.empty() ? "nothing typed" : "a line half typed");
+        MCTestGuest::RealType(std::string(halfTyped));
+        Settle();
+        REQUIRE_EQ(say().GetAttribute<Rml::String>("value", ""), std::string(halfTyped));
+        static_cast<void>(TickerAt(light));
+        RightClickLight(light);
+        REQUIRE_EQ(ClassicPages().MessageWords(), std::string(asks));
+        const size_t lines = said.size();
+        RealKey(SDL_SCANCODE_RETURN);
+        CHECK_EQ(ClassicPages().MessageWords(), std::string());
+        CHECK_EQ(said.size(), lines);
+        CHECK_EQ(say().GetAttribute<Rml::String>("value", ""), std::string(halfTyped));
+        CHECK(SettleUntil([&player] { return player.get().Lost(); }));
+    }
 }
 
 /// <summary>
