@@ -947,6 +947,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   others stay in the room. Before, it was started without them, and the other players' games refused it.
 - **Redux HD.** A launcher's match asks a player who has only just joined about its map too. Before, it could wait for an
   answer to a question they never had, then give up.
+- **Redux HD.** What a player waiting in the MechCommander Online room says just before they leave shows in the host's
+  room. Before, it could be lost.
 
 ### Graphics and Text
 
