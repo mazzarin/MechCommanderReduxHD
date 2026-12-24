@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "main/MCLogVehicleList.h"
+#include "lib/MCKeptReads.h"
 #include "lib/MCPacketFile.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "main/MCGameStrings.h"
@@ -84,9 +85,17 @@ auto MCLogVehicleList::AddVehicle(MCFitIniFile& file, bool required, bool sorted
     check(ReadEntry(file, "Status", vehicle->Status), "5");
     check(ReadEntry(file, "Chassis", vehicle->Chassis), "6");
     {
-        // Original behaviour: the object packet file is opened and closed again, unused.
-        MCPacketFile objects;
-        check(objects.Open(GamePath(ObjectPath, ObjectPakName)) == 0, "7");
+        // Original behaviour: the object packet file is opened and closed again, unused. Port-only (Redux HD): once, not
+        // with each vehicle read (a co-op planning's answers read a company's again).
+        static MCKeptReads<std::string, bool> opened;
+        const std::string path = GamePath(ObjectPath, ObjectPakName);
+        check(opened.Of(path,
+                        [&path]
+                        {
+                            MCPacketFile objects;
+                            return objects.Open(path) == 0;
+                        }),
+              "7");
     }
 
     // Port fix (OB-093): the original read up to 255 characters into the 9-byte crew field. Eight characters and the

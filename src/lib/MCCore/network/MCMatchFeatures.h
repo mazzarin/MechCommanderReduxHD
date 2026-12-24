@@ -140,6 +140,12 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t FromMenus = 65536;
     /// <summary>
+    /// No map's need, nor a co-op room's (Port-only; the workspace's SPEC-coop.md, "Planning orders"): the build takes a
+    /// co-op seat's state as what changed in it (MCMPMessageType::CoopSeatChange). A host sends an earlier build each state
+    /// whole.
+    /// </summary>
+    inline constexpr uint32_t CoopChanges = 524288;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
@@ -147,10 +153,10 @@ namespace MCMatchFeature
                                          MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders;
     /// <summary>
     /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, the MCO room's hand-over,
-    /// and its menus' start.
+    /// its menus' start, and co-op's changes.
     /// </summary>
     inline constexpr uint32_t Supported =
-        MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech | McoHandOn | FromMenus;
+        MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech | McoHandOn | FromMenus | CoopChanges;
     /// <summary>
     /// No map's need, nor a build's but a game's own: its room stays open from one match to the next, once everyone who
     /// starts the match says so (network/MCRoomEnd.h's KeepsRoom). Left out by a launcher's game, which ends after its

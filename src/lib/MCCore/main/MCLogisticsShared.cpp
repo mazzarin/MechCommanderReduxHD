@@ -1,6 +1,9 @@
 #include "stdafx.h"
 #include "main/MCLogisticsShared.h"
+#include "lib/MCKeptReads.h"
 #include "main/MCGameStrings.h"
+#include "main/MCLogWarrior.h"
+#include "main/MCLogWarriorList.h"
 #include "sound/MCSoundSystem.h"
 
 auto LogWeightClass(float tonnage) -> int32_t
@@ -64,6 +67,33 @@ auto ReadText(MCFitIniFile& file, std::string_view name, size_t maxLength, std::
 
     text = std::move(*value);
     return true;
+}
+
+auto OpenKept(MCFitIniFile& file, const std::string& path) -> int32_t
+{
+    static MCKeptReads<std::string, std::vector<uint8_t>> kept;
+
+    if (const MCOptionalRef<const std::vector<uint8_t>> bytes = kept.Find(path); bytes.has_value())
+    {
+        return file.OpenImage(path, *bytes);
+    }
+
+    MCFile whole;
+
+    if (const int32_t opened = whole.Open(path); opened != 0)
+    {
+        return opened;
+    }
+
+    std::vector<uint8_t> bytes(whole.FileSize());
+
+    if (const int32_t read = whole.Read(bytes); std::cmp_not_equal(read, bytes.size()))
+    {
+        SDL_Log("Logistics: %s read short (%d of %zu bytes)", path.c_str(), read, bytes.size());
+        return READ_ERR;
+    }
+
+    return file.OpenImage(path, kept.Keep(path, std::move(bytes)));
 }
 
 auto ReadRequiredText(MCFitIniFile& file, std::string_view name, size_t maxLength, std::string_view message)
@@ -158,6 +188,28 @@ auto PrepareInfoDescription(std::string& description) -> void
     {
         description[3] = '9';
     }
+}
+
+auto OwnPilotStatus(const MCLogWarriorList& spare, const MCLogWarriorList& assigned, int32_t descIndex, int32_t status)
+    -> int32_t
+{
+    const auto of = [descIndex](const MCLogWarriorList& list)
+    {
+        std::optional<int32_t> own;
+
+        for (const std::shared_ptr<MCLogWarrior>& warrior : list.Warriors)
+        {
+            if (warrior->DescIndex == descIndex)
+            {
+                own = warrior->Sold ? 3 : (0.0f < warrior->Health ? 1 : 2);
+            }
+        }
+
+        return own;
+    };
+
+    const std::optional<int32_t> own = of(spare);
+    return own.has_value() ? *own : of(assigned).value_or(status);
 }
 
 auto ComponentForm(uint8_t masterID) -> MCComponentForm

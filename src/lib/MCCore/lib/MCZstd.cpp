@@ -2,7 +2,7 @@
 #include "lib/MCZstd.h"
 #include "lib/MCFirstUse.h"
 
-// Zstandard (src/lib/zstd-1.5.7, BSD): its decompressor alone, linked statically, so its frame header reader too.
+// Zstandard (src/lib/zstd-1.5.7, BSD), linked statically, so its frame header reader too.
 #define ZSTD_STATIC_LINKING_ONLY
 #include "zstd.h"
 
@@ -12,6 +12,14 @@ namespace
     {
         void operator()(ZSTD_DCtx* context) const { ZSTD_freeDCtx(context); }
     };
+
+    struct FreePacker
+    {
+        void operator()(ZSTD_CCtx* context) const { ZSTD_freeCCtx(context); }
+    };
+
+    /// <summary>How hard a change is packed: Zstandard's own default, a fraction of a millisecond for a co-op seat.</summary>
+    constexpr int ChangeLevel = ZSTD_CLEVEL_DEFAULT;
 
     /// <summary>This thread's decompression context, made the first time it is needed (null: no memory for one).</summary>
     ZSTD_DCtx* Context()
@@ -200,4 +208,84 @@ auto MCZstd::Unpack(std::span<const uint8_t> packed, size_t size, MCOptionalRef<
     }
 
     return out;
+}
+
+auto MCZstd::PackChange(std::span<const uint8_t> bytes, std::span<const uint8_t> base)
+    -> std::expected<std::vector<uint8_t>, std::string>
+{
+    const std::unique_ptr<ZSTD_CCtx, FreePacker> context(ZSTD_createCCtx());
+
+    if (context == nullptr)
+    {
+        return std::unexpected(std::format("no memory to pack a change of {} bytes", bytes.size()));
+    }
+
+    // Its window over the base and the bytes both, so a match may lie anywhere in the base.
+    const int window = std::clamp(static_cast<int>(std::bit_width(base.size() + bytes.size())), ZSTD_WINDOWLOG_MIN,
+                                  ZSTD_WINDOWLOG_LIMIT_DEFAULT);
+
+    for (const size_t set : {ZSTD_CCtx_setParameter(context.get(), ZSTD_c_compressionLevel, ChangeLevel),
+                             ZSTD_CCtx_setParameter(context.get(), ZSTD_c_windowLog, window),
+                             ZSTD_CCtx_setParameter(context.get(), ZSTD_c_checksumFlag, 1),
+                             ZSTD_CCtx_refPrefix(context.get(), base.data(), base.size())})
+    {
+        if (ZSTD_isError(set) != 0)
+        {
+            return std::unexpected(
+                std::format("setting up zstd to pack a change of {} bytes: {}", bytes.size(), ZSTD_getErrorName(set)));
+        }
+    }
+
+    std::vector<uint8_t> packed(ZSTD_compressBound(bytes.size()));
+    const size_t size = ZSTD_compress2(context.get(), packed.data(), packed.size(), bytes.data(), bytes.size());
+
+    if (ZSTD_isError(size) != 0)
+    {
+        return std::unexpected(std::format("packing a change of {} bytes: {}", bytes.size(), ZSTD_getErrorName(size)));
+    }
+
+    packed.resize(size);
+    return packed;
+}
+
+auto MCZstd::UnpackChange(std::span<const uint8_t> packed, size_t size, std::span<const uint8_t> base)
+    -> std::expected<std::vector<uint8_t>, std::string>
+{
+    const size_t frameBytes = ZSTD_findFrameCompressedSize(packed.data(), packed.size());
+
+    if (ZSTD_isError(frameBytes) != 0 || frameBytes != packed.size())
+    {
+        return std::unexpected(std::format("a change of {} bytes isn't one whole Zstandard frame", packed.size()));
+    }
+
+    // (What it unpacks to is said in its head: held to the size asked before any memory is taken for it.)
+    if (ZSTD_getFrameContentSize(packed.data(), packed.size()) != size)
+    {
+        return std::unexpected(std::format("a change of {} bytes doesn't make {} bytes", packed.size(), size));
+    }
+
+    ZSTD_DCtx* context = Context();
+
+    if (context == nullptr)
+    {
+        return std::unexpected(std::format("no memory to unpack a change of {} bytes", packed.size()));
+    }
+
+    // (The base is for this one frame alone: Zstandard lets go of a prefix once it's used, or on the reset below.)
+    if (const size_t set = ZSTD_DCtx_refPrefix(context, base.data(), base.size()); ZSTD_isError(set) != 0)
+    {
+        return std::unexpected(std::format("a change's base of {} bytes: {}", base.size(), ZSTD_getErrorName(set)));
+    }
+
+    std::vector<uint8_t> bytes(size);
+    const size_t made = ZSTD_decompressDCtx(context, bytes.data(), bytes.size(), packed.data(), packed.size());
+
+    if (ZSTD_isError(made) != 0 || made != size)
+    {
+        ZSTD_DCtx_reset(context, ZSTD_reset_session_and_parameters);
+        return std::unexpected(std::format("a change of {} bytes doesn't unpack: {}", packed.size(),
+                                           ZSTD_isError(made) != 0 ? ZSTD_getErrorName(made) : "its size is another"));
+    }
+
+    return bytes;
 }

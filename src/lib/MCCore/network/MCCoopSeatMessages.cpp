@@ -37,7 +37,7 @@ namespace
         MCCoopOp::JoinForce,   MCCoopOp::LeaveForce,      MCCoopOp::BoardPilot,  MCCoopOp::PilotOut,
         MCCoopOp::RepairMech,  MCCoopOp::RepairForce,     MCCoopOp::MoveKnob,    MCCoopOp::RefitMech,
         MCCoopOp::RefitForce,  MCCoopOp::FitPart,         MCCoopOp::TakeOutPart, MCCoopOp::MovePilot,
-        MCCoopOp::RefitSpares, MCCoopOp::StripUnrepaired, MCCoopOp::SaveTaken,
+        MCCoopOp::RefitSpares, MCCoopOp::StripUnrepaired, MCCoopOp::SaveTaken,   MCCoopOp::StateWanted,
     });
     static_assert(NumberedInOrder(Ops), "a co-op order's number changed: other builds read it as another order");
     static_assert(Ops.size() == MCCoopOps, "a new co-op order goes last in MCCoopOp and in this list");
@@ -153,7 +153,8 @@ namespace
     /// <summary>Whether <paramref name="type"/> carries a co-op image's pieces.</summary>
     bool CarriesImage(MCMPMessageType type)
     {
-        return type == MCMPMessageType::CoopSave || type == MCMPMessageType::CoopSeatState;
+        return type == MCMPMessageType::CoopSave || type == MCMPMessageType::CoopSeatState ||
+               type == MCMPMessageType::CoopSeatChange;
     }
 
     static_assert(std::tuple_size_v<decltype(MCMPCoopUnsavedMech::Armor)> == MCLogMech::NumArmorLocations &&
@@ -580,6 +581,42 @@ std::optional<MCCoopSeatState> MCReadCoopState(std::span<const uint8_t> bytes)
 
     state.Image.assign(bytes.begin() + static_cast<ptrdiff_t>(at), bytes.end());
     return state;
+}
+
+namespace
+{
+    /// <summary>A change's lightest drop when its seat has none (MCMPCoopSeatChange::Lightest).</summary>
+    constexpr float NoLightest = -1.0f;
+}
+
+std::vector<uint8_t> MCCoopChangeImage(const MCCoopSeatChange& change)
+{
+    std::vector<uint8_t> bytes;
+    AppendLinkupMessage(bytes, MCMPCoopSeatChange{.Base = change.Base,
+                                                  .Made = change.Made,
+                                                  .Size = change.Size,
+                                                  .Lightest = change.Lightest.value_or(NoLightest)});
+    bytes.insert(bytes.end(), change.Packed.begin(), change.Packed.end());
+    return bytes;
+}
+
+std::optional<MCCoopSeatChange> MCReadCoopChange(std::span<const uint8_t> bytes)
+{
+    size_t at = 0;
+    const std::optional<MCMPCoopSeatChange> head = ReadNextLinkup<MCMPCoopSeatChange>(bytes, at);
+
+    if (!head.has_value() || at == bytes.size() || head->Size == 0 || head->Size > MCCoopMostLaidOut ||
+        !std::isfinite(head->Lightest))
+    {
+        return std::nullopt;
+    }
+
+    const std::span<const uint8_t> packed = bytes.subspan(at);
+    return MCCoopSeatChange{.Base = head->Base,
+                            .Made = head->Made,
+                            .Size = head->Size,
+                            .Lightest = head->Lightest < 0.0f ? std::nullopt : std::optional(head->Lightest),
+                            .Packed = {packed.begin(), packed.end()}};
 }
 
 std::optional<MCCoopImagePiece> MCReadCoopImage(std::span<const uint8_t> message)

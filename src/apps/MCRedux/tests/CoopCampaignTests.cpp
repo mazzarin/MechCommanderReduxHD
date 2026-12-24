@@ -7,8 +7,10 @@
 #include "lib/MCPacketFile.h"
 #include "lib/MCRandomId.h"
 #include "lib/MCSha256.h"
+#include "lib/MCZstd.h"
 #include "logistics/MCCoopCampaign.h"
 #include "logistics/MCCoopOrders.h"
+#include "logistics/MCCoopStates.h"
 #include "logistics/MCDeploy.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMechBay.h"
@@ -3395,4 +3397,270 @@ TEST_CASE_ISOLATED("game: the 257th spare 'Mech and vehicle sold are the ones th
 
     checkLastSold(logistics.MechList->Mechs);
     checkLastSold(logistics.VehicleList->Vehicles);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a copy kept off the game's thread is the one
+/// kept on it, byte for byte, by the same rules: a newer one only, unless it's the host's; this game's own line backed up
+/// once; and a file changed behind this game's back backed up, whatever it holds. Whatever reads the copies waits for it.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: a copy kept off the game's thread is kept as on it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    const std::string& id = campaign.Id;
+    const auto saveAt = [&campaign](uint32_t serial)
+    {
+        campaign.Serial = serial;
+        std::expected<std::vector<uint8_t>, std::string> save = campaign.Image();
+        REQUIRE(save.has_value());
+        return *save;
+    };
+
+    const auto keep = [&id](const std::vector<uint8_t>& save, MCCoopKeepAs as)
+    {
+        const uint64_t write = MCCoopCampaign::KeepLater(id, save, std::move(as));
+        MCCoopCampaign::FinishKeeping();
+        const std::optional<MCCoopKept> kept = MCCoopCampaign::KeptLater(write);
+        REQUIRE(kept.has_value());
+        return *kept;
+    };
+
+    const auto backups = [&id]
+    {
+        return MCFileSystem::FindFiles(GamePath(SavePath, std::format("{}-*", id), MCCoopCampaign::BackupExtension))
+            .size();
+    };
+
+    const std::vector<uint8_t> first = saveAt(1);
+    const std::vector<uint8_t> second = saveAt(2);
+    const std::vector<uint8_t> third = saveAt(3);
+
+    // The newest asked is what's read, however many wait.
+    static_cast<void>(MCCoopCampaign::KeepLater(id, first, {}));
+    static_cast<void>(MCCoopCampaign::KeepLater(id, second, {}));
+    CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(id), std::expected<std::vector<uint8_t>, std::string>(second)),
+             std::optional<size_t>());
+    CHECK(keep(first, {}) == MCCoopKept::NotNewer);
+    CHECK(keep(second, {}) == MCCoopKept::NotNewer);
+    CHECK_EQ(backups(), size_t{0});
+
+    // The host's, whatever its serial: this game's own line backed up, once.
+    const auto line = std::make_shared<MCCoopLine>();
+    line->Own = true;
+    CHECK(keep(first, {.Hosts = true, .Line = line}) == MCCoopKept::Kept);
+    CHECK(!line->Own);
+    CHECK(line->Kept == first);
+    CHECK_EQ(backups(), size_t{1});
+    CHECK(keep(third, {.Hosts = true, .Line = line}) == MCCoopKept::Kept);
+    CHECK_EQ(backups(), size_t{1});
+    CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(id), std::expected<std::vector<uint8_t>, std::string>(third)),
+             std::optional<size_t>());
+
+    // Another program's write between two of this game's: backed up before the next takes its place.
+    {
+        std::ofstream file(MCFileSystem::ResolveWrite(GamePath(SavePath, id, MCCoopCampaign::CopyExtension)),
+                           std::ios::binary | std::ios::trunc);
+        file << "not a save";
+    }
+
+    CHECK(keep(second, {.Hosts = true, .Line = line}) == MCCoopKept::Kept);
+    CHECK_EQ(backups(), size_t{2});
+
+    // One kept on the game's thread while another waits: that one's written first, never after it. An older one asked
+    // for next takes nothing's place.
+    static_cast<void>(MCCoopCampaign::KeepLater(id, second, {.Hosts = true}));
+    CHECK(MCCoopCampaign::KeepCopy(third) == MCCoopKept::Kept);
+    static_cast<void>(MCCoopCampaign::KeepLater(id, first, {}));
+    CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(id), std::expected<std::vector<uint8_t>, std::string>(third)),
+             std::optional<size_t>());
+    CHECK(keep(second, {.Hosts = true, .Line = line}) == MCCoopKept::Kept);
+
+    // Another campaign's save isn't kept as this one's.
+    const std::expected<std::vector<uint8_t>, std::string> others = DealtCampaign(2).Image();
+    REQUIRE(others.has_value());
+    CHECK(keep(*others, {.Hosts = true}) == MCCoopKept::Refused);
+    CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(id), std::expected<std::vector<uint8_t>, std::string>(second)),
+             std::optional<size_t>());
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): bytes packed as what changed since others
+/// unpack to themselves, on those others alone, and never to another size or from a frame cut short or damaged.
+/// </summary>
+TEST_CASE("zstd: what changed in some bytes makes them again of the ones before, and of no others")
+{
+    constexpr size_t Bytes = 50'000;
+    constexpr size_t ChangedAt = 31'000;
+    // (Bytes that don't pack by themselves: the change alone is small.)
+    std::mt19937 random(7);
+    std::vector<uint8_t> before(Bytes);
+    std::ranges::generate(before, [&random] { return static_cast<uint8_t>(random()); });
+    std::vector<uint8_t> after = before;
+    after[ChangedAt]++;
+    after.insert(after.begin() + ChangedAt / 2, {1, 2, 3});
+    const std::expected<std::vector<uint8_t>, std::string> packed = MCZstd::PackChange(after, before);
+    REQUIRE(packed.has_value());
+    CHECK(packed->size() * 100 < after.size());
+    const std::expected<std::vector<uint8_t>, std::string> same = MCZstd::UnpackChange(*packed, after.size(), before);
+    REQUIRE(same.has_value());
+    CHECK(*same == after);
+
+    // Another base, another size, a frame cut short, one with a byte changed.
+    CHECK(!MCZstd::UnpackChange(*packed, after.size(), after).has_value());
+    CHECK(!MCZstd::UnpackChange(*packed, after.size() - 1, before).has_value());
+    CHECK(!MCZstd::UnpackChange(*packed, after.size() + 1, before).has_value());
+    CHECK(!MCZstd::UnpackChange(std::span(*packed).first(packed->size() - 1), after.size(), before).has_value());
+    CHECK(!MCZstd::UnpackChange({}, after.size(), before).has_value());
+
+    for (size_t at = 0; at < packed->size(); at++)
+    {
+        std::vector<uint8_t> damaged = *packed;
+        damaged[at] ^= 0x10;
+        const std::expected<std::vector<uint8_t>, std::string> made =
+            MCZstd::UnpackChange(damaged, after.size(), before);
+        CHECK((!made.has_value() || *made == after));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a seat's states told as changes, from the
+/// campaign's save on: a guest makes the host's bytes of each, in one message's room. One it missed, one that's damaged
+/// and one of a seat it was told nothing of aren't taken, and leave what it holds; the seat told whole, it goes on.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op states: a seat told as what changed is the host's, or it's not taken")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr size_t Seat = 1;
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    const std::expected<std::vector<uint8_t>, std::string> save = campaign.Image();
+    REQUIRE(save.has_value());
+    const std::expected<MCCoopImages, std::string> images = MCCoopCampaign::Images(*save);
+    REQUIRE(images.has_value());
+
+    // The save made of its images again is the same.
+    CHECK(campaign.SaveOf(*images) == save);
+    MCCoopStates host;
+    MCCoopStates guest;
+    host.Begin(images->Seats);
+    guest.Begin(images->Seats);
+    // The seat with its points changed, and what its save leaves out: a step the host tells.
+    struct MCStep
+    {
+        MCCoopSeatChange Change;
+        std::vector<uint8_t> State;
+    };
+
+    const auto step = [&host, &campaign](int32_t points)
+    {
+        MCCoopCompany& company = campaign.Seats[Seat].Company;
+        company.ResourcePoints = points;
+        const MCCoopUnsaved unsaved{.Vehicles = {{.Number = 70'005, .Price = points}}};
+        const std::expected<std::vector<uint8_t>, std::string> image = company.Image();
+        REQUIRE(image.has_value());
+        std::optional<MCCoopSeatChange> change = host.Tell(Seat, unsaved, *image);
+        REQUIRE(change.has_value());
+        // Its bytes on the wire and back: one message.
+        change->Lightest = 25.0f;
+        const std::vector<uint8_t> bytes = MCCoopChangeImage(*change);
+        CHECK(MCReadCoopChange(bytes) == change);
+        CHECK_EQ(MCCoopImageMessages(MCMPMessageType::CoopSeatChange, {.CampaignId = campaign.Id}, bytes).size(),
+                 size_t{1});
+        CHECK(!MCReadCoopChange(std::span(bytes).first(sizeof(MCMPCoopSeatChange))).has_value());
+        CHECK(!MCReadCoopChange(std::span(bytes).first(sizeof(MCMPCoopSeatChange) - 1)).has_value());
+        return MCStep{.Change = std::move(*change), .State = MCCoopStateImage(unsaved, *image)};
+    };
+
+    const auto takes = [&guest](const MCStep& told)
+    {
+        const std::expected<std::vector<uint8_t>, std::string> state = guest.Take(Seat, told.Change);
+        return state.has_value() && *state == told.State;
+    };
+
+    CHECK(takes(step(1000)));
+    CHECK(takes(step(900)));
+
+    // One missed: the next isn't taken, however often; the one missed still is.
+    const MCStep missed = step(800);
+    const MCStep next = step(700);
+    CHECK(!guest.Take(Seat, next.Change).has_value());
+    CHECK(!guest.Take(Seat, next.Change).has_value());
+    MCStep damaged = missed;
+    damaged.Change.Packed.back() ^= 1;
+    CHECK(!guest.Take(Seat, damaged.Change).has_value());
+    damaged = missed;
+    damaged.Change.Made++;
+    CHECK(!guest.Take(Seat, damaged.Change).has_value());
+    CHECK(takes(missed));
+    CHECK(takes(next));
+
+    // Told whole: the next is of that.
+    const MCStep dropped = step(600);
+    guest.Hold(Seat, dropped.State);
+    CHECK(takes(step(500)));
+    CHECK(!guest.Take(images->Seats.size(), next.Change).has_value());
+
+    // A state that isn't one leaves nothing to change.
+    guest.Hold(Seat, std::vector<uint8_t>{1});
+    CHECK(!guest.Take(Seat, step(400).Change).has_value());
+
+    // A save of a few kilobytes that unpacks past what a state is laid out in: not one to change.
+    constexpr size_t Parts = 3;
+    const std::vector<std::vector<uint8_t>> zeros(Parts, std::vector<uint8_t>(MCCoopMostLaidOut / (Parts - 1)));
+    const std::expected<std::vector<uint8_t>, std::string> vast = MCCoopImageOf(zeros);
+    REQUIRE(vast.has_value());
+    CHECK(vast->size() * 100 < size_t{MCCoopMostLaidOut});
+    CHECK(!MCCoopImageParts(*vast).has_value());
+    CHECK(MCCoopImageParts(*MCCoopImageOf(std::span(zeros).first(Parts - 1))).has_value());
+
+    // A size no state has, a lightest drop that's no number.
+    MCCoopSeatChange bad = next.Change;
+    bad.Size = MCCoopMostLaidOut + 1;
+    CHECK(!MCReadCoopChange(MCCoopChangeImage(bad)).has_value());
+    bad = next.Change;
+    bad.Lightest = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!MCReadCoopChange(MCCoopChangeImage(bad)).has_value());
+    bad.Lightest.reset();
+    CHECK(MCReadCoopChange(MCCoopChangeImage(bad)) == bad);
+}
+
+/// <summary>
+/// Port-only (Redux HD): an image given another's shop is the bytes that seat's save would have with that shop, and has
+/// its own seat still.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op states: an image given a newer shop is its own seat's with that shop")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    const auto image = [&campaign](size_t seat)
+    {
+        std::expected<std::vector<uint8_t>, std::string> made = campaign.Seats[seat].Company.Image();
+        REQUIRE(made.has_value());
+        return *made;
+    };
+
+    const std::vector<uint8_t> before = image(0);
+    GlobalLog()->PurchaseComponents->Items.front()->Count += 7;
+    const std::vector<uint8_t> after = image(0);
+    const std::expected<std::vector<uint8_t>, std::string> shop = MCCoopShopOf(image(1));
+    REQUIRE(shop.has_value());
+    CHECK(MCCoopShopOf(before) != shop);
+    CHECK(MCCoopShopOf(after) == shop);
+    CHECK((MCCoopWithShop(before, *shop) == std::expected<std::vector<uint8_t>, std::string>(after)));
+    CHECK(!MCCoopWithShop(std::span(before).first(before.size() / 2), *shop).has_value());
 }

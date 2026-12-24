@@ -18,17 +18,9 @@ struct MCPurCriticalSlot
     uint8_t Damage = 0xff;
 };
 
-/// <summary>One variant of a mech offered for sale, read from its profile (<c>&lt;name&gt;.fit</c>).</summary>
-/// <remarks>Original source: <c>logistics\purchase.cpp</c> (<c>PurMechData</c>).</remarks>
-class MCPurMechData
+/// <summary>What a variant of a mech offered for sale is (<see cref="MCPurMechData"/>), but for its components.</summary>
+struct MCPurMechFacts
 {
-public:
-    /// <summary>Loads the description into <see cref="Description"/> once, when <paramref name="descIndex"/> is one.</summary>
-    void LoadDescription(int32_t descIndex);
-
-    /// <summary>Recomputes <see cref="BattleRating"/> from <see cref="ChassisBR"/> and the inventory.</summary>
-    int32_t CalcBR();
-
     /// <summary>The profile's file name (without extension).</summary>
     std::string FileName;
     /// <summary>The display name (string table entry <c>DescIndex + 300</c>, cut at 39 characters).</summary>
@@ -57,11 +49,27 @@ public:
     int32_t BattleRating = 0;
     /// <summary>The file's ChassisBR (100 when missing).</summary>
     int32_t ChassisBR = 0;
-    /// <summary>The components the mech carries.</summary>
-    std::unique_ptr<MCInventoryList> Inventory;
     /// <summary>The description text; empty for none.</summary>
     std::string Description;
     int32_t DescIndex = -1;
+};
+
+/// <summary>One variant of a mech offered for sale, read from its profile (<c>&lt;name&gt;.fit</c>).</summary>
+/// <remarks>Original source: <c>logistics\purchase.cpp</c> (<c>PurMechData</c>).</remarks>
+class MCPurMechData : public MCPurMechFacts
+{
+public:
+    /// <summary>Loads the description into <see cref="Description"/> once, when <paramref name="descIndex"/> is one.</summary>
+    void LoadDescription(int32_t descIndex);
+
+    /// <summary>Recomputes <see cref="BattleRating"/> from <see cref="ChassisBR"/> and the inventory.</summary>
+    int32_t CalcBR();
+
+    /// <summary>Port-only: another alike, its components its own.</summary>
+    std::unique_ptr<MCPurMechData> Copied() const;
+
+    /// <summary>The components the mech carries.</summary>
+    std::unique_ptr<MCInventoryList> Inventory;
 };
 
 /// <summary>A mech type for sale: its three variants (A, W, J) and the one the store shows.</summary>
@@ -107,7 +115,10 @@ public:
 
     int32_t GetMechCount() const { return static_cast<int32_t>(Mechs.size()); }
 
-    /// <summary>Reads profile <paramref name="fileName"/> into a variant.</summary>
+    /// <summary>
+    /// Reads profile <paramref name="fileName"/> into a variant (port-only: a copy of its first reading, while the
+    /// game's files are the same: lib/MCKeptReads.h).
+    /// </summary>
     static std::unique_ptr<MCPurMechData> ReadVariant(std::string_view fileName);
 
     /// <summary>The mechs, newest first.</summary>

@@ -395,55 +395,6 @@ namespace
     }
 
     /// <summary>
-    /// A purchasable pilot's Status in the purchase file: 3 when a pilot of the player's with the same description
-    /// was sold, 1 when one is alive, 2 when one is dead; otherwise the pilot's own status. The player's unassigned
-    /// pilots are searched first, then the assigned ones; the last match of a list wins.
-    /// </summary>
-    int32_t PurchasePilotStatus(MCLogistics& logistics, MCPurPilotData& pilot)
-    {
-        auto search = [pilot](MCLogWarriorList& list)
-        {
-            int32_t status = -1;
-
-            for (int32_t i = 0; i < list.GetWarriorCount(); i++)
-            {
-                std::shared_ptr<MCLogWarrior> warrior;
-                list.GetWarriorInfo(i, warrior);
-
-                if (warrior->DescIndex != pilot.DescIndex)
-                {
-                    continue;
-                }
-
-                if (warrior->Sold != 0)
-                {
-                    status = 3;
-                }
-                else
-                {
-                    status = warrior->Health > 0.0f ? 1 : 2;
-                }
-            }
-
-            return status;
-        };
-
-        int32_t status = search(*logistics.WarriorList);
-
-        if (status == -1)
-        {
-            status = search(*logistics.AssignedWarriorList);
-        }
-
-        if (status == -1)
-        {
-            status = pilot.Status;
-        }
-
-        return status;
-    }
-
-    /// <summary>
     /// Port-only (Redux HD; SPEC-campaigns.md, "ALL"): a campaign file's General entry for its tech base, written only for
     /// ALL, so every other campaign's files are as they were.
     /// </summary>
@@ -509,7 +460,8 @@ namespace
             std::shared_ptr<MCPurPilotData> pilot;
             logistics.PurPilotList->GetPilotInfo(i, pilot);
             file.WriteIdString("Profile", pilot->FileName);
-            file.WriteIdLong("Status", PurchasePilotStatus(logistics, *pilot));
+            file.WriteIdLong("Status", OwnPilotStatus(*logistics.WarriorList, *logistics.AssignedWarriorList,
+                                                      pilot->DescIndex, pilot->Status));
         }
 
         return CloseWritten(file);

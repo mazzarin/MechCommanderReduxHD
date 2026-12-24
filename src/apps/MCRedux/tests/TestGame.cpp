@@ -481,6 +481,7 @@ namespace MCTestGame
     {
         // The game's saves asked before (SavePrefs writes off the game's thread) on the disk first.
         FinishPrefsWrites();
+        MCCoopCampaign::FinishKeeping();
         return MCTest::SettingsFolder() / PrefsFile;
     }
 
@@ -495,6 +496,7 @@ namespace MCTestGame
     {
         // A save still being written would land over what's put back.
         FinishPrefsWrites();
+        MCCoopCampaign::FinishKeeping();
 
         if (_Existed)
         {

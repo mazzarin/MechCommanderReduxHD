@@ -1113,9 +1113,14 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): a co-op host's seat state <paramref name="image"/> (MCCoopStateImage) in pieces, to every
-    /// player (MCMPMessageType::CoopSeatState).
+    /// player (MCMPMessageType::CoopSeatState); with <paramref name="change"/> (MCCoopChangeImage), what changed in it alone
+    /// to those that take changes (CoopSeatChange; MCMatchFeature::CoopChanges).
     /// </summary>
-    void SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image);
+    void SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image,
+                           std::span<const uint8_t> change = {});
+
+    /// <summary>Port-only (Redux HD): whether another player's game takes a seat's changes (MCMatchFeature::CoopChanges).</summary>
+    bool CoopChangesTaken() const;
 
     /// <summary>Port-only (Redux HD): a co-op guest's logistics operation, to the host (MCMPMessageType::CoopOrder).</summary>
     void SendCoopOrder(const MCCoopOrder& order);

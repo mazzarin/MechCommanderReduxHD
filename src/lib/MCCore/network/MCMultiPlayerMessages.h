@@ -256,6 +256,13 @@ enum class MCMPMessageType : uint16_t
     /// </summary>
     CoopSpoils = 83,
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a piece of what changed in one seat's state
+    /// (<c>MCMPCoopImageMessage</c>, whose image is a <c>MCMPCoopSeatChange</c> and Zstandard's change after it), in
+    /// CoopSeatState's place to a game with MCMatchFeature::CoopChanges: against the last state of that seat told to it, or
+    /// with none told since, the seat in the campaign's save it took.
+    /// </summary>
+    CoopSeatChange = 84,
+    /// <summary>
     /// Port-only (Redux HD; SPEC-rematch.md): a player's choice on its match's results (<c>MCMPLongMessage</c>, its value
     /// an <c>MCRematch::MCChoice</c>), sent to everyone as it's made, and again by each game as it joins the room's next
     /// session (network/MCRematch.h). Only between builds with MCMatchFeature::RematchAll; 69-89 are co-op's.
@@ -983,7 +990,7 @@ static_assert(sizeof(MCMPCoopSpoilEntry) == 0x08);
 
 /// <summary>
 /// Port-only (Redux HD): a piece of a co-op image (MCMPMessageType::CoopSave: a campaign's save; CoopSeatState: one
-/// seat's company): its campaign's id and serial, the host's count of seat states sent (a seat state's), where the
+/// seat's company; CoopSeatChange: what changed in one): its campaign's id and serial, the host's count of seat states sent (a seat state's), where the
 /// piece goes in the image and the image's length, the piece's <see cref="Count"/> bytes (which follow), the guest's
 /// order a seat state answers (0: none) and how, the seat, and the number the seat gives next (a seat state's).
 /// </summary>
@@ -1044,6 +1051,22 @@ struct MCMPCoopUnsavedVehicle
 };
 
 static_assert(sizeof(MCMPCoopUnsavedVehicle) == 8);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): how a seat's change (CoopSeatChange) begins: the
+/// digest of the state it changes as laid out for it (MCCoopLaidOut) and of the state it makes (MCCoopStateImage), both
+/// XXH3's 64 bits; how many bytes the state it makes is laid out in; and the tons of the seat's lightest unit that could
+/// drop (MCCoopLightestDrop; below 0: none). Then the change.
+/// </summary>
+struct MCMPCoopSeatChange
+{
+    uint64_t Base = 0;
+    uint64_t Made = 0;
+    uint32_t Size = 0;
+    float Lightest = 0.0f;
+};
+
+static_assert(sizeof(MCMPCoopSeatChange) == 0x18);
 
 /// <summary>
 /// Port-only (Redux HD): a co-op guest's logistics operation (MCMPMessageType::CoopOrder): its number (the guest's

@@ -21,6 +21,7 @@
 #include "main/MCBenchmark.h"
 #include "main/MCGamePaths.h"
 #include "main/MCLogMechList.h"
+#include "main/MCLogisticsShared.h"
 #include "main/MCTelemetry.h"
 #include "logistics/MCIdleCheck.h"
 #include "gui/MCGuiSmackerWindow.h"
@@ -678,7 +679,7 @@ auto MCMission::ReadCampaignLists(std::string_view missionName) -> std::expected
 {
     MCFitIniFile file;
 
-    if (const int32_t result = file.Open(GamePath(MissionPath, missionName, ".fit")); result != 0)
+    if (const int32_t result = OpenKept(file, GamePath(MissionPath, missionName, ".fit")); result != 0)
     {
         return std::unexpected(result);
     }

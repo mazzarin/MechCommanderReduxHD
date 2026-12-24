@@ -1482,6 +1482,9 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
     const uint32_t weaponBans = MCPlayedWeaponBans();
     const size_t seats = session.Campaign.Seats.size();
     std::vector<MCCoopDrop> drops;
+    // A guest's: the seats as last told, some behind its busy screen or not read till now.
+    session.TakeHeldSeatStates(true);
+    session.ReadSeats();
 
     for (size_t seat = 0; seat < seats; seat++)
     {
@@ -1491,8 +1494,13 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
     MCCoopGroups groups;
     session.Fielded.clear();
     int32_t fielded = 0;
-    bool written = true;
+    bool written = session.HoldsEverySeat();
     const auto filled = [](const DeploySlot& place) { return place.Unit >= 0 || place.Vehicle >= 0; };
+
+    if (!written)
+    {
+        SDL_Log("MCLogistics: a co-op seat's state asked of the host hasn't come; the start file fails");
+    }
 
     // Each lance's places in turn (every game the same order): the seat whose drop holds a unit there, its unit
     // written with that seat put in (this game's own is in for the planning), each under its player's commander.

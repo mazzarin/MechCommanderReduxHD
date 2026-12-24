@@ -1254,9 +1254,10 @@ void MCPurchaseClassic::CatchUp()
     {
         // Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): another co-op player's order done on
         // the host changed the shop's stock alone: what's held stays (its stock checked again as it's bought), the
-        // store's rows listed again.
+        // store's rows listed again, each 'Mech's variant the one picked (a guest's shop is read again).
         if (std::exchange(_ShopSeen, shop) != shop && MCCoopSession::Current().has_value())
         {
+            MCStore::ShowVariants(_ShownVariants);
             ListStore(_StoreTab, true);
         }
 
