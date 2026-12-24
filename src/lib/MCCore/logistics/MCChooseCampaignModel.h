@@ -2,12 +2,12 @@
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN's state and actions, for both
 // INTERFACE STYLEs (the remade room's window draws it, logistics/MCChooseCampaignWindow; CLASSIC's will). A room opened
 // with nothing chosen whose PLAYERS is two or three offers it to its host beside CHOOSE MAP (four or more never; a
-// launcher's room, whose size is the launcher's, while three or fewer are in); a co-op
-// room's host's CHANGE opens it on the room's campaign. It lists 1998's two campaigns (MechCommander, Desperate Measures;
-// never a fan campaign), one picked, and the picked one's co-op campaigns this game holds, newest first, then a new one
-// (logistics/MCCoopRows, as the co-op HOST GAME lists them), one picked. CHOOSE makes the room co-op on the one picked,
-// or switches a co-op room to it (MCCoopSession::HostInRoom), its players asking for their seats again by their keys.
-// Going back to a match is leaving and hosting again.
+// launcher's room, whose size is the launcher's, while three or fewer are in); a co-op room's host's CHANGE opens it on
+// the room's campaign. It lists 1998's two campaigns (MechCommander, Desperate Measures; never a fan campaign), one
+// picked, and the picked one's co-op campaigns this game holds, newest first, then a new one (logistics/MCCoopRows, as
+// the co-op HOST GAME lists them), one picked. CHOOSE makes the room co-op on the one picked, or switches a co-op room to
+// it (MCCoopSession::HostInRoom), its players asking for their seats again by their keys. Going back to a match is leaving
+// and hosting again.
 
 #include "logistics/MCCoopRows.h"
 #include "logistics/MCSaves.h"
