@@ -6854,8 +6854,8 @@ namespace
             MCTestGuest::PressDialogOk();
         }
 
-        // The host's change not yet sent, saved with a change of this seat's that comes first: both at one serial, the
-        // copy kept the host's once both have come.
+        // A change of this seat's sent as one of the host's own waits (0.9.4's host: both at one serial), then that one: the
+        // copy kept is the host's once both have come.
         MCTwoGames::Say(folder / SyncGuestPendingSignal, "1");
         const std::filesystem::path pending = folder / SyncHostPendingFile;
         MCTwoGames::PlayTo("the host's third change", [&pending] { return std::filesystem::exists(pending); });
@@ -6890,20 +6890,22 @@ namespace
         const std::optional<size_t> guestSeat = session.Campaign.SeatOf(MCTestGuest::PlayerNamed(CoopGuestName)->Id);
         REQUIRE(guestSeat.has_value());
         session.Campaign.Seats[*guestSeat].Company.ResourcePoints = 0;
+        REQUIRE(session.HoldChange(*guestSeat));
         HostBuysAPart();
         SayBytes(folder / SyncHostLoweredFile, CoopSaveMade());
 
-        // A change of its own waiting to be sent as the guest's seat is changed, saved and sent; its own sent after.
+        // A change of its own waiting to be sent as the guest's seat is changed and sent: no part of that one's save, its
+        // own a newer one, sent after.
         MCTwoGames::PlayTo("the guest's copy kept", [&folder, &ann]
                            { return std::filesystem::exists(folder / SyncGuestPendingSignal) || ann.Ended(); });
         REQUIRE(std::filesystem::exists(folder / SyncGuestPendingSignal));
         ResourcePoints++;
         session.Campaign.Seats[*guestSeat].Company.ResourcePoints = 1;
         session.SeatChanged(*guestSeat);
-        const uint32_t together = session.Campaign.Serial;
+        const uint32_t guests = session.Campaign.Serial;
         MCTwoGames::PacedFrame();
         session.OwnSeatChanged();
-        CHECK_EQ(session.Campaign.Serial, together);
+        CHECK_EQ(session.Campaign.Serial, guests + 1);
         SayBytes(folder / SyncHostPendingFile, CoopSaveMade());
         MCTwoGames::PlayTo("the guest's checks", [&folder, &ann]
                            { return std::filesystem::exists(folder / CoopGuestPlannedSignal) || ann.Ended(); });
