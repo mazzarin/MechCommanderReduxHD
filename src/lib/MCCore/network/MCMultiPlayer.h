@@ -381,16 +381,18 @@ std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0, uint32_t featu
 
 /// <summary>
 /// Port-only (Redux HD): the features this game says it has: its build's, a launcher's (-host, -join) without the
-/// menus' start (MCMatchFeature::FromMenus).
+/// menus' start (MCMatchFeature::FromMenus); one from the menus, but in MCO's match, says it keeps its room too
+/// (MCMatchFeature::KeepsRoom).
 /// </summary>
 uint32_t MCOwnFeatures();
 
 /// <summary>
-/// The switch of the rooms that stay open (MCMatchFeature::KeepsRoom), for the tests and the trial's player: whether this
-/// game says it keeps its room, which no other build does yet. It counts from the next START, not in a match under way, and
-/// one copy that doesn't say it is enough for its whole room to end as 0.9.4's did.
+/// The switch of the rooms that stay open (MCMatchFeature::KeepsRoom), for the tests: whether this game says it keeps its
+/// room, as it does unless told not to. It counts from the next START, not in a match under way, and one copy that doesn't
+/// say it is enough for its whole room to end as 0.9.4's did.
 /// </summary>
-void MCSayKeepsRoomForTests(bool says);
+/// <returns>Whether it said it before.</returns>
+bool MCSayKeepsRoomForTests(bool says);
 
 /// <summary>
 /// Port-only (Redux HD): this build's join card (<see cref="MCJoinCard"/>): its rules and features, and the player it

@@ -76,6 +76,7 @@ using MCTestGuest::JoinFromLan;
 using MCTestGuest::OnLan;
 using MCTestGuest::OnScreen;
 using MCTestGuest::PressDialogOk;
+using MCTestGuest::SaysKeepsRoom;
 using MCTestGuest::Settle;
 using MCTestGuest::SettleUntil;
 using MCTestGuest::Step;
@@ -734,16 +735,16 @@ TEST_CASE_ISOLATED("game: a LAN host's REMATCH hosts its room again with the mat
     // 0xed5373c54e9af8e5; with 0xffff, before FromMenus, 0x15c256ce7a219d90 and 0xadf0402097fa8477; with 0x1ffff, before
     // HitsInOrder and CoopChanges, 0x31344d283b3f3f39 and 0xba167b624fbc6c9d; with 0x5ffff, HitsInOrder alone,
     // 0x2ce252c3fe5f65fd and 0x75f4159cc35665cd; with 0x9ffff, CoopChanges alone, 0xc95b9c64ae281c61 and
-    // 0xd7d0445e1c508ccd; with 0xdffff, before TeamsBySlots, 0xc0471f8360c59724 and 0xb5c2efd96a57b6bf: the same messages
-    // but for those bits.
+    // 0xd7d0445e1c508ccd; with 0xdffff, before TeamsBySlots, 0xc0471f8360c59724 and 0xb5c2efd96a57b6bf; with 0x1dffff,
+    // before KeepsRoom, 0xcc15fe8692bb5b53 and 0xec72bb053397eb1d: the same messages but for those bits.
     const std::array firstIds = {MCTestGuest::MCNamedId{firstHost, "HOST"}, MCTestGuest::MCNamedId{ann.Id(), "ANN"}};
     const std::array againIds = {MCTestGuest::MCNamedId{manager.MyPlayerID, "HOST"},
                                  MCTestGuest::MCNamedId{annAgain.Id(), "ANN"}};
     constexpr std::array<uint16_t, 24> FirstTypes = {2,  3, 3,  3,  50, 16, 42, 49, 44, 44, 7,  7,
                                                      41, 7, 41, 43, 43, 37, 39, 43, 43, 43, 43, 55};
-    constexpr uint64_t FirstDigest = 0xcc15fe8692bb5b53ull;
+    constexpr uint64_t FirstDigest = 0x70e744367973e87dull;
     constexpr std::array<uint16_t, 17> AgainTypes = {2, 3, 3, 3, 50, 16, 50, 7, 41, 41, 44, 44, 49, 37, 39, 43, 43};
-    constexpr uint64_t AgainDigest = 0xec72bb053397eb1dull;
+    constexpr uint64_t AgainDigest = 0x9a245a8610787679ull;
     MCTestGuest::CheckRecorded(ann, firstIds, firstHost, ann.Instance(), FirstTypes, FirstDigest);
     MCTestGuest::CheckRecorded(annAgain, againIds, manager.MyPlayerID, annAgain.Instance(), AgainTypes, AgainDigest);
 }
@@ -4765,17 +4766,6 @@ TEST_CASE_ISOLATED("game: a match of two whose host leaves the battle is over, a
 
 namespace
 {
-    /// <summary>This game says its room stays open from one match to the next, which no game does yet.</summary>
-    class SaysKeepsRoom
-    {
-    public:
-        SaysKeepsRoom() { MCSayKeepsRoomForTests(true); }
-        ~SaysKeepsRoom() { MCSayKeepsRoomForTests(false); }
-
-        SaysKeepsRoom(const SaysKeepsRoom&) = delete;
-        SaysKeepsRoom& operator=(const SaysKeepsRoom&) = delete;
-    };
-
     /// <summary>What a game that keeps its room says it has.</summary>
     constexpr uint32_t WithRoomKept = MCMatchFeature::Supported | MCMatchFeature::KeepsRoom;
 
@@ -4820,7 +4810,7 @@ namespace
 /// Port-only (Redux HD): a match's room stays open after it only with every game that starts in it keeping its room. The
 /// host says who starts and what each has just before START, and every game goes by that: one game of an older build, a
 /// launcher's, MCO's player's, base Redux's or 1998's (the last three say nothing) and nobody keeps it, nor in a co-op
-/// campaign or in MCO's match. No game says it keeps its room yet, so none does.
+/// campaign or in MCO's match.
 /// </summary>
 TEST_CASE_ISOLATED("game: a match's room is kept after it only with every game that starts in it keeping its room")
 {
@@ -4855,8 +4845,12 @@ TEST_CASE_ISOLATED("game: a match's room is kept after it only with every game t
     ann.SayItHas(WithRoomKept);
     REQUIRE(ann.Join(*manager.DirectPlay, address));
     REQUIRE(SettleUntil([&] { return game.PlayerFeatures.contains(ann.Id()); }));
-    HostStarts();
-    CHECK(!MCRoomEnd::KeepsRoom());
+
+    {
+        const SaysKeepsRoom unsaid(false);
+        HostStarts();
+        CHECK(!MCRoomEnd::KeepsRoom());
+    }
 
     const SaysKeepsRoom says;
     ann.Watch(MCMPMessageType::PlayersRules);

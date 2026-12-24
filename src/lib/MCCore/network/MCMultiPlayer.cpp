@@ -1427,13 +1427,13 @@ std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was, uint32_t features)
 
 namespace
 {
-    /// <summary>Whether this game says it keeps its room (MCSayKeepsRoomForTests).</summary>
-    bool SaysKeepsRoom = false;
+    /// <summary>Whether this game says it keeps its room: always, unless a test has it not (MCSayKeepsRoomForTests).</summary>
+    bool SaysKeepsRoom = true;
 }
 
-void MCSayKeepsRoomForTests(bool says)
+bool MCSayKeepsRoomForTests(bool says)
 {
-    SaysKeepsRoom = says;
+    return std::exchange(SaysKeepsRoom, says);
 }
 
 uint32_t MCOwnFeatures()

@@ -1557,51 +1557,72 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// An internet host's match, KERENSKY waiting in its room's MCO room, and REMATCH on its results: the room again, its
+    /// MCO room the same and KERENSKY in it. <paramref name="kept"/>: the host's room stays open, its session the match's;
+    /// otherwise it's hosted again, as 0.9.4's.
+    /// </summary>
+    void RematchWithMcoRoom(bool kept)
+    {
+        const MCTestGuest::SaysKeepsRoom says(kept);
+        const MCSwitchRestore restore;
+        const MCTestGame::SaveGameCleanup saves;
+        MCStandIns standIns;
+        REQUIRE(MCTestGame::StartLogistics());
+        MCMcoSeats::SetHostsOn(true);
+        MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
+        HostFrom(screen);
+        const std::string roomId = OwnMcoRoom(standIns.Mco);
+        REQUIRE(!roomId.empty());
+        standIns.Mco.AddPlayer(roomId, "KERENSKY", true);
+        REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
+        const std::shared_ptr<MCMultiPlayer> host = MultiPlayer();
+        REQUIRE(host != nullptr);
+        MCSessionManager& manager = *host->SessionManager;
+        const std::shared_ptr<MCFidpSession> matchRoom = manager.CurrentSession();
+
+        // The match starts from the room and ends: its remade results, REMATCH offered.
+        PlayToRematch(host, 0);
+
+        // The room again, its MCO room the same, KERENSKY waiting in it: LET IN in BEGIN PLANNING's place.
+        REQUIRE(SettleUntil(
+            [&]
+            {
+                return InRoom() && manager.CurrentSession() != nullptr &&
+                       (manager.CurrentSession() == matchRoom) == kept && manager.HostedInternetCode().has_value();
+            }));
+        CHECK(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
+        CHECK(GlobalLog()->Room.LetsIn());
+        const std::optional<MCMcoRoomSeen> mcoRoom = MCMcoRooms::Now().Seen().Room;
+        REQUIRE(mcoRoom.has_value());
+        CHECK_EQ(mcoRoom->RoomId, roomId);
+        IsMPlayerGame = false;
+    }
+}
+
 /// <summary>
 /// Port-only (Redux HD; review WIP 15's MCO 9): an internet host whose only other players are MCO's is offered REMATCH on
-/// its match's results, clicked as a player does: the room is hosted again, keeping its MCO room, KERENSKY waiting in it
-/// for LET IN. With no Redux HD guest to take a rematch, the results offered none, and the host hosted afresh.
+/// its match's results, clicked as a player does: its room again, keeping its MCO room, KERENSKY waiting in it for LET IN.
+/// With no Redux HD guest to take a rematch, the results offered none, and the host hosted afresh.
 /// </summary>
 TEST_CASE_ISOLATED("game: an internet host whose other players are MechCommander Online's is offered REMATCH on its "
                    "results, which keeps its MCO room")
 {
-    if (!MCTestGame::Available())
+    if (MCTestGame::Available())
     {
-        return;
+        RematchWithMcoRoom(true);
     }
+}
 
-    const MCSwitchRestore restore;
-    const MCTestGame::SaveGameCleanup saves;
-    MCStandIns standIns;
-    REQUIRE(MCTestGame::StartLogistics());
-    MCMcoSeats::SetHostsOn(true);
-    MCGamesScreen& screen = OpenWithRooms(standIns.List, 4);
-    HostFrom(screen);
-    const std::string roomId = OwnMcoRoom(standIns.Mco);
-    REQUIRE(!roomId.empty());
-    standIns.Mco.AddPlayer(roomId, "KERENSKY", true);
-    REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
-    const std::shared_ptr<MCMultiPlayer> host = MultiPlayer();
-    REQUIRE(host != nullptr);
-    MCSessionManager& manager = *host->SessionManager;
-    const std::shared_ptr<MCFidpSession> matchRoom = manager.CurrentSession();
-
-    // The match starts from the room and ends: its remade results, REMATCH offered.
-    PlayToRematch(host, 0);
-
-    // The room hosted again, its MCO room the same, KERENSKY waiting in it: LET IN in BEGIN PLANNING's place.
-    REQUIRE(SettleUntil(
-        [&]
-        {
-            return InRoom() && manager.CurrentSession() != nullptr && manager.CurrentSession() != matchRoom &&
-                   manager.HostedInternetCode().has_value();
-        }));
-    CHECK(SettleUntil([] { return MCMcoSeats::Waiting().size() == 1; }));
-    CHECK(GlobalLog()->Room.LetsIn());
-    const std::optional<MCMcoRoomSeen> mcoRoom = MCMcoRooms::Now().Seen().Room;
-    REQUIRE(mcoRoom.has_value());
-    CHECK_EQ(mcoRoom->RoomId, roomId);
-    IsMPlayerGame = false;
+/// <summary>Port-only (Redux HD): the same where its room isn't kept, as with an earlier version's player: hosted again.</summary>
+TEST_CASE_ISOLATED("game: a room hosted again for its REMATCH keeps its MCO room")
+{
+    if (MCTestGame::Available())
+    {
+        RematchWithMcoRoom(false);
+    }
 }
 
 namespace

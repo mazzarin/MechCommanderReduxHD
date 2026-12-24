@@ -173,7 +173,7 @@ namespace MCMatchFeature
     /// <summary>
     /// No map's need, nor a build's but a game's own: its room stays open from one match to the next, once everyone who
     /// starts the match says so (network/MCRoomEnd.h's KeepsRoom). Left out by a launcher's game, which ends after its
-    /// match, and in MCO's match, whose room is MCO's (MCOwnFeatures). No game says it yet: not in <see cref="Supported"/>.
+    /// match, and in MCO's match, whose room is MCO's (MCOwnFeatures): not in <see cref="Supported"/>.
     /// </summary>
     inline constexpr uint32_t KeepsRoom = 131072;
     /// <summary>Every feature this build knows of another's game, said by its own or not.</summary>

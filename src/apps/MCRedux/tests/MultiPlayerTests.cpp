@@ -4934,7 +4934,7 @@ TEST_CASE("network: a map's needs and each game's features ride after the rules,
     CHECK(card.size() <= 0x40);
     CHECK(MCJoinCardRules(card) == std::optional(MCMatchRule::Said));
     CHECK(MCJoinCardWas(card) == std::optional(7u));
-    CHECK_EQ(MCJoinCardFeatures(card), MCMatchFeature::Supported);
+    CHECK_EQ(MCJoinCardFeatures(card), MCMatchFeature::Known);
     CHECK(MCJoinCardRules(std::span(card).first(2 * Word)) == std::optional(MCMatchRule::Said));
     CHECK(MCJoinCardWas(std::span(card).first(3 * Word)) == std::optional(7u));
     CHECK_EQ(MCJoinCardFeatures(std::span(card).first(3 * Word)), 0u);
@@ -4958,7 +4958,6 @@ TEST_CASE("network: a map's needs and each game's features ride after the rules,
     PutWord(rules, 0xffffffff);
     Deliver(9, rules);
     CHECK_EQ(game.PlayerRules[9], MCMatchRule::Supported);
-    // With one this build knows but doesn't say itself yet (KeepsRoom).
     CHECK_EQ(game.PlayerFeatures[9], MCMatchFeature::Known);
 
     // The host's word for every player: each one's features after the 1998 layout, in the players' order.
@@ -6771,10 +6770,10 @@ TEST_CASE("network: a launcher's game says it isn't from the menus, and its host
         }
     };
 
-    CHECK_EQ(MCJoinCardFeatures(MCOwnJoinCard()), MCMatchFeature::Supported);
+    CHECK_EQ(MCJoinCardFeatures(MCOwnJoinCard()), MCMatchFeature::Known);
     game.SendPlayersRules();
     REQUIRE(ExchangeAmong({bob, cat}, [&] { return told.has_value(); }));
-    CHECK_EQ(*told, MCMatchFeature::Supported);
+    CHECK_EQ(*told, MCMatchFeature::Known);
 
     told.reset();
     LaunchedFromLobby = true;

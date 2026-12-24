@@ -817,6 +817,20 @@ namespace MCTestGuest
     void CheckRecorded(Guest& guest, std::span<const MCNamedId> ids, uint32_t idBase, const _GUID& instance,
                        std::span<const uint16_t> types, uint64_t digest);
 
+    /// <summary>Whether this game says its room stays open from one match to the next, for as long as this lives.</summary>
+    class SaysKeepsRoom
+    {
+    public:
+        explicit SaysKeepsRoom(bool says = true) : _Said(MCSayKeepsRoomForTests(says)) {}
+        ~SaysKeepsRoom() { MCSayKeepsRoomForTests(_Said); }
+
+        SaysKeepsRoom(const SaysKeepsRoom&) = delete;
+        SaysKeepsRoom& operator=(const SaysKeepsRoom&) = delete;
+
+    private:
+        bool _Said;
+    };
+
     /// <summary>
     /// Another game of the running test's, in a process of its own (MCTest::StartPeer: the same test, told its role by the
     /// options), waited for as this goes.

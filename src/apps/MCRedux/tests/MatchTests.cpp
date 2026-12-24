@@ -3314,7 +3314,7 @@ namespace
             PlayTo("the host's line", [] { return std::ranges::contains(Talk(), RoomLine); });
             MCChatView::Say(GuestRoomLine, false);
             EndAsGuest(folder, MCEnding::Rematch);
-            // Back in the room, by a session of its own: what was said to all, nothing half typed, and nothing the other
+            // Back in the room, the match's or one hosted again: what was said to all, nothing half typed, and nothing the other
             // team said to its own.
             PlayTo("the host's line again", [] { return std::ranges::contains(Talk(), AgainLine); });
             CHECK_EQ(Talk(), guestsTalk);
@@ -3360,7 +3360,7 @@ namespace
         talk.emplace_back(PlanLine);
         TypeHalf(planning, "say-brief", "to-brief", AllChoice);
 
-        // The battle, the results, and the room again, a session of its own.
+        // The battle, the results, and the room again.
         EndAsHost(folder.Path(), MCEnding::Rematch, ann, TalkInBattle);
         talk.emplace_back(BattleLine);
         const MCGuiHandle<MCRoomScreen> room = RoomScreen();
@@ -3568,6 +3568,16 @@ TEST_CASE_ISOLATED("game: what's said in a match's room is in its planning, its 
     if (MCTestGame::Available())
     {
         PlayTalk("29504");
+    }
+}
+
+/// <summary>Port-only (Redux HD): the same in a room hosted again for its rematch, its games not keeping it, as 0.9.4's.</summary>
+TEST_CASE_ISOLATED("game: what's said in a match's room is in the one hosted again for its rematch")
+{
+    if (MCTestGame::Available())
+    {
+        const MCTestGuest::SaysKeepsRoom says(false);
+        PlayTalk("29512");
     }
 }
 
@@ -4277,7 +4287,6 @@ namespace
     /// <summary>A guest's part of the kept room's test (<see cref="PlayInKeptRoom"/>).</summary>
     void PlayInKeptRoomAsGuest(const std::filesystem::path& folder, std::string_view name)
     {
-        MCSayKeepsRoomForTests(true);
         REQUIRE(MCTestGame::StartLogistics());
         JoinRoomOfThree(folder, RoomKeptPort, name);
         PlayInKeptRoom(folder, name, [](std::string_view) { return false; });
@@ -4289,7 +4298,6 @@ namespace
     {
         constexpr auto Places = std::to_array<MCPlaceInRoom>(
             {{.Name = HostName}, {.Name = ThirdName, .Slot = 1}, {.Name = GuestName, .Team = MCRoomModel::Team2}});
-        MCSayKeepsRoomForTests(true);
         REQUIRE(MCTestGame::StartLogistics());
         OpenRoomForThree(folder, RoomKeptPort, Places, ended);
         PlayInKeptRoom(folder, HostName, ended);
@@ -4298,8 +4306,6 @@ namespace
         {
             WaitForWord(folder, DoneWord, name, ended);
         }
-
-        MCSayKeepsRoomForTests(false);
     }
 
     /// <summary>

@@ -957,6 +957,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   service was down just then. Before, they could join again as soon as it was back.
 - **Redux HD.** When the host's game goes just as it starts a battle, a player who hadn't had the start yet has it from
   the new host. Before, they could wait for it for good.
+- **Redux HD.** A match's room stays open from one match to the next, if everyone in it has this version and joined from the
+  menus. REMATCH takes each player back to it at once, and when the host leaves, the next player has the room. Before, it
+  closed as the match ended, and the host's REMATCH opened another for the others to follow into.
 - **Redux HD.** A match goes on when a player's game crashes just as the host presses START, and the chat says who left.
   Before, the others were sent back to the main menu.
 - An order you give in another player's match that is over at once, such as a move to where the unit already stands, no
