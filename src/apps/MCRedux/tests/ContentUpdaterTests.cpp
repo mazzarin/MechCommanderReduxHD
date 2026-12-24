@@ -2936,29 +2936,39 @@ TEST_CASE("updater: another version's game files alone, for someone's own newer 
     CHECK_EQ(MCMainMenuModel::Foot().Update, std::format("Update to {}", ReleaseVersion));
 }
 
+namespace
+{
+    /// <summary>
+    /// <paramref name="release"/>'s list with the original's MCX.EXE and MCEditor.exe, hosted: where Redux's launcher
+    /// and editor are in a Windows Redux HD.
+    /// </summary>
+    void ListPrograms(MCHostedRelease& release)
+    {
+        const std::string zip = StoredZip({{"MCX.EXE", "the original game"}, {"MCEditor.exe", "the original editor"}});
+        Write(release.Host.Path() / "program-2.zip", zip);
+        release.List.Zips.push_back({"program-2.zip", zip.size(), MCSha256::Of(zip)});
+
+        for (const std::string_view path : {"MCX.EXE", "MCEditor.exe"})
+        {
+            const std::string_view bytes = path == "MCX.EXE" ? "the original game" : "the original editor";
+            release.List.Files.push_back({.Path = std::string(path),
+                                          .Set = "game",
+                                          .Size = bytes.size(),
+                                          .Sha256 = MCSha256::Of(bytes),
+                                          .Zip = "program-2.zip"});
+        }
+
+        release.SetList(release.List);
+    }
+}
+
 TEST_CASE("content updater: on Windows the first start leaves the setup's launcher and editor in MCX.EXE's and "
           "MCEditor.exe's places; on the Mac they're the release's, but in a Windows Redux HD's folder")
 {
     MCHostedRelease release("program-files");
     const std::filesystem::path& game = release.Game.Path();
     const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
-    const std::string zip = StoredZip({{"MCX.EXE", "the original game"}, {"MCEditor.exe", "the original editor"}});
-    Write(release.Host.Path() / "program-2.zip", zip);
-    release.List.Zips.push_back({"program-2.zip", zip.size(), MCSha256::Of(zip)});
-
-    for (const std::string_view path : {"MCX.EXE", "MCEditor.exe"})
-    {
-        const std::string_view bytes = path == "MCX.EXE" ? "the original game" : "the original editor";
-        release.List.Files.push_back({.Path = std::string(path),
-                                      .Set = "game",
-                                      .Size = bytes.size(),
-                                      .Sha256 = MCSha256::Of(bytes),
-                                      .Zip = "program-2.zip"});
-    }
-
-    release.ListText = MCContentList::Write(release.List);
-    Write(release.Host.Path() / "lists" / (MCSha256::Hex(MCSha256::Of(release.ListText)) + ".json"), release.ListText);
-    release.Publish(1, 2, RunningBuild);
+    ListPrograms(release);
 
     // A folder the setup prepared: the launcher and Redux's editor, and its HD answer.
     const auto installFor = [&](std::string_view platform, bool windowsProgram = false)
@@ -3005,6 +3015,46 @@ TEST_CASE("content updater: on Windows the first start leaves the setup's launch
     CHECK(!std::filesystem::exists(game / "Redux backup" / "MCX.EXE"));
     CHECK(!shared.Files.contains("MCX.EXE"));
     CHECK(!shared.Files.contains("MCEDITOR.EXE"));
+}
+
+TEST_CASE("content updater: an update a Mac's earlier version armed over a Windows Redux HD goes in without that "
+          "program's files; in a plain folder they're the release's")
+{
+    for (const bool windowsProgram : {true, false})
+    {
+        MCHostedRelease release(windowsProgram ? "armed-over-windows" : "armed-over-plain");
+        const std::filesystem::path& game = release.Game.Path();
+        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+        ListPrograms(release);
+        Write(game / "MCX.EXE", "the launcher");
+        Write(game / "MCEditor.exe", "Redux's editor");
+        MCFolderSource source(release.Host.Path());
+        const auto offer = Offered(release.Setup(), source);
+        REQUIRE(offer.has_value());
+        REQUIRE(MCContentUpdater::Stage(release.Setup(), *disk, source, *offer, GoOn).has_value());
+        REQUIRE(MCContentUpdater::Arm(release.Setup(), *disk, *offer).has_value());
+
+        // Planned as 0.9.4 and those before it did, not looking for the Windows program beside them.
+        if (windowsProgram)
+        {
+            Write(game / "MCRedux.exe", "the Windows game");
+        }
+
+        const std::unique_ptr<MCUpdateLock> lock = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+        REQUIRE(lock != nullptr);
+        CHECK(MCContentAtStart::SwapStaged(
+                  {.GameFolder = game, .RunningBuild = RunningBuild, .Content = release.Setup()}, "", *lock)
+                  ->Outcome == MCContentSwap::MCOutcome::Swapped);
+        CHECK_EQ(Read(game / "MCX.EXE"), std::string(windowsProgram ? "the launcher" : "the original game"));
+        CHECK_EQ(Read(game / "MCEditor.exe"), std::string(windowsProgram ? "Redux's editor" : "the original editor"));
+        CHECK_EQ(std::filesystem::exists(game / "Redux backup" / "MCX.EXE"), !windowsProgram);
+        CHECK_EQ(Read(game / "data" / "changed.fit"), std::string("changed v2"));
+        const auto record = MCInstalled::Read(game);
+        REQUIRE(record.has_value());
+        CHECK_EQ(record->Release, uint64_t{2});
+        CHECK_EQ(record->Files.contains("MCX.EXE"), !windowsProgram);
+        CHECK_EQ(record->Files.contains("MCEDITOR.EXE"), !windowsProgram);
+    }
 }
 
 namespace

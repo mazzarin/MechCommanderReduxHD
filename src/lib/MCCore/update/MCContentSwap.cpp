@@ -2,6 +2,7 @@
 #include "update/MCContentSwap.h"
 #include "platform/MCFileSystem.h"
 #include "update/MCContentList.h"
+#include "update/MCContentPlan.h"
 #include "update/MCInstalledJson.h"
 #include "update/MCReleaseFile.h"
 #include "update/MCUpdateDisk.h"
@@ -1088,10 +1089,25 @@ namespace
         return {MCOutcome::Disarmed, std::move(reason)};
     }
 
+    /// <summary>
+    /// Takes the Windows program's files out of <paramref name="journal"/> and <c>ready.json</c>, as a plan of now would
+    /// (MCContentPlan::LeftToProgram): a version before 0.9.5 on a Mac planned the original's in their places.
+    /// </summary>
+    /// <returns>False when <c>ready.json</c> can't be written.</returns>
+    bool LeaveWindowsProgram(MCUpdateDisk& disk, const std::filesystem::path& gameFolder, MCJournal& journal)
+    {
+        const size_t moves = std::erase_if(journal.Moves, [](const MCMove& move)
+                                           { return MCContentPlan::LeftToProgram(true, move.Path); });
+        const size_t files = std::erase_if(journal.Record.Files, [](const auto& file)
+                                           { return MCContentPlan::LeftToProgram(true, file.first); });
+        return (moves == 0 && files == 0) ||
+               WriteDurably(disk, gameFolder, gameFolder / MCFileSystem::FromUtf8(ReadyFile), JournalText(journal));
+    }
+
     /// <summary>The swap, a repair under way aside (<see cref="MCContentSwap::Run"/>).</summary>
     MCContentSwap::MCResult SwapOnce(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
                                      std::optional<std::chrono::steady_clock::time_point> deadline,
-                                     std::optional<uint64_t> runningBuild, bool programWaits)
+                                     std::optional<uint64_t> runningBuild, bool programWaits, bool windowsProgramStays)
     {
         const std::filesystem::path journalPath = gameFolder / MCFileSystem::FromUtf8(JournalFile);
         const std::filesystem::path readyPath = gameFolder / MCFileSystem::FromUtf8(ReadyFile);
@@ -1135,7 +1151,8 @@ namespace
                 }
             }
 
-            if (!disk.Rename(readyPath, journalPath) ||
+            if ((journal && windowsProgramStays && !LeaveWindowsProgram(disk, gameFolder, *journal)) ||
+                !disk.Rename(readyPath, journalPath) ||
                 !disk.FlushFolder(gameFolder / MCFileSystem::FromUtf8(UpdateFolder)))
             {
                 return {MCOutcome::PutBack, "the swap couldn't begin"};
@@ -1288,9 +1305,10 @@ std::expected<void, std::string> MCContentSwap::Abandon(MCUpdateDisk& disk, cons
 
 MCContentSwap::MCResult MCContentSwap::Run(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
                                            std::optional<std::chrono::steady_clock::time_point> deadline,
-                                           std::optional<uint64_t> runningBuild, bool programWaits)
+                                           std::optional<uint64_t> runningBuild, bool programWaits,
+                                           bool windowsProgramStays)
 {
-    MCResult result = SwapOnce(disk, gameFolder, deadline, runningBuild, programWaits);
+    MCResult result = SwapOnce(disk, gameFolder, deadline, runningBuild, programWaits, windowsProgramStays);
 
     if (result.Outcome == MCOutcome::Swapped || result.Outcome == MCOutcome::Stuck)
     {
@@ -1318,11 +1336,11 @@ MCContentSwap::MCResult MCContentSwap::Run(MCUpdateDisk& disk, const std::filesy
 MCContentSwap::MCResult MCContentSwap::RunAtStart(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
                                                   MCOptionalRef<MCUpdateLock> lock, uint64_t runningBuild,
                                                   std::optional<std::chrono::steady_clock::time_point> deadline,
-                                                  bool programWaits)
+                                                  bool programWaits, bool windowsProgramStays)
 {
     if (!lock)
     {
-        return Run(disk, gameFolder, deadline, runningBuild, programWaits);
+        return Run(disk, gameFolder, deadline, runningBuild, programWaits, windowsProgramStays);
     }
 
     MCUpdateLock& gameLock = *lock;
@@ -1343,7 +1361,7 @@ MCContentSwap::MCResult MCContentSwap::RunAtStart(MCUpdateDisk& disk, const std:
         // repair, whose files can't be played, up to the deadline.
         if (gameLock.ExclusiveBy(std::min(until, now + QuittingWait)))
         {
-            result = Run(disk, gameFolder, deadline, runningBuild, programWaits);
+            result = Run(disk, gameFolder, deadline, runningBuild, programWaits, windowsProgramStays);
         }
         else if (const auto midway = Midway(disk, gameFolder); !midway)
         {
@@ -1355,7 +1373,7 @@ MCContentSwap::MCResult MCContentSwap::RunAtStart(MCUpdateDisk& disk, const std:
         }
         else if (gameLock.ExclusiveBy(until))
         {
-            result = Run(disk, gameFolder, deadline, runningBuild, programWaits);
+            result = Run(disk, gameFolder, deadline, runningBuild, programWaits, windowsProgramStays);
         }
         else
         {

@@ -3,6 +3,8 @@
 #include "gui/MCGuiStartup.h"
 #include "main/MCUpdater.h"
 #include "platform/MCFileSystem.h"
+#include "update/MCContentFolder.h"
+#include "update/MCContentPlan.h"
 #include "update/MCContentSwap.h"
 #include "update/MCSetupBackend.h"
 #include "update/MCUpdateDisk.h"
@@ -71,6 +73,17 @@ namespace
         }
 
         return text;
+    }
+
+    /// <summary>
+    /// Whether the folder holds a Windows Redux HD, and this program is another system's: its files stay. One that can't
+    /// be looked at counts as held, as this system's game uses none of them.
+    /// </summary>
+    bool WindowsProgramStays(const MCStart& start)
+    {
+        MCContentFolder folder(start.GameFolder);
+        return start.Content && start.Content->Platform != MCReleaseFile::WindowsPlatform &&
+               MCContentPlan::HoldsProgram(folder, start.Content->Platform).value_or(true);
     }
 
     /// <summary>
@@ -149,7 +162,8 @@ namespace
 
             // The swap again, the lock taken exclusive (held already after a repair), then held shared to play.
             const MCContentSwap::MCResult result =
-                MCContentSwap::RunAtStart(*MakeDisk(), start.GameFolder, lock, start.RunningBuild);
+                MCContentSwap::RunAtStart(*MakeDisk(), start.GameFolder, lock, start.RunningBuild, std::nullopt, false,
+                                          WindowsProgramStays(start));
 
             if (result.Outcome != MCContentSwap::MCOutcome::Stuck)
             {
@@ -181,8 +195,8 @@ std::optional<MCContentSwap::MCResult> MCContentAtStart::SwapStaged(const MCStar
 
     const bool setupWaits =
         start.Content && MCSetupBackend::Waiting(start.Content->Platform, start.GameFolder, start.RunningBuild);
-    const MCContentSwap::MCResult result =
-        MCContentSwap::RunAtStart(*MakeDisk(), start.GameFolder, lock, start.RunningBuild, deadline, setupWaits);
+    const MCContentSwap::MCResult result = MCContentSwap::RunAtStart(
+        *MakeDisk(), start.GameFolder, lock, start.RunningBuild, deadline, setupWaits, WindowsProgramStays(start));
 
     switch (result.Outcome)
     {

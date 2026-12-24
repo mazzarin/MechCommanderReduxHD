@@ -536,6 +536,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   too short for them, and what has kept them out at three starts. Before, the old files played and nothing was said.
 - **Redux HD.** UPDATE says when a version's installer waits for you to start Redux HD yourself, and which version it is,
   a newer one out or not. Before, a launcher's start offered the update again.
+- **Redux HD.** On a Mac, an update leaves the programs of a Windows Redux HD in the same folder alone. Before, the 1998
+  MCX.EXE and editor went in their places.
 
 ### Mission Scripts
 
