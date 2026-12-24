@@ -504,6 +504,13 @@ public:
     /// </summary>
     static std::expected<MCSeatRead, std::string> ReadSeatState(std::span<const uint8_t> state, uint32_t next);
     /// <summary>
+    /// Port-only (Redux HD): whether this game's own seat holds <paramref name="state"/> (a CoopSeatState's,
+    /// <paramref name="head"/> its) already, given what its save leaves out: a guest's order is done here as it's sent, so
+    /// the host's answer to its last mostly says what this seat is, and nothing is read again. Not while anything of this
+    /// game's is still on its way (MCPlanningActions::AnswersAll), nor with one byte of its save another.
+    /// </summary>
+    bool HoldsState(const MCCoopImageHead& head, std::span<const uint8_t> state);
+    /// <summary>
     /// Port-only (the user's, 9 Dec): a guest's seat states held while its screen was busy (MCPlanningActions::Holding)
     /// taken now, in the order they came.
     /// </summary>
@@ -616,6 +623,8 @@ public:
     /// it's made): the same on every game of the session.
     /// </summary>
     std::expected<std::vector<uint8_t>, std::string> MakeSave();
+    /// <summary>Port-only (Redux HD): <see cref="MakeSave"/>'s companies packed (MCCoopCampaign::Pack), its own seat's too.</summary>
+    std::expected<MCCoopPacked, std::string> PackSeats();
 
     /// <summary>Whether this game hosts the campaign (else it's a guest's copy).</summary>
     bool Hosting = false;

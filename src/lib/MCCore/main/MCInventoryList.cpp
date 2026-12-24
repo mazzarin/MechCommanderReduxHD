@@ -6,6 +6,32 @@
 
 MCLogInventoryItem::MCLogInventoryItem() = default;
 
+std::shared_ptr<MCLogInventoryItem> MCLogInventoryItem::Copied() const
+{
+    auto copy = std::make_shared<MCLogInventoryItem>();
+    copy->MasterID = MasterID;
+    copy->MasterValue = MasterValue;
+    copy->SortOrder = SortOrder;
+    copy->Name = Name;
+    copy->Count = Count;
+    copy->RangeIndex = RangeIndex;
+    copy->Description = Description;
+    copy->InventoryIndex = InventoryIndex;
+    copy->ListIndex = ListIndex;
+    std::ranges::transform(Stats, std::back_inserter(copy->Stats), [](const std::shared_ptr<MCLogInventoryStat>& stat)
+                           { return std::make_shared<MCLogInventoryStat>(*stat); });
+    return copy;
+}
+
+std::unique_ptr<MCInventoryList> MCInventoryList::Copied() const
+{
+    auto copy = std::make_unique<MCInventoryList>();
+    copy->NextStatID = NextStatID;
+    std::ranges::transform(Items, std::back_inserter(copy->Items),
+                           [](const std::shared_ptr<MCLogInventoryItem>& item) { return item->Copied(); });
+    return copy;
+}
+
 MCInventoryList::~MCInventoryList()
 {
     Clear();

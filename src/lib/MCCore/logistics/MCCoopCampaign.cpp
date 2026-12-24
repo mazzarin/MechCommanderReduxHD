@@ -940,10 +940,11 @@ namespace
     }
 
     /// <summary>
-    /// <paramref name="packets"/> as a co-op save's file: checksummed, each raw (the images are packed already); or why
-    /// it wasn't made.
+    /// <paramref name="header"/>, then <paramref name="images"/>, as a co-op save's file: checksummed, each raw (the
+    /// images are packed already); or why it wasn't made.
     /// </summary>
-    std::expected<std::vector<uint8_t>, std::string> PackCoopFile(std::span<const std::vector<uint8_t>> packets)
+    std::expected<std::vector<uint8_t>, std::string> PackCoopFile(std::span<const uint8_t> header,
+                                                                  std::span<const std::vector<uint8_t>> images)
     {
         MCPacketFile file;
 
@@ -952,11 +953,12 @@ namespace
             return std::unexpected(std::format("its file wasn't made ({})", CodeText(opened)));
         }
 
-        file.Reserve(static_cast<int32_t>(packets.size()), true);
+        file.Reserve(static_cast<int32_t>(images.size() + 1), true);
+        file.WritePacket(HeaderPacket, header, MCPacketStorage::Raw);
 
-        for (size_t packet = 0; packet < packets.size(); packet++)
+        for (size_t image = 0; image < images.size(); image++)
         {
-            file.WritePacket(static_cast<int32_t>(packet), packets[packet], MCPacketStorage::Raw);
+            file.WritePacket(static_cast<int32_t>(HeaderPacket + 1 + image), images[image], MCPacketStorage::Raw);
         }
 
         std::vector<uint8_t> bytes = file.CloseToImage();
@@ -981,6 +983,25 @@ namespace
         std::vector<uint8_t> Bytes;
         MCCoopCopy Facts;
     };
+
+    /// <summary>A file's size and when it was written: the same two, the same file as it was last read or written.</summary>
+    struct MCFileStamp
+    {
+        std::uintmax_t Size = 0;
+        std::filesystem::file_time_type Written;
+
+        bool operator==(const MCFileStamp&) const = default;
+    };
+
+    /// <summary><paramref name="file"/>'s; none for one the disk can't tell (none there, one a test holds in memory).</summary>
+    std::optional<MCFileStamp> StampOf(const std::filesystem::path& file)
+    {
+        std::error_code sizeError;
+        std::error_code timeError;
+        const MCFileStamp stamp{.Size = std::filesystem::file_size(file, sizeError),
+                                .Written = std::filesystem::last_write_time(file, timeError)};
+        return sizeError || timeError ? std::nullopt : std::optional(stamp);
+    }
 
     /// <summary>
     /// Why a kept copy wasn't read: none is kept, or what's wrong with the one that is; and its bytes when they read
@@ -1455,6 +1476,11 @@ bool MCCoopCampaign::DealStart(std::string_view startFile)
 
 std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::Image()
 {
+    return Pack().and_then([this](const MCCoopPacked& packed) { return SaveOf(packed); });
+}
+
+std::expected<MCCoopPacked, std::string> MCCoopCampaign::Pack()
+{
     if (!MCIsRandomId(Id))
     {
         return Refused("a co-op campaign with no id (never dealt) isn't saved");
@@ -1489,9 +1515,7 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::Image()
         }
     }
 
-    // The header's packet first, made once the images' digests are known.
-    std::vector<std::vector<uint8_t>> packets(1);
-    std::vector<std::string> digests;
+    MCCoopPacked packed;
     std::string refusal;
     const auto add = [&](MCCoopCompany& company, std::string_view what)
     {
@@ -1503,8 +1527,8 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::Image()
             return false;
         }
 
-        digests.push_back(DigestOf(*image));
-        packets.push_back(std::move(*image));
+        packed.Digests.push_back(DigestOf(*image));
+        packed.Images.push_back(std::move(*image));
         return true;
     };
 
@@ -1524,22 +1548,26 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::Image()
         }
     }
 
-    std::expected<std::vector<uint8_t>, std::string> header = HeaderImage(*this, digests);
+    return packed;
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::SaveOf(const MCCoopPacked& packed) const
+{
+    std::expected<std::vector<uint8_t>, std::string> header = HeaderImage(*this, packed.Digests);
 
     if (!header.has_value())
     {
         return Refused(std::format("co-op campaign {}'s save: {}", Id, header.error()));
     }
 
-    packets.front() = std::move(*header);
-    std::expected<std::vector<uint8_t>, std::string> packed = PackCoopFile(packets);
+    std::expected<std::vector<uint8_t>, std::string> file = PackCoopFile(*header, packed.Images);
 
-    if (!packed.has_value())
+    if (!file.has_value())
     {
-        return Refused(std::format("co-op campaign {}'s save: {}", Id, packed.error()));
+        return Refused(std::format("co-op campaign {}'s save: {}", Id, file.error()));
     }
 
-    return std::move(*packed);
+    return std::move(*file);
 }
 
 std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<const uint8_t> image)
@@ -1625,6 +1653,52 @@ std::expected<std::vector<std::vector<uint8_t>>, std::string> MCCoopCampaign::Se
 namespace
 {
     /// <summary>
+    /// Port-only (Redux HD): the copy this game last wrote, and its file as it then stood: each planning order writes the
+    /// next over it, which read the one before back whole (and checked it) though nothing else had touched it.
+    /// </summary>
+    struct MCWrittenCopy
+    {
+        std::filesystem::path File;
+        MCFileStamp Stamp;
+        MCKeptCopy Copy;
+    };
+
+    std::optional<MCWrittenCopy>& TheWrittenCopy()
+    {
+        static std::optional<MCWrittenCopy> written;
+        return written;
+    }
+
+    /// <summary>Campaign <paramref name="id"/>'s kept copy (<see cref="ReadKept"/>): as this game wrote it, while its file is as it left it.</summary>
+    std::expected<MCKeptCopy, MCCopyUnread> KeptAsWritten(std::string_view id)
+    {
+        const std::optional<MCWrittenCopy>& written = TheWrittenCopy();
+
+        if (written.has_value() && written->Copy.Facts.Id == id)
+        {
+            if (const std::filesystem::path file = MCFileSystem::Resolve(CopyPath(id));
+                file == written->File && StampOf(file) == written->Stamp)
+            {
+                return written->Copy;
+            }
+        }
+
+        return ReadKept(id);
+    }
+
+    /// <summary><paramref name="image"/>, of <paramref name="facts"/>, just written as its campaign's copy: remembered (<see cref="KeptAsWritten"/>).</summary>
+    void RememberWritten(const MCCoopCopy& facts, std::span<const uint8_t> image)
+    {
+        const std::filesystem::path file = MCFileSystem::Resolve(CopyPath(facts.Id));
+        const std::optional<MCFileStamp> stamp = StampOf(file);
+        TheWrittenCopy() =
+            stamp.has_value()
+                ? std::optional(MCWrittenCopy{
+                      .File = file, .Stamp = *stamp, .Copy = {.Bytes = {image.begin(), image.end()}, .Facts = facts}})
+                : std::nullopt;
+    }
+
+    /// <summary>
     /// MCCoopCampaign::KeepCopy's and KeepHostsCopy's: <paramref name="image"/> kept as its campaign's copy, when newer
     /// than the copy kept unless it's the host's (<paramref name="hosts"/>); with <paramref name="backUp"/>, a copy kept
     /// that differs written beside it first, as its backup.
@@ -1666,7 +1740,7 @@ namespace
             return true;
         };
 
-        if (const std::expected<MCKeptCopy, MCCopyUnread> kept = ReadKept(facts.Id); kept.has_value())
+        if (const std::expected<MCKeptCopy, MCCopyUnread> kept = KeptAsWritten(facts.Id); kept.has_value())
         {
             if ((!hosts && kept->Facts.Serial >= facts.Serial) || std::ranges::equal(kept->Bytes, image))
             {
@@ -1699,6 +1773,7 @@ namespace
             return MCCoopKept::NotWritten;
         }
 
+        RememberWritten(facts, image);
         return MCCoopKept::Kept;
     }
 }
@@ -1744,8 +1819,7 @@ namespace
     /// </summary>
     struct MCCopyRead
     {
-        std::uintmax_t Size = 0;
-        std::filesystem::file_time_type Written;
+        MCFileStamp Stamp;
         MCCoopCopy Facts;
     };
 
@@ -1767,19 +1841,13 @@ namespace
     std::expected<MCCoopCopy, std::string> CopyFacts(std::string_view id)
     {
         const std::filesystem::path file = MCFileSystem::Resolve(CopyPath(id));
-        std::error_code sizeError;
-        std::error_code timeError;
-        const std::uintmax_t size = std::filesystem::file_size(file, sizeError);
-        const std::filesystem::file_time_type written = std::filesystem::last_write_time(file, timeError);
-
         // A file the disk can't tell the size or time of (one a test holds in memory) is read whole each time.
-        const bool known = !sizeError && !timeError;
+        const std::optional<MCFileStamp> stamp = StampOf(file);
         std::map<std::filesystem::path, MCCopyRead>& reads = CopyReads();
 
-        if (known)
+        if (stamp.has_value())
         {
-            if (const auto read = reads.find(file);
-                read != reads.end() && read->second.Size == size && read->second.Written == written)
+            if (const auto read = reads.find(file); read != reads.end() && read->second.Stamp == *stamp)
             {
                 return read->second.Facts;
             }
@@ -1794,11 +1862,11 @@ namespace
         }
 
         // Port-only (the workspace's SPEC-coop.md, "Hosting"): its file's time, the copy's date in HOST GAME.
-        kept->Facts.Saved = known ? MCSaves::TimeOf(written) : MCCoopCampaign::CopySaved(id);
+        kept->Facts.Saved = stamp.has_value() ? MCSaves::TimeOf(stamp->Written) : MCCoopCampaign::CopySaved(id);
 
-        if (known)
+        if (stamp.has_value())
         {
-            reads.insert_or_assign(file, MCCopyRead{.Size = size, .Written = written, .Facts = kept->Facts});
+            reads.insert_or_assign(file, MCCopyRead{.Stamp = *stamp, .Facts = kept->Facts});
         }
 
         return std::move(kept->Facts);

@@ -664,6 +664,11 @@ bool MCPlanningActions::AheadOfHost()
     return Waiting() || Holding() || TheKnobWanted.has_value();
 }
 
+bool MCPlanningActions::AnswersAll(uint16_t number)
+{
+    return (TheOut.empty() || TheOut.back().Number == number) && !Holding() && !TheKnobWanted.has_value();
+}
+
 uint64_t MCPlanningActions::Replaced()
 {
     return MCCoopCompany::ImagesRead() + TheChangesElsewhere;

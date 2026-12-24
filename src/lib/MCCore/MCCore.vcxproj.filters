@@ -2290,10 +2290,16 @@
     <ClInclude Include="lib\MCInflate.h">
       <Filter>lib</Filter>
     </ClInclude>
+    <ClInclude Include="lib\MCKeptReads.h">
+      <Filter>lib</Filter>
+    </ClInclude>
     <ClInclude Include="lib\MCLz.h">
       <Filter>lib</Filter>
     </ClInclude>
     <ClInclude Include="lib\MCMsvcSort.h">
+      <Filter>lib</Filter>
+    </ClInclude>
+    <ClInclude Include="lib\MCNewestJob.h">
       <Filter>lib</Filter>
     </ClInclude>
     <ClInclude Include="lib\MCOptionalRef.h">

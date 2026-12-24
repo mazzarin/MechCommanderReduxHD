@@ -75,6 +75,11 @@ namespace MCPlanningActions
     /// place not yet sent, or a thing in hand (<see cref="Holding"/>). Its copy of the campaign is kept only when not.
     /// </summary>
     bool AheadOfHost();
+    /// <summary>
+    /// Port-only (Redux HD): whether the host's answer to order <paramref name="number"/> (0 for none of this seat's)
+    /// leaves nothing more of this game's on its way: no later order, no knob's place unsent, nothing in hand.
+    /// </summary>
+    bool AnswersAll(uint16_t number);
 
     /// <summary>
     /// Port-only (Redux HD): while it lives, what a screen holds in hand out of its place (<see cref="PickUpSpare"/>,

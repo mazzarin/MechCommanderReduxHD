@@ -247,6 +247,16 @@ enum class MCCoopKept : uint8_t
 };
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign's companies packed for its
+/// save (<see cref="MCCoopCampaign::Pack"/>), each with its digest: the seats' first, then the openings'.
+/// </summary>
+struct MCCoopPacked
+{
+    std::vector<std::vector<uint8_t>> Images;
+    std::vector<std::string> Digests;
+};
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign, as the host's game keeps
 /// it: its seats and how far it has got.
 /// </summary>
@@ -336,6 +346,14 @@ struct MCCoopCampaign
     std::expected<std::vector<uint8_t>, std::string> Image();
 
     /// <summary>
+    /// Port-only (Redux HD): <see cref="Image"/>'s two halves: each company packed, the work; then the save's bytes made
+    /// of them with the header as the campaign stands now (its <see cref="Serial"/>), which costs next to nothing.
+    /// </summary>
+    /// <returns>As <see cref="Image"/>'s.</returns>
+    std::expected<MCCoopPacked, std::string> Pack();
+    std::expected<std::vector<uint8_t>, std::string> SaveOf(const MCCoopPacked& packed) const;
+
+    /// <summary>
     /// The campaign a save made by <see cref="Image"/> holds, every part checked first (<see cref="Facts"/>): its seats
     /// (each away, its company read by MCCoopCompany::FromImage) and openings, read one after another into GlobalLog(),
     /// which is left at the campaign's mission, planet and shop, its master file read; Solo off.
@@ -383,6 +401,18 @@ struct MCCoopCampaign
     /// </summary>
     /// <returns>What became of it (logged unless kept or not newer: the same bytes as the copy kept).</returns>
     static MCCoopKept KeepHostsCopy(std::span<const uint8_t> image, bool backUp);
+
+    /// <summary>
+    /// Port-only (Redux HD): <paramref name="keep"/> (a KeepCopy or KeepHostsCopy) run off the game's thread, on the one
+    /// thread the copies are written on, so no frame waits on the disk: after the one under way, in place of one still
+    /// waiting. Everything here that reads the kept copies waits for it first (<see cref="FinishKeeping"/>).
+    /// </summary>
+    /// <returns>Its number, for <see cref="KeptLater"/>.</returns>
+    static uint64_t KeepLater(std::function<MCCoopKept()> keep);
+    /// <summary>What became of <see cref="KeepLater"/>'s <paramref name="number"/> (or of the newer one run in its place); none till it has ended.</summary>
+    static std::optional<MCCoopKept> KeptLater(uint64_t number);
+    /// <summary>Waits until every copy asked for has been written (the game's quit, a reader of the copies).</summary>
+    static void FinishKeeping();
 
     /// <summary>
     /// The copy kept of campaign <paramref name="id"/>'s save (<see cref="KeepCopy"/>), checked (<see cref="Facts"/>)
