@@ -49,6 +49,12 @@ struct MCInternetSetup
     MCIceTransport::Deadlines Deadlines;
     /// <summary>Port-only (Redux HD): how a dropped socket comes back to its place (a test's shorter).</summary>
     MCServiceComeback Comeback;
+    /// <summary>
+    /// Port-only (Redux HD): how long a guest gives its game's new host, away from the service, to come back before it
+    /// reaches for it all the same, by default: nearly every one is back by then, its first try within 3 seconds.
+    /// </summary>
+    static constexpr std::chrono::milliseconds DefaultNewHostBackWait{5000};
+    std::chrono::milliseconds NewHostBackWait = DefaultNewHostBackWait;
     /// <summary>The links bind to this address alone (the tests' loopback: MCServiceSignaling::BindLinksTo).</summary>
     std::string BindAddress;
 };
@@ -214,6 +220,10 @@ public:
 private:
     using Clock = std::chrono::steady_clock;
 
+    /// <summary>
+    /// Port-only (Redux HD), a guest: whether its game's new host, away from the service, has had its time to come back.
+    /// </summary>
+    bool NewHostHadItsTime();
     /// <summary>Fails with <paramref name="refusal"/>, saying why in the log.</summary>
     Stage Fail(MCServiceRefusal refusal, std::string_view why);
     /// <summary>The game as the log names it: its code, or that it's being hosted.</summary>
@@ -237,6 +247,13 @@ private:
     int32_t _ReachedFor = 0;
     /// <summary>Port-only (Redux HD), a guest: the new host (as above) its link last opened to.</summary>
     int32_t _OpenedFor = 0;
+    /// <summary>
+    /// Port-only (Redux HD), a guest: the time its game's new host, away, has to come back (MCInternetSetup's), and since
+    /// when it's away: the service's word of it (its count of them), as it was first seen.
+    /// </summary>
+    std::chrono::milliseconds _NewHostBackWait;
+    int32_t _AwayFor = 0;
+    Clock::time_point _AwaySince;
     /// <summary>A guest's link to its host: when it began opening, and how long it may take (the transport's own wait, and more).</summary>
     Clock::time_point _ReachingSince;
     std::chrono::milliseconds _ReachWait;

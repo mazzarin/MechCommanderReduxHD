@@ -63,13 +63,15 @@ namespace
     class MCInternetSetupScope
     {
     public:
-        explicit MCInternetSetupScope(MCFakeGamesService& service)
+        explicit MCInternetSetupScope(MCFakeGamesService& service, std::chrono::milliseconds newHostBackWait =
+                                                                       MCInternetSetup::DefaultNewHostBackWait)
         {
             MCInternetGame::Setup({.Open = service.Opener(),
                                    .Version = std::string(Version),
                                    .Copy = std::string(Copy),
                                    .Service = std::string(Service),
                                    .Deadlines = {.Open = OpenDeadline, .Service = std::nullopt},
+                                   .NewHostBackWait = newHostBackWait,
                                    .BindAddress = "127.0.0.1"});
         }
 
@@ -535,6 +537,34 @@ namespace
         REQUIRE(game.Place().has_value());
         CHECK_EQ(game.Place()->Code, std::string(Code));
     }
+
+    /// <summary>
+    /// Port-only (Redux HD): a host's game on the stand-in service and two guests in it, their links to it open, Ann's
+    /// game listening as the next host's does.
+    /// </summary>
+    struct GameOfThree
+    {
+        GameOfThree()
+        {
+            REQUIRE(Host != nullptr);
+            REQUIRE(Until(*Host, *Host, [&] { return Host->Update() == MCInternetGame::Stage::Ready; }));
+            REQUIRE(HostNet.ListenTcp(GamePort) != MCSocket::InvalidHandle);
+            Ann = MCInternetGame::Join(AnnNet, Code, false);
+            REQUIRE(Ann != nullptr);
+            REQUIRE(Until(*Host, *Ann, [&] { return Ann->Update() == MCInternetGame::Stage::Ready; }));
+            Cat = MCInternetGame::Join(CatNet, Code, false);
+            REQUIRE(Cat != nullptr);
+            REQUIRE(Until(*Host, *Cat, [&] { return Cat->Update() == MCInternetGame::Stage::Ready; }));
+            REQUIRE(AnnNet.ListenTcp(GamePort) != MCSocket::InvalidHandle);
+        }
+
+        MCNetSwitch HostNet{std::make_unique<MCLoopbackTransport>()};
+        MCNetSwitch AnnNet{std::make_unique<MCLoopbackTransport>()};
+        MCNetSwitch CatNet{std::make_unique<MCLoopbackTransport>()};
+        std::unique_ptr<MCInternetGame> Host = MCInternetGame::Host(HostNet, false);
+        std::unique_ptr<MCInternetGame> Ann;
+        std::unique_ptr<MCInternetGame> Cat;
+    };
 }
 
 namespace
@@ -648,20 +678,9 @@ TEST_CASE("internet game: a guest whose yes from the service was lost asks again
 {
     MCFakeGamesService service;
     const MCInternetSetupScope setup(service);
-    MCNetSwitch hostNet(std::make_unique<MCLoopbackTransport>());
-    MCNetSwitch annNet(std::make_unique<MCLoopbackTransport>());
-    MCNetSwitch catNet(std::make_unique<MCLoopbackTransport>());
-    std::unique_ptr<MCInternetGame> host = MCInternetGame::Host(hostNet, false);
-    REQUIRE(host != nullptr);
-    REQUIRE(Until(*host, *host, [&] { return host->Update() == MCInternetGame::Stage::Ready; }));
-    REQUIRE(hostNet.ListenTcp(GamePort) != MCSocket::InvalidHandle);
-    std::unique_ptr<MCInternetGame> ann = MCInternetGame::Join(annNet, Code, false);
-    REQUIRE(ann != nullptr);
-    REQUIRE(Until(*host, *ann, [&] { return ann->Update() == MCInternetGame::Stage::Ready; }));
-    std::unique_ptr<MCInternetGame> cat = MCInternetGame::Join(catNet, Code, false);
-    REQUIRE(cat != nullptr);
-    REQUIRE(Until(*host, *cat, [&] { return cat->Update() == MCInternetGame::Stage::Ready; }));
-    REQUIRE(annNet.ListenTcp(GamePort) != MCSocket::InvalidHandle);
+    GameOfThree games;
+    const std::unique_ptr<MCInternetGame>& ann = games.Ann;
+    const std::unique_ptr<MCInternetGame>& cat = games.Cat;
 
     // (The host's game is never moved along again: its socket doesn't come back.)
     service.LosesHosted = true;
@@ -832,22 +851,12 @@ TEST_CASE(
     "internet game: a guest reaches its new host once that one's socket is back, though the service never says so")
 {
     constexpr auto WhileAway = std::chrono::milliseconds(300);
+    constexpr auto BackWait = std::chrono::milliseconds(100);
     MCFakeGamesService service;
-    const MCInternetSetupScope setup(service);
-    MCNetSwitch hostNet(std::make_unique<MCLoopbackTransport>());
-    MCNetSwitch annNet(std::make_unique<MCLoopbackTransport>());
-    MCNetSwitch catNet(std::make_unique<MCLoopbackTransport>());
-    std::unique_ptr<MCInternetGame> host = MCInternetGame::Host(hostNet, false);
-    REQUIRE(host != nullptr);
-    REQUIRE(Until(*host, *host, [&] { return host->Update() == MCInternetGame::Stage::Ready; }));
-    REQUIRE(hostNet.ListenTcp(GamePort) != MCSocket::InvalidHandle);
-    std::unique_ptr<MCInternetGame> ann = MCInternetGame::Join(annNet, Code, false);
-    REQUIRE(ann != nullptr);
-    REQUIRE(Until(*host, *ann, [&] { return ann->Update() == MCInternetGame::Stage::Ready; }));
-    std::unique_ptr<MCInternetGame> cat = MCInternetGame::Join(catNet, Code, false);
-    REQUIRE(cat != nullptr);
-    REQUIRE(Until(*host, *cat, [&] { return cat->Update() == MCInternetGame::Stage::Ready; }));
-    REQUIRE(annNet.ListenTcp(GamePort) != MCSocket::InvalidHandle);
+    const MCInternetSetupScope setup(service, BackWait);
+    GameOfThree games;
+    const std::unique_ptr<MCInternetGame>& ann = games.Ann;
+    const std::unique_ptr<MCInternetGame>& cat = games.Cat;
 
     service.LoseHost();
     TakesOver(*ann, *cat);
@@ -876,4 +885,43 @@ TEST_CASE(
                       return Clock::now() - since > WhileAway;
                   }));
     CHECK_EQ(service.GuestSignals().size(), after);
+}
+
+/// <summary>
+/// Port-only (Redux HD): Ann's game takes the game over, and her line drops and is back before her link to Cat's has
+/// opened, the service still thinking her old socket in: it says away as she's back, and host once it has made her relays
+/// for Cat. Cat's game begins nothing in between: with its link to her open by then it would leave her for what looks like
+/// yet another host. Red before: it reached for her at once.
+/// </summary>
+TEST_CASE("internet game: a guest told that its new host is away gives it time to come back before it reaches for it")
+{
+    constexpr auto Between = std::chrono::milliseconds(700);
+    MCFakeGamesService service;
+    const MCInternetSetupScope setup(service);
+    GameOfThree games;
+    const std::unique_ptr<MCInternetGame>& ann = games.Ann;
+    const std::unique_ptr<MCInternetGame>& cat = games.Cat;
+
+    service.LoseHost();
+    TakesOver(*ann, *cat);
+    REQUIRE(Until(*ann, *cat, [&] { return cat->HostWords()->Moved > 0; }));
+    CHECK(!cat->HostReached());
+    const int32_t aways = cat->HostWords()->Away;
+    service.TellGuests(R"({"t":"away"})");
+    REQUIRE(Until(*ann, *cat, [&] { return cat->HostWords()->Away > aways; }));
+
+    const size_t before = service.GuestSignals().size();
+    const auto since = Clock::now();
+    bool reached = false;
+    REQUIRE(Until(*ann, *cat,
+                  [&]
+                  {
+                      reached = cat->HostReached() || reached;
+                      return Clock::now() - since > Between;
+                  }));
+    CHECK(!reached);
+    CHECK_EQ(service.GuestSignals().size(), before);
+
+    service.TellGuests(R"({"t":"host"})");
+    REQUIRE(Until(*ann, *cat, [&] { return cat->HostReached(); }));
 }

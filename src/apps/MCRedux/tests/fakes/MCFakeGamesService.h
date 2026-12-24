@@ -334,6 +334,20 @@ namespace MCFakeGames
             }
         }
 
+        /// <summary>Port-only (Redux HD): says <paramref name="text"/> to each guest's socket in.</summary>
+        void TellGuests(std::string_view text)
+        {
+            const std::scoped_lock lock(_Lock);
+
+            for (Line& line : std::views::values(_Lines))
+            {
+                if (line.Open && !line.Guest.empty())
+                {
+                    Say(line, text);
+                }
+            }
+        }
+
         /// <summary>Sockets open now.</summary>
         size_t OpenLines()
         {

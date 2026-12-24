@@ -162,6 +162,7 @@ MCInternetGame::MCInternetGame(Key, MCNetSwitch& net, const MCInternetSetup& set
     , _Code(std::move(code))
     , _AskedAt(Clock::now())
     , _ServiceWait(setup.ServiceWait)
+    , _NewHostBackWait(setup.NewHostBackWait)
     , _ReachWait(std::chrono::duration_cast<std::chrono::milliseconds>(setup.Deadlines.Open + ReachMargin))
 {
     if (!setup.BindAddress.empty())
@@ -419,9 +420,11 @@ bool MCInternetGame::HostReached()
 
     if (reached == MCIceTransport::Reaching::Failed)
     {
-        // The service says that the new host is away too, never that it's back: it's tried on till a link to it has
-        // opened. After that it's as gone as the host before it, and the next one is waited for.
-        if (_OpenedFor == moves && _Signaling->HostAway(_Code))
+        // The service says that the new host is away too, and not always that it's back: it's tried on till a link to it
+        // has opened. After that it's as gone as the host before it, and the next one is waited for. Not at once: one
+        // that's back is said to be the new host again once its relays are made, and a guest whose link to it has opened
+        // by then leaves it for yet another host.
+        if (_Signaling->HostAway(_Code) && (_OpenedFor == moves || !NewHostHadItsTime()))
         {
             return false;
         }
@@ -443,6 +446,17 @@ bool MCInternetGame::HostReached()
 
     _OpenedFor = moves;
     return true;
+}
+
+bool MCInternetGame::NewHostHadItsTime()
+{
+    if (const int32_t drops = _Signaling->HostDrops(_Code); _AwayFor != drops)
+    {
+        _AwayFor = drops;
+        _AwaySince = Clock::now();
+    }
+
+    return Clock::now() - _AwaySince >= _NewHostBackWait;
 }
 
 std::optional<MCHostWords> MCInternetGame::HostWords()
