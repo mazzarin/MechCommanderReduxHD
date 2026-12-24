@@ -2464,11 +2464,21 @@ namespace
         return std::format("force {}; pilots {}; points {}", force, pilots, ResourcePoints);
     }
 
-    /// <summary>The session's campaign's save as this game makes it from the seats it holds.</summary>
+    /// <summary>
+    /// The session's campaign's save as this game makes it from the seats it holds; a guest's, the one it would write from
+    /// what its host sent (MCCoopSession::HeldSave) too, once nothing of its own is out.
+    /// </summary>
     std::vector<uint8_t> CoopSaveMade()
     {
-        const std::expected<std::vector<uint8_t>, std::string> save = CoopSessionHeld().MakeSave();
+        MCCoopSession& session = CoopSessionHeld();
+        const std::expected<std::vector<uint8_t>, std::string> save = session.MakeSave();
         REQUIRE(save.has_value());
+
+        if (!session.Hosting && !MCPlanningActions::AheadOfHost())
+        {
+            CHECK(session.HeldSave() == save);
+        }
+
         return *save;
     }
 
@@ -2922,7 +2932,7 @@ namespace
                                      static_cast<int32_t>(FieldedGunnery), armour);
         }
 
-        MCCoopHostSide::ChangeSeat(session, seat);
+        session.SeatChanged(seat);
         return armour;
     }
 
@@ -3019,7 +3029,7 @@ namespace
             }
         }
 
-        MCCoopHostSide::ChangeSeat(session, seat);
+        session.SeatChanged(seat);
     }
 
     /// <summary>
@@ -3974,8 +3984,9 @@ namespace
             }
         }
 
-        const auto guestSeats = MCCoopCampaign::SeatImages(guests);
-        const auto hostSeats = MCCoopCampaign::SeatImages(hosts);
+        const auto seats = [](const MCCoopImages& images) { return images.Seats; };
+        const auto guestSeats = MCCoopCampaign::Images(guests).transform(seats);
+        const auto hostSeats = MCCoopCampaign::Images(hosts).transform(seats);
 
         if (!guestSeats.has_value() || !hostSeats.has_value())
         {
@@ -5219,7 +5230,7 @@ namespace
                                   { GivePilotState(warrior, CampaignPilot(static_cast<int32_t>(seat), unit)); });
             }
 
-            MCCoopHostSide::ChangeSeat(session, seat);
+            session.SeatChanged(seat);
         }
     }
 
@@ -6486,7 +6497,7 @@ namespace
             }
         }
 
-        MCCoopHostSide::ChangeSeat(session, ScreensGuestSeat);
+        session.SeatChanged(ScreensGuestSeat);
     }
 
     /// <summary>
@@ -6537,9 +6548,9 @@ namespace
         session.Campaign.Seats[ScreensGuestSeat].Company.ResourcePoints = 0;
         const std::expected<std::vector<uint8_t>, std::string> save = session.MakeSave();
         REQUIRE(save.has_value());
-        std::expected<std::vector<std::vector<uint8_t>>, std::string> images = MCCoopCampaign::SeatImages(*save);
+        std::expected<MCCoopImages, std::string> images = MCCoopCampaign::Images(*save);
         REQUIRE(images.has_value());
-        session.SeatImages = std::move(*images);
+        session.SeatImages = std::move(images->Seats);
         MCTwoGames::Say(folder / CoopHostLoweredSignal, "1");
 
         word(CoopGuestScreensFile);
@@ -6729,7 +6740,7 @@ namespace
         word(CoopGuestOnBaySignal);
         DamageFirstMech(ClassicEngineHits);
         ResourcePoints = ScreensPoints;
-        MCCoopHostSide::ChangeOwnSeat(session);
+        session.OwnSeatChanged();
         ShowClassicBay();
         const uint32_t revision = session.Revision;
         MendOnClassicBay([](std::string_view) { MCTwoGames::PacedFrame(); });
@@ -6763,8 +6774,6 @@ namespace
             { return item->Count != 0 && MasterComponentList[item->MasterID].ResourcePoints <= points; });
         REQUIRE(part != store.end());
         CHECK(MCCoopOrders::BuyParts((*part)->MasterID, 1) == std::optional(MCCoopAnswer::Done));
-        // (Told to the guest once the disk has its save.)
-        CoopSessionHeld().FinishCommits();
     }
 
     /// <summary>
@@ -6812,6 +6821,7 @@ namespace
                            });
         MCTwoGames::PacedFrame();
         CHECK_EQ(session.Campaign.Serial, facts->Serial);
+        MCCoopHostSide::WriteCopy(session);
         const std::expected<std::vector<uint8_t>, std::string> copy = MCCoopCampaign::ReadCopy(session.Campaign.Id);
         CHECK((copy.has_value() && *copy == newest));
         CHECK(CoopSaveMade() == newest);
@@ -6847,6 +6857,7 @@ namespace
         MCTwoGames::PacedFrame();
         CHECK_EQ(session.LastAnswer, MCCoopAnswer::Refused);
         CHECK_EQ(ResourcePoints, 0);
+        MCCoopHostSide::WriteCopy(session);
         const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(session.Campaign.Id);
         CHECK((kept.has_value() && *kept == refusing));
         CHECK(CoopSaveMade() == refusing);
@@ -6864,6 +6875,7 @@ namespace
         const std::vector<uint8_t> together = BytesSaid(pending);
         MCTwoGames::PlayTo("both seats of the one save", [&together] { return CoopSaveMade() == together; });
         MCTwoGames::PacedFrame();
+        MCCoopHostSide::WriteCopy(session);
         const std::expected<std::vector<uint8_t>, std::string> whole = MCCoopCampaign::ReadCopy(session.Campaign.Id);
         CHECK((whole.has_value() && *whole == together));
         MCTwoGames::Say(folder / CoopGuestPlannedSignal, "1");
@@ -6900,10 +6912,10 @@ namespace
         REQUIRE(std::filesystem::exists(folder / SyncGuestPendingSignal));
         ResourcePoints++;
         session.Campaign.Seats[*guestSeat].Company.ResourcePoints = 1;
-        MCCoopHostSide::ChangeSeat(session, *guestSeat);
+        session.SeatChanged(*guestSeat);
         const uint32_t together = session.Campaign.Serial;
         MCTwoGames::PacedFrame();
-        MCCoopHostSide::ChangeOwnSeat(session);
+        session.OwnSeatChanged();
         CHECK_EQ(session.Campaign.Serial, together);
         SayBytes(folder / SyncHostPendingFile, CoopSaveMade());
         MCTwoGames::PlayTo("the guest's checks", [&folder, &ann]
@@ -8109,10 +8121,10 @@ namespace
             // host's save is this game's copy, the further-on copy it brought kept beside it as its one backup.
             if (BringsOwnCopy(play))
             {
-                // (Kept on the frame after its last order's answer: MCCoopSession::KeepIfDue.)
                 MCTwoGames::PlayTo("the host's save kept",
                                    []
                                    {
+                                       MCCoopHostSide::WriteCopy(CoopSessionHeld());
                                        const std::expected<std::vector<uint8_t>, std::string> copy =
                                            MCCoopCampaign::ReadCopy(CoopSessionHeld().Campaign.Id);
                                        return copy.has_value() && *copy == CoopSaveMade();

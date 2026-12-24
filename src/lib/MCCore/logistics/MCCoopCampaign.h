@@ -156,6 +156,33 @@ struct MCCoopCompany
 };
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the parts company image
+/// <paramref name="image"/> (MCCoopCompany::Image) packs, in order: its campaign file, each thing's profile, and last
+/// the campaign's shop, which every seat's image holds alike. Or why it doesn't read.
+/// </summary>
+std::expected<std::vector<std::vector<uint8_t>>, std::string> MCCoopImageParts(std::span<const uint8_t> image);
+
+/// <summary>Port-only (Redux HD): the image <paramref name="parts"/> (<see cref="MCCoopImageParts"/>) pack into: the same parts, the same bytes.</summary>
+std::expected<std::vector<uint8_t>, std::string> MCCoopImageOf(std::span<const std::vector<uint8_t>> parts);
+
+/// <summary>
+/// Port-only (Redux HD): why company image <paramref name="image"/>, from another game, isn't one this game would read
+/// (<see cref="MCCoopCompany::FromImage"/>'s checks before it's loaded); none when it is.
+/// </summary>
+std::optional<std::string> MCCoopImageRefusal(std::span<const uint8_t> image);
+
+/// <summary>Port-only (Redux HD): the shop company image <paramref name="image"/> holds, its last part; or why it doesn't read.</summary>
+std::expected<std::vector<uint8_t>, std::string> MCCoopShopOf(std::span<const uint8_t> image);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): company image <paramref name="image"/> with
+/// <paramref name="shop"/> (<see cref="MCCoopShopOf"/>'s of another seat's, newer) as its shop: as that company would be
+/// packed now, itself unchanged since. Or why it wasn't made.
+/// </summary>
+std::expected<std::vector<uint8_t>, std::string> MCCoopWithShop(std::span<const uint8_t> image,
+                                                                std::span<const uint8_t> shop);
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): while it lives, a co-op seat's company is
 /// GlobalLog()'s (or the logistics given), so every logistics function (the store, the mech bay, the drop, the save)
 /// works on that seat unchanged; the logistics' own holdings are back once it goes. Scopes nest: an inner one gives back
@@ -265,8 +292,7 @@ struct MCCoopKeepAs
 {
     /// <summary>The host's: whatever the serial of the copy kept (KeepHostsCopy); else only one newer (KeepCopy).</summary>
     bool Hosts = false;
-    /// <summary>The host's: a copy kept that differs is backed up first; with a <see cref="Line"/>, while it's its own.</summary>
-    bool BackUp = false;
+    /// <summary>With one: a copy kept that differs is backed up first, while it's this game's own line.</summary>
     std::shared_ptr<MCCoopLine> Line;
 };
 
@@ -278,6 +304,13 @@ struct MCCoopPacked
 {
     std::vector<std::vector<uint8_t>> Images;
     std::vector<std::string> Digests;
+};
+
+/// <summary>Port-only (Redux HD): the companies' images a co-op save holds (<see cref="MCCoopCampaign::Images"/>).</summary>
+struct MCCoopImages
+{
+    std::vector<std::vector<uint8_t>> Seats;
+    std::vector<std::vector<uint8_t>> Openings;
 };
 
 /// <summary>
@@ -378,6 +411,15 @@ struct MCCoopCampaign
     std::expected<std::vector<uint8_t>, std::string> SaveOf(const MCCoopPacked& packed) const;
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the campaign's save made of its companies'
+    /// images, as last packed or as its host sent them, none packed again: <see cref="SaveOf"/> of them.
+    /// </summary>
+    std::expected<std::vector<uint8_t>, std::string> SaveOf(MCCoopImages images) const;
+
+    /// <summary>Why the campaign's companies can't be packed now (<see cref="Image"/>'s returns); none when they can.</summary>
+    std::optional<std::string> NotPacked() const;
+
+    /// <summary>
     /// The campaign a save made by <see cref="Image"/> holds, every part checked first (<see cref="Facts"/>): its seats
     /// (each away, its company read by MCCoopCompany::FromImage) and openings, read one after another into GlobalLog(),
     /// which is left at the campaign's mission, planet and shop, its master file read; Solo off.
@@ -401,11 +443,11 @@ struct MCCoopCampaign
     static bool Keeps(std::span<const uint8_t> image, std::string_view key);
 
     /// <summary>
-    /// Each seat's image (MCCoopCompany::Image) co-op save <paramref name="image"/> holds, in seat order, once every part
-    /// of it is checked (<see cref="Facts"/>). Nothing is loaded.
+    /// Each seat's and opening's image (MCCoopCompany::Image) co-op save <paramref name="image"/> holds, in order, once
+    /// every part of it is checked (<see cref="Facts"/>). Nothing is loaded.
     /// </summary>
     /// <returns>The images, or why it isn't a co-op save this game reads.</returns>
-    static std::expected<std::vector<std::vector<uint8_t>>, std::string> SeatImages(std::span<const uint8_t> image);
+    static std::expected<MCCoopImages, std::string> Images(std::span<const uint8_t> image);
 
     /// <summary>
     /// Keeps co-op save <paramref name="image"/> (checked, <see cref="Facts"/>) as its campaign's copy in the save folder

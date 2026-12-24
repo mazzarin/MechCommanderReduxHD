@@ -652,15 +652,30 @@ void MCMultiPlayer::SendCoopSave(uint32_t to, const MCCoopImageHead& head, std::
     SessionManager->SendInTurn(to, MCCoopImageMessages(MCMPMessageType::CoopSave, head, save));
 }
 
-void MCMultiPlayer::SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image)
+bool MCMultiPlayer::CoopChangesTaken() const
 {
-    const std::vector<std::vector<uint8_t>> pieces = MCCoopImageMessages(MCMPMessageType::CoopSeatState, head, image);
+    return std::ranges::any_of(SessionManager->Players,
+                               [this](const std::shared_ptr<MCFidpPlayer>& other)
+                               {
+                                   return other != nullptr && other->Id != SessionManager->MyPlayerID &&
+                                          (FeaturesOf(other->Id) & MCMatchFeature::CoopChanges) != 0;
+                               });
+}
+
+void MCMultiPlayer::SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image,
+                                      std::span<const uint8_t> change)
+{
+    const std::vector<std::vector<uint8_t>> whole = MCCoopImageMessages(MCMPMessageType::CoopSeatState, head, image);
+    const std::vector<std::vector<uint8_t>> changed =
+        change.empty() ? std::vector<std::vector<uint8_t>>{}
+                       : MCCoopImageMessages(MCMPMessageType::CoopSeatChange, head, change);
 
     for (const std::shared_ptr<MCFidpPlayer>& other : SessionManager->Players)
     {
         if (other != nullptr && other->Id != SessionManager->MyPlayerID)
         {
-            SessionManager->SendInTurn(other->Id, pieces);
+            const bool takesChanges = !changed.empty() && (FeaturesOf(other->Id) & MCMatchFeature::CoopChanges) != 0;
+            SessionManager->SendInTurn(other->Id, takesChanges ? changed : whole);
         }
     }
 }

@@ -299,6 +299,13 @@ public:
     std::string SetUpCampaignPurchasing(std::string_view purchaseFile, MCPacketFile& file);
 
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the shop alone read from co-op company image
+    /// <paramref name="image"/> (MCCoopCompany::Image; <paramref name="name"/> in the log's lines), as
+    /// <see cref="LoadCampaign"/> reads it with the company: another player's purchase. The company here stays. Its result.
+    /// </summary>
+    int32_t ReadShopOf(std::string_view name, std::span<const uint8_t> image);
+
+    /// <summary>
     /// Port-only: <see cref="SetUpCampaignPurchasing"/>'s reading as it goes, a part at a time (the campaign's load's
     /// steps): the shop's packet open, how far its mechs are read.
     /// </summary>

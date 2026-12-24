@@ -519,6 +519,34 @@ namespace
         return bytes;
     }
 
+    /// <summary>
+    /// Seat's image <paramref name="image"/> opened as <paramref name="file"/>, held to a save's sizes; or why it isn't one.
+    /// </summary>
+    std::optional<std::string> OpenSeatImage(MCPacketFile& file, std::span<const uint8_t> image)
+    {
+        if (image.size() > MostSeatImage)
+        {
+            return std::format("it's {} bytes, past a save's {}", image.size(), MostSeatImage);
+        }
+
+        file.SetMostLength(MostSeatImage);
+
+        if (const int32_t opened = file.OpenImage(SeatImageName, std::vector<uint8_t>(image.begin(), image.end()));
+            opened != NO_ERR)
+        {
+            return std::format("it isn't a save (its checksum or table: {})", CodeText(opened));
+        }
+
+        file.SetMostUnpacked(MostSeatPacket);
+
+        if (file.GetNumPackets() < LeastSavePackets)
+        {
+            return std::format("it holds {} packets, a save {} at least", file.GetNumPackets(), LeastSavePackets);
+        }
+
+        return std::nullopt;
+    }
+
     /// <summary>Entry <paramref name="entry"/> of block <paramref name="block"/> of <paramref name="file"/>, or why it isn't there.</summary>
     template <MCFitValue T>
     std::expected<T, std::string> ReadEntry(MCFitIniFile& file, std::string_view block, std::string_view entry)
@@ -631,26 +659,11 @@ namespace
     std::expected<MCSeatFacts, std::string> SeatFacts(std::span<const uint8_t> image,
                                                       MCChassisCheck chassisCheck = MCChassisCheck::Looked)
     {
-        if (image.size() > MostSeatImage)
-        {
-            return std::unexpected(std::format("it's {} bytes, past a save's {}", image.size(), MostSeatImage));
-        }
-
         MCPacketFile file;
-        file.SetMostLength(MostSeatImage);
 
-        if (const int32_t opened = file.OpenImage(SeatImageName, std::vector<uint8_t>(image.begin(), image.end()));
-            opened != NO_ERR)
+        if (std::optional<std::string> refused = OpenSeatImage(file, image); refused.has_value())
         {
-            return std::unexpected(std::format("it isn't a save (its checksum or table: {})", CodeText(opened)));
-        }
-
-        file.SetMostUnpacked(MostSeatPacket);
-
-        if (file.GetNumPackets() < LeastSavePackets)
-        {
-            return std::unexpected(
-                std::format("it holds {} packets, a save {} at least", file.GetNumPackets(), LeastSavePackets));
+            return std::unexpected(std::move(*refused));
         }
 
         std::optional<std::vector<uint8_t>> settings = PacketBytes(file, SaveCampaignPacket);
@@ -1228,8 +1241,38 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
         return Refused(std::format("a seat's save wasn't made ({})", CodeText(parts.error())));
     }
 
-    std::expected<std::vector<uint8_t>, int32_t> packed =
-        MCMissionLogisticsBridge::PackSaveImage(SeatImageName, parts->Packets);
+    return MCCoopImageOf(parts->Packets);
+}
+
+std::expected<std::vector<std::vector<uint8_t>>, std::string> MCCoopImageParts(std::span<const uint8_t> image)
+{
+    MCPacketFile file;
+
+    if (std::optional<std::string> refused = OpenSeatImage(file, image); refused.has_value())
+    {
+        return std::unexpected(std::move(*refused));
+    }
+
+    std::vector<std::vector<uint8_t>> parts;
+
+    for (int32_t packet = 0; packet < file.GetNumPackets(); packet++)
+    {
+        std::optional<std::vector<uint8_t>> part = PacketBytes(file, packet);
+
+        if (!part.has_value())
+        {
+            return std::unexpected(std::format("its packet {} of {} doesn't read", packet, file.GetNumPackets()));
+        }
+
+        parts.push_back(std::move(*part));
+    }
+
+    return parts;
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopImageOf(std::span<const std::vector<uint8_t>> parts)
+{
+    std::expected<std::vector<uint8_t>, int32_t> packed = MCMissionLogisticsBridge::PackSaveImage(SeatImageName, parts);
 
     if (!packed.has_value())
     {
@@ -1237,6 +1280,51 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
     }
 
     return std::move(*packed);
+}
+
+std::optional<std::string> MCCoopImageRefusal(std::span<const uint8_t> image)
+{
+    const std::expected<MCSeatFacts, std::string> facts = SeatFacts(image);
+    return facts.has_value() ? std::nullopt : std::optional(facts.error());
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopShopOf(std::span<const uint8_t> image)
+{
+    MCPacketFile file;
+
+    if (std::optional<std::string> refused = OpenSeatImage(file, image); refused.has_value())
+    {
+        return std::unexpected(std::move(*refused));
+    }
+
+    std::optional<std::vector<uint8_t>> shop = PacketBytes(file, file.GetNumPackets() - 1);
+
+    if (!shop.has_value())
+    {
+        return std::unexpected("its shop doesn't read");
+    }
+
+    return std::move(*shop);
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopWithShop(std::span<const uint8_t> image,
+                                                                std::span<const uint8_t> shop)
+{
+    std::expected<std::vector<std::vector<uint8_t>>, std::string> parts = MCCoopImageParts(image);
+
+    if (!parts.has_value())
+    {
+        return std::unexpected(std::move(parts.error()));
+    }
+
+    // The same shop, the same bytes: not packed again.
+    if (std::ranges::equal(parts->back(), shop))
+    {
+        return std::vector<uint8_t>(image.begin(), image.end());
+    }
+
+    parts->back().assign(shop.begin(), shop.end());
+    return MCCoopImageOf(*parts);
 }
 
 uint64_t MCCoopCompany::ImagesRead()
@@ -1523,40 +1611,50 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::Image()
     return Pack().and_then([this](const MCCoopPacked& packed) { return SaveOf(packed); });
 }
 
-std::expected<MCCoopPacked, std::string> MCCoopCampaign::Pack()
+std::optional<std::string> MCCoopCampaign::NotPacked() const
 {
     if (!MCIsRandomId(Id))
     {
-        return Refused("a co-op campaign with no id (never dealt) isn't saved");
+        return "a co-op campaign with no id (never dealt) isn't saved";
     }
 
     const size_t companies = Seats.size() + Openings.size();
 
     if (companies == 0 || companies > MostSeats)
     {
-        return Refused(std::format("co-op campaign {} holds {} companies: none, or past {}", Id, companies, MostSeats));
+        return std::format("co-op campaign {} holds {} companies: none, or past {}", Id, companies, MostSeats);
     }
 
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
     if (logistics == nullptr)
     {
-        return Refused(std::format("no logistics to save co-op campaign {} with", Id));
+        return std::format("no logistics to save co-op campaign {} with", Id);
     }
 
     // Each image holds the logistics' mission, planet and shop: the campaign's.
     if (logistics->CurrentMission != Mission || CurPlanet != Planet)
     {
-        return Refused(std::format("co-op campaign {} is at planet {}'s mission {}, the logistics at {}'s {}", Id,
-                                   Planet, Mission, CurPlanet, logistics->CurrentMission));
+        return std::format("co-op campaign {} is at planet {}'s mission {}, the logistics at {}'s {}", Id, Planet,
+                           Mission, CurPlanet, logistics->CurrentMission);
     }
 
     for (size_t seat = 0; seat < Seats.size(); seat++)
     {
         if (!IsSeatKey(Seats[seat].Key))
         {
-            return Refused(std::format("co-op campaign {}'s seat {} has a key that isn't one", Id, seat));
+            return std::format("co-op campaign {}'s seat {} has a key that isn't one", Id, seat);
         }
+    }
+
+    return std::nullopt;
+}
+
+std::expected<MCCoopPacked, std::string> MCCoopCampaign::Pack()
+{
+    if (std::optional<std::string> refused = NotPacked(); refused.has_value())
+    {
+        return Refused(std::move(*refused));
     }
 
     MCCoopPacked packed;
@@ -1612,6 +1710,21 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::SaveOf(const MC
     }
 
     return std::move(*file);
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::SaveOf(MCCoopImages images) const
+{
+    if (images.Seats.size() != Seats.size() || images.Openings.size() != Openings.size())
+    {
+        return Refused(std::format("co-op campaign {}'s save: {} seats' and {} openings' images, not {} and {}", Id,
+                                   images.Seats.size(), images.Openings.size(), Seats.size(), Openings.size()));
+    }
+
+    MCCoopPacked packed{.Images = std::move(images.Seats)};
+    std::ranges::move(images.Openings, std::back_inserter(packed.Images));
+    std::ranges::transform(packed.Images, std::back_inserter(packed.Digests),
+                           [](const std::vector<uint8_t>& image) { return DigestOf(image); });
+    return SaveOf(packed);
 }
 
 std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<const uint8_t> image)
@@ -1689,9 +1802,11 @@ bool MCCoopCampaign::Keeps(std::span<const uint8_t> image, std::string_view key)
                .value_or(false);
 }
 
-std::expected<std::vector<std::vector<uint8_t>>, std::string> MCCoopCampaign::SeatImages(std::span<const uint8_t> image)
+std::expected<MCCoopImages, std::string> MCCoopCampaign::Images(std::span<const uint8_t> image)
 {
-    return CheckedRead(image).transform([](MCCoopRead&& read) { return std::move(read.Seats); });
+    return CheckedRead(image).transform(
+        [](MCCoopRead&& read)
+        { return MCCoopImages{.Seats = std::move(read.Seats), .Openings = std::move(read.Openings)}; });
 }
 
 namespace
@@ -1881,7 +1996,7 @@ namespace
                 MCCopyUnread{.Reason = "not as this game last read or wrote it", .Bytes = std::move(*bytes)});
         };
 
-        const bool backUp = as.Line != nullptr ? as.Line->Own.load() : as.BackUp;
+        const bool backUp = as.Line != nullptr && as.Line->Own;
         const MCCoopKept result = WriteCopy(place, read->Facts, image, as.Hosts, backUp, kept());
 
         if (as.Line != nullptr && (result == MCCoopKept::Kept || result == MCCoopKept::NotNewer))

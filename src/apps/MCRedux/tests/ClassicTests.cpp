@@ -3993,7 +3993,7 @@ namespace
                                           static_cast<uint8_t>(fitted.front().Copy->ItemNum)) ==
                 std::optional(MCCoopAnswer::Done));
         REQUIRE(MCCampaignMenu::Screen()->get().Classic().has_value());
-        MCCoopHostSide::ChangeSeat(current->get(), ClassicOtherSeat);
+        current->get().SeatChanged(ClassicOtherSeat);
         ShowPage(MCCampaignScreen::MCTab::MechBay);
         SettleSlid();
         return *current;
@@ -5049,7 +5049,7 @@ TEST_CASE_ISOLATED("game: a co-op host's spare carried on CLASSIC's 'MECH BAY is
     REQUIRE_EQ(SparesIn(*GlobalLog()->ComponentInventory), spares - 1);
 
     // Another seat changed meanwhile (the host saves the campaign): still carried, saved on its row.
-    MCCoopHostSide::ChangeSeat(session, ClassicOtherSeat);
+    session.SeatChanged(ClassicOtherSeat);
     Settle();
     CHECK(MCCampaignMenu::Screen()->get().Classic()->get().MechBay().Holds());
     CHECK_EQ(SparesIn(*GlobalLog()->ComponentInventory), spares - 1);

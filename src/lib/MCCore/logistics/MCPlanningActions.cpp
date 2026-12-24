@@ -391,6 +391,7 @@ namespace
             case MCCoopOp::TakeOutPart:
                 return "wasn't taken out";
             case MCCoopOp::SaveTaken:
+            case MCCoopOp::StateWanted:
                 break;
         }
 
@@ -491,6 +492,7 @@ namespace
             case MCCoopOp::PilotOut:
             case MCCoopOp::TakeOutPart:
             case MCCoopOp::SaveTaken:
+            case MCCoopOp::StateWanted:
                 break;
         }
 
@@ -699,12 +701,10 @@ void MCPlanningActions::Tend()
     const MCOptionalRef<MCCoopSession> session = Planning();
     TheWasBusy = std::exchange(TheBusy, false);
 
-    // A guest's seat states held under the player's hand, taken on the first frame it holds nothing; its copy kept
-    // once the seat is the host's.
+    // A guest's seat states held under the player's hand, taken on the first frame it holds nothing.
     if (session.has_value() && !TheWasBusy)
     {
         session->get().TakeHeldSeatStates();
-        session->get().KeepIfDue();
     }
 
     // Outside a co-op planning nothing is out, held or to send.
@@ -721,9 +721,10 @@ void MCPlanningActions::Tend()
         return;
     }
 
+    session->get().SaveIfDue(false);
+
     if (session->get().Hosting)
     {
-        session->get().TendCommits();
         session->get().TellTopUps();
     }
 
@@ -747,10 +748,9 @@ void MCPlanningActions::SendOwnSeat()
 {
     const MCOptionalRef<MCCoopSession> session = Planning();
 
-    // Nor under the host's hand (a deal's window, a carry, a knob): a save its disk doesn't take undoes the change, its
-    // lists read back. One at a time: after a save on its way to the disk.
-    if (!session.has_value() || !TheOwnSeatChanged || HandBusy() || !session->get().Hosting ||
-        session->get().Committing())
+    // Nor under the host's hand (a deal's window, a carry, a knob): a save that isn't made undoes the change, its lists
+    // read back.
+    if (!session.has_value() || !TheOwnSeatChanged || HandBusy() || !session->get().Hosting)
     {
         return;
     }
@@ -760,29 +760,10 @@ void MCPlanningActions::SendOwnSeat()
     session->get().OwnSeatChanged();
 }
 
-bool MCPlanningActions::DropOwnChange()
-{
-    return std::exchange(TheOwnSeatChanged, false);
-}
-
 void MCPlanningActions::SendWaiting()
 {
     SendKnob();
-    const MCOptionalRef<MCCoopSession> session = Planning();
-    const bool hosting = session.has_value() && session->get().Hosting;
-
-    if (hosting)
-    {
-        session->get().FinishCommits();
-    }
-
     SendOwnSeat();
-
-    // (A change its disk doesn't take is undone before the drop's locked, which refuses it back.)
-    if (hosting)
-    {
-        session->get().FinishCommits();
-    }
 }
 
 std::optional<MCPlanningActions::MCAnswered> MCPlanningActions::TakeAnswer()

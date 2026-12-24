@@ -1482,6 +1482,8 @@ auto MCLogistics::CoopSeatsForceText(MCCoopSession& session, int32_t warriors, i
     const uint32_t weaponBans = MCPlayedWeaponBans();
     const size_t seats = session.Campaign.Seats.size();
     std::vector<MCCoopDrop> drops;
+    // A guest's: the others' companies as last told, some not read till now.
+    session.ReadSeats();
 
     for (size_t seat = 0; seat < seats; seat++)
     {

@@ -1487,6 +1487,21 @@ auto MCLogistics::ReadCampaignShop(MCCampaignReading& reading) -> int32_t
     return 0;
 }
 
+auto MCLogistics::ReadShopOf(std::string_view name, std::span<const uint8_t> image) -> int32_t
+{
+    MCPacketFile file;
+
+    if (const int32_t opened = OpenSaveImage(file, std::string(name), image); opened != 0)
+    {
+        SDL_Log("MCLogistics: %.*s's shop doesn't open (%d)", static_cast<int>(name.size()), name.data(), opened);
+        return opened;
+    }
+
+    static_cast<void>(SetUpCampaignPurchasing(PurchaseFile, file));
+    ReadyStoreDescriptions();
+    return 0;
+}
+
 auto MCLogistics::ReadCampaignShopMechs(MCCampaignReading& reading) -> int32_t
 {
     if (reading.Shop != nullptr)

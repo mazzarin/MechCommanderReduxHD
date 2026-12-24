@@ -74,7 +74,7 @@ namespace MCPlanningActions
 
     /// <summary>
     /// Port-only (Redux HD): whether a co-op guest's seat holds what the host hasn't answered: an order out, a knob's
-    /// place not yet sent, or a thing in hand (<see cref="Holding"/>). Its copy of the campaign is kept only when not.
+    /// place not yet sent, or a thing in hand (<see cref="Holding"/>).
     /// </summary>
     bool AheadOfHost();
     /// <summary>
@@ -111,9 +111,9 @@ namespace MCPlanningActions
 
     /// <summary>
     /// The frame's end of the planning's actions (MCGuiSystem's frame): the co-op host's own seat, changed by the frame's
-    /// actions and no pick-up held, saved and sent to the guests (MCCoopSession::OwnSeatChanged), its own lists as they
-    /// are. While it keeps changing (a slider dragged changes it each frame) it is sent at most every <c>OwnSeatGap</c>:
-    /// each send saves the campaign whole and keeps it on disk.
+    /// actions and no pick-up held, sent to the guests (MCCoopSession::OwnSeatChanged), its own lists as they are. While
+    /// it keeps changing (a slider dragged changes it each frame) it is sent at most every <c>OwnSeatGap</c>: each send
+    /// packs the campaign. And each game's copy of the campaign written when it's due (MCCoopSession::SaveIfDue).
     /// </summary>
     void Tend();
 
@@ -123,13 +123,8 @@ namespace MCPlanningActions
     /// </summary>
     void SendOwnSeat();
     /// <summary>
-    /// Port-only (Redux HD): the co-op host's own change not yet sent (<see cref="SendOwnSeat"/>), if one waits, isn't to be:
-    /// whether one did. The caller reads the seat back without it.
-    /// </summary>
-    bool DropOwnChange();
-    /// <summary>
     /// What waits to go to the other games sent now, before this player says it's ready (MCDeploy::Begin): the co-op
-    /// host's own seat (<see cref="SendOwnSeat"/>), its save on the disk, a guest's repair slider's last place.
+    /// host's own seat (<see cref="SendOwnSeat"/>), a guest's repair slider's last place.
     /// </summary>
     void SendWaiting();
 
