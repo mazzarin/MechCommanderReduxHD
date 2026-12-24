@@ -38,6 +38,15 @@ namespace
     }
 
     /// <summary>
+    /// Port-only: whether <paramref name="unit"/>, one of the player's, is still in the fight and takes their orders: no
+    /// wreck (nor one its pilot has left), nor a unit still to be found.
+    /// </summary>
+    bool InPlay(const MCBattleModel& battle, MCGameObject& unit)
+    {
+        return unit.IsDisabled() == 0 && battle.Commands(unit.PartId);
+    }
+
+    /// <summary>
     /// How far <paramref name="mover"/> can jump, from where it will be (its last queued order's point when
     /// <paramref name="fromWayPoint"/> and it has queued orders, else where it is).
     /// </summary>
@@ -274,17 +283,27 @@ auto MCTacticalInterface::AnySelected(bool armed) const -> bool
 
 auto MCTacticalInterface::CanSelectionJump() const -> bool
 {
+    bool any = false;
+
     for (int32_t partId : SelectedMovers)
     {
-        std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
+        const auto object = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(partId));
+
+        // OB-317 (fixed): not a wreck: a lance's lost leader stays among the selected (SelectionJumps).
+        if (!InPlay(*_Battle, *object))
+        {
+            continue;
+        }
 
         if (!IsMoverClass(object->ObjectClass) || static_cast<MCMover&>(*object).CanJump() == 0)
         {
             return false;
         }
+
+        any = true;
     }
 
-    return !SelectedMovers.empty();
+    return any;
 }
 
 auto MCTacticalInterface::CanSelectionJumpTo(MCVector3D position, std::shared_ptr<MCGameObject> target,
@@ -303,24 +322,36 @@ auto MCTacticalInterface::CanSelectionJumpTo(MCVector3D position, std::shared_pt
 
     std::vector<MCJumpReach> jumps;
     SelectionJumps(fromWayPoint, jumps);
-    return std::ranges::all_of(jumps, [&](const MCJumpReach& jump) { return !(jump.Spare(position) < 0.0f); });
+    return !jumps.empty() &&
+           std::ranges::all_of(jumps, [&](const MCJumpReach& jump) { return !(jump.Spare(position) < 0.0f); });
 }
 
 auto MCTacticalInterface::SelectionJumps(bool fromWayPoint, std::vector<MCJumpReach>& jumps) const -> void
 {
     jumps.clear();
 
+    // OB-317 (fixed): only the units the jump's order goes to, those in play, and each from where this jump starts. The
+    // original asked a lance made with MAKE LANCE for its wrecks' reach too, so one that had lost a 'Mech was refused
+    // nearly every jump (it lies where it fell), and one that had lost a vehicle every one (it has no reach); and it
+    // measured the lance from its last way point even for a jump now, which its 'Mechs make from where they stand.
+    const auto add = [&](const std::shared_ptr<MCBaseObject>& object)
+    {
+        if (!IsMoverClass(object->ObjectClass))
+        {
+            return;
+        }
+
+        if (auto& mover = static_cast<MCMover&>(*object); mover.GetPilot() != nullptr && InPlay(*_Battle, mover))
+        {
+            jumps.push_back(JumpReachOf(mover, fromWayPoint));
+        }
+    };
+
     for (int32_t partId : SelectedMovers)
     {
-        std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(partId);
-
-        if (IsMoverClass(object->ObjectClass) && static_cast<MCMover&>(*object).GetPilot() != nullptr)
-        {
-            jumps.push_back(JumpReachOf(static_cast<MCMover&>(*object), fromWayPoint));
-        }
+        add(ObjectList()->FindObjectFromPart(partId));
     }
 
-    // The lances' movers jump from where they are or their last way point.
     for (const std::weak_ptr<MCMoverGroup>& lance : SelectedLances)
     {
         const std::shared_ptr<MCMoverGroup> group = lance.lock();
@@ -332,11 +363,7 @@ auto MCTacticalInterface::SelectionJumps(bool fromWayPoint, std::vector<MCJumpRe
 
         for (int32_t i = 0; i < group->NumMovers(); i++)
         {
-            if (const std::shared_ptr<MCMover> mover = group->GetMover(i);
-                IsMoverClass(mover->ObjectClass) && mover->GetPilot() != nullptr)
-            {
-                jumps.push_back(JumpReachOf(*mover, true));
-            }
+            add(group->GetMover(i));
         }
     }
 }
@@ -364,7 +391,7 @@ auto MCTacticalInterface::SetCursorOffset(MCVector2D screenPos) -> void
     {
         const auto object = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(partId));
 
-        if (object != nullptr && object->IsDisabled() == 0 && _Battle->Commands(partId))
+        if (object != nullptr && InPlay(*_Battle, *object))
         {
             sumX += object->GetScreenPos(0).X;
             sumY += object->GetScreenPos(0).Y;

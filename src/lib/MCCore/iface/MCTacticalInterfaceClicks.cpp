@@ -108,21 +108,8 @@ auto MCTacticalInterface::QueueForcedOrder(MCTacticalOrder& order) -> void
 {
     order.Pack();
     MCOrderSink& sink = Orders();
-
-    if (MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0)
-    {
-        std::vector<int32_t> moverParts(SelectedMovers.size());
-
-        for (size_t i = 0; i < SelectedMovers.size(); i++)
-        {
-            if (const std::shared_ptr<MCForceUnit> unit = _Battle->FindUnit(SelectedMovers[i]); unit != nullptr)
-            {
-                moverParts[i] = unit->PartId;
-            }
-        }
-
-        sink.SendToServer(order, false, moverParts, {}, true);
-    }
+    std::vector<std::shared_ptr<MCMover>> movers;
+    std::vector<int32_t> moverParts;
 
     for (int32_t partId : SelectedMovers)
     {
@@ -140,20 +127,30 @@ auto MCTacticalInterface::QueueForcedOrder(MCTacticalOrder& order) -> void
             continue;
         }
 
-        auto& member = static_cast<MCMover&>(*object);
-
-        if (member.GetPilot() == nullptr)
+        // OB-317 (fixed): nor a wreck, a lost leader still among the selected: the order would never leave its queue, its
+        // marker staying on the map, and a guest's host would give it a landing of its own.
+        if (auto member = std::static_pointer_cast<MCMover>(object);
+            member->GetPilot() != nullptr && member->IsDisabled() == 0)
         {
-            continue;
+            movers.push_back(std::move(member));
+            moverParts.push_back(partId);
         }
+    }
 
+    if (MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0)
+    {
+        sink.SendToServer(order, false, moverParts, {}, true);
+    }
+
+    for (const std::shared_ptr<MCMover>& member : movers)
+    {
         if (MultiPlayer() != nullptr)
         {
             order.Id = 0;
-            order.SetId(*member.GetPilot());
+            order.SetId(*member->GetPilot());
         }
 
-        sink.Queue(member, order);
+        sink.Queue(*member, order);
     }
 }
 

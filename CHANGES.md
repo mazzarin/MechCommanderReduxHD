@@ -621,6 +621,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A 'Mech you have yet to find isn't picked with its lance, and waits where it is once you find it (OB-304). In the
   original it took the lance's orders while it hid, its waypoints drawn across the map, and set off for them as you
   found it.
+- A lance you made with MAKE LANCE that has lost a unit jumps wherever those left of it can (OB-317). In the original,
+  and in 0.9.4, its wrecks had to reach too: with a 'Mech lost nearly every jump was refused, and with a vehicle lost all
+  of them. With way points queued, a jump given without Ctrl now counts from where its 'Mechs stand, as it does for ones
+  picked one by one; before, the lance's counted from its last way point, as a queued jump's still does.
 - A running Thor's or Uller's shots leave from its guns, and shots at its legs reach them (OB-305). The original's files
   have the running Thor's guns and legs 120 units up, twice its height, so its shots started in the air over it and those
   at its legs passed over it; the Uller's guns were all on its left side and its legs off to the left of it. One frame of

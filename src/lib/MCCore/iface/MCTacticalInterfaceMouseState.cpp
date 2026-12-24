@@ -469,8 +469,10 @@ auto MCTacticalInterface::UpdateMouseState(MCOptionalRef<MCGuiEvent> mouseEvent)
         {
             std::shared_ptr<MCBaseObject> object = ObjectList()->FindObjectFromPart(SelectedMovers[i]);
 
-            // A mover whose order queue is full takes no more.
-            if (IsMoverClass(object->ObjectClass) && static_cast<MCMover&>(*object).GetPilot() != nullptr &&
+            // A mover whose order queue is full takes no more. OB-317 (fixed): but a wreck's, a lost leader's, never
+            // empties, and it's given none.
+            if (IsMoverClass(object->ObjectClass) && static_cast<MCMover&>(*object).IsDisabled() == 0 &&
+                static_cast<MCMover&>(*object).GetPilot() != nullptr &&
                 static_cast<MCMover&>(*object).GetPilot()->GetTacOrderQueueSize() >= 0xf)
             {
                 allowed = false;
