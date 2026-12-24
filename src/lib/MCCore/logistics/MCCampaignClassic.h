@@ -98,12 +98,10 @@ public:
     /// <summary>The red help line as it stands (a test's look).</summary>
     const std::string& HelpLine() const { return _Ticker; }
     /// <summary>
-    /// The ticker's line as drawn, in the game fonts' characters: the help line, or port-only (Redux HD) that the game is
-    /// reconnecting (MCRoomEnd::ReconnectingLine) while it is.
+    /// The ticker's line as drawn, in the game fonts' characters: the help line, or port-only (Redux HD) the host's REMOVE
+    /// on the player it names, or that the game is reconnecting (MCRoomEnd::ReconnectingLine) while it is.
     /// </summary>
     std::string TickerLine() const;
-    /// <summary>Whether the ticker has room for <paramref name="line"/>, in the game fonts' characters.</summary>
-    bool TickerFits(const std::string& line) const;
     /// <summary>The message box's words, its lines joined by a space; empty with none up (a test's look).</summary>
     std::string MessageWords() const;
     const MCPurchaseClassic& Purchase() const { return _Purchase; }
@@ -393,6 +391,8 @@ private:
     // The bar.
     std::optional<int> _Lit;
     std::string _Ticker;
+    /// <summary>Port-only (Redux HD): the player it names, pointed at by their light; 0 for any other line.</summary>
+    uint32_t _TickerPlayer = 0;
     bool _Locked = false;
 
     // BRIEFING: the tab in front, the operation's art and video, the mission's text, READY AREA, the box, a carry.

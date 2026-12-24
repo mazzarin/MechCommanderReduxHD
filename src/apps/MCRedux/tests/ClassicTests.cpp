@@ -5008,9 +5008,11 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a player's light in CLASSIC's pla
         CHECK(manager.GetPlayer(annId) != nullptr);
     }
 
-    // A name the 4:3 ticker has no room for with the words (a wider window's has), and the right-click all the same.
+    // A name the 4:3 window's ticker has no room for with the words (a wider one's has), and the right-click all the same.
     ShowPage(MCTab::Briefing);
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), 1280, 960));
     SettleSales();
+    REQUIRE_EQ(StageExtra(), 0);
     const std::shared_ptr<MCFidpPlayer> player = manager.GetPlayer(annId);
 
     for (const auto& [name, both] : {std::pair{"WOLFHOUND LEADER", false}, std::pair{"WOLFHOUND SIX", true}})
@@ -5018,8 +5020,7 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a player's light in CLASSIC's pla
         const MCTest::Scope scope(name);
         player->Name = name;
         Settle();
-        CHECK_EQ(TickerAt(2),
-                 both || StageExtra() > 0 ? std::format("RIGHT-CLICK: REMOVE {}", name) : std::string(name));
+        CHECK_EQ(TickerAt(2), both ? std::format("RIGHT-CLICK: REMOVE {}", name) : std::string(name));
         Shoot(std::format("remove {}", name));
         RightClickLight(2);
         CHECK(ClassicPages().MessageWords().starts_with(std::format("Remove {} from the game?", name)));
@@ -5050,7 +5051,10 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a player's light in CLASSIC's pla
     CHECK(MCCampaignMenu::Shown());
 }
 
-/// <summary>REMOVE's question in CLASSIC's box as the player it's about leaves: gone, nothing left to answer.</summary>
+/// <summary>
+/// REMOVE's question in CLASSIC's box as the player it's about leaves: gone, nothing left to answer, and the ticker, the
+/// pointer still on their light's place, no longer says a right-click removes them.
+/// </summary>
 TEST_CASE_ISOLATED("game: REMOVE's question over CLASSIC's planning goes as its player leaves")
 {
     if (!MCTestGame::Available())
@@ -5061,12 +5065,15 @@ TEST_CASE_ISOLATED("game: REMOVE's question over CLASSIC's planning goes as its 
     const MCTestGame::KeepPrefs kept;
     const std::unique_ptr<Guest> ann = PlanClassicMatch(RemoveGoneAddress);
     const uint32_t annId = ann->Id();
+    CHECK_EQ(TickerAt(2), std::string("RIGHT-CLICK: REMOVE ANN"));
     RightClickLight(2);
     REQUIRE_EQ(ClassicPages().MessageWords(), std::string(RemoveAnnAsks));
     ann->Leave();
     REQUIRE(SettleUntil([annId] { return MultiPlayer()->SessionManager->GetPlayer(annId) == nullptr; }));
     MCTestGame::RunFrame(Frame);
     CHECK_EQ(ClassicPages().MessageWords(), std::string());
+    // (The name stays till the pointer moves, as 1998's.)
+    CHECK_EQ(ClassicPages().TickerLine(), std::string("ANN"));
     CHECK(MCCampaignMenu::Shown());
 }
 

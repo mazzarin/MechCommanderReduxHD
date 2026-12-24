@@ -447,7 +447,7 @@ void MCCampaignClassic::Leave()
     OnHide();
     _Model.reset();
     // The mouse is over nothing here as it comes back.
-    _Ticker.clear();
+    ShowHelp(std::nullopt);
 }
 
 MCClassicInventory::MCTab MCCampaignClassic::KindShown() const
@@ -748,27 +748,33 @@ void MCCampaignClassic::MessageMouse(int kind, int x, int y, int button)
 void MCCampaignClassic::ShowHelp(std::optional<uint32_t> id)
 {
     _Ticker = id.has_value() ? GameString(*id) : std::string();
-}
-
-bool MCCampaignClassic::TickerFits(const std::string& line) const
-{
-    return MCRmlGameFonts::WidthShown(*MedWhiteFont, line) <= TickerWidth + LeftExtra();
+    _TickerPlayer = 0;
 }
 
 std::string MCCampaignClassic::TickerLine() const
 {
+    const auto fits = [width = TickerWidth + LeftExtra()](const std::string& line)
+    { return MCRmlGameFonts::WidthShown(*MedWhiteFont, line) <= width; };
+
     // Port-only (Redux HD): this game's own link to the match gone, with its host's name if there's room for it.
     for (const bool named : {true, false})
     {
-        if (std::string line = MCFontGlyphs::TextOf(MCRoomEnd::ReconnectingLine(named));
-            !line.empty() && TickerFits(line))
+        if (std::string line = MCFontGlyphs::TextOf(MCRoomEnd::ReconnectingLine(named)); !line.empty() && fits(line))
         {
             return line;
         }
     }
 
+    // Port-only (Redux HD): a player's name with what their light's right-click does, while it does it (not once they
+    // have left), if there's room for both.
+    if (std::string removes = std::format("{} {}", MCRemovable::TickerHelp, _Ticker);
+        MCRemove::Can(_TickerPlayer) && fits(removes))
+    {
+        return removes;
+    }
+
     // Wider than its line, release 12 drew none of it (OB-072).
-    return TickerFits(_Ticker) ? _Ticker : std::string();
+    return fits(_Ticker) ? _Ticker : std::string();
 }
 
 std::optional<MCRoomModel::MCPlayer> MCCampaignClassic::PlayerAt(int x, int y) const
@@ -785,15 +791,14 @@ bool MCCampaignClassic::BarHover(int x, int y)
 {
     // Release 12's screens put every button's light off first (DrawScreenButtons), then lit the one under the mouse.
     _Lit.reset();
+    _TickerPlayer = 0;
 
     // A match's light names its player on the ticker, which keeps it (release 12's MCMPPlayerLightsView).
     if (const std::optional<MCRoomModel::MCPlayer> player = PlayerAt(x, y); player.has_value())
     {
         // The session's UTF-8 in the fonts' bytes, as the painter's words are.
-        const std::string name = MCFontGlyphs::TextOf(player->Name);
-        // Port-only (Redux HD): and what its right-click does for the host, if there's room for both.
-        const std::string removes = std::format("{} {}", MCRemovable::TickerHelp, name);
-        _Ticker = MCRemove::Can(player->Id) && TickerFits(removes) ? removes : name;
+        _Ticker = MCFontGlyphs::TextOf(player->Name);
+        _TickerPlayer = player->Id;
         return true;
     }
 
