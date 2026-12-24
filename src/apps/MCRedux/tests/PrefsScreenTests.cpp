@@ -1779,19 +1779,25 @@ TEST_CASE_ISOLATED("game: a press held in the battle as a menu, a question or an
             return;
         }
 
-        // A support aimed, its target's click held as the mouse goes: not called, and still with the pointer.
+        // A support aimed, its target's click held as the mouse goes (seen by the game a frame before, or not yet: one
+        // slow frame saw both): not called, and still with the pointer.
         MCScreenInput::RealMove(ground.x, ground.y);
         HomeCommander()->SetNumSensorStrikes(Strikes);
         RunFrames(1);
         iface->ClickSupport(SensorButton);
         REQUIRE(battle.IsArmed(Sensor));
 
-        MCScreenInput::RealButton(true);
-        held();
-        RunFrames(OrderFrames);
-        CHECK_EQ(HomeCommander()->NumSensorStrikes, Strikes);
-        CHECK(battle.IsArmed(Sensor));
-        CHECK(iface->HoldsSupport(Sensor));
+        for (const bool seen : {true, false})
+        {
+            MCTest::Scope click(seen ? "its click seen" : "its click not seen yet");
+            MCScreenInput::SendButton(true);
+            RunFrames(seen ? 1 : 0);
+            held();
+            RunFrames(OrderFrames);
+            CHECK_EQ(HomeCommander()->NumSensorStrikes, Strikes);
+            CHECK(battle.IsArmed(Sensor));
+            CHECK(iface->HoldsSupport(Sensor));
+        }
 
         // The next click calls it, once.
         MCScreenInput::RealClick(ground.x, ground.y);

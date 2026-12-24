@@ -1125,6 +1125,9 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
                     TacticalInterface()->ReleaseHeldKeys();
                 }
 
+                // A press the game hasn't looked at yet too (one slow frame saw it and the loss): DropPress leaves a
+                // strike aimed, which that press would call.
+                MCInput::LetGoOfMouse();
                 DropPress();
             }
 
