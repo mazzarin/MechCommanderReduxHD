@@ -5,7 +5,7 @@
 #include "update/MCInstalled.h"
 
 #include <chrono>
-#include <limits>
+#include <cstdint>
 #include <vector>
 
 class MCUpdateDisk;
@@ -113,7 +113,7 @@ namespace MCContentSwap
     };
 
     /// <summary>The starts that failed where they can't be counted (a full disk): more than any count, so it's told.</summary>
-    constexpr uint64_t UncountedStarts = std::numeric_limits<uint64_t>::max();
+    constexpr uint64_t UncountedStarts = UINT64_MAX;
 
     enum class MCOutcome : uint8_t
     {
