@@ -57,7 +57,8 @@ public:
     virtual State GetState() const = 0;
     /// <summary>
     /// Whether it's closed and through with the network: a close it was sending has gone, or been given up on (Windows'
-    /// waits for its close to go, on a thread of its own). Closed, for a socket with nothing to finish after its close.
+    /// waits for its close on a thread of its own; the Mac's goes by its session's word and a moment more). Closed, for a
+    /// socket with nothing to finish after its close.
     /// </summary>
     virtual bool Finished() const { return GetState() == State::Closed; }
     /// <summary>Why it closed (the close's code and reason, or the system's error), for the log: never an address.</summary>

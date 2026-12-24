@@ -12,10 +12,13 @@
 #include <cctype>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <format>
+#include <future>
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -29,7 +32,8 @@
 // (one left unjudged is tried once more; then one that can't be reached at all, by name or TCP, or that timed out
 // again, is skipped, said why: no handshake to judge).
 // And, on this machine's loopback, a service whose network stalls: destroying a socket whose close can't go returns at
-// once, its close finished on its own thread (Windows'), which the thread keeper joins.
+// once, its close finished on its own thread (Windows'), which the thread keeper joins. And one that reads: a socket's
+// close has reached it, with its code, once the socket says it's finished, whatever its game does next.
 
 namespace
 {
@@ -156,29 +160,30 @@ namespace
     }
 
     /// <summary>
-    /// A WebSocket service on this machine that answers a socket's handshake, then reads nothing more, as a service
-    /// whose network stalled: what the socket sends it fills the connection's buffers, and the rest waits to go.
+    /// A WebSocket service on this machine for one socket: it answers the handshake, then reads nothing more until asked
+    /// (<see cref="Read"/>), as a service whose network stalled: what the socket sends it fills the connection's buffers,
+    /// and the rest waits to go. It never answers a close, as the games service doesn't.
     /// </summary>
-    class MCStalledService
+    class MCLocalService
     {
     public:
-        MCStalledService()
+        MCLocalService()
         {
             REQUIRE(_Net.Startup());
-            _Listener = _Net.ListenTcp(0);
+            _Listener = _Net.ListenTcpOn(MCSocket::LoopbackIp, 0);
             REQUIRE(_Listener != MCSocket::InvalidHandle);
         }
 
-        ~MCStalledService()
+        ~MCLocalService()
         {
             _Net.Close(_Connection);
             _Net.Close(_Listener);
         }
 
-        MCStalledService(const MCStalledService&) = delete;
-        MCStalledService& operator=(const MCStalledService&) = delete;
+        MCLocalService(const MCLocalService&) = delete;
+        MCLocalService& operator=(const MCLocalService&) = delete;
 
-        std::string Url() { return std::format("ws://127.0.0.1:{}/stalled", _Net.LocalPort(_Listener)); }
+        std::string Url() { return std::format("ws://127.0.0.1:{}/local", _Net.LocalPort(_Listener)); }
 
         /// <summary>Moves the handshake on without waiting: the connection taken, its request read, answered.</summary>
         /// <returns>Whether the handshake is answered.</returns>
@@ -218,8 +223,74 @@ namespace
             return true;
         }
 
+        /// <summary>Reads what the socket has sent since the handshake, without waiting.</summary>
+        /// <returns>Whether the connection ended, nothing more to read.</returns>
+        bool Read()
+        {
+            std::array<uint8_t, ReadBytes> buffer{};
+
+            while (!_Ended)
+            {
+                const int got = _Net.Receive(_Connection, buffer);
+
+                if (got == 0)
+                {
+                    return false;
+                }
+
+                _Ended = got < 0;
+                _Frames.insert(_Frames.end(), buffer.begin(), buffer.begin() + std::max(got, 0));
+            }
+
+            return true;
+        }
+
+        /// <summary>What it waits for next (MCSocketTransport::Wait): the socket's connection, then what that brings.</summary>
+        MCSocketTransport::MCWaiting Waiting() const
+        {
+            return {.Socket = _Ended                                   ? MCSocket::InvalidHandle
+                              : _Connection == MCSocket::InvalidHandle ? _Listener
+                                                                       : _Connection};
+        }
+
+        /// <summary>The code of the close among what was read, or none when there's no close or it has no code.</summary>
+        std::optional<uint16_t> CloseCode() const
+        {
+            for (std::span<const uint8_t> left(_Frames); left.size() >= FrameHeadBytes + MaskBytes;)
+            {
+                // A frame of a client's (RFC 6455's 5.2): its kind, its length (a longer one's comes after), its mask.
+                const size_t length = left[1] & LengthBits;
+                REQUIRE(length <= LongestShort);
+                const std::span<const uint8_t> mask = left.subspan(FrameHeadBytes, MaskBytes);
+                const std::span<const uint8_t> body = left.subspan(FrameHeadBytes + MaskBytes);
+
+                if (body.size() < length)
+                {
+                    break;
+                }
+
+                if ((left[0] & KindBits) == CloseKind)
+                {
+                    return length >= sizeof(uint16_t)
+                               ? std::optional(static_cast<uint16_t>(((body[0] ^ mask[0]) << 8) | (body[1] ^ mask[1])))
+                               : std::nullopt;
+                }
+
+                left = body.subspan(length);
+            }
+
+            return std::nullopt;
+        }
+
     private:
         static constexpr size_t ReadBytes = 4096;
+        static constexpr size_t FrameHeadBytes = 2;
+        static constexpr size_t MaskBytes = 4;
+        static constexpr uint8_t KindBits = 0x0f;
+        static constexpr uint8_t CloseKind = 0x8;
+        static constexpr uint8_t LengthBits = 0x7f;
+        /// <summary>The longest frame whose length is in its second byte: the tests that read send no longer one.</summary>
+        static constexpr size_t LongestShort = 125;
         static constexpr std::string_view HeadEnd = "\r\n\r\n";
         static constexpr std::string_view KeyField = "sec-websocket-key:";
         /// <summary>RFC 6455's: the key and this, hashed (SHA-1) and in base64, is the answer's accept.</summary>
@@ -254,8 +325,150 @@ namespace
         MCSocket::Handle _Listener = MCSocket::InvalidHandle;
         MCSocket::Handle _Connection = MCSocket::InvalidHandle;
         std::string _Request;
+        std::vector<uint8_t> _Frames;
         bool _Answered = false;
+        bool _Ended = false;
     };
+
+    /// <summary>The option giving a game that leaves the services it leaves, their addresses with a comma between.</summary>
+    constexpr std::string_view LeavesOption = "websocket-leaves";
+    constexpr char LeavesComma = ',';
+    /// <summary>The services one game leaves, every other one to come back to: a close that isn't waited for is lost
+    /// nearly every time.</summary>
+    constexpr size_t Leaves = 12;
+    /// <summary>
+    /// The most games that leave, for each service to be told once: a machine too busy can lose a close that has gone.
+    /// (WinHTTP resets a connection as its handle closes, and Windows then drops what this test hadn't read yet.) One
+    /// that isn't waited for is lost by them all.
+    /// </summary>
+    constexpr int MostGames = 10;
+
+    /// <summary>Whether a game that leaves comes back to its <paramref name="index"/>th service.</summary>
+    constexpr bool ComesBack(size_t index)
+    {
+        return index % 2 != 0;
+    }
+
+    /// <summary>Waits until <paramref name="done"/>, looking every <paramref name="step"/>, or the deadline.</summary>
+    /// <returns>Whether it was done.</returns>
+    template <typename Done> bool WaitUntil(std::chrono::milliseconds step, const Done& done)
+    {
+        for (const auto until = std::chrono::steady_clock::now() + Deadline; !done(); std::this_thread::sleep_for(step))
+        {
+            if (std::chrono::steady_clock::now() >= until)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A game that leaves <paramref name="services"/> and ends right after, as its quit does (MCInternetGame::End, then
+    /// Main's JoinAll): messages sent and the close behind them, then the wait until each socket is finished. (The game
+    /// waits half a second at most; here as long as it takes, so a busy machine doesn't cut it short.)
+    /// </summary>
+    void LeaveAndEnd(std::string_view services)
+    {
+        constexpr int Messages = 5;
+        constexpr std::chrono::milliseconds Step{1};
+        std::vector<std::unique_ptr<MCWebSocket>> sockets;
+
+        for (const auto service : std::views::split(services, LeavesComma))
+        {
+            sockets.push_back(MCOpenWebSocket(std::string(service.begin(), service.end())));
+            REQUIRE(sockets.back() != nullptr);
+        }
+
+        REQUIRE(WaitUntil(Step,
+                          [&]
+                          {
+                              return std::ranges::none_of(
+                                  sockets,
+                                  [](const auto& socket) { return socket->GetState() == MCWebSocket::State::Opening; });
+                          }));
+
+        for (size_t i = 0; i < sockets.size(); i++)
+        {
+            const MCTest::Scope scope(std::format("socket {}, closed \"{}\"", i, sockets[i]->WhyClosed()));
+            REQUIRE(sockets[i]->GetState() == MCWebSocket::State::Open);
+
+            for (int message = 0; message < Messages; message++)
+            {
+                sockets[i]->SendText("{\"t\":\"signal\"}");
+            }
+
+            if (ComesBack(i))
+            {
+                sockets[i]->CloseAway();
+            }
+            else
+            {
+                sockets[i]->Close();
+            }
+        }
+
+        REQUIRE(WaitUntil(
+            Step, [&] { return std::ranges::all_of(sockets, [](const auto& socket) { return socket->Finished(); }); }));
+        sockets.clear();
+        MCThreadKeeper::Process().JoinAll();
+        // Nothing of the process's own end comes between, which would give a close that hasn't gone the time to.
+        std::_Exit(EXIT_SUCCESS);
+    }
+
+    /// <summary>
+    /// Has a game in a process of its own leave <see cref="Leaves"/> services and end (<see cref="LeaveAndEnd"/>), and
+    /// marks in <paramref name="told"/> each service its close reached, which checks its code.
+    /// </summary>
+    void PlayAndLeave(std::span<bool, Leaves> told)
+    {
+        constexpr uint16_t LeaveCode = 1000;
+        // How often the game is looked at: its sockets are answered and read as soon as they've something to say.
+        constexpr std::chrono::milliseconds Look{20};
+        std::array<MCLocalService, Leaves> services;
+        std::string addresses;
+
+        for (MCLocalService& service : services)
+        {
+            addresses += (addresses.empty() ? "" : std::string(1, LeavesComma)) + service.Url();
+        }
+
+        std::future<MCTest::PeerResult> game =
+            MCTest::StartPeer(MCTest::CurrentTestName(), {{std::string(LeavesOption), addresses}});
+
+        while (game.wait_for(std::chrono::milliseconds(0)) != std::future_status::ready)
+        {
+            std::array<MCSocketTransport::MCWaiting, Leaves> waiting;
+            std::ranges::transform(services, waiting.begin(), &MCLocalService::Waiting);
+            MCSocketTransport::Wait(waiting, static_cast<int>(Look.count()));
+
+            for (MCLocalService& service : services)
+            {
+                if (service.Answer())
+                {
+                    service.Read();
+                }
+            }
+        }
+
+        const auto [ended, output] = game.get();
+        const MCTest::Scope gameScope(std::format("the game's process:\n{}", output));
+        REQUIRE(ended);
+
+        // The game is gone: what its sockets had sent by then is all there is.
+        for (size_t i = 0; i < services.size(); i++)
+        {
+            const MCTest::Scope scope(std::format("service {}", i));
+            CHECK(WaitUntil(Look, [&] { return services[i].Read(); }));
+
+            if (const std::optional<uint16_t> code = services[i].CloseCode(); code.has_value())
+            {
+                CHECK_EQ(*code, ComesBack(i) ? MCWebSocketAwayCode : LeaveCode);
+                told[i] = true;
+            }
+        }
+    }
 
     /// <summary>Opens <paramref name="url"/> and waits until a message arrives, it closes, or the deadline.</summary>
     Outcome Try(std::string_view url)
@@ -366,7 +579,7 @@ TEST_CASE("websocket: destroying a socket whose close can't go (its network stal
     // More than the loopback's buffers hold, less than the most a socket lets wait to go (8 MB).
     constexpr size_t Messages = 7;
     constexpr size_t MessageBytes = size_t{1} << 20;
-    MCStalledService service;
+    MCLocalService service;
     std::unique_ptr<MCWebSocket> socket = MCOpenWebSocket(service.Url());
     REQUIRE(socket != nullptr);
 
@@ -406,4 +619,23 @@ TEST_CASE("websocket: destroying a socket whose close can't go (its network stal
     // Its thread finishes the close on its own, and the keeper joins it.
     MCThreadKeeper::Process().JoinAll();
     CHECK_EQ(MCThreadKeeper::Process().Kept(), size_t{0});
+}
+
+TEST_CASE("websocket: a player's leave and a host's coming back reach the service with their codes, messages waiting "
+          "before them, though the game ends right after")
+{
+    if (const auto services = MCTest::Option(LeavesOption); services.has_value())
+    {
+        LeaveAndEnd(*services);
+        return;
+    }
+
+    std::array<bool, Leaves> told{};
+
+    for (int game = 0; game < MostGames && std::ranges::contains(told, false); game++)
+    {
+        PlayAndLeave(told);
+    }
+
+    CHECK_EQ(std::ranges::count(told, true), std::ssize(told));
 }

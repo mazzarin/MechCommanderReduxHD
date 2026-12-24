@@ -4,6 +4,7 @@
 #import <Foundation/Foundation.h>
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <memory>
 #include <mutex>
@@ -18,6 +19,12 @@ namespace
     constexpr NSInteger MaxMessageBytes = 1 << 20;
     /// <summary>The bytes arrived and not taken past which the socket closes: the game takes them every frame.</summary>
     constexpr size_t MaxUnreadBytes = size_t{4} << 20;
+    /// <summary>
+    /// How long a close can still be on its way after its task has ended: the session says so before the last of it is
+    /// written (under a millisecond as a rule, more on a busy Mac), and nothing in it says when that is.
+    /// </summary>
+    constexpr std::chrono::milliseconds LastWrites{100};
+    using Clock = std::chrono::steady_clock;
 
     /// <summary>What the socket's callbacks and its owner share, under its lock.</summary>
     struct MCShared
@@ -29,6 +36,8 @@ namespace
         /// <summary>What was sent before it opened, sent in order as it opens.</summary>
         std::vector<NSURLSessionWebSocketMessage*> Waiting;
         std::string Why;
+        /// <summary>When the game's close of an open socket has gone: not before its task ends (max until then).</summary>
+        Clock::time_point GoneAt{};
         NSURLSessionWebSocketTask* Task = nil;
         /// <summary>The bytes sent (or waiting to) whose send hasn't completed.</summary>
         size_t Unsent = 0;
@@ -216,6 +225,11 @@ namespace
     {
         const std::scoped_lock lock(shared->Lock);
         shared->End(error != nil ? ErrorText(error) : std::string("it ended"));
+
+        if (shared->GoneAt == Clock::time_point::max())
+        {
+            shared->GoneAt = Clock::now() + LastWrites;
+        }
     }
 }
 @end
@@ -281,6 +295,12 @@ namespace
             return _Shared->State;
         }
 
+        bool Finished() const override
+        {
+            const std::scoped_lock lock(_Shared->Lock);
+            return _Shared->State == State::Closed && Clock::now() >= _Shared->GoneAt;
+        }
+
         std::string WhyClosed() const override
         {
             const std::scoped_lock lock(_Shared->Lock);
@@ -312,6 +332,8 @@ namespace
 
             if (_Shared->Task != nil && _Shared->State != State::Closed)
             {
+                // One still opening has no close to send.
+                _Shared->GoneAt = _Shared->State == State::Open ? Clock::time_point::max() : Clock::time_point();
                 [_Shared->Task cancelWithCloseCode:code reason:nil];
             }
 
