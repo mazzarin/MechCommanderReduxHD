@@ -1130,11 +1130,13 @@ int32_t MCMultiPlayer::SendMoverUpdate()
     for (int32_t i = 0; i < NumMovers; i++)
     {
         // Port fix (OB-307): an order refused as it started sent once as the one running, when none runs since
-        // (MCMechWarrior::RefusedTacOrderId), so its player's game takes it off its queue.
+        // (MCMechWarrior::RefusedTacOrderId), so its player's game takes it off its queue. OB-316 (fixed): and one over
+        // before any update told of it (a stop, done as it's taken), which the original told as none.
         MCMechWarrior& pilot = *LockObject(MoverRoster[i])->GetPilot();
         const int32_t refused = std::exchange(pilot.RefusedTacOrderId, 0);
+        const int32_t ended = refused != 0 ? refused : pilot.UntoldTacOrderId;
         movers[static_cast<size_t>(i)].Order =
-            static_cast<uint8_t>(pilot.CurTacOrder.Id != 0 ? pilot.CurTacOrder.Id : refused);
+            static_cast<uint8_t>(pilot.CurTacOrder.Id != 0 ? pilot.CurTacOrder.Id : ended);
 
         // Port-only (Redux HD): this update tells it.
         if (pilot.HasOrderToTell())

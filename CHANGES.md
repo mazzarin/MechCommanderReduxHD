@@ -864,6 +864,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A co-op host's RESTART waits for a player still on the last mission's results. Before, that player could
   be told that the connection was lost.
 - **Redux HD.** A READY pressed just as the host leaves no longer reaches the host of the next room its player joins.
+- An order you give in another player's match that is over at once, such as a move to where the unit already stands, no
+  longer leaves its marker on your map until the unit's next order (OB-316). In the original, and in 0.9.4, it did.
 
 ### Graphics and Text
 

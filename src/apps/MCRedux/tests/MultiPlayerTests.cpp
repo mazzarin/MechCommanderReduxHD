@@ -7,7 +7,9 @@
 #include "fixtures/MCTinyMap.h"
 #include "TestGame.h"
 #include "BusyBattle.h"
+#include "ai/MCGlobalMap.h"
 #include "ai/MCMoveGeometry.h"
+#include "ai/MCMoveSystem.h"
 #include "ai/MCRefit.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
@@ -1143,6 +1145,161 @@ TEST_CASE("network: the server sends a mover's next cells early once the move it
     // A chunk that said the move ends there is no reason to send early.
     mover->MoveChunk.Word = MCChunkWord::EndsHere;
     CHECK(!game.MoverCellsAwaited());
+}
+
+namespace
+{
+    /// <summary>
+    /// A match's host with one of its player's 'Mechs in a mission that plays as single player's: its mover updates
+    /// alone, kept as its guests get them and sent nowhere.
+    /// </summary>
+    struct MCToldOrders
+    {
+        /// <summary>A mover update: when it went, and the order it says the 'Mech is on.</summary>
+        struct MCUpdate
+        {
+            float Time = 0.0f;
+            int32_t Order = 0;
+        };
+
+        explicit MCToldOrders(float regularSeconds)
+        {
+            constexpr float NeverSeconds = 1.0e6f;
+            REQUIRE(MCTestGame::StartMission(MCBusyBattle::StageSegment));
+            Mech = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(MCBusyBattle::PlayerPart));
+            REQUIRE(Mech != nullptr);
+            Pilot = Mech->GetPilot();
+            Game = std::make_shared<MCMultiPlayer>();
+            REQUIRE_EQ(Game->Start(), 0);
+            Game->IsServer = true;
+            Game->InMission = true;
+            Game->MoverUpdateFrequency = regularSeconds;
+            Game->NextMoverUpdateTime = ScenarioTime;
+            Game->NextWorldStateUpdateTime = NeverSeconds;
+            Game->NextTurretUpdateTime = NeverSeconds;
+            Game->AddToMoverRoster(Mech);
+            Game->SessionManager->SendFault = [this](uint32_t, std::span<const uint8_t> message)
+            {
+                // One mover: the header word, the update's number, its move, its status and its order.
+                constexpr size_t OrderOffset = 12;
+                REQUIRE_EQ(message.size(), OrderOffset + 1);
+                Updates.push_back({.Time = ScenarioTime, .Order = message[OrderOffset]});
+                Guest->UpdateClientOrderQueue(message[OrderOffset]);
+                return MCSessionManager::MCSendFault{.Lost = true};
+            };
+        }
+
+        /// <summary>A frame of the mission, then the host's updates.</summary>
+        void Frame(float seconds)
+        {
+            MCTestGame::RunFrame(seconds);
+            Game->UpdateClients();
+        }
+
+        /// <summary><paramref name="order"/>, numbered, as the host takes a guest's: on the guest's own queue till told.</summary>
+        void Give(MCTacticalOrder order)
+        {
+            order.Id = ++LastId;
+            REQUIRE(Guest->QueuedOrders.Push({.Id = order.Id, .Point = order.GetWayPoint(0)}));
+            Pilot->SetPlayerTacOrder(order, 0);
+        }
+
+        /// <summary>
+        /// A player's order of <paramref name="code"/> to the first open ground <paramref name="metres"/> away that the
+        /// 'Mech can walk to, round the compass.
+        /// </summary>
+        MCTacticalOrder To(MCTacticalOrderCode code, float metres) const
+        {
+            constexpr int32_t FullTurn = 360;
+            constexpr int32_t TurnStep = 5;
+            const MCVector3D from = Mech->GetPosition();
+            MCVector3D goal = from;
+            bool open = false;
+
+            for (int32_t degrees = 0; degrees < FullTurn && !open; degrees += TurnStep)
+            {
+                const double angle = 2.0 * std::numbers::pi * degrees / FullTurn;
+                goal.X = static_cast<float>(from.X + std::cos(angle) * metres * WorldUnitsPerMeter);
+                goal.Y = static_cast<float>(from.Y + std::sin(angle) * metres * WorldUnitsPerMeter);
+                open = GameMap().CellPassable(goal) != 0 && GlobalMoveMap().Connects(from, goal);
+            }
+
+            REQUIRE(open);
+            goal.Z = MCTerrain::GetTerrainElevation(goal);
+            MCTacticalOrder order;
+            order.Reset(MCOrderOrigin::Player, code, 0);
+            order.SetWayPoint(0, goal);
+            order.MoveParams.Wait = 0;
+            return order;
+        }
+
+        std::shared_ptr<MCBattleMech> Mech;
+        std::shared_ptr<MCMechWarrior> Pilot;
+        std::shared_ptr<MCMultiPlayer> Game;
+        /// <summary>The guest's own of that pilot, whose queue holds its orders till the host's word of them.</summary>
+        std::shared_ptr<MCMechWarrior> Guest = std::make_shared<MCMechWarrior>();
+        std::vector<MCUpdate> Updates;
+        int32_t LastId = 0;
+    };
+
+    /// <summary>Seconds between a match's regular mover updates on a fast connection, and of a frame at 60 a second.</summary>
+    constexpr float MatchUpdateSeconds = 0.2f;
+    constexpr float ShortFrame = 1.0f / 60.0f;
+}
+
+/// <summary>
+/// A player's order that is over before an update tells of it (a stop, done as it's taken) is told by its number all the
+/// same, once: the guest's game takes it off its queue (OB-316). Red before: it was told as no order, and the guest's
+/// marker of it stayed till its next.
+/// </summary>
+TEST_CASE_ISOLATED("game: a player's order over before the host tells of it still leaves the guest's queue (OB-316)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCToldOrders host(MatchUpdateSeconds);
+    constexpr float AfterUpdate = 3.0f * MatchUpdateSeconds;
+
+    // A stop, and a way point the 'Mech is at already.
+    for (const bool stop : {true, false})
+    {
+        MCTest::Scope scope(stop ? "a stop" : "a way point it is at");
+        MCTacticalOrder order;
+
+        if (stop)
+        {
+            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Stop, 0);
+        }
+        else
+        {
+            order = host.To(MCTacticalOrderCode::MoveToPoint, 0.0f);
+        }
+
+        // Straight after an update: the next may not go till the order is over.
+        for (host.Updates.clear(); host.Updates.empty();)
+        {
+            host.Frame(ShortFrame);
+        }
+
+        host.Give(order);
+        host.Updates.clear();
+        const float from = ScenarioTime;
+
+        while (ScenarioTime < from + AfterUpdate)
+        {
+            host.Frame(ShortFrame);
+            REQUIRE(
+                (!host.Updates.empty() || host.Pilot->CurTacOrder.Id == 0 || ScenarioTime < from + 3.0f * ShortFrame));
+        }
+
+        REQUIRE(host.Updates.size() >= 2);
+        CHECK_EQ(host.Pilot->CurTacOrder.Id, 0);
+        CHECK_EQ(std::ranges::count(host.Updates, host.LastId, &MCToldOrders::MCUpdate::Order), 1);
+        CHECK_EQ(host.Updates.back().Order, 0);
+        CHECK(host.Guest->QueuedOrders.Empty());
+    }
 }
 
 /// <summary>

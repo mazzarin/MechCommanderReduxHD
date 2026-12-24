@@ -473,7 +473,7 @@ auto MCMechWarrior::MainDecisionTree() -> int32_t
 
 auto MCMechWarrior::HasOrderToTell() const -> bool
 {
-    if (UntoldTacOrderId == 0 || MovePathRequest.lock() != nullptr)
+    if (UntoldTacOrderId == 0)
     {
         return false;
     }
@@ -482,6 +482,11 @@ auto MCMechWarrior::HasOrderToTell() const -> bool
     if (CurTacOrder.Id != UntoldTacOrderId)
     {
         return true;
+    }
+
+    if (MovePathRequest.lock() != nullptr)
+    {
+        return false;
     }
 
     const bool waitsForItsTime = StartsWhenDue(CurTacOrder.Code) && ScenarioTime < CurTacOrder.DelayedTime;
