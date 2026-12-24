@@ -10,6 +10,23 @@ only the characters on a keyboard. The release script takes the entry under the 
 (version.json) and refuses a release without one.
 -->
 
+## 0.9.5
+
+- Co-op: fixed captures only working for the host
+- Co-op: no more hitches when buying, refitting or repairing between missions
+- Co-op: two players can share the third lance on missions that have one
+- Interface: tweaks to range ring visibility
+- Interface: jump range ring while aiming a jump, and range rings can stay on with one press of V
+- Interface: REFIT ALL in the Classic Mech Bay can buy missing parts
+- Gameplay: fixed lances that ignored orders
+- Multiplayer: chat carries from the lobby into battle, and you can scroll back through it
+- Multiplayer: hosts can remove an idle player during planning (right-click their name)
+- Multiplayer: quicker orders and shots, and faster recovery when the host drops
+- Multiplayer: rooms stay open when the host leaves
+- Performance: rain and snow over forests no longer slow the game down
+- Map editor: bug fixes
+- Numerous other bugfixes
+
 ## 0.9.4
 
 - Fixed co-op bug preventing co-op in expansion campaign
