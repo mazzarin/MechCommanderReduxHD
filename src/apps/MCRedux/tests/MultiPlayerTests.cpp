@@ -6220,7 +6220,7 @@ TEST_CASE_ISOLATED("game: a match's new server counts a player's orders on, and 
     constexpr uint32_t NetworkControl = 3;
     constexpr uint32_t MechData = 0xffffffff;
     constexpr int32_t LastTold = 41;
-    constexpr int32_t OwnNext = 5;
+    constexpr int32_t OwnNext = LastTold + 3;
     const int32_t players = NumLanPlayers;
     std::array<std::shared_ptr<MCMover>, 3> units;
 
@@ -6251,7 +6251,7 @@ TEST_CASE_ISOLATED("game: a match's new server counts a player's orders on, and 
             REQUIRE_EQ(unit->SetControl(NetworkControl, MechData, -1), 0);
             unit->NetPlayerId = -1;
             unit->GetPilot()->NextTacOrderId = 1;
-            unit->GetPilot()->LastTacOrderId = LastTold;
+            unit->GetPilot()->UpdateClientOrderQueue(LastTold);
         }
 
         own->NetPlayerId = 0;

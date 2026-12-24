@@ -37,7 +37,6 @@
 #include "object/MCGroupMoves.h"
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
-#include "object/MCTacOrderQueue.h"
 #include "object/MCTrainCar.h"
 #include "object/MCTurret.h"
 #include "platform/MCDirectPlay.h"
@@ -138,13 +137,6 @@ namespace
             {
                 pilot->ClearCurTacOrder(0, 0);
                 pilot->OrderState = MCOrderState::General;
-
-                // Port fix (Redux HD): another player's orders are numbered on from the last the old server told of, as
-                // that player's game numbers them (network/MCMechHandover.h); this game's own count of them was at 1.
-                if (mover->NetPlayerId < 0)
-                {
-                    pilot->NextTacOrderId = NextTacOrderIdAfter(pilot->LastTacOrderId);
-                }
             }
 
             // Port-only (Redux HD): who has ejected is told again: the last server's word of one may not have reached

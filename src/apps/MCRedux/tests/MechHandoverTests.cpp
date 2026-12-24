@@ -177,8 +177,8 @@ TEST_CASE("mech handover: every game moves the units the server names into their
         const auto secondPilot = std::make_shared<MCMechWarrior>();
         bobFirst->Pilot = firstPilot;
         bobSecond->Pilot = secondPilot;
-        firstPilot->LastTacOrderId = LastTold;
-        secondPilot->LastTacOrderId = LastNumber;
+        firstPilot->UpdateClientOrderQueue(LastTold);
+        secondPilot->UpdateClientOrderQueue(LastNumber);
 
         const std::vector<uint8_t> handover =
             HandoverBytes(Bob, {{bobFirst->PartId, Ann, 1}, {bobSecond->PartId, Ann, 2}});
@@ -214,28 +214,36 @@ TEST_CASE("mech handover: every game moves the units the server names into their
             CHECK(ordered[0] == bobFirst);
             CHECK(ordered[1] == bobSecond);
 
-            // Her orders are numbered on from the last the host told of: its word of the first of two way points she
-            // queues leaves both on her map, and of the second, the second.
+            CHECK_EQ(firstPilot->NextTacOrderId, LastTold + 1);
             CHECK_EQ(secondPilot->NextTacOrderId, 1);
+
+            // The host's game runs on through what BOB had queued. Her orders are numbered on from the last of it the host
+            // has told of: its word of the first of two waypoints she queues leaves both on her map, and of the second,
+            // the second.
+            constexpr int32_t BobsLast = LastTold + 2;
+            firstPilot->UpdateClientOrderQueue(LastTold + 1);
+            firstPilot->UpdateClientOrderQueue(BobsLast);
 
             for (int32_t wayPoint = 1; wayPoint <= 2; wayPoint++)
             {
                 order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint);
                 order.SetId(*firstPilot);
-                CHECK_EQ(order.Id, LastTold + wayPoint);
+                CHECK_EQ(order.Id, BobsLast + wayPoint);
                 REQUIRE_EQ(firstPilot->AddQueuedTacOrder(order), 0);
             }
 
-            firstPilot->UpdateClientOrderQueue(LastTold + 1);
+            constexpr int32_t HersNext = BobsLast + 3;
+            firstPilot->UpdateClientOrderQueue(BobsLast + 1);
             CHECK_EQ(firstPilot->QueuedOrders.Size(), 2);
-            firstPilot->UpdateClientOrderQueue(LastTold + 2);
+            CHECK_EQ(firstPilot->NextTacOrderId, HersNext);
+            firstPilot->UpdateClientOrderQueue(BobsLast + 2);
             CHECK_EQ(firstPilot->QueuedOrders.Size(), 1);
+            CHECK_EQ(firstPilot->NextTacOrderId, HersNext);
         }
         else
         {
             CHECK_EQ(bobFirst->NetPlayerId, -1);
             CHECK_EQ(game.NumLocalMovers, 0);
-            CHECK_EQ(firstPilot->NextTacOrderId, 1);
         }
 
         // The wreck, to a slot taken (the rosters disagree), and a unit BOB no longer has: both skipped.

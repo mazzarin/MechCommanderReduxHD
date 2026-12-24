@@ -7,9 +7,7 @@
 #include "linkup/MCSessionManager.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCForces.h"
-#include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
-#include "object/MCTacOrderQueue.h"
 #include "sound/MCSoundSystem.h"
 
 namespace
@@ -45,13 +43,6 @@ namespace
     /// </summary>
     void MakeOwn(MCMultiPlayer& game, const std::shared_ptr<MCMover>& unit, int32_t slot)
     {
-        // Port fix (Redux HD): its orders are numbered on from the last the host told of, as the host numbers them. This
-        // game's own count began at 1, and the host's word of the first took every waypoint given it off its queue.
-        if (const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot(); pilot != nullptr && !game.IsServer)
-        {
-            pilot->NextTacOrderId = NextTacOrderIdAfter(pilot->LastTacOrderId);
-        }
-
         unit->NetPlayerId = slot;
         game.LocalMovers[static_cast<size_t>(slot)] = unit;
         game.NumLocalMovers = std::max(game.NumLocalMovers, slot + 1);

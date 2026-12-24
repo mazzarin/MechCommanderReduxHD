@@ -155,7 +155,7 @@ public:
     int32_t GetTacOrderQueueSize() const;
     /// <summary>
     /// On a client: drops the queued orders the server has executed (those before <paramref name="tacOrderId"/>,
-    /// or the last executed one when 0).
+    /// or the last executed one when 0). Port fix (Redux HD): and counts on from an order it didn't give.
     /// </summary>
     void UpdateClientOrderQueue(int32_t tacOrderId);
     std::shared_ptr<MCMoverGroup> GetGroup() const;
