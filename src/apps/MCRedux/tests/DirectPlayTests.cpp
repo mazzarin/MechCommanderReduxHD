@@ -1441,6 +1441,7 @@ TEST_CASE(
 
     // What the session says goes to its players alone.
     static_cast<void>(Drain(ann, {host}));
+    static_cast<void>(Drain(host, {ann}));
     REQUIRE_EQ(host.Send(hostPlayer, DPID_ALLPLAYERS, 0, Bytes("all")), DP_OK);
     const std::optional<Received> heard = Next(ann, host);
     REQUIRE(heard.has_value());
