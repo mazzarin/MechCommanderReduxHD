@@ -3555,7 +3555,8 @@ namespace
         CHECK(MCTestGuest::TeamsAre(ours, {ann.Id()}));
         CHECK_EQ(ResourcePoints, MultiPlayer()->Match.Team1Points / static_cast<int32_t>(ours.size()));
 
-        // BRIEFING names BOB as this player's team, and ANN as the other's, whatever the room showed.
+        // BRIEFING names BOB as this player's team, and ANN as the other's. Red before: it named those with a name on the
+        // room, and one who had just joined had none.
         const std::vector<MCCampaignMenu::MCMatchPlayer> named = MCCampaignMenu::MatchPlayers();
         REQUIRE_EQ(named.size(), ours.size() + 1);
 

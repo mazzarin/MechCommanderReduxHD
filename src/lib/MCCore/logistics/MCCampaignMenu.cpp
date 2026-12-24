@@ -2651,15 +2651,6 @@ std::vector<MCCampaignMenu::MCMatchPlayer> MCCampaignMenu::MatchPlayers()
     }
 
     std::vector<MCRoomModel::MCPlayer> players = logistics->Room.Players();
-
-    // Port fix (Redux HD): the match's teams, which a launcher's match has its own of, whatever the room showed.
-    for (MCRoomModel::MCPlayer& player : players)
-    {
-        const MCTeamPlace place = MultiPlayer()->PlaceOf(player.Id);
-        player.Team = place.Team;
-        player.Slot = place.Slot;
-    }
-
     const auto me = std::ranges::find(players, true, &MCRoomModel::MCPlayer::Me);
     const int8_t team = me != players.end() ? me->Team : MCRoomModel::NoTeam;
     // This game's team first, then the other, each by its slots (a player on no team last).

@@ -304,7 +304,10 @@ public:
         Launcher,
     };
 
-    /// <summary>The players the room shows, as the session lists them (by id).</summary>
+    /// <summary>
+    /// The players the room shows, as the session lists them (by id); from a match's start, everyone in the session, on
+    /// the match's teams.
+    /// </summary>
     std::vector<MCPlayer> Players() const;
     /// <summary>Whether this game hosts the room.</summary>
     bool Hosting() const;

@@ -409,17 +409,28 @@ auto MCRoomModel::Players() const -> std::vector<MCPlayer>
         return {};
     }
 
-    // The players with a name on the room (the 1998 screen's name slots, by id), the session's names and numbers.
+    // The players with a name on the room (the 1998 screen's name slots, by id), the session's names and numbers. Port fix
+    // (Redux HD): from a match's start everyone in the session, on the match's teams: a launcher's match has its own, and
+    // starts before one who has only just joined has a name on the room.
+    const MCMultiPlayer& game = *MultiPlayer();
+    const bool inMatch = game.Match.HasTeams();
+    std::vector<uint32_t> ids;
+
+    if (inMatch)
+    {
+        std::ranges::transform(manager->get().Players, std::back_inserter(ids), &MCFidpPlayer::Id);
+        std::ranges::sort(ids);
+    }
+    else
+    {
+        std::ranges::transform(Seats, std::back_inserter(ids), &MCSeat::Id);
+    }
+
     std::vector<MCPlayer> players;
 
-    for (const MCSeat& seat : Seats)
+    for (const uint32_t id : ids)
     {
-        if (seat.Id == NoPlayer)
-        {
-            continue;
-        }
-
-        const std::shared_ptr<MCFidpPlayer> session = manager->get().GetPlayer(seat.Id);
+        const std::shared_ptr<MCFidpPlayer> session = id != NoPlayer ? manager->get().GetPlayer(id) : nullptr;
 
         if (session == nullptr)
         {
@@ -432,7 +443,7 @@ auto MCRoomModel::Players() const -> std::vector<MCPlayer>
                         .Host = session->Id == manager->get().ServerID,
                         .Me = session->Id == manager->get().MyPlayerID};
 
-        const MCTeamPlace place = PlaceOf(player.Id);
+        const MCTeamPlace place = inMatch ? game.PlaceOf(id) : PlaceOf(id);
         player.Team = place.Team;
         player.Slot = place.Slot;
         players.push_back(std::move(player));
