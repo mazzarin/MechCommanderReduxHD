@@ -3978,7 +3978,8 @@ TEST_CASE_ISOLATED(
 
 /// <summary>
 /// REMOVE on a player who was ready, everyone else ready before their game has left (it takes MCRoomEnd::LeaveWait where
-/// it doesn't answer): the battle loads without them, never with a player on the way out.
+/// it doesn't answer, the host's clock held here till then): the battle loads without them, never with a player on the way
+/// out, their number gone already or not (a link given up meanwhile takes it).
 /// </summary>
 TEST_CASE_ISOLATED("game: a ready player the host REMOVEs is out before the battle loads")
 {
@@ -3992,14 +3993,31 @@ TEST_CASE_ISOLATED("game: a ready player the host REMOVEs is out before the batt
     MCCampaignScreen& screen = PlanMatch(bob, RemoveReadyPort, InnerSphereTeam, ann);
     MCSessionManager& manager = *MultiPlayer()->SessionManager;
     const uint32_t annId = ann.Id();
-    SendCheckIn(ann, manager.MyPlayerID, MCMPMessageType::ReadyForBattle, manager.GetPlayer(annId)->PlayerNumber);
+    const std::shared_ptr<MCFidpPlayer> removed = manager.GetPlayer(annId);
+    const int32_t bobNumber = manager.GetPlayer(bob.Id())->PlayerNumber;
+    SendCheckIn(ann, manager.MyPlayerID, MCMPMessageType::ReadyForBattle, removed->PlayerNumber);
     REQUIRE(MCTestGuest::SettleUntil([&screen] { return screen.ReadyCount() == "1"; }));
+    ann.Hold(true);
+    const auto now = std::make_shared<uint64_t>(SDL_GetTicks());
+    manager.DirectPlay->SetClockForTests([now] { return *now; });
     ClickOn(BarPlayer(screen, "ANN"), SDL_BUTTON_RIGHT);
     MCRemadeTest::Answer(true);
     MultiPlayer()->SendReadyForBattle();
-    SendCheckIn(bob, manager.MyPlayerID, MCMPMessageType::ReadyForBattle, manager.GetPlayer(bob.Id())->PlayerNumber);
-    REQUIRE(MCTestGuest::SettleUntil([&screen] { return screen.ReadyCount() == "3" || MCLoadingMenu::Shown(); }));
-    CHECK(manager.GetPlayer(annId) != nullptr);
+
+    for (const bool numbered : {true, false})
+    {
+        const MCTest::Scope scope(numbered ? "numbered" : "number gone");
+        removed->HasPlayerNumber = numbered;
+        MultiPlayer()->PlayerCheckedIn[bobNumber] = 0;
+        SendCheckIn(bob, manager.MyPlayerID, MCMPMessageType::ReadyForBattle, bobNumber);
+        REQUIRE(MCTestGuest::SettleUntil([bobNumber] { return MultiPlayer()->PlayerCheckedIn[bobNumber] != 0; }));
+        MCTestGuest::Settle();
+        CHECK(!MultiPlayer()->PrepareScenarioReceived);
+        CHECK(!MCLoadingMenu::Shown());
+        CHECK(manager.GetPlayer(annId) != nullptr);
+    }
+
+    *now += MCRoomEnd::LeaveWait.count();
     REQUIRE(MCTestGuest::SettleUntil([] { return MCLoadingMenu::Shown(); }));
     CHECK(manager.GetPlayer(annId) == nullptr);
     CHECK(manager.GetPlayer(bob.Id()) != nullptr);

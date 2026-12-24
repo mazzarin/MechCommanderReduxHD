@@ -897,11 +897,21 @@ void MCCampaignClassic::OnMouse(int kind, int x, int y, int button)
         return;
     }
 
-    // Port-only (Redux HD): the host's REMOVE on a player's light, on every page, before the page takes the mouse.
+    // Port-only (Redux HD): the host's REMOVE on a player's light, on every page, before the page takes the mouse. Only
+    // on the player the ticker names: as one before them leaves, another's light comes under a pointer that hasn't moved.
     if (const std::optional<MCRoomModel::MCPlayer> player = PlayerAt(stageX, stageY);
-        kind == MousePress && button == RightButton && player.has_value() && _Screen.PressRemove(player->Id))
+        kind == MousePress && button == RightButton && player.has_value())
     {
-        return;
+        if (player->Id != _TickerPlayer)
+        {
+            BarHover(stageX, stageY);
+            return;
+        }
+
+        if (_Screen.PressRemove(player->Id))
+        {
+            return;
+        }
     }
 
     if (_Page == MCTab::MechBay)

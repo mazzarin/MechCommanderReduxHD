@@ -116,6 +116,7 @@ namespace
     constexpr std::string_view RemoveAddress = "127.0.0.1:29919";
     constexpr std::string_view RemoveLoadAddress = "127.0.0.1:29965";
     constexpr std::string_view RemoveGoneAddress = "127.0.0.1:29967";
+    constexpr std::string_view RemoveShiftedAddress = "127.0.0.1:29977";
     constexpr std::string_view GuestManyUnitsAddress = "127.0.0.1:29679";
     constexpr std::string_view GuestPartDealAddress = "127.0.0.1:29680";
     constexpr std::string_view GuestVariantAddress = "127.0.0.1:29683";
@@ -607,7 +608,7 @@ namespace
     /// <summary>
     /// A match hosted at <paramref name="address"/> under CLASSIC, ANN on the other team, its planning shown: her game.
     /// </summary>
-    std::unique_ptr<Guest> PlanClassicMatch(std::string_view address)
+    std::unique_ptr<Guest> PlanClassicMatch(std::string_view address, MCOptionalRef<Guest> mate = std::nullopt)
     {
         MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
         REQUIRE(MCTestGame::StartLogistics());
@@ -620,15 +621,32 @@ namespace
         REQUIRE(sameData != 0);
         auto guest = std::make_unique<Guest>("ANN", MCMatchRule::Supported);
         Guest& ann = *guest;
-        REQUIRE(ann.Join(*manager.DirectPlay, address));
-        REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(ann.Id()) && ann.SessionScreens() == 1; }));
-        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, ann.Id()));
-        ann.AnswerFiles(sameData);
+        const auto joins = [&manager, address, sameData](Guest& one)
+        {
+            REQUIRE(one.Join(*manager.DirectPlay, address));
+            REQUIRE(SettleUntil([&one] { return MCTestGuest::RoomShows(one.Id()) && one.SessionScreens() == 1; }));
+            REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, one.Id()));
+            one.AnswerFiles(sameData);
+        };
+
+        joins(ann);
         MCRoomModel& room = GlobalLog()->Room;
         room.AssignPlayer(manager.MyPlayerID, HostTeam, 0, false);
         room.AssignPlayer(ann.Id(), GuestTeam, 0, false);
+
+        if (mate.has_value())
+        {
+            joins(mate->get());
+            room.AssignPlayer(mate->get().Id(), GuestTeam, 1, false);
+        }
+
         room.LoadMission(std::string(ClassicMatchMission));
-        REQUIRE(SettleUntil([&] { return ann.MissionsLoaded() == 1 && MCTestGuest::DialogText().empty(); }));
+        REQUIRE(SettleUntil(
+            [&]
+            {
+                return ann.MissionsLoaded() == 1 && (!mate.has_value() || mate->get().MissionsLoaded() == 1) &&
+                       MCTestGuest::DialogText().empty();
+            }));
         Settle();
         const MCGuiHandle<MCRoomScreen> roomScreen = RoomScreen();
         REQUIRE(roomScreen);
@@ -4961,6 +4979,16 @@ namespace
         StageRightClick(x, y);
         MCTestGame::RunFrame(Frame);
     }
+
+    /// <summary>The same where the mouse is already, not moved.</summary>
+    void StillRightClickLight(int32_t number)
+    {
+        const auto [x, y] = LightSpot(number);
+        const auto [px, py] = MCClassicStage::OnStage(x, y);
+        PixelButton(SDL_BUTTON_RIGHT, true, px, py, Frame);
+        PixelButton(SDL_BUTTON_RIGHT, false, px, py, Frame);
+        MCTestGame::RunFrame(Frame);
+    }
 }
 
 /// <summary>
@@ -5075,6 +5103,34 @@ TEST_CASE_ISOLATED("game: REMOVE's question over CLASSIC's planning goes as its 
     // (The name stays till the pointer moves, as 1998's.)
     CHECK_EQ(ClassicPages().TickerLine(), std::string("ANN"));
     CHECK(MCCampaignMenu::Shown());
+}
+
+/// <summary>
+/// A player before another in CLASSIC's row of lights leaves, the pointer still: the other's light is under it now, but
+/// the ticker names the one who left. The right-click has the ticker say who it is, and only the next one asks.
+/// </summary>
+TEST_CASE_ISOLATED("game: a right-click on a light in CLASSIC's planning asks about the player the ticker names alone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    Guest bob("BOB", MCMatchRule::Supported);
+    const std::unique_ptr<Guest> ann = PlanClassicMatch(RemoveShiftedAddress, bob);
+    const uint32_t annId = ann->Id();
+    CHECK_EQ(TickerAt(2), std::string("RIGHT-CLICK: REMOVE ANN"));
+    ann->Leave();
+    REQUIRE(SettleUntil([annId] { return MultiPlayer()->SessionManager->GetPlayer(annId) == nullptr; }));
+    MCTestGame::RunFrame(Frame);
+    CHECK_EQ(ClassicPages().TickerLine(), std::string("ANN"));
+    StillRightClickLight(2);
+    CHECK_EQ(ClassicPages().MessageWords(), std::string());
+    CHECK_EQ(ClassicPages().TickerLine(), std::string("RIGHT-CLICK: REMOVE BOB"));
+    StillRightClickLight(2);
+    CHECK_EQ(ClassicPages().MessageWords(),
+             std::string("Remove BOB from the game? They can't come back for 10 minutes."));
 }
 
 /// <summary>

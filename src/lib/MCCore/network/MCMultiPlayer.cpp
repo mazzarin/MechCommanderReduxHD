@@ -1881,6 +1881,13 @@ bool MCMultiPlayer::AllPlayersCheckedIn()
     return std::ranges::all_of(SessionManager->GetPlayers(nullptr),
                                [this](const auto& player)
                                {
+                                   // Port-only (Redux HD): one the host removed is waited out, never taken into battle
+                                   // (nor with its number gone already, as where its link was given up meanwhile).
+                                   if (player->Removed)
+                                   {
+                                       return false;
+                                   }
+
                                    if (!player->HasPlayerNumber)
                                    {
                                        return true;
@@ -1888,8 +1895,7 @@ bool MCMultiPlayer::AllPlayersCheckedIn()
 
                                    Assert(player->PlayerNumber >= 0 && player->PlayerNumber <= 5, 0,
                                           "Invalid player number");
-                                   // Port-only (Redux HD): one the host removed is waited out, never taken into battle.
-                                   return PlayerCheckedIn[player->PlayerNumber] != 0 && !player->Removed;
+                                   return PlayerCheckedIn[player->PlayerNumber] != 0;
                                });
 }
 
