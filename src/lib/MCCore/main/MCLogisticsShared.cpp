@@ -4,6 +4,7 @@
 #include "main/MCGameStrings.h"
 #include "main/MCLogWarrior.h"
 #include "main/MCLogWarriorList.h"
+#include "platform/MCFileSystem.h"
 #include "sound/MCSoundSystem.h"
 
 auto LogWeightClass(float tonnage) -> int32_t
@@ -72,6 +73,12 @@ auto ReadText(MCFitIniFile& file, std::string_view name, size_t maxLength, std::
 auto OpenKept(MCFitIniFile& file, const std::string& path) -> int32_t
 {
     static MCKeptReads<std::string, std::vector<uint8_t>> kept;
+
+    // One the game made for itself in this one's place (the editor's preview, a test's) is read as it is now.
+    if (MCFileSystem::PutsImage(path))
+    {
+        return file.Open(path);
+    }
 
     if (const MCOptionalRef<const std::vector<uint8_t>> bytes = kept.Find(path); bytes.has_value())
     {
