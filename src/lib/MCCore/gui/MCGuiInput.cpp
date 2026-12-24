@@ -135,18 +135,18 @@ namespace
 
         MCGuiSystem& gui = GuiSystem();
         const std::shared_ptr<MCGuiObject> grabbed = gui.GrabbedObject();
-        const std::shared_ptr<MCGuiObject> pressed = grabbed != nullptr ? grabbed : gui.CurrentObject();
         gui.Release();
 
-        // What repeats while it's held (a page's arrow) stops with the release.
-        if (pressed != nullptr)
+        // What repeats while it's held (a page's arrow) stops with the release. What only lies under the mouse hears of
+        // none: a support's button would take it for a click, and the CHAT tab's blinker looks for what's under it there.
+        if (grabbed != nullptr)
         {
             MCGuiEvent event;
             event.Type = MCGuiEventType::LeftButtonUp;
             event.X = NotSeen;
             event.Y = NotSeen;
-            event.Target = pressed;
-            pressed->HandleEvent(event);
+            event.Target = grabbed;
+            grabbed->HandleEvent(event);
         }
     }
 

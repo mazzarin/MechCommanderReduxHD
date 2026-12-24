@@ -17,6 +17,7 @@
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
 #include "sound/MCSoundSystem.h"
+#include "terrain/MCTacticalMap.h"
 
 namespace
 {
@@ -165,6 +166,12 @@ auto MCTacticalInterface::DropPress() -> void
         dragWindow->SelectionBox = {};
         DragTarget.reset();
         GuiSystem().CursorHidden = false;
+    }
+
+    // The minimap's press holds no mouse, so no release reaches it: the next one over it would move the view there.
+    if (const std::shared_ptr<MCTacticalMap> map = ::TacticalMap(); map != nullptr)
+    {
+        map->MapDragging = false;
     }
 }
 

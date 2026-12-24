@@ -47,6 +47,8 @@
 #include "platform/MCPresenter.h"
 #include "save/MCQuickSave.h"
 #include "sound/MCHdAudio.h"
+#include "terrain/MCArtilleryButton.h"
+#include "terrain/MCTacticalMap.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlLayer.h"
@@ -1799,18 +1801,70 @@ TEST_CASE_ISOLATED("game: a press held in the battle as a menu, a question or an
         CHECK(letGo());
     };
 
+    // What takes a press without holding the mouse: a support's button hears no click it never had, and the minimap is
+    // dragged no more.
+    const auto dropsUnheld = [&](const MCOver& over)
+    {
+        MCTest::Scope scope(over.Name);
+        const std::shared_ptr<MCTacticalMap> map = TacticalMap();
+        const auto pressOn = [&over](MCGuiObject& object, uint8_t button, const std::function<bool()>& taken)
+        {
+            float scaleX = 1.0f;
+            float scaleY = 1.0f;
+            MCInput::Display()->PixelScale(scaleX, scaleY);
+            const float x = (static_cast<float>(object.GlobalX()) + static_cast<float>(object.Width()) / 2.0f) * scaleX;
+            const float y =
+                (static_cast<float>(object.GlobalY()) + static_cast<float>(object.Height()) / 2.0f) * scaleY;
+            MCScreenInput::PixelMove(x, y, FrameSeconds);
+            RunFrames(1);
+            MCScreenInput::PixelButton(button, true, x, y, FrameSeconds);
+            REQUIRE(taken());
+            over.Open();
+            MCScreenInput::PixelButton(button, false, x, y, FrameSeconds);
+            over.Close();
+        };
+
+        const auto under = [](const MCGuiObject& object) { return GuiSystem().CurrentObject().get() == &object; };
+        MCGuiObject& support = *map->ArtilleryButtons[SensorButton];
+        HomeCommander()->SetNumSensorStrikes(Strikes);
+        RunFrames(1);
+        pressOn(support, SDL_BUTTON_RIGHT, [&] { return under(support); });
+        CHECK(!battle.IsArmed(Sensor));
+        CHECK(letGo());
+
+        pressOn(*map, SDL_BUTTON_LEFT, [&map] { return map->MapDragging; });
+        CHECK(!map->MapDragging);
+        CHECK(letGo());
+
+        // CHAT's tab, blinking for a line not read yet (a match's).
+        if (MultiPlayer() != nullptr)
+        {
+            map->BlinkChatTab();
+            MCGuiObject& blinker = *map->ChatBlinkerOff.Lock();
+            pressOn(blinker, SDL_BUTTON_RIGHT, [&] { return under(blinker); });
+            CHECK(letGo());
+        }
+    };
+
     // In front, as in play (a test's hidden window isn't).
     front(SDL_EVENT_WINDOW_FOCUS_GAINED);
     drops(menu);
     drops(question);
     drops(away);
+    dropsUnheld(menu);
+    dropsUnheld(away);
 
     {
         MCTest::Scope scope("a match");
         REQUIRE(MCTestGuest::HostMatch(Port, "ANN", "HELDPRESS", 2) != nullptr);
+        // CLASSIC's HUD made again, a match's: CHAT's tab for SALVAGE's.
+        iface->SetStyle(MCInterfaceStyle::Modern);
+        iface->SetStyle(MCInterfaceStyle::Classic);
         RunFrames(SettleFrames);
         drops(menu);
         drops(away);
+        dropsUnheld(menu);
+        dropsUnheld(away);
     }
 
     // A whole click still sends them.
