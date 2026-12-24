@@ -191,8 +191,8 @@ namespace MCReleaseFile
         /// <summary>The release the player skipped (0: none): it isn't offered again, and a higher one is.</summary>
         uint64_t Skipped = 0;
         /// <summary>
-        /// The build that ran as they skipped it (0: kept by a version before this was). A later program that is that
-        /// release's own offers its files all the same (MCContentUpdater::Check).
+        /// The build that ran as they skipped it (0: kept by a version before this was). Older than that release's own,
+        /// its files are offered all the same once that is in (MCContentUpdater::Check).
         /// </summary>
         uint64_t SkippedBy = 0;
         /// <summary>

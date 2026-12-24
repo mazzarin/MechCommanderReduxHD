@@ -673,10 +673,10 @@ std::expected<std::optional<MCOffer>, std::string> MCContentUpdater::Check(const
 
     // Below the lowest release a copy may stay on, the program comes whatever the player skipped; so does the art due,
     // but not with a release whose files this copy doesn't take. Once the release's program is in all the same (it came
-    // by itself, or the player installed it), a skip the older one kept hides its files no more: only that program's
-    // own does.
-    const bool programSinceIn = MCReleaseFile::ProgramFor(release, setup.Platform) <= setup.RunningBuild &&
-                                chosen->Kept.SkippedBy < setup.RunningBuild;
+    // by itself, or the player installed it), a skip an older one kept hides its files no more. One kept with that
+    // program, or a later one, in already was of the files themselves, and holds.
+    const uint64_t program = MCReleaseFile::ProgramFor(release, setup.Platform);
+    const bool programSinceIn = chosen->Kept.SkippedBy < program && program <= setup.RunningBuild;
 
     if (release.Number == chosen->Kept.Skipped && !programSinceIn && !chosen->BelowRequired &&
         (!bringsDue || chosen->ByHand))

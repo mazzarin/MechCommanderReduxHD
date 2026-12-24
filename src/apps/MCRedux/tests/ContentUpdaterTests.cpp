@@ -1307,9 +1307,17 @@ TEST_CASE(
     REQUIRE((*files)->Content != nullptr);
     CHECK((*files)->Content->Plan.Changes());
     REQUIRE(MCContentUpdater::Skip(release.Setup(), *disk, **files).has_value());
-    const auto stillSkipped = MCContentUpdater::Check(release.Setup(), *disk, source);
-    REQUIRE(stillSkipped.has_value());
-    CHECK(!stillSkipped->has_value());
+
+    // Under a later build too (someone's own), which is no more the release's own than the one that skipped them.
+    for (const uint64_t build : {NewerBuild, NewerBuild + 1})
+    {
+        release.Build = build;
+        const auto stillSkipped = MCContentUpdater::Check(release.Setup(), *disk, source);
+        REQUIRE(stillSkipped.has_value());
+        CHECK(!stillSkipped->has_value());
+    }
+
+    release.Build = NewerBuild;
     release.Publish(3, 3, NewerBuild, true, required);
     const auto content = MCContentUpdater::Check(release.Setup(), *disk, source);
     REQUIRE(content.has_value());
