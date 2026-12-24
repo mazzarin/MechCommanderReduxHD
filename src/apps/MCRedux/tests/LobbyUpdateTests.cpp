@@ -857,7 +857,7 @@ TEST_CASE_ISOLATED("game: a lobby's room lets a guest away updating go after its
 /// A kept place has START ask, so the room keeps one only for a guest whose build says it rejoins (its rules), and once
 /// a room: a guest that never said its rules, or whose build doesn't rejoin, is ignored;
 /// another player's RestartOff leaves the place be; and an Updating after the guest's half minute is over, or after its own
-/// RestartOff, keeps nothing (no guest keeps the room open again and again).
+/// RestartOff, keeps nothing (no guest keeps the room open again and again), until the room's next match has started.
 /// </summary>
 TEST_CASE_ISOLATED("game: a lobby's room keeps a guest's place only for a build that rejoins, and once")
 {
@@ -913,6 +913,11 @@ TEST_CASE_ISOLATED("game: a lobby's room keeps a guest's place only for a build 
     Settle();
     CHECK(GlobalLog()->Room.CanStart);
     CHECK(!MCLobbyUpdate::LeftToUpdate(ann.Id()));
+
+    // Port-only (Redux HD): a room that stays open keeps a place once a match, not once in all: START, and ANN's is kept.
+    MCLobbyUpdate::MatchStarts();
+    ann.SendUpdating(hostId);
+    CHECK(SettleUntil([&] { return MCLobbyUpdate::LeftToUpdate(ann.Id()); }));
 }
 
 /// <summary>
@@ -1686,7 +1691,8 @@ namespace
 /// <summary>
 /// A lobby's guest calls its RESTART off when the room's match starts before the update goes in (the host's START
 /// crossing it): the note goes, the host is told, and the game stays in the room as before. Its room has kept its
-/// place once, so it keeps none again: its next RESTART waits for the match's end, telling the room nothing.
+/// place once, so it keeps none again: its next RESTART waits for the match's end, telling the room nothing. The room's
+/// next match started, it has RESTART again.
 /// </summary>
 TEST_CASE_ISOLATED("game: a lobby's guest calls its restart off when the match starts first, telling the room, and "
                    "then waits for the match's end")
@@ -1721,6 +1727,11 @@ TEST_CASE_ISOLATED("game: a lobby's guest calls its restart off when the match s
     CHECK_EQ(updater.Log->Answers.size(), size_t{1});
     CHECK(!std::filesystem::exists(GameNotePath()));
     CHECK(InSession());
+
+    // Port-only (Redux HD): the next match started in the same room, which keeps a place once a match: RESTART again.
+    MCLobbyUpdate::MatchStarts();
+    Settle();
+    CHECK(RestartShown(*update));
 }
 
 /// <summary>

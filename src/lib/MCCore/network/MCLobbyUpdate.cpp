@@ -166,7 +166,7 @@ namespace
     /// <summary>The guests restarting into an update, by the order they said so.</summary>
     std::vector<MCComing> Coming;
     /// <summary>
-    /// The guests whose places the room has kept: once each a room, so no game holds the room's start again and again
+    /// The guests whose places the room has kept: once each a match, so no game holds the room's start again and again
     /// with its Updating (one after its wait was over, or after it came back, is ignored).
     /// </summary>
     std::vector<MCKept> KeptOnce;
@@ -1281,6 +1281,10 @@ auto MCLobbyUpdate::SetClock(MCClock clock) -> void
 
 auto MCLobbyUpdate::MatchStarts() -> void
 {
+    // Port-only (Redux HD): a place is kept once a match: the room its end goes back to may be the same session's.
+    KeptOnce.clear();
+    OwnPlaceKept.reset();
+
     if (MultiPlayer() != nullptr && GlobalLog() != nullptr && !Coming.empty())
     {
         DropPlaces();
