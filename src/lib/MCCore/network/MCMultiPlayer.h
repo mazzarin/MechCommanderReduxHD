@@ -48,6 +48,7 @@ struct MCCoopSpoil;
 struct MCCoopSeatAsk;
 struct MCCoopSeatTable;
 class MCTacticalOrder;
+class MCTeam;
 class MCTrainCar;
 class MCTurret;
 class MCVector3D;
@@ -1312,6 +1313,20 @@ public:
     /// <paramref name="leaving"/>, whose leave is being handled, isn't counted (the session keeps them until it is).
     /// </summary>
     bool BothTeamsHavePlayers(uint32_t leaving = 0) const;
+
+    /// <summary>
+    /// Port-only (Redux HD): how many players still in the session fight for <paramref name="team"/>, by their
+    /// commanders, as the battle loaded them (MCMechHandover::Takers reads them so).
+    /// </summary>
+    int32_t PlayersLeftOn(const MCTeam& team) const;
+
+    /// <summary>
+    /// Port-only (Redux HD): the battle's result once every player of one side has left it, for the side still there (1
+    /// the Inner Sphere's win, 2 the Clans'), which had nothing but units nobody commands to hunt down; 0 with both
+    /// sides here, with one player left (whose match ends as it did, <see cref="PlayerLeftGame"/>), in a co-op mission,
+    /// and once the match has ended.
+    /// </summary>
+    int32_t EmptySideResult() const;
 
     /// <summary>Whether player <paramref name="playerID"/> is on this player's team (<see cref="TeamOf"/>).</summary>
     bool IsMyTeammate(uint32_t playerID) const;

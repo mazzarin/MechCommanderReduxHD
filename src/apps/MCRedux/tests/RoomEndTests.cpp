@@ -50,6 +50,7 @@
 #include "network/MCRematch.h"
 #include "network/MCRemove.h"
 #include "network/MCRoomEnd.h"
+#include "object/MCForces.h"
 #include "platform/MCDirectPlay.h"
 #include "sprite/MCWeather.h"
 #include "ui/MCMenusStyle.h"
@@ -4181,6 +4182,53 @@ TEST_CASE_ISOLATED("game: DONE on the new host's results waits 5 seconds at most
     {
         CheckDoneAsNewHost("28702", false);
     }
+}
+
+/// <summary>
+/// Port fix (Redux HD): BOB, alone against ANN and DAN, quits the battle he hosts: her game takes it over and they've
+/// won, DAN's game still on its way back to hers as she presses DONE. He is told so too, before she goes. Red with her
+/// DONE not waiting: her leave ended his session first; and before the side's end: the battle went on.
+/// </summary>
+TEST_CASE_ISOLATED("game: a host who quits against two loses, and the one slow to come back hears it though DONE is "
+                   "pressed at once")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t ClansWin = 2;
+    constexpr int32_t Dans = 2;
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    auto bob = std::make_unique<Host>();
+    const std::vector<std::unique_ptr<Guest>> others = JoinBobsMatchWith(*bob, "28708", {"DAN"});
+    Guest& dan = *others.front();
+    dan.Watch(MCMPMessageType::EndScenario);
+
+    // BOB's number is the Inner Sphere's commander's, ANN's and DAN's the Clans'.
+    while (CommanderById(Dans) == nullptr)
+    {
+        Forces().Commanders.push_back(std::make_shared<MCCommander>(NumCommanders()));
+    }
+
+    CommanderById(Dans)->SetTeam(ClanTeam());
+    // (As a joined game counts them.)
+    NumLanPlayers = static_cast<int32_t>(MultiPlayer()->SessionManager->GetPlayers(nullptr).size());
+    const ManualClock clock;
+    dan.Hold(true);
+    bob.reset();
+    REQUIRE(SettleUntil([] { return Mission()->State == MCMissionState::Results; }));
+    const std::shared_ptr<MCResultsScreen> results = ResultsShown();
+    REQUIRE(results != nullptr);
+    CHECK_EQ(ScenarioResult, static_cast<uint32_t>(ClansWin));
+    REQUIRE(DoneIsHeld(*results));
+    dan.Hold(false);
+    CHECK(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
+    REQUIRE(SettleUntil([&] { return !dan.Watched(MCMPMessageType::EndScenario).empty(); }));
+    CHECK_EQ(ReadLinkupMessage<MCMPLongMessage>(dan.Watched(MCMPMessageType::EndScenario)[0]).Value, ClansWin);
+    IsMPlayerGame = false;
 }
 
 namespace

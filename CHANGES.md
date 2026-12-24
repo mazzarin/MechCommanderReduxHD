@@ -961,6 +961,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   joined just before it started was missing.
 - **Redux HD.** When the host leaves a match's results, DONE waits up to 5 seconds for the players whose games are still
   finding the new host. Before, the new host's DONE could end the match before a player had their results.
+- **Redux HD.** A side whose players have all left the battle loses it at once. Before, the other side had to hunt down
+  every unit left standing.
 - **Redux HD.** When a co-op host leaves as the next mission's room opens, the room goes on with its campaign. Before,
   everyone was sent back to their games.
 

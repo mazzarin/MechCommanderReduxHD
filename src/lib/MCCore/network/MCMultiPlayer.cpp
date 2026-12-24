@@ -34,6 +34,7 @@
 #include "mission/MCCoopMission.h"
 #include "mission/MCMission.h"
 #include "object/MCControl.h"
+#include "object/MCForces.h"
 #include "object/MCGameObject.h"
 #include "object/MCGroupMoves.h"
 #include "object/MCMechWarrior.h"
@@ -165,6 +166,13 @@ namespace
         }
 
         return players;
+    }
+
+    /// <summary>Whether player number <paramref name="player"/>'s commander fights for <paramref name="team"/>.</summary>
+    bool CommandsFor(int32_t player, const MCTeam& team)
+    {
+        const std::shared_ptr<MCCommander> commander = CommanderById(player);
+        return commander != nullptr && commander->GetTeam().get() == &team;
     }
 }
 
@@ -1990,6 +1998,40 @@ bool MCMultiPlayer::BothTeamsHavePlayers(uint32_t leaving) const
     };
 
     return hasPlayers(MCRoomModel::Team1) && hasPlayers(MCRoomModel::Team2);
+}
+
+int32_t MCMultiPlayer::PlayersLeftOn(const MCTeam& team) const
+{
+    return static_cast<int32_t>(
+        std::ranges::count_if(SessionManager->GetPlayers(nullptr), [&team](const std::shared_ptr<MCFidpPlayer>& player)
+                              { return player->HasPlayerNumber && CommandsFor(player->PlayerNumber, team); }));
+}
+
+int32_t MCMultiPlayer::EmptySideResult() const
+{
+    constexpr int32_t InnerSphereWins = 1;
+    constexpr int32_t ClansWin = 2;
+
+    // (Everyone who started it is still here: nothing to look at, as on nearly every turn.)
+    if (ScenarioResult != 0 || SessionManager == nullptr || InnerSphereTeam() == nullptr || ClanTeam() == nullptr ||
+        MCCoopIds::InForce() || MCCoopSession::Playing() ||
+        SessionManager->GetPlayers(nullptr).size() >= NamesAtStart.size())
+    {
+        return 0;
+    }
+
+    const int32_t innerSphere = PlayersLeftOn(*InnerSphereTeam());
+    const int32_t clans = PlayersLeftOn(*ClanTeam());
+
+    if (innerSphere + clans < 2 || (innerSphere != 0 && clans != 0))
+    {
+        return 0;
+    }
+
+    const std::shared_ptr<MCTeam> gone = innerSphere == 0 ? InnerSphereTeam() : ClanTeam();
+    const bool played =
+        std::ranges::any_of(NamesAtStart, [&gone](const auto& player) { return CommandsFor(player.first, *gone); });
+    return !played ? 0 : clans == 0 ? InnerSphereWins : ClansWin;
 }
 
 bool MCMultiPlayer::BattleJustStarted() const
