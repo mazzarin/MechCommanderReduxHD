@@ -444,8 +444,8 @@ void MCMultiPlayer::UpdateMatchOptions()
     {
         // Port-only (Redux HD): how a match tells of its ejections is nothing to an earlier game: when that alone
         // changes, as one comes or goes, only the games that take it are told, and the earlier ones hear what they did.
-        playing.Features ^= MCMatchFeature::EjectionsInOrder;
-        SendMatchOptions(playing == Played ? MCMatchFeature::EjectionsInOrder : 0);
+        playing.Features ^= MCMatchFeature::HitsInOrder;
+        SendMatchOptions(playing == Played ? MCMatchFeature::HitsInOrder : 0);
     }
 }
 

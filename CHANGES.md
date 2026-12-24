@@ -945,9 +945,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   whose connection has fallen behind gets them as before, and so do co-op's guests for a third of a second in every
   four, just after the host's check that the games are alike.
 - **Redux HD.** In a match, a pilot who ejects comes to the same end in every player's results, however close the last hit
-  on the cockpit. The hit that got a pilot out alive often reached the other players' games after the ejection and cost
-  the pilot one more wound, so the results there listed a pilot as killed who had lived. With a game of 0.9.4 or earlier
-  in the match, it can still happen, but rarely.
+  on the cockpit, and with the 'Mech's ammunition blown up too. The hit that got a pilot out alive often reached the
+  other players' games after the ejection and cost the pilot one more wound, so the results there listed a pilot as
+  killed who had lived. With a game of 0.9.4 or earlier in the match, it can still happen, but rarely.
+- **Redux HD.** Ammunition blowing up on another player's game blows up only the rounds left: in co-op, one the 'Mech had
+  just fired could blow up there too, and do more damage than on the host's.
 - **Redux HD.** Rain and snow over a forest no longer slow the game to a crawl. With rain or snow picked in HD OPTIONS or
   for a match, a forest your units had uncovered took a mission from 120 frames a second to as low as 40 on a fast Mac,
   and a thick one to a frame every two seconds.
