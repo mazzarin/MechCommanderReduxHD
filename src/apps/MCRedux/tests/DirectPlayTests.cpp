@@ -1927,19 +1927,26 @@ TEST_CASE("directplay: a guest whose link to its internet host is gone is told s
 /// <summary>
 /// Port-only (Redux HD): Cat, her link to her internet host gone, waits for Ann, the next in line, for as long as Ann can be
 /// given the game and no longer: the time it's asked for (30 seconds in a room, 10 in a battle) and the 5 its last answer
-/// has. Given it in the last of that, Ann has a rollover's whole wait to be reached. She goes in her turn, and Cat, next now,
-/// asks for as long as anyone. Red before: in a battle Cat waited 30 seconds, 20 of them after Ann had given up.
+/// has. Given it in the last of that, Ann has a rollover's whole wait to be reached, and no more. She goes in her turn, and
+/// Cat, next now, asks for as long as anyone. Red before: in a battle Cat waited 30 seconds, 20 of them after Ann had given
+/// up.
 /// </summary>
 TEST_CASE("directplay: a guest waits for the next in line for as long as that one can be given the game")
 {
     constexpr auto Just = std::chrono::milliseconds(1);
 
+    enum class Game
+    {
+        NeverGiven,
+        Given,
+        GivenAndNeverReached,
+    };
+
     for (const auto askFor : {MCSessionManager::InternetRolloverWait, MCSessionManager::InternetBattleAskFor})
     {
-        for (const bool given : {false, true})
+        for (const Game game : {Game::NeverGiven, Game::Given, Game::GivenAndNeverReached})
         {
-            const MCTest::Scope scope(
-                std::format("asked for {} ms, {}", askFor.count(), given ? "given" : "never given"));
+            const MCTest::Scope scope(std::format("asked for {} ms, way {}", askFor.count(), std::to_underlying(game)));
             ClockedMachines machines(28530);
             machines.OnInternet();
             ThreeMachines& session = machines.Session;
@@ -1953,7 +1960,16 @@ TEST_CASE("directplay: a guest waits for the next in line for as long as that on
             machines.CheckAsItWas(cat);
             CHECK(cat.RollingOver());
 
-            if (!given)
+            if (game != Game::NeverGiven)
+            {
+                machines.ToCat.Words.Moved++;
+                machines.CheckAsItWas(cat);
+                machines.Pass(MCSessionManager::InternetRolloverWait);
+                machines.CheckAsItWas(cat);
+                CHECK(cat.RollingOver());
+            }
+
+            if (game != Game::Given)
             {
                 machines.Pass(Just);
                 CHECK(ClockedMachines::Lost(cat));
@@ -1961,10 +1977,6 @@ TEST_CASE("directplay: a guest waits for the next in line for as long as that on
                 continue;
             }
 
-            machines.ToCat.Words.Moved++;
-            machines.CheckAsItWas(cat);
-            machines.Pass(MCSessionManager::InternetRolloverWait);
-            machines.CheckAsItWas(cat);
             machines.CutAnnsLink();
             REQUIRE(machines.AnnTakesOver());
             CHECK(HubLeft(Drain(cat, {session.AnnMachine}), session.Bob, session.Team));
