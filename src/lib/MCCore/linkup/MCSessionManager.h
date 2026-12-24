@@ -21,6 +21,8 @@ enum class MCServiceRefusal;
 enum class MCHostLink : uint8_t;
 class MCDirectPlay;
 class MCInternetGame;
+class MCLauncherSignIn;
+struct MCServiceMcoGame;
 
 namespace MCMcoBridge
 {
@@ -98,6 +100,13 @@ struct MCLobbyLaunchArgs
 };
 
 extern MCLobbyLaunchArgs LobbyLaunchArgs;
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): PREFS "FastestRoute", Preferences' NETWORK ROUTE: 1 has
+/// a match joined from MCO's launcher played over our links when its host's game is on our games service too; 0 over the
+/// launcher's own relay. This player's alone: the match's other games play over theirs.
+/// </summary>
+extern int GFastestRoute;
 
 /// <summary>Port-only (the personal build): why a lobby's join found no room to join (rejoin's message says).</summary>
 enum class MCRoomRefusal : uint8_t
@@ -759,6 +768,11 @@ public:
     /// our games service too (<see cref="HostMcoBattleToo"/>); it ends with the internet game.
     /// </summary>
     std::unique_ptr<MCMcoBridge::MCLoopback> McoLoopback;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): a launcher's guest's sign-in to its match over MCO's
+    /// relay, while the game plays over our links; it ends with the internet game.
+    /// </summary>
+    std::unique_ptr<MCLauncherSignIn> LauncherSignIn;
     /// <summary>The <see cref="MCNetProtocol"/> bits of the connections found.</summary>
     uint32_t AvailableProtocols = 0;
     /// <summary>
@@ -824,6 +838,42 @@ private:
     /// ended, when the service didn't take it in time (the battle hosted on this computer alone, as before).
     /// </summary>
     bool HostMcoBattleToo(std::string_view mcoSession, uint16_t port);
+    /// <summary>What came of trying a launcher's match over our links.</summary>
+    enum class MCOurRoute : uint8_t
+    {
+        /// <summary>No session answers at the launcher's address yet: asked again.</summary>
+        NoRoomYet,
+        /// <summary>Not to be had: the match is joined over the launcher's relay.</summary>
+        None,
+        Joined,
+        /// <summary>The player's Escape, or the window closed.</summary>
+        CalledOff,
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): a guest's game started by MCO's launcher at
+    /// <paramref name="launcherAddress"/> looks for its match on our games service, by the name its host's session has
+    /// there, and, when our links reach the host sooner than the launcher's relay, joins it over them and signs in over
+    /// that relay. Left as it was, for the join at the launcher's address, unless it's joined.
+    /// </summary>
+    MCOurRoute TryOurRoute(std::string_view launcherAddress, std::string_view playerName);
+    /// <summary>
+    /// TryOurRoute's join of <paramref name="session"/> in <paramref name="game"/> on our games service, once it's timed
+    /// sooner there than at the launcher's <paramref name="helperPort"/>.
+    /// </summary>
+    MCOurRoute JoinOverOurs(const MCServiceMcoGame& game, uint16_t helperPort, const _GUID& session,
+                            std::string_view playerName);
+    /// <summary>
+    /// JoinOverOurs's timing, our link open: Joined when the host's game is sooner over it, in
+    /// <paramref name="ours"/>, than at the launcher's <paramref name="helperPort"/> by enough to feel; else None, or
+    /// CalledOff.
+    /// </summary>
+    MCOurRoute TimeRoutes(const MCServiceMcoGame& ours, uint16_t helperPort);
+    /// <summary>
+    /// TryOurRoute's sign-in, once joined: <see cref="LauncherSignIn"/>, waited for. False when the window closed
+    /// meanwhile, the internet game ended.
+    /// </summary>
+    bool SignInToLauncher(uint16_t helperPort, const DPSESSIONDESC2& session);
     /// <summary>Port (Redux HD): the internet game moved along, and a host's room said to the service.</summary>
     void TendInternet();
     /// <summary>Creates the DirectPlay object if needed and enumerates the connections.</summary>

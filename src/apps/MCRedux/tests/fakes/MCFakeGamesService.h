@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <cctype>
 #include <atomic>
+#include <charconv>
 #include <chrono>
+#include <cstring>
 #include <format>
 #include <functional>
 #include <iostream>
@@ -17,13 +19,14 @@
 #include <mutex>
 #include <ranges>
 #include <set>
+#include <span>
 
 // A stand-in for the games service in the process, for one game (its protocol as tools/cloudflare/games/README.md in the
 // workspace has it): hosting, joining by the code, the signals passed with each guest's tag, pings, the host's room kept,
 // a guest's leaving told to its host and a host's to its guests; and it turns away what the service does (a join to a
 // game full or in battle, a room that isn't one, a place given up). As over a network, a socket's opening lands only when
 // its game next uses it, after what its open sockets sent meanwhile (a new socket opens round trips later). No relays
-// (the links are on the loopback), no WebSocket path and no list (tests/fakes/MCServiceScript.h scripts the list).
+// (the links are on the loopback), a WebSocket path only when asked for, and no list (tests/fakes/MCServiceScript.h scripts the list).
 namespace MCFakeGames
 {
     using Json = nlohmann::json;
@@ -121,7 +124,7 @@ namespace MCFakeGames
         MCServiceLine(MCFakeGamesService& service, int id) : _Service(service), _Id(id) {}
 
         void SendText(std::string_view text) override;
-        void SendBinary(std::span<const uint8_t>) override {}
+        void SendBinary(std::span<const uint8_t> bytes) override;
         std::vector<Message> Take() override;
         State GetState() const override;
         std::string WhyClosed() const override { return "closed (1000)"; }
@@ -145,7 +148,8 @@ namespace MCFakeGames
     /// is told of it at each return of either, until it has answered them. A join is refused while the room is in battle or
     /// full, and a host whose room isn't one is closed, its game over. The host's removal of a guest with a place, its
     /// socket in or away, frees it and keeps the guest's copy out of the game (removed); one of a guest that has left keeps
-    /// nobody out. No relays (the links are on the loopback) and no WebSocket path.
+    /// nobody out. No relays (the links are on the loopback), and a link's bytes carried (the WebSocket path) only while
+    /// CarriesLinks says so.
     /// </summary>
     class MCFakeGamesService
     {
@@ -170,6 +174,11 @@ namespace MCFakeGames
         bool HostLeaveHandsOver = true;
         /// <summary>What a join is refused with ("crowded"...), whatever the game: none, and joins go as usual.</summary>
         std::optional<std::string> RefuseJoinsWith;
+        /// <summary>
+        /// Whether the service carries the bytes of a link that found no path (its WebSocket path): the one way to a game
+        /// whose links take relays alone, as the stand-in has none.
+        /// </summary>
+        std::atomic<bool> CarriesLinks = false;
         /// <summary>The seconds a join's refusal says (removed's: how long the copy is kept out), if any.</summary>
         std::optional<uint32_t> RefusalSeconds;
         /// <summary>
@@ -356,6 +365,58 @@ namespace MCFakeGames
             const std::scoped_lock lock(_Lock);
             return static_cast<size_t>(
                 std::ranges::count_if(_Lines, [](const auto& line) { return line.second.Open; }));
+        }
+
+        /// <summary>
+        /// A link's bytes from socket <paramref name="id"/>, while <see cref="CarriesLinks"/>: a guest's
+        /// ([link][bytes]) to the host with its number before them, the host's ([guest][link][bytes]) to that guest
+        /// without it.
+        /// </summary>
+        void Carry(int id, std::span<const uint8_t> bytes)
+        {
+            const std::scoped_lock lock(_Lock);
+            const Line& from = _Lines.at(id);
+            constexpr size_t NumberBytes = sizeof(uint32_t);
+
+            if (!CarriesLinks || !from.Open)
+            {
+                return;
+            }
+
+            const std::string said(bytes.begin(), bytes.end());
+
+            if (!from.Host && !from.Guest.empty())
+            {
+                // A guest's number is its tag's after the letter, the same once it has come back on another socket.
+                uint32_t number = 0;
+                std::from_chars(from.Guest.data() + 1, from.Guest.data() + from.Guest.size(), number);
+                std::string numbered(NumberBytes, '\0');
+                std::memcpy(numbered.data(), &number, NumberBytes);
+
+                if (const MCOptionalRef<Line> host = HostLine(); host.has_value())
+                {
+                    host->get().Inbox.push_back({true, numbered + said});
+                }
+
+                return;
+            }
+
+            if (!from.Host || said.size() <= NumberBytes)
+            {
+                return;
+            }
+
+            uint32_t number = 0;
+            std::memcpy(&number, said.data(), NumberBytes);
+
+            const std::string tag = std::format("g{}", number);
+            const auto guest = std::ranges::find_if(_Lines, [&](const auto& line)
+                                                    { return line.second.Open && line.second.Guest == tag; });
+
+            if (guest != _Lines.end())
+            {
+                guest->second.Inbox.push_back({true, said.substr(NumberBytes)});
+            }
         }
 
         void Heard(int id, std::string_view text)
@@ -1062,6 +1123,11 @@ namespace MCFakeGames
     inline void MCServiceLine::SendText(std::string_view text)
     {
         _Service.Heard(_Id, text);
+    }
+
+    inline void MCServiceLine::SendBinary(std::span<const uint8_t> bytes)
+    {
+        _Service.Carry(_Id, bytes);
     }
 
     inline std::vector<MCWebSocket::Message> MCServiceLine::Take()

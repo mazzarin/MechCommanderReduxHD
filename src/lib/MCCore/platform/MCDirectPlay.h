@@ -38,6 +38,7 @@
 
 // Port: its GUIDs (_GUID) are the port's (platform/MCWin32Defs.h), included here for the files that build without the
 // precompiled header (the tests' MCTest.cpp, which reaches this through the campaign menu's headers).
+#include "platform/MCSocket.h"
 #include "platform/MCWin32Defs.h"
 
 #include <chrono>
@@ -604,6 +605,18 @@ public:
     using JoinName = std::function<std::optional<std::string>(uint32_t ip)>;
     void SetJoinName(JoinName name);
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-launcher-route.md), a host: whether it takes a launcher's guest's sign-in
+    /// (<see cref="MCLauncherSignIn"/>) from the IPv4 address (host order) <paramref name="ip"/>. Set, its answers to
+    /// searches say that it does; none: it takes none, and says nothing.
+    /// </summary>
+    using SignIns = std::function<bool(uint32_t ip)>;
+    void SetSignIns(SignIns takes);
+    /// <summary>
+    /// Port-only (Redux HD): whether the host of the listed session <paramref name="session"/> (its guidInstance) said it
+    /// takes sign-ins (<see cref="SetSignIns"/>).
+    /// </summary>
+    bool TakesSignIns(const _GUID& session) const;
+    /// <summary>
     /// Port-only (Redux HD), a host: <paramref name="places"/> held for players coming another way (an internet game's
     /// MCO players waiting, or let in and on their way: network/MCMcoSeats.h), taken at its door: a join past the most
     /// is refused as full, but one told the session under another name (<see cref="SetJoinName"/>: MCO's relay's, for
@@ -684,6 +697,70 @@ public:
     /// The host vouches for the sender of every message it relays, so this tells which messages came from the host.
     /// </summary>
     bool IsSessionHostPlayer(uint32_t playerID) const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> _Impl;
+};
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): how far a host's game is over one network: the question a
+/// search asks, sent to it a few times, each once the last was answered (or given up on), and the answers timed. The
+/// host's frame's wait is in them, as it's in an order's.
+/// </summary>
+class MCSearchTimer
+{
+public:
+    /// <summary>Asks the game of <paramref name="application"/> at <paramref name="host"/> over <paramref name="net"/>.</summary>
+    MCSearchTimer(MCNetTransport& net, const MCSocket::Address& host, const _GUID& application);
+    ~MCSearchTimer();
+    MCSearchTimer(const MCSearchTimer&) = delete;
+    MCSearchTimer& operator=(const MCSearchTimer&) = delete;
+
+    /// <summary>Moves it along, never waiting: whether it has every answer it asks for.</summary>
+    bool Update();
+    /// <summary>The middle of the answers' round trips, in ms; none before a few have come.</summary>
+    std::optional<double> Middle() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> _Impl;
+};
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): a guest's game started by MCO's launcher signs in to its
+/// match over MCO's relay while it plays over our links. MCO's launcher ends a guest's game whose join its helper hasn't
+/// seen answered in 45 seconds, and at once when the helper's connection ends: this makes the join the helper looks for
+/// (a stock game's, its answers a host's that takes sign-ins: MCDirectPlay::SetSignIns), on a connection of its own to
+/// the helper's port on this computer, and keeps it open, nothing more said on it. The helper keeps its own way to MCO's
+/// relay alive.
+/// </summary>
+class MCLauncherSignIn
+{
+public:
+    enum class Stage : uint8_t
+    {
+        Connecting,
+        /// <summary>The join asked for, its answer awaited.</summary>
+        Joining,
+        /// <summary>The player asked for, its answer awaited.</summary>
+        Naming,
+        /// <summary>Signed in: the connection only kept.</summary>
+        In,
+        /// <summary>Refused, not answered in time, or its connection ended (<see cref="Why"/>).</summary>
+        Failed,
+    };
+
+    /// <summary>Signs in to <paramref name="session"/>, as listed at the helper's <paramref name="port"/>.</summary>
+    MCLauncherSignIn(uint16_t port, const DPSESSIONDESC2& session);
+    ~MCLauncherSignIn();
+    MCLauncherSignIn(const MCLauncherSignIn&) = delete;
+    MCLauncherSignIn& operator=(const MCLauncherSignIn&) = delete;
+
+    /// <summary>Moves it along, never waiting: how far it has got.</summary>
+    Stage Update();
+    /// <summary>Why it failed.</summary>
+    const std::string& Why() const;
 
 private:
     struct Impl;
