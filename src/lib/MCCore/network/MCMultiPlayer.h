@@ -385,7 +385,11 @@ std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0, uint32_t featu
 /// </summary>
 uint32_t MCOwnFeatures();
 
-/// <summary>Tests' hook: whether this game says it keeps its room (MCMatchFeature::KeepsRoom), which no game does yet.</summary>
+/// <summary>
+/// The switch of the rooms that stay open (MCMatchFeature::KeepsRoom), for the tests and the trial's player: whether this
+/// game says it keeps its room, which no other build does yet. It counts from the next START, not in a match under way, and
+/// one copy that doesn't say it is enough for its whole room to end as 0.9.4's did.
+/// </summary>
 void MCSayKeepsRoomForTests(bool says);
 
 /// <summary>
