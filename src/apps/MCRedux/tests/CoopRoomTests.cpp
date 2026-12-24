@@ -7161,7 +7161,9 @@ TEST_CASE_ISOLATED("game: a co-op guest asks for its seat whole when a change do
     CHECK(!MCPlanningActions::Waiting());
     CHECK_EQ(Session().LastAnswer, MCCoopAnswer::Done);
     asHosts();
-    JoinAndDrop(GlobalLog()->VehicleList->Vehicles.front());
+    // (Its own hold of it: it leaves that list as it joins.)
+    const std::shared_ptr<MCLogVehicle> vehicle = GlobalLog()->VehicleList->Vehicles.front();
+    JoinAndDrop(vehicle);
     CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
     CHECK_EQ(GlobalLog()->PrepareScenario(GlobalLog()->MpMissionName, UnusedStartFile), 0);
 
