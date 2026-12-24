@@ -76,10 +76,11 @@ namespace
     /// <summary>
     /// About a ring's width in the window (its pixels, whatever the interface's size) without HD art, where it's whole
     /// pixels of the world's picture: one of them was lost here and there as the picture was drawn smaller in the window
-    /// (a player's report, 23 Dec). In a window of more lines than these it's as many times wider, to look the same.
+    /// (a player's report, 23 Dec). In a window of more lines than these it's as many times wider, to look the same. The
+    /// jump ring's with HD art too: its dashes, one pixel wide, don't show at a glance.
     /// </summary>
-    constexpr float PlainRingWidth = 2.0f;
-    constexpr float PlainRingLines = 1080.0f;
+    constexpr float WideRingWidth = 2.0f;
+    constexpr float WideRingLines = 1080.0f;
 
     /// <summary>Halvings of a ring's step that find where it crosses another's edge.</summary>
     constexpr int32_t EdgeHalvings = 6;
@@ -163,8 +164,10 @@ namespace
         /// <summary>Each point's place on the terrain's projection, once worked out (PointMade 1).</summary>
         std::vector<MCVector2D> Points;
         std::vector<uint8_t> PointMade;
-        /// <summary>The jump ring's.</summary>
+        /// <summary>The jump ring's, its edges before they're dashes, and how many dashes each has.</summary>
         MCJumpRing::MCWork Jump;
+        std::vector<MCJumpRing::MCEdge> JumpEdges;
+        std::vector<int32_t> JumpDashes;
     };
 
     /// <summary>
@@ -248,18 +251,29 @@ namespace
         return MCRenderer::GpuDrawing() != MCGpuDrawing::Off && MCHdArt::Active();
     }
 
-    /// <summary>
-    /// How many of the world's picture's pixels across a ring is without HD art (<see cref="PlainRingWidth"/>), the
-    /// picture shown at <paramref name="scale"/> of the screen's pixels to one of its own.
-    /// </summary>
-    int32_t PlainThickness(float scale)
+    /// <summary>How a wide ring (<see cref="WideRingWidth"/>) is drawn on the world's picture.</summary>
+    struct MCWideRing
     {
+        /// <summary>Its width in the picture's pixels.</summary>
+        float Width = 1.0f;
+        /// <summary>
+        /// Whether the picture is shown larger than it is: a line of any width is then drawn smooth with HD art. At its own
+        /// size or smaller, the GPU's lines are one of its pixels wide, however wide they're asked to be.
+        /// </summary>
+        bool Enlarged = false;
+    };
+
+    /// <summary>A wide ring on the picture shown at <paramref name="scale"/> of the screen's pixels to one of its own.</summary>
+    MCWideRing WideRing(float scale)
+    {
+        // The renderer draws the picture at whole pixels of the window: a hair over its own size is its own size.
+        constexpr float LeastEnlarged = 1.001f;
         const std::shared_ptr<MCDisplay> display = GuiSystem().Display();
         // The window's pixels to one of the screen's: a bigger interface is a screen of fewer lines, shown larger.
         const float shown = display != nullptr ? display->ScreenScale() : 1.0f;
-        const float lines = display != nullptr ? static_cast<float>(display->Height()) * shown : PlainRingLines;
-        const float width = PlainRingWidth * std::max(lines / PlainRingLines, 1.0f);
-        return std::max(static_cast<int32_t>(std::lround(width / (scale * shown))), 1);
+        const float lines = display != nullptr ? static_cast<float>(display->Height()) * shown : WideRingLines;
+        const float width = WideRingWidth * std::max(lines / WideRingLines, 1.0f);
+        return {.Width = width / (scale * shown), .Enlarged = scale * shown > LeastEnlarged};
     }
 
     /// <summary>Rings' lines on the world's picture, each ring in its colour.</summary>
@@ -267,15 +281,24 @@ namespace
     {
     public:
         /// <summary>With <paramref name="scale"/> of the screen's pixels to one of the world's picture's.</summary>
-        MCRingElement(std::shared_ptr<const MCRingPaths> paths, MCVector2D screenUL, MCVector2D half, float scale)
-            : MCElement(RingDepth), _Paths(std::move(paths)), _ScreenUL(screenUL), _Half(half), _Scale(scale)
+        MCRingElement(MCRingKind kind, std::shared_ptr<const MCRingPaths> paths, MCVector2D screenUL, MCVector2D half,
+                      float scale)
+            : MCElement(RingDepth)
+            , _Kind(kind)
+            , _Paths(std::move(paths))
+            , _ScreenUL(screenUL)
+            , _Half(half)
+            , _Scale(scale)
         {
         }
 
         void Draw() override
         {
-            const bool smooth = RingsSmooth();
-            const int32_t thickness = PlainThickness(_Scale);
+            const MCWideRing wide = WideRing(_Scale);
+            const bool jump = _Kind == MCRingKind::Jump;
+            const bool smooth = RingsSmooth() && (!jump || wide.Enlarged);
+            const float width = jump ? wide.Width : RingScreenWidth / _Scale;
+            const auto thickness = std::max(static_cast<int32_t>(std::lround(wide.Width)), 1);
 
             for (const MCRingPath& path : *_Paths)
             {
@@ -296,7 +319,7 @@ namespace
 
                     if (smooth)
                     {
-                        VfxLineDrawWide(*GlobalPane, x0, y0, x1, y1, path.Color, RingScreenWidth / _Scale);
+                        VfxLineDrawWide(*GlobalPane, x0, y0, x1, y1, path.Color, width);
                     }
                     else
                     {
@@ -307,6 +330,7 @@ namespace
         }
 
     private:
+        MCRingKind _Kind;
         std::shared_ptr<const MCRingPaths> _Paths;
         MCVector2D _ScreenUL;
         MCVector2D _Half;
@@ -467,7 +491,8 @@ namespace
     }
 
     /// <summary>
-    /// Into <paramref name="paths"/>, the lines of every ring of <paramref name="inputs"/>, in order, or the jump ring's.
+    /// Into <paramref name="paths"/>, the lines of every ring of <paramref name="inputs"/>, in order, or the jump ring's
+    /// dashes.
     /// </summary>
     void RingPaths(MCRingKind kind, const MCRingInputs& inputs, MCRingWork& work, MCRingPaths& paths)
     {
@@ -475,7 +500,16 @@ namespace
         {
             paths.resize(1);
             paths.front().Color = JumpColor;
-            MCJumpRing::Outline(inputs.Jumps, work.Jump, paths.front().Segments);
+            paths.front().Segments.clear();
+            MCJumpRing::Outline(inputs.Jumps, work.Jump, work.JumpEdges);
+            work.JumpDashes.resize(work.JumpEdges.size());
+
+            for (size_t i = 0; i < work.JumpEdges.size(); i++)
+            {
+                MCJumpRing::Ease(work.JumpEdges[i], work.Jump);
+                MCJumpRing::Dashes(work.JumpEdges[i], work.Jump, work.JumpDashes[i], paths.front().Segments);
+            }
+
             return;
         }
 
@@ -614,6 +648,7 @@ namespace
         {
             // Shown again, they're worked out afresh.
             Cache(kind).Valid = false;
+            Cache(kind).Work.JumpDashes.clear();
             return;
         }
 
@@ -636,8 +671,9 @@ namespace
         if (std::ranges::any_of(*paths, [](const MCRingPath& path) { return !path.Segments.empty(); }))
         {
             const float scale = std::max(MCOverlay.ScaleX, MCOverlay.ScaleY);
-            elements.Add(elements.Make<MCRingElement>(
-                paths, camera.ScreenUL, MCVector2D(camera.HalfWidth, camera.HalfHeight), scale > 0.0f ? scale : 1.0f));
+            elements.Add(elements.Make<MCRingElement>(kind, paths, camera.ScreenUL,
+                                                      MCVector2D(camera.HalfWidth, camera.HalfHeight),
+                                                      scale > 0.0f ? scale : 1.0f));
         }
     }
 }
@@ -728,12 +764,6 @@ auto MCRangeRings::Shown(MCRingKind kind) -> bool
     if (HasGuiSystem() && GuiSystem().TextObject() != nullptr)
     {
         iface->RangeRingsHeld = false;
-    }
-
-    // Another setting picked in battle: TOGGLE picked again starts with them off.
-    if (GRangeRings != RangeRingsToggle)
-    {
-        iface->RangeRingsOn = false;
     }
 
     return GRangeRings == RangeRingsToggle ? iface->RangeRingsOn

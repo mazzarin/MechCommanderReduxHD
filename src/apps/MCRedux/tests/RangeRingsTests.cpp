@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
@@ -25,6 +26,7 @@
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCRenderer.h"
+#include "sprite/MCHdArt.h"
 #include "terrain/MCTerrain.h"
 
 // Port-only (Redux HD): range rings (iface/MCRangeRings.h). V, held or pressed, shows each selected unit's weapons' reach
@@ -620,8 +622,8 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
 /// <summary>
 /// RANGE RINGS as TOGGLE, mission 1 on the CPU: a press of V shows the rings, its release and its repeats leave them, and
 /// the next press hides them, the mouse over the empty end of CLASSIC's units bar too. They follow the selection. A text
-/// line opened, the window's focus lost and a menu over the battle leave them on, where a held V lets go; the next
-/// mission's battle starts with them off, and so does TOGGLE picked again.
+/// line opened, the window's focus lost, a menu over the battle and another setting tried and cancelled leave them on,
+/// where a held V lets go; the next mission's battle starts with them off, and so does TOGGLE accepted after another.
 /// </summary>
 TEST_CASE_ISOLATED(
     "range rings: as TOGGLE, a press of V shows them until the next, through a text line and a loss of focus")
@@ -709,27 +711,159 @@ TEST_CASE_ISOLATED(
     iface->StartScenario();
     CHECK(!MCRangeRings::Shown());
 
-    // OFF picked with them on: they go, a press shows nothing, and TOGGLE picked again starts off.
+    // Held from one mission into the next (let go of where the interface doesn't hear it): let go of there.
+    GRangeRings = RangeRingsHold;
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, true, SDL_KMOD_NONE);
+    CHECK(MCRangeRings::Shown());
+    iface->StartScenario();
+    CHECK(!MCRangeRings::Shown());
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, false, SDL_KMOD_NONE);
+    GRangeRings = RangeRingsToggle;
+
+    // OFF tried in Preferences with them on: they go while it's tried, and CANCEL has them back. Red before: they stayed off.
     MCScreenInput::RealKey(SDL_SCANCODE_V);
     CHECK(MCRangeRings::Shown());
     GRangeRings = RangeRingsOff;
+    MCTestGame::RunFrame(1.0f / 15.0f);
+    CHECK(!MCRangeRings::Shown());
+    GRangeRings = RangeRingsToggle;
+    CHECK(MCRangeRings::Shown());
+
+    // OFF accepted: a press shows nothing, and TOGGLE accepted again starts off.
+    GRangeRings = RangeRingsOff;
+    iface->TakePlayerKeys();
     MCScreenInput::RealKey(SDL_SCANCODE_V);
     CHECK(!MCRangeRings::Shown());
     GRangeRings = RangeRingsToggle;
+    iface->TakePlayerKeys();
     CHECK(!MCRangeRings::Shown());
+
+    // Their key cleared with them on, and accepted: no press could hide them, so they go.
+    MCScreenInput::RealKey(SDL_SCANCODE_V);
+    CHECK(MCRangeRings::Shown());
+    const MCKeyBindings::MCKeyTable playersKeys = MCKeyBindings::Player();
+    MCKeyBindings::MCKeyTable without = playersKeys;
+    without[static_cast<size_t>(MCKeyCommand::RangeRings)] = MCKeyBindings::NoKey;
+    MCKeyBindings::SetPlayer(without);
+    iface->TakePlayerKeys();
+    CHECK(!MCRangeRings::Shown());
+    MCKeyBindings::SetPlayer(playersKeys);
+    iface->TakePlayerKeys();
     MCInput::SetCapture();
     GRangeRings = RangeRingsOff;
 }
 
 namespace
 {
+    /// <summary>The jump ring's dashes as the window shows them.</summary>
+    struct MCDashesShown
+    {
+        /// <summary>The places on them looked at (the middle of each of their lines in view), and those that show them.</summary>
+        int32_t Looked = 0;
+        int32_t Showing = 0;
+        /// <summary>How thick they are where they show, in the window's pixels, on average.</summary>
+        float Thickness = 0.0f;
+        /// <summary>How much of that, at most 1, is pixels between their colour and the ground's: a smooth line's sides.</summary>
+        float Between = 0.0f;
+    };
+
     /// <summary>
-    /// In a 1080-line window without HD art, drawn as <paramref name="drawing"/> says: the selected 'Mech's ring at each
-    /// zoom, at the original's interface size and the one AUTO picks for the window (twice that), about two of the window's
-    /// pixels thick all round, however many of them a pixel of the world's picture takes. With --shots, the window at the
-    /// furthest and the closest.
+    /// The jump ring's dashes in the window now, a jump aimed: a frame with them against one a moment sooner without, across
+    /// each of their lines at its middle.
     /// </summary>
-    void RingsShowThick(MCGpuDrawing drawing)
+    MCDashesShown JumpRingShown()
+    {
+        // Too short for anything else to change.
+        constexpr float MomentSeconds = 0.0001f;
+        // How far to each side of a line's place it's looked for, and how finely (the window's pixels).
+        constexpr float Reach = 8.0f;
+        constexpr float Step = 0.25f;
+        constexpr float ShowingThickness = 0.5f;
+        constexpr float LeastCovered = 0.1f;
+        const auto windowWith = [](int ring)
+        {
+            GJumpRing = ring;
+            MCTestGame::RunFrame(MomentSeconds);
+            auto window = MCInput::Display()->ReadWindow();
+            REQUIRE(window.has_value());
+            return *std::move(window);
+        };
+
+        const MCDisplay::MCShownScreen without = windowWith(0);
+        const MCDisplay::MCShownScreen with = windowWith(1);
+        std::array<SDL_Color, 256> colors{};
+        MCInput::Display()->GetShownColors(colors);
+        const SDL_Color& ring = colors[MCRangeRings::JumpRingColor()];
+        const std::shared_ptr<MCViewWindow> view = MCMainView();
+        const float toWindow = static_cast<float>(with.Width) / static_cast<float>(ScreenWindow()->Width());
+
+        // How much of a pixel the ring has covered, from the ground's colour (0) to its own (1).
+        const auto covered = [&](float x, float y)
+        {
+            if (x < 0.0f || y < 0.0f || x >= static_cast<float>(with.Width) || y >= static_cast<float>(with.Height))
+            {
+                return 0.0f;
+            }
+
+            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(with.Width) + static_cast<size_t>(x);
+            const SDL_Color& now = with.Pixels[at];
+            const SDL_Color& before = without.Pixels[at];
+            const std::array changed = {now.r - before.r, now.g - before.g, now.b - before.b};
+            const std::array whole = {ring.r - before.r, ring.g - before.g, ring.b - before.b};
+            const auto along = static_cast<float>(std::inner_product(changed.begin(), changed.end(), whole.begin(), 0));
+            const auto all = static_cast<float>(std::inner_product(whole.begin(), whole.end(), whole.begin(), 0));
+            return all > 0.0f ? std::clamp(along / all, 0.0f, 1.0f) : 0.0f;
+        };
+
+        MCDashesShown shown;
+
+        for (const MCRangeRings::MCRingLine& line : MCRangeRings::Lines(*Eye(), true, MCRingKind::Jump))
+        {
+            const MCVector2D from = view->WorldToScreen(line.From);
+            const MCVector2D to = view->WorldToScreen(line.To);
+            const MCVector2D middle((from.X + to.X) / 2.0f, (from.Y + to.Y) / 2.0f);
+
+            // Off the view, or under the interface.
+            if (ScreenWindow()->FindObject(static_cast<int32_t>(middle.X), static_cast<int32_t>(middle.Y)) != view)
+            {
+                continue;
+            }
+
+            shown.Looked++;
+            const float length = std::hypot(to.X - from.X, to.Y - from.Y);
+            float thickness = 0.0f;
+            float between = 0.0f;
+
+            for (float off = -Reach; off <= Reach; off += Step)
+            {
+                const float share = covered(middle.X * toWindow - (to.Y - from.Y) / length * off,
+                                            middle.Y * toWindow + (to.X - from.X) / length * off);
+                thickness += share * Step;
+                between += share > LeastCovered && share < 1.0f - LeastCovered ? share * Step : 0.0f;
+            }
+
+            if (thickness >= ShowingThickness)
+            {
+                shown.Showing++;
+                shown.Thickness += thickness;
+                shown.Between += between;
+            }
+        }
+
+        REQUIRE(shown.Showing > 0);
+        shown.Between /= shown.Thickness;
+        shown.Thickness /= static_cast<float>(shown.Showing);
+        return shown;
+    }
+
+    /// <summary>
+    /// In a 1080-line window, drawn as <paramref name="drawing"/> says: the selected 'Mech's ring without HD art, and its jump
+    /// ring with it (<paramref name="hdArt"/>) or without, at each zoom, at the original's interface size and the one AUTO
+    /// picks for the window (twice that), about two of the window's pixels thick all round, however many of them a pixel of
+    /// the world's picture takes. The jump ring's lines are smooth where HD art's are and the picture is shown larger than
+    /// it is, and whole pixels of it elsewhere. With --shots, the window at the furthest and the closest.
+    /// </summary>
+    void RingsShowThick(MCGpuDrawing drawing, bool hdArt = false)
     {
         if (!MCTestGame::Available())
         {
@@ -747,6 +881,8 @@ namespace
         // On average: at some zooms a pixel of the world's picture is one of the window's here and two there.
         constexpr float Thinnest = 1.25f;
         constexpr float Thickest = 3.0f;
+        // The least of a smooth line's thickness its sides are, and more than whole pixels ever have.
+        constexpr float SmoothSides = 0.2f;
         // How far off a ring's worked out place its line may be drawn (pixels of the world's picture).
         constexpr float PlaceOff = 2.0f;
 
@@ -769,7 +905,19 @@ namespace
         iface->SelectMech(lead->PartId);
         iface->CommandParser->AddSubject(lead->PartId);
         Eye()->ChangeTarget(lead, true);
-        GRangeRings = RangeRingsHold;
+        constexpr uint8_t Jets = 4;
+        lead->NumJumpJets = Jets;
+        // A pack of no pictures: the original's, and the lines smooth.
+        const MCScratchFolder pack("mc_range_rings_tests", "no-pictures");
+
+        if (hdArt)
+        {
+            GHdArt = 1;
+            MCHdArt::SetPackFolder(pack.Path());
+            REQUIRE(MCHdArt::Active());
+        }
+
+        MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, true, SDL_KMOD_NONE);
         MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, true, SDL_KMOD_NONE);
         const MCRing ring = MCRangeRings::RingsOf(*lead).front();
         const uint8_t color = MCRangeRings::ColorOf(ring.Band);
@@ -789,6 +937,29 @@ namespace
                     MCTestGame::RunFrame(FrameSeconds);
                 }
 
+                GRangeRings = RangeRingsOff;
+
+                {
+                    const MCDashesShown jump = JumpRingShown();
+                    GJumpRing = 0;
+                    MCTest::Scope found(
+                        std::format("{} of {} places on the jump ring show it, {:.2f} pixels thick, {:.2f} of "
+                                    "that its smooth sides",
+                                    jump.Showing, jump.Looked, jump.Thickness, jump.Between));
+                    CHECK(jump.Showing * 5 >= jump.Looked * 4);
+                    CHECK(jump.Thickness >= Thinnest);
+                    CHECK(jump.Thickness <= Thickest);
+                    CHECK_EQ(jump.Between >= SmoothSides, hdArt && zoom < static_cast<float>(WindowHeight));
+                }
+
+                // The weapons' are a pixel thick with HD art.
+                if (hdArt)
+                {
+                    continue;
+                }
+
+                GRangeRings = RangeRingsHold;
+                MCTestGame::RunFrame(FrameSeconds);
                 REQUIRE(MCRangeRings::Shown());
                 const std::shared_ptr<MCViewWindow> view = MCMainView();
                 const auto window = MCInput::Display()->ReadWindow();
@@ -842,7 +1013,11 @@ namespace
         }
 
         MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, false, SDL_KMOD_NONE);
+        MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, false, SDL_KMOD_NONE);
         GRangeRings = RangeRingsOff;
+        GJumpRing = 0;
+        GHdArt = 0;
+        MCHdArt::SetPackFolder({});
     }
 }
 
@@ -861,6 +1036,16 @@ TEST_CASE_ISOLATED(
     "range rings: without HD art a ring is about two pixels thick on the screen at every zoom, on the GPU")
 {
     RingsShowThick(MCGpuDrawing::On);
+}
+
+/// <summary>
+/// With HD art the jump ring is as thick as without. At a zoom that shows the world's picture no larger than it is, the
+/// GPU's smooth lines are one of its pixels wide whatever is asked, so it's whole pixels there.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "jump ring: with HD art it's about two pixels thick at every zoom too, smooth where the picture is enlarged")
+{
+    RingsShowThick(MCGpuDrawing::On, true);
 }
 
 /// <summary>
@@ -907,10 +1092,69 @@ TEST_CASE(
 
 namespace
 {
-    /// <summary>The jump ring's lines on the main view's picture now.</summary>
+    /// <summary>The jump ring's lines, its dashes', on the main view's picture now.</summary>
     std::vector<MCRangeRings::MCRingLine> JumpLines()
     {
         return MCRangeRings::Lines(*Eye(), true, MCRingKind::Jump);
+    }
+
+    /// <summary>The lines of <paramref name="edge"/>, a closed one, end to end.</summary>
+    std::vector<MCRangeRings::MCRingLine> LinesOf(std::span<const MCVector2D> edge)
+    {
+        std::vector<MCRangeRings::MCRingLine> lines;
+
+        for (size_t i = 0; i < edge.size(); i++)
+        {
+            lines.push_back(MCRangeRings::MCRingLine{
+                .Color = MCRangeRings::JumpRingColor(), .From = edge[i], .To = edge[(i + 1) % edge.size()]});
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// The closed edge the jump ring's dashes lie on, on the main view's picture now: the ground's a click checks the
+    /// jump of <paramref name="iface"/>'s selection against, eased.
+    /// </summary>
+    std::vector<MCRangeRings::MCRingLine> JumpEdge(const MCTacticalInterface& iface)
+    {
+        std::vector<MCJumpReach> jumps;
+        iface.SelectionJumps(iface.ForcingOrder, jumps);
+        MCJumpRing::MCWork work;
+        std::vector<MCJumpRing::MCEdge> edges;
+        MCJumpRing::Outline(jumps, work, edges);
+        std::vector<MCRangeRings::MCRingLine> lines;
+
+        for (MCJumpRing::MCEdge& edge : edges)
+        {
+            MCJumpRing::Ease(edge, work);
+            std::ranges::transform(edge, edge.begin(),
+                                   [](const MCVector2D& at)
+                                   {
+                                       return MCVector2D((at.X - Eye()->ScreenUL.X) + Eye()->HalfWidth,
+                                                         (at.Y - Eye()->ScreenUL.Y) + Eye()->HalfHeight);
+                                   });
+            lines.append_range(LinesOf(edge));
+        }
+
+        return lines;
+    }
+
+    /// <summary>
+    /// <paramref name="lines"/>, end to end or apart, as dashes: how many lines each is of, one after another.
+    /// </summary>
+    std::vector<size_t> DashesOf(std::span<const MCRangeRings::MCRingLine> lines)
+    {
+        std::vector<size_t> dashes;
+
+        for (size_t i = 0; i < lines.size(); i++)
+        {
+            const bool carriesOn =
+                i > 0 && lines[i].From.X == lines[i - 1].To.X && lines[i].From.Y == lines[i - 1].To.Y;
+            carriesOn ? dashes.back()++ : dashes.emplace_back(1);
+        }
+
+        return dashes;
     }
 
     /// <summary>Whether <paramref name="point"/> of the world's picture is inside what <paramref name="lines"/> enclose.</summary>
@@ -951,6 +1195,129 @@ namespace
         return nearest;
     }
 
+    /// <summary>The ground <paramref name="edge"/>, a closed one, goes round, in square pixels.</summary>
+    float AreaIn(std::span<const MCVector2D> edge)
+    {
+        float twice = 0.0f;
+
+        for (size_t i = 0; i < edge.size(); i++)
+        {
+            const MCVector2D from = edge[i] - edge[0];
+            const MCVector2D to = edge[(i + 1) % edge.size()] - edge[0];
+            twice += from.X * to.Y - from.Y * to.X;
+        }
+
+        return std::abs(twice) / 2.0f;
+    }
+
+    /// <summary>
+    /// How far in <paramref name="eased"/> is from <paramref name="edge"/>, both closed, on average all round, in pixels.
+    /// </summary>
+    float PulledIn(std::span<const MCVector2D> edge, std::span<const MCVector2D> eased)
+    {
+        float length = 0.0f;
+
+        for (const MCRangeRings::MCRingLine& line : LinesOf(eased))
+        {
+            length += std::hypot(line.To.X - line.From.X, line.To.Y - line.From.Y);
+        }
+
+        return (AreaIn(edge) - AreaIn(eased)) / length;
+    }
+
+    /// <summary>Whether two parts of <paramref name="edge"/>, a closed one, cross.</summary>
+    bool CrossesItself(std::span<const MCVector2D> edge)
+    {
+        const auto side = [](const MCVector2D& from, const MCVector2D& to, const MCVector2D& point)
+        { return (to.X - from.X) * (point.Y - from.Y) - (to.Y - from.Y) * (point.X - from.X); };
+
+        for (size_t i = 0; i < edge.size(); i++)
+        {
+            const MCVector2D& from = edge[i];
+            const MCVector2D& to = edge[(i + 1) % edge.size()];
+
+            for (size_t j = i + 2; j < edge.size(); j++)
+            {
+                const MCVector2D& otherFrom = edge[j];
+                const MCVector2D& otherTo = edge[(j + 1) % edge.size()];
+
+                if (side(from, to, otherFrom) * side(from, to, otherTo) < 0.0f &&
+                    side(otherFrom, otherTo, from) * side(otherFrom, otherTo, to) < 0.0f)
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>The sharpest turn <paramref name="edge"/>, a closed one, takes at a point of it, in degrees.</summary>
+    float SharpestTurn(std::span<const MCVector2D> edge)
+    {
+        float sharpest = 0.0f;
+
+        for (size_t i = 0; i < edge.size(); i++)
+        {
+            const MCVector2D before = edge[(i + 1) % edge.size()] - edge[i];
+            const MCVector2D after = edge[(i + 2) % edge.size()] - edge[(i + 1) % edge.size()];
+            const float turn =
+                std::atan2(before.X * after.Y - before.Y * after.X, before.X * after.X + before.Y * after.Y);
+            sharpest = std::max(sharpest, std::abs(turn) * 180.0f / std::numbers::pi_v<float>);
+        }
+
+        return sharpest;
+    }
+
+    /// <summary>
+    /// How far into the ground <paramref name="edge"/> goes round, its reached ground on its right, the deepest of
+    /// <paramref name="corners"/> on it is, from a line between points a little way off on either side of it, in pixels.
+    /// </summary>
+    float DeepestCorner(std::span<const MCVector2D> edge, std::span<const MCVector2D> corners)
+    {
+        // About a quarter of a tile's side.
+        constexpr size_t PointsOff = 5;
+        float deepest = 0.0f;
+
+        for (size_t i = 0; i < edge.size(); i++)
+        {
+            const auto isHere = [&at = edge[i]](const MCVector2D& corner)
+            { return corner.X == at.X && corner.Y == at.Y; };
+
+            if (edge.size() <= 2 * PointsOff || std::ranges::none_of(corners, isHere))
+            {
+                continue;
+            }
+
+            const MCVector2D from = edge[(i + edge.size() - PointsOff) % edge.size()];
+            const MCVector2D across = edge[(i + PointsOff) % edge.size()] - from;
+            const MCVector2D in = edge[i] - from;
+            deepest = std::max(deepest, (across.X * in.Y - across.Y * in.X) / std::hypot(across.X, across.Y));
+        }
+
+        return deepest;
+    }
+
+    /// <summary>
+    /// The jump ring's edge on level ground, <paramref name="across"/> to a side and a little over half that up and down,
+    /// each of its points <paramref name="outOf"/> its angle further out.
+    /// </summary>
+    MCJumpRing::MCEdge RingEdge(float across, const std::function<float(int32_t)>& outOf)
+    {
+        constexpr float DownToAcross = 0.58f;
+        constexpr int32_t Degrees = 360;
+        MCJumpRing::MCEdge edge;
+
+        for (int32_t degree = 0; degree < Degrees; degree++)
+        {
+            const float angle = SampleAngle(degree, Degrees);
+            const float out = across + outOf(degree);
+            edge.emplace_back(out * std::cos(angle), out * DownToAcross * std::sin(angle));
+        }
+
+        return edge;
+    }
+
     /// <summary>
     /// The jump ring held against the click's own check, MCTacticalInterface::CanSelectionJumpTo at the point a click there
     /// gives, at points <paramref name="off"/> pixels from its edge all the way round, on either side of it: what it
@@ -960,7 +1327,7 @@ namespace
     {
         constexpr float Rounding = 0.1f;
         constexpr size_t FewestLines = 60;
-        const std::vector<MCRangeRings::MCRingLine> lines = JumpLines();
+        const std::vector<MCRangeRings::MCRingLine> lines = JumpEdge(iface);
         REQUIRE(lines.size() >= FewestLines);
         int32_t accepted = 0;
         int32_t refused = 0;
@@ -982,7 +1349,7 @@ namespace
                 MCVector3D click;
                 Eye()->InverseProject(at, click);
 
-                // Beside a step of the edge, another part of it is nearer.
+                // In a bend of the edge, another part of it is nearer.
                 if (GameMap().CellPassable(click) == 0 || FromEdge(lines, at) < off - Rounding)
                 {
                     continue;
@@ -1000,18 +1367,138 @@ namespace
         return static_cast<float>(wrong) / static_cast<float>(accepted + refused);
     }
 
-    /// <summary>
-    /// The jump ring's edge is where the click's own check stops accepting the jump: to six pixels but for a point here and
-    /// there (a strip of a slope's tile narrower than the ring's grid, or the ground's tiles drawn on whole pixels), and
-    /// to ten everywhere.
-    /// </summary>
-    void CheckEdgeIsTheClicks(const MCTacticalInterface& iface)
+    /// <summary>How the jump ring's edge may miss the click's own check, at points so far (pixels) off it.</summary>
+    struct MCMissed
     {
-        constexpr float JustOff = 6.0f;
-        constexpr float FewWrong = 0.01f;
-        constexpr float ClearlyOff = 10.0f;
-        CHECK(ShareWrong(iface, JustOff) <= FewWrong);
-        CHECK_EQ(ShareWrong(iface, ClearlyOff), 0.0f);
+        float Off = 0.0f;
+        /// <summary>The most of them that may be told wrong.</summary>
+        float Share = 0.0f;
+    };
+
+    /// <summary>
+    /// On level ground the edge is where the click's check stops accepting the jump, as near as the ground's tiles, drawn on
+    /// whole pixels, are to their places: measured round every unit of five missions that stands on level ground, 0.5% told
+    /// wrong at 4 pixels (0.8% before it's eased) and none at 6.
+    /// </summary>
+    constexpr std::array OnLevelGround = {MCMissed{.Off = 5.0f, .Share = 0.0f}};
+
+    /// <summary>
+    /// Two 'Mechs' there too, the corners where their ranges cross among it: measured the same way, 0.2% told wrong at 5
+    /// pixels and 0.02% at 8. Red before the corners were left as they are: up to 5% here at 5 and 3% at 8.
+    /// </summary>
+    constexpr std::array TwoOnLevelGround = {MCMissed{.Off = 5.0f, .Share = 0.01f},
+                                             MCMissed{.Off = 8.0f, .Share = 0.0f}};
+
+    /// <summary>
+    /// On hills the check breaks where one tile meets the next, and the edge bends past that. Measured round every unit of
+    /// five missions, alone or with another: 5% told wrong 6 pixels off it, 2% at 10, 0.5% at 20, 0.2% at 30 and 0.1% at 40,
+    /// most of the last two before it's eased too (patches smaller than a tile, not drawn). Here, where these tests' 'Mechs
+    /// stand, none at 30.
+    /// </summary>
+    constexpr std::array OnHills = {MCMissed{.Off = 6.0f, .Share = 0.1f}, MCMissed{.Off = 10.0f, .Share = 0.03f},
+                                    MCMissed{.Off = 20.0f, .Share = 0.015f}, MCMissed{.Off = 30.0f, .Share = 0.0f}};
+
+    /// <summary>
+    /// The jump ring's edge is where the click's own check stops accepting the jump, but for <paramref name="allowed"/>, and
+    /// its dashes lie on it.
+    /// </summary>
+    void CheckEdgeIsTheClicks(const MCTacticalInterface& iface, std::span<const MCMissed> allowed)
+    {
+        for (const auto& [off, share] : allowed)
+        {
+            const float wrong = ShareWrong(iface, off);
+            MCTest::Scope scope(std::format("{} pixels off the edge, {:.4f} of it told wrong", off, wrong));
+            CHECK(wrong <= share);
+        }
+
+        constexpr float OnIt = 0.1f;
+        constexpr size_t FewestDashes = 8;
+        const std::vector<MCRangeRings::MCRingLine> edge = JumpEdge(iface);
+        const std::vector<MCRangeRings::MCRingLine> dashes = JumpLines();
+        CHECK(std::ranges::all_of(dashes, [&edge](const MCRangeRings::MCRingLine& line)
+                                  { return FromEdge(edge, line.From) < OnIt && FromEdge(edge, line.To) < OnIt; }));
+        CHECK(DashesOf(dashes).size() >= FewestDashes);
+    }
+
+    /// <summary>
+    /// The first place on the loaded map a 'Mech can stand with level ground all round it, to <paramref name="reach"/>
+    /// (world units), most of it ground to stand on too.
+    /// </summary>
+    std::optional<MCVector2D> LevelPlace(float reach)
+    {
+        const MCScenarioMap& map = GameMap();
+        const float side = MCTerrain::MetersPerVertex;
+        const auto tiles = static_cast<int32_t>(std::ceil(reach / side));
+        const auto middleOf = [side](int32_t row, int32_t col)
+        {
+            return MCVector3D(MCTerrain::MapTopLeft3d100.X + (static_cast<float>(col) + 0.5f) * side,
+                              MCTerrain::MapTopLeft3d100.Y - (static_cast<float>(row) + 0.5f) * side, 0.0f);
+        };
+
+        // At most one tile in so many that nobody can stand on.
+        constexpr int32_t TilesToOneBlocked = 4;
+        const auto levelRound = [&](int32_t row, int32_t col)
+        {
+            int32_t blocked = 0;
+
+            for (int32_t r = row - tiles; r <= row + tiles; r++)
+            {
+                for (int32_t c = col - tiles; c <= col + tiles; c++)
+                {
+                    if (map.TileAt(r, c).Elevation() != map.TileAt(row, col).Elevation())
+                    {
+                        return false;
+                    }
+
+                    blocked += map.CellPassable(middleOf(r, c)) == 0 ? 1 : 0;
+                }
+            }
+
+            const int32_t across = 2 * tiles + 1;
+            return map.CellPassable(middleOf(row, col)) != 0 && blocked * TilesToOneBlocked <= across * across;
+        };
+
+        for (int32_t row = tiles; row < map.Height - tiles; row++)
+        {
+            for (int32_t col = tiles; col < map.Width - tiles; col++)
+            {
+                if (levelRound(row, col))
+                {
+                    const MCVector3D middle = middleOf(row, col);
+                    return MCVector2D(middle.X, middle.Y);
+                }
+            }
+        }
+
+        return std::nullopt;
+    }
+
+    /// <summary>
+    /// <paramref name="lines"/> with the main view's scroll and size taken off: where they lie on the ground, whatever the
+    /// view shows.
+    /// </summary>
+    std::vector<MCRangeRings::MCRingLine> OnGround(std::vector<MCRangeRings::MCRingLine> lines)
+    {
+        const MCVector2D off = Eye()->ScreenUL - MCVector2D(Eye()->HalfWidth, Eye()->HalfHeight);
+
+        for (MCRangeRings::MCRingLine& line : lines)
+        {
+            line.From += off;
+            line.To += off;
+        }
+
+        return lines;
+    }
+
+    /// <summary>Whether <paramref name="lines"/> are <paramref name="others"/>, but for a float's rounding.</summary>
+    bool SameLines(std::span<const MCRangeRings::MCRingLine> lines, std::span<const MCRangeRings::MCRingLine> others)
+    {
+        constexpr float Rounding = 0.01f;
+        const auto same = [](const MCVector2D& a, const MCVector2D& b)
+        { return std::abs(a.X - b.X) < Rounding && std::abs(a.Y - b.Y) < Rounding; };
+        return std::ranges::equal(lines, others,
+                                  [&same](const MCRangeRings::MCRingLine& a, const MCRangeRings::MCRingLine& b)
+                                  { return same(a.From, b.From) && same(a.To, b.To); });
     }
 
     /// <summary>
@@ -1034,11 +1521,288 @@ namespace
 }
 
 /// <summary>
+/// The jump ring's edge eased: level ground's stays where it was; notches as deep as a slope's leave no corner in it nor
+/// any of its size; and an edge no larger than a tile keeps its size too and doesn't cross itself.
+/// </summary>
+TEST_CASE("jump ring: easing takes the notches out of its edge and keeps its size, a small edge's too")
+{
+    constexpr float FourJetsAcross = 418.0f;
+    constexpr float TwoJetsAcross = 209.0f;
+    constexpr float NotchDepth = 28.0f;
+    constexpr int32_t NotchEvery = 45;
+    constexpr int32_t NotchDegrees = 5;
+    constexpr float Corner = 60.0f;
+    constexpr float Bend = 6.0f;
+    constexpr float MostPulledIn = 2.0f;
+    MCJumpRing::MCWork work;
+
+    for (const float across : {TwoJetsAcross, FourJetsAcross})
+    {
+        MCTest::Scope scope(std::format("{} pixels across", across));
+        const MCJumpRing::MCEdge level = RingEdge(across, [](int32_t) { return 0.0f; });
+        const std::vector<MCRangeRings::MCRingLine> levelLines = LinesOf(level);
+        MCJumpRing::MCEdge eased = level;
+        MCJumpRing::Ease(eased, work);
+        CHECK(std::ranges::all_of(eased,
+                                  [&](const MCVector2D& point) { return FromEdge(levelLines, point) < MostPulledIn; }));
+
+        const MCJumpRing::MCEdge notched =
+            RingEdge(across, [](int32_t degree) { return degree % NotchEvery < NotchDegrees ? -NotchDepth : 0.0f; });
+        CHECK(SharpestTurn(notched) > Corner);
+        eased = notched;
+        MCJumpRing::Ease(eased, work);
+        MCTest::Scope turns(std::format("its sharpest turn {} degrees", SharpestTurn(eased)));
+        CHECK(SharpestTurn(eased) < Bend);
+        CHECK(!CrossesItself(eased));
+        CHECK(std::abs(PulledIn(notched, eased)) < MostPulledIn);
+    }
+
+    // A tile, and a strip of as much ground, over three times as long as it's wide.
+    constexpr float TileAcross = 110.0f;
+    constexpr float TileDown = 64.0f;
+    const MCJumpRing::MCEdge tile = {{0.0f, -TileDown}, {TileAcross, 0.0f}, {0.0f, TileDown}, {-TileAcross, 0.0f}};
+    const MCJumpRing::MCEdge strip = {{-TileAcross, -TileDown / 2.0f},
+                                      {TileAcross, -TileDown / 2.0f},
+                                      {TileAcross, TileDown / 2.0f},
+                                      {-TileAcross, TileDown / 2.0f}};
+
+    for (const MCJumpRing::MCEdge& small : {tile, strip})
+    {
+        MCJumpRing::MCEdge eased = small;
+        MCJumpRing::Ease(eased, work);
+        MCTest::Scope scope(std::format("pulled in by {} pixels", PulledIn(small, eased)));
+        CHECK(std::abs(PulledIn(small, eased)) < MostPulledIn);
+        CHECK(!CrossesItself(eased));
+    }
+}
+
+/// <summary>
+/// Round a closed edge of any length the jump ring's dashes are all as long, a few lines each, and the gaps after them are,
+/// the last one's to the first too: a whole number of them, about 45 pixels long and 40 apart.
+/// </summary>
+TEST_CASE("jump ring: its dashes run evenly round a closed edge, none short and no gap wide where it closes")
+{
+    constexpr float DashLength = 45.0f;
+    constexpr float GapLength = 40.0f;
+    constexpr float Rounding = 0.05f;
+    MCJumpRing::MCWork work;
+
+    for (const float across : {110.0f, 209.0f, 313.0f, 418.0f, 627.0f})
+    {
+        MCTest::Scope scope(std::format("{} pixels across", across));
+        // Level ground's, spread evenly, so how far round it a point is goes by the points before it.
+        MCJumpRing::MCEdge edge = RingEdge(across, [](int32_t) { return 0.0f; });
+        MCJumpRing::Ease(edge, work);
+        std::vector<MCJumpRing::MCLine> lines;
+        int32_t count = 0;
+        MCJumpRing::Dashes(edge, work, count, lines);
+        std::vector<float> dashes;
+        std::vector<float> gaps;
+
+        for (size_t i = 0; i < lines.size(); i++)
+        {
+            const MCVector2D& to = lines[i].To;
+            const MCVector2D gap = lines[(i + 1) % lines.size()].From - to;
+            const MCVector2D line = to - lines[i].From;
+
+            if (dashes.size() == gaps.size())
+            {
+                dashes.push_back(0.0f);
+            }
+
+            dashes.back() += std::hypot(line.X, line.Y);
+
+            if (gap.X != 0.0f || gap.Y != 0.0f)
+            {
+                gaps.push_back(std::hypot(gap.X, gap.Y));
+            }
+        }
+
+        REQUIRE_EQ(dashes.size(), gaps.size());
+        CHECK_EQ(dashes.size(), static_cast<size_t>(count));
+        const auto [shortest, longest] = std::ranges::minmax(dashes);
+        const auto [narrowest, widest] = std::ranges::minmax(gaps);
+        MCTest::Scope found(
+            std::format("{} dashes of {} to {}, {} to {} apart", dashes.size(), shortest, longest, narrowest, widest));
+        // A gap is measured straight across the ring's curve, and the smallest's ends are the sharpest.
+        CHECK(longest - shortest < DashLength * Rounding);
+        CHECK(widest - narrowest < GapLength * Rounding * 2.0f);
+        // Stretched or squeezed by half a dash and its gap in all, so the fewer they are the more.
+        const float stretched = 0.5f / static_cast<float>(dashes.size()) + Rounding;
+        CHECK(std::abs(longest / DashLength - 1.0f) <= stretched);
+        CHECK(std::abs(widest / GapLength - 1.0f) <= stretched);
+    }
+}
+
+/// <summary>
+/// An edge that grows and shrinks round a length where one dash more fits as well as one fewer, as a walking 'Mech's does
+/// over hills, keeps the number it has; one that goes on growing or shrinking takes the number that fits. Red before: at
+/// each crossing of the half they all jumped, by up to half a dash and its gap. Round a little ground there are three, and
+/// round less than they'd have room on, no gaps: one line all round. Red before: a dash or two, which looked like a stray
+/// line.
+/// </summary>
+TEST_CASE("jump ring: an edge whose length wavers between two numbers of dashes keeps the one it has, three at least")
+{
+    constexpr float DashAndGap = 85.0f;
+    MCJumpRing::MCWork work;
+    int32_t dashes = 0;
+    std::vector<MCJumpRing::MCLine> lines;
+    // A square edge so many dashes and their gaps round, and how many it's drawn with.
+    const auto drawn = [&](float round)
+    {
+        const float side = round * DashAndGap / 4.0f;
+        const MCJumpRing::MCEdge edge = {{0.0f, 0.0f}, {side, 0.0f}, {side, side}, {0.0f, side}};
+        lines.clear();
+        MCJumpRing::Dashes(edge, work, dashes, lines);
+        return dashes;
+    };
+
+    // Where a line ends and the next, or the first after the last, starts elsewhere.
+    const auto gaps = [&lines]
+    {
+        constexpr float Rounding = 0.01f;
+        int32_t found = 0;
+
+        for (size_t i = 0; i < lines.size(); i++)
+        {
+            const MCVector2D apart = lines[(i + 1) % lines.size()].From - lines[i].To;
+            found += std::hypot(apart.X, apart.Y) > Rounding ? 1 : 0;
+        }
+
+        return found;
+    };
+
+    CHECK_EQ(drawn(20.4f), 20);
+
+    for (const float round : {20.6f, 20.4f, 20.7f, 20.45f})
+    {
+        CHECK_EQ(drawn(round), 20);
+    }
+
+    CHECK_EQ(drawn(20.8f), 21);
+
+    for (const float round : {20.45f, 20.6f, 20.3f, 21.7f})
+    {
+        CHECK_EQ(drawn(round), 21);
+    }
+
+    CHECK_EQ(drawn(20.2f), 20);
+    CHECK_EQ(gaps(), 20);
+    // Another edge altogether, and ones round less and less ground.
+    CHECK_EQ(drawn(7.4f), 7);
+    CHECK_EQ(drawn(1.6f), 3);
+    CHECK_EQ(gaps(), 3);
+    CHECK_EQ(drawn(1.4f), 3);
+    CHECK_EQ(gaps(), 0);
+    CHECK(!lines.empty());
+}
+
+/// <summary>
+/// The jump ring's corners, which its easing leaves where they are, on mission 12: where one of two 'Mechs' reach gives way
+/// to the other's for good, round every unit's place, not at each turn they take from tile to tile in a slope's notch, which
+/// is eased as any (red before: up to 6 of them round a ring), nor at a notch's inner end (red before: up to 13 pixels in);
+/// and the two where the map ends one's reach (red before: the line up to 22 pixels short of them).
+/// </summary>
+TEST_CASE_ISOLATED("jump ring: a corner stays where two ranges cross and where the map ends, not at a slope's notches")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t HillsMission = 12;
+    constexpr int32_t LastPartId = 2000;
+    constexpr uint8_t Jets = 4;
+    // Two where the ranges cross, and two more where a slope brings one's inside the other's in between.
+    constexpr size_t MostCorners = 4;
+    constexpr float MostIn = 2.0f;
+    constexpr float MostOff = 5.0f;
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::Off);
+    REQUIRE(MCTestGame::StartMission(HillsMission));
+    const auto lead = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(MCMover::FirstPartId));
+    REQUIRE(lead != nullptr);
+    lead->NumJumpJets = Jets;
+    const float range = lead->GetJumpRange();
+    const auto reachFrom = [range](float x, float y)
+    {
+        MCVector3D from(x, y, 0.0f);
+        from.Z = MCTerrain::GetTerrainElevation(from);
+        return MCJumpReach{.From = from, .Range = range};
+    };
+
+    MCJumpRing::MCWork work;
+    std::vector<MCJumpRing::MCEdge> edges;
+    size_t most = 0;
+    int32_t rings = 0;
+    float deepest = 0.0f;
+
+    for (int32_t part = MCMover::FirstPartId; part < LastPartId; part++)
+    {
+        const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part);
+
+        if (mover == nullptr)
+        {
+            continue;
+        }
+
+        for (const float apart : {0.5f, 1.0f, 1.4f})
+        {
+            const MCVector3D at = mover->GetPosition();
+            MCJumpRing::Outline(std::array{reachFrom(at.X, at.Y), reachFrom(at.X + range * apart, at.Y)}, work, edges);
+            most = std::max(most, work.Corners.size());
+            rings++;
+
+            for (const MCJumpRing::MCEdge& edge : edges)
+            {
+                deepest = std::max(deepest, DeepestCorner(edge, work.Corners));
+            }
+        }
+    }
+
+    {
+        MCTest::Scope scope(
+            std::format("at most {} corners round {} rings, {:.1f} pixels in at most", most, rings, deepest));
+        CHECK(rings > 0);
+        CHECK(most >= 2);
+        CHECK(most <= MostCorners);
+        CHECK(deepest <= MostIn);
+    }
+
+    // Two tiles in from the map's left side, every few rows: its edge is the map's end there.
+    constexpr float TilesIn = 1.5f;
+    constexpr int32_t RowsApart = 5;
+    const float side = MCTerrain::MetersPerVertex;
+    const auto rowsClear = static_cast<int32_t>(std::ceil(range / side)) + 1;
+    float furthest = 0.0f;
+
+    for (int32_t row = rowsClear; row < GameMap().Height - rowsClear; row += RowsApart)
+    {
+        MCTest::Scope scope(std::format("row {}", row));
+        MCJumpRing::Outline(std::array{reachFrom(MCTerrain::MapTopLeft3d100.X + TilesIn * side,
+                                                 MCTerrain::MapTopLeft3d100.Y - static_cast<float>(row) * side)},
+                            work, edges);
+        REQUIRE_EQ(edges.size(), 1u);
+        CHECK_EQ(work.Corners.size(), 2u);
+        MCJumpRing::Ease(edges.front(), work);
+
+        for (const MCVector2D& corner : work.Corners)
+        {
+            furthest = std::max(furthest, FromEdge(LinesOf(edges.front()), corner));
+        }
+    }
+
+    MCTest::Scope scope(std::format("the line {:.1f} pixels off the map's corners at most", furthest));
+    CHECK(furthest <= MostOff);
+}
+
+/// <summary>
 /// Mission 12's hills, on the CPU: J held, the jump ring's edge is where the click's own check stops accepting the jump, all
-/// the way round: for one 'Mech, for two apart (the ground both reach), and for one with a queued order while a forced jump
-/// is aimed (from its last way point). None with a 'Mech that can't jump among them, where two share no ground, or with V
-/// alone; and none of the weapons' rings with it. A still selection's lines are worked out once, the view scrolled or not.
-/// With --shots, each.
+/// the way round, but where it bends past a slope's notches: for one 'Mech, for two apart (the ground both reach), and for
+/// one with a queued order while a forced jump is aimed (from its last way point); and on level ground, everywhere, for one
+/// and for two. None with a 'Mech that can't jump among them, where two share no ground, or with V alone; and none of the
+/// weapons' rings with it. A still selection's dashes are worked out once, and lie where they were on the ground as the view
+/// scrolls and zooms; a walking one's go from one number to another half as often as its edge's length would have them, or
+/// less. With --shots, each.
 /// </summary>
 TEST_CASE_ISOLATED(
     "jump ring: on hills its edge is where the click's own check stops accepting the jump, all the way round")
@@ -1114,30 +1878,74 @@ TEST_CASE_ISOLATED(
     CHECK(shown());
     CHECK(!MCRangeRings::Shown());
     settle();
-    CheckEdgeIsTheClicks(*iface);
+    CheckEdgeIsTheClicks(*iface, OnHills);
     MCScreenInput::SaveShot("jump_ring_one", MCScreenInput::ScreenHash());
     // The hills bring it in somewhere from the circle it is on level ground.
     constexpr float BroughtIn = 8.0f;
     CHECK(MostShort(lead->GetPosition(), lead->GetJumpRange()) > BroughtIn);
 
-    // Standing still, and the view scrolled: the lines worked out before.
+    // Standing still, and the view scrolled or zoomed: the dashes worked out before, where they were on the ground.
     {
         constexpr float ScrollPixels = 6.0f;
         const uint64_t rebuilds = MCRangeRings::Rebuilds(MCRingKind::Jump);
         MCTestGame::RunFrame(FrameSeconds);
+        const std::vector<MCRangeRings::MCRingLine> dashes = OnGround(JumpLines());
         Eye()->ScrollCamera(ScrollPixels, ScrollPixels);
         MCTestGame::RunFrame(FrameSeconds);
         CHECK_EQ(MCRangeRings::Rebuilds(MCRingKind::Jump), rebuilds);
+        CHECK(!SameLines(JumpLines(), OnGround(JumpLines())));
+        CHECK(SameLines(OnGround(JumpLines()), dashes));
+
+        for (const float zoom : {MCViewWindow::ZoomClosest, MCViewWindow::ZoomFurthest, Lines})
+        {
+            MCTest::Scope scope(std::format("{} lines of the world", zoom));
+            const float halfWas = Eye()->HalfHeight;
+            MCFixedZoomHeight = zoom;
+            MCTestGame::RunFrame(FrameSeconds);
+            MCTestGame::RunFrame(FrameSeconds);
+            CHECK(Eye()->HalfHeight != halfWas);
+            CHECK_EQ(MCRangeRings::Rebuilds(MCRingKind::Jump), rebuilds);
+            CHECK(SameLines(OnGround(JumpLines()), dashes));
+        }
+
         Eye()->ScrollCamera(-ScrollPixels, -ScrollPixels);
         MCTestGame::RunFrame(FrameSeconds);
         CHECK_EQ(MCRangeRings::Rebuilds(MCRingKind::Jump), rebuilds);
         CHECK(JumpLines() == MCRangeRings::Lines(*Eye(), false, MCRingKind::Jump));
     }
 
+    // Walking over them: the number of dashes goes from one to the next less often than its edge's length would have it.
+    {
+        const MCVector3D from = lead->GetPosition();
+        const auto dashesNow = [](bool kept)
+        { return DashesOf(MCRangeRings::Lines(*Eye(), kept, MCRingKind::Jump)).size(); };
+        size_t kept = dashesNow(true);
+        size_t fitting = dashesNow(false);
+        int32_t keptChanges = 0;
+        int32_t fittingChanges = 0;
+        constexpr int32_t Steps = 400;
+        constexpr float StepLength = 3.0f;
+
+        for (int32_t step = 1; step <= Steps; step++)
+        {
+            putAt(*lead, from.X + StepLength * static_cast<float>(step), from.Y);
+            const size_t keptBefore = std::exchange(kept, dashesNow(true));
+            const size_t fittingBefore = std::exchange(fitting, dashesNow(false));
+            keptChanges += kept != keptBefore ? 1 : 0;
+            fittingChanges += fitting != fittingBefore ? 1 : 0;
+        }
+
+        MCTest::Scope scope(
+            std::format("{} changes of the number, {} of the one that fits", keptChanges, fittingChanges));
+        CHECK(keptChanges > 0);
+        CHECK(keptChanges * 2 <= fittingChanges);
+        putAt(*lead, from.X, from.Y);
+    }
+
     // Two apart: the ground both reach.
     select({lead->PartId, mate->PartId});
     settle();
-    CheckEdgeIsTheClicks(*iface);
+    CheckEdgeIsTheClicks(*iface, OnHills);
     MCScreenInput::SaveShot("jump_ring_two", MCScreenInput::ScreenHash());
 
     // One of them without jets: none.
@@ -1153,6 +1961,36 @@ TEST_CASE_ISOLATED(
     putAt(*mate, lead->GetPosition().X - tooFar, lead->GetPosition().Y);
     CHECK(JumpLines().empty());
     putAt(*mate, matesPlace.X, matesPlace.Y);
+
+    // Level ground alone in reach: the edge is the click's everywhere.
+    {
+        const MCVector3D leadsPlace = lead->GetPosition();
+        const std::optional<MCVector2D> level = LevelPlace(lead->GetJumpRange());
+        REQUIRE(level.has_value());
+        select({lead->PartId});
+        putAt(*lead, level->X, level->Y);
+        settle();
+        CheckEdgeIsTheClicks(*iface, OnLevelGround);
+        MCScreenInput::SaveShot("jump_ring_level", MCScreenInput::ScreenHash());
+
+        // Two there, the mate a little way off and further (all the ground both reach is level): the corners where their
+        // ranges cross are the click's too.
+        select({lead->PartId, mate->PartId});
+
+        for (const float apart : {0.5f, 1.0f, 1.4f})
+        {
+            MCTest::Scope scope(std::format("the mate {} of the lead's range away", apart));
+            putAt(*mate, level->X + lead->GetJumpRange() * apart, level->Y);
+            settle();
+            CheckEdgeIsTheClicks(*iface, TwoOnLevelGround);
+            MCScreenInput::SaveShot(std::format("jump_ring_level_two_{}", apart), MCScreenInput::ScreenHash());
+        }
+
+        putAt(*mate, matesPlace.X, matesPlace.Y);
+        select({lead->PartId});
+        putAt(*lead, leadsPlace.X, leadsPlace.Y);
+        settle();
+    }
 
     // A queued order: a jump forced from there is aimed from its point, a plain one from where the 'Mech stands.
     select({lead->PartId});
@@ -1180,7 +2018,7 @@ TEST_CASE_ISOLATED(
     CHECK(JumpLines() == fromHere);
     iface->ForcingOrder = true;
     CHECK(JumpLines() != fromHere);
-    CheckEdgeIsTheClicks(*iface);
+    CheckEdgeIsTheClicks(*iface, OnHills);
 
     // Two more queued behind the one under way: from the last of them (the ring and the click ask the same function, so
     // its point is checked itself).
@@ -1319,9 +2157,38 @@ TEST_CASE_ISOLATED("jump ring: it shows while a jump is aimed, and goes with a c
     CHECK(MCRangeRings::Shown());
     CHECK(shown());
     CHECK(shareDrawn(JumpLines()) >= MostDrawn);
+    // The weapons' rings one unbroken line each, the jump's in dashes.
+    CHECK_EQ(DashesOf(MCRangeRings::Lines(*Eye(), true)).size(), MCRangeRings::RingsOf(*lead).size());
+    CHECK(DashesOf(JumpLines()).size() > MCRangeRings::RingsOf(*lead).size());
     MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, false, SDL_KMOD_NONE);
     CHECK(!MCRangeRings::Shown());
     CHECK(shown());
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    CHECK(!shown());
+
+    // Ctrl held too, for a jump to queue: V works the same, unless Ctrl+V is another command's. Red before: it showed no
+    // rings, and let go ended the aim, so the next click queued a walk.
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_LCTRL, true, SDL_KMOD_LCTRL);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, true, SDL_KMOD_LCTRL);
+    CHECK(iface->ForcingOrder);
+    CHECK(shown());
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, true, SDL_KMOD_LCTRL);
+    CHECK(MCRangeRings::Shown());
+    CHECK(shown());
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, false, SDL_KMOD_LCTRL);
+    CHECK(!MCRangeRings::Shown());
+    CHECK(shown());
+    uint32_t& otherKey = iface->Keys[static_cast<size_t>(MCKeyCommand::Unbound)];
+    const uint32_t otherKeyWas = std::exchange(otherKey, RingsKey | KeyCtrl);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, true, SDL_KMOD_LCTRL);
+    CHECK(!MCRangeRings::Shown());
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, false, SDL_KMOD_LCTRL);
+    otherKey = otherKeyWas;
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, false, SDL_KMOD_LCTRL);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_LCTRL, false, SDL_KMOD_NONE);
+    CHECK(!shown());
+    CHECK(!iface->ForcingOrder);
     GRangeRings = RangeRingsOff;
 
     // The palette's button, then a key that selects (F1, the first lance): its key-up ends the aim.

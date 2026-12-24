@@ -247,8 +247,9 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
     }
 
     // Port-only (Redux HD): the range rings show while their key is held, or from one press to the next, not at a held
-    // key's repeats (iface/MCRangeRings.h).
-    if (is(MCKeyCommand::RangeRings))
+    // key's repeats (iface/MCRangeRings.h). With Ctrl held too, over a jump aimed to queue, unless that's another command's.
+    if (is(MCKeyCommand::RangeRings) ||
+        (key == (Key(MCKeyCommand::RangeRings) | KeyCtrl) && !std::ranges::contains(Keys, key)))
     {
         RangeRingsHeld = true;
 

@@ -109,10 +109,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** Without HD art, a range ring is about two pixels wide in a 1080-line window, whatever the interface size,
   as near as the picture's own pixels allow at each zoom; in a taller one it's as much wider. Before, zoomed out, it was
   thin and full of gaps.
-- **Redux HD.** While you aim a jump, a yellow line on the ground shows how far it can go: with several units selected,
-  the ground they can all reach. It comes in where the ground is higher or lower, and starts from the last way point when
-  the jump will. A click past it is refused, as before; inside it, so is one on ground nobody can stand on. The PREFERENCES
-  screen's JUMP RANGE turns it on or off; the original's game has it off.
+- **Redux HD.** While you aim a jump, a dashed yellow line on the ground shows how far it can go: with several units
+  selected, the ground they can all reach. It comes in where the ground is higher or lower, in gentle bends, and starts
+  from the last way point when the jump will. A click past it is refused, as before; inside it, so is one on ground nobody
+  can stand on. On a slope, a click right beside the line can go either way. The PREFERENCES screen's JUMP RANGE turns it
+  on or off; the original's game has it off.
 
 ### Mouse
 

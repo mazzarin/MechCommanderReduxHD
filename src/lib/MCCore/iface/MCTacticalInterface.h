@@ -93,7 +93,7 @@ public:
     /// <summary>
     /// Port: takes the player's key bindings (<see cref="MCKeyBindings::Player"/>), with the salvage page's key
     /// swapped for the chat page's in multiplayer unless the player gave it another (StartScenario calls it, and
-    /// Preferences' ACCEPT over a mission).
+    /// Preferences' ACCEPT over a mission). Range rings toggled on go when no press can hide them now.
     /// </summary>
     void TakePlayerKeys();
     /// <summary>Drops the selection, parser, buttons, lance icons and reserve icons, and empties the battle model.</summary>
@@ -431,7 +431,7 @@ public:
     bool RangeRingsHeld = false;
     /// <summary>
     /// Port-only (Redux HD): whether a press of RANGE RINGS has the rings on where it toggles them (iface/MCRangeRings.h);
-    /// off as each mission starts, a loaded one too, and once another setting is picked.
+    /// off as each mission starts, a loaded one too, and once another setting is accepted.
     /// </summary>
     bool RangeRingsOn = false;
     /// <summary>The floating tags shown over movers (kept: one per mover of a full force).</summary>

@@ -37,7 +37,10 @@ enum MCRangeRingsSetting : int
 
 namespace MCRangeRings
 {
-    /// <summary>The rings drawn: the selection's weapons' reach, and the ground it can jump to (iface/MCJumpRing.h).</summary>
+    /// <summary>
+    /// The rings drawn: the selection's weapons' reach, in unbroken lines, and the ground it can jump to, in dashes
+    /// (iface/MCJumpRing.h).
+    /// </summary>
     enum class MCRingKind : uint8_t
     {
         Weapons,
