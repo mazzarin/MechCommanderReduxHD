@@ -1864,7 +1864,11 @@ auto MCRoomEnd::SessionLost() -> bool
     {
         SDL_Log("Room end: the battle's session closed; following the room's next session");
         FollowHeard = false;
+        // Port fix (Redux HD): the match's end, read in this same frame, is still to end the battle (MCScenario::Run): the
+        // leave forgot it, and nobody was left to say it again.
+        const int32_t result = game->ScenarioResult;
         game->LeaveSession();
+        game->ScenarioResult = result;
         game->InMission = true;
         Next->Since = Now();
         Next->NextTry = Next->Since;
