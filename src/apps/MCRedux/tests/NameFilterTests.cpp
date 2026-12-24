@@ -6,6 +6,7 @@
 #include "lib/MCFile.h"
 #include "main/MCGameContext.h"
 #include "network/MCNameFilter.h"
+#include "platform/MCServiceSignaling.h"
 #include "platform/MCStringTable.h"
 
 #include <algorithm>
@@ -136,8 +137,6 @@ TEST_CASE("name filter: a slur's name gives way to PLAYER and its own two digits
     // The number is the letters' alone: a game's name has the same one.
     CHECK_EQ(MCNameFilter::GameName(slur), std::format("GAME {}", number));
 
-    // Two such names have a number each (they share one about 1 time in 68).
-    std::set<std::string> numbers;
     // Written out, not worked out here: Windows and the Mac, and every version from the first that checks names, give a name
     // the same number, or a room would show one player as two.
     for (const MCRefusedNames::MCNumbered& numbered : MCRefusedNames::NumberedNames)
@@ -146,6 +145,8 @@ TEST_CASE("name filter: a slur's name gives way to PLAYER and its own two digits
         CHECK_EQ(MCNameFilter::GameName(numbered.Name), std::format("GAME {}", numbered.Number));
     }
 
+    // Two such names have a number each (they share one about 1 time in 68).
+    std::set<std::string> numbers;
     size_t slurs = 0;
 
     for (const MCNameAnswer& answer : NameAnswers)
@@ -240,6 +241,66 @@ TEST_CASE("name filter: accents, letters no screen shows and other alphabets' ar
                                            });
     REQUIRE(code != std::end(NameAnswers));
     CHECK(MCNameFilter::HoldsSlur("\xd0\x98\xd0\xb2\xd0\xb0\xd0\xbd" + std::string(code->Name)));
+}
+
+/// <summary>
+/// A letter another alphabet puts inside a slur: an older game, the games service and the chat are given the name without
+/// it, which leaves the slur. So it's read that way too, wherever the letter is; a name in letters of its own language is
+/// read as it was.
+/// </summary>
+TEST_CASE("name filter: a slur with another alphabet's letters in it is one, as it is once they're left out")
+{
+    for (const std::string& slur : MCRefusedNames::Slurs(4))
+    {
+        // Cyrillic, Chinese, Korean, Japanese (whole and half width), Arabic, and Latin letters with a mark that have no
+        // plain letter here (Vietnamese, Romanian).
+        for (const std::string_view letter : {"\xd0\x96", "\xe6\x9d\x8e", "\xea\xb9\x80", "\xe3\x81\x82",
+                                              "\xef\xbd\xb1", "\xd8\xb9", "\xe1\xba\xa1", "\xc8\x99"})
+        {
+            for (size_t at = 0; at <= slur.size(); at++)
+            {
+                const std::string name = std::string(slur).insert(at, letter);
+                MCTest::Scope scope(name);
+                REQUIRE_EQ(MCServiceName(name, MCServicePlayerNameMost, {}), slur);
+                CHECK(MCNameFilter::HoldsSlur(name));
+                CHECK_EQ(MCNameFilter::PlayerName(name), MCNameFilter::PlayerName(slur));
+            }
+        }
+
+        // Several of them, with a control among them, and beside a word of theirs.
+        std::string apart;
+
+        for (const char letter : slur)
+        {
+            apart += std::string(1, letter) + "\xd0\x96\x01";
+        }
+
+        CHECK(MCNameFilter::HoldsSlur(apart));
+        CHECK(MCNameFilter::HoldsSlur("\xd0\x98\xd0\xb2\xd0\xb0\xd0\xbd " + apart));
+    }
+
+    // Names of two alphabets, and words of one with marks Windows-1252 has none of: Vietnamese, Romanian, Azerbaijani and
+    // Igbo (which would swear without them: the games service hears that of a public game's name itself).
+    for (const std::string_view name :
+         {"\xe6\x9d\x8e\x41\x63\x65", "Ann\xe6\x9d\x8e\x42ob", "\xd0\x9a\xd0\xbe\xd0\xbb\xd1\x8f\x41\x63\x65",
+          "\xea\xb9\x80\xeb\xaf\xbc\xec\x88\x98 Kim", "Nguy\xe1\xbb\x85n V\xc4\x83n \xc4\x90\xe1\xbb\xa9\x63",
+          "\xc8\x98tefan \xc8\x9a\x65pe\xc8\x99", "M\xc9\x99mm\xc9\x99\x64ov", "As\xe1\xbb\xa5s\xe1\xbb\xa5"})
+    {
+        MCTest::Scope text(name);
+        CHECK(!MCNameFilter::MarkOf(name));
+        CHECK_EQ(MCNameFilter::PlayerName(name), name);
+    }
+
+    // A name all of another alphabet, a number at each end: the two aren't read as one.
+    const auto code = std::ranges::find_if(NameAnswers,
+                                           [](const MCNameAnswer& answer)
+                                           {
+                                               return answer.Mark == MCNameMark::Slur && answer.Name.size() == 4 &&
+                                                      std::ranges::all_of(answer.Name, [](unsigned char c)
+                                                                          { return std::isdigit(c) != 0; });
+                                           });
+    REQUIRE(code != std::end(NameAnswers));
+    CHECK(!MCNameFilter::HoldsSlur(std::string(code->Name).insert(2, "\xd0\x98\xd0\xb2\xd0\xb0\xd0\xbd")));
 }
 
 TEST_CASE("name filter: a sentence keeps its words, a slur in it starred")

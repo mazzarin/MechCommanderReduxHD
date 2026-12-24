@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <format>
 #include <iterator>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -36,6 +37,15 @@ namespace
     /// <summary>The code points past Windows-1252's that are letters (Latin, Greek, Cyrillic and on); the rest are signs.</summary>
     constexpr uint32_t FirstOtherLetter = 0x100;
     constexpr uint32_t FirstOtherSign = 0x2000;
+    /// <summary>
+    /// The letters among those signs (kana, Chinese, Korean and the like, by Unicode's blocks): each is read as the space
+    /// a sign is, and left out where a letter with no plain one is (<see cref="Unmixed"/>).
+    /// </summary>
+    constexpr char LaterLetter = '\4';
+    constexpr std::pair<uint32_t, uint32_t> LaterLetters[] = {
+        {0x2c00, 0x2dff}, {0x3041, 0xd7ff}, {0xf900, 0xfdff}, {0xfe70, 0xfefe}, {0xff66, 0xffdc}};
+    /// <summary>Stands for a letter being left out (<see cref="Unmixed"/>).</summary>
+    constexpr char LeftOut = '\5';
     /// <summary>
     /// The plain letters of those from <see cref="FirstOtherLetter"/> on that are Latin ones with an accent or a stroke
     /// (Unicode's Latin Extended-A: a Mac's held keys, Polish, Latvian and Turkish keyboards).
@@ -90,6 +100,11 @@ namespace
         return IsDigit(c) || IsUpper(c) || IsLower(c);
     }
 
+    bool IsPlainLetter(char c)
+    {
+        return IsUpper(c) || (IsLower(c) && c != UnknownLetter);
+    }
+
     /// <summary>One of a name's letters, a sign that stands for one among them.</summary>
     bool IsNameLetter(char c)
     {
@@ -99,7 +114,7 @@ namespace
     /// <summary>One of a word's characters: a letter, or a sign read as one.</summary>
     bool IsWordCharacter(char c)
     {
-        return IsNameLetter(c) || EdgeSigns.contains(c);
+        return IsNameLetter(c) || EdgeSigns.contains(c) || c == LaterLetter;
     }
 
     /// <summary>A name as one of the ways it's read: its characters, and where each was in the name.</summary>
@@ -133,7 +148,7 @@ namespace
 
     /// <summary>
     /// <paramref name="point"/> as the check reads it: its plain letters, a space for a sign, nothing for what isn't seen,
-    /// or <see cref="Control"/>.
+    /// <see cref="Control"/>, or <see cref="LaterLetter"/>.
     /// </summary>
     std::string ReadAs(uint32_t point)
     {
@@ -152,6 +167,11 @@ namespace
         if (std::string plain = MCServicePlainLetters(point); !plain.empty())
         {
             return plain;
+        }
+
+        if (std::ranges::any_of(LaterLetters, holds))
+        {
+            return std::string(1, LaterLetter);
         }
 
         if (point < FirstOtherLetter || point >= FirstOtherSign)
@@ -269,6 +289,49 @@ namespace
     {
         std::fill(text.begin() + static_cast<std::ptrdiff_t>(from), text.begin() + static_cast<std::ptrdiff_t>(to),
                   ' ');
+    }
+
+    MCReading Without(const MCReading& from, char left)
+    {
+        MCReading without;
+
+        for (size_t i = 0; i < from.Text.size(); i++)
+        {
+            if (from.Text[i] != left)
+            {
+                without.Add(from.Text[i], from.At[i]);
+            }
+        }
+
+        return without;
+    }
+
+    /// <summary><paramref name="from"/> with a space for each <paramref name="mark"/>.</summary>
+    MCReading Parted(MCReading from, char mark)
+    {
+        std::ranges::replace(from.Text, mark, ' ');
+        return from;
+    }
+
+    /// <summary>
+    /// <paramref name="from"/> without the letters that have no plain one, in each word that has plain ones too: where only
+    /// plain letters go (an older game, the games service, the chat), the word goes without them, and a refused one may be
+    /// what's left. A word all of another alphabet keeps its letters: it's a name in one.
+    /// </summary>
+    MCReading Unmixed(MCReading from)
+    {
+        ForEachWord(from.Text,
+                    [&](size_t start, size_t end)
+                    {
+                        const auto word = std::span(from.Text).subspan(start, end - start);
+
+                        if (std::ranges::any_of(word, IsPlainLetter))
+                        {
+                            std::ranges::replace_if(
+                                word, [](char c) { return c == UnknownLetter || c == LaterLetter; }, LeftOut);
+                        }
+                    });
+        return Parted(Without(from, LeftOut), LaterLetter);
     }
 
     /// <summary>
@@ -487,12 +550,11 @@ namespace
     }
 
     /// <summary>
-    /// The refused words in a name, read as it is and with its letters set apart joined; one with controls, with a space for
-    /// each and then without them.
+    /// Adds the refused words in <paramref name="name"/> to <paramref name="found"/>, read as it is and with its letters set
+    /// apart joined.
     /// </summary>
-    std::vector<MCFound> FindIn(const MCReading& name)
+    void FindRead(const MCReading& name, std::vector<MCFound>& found)
     {
-        std::vector<MCFound> found;
         const auto read = [&](const MCReading& reading)
         {
             FindTyped(reading, found);
@@ -511,35 +573,45 @@ namespace
             }
         };
 
-        const auto readJoinedToo = [&](const MCReading& reading)
-        {
-            read(reading);
+        read(name);
 
-            if (const MCReading joined = Joined(reading); joined.Text != reading.Text)
+        if (const MCReading joined = Joined(name); joined.Text != name.Text)
+        {
+            read(joined);
+        }
+    }
+
+    /// <summary>
+    /// The refused words in a name; one with controls read with a space for each and then without them, and one with other
+    /// alphabets' letters in its words with them and then without (<see cref="Unmixed"/>).
+    /// </summary>
+    std::vector<MCFound> FindIn(const MCReading& name)
+    {
+        std::vector<MCFound> found;
+        std::vector<MCFound> unmixed;
+        const auto read = [&](const MCReading& way)
+        {
+            const MCReading whole = Parted(way, LaterLetter);
+            FindRead(whole, found);
+
+            if (const MCReading plain = Unmixed(way); plain.Text != whole.Text)
             {
-                read(joined);
+                FindRead(plain, unmixed);
             }
         };
 
-        MCReading parted = name;
-        std::ranges::replace(parted.Text, Control, ' ');
-        readJoinedToo(parted);
+        const MCReading parted = Parted(name, Control);
+        read(parted);
 
         if (parted.Text != name.Text)
         {
-            MCReading without;
-
-            for (size_t i = 0; i < name.Text.size(); i++)
-            {
-                if (name.Text[i] != Control)
-                {
-                    without.Add(name.Text[i], name.At[i]);
-                }
-            }
-
-            readJoinedToo(without);
+            read(Without(name, Control));
         }
 
+        // Its slurs alone: swearing is refused only as a public game's name, which goes to the games service without them,
+        // and is checked there as it arrives (an Igbo word swears so).
+        std::ranges::copy_if(unmixed, std::back_inserter(found),
+                             [](const MCFound& word) { return word.Mark == MCNameMark::Slur; });
         return found;
     }
 
