@@ -4797,12 +4797,14 @@ TEST_CASE_ISOLATED("game: a refused unit's words on BRIEFING go with it when the
     REQUIRE_EQ(GlobalLog()->ForceVehicleList->Vehicles.size(), size_t{1});
     CHECK(refused().empty());
 
-    // The one left, refused in its turn, keeps its words over the host's next state.
+    // The one left, refused in its turn, keeps its words over the host's next state (its points changed there meanwhile, so
+    // the units are made again of it).
     const std::shared_ptr<MCLogPart> before = bought(false);
     refuse(before);
     MCLogInventoryItem& part = *GlobalLog()->PurchaseComponents->Items.front();
     std::shared_ptr<MCLogInventoryItem> spare;
     REQUIRE(MCPlanningActions::BuyParts(part, 1, MasterComponentList[part.MasterID].ResourcePoints, spare));
+    host.Change([] { ResourcePoints++; });
     CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
     MCTestGame::RunFrame(Frame);
     REQUIRE(bought(false) != before);
