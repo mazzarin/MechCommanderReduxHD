@@ -3575,6 +3575,47 @@ TEST_CASE_ISOLATED(
 }
 
 /// <summary>
+/// Port fix (Redux HD): the same, CAT's game waiting for DAN's to come back to it before it goes on: ANN's REMATCH waits as
+/// long as it may, and then for her room as it always did. Red before: it gave up after its 30 seconds, "Couldn't reach
+/// the host's room.", with CAT's word still to come.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMATCH for every player: a guest left to the next host waits as long as that one may")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    ManualClock clock;
+    auto bob = std::make_unique<Host>();
+    Guest cat("CAT", MCMatchRule::Supported);
+    MCSessionManager& manager = JoinBobsMatchAfter(*bob, cat, "29961");
+    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+    REQUIRE(results != nullptr);
+    results->Rematch();
+    bob.reset();
+    REQUIRE(SettleUntil([&] { return manager.HubPlayer() == cat.Id(); }));
+    clock.Advance(MCSessionManager::InternetReturnWait);
+    Settle();
+    CHECK(Mission()->State == MCMissionState::Results);
+    CHECK(InSession());
+
+    // CAT's word: her room looked for for as long again, not given up on at once; then as ever.
+    cat.SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    cat.Leave();
+    Settle();
+    CHECK(Mission()->State == MCMissionState::Results);
+    clock.Advance(MCLobbyUpdate::RejoinWait);
+    REQUIRE(SettleUntil([] { return OnLan(); }));
+    IsMPlayerGame = false;
+    CHECK_EQ(DialogText(), std::string("Couldn't reach CAT's room."));
+}
+
+/// <summary>
 /// Port-only (Redux HD): that host's own game gone from those results: his session is CAT's, in it before ANN's, whose game
 /// runs the match: hers doesn't take itself for the host of a session it hasn't got. Seen failing with the server taken
 /// for the host: her game told CAT's of a next session, which CAT's game looked for at its own address.

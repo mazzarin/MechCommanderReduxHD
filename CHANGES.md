@@ -840,6 +840,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Before, their REMATCH opened a room with no host.
 - **Redux HD.** A player away for an update keeps their place in the room when its host leaves meanwhile. Before, the next
   player to join could be given it.
+- **Redux HD.** When the host leaves a match's results, REMATCH waits for as long as the next host may wait for the other
+  players. Before, it could give up after half a minute, with the rematch's room about to open.
 
 ### Graphics and Text
 

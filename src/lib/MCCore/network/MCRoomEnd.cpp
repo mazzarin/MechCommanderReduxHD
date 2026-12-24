@@ -984,6 +984,16 @@ namespace
     }
 
     /// <summary>
+    /// Port fix (Redux HD): how much longer a guest's REMATCH waits once its host has left the match's room to another
+    /// player's game: as long as that one may wait for the others' to come back to it before it goes on to the next session
+    /// (BeginNext). It gave up in those seconds.
+    /// </summary>
+    Clock::duration NextHostsWait(const MCMultiPlayer& game)
+    {
+        return game.HostLeft ? Clock::duration(MCSessionManager::InternetReturnWait) : Clock::duration::zero();
+    }
+
+    /// <summary>
     /// Port-only (SPEC-rematch.md): a rematcher whose host's room couldn't be reached: its results close onto its games,
     /// saying so (AfterMatch).
     /// </summary>
@@ -1716,7 +1726,9 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
                           .HostName = HostName(*game, false),
                           .Since = now,
                           .NextTry = now,
-                          .GiveUpAt = std::exchange(RematchWanted, std::nullopt)};
+                          .GiveUpAt = std::exchange(RematchWanted, std::nullopt)
+                                          .transform([&game](Clock::time_point giveUp)
+                                                     { return giveUp + NextHostsWait(*game); })};
             FollowHeard = true;
             return false;
         }
@@ -2719,7 +2731,8 @@ auto MCRoomEnd::Frame() -> void
 
         // A REMATCH whose host never said it hosts the next session. Not once the room is this game's to host, which begins
         // it itself, maybe after a slow game is back (BeginNext).
-        if (RematchWanted.has_value() && !game->IsHost && !Next.has_value() && Now() >= *RematchWanted && AtResults())
+        if (RematchWanted.has_value() && !game->IsHost && !Next.has_value() &&
+            Now() >= *RematchWanted + NextHostsWait(*game) && AtResults())
         {
             CouldntReach();
         }
