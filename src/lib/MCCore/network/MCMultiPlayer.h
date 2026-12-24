@@ -971,6 +971,13 @@ public:
     int32_t SendPrepareScenario();
 
     /// <summary>
+    /// Port fix (Redux HD): on a game that has just become the host of a match that is loading: the word to load again, to
+    /// every player but <paramref name="leaving"/>, whose own may not have come before the last host went. A game that has
+    /// it takes nothing new from it, but an earlier build's, which would load twice, so isn't told.
+    /// </summary>
+    void SendPrepareScenarioAgain(uint32_t leaving);
+
+    /// <summary>
     /// Records the new server <paramref name="serverID"/>; a machine that just became server announces it and takes
     /// over the movers' orders.
     /// </summary>

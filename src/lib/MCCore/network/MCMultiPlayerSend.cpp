@@ -514,6 +514,19 @@ int32_t MCMultiPlayer::SendPrepareScenario()
     return 0;
 }
 
+void MCMultiPlayer::SendPrepareScenarioAgain(uint32_t leaving)
+{
+    for (const std::shared_ptr<MCFidpPlayer>& player : SessionManager->OtherPlayers())
+    {
+        if (player->Id != leaving && (FeaturesOf(player->Id) & MCMatchFeature::TeamsBySlots) != 0)
+        {
+            StartGuaranteedMessage(MCMPMessageType::PrepareScenario);
+            SessionManager->SendMessageToPlayerGuaranteed(player->Id, Outgoing(sizeof(MCFIGuaranteedMessageHeader)),
+                                                          true);
+        }
+    }
+}
+
 int32_t MCMultiPlayer::SendStartScenario(std::span<const int32_t> playerValues, std::string_view missionName)
 {
     // Port: the rules first, so that every player plays the scenario by them from its start.

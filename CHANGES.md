@@ -951,6 +951,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   room. Before, it could be lost.
 - **Redux HD.** A match starts even when another player's game has loaded before the host's begins to, as when the host
   holds the window's title bar. Before, everyone waited at LOADING for good.
+- **Redux HD.** When the host's game goes just as everyone is told to load the battle, a player who hadn't heard it is
+  told by the new host. Before, everyone waited for them at LOADING.
 
 ### Graphics and Text
 

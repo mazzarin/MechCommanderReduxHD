@@ -2337,6 +2337,11 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID, bool heldSession)
         SendPlayerCheckIn();
     }
 
+    if (IsHost && !wasHost && InLogistics && PrepareScenarioReceived && !InMission)
+    {
+        SendPrepareScenarioAgain(playerID);
+    }
+
     ServerID = SessionManager->ServerID;
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op mission, or its planning, goes on without a

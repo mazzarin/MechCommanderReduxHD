@@ -2773,6 +2773,14 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
 
         case MCMPMessageType::PrepareScenario:
         {
+            // Port fix (Redux HD): heard already: a new host says it again for a player it may not have reached. Who has
+            // loaded since stays known. (In a battle, logistics is gone.)
+            if (game.PrepareScenarioReceived || (game.InMission && GlobalLog() == nullptr))
+            {
+                Dropped("the word to load a second time", fromID);
+                break;
+            }
+
             game.PlayerCheckedIn.fill(0);
 
             // Port fix: refused with no match's mission loaded (MCLogistics::HandlePrepareScenarioMessage).
