@@ -723,10 +723,11 @@ void MPHandleStartMatch(uint32_t fromId, std::span<const uint8_t> message)
         const MCMPMatchPlayer& player = start.Players[index];
         auto& team = player.Team == 1 ? match.Team1Players : match.Team2Players;
 
+        // Port fix (Redux HD): one who left as the host started keeps their place, as in the host's own match: nobody in
+        // the session counts for it. Refusing the start left this game in the room while the others planned.
         if ((player.Team != 1 && player.Team != 2) || player.Slot < 0 ||
             static_cast<size_t>(player.Slot) >= MPMatchState::TeamSlots ||
-            team[static_cast<size_t>(player.Slot)] != MPMatchState::NoPlayer ||
-            game->SessionManager->GetPlayer(player.PlayerID) == nullptr)
+            team[static_cast<size_t>(player.Slot)] != MPMatchState::NoPlayer)
         {
             drop("a bad or repeated player, team or slot");
             return;

@@ -3022,6 +3022,8 @@ namespace
     constexpr std::string_view LauncherLostLoadingPort = "28131";
     /// <summary>The port of a launcher's match a player leaves as the others are still asked for its mission.</summary>
     constexpr std::string_view LaunchersLeaverPort = "28139";
+    /// <summary>The port of a launcher's match whose start names a player already gone.</summary>
+    constexpr std::string_view LaunchersGonePort = "28141";
     /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
     constexpr std::string_view LastUnreadyPort = "29432";
     constexpr std::string_view UnreadyHostPort = "29433";
@@ -3774,6 +3776,73 @@ TEST_CASE_ISOLATED("game: a guest moved twice in a hurry counts on the room's te
     }
 }
 
+namespace
+{
+    /// <summary>A launcher's host's start (StartMatch), as <paramref name="host"/>'s game sends it to <paramref name="to"/>.</summary>
+    void SendLaunchersStart(MCTestGuest::Host& host, uint32_t to, std::initializer_list<MCMPMatchPlayer> players)
+    {
+        constexpr int32_t Team1Points = 12000;
+        constexpr int32_t Team2Points = 9000;
+
+        struct Start
+        {
+            MCMPStartMatchMessage Header{};
+            std::array<char, MCTestGuest::Host::MaxMissionName> Mission{};
+        } start;
+
+        start.Header.Header = PlainHeader(MCMPMessageType::StartMatch);
+        start.Header.Team1Points = Team1Points;
+        start.Header.Team2Points = Team2Points;
+
+        for (const MCMPMatchPlayer& player : players)
+        {
+            start.Header.Players[start.Header.NumPlayers++] = player;
+        }
+
+        std::ranges::copy(MatchMission, start.Mission.begin());
+        host.SendTo(to, start);
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): a launcher's match whose start names a player gone by the time ANN's game, BOB's guest, hears it:
+/// she goes in with those left, the points hers alone. Red before: her game dropped the start, and she stayed in the room
+/// while BOB planned.
+/// </summary>
+TEST_CASE_ISOLATED("game: a guest goes into a launcher's match whose start names a player who has just left")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    MCTestGuest::Host bob;
+    bob.MakesGroups();
+    REQUIRE(bob.Open(LaunchersGonePort, "BOB", "BOB'S GAME"));
+    MCTestGuest::JoinFromLan(LaunchersGonePort, "ANN");
+    MCMultiPlayer& game = *MultiPlayer();
+    const uint32_t ann = game.SessionManager->MyPlayerID;
+    MCTestGuest::Guest cal("CAL", MCMatchRule::Supported);
+    MCDirectPlay noHostHere;
+    REQUIRE(cal.Join(noHostHere, std::format("127.0.0.1:{}", LaunchersGonePort)));
+    const uint32_t gone = cal.Id();
+    REQUIRE(MCTestGuest::SettleUntil([&] { return game.SessionManager->GetPlayer(gone) != nullptr; }));
+    bob.SendNumbers(ann, {bob.Id(), ann, gone});
+    REQUIRE(MCTestGuest::SettleUntil([&] { return game.SessionManager->HasPlayerNumber; }));
+    bob.SendSetup(ann);
+    REQUIRE(MCTestGuest::SettleUntil([&] { return game.ClanGroupID != 0; }));
+    game.LearnFeatures(bob.Id(), MCMatchFeature::Supported, "the test");
+
+    cal.Leave();
+    REQUIRE(MCTestGuest::SettleUntil([&] { return game.SessionManager->GetPlayer(gone) == nullptr; }));
+    SendLaunchersStart(bob, ann, {{ann, InnerSphereTeam, 0}, {gone, InnerSphereTeam, 1}, {bob.Id(), ClanTeam, 0}});
+    REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
+    CHECK_EQ(game.HomeTeamShares(), 1);
+    CHECK_EQ(ResourcePoints, game.Match.Team1Points);
+}
+
 /// <summary>
 /// Port fix (Redux HD): ANN's own game, BOB's guest, alone against BOB and CAL, whom BOB's session has on her team too (as
 /// a late answer of his leaves him there). She counts the points and the drop's weight by the match's teams, as BOB's game
@@ -3790,8 +3859,6 @@ TEST_CASE_ISOLATED("game: a guest shares its team's points and weight as its hos
         return;
     }
 
-    constexpr int32_t Team1Points = 12000;
-    constexpr int32_t Team2Points = 9000;
     const std::string address = std::format("127.0.0.1:{}", GuestSharesPort);
     REQUIRE(MCTestGame::StartLogistics());
     MCTestGuest::OpenLan();
@@ -3830,25 +3897,8 @@ TEST_CASE_ISOLATED("game: a guest shares its team's points and weight as its hos
 
             if (launchers)
             {
-                struct Start
-                {
-                    MCMPStartMatchMessage Header{};
-                    std::array<char, MCTestGuest::Host::MaxMissionName> Mission{};
-                } start;
-
-                start.Header.Header = PlainHeader(MCMPMessageType::StartMatch);
-                start.Header.Team1Points = Team1Points;
-                start.Header.Team2Points = Team2Points;
-
-                for (const MCMPMatchPlayer& player :
-                     {MCMPMatchPlayer{ann, InnerSphereTeam, 0}, MCMPMatchPlayer{bob.Id(), ClanTeam, 0},
-                      MCMPMatchPlayer{cal.Id(), ClanTeam, 1}})
-                {
-                    start.Header.Players[start.Header.NumPlayers++] = player;
-                }
-
-                std::ranges::copy(MatchMission, start.Mission.begin());
-                bob.SendTo(ann, start);
+                SendLaunchersStart(bob, ann,
+                                   {{ann, InnerSphereTeam, 0}, {bob.Id(), ClanTeam, 0}, {cal.Id(), ClanTeam, 1}});
             }
             else
             {
