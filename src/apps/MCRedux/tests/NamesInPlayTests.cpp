@@ -334,6 +334,11 @@ TEST_CASE(
         CHECK_EQ(MCChatView::ClassicBytes(chat.Lines.back()), std::format("Player: {}", said));
     }
 
+    // One whose name it can write, the same.
+    chat.AddMcoLine(MCChatView::AsChatBytes(std::format("Ann: {}", said)));
+    CHECK_EQ(MCChatView::ReadLine(chat.Lines.back()).Name, std::string("Ann"));
+    CHECK_EQ(MCChatView::ReadLine(chat.Lines.back()).Text, said);
+
     // MCO's own line about one is still the game's.
     chat.AddMcoLine(MCChatView::AsChatBytes("\xe6\x9d\x8e joined."));
     CHECK(MCChatView::ReadLine(chat.Lines.back()).Game);
@@ -533,11 +538,16 @@ TEST_CASE_ISOLATED("game: a guest whose game sends an offensive name is PLAYER a
     HandleAppStartScenario(manager.MyPlayerID, message);
     CHECK_EQ(mover->NetName, name);
 
-    // What a player types is left alone, whatever it is.
+    // What a player types is left alone, whatever it is and whoever's game sent it (one before 0.8.0 marks no line).
     MCLogChat& chat = game->Chat;
-    chat.ProcessChatString(guest.Id(), refused, MCLogChat::ToAllColour, MCChatKind::Said);
-    CHECK_EQ(MCChatView::ReadLine(chat.Lines.back()).Name, name);
-    CHECK_EQ(MCChatView::ReadLine(chat.Lines.back()).Text, refused);
+
+    for (const std::optional<MCChatKind> kind : {std::optional(MCChatKind::Said), std::optional<MCChatKind>()})
+    {
+        chat.ProcessChatString(guest.Id(), refused, MCLogChat::ToAllColour, kind);
+        CHECK(!MCChatView::ReadLine(chat.Lines.back()).Game);
+        CHECK_EQ(MCChatView::ReadLine(chat.Lines.back()).Name, name);
+        CHECK_EQ(MCChatView::ReadLine(chat.Lines.back()).Text, refused);
+    }
 
     MCRoomEnd::MatchStarts();
     MCMissionResults results;
