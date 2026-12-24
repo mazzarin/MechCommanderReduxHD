@@ -111,6 +111,7 @@ namespace
     constexpr std::string_view UnsentLineAddress = "127.0.0.1:29557";
     constexpr std::string_view ChatTargetAddress = "127.0.0.1:29559";
     constexpr std::string_view TeamGoneAddress = "127.0.0.1:29529";
+    constexpr std::string_view LastMateAddress = "127.0.0.1:28742";
     constexpr std::string_view GuestManyUnitsAddress = "127.0.0.1:29679";
     constexpr std::string_view GuestPartDealAddress = "127.0.0.1:29680";
     constexpr std::string_view GuestVariantAddress = "127.0.0.1:29683";
@@ -600,9 +601,10 @@ namespace
     }
 
     /// <summary>
-    /// A match hosted at <paramref name="address"/> under CLASSIC, ANN on the other team, its planning shown: her game.
+    /// A match hosted at <paramref name="address"/> under CLASSIC, ANN on the other team and <paramref name="mate"/>, if
+    /// given, on this player's, its planning shown: her game.
     /// </summary>
-    std::unique_ptr<Guest> PlanClassicMatch(std::string_view address)
+    std::unique_ptr<Guest> PlanClassicMatch(std::string_view address, MCOptionalRef<Guest> mate = std::nullopt)
     {
         MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
         REQUIRE(MCTestGame::StartLogistics());
@@ -615,15 +617,37 @@ namespace
         REQUIRE(sameData != 0);
         auto guest = std::make_unique<Guest>("ANN", MCMatchRule::Supported);
         Guest& ann = *guest;
-        REQUIRE(ann.Join(*manager.DirectPlay, address));
-        REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(ann.Id()) && ann.SessionScreens() == 1; }));
-        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, ann.Id()));
-        ann.AnswerFiles(sameData);
+        std::vector<std::reference_wrapper<Guest>> guests{ann};
+
+        if (mate.has_value())
+        {
+            guests.push_back(mate->get());
+        }
+
+        for (Guest& joined : guests)
+        {
+            REQUIRE(joined.Join(*manager.DirectPlay, address));
+            REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(joined.Id()) && joined.SessionScreens() == 1; }));
+            REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, joined.Id()));
+            joined.AnswerFiles(sameData);
+        }
+
         MCRoomModel& room = GlobalLog()->Room;
         room.AssignPlayer(manager.MyPlayerID, HostTeam, 0, false);
         room.AssignPlayer(ann.Id(), GuestTeam, 0, false);
+
+        if (mate.has_value())
+        {
+            room.AssignPlayer(mate->get().Id(), HostTeam, 1, false);
+        }
+
         room.LoadMission(std::string(ClassicMatchMission));
-        REQUIRE(SettleUntil([&] { return ann.MissionsLoaded() == 1 && MCTestGuest::DialogText().empty(); }));
+        REQUIRE(SettleUntil(
+            [&]
+            {
+                return std::ranges::all_of(guests, [](const Guest& joined) { return joined.MissionsLoaded() == 1; }) &&
+                       MCTestGuest::DialogText().empty();
+            }));
         Settle();
         const MCGuiHandle<MCRoomScreen> roomScreen = RoomScreen();
         REQUIRE(roomScreen);
@@ -646,7 +670,8 @@ namespace
 
 /// <summary>
 /// Port-only (CLASSIC; you, 9 Dec: "Map out what you need to do then do it"): a match's campaign pages are release
-/// 12's too: BRIEFING opens on its chat (its operation tab), a line typed in its box sent on Enter, TEAM pressed in; a
+/// 12's too: BRIEFING opens on its chat (its operation tab), a line typed in its box sent on Enter, TEAM staying out (Redux
+/// HD) with nobody else on the team; a
 /// line coming while the mission's tab or another page shows is unread (the chat's tab, or BRIEFING's button, blinks)
 /// until the chat shows again; the bar's exit asks release 12's question in its message box. With --classic-shots
 /// &lt;folder&gt;, each step shot at --window with --hd-pack's HD art.
@@ -713,7 +738,8 @@ TEST_CASE_ISOLATED("game: a match's CLASSIC BRIEFING shows its chat on the opera
     constexpr int32_t TeamX = 13;
     StageClick(TeamX, SayY);
     Settle();
-    Shoot("match04 TEAM pressed in");
+    CHECK(!screen.ToTeam());
+    Shoot("match04 TEAM pressed with nobody else on the team");
 
     // The mission's tab: a line coming is unread, the chat's tab blinking.
     constexpr int32_t MissionTabX = 0xc8;
@@ -4822,7 +4848,8 @@ TEST_CASE_ISOLATED("game: a line left unsent in CLASSIC's BRIEFING isn't in the 
     }
 
     const MCTestGame::KeepPrefs kept;
-    const std::unique_ptr<Guest> guest = PlanClassicMatch(UnsentLineAddress);
+    Guest cal("CAL", MCMatchRule::Supported);
+    const std::unique_ptr<Guest> guest = PlanClassicMatch(UnsentLineAddress, cal);
     constexpr int32_t SayX = 60;
     constexpr int32_t SayY = 310;
     StageClick(SayX, SayY);
@@ -4870,7 +4897,8 @@ TEST_CASE_ISOLATED("game: a line typed on BRIEFING for the team goes to nobody o
     }
 
     const MCTestGame::KeepPrefs kept;
-    const std::unique_ptr<Guest> guest = PlanClassicMatch(TeamGoneAddress);
+    Guest cal("CAL", MCMatchRule::Supported);
+    const std::unique_ptr<Guest> guest = PlanClassicMatch(TeamGoneAddress, cal);
     guest->Watch(MCMPMessageType::Chat);
     const auto say = [](bool classic) -> Rml::Element&
     { return MCRemadeTest::ElementOf(SwitchScreen(), classic ? MCCampaignMenu::ClassicSayId : "say-brief"); };
@@ -4930,8 +4958,63 @@ TEST_CASE_ISOLATED("game: a line typed on BRIEFING for the team goes to nobody o
 }
 
 /// <summary>
+/// Port fix (Redux HD): CAL, the player's only team mate, leaves the planning with half a line typed for him: it goes with
+/// him, never to ANN, and TEAM can't be picked again, by the mouse or the keys, in both looks. Red before: Enter showed it
+/// as said to a team of one, and TEAM stayed on.
+/// </summary>
+TEST_CASE_ISOLATED("game: a line half typed on BRIEFING for the team goes with its last other player, and TEAM is held")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    Guest cal("CAL", MCMatchRule::Supported);
+    const std::unique_ptr<Guest> guest = PlanClassicMatch(LastMateAddress, cal);
+    guest->Watch(MCMPMessageType::Chat);
+    constexpr int32_t TeamX = 13;
+    constexpr int32_t TeamY = 310;
+    CHECK(!SwitchScreen().ToTeam());
+    StageClick(TeamX, TeamY);
+    Settle();
+    REQUIRE(SwitchScreen().ToTeam());
+    const auto say = [](const char* id) -> Rml::Element& { return MCRemadeTest::ElementOf(SwitchScreen(), id); };
+    say(MCCampaignMenu::ClassicSayId).Focus();
+    MCTestGuest::RealType("Lasers on");
+    Settle();
+    REQUIRE_EQ(say(MCCampaignMenu::ClassicSayId).GetAttribute<Rml::String>("value", ""), std::string("Lasers on"));
+    const uint32_t calId = cal.Id();
+    cal.Leave();
+    REQUIRE(SettleUntil([calId] { return MultiPlayer()->SessionManager->GetPlayer(calId) == nullptr; }));
+    Settle();
+    CHECK_EQ(say(MCCampaignMenu::ClassicSayId).GetAttribute<Rml::String>("value", "unread"), std::string());
+    CHECK(!SwitchScreen().ToTeam());
+    const size_t lines = MultiPlayer()->Chat.Lines.size();
+    RealKey(SDL_SCANCODE_RETURN);
+    Settle();
+    StageClick(TeamX, TeamY);
+    Settle();
+    CHECK(!SwitchScreen().ToTeam());
+
+    SwitchTo(false);
+    Settle();
+    CHECK(!SwitchScreen().ToTeam());
+    Rml::Element& to = say("to-brief");
+    CHECK(to.GetChild(0)->IsClassSet("held"));
+    MCRemadeTest::ClickOn(*to.GetChild(0));
+    to.Focus(true);
+    RealKey(SDL_SCANCODE_LEFT);
+    Settle();
+    CHECK(!SwitchScreen().ToTeam());
+    CHECK_EQ(MultiPlayer()->Chat.Lines.size(), lines);
+    CHECK(std::ranges::none_of(guest->ChatHeard(), [](const std::string& line) { return line.contains("Lasers"); }));
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-menus.md, INTERFACE STYLE): who a match's chat line goes to, the team or
-/// all, is one choice for both looks: made in either, the other has it after F7.
+/// all, is one choice for both looks: made in either, the other has it after F7, and so has the battle; every match starts
+/// to all, in both.
 /// </summary>
 TEST_CASE_ISOLATED("game: who a line on BRIEFING goes to, chosen in one look, holds in the other")
 {
@@ -4941,8 +5024,9 @@ TEST_CASE_ISOLATED("game: who a line on BRIEFING goes to, chosen in one look, ho
     }
 
     const MCTestGame::KeepPrefs kept;
-    const std::unique_ptr<Guest> guest = PlanClassicMatch(ChatTargetAddress);
-    // CLASSIC's TEAM starts out, as release 12's.
+    Guest cal("CAL", MCMatchRule::Supported);
+    const std::unique_ptr<Guest> guest = PlanClassicMatch(ChatTargetAddress, cal);
+    // To all, as every match's chat starts.
     CHECK(!SwitchScreen().ToTeam());
     constexpr int32_t TeamX = 13;
     constexpr int32_t TeamY = 310;
@@ -4964,6 +5048,19 @@ TEST_CASE_ISOLATED("game: who a line on BRIEFING goes to, chosen in one look, ho
     SwitchTo(true);
     Settle();
     CHECK(!SwitchScreen().ToTeam());
+
+    // To the team again, and another match starts (MCLogistics::InitializeMultiplayer): to all, in both looks.
+    for (const bool classic : {true, false})
+    {
+        const MCTest::Scope look(classic ? "CLASSIC" : "MODERN");
+        SwitchTo(classic);
+        Settle();
+        SwitchScreen().ChooseWhoReads(true);
+        REQUIRE(MultiPlayer()->Chat.ToTeam);
+        MultiPlayer()->Chat.StartMatch();
+        Settle();
+        CHECK(!SwitchScreen().ToTeam());
+    }
 }
 
 /// <summary>

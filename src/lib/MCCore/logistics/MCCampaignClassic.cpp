@@ -1386,7 +1386,7 @@ void MCCampaignClassic::BriefingClick(int x, int y)
     // A match's TEAM, pressed in or out (release 12's MCLogToolButton, a toggle).
     if (ChatOpen() && TeamZone.Holds(x, y))
     {
-        Open().ToTeam = !Open().ToTeam;
+        _Screen.ChooseWhoReads(!_Screen.ToTeam());
         return;
     }
 
@@ -1959,9 +1959,9 @@ void MCCampaignClassic::PaintChat(MCPainter& painter) const
                                               .Runs = _ChatRuns,
                                               .Scroll = _ChatScroll,
                                               .Box = _Box,
-                                              .Team = Open().ToTeam ? Pressed
-                                                      : _TeamLit    ? Lit
-                                                                    : Up});
+                                              .Team = _Screen.ToTeam() ? Pressed
+                                                      : _TeamLit       ? Lit
+                                                                       : Up});
 }
 
 void MCCampaignClassic::PaintLights(MCPainter& painter) const

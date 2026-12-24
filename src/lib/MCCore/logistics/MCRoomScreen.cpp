@@ -1211,8 +1211,7 @@ void MCRoomScreen::ShowFoot(const std::vector<MCRoomModel::MCPlayer>& players,
 {
     const MCRoomModel& room = Room();
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    const auto me = std::ranges::find(players, true, &MCRoomModel::MCPlayer::Me);
-    Keep("can_team_chat", _CanTeamChat, me != players.end() && me->Team != MCRoomModel::NoTeam);
+    Keep("can_team_chat", _CanTeamChat, game != nullptr && game->ChatTeam() != MCRoomModel::NoTeam);
 
     // Whom the start waits for (guests away updating), else the update waiting for a launcher's game.
     // Its names as typed ("Waiting for Ann to rejoin."), not the 1998 room's capitals. Port-only (Redux HD): with none
@@ -1321,7 +1320,7 @@ void MCRoomScreen::ShowControls()
         }
     }
 
-    // Off a team the chat goes to all (its TEAM held): the switch says so, though it was on TEAM before.
+    // Off a team, or alone on one, the chat goes to all (its TEAM held): the switch says so, though it was on TEAM before.
     if (Rml::Element* to = _ToSwitch.get(); to != nullptr && !_CanTeamChat && MCRmlKit::Choice(*to) == TeamChoice)
     {
         MCRmlKit::SetChoice(*to, AllChoice);

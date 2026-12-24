@@ -51,7 +51,7 @@ public:
     /// </summary>
     void ShowCaret();
 
-    /// <summary>The "to team only" toggle.</summary>
+    /// <summary>The "to team only" toggle: in and out with the match's chat (MCLogChat::ToTeam).</summary>
     MCGuiHandle<MCGuiToolButton> TeamButton;
     /// <summary>The text typed, as the line is sent (MCChatView::AsChatBytes); the caret is at its end.</summary>
     std::string Text;
@@ -65,6 +65,13 @@ public:
     std::shared_ptr<MCGuiFont> InputFont;
 
 private:
+    /// <summary>
+    /// Port fix (Redux HD): TEAM pressed in stays in while someone else is on the player's team to read it; as the last of
+    /// them leaves it comes out, a line half typed for them gone with it.
+    /// </summary>
+    void FollowTeam();
+    /// <summary>The line emptied, the caret at its start.</summary>
+    void Empty();
     /// <summary>
     /// Adds <paramref name="text"/> (UTF-8) to the line's end, unless the chat takes none of it or a third row would
     /// start.

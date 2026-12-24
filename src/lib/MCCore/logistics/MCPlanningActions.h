@@ -313,10 +313,5 @@ namespace MCPlanningActions
         MCOpenUnit Unit;
         /// <summary>The unit the 'MECH BAY works on: a force's row picked, in MODERN one just out of the force too.</summary>
         MCOpenUnit Worked;
-        /// <summary>
-        /// Whether a line typed in a match's chat goes to the team, or to all. Each style starts its own way: MODERN to the
-        /// team, CLASSIC to all, as release 12's TEAM starts out.
-        /// </summary>
-        bool ToTeam = false;
     };
 }

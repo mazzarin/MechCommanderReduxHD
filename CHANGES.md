@@ -807,8 +807,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** The code shown in a room hosted from MechCommander Online's launcher lets a friend in from
   INTERNET. Before, their game couldn't connect. The friend needs this version, not the host.
 - **Redux HD.** A co-op mission's chat no longer says who called an artillery strike, a sensor probe or a camera drone.
-- **Redux HD.** A player on no team who says something with TEAM on says it to everyone, and sees it so. Before, it showed
-  as said to the team, and not everyone got it.
+- **Redux HD.** The chat of every match's planning and battle starts on ALL, in both interface styles. Before, MODERN's
+  planning started on TEAM: a MODERN player who typed plans to the team by habit now has to pick TEAM.
+- **Redux HD.** TEAM can be picked in the room, the planning and the battle only while someone else is on the player's
+  team. As the last of them leaves, it goes back to ALL, and a line half typed for the team goes with them. Before, such a
+  line showed as said and nobody got it.
 - **Redux HD.** A line said to the team while planning a match a launcher set up (`-matchmap`) goes to the team alone.
   Before, CLASSIC's BRIEFING sent it to everyone, the other team too.
 - **Redux HD.** A line typed for the team and not sent is that team's alone: the host taking its player off the team, or

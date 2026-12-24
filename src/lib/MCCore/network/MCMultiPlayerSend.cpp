@@ -248,7 +248,7 @@ void MCMultiPlayer::ReceiveChat(uint32_t fromID, std::span<const uint8_t> messag
 
 int8_t MCMultiPlayer::ChatTeam() const
 {
-    return SessionManager != nullptr ? TeamOf(SessionManager->MyPlayerID) : MCRoomModel::NoTeam;
+    return SessionManager != nullptr && !TeamMates().empty() ? TeamOf(SessionManager->MyPlayerID) : MCRoomModel::NoTeam;
 }
 
 MCMultiPlayer::MCSent MCMultiPlayer::SayInChat(std::string_view line, bool toTeam)
@@ -261,13 +261,10 @@ MCMultiPlayer::MCSent MCMultiPlayer::SayInChat(std::string_view line, bool toTea
 
     if (toTeam)
     {
-        for (const std::shared_ptr<MCFidpPlayer>& player : SessionManager->Players)
+        for (const uint32_t mate : TeamMates())
         {
-            if (player->Id != SessionManager->MyPlayerID && IsMyTeammate(player->Id))
-            {
-                SessionManager->SendMessageToPlayerGuaranteed(
-                    player->Id, Outgoing(BuildChat(player->Id, line, MCChatKind::Said)), true);
-            }
+            SessionManager->SendMessageToPlayerGuaranteed(mate, Outgoing(BuildChat(mate, line, MCChatKind::Said)),
+                                                          true);
         }
     }
     else

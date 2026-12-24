@@ -987,6 +987,21 @@ bool MCMultiPlayer::IsMyTeammate(uint32_t playerID) const
     return team != MCRoomModel::NoTeam && team == TeamOf(SessionManager->MyPlayerID);
 }
 
+std::vector<uint32_t> MCMultiPlayer::TeamMates() const
+{
+    std::vector<uint32_t> mates;
+
+    for (const std::shared_ptr<MCFidpPlayer>& player : SessionManager->Players)
+    {
+        if (player->Id != SessionManager->MyPlayerID && IsMyTeammate(player->Id))
+        {
+            mates.push_back(player->Id);
+        }
+    }
+
+    return mates;
+}
+
 void MCMultiPlayer::TakeOwnTeam(int8_t team)
 {
     if (team == MCRoomModel::NoTeam)

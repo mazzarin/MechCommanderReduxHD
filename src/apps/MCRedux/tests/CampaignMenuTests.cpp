@@ -3291,8 +3291,8 @@ namespace
 /// A match's remade briefing (briefing_b_mp, deploy_b_mp): the players in the bar's second row by team, this game's
 /// first, each a light and the name in the player's colour, and how many are ready of how many; the chat under the
 /// orders, each line its sayer's name in their colour, a team's line marked; a line typed and
-/// sent with Enter goes to the team (TEAM, the switch's first), the box emptied; ALL chosen in one place holds in every
-/// other. The same on every machine at the frames' sizes, and laid out at every window the players' reports name. A
+/// sent with Enter goes to all, as every match's chat starts (Redux HD), the box emptied; TEAM is held, nobody else being
+/// on the player's team. The same on every machine at the frames' sizes, and laid out at every window the players' reports name. A
 /// player leaving goes from the bar, the chat saying so as the room's does, no dialog over it.
 /// </summary>
 TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team with their lights, and its chat")
@@ -3347,12 +3347,12 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     double clock = 0.0;
     menus.SetClock([&clock] { return clock; });
 
-    // Typed under the orders and sent with Enter: to the team, the box emptied.
-    CHECK(screen.ToTeam());
+    // Typed under the orders and sent with Enter: to all, the box emptied.
+    CHECK(!screen.ToTeam());
     TypeLine(screen, "say-brief", "On my way");
     REQUIRE(!screen.ChatLines().empty());
     CHECK_EQ(screen.ChatLines().back(),
-             (MCChatView::MCLine{.Name = "COMMANDER", .Colour = myColour, .Text = "On my way", .Team = true}));
+             (MCChatView::MCLine{.Name = "COMMANDER", .Colour = myColour, .Text = "On my way"}));
     CHECK_EQ(ElementOf(screen, "say-brief").GetAttribute<Rml::String>("value", "unread"), std::string());
 
     const std::shared_ptr<MCDisplay> display = MCInput::Display();
@@ -3363,24 +3363,28 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     int width = 0;
     int height = 0;
     REQUIRE(SDL_GetWindowSizeInPixels(&display->Window(), &width, &height));
-    DrawnEach(*display, clock, "briefing_mp", {0x66d1e9c5, 0xef486c25, 0xf3efcc82});
+    DrawnEach(*display, clock, "briefing_mp", {0x18703d80, 0x39f54e06, 0x8c2623b6});
     CheckLaidOut(menus, "briefing mp");
     REQUIRE(MCMenusPictures::SetWindowPixels(*display, width, height));
     menus.SetWindow(width, height);
     menus.Frame();
     MCTestGame::RunFrame(FlowFrame);
 
-    // ALL chosen on BRIEFING holds on PURCHASING and the MECH BAY too (round 15: one chat a screen); a line then goes to
-    // all.
+    // TEAM can't be chosen, by a click or Left onto it, with nobody else on the player's team; so it is on PURCHASING and
+    // the MECH BAY too (round 15: one chat a screen).
     Rml::Element& toBrief = ElementOf(screen, "to-brief");
     REQUIRE(toBrief.GetNumChildren() > AllChoice);
-    ClickOn(*toBrief.GetChild(AllChoice));
+    ClickOn(*toBrief.GetChild(TeamChoice));
+    toBrief.Focus(true);
+    MCScreenInput::RealKey(SDL_SCANCODE_LEFT);
     MCTestGame::RunFrame(FlowFrame);
     CHECK(!screen.ToTeam());
 
     for (const std::string id : {"to-brief", "to-lg"})
     {
-        CHECK_EQ(MCRmlKit::Choice(ElementOf(screen, id)), AllChoice);
+        Rml::Element& to = ElementOf(screen, id);
+        CHECK_EQ(MCRmlKit::Choice(to), AllChoice);
+        CHECK(to.GetChild(TeamChoice)->IsClassSet("held"));
     }
 
     TypeLine(screen, "say-brief", "Good luck, all.");
@@ -3419,9 +3423,7 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     CHECK(MCCampaignMenu::Shown());
 
     // Port-only (the WIP 15 review): a line typed and not sent stays in the boxes, and goes with its match, or its room
-    // for another (MCGameJoin::Begin), as the room's own box's does: the next match's start empty, and to the team again.
-    MCRmlKit::SetChoice(ElementOf(screen, "to-brief"), AllChoice);
-    REQUIRE(!screen.ToTeam());
+    // for another (MCGameJoin::Begin), as the room's own box's does: the next match's start empty.
     ElementOf(screen, "say-brief").Focus();
     MCTestGuest::RealType("Hold the ridge");
     MCTestGame::RunFrame(FlowFrame);
@@ -3431,7 +3433,7 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     MCTestGame::RunFrame(FlowFrame);
     MCTestGame::RunFrame(FlowFrame);
     CHECK_EQ(ElementOf(screen, "say-brief").GetAttribute<Rml::String>("value", "unread"), std::string());
-    CHECK(screen.ToTeam());
+    CHECK(!screen.ToTeam());
 }
 
 namespace
@@ -3446,11 +3448,11 @@ namespace
 }
 
 /// <summary>
-/// Port fix (Redux HD): a player on no team (one an older build's room started so) who says a line on BRIEFING with TEAM
-/// on says it to nobody: it stays in its box, never to all, till they pick ALL. Red before: Enter said it to everyone.
+/// Port fix (Redux HD): TEAM chosen on BRIEFING holds on PURCHASING and the MECH BAY too, and its line is CAL's alone. A
+/// player on no team (one an older build's room started so) has TEAM held, the switch back on ALL, and is heard by
+/// everyone. Red before: TEAM stayed on, and Enter said its line to everyone.
 /// </summary>
-TEST_CASE_ISOLATED(
-    "game: a line to the team said on BRIEFING by a player on no team goes to nobody, and stays in its box")
+TEST_CASE_ISOLATED("game: BRIEFING's TEAM is for the player's team alone, and held for a player on none")
 {
     if (!MCTestGame::Available())
     {
@@ -3458,9 +3460,20 @@ TEST_CASE_ISOLATED(
     }
 
     MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCTestGuest::Guest cal("CAL", MCMatchRule::Supported);
     ann.Watch(MCMPMessageType::Chat);
-    MCCampaignScreen& screen = PlanMatch(ann, NoTeamMatchPort);
+    cal.Watch(MCMPMessageType::Chat);
+    MCCampaignScreen& screen = PlanMatch(ann, NoTeamMatchPort, InnerSphereTeam, cal);
+    CHECK(!screen.ToTeam());
+    MCTestGuest::RealClickOn(*ElementOf(screen, "to-brief").GetChild(TeamChoice));
+    MCTestGame::RunFrame(FlowFrame);
     CHECK(screen.ToTeam());
+
+    for (const std::string id : {"to-brief", "to-lg"})
+    {
+        CHECK_EQ(MCRmlKit::Choice(ElementOf(screen, id)), TeamChoice);
+    }
+
     TypeLine(screen, "say-brief", "Lasers on mine.");
     REQUIRE(!screen.ChatLines().empty());
     CHECK(screen.ChatLines().back().Team);
@@ -3470,18 +3483,15 @@ TEST_CASE_ISOLATED(
     // A frame before it's typed: in the one a player leaves their team in, a line with TEAM on is that team's
     // (MCChatView::TeamLeft).
     MCTestGame::RunFrame(FlowFrame);
-    const size_t lines = screen.ChatLines().size();
+    CHECK(!screen.ToTeam());
+    CHECK(ElementOf(screen, "to-brief").GetChild(TeamChoice)->IsClassSet("held"));
+    MCTestGuest::RealClickOn(*ElementOf(screen, "to-brief").GetChild(TeamChoice));
+    CHECK(!screen.ToTeam());
     TypeLine(screen, "say-brief", "Which team?");
-    CHECK_EQ(screen.ChatLines().size(), lines);
-    CHECK_EQ(TypedIn(screen, "say-brief"), std::string("Which team?"));
-    // Said to all, it goes. ANN, on the other team, was sent it alone.
-    MCTestGuest::RealClickOn(*ElementOf(screen, "to-brief").GetChild(AllChoice));
-    ElementOf(screen, "say-brief").Focus();
-    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
-    MCTestGame::RunFrame(FlowFrame);
-    REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.ChatHeard().empty(); }));
+    REQUIRE(MCTestGuest::SettleUntil([&] { return !ann.ChatHeard().empty() && cal.ChatHeard().size() >= 2; }));
     MCTestGuest::Settle();
     CHECK_EQ(ann.ChatHeard(), std::vector<std::string>{"Which team?"});
+    CHECK_EQ(cal.ChatHeard(), (std::vector<std::string>{"Lasers on mine.", "Which team?"}));
     CHECK(TypedIn(screen, "say-brief").empty());
 }
 
@@ -3511,7 +3521,7 @@ namespace
     /// <see cref="HostLaunchersMatch"/>'s on <paramref name="port"/>: ANN joins first, <paramref name="whileWaiting"/> is
     /// done in the room, if any (this game's and ANN's ids its), and the match starts as BOB joins, each asked about the
     /// mission's file though in none of the session's groups yet (red before: a player who had just joined was never
-    /// asked, and the match waited for the answer in vain). A line said on its BRIEFING with TEAM on, as MODERN's starts,
+    /// asked, and the match waited for the answer in vain). A line said on its BRIEFING with TEAM on,
     /// and one to all: BOB is sent both, ANN the one to all alone.
     /// </summary>
     void TalkOnLaunchersBriefing(std::string_view port,
@@ -3540,6 +3550,9 @@ namespace
         REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
         RunWhileChanging();
         MCCampaignScreen& screen = Shown();
+        CHECK(!screen.ToTeam());
+        MCTestGuest::RealClickOn(*ElementOf(screen, "to-brief").GetChild(TeamChoice));
+        MCTestGame::RunFrame(FlowFrame);
         REQUIRE(screen.ToTeam());
         TypeLine(screen, "say-brief", "Lasers on mine.");
         REQUIRE(!screen.ChatLines().empty());
@@ -3971,10 +3984,10 @@ TEST_CASE_ISOLATED("game: a match whose other team left in its planning goes bac
     RunWhileChanging();
     CHECK(MultiPlayer()->BothTeamsHavePlayers());
 
-    // The next planning: the talk still there, its box empty and to the team, as MODERN's starts; no half line ever sent.
+    // The next planning: the talk still there, its box empty and to all; no half line ever sent.
     CHECK(said(RoomLine));
     CHECK(TypedIn(Shown(), "say-brief").empty());
-    CHECK(Shown().ToTeam());
+    CHECK(!Shown().ToTeam());
     CHECK(std::ranges::none_of(
         bob.Watched(MCMPMessageType::Chat),
         [](const std::vector<uint8_t>& message)

@@ -649,7 +649,7 @@ TEST_CASE_ISOLATED("game: the host's START in a MechCommander Online room takes 
             { return line.value("username", "") == screen.PlayerName() && line.value("message", "") == text; });
     };
 
-    // The player on a team (one on none says TEAM's line to all): numbered and set up by BOB's game, then seated.
+    // The player on a team with BOB (alone, TEAM's line goes to nobody): numbered and set up by BOB's game, then seated.
     MCMultiPlayer& game = *MultiPlayer();
     const uint32_t me = game.SessionManager->MyPlayerID;
     bobs.Game.SendNumbers(me, {bobs.Game.Id(), me});
@@ -657,11 +657,13 @@ TEST_CASE_ISOLATED("game: the host's START in a MechCommander Online room takes 
     bobs.Game.SendSetup(me);
     REQUIRE(SettleUntil([&] { return game.InnerSphereGroupID != 0; }));
     GlobalLog()->Room.AssignPlayer(me, MCRoomModel::Team1, 0, false);
+    GlobalLog()->Room.AssignPlayer(bobs.Game.Id(), MCRoomModel::Team1, 1, false);
     MCChatView::Say("briefing stays native", false);
     MCRoomScreen::Say("to my team", true);
     MCRoomScreen::Say("on my way", false);
     CHECK(SettleUntil([&] { return inMco("on my way"); }));
     CHECK(!inMco("to my team"));
+    CHECK(std::ranges::contains(MCChatView::Read(MultiPlayer()->Chat), "to my team", &MCChatView::MCLine::Text));
     CHECK(!inMco("briefing stays native"));
     CHECK_EQ(std::ranges::count_if(MCChatView::Read(MultiPlayer()->Chat),
                                    [](const MCChatView::MCLine& line) { return line.Text == "on my way"; }),

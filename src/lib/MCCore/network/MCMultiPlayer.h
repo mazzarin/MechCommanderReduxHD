@@ -799,14 +799,14 @@ public:
     /// The player's chat line <paramref name="line"/> (the chat's bytes, MCChatView::AsChatBytes) said to everyone or to
     /// their team, as 1998's chat boxes said it: sent, and put in <see cref="Chat"/> as it was sent. Nothing when empty
     /// or without a session. Port fix (Redux HD): one to the team goes to each teammate (<see cref="IsMyTeammate"/>) by
-    /// their id, never to the session's group, where a player moved a moment ago can be on both teams; and to nobody from
-    /// a player on no team.
+    /// their id, never to the session's group, where a player moved a moment ago can be on both teams; and to nobody, not
+    /// shown as said either, from a player with nobody else on their team (<see cref="ChatTeam"/>).
     /// </summary>
     MCSent SayInChat(std::string_view line, bool toTeam);
 
     /// <summary>
     /// Port-only (Redux HD): the team a line the player says to the team goes to as they stand (<see cref="SayInChat"/>);
-    /// 0 for one on none.
+    /// 0 for one on none, and for one nobody else is on, whose line nobody would read.
     /// </summary>
     int8_t ChatTeam() const;
 
@@ -1330,6 +1330,9 @@ public:
 
     /// <summary>Whether player <paramref name="playerID"/> is on this player's team (<see cref="TeamOf"/>).</summary>
     bool IsMyTeammate(uint32_t playerID) const;
+
+    /// <summary>Port-only (Redux HD): the players still in the session on this one's team, but for this one.</summary>
+    std::vector<uint32_t> TeamMates() const;
 
     /// <summary>
     /// Port-only (Redux HD): this machine's player on team <paramref name="team"/> (1 or 2): its side, and the groups of

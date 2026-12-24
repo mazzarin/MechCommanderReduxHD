@@ -5013,7 +5013,7 @@ TEST_CASE_ISOLATED("game: the room's chat shows a line to the team in 1998's tea
     const std::shared_ptr<MCFidpPlayer> host = MultiPlayer()->SessionManager->MyPlayer();
     REQUIRE(host != nullptr);
     room.PressJoin(host->Id, MCRoomModel::Team1);
-    Settle();
+    const std::unique_ptr<Guest> mate = MCTestGuest::JoinOnTeam("Cal", TeamChatHostAddress, MCRoomModel::Team1, 1);
 
     // The host's own, to the team then to all; a guest's (as the chat holds a received line), to the team then to all.
     room.Say("Flank left.", true);
@@ -5173,11 +5173,13 @@ namespace
 }
 
 /// <summary>
-/// The room's chat with the player on no team: its TEAM, dim, is held as the spec's held controls are (a click on it,
-/// or Left onto it, refused with the sound of something off, the switch staying on ALL), and a line goes to all.
-/// On a team TEAM is chosen with the button press and a line goes to the team; off it again, the switch back on ALL.
+/// The room's chat with the player on no team, or alone on one (Redux HD: red before, TEAM could be chosen there): its
+/// TEAM, dim, is held as the spec's held controls are (a click on it, or Left onto it, refused with the sound of something
+/// off, the switch staying on ALL), and a line goes to all. With someone else on the team TEAM is chosen with the button
+/// press and a line goes to the team; as they leave, or off it again, the switch is back on ALL.
 /// </summary>
-TEST_CASE_ISOLATED("game: the room's chat refuses TEAM to a player on no team, whose line goes to all")
+TEST_CASE_ISOLATED("game: the room's chat refuses TEAM to a player with nobody else on their team, whose line goes to "
+                   "all")
 {
     if (!MCTestGame::Available())
     {
@@ -5218,23 +5220,35 @@ TEST_CASE_ISOLATED("game: the room's chat refuses TEAM to a player on no team, w
         return last->IsClassSet("team");
     };
 
-    // On no team: TEAM held, the switch on ALL; its click and Left onto it refused.
-    CHECK(team.IsClassSet("held"));
-    CHECK(team.IsClassSet("off"));
-    CHECK_EQ(MCRmlKit::Choice(*to), AllChoice);
-    MCTestGuest::RealClickOn(team);
-    CHECK_EQ(MCRmlKit::Choice(*to), AllChoice);
-    CHECK(SoundsSince(kit, heard) == std::vector<uint32_t>{MCRmlKit::OffClickSound});
-    to->Focus(true);
-    MCScreenInput::RealKey(SDL_SCANCODE_LEFT);
-    CHECK_EQ(MCRmlKit::Choice(*to), AllChoice);
-    CHECK(SoundsSince(kit, heard) == std::vector<uint32_t>{MCRmlKit::OffClickSound});
-    sayLine("Anyone here?");
-    CHECK(!lastToTeam("Anyone here?"));
+    // On no team, then alone on team 1: TEAM held, the switch on ALL; its click and Left onto it refused.
+    for (const auto& [line, on] : {std::pair<std::string_view, int8_t>{"Anyone here?", MCRoomModel::NoTeam},
+                                   std::pair<std::string_view, int8_t>{"Still nobody?", MCRoomModel::Team1}})
+    {
+        const MCTest::Scope scope(line);
 
-    // On team 1: TEAM chosen with the button press, the line to the team.
-    room.PressJoin(host->Id, MCRoomModel::Team1);
-    Settle();
+        if (on != MCRoomModel::NoTeam)
+        {
+            room.PressJoin(host->Id, on);
+            Settle();
+        }
+
+        CHECK(team.IsClassSet("held"));
+        CHECK(team.IsClassSet("off"));
+        CHECK_EQ(MCRmlKit::Choice(*to), AllChoice);
+        SoundsSince(kit, heard);
+        MCTestGuest::RealClickOn(team);
+        CHECK_EQ(MCRmlKit::Choice(*to), AllChoice);
+        CHECK(SoundsSince(kit, heard) == std::vector<uint32_t>{MCRmlKit::OffClickSound});
+        to->Focus(true);
+        MCScreenInput::RealKey(SDL_SCANCODE_LEFT);
+        CHECK_EQ(MCRmlKit::Choice(*to), AllChoice);
+        CHECK(SoundsSince(kit, heard) == std::vector<uint32_t>{MCRmlKit::OffClickSound});
+        sayLine(line);
+        CHECK(!lastToTeam(line));
+    }
+
+    // Someone else on it: TEAM chosen with the button press, the line to the team.
+    std::unique_ptr<Guest> mate = MCTestGuest::JoinOnTeam("Cal", HeldTeamHostAddress, MCRoomModel::Team1, 1);
     CHECK(!team.IsClassSet("held"));
     SoundsSince(kit, heard);
     MCTestGuest::RealClickOn(team);
@@ -5243,7 +5257,14 @@ TEST_CASE_ISOLATED("game: the room's chat refuses TEAM to a player on no team, w
     sayLine("Flank left.");
     CHECK(lastToTeam("Flank left."));
 
-    // Off the team again: the switch back on ALL, TEAM held, the line to all.
+    // They leave, TEAM on and nothing typed: the switch back on ALL, TEAM held; so it is off the team again, the line to
+    // all.
+    const uint32_t mateId = mate->Id();
+    mate->Leave();
+    REQUIRE(SettleUntil([mateId] { return !MCTestGuest::RoomShows(mateId); }));
+    Settle();
+    CHECK(team.IsClassSet("held"));
+    CHECK_EQ(MCRmlKit::Choice(*to), AllChoice);
     room.Drop(host->Id, MCRoomModel::NoTeam, 0);
     Settle();
     CHECK(team.IsClassSet("held"));
@@ -5287,7 +5308,7 @@ TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays beh
     const auto readers = [] { return MCRmlKit::Choice(*MCTestGuest::ElementOf(*RoomScreen(), "to")); };
     RoomScreen()->Say("First room's.", false);
     RoomScreen()->PressJoin(MultiPlayer()->SessionManager->MyPlayerID, MCRoomModel::Team1);
-    Settle();
+    std::unique_ptr<Guest> mate = MCTestGuest::JoinOnTeam("Cal", UnsentHostAddress, MCRoomModel::Team1, 1);
     REQUIRE(!RoomScreen()->Seen().Chat.empty());
     MCTestGuest::RealClickOn(*MCTestGuest::ElementOf(*RoomScreen(), "to")->GetChild(TeamChoice));
     REQUIRE_EQ(readers(), TeamChoice);
@@ -5306,9 +5327,10 @@ TEST_CASE_ISOLATED("game: a line typed in the room's chat and not sent stays beh
     CHECK_EQ(typed(), std::string("Flank left."));
     CHECK_EQ(readers(), TeamChoice);
 
-    // Left unsent, and another room hosted: its box empty.
+    // Left unsent, and another room hosted: its box empty. (The first room is Cal's then: closed, for its port.)
     MCTestGuest::PressInRoom("leave");
     REQUIRE(SettleUntil(MCTestGuest::OnLan));
+    mate.reset();
     MCTestGuest::HostFromLan(UnsentHostAddress, "Bob", "Second game", 6);
     REQUIRE(SettleUntil([] { return RoomScreenShown() && !MCScreenChange::Running(); }));
     CHECK(typed().empty());

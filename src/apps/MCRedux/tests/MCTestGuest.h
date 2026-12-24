@@ -817,6 +817,12 @@ namespace MCTestGuest
     bool JoinSeatingInPlace(Guest& guest, std::string_view address, bool untilShown = true);
 
     /// <summary>
+    /// A player named <paramref name="name"/> joined to the room this game hosts at <paramref name="address"/>, put on team
+    /// <paramref name="team"/> at <paramref name="slot"/>: the chat's TEAM needs someone else on the player's team.
+    /// </summary>
+    std::unique_ptr<Guest> JoinOnTeam(std::string_view name, std::string_view address, int8_t team, int8_t slot);
+
+    /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Joining"): the seat secret (MCCoopSeatSecret) of the copy whose key
     /// <see cref="KeepCoopCopy"/> keeps seat <paramref name="seat"/> (past the first) for, and a test guest asks as.
     /// </summary>

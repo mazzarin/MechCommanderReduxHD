@@ -414,6 +414,7 @@ auto MCBattleDeck::MakeModels(Rml::Context& context) -> void
     _DataFace = MCCampaignScreen::NoPicture;
     model.Value("clock", _Clock);
     model.Value("speaker", _Speaker);
+    _ChatTeam = MultiPlayer() != nullptr && MultiPlayer()->Chat.ToTeam;
     model.Value("chatTeam", _ChatTeam);
     model.Value("page", _Page);
     model.Value("dataName", _DataName);
@@ -522,6 +523,11 @@ auto MCBattleDeck::MakeModels(Rml::Context& context) -> void
                 {
                     _ChatTeam = !_ChatTeam;
                     _Model->Changed("chatTeam");
+
+                    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
+                    {
+                        game->Chat.ToTeam = _ChatTeam;
+                    }
                 });
 
     // A DATA view's button: FRONT, REAR or PAYLOAD shown, with 1998's click.

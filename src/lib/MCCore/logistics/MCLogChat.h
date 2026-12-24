@@ -111,7 +111,7 @@ public:
     /// <summary>Clears the history: another room, its lines and its players its own.</summary>
     void Clear();
 
-    /// <summary>A match of the room's starts, its teams set (<see cref="Match"/>).</summary>
+    /// <summary>A match of the room's starts, its teams set (<see cref="Match"/>), its chat to all.</summary>
     void StartMatch();
 
     /// <summary>
@@ -130,6 +130,11 @@ public:
     /// (MCChatView::NewMatch).
     /// </summary>
     uint64_t Match = Version;
+    /// <summary>
+    /// Port-only (Redux HD): whether a line typed in the match's chat goes to the team (TEAM), or to all, as every match
+    /// starts, in both styles: one for its planning and its battle. (The room's switch is its screen's own.)
+    /// </summary>
+    bool ToTeam = false;
 
 private:
     /// <summary>The next <see cref="Version"/>, one count for every chat.</summary>

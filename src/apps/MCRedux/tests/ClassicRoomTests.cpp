@@ -880,7 +880,13 @@ TEST_CASE_ISOLATED("game: the room's actions by the mouse and keys leave the roo
     const auto [playedWidth, playedHeight] = Windows.back();
     SetWindow(playedWidth, playedHeight);
     DoRoomActions(host, guest->Id());
+    // TEAM needs someone else on the host's team; then the guest where the actions left them.
+    const MCTeamPlace left = Room().PlaceOf(guest->Id());
+    Screen().Drop(guest->Id(), MCRoomModel::Team1, 1);
+    Settle();
     ClickClassicOwn();
+    Screen().Drop(guest->Id(), left.Team, left.Slot);
+    Settle();
     const std::map<std::string, MCLanding> chatFront = Landings(false);
     Click(OptionsTab());
     REQUIRE(Classic().OptionsFront);
@@ -1131,6 +1137,7 @@ TEST_CASE_ISOLATED("game: F7 switches the room between CLASSIC and MODERN mid-wa
     }
 
     Screen().PressJoin(host, MCRoomModel::Team1);
+    Screen().Drop(guest->Id(), MCRoomModel::Team1, 1);
     Settle();
     constexpr int32_t In = 3;
     Click({Places::BoxLeft + MCClassicTokens::ChatBox::TeamLeft + In, Places::BoxTop + In, false});
@@ -1227,8 +1234,10 @@ TEST_CASE_ISOLATED("game: a line typed for the team goes to nobody once its play
     HostRoom(MovedTeamsAddress, true);
     const std::unique_ptr<Guest> guest = JoinRoom(MovedTeamsAddress, GuestName);
     guest->Watch(MCMPMessageType::Chat);
+    // Someone else on each team, for its TEAM; the guest on neither.
+    const std::unique_ptr<Guest> first = MCTestGuest::JoinOnTeam("CAL", MovedTeamsAddress, MCRoomModel::Team1, 1);
+    const std::unique_ptr<Guest> second = MCTestGuest::JoinOnTeam("DAN", MovedTeamsAddress, MCRoomModel::Team2, 1);
     const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
-    Screen().PressJoin(guest->Id(), MCRoomModel::Team2);
     const std::vector<MCLogChat::HistoryLine>& said = MultiPlayer()->Chat.Lines;
     const auto moveTo = [host](int8_t team)
     {
@@ -1361,6 +1370,7 @@ TEST_CASE_ISOLATED("game: a line typed for the team goes to nobody as a guest's 
     const std::vector<MCLogChat::HistoryLine>& said = MultiPlayer()->Chat.Lines;
     const auto place = [&bob, ann]
     {
+        bob.SendJoinTeam(ann, bob.Id(), MCRoomModel::Team2, 1);
         bob.SendJoinTeam(ann, ann, MCRoomModel::Team2, 0);
         REQUIRE(SettleUntil([ann] { return TeamOf(ann) == MCRoomModel::Team2; }));
     };
