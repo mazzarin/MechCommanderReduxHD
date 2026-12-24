@@ -19,6 +19,8 @@ class MCGroundVehicle : public MCMover
 public:
     /// <summary>Elementals a carrier holds: the scenario's "Elemental0".."Elemental9" entries (data format).</summary>
     static constexpr int32_t MaxElementals = 10;
+    /// <summary>How much deeper than it stands an enemy's wreck is drawn, in pixels down the screen: behind the living.</summary>
+    static constexpr int32_t WreckDepth = 150;
 
     /// <summary>
     /// Class GROUND_VEHICLE; five armor locations; movement and turret working; no smoke or pilot; the mine cell -1.

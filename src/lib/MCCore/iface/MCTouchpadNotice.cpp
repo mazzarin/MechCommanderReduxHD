@@ -105,7 +105,7 @@ void MCTouchpadNotice::Tend()
     Showing = true;
 
     // The key still held (Space) lets go under the notice, as under the pause: its release would never reach the battle.
-    MCInput::LetGoOfKeys();
+    MCInput::LetGoOfKeyboard();
 
     // Single player: the mission waits under it, as under the pause; a match plays on.
     if (MultiPlayer() == nullptr)

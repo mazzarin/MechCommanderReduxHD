@@ -570,13 +570,17 @@ auto MCAblEffects::Apply(const MCAblEffect& effect) -> int32_t
     }
 }
 
-auto MCAblEffects::Make(const MCAblEffect& effect) -> int32_t
+auto MCAblEffects::Tell(const MCAblEffect& effect) -> void
 {
     if (KeepsEffects())
     {
         KeepForGuests(effect);
     }
+}
 
+auto MCAblEffects::Make(const MCAblEffect& effect) -> int32_t
+{
+    Tell(effect);
     return Apply(effect);
 }
 

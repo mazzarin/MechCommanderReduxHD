@@ -3,6 +3,7 @@
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
 #include "camera/MCViewWindow.h"
+#include "gui/MCGuiChatWindow.h"
 #include "gui/MCGuiConsole.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCGuiSmackerWindow.h"
@@ -98,6 +99,58 @@ namespace
     bool RightMouseButtonDown = false;
     /// <summary>OldMouseX and OldMouseY's place that no mouse is at: its next look is a move, wherever it stands.</summary>
     constexpr int NotSeen = -1;
+    /// <summary>Whether another program has the front: a match plays on behind it (WM_ACTIVATEAPP).</summary>
+    bool InBackground = false;
+
+    /// <summary>
+    /// Port fix: what the player had pressed in the game is given up as a screen over it, or another program, takes the
+    /// mouse: it's let go off everything, so nothing is clicked. The game took the button as let go where it was: units
+    /// set off, a box picked its units and a strike was called, under a menu. A support being aimed stays with the
+    /// pointer, and its target's click with it while the button is down (a question that hands the battle back leaves it:
+    /// MCPauseScreen::AskFromKeyBox).
+    /// </summary>
+    void DropPress()
+    {
+        const std::shared_ptr<MCTacticalInterface> battle = TacticalInterface();
+
+        if (battle != nullptr && battle->AimsSupport())
+        {
+            LeftMouseButtonDown = LeftMouseButtonDown && MCInput::IsKeyDown(VK_LBUTTON);
+            RightMouseButtonDown = RightMouseButtonDown && MCInput::IsKeyDown(VK_RBUTTON);
+            return;
+        }
+
+        MCInput::LetGoOfMouse();
+
+        if (!LeftMouseButtonDown && !RightMouseButtonDown)
+        {
+            return;
+        }
+
+        LeftMouseButtonDown = false;
+        RightMouseButtonDown = false;
+
+        if (battle != nullptr)
+        {
+            battle->DropPress();
+        }
+
+        MCGuiSystem& gui = GuiSystem();
+        const std::shared_ptr<MCGuiObject> grabbed = gui.GrabbedObject();
+        gui.Release();
+
+        // What repeats while it's held (a page's arrow) stops with the release. What only lies under the mouse hears of
+        // none: a support's button would take it for a click, and the CHAT tab's blinker looks for what's under it there.
+        if (grabbed != nullptr)
+        {
+            MCGuiEvent event;
+            event.Type = MCGuiEventType::LeftButtonUp;
+            event.X = NotSeen;
+            event.Y = NotSeen;
+            event.Target = grabbed;
+            grabbed->HandleEvent(event);
+        }
+    }
 
     /// <summary>Alt+Enter switches between full screen and a window (always on in MCX.EXE).</summary>
     constexpr bool AllowMagicWindowSwitching = true;
@@ -744,8 +797,8 @@ auto ScrollScreen() -> void
     }
 
     // Port-only: a menu, a question or a notice over the battle takes the mouse, so its place (at an edge, say) doesn't
-    // scroll the view under it.
-    if (MCInput::LayerShowsScreen())
+    // scroll the view under it. Port fix: nor does it once another program has the mouse, a match playing on.
+    if (MCInput::LayerShowsScreen() || InBackground)
     {
         return;
     }
@@ -788,10 +841,12 @@ auto ScrollScreen() -> void
 
         if (TacticalInterface()->ScrollDirection == -1)
         {
-            // Scroll by the mouse at the screen's edge, after the interface's start delay.
+            // Scroll by the mouse at the screen's edge, after the interface's start delay. Port-only (Redux HD): not
+            // while CHAT's lines have it, dragged or by the wheel held down, however far it goes.
             const MCPoint cursor = MCInput::GetCursorPos();
+            const bool scrollsChat = std::dynamic_pointer_cast<MCGuiChatWindow>(GuiSystem().GrabbedObject()) != nullptr;
 
-            if (PtInRect(scrollArea, POINT{cursor.x, cursor.y}) == 0)
+            if (!scrollsChat && PtInRect(scrollArea, POINT{cursor.x, cursor.y}) == 0)
             {
                 if (ScrollWait == 0)
                 {
@@ -1056,15 +1111,21 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
         case WM_ACTIVATEAPP:
         {
             gui.CloseMovie();
+            InBackground = wParam == 0;
 
             if (wParam != 0)
             {
                 FollowMaximized();
             }
 
-            if (wParam == 0 && TacticalInterface() != nullptr)
+            if (wParam == 0)
             {
-                TacticalInterface()->ReleaseHeldKeys();
+                if (TacticalInterface() != nullptr)
+                {
+                    TacticalInterface()->ReleaseHeldKeys();
+                }
+
+                DropPress();
             }
 
             // A multiplayer game keeps running while another window has the front. Port-only: the original also left
@@ -1193,6 +1254,14 @@ auto InitFullScreen() -> void
 
 auto CheckMouse() -> void
 {
+    // Port-only: with a remade screen up the mouse is that one's: a press still held is given up. A click made whole as
+    // the screen came (one slow frame saw both) goes out below like any other.
+    if (MCInput::LayerShowsScreen() &&
+        std::ranges::any_of(std::array{VK_LBUTTON, VK_RBUTTON, VK_MBUTTON}, MCInput::IsKeyDown))
+    {
+        DropPress();
+    }
+
     const int16_t alt = MCInput::GetAsyncKeyState(VK_MENU);
     const int16_t ctrl = MCInput::GetAsyncKeyState(VK_CONTROL);
     const int16_t shift = MCInput::GetAsyncKeyState(VK_SHIFT);
@@ -1232,9 +1301,8 @@ auto CheckMouse() -> void
         DispatchGuiEvent(event);
     }
 
-    // Port-only: with a remade screen up the mouse is that one's, the game's cursor following it all the same (it has to
-    // be in place as the screen closes). What the game had under it is left, and gone into again, moved or not, once the
-    // screen has closed.
+    // The game's cursor follows the mouse under the screen all the same (it has to be in place as the screen closes). What
+    // the game had under it is left, and gone into again, moved or not, once the screen has closed.
     if (MCInput::LayerShowsScreen())
     {
         MCGuiSystem& gui = GuiSystem();

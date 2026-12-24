@@ -102,10 +102,21 @@ auto MCGuiButton::EventOnButton(const MCGuiEvent& event) -> bool
     return X() <= xPos && xPos < X() + Width() && Y() <= yPos && yPos < Y() + Height();
 }
 
+auto MCGuiButton::ReleaseDisabled(const MCGuiEvent& event) -> void
+{
+    const bool released = event.Type == MCGuiEventType::LeftButtonUp || event.Type == MCGuiEventType::RightButtonUp;
+
+    if (released && GuiSystem().Grabs(*this))
+    {
+        GuiSystem().Release();
+    }
+}
+
 auto MCGuiButton::HandleEvent(MCGuiEvent& event) -> void
 {
     if (Disabled)
     {
+        ReleaseDisabled(event);
         return;
     }
 
@@ -198,6 +209,7 @@ auto MCGuiCloseButton::HandleEvent(MCGuiEvent& event) -> void
 {
     if (Disabled)
     {
+        ReleaseDisabled(event);
         return;
     }
 

@@ -105,6 +105,7 @@ public:
     /// through the match's lines, a line of text a notch, as the room's CHAT.
     /// </summary>
     bool MouseWheel(int32_t steps, int32_t xPos, int32_t yPos) override;
+    void ShowGuiWindow(bool show) override;
     /// <summary>Port-only (Redux HD): a finger on the lines (the battle's mouse, its left button held) moves them with it.</summary>
     void HandleEvent(MCGuiEvent& event) override;
     /// <summary>
@@ -145,9 +146,12 @@ private:
     void PlaceLines();
     /// <summary>
     /// Port-only (Redux HD): the wheel pressed over the lines and the mouse moved away scrolls them until it's let go, as
-    /// CLASSIC's lists in the menus (ui/MCRmlDrawnScroll.h); each frame's.
+    /// CLASSIC's lists in the menus (ui/MCRmlDrawnScroll.h); each frame's. It holds the mouse meanwhile, as a finger's
+    /// drag does: the battle under it takes no click and no turn of the wheel.
     /// </summary>
     void FollowPressedWheel();
+    /// <summary>The wheel's hold on the lines over, if they have it.</summary>
+    void EndPressedWheel();
 
     /// <summary>Every line the chat keeps, oldest first.</summary>
     std::vector<ChatLine> _Lines;

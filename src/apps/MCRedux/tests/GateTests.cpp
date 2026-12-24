@@ -10,6 +10,8 @@
 #include "object/MCGate.h"
 #include "object/MCMover.h"
 #include "object/MCObjectSystem.h"
+#include "object/MCPotentialContact.h"
+#include "object/MCTeam.h"
 #include "object/MCVertexPlacement.h"
 #include "platform/MCRenderer.h"
 #include "sprite/MCPUAppearance.h"
@@ -167,9 +169,9 @@ namespace
 
 /// <summary>
 /// A unit in an open gate is drawn over the gate's floor, before its far post and behind its near one, a 'Mech and a
-/// vehicle, in every kind and heading of gate, open or destroyed. A shut one is drawn as before, its doors before what's
-/// behind them. Red before (1998's own order, the whole gate drawn as standing at its middle): a unit in the half of the
-/// opening behind the middle went under the floor.
+/// vehicle, in every kind and heading of gate, open or destroyed; so is an enemy's wreck, but for the far post. A shut one
+/// is drawn as before, its doors before what's behind them. Red before (1998's own order, the whole gate drawn as standing
+/// at its middle): a unit in the half of the opening behind the middle went under the floor, and a wreck wherever it lay.
 /// </summary>
 TEST_CASE_ISOLATED("gates: a unit in an open gate is drawn over its floor and between its posts")
 {
@@ -194,23 +196,29 @@ TEST_CASE_ISOLATED("gates: a unit in an open gate is drawn over its floor and be
     REQUIRE(MCTestGame::StartMission(MCBusyBattle::StageSegment));
     const std::shared_ptr<MCMover> mech = GetMoverFromPartId(MCMover::FirstPartId);
     REQUIRE(mech != nullptr);
-    std::shared_ptr<MCMover> vehicle;
+    std::vector<std::shared_ptr<MCMover>> vehicles;
 
-    for (int32_t part = MCMover::FirstPartId; part < MCMover::EndPartId && vehicle == nullptr; part++)
+    for (int32_t part = MCMover::FirstPartId; part < MCMover::EndPartId; part++)
     {
         const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part);
 
         if (mover != nullptr && mover->ObjectClass == MCObjectClass::GroundVehicle && mover->IsDestroyed() == 0)
         {
-            vehicle = mover;
+            vehicles.push_back(mover);
         }
     }
 
-    REQUIRE(vehicle != nullptr);
+    REQUIRE(vehicles.size() >= 2);
+    const std::shared_ptr<MCMover>& vehicle = vehicles[0];
     // The player's own, so it shows.
     vehicle->Alignment = HomeTeam()->Alignment;
+    // An enemy's wreck, which the player sees: 1998 draws one behind the living (MCGroundVehicle::Render).
+    constexpr int32_t DestroyedStatus = 2;
+    const std::shared_ptr<MCMover>& wreck = vehicles[1];
+    REQUIRE(wreck->Alignment != HomeTeam()->Alignment);
+    wreck->Status = DestroyedStatus;
     const MCVector3D start = mech->GetPosition();
-    const MCVector3D garage = vehicle->GetPosition();
+    const std::array garages{vehicle->GetPosition(), wreck->GetPosition()};
     MCVector3D look = start;
     Eye()->ChangeTarget(nullptr, false);
     Eye()->SetPosition(look);
@@ -280,6 +288,9 @@ TEST_CASE_ISOLATED("gates: a unit in an open gate is drawn over its floor and be
             }
 
             GamePaused = true;
+            const std::shared_ptr<MCPotentialContact> contact = wreck->PotentialContact.lock();
+            REQUIRE(contact != nullptr);
+            contact->ContactStatus[static_cast<size_t>(HomeTeam()->Id)] = MCContactStatus::Visual;
             Picture();
             const MCVector2D middle = gate->Appearance->GetScreenPos();
 
@@ -296,9 +307,10 @@ TEST_CASE_ISOLATED("gates: a unit in an open gate is drawn over its floor and be
                 continue;
             }
 
-            for (const std::shared_ptr<MCMover>& unit : {mech, vehicle})
+            for (const auto& [unit, name] :
+                 {std::pair(mech, "mech"), std::pair(vehicle, "vehicle"), std::pair(wreck, "wreck")})
             {
-                MCTest::Scope unitScope(unit == mech ? "a 'Mech" : "a vehicle");
+                MCTest::Scope unitScope(name);
                 const MCThrough leaving =
                     pictures("", unit, middle + MCVector2D(0.0f, LineMiddle + static_cast<float>(PastFloor)), middle);
                 MCTest::Scope leavingScope(
@@ -315,13 +327,12 @@ TEST_CASE_ISOLATED("gates: a unit in an open gate is drawn over its floor and be
                         const float line = LineMiddle + across * (kind.NearLeft ? -LineSlope : LineSlope);
                         const MCVector2D spot = middle + MCVector2D(across, line + static_cast<float>(behind));
                         const std::string shot =
-                            along == 0 && behind < 0
-                                ? std::format("gate_{}_{}_{}", kind.Name, state, unit == mech ? "mech" : "vehicle")
-                                : "";
+                            along == 0 && behind < 0 ? std::format("gate_{}_{}_{}", kind.Name, state, name) : "";
                         const MCThrough through = pictures(shot, unit, spot, middle);
                         CHECK(through.Opening.All > 0);
                         CHECK(through.Opening.MostlyRight());
-                        CHECK(through.FarPost.MostlyRight());
+                        // (A wreck is behind what stands about it: the far post too.)
+                        CHECK((unit == wreck || through.FarPost.MostlyRight()));
                         CHECK(through.NearPost.MostlyRight());
                         CHECK(through.Around.All > 0);
                         CHECK(through.Around.MostlyRight());
@@ -335,8 +346,12 @@ TEST_CASE_ISOLATED("gates: a unit in an open gate is drawn over its floor and be
             GamePaused = false;
         }
 
-        MCVector3D parked = garage;
-        vehicle->SetPosition(parked);
+        for (size_t at = 0; at < garages.size(); at++)
+        {
+            MCVector3D parked = garages[at];
+            vehicles[at]->SetPosition(parked);
+        }
+
         PlaceGate(*gate, away);
     }
 

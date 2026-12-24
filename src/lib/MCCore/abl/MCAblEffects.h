@@ -52,6 +52,12 @@ namespace MCAblEffects
     /// </summary>
     int32_t Make(const MCAblEffect& effect);
 
+    /// <summary>
+    /// Keeps <paramref name="effect"/>, a change this game has made itself (a player's capture), for the guests on a
+    /// co-op host's game, as <see cref="Make"/> does; nothing in any other game.
+    /// </summary>
+    void Tell(const MCAblEffect& effect);
+
     /// <summary>Keeps <paramref name="effect"/> for the guests without making it again here: a co-op host's resend.</summary>
     void Keep(const MCAblEffect& effect);
 

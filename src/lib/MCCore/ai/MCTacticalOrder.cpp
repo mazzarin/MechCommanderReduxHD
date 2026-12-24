@@ -94,22 +94,27 @@ namespace
         return flags;
     }
 
+    /// <summary>How near its prize a unit takes it, in meters.</summary>
+    constexpr float CaptureMeters = 30.0f;
+
     /// <summary>
     /// Takes <paramref name="prize"/>: captured, on <paramref name="side"/> from now on when one is given, and what it
-    /// holds listed as salvage. Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): the capture is made as
-    /// a script's effects are, since orders run on the host's game alone and a co-op guest's has to be told. Before, a
-    /// guest's game showed what either player had taken as the enemy's and still to capture, and the host refused to
-    /// capture it again. The salvage list stays the host's own: it deals what's in it, and a guest's battle has CHAT
-    /// where single player has the SALVAGE page.
+    /// holds listed as salvage. Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op host tells its
+    /// guests, as of a script's effects, since orders run on its game alone. Before, a guest's game showed what either
+    /// player had taken as the enemy's and still to capture, and the host refused to capture it again. The salvage list
+    /// stays the host's own: it deals what's in it, and a guest's battle has CHAT where single player has the SALVAGE
+    /// page.
     /// </summary>
     void TakePrize(const std::shared_ptr<MCGameObject>& prize, std::optional<int32_t> side)
     {
         const int32_t part = MCCoopIds::ToScript(prize->PartId);
-        MCAblEffects::Make({.Routine = MCAblRoutineKey::SetCaptured, .Integers = {part}});
+        prize->SetCaptured();
+        MCAblEffects::Tell({.Routine = MCAblRoutineKey::SetCaptured, .Integers = {part}});
 
         if (side.has_value())
         {
-            MCAblEffects::Make({.Routine = MCAblRoutineKey::ObjectChangeSides, .Integers = {part, *side}});
+            prize->SetAlignment(*side);
+            MCAblEffects::Tell({.Routine = MCAblRoutineKey::ObjectChangeSides, .Integers = {part, *side}});
         }
 
         if (!prize->GetSalvage().empty())
@@ -1179,9 +1184,27 @@ auto MCTacticalOrder::CaptureStatus(MCMechWarrior& pilot) const -> bool
 
     const auto vehicle = std::static_pointer_cast<MCMover>(LockObject(pilot.Vehicle));
     std::shared_ptr<MCGameObject> prize = LockObject(Target);
+
+    // OB-313 (fixed): the mission's script may take off the map what a unit is on its way to capture (objectSuicide): the
+    // order is over. The original looked for where it stood all the same, and the game ended, for every player of a co-op
+    // mission (their host's).
+    if (prize == nullptr)
+    {
+        return true;
+    }
+
     MCVector3D prizePos = prize->GetPosition();
     const auto distance = static_cast<float>(vehicle->DistanceFrom(prizePos));
+    const bool beside = distance < CaptureMeters;
     const int32_t alignment = pilot.Alignment;
+
+    // OB-314 (fixed): taken already, or destroyed, it's nothing to capture: the unit walks up to it, as in 1998, and its
+    // order is over there, without a word. The original's stood by it, still capturing, and what was queued after never
+    // ran. (A match's building may be taken back: it stays one to capture.)
+    if (prize->IsCaptureable() == 0 && (prize->IsCaptured() != 0 || prize->IsDestroyed() != 0))
+    {
+        return beside || (pilot.GetMovePath().NumStepsWhenNotPaused == 0 && pilot.MovePathRequest.lock() == nullptr);
+    }
 
     if (prize->GetCaptureBlocker(alignment) != nullptr)
     {
@@ -1189,7 +1212,7 @@ auto MCTacticalOrder::CaptureStatus(MCMechWarrior& pilot) const -> bool
         return true;
     }
 
-    if (distance >= 30.0f || prize->IsCaptureable() == 0)
+    if (!beside || prize->IsCaptureable() == 0)
     {
         return false;
     }

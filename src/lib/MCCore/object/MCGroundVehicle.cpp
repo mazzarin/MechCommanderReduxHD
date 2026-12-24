@@ -1212,7 +1212,7 @@ auto MCGroundVehicle::Render() -> void
             if (WindowsVisible == Turn)
             {
                 // A wreck draws behind the living.
-                Appearance->Render(IsDestroyed() == 0 && IsDisabled() == 0 ? 0 : 150);
+                Appearance->Render(IsDestroyed() == 0 && IsDisabled() == 0 ? 0 : WreckDepth);
 
                 if (Smoke != nullptr)
                 {

@@ -7,7 +7,9 @@
 #include "fixtures/MCTinyMap.h"
 #include "TestGame.h"
 #include "BusyBattle.h"
+#include "ai/MCGlobalMap.h"
 #include "ai/MCMoveGeometry.h"
+#include "ai/MCMoveSystem.h"
 #include "ai/MCRefit.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
@@ -131,6 +133,16 @@ namespace
         MCTestContextScope Scope;
         /// <summary>The game, pinned until the scope ends.</summary>
         std::shared_ptr<MCMultiPlayer> Game;
+    };
+
+    /// <summary>The match's features in force (MCSetMatchFeaturesInForce) until the scope ends, then none.</summary>
+    struct MCFeaturesInForce
+    {
+        explicit MCFeaturesInForce(uint32_t features) { MCSetMatchFeaturesInForce(features); }
+        ~MCFeaturesInForce() { MCSetMatchFeaturesInForce(0); }
+
+        MCFeaturesInForce(const MCFeaturesInForce&) = delete;
+        MCFeaturesInForce& operator=(const MCFeaturesInForce&) = delete;
     };
 
     /// <summary>A message of the game's: its header word, then <paramref name="body"/>.</summary>
@@ -1185,10 +1197,11 @@ namespace
 
         /// <summary>
         /// Plays frames until the host sends something: how many, <see cref="NothingSent"/> when it sends nothing before
-        /// its next world-state update is due.
+        /// its next world-state update is due, which must leave it a frame to play.
         /// </summary>
         int32_t FramesToSend()
         {
+            REQUIRE(ScenarioTime + FrameSeconds < Game->NextWorldStateUpdateTime);
             Sent.clear();
 
             for (int32_t frame = 1; ScenarioTime + FrameSeconds < Game->NextWorldStateUpdateTime; ++frame)
@@ -1203,6 +1216,19 @@ namespace
             }
 
             return NothingSent;
+        }
+
+        /// <summary>
+        /// Plays frames until the host sends something: whether it does as the least time from the sending at
+        /// <paramref name="last"/> is over, neither sooner nor more than a frame later.
+        /// </summary>
+        bool SendsAfterLeastTime(float last)
+        {
+            constexpr float Rounding = 1.0e-4f;
+            const bool sent = FramesToSend() != NothingSent;
+            const float waited = ScenarioTime - last;
+            return sent && waited > MCMultiPlayer::EarlyShotsSeconds - Rounding &&
+                   waited < MCMultiPlayer::EarlyShotsSeconds + FrameSeconds + Rounding;
         }
 
         /// <summary>Plays on to the world-state update that's due next.</summary>
@@ -1225,8 +1251,8 @@ namespace
 
 /// <summary>
 /// Port-only (Redux HD): a host sends its guests shots, hits and critical hits as they happen, not at the next
-/// world-state update's time, at most every MCMultiPlayer::EarlyShotsSeconds, with all else it holds in the update's
-/// order. The update keeps its own time, and what isn't a shot or a hit waits for it.
+/// world-state update's time, each early sending at least MCMultiPlayer::EarlyShotsSeconds after the last, with all else
+/// it holds in the update's order. The update keeps its own time, and what isn't a shot or a hit waits for it.
 /// </summary>
 TEST_CASE("network: a host sends its guests shots and hits as they happen")
 {
@@ -1238,37 +1264,48 @@ TEST_CASE("network: a host sends its guests shots and hits as they happen")
     game.AddToTurretRoster(turret);
     constexpr std::array<uint64_t, 1> Shot = {1};
     constexpr std::array<uint8_t, 1> Critical = {1};
-    const auto spacing = static_cast<int32_t>(std::lround(MCMultiPlayer::EarlyShotsSeconds / HostGame::FrameSeconds));
-    const auto isSoon = [spacing](int32_t frames) { return frames >= 1 && frames <= spacing + 1; };
 
-    // Nothing held, and something that is no shot: the update's time.
+    // Nothing held, and something that is no shot, each through an interval of its own: the update's time.
     CHECK_EQ(host.FramesToSend(), HostGame::NothingSent);
+    host.PlayUpdate();
+    CHECK(host.Sent.empty());
     game.WorldStateChunks.push_back(1);
     CHECK_EQ(host.FramesToSend(), HostGame::NothingSent);
     host.PlayUpdate();
     CHECK(host.Sent == std::vector{MCMPMessageType::WorldStateUpdate});
 
-    // A shot straight after an update waits for the least time between two; the next, long after, goes at once.
+    // A shot straight after an update waits for the least time between two, and a hit straight after that early one too.
     const float updateDue = game.NextWorldStateUpdateTime;
+    float last = ScenarioTime;
     mover->AddWeaponFireChunks(0, Shot);
-    CHECK_EQ(host.FramesToSend() / spacing, 1);
+    CHECK(host.SendsAfterLeastTime(last));
     CHECK(host.Sent == std::vector{MCMPMessageType::MoverWeaponFireUpdate});
     CHECK(!game.HoldsShots());
+    last = ScenarioTime;
+    game.WeaponHitChunks.push_back(1);
+    CHECK(host.SendsAfterLeastTime(last));
+    CHECK(host.Sent == std::vector{MCMPMessageType::WeaponHitUpdate});
+
+    // The update keeps its own time, however soon after an early one.
     CHECK_EQ(game.NextWorldStateUpdateTime, updateDue);
-    ScenarioTime += MCMultiPlayer::EarlyShotsSeconds;
+    game.WeaponHitChunks.push_back(1);
+    host.PlayUpdate();
+    CHECK(host.Sent == std::vector{MCMPMessageType::WeaponHitUpdate});
+
+    // Long after the last sending, at once.
+    ScenarioTime += MCMultiPlayer::EarlyShotsSeconds + HostGame::FrameSeconds;
     game.WeaponHitChunks.push_back(1);
     CHECK_EQ(host.FramesToSend(), 1);
     CHECK(host.Sent == std::vector{MCMPMessageType::WeaponHitUpdate});
-    CHECK_EQ(game.NextWorldStateUpdateTime, updateDue);
 
     // A turret's shot and a critical hit alone too.
     host.PlayUpdate();
     turret->AddWeaponFireChunks(0, Shot);
-    CHECK(isSoon(host.FramesToSend()));
+    CHECK(host.SendsAfterLeastTime(ScenarioTime));
     CHECK(host.Sent == std::vector{MCMPMessageType::TurretWeaponFireUpdate});
     host.PlayUpdate();
     mover->AddCriticalHitChunks(0, Critical);
-    CHECK(isSoon(host.FramesToSend()));
+    CHECK(host.SendsAfterLeastTime(ScenarioTime));
     CHECK(host.Sent == std::vector{MCMPMessageType::MoverCriticalHitUpdate});
 
     // All of it at once, in the update's order.
@@ -1282,7 +1319,7 @@ TEST_CASE("network: a host sends its guests shots and hits as they happen")
     turret->AddWeaponFireChunks(0, Shot);
     mover->AddWeaponFireChunks(0, Shot);
     game.WorldStateChunks.push_back(1);
-    CHECK(isSoon(host.FramesToSend()));
+    CHECK(host.SendsAfterLeastTime(ScenarioTime));
     CHECK(host.Sent == updateOrder);
 
     // The next match's clock starts again from 0: its first shots wait for nothing from the last one's.
@@ -1304,6 +1341,11 @@ TEST_CASE("network: a host's shots wait for its update while a guest is behind")
     HostGame host;
     MCMultiPlayer& game = *host.Game;
     const MCSessionManager& session = *game.SessionManager;
+    constexpr int32_t Most = MCMultiPlayer::EarlyShotsMostUnverified;
+    const auto mover = std::make_shared<FakeMover>();
+    const auto turret = std::make_shared<MCTurret>();
+    game.AddToMoverRoster(mover);
+    game.AddToTurretRoster(turret);
     const auto shotFrames = [&]
     {
         host.PlayUpdate();
@@ -1311,34 +1353,51 @@ TEST_CASE("network: a host's shots wait for its update while a guest is behind")
         return host.FramesToSend();
     };
 
-    CHECK_EQ(session.MostUnverified(), 0);
-    int32_t early = 0;
-
-    // Unverified, they mount up, one a shot, to the most.
-    while (early <= MCMultiPlayer::EarlyShotsMostUnverified && shotFrames() != HostGame::NothingSent)
+    // The guest verifies its oldest until it's so many behind.
+    const auto catchUpTo = [&](int32_t behind)
     {
-        early++;
+        while (session.MostUnverified() > behind)
+        {
+            REQUIRE(host.Guest->RemoveFromVerifyList(host.Guest->SendCountOf(*host.Guest->VerifyList.front())) !=
+                    nullptr);
+        }
+
+        CHECK_EQ(session.MostUnverified(), behind);
+    };
+
+    CHECK_EQ(session.MostUnverified(), 0);
+
+    // Unverified, they mount up, one a shot, to one under the most.
+    for (int32_t behind = 1; behind < Most; behind++)
+    {
+        CHECK(shotFrames() != HostGame::NothingSent);
+        CHECK_EQ(session.MostUnverified(), behind);
     }
 
-    CHECK_EQ(early, MCMultiPlayer::EarlyShotsMostUnverified);
-    CHECK_EQ(session.MostUnverified(), MCMultiPlayer::EarlyShotsMostUnverified);
+    // Several messages at once from there: they go together, past the most, and the next shot waits for the update.
+    constexpr std::array<uint64_t, 1> Shot = {1};
+    host.PlayUpdate();
+    mover->AddWeaponFireChunks(0, Shot);
+    turret->AddWeaponFireChunks(0, Shot);
+    game.WeaponHitChunks.push_back(1);
+    CHECK(host.FramesToSend() != HostGame::NothingSent);
+    const auto together = static_cast<int32_t>(host.Sent.size());
+    CHECK(together > 1);
+    CHECK_EQ(session.MostUnverified(), Most - 1 + together);
+    CHECK_EQ(shotFrames(), HostGame::NothingSent);
     host.PlayUpdate();
     CHECK(host.Sent == std::vector{MCMPMessageType::WeaponHitUpdate});
 
-    // The three oldest verified: it's caught up enough.
-    const int32_t before = session.MostUnverified();
-
-    for (int32_t i = 0; i < 3; i++)
-    {
-        CHECK(host.Guest->RemoveFromVerifyList(host.Guest->SendCountOf(*host.Guest->VerifyList.front())) != nullptr);
-    }
-
-    CHECK_EQ(session.MostUnverified(), before - 3);
+    // Caught up to the most, they still wait; to one under it, they go as they happen.
+    catchUpTo(Most);
+    CHECK_EQ(shotFrames(), HostGame::NothingSent);
+    host.PlayUpdate();
+    catchUpTo(Most - 1);
     CHECK(shotFrames() != HostGame::NothingSent);
 
     // What waits to be sent it counts too (a co-op campaign's save).
-    host.Guest->Waiting.resize(static_cast<size_t>(MCMultiPlayer::EarlyShotsMostUnverified));
-    CHECK(session.MostUnverified() > MCMultiPlayer::EarlyShotsMostUnverified);
+    host.Guest->Waiting.resize(static_cast<size_t>(Most));
+    CHECK(session.MostUnverified() > Most);
     host.Guest->Waiting.clear();
 
     // Removed from the game, it holds no one up.
@@ -1346,6 +1405,516 @@ TEST_CASE("network: a host's shots wait for its update while a guest is behind")
     CHECK(session.MostUnverified() > 0);
     host.Guest->HasPlayerNumber = false;
     CHECK_EQ(session.MostUnverified(), 0);
+}
+
+namespace
+{
+    /// <summary>
+    /// A match's host with one of its player's 'Mechs in a mission that plays as single player's: its mover updates
+    /// alone, kept as its guests get them and sent nowhere.
+    /// </summary>
+    struct MCToldOrders
+    {
+        /// <summary>A mover update: when it went, and the order it says the 'Mech is on.</summary>
+        struct MCUpdate
+        {
+            float Time = 0.0f;
+            int32_t Order = 0;
+        };
+
+        explicit MCToldOrders(float regularSeconds)
+        {
+            constexpr float NeverSeconds = 1.0e6f;
+            REQUIRE(MCTestGame::StartMission(MCBusyBattle::StageSegment));
+            Mech = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(MCBusyBattle::PlayerPart));
+            REQUIRE(Mech != nullptr);
+            Pilot = Mech->GetPilot();
+            Game = std::make_shared<MCMultiPlayer>();
+            REQUIRE_EQ(Game->Start(), 0);
+            Game->IsServer = true;
+            Game->InMission = true;
+            Game->MoverUpdateFrequency = regularSeconds;
+            Game->NextMoverUpdateTime = ScenarioTime;
+            Game->NextWorldStateUpdateTime = NeverSeconds;
+            Game->NextTurretUpdateTime = NeverSeconds;
+            Game->AddToMoverRoster(Mech);
+            Game->SessionManager->SendFault = [this](uint32_t, std::span<const uint8_t> message)
+            {
+                // One mover: the header word, the update's number, its move, its status and its order.
+                constexpr size_t OrderOffset = 12;
+                REQUIRE_EQ(message.size(), OrderOffset + 1);
+                Updates.push_back({.Time = ScenarioTime, .Order = message[OrderOffset]});
+                Guest->UpdateClientOrderQueue(message[OrderOffset]);
+                return MCSessionManager::MCSendFault{.Lost = true};
+            };
+        }
+
+        /// <summary>A frame of the mission, then the host's updates.</summary>
+        void Frame(float seconds)
+        {
+            MCTestGame::RunFrame(seconds);
+            Game->UpdateClients();
+        }
+
+        /// <summary><paramref name="order"/>, numbered, as the host takes a guest's: on the guest's own queue till told.</summary>
+        void Give(MCTacticalOrder order)
+        {
+            order.Id = ++LastId;
+            REQUIRE(Guest->QueuedOrders.Push({.Id = order.Id, .Point = order.GetWayPoint(0)}));
+            Pilot->SetPlayerTacOrder(order, 0);
+        }
+
+        /// <summary>
+        /// A player's order of <paramref name="code"/> to the first open ground <paramref name="metres"/> away that the
+        /// 'Mech can walk to, round the compass.
+        /// </summary>
+        MCTacticalOrder To(MCTacticalOrderCode code, float metres) const
+        {
+            constexpr int32_t FullTurn = 360;
+            constexpr int32_t TurnStep = 5;
+            const MCVector3D from = Mech->GetPosition();
+            MCVector3D goal = from;
+            bool open = false;
+
+            for (int32_t degrees = 0; degrees < FullTurn && !open; degrees += TurnStep)
+            {
+                const double angle = 2.0 * std::numbers::pi * degrees / FullTurn;
+                goal.X = static_cast<float>(from.X + std::cos(angle) * metres * WorldUnitsPerMeter);
+                goal.Y = static_cast<float>(from.Y + std::sin(angle) * metres * WorldUnitsPerMeter);
+                open = GameMap().CellPassable(goal) != 0 && GlobalMoveMap().Connects(from, goal);
+            }
+
+            REQUIRE(open);
+            goal.Z = MCTerrain::GetTerrainElevation(goal);
+            MCTacticalOrder order;
+            order.Reset(MCOrderOrigin::Player, code, 0);
+            order.SetWayPoint(0, goal);
+            order.MoveParams.Wait = 0;
+            return order;
+        }
+
+        std::shared_ptr<MCBattleMech> Mech;
+        std::shared_ptr<MCMechWarrior> Pilot;
+        std::shared_ptr<MCMultiPlayer> Game;
+        /// <summary>The guest's own of that pilot, whose queue holds its orders till the host's word of them.</summary>
+        std::shared_ptr<MCMechWarrior> Guest = std::make_shared<MCMechWarrior>();
+        std::vector<MCUpdate> Updates;
+        int32_t LastId = 0;
+    };
+
+    /// <summary>Seconds between a match's regular mover updates on a fast connection, and of a frame at 60 a second.</summary>
+    constexpr float MatchUpdateSeconds = 0.2f;
+    constexpr float ShortFrame = 1.0f / 60.0f;
+}
+
+/// <summary>
+/// A player's order that is over before an update tells of it (a stop, done as it's taken) is told by its number all the
+/// same, once: the guest's game takes it off its queue (OB-316). Red before: it was told as no order, and the guest's
+/// marker of it stayed till its next.
+/// </summary>
+TEST_CASE_ISOLATED("game: a player's order over before the host tells of it still leaves the guest's queue (OB-316)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCToldOrders host(MatchUpdateSeconds);
+    constexpr float AfterUpdate = 3.0f * MatchUpdateSeconds;
+
+    // To straight after an update: the next may not go till the order is over.
+    const auto toUpdate = [&host]
+    {
+        for (host.Updates.clear(); host.Updates.empty();)
+        {
+            host.Frame(ShortFrame);
+        }
+
+        host.Updates.clear();
+    };
+
+    // A stop, and a way point the 'Mech is at already.
+    for (const bool stop : {true, false})
+    {
+        MCTest::Scope scope(stop ? "a stop" : "a way point it is at");
+        MCTacticalOrder order;
+
+        if (stop)
+        {
+            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Stop, 0);
+        }
+        else
+        {
+            order = host.To(MCTacticalOrderCode::MoveToPoint, 0.0f);
+        }
+
+        toUpdate();
+        host.Give(order);
+        const float from = ScenarioTime;
+
+        while (ScenarioTime < from + AfterUpdate)
+        {
+            host.Frame(ShortFrame);
+            REQUIRE(
+                (!host.Updates.empty() || host.Pilot->CurTacOrder.Id == 0 || ScenarioTime < from + 3.0f * ShortFrame));
+        }
+
+        REQUIRE(host.Updates.size() >= 2);
+        CHECK_EQ(host.Pilot->CurTacOrder.Id, 0);
+        CHECK_EQ(std::ranges::count(host.Updates, host.LastId, &MCToldOrders::MCUpdate::Order), 1);
+        CHECK_EQ(host.Updates.back().Order, 0);
+        CHECK(host.Guest->QueuedOrders.Empty());
+    }
+
+    // A jump out of reach refused and the stop after it, both over before an update: it tells of the stop, the later,
+    // and both leave the queue (told of the jump, the guest kept the stop's marker).
+    constexpr float PastReach = 3.0f;
+    const auto reach = static_cast<float>(host.Mech->JumpReachMeters());
+    MCTacticalOrder stop;
+    stop.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Stop, 0);
+    toUpdate();
+    host.Give(host.To(MCTacticalOrderCode::JumpToPoint, PastReach * reach));
+
+    while (host.Pilot->RefusedTacOrderId == 0)
+    {
+        host.Frame(ShortFrame);
+        REQUIRE(host.Updates.empty());
+    }
+
+    host.Give(stop);
+
+    for (const float from = ScenarioTime; ScenarioTime < from + AfterUpdate;)
+    {
+        host.Frame(ShortFrame);
+    }
+
+    REQUIRE(!host.Updates.empty());
+    CHECK_EQ(host.Updates.front().Order, host.LastId);
+    CHECK_EQ(host.Updates.back().Order, 0);
+    CHECK(host.Guest->QueuedOrders.Empty());
+}
+
+/// <summary>
+/// However late a frame, no two mover updates go closer together than the most often they go: the time is counted from
+/// the last one sent, an order's early one and the regular one alike. Red before: counted from when the last one was due,
+/// one a frame's length after a late one.
+/// </summary>
+TEST_CASE_ISOLATED("game: a host's mover updates keep their least time apart after a late frame")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float LateFrame = 0.15f;
+    constexpr float BeforeDue = 0.04f;
+    constexpr int32_t Rounds = 8;
+    constexpr int32_t FramesAfter = 5;
+    constexpr float LeastSeconds = MatchUpdateSeconds * MCMultiPlayer::EarlyMoverUpdateShare;
+    constexpr float WalkMetres = 90.0f;
+    MCToldOrders host(MatchUpdateSeconds);
+    host.Frame(ShortFrame);
+    const float from = ScenarioTime;
+
+    for (int32_t round = 0; round < Rounds; round++)
+    {
+        // The regular update falls due in the late frame, and an order comes just after it.
+        while (host.Game->NextMoverUpdateTime > ScenarioTime + BeforeDue)
+        {
+            host.Frame(ShortFrame);
+        }
+
+        host.Frame(LateFrame);
+        host.Give(host.To(MCTacticalOrderCode::MoveToPoint, round % 2 == 0 ? WalkMetres : -WalkMetres));
+
+        for (int32_t frame = 0; frame < FramesAfter; frame++)
+        {
+            host.Frame(ShortFrame);
+        }
+    }
+
+    float least = MatchUpdateSeconds;
+
+    for (size_t update = 1; update < host.Updates.size(); update++)
+    {
+        least = std::min(least, host.Updates[update].Time - host.Updates[update - 1].Time);
+    }
+
+    std::cout << std::format("  {} updates in {:.2f} s, {:.0f} ms apart at least\n", host.Updates.size(),
+                             ScenarioTime - from, least * 1000.0f);
+    // (To the clock's rounding.)
+    constexpr float Rounding = 0.0005f;
+    CHECK(least >= LeastSeconds - Rounding);
+    // As many as the regular ones, at least.
+    CHECK(static_cast<float>(host.Updates.size()) >= std::floor((ScenarioTime - from) / MatchUpdateSeconds) - 1.0f);
+}
+
+/// <summary>
+/// An order far across the map is told as its first leg is planned, though the next leg is asked for in the same frame.
+/// Red before: any way asked for held it back, till the next leg was planned too.
+/// </summary>
+TEST_CASE_ISOLATED("game: a long move is told as its first leg is planned, not its second")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float FarMetres = 900.0f;
+    constexpr int32_t MostFrames = 10;
+    constexpr int8_t ByLegs = 2;
+    // Half of it since the last update as the order comes: an early one may go, the next one's time long off.
+    constexpr float RegularSeconds = 6.0f;
+    MCToldOrders host(RegularSeconds);
+
+    while (host.Updates.empty() || ScenarioTime < host.Updates.back().Time + RegularSeconds / 2.0f)
+    {
+        host.Frame(MCBusyBattle::TurnSeconds);
+    }
+
+    host.Give(host.To(MCTacticalOrderCode::MoveToPoint, FarMetres));
+    host.Frame(MCBusyBattle::TurnSeconds);
+    host.Updates.clear();
+
+    for (int32_t frame = 0; frame < MostFrames && host.Pilot->MoveOrders.PathType == 0; frame++)
+    {
+        CHECK(host.Updates.empty());
+        host.Frame(MCBusyBattle::TurnSeconds);
+    }
+
+    REQUIRE_EQ(host.Pilot->MoveOrders.PathType, ByLegs);
+    REQUIRE(host.Pilot->MovePathRequest.lock() != nullptr);
+    REQUIRE_EQ(std::ssize(host.Updates), 1);
+    CHECK_EQ(host.Updates.front().Order, host.LastId);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's shots and hits after its digest wait for
+/// the next world-state update, so a guest that takes a digest and what came after it in one pass, up to a third of a
+/// second behind, still finds the state the digest tells of. Red before: they went a tenth of a second after it.
+/// </summary>
+TEST_CASE("network: a co-op host's shots wait for the update after its digest")
+{
+    HostGame host;
+    MCMultiPlayer& game = *host.Game;
+    const MCFeaturesInForce coop(MCMatchFeature::Coop);
+    const auto shotFrames = [&]
+    {
+        game.WeaponHitChunks.push_back(1);
+        return host.FramesToSend();
+    };
+
+    // The digest goes with the update, after the hits it holds.
+    const std::vector hitsThenDigest = {MCMPMessageType::WeaponHitUpdate, MCMPMessageType::CoopDigest};
+    game.CoopCheck.NextDigestTime = ScenarioTime;
+    game.WeaponHitChunks.push_back(1);
+    host.PlayUpdate();
+    CHECK(host.Sent == hitsThenDigest);
+    CHECK_EQ(shotFrames(), HostGame::NothingSent);
+    host.PlayUpdate();
+    CHECK(host.Sent == std::vector{MCMPMessageType::WeaponHitUpdate});
+
+    // No digest with that one: as they happen.
+    CHECK(shotFrames() != HostGame::NothingSent);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a match's pilot who ejects comes to the same end on a guest's game as on the host's, alive or
+/// dead by the last of his wounds, whichever of a hit on his cockpit and his ejection was first. The ejection goes to the
+/// guest in its unit's next update, the hits in messages of their own: the host sends the hits it holds as he ejects,
+/// and none early for a tenth of a second after, by when the update that tells of an ordered one has gone (one that a hit
+/// forced the guest's game makes itself). Red before: each of the three came out the other way on the guest.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a guest's game as on the host's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(MCBusyBattle::StageSegment));
+    constexpr uint32_t GuestPlayer = 2;
+    constexpr float FrameSeconds = 1.0f / 60.0f;
+    constexpr float MoverSeconds = 0.2f;
+    constexpr float WorldStateSeconds = 0.33f;
+    constexpr float DeadlyWounds = 6.0f;
+    constexpr int32_t Ejected = 3;
+    constexpr int32_t Dead = 4;
+    const int32_t players = NumLanPlayers;
+
+    struct MCMoment
+    {
+        std::string_view Name;
+        float Wounds = 0.0f;
+        int32_t EscapesThruEjection = 0;
+        /// <summary>The seconds from the moment to the host's next early shots, and to its next mover update's time.</summary>
+        float ToEarlyShots = 0.0f;
+        float ToMoverUpdate = 0.0f;
+        /// <summary>His player orders him out before the hit, or after it (never, where the hit ejects him).</summary>
+        bool OrderedBefore = false;
+        bool OrderedAfter = false;
+        /// <summary>His wounds and status then (MCMechWarrior::Status), on both games.</summary>
+        float EndWounds = 0.0f;
+        int32_t EndStatus = 0;
+    };
+
+    const std::array moments{
+        // A mover update just gone, no shots lately: the hit went at once, and the ejection's update came after it.
+        MCMoment{.Name = "a hit as he ejects costs him nothing",
+                 .Wounds = 4.0f,
+                 .ToMoverUpdate = MoverSeconds,
+                 .OrderedBefore = true,
+                 .EndWounds = 5.0f,
+                 .EndStatus = Ejected},
+        // Shots just gone: the hit waited while the ejection's update went.
+        MCMoment{.Name = "a hit just before he ejects kills him",
+                 .Wounds = 4.0f,
+                 .ToEarlyShots = MCMultiPlayer::EarlyShotsSeconds,
+                 .ToMoverUpdate = MoverSeconds * 0.9f,
+                 .OrderedAfter = true,
+                 .EndWounds = DeadlyWounds,
+                 .EndStatus = Dead},
+        // The same, the hit itself getting him out: an update first, he had one wound more there.
+        MCMoment{.Name = "a hit that ejects him leaves him alive",
+                 .Wounds = 5.0f,
+                 .EscapesThruEjection = 1,
+                 .ToEarlyShots = MCMultiPlayer::EarlyShotsSeconds,
+                 .ToMoverUpdate = MCMultiPlayer::EarlyShotsSeconds / 2.0f,
+                 .EndWounds = 5.0f,
+                 .EndStatus = Ejected},
+    };
+
+    // A 'Mech for the host's game and one for the guest's to each moment.
+    std::vector<std::shared_ptr<MCBattleMech>> mechs;
+
+    for (int32_t part = MCMover::FirstPartId; mechs.size() < moments.size() * 2 && part < MCBusyBattle::FarEnemyPart;
+         part++)
+    {
+        if (auto mech = std::dynamic_pointer_cast<MCBattleMech>(GetMoverFromPartId(part));
+            mech != nullptr && mech->IsDisabled() == 0 && mech->GetPilot() != nullptr)
+        {
+            mechs.push_back(std::move(mech));
+        }
+    }
+
+    REQUIRE_EQ(mechs.size(), moments.size() * 2);
+
+    for (size_t i = 0; i < moments.size(); i++)
+    {
+        const MCMoment& moment = moments[i];
+        const MCTest::Scope scope{std::string(moment.Name)};
+        MCBattleMech& mech = *mechs[i * 2];
+        const std::shared_ptr<MCMechWarrior> pilot = mech.GetPilot();
+        const std::shared_ptr<MCMechWarrior> guestPilot = mechs[i * 2 + 1]->GetPilot();
+
+        for (MCMechWarrior* each : {pilot.get(), guestPilot.get()})
+        {
+            each->Wounds = moment.Wounds;
+            each->EscapesThruEjection = moment.EscapesThruEjection;
+        }
+
+        const auto host = std::make_shared<MCMultiPlayer>();
+        const auto guest = std::make_shared<MCMultiPlayer>();
+        MCGameContext::Current().SetMultiPlayer(host);
+        REQUIRE_EQ(host->Start(), 0);
+        // (A game's start counts itself alone.)
+        NumLanPlayers = 2;
+        host->IsServer = true;
+        host->InMission = true;
+        host->MoverUpdateFrequency = MoverSeconds;
+        host->WorldStateUpdateFrequency = WorldStateSeconds;
+        host->NextWorldStateUpdateTime = ScenarioTime + WorldStateSeconds;
+        host->NextTurretUpdateTime = ScenarioTime + WorldStateSeconds;
+        host->NextEarlyShotsTime = ScenarioTime + moment.ToEarlyShots;
+        host->NextMoverUpdateTime = ScenarioTime + moment.ToMoverUpdate;
+        host->LastMoverUpdateTime = host->NextMoverUpdateTime - MoverSeconds;
+        host->AddToMoverRoster(mechs[i * 2]);
+        guest->InMission = true;
+        guest->AddToMoverRoster(mechs[i * 2 + 1]);
+
+        // What the host sends, sent nowhere: the guest's game is given it below.
+        MCSessionManager& session = *host->SessionManager;
+        session.HasPlayerNumber = true;
+        const auto listed = std::make_shared<MCFidpPlayer>(GuestPlayer, DPNAME{std::string("Guest"), std::nullopt}, 0);
+        listed->PlayerNumber = 1;
+        session.Players.push_back(listed);
+        std::vector<std::vector<uint8_t>> sent;
+        session.SendFault = [&sent](uint32_t, std::span<const uint8_t> message)
+        {
+            sent.emplace_back(message.begin(), message.end());
+            return MCSessionManager::MCSendFault{.Lost = true};
+        };
+
+        const auto orderedOut = [&pilot]
+        {
+            MCTacticalOrder order;
+            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Eject, 0);
+            order.Id = 1;
+            pilot->SetPlayerTacOrder(order, 0);
+            pilot->MainDecisionTree();
+            CHECK(pilot->HasOrderToTell());
+        };
+
+        if (moment.OrderedBefore)
+        {
+            orderedOut();
+        }
+
+        constexpr float CockpitDamage = 2.0f;
+        MCWeaponShotInfo shot;
+        shot.Init(nullptr, mech.Inventory[mech.NumOther].MasterID, CockpitDamage, MechHead, 0.0f);
+        mech.HandleWeaponHit(shot, 1);
+
+        if (moment.OrderedAfter)
+        {
+            orderedOut();
+        }
+
+        CHECK_EQ(pilot->Wounds, moment.EndWounds);
+        CHECK_EQ(pilot->Status, moment.EndStatus);
+
+        // The guest takes each frame's messages in that frame, the plain ones (the unit's update) first, as its game does
+        // (MCSessionManager::ProcessApplicationMessages).
+        const float landed = ScenarioTime;
+        std::optional<float> hitTold;
+
+        while (ScenarioTime < landed + MoverSeconds + FrameSeconds)
+        {
+            ScenarioTime += FrameSeconds;
+            host->UpdateClients();
+            const auto isPlain = [](const std::vector<uint8_t>& message)
+            { return (LinkupHeaderOf(message) & FIMSG_GUARANTEED) == 0; };
+            std::ranges::stable_partition(sent, isPlain);
+            MCGameContext::Current().SetMultiPlayer(guest);
+
+            for (const std::vector<uint8_t>& message : sent)
+            {
+                const auto type = static_cast<MCMPMessageType>(LinkupHeaderOf(message) & FIMSG_TYPE_MASK);
+
+                if (type == MCMPMessageType::MoverUpdate)
+                {
+                    HandleAppMoverUpdate(1, message);
+                }
+                else if (type == MCMPMessageType::WeaponHitUpdate)
+                {
+                    HandleAppWeaponHitUpdate(1, message);
+                    hitTold = ScenarioTime;
+                }
+            }
+
+            sent.clear();
+            MCGameContext::Current().SetMultiPlayer(host);
+        }
+
+        CHECK_EQ(guestPilot->Wounds, moment.EndWounds);
+        CHECK_EQ(guestPilot->Status, moment.EndStatus);
+        // No hit waits for it longer than for any other early sending.
+        REQUIRE(hitTold.has_value());
+        CHECK(*hitTold < landed + MCMultiPlayer::EarlyShotsSeconds + 2.0f * FrameSeconds);
+    }
+
+    MCGameContext::Current().SetMultiPlayer(nullptr);
+    NumLanPlayers = players;
 }
 
 /// <summary>
@@ -1405,7 +1974,12 @@ TEST_CASE_ISOLATED("game: a match's host tells its guests of a player's order as
     };
 
     // Half a regular interval since the last update: the next one's time is long after these frames.
-    const auto betweenUpdates = [&] { game->NextMoverUpdateTime = ScenarioTime + RegularSeconds / 2.0f; };
+    const auto betweenUpdates = [&]
+    {
+        game->LastMoverUpdateTime = ScenarioTime - RegularSeconds / 2.0f;
+        game->NextMoverUpdateTime = ScenarioTime + RegularSeconds / 2.0f;
+    };
+
     int32_t lastId = 0;
     const auto framesToTell = [&](MCTacticalOrder order)
     {
@@ -1671,19 +2245,6 @@ TEST_CASE("network: a client skips update entries that name movers, turrets or e
     fire[9] = 1;
     HandleAppMoverWeaponFireUpdate(1, fire);
     CHECK_EQ(mover->NumWeaponFireChunks[1], 1);
-}
-
-namespace
-{
-    /// <summary>The match's features in force (MCSetMatchFeaturesInForce) until the scope ends, then none.</summary>
-    struct MCFeaturesInForce
-    {
-        explicit MCFeaturesInForce(uint32_t features) { MCSetMatchFeaturesInForce(features); }
-        ~MCFeaturesInForce() { MCSetMatchFeaturesInForce(0); }
-
-        MCFeaturesInForce(const MCFeaturesInForce&) = delete;
-        MCFeaturesInForce& operator=(const MCFeaturesInForce&) = delete;
-    };
 }
 
 /// <summary>

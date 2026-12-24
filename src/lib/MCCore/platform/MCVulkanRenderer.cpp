@@ -663,75 +663,32 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (SPEC-kept-forest.md, part 2): <paramref name="seeds"/> joined into rectangles none of which overlaps
-    /// another, each the bounds of the seeds it took; past <paramref name="most"/> of them, the two whose bounds add the
-    /// least area joined, until no more are left.
+    /// Port-only (SPEC-kept-forest.md, part 2): <paramref name="rect"/> added to <paramref name="joined"/>, none of which
+    /// overlaps another: joined with each it overlaps, into their bounds, until it overlaps none. The rectangles it was
+    /// compared with are counted in <paramref name="tests"/>.
     /// </summary>
-    std::vector<MCRect> JoinedPatches(const std::vector<MCRect>& seeds, size_t most)
+    void AddJoined(std::vector<MCRect>& joined, MCRect rect, int64_t& tests)
     {
-        const auto area = [](const MCRect& rect)
-        { return Empty(rect) ? int64_t{0} : static_cast<int64_t>(rect.X1 - rect.X0 + 1) * (rect.Y1 - rect.Y0 + 1); };
-        std::vector<MCRect> joined;
-
-        // `rect` added, joined with each one it overlaps, until it overlaps none.
-        const auto add = [&](MCRect rect)
+        for (bool grew = true; grew;)
         {
-            for (bool grew = true; grew;)
-            {
-                grew = false;
-
-                for (size_t i = 0; i < joined.size(); ++i)
-                {
-                    if (Overlaps(joined[i], rect))
-                    {
-                        rect = Union(rect, joined[i]);
-                        joined[i] = joined.back();
-                        joined.pop_back();
-                        grew = true;
-                        break;
-                    }
-                }
-            }
-
-            joined.push_back(rect);
-        };
-
-        for (const MCRect& seed : seeds)
-        {
-            if (!Empty(seed))
-            {
-                add(seed);
-            }
-        }
-
-        while (joined.size() > most)
-        {
-            size_t first = 0;
-            size_t second = 1;
-            int64_t least = std::numeric_limits<int64_t>::max();
+            grew = false;
 
             for (size_t i = 0; i < joined.size(); ++i)
             {
-                for (size_t j = i + 1; j < joined.size(); ++j)
-                {
-                    const int64_t added = area(Union(joined[i], joined[j])) - area(joined[i]) - area(joined[j]);
+                ++tests;
 
-                    if (added < least)
-                    {
-                        least = added;
-                        first = i;
-                        second = j;
-                    }
+                if (Overlaps(joined[i], rect))
+                {
+                    rect = Union(rect, joined[i]);
+                    joined[i] = joined.back();
+                    joined.pop_back();
+                    grew = true;
+                    break;
                 }
             }
-
-            const MCRect both = Union(joined[first], joined[second]);
-            joined.erase(joined.begin() + static_cast<std::ptrdiff_t>(second));
-            joined.erase(joined.begin() + static_cast<std::ptrdiff_t>(first));
-            add(both);
         }
 
-        return joined;
+        joined.push_back(rect);
     }
 
     /// <summary>
@@ -947,9 +904,15 @@ namespace
     constexpr uint32_t QuadVertices = 6;
     /// <summary>
     /// Port-only (SPEC-kept-forest.md): the most parts a frame draws its kept view again in; past it, the parts'
-    /// bounds as one.
+    /// bounds as one. And the most patches it draws its trees again in; past it, it draws them all itself.
     /// </summary>
     constexpr size_t MostViewParts = 32;
+    /// <summary>
+    /// Port-only (SPEC-kept-forest.md, part 2): the frames that draw their trees themselves once one had more patches
+    /// than MostViewParts: the view takes the trees back only after this many in a row with fewer, as taking them out and
+    /// back draws it again where they stand (a second at 120 Hz).
+    /// </summary>
+    constexpr int32_t TreesOutFrames = 120;
     /// <summary>
     /// Port-only (SPEC-kept-forest.md): how far past a part of the kept ground drawn again its laying in the kept view
     /// changes (drawn pixels): its gaps' fill reads that far (shaders/ground.pshader's GapReach).
@@ -9493,13 +9456,9 @@ std::expected<void, std::string> MCVulkanRenderer::Run(SDL_GPUCommandBuffer& com
         }
 
         const std::array<int32_t, 2> origin{draw.Frame.OriginX, draw.Frame.OriginY};
-        std::vector<std::pair<uint64_t, MCRect>> keys =
-            overlayKeys(surface, overlays, origin, Intersection(draw.Frame.Clip, shown));
         const uint32_t width = surface.Target.Width;
         const uint32_t height = surface.Target.Height;
-        const bool whole = plan.Whole || !held || kept.ViewColors.Width != width || kept.ViewColors.Height != height;
         const MCRect drawnAll{0, 0, static_cast<int32_t>(width) - 1, static_cast<int32_t>(height) - 1};
-        std::vector<MCRect> parts;
 
         // The drawn pixels a draw over `from` (its window rectangle from `origin`, as its key holds it) can reach: a pixel
         // more on each side, in the view's; empty when none.
@@ -9517,6 +9476,138 @@ std::expected<void, std::string> MCVulkanRenderer::Run(SDL_GPUCommandBuffer& com
                 DrawnPixels(at, {surface.MappedWidth, surface.MappedHeight}, {width, height}, surface.Offset);
             return Intersection(MCRect{drawn.X0 - 1, drawn.Y0 - 1, drawn.X1 + 1, drawn.Y1 + 1}, drawnAll);
         };
+
+        // Part 2: the frame's patches, where a draw the view doesn't hold comes before a tree it does in the painter's
+        // order (the run's, which keeps each pixel's): the pixels both can reach, and for a draw reading the surface's
+        // copy, the part it reads and a later tree's. Whether there are no more than MostViewParts: it stops at one more.
+        // (A shower over a forest has thousands of drops before its trees, most a patch of their own: each compared with
+        // every other took seconds a frame.)
+        const auto findPatches = [&]
+        {
+            const auto windowReach = [&](const MCRect& window)
+            {
+                return reach(
+                    MCRect{window.X0 - origin[0], window.Y0 - origin[1], window.X1 - origin[0], window.Y1 - origin[1]});
+            };
+
+            // The trees' draws later in the run than the one looked at, by the cells of the view they reach.
+            constexpr int32_t Cell = 128;
+            const int32_t columns = static_cast<int32_t>(width + Cell - 1) / Cell;
+            const int32_t rows = static_cast<int32_t>(height + Cell - 1) / Cell;
+            std::vector<std::vector<MCRect>> later(static_cast<size_t>(columns) * rows);
+
+            // The patch of what a draw covers or reads (`at`) and the later trees it meets, in each cell it reaches.
+            const auto addPatches = [&](const MCRect& at)
+            {
+                for (int32_t row = at.Y0 / Cell; row <= at.Y1 / Cell; ++row)
+                {
+                    for (int32_t column = at.X0 / Cell; column <= at.X1 / Cell; ++column)
+                    {
+                        const std::vector<MCRect>& cell = later[static_cast<size_t>(row) * columns + column];
+                        MCRect patch{0, 0, -1, -1};
+
+                        for (const MCRect& tree : cell)
+                        {
+                            patch = Union(patch, Intersection(at, tree));
+                        }
+
+                        _GroundCounts.PatchTests += static_cast<int64_t>(cell.size());
+
+                        if (!Empty(patch))
+                        {
+                            AddJoined(patches, patch, _GroundCounts.PatchTests);
+                        }
+
+                        if (patches.size() > MostViewParts)
+                        {
+                            return false;
+                        }
+                    }
+                }
+
+                return true;
+            };
+
+            for (size_t k = order.size(); k-- > 0;)
+            {
+                const Record& record = run.Records[order[k]];
+
+                if (record.Resize || record.SurfaceIndex != surfaceIndex || record.Overlay)
+                {
+                    continue;
+                }
+
+                // (What's drawn before the terrain layer is under the ground's lay.)
+                if (record.TerrainDraw >= 0)
+                {
+                    break;
+                }
+
+                const bool tree = trees[order[k]] != 0;
+
+                for (uint32_t d = record.First; d < record.First + record.Count; ++d)
+                {
+                    const DrawFields& f = run.Draws[d];
+                    const MCRect at = windowReach(MCRect{f[0], f[1], f[2], f[3]});
+
+                    if (Empty(at))
+                    {
+                        continue;
+                    }
+
+                    if (!tree)
+                    {
+                        if (!addPatches(at))
+                        {
+                            return false;
+                        }
+
+                        continue;
+                    }
+
+                    for (int32_t row = at.Y0 / Cell; row <= at.Y1 / Cell; ++row)
+                    {
+                        for (int32_t column = at.X0 / Cell; column <= at.X1 / Cell; ++column)
+                        {
+                            later[static_cast<size_t>(row) * columns + column].push_back(at);
+                        }
+                    }
+                }
+
+                if (const MCRect reads = tree || !record.ReadsCopy ? MCRect{0, 0, -1, -1} : windowReach(record.Reads);
+                    !Empty(reads) && !addPatches(reads))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        };
+
+        patches.clear();
+
+        if (anyTree)
+        {
+            kept.TreesOut = findPatches() ? std::max(kept.TreesOut - 1, 0) : TreesOutFrames;
+        }
+
+        // Too many: the frame draws its trees itself, in their order, and the view holds the overlays alone.
+        if (anyTree && kept.TreesOut > 0)
+        {
+            patches.clear();
+            std::erase_if(overlays, [&](uint32_t at) { return trees[at] != 0; });
+            std::ranges::fill(trees, uint8_t{0});
+
+            if (overlays.empty())
+            {
+                return;
+            }
+        }
+
+        std::vector<std::pair<uint64_t, MCRect>> keys =
+            overlayKeys(surface, overlays, origin, Intersection(draw.Frame.Clip, shown));
+        const bool whole = plan.Whole || !held || kept.ViewColors.Width != width || kept.ViewColors.Height != height;
+        std::vector<MCRect> parts;
 
         // Each held draw's reach (in the keys' order, each record's draws in turn) and each record's.
         heldReach.clear();
@@ -9692,98 +9783,6 @@ std::expected<void, std::string> MCVulkanRenderer::Run(SDL_GPUCommandBuffer& com
 
             SDL_EndGPURenderPass(viewing);
             forgetBound();
-        }
-
-        // Part 2: the frame's patches, where a draw the view doesn't hold comes before a tree it does in the painter's
-        // order (the run's, which keeps each pixel's): the pixels both can reach, and for a draw reading the surface's
-        // copy, the part it reads and a later tree's.
-        patches.clear();
-
-        if (anyTree)
-        {
-            const auto windowReach = [&](const MCRect& window)
-            {
-                return reach(
-                    MCRect{window.X0 - origin[0], window.Y0 - origin[1], window.X1 - origin[0], window.Y1 - origin[1]});
-            };
-
-            // The trees' draws later in the run than the one looked at, by the cells of the view they reach.
-            constexpr int32_t Cell = 128;
-            const int32_t columns = static_cast<int32_t>(width + Cell - 1) / Cell;
-            const int32_t rows = static_cast<int32_t>(height + Cell - 1) / Cell;
-            std::vector<std::vector<MCRect>> later(static_cast<size_t>(columns) * rows);
-            std::vector<MCRect> seeds;
-
-            for (size_t k = order.size(); k-- > 0;)
-            {
-                const Record& record = run.Records[order[k]];
-
-                if (record.Resize || record.SurfaceIndex != surfaceIndex || record.Overlay)
-                {
-                    continue;
-                }
-
-                // (What's drawn before the terrain layer is under the ground's lay.)
-                if (record.TerrainDraw >= 0)
-                {
-                    break;
-                }
-
-                for (uint32_t d = record.First; d < record.First + record.Count; ++d)
-                {
-                    const DrawFields& f = run.Draws[d];
-                    const MCRect at = windowReach(MCRect{f[0], f[1], f[2], f[3]});
-
-                    if (Empty(at))
-                    {
-                        continue;
-                    }
-
-                    for (int32_t row = at.Y0 / Cell; row <= at.Y1 / Cell; ++row)
-                    {
-                        for (int32_t column = at.X0 / Cell; column <= at.X1 / Cell; ++column)
-                        {
-                            std::vector<MCRect>& cell = later[static_cast<size_t>(row) * columns + column];
-
-                            if (trees[order[k]] != 0)
-                            {
-                                cell.push_back(at);
-                                continue;
-                            }
-
-                            MCRect seed{0, 0, -1, -1};
-
-                            for (const MCRect& tree : cell)
-                            {
-                                seed = Union(seed, Intersection(at, tree));
-                            }
-
-                            if (!Empty(seed))
-                            {
-                                seeds.push_back(seed);
-                            }
-                        }
-                    }
-                }
-
-                if (trees[order[k]] == 0 && record.ReadsCopy)
-                {
-                    const MCRect reads = windowReach(record.Reads);
-
-                    for (int32_t row = std::max(reads.Y0, 0) / Cell; !Empty(reads) && row <= reads.Y1 / Cell; ++row)
-                    {
-                        for (int32_t column = std::max(reads.X0, 0) / Cell; column <= reads.X1 / Cell; ++column)
-                        {
-                            for (const MCRect& tree : later[static_cast<size_t>(row) * columns + column])
-                            {
-                                seeds.push_back(Intersection(reads, tree));
-                            }
-                        }
-                    }
-                }
-            }
-
-            patches = JoinedPatches(seeds, MostViewParts);
         }
 
         kept.ViewHeld = true;

@@ -357,6 +357,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The DATA page no longer crashes when a pilot comes aboard the vehicle it shows (a prison captured), or when a friendly
   train is clicked while it shows a 'Mech.
 - A pilot's video no longer crashes when the mission takes the pilot's unit away as it plays.
+- The game no longer crashes when a mission takes away what one of your units is on its way to capture (OB-313): the unit
+  stops where it is. In co-op it ended the host's game, and with it everyone's mission. 0.9.4 has this crash too.
 - **Redux HD.** The game no longer crashes as it closes, or as you come back to it, with some overlay programs running.
 
 ### Combat
@@ -414,6 +416,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A Rail Gun's shot lands at any frame rate (OB-298). The original waited for the shot's tail to come near enough to the
   target, which the Rail Gun's long shot manages at 15 or 30 frames a second, but from about 70 its blue ball hung at
   the target for the rest of the battle, its flash kept following the mech that fired, and the hit never did its damage.
+- A unit sent to capture something another of your units has taken by the time it gets there, or that is destroyed on the
+  way, goes on to its next order (OB-314). In the original, and in 0.9.4, it stood there for the rest of the mission, and
+  the orders you had queued after never came.
 
 ### Logistics and Menus
 
@@ -562,6 +567,14 @@ adds are in the [README](README.md#what-redux-hd-adds).
   MCX.EXE and editor went in their places.
 - **Redux HD.** A version that came in without its game files, as when the game stopped midway through the update, brings
   them by itself. Before, you had to install it again.
+- A button that turns gray while you hold the mouse on it, as an order's does when its unit is lost, lets go of the mouse
+  (OB-315). In the original, and in 0.9.4, it kept the mouse, and you could click nothing else for the rest of the
+  battle.
+- **Redux HD.** A mouse button you hold in the battle as MENU, a question or another program comes up does nothing there.
+  Before, and in 0.9.4, your selected units set off for the spot under the mouse, a box you were drawing picked its units,
+  and a strike you were aiming was called. The strike waits for you to pick its target again.
+- **Redux HD.** In a match, the view stays where it is while another program is in front. Before, and in 0.9.4, it
+  scrolled on to the edge of the map if you had left the mouse at the edge of the window.
 
 ### Mission Scripts
 
@@ -886,6 +899,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   service was down just then. Before, they could join again as soon as it was back.
 - **Redux HD.** When the host's game goes just as it starts a battle, a player who hadn't had the start yet has it from
   the new host. Before, they could wait for it for good.
+- An order you give in another player's match that is over at once, such as a move to where the unit already stands, no
+  longer leaves its marker on your map until the unit's next order (OB-316). In the original, and in 0.9.4, it did.
 
 ### Graphics and Text
 
@@ -935,9 +950,16 @@ adds are in the [README](README.md#what-redux-hd-adds).
   soon as the unit has its way planned, not at its next regular update up to a fifth of a second later: a guest's units
   answer a little sooner (typically by 0.07 seconds, the slowest by 0.12), whatever the connection.
 - **Redux HD.** In multiplayer, the host tells the other players' games of shots, hits and critical hits as they happen,
-  up to ten times a second, not at its next regular update up to a third of a second later: a guest sees shots sooner
-  (typically by 0.15 seconds, the slowest by 0.21), whatever the connection, and their damage within a tenth of a second
-  of their landing. A guest whose connection has fallen behind gets them as before.
+  not at its next regular update up to a third of a second later: a guest sees shots sooner (typically by 0.15 seconds,
+  the slowest by 0.21), whatever the connection, and their damage within a tenth of a second of their landing. A guest
+  whose connection has fallen behind gets them as before, and so do co-op's guests for a third of a second in every
+  four, just after the host's check that the games are alike.
+- **Redux HD.** In a match, the host sends the other players' games the hits it holds as a pilot ejects, before they
+  hear of the ejection. The hit that got a pilot out alive often reached a guest after it and cost the pilot one more
+  wound, so the results there listed a pilot as killed who had lived.
+- **Redux HD.** Rain and snow over a forest no longer slow the game to a crawl. With rain or snow picked in HD OPTIONS or
+  for a match, a forest your units had uncovered took a mission from 120 frames a second to as low as 40 on a fast Mac, and a
+  thick one to a frame every two seconds.
 - **Redux HD.** The HD ground on the expansion's maps (and the maps made in its colours) is the expansion's lifeless
   grey-tan, as in the original, not violet with blue specks or the original campaign's green: its HD art was coloured
   from the original campaign's palette, which the expansion's recolours.

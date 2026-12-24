@@ -473,7 +473,7 @@ auto MCMechWarrior::MainDecisionTree() -> int32_t
 
 auto MCMechWarrior::HasOrderToTell() const -> bool
 {
-    if (UntoldTacOrderId == 0 || MovePathRequest.lock() != nullptr)
+    if (UntoldTacOrderId == 0)
     {
         return false;
     }
@@ -484,9 +484,11 @@ auto MCMechWarrior::HasOrderToTell() const -> bool
         return true;
     }
 
+    // A long move's next leg is asked for as soon as its first is planned: that one's way is there to tell.
+    const bool waitsForItsWay = MovePathRequest.lock() != nullptr && MoveOrders.PathType == 0;
     const bool waitsForItsTime = StartsWhenDue(CurTacOrder.Code) && ScenarioTime < CurTacOrder.DelayedTime;
     const bool waitsToJump = CurTacOrder.IsJumpOrder() && IsJumping() == 0;
-    return !waitsForItsTime && !waitsToJump;
+    return !waitsForItsWay && !waitsForItsTime && !waitsToJump;
 }
 
 auto MCMechWarrior::OrderWait(int unitOrder, MCOrderOrigin origin, int32_t seconds, int clearLastTarget) -> int32_t

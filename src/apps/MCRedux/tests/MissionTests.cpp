@@ -1308,6 +1308,185 @@ TEST_CASE_ISOLATED("game: a mech sent on as it powers up after a repair doesn't 
 
 namespace
 {
+    /// <summary>What the capture tests play with: buildings to capture, and two of the player's units to do it.</summary>
+    struct MCCaptureStage
+    {
+        std::array<std::shared_ptr<MCGameObject>, MCTestGame::MissionOneCaptures.size()> Prizes;
+        std::array<std::shared_ptr<MCMover>, 2> Units;
+    };
+
+    /// <summary>
+    /// Mission 1 with every enemy unit asleep, so none blocks a capture, and the two buildings its script lets the player
+    /// capture.
+    /// </summary>
+    MCCaptureStage StageCapture()
+    {
+        REQUIRE(MCTestGame::StartMission(1));
+        const int32_t side = HomeTeam()->Alignment;
+        MCCaptureStage stage;
+
+        for (int32_t part = MCMover::FirstPartId; part < MCMover::EndPartId; part++)
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part);
+                mover != nullptr && mover->GetAlignment() != side)
+            {
+                mover->SetAwake(0);
+            }
+        }
+
+        for (size_t which = 0; which < stage.Prizes.size(); which++)
+        {
+            stage.Prizes[which] = std::dynamic_pointer_cast<MCGameObject>(
+                ObjectList()->FindObjectFromPart(MCTestGame::TerrainObjectPart(MCTestGame::MissionOneCaptures[which])));
+            REQUIRE(stage.Prizes[which] != nullptr);
+            REQUIRE(stage.Prizes[which]->IsCaptureable() != 0);
+        }
+
+        for (size_t unit = 0; unit < stage.Units.size(); unit++)
+        {
+            stage.Units[unit] = GetMoverFromPartId(MCMover::FirstPartId + static_cast<int32_t>(unit));
+            REQUIRE(stage.Units[unit] != nullptr);
+        }
+
+        return stage;
+    }
+
+    /// <summary><paramref name="unit"/> sent to capture <paramref name="prize"/>, as a click sends it.</summary>
+    void OrderCapture(MCMover& unit, const std::shared_ptr<MCGameObject>& prize)
+    {
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Capture, 0);
+        order.Target = prize;
+        order.MoveParams.WayPath.Mode[0] = 1;
+        REQUIRE_EQ(unit.HandleTacticalOrder(order, 1, 0), 0);
+    }
+
+    /// <summary>Whether <paramref name="unit"/> is on its order to capture.</summary>
+    bool Captures(MCMover& unit)
+    {
+        return unit.GetPilot()->CurTacOrder.Code == MCTacticalOrderCode::Capture;
+    }
+
+    /// <summary>How far from a building, in meters, the unit that takes it is set down, and one that comes after it.</summary>
+    constexpr float FirstMeters = 60.0f;
+    constexpr float SecondMeters = 120.0f;
+    /// <summary>The most a walk to a building takes, and the time for an order to be taken, in the mission's seconds.</summary>
+    constexpr float CaptureWalkSeconds = 60.0f;
+    constexpr float OrderTakenSeconds = 1.0f;
+}
+
+/// <summary>
+/// A unit on its way to capture what the mission's script then takes off the map (objectSuicide) stops, its order over
+/// (OB-313). Red before: the game crashed on the order's next look at it, for every player of a co-op mission.
+/// </summary>
+TEST_CASE_ISOLATED("game: a capture whose prize is taken off the map is over (OB-313)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCCaptureStage stage = StageCapture();
+    const std::shared_ptr<MCGameObject>& prize = stage.Prizes.front();
+    MCMover& unit = *stage.Units.front();
+    MCTestGame::SetDownBy(unit, *prize, SecondMeters);
+    OrderCapture(unit, prize);
+    REQUIRE(RunUntil(OrderTakenSeconds, [&unit] { return Captures(unit); }));
+
+    ObjectList()->Remove(*prize);
+    CHECK(RunUntil(OrderTakenSeconds, [&unit] { return !Captures(unit); }));
+    CHECK(unit.GetPilot()->LastMessageType != static_cast<int32_t>(MCRadioMessageType::CannotCapture));
+}
+
+/// <summary>
+/// Of two units sent to capture the same building, the second to come finds it taken: its order is over there, without a
+/// word, and what the player queued after it runs (OB-314). So too for a building destroyed before its unit comes. Red
+/// before: the second stood by it, still capturing, for the rest of the mission.
+/// </summary>
+TEST_CASE_ISOLATED("game: a capture of what is taken already, or destroyed, ends and the next order runs (OB-314)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCCaptureStage stage = StageCapture();
+    const auto& [first, second] = stage.Units;
+    MCVector3D home = second->GetPosition();
+
+    for (const bool destroyed : {false, true})
+    {
+        const std::shared_ptr<MCGameObject>& prize = stage.Prizes[destroyed ? 1 : 0];
+        MCTest::Scope scope(destroyed ? "destroyed" : "taken already");
+        MCTestGame::SetDownBy(*second, *prize, SecondMeters);
+        const std::shared_ptr<MCMechWarrior> pilot = second->GetPilot();
+        const float from = ScenarioTime;
+        OrderCapture(*second, prize);
+        MCTacticalOrder next;
+        next.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+        next.SetWayPoint(0, home);
+        next.MoveParams.Wait = 0;
+        REQUIRE_EQ(second->HandleTacticalOrder(next, 1, 1), 0);
+        REQUIRE(RunUntil(OrderTakenSeconds, [&second] { return Captures(*second); }));
+
+        if (destroyed)
+        {
+            constexpr int32_t DestroyedStatus = 2;
+            prize->Status = DestroyedStatus;
+            REQUIRE(prize->IsDestroyed() != 0);
+        }
+        else
+        {
+            MCTestGame::SetDownBy(*first, *prize, FirstMeters);
+            OrderCapture(*first, prize);
+            REQUIRE(RunUntil(CaptureWalkSeconds, [&prize] { return prize->IsCaptured() != 0; }));
+            CHECK(RunUntil(OrderTakenSeconds, [&first] { return !Captures(*first); }));
+        }
+
+        // It walks on up to what's taken, as in 1998, and only then goes on.
+        CHECK(Captures(*second));
+        CHECK(RunUntil(CaptureWalkSeconds, [&second] { return !Captures(*second); }));
+        MCVector3D there = prize->GetPosition();
+        std::cout << std::format("  {:.0f} m from it as the order ended\n", second->DistanceFrom(there));
+        CHECK((destroyed || second->DistanceFrom(there) < FirstMeters));
+        CHECK(RunUntil(OrderTakenSeconds,
+                       [&pilot] { return pilot->CurTacOrder.Code == MCTacticalOrderCode::MoveToPoint; }));
+        CHECK((pilot->LastMessageType != static_cast<int32_t>(MCRadioMessageType::CannotCapture) ||
+               pilot->LastMessageTime < from));
+    }
+}
+
+/// <summary>
+/// A capture is made on the very building the order holds. Red before: it was looked for again by its number, which a
+/// ninth object on one spot of the map shares with the eighth, and the other was taken in its place.
+/// </summary>
+TEST_CASE_ISOLATED("game: a capture takes the building it was ordered to, whatever else has its number")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCCaptureStage stage = StageCapture();
+    const std::shared_ptr<MCGameObject>& prize = stage.Prizes[0];
+    const std::shared_ptr<MCGameObject>& other = stage.Prizes[1];
+    MCMover& unit = *stage.Units.front();
+    MCVector3D spot = prize->GetPosition();
+    other->SetPosition(spot);
+    prize->SetPartId(other->PartId);
+    REQUIRE(ObjectList()->FindObjectFromPart(prize->PartId) == other);
+    MCTestGame::SetDownBy(unit, *prize, FirstMeters);
+    OrderCapture(unit, prize);
+    REQUIRE(RunUntil(OrderTakenSeconds, [&unit] { return Captures(unit); }));
+    REQUIRE(RunUntil(CaptureWalkSeconds, [&unit] { return !Captures(unit); }));
+    CHECK(prize->IsCaptured() != 0);
+    CHECK_EQ(prize->GetAlignment(), HomeTeam()->Alignment);
+    CHECK_EQ(other->IsCaptured(), 0);
+    CHECK(other->GetAlignment() != HomeTeam()->Alignment);
+}
+
+namespace
+{
     /// <summary>How far past the spot it was repaired on a mech that walked out of its bay is (two cells: ~14 m).</summary>
     constexpr double WalkedOutMeters = 10.0;
     /// <summary>How near the spot it was repaired on a mech that stayed in its bay is.</summary>

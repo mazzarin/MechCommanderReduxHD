@@ -1130,11 +1130,14 @@ int32_t MCMultiPlayer::SendMoverUpdate()
     for (int32_t i = 0; i < NumMovers; i++)
     {
         // Port fix (OB-307): an order refused as it started sent once as the one running, when none runs since
-        // (MCMechWarrior::RefusedTacOrderId), so its player's game takes it off its queue.
+        // (MCMechWarrior::RefusedTacOrderId), so its player's game takes it off its queue. OB-316 (fixed): and one over
+        // before any update told of it (a stop, done as it's taken), which the original told as none.
         MCMechWarrior& pilot = *LockObject(MoverRoster[i])->GetPilot();
         const int32_t refused = std::exchange(pilot.RefusedTacOrderId, 0);
+        // The untold one is always the later, and a guest's queue drops those before it.
+        const int32_t ended = pilot.UntoldTacOrderId != 0 ? pilot.UntoldTacOrderId : refused;
         movers[static_cast<size_t>(i)].Order =
-            static_cast<uint8_t>(pilot.CurTacOrder.Id != 0 ? pilot.CurTacOrder.Id : refused);
+            static_cast<uint8_t>(pilot.CurTacOrder.Id != 0 ? pilot.CurTacOrder.Id : ended);
 
         // Port-only (Redux HD): this update tells it.
         if (pilot.HasOrderToTell())
@@ -1719,6 +1722,9 @@ int32_t MCMultiPlayer::UpdateClients()
         {
             SendCoopDigest();
             CoopCheck.NextDigestTime = ScenarioTime + MCCoopDigestSeconds;
+            // No shots or hits go early till the next update: a guest that took the digest and an early hit in one pass
+            // had its unit past the state the digest tells of, and after two such asked again for one it had right.
+            NextEarlyShotsTime = NextWorldStateUpdateTime;
         }
     }
     else if (NextEarlyShotsTime <= ScenarioTime && HoldsShots() &&
@@ -1729,19 +1735,24 @@ int32_t MCMultiPlayer::UpdateClients()
         SendHeldUpdates();
     }
 
-    if (NextMoverUpdateTime < ScenarioTime)
+    // Port-only: never two closer together than the most often early ones go, however late the frame the last one went in.
+    const bool moverUpdateMayGo = !LastMoverUpdateTime.has_value() ||
+                                  ScenarioTime >= *LastMoverUpdateTime + MoverUpdateFrequency * EarlyMoverUpdateShare;
+
+    if (moverUpdateMayGo && NextMoverUpdateTime < ScenarioTime)
     {
         SendMoverUpdate();
+        LastMoverUpdateTime = ScenarioTime;
         NextMoverUpdateTime += MoverUpdateFrequency;
     }
-    else if (const float lastUpdate = NextMoverUpdateTime - MoverUpdateFrequency;
-             ScenarioTime >= lastUpdate + MoverUpdateFrequency * EarlyMoverUpdateShare && MoverCellsAwaited())
+    else if (moverUpdateMayGo && MoverCellsAwaited())
     {
         // OB-189 (fixed): a mover's next path or leg is planned, or its wait is over: its guests are sent it now. The
         // original sent it at the update's time, and a guest's mech walked to the end of the chunk before and stood there
         // till then, though the server's walked on. Port-only (Redux HD): and what came of a player's order, which 1998's
         // guests heard of at the update's time too, their units setting off that much later.
         SendMoverUpdate();
+        LastMoverUpdateTime = ScenarioTime;
         NextMoverUpdateTime = ScenarioTime + MoverUpdateFrequency;
     }
 
