@@ -143,7 +143,7 @@ namespace MCFrameLog
     /// <summary>
     /// A part that waits to show the frame (for the screen to take it, or the graphics chip to finish those before it):
     /// the frame log's part as <see cref="Scope"/>'s, timed with no log open too (the clock read twice), for the reports'
-    /// freezes (<see cref="TakeShowWait"/>). On the game's thread, never one inside another: both would count.
+    /// freezes (<see cref="TakeWaits"/>). On the game's thread, never one inside another: both would count.
     /// </summary>
     class ShowScope
     {
@@ -159,6 +159,43 @@ namespace MCFrameLog
         uint64_t _Start;
     };
 
-    /// <summary>The time waited to show frames (ms, <see cref="ShowScope"/>) since this was last asked; on the game's thread.</summary>
-    double TakeShowWait();
+    /// <summary>
+    /// The game's own hold of a frame to its pace (a frame the screen isn't holding, the 15 fps lock's), round its sleep:
+    /// timed with no log open too, for the reports to tell a frame's work from it (<see cref="TakeWaits"/>). On the game's
+    /// thread, no <see cref="ShowScope"/> inside.
+    /// </summary>
+    class HoldScope
+    {
+    public:
+        HoldScope();
+        ~HoldScope();
+        HoldScope(const HoldScope&) = delete;
+        HoldScope& operator=(const HoldScope&) = delete;
+
+    private:
+        uint64_t _Start;
+    };
+
+    /// <summary>The waits in the frames since they were last taken (<see cref="TakeWaits"/>).</summary>
+    struct MCWaits
+    {
+        /// <summary>The time waited to show them (<see cref="ShowScope"/>).</summary>
+        double ShowMilliseconds = 0.0;
+        /// <summary>The time the game held them itself (<see cref="HoldScope"/>).</summary>
+        double HeldMilliseconds = 0.0;
+        /// <summary>
+        /// The waits for the screen that timed out (<see cref="NoteScreenWaits"/>); none when none was made on a frame
+        /// latency waitable.
+        /// </summary>
+        std::optional<uint32_t> Timeouts;
+    };
+
+    /// <summary>
+    /// Waits for the screen were made on its frame latency waitable (MCScreenWaits), <paramref name="timeouts"/> of them
+    /// timed out (0: they all came); on the game's thread, a log open or not.
+    /// </summary>
+    void NoteScreenWaits(uint32_t timeouts);
+
+    /// <summary>The frames' waits since this was last asked; on the game's thread.</summary>
+    MCWaits TakeWaits();
 }

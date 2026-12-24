@@ -20,6 +20,7 @@
 #include <ctime>
 #include <format>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -349,6 +350,14 @@ namespace
         {
             // The uptime clock stops while the Mac sleeps; steady_clock's (CLOCK_MONOTONIC_RAW) runs on.
             return std::chrono::nanoseconds(clock_gettime_nsec_np(CLOCK_UPTIME_RAW));
+        }
+
+        MCTelemetry::MCProcessorTimes ProcessorTimes() override
+        {
+            // 0 when the clock can't be read; a thread that calls this has used some.
+            const uint64_t used = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID);
+            return {.Thread = used != 0 ? std::optional(std::chrono::nanoseconds(used)) : std::nullopt,
+                    .Computer = std::nullopt};
         }
 
         void Request(std::string path, std::string body,

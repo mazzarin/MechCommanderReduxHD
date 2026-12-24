@@ -134,6 +134,7 @@ namespace
         // Read again: the frame shown may have reached the screen again (a window restored), which holds it no more.
         if (const double leftMs = display.Presenter().HoldFrameMs() - spentMs(); leftMs > 0.0)
         {
+            const MCFrameLog::HoldScope held;
             SDL_DelayPrecise(static_cast<uint64_t>(leftMs * 1e6));
         }
     }
@@ -781,6 +782,7 @@ auto MCGuiSystem::Run() -> void
                     _Display->ShowPresented();
                 }
 
+                const MCFrameLog::HoldScope held;
                 std::this_thread::sleep_for(std::chrono::milliseconds(wait));
                 FrameLength = 0.06666667f;
                 FrameRate = 15.0f;

@@ -112,8 +112,13 @@ namespace
         MCSecond Second;
         /// <summary>The stretch being tallied whole (MCFrameLog::StartTally), if one is.</summary>
         std::optional<MCFrameLog::MCTally> Tally;
-        /// <summary>The ticks waited to show frames since last taken (MCFrameLog::TakeShowWait), a log open or not.</summary>
+        /// <summary>
+        /// The ticks waited to show frames, and those the game held them itself, since last taken (MCFrameLog::TakeWaits),
+        /// a log open or not, and the waits for the screen that timed out (MCFrameLog::NoteScreenWaits; none: none made).
+        /// </summary>
         uint64_t ShowWait = 0;
+        uint64_t Held = 0;
+        std::optional<uint32_t> ShowTimeouts;
     };
 
     /// <summary>A frame's parts, counts and notes, taken from the state to be written.</summary>
@@ -734,8 +739,26 @@ namespace MCFrameLog
         state().ShowWait += now() - _Start;
     }
 
-    double TakeShowWait()
+    HoldScope::HoldScope() : _Start(now())
     {
-        return toMs(std::exchange(state().ShowWait, 0));
+    }
+
+    HoldScope::~HoldScope()
+    {
+        state().Held += now() - _Start;
+    }
+
+    void NoteScreenWaits(uint32_t timeouts)
+    {
+        MCFrameLogState& log = state();
+        log.ShowTimeouts = log.ShowTimeouts.value_or(0) + timeouts;
+    }
+
+    MCWaits TakeWaits()
+    {
+        MCFrameLogState& log = state();
+        return {.ShowMilliseconds = toMs(std::exchange(log.ShowWait, 0)),
+                .HeldMilliseconds = toMs(std::exchange(log.Held, 0)),
+                .Timeouts = std::exchange(log.ShowTimeouts, std::nullopt)};
     }
 }

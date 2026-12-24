@@ -741,10 +741,21 @@ int32_t MCFitIniFile::WriteIdUShortArray(std::string_view varName, std::span<con
 int32_t MCFitIniFile::WriteIdLongArray(std::string_view varName, std::span<const int32_t> values)
 {
     std::string text = std::format("l[{}] {}=", values.size(), varName);
+    size_t lineStart = 0;
 
     for (const int32_t value : values)
     {
-        std::format_to(std::back_inserter(text), "{},", value);
+        const std::string element = std::format("{},", value);
+
+        // Port fix: the reader cuts a longer line and steps over the byte after each cut (OB-135), often a digit, and the
+        // array then fails to read: its elements go on over the next lines, which it reads as one.
+        if (text.size() - lineStart + element.size() > static_cast<size_t>(MaxLineLength))
+        {
+            text += "\r\n";
+            lineStart = text.size();
+        }
+
+        text += element;
     }
 
     return WriteText(text + "\r\n");

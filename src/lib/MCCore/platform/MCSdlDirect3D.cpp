@@ -67,6 +67,7 @@ uint32_t MCScreenWaits::Run(const Wait& wait, uint64_t nowNs)
             _Due = 0;
             _Paused = true;
             _RetryNs = nowNs;
+            ++_Timeouts;
             break;
         }
 
@@ -614,6 +615,11 @@ bool MCSdlDirect3D::WaitForScreen()
     return !drain && came > 0 && !state.Waits.Paused();
 }
 
+std::optional<uint32_t> MCSdlDirect3D::TakeTimeouts()
+{
+    return _State->Waitable != nullptr ? std::optional(_State->Waits.TakeTimeouts()) : std::nullopt;
+}
+
 void MCSdlDirect3D::Presented()
 {
     State& state = *_State;
@@ -677,6 +683,11 @@ bool MCSdlDirect3D::ScreenDue()
 bool MCSdlDirect3D::WaitForScreen()
 {
     return false;
+}
+
+std::optional<uint32_t> MCSdlDirect3D::TakeTimeouts()
+{
+    return std::nullopt;
 }
 
 void MCSdlDirect3D::Presented()

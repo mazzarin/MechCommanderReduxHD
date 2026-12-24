@@ -96,6 +96,42 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): the processor time a stretch of work takes is said, of this thread, and on Windows (unless it
+    /// has over 64 processors) of the whole computer, which has at least this thread's.
+    /// </summary>
+    void CheckProcessorTimes(MCTelemetry::MCBackend& backend)
+    {
+        using Clock = std::chrono::steady_clock;
+        // Windows counts by its clock's ticks: enough of them.
+        constexpr std::chrono::milliseconds Enough{100};
+        constexpr std::chrono::seconds Longest{20};
+        const MCTelemetry::MCProcessorTimes start = backend.ProcessorTimes();
+        REQUIRE(start.Thread.has_value());
+        const Clock::time_point began = Clock::now();
+        MCTelemetry::MCProcessorTimes used;
+
+        while (used.Thread.value_or(std::chrono::nanoseconds{}) < Enough && Clock::now() - began < Longest)
+        {
+            used = backend.ProcessorTimes().Since(start);
+            REQUIRE(used.Thread.has_value());
+        }
+
+        CHECK(*used.Thread >= Enough);
+#ifndef _WIN32
+        CHECK(!used.Computer.has_value());
+#else
+        if (used.Computer.has_value())
+        {
+            CHECK(used.Computer->Busy.count() > 0);
+            CHECK(used.Computer->Busy <= used.Computer->Capacity);
+        }
+#endif
+    }
+}
+
 TEST_CASE("reports' backend: this computer's model, processor, cores, memory, system, power and countries, and the "
           "black box kept from one run to the next")
 {
@@ -129,6 +165,7 @@ TEST_CASE("reports' backend: this computer's model, processor, cores, memory, sy
             std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch())
                 .count();
         CHECK(std::abs(backend->Now() - now) <= ClockSlackSeconds);
+        CheckProcessorTimes(*backend);
         // Nothing crashed since this run began.
         CHECK(!backend->Crash(backend->Now()).has_value());
 

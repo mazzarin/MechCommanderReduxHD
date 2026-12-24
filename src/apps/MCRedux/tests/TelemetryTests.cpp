@@ -1307,11 +1307,13 @@ TEST_CASE("reports: the menus' frame times go with the next match or missions re
     // 2500 frames of 8 ms and one of 150: 20.15 s.
     constexpr std::string_view Menus =
         R"("menus":{"minutes":0.34,"p50":8.50,"p95":8.50,"p99":8.50,"worst":150.00,"over33":1,"over100":1,)"
-        R"("freezes":{"ms":150.00,"showMs":0.00,"slices":[1,0,0,0,0,0,0,0,0,0,0,0]}})";
+        R"("freezes":{"ms":150.00,"showMs":0.00,"slices":[1,0,0,0,0,0,0,0,0,0,0,0],"bursts":1},)"
+        R"("late":{"count":1,"slices":[1,0,0,0,0,0,0,0,0,0,0,0]},"workP50":8.50,"workP95":8.50})";
     // 2000 frames of 12 ms, the results' and the menus' after them: 24 s.
     constexpr std::string_view Results =
         R"("menus":{"minutes":0.40,"p50":12.50,"p95":12.50,"p99":12.50,"worst":12.00,"over33":0,"over100":0,)"
-        R"("freezes":{"ms":0.00,"showMs":0.00,"slices":[0,0,0,0,0,0,0,0,0,0,0,0]}})";
+        R"("freezes":{"ms":0.00,"showMs":0.00,"slices":[0,0,0,0,0,0,0,0,0,0,0,0],"bursts":0},)"
+        R"("late":{"count":0,"slices":[0,0,0,0,0,0,0,0,0,0,0,0]},"workP50":12.50,"workP95":12.50})";
     const auto frames = [](int32_t count, double milliseconds)
     {
         for (int32_t i = 0; i < count; i++)
@@ -1383,6 +1385,55 @@ TEST_CASE("reports: the menus' frame times go with the next match or missions re
     CHECK(!Holds(reports.Log->Requests[4].second, MenusKey));
 }
 
+namespace
+{
+    using Milliseconds = std::chrono::duration<double, std::milli>;
+
+    std::chrono::nanoseconds Nanoseconds(double milliseconds)
+    {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(Milliseconds(milliseconds));
+    }
+
+    /// <summary>The processor time used in a frame (ms): the game's thread's, and the whole computer's busy and in all.</summary>
+    MCTelemetry::MCProcessorTimes UsedIn(double thread, double busy, double capacity)
+    {
+        return {.Thread = Nanoseconds(thread),
+                .Computer = MCTelemetry::MCProcessorTimes::MCComputer{.Busy = Nanoseconds(busy),
+                                                                      .Capacity = Nanoseconds(capacity)}};
+    }
+
+    /// <summary>Plays <paramref name="seconds"/> of 10 ms frames, none of them late.</summary>
+    void PlaySteadily(double seconds)
+    {
+        constexpr double Steady = 10.0;
+
+        for (double played = 0.0; played < seconds; played += Steady / 1000.0)
+        {
+            MCTelemetry::Frame(Steady);
+        }
+    }
+
+    /// <summary>The last report's text from <paramref name="key"/> on (its first: the play's, before the menus').</summary>
+    std::string From(const MCFakeReports& reports, std::string_view key)
+    {
+        REQUIRE(!reports.Log->Requests.empty());
+        const std::string& body = reports.Log->Requests.back().second;
+        const size_t at = body.find(key);
+        return at == std::string::npos ? std::string() : body.substr(at);
+    }
+
+    /// <summary>A match of <see cref="PlaySteadily"/>'s frames, then <paramref name="rest"/>, reported and taken.</summary>
+    void ReportMatch(MCFakeReports& reports, const std::function<void()>& rest)
+    {
+        MCTelemetry::PlayLoading("mc2mp_01", true);
+        MCTelemetry::PlayStarted(2, true);
+        PlaySteadily(130.0);
+        rest();
+        MCTelemetry::PlayEnded();
+        reports.Reply(reports.Log->Requests.size() - 1, HttpOk);
+    }
+}
+
 /// <summary>
 /// Port-only (Redux HD): a report's "freezes", the frames of 100 ms or more in a battle and in the menus: their time in
 /// all, how much of it was the wait to show them, and how many ended in each 5 s of the clock's minute.
@@ -1398,10 +1449,12 @@ TEST_CASE("reports: the freezes of a battle and of the menus say their time, the
     const auto freeze = [&reports, minute](int64_t second, double milliseconds, double showMilliseconds)
     {
         reports.Log->Now = minute + second;
-        MCTelemetry::Frame(milliseconds, showMilliseconds);
+        MCTelemetry::Frame(
+            milliseconds,
+            {.ShowMilliseconds = showMilliseconds, .WaitTimeouts = std::nullopt, .HeldMilliseconds = 0.0, .Used = {}});
     };
 
-    // In the menus: one, the whole of it the game's own work.
+    // In the menus: one, none of it the wait to show it.
     freeze(59, 250.0, 0.0);
     MCTelemetry::PlayLoading("mc2mp_01", true);
     // The load's own frames are nobody's.
@@ -1418,9 +1471,10 @@ TEST_CASE("reports: the freezes of a battle and of the menus say their time, the
     MCTelemetry::PlayEnded();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
     const std::string& match = reports.Log->Requests[0].second;
-    CHECK(Holds(match, R"("over100":4,"freezes":{"ms":1020.00,"showMs":840.75,"slices":[2,1,0,0,0,0,0,0,0,0,0,1]},)"
-                       R"("loadSeconds":)"));
-    CHECK(Holds(match, R"("over100":1,"freezes":{"ms":250.00,"showMs":0.00,"slices":[0,0,0,0,0,0,0,0,0,0,0,1]}}})"));
+    CHECK(Holds(match, R"("over100":4,"freezes":{"ms":1020.00,"showMs":840.75,"slices":[2,1,0,0,0,0,0,0,0,0,0,1],)"
+                       R"("bursts":1},)"));
+    CHECK(Holds(match, R"("over100":1,"freezes":{"ms":250.00,"showMs":0.00,"slices":[0,0,0,0,0,0,0,0,0,0,0,1],)"
+                       R"("bursts":1},)"));
 
     // Without any, it says so.
     reports.Reply(0, HttpOk);
@@ -1430,7 +1484,7 @@ TEST_CASE("reports: the freezes of a battle and of the menus say their time, the
     MCTelemetry::PlayEnded();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
     CHECK(Holds(reports.Log->Requests[1].second,
-                R"("over100":0,"freezes":{"ms":0.00,"showMs":0.00,"slices":[0,0,0,0,0,0,0,0,0,0,0,0]},)"));
+                R"("over100":0,"freezes":{"ms":0.00,"showMs":0.00,"slices":[0,0,0,0,0,0,0,0,0,0,0,0],"bursts":0},)"));
 
     // A clock set before 1970 is a place in its minute too.
     reports.Reply(1, HttpOk);
@@ -1444,8 +1498,192 @@ TEST_CASE("reports: the freezes of a battle and of the menus say their time, the
     CHECK(Holds(reports.Log->Requests[2].second, R"("slices":[0,0,0,0,0,0,0,0,0,0,0,1])"));
 }
 
-TEST_CASE("reports: a freeze's wait to be shown is its own frame's, timed with no frame log open")
+TEST_CASE("reports: a freeze that goes on within 250 ms of its last frame is one, and time not measured parts them")
 {
+    MCFakeReports reports;
+    StartReporting(reports);
+    ReportMatch(reports,
+                []
+                {
+                    // Two frames of one, a third 250 ms after them; then another, a little later than that.
+                    MCTelemetry::Frame(300.0);
+                    MCTelemetry::Frame(100.0);
+                    MCTelemetry::Frame(90.0);
+                    MCTelemetry::Frame(90.0);
+                    MCTelemetry::Frame(70.0);
+                    MCTelemetry::Frame(120.0);
+                    MCTelemetry::Frame(90.0);
+                    MCTelemetry::Frame(90.0);
+                    MCTelemetry::Frame(70.5);
+                    MCTelemetry::Frame(100.0);
+                    // The player didn't see what came between: another.
+                    MCTelemetry::Unseen();
+                    MCTelemetry::Frame(100.0);
+                });
+    CHECK(From(reports, R"("over100":)").starts_with(R"("over100":5,"freezes":{"ms":720.00,)"));
+    CHECK(From(reports, R"("bursts":)").starts_with(R"("bursts":3},)"));
+
+    // A battle that begins as the menus freeze, and the menus after it, have their own.
+    const auto menus = [&reports] { return From(reports, R"("menus":)"); };
+    MCTelemetry::Frame(150.0);
+    ReportMatch(reports, [] { MCTelemetry::Frame(150.0); });
+    CHECK(From(reports, R"("bursts":)").starts_with(R"("bursts":1},)"));
+    CHECK(menus().contains(R"("bursts":1},)"));
+    MCTelemetry::Frame(150.0);
+    ReportMatch(reports, [] {});
+    CHECK(From(reports, R"("bursts":)").starts_with(R"("bursts":0},)"));
+    CHECK(menus().contains(R"("bursts":1},)"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): the processor time over the freezes, the game's thread's and the whole computer's, by the
+/// backend's readings at each frame's start: none of the other frames', and left out where it can't be said.
+/// </summary>
+TEST_CASE("reports: the freezes say the processor time used in them, none when there were none, and nothing when it "
+          "can't be said")
+{
+    MCFakeReports reports;
+    StartReporting(reports);
+    // A frame of the game's loop, and the processor time used in it.
+    const auto frame = [&reports](double milliseconds, double thread, double busy)
+    {
+        constexpr double Processors = 4.0;
+        MCTelemetry::MCProcessorTimes& used = reports.Log->Used;
+        reports.Log->Awake += Nanoseconds(milliseconds);
+        used.Thread = used.Thread.value_or(std::chrono::nanoseconds{}) + Nanoseconds(thread);
+        auto computer = used.Computer.value_or(MCTelemetry::MCProcessorTimes::MCComputer{});
+        computer.Busy += Nanoseconds(busy);
+        computer.Capacity += Nanoseconds(milliseconds * Processors);
+        used.Computer = computer;
+        MCTelemetry::Frame();
+    };
+
+    const auto freezes = [&reports] { return From(reports, R"("bursts":)"); };
+
+    // No backend's word of it: nothing said, with freezes or without.
+    ReportMatch(reports, [] { MCTelemetry::Frame(100.0); });
+    CHECK(freezes().starts_with(R"("bursts":1},)"));
+    ReportMatch(reports, [] {});
+    CHECK(freezes().starts_with(R"("bursts":0},)"));
+
+    // Readings from the first frame on: the two freezes' alone.
+    ReportMatch(reports,
+                [&frame]
+                {
+                    MCTelemetry::Unseen();
+                    frame(500.0, 400.0, 2000.0);
+                    frame(20.0, 16.0, 40.0);
+                    frame(200.0, 15.5, 700.0);
+                    frame(20.0, 16.0, 40.0);
+                    frame(100.0, 90.0, 95.25);
+                });
+    CHECK(freezes().starts_with(R"("bursts":1,"cpuMs":105.50,"busyMs":795.25,"capacityMs":1200.00},)"));
+
+    // Measured, and none.
+    ReportMatch(reports,
+                [&frame]
+                {
+                    MCTelemetry::Unseen();
+                    frame(20.0, 16.0, 40.0);
+                    frame(20.0, 16.0, 40.0);
+                });
+    CHECK(freezes().starts_with(R"("bursts":0,"cpuMs":0.00,"busyMs":0.00,"capacityMs":0.00},)"));
+
+    // One freeze whose thread's time can't be read: half of them isn't said as all; the computer's still is.
+    ReportMatch(reports,
+                [&reports, &frame]
+                {
+                    MCTelemetry::Unseen();
+                    frame(20.0, 16.0, 40.0);
+                    frame(100.0, 50.0, 200.0);
+                    reports.Log->Used.Thread.reset();
+                    reports.Log->Awake += std::chrono::milliseconds(100);
+                    MCTelemetry::Frame();
+                });
+    CHECK(freezes().starts_with(R"("bursts":1,"busyMs":200.00,"capacityMs":400.00},)"));
+}
+
+TEST_CASE("reports: the waits for the screen that timed out are a stretch's own, and none are said where none is made")
+{
+    MCFakeReports reports;
+    StartReporting(reports);
+    const auto freezes = [&reports] { return From(reports, R"("bursts":)"); };
+    const auto waits = [&reports](uint32_t timeouts)
+    {
+        MCFrameLog::NoteScreenWaits(timeouts);
+        reports.Log->Awake += std::chrono::milliseconds(20);
+        MCTelemetry::Frame();
+    };
+
+    ReportMatch(reports, [] {});
+    CHECK(freezes().starts_with(R"("bursts":0},)"));
+    ReportMatch(reports,
+                [&waits]
+                {
+                    MCTelemetry::Unseen();
+                    waits(0);
+                    waits(0);
+                });
+    CHECK(freezes().starts_with(R"("bursts":0,"waitTimeouts":0},)"));
+    // One in a frame the player didn't see isn't play's; two waits in a frame count both.
+    ReportMatch(reports,
+                [&waits]
+                {
+                    MCFrameLog::NoteScreenWaits(1);
+                    MCTelemetry::Unseen();
+                    waits(0);
+                    MCFrameLog::NoteScreenWaits(1);
+                    waits(1);
+                    waits(1);
+                });
+    CHECK(freezes().starts_with(R"("bursts":0,"waitTimeouts":3},)"));
+}
+
+TEST_CASE(
+    "reports: a late frame is 20 ms or more and half as long again as its stretch's median, by the clock's minute")
+{
+    MCFakeReports reports;
+    StartReporting(reports);
+    const int64_t minute = reports.Log->Now - reports.Log->Now % 60;
+    const auto late = [&reports] { return From(reports, R"("late":)"); };
+    const auto at = [&reports, minute](int64_t second, double milliseconds)
+    {
+        reports.Log->Now = minute + second;
+        MCTelemetry::Frame(milliseconds);
+    };
+
+    // Over frames of 10 ms, 20 is the least; a freeze is late too.
+    ReportMatch(reports,
+                [&at]
+                {
+                    at(0, 19.5);
+                    at(0, 20.0);
+                    at(4, 25.0);
+                    at(59, 400.0);
+                });
+    CHECK(late().starts_with(R"("late":{"count":3,"slices":[2,0,0,0,0,0,0,0,0,0,0,1]},)"));
+
+    // At 30 frames a second, a frame as long as its fellows isn't, nor is one short of half as long again (the median
+    // is 33.5, as the reports give it); and a stretch's first second says nothing, having no median yet.
+    MCTelemetry::PlayLoading("mc2mp_01", true);
+    MCTelemetry::PlayStarted(2, true);
+    at(30, 90.0);
+
+    for (int32_t frame = 0; frame < 4000; frame++)
+    {
+        at(30, 33.0);
+    }
+
+    at(30, 50.0);
+    at(30, 50.5);
+    MCTelemetry::PlayEnded();
+    CHECK(late().starts_with(R"("late":{"count":1,"slices":[0,0,0,0,0,0,1,0,0,0,0,0]},)"));
+}
+
+TEST_CASE("reports: a freeze's wait to be shown is its own frame's, and the menus' work is their frames' without their "
+          "waits, timed with no frame log open")
+{
+    using std::chrono::microseconds;
     using std::chrono::milliseconds;
     CHECK(!MCFrameLog::Enabled());
 
@@ -1460,17 +1698,23 @@ TEST_CASE("reports: a freeze's wait to be shown is its own frame's, timed with n
         MCFrameLogClock(const MCFrameLogClock&) = delete;
         MCFrameLogClock& operator=(const MCFrameLogClock&) = delete;
 
+        /// <summary>The clock moves on by <paramref name="time"/>.</summary>
+        void Pass(std::chrono::microseconds time)
+        {
+            Ticks += static_cast<uint64_t>(time.count()) * SDL_GetPerformanceFrequency() / std::micro::den;
+        }
+
         uint64_t Ticks = 0;
     } clock;
 
     MCFakeReports reports;
     StartReporting(reports);
     // A frame of the game's loop: its work, then its wait to be shown.
-    const auto frame = [&reports, &clock](milliseconds work, milliseconds show)
+    const auto frame = [&reports, &clock](microseconds work, microseconds show)
     {
         {
             const MCFrameLog::ShowScope wait("present.show");
-            clock.Ticks += static_cast<uint64_t>(show.count()) * SDL_GetPerformanceFrequency() / 1000;
+            clock.Pass(show);
         }
 
         reports.Log->Awake += work + show;
@@ -1492,20 +1736,56 @@ TEST_CASE("reports: a freeze's wait to be shown is its own frame's, timed with n
     MCTelemetry::PlayEnded();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
     CHECK(Holds(reports.Log->Requests[0].second, R"("over100":2,"freezes":{"ms":323.00,"showMs":193.00,)"));
+
+    // The results and the menus after it: 32.25 ms a frame, 10.25 of them work, one frame in ten 14.25; the rest the wait
+    // to show it, and every other frame 5 ms of the game's own hold.
+    constexpr microseconds Whole{32250};
+    constexpr microseconds Work{10250};
+    constexpr microseconds LongWork{14250};
+    constexpr microseconds Hold{5000};
+    reports.Reply(0, HttpOk);
+    MCTelemetry::Frame();
+
+    for (int32_t shown = 0; shown < 100; shown++)
+    {
+        const microseconds work = shown % 10 == 0 ? LongWork : Work;
+        const microseconds hold = shown % 2 == 0 ? Hold : microseconds{};
+        {
+            const MCFrameLog::HoldScope held;
+            clock.Pass(hold);
+        }
+
+        reports.Log->Awake += hold;
+        frame(work, Whole - work - hold);
+        MCTelemetry::Frame();
+    }
+
+    ReportMatch(reports, [] {});
+    const std::string menus = From(reports, R"("menus":)");
+    CHECK(menus.contains(R"("p50":32.50,"p95":32.50,)"));
+    CHECK(menus.contains(R"("workP50":10.50,"workP95":14.50})"));
 }
 
 TEST_CASE("reports: a mission's freezes are kept over a restart, and play an older build kept says none of its own")
 {
     constexpr double PlaySeconds = 130.0;
     constexpr std::string_view FreezesKey = R"("freezes":)";
-    constexpr std::string_view Kept = R"("freezes":{"ms":150.50,"showMs":120.25,"slices":[1,0,0,0,0,0,0,0,0,0,0,0]})";
-    constexpr std::string_view Both = R"("freezes":{"ms":301.00,"showMs":240.50,"slices":[2,0,0,0,0,0,0,0,0,0,0,0]})";
+    constexpr std::string_view LateKey = R"("late":)";
+    constexpr std::string_view Kept =
+        R"("freezes":{"ms":150.50,"showMs":120.25,"slices":[1,0,0,0,0,0,0,0,0,0,0,0],"bursts":1,"waitTimeouts":1,)"
+        R"("cpuMs":31.25,"busyMs":300.00,"capacityMs":602.00},"late":{"count":1,"slices":[1,0,0,0,0,0,0,0,0,0,0,0]})";
+    constexpr std::string_view Both =
+        R"("freezes":{"ms":301.00,"showMs":240.50,"slices":[2,0,0,0,0,0,0,0,0,0,0,0],"bursts":2,"waitTimeouts":2,)"
+        R"("cpuMs":62.50,"busyMs":600.00,"capacityMs":1204.00},"late":{"count":2,"slices":[2,0,0,0,0,0,0,0,0,0,0,0]})";
     const auto mission = []
     {
         MCTelemetry::PlayLoading("mis0101", false);
         MCTelemetry::PlayStarted(1, false);
-        Play(PlaySeconds);
-        MCTelemetry::Frame(150.5, 120.25);
+        PlaySteadily(PlaySeconds);
+        MCTelemetry::Frame(150.5, {.ShowMilliseconds = 120.25,
+                                   .WaitTimeouts = 1,
+                                   .HeldMilliseconds = 0.0,
+                                   .Used = UsedIn(31.25, 300.0, 602.0)});
         MCTelemetry::PlayEnded();
     };
 
@@ -1533,7 +1813,7 @@ TEST_CASE("reports: a mission's freezes are kept over a restart, and play an old
 
         for (std::string line; std::getline(file, line);)
         {
-            older += line.contains("Freezes") ? std::string() : line + "\n";
+            older += line.contains("Freezes") || line.contains("Late") ? std::string() : line + "\n";
         }
     }
 
@@ -1545,6 +1825,7 @@ TEST_CASE("reports: a mission's freezes are kept over a restart, and play an old
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
     CHECK(Holds(reports.Log->Requests[0].second, R"("over100":3,"loadSeconds":)"));
     CHECK(!Holds(reports.Log->Requests[0].second, FreezesKey));
+    CHECK(!Holds(reports.Log->Requests[0].second, LateKey));
 
     // Taken: the play after it is this build's alone, and says them.
     reports.Reply(0, HttpOk);
@@ -1665,6 +1946,35 @@ TEST_CASE_ISOLATED("game: the main menu shows the reports' notice once, and its 
     CHECK(MCTelemetry::Reporting());
     MCTestGame::RunFrame(1.0f / 15.0f);
     CHECK(MCMainMenuScreens::MainOnTop());
+}
+
+/// <summary>
+/// Port-only (Redux HD): the CPU draws, so the renderer's name says no graphics chip: a report names the adapter that
+/// drives the primary display, where the system says it, and leaves it out where it doesn't.
+/// </summary>
+TEST_CASE_ISOLATED("game: a report of a game the CPU draws names the primary display's graphics adapter")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs prefs;
+    MCFakeReports reports;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    StartReporting(reports);
+    REQUIRE(MCTestGame::StartLogistics());
+    const auto display = [&reports]
+    {
+        ReportMatch(reports, [] {});
+        const std::string from = From(reports, R"("display":)");
+        return from.substr(0, from.find('}'));
+    };
+
+    CHECK(display().contains(R"("renderer":"software ()"));
+    CHECK(!display().contains(R"("adapter")"));
+    reports.Log->Adapter = "Intel(R) HD Graphics 4400";
+    CHECK(display().ends_with(R"(,"adapter":"Intel(R) HD Graphics 4400")"));
 }
 
 /// <summary>

@@ -185,10 +185,10 @@ namespace
         for (int32_t frame = 0; frame < Frames; frame++)
         {
             MCTestGame::RunFrame(1.0f / 15.0f);
-            MCFrameLog::TakeShowWait();
+            MCFrameLog::TakeWaits();
             CHECK(display.Present().has_value());
             display.ShowPresented();
-            CHECK(MCFrameLog::TakeShowWait() > 0.0);
+            CHECK(MCFrameLog::TakeWaits().ShowMilliseconds > 0.0);
         }
 
         MCFrameLog::SetClockForTests(nullptr);
@@ -1130,11 +1130,14 @@ TEST_CASE("presenter: the screen is waited for once a frame shown, paused by a t
     waits.Lowered(1);
     CHECK_EQ(waitFor(5, 1), 2u);
     CHECK_EQ(waits.Due(), 0);
+    CHECK_EQ(waits.TakeTimeouts(), 0u);
 
     // A time-out pauses the waits, nothing more due: none run, a drain due at once.
     waits.Presented();
     waits.Presented();
     CHECK_EQ(waitFor(0, 2), 0u);
+    CHECK_EQ(waits.TakeTimeouts(), 1u);
+    CHECK_EQ(waits.TakeTimeouts(), 0u);
     CHECK_EQ(waitable.Asked.size(), 1u);
     CHECK(waits.Paused());
     CHECK_EQ(waits.Due(), 0);
@@ -1146,6 +1149,8 @@ TEST_CASE("presenter: the screen is waited for once a frame shown, paused by a t
     CHECK(waitable.Asked == std::vector<Ms>(4, MCScreenWaits::DrainWait));
     CHECK(!waits.Paused());
     CHECK_EQ(waits.Due(), -1);
+    // The wait that ended the drain isn't one for a frame.
+    CHECK_EQ(waits.TakeTimeouts(), 0u);
     waits.Presented();
     CHECK(!waits.WaitDue(now));
     waits.Presented();

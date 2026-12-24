@@ -88,6 +88,29 @@ namespace MCTelemetry
         bool LowPower = false;
     };
 
+    /// <summary>
+    /// Port-only (Redux HD): the processor time used so far, from any start: only the difference of two readings says
+    /// something (<see cref="Since"/>). Each none where the system isn't asked or doesn't say. Windows counts both by who
+    /// runs as its clock ticks (15.6 ms on the HP, 23 Dec): true over a long frame to a tick or so, and no more exact.
+    /// </summary>
+    struct MCProcessorTimes
+    {
+        /// <summary>The whole computer's, all its processors together.</summary>
+        struct MCComputer
+        {
+            /// <summary>Spent on any program's work, and in all.</summary>
+            std::chrono::nanoseconds Busy{};
+            std::chrono::nanoseconds Capacity{};
+        };
+
+        /// <summary>The calling thread's own.</summary>
+        std::optional<std::chrono::nanoseconds> Thread;
+        std::optional<MCComputer> Computer;
+
+        /// <summary>What was used since <paramref name="start"/>: each that both readings have.</summary>
+        MCProcessorTimes Since(const MCProcessorTimes& start) const;
+    };
+
     /// <summary>A crash, as the system recorded it: what failed and the failing thread's frames, with no paths.</summary>
     struct MCCrash
     {
@@ -121,6 +144,18 @@ namespace MCTelemetry
         /// stop in sleep; this one doesn't.
         /// </summary>
         virtual std::chrono::nanoseconds Awake() { return std::chrono::steady_clock::now().time_since_epoch(); }
+
+        /// <summary>
+        /// Port-only (Redux HD): the processor time used so far, by the game's thread (which calls this) and by the whole
+        /// computer: read at each frame's start, so it must cost next to nothing (0.0002 and 0.0013 ms on the HP).
+        /// </summary>
+        virtual MCProcessorTimes ProcessorTimes() { return {}; }
+
+        /// <summary>
+        /// Port-only (Redux HD): the name of the graphics adapter that drives the primary display, for a game the CPU
+        /// draws, whose renderer names none; empty where the system isn't asked.
+        /// </summary>
+        virtual std::string Adapter() { return {}; }
 
         /// <summary>
         /// Sends <paramref name="body"/> to the server's <paramref name="path"/> (a GET when empty, else a POST of
@@ -382,11 +417,20 @@ namespace MCTelemetry
     /// <summary>One frame of the game's loop: its time, measured since the last, and the replies come in.</summary>
     void Frame();
 
-    /// <summary>
-    /// One frame of <paramref name="milliseconds"/> (the tests' clock), <paramref name="showMilliseconds"/> of them waiting
-    /// to show it (MCFrameLog::TakeShowWait).
-    /// </summary>
-    void Frame(double milliseconds, double showMilliseconds = 0.0);
+    /// <summary>Port-only (Redux HD): what is known of a frame beside its time, for the reports' freezes and the menus' work.</summary>
+    struct MCFrameParts
+    {
+        /// <summary>The wait to show it (MCFrameLog::TakeWaits), and the waits for the screen that timed out in it.</summary>
+        double ShowMilliseconds = 0.0;
+        std::optional<uint32_t> WaitTimeouts;
+        /// <summary>The game's own hold of it to its pace (MCFrameLog::HoldScope).</summary>
+        double HeldMilliseconds = 0.0;
+        /// <summary>The processor time used in it.</summary>
+        MCProcessorTimes Used;
+    };
+
+    /// <summary>One frame of <paramref name="milliseconds"/> (the tests' clock), as <paramref name="parts"/> say it went.</summary>
+    void Frame(double milliseconds, const MCFrameParts& parts = {});
 
     /// <summary>
     /// One frame of the game's loop that the player didn't see (the window minimized or covered), or the wait while

@@ -99,8 +99,17 @@ namespace
         return {performance, static_cast<int32_t>(classes.size()) - performance};
     }
 
-    /// <summary>QueryUnbiasedInterruptTimePrecise's unit: 100 ns.</summary>
+    /// <summary>The unit of QueryUnbiasedInterruptTimePrecise and of FILETIME: 100 ns.</summary>
     constexpr int64_t NanosecondsPerInterruptTick = 100;
+
+    /// <summary>A length of time Windows gives as a FILETIME.</summary>
+    std::chrono::nanoseconds Length(const FILETIME& time)
+    {
+        ULARGE_INTEGER ticks{};
+        ticks.LowPart = time.dwLowDateTime;
+        ticks.HighPart = time.dwHighDateTime;
+        return std::chrono::nanoseconds(static_cast<int64_t>(ticks.QuadPart) * NanosecondsPerInterruptTick);
+    }
 
     /// <summary>
     /// Windows' unbiased interrupt time (QueryUnbiasedInterruptTimePrecise), which stops while the PC sleeps or
@@ -329,6 +338,47 @@ namespace
             return std::chrono::nanoseconds(static_cast<int64_t>(ticks) * NanosecondsPerInterruptTick);
         }
 
+        MCTelemetry::MCProcessorTimes ProcessorTimes() override
+        {
+            MCTelemetry::MCProcessorTimes times;
+            FILETIME created{};
+            FILETIME ended{};
+            FILETIME idle{};
+            FILETIME kernel{};
+            FILETIME user{};
+
+            if (GetThreadTimes(GetCurrentThread(), &created, &ended, &kernel, &user))
+            {
+                times.Thread = Length(kernel) + Length(user);
+            }
+
+            // Windows counts the idle time in the kernel's.
+            if (_OneProcessorGroup && GetSystemTimes(&idle, &kernel, &user))
+            {
+                const std::chrono::nanoseconds capacity = Length(kernel) + Length(user);
+                times.Computer =
+                    MCTelemetry::MCProcessorTimes::MCComputer{.Busy = capacity - Length(idle), .Capacity = capacity};
+            }
+
+            return times;
+        }
+
+        std::string Adapter() override
+        {
+            DISPLAY_DEVICEW adapter{};
+            adapter.cb = sizeof(adapter);
+
+            for (DWORD index = 0; EnumDisplayDevicesW(nullptr, index, &adapter, 0); index++)
+            {
+                if ((adapter.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) != 0)
+                {
+                    return Narrow(adapter.DeviceString);
+                }
+            }
+
+            return {};
+        }
+
         void Request(std::string path, std::string body,
                      std::function<void(int32_t status, std::string reply)> done) override
         {
@@ -416,6 +466,8 @@ namespace
         std::string _Server;
         std::filesystem::path _UserFolder;
         AwakeTimeFunction _AwakeTime = FindAwakeTime();
+        /// <summary>GetSystemTimes speaks for one group of processors: over 64 of them there are more, and it isn't asked.</summary>
+        const bool _OneProcessorGroup = GetActiveProcessorGroupCount() == 1;
         HANDLE _File = INVALID_HANDLE_VALUE;
         HANDLE _Mapping = nullptr;
         void* _View = nullptr;

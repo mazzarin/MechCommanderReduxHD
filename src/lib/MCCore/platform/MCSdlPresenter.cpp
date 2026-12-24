@@ -174,10 +174,7 @@ void MCSdlPresenter::ShowBeforeInput()
     }
 
     const uint64_t startNs = SDL_GetTicksNS();
-    {
-        MCFrameLog::ShowScope part("screen.wait");
-        NoteTaken(_Direct3D->WaitForScreen());
-    }
+    WaitForScreen();
 
     // The screen's hold, as a wait for an image is (MCScreenPacing), and not the frame's work (MCFrameQueuePacing).
     const uint64_t waitNs = SDL_GetTicksNS() - startNs;
@@ -410,8 +407,7 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     // would have before the input (ShowBeforeInput); counted in the screen's hold below.
     if (_Direct3D->ScreenDue())
     {
-        MCFrameLog::ShowScope wait("screen.wait");
-        NoteTaken(_Direct3D->WaitForScreen());
+        WaitForScreen();
     }
 
     if (MCFrameLog::ShowScope show("present.show"); !SDL_RenderPresent(_Renderer.get()))
@@ -623,6 +619,17 @@ std::expected<void, std::string> MCSdlPresenter::UploadOverlay()
     _OverlayStale.clear();
     _OverlayWhole = false;
     return {};
+}
+
+void MCSdlPresenter::WaitForScreen()
+{
+    MCFrameLog::ShowScope part("screen.wait");
+    NoteTaken(_Direct3D->WaitForScreen());
+
+    if (const std::optional<uint32_t> timeouts = _Direct3D->TakeTimeouts(); timeouts.has_value())
+    {
+        MCFrameLog::NoteScreenWaits(*timeouts);
+    }
 }
 
 void MCSdlPresenter::NoteTaken(bool took)
