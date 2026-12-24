@@ -139,7 +139,7 @@ namespace MCFakeGames
     /// with each guest's tag, pings, the room kept, a guest's leaving told to its host and a host's to its guests; a
     /// host's drop keeps its place (its guests told it's away, a join answered hostaway) for a socket that comes back
     /// with its token, and a guest's its own; a guest's own close frees its place; a guest that has spoken takes a game
-    /// whose host is away (or left, HostLeaveHandsOver, or silent, HostSilent) over, refused (hostin) while the host's
+    /// whose host is away (or left, or silent, HostSilent) over, refused (hostin) while the host's
     /// socket is in, or for HOSTS_AGAIN_MS after it said it hosts again at once (CloseAway). A host whose game was taken
     /// over, or that left, finds its place gone (expired). A new host that asks again is told again, and each of its guests
     /// is told of it at each return of either, until it has answered them. A join is refused while the room is in battle or
@@ -163,10 +163,11 @@ namespace MCFakeGames
         }
 
         /// <summary>
-        /// Port-only (Redux HD): the host's leaving keeps the game for a guest to take over (/takeover, with its place's
-        /// token), its guests told the host is away; off, the game ends with its host (as before the rollover).
+        /// Port-only (Redux HD): the host's leaving, a guest in, keeps the game for one to take over (/takeover, with its
+        /// place's token), its guests told the host is away. Off, for a test of a game that's over: it ends with its host at
+        /// once, as the service ends one nobody has taken over in half a minute (this stand-in has no such clock).
         /// </summary>
-        bool HostLeaveHandsOver = false;
+        bool HostLeaveHandsOver = true;
         /// <summary>What a join is refused with ("crowded"...), whatever the game: none, and joins go as usual.</summary>
         std::optional<std::string> RefuseJoinsWith;
         /// <summary>The seconds a join's refusal says (removed's: how long the copy is kept out), if any.</summary>
@@ -478,7 +479,8 @@ namespace MCFakeGames
                 return;
             }
 
-            if (line.Host && !HostLeaveHandsOver)
+            // (With no guest in there's nobody to take it over.)
+            if (line.Host && (!HostLeaveHandsOver || GuestsIn() == 0))
             {
                 EndGame(line);
                 return;
@@ -836,11 +838,10 @@ namespace MCFakeGames
         /// <summary>What a join is refused with as the game stands ("nogame", "hostaway", "battle", "full"), if anything.</summary>
         std::optional<std::string_view> JoinRefusal(bool thisGame)
         {
+            // (Away, or left with its game waiting for a guest to take it over.)
             if (!thisGame || !HostLine().has_value())
             {
-                const bool away =
-                    thisGame && std::ranges::any_of(_Lines, [](const auto& other) { return other.second.KeptPlace; });
-                return away ? "hostaway" : "nogame";
+                return thisGame && _GameOn ? "hostaway" : "nogame";
             }
 
             if (_Room.has_value() && _Room->at("battle").get<bool>())

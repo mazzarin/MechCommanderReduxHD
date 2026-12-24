@@ -252,7 +252,8 @@ TEST_CASE("internet game: a host's game made on the service, a guest's link open
     REQUIRE_EQ(hostNet.Send(accepted, Bytes("there")), 5);
     CHECK_EQ(Read(guestNet, stream, 5), "there");
 
-    // The host's game ending: its sockets close as its leaving, the guest told the game is over.
+    // The host's game ending, and nobody taking it over: its sockets close as its leaving, the guest told the game is over.
+    service.HostLeaveHandsOver = false;
     host->End();
     CHECK(!hostNet.InternetOn());
     CHECK(host->Update() == MCInternetGame::Stage::Failed);
@@ -744,7 +745,6 @@ TEST_CASE("internet game: a guest takes the game over on the service as its host
 {
     constexpr uint16_t annsPort = 28971;
     MCFakeGamesService service;
-    service.HostLeaveHandsOver = true;
     const MCInternetSetupScope setup(service);
     MCNetSwitch hostNet(std::make_unique<MCLoopbackTransport>());
     MCNetSwitch annNet(std::make_unique<MCLoopbackTransport>());

@@ -2712,11 +2712,32 @@ TEST_CASE_ISOLATED("game: an internet host whose room another player's game took
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): a guest's internet game, on another machine (its own network, here in the process), in the
+    /// one this game hosts: its place on the stand-in service, and its link to this game open.
+    /// </summary>
+    struct MCGuestsGame
+    {
+        MCGuestsGame()
+        {
+            // (A host's links are answered while something listens on the game's network, as its DirectPlay does.)
+            REQUIRE(MCGameContext::Current().Net().ListenTcp(MCInternetSpots::GamePort) != MCSocket::InvalidHandle);
+            REQUIRE(Game != nullptr);
+            REQUIRE(SettleUntil([&] { return Game->Update() == MCInternetGame::Stage::Ready; }));
+        }
+
+        MCNetSwitch Net{std::make_unique<MCLoopbackTransport>()};
+        std::unique_ptr<MCInternetGame> Game = MCInternetGame::Join(Net, MCFakeGames::GameCode, false);
+    };
+}
+
 /// <summary>
-/// Port-only (Redux HD): the games service is out of reach for longer than it keeps a dropped player's place, with ANN
-/// still linked to this game's waiting room. The room stays as it is, ready to START; the service in reach again, the
-/// room is back in its place there, or closes as the service says the place has gone. Red before: it closed while the
-/// service was still out.
+/// Port-only (Redux HD): the games service is out of reach for longer than it keeps a dropped player's place, with ANN,
+/// who joined through it, still linked to this game's waiting room. The room stays as it is, ready to START; the service
+/// in reach again, the room is back in its place there, and ANN in hers, or it closes as the service says its place has
+/// gone. Red before: it closed while the service was still out, and ANN's game gave her place up.
 /// </summary>
 TEST_CASE_ISOLATED("game: an internet host's room stays up while the games service is out of reach, however long")
 {
@@ -2743,12 +2764,22 @@ TEST_CASE_ISOLATED("game: an internet host's room stays up while the games servi
         const std::unique_ptr<Guest> ann = JoinAs("ANN", address);
         REQUIRE(manager.BeginInternet(true, {}, false));
         REQUIRE(SettleUntil([&] { return service.Room().has_value(); }));
+        MCGuestsGame annsGame;
+        const size_t everyoneIn = service.OpenLines();
+        CHECK_EQ(everyoneIn, size_t{2});
 
         service.OutOfReach = true;
         const auto since = std::chrono::steady_clock::now();
-        REQUIRE(SettleUntil([&] { return std::chrono::steady_clock::now() - since > Outage; }));
+        REQUIRE(SettleUntil(
+            [&]
+            {
+                static_cast<void>(annsGame.Game->Update());
+                return std::chrono::steady_clock::now() - since > Outage;
+            }));
         REQUIRE(InSession());
         CHECK(!ann->Lost());
+        CHECK(annsGame.Game->Update() == MCInternetGame::Stage::Ready);
+        CHECK_EQ(service.OpenLines(), size_t{0});
         CHECK_EQ(DialogText(), std::string());
 
         if (placeGone)
@@ -2766,6 +2797,11 @@ TEST_CASE_ISOLATED("game: an internet host's room stays up while the games servi
         if (!placeGone)
         {
             CHECK(!ann->Lost());
+            REQUIRE(SettleUntil(
+                [&]
+                {
+                    return annsGame.Game->Update() == MCInternetGame::Stage::Ready && service.OpenLines() == everyoneIn;
+                }));
             // (Before the stand-in service goes: its game's sockets are to it.)
             manager.LeaveSession();
         }
