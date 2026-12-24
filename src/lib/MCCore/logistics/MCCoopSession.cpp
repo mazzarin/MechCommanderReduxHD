@@ -1640,7 +1640,6 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     const uint32_t me = OwnId();
     const bool seated =
         std::ranges::any_of(table.Rows, [me](const MCCoopSeatRow& row) { return row.Present && row.Player == me; });
-    const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(table.CampaignId);
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): asked once a room (its campaign, nonce
     // and host: an ask answering the last room's table, which its host drops, is made again for the next); a room whose
@@ -1670,8 +1669,14 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
     const bool hostKnown = session.Campaign.Id == table.CampaignId && MCCoopTableSigned(table) &&
                            std::ranges::contains(session.Campaign.Seats, table.HostKey, &MCCoopSeat::Key);
 
-    if (!seated && session._AskedIn != room && !hostKnown &&
-        !MCCoopAsksIn(table, kept.has_value() ? std::span<const uint8_t>(*kept) : std::span<const uint8_t>()))
+    // (Its copy read only to judge a host it doesn't know: a table comes with each change of the room.)
+    const auto asksIn = [&table]
+    {
+        const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(table.CampaignId);
+        return MCCoopAsksIn(table, kept.has_value() ? std::span<const uint8_t>(*kept) : std::span<const uint8_t>());
+    };
+
+    if (!seated && session._AskedIn != room && !hostKnown && !asksIn())
     {
         session._AskedIn = room;
         SDL_Log("Co-op: no seat asked in campaign %s: %s", table.CampaignId.c_str(),
