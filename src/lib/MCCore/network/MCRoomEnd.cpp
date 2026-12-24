@@ -889,13 +889,6 @@ namespace
         if (MatchRoom->From == MCRoomEnd::MCGames::Internet)
         {
             const std::unique_ptr<MCInternetGame>& internet = game->SessionManager->Internet;
-
-            // Taken over from a host just gone, and the service hasn't answered yet: begun once it has (NextDue).
-            if (internet != nullptr && internet->TakingOver())
-            {
-                return;
-            }
-
             MatchRoom->Place = internet != nullptr ? internet->Place() : std::nullopt;
 
             if (!MatchRoom->Place.has_value())
@@ -1740,6 +1733,14 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
     {
         RemovedBy = HostName(*game, false);
         SDL_Log("Room end: %s removed this game's player", RemovedBy->c_str());
+
+        // Its place on the games service stays for the host's removal, which frees it and keeps this copy out: that comes
+        // later than the word when the host's own socket there is down, and would find nobody to keep out.
+        if (const auto& internet = game->SessionManager->Internet; internet != nullptr)
+        {
+            internet->KeepPlace(true);
+        }
+
         return true;
     }
 
@@ -1864,6 +1865,16 @@ auto MCRoomEnd::SessionLost() -> bool
 auto MCRoomEnd::LeaveRoomSaying(std::string_view line) -> bool
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    // Port-only (SPEC-rematch.md): the room's next session, under the results: they stay, with this and no REMATCH.
+    if (game != nullptr && InNextSession() && AtResults())
+    {
+        NotHostedNext();
+        NextLine = std::string(line);
+        game->LeaveSession();
+        game->InMission = true;
+        return true;
+    }
 
     if (game == nullptr || GlobalLog() == nullptr)
     {

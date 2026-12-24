@@ -372,7 +372,7 @@ MCIceTransport::MCIceTransport(std::shared_ptr<MCIceSignaling> signaling)
 
 MCIceTransport::MCIceTransport(std::shared_ptr<MCIceSignaling> signaling, Deadlines deadlines, LinkReports reports)
     : _Signaling(std::move(signaling))
-    , _Deadlines(deadlines)
+    , _Deadlines(std::move(deadlines))
     , _Reports(std::move(reports))
     , _NextPort(FirstEphemeralPort)
     , _NextIp(FirstLinkIp)
@@ -909,6 +909,10 @@ void MCIceTransport::Pump()
             {
                 EndLink(id, MCTelemetry::MCLinkEnd::CutOff, "it sent what this game can't take");
             }
+            else if (link.GoneSince.has_value() && GoneNow() - *link.GoneSince >= _Deadlines.Gone)
+            {
+                EndLink(id, MCTelemetry::MCLinkEnd::Lost, "the game left the service");
+            }
 
             continue;
         }
@@ -985,6 +989,11 @@ void MCIceTransport::Pump()
     DropUnused();
 }
 
+std::chrono::steady_clock::time_point MCIceTransport::GoneNow() const
+{
+    return _Deadlines.GoneClock ? _Deadlines.GoneClock() : std::chrono::steady_clock::now();
+}
+
 void MCIceTransport::Hear(const MCIceSignaling::Heard& heard)
 {
     const bool fromGuest = heard.Sender == MCIceSignaling::From::Guest;
@@ -1006,10 +1015,18 @@ void MCIceTransport::Hear(const MCIceSignaling::Heard& heard)
 
         for (const uint32_t id : ended)
         {
-            if (_Links.at(id).ServiceSince.has_value())
+            if (Link& link = _Links.at(id); link.ServiceSince.has_value())
             {
-                EndLink(id, MCTelemetry::MCLinkEnd::Lost,
-                        fromGuest ? "the guest left the service" : "the game left the service");
+                if (fromGuest)
+                {
+                    EndLink(id, MCTelemetry::MCLinkEnd::Lost, "the guest left the service");
+                }
+                else if (!link.GoneSince.has_value())
+                {
+                    // Port-only (Redux HD): a socket to the service closed, the host's or this game's, his game going on
+                    // for all it says: the link ends a while later (Pump).
+                    link.GoneSince = GoneNow();
+                }
             }
             else if (fromGuest)
             {
@@ -1093,7 +1110,7 @@ void MCIceTransport::HearOnLink(uint32_t id, Link& link, const MCIceSignaling::H
     if (!heard.Signal.has_value())
     {
         // Bytes for a link the service doesn't carry are a closed link's last words.
-        if (link.ServiceSince.has_value() && !HearBytes(link, heard.Bytes))
+        if (link.ServiceSince.has_value() && !link.GoneSince.has_value() && !HearBytes(link, heard.Bytes))
         {
             EndLink(id, MCTelemetry::MCLinkEnd::CutOff, "the service brought more than this game holds unread");
         }
@@ -1210,6 +1227,11 @@ void MCIceTransport::SendBytes(Link& link, std::span<const uint8_t> bytes)
     if (!link.ServiceSince.has_value())
     {
         link.Ice->Send(bytes);
+        return;
+    }
+
+    if (link.GoneSince.has_value())
+    {
         return;
     }
 

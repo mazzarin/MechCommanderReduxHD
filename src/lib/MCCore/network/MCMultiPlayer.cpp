@@ -61,6 +61,12 @@ namespace
     constexpr uint32_t PlayerLeftString = 0x382;
     constexpr int PlayerLeftStringLength = 0xfe;
 
+    /// <summary>
+    /// Port-only (Redux HD): how long a battle has only just started for (<see cref="MCMultiPlayer::BattleJustStarted"/>): a
+    /// host's computer gone without a word has its match taken over 33 seconds later at most, and the others come back.
+    /// </summary>
+    constexpr float JustStartedSeconds = 60.0f;
+
     /// <summary>What a co-op mission's leaver was to it, as the log names it (MCMultiPlayer::EndCoopMissionHostGone).</summary>
     constexpr std::string_view HostRole = "host";
     constexpr std::string_view ServerRole = "server";
@@ -814,8 +820,9 @@ int32_t MCMultiPlayer::ProcessReceiveList()
     SessionManager->ProcessMessages();
 
     // Port-only (Redux HD): another player's game has this host's room, which goes on there: this one leaves, for the
-    // games, its own session over for whoever is still in it. Two hosts would each wait for the other's players.
-    if (!InMission && !PrepareScenarioReceived && SessionManager->RoomTaken())
+    // games, its own session over for whoever is still in it. Two hosts would each wait for the other's players. The
+    // room's next session under the results too (SPEC-rematch.md), the match's mission still this game's.
+    if (((!InMission && !PrepareScenarioReceived) || MCRoomEnd::InNextSession()) && SessionManager->RoomTaken())
     {
         SDL_Log("Multiplayer: this room's place on the games service has gone, to another player's game or for good; "
                 "leaving it");
@@ -1868,6 +1875,11 @@ bool MCMultiPlayer::BothTeamsHavePlayers(uint32_t leaving) const
     return hasPlayers(PlayersOnHomeTeam()) && hasPlayers(PlayersOnEnemyTeam());
 }
 
+bool MCMultiPlayer::BattleJustStarted() const
+{
+    return InMission && !MCCoopIds::InForce() && ScenarioTime < JustStartedSeconds;
+}
+
 bool MCMultiPlayer::AllPlayersCheckedIn()
 {
     return std::ranges::all_of(SessionManager->GetPlayers(nullptr),
@@ -2167,7 +2179,9 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
         SendPlayersRules();
     }
 
-    if (playerID == ServerID && InLogistics && PrepareScenarioReceived)
+    // Port-only (Redux HD): said by a player already in the battle too: its server may have gone as it started it, the new
+    // one, which never heard the start, waiting for every player's.
+    if (playerID == ServerID && ((InLogistics && PrepareScenarioReceived) || (!IsServer && BattleJustStarted())))
     {
         SendPlayerCheckIn();
     }

@@ -315,10 +315,10 @@ void MCSessionManager::HandlePreSystemMessage(MCFidpMessage& msg)
             DirectPlay->NameSession(session->Name);
         }
 
-        // Its internet game is the game's host on the service now, and the game's other guests reach it there.
+        // Its internet game, which the service has made the game's host: the game's other guests reach it there.
         if (Internet != nullptr)
         {
-            Internet->TakeOver(InternetRolloverWait);
+            Internet->TakeOver();
         }
     }
     else if (type == DPSYS_SETSESSIONDESC)

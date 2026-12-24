@@ -642,7 +642,7 @@ TEST_CASE_ISOLATED("game: a multiplayer game's network goes on while the system 
                 ann.Leave();
                 const auto until = std::chrono::steady_clock::now() + MCTestGuest::AnswerWait;
 
-                const auto heard = [&] { return !manager.SystemMessages.empty(); };
+                const auto heard = [&] { return !manager.HeldInOrder.empty(); };
                 const auto acted = [&] { return manager.GetPlayer(annId) == nullptr; };
 
                 while (!heard() && !acted() && std::chrono::steady_clock::now() < until)

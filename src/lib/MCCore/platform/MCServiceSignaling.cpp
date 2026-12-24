@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "platform/MCServiceSignaling.h"
 
+#include "platform/MCDirectPlay.h"
 #include "platform/MCInput.h"
 #include "platform/MCUtf8Path.h"
 
@@ -453,10 +454,11 @@ void MCServiceSignaling::LeaveAway()
 
 void MCServiceSignaling::CloseAll()
 {
-    // A socket's own close is its player's leaving: the service frees its place (the host's ends its game).
+    // A socket's own close is its player's leaving: the service frees its place (the host's ends its game). Port-only
+    // (Redux HD): a question's (AskToTakeOver) is a drop: the service may have made this game the host just now.
     if (_Host.has_value())
     {
-        _Host->Ws->Close();
+        _Host->Asking ? _Host->Ws->CloseAway() : _Host->Ws->Close();
     }
 
     for (auto& [game, socket] : _Games)
@@ -472,6 +474,15 @@ namespace
     {
         return socket.Refusal.has_value() ||
                (socket.Ws->GetState() == MCWebSocket::State::Closed && socket.Token.empty());
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): whether a player's socket got it a place in its game, which the service hasn't said is gone,
+    /// wherever that socket is now.
+    /// </summary>
+    template <typename TSocket> bool HasPlace(const TSocket& socket)
+    {
+        return !socket.Token.empty() && !socket.Refusal.has_value();
     }
 }
 
@@ -764,93 +775,85 @@ bool MCServiceSignaling::HostAway(std::string_view game)
     return found != _Games.end() && found->second.HostAway;
 }
 
-bool MCServiceSignaling::TakeOver(std::string_view game, std::chrono::milliseconds wait)
-{
-    const std::scoped_lock lock(_Lock);
-    const Clock::time_point until = Clock::now() + wait;
-
-    // Asked for already (AskToTakeOver), its session rolled over since: the service's yes stands, and one still to come is
-    // asked for again from here if it's a no.
-    if (_Host.has_value() && _Host->Code == game && !_Host->Refusal.has_value())
-    {
-        _Host->AsksOnce = false;
-
-        if (_Host->TakingOverUntil.has_value())
-        {
-            _Host->TakingOverUntil = until;
-        }
-
-        return true;
-    }
-
-    return BeginTakeover(game, until, false);
-}
-
 void MCServiceSignaling::AskToTakeOver(std::string_view game)
 {
     const std::scoped_lock lock(_Lock);
-    BeginTakeover(game, Clock::now() + MCServiceTakeoverAnswer, true);
-}
-
-std::optional<bool> MCServiceSignaling::TakeoverAnswer()
-{
-    const std::scoped_lock lock(_Lock);
-
-    if (!_Host.has_value() || _Host->Refusal.has_value())
-    {
-        return false;
-    }
-
-    return _Host->Hosted ? std::optional(true) : std::nullopt;
-}
-
-void MCServiceSignaling::TakeBackTakeover()
-{
-    const std::scoped_lock lock(_Lock);
-
-    if (_Host.has_value())
-    {
-        _Host->Ws->Close();
-        _Host.reset();
-    }
-}
-
-bool MCServiceSignaling::BeginTakeover(std::string_view game, Clock::time_point until, bool once)
-{
     const auto found = _Games.find(game);
 
-    if (found == _Games.end() || !found->second.In || found->second.Token.empty() || _Left)
+    if (_Left || (_Host.has_value() && !_Host->Refusal.has_value()))
     {
-        SDL_Log("MCServiceSignaling: can't take game \"%.*s\" over: this game isn't in it",
+        return;
+    }
+
+    _Host.reset();
+
+    if (found == _Games.end() || !HasPlace(found->second))
+    {
+        SDL_Log("MCServiceSignaling: can't ask for game \"%.*s\": this game has no place in it",
                 static_cast<int>(game.size()), game.data());
-        return false;
+        return;
     }
 
     Socket& joined = found->second;
-    const Clock::time_point now = Clock::now();
+
+    // A link the service carried ends as this game's socket to it does, its host's game going on: he may only be on his way
+    // back to his place, so this game is back in its own first.
+    if (joined.Carries && !joined.In)
+    {
+        SDL_Log("MCServiceSignaling: can't ask for game \"%.*s\" yet: this game isn't back in its place",
+                static_cast<int>(game.size()), game.data());
+        return;
+    }
+
+    // On its way back to its place, it would close the new host's socket, should it be in after the place is the host's.
+    if (joined.Ws->GetState() == MCWebSocket::State::Opening)
+    {
+        joined.Ws->CloseAway();
+    }
+
     // A public game's links take relays only, the host's too.
     _RelayOnly = _RelayOnly || joined.Public;
     // Its socket to the game stays until the service has made this game the host (which closes it): its own close
     // would land before the takeover, whose socket opens round trips later, and free the place the takeover needs.
     _Host = Socket{.Ws = Opened(std::format("{}{}", TakeoverPath, game), joined.Token),
-                   .LastPing = now,
+                   .LastPing = Clock::now(),
                    .Code = std::string(game),
                    .Token = joined.Token,
-                   .TakingOverUntil = until,
-                   .AsksOnce = once,
-                   .NextTry = now + MCServiceTakeoverEvery};
+                   .Asking = true};
     _Guests.clear();
     _GuestSettings.clear();
     _NameRefused = false;
     _Unlisted = false;
-    SDL_Log("MCServiceSignaling: taking game \"%.*s\" over as its host", static_cast<int>(game.size()), game.data());
-    return true;
+    SDL_Log("MCServiceSignaling: asking for game \"%.*s\" as its host", static_cast<int>(game.size()), game.data());
 }
 
-bool MCServiceSignaling::TakingOver()
+MCHostAnswer MCServiceSignaling::TakeoverAnswer(std::string_view game)
 {
     const std::scoped_lock lock(_Lock);
-    return _Host.has_value() && _Host->TakingOverUntil.has_value() && !_Host->Refusal.has_value();
+
+    if (!_Host.has_value())
+    {
+        const auto joined = _Games.find(game);
+        return joined != _Games.end() && HasPlace(joined->second) && !_Left ? MCHostAnswer::Unanswered
+                                                                            : MCHostAnswer::Never;
+    }
+
+    if (!_Host->Refusal.has_value())
+    {
+        return _Host->Asking ? MCHostAnswer::Awaited : MCHostAnswer::Given;
+    }
+
+    switch (*_Host->Refusal)
+    {
+        case MCServiceRefusal::Refused:
+            return MCHostAnswer::Refused;
+        // (The service's rate limit is a network's players' together: another question may pass it.)
+        case MCServiceRefusal::Unreachable:
+        case MCServiceRefusal::TooManyTries:
+            return MCHostAnswer::Unanswered;
+        default:
+            return MCHostAnswer::Never;
+    }
 }
 
 int32_t MCServiceSignaling::HostMoves(std::string_view game)
@@ -884,10 +887,12 @@ uint16_t MCServiceSignaling::GameHostPort(std::string_view game)
 std::optional<std::string> MCServiceSignaling::WhyClosed(std::string_view game)
 {
     const std::scoped_lock lock(_Lock);
+    // (Not before Take has it: the service's refusal may have come with the close.)
     const auto why = [](const Socket& socket)
     {
-        return socket.Ws->GetState() == MCWebSocket::State::Closed ? std::optional(socket.Ws->WhyClosed())
-                                                                   : std::nullopt;
+        return socket.Told && socket.Ws->GetState() == MCWebSocket::State::Closed
+                   ? std::optional(socket.Ws->WhyClosed())
+                   : std::nullopt;
     };
 
     if (game.empty())
@@ -972,7 +977,9 @@ void MCServiceSignaling::BytesToHost(std::string_view game, uint32_t link, std::
     std::vector<uint8_t> message;
     PutU32(message, link);
     message.insert(message.end(), bytes.begin(), bytes.end());
-    GameSocket(game).Ws->SendBinary(message);
+    Socket& socket = GameSocket(game);
+    socket.Carries = true;
+    socket.Ws->SendBinary(message);
 }
 
 void MCServiceSignaling::BytesToGuest(std::string_view guest, uint32_t link, std::span<const uint8_t> bytes)
@@ -1017,17 +1024,22 @@ std::vector<MCIceSignaling::Heard> MCServiceSignaling::Take()
         return heard;
     }
 
+    // Port-only (Redux HD): each socket's state is read before its messages: what the service says as it closes one is
+    // taken before the close counts, never after.
+    const auto isClosed = [](const Socket& socket) { return socket.Ws->GetState() == MCWebSocket::State::Closed; };
+
     if (_Host.has_value())
     {
         // Before what came: a socket back now says only the removals still in their time.
         ForgetRemovals(now);
+        const bool closed = isClosed(*_Host);
 
         for (const MCWebSocket::Message& message : _Host->Ws->Take())
         {
             HearHost(message, heard);
         }
 
-        Tend(*_Host, {}, now, heard);
+        Tend(*_Host, closed, {}, now, heard);
         MCServicePingIfDue(*_Host->Ws, _Host->LastPing, now);
         // A room that waited for the pace goes once it allows, whether or not the room changes again.
         SendRoom();
@@ -1035,12 +1047,14 @@ std::vector<MCIceSignaling::Heard> MCServiceSignaling::Take()
 
     for (auto& [game, socket] : _Games)
     {
+        const bool closed = isClosed(socket);
+
         for (const MCWebSocket::Message& message : socket.Ws->Take())
         {
             HearGame(game, socket, message, heard);
         }
 
-        Tend(socket, game, now, heard);
+        Tend(socket, closed, game, now, heard);
         MCServicePingIfDue(*socket.Ws, socket.LastPing, now);
     }
 
@@ -1063,24 +1077,10 @@ void MCServiceSignaling::TellGone(std::string_view game, std::vector<Heard>& hea
     }
 }
 
-void MCServiceSignaling::Tend(Socket& socket, std::string_view game, Clock::time_point now, std::vector<Heard>& heard)
+void MCServiceSignaling::Tend(Socket& socket, bool closed, std::string_view game, Clock::time_point now,
+                              std::vector<Heard>& heard)
 {
-    // Port-only (Redux HD): a takeover the service hasn't taken by the end of its wait gives up, whether its last try's
-    // socket was answered or not.
-    if (socket.TakingOverUntil.has_value() && now >= *socket.TakingOverUntil)
-    {
-        SDL_Log("MCServiceSignaling: couldn't take game \"%s\" over: the service kept its host in",
-                socket.Code.c_str());
-        socket.TakingOverUntil.reset();
-        socket.Refusal = MCServiceRefusal::Refused;
-
-        if (socket.Ws->GetState() != MCWebSocket::State::Closed)
-        {
-            socket.Ws->Close();
-        }
-    }
-
-    if (socket.Ws->GetState() != MCWebSocket::State::Closed)
+    if (!closed)
     {
         return;
     }
@@ -1102,32 +1102,15 @@ void MCServiceSignaling::Tend(Socket& socket, std::string_view game, Clock::time
 
     // Port-only (Redux HD): the service closes this game's own socket to a game it's taking over before it says hosted:
     // back at its place, the host's by then, it would close the new host's socket.
-    if (!game.empty() && _Host.has_value() && _Host->TakingOverUntil.has_value() && !_Host->Refusal.has_value() &&
-        _Host->Code == game)
+    if (!game.empty() && _Host.has_value() && _Host->Asking && _Host->Code == game)
     {
         return;
     }
 
-    // Port-only (Redux HD): the one question asked (AskToTakeOver) is closed with no answer: that's a no.
-    if (socket.TakingOverUntil.has_value() && socket.AsksOnce)
+    // Port-only (Redux HD): a question (AskToTakeOver) closed with no answer.
+    if (std::exchange(socket.Asking, false))
     {
-        socket.TakingOverUntil.reset();
         socket.Refusal = MCServiceRefusal::Unreachable;
-        return;
-    }
-
-    // Port-only (Redux HD): a takeover the service hasn't taken yet asks again, until its wait is over (above).
-    if (socket.TakingOverUntil.has_value())
-    {
-        if (now >= socket.NextTry)
-        {
-            socket.Ws = Opened(std::format("{}{}", TakeoverPath, socket.Code), socket.Token);
-            socket.Told = false;
-            socket.Tries++;
-            socket.NextTry = now + MCServiceTakeoverEvery;
-            SDL_Log("MCServiceSignaling: taking game \"%s\" over (try %d)", socket.Code.c_str(), socket.Tries + 1);
-        }
-
         return;
     }
 
@@ -1146,7 +1129,10 @@ void MCServiceSignaling::Tend(Socket& socket, std::string_view game, Clock::time
         return;
     }
 
-    if (now - *socket.DroppedAt >= _Comeback.PlaceKept)
+    // Port-only (Redux HD): a player that was in, the host or a guest, tries on past that, for as long as it's in the room:
+    // the service may be out of reach for everyone, its place there still, and says itself when the place has gone
+    // (PlaceGone). Not a host that isn't in yet as it hosts again (HostAgain).
+    if (game.empty() && !socket.Hosted && now - *socket.DroppedAt >= _Comeback.PlaceKept)
     {
         SDL_Log("MCServiceSignaling: %s couldn't come back while its place waited", what.c_str());
         socket.Refusal = MCServiceRefusal::Unreachable;
@@ -1212,6 +1198,9 @@ std::optional<MCServiceMcoGame> MCServiceSignaling::McoGame(std::string_view ser
             return std::nullopt;
         }
 
+        // (Its state before its messages, as Take reads them: the answer comes with the close.)
+        const bool closed = ws->GetState() == MCWebSocket::State::Closed;
+
         for (const MCWebSocket::Message& message : ws->Take())
         {
             const Json parsed = message.Binary ? Json() : Json::parse(message.Data, nullptr, false);
@@ -1236,7 +1225,7 @@ std::optional<MCServiceMcoGame> MCServiceSignaling::McoGame(std::string_view ser
             return std::nullopt;
         }
 
-        if (ws->GetState() == MCWebSocket::State::Closed)
+        if (closed)
         {
             SDL_Log("MCServiceSignaling: no game for MCO session %.*s: %s", static_cast<int>(mcoSession.size()),
                     mcoSession.data(), ws->WhyClosed().c_str());
@@ -1307,7 +1296,7 @@ void MCServiceSignaling::HearHost(const MCWebSocket::Message& message, std::vect
 
             // Port-only (Redux HD): a takeover taken: the place is the host's now, so the socket to the game goes (the
             // service closes it too), never coming back to it.
-            if (std::exchange(_Host->TakingOverUntil, std::nullopt).has_value())
+            if (std::exchange(_Host->Asking, false))
             {
                 if (const auto joined = _Games.find(*code); joined != _Games.end())
                 {
@@ -1396,19 +1385,21 @@ void MCServiceSignaling::HearHost(const MCWebSocket::Message& message, std::vect
             return;
         }
     }
-    else if (type == HostInType && _Host->TakingOverUntil.has_value())
+    else if (type == HostInType && _Host->Asking)
     {
-        // Port-only (Redux HD): the game's host's socket still in to the service (its computer gone without a word
-        // looks in until it's been silent a while): the service closes this one, and Tend asks again; but once is once.
-        SDL_Log("MCServiceSignaling: the service still has game \"%s\"'s host in%s", _Host->Code.c_str(),
-                _Host->AsksOnce ? "" : "; asking again");
-
-        if (_Host->AsksOnce)
-        {
-            _Host->TakingOverUntil.reset();
-            _Host->Refusal = MCServiceRefusal::Refused;
-        }
-
+        // Port-only (Redux HD): the game's host's socket is still in to the service (its computer gone without a word
+        // looks in until it's been silent a while), which closes this one.
+        SDL_Log("MCServiceSignaling: the service still has game \"%s\"'s host in", _Host->Code.c_str());
+        _Host->Asking = false;
+        _Host->Refusal = MCServiceRefusal::Refused;
+        return;
+    }
+    else if (type == SlowType && _Host->Hosted && !_Host->In)
+    {
+        // Port-only (Redux HD): on its way back to its place, past the service's rate limit (as a guest's, HearGame): the
+        // service closes it, and it tries again (Tend) for as long as its room lasts.
+        SDL_Log("MCServiceSignaling: the service said %s as the hosted game's socket comes back: trying again",
+                type->c_str());
         return;
     }
     else if (type == NameNotice)
@@ -1431,6 +1422,7 @@ void MCServiceSignaling::HearHost(const MCWebSocket::Message& message, std::vect
     else if (const std::optional<MCServiceRefusal> refusal = type ? RefusalNamed(*type) : std::nullopt)
     {
         SDL_Log("MCServiceSignaling: the service refused the hosted game: %s", type->c_str());
+        _Host->Asking = false;
         _Host->Refusal = refusal;
 
         if (!_Host->Told)
@@ -1543,11 +1535,9 @@ void MCServiceSignaling::HearGame(std::string_view game, Socket& socket, const M
     else if ((type == FullType || type == SlowType) && !socket.In && !socket.Token.empty())
     {
         // A socket coming back to its place while the game's guests are at the cap, or past the service's rate limit
-        // (a network's players share it): the service closes it, and it tries again (Tend, its waits doubling) while
-        // its place waits.
-        SDL_Log(
-            "MCServiceSignaling: game \"%.*s\" said %s as its socket comes back: trying again while its place waits",
-            static_cast<int>(game.size()), game.data(), type->c_str());
+        // (a network's players share it): the service closes it, and it tries again (Tend, its waits doubling).
+        SDL_Log("MCServiceSignaling: game \"%.*s\" said %s as its socket comes back: trying again",
+                static_cast<int>(game.size()), game.data(), type->c_str());
         return;
     }
     else if (const std::optional<MCServiceRefusal> refusal = type ? RefusalNamed(*type) : std::nullopt)

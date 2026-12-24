@@ -370,6 +370,14 @@ void HandleAppPlayerCheckIn(uint32_t fromID, std::span<const uint8_t> msg)
         // check-in sent then (by a changed game) as the last not ready started nothing and wiped it, for good.
         if (!game.PrepareScenarioReceived)
         {
+            // Port-only (Redux HD): the server before this one went as it started the battle, its start heard here and maybe
+            // not by this player, who'd wait for good: said again (to one already in the battle it changes nothing).
+            if (game.BattleJustStarted())
+            {
+                game.SendStartScenario(game.PlayerCheckedIn, "");
+                return;
+            }
+
             Dropped("a check-in outside a battle's load", fromID);
             return;
         }

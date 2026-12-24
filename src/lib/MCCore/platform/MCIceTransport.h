@@ -210,6 +210,14 @@ public:
         /// None: the service never carries a link (a test's).
         /// </summary>
         std::optional<std::chrono::milliseconds> Service = std::chrono::milliseconds(5000);
+        /// <summary>
+        /// Port-only (Redux HD): for a guest's link the service carries to end once its host's socket to the service, or
+        /// this game's own, has closed: neither says the host's game has gone. Silent meanwhile, it's judged as any other
+        /// silent link to a host (MCDirectPlay::SetHostService).
+        /// </summary>
+        std::chrono::milliseconds Gone{5000};
+        /// <summary>Port-only (Redux HD): the clock <see cref="Gone"/> goes by: none, the steady clock (a test's own).</summary>
+        std::function<std::chrono::steady_clock::time_point()> GoneClock;
     };
 
     /// <summary>
@@ -373,6 +381,11 @@ private:
         /// Since when the service has carried it (its WebSocket path): its ICE link closed then, kept for its report.
         /// </summary>
         std::optional<std::chrono::steady_clock::time_point> ServiceSince;
+        /// <summary>
+        /// Port-only (Redux HD), a guest end's the service carries: since when it carries nothing more, its host or this
+        /// game away from the service (<see cref="Deadlines::Gone"/>). What was lost meanwhile would leave a gap in it.
+        /// </summary>
+        std::optional<std::chrono::steady_clock::time_point> GoneSince;
         /// <summary>What the service carried for it.</summary>
         MCIceLink::Traffic ServiceCarried;
         /// <summary>A pump saw it open (it may open and close between two: MCIceLink::OpenedAt says).</summary>
@@ -398,6 +411,8 @@ private:
     /// <summary>Moves the service's signals and the links' bytes along (under the lock).</summary>
     void Pump();
     void Hear(const MCIceSignaling::Heard& heard);
+    /// <summary>Port-only (Redux HD): the time now by <see cref="Deadlines::GoneClock"/>.</summary>
+    std::chrono::steady_clock::time_point GoneNow() const;
     /// <summary>What was heard about the link <paramref name="id"/>: a signal, or the service's bytes for it.</summary>
     void HearOnLink(uint32_t id, Link& link, const MCIceSignaling::Heard& heard);
     /// <summary>Reads the frames <paramref name="link"/> received; false when one can't be taken (it can't be trusted).</summary>

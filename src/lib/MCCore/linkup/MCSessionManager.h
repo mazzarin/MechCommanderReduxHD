@@ -180,9 +180,17 @@ public:
     /// </summary>
     static constexpr std::chrono::milliseconds InternetRolloverWait{30000};
     /// <summary>
+    /// Port-only (Redux HD): how long, in a battle and on its results, the next in line asks the games service for the game
+    /// of a host its link to has ended (<see cref="InternetRolloverWait"/> elsewhere): the battle has no server
+    /// meanwhile. A link takes 13 seconds at least to end by itself, and the service gives the game of a host whose computer
+    /// has gone without a word once that has been silent for 20.
+    /// </summary>
+    static constexpr std::chrono::milliseconds InternetBattleAskFor{10000};
+    /// <summary>
     /// Port-only (Redux HD): how long an internet game's new host keeps each guest's slot. One of 0.9.4 or before doesn't
     /// act on the service's word that the host has gone: its link to it ends up to 31 seconds later, and its way back
-    /// begins then.
+    /// begins then. The service tells a guest of the new host for as long (its SLOT_KEPT_MS, the workspace's
+    /// tools/cloudflare/games/src/game.js): the two change together.
     /// </summary>
     static constexpr std::chrono::milliseconds InternetReturnWait{45000};
 
@@ -286,7 +294,8 @@ public:
     /// Port-only (Redux HD), a host in its room: whether another player's game has the room by now, as the games service
     /// says (this game's place there is gone): it took it over while this one's line and its socket there were both down.
     /// (It says the same of a game it ended itself, a host's unheard of for 5 minutes: nobody can come to that room any
-    /// more either.) Not once the match has started, which plays on over its links with whoever stayed.
+    /// more either. A service out of reach says nothing, and the room stays.) Not once the match has started, which plays
+    /// on over its links with whoever stayed.
     /// </summary>
     bool RoomTaken() const;
 
@@ -475,13 +484,15 @@ public:
 
     /// <summary>
     /// The per-frame pump: pings when due, receives, resends unverified messages and processes the system and
-    /// application queues.
+    /// application queues. Port-only (Redux HD): the session's end goes behind both, where it was the first of them: what its
+    /// host said last came before it, and can come in the same pass.
     /// </summary>
     void ProcessMessages();
     /// <summary>
     /// Port-only (Redux HD, H010): the pump while the system holds the window and no frame runs: the links are kept up,
     /// and what comes is received, verified and queued, however much of it. What it does to the game waits for the next
-    /// frame's <see cref="ProcessMessages"/>, which takes it in the order it came.
+    /// frame's <see cref="ProcessMessages"/>, which acts on it as the frames held would have: a pass's system messages,
+    /// then its application messages, then the next pass's. The session's end, behind its pass's others, ends it.
     /// </summary>
     void HoldMessages();
 
@@ -634,6 +645,11 @@ public:
     std::deque<std::shared_ptr<MCFidpMessage>> SystemMessages;
     /// <summary>Application messages waiting for the game thread.</summary>
     std::deque<std::shared_ptr<MCFidpMessage>> ApplicationMessages;
+    /// <summary>
+    /// Port-only (Redux HD, H010): what came while the window was held (<see cref="HoldMessages"/>), system and
+    /// application messages in the order to act on them; and the session's end, behind its pass's.
+    /// </summary>
+    std::deque<std::shared_ptr<MCFidpMessage>> HeldInOrder;
     /// <summary>
     /// Guaranteed messages received before this machine had a player number (it can't read their send counts yet);
     /// handled once the server's player numbers arrive.
@@ -835,6 +851,15 @@ private:
     /// when due, receives, verifies and resends. Whether this machine is in a session.
     /// </summary>
     bool TakeMessages();
+    /// <summary>
+    /// Port-only (Redux HD): the session's end (DPSYS_SESSIONLOST), off the system messages, if this pass brought it.
+    /// </summary>
+    std::shared_ptr<MCFidpMessage> TakeSessionEnd();
+    /// <summary>
+    /// Port-only (Redux HD, H010): acts on what came while the window was held (<see cref="HeldInOrder"/>). False when it
+    /// ended the session.
+    /// </summary>
+    bool ProcessHold();
     /// <summary>Hands each player's in-order guaranteed messages to the application handler.</summary>
     void ProcessGuaranteedMessages();
     /// <summary>

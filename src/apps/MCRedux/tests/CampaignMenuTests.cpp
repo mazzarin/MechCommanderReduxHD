@@ -3835,6 +3835,70 @@ TEST_CASE_ISOLATED(
     bob.Close();
 }
 
+/// <summary>
+/// Port-only (Redux HD): a match's host starts the battle and leaves, both read in one pass of its guest's (its window held
+/// meanwhile, say), or the second as the guest's planning goes: the guest loads the battle, then goes back to the LAN
+/// games, saying so, as when its host leaves later in the load. Red before: the guest's game crashed on the planning's way
+/// out.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match whose host leaves right after its start goes back to the LAN games once loaded")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "29795";
+    constexpr uint32_t BothOnTheirWayMs = 200;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+
+    for (const int32_t framesBetween : {0, 5})
+    {
+        MCTestGuest::Host bob;
+        bob.MakesGroups();
+        REQUIRE(bob.Open(Port, "BOB", "BOB'S GAME"));
+        MCTestGuest::JoinFromLan(Port, "ANN");
+        MCMultiPlayer& game = *MultiPlayer();
+        const uint32_t ann = game.SessionManager->MyPlayerID;
+        bob.SendNumbers(ann, {bob.Id(), ann});
+        REQUIRE(MCTestGuest::SettleUntil([&] { return game.SessionManager->HasPlayerNumber; }));
+        bob.SendSetup(ann);
+        REQUIRE(MCTestGuest::SettleUntil([&] { return game.ClanGroupID != 0; }));
+        bob.SendJoinTeam(ann, bob.Id(), ClanTeam, 0);
+        bob.SendJoinTeam(ann, ann, InnerSphereTeam, 0);
+        REQUIRE(MCTestGuest::SettleUntil([&] { return game.BothTeamsHavePlayers(); }));
+        bob.SendLoadMission(ann, GamePath(SavePath, MatchMission, ".mpk"));
+        MCTestGuest::Settle();
+        bob.SendStart(ann, MatchMission);
+        REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
+        RunWhileChanging();
+        game.InLogistics = true;
+
+        bob.SendPrepareScenario(ann);
+
+        if (framesBetween > 0)
+        {
+            REQUIRE(MCTestGuest::SettleUntil([&] { return game.PrepareScenarioReceived; }));
+
+            for (int32_t frame = 0; frame < framesBetween; frame++)
+            {
+                MCTestGame::RunFrame(FlowFrame);
+            }
+        }
+
+        bob.Close();
+        SDL_Delay(BothOnTheirWayMs);
+        REQUIRE(Scenario() == nullptr);
+        REQUIRE(MCTestGuest::SettleUntil([] { return MCTestGuest::OnLan() && !MCTestGuest::DialogText().empty(); }));
+        RunWhileChanging();
+        CHECK(!MCLoadingMenu::Shown());
+        CHECK(Scenario() == nullptr);
+        CHECK(Mission()->State == MCMissionState::Logistics);
+        CHECK_EQ(MCTestGuest::DialogText(), std::string("Lost the connection to BOB's game."));
+    }
+}
+
 namespace
 {
     /// <summary>A name as long as the LAN and INTERNET name boxes take (16 letters).</summary>
