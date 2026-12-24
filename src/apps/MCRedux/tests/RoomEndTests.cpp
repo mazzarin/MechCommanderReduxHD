@@ -4365,17 +4365,18 @@ TEST_CASE_ISOLATED("game: a player who leaves a kept room's session after REMATC
         LeaveSession(*dan);
         CHECK(MCRematch::ChoiceOf("DAN") == (kept ? MCRematch::MCChoice::Done : MCRematch::MCChoice::Rematch));
 
-        // CAL's word and his leave, both here before the game reads either, his leave first.
+        // CAL's word and his leave, both here before the game reads either: held in one pass, his leave first.
         cal->SendTo(manager.MyPlayerID, RematchChoice(MCRematch::MCChoice::Rematch));
         cal->Leave();
-        const std::deque<std::shared_ptr<MCFidpMessage>>& held = manager.HeldInOrder;
         const auto until = std::chrono::steady_clock::now() + MCTestGuest::AnswerWait;
 
-        while (held.empty() && std::chrono::steady_clock::now() < until)
+        while (manager.DirectPlay->PlayerIp(cal->Id()).has_value() && std::chrono::steady_clock::now() < until)
         {
-            manager.HoldMessages();
+            manager.DirectPlay->Pump();
         }
 
+        manager.HoldMessages();
+        const std::deque<std::shared_ptr<MCFidpMessage>>& held = manager.HeldInOrder;
         REQUIRE(!held.empty());
         REQUIRE(held.front()->FromID == DPID_SYSMSG);
         REQUIRE(held.back()->FromID == cal->Id());
