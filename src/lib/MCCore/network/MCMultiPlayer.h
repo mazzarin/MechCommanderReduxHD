@@ -1594,6 +1594,8 @@ public:
     MCLogChat Chat;
     /// <summary>scenarioTime of the next mover update.</summary>
     float NextMoverUpdateTime = 0;
+    /// <summary>Port-only: scenarioTime of the last mover update sent; none in this mission yet.</summary>
+    std::optional<float> LastMoverUpdateTime;
     /// <summary>Seconds between mover updates.</summary>
     float MoverUpdateFrequency = 0;
     /// <summary>

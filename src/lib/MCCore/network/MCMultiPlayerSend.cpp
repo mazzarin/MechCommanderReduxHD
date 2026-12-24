@@ -1693,19 +1693,24 @@ int32_t MCMultiPlayer::UpdateClients()
         }
     }
 
-    if (NextMoverUpdateTime < ScenarioTime)
+    // Port-only: never two closer together than the most often early ones go, however late the frame the last one went in.
+    const bool moverUpdateMayGo = !LastMoverUpdateTime.has_value() ||
+                                  ScenarioTime >= *LastMoverUpdateTime + MoverUpdateFrequency * EarlyMoverUpdateShare;
+
+    if (moverUpdateMayGo && NextMoverUpdateTime < ScenarioTime)
     {
         SendMoverUpdate();
+        LastMoverUpdateTime = ScenarioTime;
         NextMoverUpdateTime += MoverUpdateFrequency;
     }
-    else if (const float lastUpdate = NextMoverUpdateTime - MoverUpdateFrequency;
-             ScenarioTime >= lastUpdate + MoverUpdateFrequency * EarlyMoverUpdateShare && MoverCellsAwaited())
+    else if (moverUpdateMayGo && MoverCellsAwaited())
     {
         // OB-189 (fixed): a mover's next path or leg is planned, or its wait is over: its guests are sent it now. The
         // original sent it at the update's time, and a guest's mech walked to the end of the chunk before and stood there
         // till then, though the server's walked on. Port-only (Redux HD): and what came of a player's order, which 1998's
         // guests heard of at the update's time too, their units setting off that much later.
         SendMoverUpdate();
+        LastMoverUpdateTime = ScenarioTime;
         NextMoverUpdateTime = ScenarioTime + MoverUpdateFrequency;
     }
 

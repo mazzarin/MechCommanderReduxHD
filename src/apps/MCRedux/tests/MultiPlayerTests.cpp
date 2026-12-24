@@ -1303,6 +1303,61 @@ TEST_CASE_ISOLATED("game: a player's order over before the host tells of it stil
 }
 
 /// <summary>
+/// However late a frame, no two mover updates go closer together than the most often they go: the time is counted from
+/// the last one sent, an order's early one and the regular one alike. Red before: counted from when the last one was due,
+/// one a frame's length after a late one.
+/// </summary>
+TEST_CASE_ISOLATED("game: a host's mover updates keep their least time apart after a late frame")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float LateFrame = 0.15f;
+    constexpr float BeforeDue = 0.04f;
+    constexpr int32_t Rounds = 8;
+    constexpr int32_t FramesAfter = 5;
+    constexpr float LeastSeconds = MatchUpdateSeconds * MCMultiPlayer::EarlyMoverUpdateShare;
+    constexpr float WalkMetres = 90.0f;
+    MCToldOrders host(MatchUpdateSeconds);
+    host.Frame(ShortFrame);
+    const float from = ScenarioTime;
+
+    for (int32_t round = 0; round < Rounds; round++)
+    {
+        // The regular update falls due in the late frame, and an order comes just after it.
+        while (host.Game->NextMoverUpdateTime > ScenarioTime + BeforeDue)
+        {
+            host.Frame(ShortFrame);
+        }
+
+        host.Frame(LateFrame);
+        host.Give(host.To(MCTacticalOrderCode::MoveToPoint, round % 2 == 0 ? WalkMetres : -WalkMetres));
+
+        for (int32_t frame = 0; frame < FramesAfter; frame++)
+        {
+            host.Frame(ShortFrame);
+        }
+    }
+
+    float least = MatchUpdateSeconds;
+
+    for (size_t update = 1; update < host.Updates.size(); update++)
+    {
+        least = std::min(least, host.Updates[update].Time - host.Updates[update - 1].Time);
+    }
+
+    std::cout << std::format("  {} updates in {:.2f} s, {:.0f} ms apart at least\n", host.Updates.size(),
+                             ScenarioTime - from, least * 1000.0f);
+    // (To the clock's rounding.)
+    constexpr float Rounding = 0.0005f;
+    CHECK(least >= LeastSeconds - Rounding);
+    // As many as the regular ones, at least.
+    CHECK(static_cast<float>(host.Updates.size()) >= std::floor((ScenarioTime - from) / MatchUpdateSeconds) - 1.0f);
+}
+
+/// <summary>
 /// Port-only (Redux HD): a match's host tells its guests what came of a player's order as soon as it's known, not at the
 /// next mover update's time: a 'Mech's way as it's planned, a group's later unit's once its time has come, a stop, a
 /// jump as it begins. Each order is told once, and no sooner after the update before than the most often updates go.
@@ -1359,7 +1414,12 @@ TEST_CASE_ISOLATED("game: a match's host tells its guests of a player's order as
     };
 
     // Half a regular interval since the last update: the next one's time is long after these frames.
-    const auto betweenUpdates = [&] { game->NextMoverUpdateTime = ScenarioTime + RegularSeconds / 2.0f; };
+    const auto betweenUpdates = [&]
+    {
+        game->LastMoverUpdateTime = ScenarioTime - RegularSeconds / 2.0f;
+        game->NextMoverUpdateTime = ScenarioTime + RegularSeconds / 2.0f;
+    };
+
     int32_t lastId = 0;
     const auto framesToTell = [&](MCTacticalOrder order)
     {
