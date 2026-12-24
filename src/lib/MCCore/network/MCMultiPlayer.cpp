@@ -33,6 +33,7 @@
 #include "mission/MCCoopIds.h"
 #include "mission/MCCoopMission.h"
 #include "mission/MCMission.h"
+#include "mission/MCScenario.h"
 #include "object/MCControl.h"
 #include "object/MCForces.h"
 #include "object/MCGameObject.h"
@@ -2401,8 +2402,10 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID, bool heldSession)
     }
 
     // Port-only (Redux HD): said by a player already in the battle too: its server may have gone as it started it, the new
-    // one, which never heard the start, waiting for every player's.
-    if (playerID == serverId && ((InLogistics && PrepareScenarioReceived) || (!IsServer && BattleJustStarted())))
+    // one, which never heard the start, waiting for every player's. Not by the new server before its own load begins: it
+    // says so as that ends, and a start sent earlier passed it over.
+    if (playerID == serverId && ((InLogistics && PrepareScenarioReceived && (!IsServer || Scenario() != nullptr)) ||
+                                 (!IsServer && BattleJustStarted())))
     {
         SendPlayerCheckIn();
     }
