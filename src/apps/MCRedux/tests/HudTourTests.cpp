@@ -1951,6 +1951,8 @@ TEST_CASE_ISOLATED("game: MODERN's deck's CHAT page says a line typed in a match
 
     REQUIRE(manager.AddPlayerToGroup(game->HomeTeamGroupID, 0));
     REQUIRE(manager.AddPlayerToGroup(game->HomeTeamGroupID, bob.Id()));
+    game->Match.Team1Players = {manager.MyPlayerID, bob.Id(), MPMatchState::NoPlayer};
+    game->Match.Team2Players = {cat.Id(), MPMatchState::NoPlayer, MPMatchState::NoPlayer};
     const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
     Frames(2);
     std::shared_ptr<MCBattleDeck> deck = ShownDeck();

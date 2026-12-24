@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTestGuest.h"
+#include "linkup/MCFidpGroup.h"
 #include "logistics/MCCampaignMenu.h"
 
 // The bodies of MCTestGuest.h's: some 34 files include it, and a change here compiles this one alone.
@@ -159,6 +160,18 @@ namespace MCTestGuest
             _Lost = _Lost || type == DPSYS_SESSIONLOST;
             _Hosts = _Hosts || type == DPSYS_HOST;
         }
+
+        if (type == DPSYS_DESTROYPLAYERORGROUP && message.size() >= sizeof(DPMSG_DESTROYPLAYERORGROUP))
+        {
+            const std::lock_guard lock(_Mutex);
+            _Left.insert(ReadLinkupMessage<DPMSG_DESTROYPLAYERORGROUP>(message).dpId);
+        }
+    }
+
+    bool Peer::HeardLeave(uint32_t id)
+    {
+        const std::lock_guard lock(_Mutex);
+        return _Left.contains(id);
     }
 
     void Peer::RecordAll(std::optional<uint32_t> from)
@@ -197,24 +210,38 @@ namespace MCTestGuest
         }
     }
 
+    void Peer::PutInGroup(uint32_t group, uint32_t player, bool in)
+    {
+        const std::lock_guard lock(_Mutex);
+        _GroupChanges.push_back({.Group = group, .Player = player, .In = in});
+    }
+
     bool Peer::Sending()
     {
         const std::lock_guard lock(_Mutex);
-        return !_ToSend.empty();
+        return !_ToSend.empty() || !_GroupChanges.empty();
     }
 
     void Peer::SendWaiting()
     {
         std::vector<std::pair<uint32_t, std::vector<uint8_t>>> messages;
+        std::vector<MCGroupChange> changes;
 
         {
             const std::lock_guard lock(_Mutex);
             messages.swap(_ToSend);
+            changes.swap(_GroupChanges);
         }
 
         for (const auto& [to, bytes] : messages)
         {
             _DirectPlay.Send(_Id, to, 0, bytes);
+        }
+
+        for (const MCGroupChange& change : changes)
+        {
+            change.In ? _DirectPlay.AddPlayerToGroup(change.Group, change.Player)
+                      : _DirectPlay.DeletePlayerFromGroup(change.Group, change.Player);
         }
     }
 
@@ -842,6 +869,18 @@ namespace MCTestGuest
         }
 
         _DirectPlay.SetSessionDesc(_Desc, 0);
+    }
+
+    bool TeamsAre(const std::set<uint32_t>& team1, const std::set<uint32_t>& team2)
+    {
+        const MCMultiPlayer& game = *MultiPlayer();
+        const auto has = [&game](uint32_t groupId, const std::set<uint32_t>& players)
+        {
+            const std::shared_ptr<MCFidpGroup> group = game.SessionManager->GetGroup(groupId);
+            return group != nullptr && std::set(group->Players.begin(), group->Players.end()) == players;
+        };
+
+        return has(game.InnerSphereGroupID, team1) && has(game.ClanGroupID, team2);
     }
 
     std::vector<std::string> DescribedMessages(const std::vector<std::vector<uint8_t>>& messages,

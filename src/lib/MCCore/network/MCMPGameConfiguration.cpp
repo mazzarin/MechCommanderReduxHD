@@ -148,52 +148,13 @@ namespace
         return ids;
     }
 
-    /// <summary>
-    /// Makes the two team groups the match's teams and tells this machine its own side: what the session screen's
-    /// <c>AssignPlayer</c> does on every machine as the host's join-team messages arrive. Port fix (Redux HD): a player the
-    /// room had put on the other team is taken out of that group, as AssignPlayer takes them; in both, they got what that
-    /// team said to its own, and its points and drop were shared out among one player more.
-    /// </summary>
-    void ApplyTeams(const MPMatchState& match)
+    /// <summary>Port fix (Redux HD): whether the players in the session are still the match's, no more and no fewer.</summary>
+    bool PlayersAreTheMatchs(const MPMatchState& match)
     {
-        MCMultiPlayer& game = *MultiPlayer();
-        MCSessionManager& manager = *game.SessionManager;
-        const uint32_t localId = manager.MyPlayer()->Id;
-
-        for (int32_t team = 1; team <= 2; ++team)
-        {
-            const auto& players = team == 1 ? match.Team1Players : match.Team2Players;
-            const uint32_t groupId = team == 1 ? game.InnerSphereGroupID : game.ClanGroupID;
-
-            if (const std::shared_ptr<MCFidpGroup> group = manager.GetGroup(groupId); group != nullptr)
-            {
-                // (Copied: a player taken out of the group goes from its list.)
-                for (const uint32_t id : std::vector(group->Players))
-                {
-                    if (!std::ranges::contains(players, id))
-                    {
-                        manager.RemovePlayerFromGroup(groupId, id);
-                    }
-                }
-            }
-
-            for (const uint32_t id : players)
-            {
-                if (id == MPMatchState::NoPlayer)
-                {
-                    continue;
-                }
-
-                manager.AddPlayerToGroup(groupId, id);
-
-                if (id == localId)
-                {
-                    game.HomeTeam = team == 1 ? 0 : 1;
-                    game.HomeTeamGroupID = groupId;
-                    game.EnemyTeamGroupID = team == 1 ? game.ClanGroupID : game.InnerSphereGroupID;
-                }
-            }
-        }
+        const std::vector<uint32_t> ids = SortedSessionIds();
+        return ids.size() == GameConfiguration.Roster.size() &&
+               std::ranges::all_of(ids, [&match](uint32_t id)
+                                   { return MCPlaceOf(id, match.Team1Players, match.Team2Players).Team != 0; });
     }
 
     /// <summary>
@@ -204,7 +165,7 @@ namespace
     {
         MCMultiPlayer& game = *MultiPlayer();
         game.Match = match;
-        ApplyTeams(match);
+        game.TakeOwnTeam(game.TeamOf(game.SessionManager->MyPlayerID));
         GlobalLog()->SetUpPlayerLights(SortedSessionIds());
         game.SessionManager->SendLatencyInfo();
         SoundSystem()->PlayBettySample(0x19);
@@ -221,6 +182,9 @@ namespace
         MCMultiPlayer& game = *MultiPlayer();
         game.SessionManager->LockSession();
         const MPMatchState& match = Pending.Match;
+        // Port fix (Redux HD): the session's groups the match's teams before an earlier build's game hears it starts.
+        game.Match = match;
+        game.PutOnTeams();
         // Port: the match options first, so every guest has them before its mission loads.
         game.SendMatchOptions();
 
@@ -442,6 +406,30 @@ bool MPGameConfiguration::Validate(std::string& why) const
     return true;
 }
 
+MCTeamPlace MCPlaceOf(uint32_t playerID, std::span<const uint32_t> team1, std::span<const uint32_t> team2)
+{
+    if (playerID == MPMatchState::NoPlayer)
+    {
+        return {};
+    }
+
+    for (const auto& [team, players] : {std::pair{int8_t{1}, team1}, std::pair{int8_t{2}, team2}})
+    {
+        if (const auto found = std::ranges::find(players, playerID); found != players.end())
+        {
+            return {.Team = team, .Slot = static_cast<int8_t>(found - players.begin())};
+        }
+    }
+
+    return {};
+}
+
+bool MPMatchState::HasTeams() const
+{
+    const auto isPlayer = [](uint32_t id) { return id != NoPlayer; };
+    return std::ranges::any_of(Team1Players, isPlayer) || std::ranges::any_of(Team2Players, isPlayer);
+}
+
 std::vector<uint32_t> MPMatchState::TeamPlayerIds(bool myTeam, uint32_t localId) const
 {
     // Team 2 when the local player is on it and myTeam is set, or when it isn't and myTeam is clear.
@@ -595,7 +583,13 @@ void MPBeginConfiguredMatch()
 
     Pending.Current = Step::AwaitingFiles;
     Pending.Deadline = MCPort::Milliseconds() + FileReportTimeoutMs;
-    game->SendFileInquiry(Pending.Path);
+
+    // Port fix (Redux HD): each asked by its id: one just joined may not be in the group of all yet, and its answer was
+    // waited for in vain.
+    for (const FileState& file : Pending.Files)
+    {
+        game->SendFileInquiry(Pending.Path, file.PlayerId);
+    }
 }
 
 bool MPConfiguredMatchWaiting()
@@ -651,6 +645,12 @@ bool MPConfiguredMatchFileReport(uint32_t playerId, MCFileCheck check, std::stri
         const std::string lacking = missing.empty() ? "" : std::format("{} do not have the mission file", missing);
         const std::string other = differing.empty() ? "" : std::format("{} have other mission or game data", differing);
         GiveUp(lacking.empty() || other.empty() ? lacking + other : std::format("{}; {}", lacking, other));
+    }
+    else if (!waiting && !PlayersAreTheMatchs(Pending.Match))
+    {
+        // Port fix (Redux HD): a player who left once they had answered was started for all the same, and the others'
+        // games refused the start; one who joined meanwhile was left out of it.
+        GiveUp("the session's players have changed since they were asked");
     }
     else if (!waiting)
     {

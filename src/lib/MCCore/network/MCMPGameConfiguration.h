@@ -144,6 +144,19 @@ bool MPReadMatchOption(std::string_view flag, std::string_view value, MCMatchOpt
 /// </summary>
 uint32_t MPMatchOptionRules(std::string_view flag);
 
+/// <summary>Port-only (Redux HD): a player's team in a room or a match (1 or 2; 0 for none), and their slot on it.</summary>
+struct MCTeamPlace
+{
+    int8_t Team = 0;
+    int8_t Slot = 0;
+};
+
+/// <summary>
+/// Port-only (Redux HD): player <paramref name="playerID"/>'s place on the teams of <paramref name="team1"/>'s and
+/// <paramref name="team2"/>'s players by slot.
+/// </summary>
+MCTeamPlace MCPlaceOf(uint32_t playerID, std::span<const uint32_t> team1, std::span<const uint32_t> team2);
+
 /// <summary>
 /// What the mech bay needs of a match: who is on each team, the tech bases and each team's resource point pool. The
 /// session screen fills it as the match starts (<see cref="MCRoomModel::PublishMatchState"/>); a configured match
@@ -162,6 +175,9 @@ struct MPMatchState
     /// <summary>A team's pool, shared out among its players when the mission loads.</summary>
     int32_t Team1Points = 0;
     int32_t Team2Points = 0;
+
+    /// <summary>Port-only (Redux HD): whether it has a match's teams: from its start to its players' next game.</summary>
+    [[nodiscard]] bool HasTeams() const;
 
     /// <summary>
     /// The ids of the players on the local player's team (<paramref name="myTeam"/>) or the other, by slot.

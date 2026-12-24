@@ -1924,8 +1924,9 @@ std::vector<std::string> MCMcoSeats::SessionLinesOf(std::span<const MCMcoChatLin
 
         if (line.Event.empty())
         {
-            // A waiting player's line; a picture's is said as what it was, its sayer named in it.
-            if (waitingIds.contains(line.SenderId))
+            // A waiting player's line; a picture's is said as what it was, its sayer named in it. Port fix (Redux HD): and
+            // that of one who waited and has gone since they said it: no longer waiting, their last words were lost.
+            if (waitingIds.contains(line.SenderId) || waited.contains(line.Name))
             {
                 lines.push_back(SaidAs(line));
             }

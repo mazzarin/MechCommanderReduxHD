@@ -1462,16 +1462,16 @@ void MCRoomScreen::PickTechBase(int8_t team, int8_t techBase)
 
 bool MCRoomScreen::SayTyped(const std::string& line)
 {
-    if (!MCChatView::CanSay())
-    {
-        return false;
-    }
-
     // Its player may have left the team it's for since the last frame.
     if (_Chat.TeamLeft(!line.empty(), ToTeam()))
     {
         EmptySay();
         return true;
+    }
+
+    if (!MCChatView::CanSay(ToTeam()))
+    {
+        return false;
     }
 
     Say(line, ToTeam());

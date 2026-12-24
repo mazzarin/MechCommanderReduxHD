@@ -288,6 +288,12 @@ auto MCScenario::Run() -> int32_t
             {
                 ScenarioResult = static_cast<uint32_t>(ScenarioBrain->ReturnValue());
 
+                // Port fix (Redux HD): a side whose players have all left loses, though its units still stand.
+                if (ScenarioResult == 0)
+                {
+                    ScenarioResult = static_cast<uint32_t>(MultiPlayer()->EmptySideResult());
+                }
+
                 if (ScenarioResult != 0)
                 {
                     MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));

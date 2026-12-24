@@ -2367,9 +2367,14 @@ auto MCMission::TakeDownLoadingScreen() -> void
 auto MCMission::IntoTheBattlefield() -> void
 {
     TakeDownLoadingScreen();
+
     // Port-only (SPEC-menus.md's stage 9): a dialog said over the loading screen goes with it (logistics is gone): the
-    // menus' layer takes no event over the battlefield.
-    MCRmlDialogs::Drop(MCRmlFlow::MCOn::Menus);
+    // menus' layer takes no event over the battlefield. Port fix (Redux HD): but for one that says why there is none: the
+    // match ended as it loaded, and it's the menus' way on (a launcher's guest's whose host is lost).
+    if (Scenario() != nullptr)
+    {
+        MCRmlDialogs::Drop(MCRmlFlow::MCOn::Menus);
+    }
 }
 
 auto MCMission::ShowLoadingScreen() -> void

@@ -643,14 +643,8 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
 
     if (MultiPlayer() != nullptr)
     {
-        if (MultiPlayer()->IsServer != 0)
-        {
-            for (int32_t& checkedIn : MultiPlayer()->PlayerCheckedIn)
-            {
-                checkedIn = 0;
-            }
-        }
-
+        // Port fix (Redux HD): who has loaded is forgotten as the word to load goes out (SendPrepareScenario), not again
+        // here, as the original did: a guest quicker than its host has said so by now, and says it once.
         MultiPlayer()->SendPlayerCheckIn();
     }
 

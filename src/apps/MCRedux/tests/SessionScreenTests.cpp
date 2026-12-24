@@ -3466,18 +3466,19 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // 0xbf7b784d48a2aaf9; with 0x7fff, before McoHandOn, Ann's 0x19bd9fee76b2d2a9 and Cal's 0x83ea353bd409297e; with
     // 0xffff, before FromMenus, Ann's 0x6a15700cdae52f95 and Cal's 0xc15814a5e50dc9d9; with 0x1ffff, before HitsInOrder
     // and CoopChanges, Ann's 0x324714efdeea7f3d and Cal's 0x28b33c37772dc302; with 0x5ffff, HitsInOrder alone, Ann's
-    // 0x61a1361abb8fe0ad and Cal's 0x72e3ba8ecb65f75e; with 0x9ffff, CoopChanges alone, Cal's 0xfe3d14a1e73355da: the same
-    // messages but for those bits. Port fix (Redux HD): the players' numbers (2) go to Ann too as Cal joins, for a guest
-    // whose launcher started its game (before, Ann's 0x4e29914d75c46e6f without them). Port-only (Redux HD): the players'
-    // rules (50) once more just before START (40), for every game to start by the same (before, Ann's 0x2cc1dd15852e0f35
-    // without them; with them and 0x9ffff, 0x43abdc3e21b14284).
+    // 0x61a1361abb8fe0ad and Cal's 0x72e3ba8ecb65f75e; with 0x9ffff, CoopChanges alone, Cal's 0xfe3d14a1e73355da; with
+    // 0xdffff, before TeamsBySlots, Ann's 0xc0b040e676e1aafb and Cal's 0xbbf731624e3a4225: the same messages but for those
+    // bits. Port fix (Redux HD): the players' numbers (2) go to Ann too as Cal joins, for a guest whose launcher started
+    // its game (before, Ann's 0x4e29914d75c46e6f without them). Port-only (Redux HD): the players' rules (50) once more
+    // just before START (40), for every game to start by the same (before, Ann's 0x2cc1dd15852e0f35 without them; with
+    // them and 0x9ffff, 0x43abdc3e21b14284).
     constexpr std::array<uint16_t, 49> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7, 7,  41,  7,  41, 43, 43,
                                                    37, 39, 43, 43, 43, 43, 49, 3,  2,  50, 7, 42, 49,  41, 41, 44, 44,
                                                    43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5, 13, 260, 50, 40};
-    constexpr uint64_t AnnDigest = 0xc0b040e676e1aafbull;
+    constexpr uint64_t AnnDigest = 0x53c60a227a2f3c8eull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0xbbf731624e3a4225ull;
+    constexpr uint64_t CalDigest = 0x00936d46bbd96aa8ull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
@@ -4666,12 +4667,13 @@ TEST_CASE_ISOLATED(
     // tech bases sent in the pick's frame. Port-only (Redux HD): the match options' (49) features after the rules (before
     // them, 0x8796541d0b17ddb4, and shown twice 0x5825698a105ce69b), and the players' rules (50) just before START (40)
     // (before, 0x490a2674ca104ac4, and shown twice 0x9e5fea193f2a1c6b, without them; with 0x9ffff said in them, before
-    // HitsInOrder, 0x8e1d619f432ff72f, and shown twice 0x34756412121016ba).
+    // HitsInOrder, 0x8e1d619f432ff72f, and shown twice 0x34756412121016ba; with 0xdffff, before TeamsBySlots,
+    // 0xac45b930bd5c8e58, and shown twice 0xbc34485fbfa4ac81).
     Settle();
     const std::array ids = {MCTestGuest::MCNamedId{bobId, "BOB"}, MCTestGuest::MCNamedId{ann, "ANN"},
                             MCTestGuest::MCNamedId{cat.Id(), "CAT"}};
     constexpr std::array<uint16_t, 17> CatTypes = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 50, 40};
-    constexpr uint64_t CatDigest = 0xac45b930bd5c8e58ull;
+    constexpr uint64_t CatDigest = 0x13d58a7850ac06f5ull;
     // Or the room shown to CAT twice, the second the first's twelve messages again: when CAT's first ping to ANN's game
     // as the host comes after that game's first room tick as the host, the takeover's show finds CAT not yet heard, and
     // WatchRoom shows the room again once it is (its guest "shown the room before its game was up"). Which comes first
@@ -4679,7 +4681,7 @@ TEST_CASE_ISOLATED(
     // (Its digest worked out from the once-shown record's lines, the twelve repeated: LinesDigest's FNV-1a.)
     constexpr std::array<uint16_t, 29> CatTypesShownTwice = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 42,
                                                              49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 50, 40};
-    constexpr uint64_t CatDigestShownTwice = 0xbc34485fbfa4ac81ull;
+    constexpr uint64_t CatDigestShownTwice = 0x3e29f49f24f50054ull;
 
     if (cat.Recorded().size() == CatTypesShownTwice.size())
     {

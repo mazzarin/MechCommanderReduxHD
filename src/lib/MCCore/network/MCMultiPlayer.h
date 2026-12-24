@@ -48,6 +48,7 @@ struct MCCoopSpoil;
 struct MCCoopSeatAsk;
 struct MCCoopSeatTable;
 class MCTacticalOrder;
+class MCTeam;
 class MCTrainCar;
 class MCTurret;
 class MCVector3D;
@@ -807,16 +808,17 @@ public:
     /// <summary>
     /// The player's chat line <paramref name="line"/> (the chat's bytes, MCChatView::AsChatBytes) said to everyone or to
     /// their team, as 1998's chat boxes said it: sent, and put in <see cref="Chat"/> as it was sent. Nothing when empty
-    /// or without a session. Port fix (Redux HD): a player on no team, by the room's seats, says it to everyone, and it
-    /// shows so, whatever <paramref name="toTeam"/> asks.
+    /// or without a session. Port fix (Redux HD): one to the team goes to each teammate (<see cref="IsMyTeammate"/>) by
+    /// their id, never to the session's group, where a player moved a moment ago can be on both teams; and to nobody from
+    /// a player on no team.
     /// </summary>
     MCSent SayInChat(std::string_view line, bool toTeam);
 
     /// <summary>
-    /// Port-only (Redux HD): the group a line the player says to the team goes to as they stand (<see cref="SayInChat"/>);
-    /// 0, everyone, for one on no team.
+    /// Port-only (Redux HD): the team a line the player says to the team goes to as they stand (<see cref="SayInChat"/>);
+    /// 0 for one on none.
     /// </summary>
-    uint32_t ChatTeam() const;
+    int8_t ChatTeam() const;
 
     /// <summary>
     /// A chat message (its header too) come from player <paramref name="fromID"/>: in <see cref="Chat"/>, and announced by
@@ -979,6 +981,13 @@ public:
     int32_t SendReadyForBattle();
 
     int32_t SendPrepareScenario();
+
+    /// <summary>
+    /// Port fix (Redux HD): on a game that has just become the host of a match that is loading: the word to load again, to
+    /// every player but <paramref name="leaving"/>, whose own may not have come before the last host went. A game that has
+    /// it takes nothing new from it, but an earlier build's, which would load twice, so isn't told.
+    /// </summary>
+    void SendPrepareScenarioAgain(uint32_t leaving);
 
     /// <summary>
     /// Records the new server <paramref name="serverID"/>; a machine that just became server announces it and takes
@@ -1300,18 +1309,24 @@ public:
 
     int PlayersInSession() const;
 
-    /// <summary>The ids of the players in this machine's team group, or none without the group.</summary>
-    std::optional<std::vector<uint32_t>> PlayersOnHomeTeam() const;
+    /// <summary>
+    /// Port-only (Redux HD): the one answer to who is on whose team, and in which slot: the match's
+    /// (<see cref="Match"/>) from its start, the room's rows before it (MCRoomModel::PlaceOf). A player who isn't in the
+    /// session is on none.
+    /// </summary>
+    MCTeamPlace PlaceOf(uint32_t playerID) const;
+    int8_t TeamOf(uint32_t playerID) const { return PlaceOf(playerID).Team; }
 
     /// <summary>
-    /// How many players the home team's tonnage and points are shared among. Port fix: this one alone where the team has
-    /// no group (upstream's room can start a match with this player on no team): the absent list's size was read, and
-    /// divided by.
+    /// How many players team <paramref name="team"/>'s tonnage and points are shared among, one at least. Port fix (Redux
+    /// HD): its players as every game's room showed them (<see cref="TeamOf"/>), not the session's group's, where a
+    /// player's own late word can leave them on both teams. Under an earlier build's host, which counts by the group, its
+    /// too: every game shares out the same.
     /// </summary>
-    int32_t HomeTeamShares() const;
+    int32_t TeamShares(int8_t team) const;
 
-    /// <summary>The ids of the players in the other team's group, or none without the group.</summary>
-    std::optional<std::vector<uint32_t>> PlayersOnEnemyTeam() const;
+    /// <summary><see cref="TeamShares"/> of this player's team; 1 for a player on none.</summary>
+    int32_t HomeTeamShares() const;
 
     /// <summary>
     /// Port-only (Redux HD): whether each of the match's two teams has a player: a match needs both to start. Player
@@ -1319,7 +1334,46 @@ public:
     /// </summary>
     bool BothTeamsHavePlayers(uint32_t leaving = 0) const;
 
+    /// <summary>
+    /// Port-only (Redux HD): how many players still in the session fight for <paramref name="team"/>, by their
+    /// commanders, as the battle loaded them (MCMechHandover::Takers reads them so).
+    /// </summary>
+    int32_t PlayersLeftOn(const MCTeam& team) const;
+
+    /// <summary>
+    /// Port-only (Redux HD): the battle's result once every player of one side has left it, for the side still there (1
+    /// the Inner Sphere's win, 2 the Clans'), which had nothing but units nobody commands to hunt down; 0 with both
+    /// sides here, with one player left (whose match ends as it did, <see cref="PlayerLeftGame"/>), in a co-op mission,
+    /// and once the match has ended.
+    /// </summary>
+    int32_t EmptySideResult() const;
+
+    /// <summary>Whether player <paramref name="playerID"/> is on this player's team (<see cref="TeamOf"/>).</summary>
     bool IsMyTeammate(uint32_t playerID) const;
+
+    /// <summary>
+    /// Port-only (Redux HD): this machine's player on team <paramref name="team"/> (1 or 2): its side, and the groups of
+    /// the two sides.
+    /// </summary>
+    void TakeOwnTeam(int8_t team);
+
+    /// <summary>
+    /// Port fix (Redux HD): on the host, player <paramref name="playerID"/> put in the session's group of their team
+    /// (<see cref="TeamOf"/>) and out of the other's. The two groups are for earlier builds' games, which talk to their
+    /// team and count its players by them, and are the host's alone to change: a guest's game that changed them as it
+    /// heard of a move could put back one its host had made since. Nothing here goes by them but an earlier host's shares
+    /// (<see cref="TeamShares"/>).
+    /// </summary>
+    void PutOnTeam(uint32_t playerID);
+
+    /// <summary>
+    /// <see cref="PutOnTeam"/> for every player in the session: in the room and the match each frame, for what an earlier
+    /// build's game's late word changed.
+    /// </summary>
+    void PutOnTeams();
+
+    /// <summary>Port-only (Redux HD): whether the game's host's build has <paramref name="feature"/> (MCMatchFeature), as it said.</summary>
+    bool HostHas(uint32_t feature) const;
 
     /// <summary>
     /// Port-only (Redux HD): whether a match's battle has started here a moment ago at most: long enough for another player's

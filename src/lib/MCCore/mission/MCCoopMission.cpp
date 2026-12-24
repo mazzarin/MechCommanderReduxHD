@@ -188,19 +188,24 @@ bool MCCoopMission::PausedByHost()
     return BattleOpen() && TacticalInterface()->Battle().PausedBy.has_value();
 }
 
+void MCCoopMission::HostGone()
+{
+    // A guest's pause alone, its host's; a host's is the pause screen's.
+    if (BattleOpen() && std::exchange(TacticalInterface()->Battle().PausedBy, std::nullopt).has_value())
+    {
+        GamePaused = false;
+        MCCoopBanner::Follow();
+    }
+}
+
 void MCCoopMission::MissionEnding()
 {
+    // (Its end may never come: the host's game gone.)
+    HostGone();
+
     if (BattleOpen())
     {
-        MCBattleModel& battle = TacticalInterface()->Battle();
-
-        // A guest's pause the host's (its end may never come: the host's game gone); a host's the pause screen's.
-        if (std::exchange(battle.PausedBy, std::nullopt).has_value())
-        {
-            GamePaused = false;
-        }
-
-        battle.ClearMarks();
+        TacticalInterface()->Battle().ClearMarks();
     }
 
     MCCoopBanner::MissionEnding();

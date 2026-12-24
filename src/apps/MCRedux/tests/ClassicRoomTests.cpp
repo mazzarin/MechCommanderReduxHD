@@ -1204,9 +1204,10 @@ TEST_CASE_ISOLATED("game: F7 switches the room between CLASSIC and MODERN mid-wa
 /// <summary>
 /// Port fix (Redux HD): a line typed for the player's team and not sent is that team's alone: the host taking its player
 /// off the team, or putting them on the other, empties the box and its TEAM together, as a match's start does, whether
-/// Enter comes after or in the same moment, or the whole line comes in the frame of the move (a slow one). A line for all
-/// stays, TEAM with nothing typed, and a line begun before this game knew its team's group. Red before: the words stayed,
-/// and Enter said them to everyone, or to the other team.
+/// Enter comes after or in the same moment, or the whole line comes in the frame of the move (a slow one), TEAM picked in
+/// it too: it meant the team shown then. A line for all stays, and TEAM with nothing typed. One said before this game knows
+/// its team's group goes to the team all the same. Red before: the words stayed, and Enter said them to everyone, or to the
+/// other team.
 /// </summary>
 TEST_CASE_ISOLATED("game: a line typed for the team goes to nobody once its player has left that team, in both looks")
 {
@@ -1285,6 +1286,17 @@ TEST_CASE_ISOLATED("game: a line typed for the team goes to nobody once its play
                 }
             }
 
+            // TEAM picked, and the line typed, in the frame of the move: a frame before it, TEAM was off.
+            for (const int8_t team : {MCRoomModel::NoTeam, MCRoomModel::Team2})
+            {
+                moveTo(MCRoomModel::Team1);
+                MCChatView view;
+                CHECK(!view.TeamLeft(false, false));
+                moveTo(team);
+                CHECK(view.TeamLeft(true, true));
+                CHECK(!view.TeamLeft(true, true));
+            }
+
             // Nothing typed: TEAM stays, for the team the player is on now.
             moveTo(MCRoomModel::Team1);
             Settle();
@@ -1302,17 +1314,16 @@ TEST_CASE_ISOLATED("game: a line typed for the team goes to nobody once its play
             Settle();
             CHECK(Said("Good luck"));
 
-            // Begun as a room's next session has its teams but not yet their groups: it was nobody's team's to keep.
+            // Said as a room's next session has its teams but not yet their groups: to the team, which the room shows.
             moveTo(MCRoomModel::Team1);
             Settle();
             const uint32_t group = std::exchange(MultiPlayer()->HomeTeamGroupID, 0u);
             TypeInChat("Same plan", true);
-            MultiPlayer()->HomeTeamGroupID = group;
-            Settle();
-            CHECK_EQ(SayTyped(), std::string("Same plan"));
-            CHECK(TeamOn());
             MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
             Settle();
+            MultiPlayer()->HomeTeamGroupID = group;
+            CHECK(SayTyped().empty());
+            CHECK(TeamOn());
             CHECK(MCChatView::ReadLine(said.back()).Team);
         });
 

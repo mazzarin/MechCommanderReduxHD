@@ -969,6 +969,32 @@ adds are in the [README](README.md#what-redux-hd-adds).
   sooner did nothing, and no room had RESTART after that until the game was closed.
 - **Redux HD.** A player whose launcher starts their game into a room that is full is told so. Before, they were told only
   that the connection was unsuccessful.
+- **Redux HD.** A player the host moves to the other team and straight back counts for the team the room shows, in
+  everyone's game. Before, they could count for both, and a player alone on a team had half of its points and weight.
+- **Redux HD.** A line to your team goes to your teammates and nobody else. A player on no team in a match's planning keeps
+  the line in its box until they pick ALL. Before, it went to everyone.
+- **Redux HD.** A launcher's match isn't started when a player has left since they were asked about its map, and the
+  others stay in the room. Before, it was started without them, and the other players' games refused it.
+- **Redux HD.** A launcher's match asks a player who has only just joined about its map too. Before, it could wait for an
+  answer to a question they never had, then give up.
+- **Redux HD.** What a player waiting in the MechCommander Online room says just before they leave shows in the host's
+  room. Before, it could be lost.
+- **Redux HD.** A match starts even when another player's game has loaded before the host's begins to, as when the host
+  holds the window's title bar. Before, everyone waited at LOADING for good.
+- **Redux HD.** When the host's game goes just as everyone is told to load the battle, a player who hadn't heard it is
+  told by the new host. Before, everyone waited for them at LOADING.
+- **Redux HD.** A co-op player paused by the host in a mission's first moments is let go when the host's game goes. Before,
+  their mission stood still for good.
+- **Redux HD.** A player whose launcher started their game is told when the host is lost as the match loads, and OK closes
+  the game. Before, the message went with the loading screen and left them at a menu.
+- **Redux HD.** The briefing and the loading screen of a launcher's match name every player in it. Before, one who had
+  joined just before it started was missing.
+- **Redux HD.** When the host leaves a match's results, DONE waits up to 5 seconds for the players whose games are still
+  finding the new host. Before, the new host's DONE could end the match before a player had their results.
+- **Redux HD.** A side whose players have all left the battle loses it at once. Before, the other side had to hunt down
+  every unit left standing.
+- **Redux HD.** When a co-op host leaves as the next mission's room opens, the room goes on with its campaign. Before,
+  everyone was sent back to their games.
 
 ### Graphics and Text
 

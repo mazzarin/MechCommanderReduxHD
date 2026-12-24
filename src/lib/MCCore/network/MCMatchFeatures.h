@@ -153,6 +153,12 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t CoopChanges = 524288;
     /// <summary>
+    /// No map's need: the build counts a match's teams by their slots in its room (MCMultiPlayer::TeamOf). An earlier
+    /// host counts by the session's groups, where a player can be on both teams, so its guests share out the points and
+    /// the drop's weight as it does (MCMultiPlayer::TeamShares).
+    /// </summary>
+    inline constexpr uint32_t TeamsBySlots = 1048576;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
@@ -160,10 +166,10 @@ namespace MCMatchFeature
                                          MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders;
     /// <summary>
     /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, the MCO room's hand-over,
-    /// its menus' start, a match's critical hits and ejections in order, and co-op's changes.
+    /// its menus' start, a match's critical hits and ejections in order, co-op's changes, and its teams by their slots.
     /// </summary>
     inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech |
-                                          McoHandOn | FromMenus | HitsInOrder | CoopChanges;
+                                          McoHandOn | FromMenus | HitsInOrder | CoopChanges | TeamsBySlots;
     /// <summary>
     /// No map's need, nor a build's but a game's own: its room stays open from one match to the next, once everyone who
     /// starts the match says so (network/MCRoomEnd.h's KeepsRoom). Left out by a launcher's game, which ends after its

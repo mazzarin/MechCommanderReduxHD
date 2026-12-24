@@ -59,6 +59,7 @@
 #include "main/MCSystemConfig.h"
 #include "main/MCWeaponBans.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCCoopMission.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCInternetCopy.h"
 #include "network/MCCoopListing.h"
@@ -153,6 +154,7 @@ namespace
     constexpr std::string_view LeftNewcomerPort = "29645";
     constexpr std::string_view LeftNewPort = "29647";
     constexpr std::string_view LeftAskedPort = "29648";
+    constexpr std::string_view LeftAsItOpensPort = "28726";
     /// <summary>The co-op room left for the games, and the ordinary match hosted after it.</summary>
     constexpr std::string_view LeftForGamesPort = "29652";
     constexpr std::string_view LeftPlanningPort = "29654";
@@ -213,6 +215,9 @@ namespace
     constexpr std::string_view PickAgainFromModernPort = "29488";
     constexpr std::string_view SwitchedShopPort = "29489";
     constexpr std::string_view HostLeavesLoadingPort = "29444";
+    /// <summary>The ports of a mission paused by its host in a guest's first turns, the host then gone, or the session.</summary>
+    constexpr std::string_view PausedHostGonePort = "28133";
+    constexpr std::string_view PausedSessionLostPort = "28135";
     constexpr std::string_view HostGoneAndLostPort = "29710";
     constexpr std::string_view GuestGoneAtStartPort = "29211";
     constexpr std::string_view GuestGoneAtStartClassicPort = "29217";
@@ -1998,6 +2003,33 @@ TEST_CASE_ISOLATED("game: a co-op room left to a guest before its mission has lo
 }
 
 /// <summary>
+/// Port fix (Redux HD): a co-op host who leaves as the next mission's room opens, before sending the campaign's save again,
+/// leaves it to this game, which holds that very save since the last mission: the room goes on, at the same campaign and
+/// seats. Red before: the room's first word had this game drop it, and everyone was sent back to their games.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room left to a guest as its next mission's room opens goes on")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(LeftAsItOpensPort, TwoSeats);
+    const std::vector<uint8_t> saved = KeptBytes(Session().Campaign.Id);
+    MCCoopSeatTable next = Session().TableShown();
+    AsGuestTold(next, saved);
+    MCCoopSignTable(next, MCRandomId(), MCTestGuest::CoopSecretFor(IronsideSeat));
+    MCCoopSession::TakeSeatTable(next);
+    HostGone();
+    REQUIRE(Session().Hosting);
+    CHECK(SaveHeld() == saved);
+    CheckRoomGoesOn();
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Joining"): a guest seated before the room lists it (two joining at
 /// once: its ask read a moment before the room's seats are filled) keeps its seat, and loses it as it leaves the
 /// session. Red before: the host's next look at the room took it for a player gone, and it never asked again.
@@ -2395,10 +2427,11 @@ TEST_CASE_ISOLATED("game: a co-op room left to a guest with no seat, or without 
     StartRoomGame(pinned);
     HostKeptRoom(LeftNoSavePort, TwoSeats);
     const std::string id = Session().Campaign.Id;
-    // (Its copy is the room's very save, which nothing tells it; the save it was sent is the host's last room's.)
+    // (Its copy is the save it was sent, the host's last room's: the next room's is a later one.)
     const std::vector<uint8_t> own = KeptBytes(id);
     MCCoopSeatTable next = Session().TableShown();
     AsGuestTold(next, own);
+    next.Serial++;
     MCCoopSignTable(next, MCRandomId(), MCTestGuest::CoopSecretFor(IronsideSeat));
     MCCoopSession::TakeSeatTable(next);
     HostGone();
@@ -6526,6 +6559,77 @@ TEST_CASE_ISOLATED("game: a co-op mission whose host leaves as it loads goes bac
     REQUIRE(SettleUntil(BackAtLanGames));
     CHECK(Scenario() == nullptr);
     CHECK_EQ(MCTestGuest::DialogText(), LostIronside());
+}
+
+namespace
+{
+    /// <summary>
+    /// Port fix (Redux HD): this game, Ironside's guest on <paramref name="port"/>, still in its mission's first turns as
+    /// his, quicker, is paused there, everyone's: he goes then, or the session with him
+    /// (<paramref name="sessionLost"/>), and the mission ends here as at any other time.
+    /// </summary>
+    void HostGoneUnderItsPause(std::string_view port, bool sessionLost)
+    {
+        const MCTestGame::KeepPrefs keptPrefs;
+        std::optional<MCTestGame::PinnedSaves> pinned;
+        StartRoomGame(pinned);
+        const std::unique_ptr<Guest> ironside = PlanWithIronside(port);
+        MCMultiPlayer& game = *MultiPlayer();
+        DropOne();
+        MaxDeployTonnage = CurDeployTonnage + GuestDropTons;
+        GuestDrop(*ironside, GuestDropTons, true);
+        PressBeginMission();
+        REQUIRE(game.PrepareScenarioReceived);
+        REQUIRE(SettleUntil([] { return Scenario() != nullptr && GlobalLog() == nullptr; }));
+        MakeGuestOf(*ironside);
+        const uint32_t me = game.SessionManager->MyPlayerID;
+        MCMPStartScenarioMessage start{};
+        start.Header = PlainHeader(MCMPMessageType::StartScenario);
+        ironside->SendTo(me, start);
+        REQUIRE(SettleUntil([&game] { return game.InMission; }));
+        MCMPLongMessage pause{};
+        pause.Header = PlainHeader(MCMPMessageType::CoopPause);
+        pause.Value = 1;
+        ironside->SendTo(me, pause);
+        REQUIRE(SettleUntil([] { return MCCoopMission::PausedByHost(); }));
+        REQUIRE(Scenario()->StartingUp);
+        REQUIRE(GamePaused);
+
+        if (sessionLost)
+        {
+            LoseSession(std::nullopt);
+        }
+        else
+        {
+            ironside->Leave();
+        }
+
+        CHECK(SettleUntil([] { return Mission()->State != MCMissionState::Scenario; }));
+        CHECK(!GamePaused);
+        CHECK(!MCCoopMission::PausedByHost());
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op guest paused by its host in
+/// its mission's first turns, the host then gone: the pause goes with him, and the mission ends. Red before: nobody was
+/// left to end the pause, and the mission, which ends only once its first turns are over, stood still for good.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest paused by its host in the first turns is let go as the host leaves")
+{
+    if (MCTestGame::Available())
+    {
+        HostGoneUnderItsPause(PausedHostGonePort, false);
+    }
+}
+
+/// <summary>Port fix (Redux HD): the same with the session lost, the host's leaving not heard. Red before, as above.</summary>
+TEST_CASE_ISOLATED("game: a co-op guest paused by its host in the first turns is let go as the session is lost")
+{
+    if (MCTestGame::Available())
+    {
+        HostGoneUnderItsPause(PausedSessionLostPort, true);
+    }
 }
 
 /// <summary>

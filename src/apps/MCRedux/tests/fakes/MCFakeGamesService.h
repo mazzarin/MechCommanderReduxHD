@@ -199,6 +199,11 @@ namespace MCFakeGames
         /// </summary>
         std::atomic<bool> LosesHosted = false;
         /// <summary>
+        /// Port-only (Redux HD): a guest that asks for the game gets no answer yet: its question's socket opens and waits,
+        /// answered once this is off again.
+        /// </summary>
+        std::atomic<bool> HoldsTakeovers = false;
+        /// <summary>
         /// Port-only (Redux HD): called as the host's REMOVE of a guest reaches the service (its "remove"), under the
         /// service's lock: it may only read the game.
         /// </summary>
@@ -622,7 +627,7 @@ namespace MCFakeGames
                 return;
             }
 
-            if (line.Pending.has_value())
+            if (line.Pending.has_value() && !(HoldsTakeovers && line.Pending->starts_with("/takeover/")))
             {
                 const std::string path = std::move(*line.Pending);
                 line.Pending.reset();

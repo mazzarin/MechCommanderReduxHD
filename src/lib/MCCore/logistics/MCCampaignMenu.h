@@ -633,9 +633,9 @@ private:
     std::string Typed();
     /// <summary>
     /// The line typed sent on Enter, as the room's chat sends it, or gone with the team it was typed for; the boxes
-    /// emptied.
+    /// emptied. False for one that can't be said yet (MCChatView::CanSay): it stays in its box.
     /// </summary>
-    void SayTyped(const std::string& typed);
+    bool SayTyped(const std::string& typed);
     /// <summary>The chat's boxes emptied (the line they share, <see cref="_Say"/>; CLASSIC's box's own).</summary>
     void EmptySay();
     /// <summary>CLASSIC's chat box given the line <see cref="_Say"/>, whole.</summary>

@@ -133,11 +133,21 @@ namespace MCTestGuest
         /// <summary>Whether this player's machine hosts the session, its host gone (DPSYS_HOST: the rollover came to it).</summary>
         bool Hosts() const { return _Hosts; }
 
+        /// <summary>Whether this player's session said that player <paramref name="id"/> left it.</summary>
+        bool HeardLeave(uint32_t id);
+
         /// <summary>
         /// Holds this player's game back on the network from now on (<paramref name="held"/>): its listener does nothing,
         /// so what comes for it waits unread and it answers nothing, as a host slow to answer; or lets it go on.
         /// </summary>
         void Hold(bool held) { _Held = held; }
+
+        /// <summary>
+        /// Puts player <paramref name="player"/> in the session's group <paramref name="group"/>, or takes them out of it
+        /// (<paramref name="in"/>), from this player's machine: as a host's game does, and as a 0.9.4 guest's does to its
+        /// own player at each word of its host's of their team. After the messages left to send.
+        /// </summary>
+        void PutInGroup(uint32_t group, uint32_t player, bool in);
 
     protected:
         Peer() = default;
@@ -199,10 +209,12 @@ namespace MCTestGuest
         /// </summary>
         void KeepRecorded(uint32_t from, std::span<const uint8_t> message);
 
-        /// <summary>Whether messages wait to be sent.</summary>
+        /// <summary>Whether messages wait to be sent, or changes of the groups to be made.</summary>
         bool Sending();
 
-        /// <summary>Sends the messages <see cref="Send"/> left.</summary>
+        /// <summary>
+        /// Sends the messages <see cref="Send"/> left, then makes the groups' changes <see cref="PutInGroup"/> left.
+        /// </summary>
         void SendWaiting();
 
         uint32_t _Id = 0;
@@ -210,10 +222,21 @@ namespace MCTestGuest
         std::atomic<bool> _Stop = false;
         /// <summary>The messages to send and to whom, until the listener sends them.</summary>
         std::vector<std::pair<uint32_t, std::vector<uint8_t>>> _ToSend;
+        /// <summary>A change of a group's players (<see cref="PutInGroup"/>), and those left for the listener to make.</summary>
+        struct MCGroupChange
+        {
+            uint32_t Group = 0;
+            uint32_t Player = 0;
+            bool In = false;
+        };
+
+        std::vector<MCGroupChange> _GroupChanges;
         std::atomic<int32_t> _Updatings = 0;
         std::atomic<int32_t> _RestartOffs = 0;
         std::atomic<bool> _Lost = false;
         std::atomic<bool> _Hosts = false;
+        /// <summary>The players and groups its session said left it (under the lock).</summary>
+        std::set<uint32_t> _Left;
         /// <summary>Whether the listener is held back (<see cref="Hold"/>).</summary>
         std::atomic<bool> _Held = false;
         /// <summary>What each RoomEnds said (guarded by <see cref="_Mutex"/>).</summary>
@@ -700,6 +723,12 @@ namespace MCTestGuest
         bool _MakesGroups = false;
         std::array<uint32_t, GroupNames.size()> _Groups{};
     };
+
+    /// <summary>
+    /// Whether the session has these players alone on each team: its two groups, which an earlier build's game talks to
+    /// its team by and counts its players by.
+    /// </summary>
+    bool TeamsAre(const std::set<uint32_t>& team1, const std::set<uint32_t>& team2);
 
     /// <summary>A player's id, and the name a recorded message's bytes give it (<see cref="DescribedMessages"/>).</summary>
     using MCNamedId = std::pair<uint32_t, std::string_view>;

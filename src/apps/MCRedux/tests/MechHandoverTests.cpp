@@ -14,6 +14,7 @@
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpPlayer.h"
 #include "main/MCGameContext.h"
+#include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMechHandover.h"
@@ -414,6 +415,29 @@ namespace
         order.InitWayPath(std::span(&point, 1));
         order.MoveParams.Wait = 0;
         return order;
+    }
+
+    /// <summary>
+    /// A move order to <paramref name="goal"/> from <paramref name="guest"/>'s game, player number
+    /// <paramref name="player"/>, for its units in <paramref name="slots"/>, as it sends one to the server's.
+    /// </summary>
+    void SendMoveOrder(MCTestGuest::Guest& guest, int8_t player, std::span<const int32_t> slots, const MCVector3D& goal)
+    {
+        MCTacticalOrder order = MoveOrder(goal);
+
+        for (const int32_t slot : slots)
+        {
+            order.SetGroupFlag(slot, true);
+        }
+
+        order.Pack();
+        MCMPPlayerOrderMessage message{};
+        message.Header = PlainHeader(MCMPMessageType::PlayerOrder);
+        message.CheckInId = player;
+        message.OrderParam1 = std::bit_cast<uint32_t>(goal.X);
+        message.OrderParam2 = std::bit_cast<uint32_t>(goal.Y);
+        message.PackedOrder = {order.Data[0], order.Data[1]};
+        guest.SendTo(MultiPlayer()->SessionManager->MyPlayer()->Id, message);
     }
 
     /// <summary>Whether <paramref name="unit"/>'s pilot runs a player's move order.</summary>
@@ -825,29 +849,17 @@ TEST_CASE_ISOLATED("game: a dropped player's units pass over a teammate whose ga
 
     // DAN's order for his new slots, as his game sends it: to the ground between two of them.
     const MCVector3D goal = (GetMoverFromPartId(920)->GetPosition() + GetMoverFromPartId(933)->GetPosition()) * 0.5f;
-    MCTacticalOrder order = MoveOrder(goal);
-
-    for (const MCHanded& unit : toDan)
-    {
-        order.SetGroupFlag(unit.Slot, true);
-    }
-
-    order.Pack();
-    MCMPPlayerOrderMessage message{};
-    message.Header = PlainHeader(MCMPMessageType::PlayerOrder);
-    message.CheckInId = 3;
-    message.OrderParam1 = std::bit_cast<uint32_t>(goal.X);
-    message.OrderParam2 = std::bit_cast<uint32_t>(goal.Y);
-    message.PackedOrder = {order.Data[0], order.Data[1]};
     std::vector<std::pair<std::shared_ptr<MCMover>, float>> ordered;
+    std::vector<int32_t> slots;
 
     for (const MCHanded& unit : toDan)
     {
         const std::shared_ptr<MCMover> mover = GetMoverFromPartId(unit.Part);
         ordered.emplace_back(mover, GroundDistance(mover->GetPosition(), goal));
+        slots.push_back(unit.Slot);
     }
 
-    dan.SendTo(game->SessionManager->MyPlayer()->Id, message);
+    SendMoveOrder(dan, 3, slots, goal);
     REQUIRE(MCTestGuest::SettleUntil(
         [&] { return std::ranges::all_of(ordered, [](const auto& unit) { return MovingOnOrders(*unit.first); }); }));
     MCTestGuest::Settle();
@@ -1097,4 +1109,206 @@ TEST_CASE_ISOLATED("game: the Renegades' units set off both teams' mines, each t
 
         unit->Alignment = was;
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a dropped player's 'Mechs, on their way as he goes, go on as his teammate has them: she needn't
+/// order them again.
+/// </summary>
+TEST_CASE_ISOLATED("game: a dropped player's 'Mechs go on to where he sent them once they're his teammate's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    constexpr std::string_view port = "28730";
+    const std::shared_ptr<MCMultiPlayer> game = HostMatch(port, "ANN");
+    MCTestGuest::Guest sally("SALLY", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    REQUIRE_EQ(JoinMatch(sally, port), 1);
+    REQUIRE_EQ(JoinMatch(bob, port), 2);
+    const std::array forces = {MCForce{.Player = 0, .Team = InnerSphereTeam(), .Parts = {512}},
+                               MCForce{.Player = 1, .Team = ClanTeam(), .Parts = {896, 908, 909}},
+                               MCForce{.Player = 2, .Team = InnerSphereTeam(), .Parts = {BobsPoint, BobsOther}}};
+    MakeMatch(*game, forces);
+    MCTestGuest::Settle();
+    const std::array units = {GetMoverFromPartId(BobsPoint), GetMoverFromPartId(BobsOther)};
+    const MCVector3D goal = GetMoverFromPartId(896)->GetPosition();
+    const auto onTheWay = [&units]
+    { return std::ranges::all_of(units, [](const std::shared_ptr<MCMover>& unit) { return MovingOnOrders(*unit); }); };
+    SendMoveOrder(bob, 2, std::array{0, 1}, goal);
+    REQUIRE(MCTestGuest::SettleUntil(onTheWay));
+
+    bob.Leave();
+    REQUIRE(MCTestGuest::SettleUntil([&] { return LockObject(game->PlayerMoverRoster[0][2]) == units[1]; }));
+    const std::array before = {GroundDistance(units[0]->GetPosition(), goal),
+                               GroundDistance(units[1]->GetPosition(), goal)};
+    CHECK(onTheWay());
+    MCTestGuest::Settle();
+
+    for (size_t i = 0; i < units.size(); i++)
+    {
+        CHECK(MovingOnOrders(*units[i]));
+        CHECK(GroundDistance(units[i]->GetPosition(), goal) < before[i] - MovedAtLeast);
+    }
+
+    sally.Leave();
+}
+
+namespace
+{
+    /// <summary>The results of a match won by the Inner Sphere's side, and by the Clans'.</summary>
+    constexpr int32_t InnerSphereWins = 1;
+    constexpr int32_t ClansWin = 2;
+
+    /// <summary>
+    /// Mission 1 as a match on <paramref name="port"/>, this game (ANN) its host and server: every player of the session
+    /// there from its start, each with a unit, those of the numbers in <paramref name="clans"/> on the Clans' side.
+    /// </summary>
+    struct MCSidesMatch
+    {
+        std::shared_ptr<MCMultiPlayer> Game;
+        std::vector<std::unique_ptr<MCTestGuest::Guest>> Guests;
+
+        MCSidesMatch(std::string_view port, std::initializer_list<std::string_view> names,
+                     std::initializer_list<int32_t> clans)
+        {
+            REQUIRE(MCTestGame::StartMission(1));
+            Game = HostMatch(port, "ANN");
+            std::array<int32_t, 2> next = {MCMover::FirstPartId, 896};
+            std::vector<MCForce> forces = {{.Player = 0, .Team = InnerSphereTeam(), .Parts = {next[0]++}}};
+            Game->NamesAtStart[0] = "ANN";
+
+            for (const std::string_view name : names)
+            {
+                const auto player = static_cast<int32_t>(forces.size());
+                MCTestGuest::Guest& guest = *Guests.emplace_back(
+                    std::make_unique<MCTestGuest::Guest>(std::string(name), MCMatchRule::Supported));
+                REQUIRE_EQ(JoinMatch(guest, port), player);
+                guest.Watch(MCMPMessageType::EndScenario);
+                Game->NamesAtStart[player] = name;
+                const bool clan = std::ranges::contains(clans, player);
+                // (The Clans' second unit: mission 1's vehicles.)
+                const int32_t part = next[clan ? 1 : 0];
+                next[clan ? 1 : 0] = clan && part == 896 ? 908 : part + 1;
+                forces.push_back({.Player = player, .Team = clan ? ClanTeam() : InnerSphereTeam(), .Parts = {part}});
+            }
+
+            MakeMatch(*Game, forces);
+            MCTestGuest::Settle();
+            REQUIRE_EQ(ScenarioResult, 0u);
+        }
+
+        /// <summary>The match's end as <paramref name="guest"/> was told it; none, nothing.</summary>
+        static std::optional<int32_t> Told(MCTestGuest::Guest& guest)
+        {
+            const std::vector<std::vector<uint8_t>> ends = guest.Watched(MCMPMessageType::EndScenario);
+            return ends.size() == 1 ? std::optional(ReadLinkupMessage<MCMPLongMessage>(ends[0]).Value) : std::nullopt;
+        }
+
+        /// <summary>The player's leave handled here, and the turns after it.</summary>
+        void Leave(size_t guest)
+        {
+            const uint32_t id = Guests[guest]->Id();
+            Guests[guest]->Leave();
+            REQUIRE(MCTestGuest::SettleUntil([&] { return Game->SessionManager->GetPlayer(id) == nullptr; }));
+            MCTestGuest::Settle();
+        }
+    };
+}
+
+/// <summary>
+/// Port fix (Redux HD): SALLY, alone against ANN and BOB, leaves the battle: her side loses at once and theirs has won,
+/// on both games, though every unit of hers still stands. Red before: they had them all to hunt down.
+/// </summary>
+TEST_CASE_ISOLATED("game: a side whose last player leaves the battle loses, its units still standing")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCSidesMatch match("28732", {"SALLY", "BOB"}, {1});
+    match.Guests[0]->Leave();
+    CHECK(MCTestGuest::SettleUntil([] { return ScenarioResult != 0; }));
+    CHECK_EQ(ScenarioResult, static_cast<uint32_t>(InnerSphereWins));
+    CHECK(GetMoverFromPartId(896)->IsDisabled() == 0);
+    CHECK(MCTestGuest::SettleUntil([&] { return MCSidesMatch::Told(*match.Guests[1]) == InnerSphereWins; }));
+}
+
+/// <summary>
+/// Port fix (Redux HD): two against two: one of the Clans' side leaves and the battle goes on, his unit his teammate's;
+/// she leaves too, and it's over. Red before: it went on.
+/// </summary>
+TEST_CASE_ISOLATED("game: a side one of whose players leaves the battle plays on until the other does")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCSidesMatch match("28734", {"SALLY", "BOB", "EVE"}, {1, 3});
+    match.Leave(0);
+    CHECK_EQ(ScenarioResult, 0u);
+    CHECK(match.Guests[1]->Watched(MCMPMessageType::EndScenario).empty());
+    match.Guests[2]->Leave();
+    CHECK(MCTestGuest::SettleUntil([] { return ScenarioResult != 0; }));
+    CHECK_EQ(ScenarioResult, static_cast<uint32_t>(InnerSphereWins));
+    CHECK(MCTestGuest::SettleUntil([&] { return MCSidesMatch::Told(*match.Guests[1]) == InnerSphereWins; }));
+}
+
+/// <summary>
+/// Port-only (Redux HD): what doesn't end a battle by its sides: an end already heard, which stands; a co-op mission,
+/// whose players are all on one side; a match everyone started on one side; and one player left alone, whose match ends as
+/// it always did. Everyone of the Inner Sphere's gone at once is the Clans' win.
+/// </summary>
+TEST_CASE_ISOLATED("game: a battle is over for an empty side only in a match that had two")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCSidesMatch match("28736", {"SALLY", "BOB"}, {1});
+    MCMultiPlayer& game = *match.Game;
+    const auto numbers = [&](int32_t ann, int32_t sally, int32_t bob)
+    {
+        const std::array ids = {game.SessionManager->MyPlayer()->Id, match.Guests[0]->Id(), match.Guests[1]->Id()};
+        const std::array given = {ann, sally, bob};
+
+        for (size_t i = 0; i < ids.size(); i++)
+        {
+            const std::shared_ptr<MCFidpPlayer> player = game.SessionManager->GetPlayer(ids[i]);
+            player->PlayerNumber = given[i];
+            player->HasPlayerNumber = given[i] >= 0;
+        }
+
+        return game.EmptySideResult();
+    };
+
+    // (A fourth who started it has left; each case reads the players as numbered, no turn between them.)
+    game.NamesAtStart[3] = "EVE";
+    CHECK_EQ(game.PlayersLeftOn(*InnerSphereTeam()), 2);
+    CHECK_EQ(game.PlayersLeftOn(*ClanTeam()), 1);
+    CHECK_EQ(numbers(0, 1, 2), 0);
+    CHECK_EQ(numbers(0, -1, 2), InnerSphereWins);
+    CHECK_EQ(numbers(0, -1, -1), 0);
+
+    game.ScenarioResult = ClansWin;
+    CHECK_EQ(numbers(0, -1, 2), 0);
+    game.ScenarioResult = 0;
+
+    MCSetMatchFeaturesInForce(MCMatchFeature::Coop);
+    CHECK_EQ(numbers(0, -1, 2), 0);
+    MCSetMatchFeaturesInForce(0);
+
+    game.NamesAtStart.erase(1);
+    CHECK_EQ(numbers(0, -1, 2), 0);
+
+    // Two of the Clans' left: ANN's number read as SALLY's too.
+    game.NamesAtStart[1] = "SALLY";
+    CHECK_EQ(numbers(1, 1, -1), ClansWin);
+    CHECK_EQ(numbers(0, 1, 2), 0);
 }

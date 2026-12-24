@@ -5393,12 +5393,12 @@ TEST_CASE("network: the weather's play and the night lights are needs a game has
     CHECK(MCIsPluralRow("UNITS"));
     CHECK(!MCIsPluralRow("SENSORS"));
 
-    // REMATCH for every player, the MCO room's hand-over, the menus' start, a match's ejections among the hits and co-op's
-    // changes are no map's needs: none has a word.
+    // REMATCH for every player, the MCO room's hand-over, the menus' start, a match's ejections among the hits, co-op's
+    // changes and the teams by their slots are no map's needs: none has a word.
     CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCMatchFeature::Supported)).Features,
              MCMatchFeature::Supported &
                  ~(MCMatchFeature::RematchAll | MCMatchFeature::McoHandOn | MCMatchFeature::FromMenus |
-                   MCMatchFeature::HitsInOrder | MCMatchFeature::CoopChanges));
+                   MCMatchFeature::HitsInOrder | MCMatchFeature::CoopChanges | MCMatchFeature::TeamsBySlots));
     CHECK_EQ(MCNeedsWords(MCMatchFeature::WeatherPlay | (1u << 30)), std::string("WeatherPlay"));
     CHECK(MCNeedsWords(0).empty());
     CHECK((MCMatchNeedsOf("weatherplay NIGHTLIGHTS").Features == environment));
@@ -6435,6 +6435,71 @@ TEST_CASE("network: the host's game gone as the battle starts, a player already 
             CHECK(game.InMission);
             NumLanPlayers = 1;
         }
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): the match's host gone as it sent the word to load, which reached this game, the next host, and not
+/// CAT's, still planning: this game says it again. To a build that takes the second for the same one alone: an earlier
+/// one that has it would load twice. Heard again here once it's had, it changes nothing: who has loaded stays known. Red
+/// before: nobody said it again, and this game waited at LOADING for CAT for good.
+/// </summary>
+TEST_CASE("network: the host gone as it sends the word to load, the next one tells a player still planning")
+{
+    // The passes in which what one says at once has surely come (in this process).
+    constexpr int32_t PassesToHear = 40;
+
+    for (const uint32_t catHas : {MCMatchFeature::Supported, 0u})
+    {
+        const MCTest::Scope build(catHas != 0 ? "this build's" : "an earlier build's");
+        MCTestContextScope scope;
+        scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+        MCMultiPlayer& game = InstallGame(scope);
+        REQUIRE_EQ(game.Start(), 0);
+        MCSessionManager& mine = *game.SessionManager;
+        constexpr std::string_view address = "127.0.0.1:28137";
+        std::optional<MCSessionManager> bob(std::in_place, MultiPlayerAppGuid);
+        bob->ConnectTcp(address);
+        MCFidpSession hosted(MultiPlayerAppGuid);
+        hosted.SetName("Loading battle");
+        REQUIRE_EQ(bob->HostSession(hosted, "BOB"), 0);
+        MCSessionManager cat(MultiPlayerAppGuid);
+        REQUIRE(JoinRolling(mine, *bob, address, "ANN"));
+        REQUIRE(ExchangeAmong({*bob, mine}, [&] { return mine.HasPlayerNumber; }));
+        REQUIRE(JoinRolling(cat, *bob, address, "CAT"));
+        REQUIRE(ExchangeAmong({*bob, mine, cat}, [&]
+                              { return cat.HasPlayerNumber && mine.Players.size() == 3 && cat.Players.size() == 3; }));
+        std::vector<uint16_t> heard;
+        cat.ApplicationCallback = [&heard](MCFidpMessage& msg) { heard.push_back(static_cast<uint16_t>(msg.Type())); };
+        mine.ApplicationCallback = [](MCFidpMessage& msg) { MultiPlayerApplicationCallback(msg); };
+
+        NumLanPlayers = 3;
+        game.InLogistics = true;
+        game.PrepareScenarioReceived = true;
+        game.ServerID = bob->MyPlayerID;
+        game.HostID = bob->MyPlayerID;
+        game.CheckInId = mine.MyPlayer()->PlayerNumber;
+        game.LearnFeatures(cat.MyPlayerID, catHas, "the test");
+
+        // The old host's word a second time, CAT's game loaded meanwhile.
+        const size_t catsPlace = static_cast<size_t>(cat.MyPlayer()->PlayerNumber);
+        game.PlayerCheckedIn[catsPlace] = static_cast<int32_t>(cat.MyPlayerID);
+        MCMPLongMessage again{};
+        again.Header = GuaranteedHeader(MCMPMessageType::PrepareScenario);
+        bob->SendMessageToPlayerGuaranteed(mine.MyPlayerID, LinkupBytes(again), true);
+        int32_t passes = 0;
+        REQUIRE(ExchangeAmong({*bob, mine, cat}, [&] { return ++passes > PassesToHear; }));
+        CHECK_EQ(game.PlayerCheckedIn[catsPlace], static_cast<int32_t>(cat.MyPlayerID));
+        game.PlayerCheckedIn.fill(0);
+
+        bob.reset();
+        REQUIRE(ExchangeAmong({mine, cat}, [&] { return game.IsServer && cat.ServerID == mine.MyPlayerID; }));
+        passes = 0;
+        REQUIRE(ExchangeAmong({mine, cat}, [&] { return ++passes > PassesToHear; }));
+        CHECK_EQ(std::ranges::count(heard, static_cast<uint16_t>(MCMPMessageType::PrepareScenario)),
+                 catHas != 0 ? 1 : 0);
+        CHECK(game.PrepareScenarioReceived);
+        NumLanPlayers = 1;
     }
 }
 

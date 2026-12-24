@@ -105,7 +105,8 @@ namespace
                   "a follower's tries stay within the games service's codes a minute");
     /// <summary>
     /// Port-only (SPEC-rematch.md): the host's DONE in its room's next session, nobody else in it yet, waits this long at
-    /// most for a follower to hand the room to.
+    /// most for a follower to hand the room to. Port-only (Redux HD): and any DONE, from its press, while the session goes
+    /// from its host who's gone to the next (<see cref="ChangingHands"/>).
     /// </summary>
     constexpr std::chrono::seconds HandOnWait{5};
 
@@ -214,10 +215,11 @@ namespace
     /// </summary>
     bool OpeningInPlace = false;
     /// <summary>
-    /// Port-only (SPEC-rematch.md): the host's DONE, waiting for its step to the room's next session so that it hands the
-    /// room on (HandingOnWaits); the results close once it's over (MCRoomEnd::Frame).
+    /// Port-only (SPEC-rematch.md): when DONE was pressed, while it waits: the host's for its step to the room's next
+    /// session, so that it hands the room on, or any player's while the session changes hosts (HandingOnWaits); the results
+    /// close once it's over (MCRoomEnd::Frame).
     /// </summary>
-    bool DoneWanted = false;
+    std::optional<Clock::time_point> DoneWanted;
     /// <summary>The host said it closed the room (its name), the guest's leave coming.</summary>
     std::optional<std::string> ClosedBy;
     /// <summary>
@@ -699,29 +701,48 @@ namespace
     /// <summary>Port-only (SPEC-rematch.md): whether this game's host's build takes REMATCH for every player.</summary>
     bool HostTakesRematchAll(const MCMultiPlayer& game)
     {
-        if (game.IsHost)
+        return game.HostHas(MCMatchFeature::RematchAll);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the session of a match from the menus' LAN or INTERNET rooms is on its way from a host
+    /// who's gone to the next: this game between the two, or the new host with a guest's game not back to it yet. A leave
+    /// then is heard by nobody, the next in line's leaves nobody to host, and the new host's takes the match's end from a
+    /// guest who hasn't read it. A match of two has nobody else to wait for: the host gone is still listed, so it takes three.
+    /// </summary>
+    bool ChangingHands()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+        if (CoopMatch || !MatchRoom.has_value() || MatchRoom->From == MCRoomEnd::MCGames::Mco || game == nullptr ||
+            game->SessionManager == nullptr || game->SessionManager->DirectPlay == nullptr)
+        {
+            return false;
+        }
+
+        constexpr size_t HostGoneAndThisGame = 2;
+        const MCSessionManager& manager = *game->SessionManager;
+        // (Asked as the host's link is only silent, the service may name this game as it leaves.)
+        const bool betweenHosts =
+            manager.DirectPlay->RollingOver() ||
+            (manager.Internet != nullptr && manager.Internet->TakeoverAnswer() == MCHostAnswer::Awaited);
+        return manager.AnyComingBack() ||
+               (betweenHosts && game->SessionManager->GetPlayers(nullptr).size() > HostGoneAndThisGame);
+    }
+
+    /// <summary>
+    /// Port-only (SPEC-rematch.md): whether DONE waits: while the session changes hosts, for HandOnWait at most from its
+    /// press (<see cref="ChangingHands"/>); the host's, so that it hands the room on, while its step to the room's next
+    /// session is under way (its guests leaving the battle's, its internet game back to its place), then in it, nobody
+    /// else in yet, for HandOnWait at most while a follower may still come (one whose build chooses, not DONE).
+    /// </summary>
+    bool HandingOnWaits()
+    {
+        if (Now() < DoneWanted.value_or(Now()) + HandOnWait && ChangingHands())
         {
             return true;
         }
 
-        MCSessionManager& manager = *game.SessionManager;
-
-        if (const uint32_t hub = manager.HubPlayer(); hub != 0 && hub != manager.MyPlayerID)
-        {
-            return TakesRematchAll(game, hub);
-        }
-
-        return std::ranges::any_of(std::array{game.HostID, game.ServerID, manager.ServerID},
-                                   [&game](uint32_t id) { return id != 0 && TakesRematchAll(game, id); });
-    }
-
-    /// <summary>
-    /// Port-only (SPEC-rematch.md): whether the host's DONE waits, so that it hands the room on: while its step to the
-    /// room's next session is under way (its guests leaving the battle's, its internet game back to its place), then in
-    /// it, nobody else in yet, for HandOnWait at most while a follower may still come (one whose build chooses, not DONE).
-    /// </summary>
-    bool HandingOnWaits()
-    {
         if (Ending.has_value() && Ending->UnderResults)
         {
             return true;
@@ -764,7 +785,7 @@ namespace
         NextLine.clear();
         NextRoomOpened.reset();
         AwayBefore.clear();
-        DoneWanted = false;
+        DoneWanted.reset();
 
         if (Ending.has_value() && Ending->UnderResults)
         {
@@ -2134,7 +2155,7 @@ auto MCRoomEnd::DonePressed() -> void
 
 auto MCRoomEnd::Done() -> bool
 {
-    if (DoneWanted)
+    if (DoneWanted.has_value())
     {
         return false;
     }
@@ -2148,8 +2169,8 @@ auto MCRoomEnd::Done() -> bool
 
     if (HandingOnWaits())
     {
-        SDL_Log("Room end: DONE waits for the room's next session, to hand it on");
-        DoneWanted = true;
+        SDL_Log("Room end: DONE waits for the room's next session or host, to hand it on");
+        DoneWanted = Now();
         return false;
     }
 
@@ -2823,12 +2844,12 @@ auto MCRoomEnd::Frame() -> void
             MCRematch::TellAgain();
         }
 
-        // The host's DONE, its step over (the room's next session hosted, someone in it to take it, or neither): the
-        // results close, handing the room on (AfterMatch).
-        if (DoneWanted && !HandingOnWaits() && AtResults())
+        // A DONE that waited: the host's step over (the room's next session hosted, someone in it to take it, or neither),
+        // or the session with its new host: the results close, handing the room on (AfterMatch).
+        if (DoneWanted.has_value() && !HandingOnWaits() && AtResults())
         {
-            SDL_Log("Room end: DONE, the room's next session ready to hand on");
-            DoneWanted = false;
+            SDL_Log("Room end: DONE, nothing more to wait for");
+            DoneWanted.reset();
             Mission()->AskToGoOn();
         }
     }

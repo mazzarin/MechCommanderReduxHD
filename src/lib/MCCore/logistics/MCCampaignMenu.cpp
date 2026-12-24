@@ -555,12 +555,7 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     // match's chat line, sent on Enter as the room's (OnChatLine).
     if (_Classic != nullptr)
     {
-        OnChatLine(MCCampaignMenu::ClassicSayId,
-                   [this](const std::string& line)
-                   {
-                       SayTyped(line);
-                       return true;
-                   });
+        OnChatLine(MCCampaignMenu::ClassicSayId, [this](const std::string& line) { return SayTyped(line); });
         return;
     }
 
@@ -594,12 +589,7 @@ void MCCampaignScreen::OnLoaded(Rml::ElementDocument& document)
     // by the others.
     for (const char* id : SayIds)
     {
-        OnChatLine(id,
-                   [this](const std::string& line)
-                   {
-                       SayTyped(line);
-                       return true;
-                   });
+        OnChatLine(id, [this](const std::string& line) { return SayTyped(line); });
     }
 
     for (const char* id : ToIds)
@@ -1173,7 +1163,7 @@ std::string MCCampaignScreen::Typed()
     return box != nullptr ? box->GetValue() : _Say;
 }
 
-void MCCampaignScreen::SayTyped(const std::string& typed)
+bool MCCampaignScreen::SayTyped(const std::string& typed)
 {
     // As the room's chat says it: to the team or to all, sent to the room and put in the chat. Its player may have left
     // the team it's for since the last frame.
@@ -1181,12 +1171,17 @@ void MCCampaignScreen::SayTyped(const std::string& typed)
     {
         ChooseWhoReads(_Classic == nullptr);
     }
+    else if (!MCChatView::CanSay(_Open.ToTeam))
+    {
+        return false;
+    }
     else
     {
         MCChatView::Say(typed, _Open.ToTeam);
     }
 
     EmptySay();
+    return true;
 }
 
 void MCCampaignScreen::EmptySay()

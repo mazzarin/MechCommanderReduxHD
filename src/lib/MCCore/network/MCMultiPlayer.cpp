@@ -31,8 +31,10 @@
 #include "main/MCLogistics.h"
 #include "main/MCSystemConfig.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCCoopMission.h"
 #include "mission/MCMission.h"
 #include "object/MCControl.h"
+#include "object/MCForces.h"
 #include "object/MCGameObject.h"
 #include "object/MCGroupMoves.h"
 #include "object/MCMechWarrior.h"
@@ -171,6 +173,13 @@ namespace
         }
 
         return players;
+    }
+
+    /// <summary>Whether player number <paramref name="player"/>'s commander fights for <paramref name="team"/>.</summary>
+    bool CommandsFor(int32_t player, const MCTeam& team)
+    {
+        const std::shared_ptr<MCCommander> commander = CommanderById(player);
+        return commander != nullptr && commander->GetTeam().get() == &team;
     }
 }
 
@@ -848,6 +857,13 @@ int32_t MCMultiPlayer::ProcessReceiveList()
         return 0;
     }
 
+    // Port fix (Redux HD): not while its results are up, where the players of a rematch's next session have only their own
+    // games' word for their teams till its room opens.
+    if (Match.HasTeams() || MCMenuScreens::Top() == MCMenuScreens::Room())
+    {
+        PutOnTeams();
+    }
+
     if (PrepareWaits && IsHost && SessionManager->MyPlayer() != nullptr)
     {
         PrepareOnceReady();
@@ -933,28 +949,99 @@ int MCMultiPlayer::PlayersInSession() const
     return static_cast<int>(SessionManager->GetPlayers(nullptr).size());
 }
 
-std::optional<std::vector<uint32_t>> MCMultiPlayer::PlayersOnHomeTeam() const
+namespace
 {
-    const auto group = SessionManager->GetGroup(HomeTeamGroupID);
-    return group != nullptr ? std::optional(group->Players) : std::nullopt;
+    /// <summary>The session's group <paramref name="game"/>'s team <paramref name="team"/> has (0 for no team).</summary>
+    uint32_t GroupOfTeam(const MCMultiPlayer& game, int8_t team)
+    {
+        return team == MCRoomModel::Team1 ? game.InnerSphereGroupID : team == MCRoomModel::Team2 ? game.ClanGroupID : 0;
+    }
+}
+
+MCTeamPlace MCMultiPlayer::PlaceOf(uint32_t playerID) const
+{
+    if (SessionManager == nullptr || SessionManager->GetPlayer(playerID) == nullptr)
+    {
+        return {};
+    }
+
+    if (Match.HasTeams())
+    {
+        return MCPlaceOf(playerID, Match.Team1Players, Match.Team2Players);
+    }
+
+    const std::shared_ptr<MCLogistics> logistics = GlobalLog();
+    return logistics != nullptr ? logistics->Room.PlaceOf(playerID) : MCTeamPlace{};
+}
+
+int32_t MCMultiPlayer::TeamShares(int8_t team) const
+{
+    const std::shared_ptr<MCFidpGroup> counted =
+        HostHas(MCMatchFeature::TeamsBySlots) ? nullptr : SessionManager->GetGroup(GroupOfTeam(*this, team));
+    const auto shares = [this, team, &counted](const std::shared_ptr<MCFidpPlayer>& player)
+    {
+        return TeamOf(player->Id) == team ||
+               (counted != nullptr && std::ranges::contains(counted->Players, player->Id));
+    };
+
+    return std::max(static_cast<int32_t>(std::ranges::count_if(SessionManager->Players, shares)), 1);
 }
 
 int32_t MCMultiPlayer::HomeTeamShares() const
 {
-    const std::optional<std::vector<uint32_t>> players = PlayersOnHomeTeam();
-    return players.has_value() ? std::max(static_cast<int32_t>(players->size()), 1) : 1;
-}
-
-std::optional<std::vector<uint32_t>> MCMultiPlayer::PlayersOnEnemyTeam() const
-{
-    const auto group = SessionManager->GetGroup(EnemyTeamGroupID);
-    return group != nullptr ? std::optional(group->Players) : std::nullopt;
+    const int8_t team = TeamOf(SessionManager->MyPlayerID);
+    return team != MCRoomModel::NoTeam ? TeamShares(team) : 1;
 }
 
 bool MCMultiPlayer::IsMyTeammate(uint32_t playerID) const
 {
-    const std::optional<std::vector<uint32_t>> players = PlayersOnHomeTeam();
-    return players.has_value() && std::ranges::contains(*players, playerID);
+    const int8_t team = TeamOf(playerID);
+    return team != MCRoomModel::NoTeam && team == TeamOf(SessionManager->MyPlayerID);
+}
+
+void MCMultiPlayer::TakeOwnTeam(int8_t team)
+{
+    if (team == MCRoomModel::NoTeam)
+    {
+        return;
+    }
+
+    const bool first = team == MCRoomModel::Team1;
+    HomeTeam = first ? 0 : 1;
+    HomeTeamGroupID = first ? InnerSphereGroupID : ClanGroupID;
+    EnemyTeamGroupID = first ? ClanGroupID : InnerSphereGroupID;
+}
+
+void MCMultiPlayer::PutOnTeam(uint32_t playerID)
+{
+    if (!IsHost || SessionManager->GetPlayer(playerID) == nullptr)
+    {
+        return;
+    }
+
+    const int8_t on = TeamOf(playerID);
+
+    for (const int8_t team : {MCRoomModel::Team1, MCRoomModel::Team2})
+    {
+        const uint32_t groupID = GroupOfTeam(*this, team);
+        const std::shared_ptr<MCFidpGroup> group = SessionManager->GetGroup(groupID);
+
+        if (group == nullptr || std::ranges::contains(group->Players, playerID) == (team == on))
+        {
+            continue;
+        }
+
+        team == on ? SessionManager->AddPlayerToGroup(groupID, playerID)
+                   : SessionManager->RemovePlayerFromGroup(groupID, playerID);
+    }
+}
+
+void MCMultiPlayer::PutOnTeams()
+{
+    for (const std::shared_ptr<MCFidpPlayer>& player : SessionManager->Players)
+    {
+        PutOnTeam(player->Id);
+    }
 }
 
 namespace
@@ -1530,6 +1617,25 @@ std::vector<uint32_t> MCMultiPlayer::PlayersLacking(uint32_t features) const
     return MCPlayersLacking(features, players, had);
 }
 
+bool MCMultiPlayer::HostHas(uint32_t feature) const
+{
+    if (IsHost)
+    {
+        return true;
+    }
+
+    const auto has = [this, feature](uint32_t playerId)
+    { return playerId != 0 && (FeaturesOf(playerId) & feature) == feature; };
+
+    // The player whose machine holds the session, once known.
+    if (const uint32_t hub = SessionManager->HubPlayer(); hub != 0 && hub != SessionManager->MyPlayerID)
+    {
+        return has(hub);
+    }
+
+    return std::ranges::any_of(std::array{HostID, ServerID, SessionManager->ServerID}, has);
+}
+
 uint32_t MCMultiPlayer::FeaturesOf(uint32_t playerId) const
 {
     const auto features = PlayerFeatures.find(playerId);
@@ -1899,12 +2005,47 @@ void MCMultiPlayer::PrepareOnceReady()
 
 bool MCMultiPlayer::BothTeamsHavePlayers(uint32_t leaving) const
 {
-    const auto hasPlayers = [leaving](const std::optional<std::vector<uint32_t>>& team)
+    const auto hasPlayers = [this, leaving](int8_t team)
     {
-        return team.has_value() && std::ranges::any_of(*team, [leaving](uint32_t player) { return player != leaving; });
+        return std::ranges::any_of(SessionManager->Players, [this, leaving, team](const auto& player)
+                                   { return player->Id != leaving && TeamOf(player->Id) == team; });
     };
 
-    return hasPlayers(PlayersOnHomeTeam()) && hasPlayers(PlayersOnEnemyTeam());
+    return hasPlayers(MCRoomModel::Team1) && hasPlayers(MCRoomModel::Team2);
+}
+
+int32_t MCMultiPlayer::PlayersLeftOn(const MCTeam& team) const
+{
+    return static_cast<int32_t>(
+        std::ranges::count_if(SessionManager->GetPlayers(nullptr), [&team](const std::shared_ptr<MCFidpPlayer>& player)
+                              { return player->HasPlayerNumber && CommandsFor(player->PlayerNumber, team); }));
+}
+
+int32_t MCMultiPlayer::EmptySideResult() const
+{
+    constexpr int32_t InnerSphereWins = 1;
+    constexpr int32_t ClansWin = 2;
+
+    // (Everyone who started it is still here: nothing to look at, as on nearly every turn.)
+    if (ScenarioResult != 0 || SessionManager == nullptr || InnerSphereTeam() == nullptr || ClanTeam() == nullptr ||
+        MCCoopIds::InForce() || MCCoopSession::Playing() ||
+        SessionManager->GetPlayers(nullptr).size() >= NamesAtStart.size())
+    {
+        return 0;
+    }
+
+    const int32_t innerSphere = PlayersLeftOn(*InnerSphereTeam());
+    const int32_t clans = PlayersLeftOn(*ClanTeam());
+
+    if (innerSphere + clans < 2 || (innerSphere != 0 && clans != 0))
+    {
+        return 0;
+    }
+
+    const std::shared_ptr<MCTeam> gone = innerSphere == 0 ? InnerSphereTeam() : ClanTeam();
+    const bool played =
+        std::ranges::any_of(NamesAtStart, [&gone](const auto& player) { return CommandsFor(player.first, *gone); });
+    return !played ? 0 : clans == 0 ? InnerSphereWins : ClansWin;
 }
 
 bool MCMultiPlayer::BattleJustStarted() const
@@ -1947,14 +2088,12 @@ int32_t MCMultiPlayer::CoopOthersTons() const
         return 0;
     }
 
-    const uint32_t me = self->Id;
-    const std::optional<std::vector<uint32_t>> team = PlayersOnHomeTeam();
     int32_t tons = 0;
 
     // A player who left the team is no longer in it, nor its drop in the pool.
     for (const auto& [player, dropped] : CoopDropTons)
     {
-        if (player != me && team.has_value() && std::ranges::contains(*team, player))
+        if (player != self->Id && IsMyTeammate(player))
         {
             tons += dropped;
         }
@@ -2033,6 +2172,7 @@ void MCMultiPlayer::EndCoopMissionHostGone(uint32_t playerID, const std::shared_
             role.data());
     Mission()->EndScenarioRequested = EndFromNetwork;
     CoopHostGone = true;
+    MCCoopMission::HostGone();
 
     // Each game says it for itself (the original's "... has left the game."), no server being left to say it.
     if (leaving != nullptr)
@@ -2262,6 +2402,11 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID, bool heldSession)
         SendPlayerCheckIn();
     }
 
+    if (IsHost && !wasHost && InLogistics && PrepareScenarioReceived && !InMission)
+    {
+        SendPrepareScenarioAgain(playerID);
+    }
+
     ServerID = SessionManager->ServerID;
 
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a co-op mission, or its planning, goes on without a
@@ -2448,6 +2593,7 @@ void MCMultiPlayer::ResetForNewGame()
 
 void MCMultiPlayer::ClearMatch()
 {
+    Match = {};
     HomeTeamGroupID = 0;
     EnemyTeamGroupID = 0;
     NumLocalMovers = 0;

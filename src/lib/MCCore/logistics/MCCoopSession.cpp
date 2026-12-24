@@ -2068,7 +2068,14 @@ void MCCoopSession::TakeSeatTable(const MCCoopSeatTable& table)
         session._LineJudged = false;
 
         session.OweNoWord();
-        session._HostsSave.clear();
+
+        // Port fix (Redux HD): the save held is kept if it's this room's own: a next mission's room opens at the save the
+        // last one ended with, and its host may leave before sending it again (TakeOverRoom).
+        if (const std::expected<MCCoopCopy, std::string> held = MCCoopCampaign::Facts(session._HostsSave);
+            !held.has_value() || held->Id != table.CampaignId || held->Serial != table.Serial)
+        {
+            session._HostsSave.clear();
+        }
 
         // Port-only (the workspace's SPEC-coop.md, "Seats and the save"): the campaign's save is the one before the win
         // still.
