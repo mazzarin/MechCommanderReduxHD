@@ -1861,6 +1861,27 @@ TEST_CASE_ISOLATED(
     CHECK(iface->MouseDown);
     MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, battleX, battleY, FrameSeconds);
 
+    // The wheel let go and pressed again on the lines in one slow frame has them still.
+    MCScreenInput::PixelMove(px, py, FrameSeconds);
+    MCScreenInput::PixelButton(SDL_BUTTON_MIDDLE, true, px, py, FrameSeconds);
+    MCScreenInput::SendButton(false, SDL_BUTTON_MIDDLE);
+    MCScreenInput::SendButton(true, SDL_BUTTON_MIDDLE);
+    Frames(1);
+    CHECK(GuiSystem().GrabbedObject() == chat);
+
+    // One slow frame sees it let go over the battle, then a click begun there and the wheel turned: the battle's.
+    MCScreenInput::PixelMove(battleX, battleY, FrameSeconds);
+    Frames(Settle);
+    REQUIRE(GuiSystem().GrabbedObject() == chat);
+    const float before = MCMainView()->ZoomTarget;
+    MCScreenInput::SendButton(false, SDL_BUTTON_MIDDLE);
+    MCScreenInput::SendButton(true);
+    MCScreenInput::RealWheel(-1);
+    CHECK(MCMainView()->ZoomTarget != before);
+    CHECK(iface->MouseDown);
+    MCScreenInput::RealButton(false);
+    CHECK(GuiSystem().GrabbedObject() == nullptr);
+
     // Put away with the wheel held (a key), it has the mouse no more.
     MCScreenInput::PixelMove(px, py, FrameSeconds);
     MCScreenInput::PixelButton(SDL_BUTTON_MIDDLE, true, px, py, FrameSeconds);

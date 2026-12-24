@@ -560,6 +560,12 @@ auto MCGuiChatWindow::EndPressedWheel() -> void
     }
 }
 
+auto MCGuiChatWindow::LetGoOfWheel() -> void
+{
+    _WheelDown = false;
+    EndPressedWheel();
+}
+
 auto MCGuiChatWindow::FollowPressedWheel() -> void
 {
     MCGuiSystem& gui = GuiSystem();

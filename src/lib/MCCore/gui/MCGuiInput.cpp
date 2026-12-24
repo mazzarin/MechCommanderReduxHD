@@ -750,6 +750,17 @@ auto TranslateGuiMessage(uint32_t message, uint32_t wParam, int32_t lParam) -> i
             event.ShiftKey = low & MK_SHIFT;
             break;
         }
+        case WM_MBUTTONUP:
+        {
+            // Port-only (Redux HD): the wheel held down on CHAT's lines lets go of the mouse here, before the frame's
+            // clicks and turns of the wheel are looked at.
+            if (const auto chat = std::dynamic_pointer_cast<MCGuiChatWindow>(GuiSystem().GrabbedObject());
+                chat != nullptr)
+            {
+                chat->LetGoOfWheel();
+            }
+            break;
+        }
         case WM_MOUSEWHEEL:
         {
             MouseWheel(static_cast<int16_t>(wParam >> 16), cursor);

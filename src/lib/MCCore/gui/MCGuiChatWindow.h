@@ -118,6 +118,12 @@ public:
     /// <summary>Port-only (Redux HD): the newest lines shown, and followed as more come.</summary>
     void ShowNewest();
 
+    /// <summary>
+    /// Port-only (Redux HD): the wheel came up: held down on the lines, it lets go of the mouse now, not as the next frame
+    /// is drawn; pressed on them again meanwhile, it takes it again.
+    /// </summary>
+    void LetGoOfWheel();
+
     /// <summary>The entry line under the incoming lines.</summary>
     MCGuiHandle<MCGuiChatInput> ChatInput;
 
