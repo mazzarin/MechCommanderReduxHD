@@ -42,6 +42,8 @@ namespace
     /// <summary>Port-only (Redux HD): the room a removed guest is kept out of (MCRemove::KeptOutLine).</summary>
     constexpr std::string_view TheRoom = "the room";
     constexpr std::string_view RoomFullText = "Couldn't join the room again: it is full.";
+    /// <summary>Port-only (Redux HD): what a launcher's guest whose room stayed full is told, never in it before.</summary>
+    constexpr std::string_view LobbyRoomFullText = "Couldn't join: the room is full.";
     constexpr std::string_view RoomStartedText = "Couldn't join the room again: its match has started.";
     /// <summary>What a host's rejoin that failed says: it couldn't host the room on its port again.</summary>
     constexpr std::string_view RoomNotReopenedText = "Couldn't reopen your room.";
@@ -1405,10 +1407,24 @@ auto MCLobbyUpdate::JoinFailed() -> void
     // too, kept through the internet game's end (MCSessionManager::LastKeptOut).
     const MCSessionManager& manager = *MultiPlayer()->SessionManager;
     const MCRoomRefusal refusal = manager.LastRoomRefusal;
-    const std::string text = refusal == MCRoomRefusal::Lacks ? RejoinFailedText(MCRoomRefusal::Lacks)
-                             : !LobbyLaunchArgs.Rejoin       ? LoadGameString(JoinFailedString, StringBuffer)
-                             : LobbyLaunchArgs.IsHost        ? std::string(RoomNotReopenedText)
-                                                             : RejoinFailedText(refusal, manager.LastKeptOut);
+    std::string text;
+
+    if (refusal == MCRoomRefusal::Lacks)
+    {
+        text = RejoinFailedText(refusal);
+    }
+    else if (LobbyLaunchArgs.Rejoin)
+    {
+        text =
+            LobbyLaunchArgs.IsHost ? std::string(RoomNotReopenedText) : RejoinFailedText(refusal, manager.LastKeptOut);
+    }
+    else
+    {
+        // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a full room says so (a launcher offers Join to a
+        // co-op room with its three in); any other failure is the original's one line.
+        text = refusal == MCRoomRefusal::Full ? std::string(LobbyRoomFullText)
+                                              : LoadGameString(JoinFailedString, StringBuffer);
+    }
 
     // Port (Redux HD): a room the menus opened that the game couldn't come back to: the INTERNET screen, saying why.
     if (LobbyLaunchArgs.FromMenus)

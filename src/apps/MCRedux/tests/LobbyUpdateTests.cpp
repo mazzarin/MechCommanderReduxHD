@@ -1809,6 +1809,27 @@ TEST_CASE_ISOLATED("game: a rejoin to a full room says so")
     CHECK_EQ(RejoinFails("28895"), std::string("Couldn't join the room again: it is full."));
 }
 
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a guest its launcher starts into a room that stays full
+/// (a co-op room's three in, its launcher still offering Join) is told so. Red before: the original's one line for every
+/// join that fails.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's guest whose room is full is told so")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28646";
+    Host bob;
+    REQUIRE(bob.Open(Port, std::string(HostName), std::string(RoomName), 0, 1));
+    REQUIRE(MCTestGame::StartLobby(std::format("-join 127.0.0.1:{} -player ANN -session \"{}\"", Port, RoomName)));
+    CHECK(!InSession());
+    CHECK_EQ(DialogText(), std::string("Couldn't join: the room is full."));
+    CHECK(OkEndsTheGame());
+}
+
 namespace
 {
     /// <summary>What a game refused at the door for the time of day and the weather says (the remade dialog's words).</summary>

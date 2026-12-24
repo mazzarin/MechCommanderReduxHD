@@ -942,6 +942,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   join. Before, their game took in nothing said there until it was closed.
 - **Redux HD.** RESTART in a room you host on the internet shows once the games service has the room. Before, one pressed
   sooner did nothing, and no room had RESTART after that until the game was closed.
+- **Redux HD.** A player whose launcher starts their game into a room that is full is told so. Before, they were told only
+  that the connection was unsuccessful.
 
 ### Graphics and Text
 
