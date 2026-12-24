@@ -9442,7 +9442,7 @@ std::expected<void, std::string> MCVulkanRenderer::Run(SDL_GPUCommandBuffer& com
 
                 overlays.push_back(at);
             }
-            else if (record.Tree && _KeepsTrees && !record.ReadsCopy && record.Source != SourceKind::TargetCopy)
+            else if (record.Tree && !record.ReadsCopy && record.Source != SourceKind::TargetCopy)
             {
                 overlays.push_back(at);
                 trees[at] = 1;
