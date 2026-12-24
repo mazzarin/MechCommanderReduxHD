@@ -1804,14 +1804,15 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopHeader::SaveOf(const MCCo
     return SaveMade(*this, packed);
 }
 
-void MCCoopNewer::PutIn(MCCoopImages& images) const
+bool MCCoopNewer::PutIn(MCCoopImages& images) const
 {
     if (Shop.empty())
     {
-        return;
+        return true;
     }
 
-    const auto take = [](std::vector<uint8_t>& image, std::expected<std::vector<uint8_t>, std::string> now)
+    bool taken = true;
+    const auto take = [&taken](std::vector<uint8_t>& image, std::expected<std::vector<uint8_t>, std::string> now)
     {
         if (now.has_value())
         {
@@ -1820,6 +1821,7 @@ void MCCoopNewer::PutIn(MCCoopImages& images) const
         else
         {
             SDL_Log("Co-op: a seat's or an opening's image stays as it came: %s", now.error().c_str());
+            taken = false;
         }
     };
 
@@ -1843,12 +1845,19 @@ void MCCoopNewer::PutIn(MCCoopImages& images) const
              MCCoopWithShop(images.Openings[opening],
                             opening < OpeningShops.size() ? std::span(OpeningShops[opening]) : std::span(Shop)));
     }
+
+    return taken;
 }
 
 std::expected<std::vector<uint8_t>, std::string> MCCoopUnpacked::Pack() const
 {
     MCCoopImages images = Images;
-    Newer.PutIn(images);
+
+    if (!Newer.PutIn(images))
+    {
+        return Refused(std::format("co-op campaign {}'s last changes aren't in its images", Header.Id));
+    }
+
     return Header.SaveOf(images);
 }
 

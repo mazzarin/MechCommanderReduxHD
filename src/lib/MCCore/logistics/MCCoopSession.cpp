@@ -561,11 +561,10 @@ void MCCoopSession::HoldSave(MCMadeSave made)
 {
     Campaign.Serial = made.Serial;
     _Save = std::move(made.Save);
-    _SaveBehind = false;
+    _SaveBehind.reset();
     _SeatImages = std::move(made.Images.Seats);
     _OpeningImages = std::move(made.Images.Openings);
-    _SeatParts.clear();
-    _Shop.clear();
+    _Newer = {};
     _SeatUnsaved = std::move(made.Unsaved);
 }
 
@@ -616,9 +615,9 @@ bool MCCoopSession::HoldChange(size_t seat)
     {
         NoteUnwritten();
         Campaign.Serial++;
-        _SaveBehind = true;
-        _Shop = parts->back();
-        _SeatParts.insert_or_assign(seat, std::move(*parts));
+        _SaveBehind = Campaign.Header();
+        HoldShop(parts->back());
+        _Newer.Seats.insert_or_assign(seat, std::move(*parts));
     }
 
     return true;
@@ -626,9 +625,9 @@ bool MCCoopSession::HoldChange(size_t seat)
 
 std::expected<std::reference_wrapper<const MCCoopParts>, std::string> MCCoopSession::HeldParts(size_t seat)
 {
-    auto held = _SeatParts.find(seat);
+    auto held = _Newer.Seats.find(seat);
 
-    if (held == _SeatParts.end())
+    if (held == _Newer.Seats.end())
     {
         std::expected<MCCoopParts, std::string> parts = MCCoopImageParts(_SeatImages[seat]);
 
@@ -637,21 +636,22 @@ std::expected<std::reference_wrapper<const MCCoopParts>, std::string> MCCoopSess
             return std::unexpected(std::move(parts.error()));
         }
 
-        held = _SeatParts.emplace(seat, std::move(*parts)).first;
+        held = _Newer.Seats.emplace(seat, std::move(*parts)).first;
     }
 
     // (Another seat's order changed it since.)
-    if (!_Shop.empty() && held->second.back() != _Shop)
+    if (!_Newer.Shop.empty() && held->second.back() != _Newer.Shop)
     {
-        held->second.back() = _Shop;
+        held->second.back() = _Newer.Shop;
     }
 
     return std::cref(held->second);
 }
 
-MCCoopNewer MCCoopSession::Newer() const
+void MCCoopSession::HoldShop(std::vector<uint8_t> shop)
 {
-    return {.Seats = _SeatParts, .Shop = _Shop, .OpeningShops = OpeningShops(_Shop)};
+    _Newer.OpeningShops = OpeningShops(shop);
+    _Newer.Shop = std::move(shop);
 }
 
 std::vector<std::vector<uint8_t>> MCCoopSession::OpeningShops(std::span<const uint8_t> shop) const
@@ -664,9 +664,10 @@ std::vector<std::vector<uint8_t>> MCCoopSession::OpeningShops(std::span<const ui
 
 const std::vector<std::vector<uint8_t>>& MCCoopSession::SeatImages()
 {
-    if (!_SeatParts.empty())
+    if (!_Newer.Seats.empty())
     {
-        EvenShops();
+        // (One that didn't take its change, logged, is as it was.)
+        static_cast<void>(EvenShops());
     }
 
     return _SeatImages;
@@ -674,17 +675,25 @@ const std::vector<std::vector<uint8_t>>& MCCoopSession::SeatImages()
 
 std::span<const uint8_t> MCCoopSession::Save()
 {
-    if (_SaveBehind)
+    if (_SaveBehind.has_value())
     {
-        std::expected<std::vector<uint8_t>, std::string> save = HeldSave();
+        std::expected<std::vector<uint8_t>, std::string> save =
+            std::unexpected("its last changes aren't in its images");
+
+        if (EvenShops())
+        {
+            save = _SaveBehind->SaveOf({.Seats = _SeatImages, .Openings = _OpeningImages});
+        }
 
         if (!save.has_value())
         {
+            SDL_Log("Co-op: campaign %s's save at serial %u wasn't made: %s", _SaveBehind->Id.c_str(),
+                    _SaveBehind->Serial, save.error().c_str());
             return {};
         }
 
         _Save = std::move(*save);
-        _SaveBehind = false;
+        _SaveBehind.reset();
     }
 
     return _Save;
@@ -743,11 +752,12 @@ void MCCoopSession::KeepOwn()
 
     // (Packed by the thread that writes it.)
     _Keeping = MCKeeping{
-        .Write = _SaveBehind ? MCCoopCampaign::KeepLater({.Header = Campaign.Header(),
-                                                          .Images = {.Seats = _SeatImages, .Openings = _OpeningImages},
-                                                          .Newer = Newer()},
-                                                         std::move(as))
-                             : MCCoopCampaign::KeepLater(Campaign.Id, _Save, std::move(as))};
+        .Write = _SaveBehind.has_value()
+                     ? MCCoopCampaign::KeepLater({.Header = *_SaveBehind,
+                                                  .Images = {.Seats = _SeatImages, .Openings = _OpeningImages},
+                                                  .Newer = _Newer},
+                                                 std::move(as))
+                     : MCCoopCampaign::KeepLater(Campaign.Id, _Save, std::move(as))};
 }
 
 void MCCoopSession::KeepHeld()
@@ -771,8 +781,7 @@ void MCCoopSession::HoldImages(MCCoopImages images)
     _SeatImages = std::move(images.Seats);
     _OpeningImages = std::move(images.Openings);
     _SeatUnsaved.clear();
-    _SeatParts.clear();
-    _Shop.clear();
+    _Newer = {};
     _Unread.clear();
     _States.Begin(_SeatImages);
 }
@@ -1461,7 +1470,7 @@ bool MCCoopSession::PutOwnSeatIn()
         return false;
     }
 
-    session.EvenShops();
+    static_cast<void>(session.EvenShops());
 
     // Each planning begins from the campaign's save on every game: the host's other seats, which it keeps from then on as
     // their orders leave them, are held as their own games read them.
@@ -2504,13 +2513,13 @@ void MCCoopSession::HoldState(size_t seat, MCCoopSeatState state)
 
     if (std::expected<std::vector<uint8_t>, std::string> shop = MCCoopShopOf(state.Image); shop.has_value())
     {
-        _Shop = std::move(*shop);
+        HoldShop(std::move(*shop));
     }
 
     _SeatUnsaved.resize(Campaign.Seats.size());
     _SeatUnsaved[seat] = std::move(state.Unsaved);
     _SeatImages[seat] = std::move(state.Image);
-    _SeatParts.erase(seat);
+    _Newer.Seats.erase(seat);
 }
 
 bool MCCoopSession::TakeStateUnread(const MCToldState& told)
@@ -2534,7 +2543,7 @@ bool MCCoopSession::TakeStateUnread(const MCToldState& told)
 
     // The shop its order bought from, or sold to: this game's screens show the same. (The last held: with none told
     // since the images held were even, any one's.)
-    if (_Shop.empty() ? shop != MCCoopShopOf(_SeatImages[seat]) : *shop != _Shop)
+    if (_Newer.Shop.empty() ? shop != MCCoopShopOf(_SeatImages[seat]) : *shop != _Newer.Shop)
     {
         if (logistics->ReadShopOf("a co-op seat", state->Image) != 0)
         {
@@ -2552,19 +2561,24 @@ bool MCCoopSession::TakeStateUnread(const MCToldState& told)
     return true;
 }
 
-void MCCoopSession::EvenShops()
+bool MCCoopSession::EvenShops()
 {
-    if (_Shop.empty())
+    if (_Newer.Shop.empty())
     {
-        return;
+        return true;
     }
 
     MCCoopImages images{.Seats = std::move(_SeatImages), .Openings = std::move(_OpeningImages)};
-    Newer().PutIn(images);
+    const bool taken = _Newer.PutIn(images);
     _SeatImages = std::move(images.Seats);
     _OpeningImages = std::move(images.Openings);
-    _SeatParts.clear();
-    _Shop.clear();
+
+    if (taken)
+    {
+        _Newer = {};
+    }
+
+    return taken;
 }
 
 void MCCoopSession::ReadSeats()
@@ -2575,7 +2589,7 @@ void MCCoopSession::ReadSeats()
     }
 
     // (Each read puts its image's shop in the logistics: the newest, in every one.)
-    EvenShops();
+    static_cast<void>(EvenShops());
 
     for (const size_t seat : std::views::keys(std::exchange(_Unread, {})))
     {
@@ -2588,7 +2602,11 @@ void MCCoopSession::ReadSeats()
 
 std::expected<std::vector<uint8_t>, std::string> MCCoopSession::HeldSave()
 {
-    EvenShops();
+    if (!EvenShops())
+    {
+        return std::unexpected("its last changes aren't in its images");
+    }
+
     MCCoopImages images{.Seats = _SeatImages, .Openings = _OpeningImages};
     uint32_t serial = Campaign.Serial;
     MCCoopNewer newer;
@@ -2615,7 +2633,11 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopSession::HeldSave()
     if (!newer.Shop.empty())
     {
         newer.OpeningShops = OpeningShops(newer.Shop);
-        newer.PutIn(images);
+
+        if (!newer.PutIn(images))
+        {
+            return std::unexpected("a state held back isn't in its images");
+        }
     }
 
     MCCoopHeader header = Campaign.Header();
@@ -4045,7 +4067,7 @@ bool MCCoopSession::TakeOverRoom()
 
     session.Hosting = true;
     session._Save = std::move(save);
-    session._SaveBehind = false;
+    session._SaveBehind.reset();
     session._SaveUnkept = MCCoopCampaign::ReadCopy(session.Campaign.Id) != session._Save;
     session._CopySaved = table.CopySaved;
     // A new campaign's table names no copy: its first planning hasn't begun.

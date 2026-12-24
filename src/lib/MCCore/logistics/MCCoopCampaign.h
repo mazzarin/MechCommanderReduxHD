@@ -351,10 +351,10 @@ struct MCCoopNewer
     std::vector<std::vector<uint8_t>> OpeningShops;
 
     /// <summary>
-    /// <paramref name="images"/> as they'd be packed now. One that doesn't take it stays as it is (logged). Any thread's:
-    /// it reads nothing of the game's.
+    /// <paramref name="images"/> as they'd be packed now. False when one doesn't take it: it stays as it is (logged). Any
+    /// thread's: it reads nothing of the game's.
     /// </summary>
-    void PutIn(MCCoopImages& images) const;
+    bool PutIn(MCCoopImages& images) const;
 };
 
 /// <summary>Port-only (Redux HD): what a co-op save's header says of its campaign (MCCoopCampaign's remarks), but its images' digests.</summary>

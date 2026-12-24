@@ -196,6 +196,7 @@ namespace
     constexpr std::string_view OpeningPilotPort = "28593";
     constexpr std::string_view RetryLostPort = "28594";
     constexpr std::string_view NothingPackedPort = "28595";
+    constexpr std::string_view MovedAfterPort = "28596";
 
     /// <summary>A start file no mission is loaded from.</summary>
     constexpr std::string_view UnusedStartFile = "mc_unused";
@@ -7201,6 +7202,50 @@ TEST_CASE_ISOLATED(
     const std::expected<MCCoopImages, std::string> images = made.and_then(MCCoopCampaign::Images);
     REQUIRE(images.has_value());
     CHECK(Session().SeatImages() == images->Seats);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a player moved to another seat after a planning's
+/// order, whose save is packed only as it's asked for, is a newer save, on the disk as the campaign stands. When the disk
+/// doesn't take it, the seats are as the save with the order has them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op player moved to another seat after an order is a newer save, or undone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const MCPlanningRoom room(MovedAfterPort, ThreeSeats);
+    const std::string id = Session().Campaign.Id;
+    const uint32_t player = room.Player(IronsideSeat);
+    const auto changeOne = []
+    {
+        ResourcePoints++;
+        Session().OwnSeatChanged();
+        MCCoopHostSide::WriteCopy(Session());
+    };
+
+    changeOne();
+    const uint32_t serial = Session().Campaign.Serial;
+    CHECK(MCCoopCampaign::ReadCopy(id) == Session().MakeSave());
+    REQUIRE(MCCoopSession::SeatPlayer(player, KestrelSeat));
+    CHECK_EQ(Session().Campaign.Serial, serial + 1);
+    CHECK(MCCoopCampaign::ReadCopy(id) == Session().MakeSave());
+
+    changeOne();
+    const std::expected<std::vector<uint8_t>, std::string> before = Session().MakeSave();
+    REQUIRE(before.has_value());
+    MCTestGuest::BlockCoopCopy(id);
+    std::optional<MCTempBlocked> blocked(std::in_place);
+    CHECK(!MCCoopSession::SeatPlayer(player, IronsideSeat));
+    blocked.reset();
+    MCTestGuest::UnblockCoopCopy(id);
+    CHECK_EQ(Session().Campaign.SeatOf(player), std::optional(KestrelSeat));
+    CHECK(Session().MakeSave() == before);
 }
 
 /// <summary>
