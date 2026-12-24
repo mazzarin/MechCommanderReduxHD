@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "GuiTree.h"
 #include "MCTest.h"
 #include "MCTestGuest.h"
 #include "RemadeScreens.h"
@@ -11,6 +12,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiInput.h"
 #include "gui/MCGuiSystem.h"
+#include "gui/MCGuiTitleWindow.h"
 #include "gui/MCHardwareCursor.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
@@ -1852,6 +1854,37 @@ TEST_CASE_ISOLATED("game: a press held in the battle as a menu, a question or an
         }
     };
 
+    // A window dragged by its title bar stays where it was dragged to, and is dragged no more.
+    const auto dropsWindow = [&](const MCOver& over)
+    {
+        MCTest::Scope scope(std::format("a title bar, {}", over.Name));
+        constexpr int32_t Width = 200;
+        constexpr int32_t Height = 100;
+        constexpr int32_t InFront = 90;
+        constexpr int32_t Dragged = 20;
+        const MCGuiHandle<MCGuiTitleWindow> window =
+            MCGuiTree::MakeChild<MCGuiTitleWindow>(*ScreenWindow(), pane->GlobalX() + (pane->Width() - Width) / 2,
+                                                   pane->GlobalY() + pane->Height() / 4, Width, Height);
+        window->SetDepth(InFront);
+        MCGuiTitleBar& bar = *window->TitleBar;
+        const MCPoint grip{bar.GlobalX() + bar.Width() / 2, bar.GlobalY() + bar.Height() / 2};
+        const MCPoint dropped{window->X() + Dragged, window->Y() + Dragged};
+        MCScreenInput::RealMove(grip.x, grip.y);
+        MCScreenInput::RealButton(true);
+        REQUIRE(GuiSystem().Grabs(bar));
+        MCScreenInput::RealMove(grip.x + Dragged, grip.y + Dragged);
+        REQUIRE(window->Dragging());
+        over.Open();
+        MCScreenInput::RealButton(false);
+        over.Close();
+        CHECK(!window->Dragging());
+        MCScreenInput::RealMove(grip.x, grip.y);
+        CHECK_EQ(window->X(), dropped.x);
+        CHECK_EQ(window->Y(), dropped.y);
+        CHECK(letGo());
+        CloseGuiObject(window);
+    };
+
     // In front, as in play (a test's hidden window isn't).
     front(SDL_EVENT_WINDOW_FOCUS_GAINED);
     drops(menu);
@@ -1859,6 +1892,7 @@ TEST_CASE_ISOLATED("game: a press held in the battle as a menu, a question or an
     drops(away);
     dropsUnheld(menu);
     dropsUnheld(away);
+    dropsWindow(away);
 
     {
         MCTest::Scope scope("a match");

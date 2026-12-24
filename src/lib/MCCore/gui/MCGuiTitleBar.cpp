@@ -192,14 +192,17 @@ auto MCGuiTitleBar::HandleEvent(MCGuiEvent& event) -> void
 
         case MCGuiEventType::LeftButtonUp: // drop the window
         {
+            // Port fix: a press given up (gui/MCGuiInput's DropPress) comes here without the mouse: the window stays where
+            // it was dragged to.
+            std::shared_ptr<MCGuiObject> window = ParentObject();
+            window->StopDrag();
+
             if (!GuiSystem().Grabs(*this))
             {
                 return;
             }
 
-            std::shared_ptr<MCGuiObject> window = ParentObject();
             const tagRECT area = GuiSystem().ScrollRect;
-            window->StopDrag();
 
             // The window's own children past its frame (the title bar, three bars and the handle come first).
             for (int32_t i = 9; i < window->NumberOfChildren(); i++)
