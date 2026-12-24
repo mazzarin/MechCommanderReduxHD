@@ -337,11 +337,15 @@ namespace
     /// nearly every time.</summary>
     constexpr size_t Leaves = 12;
     /// <summary>
-    /// The most games that leave, for each service to be told once: a machine too busy can lose a close that has gone.
-    /// (WinHTTP resets a connection as its handle closes, and Windows then drops what this test hadn't read yet.) One
-    /// that isn't waited for is lost by them all.
+    /// The most games that leave, for each service to be told once. One, but on Windows, where a close that has gone can
+    /// still be lost, busy or not: WinHTTP resets a connection as its handle closes, and Windows then drops what this
+    /// test hadn't read yet. (The same calls on a laptop lost one in four, and 3 of 400 tries needed ten games or more.)
     /// </summary>
-    constexpr int MostGames = 10;
+#if defined(_WIN32)
+    constexpr int MostGames = 40;
+#else
+    constexpr int MostGames = 1;
+#endif
 
     /// <summary>Whether a game that leaves comes back to its <paramref name="index"/>th service.</summary>
     constexpr bool ComesBack(size_t index)
