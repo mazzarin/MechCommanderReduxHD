@@ -147,8 +147,10 @@ namespace
     constexpr double ReportedPlayMilliseconds = 130'000.0;
 
     /// <summary>The battle's length, and its first part, the units only sent forward, in the match's seconds.</summary>
-    constexpr float BattleSeconds = 60.0f;
-    constexpr float AdvanceSeconds = 10.0f;
+    // PROBE, never merge: the battle's times, counted from the mission's start, after the probe's hold.
+    const float ProbeHeldSeconds = MCTwoGames::ProbeServer() != nullptr ? 105.0f : 0.0f;
+    const float BattleSeconds = 60.0f + ProbeHeldSeconds;
+    const float AdvanceSeconds = 10.0f + ProbeHeldSeconds;
     /// <summary>An attack's fire range as a click gives it: each unit's own best (MCTacOrderAttackParams::Range).</summary>
     constexpr int32_t OptimalRange = -4;
     /// <summary>How long the units have to stand still once stopped, in the match's seconds: past what one game's match
