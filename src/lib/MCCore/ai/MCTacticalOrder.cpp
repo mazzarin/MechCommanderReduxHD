@@ -1179,6 +1179,15 @@ auto MCTacticalOrder::CaptureStatus(MCMechWarrior& pilot) const -> bool
 
     const auto vehicle = std::static_pointer_cast<MCMover>(LockObject(pilot.Vehicle));
     std::shared_ptr<MCGameObject> prize = LockObject(Target);
+
+    // OB-313 (fixed): the mission's script may take off the map what a unit is on its way to capture (objectSuicide): the
+    // order is over. The original looked for where it stood all the same, and the game ended, for every player of a co-op
+    // mission (their host's).
+    if (prize == nullptr)
+    {
+        return true;
+    }
+
     MCVector3D prizePos = prize->GetPosition();
     const auto distance = static_cast<float>(vehicle->DistanceFrom(prizePos));
     const int32_t alignment = pilot.Alignment;

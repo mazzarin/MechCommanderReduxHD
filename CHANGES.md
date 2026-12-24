@@ -348,6 +348,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - The DATA page no longer crashes when a pilot comes aboard the vehicle it shows (a prison captured), or when a friendly
   train is clicked while it shows a 'Mech.
 - A pilot's video no longer crashes when the mission takes the pilot's unit away as it plays.
+- The game no longer crashes when a mission takes away what one of your units is on its way to capture (OB-313): the unit
+  stops where it is. In co-op it ended the host's game, and with it everyone's mission. 0.9.4 has this crash too.
 - **Redux HD.** The game no longer crashes as it closes, or as you come back to it, with some overlay programs running.
 
 ### Combat

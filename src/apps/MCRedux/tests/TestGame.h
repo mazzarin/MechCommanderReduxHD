@@ -12,6 +12,7 @@
 /// Without one those tests note that they were skipped and pass.
 /// </summary>
 class MCBattleMech;
+class MCGameObject;
 class MCMover;
 class MCSpriteTree;
 
@@ -368,6 +369,25 @@ namespace MCTestGame
 
     /// <summary>Turns <paramref name="mech"/> to face <paramref name="degrees"/> (about the world's up axis).</summary>
     void FaceMech(MCBattleMech& mech, float degrees);
+
+    /// <summary>
+    /// Sets <paramref name="unit"/> down on open ground it can walk to, about <paramref name="meters"/> from
+    /// <paramref name="place"/> (further out where that isn't open). The test fails where there's none.
+    /// </summary>
+    void SetDownBy(MCMover& unit, MCGameObject& place, float meters);
+
+    /// <summary>A building's place on the map, as a mission's script names it (block, index).</summary>
+    struct MCBuildingPlace
+    {
+        int32_t Block = 0;
+        int32_t Index = 0;
+    };
+
+    /// <summary>A terrain object's part, as the script's getTerrainObjectPartID works it out from its block and index.</summary>
+    int32_t TerrainObjectPart(const MCBuildingPlace& place);
+
+    /// <summary>1-1's two buildings its script lets the player capture for their parts: its LRMStack and Rbunker.</summary>
+    inline constexpr std::array<MCBuildingPlace, 2> MissionOneCaptures{{{8, 114}, {20, 222}}};
 
     /// <summary>
     /// Puts <paramref name="count"/> of every mech variant, component and vehicle in the logistics store, each store

@@ -1426,6 +1426,42 @@ void MCTestGame::FaceMech(MCBattleMech& mech, float degrees)
     MCStaging::FaceMech(mech, degrees);
 }
 
+void MCTestGame::SetDownBy(MCMover& unit, MCGameObject& place, float meters)
+{
+    constexpr float StepMeters = 5.0f;
+    constexpr float MostMeters = 200.0f;
+    const MCVector3D center = place.GetPosition();
+
+    for (float out = meters; out < MostMeters; out += StepMeters)
+    {
+        for (const auto [x, y] :
+             {std::pair(1.0f, 0.0f), std::pair(-1.0f, 0.0f), std::pair(0.0f, 1.0f), std::pair(0.0f, -1.0f)})
+        {
+            MCVector3D spot(center.X + x * out * WorldUnitsPerMeter, center.Y + y * out * WorldUnitsPerMeter, 0.0f);
+
+            if (const auto [row, col] = CellAt(spot);
+                CellPassable(row, col) && GlobalMoveMap().Connects(spot, unit.GetPosition()))
+            {
+                spot.Z = MCTerrain::GetTerrainElevation(spot);
+                unit.SetPosition(spot);
+                std::cout << std::format("  unit {} set down {:.0f} m from part {}\n",
+                                         static_cast<int32_t>(unit.PartId), out, static_cast<int32_t>(place.PartId));
+                return;
+            }
+        }
+    }
+
+    FAIL("no open ground there");
+}
+
+int32_t MCTestGame::TerrainObjectPart(const MCBuildingPlace& place)
+{
+    constexpr int32_t BlockObjects = 400;
+    constexpr int32_t PartsPerObject = 8;
+    constexpr int32_t FirstTerrainPart = 0x1000;
+    return (place.Block * BlockObjects + place.Index) * PartsPerObject + FirstTerrainPart;
+}
+
 void MCTestGame::StockStore(int32_t count)
 {
     for (const auto& mech : GlobalLog()->PurMechList->Mechs)

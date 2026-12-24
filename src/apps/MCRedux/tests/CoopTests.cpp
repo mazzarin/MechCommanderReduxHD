@@ -1738,32 +1738,16 @@ namespace
         return nearest;
     }
 
-    /// <summary>A building's place on the map, as mission 1-1's script names its objectives' (block, index).</summary>
-    struct MCBuildingPlace
-    {
-        int32_t Block = 0;
-        int32_t Index = 0;
-    };
-
     /// <summary>1-1's objectives' buildings, in its objectives' order (its script's getTerrainObjectPartID calls).</summary>
-    constexpr std::array<MCBuildingPlace, 6> MissionOneBuildings{
+    constexpr std::array<MCTestGame::MCBuildingPlace, 6> MissionOneBuildings{
         {{15, 183}, {15, 162}, {22, 102}, {22, 80}, {21, 98}, {9, 337}}};
-
-    /// <summary>A terrain object's part, as the script's getTerrainObjectPartID works it out from its block and index.</summary>
-    int32_t TerrainObjectPart(int32_t block, int32_t index)
-    {
-        constexpr int32_t BlockObjects = 400;
-        constexpr int32_t PartsPerObject = 8;
-        constexpr int32_t FirstTerrainPart = 0x1000;
-        return (block * BlockObjects + index) * PartsPerObject + FirstTerrainPart;
-    }
 
     /// <summary>The first of 1-1's objectives' buildings still standing; none when every one is down.</summary>
     std::shared_ptr<MCGameObject> NextObjectiveBuilding()
     {
-        for (const MCBuildingPlace& place : MissionOneBuildings)
+        for (const MCTestGame::MCBuildingPlace& place : MissionOneBuildings)
         {
-            const int32_t part = TerrainObjectPart(place.Block, place.Index);
+            const int32_t part = MCTestGame::TerrainObjectPart(place);
 
             if (const auto building = std::dynamic_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(part));
                 building != nullptr && building->IsDestroyed() == 0)
@@ -5751,18 +5735,11 @@ namespace
     }
 
     /// <summary>
-    /// The capture test: 1-1's two buildings its script lets the player capture for their parts (its LRMStack and
-    /// Rbunker), the guest's and then the host's to take.
-    /// </summary>
-    constexpr std::array<MCBuildingPlace, 2> MissionOneCaptures{{{8, 114}, {20, 222}}};
-    /// <summary>
     /// How far from a building, in meters, the 'Mech that takes it and the enemy unit beside it are set down (well within
-    /// the range an enemy blocks a capture from), and the step out from a spot that isn't open ground.
+    /// the range an enemy blocks a capture from), on the host's game, whose moves the guest's warps to.
     /// </summary>
     constexpr float CapturerMeters = 45.0f;
     constexpr float GuardMeters = 60.0f;
-    constexpr float SetDownStepMeters = 5.0f;
-    constexpr float SetDownMostMeters = 200.0f;
     /// <summary>How long, in the mission's seconds, a guest's game may take to show what an order came to.</summary>
     constexpr float CaptureSeenSeconds = 20.0f;
     /// <summary>
@@ -5793,12 +5770,14 @@ namespace
         return RoundFile(folder, name, static_cast<int32_t>(step));
     }
 
-    /// <summary>1-1's building to capture <paramref name="which"/> (MissionOneCaptures).</summary>
+    /// <summary>
+    /// 1-1's building to capture <paramref name="which"/> (MCTestGame::MissionOneCaptures): the guest's and then the
+    /// host's to take.
+    /// </summary>
     std::shared_ptr<MCGameObject> CapturePrize(size_t which)
     {
-        const MCBuildingPlace& place = MissionOneCaptures[which];
         const auto prize = std::dynamic_pointer_cast<MCGameObject>(
-            ObjectList()->FindObjectFromPart(TerrainObjectPart(place.Block, place.Index)));
+            ObjectList()->FindObjectFromPart(MCTestGame::TerrainObjectPart(MCTestGame::MissionOneCaptures[which])));
         REQUIRE(prize != nullptr);
         return prize;
     }
@@ -5850,37 +5829,6 @@ namespace
                            prize.IsCaptured() != 0 ? "" : "not ",
                            prize.IsCaptureable() != 0 ? "to capture" : "nothing to capture",
                            prize.GetCaptureBlocker(side) != nullptr ? "an enemy too near" : "no enemy near");
-    }
-
-    /// <summary>
-    /// Sets <paramref name="unit"/> down on open ground about <paramref name="meters"/> from <paramref name="prize"/>, on
-    /// the host's game, whose moves the guest's warps to.
-    /// </summary>
-    void SetDownBy(MCMover& unit, MCGameObject& prize, float meters)
-    {
-        const MCVector3D center = prize.GetPosition();
-
-        for (float out = meters; out < SetDownMostMeters; out += SetDownStepMeters)
-        {
-            for (const auto [x, y] :
-                 {std::pair(1.0f, 0.0f), std::pair(-1.0f, 0.0f), std::pair(0.0f, 1.0f), std::pair(0.0f, -1.0f)})
-            {
-                MCVector3D spot(center.X + x * out * WorldUnitsPerMeter, center.Y + y * out * WorldUnitsPerMeter, 0.0f);
-
-                if (const auto [row, col] = MCTestGame::CellAt(spot);
-                    MCTestGame::CellPassable(row, col) && GlobalMoveMap().Connects(spot, unit.GetPosition()))
-                {
-                    spot.Z = MCTerrain::GetTerrainElevation(spot);
-                    unit.SetPosition(spot);
-                    std::cout << std::format("  unit {} set down {:.0f} m from part {}\n",
-                                             static_cast<int32_t>(unit.PartId), out,
-                                             static_cast<int32_t>(prize.PartId));
-                    return;
-                }
-            }
-        }
-
-        FAIL("no open ground by the building");
     }
 
     /// <summary>
@@ -5944,8 +5892,8 @@ namespace
         REQUIRE(!CommandersMechs(1).empty());
         const std::shared_ptr<MCMover> guard = NearestEnemy(RosterMech(CommandersMechs(1).front()));
         REQUIRE(guard != nullptr);
-        SetDownBy(*guard, *guests, GuardMeters);
-        SetDownBy(RosterMech(CommandersMechs(1).front()), *guests, CapturerMeters);
+        MCTestGame::SetDownBy(*guard, *guests, GuardMeters);
+        MCTestGame::SetDownBy(RosterMech(CommandersMechs(1).front()), *guests, CapturerMeters);
         std::cout << std::format("  an enemy blocks a capture within {:.0f} m\n", BlockCaptureRange);
         REQUIRE(guests->GetCaptureBlocker(HomeTeam()->Alignment) != nullptr);
         MCTwoGames::Say(CaptureFile(folder, CaptureHostFile, MCCaptureStep::Guarded), "1");
@@ -5959,7 +5907,7 @@ namespace
 
         PutGuardsToSleep(*ours);
         const uint16_t mech = CommandersMechs(0).front();
-        SetDownBy(RosterMech(mech), *ours, CapturerMeters);
+        MCTestGame::SetDownBy(RosterMech(mech), *ours, CapturerMeters);
         OrderCaptureOf(mech, ours);
         MCTwoGames::PlayTo("the host's capture", [&ours] { return ours->IsCaptured() != 0; });
         MCTwoGames::Say(CaptureFile(folder, CaptureHostFile, MCCaptureStep::HostTook), "1");
@@ -5971,7 +5919,7 @@ namespace
         static_cast<void>(MCAblEffects::Make(
             {.Routine = MCAblRoutineKey::SetCaptureable, .Integers = {MCCoopIds::ToScript(vehicle->PartId), 1}}));
         PutGuardsToSleep(*vehicle);
-        SetDownBy(RosterMech(CommandersMechs(1).front()), *vehicle, CapturerMeters);
+        MCTestGame::SetDownBy(RosterMech(CommandersMechs(1).front()), *vehicle, CapturerMeters);
         MCTwoGames::Say(CaptureFile(folder, CaptureHostFile, MCCaptureStep::Vehicle), "1");
         guestSees(MCCaptureStep::Vehicle);
         CHECK(vehicle->IsCaptured() != 0);
@@ -11288,7 +11236,8 @@ namespace
             for (auto match = std::sregex_iterator(text.begin(), text.end(), call); match != std::sregex_iterator();
                  ++match)
             {
-                found.insert(TerrainObjectPart(std::stoi((*match)[1].str()), std::stoi((*match)[2].str())));
+                found.insert(MCTestGame::TerrainObjectPart(
+                    {.Block = std::stoi((*match)[1].str()), .Index = std::stoi((*match)[2].str())}));
             }
 
             return found;
