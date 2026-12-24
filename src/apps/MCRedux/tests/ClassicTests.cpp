@@ -124,6 +124,7 @@ namespace
     constexpr std::string_view GuestWhyAddress = "127.0.0.1:29684";
     constexpr std::string_view HostSavesAddress = "127.0.0.1:28629";
     constexpr std::string_view GuestPressAddress = "127.0.0.1:28631";
+    constexpr std::string_view GuestWaitingAddress = "127.0.0.1:28660";
     constexpr std::string_view ClassicCoopGame = "Classic campaign";
     constexpr int32_t ClassicCoopPlayers = 2;
     constexpr int32_t ClassicCoopMission = 5;
@@ -4767,6 +4768,55 @@ TEST_CASE_ISOLATED("game: a co-op guest's press on CLASSIC's pages takes hold as
     SettleSlid();
     dragAsItComes(StoreRow.Stage, InventoryColumn.Stage);
     CHECK(ClassicPages().Purchase().Holds());
+}
+
+/// <summary>
+/// Port fix (Redux HD): the first press on a row of CLASSIC's 'MECH BAY waits for a drag, and the host's state comes
+/// meanwhile, a frame before the mouse moves or none: the drag takes nothing. Its row's list is back at its top, so another
+/// weapon may be under the press, or another 'Mech in the row. Red before: whatever was there then was taken off.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op guest's press waiting for a drag in CLASSIC's 'MECH BAY goes as the host's state comes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestWaitingAddress);
+    SwitchTo(true);
+    guest.HostsSeat(SetUpMechBay);
+    SettleSlid();
+    SwitchScreen().ChooseTab(MCPlanningTab::MechBay);
+    SettleSlid();
+    const MCMechBayClassic& bay = ClassicPages().MechBay();
+
+    for (const bool frameBetween : {true, false})
+    {
+        const MCTest::Scope way(frameBetween ? "a frame before the mouse moves" : "as the mouse moves");
+        // The second picked, so that the press on the first is its row's first.
+        Click(ForceUnit(1));
+        MCTestGame::RunFrame(Frame);
+        REQUIRE(bay.PickedMech() == GlobalLog()->ForceMechList->Mechs[1]);
+        const size_t fitted = MCMechBay::FittedCopies(*GlobalLog()->ForceMechList->Mechs.front()).size();
+        const auto [x, y] = OnStage(FittedWeapon().Stage.first, FittedWeapon().Stage.second);
+        PixelMove(x, y, Frame);
+        PixelButton(LeftButton, true, x, y, Frame);
+        REQUIRE(bay.PickedMech() == GlobalLog()->ForceMechList->Mechs.front());
+        guest.HostsSeat(SetUpMechBay);
+
+        if (frameBetween)
+        {
+            MCTestGame::RunFrame(Frame);
+        }
+
+        const auto [awayX, awayY] = OnStage(Nowhere.Stage.first, Nowhere.Stage.second);
+        PixelMove(awayX, awayY, Frame);
+        CHECK(!ClassicPages().Holds());
+        PixelButton(LeftButton, false, awayX, awayY, Frame);
+        CHECK_EQ(MCMechBay::FittedCopies(*GlobalLog()->ForceMechList->Mechs.front()).size(), fitted);
+    }
 }
 
 /// <summary>
