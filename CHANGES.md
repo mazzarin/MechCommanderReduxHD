@@ -907,9 +907,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   soon as the unit has its way planned, not at its next regular update up to a fifth of a second later: a guest's units
   answer a little sooner (typically by 0.07 seconds, the slowest by 0.12), whatever the connection.
 - **Redux HD.** In multiplayer, the host tells the other players' games of shots, hits and critical hits as they happen,
-  up to ten times a second, not at its next regular update up to a third of a second later: a guest sees shots sooner
-  (typically by 0.15 seconds, the slowest by 0.21), whatever the connection, and their damage within a tenth of a second
-  of their landing. A guest whose connection has fallen behind gets them as before.
+  not at its next regular update up to a third of a second later: a guest sees shots sooner (typically by 0.15 seconds,
+  the slowest by 0.21), whatever the connection, and their damage within a tenth of a second of their landing. A guest
+  whose connection has fallen behind gets them as before, and so do co-op's guests for a third of a second in every
+  four, just after the host's check that the games are alike.
 - **Redux HD.** In multiplayer, the host sends the other players' games the hits it holds as a pilot ejects, before they
   hear of the ejection. The hit that got a pilot out alive often reached a guest after it and cost the pilot one more
   wound, so the results there listed a pilot as killed who had lived.
