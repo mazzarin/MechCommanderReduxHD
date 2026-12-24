@@ -3253,6 +3253,57 @@ TEST_CASE("network: a guest's move orders are timed to the host's answer and to 
 }
 
 /// <summary>
+/// Port-only (Redux HD): a battle's start said again to a player already in it (its new host answers another's late
+/// check-in: MCMultiPlayer::BattleJustStarted) leaves the match's report as it was: an order on its way still has its time.
+/// The next match's begins its own. Red before: the report began again, the order forgotten.
+/// </summary>
+TEST_CASE("network: a battle's start said again to a player already in it leaves the match's report as it was")
+{
+    constexpr uint64_t NanosecondsPerMs = 1'000'000;
+    constexpr double PlayedMilliseconds = 130'000.0;
+
+    ClientGame client;
+    MCManualClock& clock = client.Scope.Context().SetClock(std::make_unique<MCManualClock>());
+    MCReportsTest::MCFakeReports reports;
+    MCReportsTest::StartReporting(reports);
+    MCMultiPlayer& game = *client.Game;
+    const auto unit = std::make_shared<FakeMover>();
+    MCMPStartScenarioMessage start{};
+    start.Header = GuaranteedHeader(MCMPMessageType::StartScenario);
+
+    // A match from its start, an order's answer 300 ms after its click, the start said again meanwhile or not.
+    const auto play = [&](bool saidAgain)
+    {
+        game.InMission = false;
+        unit->FakePilot->LastTacOrderId = 0;
+        MCTelemetry::PlayLoading("mc2mp_01", true);
+        MCTelemetry::PlayStarted(2, false);
+        HandleAppStartScenario(1, LinkupBytes(start));
+        CHECK(game.InMission);
+        game.OrderTimes.Given(std::vector<MCOrderTimes::MCOrdered>{{unit, 1}});
+        clock.Advance(300 * NanosecondsPerMs);
+
+        if (saidAgain)
+        {
+            HandleAppStartScenario(1, LinkupBytes(start));
+        }
+
+        game.OrderTimes.Answered(*unit, 1);
+        MCTelemetry::Frame(PlayedMilliseconds);
+        MCTelemetry::PlayEnded();
+    };
+
+    play(true);
+    play(false);
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
+
+    for (const auto& [address, report] : reports.Log->Requests)
+    {
+        CHECK(report.contains(R"("orderAnswers":{"count":1,"p50":300,"p95":300})"));
+    }
+}
+
+/// <summary>
 /// A guest's order to no point says zeros for its way point, not the last message's bytes (a chat's letters): the hosts
 /// of earlier releases check it for every order.
 /// </summary>
