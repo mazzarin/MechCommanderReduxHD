@@ -2,6 +2,215 @@
 #include "platform/MCInput.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
+#include <chrono>
+#include <cstdlib>
+#include <deque>
+#include <format>
+#include <fstream>
+#include <sstream>
+
+namespace
+{
+    /// <summary>SCRATCH (live-drive): what the game logs, in $MC_DRIVE/log.txt too, from its first line (a Windows game's log goes nowhere).</summary>
+    struct LiveDriveLog
+    {
+        std::ofstream Out;
+
+        LiveDriveLog()
+        {
+            if (const char* folder = std::getenv("MC_DRIVE"); folder != nullptr)
+            {
+                Out.open(std::filesystem::path(folder) / "log.txt", std::ios::app);
+                SDL_SetLogOutputFunction(
+                    [](void* to, int category, SDL_LogPriority priority, const char* text)
+                    {
+                        const auto now =
+                            std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
+                        static_cast<LiveDriveLog*>(to)->Out << std::format("{:%H:%M:%S} {}\n", now, text) << std::flush;
+                        SDL_GetDefaultLogOutputFunction()(nullptr, category, priority, text);
+                    },
+                    this);
+            }
+        }
+    } DriveLog;
+}
+
+/// SCRATCH (live-drive, never merged): the live run's win and loss, in MCCoopMission.cpp.
+void LiveDriveEnd(bool won);
+
+namespace
+{
+    /// <summary>SCRATCH (live-drive): runs the lines of $MC_DRIVE/cmd, one step a pump, as the window's own input.</summary>
+    void LiveDrive(const std::shared_ptr<MCDisplay>& display)
+    {
+        static const char* folder = std::getenv("MC_DRIVE");
+
+        if (folder == nullptr || display == nullptr)
+        {
+            return;
+        }
+
+        static std::deque<std::string> lines;
+        static std::deque<SDL_Event> events;
+        static std::deque<std::string> texts;
+        static uint64_t next = 0;
+        static bool running = false;
+        const std::filesystem::path root(folder);
+        const uint64_t now = SDL_GetTicks();
+
+        if (now < next)
+        {
+            return;
+        }
+
+        next = now + 40;
+        SDL_Window& window = display->Window();
+        const SDL_WindowID id = SDL_GetWindowID(&window);
+
+        if (!events.empty())
+        {
+            SDL_PushEvent(&events.front());
+            events.pop_front();
+            return;
+        }
+
+        if (lines.empty())
+        {
+            if (running)
+            {
+                running = false;
+                int w = 0, h = 0, pw = 0, ph = 0;
+                SDL_GetWindowSize(&window, &w, &h);
+                SDL_GetWindowSizeInPixels(&window, &pw, &ph);
+                std::ofstream(root / "done") << w << 'x' << h << " points, " << pw << 'x' << ph << " pixels\n";
+            }
+
+            std::ifstream in(root / "cmd");
+
+            if (!in)
+            {
+                return;
+            }
+
+            for (std::string line; std::getline(in, line);)
+            {
+                lines.push_back(line);
+            }
+
+            in.close();
+            std::error_code gone;
+            std::filesystem::remove(root / "cmd", gone);
+            running = true;
+            return;
+        }
+
+        const std::string line = lines.front();
+        lines.pop_front();
+        std::istringstream words(line);
+        std::string verb;
+        words >> verb;
+        const auto mouse = [&](uint32_t type, float x, float y, uint8_t button)
+        {
+            SDL_Event e{};
+            e.type = type;
+
+            if (type == SDL_EVENT_MOUSE_MOTION)
+            {
+                e.motion.windowID = id;
+                e.motion.x = x;
+                e.motion.y = y;
+            }
+            else
+            {
+                e.button.windowID = id;
+                e.button.button = button;
+                e.button.down = type == SDL_EVENT_MOUSE_BUTTON_DOWN;
+                e.button.clicks = 1;
+                e.button.x = x;
+                e.button.y = y;
+            }
+
+            events.push_back(e);
+        };
+
+        const auto key = [&](SDL_Scancode code, SDL_Keycode sym, SDL_Keymod mod, bool down)
+        {
+            SDL_Event e{};
+            e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+            e.key.windowID = id;
+            e.key.scancode = code;
+            e.key.key = sym;
+            e.key.mod = mod;
+            e.key.down = down;
+            events.push_back(e);
+        };
+
+        if (verb == "move" || verb == "click" || verb == "rclick")
+        {
+            float x = 0, y = 0;
+            words >> x >> y;
+            mouse(SDL_EVENT_MOUSE_MOTION, x, y, 0);
+
+            if (verb != "move")
+            {
+                const uint8_t button = verb == "click" ? SDL_BUTTON_LEFT : SDL_BUTTON_RIGHT;
+                mouse(SDL_EVENT_MOUSE_BUTTON_DOWN, x, y, button);
+                mouse(SDL_EVENT_MOUSE_BUTTON_UP, x, y, button);
+            }
+        }
+        else if (verb == "key")
+        {
+            std::string name;
+            std::getline(words >> std::ws, name);
+            const SDL_Keycode sym = SDL_GetKeyFromName(name.c_str());
+            const SDL_Scancode code = SDL_GetScancodeFromKey(sym, nullptr);
+            key(code, sym, SDL_KMOD_NONE, true);
+            key(code, sym, SDL_KMOD_NONE, false);
+        }
+        else if (verb == "text")
+        {
+            std::string text;
+            std::getline(words >> std::ws, text);
+
+            for (const char c : text)
+            {
+                SDL_Keymod mod = SDL_KMOD_NONE;
+                const SDL_Keycode sym = static_cast<SDL_Keycode>(std::tolower(static_cast<unsigned char>(c)));
+                const SDL_Scancode code = SDL_GetScancodeFromKey(static_cast<SDL_Keycode>(c), &mod);
+                key(code, sym, mod, true);
+                texts.push_back(std::string(1, c));
+                SDL_Event e{};
+                e.type = SDL_EVENT_TEXT_INPUT;
+                e.text.windowID = id;
+                e.text.text = texts.back().c_str();
+                events.push_back(e);
+                key(code, sym, mod, false);
+            }
+        }
+        else if (verb == "wait")
+        {
+            uint64_t ms = 0;
+            words >> ms;
+            next = now + ms;
+        }
+        else if (verb == "shot")
+        {
+            std::string name;
+            words >> name;
+
+            if (const auto saved = display->SaveWindowScreenshot(root / name); !saved)
+            {
+                SDL_Log("Live drive: no picture: %s", saved.error().c_str());
+            }
+        }
+        else if (verb == "win" || verb == "lose")
+        {
+            LiveDriveEnd(verb == "win");
+        }
+
+        SDL_Log("Live drive: %s", line.c_str());
+    }
+}
 #include <exception>
 
 namespace
@@ -904,6 +1113,8 @@ namespace MCInput
         {
             display->ShowBeforeInput();
         }
+
+        LiveDrive(Display());
 
         MCInputState& input = state();
         std::deque<MCPostedMessage> posted;

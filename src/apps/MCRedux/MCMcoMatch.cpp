@@ -326,7 +326,8 @@ namespace
 
             for (const MCMcoApi::MCRoom& room : lobby->Rooms)
             {
-                if (room.Engine == MCMcoApi::ReduxEngine && (_Stock.empty() || room.EngineBuild == _Stock))
+                if (room.Engine == MCMcoApi::ReduxHdEngine ||
+                    (room.Engine == MCMcoApi::ReduxEngine && (_Stock.empty() || room.EngineBuild == _Stock)))
                 {
                     rooms.push_back(room);
                 }

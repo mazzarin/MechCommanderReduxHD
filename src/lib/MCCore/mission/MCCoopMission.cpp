@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "mission/MCCoopMission.h"
+#include "abl/MCAblEffects.h"
 #include "color/MCPalette.h"
 #include "gui/MCGuiGlobals.h"
 #include "iface/MCBattleModel.h"
@@ -307,4 +308,30 @@ int32_t MCCoopMission::MarkRing(std::chrono::steady_clock::duration age)
 
     const double closed = std::chrono::duration<double>(age) / std::chrono::duration<double>(MarkClosing);
     return MarkFirstRing - static_cast<int32_t>(closed * static_cast<double>(MarkFirstRing - MarkHeldRing));
+}
+
+/// SCRATCH (live-drive, never merged): the co-op host's mission ended as won or lost for everyone, as the co-op tests' end
+/// it (EndOnHostAsWin, EndOnHostAsLoss).
+void LiveDriveEnd(bool won)
+{
+    if (MultiPlayer() == nullptr || !MultiPlayer()->IsServer || Scenario() == nullptr)
+    {
+        SDL_Log("Live drive: no host's mission to end");
+        return;
+    }
+
+    if (won)
+    {
+        for (int32_t i = 0; i < Scenario()->Objectives.Count(); i++)
+        {
+            static_cast<void>(
+                MCAblEffects::Make({.Routine = MCAblRoutineKey::SetObjectiveStatus,
+                                    .Integers = {i, static_cast<int32_t>(MCScenarioObjective::Succeeded)}}));
+        }
+
+        MultiPlayer()->SendCoopEffects();
+    }
+
+    ScenarioResult = won ? 5 : 1;
+    MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
 }
