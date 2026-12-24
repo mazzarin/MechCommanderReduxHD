@@ -1006,8 +1006,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   Before, a match started at once left the others out, told the connection was lost.
 - **Redux HD.** A side whose players have all left the battle loses it at once. Before, the other side had to hunt down
   every unit left standing.
-- **Redux HD.** When a co-op host leaves as the next mission's room opens, or just before it does, the room goes on with
-  its campaign. Before, everyone was sent back to their games, or was left in a room that couldn't start.
+- **Redux HD.** When the host of a co-op room hosted from the menus leaves as the next mission's room opens, or just
+  before it does, the room goes on with its campaign. Before, everyone was sent back to their games, or was left in a room
+  that couldn't start. A room hosted from a launcher doesn't go on like this.
 - **Redux HD.** A weapon a co-op host drags off a 'Mech in MODERN's 'MECH BAY goes where it's let go, even if the campaign
   is saved meanwhile. Before, nothing happened.
 - **Redux HD.** In CLASSIC's PURCHASING and 'MECH BAY, what a co-op guest picks up stays in hand even if another player's
