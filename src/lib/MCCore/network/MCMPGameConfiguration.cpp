@@ -148,6 +148,15 @@ namespace
         return ids;
     }
 
+    /// <summary>Port fix (Redux HD): whether the players in the session are still the match's, no more and no fewer.</summary>
+    bool PlayersAreTheMatchs(const MPMatchState& match)
+    {
+        const std::vector<uint32_t> ids = SortedSessionIds();
+        return ids.size() == GameConfiguration.Roster.size() &&
+               std::ranges::all_of(ids, [&match](uint32_t id)
+                                   { return MCPlaceOf(id, match.Team1Players, match.Team2Players).Team != 0; });
+    }
+
     /// <summary>
     /// The one way into the mech bay for a configured match, host and guest alike: the tail of the session screen's
     /// start, without the session screen.
@@ -574,7 +583,13 @@ void MPBeginConfiguredMatch()
 
     Pending.Current = Step::AwaitingFiles;
     Pending.Deadline = MCPort::Milliseconds() + FileReportTimeoutMs;
-    game->SendFileInquiry(Pending.Path);
+
+    // Port fix (Redux HD): each asked by its id: one just joined may not be in the group of all yet, and its answer was
+    // waited for in vain.
+    for (const FileState& file : Pending.Files)
+    {
+        game->SendFileInquiry(Pending.Path, file.PlayerId);
+    }
 }
 
 bool MPConfiguredMatchWaiting()
@@ -630,6 +645,12 @@ bool MPConfiguredMatchFileReport(uint32_t playerId, MCFileCheck check, std::stri
         const std::string lacking = missing.empty() ? "" : std::format("{} do not have the mission file", missing);
         const std::string other = differing.empty() ? "" : std::format("{} have other mission or game data", differing);
         GiveUp(lacking.empty() || other.empty() ? lacking + other : std::format("{}; {}", lacking, other));
+    }
+    else if (!waiting && !PlayersAreTheMatchs(Pending.Match))
+    {
+        // Port fix (Redux HD): a player who left once they had answered was started for all the same, and the others'
+        // games refused the start; one who joined meanwhile was left out of it.
+        GiveUp("the session's players have changed since they were asked");
     }
     else if (!waiting)
     {

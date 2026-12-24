@@ -3017,6 +3017,8 @@ namespace
     constexpr std::string_view MovedBeforePort = "28123";
     constexpr std::string_view MovedAfterPort = "28125";
     constexpr std::string_view GuestSharesPort = "28127";
+    /// <summary>The port of a launcher's match a player leaves as the others are still asked for its mission.</summary>
+    constexpr std::string_view LaunchersLeaverPort = "28139";
     /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
     constexpr std::string_view LastUnreadyPort = "29432";
     constexpr std::string_view UnreadyHostPort = "29433";
@@ -3504,8 +3506,10 @@ namespace
 
     /// <summary>
     /// <see cref="HostLaunchersMatch"/>'s on <paramref name="port"/>: ANN joins first, <paramref name="whileWaiting"/> is
-    /// done in the room, if any (this game's and ANN's ids its), and the match starts as BOB joins. A line said on its
-    /// BRIEFING with TEAM on, as MODERN's starts, and one to all: BOB is sent both, ANN the one to all alone.
+    /// done in the room, if any (this game's and ANN's ids its), and the match starts as BOB joins, each asked about the
+    /// mission's file though in none of the session's groups yet (red before: a player who had just joined was never
+    /// asked, and the match waited for the answer in vain). A line said on its BRIEFING with TEAM on, as MODERN's starts,
+    /// and one to all: BOB is sent both, ANN the one to all alone.
     /// </summary>
     void TalkOnLaunchersBriefing(std::string_view port,
                                  const std::function<void(uint32_t, uint32_t)>& whileWaiting = {})
@@ -3521,7 +3525,6 @@ namespace
             guest.AnswerFiles(MCMissionDataHash(GamePath(SavePath, MatchMission, ".mpk")));
             REQUIRE(guest.Join(*manager.DirectPlay, address));
             REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
-            REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest.Id()));
 
             if (&guest == &ann && whileWaiting)
             {
@@ -3589,6 +3592,44 @@ TEST_CASE_ISOLATED("game: a launcher's match's teams are its own, though its pla
                                     GlobalLog()->Room.JoinTeam(me, ClanTeam);
                                 });
     }
+}
+
+/// <summary>
+/// Port fix (Redux HD): ANN has said she has a launcher's match's mission, and leaves while BOB's game still looks at his:
+/// the match isn't started without her, and the room is left to its host. Red before: it was started for all three, and
+/// every other game refused a start with a player who had gone in it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's match isn't started without a player who has left since they were asked")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string address = HostLaunchersMatch(LaunchersLeaverPort);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+
+    for (MCTestGuest::Guest& guest : std::array{std::ref(ann), std::ref(bob)})
+    {
+        REQUIRE(guest.Join(*manager.DirectPlay, address));
+        REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
+    }
+
+    // (At once: the wait for their answers is by the game's clock, which runs fast here.)
+    REQUIRE(MCTestGuest::SettleUntil([] { return MPConfiguredMatchWaiting(); }));
+    const std::string file = GamePath(SavePath, MatchMission, ".mpk");
+    MPConfiguredMatchFileReport(ann.Id(), MCFileCheck::Same, file);
+    ann.Leave();
+    REQUIRE(MCTestGuest::SettleUntil([&manager] { return manager.GetPlayers(nullptr).size() == 2; }));
+    MPConfiguredMatchFileReport(bob.Id(), MCFileCheck::Same, file);
+    MCTestGuest::Settle();
+    RunWhileChanging();
+    CHECK(!MPConfiguredMatchWaiting());
+    CHECK(!MCCampaignMenu::Shown());
+    CHECK(MCMenuScreens::Top() == MCMenuScreens::Room());
+    CHECK(MCTestGuest::RoomShows(bob.Id()));
 }
 
 namespace
