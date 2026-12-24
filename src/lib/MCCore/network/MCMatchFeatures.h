@@ -159,6 +159,13 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t TeamsBySlots = 1048576;
     /// <summary>
+    /// No map's need, nor a co-op room's (Port-only; the workspace's SPEC-coop.md, "The mission's start file"): the build
+    /// groups a co-op player's units by their lances. In force in a co-op mission of two players whose games both have it:
+    /// they share the mission's third lance (MCLogistics::ShareCoopThirdLance). An earlier build's start file would put a
+    /// player's units there in the places of its own lance's.
+    /// </summary>
+    inline constexpr uint32_t CoopLances = 2097152;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
@@ -166,10 +173,11 @@ namespace MCMatchFeature
                                          MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders;
     /// <summary>
     /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, the MCO room's hand-over,
-    /// its menus' start, a match's critical hits and ejections in order, co-op's changes, and its teams by their slots.
+    /// its menus' start, a match's critical hits and ejections in order, co-op's changes, its teams by their slots, and
+    /// co-op's lances.
     /// </summary>
     inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech |
-                                          McoHandOn | FromMenus | HitsInOrder | CoopChanges | TeamsBySlots;
+                                          McoHandOn | FromMenus | HitsInOrder | CoopChanges | TeamsBySlots | CoopLances;
     /// <summary>
     /// No map's need, nor a build's but a game's own: its room stays open from one match to the next, once everyone who
     /// starts the match says so (network/MCRoomEnd.h's KeepsRoom). Left out by a launcher's game, which ends after its

@@ -448,10 +448,13 @@ void MCMultiPlayer::UpdateMatchOptions()
 
     if (playing != Played)
     {
-        // Port-only (Redux HD): how a match tells of its ejections is nothing to an earlier game: when that alone
-        // changes, as one comes or goes, only the games that take it are told, and the earlier ones hear what they did.
-        playing.Features ^= MCMatchFeature::HitsInOrder;
-        SendMatchOptions(playing == Played ? MCMatchFeature::HitsInOrder : 0);
+        // Port-only (Redux HD): how a match tells of its ejections, and whether co-op's third lance is shared, are
+        // nothing to an earlier game: when that alone changes, as one comes or goes, only the games that take it are
+        // told, and the earlier ones hear what they did.
+        const uint32_t changed =
+            (playing.Features ^ Played.Features) & (MCMatchFeature::HitsInOrder | MCMatchFeature::CoopLances);
+        playing.Features ^= changed;
+        SendMatchOptions(playing == Played ? changed : 0);
     }
 }
 

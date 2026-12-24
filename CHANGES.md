@@ -222,6 +222,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A room hosted from a launcher can play a co-op campaign whatever size the launcher gave it: it offers
   CHOOSE CAMPAIGN (CLASSIC's CAMPAIGN) while three players or fewer are in it, and is a room for three once a campaign is
   chosen. Before, only a room the launcher made for two or three offered it.
+- **Redux HD.** Two co-op players share the third group of a mission with a third drop zone, two units each, the host's
+  places first. It was closed to both. The mission's weight is as before, and the group stays closed while either
+  player has an earlier version.
 - **Redux HD.** A room whose co-op campaign was called off, as when a player's game doesn't have its mission, plays a
   match again once its host chooses a map. Before, everyone was put back on Team 1 and START never lit.
 - **Redux HD.** A multiplayer game's chat carries on: what's said in the room is there in the planning, in the battle and

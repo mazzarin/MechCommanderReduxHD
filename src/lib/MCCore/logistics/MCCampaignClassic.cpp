@@ -1356,27 +1356,11 @@ void MCCampaignClassic::BriefingHover(int x, int y)
     const bool ready = Widened(ReadyZone, _Extra).Holds(x, y);
     x -= _Extra;
 
-    // A local slot: its lance's walk stops at its first slot the player can't fill.
-    if (SlotsZone.Holds(x, y))
+    // A slot the player can fill.
+    if (const std::optional<size_t> slot = SlotsZone.Holds(x, y) ? SlotAt(x, y) : std::nullopt; slot.has_value())
     {
-        for (size_t group = 0; group < MCDeploy::Groups; ++group)
-        {
-            for (size_t at = 0; at < MCDeploy::GroupSlots; ++at)
-            {
-                const size_t slot = group * MCDeploy::GroupSlots + at;
-
-                if (!MCDeploy::Open(slot))
-                {
-                    break;
-                }
-
-                if (SlotRect(slot).Holds(x, y))
-                {
-                    ShowHelp(MCDeploy::SlotUnit(slot) != nullptr ? FilledSlotHelp : EmptySlotHelp);
-                    return;
-                }
-            }
-        }
+        ShowHelp(MCDeploy::SlotUnit(*slot) != nullptr ? FilledSlotHelp : EmptySlotHelp);
+        return;
     }
 
     if (LaunchHover.Holds(x, y))

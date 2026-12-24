@@ -1786,10 +1786,14 @@ MCMatchOptions MCMultiPlayer::PlayedOptions() const
     // kind of game. A co-op mission plays single player's: none of the host's match options (its weather, time of day,
     // rules and weapon bans stay its own, for its next match or REMATCH), but the night's lights as single player has
     // them (the LIGHTS key's rule in multiplayer) and BETTER PATHFINDING as the host's PREFS has it, each where every
-    // game plays it.
+    // game plays it. And whether its third lance is two players' to share: the host's word, so both games open the same
+    // places though one hears of a third player's leaving later.
     if ((RoomNeeds.Features & MCMatchFeature::Coop) != 0)
     {
-        return {.Rules = AgreedRules(MCMatchRule::NightLights | MCWantedRules(std::nullopt)), .Features = features};
+        const bool shared = OtherPlayers(*SessionManager).size() + 1 == MCLogistics::CoopSharers &&
+                            PlayersLacking(MCMatchFeature::CoopLances).empty();
+        return {.Rules = AgreedRules(MCMatchRule::NightLights | MCWantedRules(std::nullopt)),
+                .Features = features | (shared ? MCMatchFeature::CoopLances : 0)};
     }
 
     MCMatchOptions played = MCPlayedOptions(MatchOptions, WantedRules(), AgreedRules(MCMatchRule::Supported));

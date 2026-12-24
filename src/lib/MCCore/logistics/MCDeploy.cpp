@@ -770,7 +770,8 @@ auto MCDeploy::Send(MCLogPart& part, std::optional<size_t> group) -> MCRefusal
             if (!Open(slot))
             {
                 // Any group: the slots the player can fill may have gaps; the group asked for ends at its first.
-                if (!group.has_value())
+                // Port-only (Redux HD): not co-op's third lance, whose first slots are the other player's.
+                if (!group.has_value() || MCCoopIds::Played())
                 {
                     continue;
                 }

@@ -93,6 +93,7 @@
 #include "network/MCCoopDrift.h"
 #include "network/MCCoopMessages.h"
 #include "network/MCCoopSeatMessages.h"
+#include "network/MCMapUnits.h"
 #include "network/MCMatchFeatures.h"
 #include "network/MCMechHandover.h"
 #include "network/MCMultiPlayer.h"
@@ -2048,6 +2049,7 @@ namespace
     constexpr std::string_view CoopScreensSwitchedPort = "29486";
     constexpr std::string_view CoopBigSavePort = "29133";
     constexpr std::string_view CoopBesidePort = "29134";
+    constexpr std::string_view CoopThirdLancePort = "29146";
     constexpr std::string_view CoopDigestHitPort = "29075";
     constexpr std::string_view CoopCapturePort = "29076";
     constexpr std::string_view CoopPilotsPort = "29140";
@@ -2202,6 +2204,13 @@ namespace
     /// <summary>The unit of 1-2's own its players' first commander has besides its seat's.</summary>
     constexpr size_t CoopBesideHostMissionUnits = 1;
     constexpr std::string_view CoopBesideAwayKey = "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3";
+    /// <summary>
+    /// The third lance's test's mission, 1-5 (the campaign's fifth): the first with a third drop zone, its forward one,
+    /// which two players share.
+    /// </summary>
+    constexpr std::string_view CoopThirdLanceMission = "mis0105";
+    constexpr int32_t CoopThirdLanceMissionIndex = 4;
+    constexpr size_t CoopThirdLance = 2;
     /// <summary>
     /// Each game's own seat in its planning, as piece 1's two-seat deal of START0 gives it: the host's seat 0 and the
     /// guest's seat 1 (CoopSeatText).
@@ -2369,6 +2378,39 @@ namespace
     void IntoTheCoopMission(int32_t player)
     {
         IntoTheMission(CoopChassis(player).size(), {});
+    }
+
+    /// <summary>
+    /// The briefing of a mission of three drop zones (the campaign's last): the third lance is open to co-op player
+    /// <paramref name="player"/> at its two places when both games take that, and shut when the other is an earlier
+    /// build's (the two releases' run, tools/release/two_releases.sh: 0.9.4's beside this one).
+    /// </summary>
+    void CheckThirdLanceAgreed(int32_t player)
+    {
+        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+        const bool agreed = (MultiPlayer()->Played.Features & MCMatchFeature::CoopLances) != 0;
+        CHECK_EQ(agreed, MultiPlayer()->PlayersLacking(MCMatchFeature::CoopLances).empty());
+        std::cout << std::format("  the third lance: {}\n", agreed ? "shared" : "shut");
+
+        for (size_t place = 0; place < MCDeploy::GroupSlots; place++)
+        {
+            const bool own = place / (MCDeploy::GroupSlots / CoopPlayers) == static_cast<size_t>(player);
+            CHECK_EQ(MCDeploy::Open(CoopThirdLance * MCDeploy::GroupSlots + place), agreed && own);
+        }
+    }
+
+    /// <summary>
+    /// The third lance's test: the last of co-op player <paramref name="player"/>'s 'Mechs sent to the third lance, the
+    /// rest to its own (the guest has none), and the mission's load.
+    /// </summary>
+    void IntoTheThirdLance(int32_t player)
+    {
+        MCTwoGames::PlayTo("the briefing", [] { return MCCampaignMenu::Shown(); });
+        const std::vector<std::shared_ptr<MCLogPart>> units = DroppableUnits();
+        REQUIRE_EQ(units.size(), CoopChassis(player).size());
+        REQUIRE(MCDeploy::Lift(*units.back()) == MCDeploy::MCRefusal::None);
+        REQUIRE(MCDeploy::Send(*units.back(), CoopThirdLance) == MCDeploy::MCRefusal::None);
+        IntoTheMission(units.size() - 1, {});
     }
 
     /// <summary>
@@ -2625,9 +2667,11 @@ namespace
         Expansion,
         /// <summary>1-1's two buildings to capture and a vehicle, taken by one player or the other (CaptureAsHost).</summary>
         Capture,
+        /// <summary>The host's kept campaign at 1-5, each player with a 'Mech in the third lance they share.</summary>
+        ThirdLance,
     };
 
-    constexpr std::array<std::string_view, 37> CoopPlayNames{"load",
+    constexpr std::array<std::string_view, 38> CoopPlayNames{"load",
                                                              "scripted",
                                                              "lossy",
                                                              "seats",
@@ -2663,7 +2707,8 @@ namespace
                                                              "host-drops-at-end",
                                                              "guest-quits",
                                                              "expansion",
-                                                             "capture"};
+                                                             "capture",
+                                                             "third-lance"};
 
     /// <summary>Whether the guest of <paramref name="play"/> brings a copy of the host's campaign played on apart.</summary>
     bool BringsOwnCopy(MCCoopPlay play)
@@ -8193,6 +8238,7 @@ namespace
         if (play == MCCoopPlay::LastMission)
         {
             const int32_t points = SeatsPoints();
+            CheckThirdLanceAgreed(1);
             IntoTheCoopMission(1);
             const int32_t mission = CoopSessionHeld().Campaign.Mission;
             const uint32_t serial = CoopSessionHeld().Campaign.Serial;
@@ -8280,18 +8326,26 @@ namespace
             MCTwoGames::PlayTo("the host's campaign pilots of this seat", [] { return SeatPilotsGiven(1); });
         }
 
-        IntoTheCoopMission(1);
-
-        if (play == MCCoopPlay::Beside)
+        if (play == MCCoopPlay::ThirdLance)
         {
-            CheckCoopLoaded(CoopBesideMission, CoopBesideHostMissionUnits);
+            IntoTheThirdLance(1);
+            CheckCoopLoaded(CoopThirdLanceMission);
         }
         else
         {
-            CheckCoopLoaded();
+            IntoTheCoopMission(1);
+
+            if (play == MCCoopPlay::Beside)
+            {
+                CheckCoopLoaded(CoopBesideMission, CoopBesideHostMissionUnits);
+            }
+            else
+            {
+                CheckCoopLoaded();
+            }
         }
 
-        if (play == MCCoopPlay::Fielded || play == MCCoopPlay::Twins)
+        if (play == MCCoopPlay::Fielded || play == MCCoopPlay::Twins || play == MCCoopPlay::ThirdLance)
         {
             MCTwoGames::Say(folder / CoopGuestStartFile, StartFileSeen());
             MCTwoGames::Say(folder / CoopGuestFieldedFile, FieldedSeen());
@@ -8321,6 +8375,12 @@ namespace
         {
             PlayTogetherAsGuest(folder);
             ReplayAsGuest(folder);
+            return;
+        }
+
+        if (play == MCCoopPlay::ThirdLance)
+        {
+            MCTwoGames::PlayTo("the host's test's end", [] { return std::filesystem::exists(MCTwoGames::HostEnded); });
             return;
         }
 
@@ -8446,6 +8506,68 @@ namespace
     }
 
     /// <summary>
+    /// The host's checks of the third lance's test, 1-5 loaded on both games: the host's first 'Mech in its own lance,
+    /// its second and the guest's in the third they share, at its first and third places in the mission's third zone;
+    /// each its player's, numbered in its player's groups (the host's two, the guest's one) and in its paint; and the
+    /// guest's game fields the same (in <paramref name="folder"/>, as it said them).
+    /// </summary>
+    void CheckThirdLance(const std::filesystem::path& folder)
+    {
+        struct MCExpected
+        {
+            size_t Seat;
+            size_t Lance;
+            size_t Place;
+            int32_t Group;
+        };
+
+        constexpr std::array<MCExpected, StartingLance> Expected{
+            {{0, 0, 0, 0}, {0, CoopThirdLance, 0, 1}, {1, CoopThirdLance, 2, 0}}};
+        const std::vector<MCCoopFielded>& fielded = CoopSessionHeld().Fielded;
+        REQUIRE_EQ(fielded.size(), Expected.size());
+        MCFitIniFile mission;
+        REQUIRE_EQ(mission.Open(GamePath(MissionPath, CoopThirdLanceMission, ".fit")), NO_ERR);
+        MCFitIniFile start;
+        REQUIRE_EQ(start.Open(GamePath(SaveTempPath, "bridge", ".fit")), NO_ERR);
+
+        for (size_t index = 0; index < Expected.size(); index++)
+        {
+            MCTest::Scope scope(std::format("unit {}", index));
+            const MCExpected& expected = Expected[index];
+            const MCCoopFielded& unit = fielded[index];
+            const auto player = static_cast<int32_t>(expected.Seat);
+            CHECK_EQ(unit.Seat, expected.Seat);
+            CHECK_EQ(unit.Lance, expected.Lance);
+            CHECK(!unit.Beside);
+            CHECK_EQ(unit.PartId, MCUnitPartId(player, expected.Group, static_cast<int32_t>(expected.Place)));
+            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(unit.PartId);
+            REQUIRE(mover != nullptr);
+            CHECK_EQ(mover->GetCommanderId(), player);
+            CHECK(LockObject(Scenario()->Parts[static_cast<size_t>(unit.Part)].Object) == mover);
+            // Its own place at the mission's zone.
+            constexpr float Within = 0.5f;
+            REQUIRE_EQ(mission.SeekBlock(std::format("DropZone{}", expected.Lance)), 0);
+            REQUIRE_EQ(start.SeekBlock(std::format("Part{}", unit.Part)), 0);
+
+            for (const std::string_view axis : {"X", "Y"})
+            {
+                const float zone = mission.Read<float>(std::format("Position{}", axis)).value_or(0.0f);
+                const float offset =
+                    mission.Read<float>(std::format("Offset{}{}", axis, expected.Place)).value_or(0.0f);
+                const float at = start.Read<float>(std::format("Position{}", axis)).value_or(0.0f);
+                CHECK(std::abs(at - (zone + offset)) < Within);
+            }
+
+            CHECK_EQ(start.Read<int32_t>("PaintScheme").value_or(-1), MultiPlayerColors[expected.Seat]);
+        }
+
+        const std::string ours = FieldedSeen();
+        std::cout << ours;
+        CHECK_EQ(WordsSaid(folder / CoopGuestFieldedFile), ours);
+        CheckSameStart(folder);
+    }
+
+    /// <summary>
     /// The big save's test: the host seats <paramref name="guest"/>, sent the save; after CoopOutagePieces of its pieces
     /// nothing the host sends reaches the guest for CoopOutage. The host's frames go on meanwhile, BEGIN PLANNING off until
     /// the guest has the whole save.
@@ -8564,15 +8686,16 @@ namespace
             kept = campaign.Id;
         }
 
-        // The beside test: the host keeps a campaign at 1-2, START0 dealt between its seat and one the guest takes.
-        if (play == MCCoopPlay::Beside)
+        // The beside test: the host keeps a campaign at 1-2, START0 dealt between its seat and one the guest takes; the
+        // third lance's at 1-5.
+        if (play == MCCoopPlay::Beside || play == MCCoopPlay::ThirdLance)
         {
             MCCoopCampaign campaign = MCTestGuest::OwnCoopCampaign(CoopHostName, 0);
             REQUIRE(campaign.Seat(CoopBesideAwayKey, CoopGuestName, 1).has_value());
             REQUIRE(campaign.DealStart(CoopStartFile));
-            // Its image holds the logistics' mission, which the room's planning then loads: 1-2's.
-            campaign.Mission = CoopBesideMissionIndex;
-            const int32_t mission = std::exchange(GlobalLog()->CurrentMission, CoopBesideMissionIndex);
+            // Its image holds the logistics' mission, which the room's planning then loads.
+            campaign.Mission = play == MCCoopPlay::Beside ? CoopBesideMissionIndex : CoopThirdLanceMissionIndex;
+            const int32_t mission = std::exchange(GlobalLog()->CurrentMission, campaign.Mission);
             const std::expected<std::vector<uint8_t>, std::string> image = campaign.Image();
             GlobalLog()->CurrentMission = mission;
             REQUIRE(image.has_value());
@@ -8814,6 +8937,7 @@ namespace
         if (play == MCCoopPlay::LastMission)
         {
             const int32_t points = SeatsPoints();
+            CheckThirdLanceAgreed(0);
             IntoTheCoopMission(0);
             const int32_t mission = session.Campaign.Mission;
             const uint32_t serial = session.Campaign.Serial;
@@ -8878,15 +9002,23 @@ namespace
             GiveSeatsCampaignPilots(session);
         }
 
-        IntoTheCoopMission(0);
-
-        if (play == MCCoopPlay::Beside)
+        if (play == MCCoopPlay::ThirdLance)
         {
-            CheckCoopLoaded(CoopBesideMission, CoopBesideHostMissionUnits);
+            IntoTheThirdLance(0);
+            CheckCoopLoaded(CoopThirdLanceMission);
         }
         else
         {
-            CheckCoopLoaded();
+            IntoTheCoopMission(0);
+
+            if (play == MCCoopPlay::Beside)
+            {
+                CheckCoopLoaded(CoopBesideMission, CoopBesideHostMissionUnits);
+            }
+            else
+            {
+                CheckCoopLoaded();
+            }
         }
 
         const std::filesystem::path guestUnits = folder.Path() / CoopGuestUnitsFile;
@@ -8914,6 +9046,15 @@ namespace
         if (play == MCCoopPlay::Beside)
         {
             CheckBeside(folder.Path());
+            CHECK(ann.Passed());
+            return;
+        }
+
+        if (play == MCCoopPlay::ThirdLance)
+        {
+            CheckThirdLance(folder.Path());
+            // The guest's units stay its own until this game's checks are done.
+            ended.Say();
             CHECK(ann.Passed());
             return;
         }
@@ -9288,6 +9429,17 @@ TEST_CASE_ISOLATED("game: co-op campaign: every game plays the mission at the ho
 TEST_CASE_ISOLATED("game: co-op drop: a lance beside a zone starts whole on open ground the host's lance walks to")
 {
     PlayCoop(CoopBesidePort, MCCoopPlay::Beside);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): two games load 1-5 of a kept co-op
+/// campaign, each player with a 'Mech in the third lance they share, at the mission's forward zone: a group each lance a
+/// player has units in, the same units under the same numbers on both games. (One group a player before: a unit of the
+/// third lance would have taken the place, and the number, of its player's own lance's.)
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op drop: two players' units in the third lance they share start there on both games")
+{
+    PlayCoop(CoopThirdLancePort, MCCoopPlay::ThirdLance);
 }
 
 /// <summary>
@@ -10207,6 +10359,21 @@ TEST_CASE_ISOLATED("game: a co-op start file has the mission's inactive player-s
         CHECK_EQ(mates[1], 0);
     }
 
+    // After a host with units in two lances: its third group.
+    {
+        constexpr int32_t AfterTwoLances = 2;
+        MCFitIniFile mission;
+        REQUIRE_EQ(mission.Open(GamePath(MissionPath, "mis0201", ".fit")), NO_ERR);
+        MCFitIniFile out;
+        REQUIRE_EQ(out.Create(written), NO_ERR);
+        MCLogistics::WriteCoopHeldParts(mission, out, Warriors, Parts, HostsControl, AfterTwoLances);
+        out.Close();
+        MCFitIniFile file;
+        REQUIRE_EQ(file.Open(written), NO_ERR);
+        CHECK(file.SeekBlock("Commander0Group:1") != 0);
+        CHECK_EQ(file.SeekBlock("Commander0Group:2"), 0);
+    }
+
     MCFitIniFile mission;
     REQUIRE_EQ(mission.Open(GamePath(MissionPath, CoopMission, ".fit")), NO_ERR);
     MCFitIniFile out;
@@ -10325,13 +10492,18 @@ TEST_CASE_ISOLATED("game: a co-op start file numbers the players' pilots by the 
         lance.fill({.Unit = -1, .Vehicle = -1});
     }
 
-    for (auto& lance : logistics.DropSlots)
+    const auto emptyDropSlots = [&logistics]
     {
-        for (MCDropSlot& slot : lance)
+        for (auto& lance : logistics.DropSlots)
         {
-            slot.Part.reset();
+            for (MCDropSlot& slot : lance)
+            {
+                slot.Part.reset();
+            }
         }
-    }
+    };
+
+    emptyDropSlots();
 
     // The first lance's slots take the force's 'Mechs last first; each slot's pilot, and the roster's order of them.
     const auto dropped =
@@ -10382,6 +10554,16 @@ TEST_CASE_ISOLATED("game: a co-op start file numbers the players' pilots by the 
         REQUIRE_EQ(pilot.SeekBlock("General"), 0);
         CHECK_EQ(pilot.Read<std::string>("Callsign").value_or(""), pilots[static_cast<size_t>(slot)]);
     }
+
+    // The host's units in one lance, then its last in the third too: a group each, which the mission's held parts' follow.
+    CHECK_EQ(force.HostGroups, 1);
+    std::swap(logistics.DeploySlots[0][static_cast<size_t>(dropped - 1)], logistics.DeploySlots[2][0]);
+    emptyDropSlots();
+    const MCLogistics::MCCoopForce apart = logistics.CoopForceText(Warriors, Parts);
+    CHECK_EQ(apart.Parts, force.Parts);
+    CHECK_EQ(apart.HostGroups, 2);
+    CHECK(apart.Text.contains("[Commander0Group:1]"));
+    CHECK(!apart.Text.contains("[Commander0Group:2]"));
 
     // Each MechWarrior keeps its own file's name (the next mission's start writes its profile again).
     for (int32_t slot = 0; slot < dropped; slot++)
