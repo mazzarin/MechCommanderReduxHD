@@ -44,6 +44,13 @@ namespace
     constexpr char LaterLetter = '\4';
     constexpr std::pair<uint32_t, uint32_t> LaterLetters[] = {
         {0x2c00, 0x2dff}, {0x3041, 0xd7ff}, {0xf900, 0xfdff}, {0xfe70, 0xfefe}, {0xff66, 0xffdc}};
+    /// <summary>
+    /// The full-width letters (a Japanese keyboard types them), in the plain ones' order: each is read as its plain one,
+    /// marked, as it has none where only plain letters go (<see cref="Unmixed"/>).
+    /// </summary>
+    constexpr std::pair<uint32_t, uint32_t> WideLetters{0xff21, 0xff5a};
+    constexpr uint32_t WideFromPlain = 0xfee0;
+    constexpr uint8_t WideMark = 0x80;
     /// <summary>Stands for a letter being left out (<see cref="Unmixed"/>).</summary>
     constexpr char LeftOut = '\5';
     /// <summary>
@@ -105,6 +112,12 @@ namespace
         return IsUpper(c) || (IsLower(c) && c != UnknownLetter);
     }
 
+    /// <summary>A full-width letter (its <see cref="WideMark"/>).</summary>
+    bool IsWide(char c)
+    {
+        return (static_cast<uint8_t>(c) & WideMark) != 0;
+    }
+
     /// <summary>One of a name's letters, a sign that stands for one among them.</summary>
     bool IsNameLetter(char c)
     {
@@ -114,7 +127,7 @@ namespace
     /// <summary>One of a word's characters: a letter, or a sign read as one.</summary>
     bool IsWordCharacter(char c)
     {
-        return IsNameLetter(c) || EdgeSigns.contains(c) || c == LaterLetter;
+        return IsNameLetter(c) || EdgeSigns.contains(c) || c == LaterLetter || IsWide(c);
     }
 
     /// <summary>A name as one of the ways it's read: its characters, and where each was in the name.</summary>
@@ -167,6 +180,11 @@ namespace
         if (std::string plain = MCServicePlainLetters(point); !plain.empty())
         {
             return plain;
+        }
+
+        if (holds(WideLetters))
+        {
+            return std::string(1, static_cast<char>((point - WideFromPlain) | WideMark));
         }
 
         if (std::ranges::any_of(LaterLetters, holds))
@@ -314,6 +332,18 @@ namespace
     }
 
     /// <summary>
+    /// <paramref name="from"/> as it's read with every letter: a space for each <see cref="LaterLetter"/>, a full-width one
+    /// as its plain one.
+    /// </summary>
+    MCReading Whole(const MCReading& from)
+    {
+        MCReading whole = Parted(from, LaterLetter);
+        std::ranges::transform(whole.Text, whole.Text.begin(), [](char c)
+                               { return IsWide(c) ? static_cast<char>(static_cast<uint8_t>(c) ^ WideMark) : c; });
+        return whole;
+    }
+
+    /// <summary>
     /// <paramref name="from"/> without the letters that have no plain one, in each word that has plain ones too: where only
     /// plain letters go (an older game, the games service, the chat), the word goes without them, and a refused one may be
     /// what's left. A word all of another alphabet keeps its letters: it's a name in one.
@@ -328,10 +358,11 @@ namespace
                         if (std::ranges::any_of(word, IsPlainLetter))
                         {
                             std::ranges::replace_if(
-                                word, [](char c) { return c == UnknownLetter || c == LaterLetter; }, LeftOut);
+                                word, [](char c) { return c == UnknownLetter || c == LaterLetter || IsWide(c); },
+                                LeftOut);
                         }
                     });
-        return Parted(Without(from, LeftOut), LaterLetter);
+        return Whole(Without(from, LeftOut));
     }
 
     /// <summary>
@@ -591,7 +622,7 @@ namespace
         std::vector<MCFound> unmixed;
         const auto read = [&](const MCReading& way)
         {
-            const MCReading whole = Parted(way, LaterLetter);
+            const MCReading whole = Whole(way);
             FindRead(whole, found);
 
             if (const MCReading plain = Unmixed(way); plain.Text != whole.Text)

@@ -10,6 +10,7 @@
 #include "platform/MCStringTable.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <format>
 #include <iterator>
@@ -301,6 +302,42 @@ TEST_CASE("name filter: a slur with another alphabet's letters in it is one, as 
                                            });
     REQUIRE(code != std::end(NameAnswers));
     CHECK(!MCNameFilter::HoldsSlur(std::string(code->Name).insert(2, "\xd0\x98\xd0\xb2\xd0\xb0\xd0\xbd")));
+}
+
+TEST_CASE("name filter: a slur in full-width letters is one, as a player reads it")
+{
+    // A full-width letter's UTF-8, as a Japanese keyboard types one.
+    const auto wide = [](std::string_view name)
+    {
+        constexpr uint32_t WideFromPlain = 0xfee0;
+        std::string typed;
+
+        for (const char c : name)
+        {
+            std::array<char, 4> utf8{};
+            typed.append(utf8.data(), SDL_UCS4ToUTF8(static_cast<uint32_t>(c) + WideFromPlain, utf8.data()));
+        }
+
+        return typed;
+    };
+
+    for (const std::string& slur : MCRefusedNames::Slurs(4))
+    {
+        MCTest::Scope name(slur);
+        CHECK(MCNameFilter::HoldsSlur(wide(slur)));
+        // Some of its letters alone, and beside plain ones.
+        CHECK(MCNameFilter::HoldsSlur(wide(slur.substr(0, 1)) + slur.substr(1)));
+        CHECK(MCNameFilter::HoldsSlur("Ann " + wide(slur)));
+        // One more of them inside it: an older game leaves it out, as it does any letter with no plain one.
+        CHECK(MCNameFilter::HoldsSlur(std::string(slur).insert(1, wide("X"))));
+    }
+
+    for (const std::string& name : {wide("FALCON"), wide("Ann"), wide("Steel") + " " + wide("Rain")})
+    {
+        MCTest::Scope text(name);
+        CHECK(!MCNameFilter::MarkOf(name));
+        CHECK_EQ(MCNameFilter::PlayerName(name), name);
+    }
 }
 
 TEST_CASE("name filter: a sentence keeps its words, a slur in it starred")
