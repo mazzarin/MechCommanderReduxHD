@@ -2368,6 +2368,7 @@ void MCMultiPlayer::ClearMatch()
     NextTurretUpdateTime = 0.0f;
     TurretUpdateSequence = 0;
     NextWorldStateUpdateTime = 0.0f;
+    NextEarlyShotsTime = 0.0f;
     CoopCheck = {};
     CoopDropTons.clear();
     CoopDropSent.reset();

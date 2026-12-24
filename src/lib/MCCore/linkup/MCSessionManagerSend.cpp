@@ -303,6 +303,21 @@ uint32_t MCSessionManager::TallyLatencies()
     return total / static_cast<uint32_t>(Players.size() - 1);
 }
 
+int32_t MCSessionManager::MostUnverified() const
+{
+    int32_t most = 0;
+
+    for (const auto& player : Players)
+    {
+        if (player != nullptr && player->HasPlayerNumber && !IsMyPlayer(*player))
+        {
+            most = std::max(most, player->VerifyCountDifference() + static_cast<int32_t>(player->Waiting.size()));
+        }
+    }
+
+    return most;
+}
+
 void MCSessionManager::SendLatencyInfo()
 {
     if (!IsHost)

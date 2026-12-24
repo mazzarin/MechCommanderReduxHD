@@ -906,6 +906,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** In multiplayer, the host tells the other players' games of a unit's order (a move, a stop, a jump) as
   soon as the unit has its way planned, not at its next regular update up to a fifth of a second later: a guest's units
   answer a little sooner (typically by 0.07 seconds, the slowest by 0.12), whatever the connection.
+- **Redux HD.** In multiplayer, the host tells the other players' games of shots, hits and critical hits as they happen,
+  up to ten times a second, not at its next regular update up to a third of a second later: a guest sees shots sooner
+  (typically by 0.15 seconds, the slowest by 0.21), whatever the connection, and their damage within a tenth of a second
+  of their landing. A guest whose connection has fallen behind gets them as before.
 - **Redux HD.** The HD ground on the expansion's maps (and the maps made in its colours) is the expansion's lifeless
   grey-tan, as in the original, not violet with blue specks or the original campaign's green: its HD art was coloured
   from the original campaign's palette, which the expansion's recolours.
