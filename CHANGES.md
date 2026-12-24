@@ -844,6 +844,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   players. Before, it could give up after half a minute, with the rematch's room about to open.
 - **Redux HD.** A player whose game a launcher started has no RESTART in a room its host has left to them: the update
   installs after the match. Before, RESTART closed the room, and nobody could come back to it.
+- **Redux HD.** A player taken out of one room because their game had stopped answering can play in the next one they
+  join. Before, their game took in nothing said there until it was closed.
 
 ### Graphics and Text
 

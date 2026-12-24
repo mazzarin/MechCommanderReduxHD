@@ -624,7 +624,10 @@ public:
     std::vector<std::shared_ptr<MCFidpPlayer>> Players;
     /// <summary>The groups of the current session.</summary>
     std::vector<std::shared_ptr<MCFidpGroup>> Groups;
-    /// <summary>DirectPlay system messages waiting for the game thread.</summary>
+    /// <summary>
+    /// DirectPlay system messages waiting for the game thread. This session's, as the four below: each starts with none
+    /// (PlayerCreated).
+    /// </summary>
     std::deque<std::shared_ptr<MCFidpMessage>> SystemMessages;
     /// <summary>Application messages waiting for the game thread.</summary>
     std::deque<std::shared_ptr<MCFidpMessage>> ApplicationMessages;
