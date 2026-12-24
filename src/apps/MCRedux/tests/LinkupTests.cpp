@@ -1533,6 +1533,22 @@ TEST_CASE("linkup: what a guest says after leaving one room isn't said in the ne
     CHECK(heard == std::vector<uint32_t>(2, OnTheWayIn));
 }
 
+namespace
+{
+    /// <summary>
+    /// Puts <paramref name="message"/> last in <paramref name="queue"/>, one of a session's of what it has still to read, as
+    /// player <paramref name="from"/>'s (DPID_SYSMSG: the session's own).
+    /// </summary>
+    template <typename Message>
+    void QueueFrom(uint32_t from, std::deque<std::shared_ptr<MCFidpMessage>>& queue, Message message)
+    {
+        auto queued = std::make_shared<MCFidpMessage>(0, static_cast<uint32_t>(sizeof(message)));
+        queued->SetMessageBuffer(LinkupBytes(message));
+        queued->FromID = from;
+        queue.push_back(std::move(queued));
+    }
+}
+
 /// <summary>
 /// Port-only (Redux HD): a message that has the game leave its session (a co-op planning's host gone, the session lost,
 /// the host closing its room, this player removed) takes what came behind it along, the system's messages and the
@@ -1575,14 +1591,6 @@ TEST_CASE("linkup: what came behind the message that had a guest leave its sessi
         leave();
     };
 
-    const auto queue = [&host](std::deque<std::shared_ptr<MCFidpMessage>>& to, auto message, bool fromHost)
-    {
-        auto queued = std::make_shared<MCFidpMessage>(0, static_cast<uint32_t>(sizeof(message)));
-        queued->SetMessageBuffer(LinkupBytes(message));
-        queued->FromID = fromHost ? host.MyPlayerID : DPID_SYSMSG;
-        to.push_back(std::move(queued));
-    };
-
     const auto word = [](uint16_t type, uint32_t value)
     {
         MCFIValueMessage message;
@@ -1601,18 +1609,17 @@ TEST_CASE("linkup: what came behind the message that had a guest leave its sessi
 
         if (systemType.has_value())
         {
-            queue(guest.SystemMessages,
-                  DPMSG_DESTROYPLAYERORGROUP{
-                      .dwType = *systemType, .dwPlayerType = DPPLAYERTYPE_PLAYER, .dpId = host.MyPlayerID},
-                  false);
-            queue(guest.SystemMessages, DPMSG_GENERIC{.dwType = DPSYS_SESSIONLOST}, false);
+            QueueFrom(DPID_SYSMSG, guest.SystemMessages,
+                      DPMSG_DESTROYPLAYERORGROUP{
+                          .dwType = *systemType, .dwPlayerType = DPPLAYERTYPE_PLAYER, .dpId = host.MyPlayerID});
+            QueueFrom(DPID_SYSMSG, guest.SystemMessages, DPMSG_GENERIC{.dwType = DPSYS_SESSIONLOST});
         }
         else
         {
-            queue(guest.ApplicationMessages, word(type, 0), true);
+            QueueFrom(host.MyPlayerID, guest.ApplicationMessages, word(type, 0));
         }
 
-        queue(guest.ApplicationMessages, word(BurstType, Behind), true);
+        QueueFrom(host.MyPlayerID, guest.ApplicationMessages, word(BurstType, Behind));
         guest.ProcessMessages();
         leaves = false;
         CHECK_EQ(guest.MyPlayerID, 0u);
@@ -1695,6 +1702,7 @@ TEST_CASE("linkup: what a guest hadn't read as it left one room isn't read in th
     std::vector<uint32_t> heard;
     int32_t gone = 0;
     HostWithGuest(*bob, guest, "127.0.0.1:29987");
+    const uint32_t bobId = bob->MyPlayerID;
     guest.ApplicationCallback = [&heard](MCFidpMessage& msg) { KeepBurstValue(msg, heard); };
     guest.SystemCallback = [&gone](MCFidpMessage& msg)
     {
@@ -1722,6 +1730,9 @@ TEST_CASE("linkup: what a guest hadn't read as it left one room isn't read in th
 
     REQUIRE(holds(true));
     REQUIRE(holds(false));
+    // And in the queues a pass reads from, which a hold empties.
+    QueueFrom(DPID_SYSMSG, guest.SystemMessages, DPMSG_GENERIC{.dwType = DPSYS_SESSIONLOST});
+    QueueFrom(bobId, guest.ApplicationMessages, plain);
     REQUIRE(guest.LeaveSession());
     HostWithGuest(cat, guest, "127.0.0.1:29989");
     SendBurstMessage(cat, guest, ThisRooms);

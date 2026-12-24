@@ -2535,6 +2535,65 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a LAN guest still in battle 
 }
 
 /// <summary>
+/// Port fix (Redux HD): the match's end, BOB's word that his room goes on and his leave read by one frame, as after this
+/// game's window was held for a few seconds: its battle ends, with the result he said, and it follows him. Red before: his
+/// leave, read last, took the end with it, and the battle stood still for good.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: a LAN guest whose window is held as the match ends and its host moves "
+    "the room has its results, and follows")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28544";
+    constexpr uint32_t Result = 2;
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME"));
+    MCSessionManager& manager = JoinBobsMatch(*bob, Port);
+
+    MCMPLongMessage end{};
+    end.Header = PlainHeader(MCMPMessageType::EndScenario);
+    end.Value = Result;
+    bob->Lock();
+    bob->SendTo(manager.MyPlayerID, end);
+    bob->SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+    bob->Close();
+    bob.reset();
+    const auto lost = [&held = manager.HeldInOrder]
+    {
+        return !held.empty() && held.back()->FromID == DPID_SYSMSG &&
+               ReadLinkupMessage<DPMSG_GENERIC>(held.back()->Bytes()).dwType == DPSYS_SESSIONLOST;
+    };
+
+    const auto until = std::chrono::steady_clock::now() + MCTestGuest::AnswerWait;
+
+    while (!lost() && std::chrono::steady_clock::now() < until)
+    {
+        manager.HoldMessages();
+        SDL_Delay(1);
+    }
+
+    REQUIRE(lost());
+    REQUIRE(Mission()->State == MCMissionState::Scenario);
+    REQUIRE(SettleUntil([] { return ResultsShown() != nullptr; }));
+    CHECK_EQ(ScenarioResult, Result);
+    CHECK(!InSession());
+    CHECK(ResultsShown()->RematchShown());
+
+    Host bobNext;
+    REQUIRE(bobNext.Open(Port, "BOB", "BOB'S GAME"));
+    CHECK(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
+    CHECK(Mission()->State == MCMissionState::Results);
+    IsMPlayerGame = false;
+}
+
+/// <summary>
 /// Port-only (SPEC-rematch.md): a guest that hasn't chosen REMATCH, its host's room's next session never hosted, stops
 /// trying after a minute: its REMATCH goes, its results saying it couldn't reach the room.
 /// </summary>
@@ -4367,17 +4426,18 @@ TEST_CASE_ISOLATED("game: a player who leaves a kept room's session after REMATC
         LeaveSession(*dan);
         CHECK(MCRematch::ChoiceOf("DAN") == (kept ? MCRematch::MCChoice::Done : MCRematch::MCChoice::Rematch));
 
-        // CAL's word and his leave, both here before the game reads either, his leave first.
+        // CAL's word and his leave, both here before the game reads either: held in one pass, his leave first.
         cal->SendTo(manager.MyPlayerID, RematchChoice(MCRematch::MCChoice::Rematch));
         cal->Leave();
-        const std::deque<std::shared_ptr<MCFidpMessage>>& held = manager.HeldInOrder;
         const auto until = std::chrono::steady_clock::now() + MCTestGuest::AnswerWait;
 
-        while (held.empty() && std::chrono::steady_clock::now() < until)
+        while (manager.DirectPlay->PlayerIp(cal->Id()).has_value() && std::chrono::steady_clock::now() < until)
         {
-            manager.HoldMessages();
+            manager.DirectPlay->Pump();
         }
 
+        manager.HoldMessages();
+        const std::deque<std::shared_ptr<MCFidpMessage>>& held = manager.HeldInOrder;
         REQUIRE(!held.empty());
         REQUIRE(held.front()->FromID == DPID_SYSMSG);
         REQUIRE(held.back()->FromID == cal->Id());
