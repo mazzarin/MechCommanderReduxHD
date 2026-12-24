@@ -3363,7 +3363,7 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     int width = 0;
     int height = 0;
     REQUIRE(SDL_GetWindowSizeInPixels(&display->Window(), &width, &height));
-    DrawnEach(*display, clock, "briefing_mp", {0x18703d80, 0x39f54e06, 0x8c2623b6});
+    DrawnEach(*display, clock, "briefing_mp", {0xa33fa829, 0x56852582, 0xfd397457});
     CheckLaidOut(menus, "briefing mp");
     REQUIRE(MCMenusPictures::SetWindowPixels(*display, width, height));
     menus.SetWindow(width, height);
@@ -3869,7 +3869,7 @@ TEST_CASE_ISOLATED("game: a guest shares its team's points and weight as its hos
             CHECK_EQ(MaxDeployTonnage, MatchMissionTons() / shares);
             CHECK(!game.IsMyTeammate(cal.Id()));
 
-            CHECK(game.SayInChat("Hold the ridge.", true) == MCMultiPlayer::MCSent::Team);
+            CHECK(game.SayInChat("Hold the ridge.", true) == MCMultiPlayer::MCSent::Nobody);
             CHECK(game.SayInChat("Good luck.", false) == MCMultiPlayer::MCSent::Everyone);
             REQUIRE(MCTestGuest::SettleUntil([&cal] { return !cal.ChatHeard().empty(); }));
             MCTestGuest::Settle();
@@ -4600,13 +4600,13 @@ TEST_CASE_ISOLATED(
     MCTestGame::RunFrame(FlowFrame);
     CHECK_EQ(ResourcePoints, points);
 
-    // The chat under the store and the details: a line typed there goes to the team.
+    // The chat under the store and the details: a line typed there goes to all, as every match's chat starts.
     TypeLine(screen, "say-lg", "Lasers for everyone");
     REQUIRE(!screen.ChatLines().empty());
     CHECK_EQ(screen.ChatLines().back().Text, std::string("Lasers for everyone"));
-    CHECK(screen.ChatLines().back().Team);
+    CHECK(!screen.ChatLines().back().Team);
     CHECK_EQ(ElementOf(screen, "say-lg").GetAttribute<Rml::String>("value", "unread"), std::string());
-    DrawnEach(*display, clock, "purchase_mp", {0x6517efb5, 0xc15148ff, 0x7cfb906c});
+    DrawnEach(*display, clock, "purchase_mp", {0x30c25c00, 0xeebbb5e5, 0xe466bef6});
     CheckLaidOut(menus, "purchase mp");
 
     // Z and C pressed in the chat's box are its letters, not the list's keys.
@@ -4638,7 +4638,7 @@ TEST_CASE_ISOLATED(
     CHECK(tabs.LabUnit() != nullptr);
     CHECK(!tabs.Repairs());
     CHECK(!RepairForceShown(screen));
-    DrawnEach(*display, clock, "mechbay_mp", {0x40960055, 0x4c807525, 0xbe209821});
+    DrawnEach(*display, clock, "mechbay_mp", {0x51b1e914, 0x2133e2a7, 0xf885d84b});
     CheckLaidOut(menus, "mechbay mp");
 }
 

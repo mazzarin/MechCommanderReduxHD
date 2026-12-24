@@ -237,6 +237,7 @@ span, em, strong { display: inline; }
 .chat-line.team { color: var(--c-cyan); }
 .chat-say { display: flex; flex-direction: row; gap: var(--gap); margin-top: var(--gap); }
 .chat-say > .switch { flex: 0 0 auto; }
+.chat-say > .switch > .off { color: var(--c-dim); }  /* TEAM, with nobody else on the player's team to read it */
 .chat-say > .field { flex: 1 1 0; }
 .chat-say > .button { flex: 0 0 auto; margin-left: var(--gap); }  /* the screen's next step, ending the line */
 /* A list: its column names in cyan Data, rows 16 units in Text, the hover and the pick filled. */
