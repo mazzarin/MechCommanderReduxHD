@@ -699,20 +699,7 @@ namespace
     /// <summary>Port-only (SPEC-rematch.md): whether this game's host's build takes REMATCH for every player.</summary>
     bool HostTakesRematchAll(const MCMultiPlayer& game)
     {
-        if (game.IsHost)
-        {
-            return true;
-        }
-
-        MCSessionManager& manager = *game.SessionManager;
-
-        if (const uint32_t hub = manager.HubPlayer(); hub != 0 && hub != manager.MyPlayerID)
-        {
-            return TakesRematchAll(game, hub);
-        }
-
-        return std::ranges::any_of(std::array{game.HostID, game.ServerID, manager.ServerID},
-                                   [&game](uint32_t id) { return id != 0 && TakesRematchAll(game, id); });
+        return game.HostHas(MCMatchFeature::RematchAll);
     }
 
     /// <summary>

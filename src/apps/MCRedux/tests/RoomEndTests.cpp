@@ -74,6 +74,7 @@ using MCTestGuest::PressDialogOk;
 using MCTestGuest::Settle;
 using MCTestGuest::SettleUntil;
 using MCTestGuest::Step;
+using MCTestGuest::TeamsAre;
 
 namespace
 {
@@ -2698,22 +2699,6 @@ namespace
         MCRoomEnd::SetMatchPicks(picks);
     }
 
-    /// <summary>
-    /// Whether the session has these players alone on each team: what the match shares its points and its weight by, the
-    /// room's rows apart.
-    /// </summary>
-    bool TeamsAre(const std::set<uint32_t>& team1, const std::set<uint32_t>& team2)
-    {
-        const MCMultiPlayer& game = *MultiPlayer();
-        const auto has = [&game](uint32_t groupId, const std::set<uint32_t>& players)
-        {
-            const std::shared_ptr<MCFidpGroup> group = game.SessionManager->GetGroup(groupId);
-            return group != nullptr && std::set(group->Players.begin(), group->Players.end()) == players;
-        };
-
-        return has(game.InnerSphereGroupID, team1) && has(game.ClanGroupID, team2);
-    }
-
     /// <summary>Port-only (SPEC-rematch.md): this game's REMATCH in the room's next session: its room opens on it.</summary>
     void OpenRematchRoom()
     {
@@ -2997,6 +2982,47 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a player the host took off a
                                            return told.PlayerID == ann->Id() && told.Team == MCRoomModel::NoTeam;
                                        });
         }));
+}
+
+/// <summary>
+/// Port fix (Redux HD): CAL, back in the rematch's room, is put on the other team by the host as his own room, drawn from
+/// the match, puts him back on the one he had (as every game's does till its host's room opens): he's on the team the
+/// room shows, alone. Red before: he was on both, so ANN shared her team's points and weight with him.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMATCH for every player: a player the host moved is on one team, though his own room, just "
+                   "open, puts him back on the other")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string address = "127.0.0.1:28121";
+    const MCTestGame::SaveGameCleanup saves;
+    HostNextSession(address, {"ANN", "CAL"}, [](std::span<const std::unique_ptr<Guest>> guests)
+                    { SeatAtStart({MultiPlayer()->SessionManager->MyPlayerID}, {guests[0]->Id(), guests[1]->Id()}); });
+    MCMultiPlayer& game = *MultiPlayer();
+    const uint32_t host = game.SessionManager->MyPlayerID;
+    const std::unique_ptr<Guest> ann = JoinAs("ANN", address);
+    const std::unique_ptr<Guest> cal = JoinAs("CAL", address);
+
+    for (const std::unique_ptr<Guest>& guest : std::array{std::cref(ann), std::cref(cal)})
+    {
+        guest->SendTo(host, RematchChoice(MCRematch::MCChoice::Rematch));
+        guest->SendSeatsInPlace(host);
+    }
+
+    OpenRematchRoom();
+    MCRoomModel& room = GlobalLog()->Room;
+    REQUIRE(SettleUntil([&] { return room.Team2Players[0] == ann->Id() && room.Team2Players[1] == cal->Id(); }));
+    room.AssignPlayer(cal->Id(), MCRoomModel::Team1, 1, false);
+    cal->PutInGroup(game.ClanGroupID, cal->Id(), true);
+    Settle();
+    Settle();
+    CHECK_EQ(room.Team1Players[1], cal->Id());
+    CHECK(TeamsAre({host, cal->Id()}, {ann->Id()}));
+    CHECK(game.IsMyTeammate(cal->Id()));
+    CHECK(!game.IsMyTeammate(ann->Id()));
 }
 
 /// <summary>

@@ -494,16 +494,15 @@ public:
     /// <summary>
     /// Moves <paramref name="playerId"/> to team <paramref name="team"/> (0 = unassigned) at <paramref name="slot"/>;
     /// unless <paramref name="remote"/>, tells the other players. Port-only (Redux HD): <paramref name="drawn"/>: a guest
-    /// shows it there before its host's word, which alone puts another player on the session's team; this game's own is on
-    /// it at once.
+    /// shows it there before its host's word, this game's own player on the session's team at once.
     /// </summary>
     void AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool remote, bool drawn = false);
 
     /// <summary>
-    /// Port fix (Redux HD): on the host, takes out of each of the session's teams, which the match shares its points and
-    /// its weight by, every player the room doesn't show on it: one its last host moved as it went is on two.
+    /// Port-only (Redux HD): the team and slot the room shows <paramref name="playerId"/> on; of a match under way,
+    /// MCMultiPlayer::PlaceOf says.
     /// </summary>
-    void MatchTeamsToSlots();
+    MCTeamPlace PlaceOf(uint32_t playerId) const;
 
     /// <summary>The map for mission file <paramref name="fileName"/> (none when empty).</summary>
     void SetMap(std::string_view fileName);
@@ -629,6 +628,9 @@ public:
 private:
     /// <summary>The view's <paramref name="tell"/>, when the room has a view.</summary>
     template <typename F> void ToView(F&& tell) const;
+
+    /// <summary>Takes <paramref name="playerId"/> off the slot the room shows them in; whether they had one.</summary>
+    bool LeaveSlot(uint32_t playerId);
 
     /// <summary>Seat <paramref name="seat"/>'s name shown or hidden, on the view too.</summary>
     void ShowSeat(size_t seat, bool shown);

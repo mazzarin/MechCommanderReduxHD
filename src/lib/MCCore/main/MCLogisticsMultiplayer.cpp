@@ -833,7 +833,7 @@ auto MCLogistics::HandleDeployForceMessage(uint32_t playerID, std::span<const ui
 
 auto MCLogistics::HandleRemoveForceMessage(uint32_t playerID, std::span<const uint8_t> message) -> void
 {
-    const bool teammate = MultiPlayer()->IsMyTeammate(playerID) != 0;
+    const bool teammate = MultiPlayer()->IsMyTeammate(playerID);
     const std::optional<int32_t> slotIndex = UnpackRemoveForce(message);
     const std::shared_ptr<MCFidpPlayer> sender = MultiPlayer()->SessionManager->GetPlayer(playerID);
 
@@ -1098,7 +1098,6 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
     // The original wrote the start file through an ofstream; the port builds the same text (see MCTextStream).
     using DropSlotTable = std::array<std::array<MCDropSlot, LanceSlots>, NumLances>;
     MCTextStream out;
-    const int32_t homePlayers = static_cast<int32_t>(MultiPlayer()->PlayersOnHomeTeam()->size());
     const bool clanHome = MultiPlayer()->HomeTeamGroupID == MultiPlayer()->ClanGroupID;
     // The Inner Sphere side's drop slots come first; team 0 is the Inner Sphere, 1 the Clans.
     DropSlotTable& isSlots = clanHome ? OpponentDropSlots : DropSlots;
@@ -1106,8 +1105,10 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
     const int32_t ownTeam = clanHome ? 1 : 0;
     const int32_t otherTeam = clanHome ? 0 : 1;
     const std::string_view side = clanHome ? "Clan" : "IS";
-    const int32_t clanPlayers = clanHome ? homePlayers : MultiPlayer()->NumPlayers() - homePlayers;
-    const int32_t isPlayers = clanHome ? MultiPlayer()->NumPlayers() - homePlayers : homePlayers;
+    // Port fix (Redux HD): each side's players as the points and the drop's weight are shared among them, one at least.
+    const int32_t isPlayers = MultiPlayer()->TeamShares(MCRoomModel::Team1);
+    const int32_t clanPlayers = MultiPlayer()->TeamShares(MCRoomModel::Team2);
+    const int32_t homePlayers = clanHome ? clanPlayers : isPlayers;
     const std::string outName = GamePath(SaveTempPath, startFile, ".fit");
     const std::string inName = GamePath(MissionPath, scenarioName, ".fit");
 
@@ -1158,7 +1159,7 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
     std::array<int32_t, 2> smallStrikes{};
     std::array<int32_t, 2> sensorStrikes{};
     std::array<int32_t, 2> cameraStrikes{};
-    auto share = [](int32_t strikes, int32_t players) { return players != 0 ? strikes / players : 0; };
+    auto share = [](int32_t strikes, int32_t players) { return strikes / players; };
     result = file.SeekBlock("ISArtillery");
     Assert(result == 0, 0, "No [ISArtillery] section in mission file");
     ReadEntry(file, "NumLargeStrikes", value);
@@ -1183,7 +1184,7 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
     // A commander block per player with its side's share.
     for (const auto& player : MultiPlayer()->SessionManager->GetPlayers(nullptr))
     {
-        const size_t sideIndex = player->IsInGroup(MultiPlayer()->InnerSphereGroupID) ? 0 : 1;
+        const size_t sideIndex = MultiPlayer()->TeamOf(player->Id) == MCRoomModel::Team1 ? 0 : 1;
         out << "[Commander:" << static_cast<int>(player->PlayerNumber) << "]" << '\n';
         out << "l NumSmallStrikes\t\t= " << smallStrikes[sideIndex] << '\n';
         out << "l NumLargeStrikes\t\t= " << largeStrikes[sideIndex] << '\n';
@@ -1200,12 +1201,10 @@ auto MCLogistics::PrepareMultiplayerScenario(std::string_view scenarioName, std:
 
     // Every drop slot's unit as a part: a profile of its own ("part<n>") and its place in the side's drop zones.
     const int32_t controlType = PlayersControlType();
-    const uint32_t numHome = static_cast<uint32_t>(MultiPlayer()->PlayersOnHomeTeam()->size());
-    const uint32_t numEnemy = static_cast<uint32_t>(MultiPlayer()->PlayersOnEnemyTeam()->size());
     // Port fix: a team whose last player left as the load began shares its slots as one player's would (the original
     // asserted, then divided by none); a match with no player on a team doesn't start (PrepareOnceReady).
-    const int32_t homeSlotsPerPlayer = static_cast<int32_t>(NumDropSlots / std::max(numHome, 1u));
-    const int32_t enemySlotsPerPlayer = static_cast<int32_t>(NumDropSlots / std::max(numEnemy, 1u));
+    const int32_t homeSlotsPerPlayer = static_cast<int32_t>(NumDropSlots) / homePlayers;
+    const int32_t enemySlotsPerPlayer = static_cast<int32_t>(NumDropSlots) / (clanHome ? isPlayers : clanPlayers);
     // Each part's commander, by part number (ended by 0xff); both sides' slots, part numbers from 1.
     std::vector<int32_t> partCommanders(NumDropSlots * 2 + 2, 0);
     int32_t partNumber = 1;

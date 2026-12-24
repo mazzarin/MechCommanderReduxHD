@@ -939,6 +939,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   join. Before, their game took in nothing said there until it was closed.
 - **Redux HD.** RESTART in a room you host on the internet shows once the games service has the room. Before, one pressed
   sooner did nothing, and no room had RESTART after that until the game was closed.
+- **Redux HD.** A player the host moves to the other team and straight back counts for the team the room shows, in
+  everyone's game. Before, they could count for both, and a player alone on a team had half of its points and weight.
+- **Redux HD.** A line to your team goes to your teammates and nobody else. A player on no team in a match's planning keeps
+  the line in its box until they pick ALL. Before, it went to everyone.
 
 ### Graphics and Text
 

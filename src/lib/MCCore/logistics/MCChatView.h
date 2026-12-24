@@ -63,9 +63,10 @@ public:
 
     /// <summary>
     /// Port fix (Redux HD): whether the line in this view's box, <paramref name="typed"/> with TEAM on
-    /// (<paramref name="toTeam"/>), was for a team its player has left since (taken off it, or put on the other): true
-    /// once. Asked each frame and as Enter sends the line. The box and its TEAM empty then, as at a match's start
-    /// (<see cref="NewMatch"/>): the words were for that team, and Enter said them to everyone, or to the other one.
+    /// (<paramref name="toTeam"/>), was for a team its player has left since (taken off it, or put on the other): the one
+    /// they were shown on when last asked. True once. Asked each frame and as Enter sends the line. The box and its TEAM
+    /// empty then, as at a match's start (<see cref="NewMatch"/>): the words were for that team, and Enter said them to
+    /// everyone, or to the other one.
     /// </summary>
     bool TeamLeft(bool typed, bool toTeam);
 
@@ -100,10 +101,11 @@ public:
 
     /// <summary>
     /// Port fix (Redux HD): whether what the player says now is heard: not until the room has numbered this game, a moment
-    /// after it's in (a launcher's game lets go of what it says to everyone before: MCSessionManager::SendMessageToGroup).
-    /// Enter leaves the line in the room's box meanwhile, never shown as said.
+    /// after it's in (a launcher's game lets go of what it says to everyone before: MCSessionManager::SendMessageToGroup);
+    /// nor to the team (<paramref name="toTeam"/>) from a player on none. Enter leaves the line in its box meanwhile, never
+    /// shown as said.
     /// </summary>
-    static bool CanSay();
+    static bool CanSay(bool toTeam);
 
     /// <summary>A line the player said (<see cref="Say"/>).</summary>
     struct MCSaid
@@ -118,8 +120,8 @@ public:
     /// What's typed (<paramref name="text"/>, UTF-8) said to all or to the player's team, as the 1998 chat box said it:
     /// sent to the room, and put in the chat. Nothing without a game, or when nothing typed is the box's. Port-only
     /// (Redux HD): the line as it went, none when nothing was said. It stays in the session: only the ready room's says
-    /// it in an MCO room too (MCRoomScreen::Say). Port fix (Redux HD): a player on no team says it to all, and it shows
-    /// so, whatever <paramref name="toTeam"/> asks.
+    /// it in an MCO room too (MCRoomScreen::Say). Port fix (Redux HD): a player on no team says nothing to the team
+    /// (<see cref="CanSay"/>).
     /// </summary>
     static std::optional<MCSaid> Say(std::string_view text, bool toTeam);
 
@@ -183,8 +185,8 @@ private:
     /// <summary>The match when <see cref="NewMatch"/> last asked (MCLogChat::Match); none before.</summary>
     std::optional<uint64_t> _Match;
     /// <summary>
-    /// Whom TEAM meant when <see cref="TeamLeft"/> last asked (MCMultiPlayer::ChatTeam); 0 with TEAM off, or for a player
-    /// on no team then, whose line was everyone's.
+    /// The player's team when <see cref="TeamLeft"/> last asked (MCMultiPlayer::ChatTeam), whom TEAM picked since means; 0
+    /// for one on none.
     /// </summary>
-    uint32_t _TeamFor = 0;
+    int8_t _TeamFor = 0;
 };

@@ -556,16 +556,10 @@ bool MCChatView::NewMatch()
 bool MCChatView::TeamLeft(bool typed, bool toTeam)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-
-    if (!toTeam || game == nullptr || game->SessionManager == nullptr)
-    {
-        _TeamFor = 0;
-        return false;
-    }
-
-    // Kept while nothing is typed too: a line can come whole, its Enter with it, in the frame its player is moved.
-    const uint32_t was = std::exchange(_TeamFor, game->ChatTeam());
-    return typed && was != 0 && was != _TeamFor;
+    // Kept with TEAM off or nothing typed too: TEAM can be picked, and a line come whole, its Enter with it, in the frame
+    // its player is moved.
+    const int8_t was = std::exchange(_TeamFor, game != nullptr ? game->ChatTeam() : MCRoomModel::NoTeam);
+    return toTeam && typed && was != MCRoomModel::NoTeam && was != _TeamFor;
 }
 
 std::vector<MCChatView::MCLine> MCChatView::Read(const MCLogChat& chat)
@@ -653,10 +647,11 @@ std::string MCChatView::ColourOf(int32_t playerNumber)
                : std::string(GameColour);
 }
 
-bool MCChatView::CanSay()
+bool MCChatView::CanSay(bool toTeam)
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-    return game == nullptr || game->SessionManager == nullptr || game->SessionManager->HasPlayerNumber;
+    return game == nullptr || game->SessionManager == nullptr ||
+           (game->SessionManager->HasPlayerNumber && (!toTeam || game->ChatTeam() != MCRoomModel::NoTeam));
 }
 
 std::optional<MCChatView::MCSaid> MCChatView::Say(std::string_view text, bool toTeam)
