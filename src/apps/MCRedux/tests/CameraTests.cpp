@@ -7,8 +7,12 @@
 #include "engine/MCDeltaElement.h"
 #include "engine/MCElementBuffer.h"
 #include "engine/MCVfxElement.h"
+#include "gui/MCGuiEvent.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
+#include "iface/MCFriendlyMechIcon.h"
+#include "iface/MCMechBar.h"
+#include "iface/MCTacticalInterface.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "object/MCGameObject.h"
@@ -136,6 +140,39 @@ TEST_CASE_ISOLATED("game: a camera following a mover lets go of it when the move
     eye->ScrollCamera(10, 0);
     CHECK_EQ(eye->Position.X, before.X + 10.0f);
     CHECK_EQ(eye->Position.Y, before.Y + 10.0f);
+}
+
+/// <summary>
+/// A unit the mission's script has yet to bring in has no place on the map: a right-click on its card leaves the view
+/// where it was. The expansion's mission 3-1 started directly (-mission) shows the cards of three such units.
+/// </summary>
+TEST_CASE_ISOLATED("game: a right-click on the card of a unit not yet brought in leaves the view where it was")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t ExpansionThreeOne = 43;
+    constexpr int32_t WaitingPart = 0x20c;
+    REQUIRE(MCTestGame::StartMission(ExpansionThreeOne));
+    const std::shared_ptr<MCMover> waiting = GetMoverFromPartId(WaitingPart);
+    REQUIRE(waiting != nullptr);
+    REQUIRE_EQ(waiting->GetExists(), 0);
+    REQUIRE(waiting->GetObjPosition() == nullptr);
+    const std::shared_ptr<MCFriendlyMechIcon> card = TacticalInterface()->MechBar->GetButtonFromID(WaitingPart);
+    REQUIRE(card != nullptr);
+
+    const std::shared_ptr<MCCamera> eye = Eye();
+    eye->ChangeTarget(nullptr, false);
+    const MCVector3D before = eye->Position;
+    MCGuiEvent event;
+    event.Type = MCGuiEventType::RightButtonUp;
+    MechIconHandleEvent(*card, event);
+    MCTestGame::RunFrame(1.0f / 15.0f);
+    CHECK(LockObject(eye->TargetObject) == nullptr);
+    CHECK_EQ(eye->Position.X, before.X);
+    CHECK_EQ(eye->Position.Y, before.Y);
 }
 
 namespace

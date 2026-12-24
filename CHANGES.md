@@ -372,6 +372,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A pilot's video no longer crashes when the mission takes the pilot's unit away as it plays.
 - The game no longer crashes when a mission takes away what one of your units is on its way to capture (OB-313): the unit
   stops where it is. In co-op it ended the host's game, and with it everyone's mission. 0.9.4 has this crash too.
+- A right-click on the card of a unit the mission hasn't brought in yet no longer crashes the game. Only a mission
+  started with `-mission` shows such a card, as the expansion's mission 3-1 does.
 - **Redux HD.** The game no longer crashes as it closes, or as you come back to it, with some overlay programs running.
 
 ### Combat
