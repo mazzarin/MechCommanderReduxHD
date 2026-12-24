@@ -948,6 +948,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   on the cockpit, and with the 'Mech's ammunition blown up too. The hit that got a pilot out alive often reached the
   other players' games after the ejection and cost the pilot one more wound, so the results there listed a pilot as
   killed who had lived. With a game of 0.9.4 or earlier in the match, it can still happen, but rarely.
+- **Redux HD.** Ammunition blowing up on another player's game blows up only the rounds left: in co-op, one the 'Mech had
+  just fired could blow up there too, and do more damage than on the host's.
 - **Redux HD.** The HD ground on the expansion's maps (and the maps made in its colours) is the expansion's lifeless
   grey-tan, as in the original, not violet with blue specks or the original campaign's green: its HD art was coloured
   from the original campaign's palette, which the expansion's recolours.

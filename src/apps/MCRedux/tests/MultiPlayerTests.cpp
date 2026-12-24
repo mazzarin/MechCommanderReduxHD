@@ -3628,6 +3628,57 @@ TEST_CASE("network: a critical hit from the server marks its space, and the loca
     CHECK_EQ(mech->ItemsHit.Count(), 1u);
 }
 
+namespace
+{
+    /// <summary>A mech that notes its shots made and its items hit, in order.</summary>
+    class ShotsThenHitsMech : public FakeMover
+    {
+    public:
+        int32_t UpdateWeaponFireChunks(int32_t which) override
+        {
+            NumWeaponFireChunks[which] = 0;
+            Made.emplace_back("shots");
+            return 0;
+        }
+
+        int HitInventoryItem(int32_t, int) override
+        {
+            Made.emplace_back("hit");
+            return 0;
+        }
+
+        std::vector<std::string> Made;
+    };
+}
+
+/// <summary>
+/// A critical hit among the host's hits, on a guest's game: the shots its host sent before it are made first, as in the
+/// unit's own turn (red before: a hit on its ammunition blew up a round already shot). A hit message shorter than its
+/// hits makes none (red before: the bytes missing read as zeros, a hit on another unit).
+/// </summary>
+TEST_CASE("network: a unit's shots are made before a critical hit sent after them, and a cut hit message makes none")
+{
+    ClientGame client;
+    const MCFeaturesInForce told(MCMatchFeature::HitsInOrder);
+    const auto mech = std::make_shared<ShotsThenHitsMech>();
+    client.Game->AddToMoverRoster(mech);
+    mech->SetAwakeFlag(true);
+    mech->Inventory.resize(1);
+    mech->Body.resize(NumMechBodyLocations);
+    mech->Body[MechHead].CriticalSpaces.resize(static_cast<size_t>(NumLocationCriticalSpaces[MechHead]));
+    mech->Body[MechHead].CriticalSpaces[0].InventoryID = 0;
+    MCWeaponHitChunk hit = EmptyWeaponHitChunk();
+    hit.BuildCriticalHit(mech->NetRosterIndex, MechHead, 0);
+    hit.Pack();
+    std::vector<uint8_t> message = Message(MCMPMessageType::WeaponHitUpdate, {0, 0, 0, 0, 0, 0, 1});
+    PutWord(message, hit.Data);
+    const std::span<const uint8_t> whole(message);
+    HandleAppWeaponHitUpdate(1, whole.first(whole.size() - 1));
+    CHECK(mech->Made.empty());
+    HandleAppWeaponHitUpdate(1, whole);
+    CHECK((mech->Made == std::vector<std::string>{"shots", "hit"}));
+}
+
 /// <summary>
 /// A player checks in only for itself: a check-in naming a check-in id the sender doesn't have is dropped (issue #25:
 /// the original wrote any id 0-5, or past the table, into the server's check-in list).

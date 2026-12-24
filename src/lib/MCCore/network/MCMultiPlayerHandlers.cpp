@@ -1816,6 +1816,13 @@ namespace
             return;
         }
 
+        // The shots its host sent before it are made first, as in the unit's own turn (MCNetControl): one on its ammunition
+        // blows up what they left. (A unit asleep makes none.)
+        if (mover->GetAwake() != 0)
+        {
+            mover->UpdateWeaponFireChunks(1);
+        }
+
         const std::array<uint8_t, 1> packed{
             static_cast<uint8_t>(chunk.HitLocation * MCMover::CriticalSpacesPerLocation + chunk.CriticalSpace)};
         mover->AddCriticalHitChunks(1, packed);
@@ -1832,12 +1839,21 @@ void HandleAppWeaponHitUpdate(uint32_t fromID, std::span<const uint8_t> msg)
         return;
     }
 
+    // The header, the number of hits, a word each (SendWeaponHitUpdate).
+    constexpr size_t HitsAt = 9;
     const uint8_t numChunks = ByteAt(msg, 8);
+
+    // Port fix: the bytes a message lacks read as zeros, a hit on another unit than its own.
+    if (msg.size() < HitsAt + numChunks * sizeof(uint32_t))
+    {
+        Dropped("a weapon hit update shorter than its hits", fromID);
+        return;
+    }
 
     for (size_t i = 0; i < numChunks; i++)
     {
         MCWeaponHitChunk chunk = EmptyWeaponHitChunk();
-        chunk.Data = Get<uint32_t>(msg, 9 + i * 4);
+        chunk.Data = Get<uint32_t>(msg, HitsAt + i * sizeof(uint32_t));
         chunk.Unpack();
 
         if (chunk.TargetType == MCWeaponHitChunk::CriticalHit)
