@@ -11,6 +11,8 @@
 #include "lib/MCOptionalRef.h"
 #include "network/MCMPGameConfiguration.h"
 
+#include <set>
+
 enum class MCFileCheck : uint8_t;
 class MCRoomTicker;
 struct MCRoomPicks;
