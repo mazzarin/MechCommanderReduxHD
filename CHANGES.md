@@ -104,7 +104,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   each range the payload screen lists their weapons under (short, medium and long, in the colours of the command
   palette's S, M and L buttons), as far as the farthest of them shoots. With several units selected, each range is
   one outline round their reach together. A weapon destroyed or out of ammo no longer counts. The Preferences
-  screen's RANGE RINGS turns it on or off; the key can be changed on the CONTROLS screen.
+  screen's RANGE RINGS turns it off, shows it while V is held (HOLD), or has one press of V show it and the next hide it
+  (TOGGLE); the key can be changed on the CONTROLS screen.
 - **Redux HD.** Without HD art, a range ring is about two pixels wide in a 1080-line window, whatever the interface size,
   as near as the picture's own pixels allow at each zoom; in a taller one it's as much wider. Before, zoomed out, it was
   thin and full of gaps.

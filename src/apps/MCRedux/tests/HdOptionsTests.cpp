@@ -83,8 +83,8 @@ namespace
 
         if (MCHdSettings::Find(key).Boolean)
         {
-            const MCFitResult<bool> value = prefs.Read<bool>(key);
-            return value.has_value() ? std::optional<int32_t>(*value ? 1 : 0) : std::nullopt;
+            int value = 0;
+            return prefs.ReadIdBoolean(key, value) == 0 ? std::optional<int32_t>(value) : std::nullopt;
         }
 
         const MCFitResult<int32_t> value = prefs.Read<int32_t>(key);
@@ -111,8 +111,9 @@ TEST_CASE("hd settings: each HD setting has its own key and global, off in the o
         CHECK(setting.Personal >= setting.Least);
         CHECK(setting.Personal <= setting.Most);
         // A choice of two is written as a boolean, but the fleck style's and the menus' style's, numbers; the interface
-        // style is one (CLASSIC alone offered).
-        CHECK_EQ(setting.Boolean, setting.Most == 1 && setting.Key != "HDFlecks" && setting.Key != "MenusStyle");
+        // style is one (CLASSIC alone offered). The range rings', once off or on, stay a boolean's number with three.
+        CHECK_EQ(setting.Boolean, setting.Key == "RangeRings" ||
+                                      (setting.Most == 1 && setting.Key != "HDFlecks" && setting.Key != "MenusStyle"));
         CHECK((setting.Personal != setting.Original) ==
               (setting.Key != "HDFlecks" && setting.Key != "InterfaceStyle" && setting.Key != "MenusStyle" &&
                setting.Key != "MechBraking" && setting.Key != "CampaignAllTech" && !setting.Player));

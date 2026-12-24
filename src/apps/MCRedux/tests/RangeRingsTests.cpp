@@ -10,6 +10,7 @@
 #include "iface/MCKeyBindings.h"
 #include "iface/MCRangeRings.h"
 #include "iface/MCTacticalInterface.h"
+#include "lib/MCFitIniFile.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCSettingsModel.h"
 #include "main/MCMissionGlobals.h"
@@ -18,12 +19,13 @@
 #include "object/MCMasterComponent.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCDisplay.h"
+#include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
 #include "platform/MCRenderer.h"
 #include "terrain/MCTerrain.h"
 
-// Port-only (Redux HD): range rings (iface/MCRangeRings.h). Held V shows each selected unit's weapons' reach on the
-// ground, a ring for each of the payload screen's range bands it has a working weapon in.
+// Port-only (Redux HD): range rings (iface/MCRangeRings.h). V, held or pressed, shows each selected unit's weapons' reach
+// on the ground, a ring for each of the payload screen's range bands it has a working weapon in.
 
 namespace
 {
@@ -32,6 +34,9 @@ namespace
 
     /// <summary>RANGE RINGS' default key: V, a scan code no other command has in either key set.</summary>
     constexpr uint32_t RingsKey = 0x2f;
+
+    /// <summary>The PREFS key of their option.</summary>
+    constexpr std::string_view RingsPrefsKey = "RangeRings";
 
     /// <summary>A weapon's long range, the last of its four.</summary>
     constexpr size_t LongRange = 3;
@@ -184,9 +189,9 @@ namespace
 
 /// <summary>
 /// RANGE RINGS is V in the original's keys and the LAPTOP set, no other command's key in either; CONTROLS lists it
-/// among the attack commands, as held, and PREFS keeps it as RangeRings.
+/// among the attack commands and PREFS keeps it as RangeRings.
 /// </summary>
-TEST_CASE("range rings: V holds them up, in the original's keys and the LAPTOP set alike")
+TEST_CASE("range rings: V is their key, in the original's keys and the LAPTOP set alike")
 {
     for (const MCKeyBindings::MCKeyTable* keys : {&MCKeyBindings::Defaults(), &MCKeyBindings::Laptop()})
     {
@@ -196,20 +201,22 @@ TEST_CASE("range rings: V holds them up, in the original's keys and the LAPTOP s
 
     CHECK_EQ(MCKeyBindings::KeyName(RingsKey), "V");
     CHECK_EQ(MCKeyBindings::CommandId(MCKeyCommand::RangeRings), "RangeRings");
-    CHECK_EQ(MCKeyBindings::CommandLabel(MCKeyCommand::RangeRings), "RANGE RINGS (HOLD)");
+    CHECK_EQ(MCKeyBindings::CommandLabel(MCKeyCommand::RangeRings), "RANGE RINGS");
 }
 
 /// <summary>
-/// PREFS "RangeRings" is off in the original's game and on in the personal build, with HD or without (NeedsNoHd), not a
-/// gameplay setting; DISPLAY's RANGE RINGS row sets it, its line naming the key, and ORIGINAL (HD's) leaves it.
+/// PREFS "RangeRings" is off in the original's game and held in the personal build, with HD or without (NeedsNoHd), not
+/// a gameplay setting; DISPLAY's RANGE RINGS row sets it (off, held or toggled), its line saying the key's use, and
+/// ORIGINAL (HD's) leaves it.
 /// </summary>
-TEST_CASE("range rings: the option is off by default, on in the personal build with HD or without, and DISPLAY's row "
+TEST_CASE("range rings: the option is off by default, held in the personal build with HD or without, and DISPLAY's row "
           "sets it")
 {
-    const MCHdSettings::MCSetting& setting = MCHdSettings::Find("RangeRings");
+    const MCHdSettings::MCSetting& setting = MCHdSettings::Find(RingsPrefsKey);
     CHECK(&setting.Value.get() == &GRangeRings);
-    CHECK_EQ(setting.Original, 0);
-    CHECK_EQ(setting.Personal, 1);
+    CHECK_EQ(setting.Original, RangeRingsOff);
+    CHECK_EQ(setting.Personal, RangeRingsHold);
+    CHECK_EQ(setting.Most, RangeRingsToggle);
     CHECK(setting.Boolean);
     CHECK(!setting.Gameplay);
     CHECK(setting.NeedsNoHd);
@@ -222,16 +229,78 @@ TEST_CASE("range rings: the option is off by default, on in the personal build w
     CHECK(row.Section == MCSettingsModel::MCSection::Display);
     CHECK_EQ(row.Name, "Range rings");
     CHECK(!row.UseOriginal);
+    const std::vector<std::string> choices = {"Off", "Hold", "Toggle"};
+    CHECK(row.Choices() == choices);
     REQUIRE(row.Line);
-    CHECK_EQ(row.Line(), "Hold V in a mission.");
 
     const int kept = GRangeRings;
-    row.Set(1);
-    CHECK_EQ(GRangeRings, 1);
-    CHECK_EQ(row.Get(), 1);
+    row.Set(RangeRingsHold);
+    CHECK_EQ(GRangeRings, RangeRingsHold);
+    CHECK_EQ(row.Get(), RangeRingsHold);
+    CHECK_EQ(row.Line(), "Hold V in a mission.");
+    row.Set(RangeRingsToggle);
+    CHECK_EQ(GRangeRings, RangeRingsToggle);
+    CHECK_EQ(row.Get(), RangeRingsToggle);
+    CHECK_EQ(row.Line(), "Press V in a mission to show or hide them.");
     row.UseDefault();
-    CHECK_EQ(GRangeRings, 0);
+    CHECK_EQ(GRangeRings, RangeRingsOff);
     GRangeRings = kept;
+}
+
+/// <summary>
+/// PREFS keeps off, held and toggled, and a build before TOGGLE, whose RangeRings was a boolean, reads either of the last
+/// two as on; what such a build wrote (FALSE, TRUE) reads as off and held.
+/// </summary>
+TEST_CASE("range rings: PREFS keeps off, held and toggled, an older build reading any but off as on")
+{
+    const std::filesystem::path path = std::filesystem::temp_directory_path() / "mc_range_rings_prefs.cfg";
+    const std::vector<int32_t> kept = MCHdSettings::Now();
+    const auto write = [&path](const std::function<void(MCFitIniFile&)>& settings)
+    {
+        MCFitIniFile prefs;
+        REQUIRE_EQ(prefs.Create(MCFileSystem::ToUtf8(path)), 0);
+        prefs.WriteBlock("MechCommander");
+        settings(prefs);
+        // The last line is never read (OB-136).
+        prefs.WriteIdLong("PrefsVersion", 0);
+        prefs.WriteText("\r\n");
+    };
+
+    const auto read = [&path](const std::function<void(MCFitIniFile&)>& settings)
+    {
+        MCFitIniFile prefs;
+        REQUIRE_EQ(prefs.Open(MCFileSystem::ToUtf8(path)), 0);
+        REQUIRE_EQ(prefs.SeekBlock("MechCommander"), 0);
+        settings(prefs);
+    };
+
+    for (const int value : {RangeRingsOff, RangeRingsHold, RangeRingsToggle})
+    {
+        MCTest::Scope scope(std::format("RangeRings {}", value));
+        GRangeRings = value;
+        write([](MCFitIniFile& prefs) { MCHdSettings::Write(prefs); });
+        GRangeRings = value == RangeRingsOff ? RangeRingsToggle : RangeRingsOff;
+        read([](MCFitIniFile& prefs) { MCHdSettings::Read(prefs); });
+        CHECK_EQ(GRangeRings, value);
+        // An older build's read; the original's default isn't written.
+        read(
+            [&](MCFitIniFile& prefs)
+            {
+                const MCFitResult<bool> older = prefs.Read<bool>(RingsPrefsKey);
+                CHECK_EQ(older.has_value(), value != RangeRingsOff);
+                CHECK_EQ(older.value_or(false), value != RangeRingsOff);
+            });
+    }
+
+    for (const bool on : {false, true})
+    {
+        write([on](MCFitIniFile& prefs) { prefs.WriteIdBoolean(RingsPrefsKey, on); });
+        read([](MCFitIniFile& prefs) { MCHdSettings::Read(prefs); });
+        CHECK_EQ(GRangeRings, on ? RangeRingsHold : RangeRingsOff);
+    }
+
+    MCHdSettings::Restore(kept);
+    std::filesystem::remove(path);
 }
 
 /// <summary>
@@ -371,7 +440,7 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
     iface->CommandParser->AddSubject(lead->PartId);
     Eye()->ChangeTarget(lead, true);
     const float frame = 1.0f / 15.0f;
-    GRangeRings = 1;
+    GRangeRings = RangeRingsHold;
     // The furthest zoom: the rings, at their weapons' reach, whole on the world's picture.
     const float zoomWas = MCFixedZoomHeight;
     MCFixedZoomHeight = MCViewWindow::ZoomFurthest;
@@ -503,11 +572,11 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
     }
 
     // The option off: none, held or not.
-    GRangeRings = 0;
+    GRangeRings = RangeRingsOff;
     MCTestGame::RunFrame(frame);
     CHECK(!MCRangeRings::Shown());
     CHECK(showing(rings.front()) < Samples / 4);
-    GRangeRings = 1;
+    GRangeRings = RangeRingsHold;
 
     // V let go with shift down by then: gone.
     MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, false, SDL_KMOD_LSHIFT);
@@ -540,7 +609,93 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
     DebugOn = debugWas;
     MCFixedZoomHeight = zoomWas;
     MCInput::SetCapture();
-    GRangeRings = 0;
+    GRangeRings = RangeRingsOff;
+}
+
+/// <summary>
+/// RANGE RINGS as TOGGLE, mission 1 on the CPU: a press of V shows the rings, its release and its repeats leave them, and
+/// the next press hides them. They follow the selection. A text line opened, the window's focus lost and a menu over the
+/// battle leave them on, where a held V lets go; the next mission's battle starts with them off.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "range rings: as TOGGLE, a press of V shows them until the next, through a text line and a loss of focus")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCRenderer::RequestGpuDrawing(MCGpuDrawing::Off);
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCTacticalInterface> iface = TacticalInterface();
+    REQUIRE(iface != nullptr);
+    const auto select = [&iface](int32_t partId)
+    {
+        iface->ClearMechSelection();
+        iface->SelectMech(partId);
+        iface->CommandParser->AddSubject(partId);
+    };
+
+    select(MCMover::FirstPartId);
+    GRangeRings = RangeRingsToggle;
+    CHECK(!MCRangeRings::Shown());
+
+    // Pressed, held through its repeats, let go: they show from the press on.
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, true, SDL_KMOD_NONE);
+    CHECK(MCRangeRings::Shown());
+
+    for (int32_t repeat = 0; repeat < 3; repeat++)
+    {
+        MCScreenInput::SendKeyEvent(SDL_SCANCODE_V, true, SDL_KMOD_NONE, true);
+        MCTestGame::RunFrame(1.0f / 15.0f);
+        CHECK(MCRangeRings::Shown());
+    }
+
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, false, SDL_KMOD_NONE);
+    CHECK(MCRangeRings::Shown());
+
+    // They're the selection's: another 'Mech's once it's the one selected.
+    const std::vector<MCRangeRings::MCRingLine> leads = MCRangeRings::Lines(*Eye(), true);
+    CHECK(!leads.empty());
+    select(MCMover::FirstPartId + 1);
+    CHECK(MCRangeRings::Lines(*Eye(), true) != leads);
+    CHECK(MCRangeRings::Shown());
+
+    // A text line has the keys (the console here, as the chat's in a match): V typed there switches nothing.
+    const bool debugWas = DebugOn;
+    DebugOn = true;
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    REQUIRE(GuiSystem().TextObject() != nullptr);
+    CHECK(MCRangeRings::Shown());
+    MCScreenInput::RealKey(SDL_SCANCODE_V);
+    CHECK(MCRangeRings::Shown());
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    CHECK(GuiSystem().TextObject() == nullptr);
+    CHECK(MCRangeRings::Shown());
+    DebugOn = debugWas;
+
+    // The window's focus lost, or a menu over the battle.
+    iface->ReleaseHeldKeys();
+    CHECK(MCRangeRings::Shown());
+
+    // The next press hides them.
+    MCScreenInput::RealKey(SDL_SCANCODE_V);
+    CHECK(!MCRangeRings::Shown());
+
+    // On again as the next mission's battle starts: off there.
+    MCScreenInput::RealKey(SDL_SCANCODE_V);
+    CHECK(MCRangeRings::Shown());
+    iface->StartScenario();
+    CHECK(!MCRangeRings::Shown());
+
+    // OFF: a press shows nothing, and TOGGLE picked again starts off.
+    GRangeRings = RangeRingsOff;
+    MCScreenInput::RealKey(SDL_SCANCODE_V);
+    CHECK(!MCRangeRings::Shown());
+    GRangeRings = RangeRingsToggle;
+    CHECK(!MCRangeRings::Shown());
+    MCInput::SetCapture();
+    GRangeRings = RangeRingsOff;
 }
 
 namespace
@@ -591,7 +746,7 @@ namespace
         iface->SelectMech(lead->PartId);
         iface->CommandParser->AddSubject(lead->PartId);
         Eye()->ChangeTarget(lead, true);
-        GRangeRings = 1;
+        GRangeRings = RangeRingsHold;
         MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, true, SDL_KMOD_NONE);
         const MCRing ring = MCRangeRings::RingsOf(*lead).front();
         const uint8_t color = MCRangeRings::ColorOf(ring.Band);
@@ -664,7 +819,7 @@ namespace
         }
 
         MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, false, SDL_KMOD_NONE);
-        GRangeRings = 0;
+        GRangeRings = RangeRingsOff;
     }
 }
 

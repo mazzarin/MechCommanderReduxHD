@@ -351,7 +351,7 @@ public:
 
     /// <summary>
     /// Lets go of every held key: the scroll keys, RANGE RINGS, a forced order's, a mode's and a support's (their
-    /// key-ups never come once the window loses focus, or go to a menu over the battle).
+    /// key-ups never come once the window loses focus, or go to a menu over the battle). Range rings a press showed stay.
     /// </summary>
     void ReleaseHeldKeys();
     /// <summary>
@@ -423,6 +423,11 @@ public:
     bool TacMapShown = false;
     /// <summary>Port-only (Redux HD): whether RANGE RINGS is held (<see cref="MCKeyCommand::RangeRings"/>).</summary>
     bool RangeRingsHeld = false;
+    /// <summary>
+    /// Port-only (Redux HD): whether a press of RANGE RINGS has the rings on where it toggles them (iface/MCRangeRings.h);
+    /// off as each mission starts, a loaded one too.
+    /// </summary>
+    bool RangeRingsOn = false;
     /// <summary>The floating tags shown over movers (kept: one per mover of a full force).</summary>
     std::array<MCGuiHandle<MCFloatHelp>, MaxSelectedMovers> FloatingTags;
     /// <summary>Whether a forced-order key is held: the next click's order is queued.</summary>

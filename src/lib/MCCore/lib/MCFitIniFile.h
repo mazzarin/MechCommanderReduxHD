@@ -212,6 +212,11 @@ public:
     int32_t WriteIdFloat(std::string_view varName, float value);
     /// <summary>Writes <c>b varName=TRUE</c> or <c>FALSE</c>.</summary>
     int32_t WriteIdBoolean(std::string_view varName, bool value);
+    /// <summary>
+    /// Port-only: writes <c>b varName=value</c>, a boolean with more choices than two: <see cref="ReadIdBoolean"/> gives
+    /// the number, and a build that knows only two reads any but 0 as true.
+    /// </summary>
+    int32_t WriteIdNumberedBoolean(std::string_view varName, int32_t value);
     /// <summary>Writes <c>l varName=value</c>.</summary>
     int32_t WriteIdLong(std::string_view varName, int32_t value);
     /// <summary>Writes <c>s varName=value</c>.</summary>

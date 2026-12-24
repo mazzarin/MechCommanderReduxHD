@@ -21,7 +21,7 @@
 #include "terrain/MCTerrain.h"
 #include "vfx/MCVfxFunctions.h"
 
-int GRangeRings = 0;
+int GRangeRings = RangeRingsOff;
 
 namespace
 {
@@ -640,7 +640,8 @@ auto MCRangeRings::Shown() -> bool
         iface->RangeRingsHeld = false;
     }
 
-    return GRangeRings != 0 && iface->RangeRingsHeld;
+    return GRangeRings == RangeRingsToggle ? iface->RangeRingsOn
+                                           : GRangeRings != RangeRingsOff && iface->RangeRingsHeld;
 }
 
 auto MCRangeRings::Draw(const MCCamera& camera) -> void

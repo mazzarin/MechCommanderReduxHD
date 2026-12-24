@@ -626,6 +626,7 @@ auto MCTacticalInterface::StartScenario() -> void
 
     DragTarget.reset();
     ForcingOrder = false;
+    RangeRingsOn = false;
     TakePlayerKeys();
 }
 

@@ -1,11 +1,12 @@
 #pragma once
 
-// Port-only (Redux HD): range rings. While the player holds RANGE RINGS (V), the selected units show how far their
-// weapons reach: each unit a ring on the ground for each of the payload screen's range bands its working weapons are in
-// (1998's short, medium and long lists, which take a weapon by its long range: logistics/MCMechBay.h), at the farthest
-// long range among them, in the colour of the command palette's button for that range (S, M or L). Several units'
-// rings of a band are drawn as one outline, the edge of their reach together. A player option (PREFS "RangeRings",
-// main/MCHdSettings.h): off by default, on in the personal build, with HD or without (it needs none of the pack).
+// Port-only (Redux HD): range rings. While the player holds RANGE RINGS (V), or from one press of it to the next, the
+// selected units show how far their weapons reach: each unit a ring on the ground for each of the payload screen's range
+// bands its working weapons are in (1998's short, medium and long lists, which take a weapon by its long range:
+// logistics/MCMechBay.h), at the farthest long range among them, in the colour of the command palette's button for that
+// range (S, M or L). Several units' rings of a band are drawn as one outline, the edge of their reach together. A player
+// option (PREFS "RangeRings", main/MCHdSettings.h): off by default, held in the personal build, with HD or without (it
+// needs none of the pack).
 
 #include "lib/MCVector2D.h"
 
@@ -18,10 +19,21 @@ namespace MCMechBay
 }
 
 /// <summary>
-/// Port-only: PREFS "RangeRings": 1 lets RANGE RINGS show the selection's rings, 0 doesn't (the original's default; the
-/// personal build's is 1, with HD or without).
+/// Port-only: PREFS "RangeRings", what RANGE RINGS does (<see cref="MCRangeRingsSetting"/>): the original's default is off,
+/// the personal build's held, with HD or without.
 /// </summary>
 extern int GRangeRings;
+
+/// <summary>GRangeRings's values.</summary>
+enum MCRangeRingsSetting : int
+{
+    /// <summary>The key shows nothing.</summary>
+    RangeRingsOff = 0,
+    /// <summary>The rings show while the key is held.</summary>
+    RangeRingsHold = 1,
+    /// <summary>A press of the key shows them, the next hides them.</summary>
+    RangeRingsToggle = 2,
+};
 
 namespace MCRangeRings
 {
@@ -48,8 +60,9 @@ namespace MCRangeRings
     uint8_t ColorOf(MCMechBay::MCFitList band);
 
     /// <summary>
-    /// Whether the rings show now: the option is on, a mission's interface is up and RANGE RINGS is held. A text line
-    /// (the chat's) having the keys lets go of RANGE RINGS: its key-up would go to the line, never the interface.
+    /// Whether the rings show now: a mission's interface is up and RANGE RINGS is held, or pressed on where the option
+    /// toggles them. A text line (the chat's) having the keys lets go of a held RANGE RINGS: its key-up would go to the
+    /// line, never the interface.
     /// </summary>
     bool Shown();
 

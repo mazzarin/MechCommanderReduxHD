@@ -4,6 +4,7 @@
 #include "gui/MCGuiInput.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCKeyBindings.h"
+#include "iface/MCRangeRings.h"
 #include "logistics/MCRegistrySettings.h"
 #include "main/MCArtModes.h"
 #include "main/MCHdSettings.h"
@@ -648,20 +649,27 @@ namespace
                                 },
                                 .UseDefault = [] { GScrollSpeed = AutoScrollSpeed; },
                                 .Quick = MCQuick::View});
-        // Port-only (Redux HD): the range rings, shown while their key is held; a view of play, not HD's art, so
-        // ORIGINAL leaves it (Look false).
+        // Port-only (Redux HD): the range rings, shown while their key is held or from one press to the next; a view of
+        // play, not HD's art, so ORIGINAL leaves it (Look false).
         MCSetting rangeRings = HdSetting({.Id = "range-rings",
                                           .Section = MCSection::Display,
                                           .Group = PictureGroup,
                                           .Name = "Range rings",
                                           .Key = RangeRingsKey,
-                                          .Choices = OffOn,
+                                          .Choices = {"Off", "Hold", "Toggle"},
                                           .Look = false});
         rangeRings.Line = []
         {
             const std::string key =
                 MCKeyBindings::KeyLabel(MCKeyBindings::Player()[static_cast<size_t>(MCKeyCommand::RangeRings)]);
-            return key.empty() ? std::string("Needs a key in Controls.") : std::format("Hold {} in a mission.", key);
+
+            if (key.empty())
+            {
+                return std::string("Needs a key in Controls.");
+            }
+
+            return GRangeRings == RangeRingsToggle ? std::format("Press {} in a mission to show or hide them.", key)
+                                                   : std::format("Hold {} in a mission.", key);
         };
 
         all.push_back(std::move(rangeRings));

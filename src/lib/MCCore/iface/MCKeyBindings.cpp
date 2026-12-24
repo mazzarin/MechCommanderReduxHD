@@ -199,7 +199,7 @@ namespace
         {"LONG RANGE", MCKeyCommand::AttackLongRange},
         {"FROM POSITION", MCKeyCommand::AttackFromPosition},
         {"CONSERVE AMMO", MCKeyCommand::AttackConservingAmmo},
-        {"RANGE RINGS (HOLD)", MCKeyCommand::RangeRings},
+        {"RANGE RINGS", MCKeyCommand::RangeRings},
         {"AIMED SHOTS"},
         {"HEAD", MCKeyCommand::AimHead},
         {"CENTER TORSO", MCKeyCommand::AimCenterTorso},

@@ -10,6 +10,7 @@
 #include "iface/MCBattleDeck.h"
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
+#include "iface/MCRangeRings.h"
 #include "main/MCPrefs.h"
 #include "mission/MCCoopMission.h"
 #include "mission/MCNightLights.h"
@@ -237,17 +238,24 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
     // Port-only (hotfix 0.8.1): SHOW MAP (HOLD) shows or hides the tactical map as its key is let go only when nothing
     // else was pressed while it was held (Alt+Enter's full screen, Alt+Tab, Alt+M's page leave the map as it was), and
     // only from its own first press, not a held key's repeats after another key.
-    const bool holdKeyAgain = is(MCKeyCommand::HoldTacticalMap) && (event.LParam & MCInput::KeyWasDown) != 0;
+    const bool heldAgain = (event.LParam & MCInput::KeyWasDown) != 0;
+    const bool holdKeyAgain = is(MCKeyCommand::HoldTacticalMap) && heldAgain;
 
     if (!is(MCKeyCommand::HoldTacticalMap))
     {
         TacMapShown = false;
     }
 
-    // Port-only (Redux HD): the range rings show while their key is held (iface/MCRangeRings.h).
+    // Port-only (Redux HD): the range rings show while their key is held, or from one press to the next, not at a held
+    // key's repeats (iface/MCRangeRings.h).
     if (is(MCKeyCommand::RangeRings))
     {
         RangeRingsHeld = true;
+
+        if (GRangeRings == RangeRingsToggle && !heldAgain)
+        {
+            RangeRingsOn = !RangeRingsOn;
+        }
     }
 
     if (Scenario() != nullptr)
@@ -377,7 +385,7 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         else if (is(MCKeyCommand::QuickSave) || is(MCKeyCommand::QuickLoad))
         {
             // Port-only (Redux HD): once a press, not at a held key's repeats.
-            if ((event.LParam & MCInput::KeyWasDown) == 0)
+            if (!heldAgain)
             {
                 is(MCKeyCommand::QuickSave) ? MCQuickSave::Save() : MCQuickSave::Load();
             }
