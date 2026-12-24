@@ -889,6 +889,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A jump you queue at the end of a long walk in another player's match is made once the 'Mech gets there.
   In 0.9.4, the host measured it from where the 'Mech stood as you gave the order: too far from there, it was never made,
   and its marker stayed on your map.
+- **Redux HD.** The waypoints you queue for a unit you were handed by a player who left stay on your map until the unit
+  gets to them. In 0.9.4, they all went from it as the unit set off for the first.
 
 ### Graphics and Text
 

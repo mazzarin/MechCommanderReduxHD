@@ -6135,11 +6135,13 @@ TEST_CASE("network: a game that became the server as the battle loaded runs ever
 }
 
 /// <summary>
-/// Port-only (Redux HD): the match's server gone, the game that takes its place tells again of every pilot who has
-/// ejected, where the match tells of them among the hits: the old server's word may not have reached every game, and the
-/// mover update's flag is left alone there. Red before: no game that had missed an ejection ever heard of it.
+/// Port fix (Redux HD): the match's server gone, the game that takes its place counts another player's orders on from
+/// the last the old server told of, as that player's game does; its own units' go on as it counted them. It tells again
+/// of every pilot who has ejected, where the match tells of them among the hits: the old server's word may not have
+/// reached every game, and the mover update's flag is left alone there. Red before: it counted from 1, and no game that
+/// had missed an ejection ever heard of it.
 /// </summary>
-TEST_CASE_ISOLATED("game: a match's new server tells again of who has ejected")
+TEST_CASE_ISOLATED("game: a match's new server counts a player's orders on, and tells again of who has ejected")
 {
     if (!MCTestGame::Available())
     {
@@ -6150,16 +6152,19 @@ TEST_CASE_ISOLATED("game: a match's new server tells again of who has ejected")
     // A unit another game runs, as a guest's game loads it, and a 'Mech's control data.
     constexpr uint32_t NetworkControl = 3;
     constexpr uint32_t MechData = 0xffffffff;
+    constexpr int32_t LastTold = 41;
+    constexpr int32_t OwnNext = 5;
     const int32_t players = NumLanPlayers;
-    std::array<std::shared_ptr<MCMover>, 2> units;
+    std::array<std::shared_ptr<MCMover>, 3> units;
 
     for (size_t unit = 0; unit < units.size(); unit++)
     {
         units[unit] = GetMoverFromPartId(MCBusyBattle::PlayerPart + static_cast<int32_t>(unit));
         REQUIRE(units[unit] != nullptr);
+        REQUIRE(units[unit]->GetPilot() != nullptr);
     }
 
-    const std::shared_ptr<MCMover>& out = units.front();
+    const auto& [out, another, own] = units;
     out->HandleEjection();
     REQUIRE(out->EjectOrderGiven != 0);
 
@@ -6177,11 +6182,19 @@ TEST_CASE_ISOLATED("game: a match's new server tells again of who has ejected")
         {
             game->AddToMoverRoster(unit);
             REQUIRE_EQ(unit->SetControl(NetworkControl, MechData, -1), 0);
+            unit->NetPlayerId = -1;
+            unit->GetPilot()->NextTacOrderId = 1;
+            unit->GetPilot()->LastTacOrderId = LastTold;
         }
+
+        own->NetPlayerId = 0;
+        own->GetPilot()->NextTacOrderId = OwnNext;
 
         // (As the battle starts; in the middle of one the units are taken over the same way.)
         game->IsServer = true;
         game->TakeOverAtStart();
+        CHECK_EQ(another->GetPilot()->NextTacOrderId, LastTold + 1);
+        CHECK_EQ(own->GetPilot()->NextTacOrderId, OwnNext);
         REQUIRE_EQ(game->WeaponHitChunks.size(), size_t{features != 0 ? 1u : 0u});
 
         if (features != 0)
@@ -6192,6 +6205,11 @@ TEST_CASE_ISOLATED("game: a match's new server tells again of who has ejected")
             CHECK_EQ(chunk.Ejection, 1);
             CHECK(LockObject(game->MoverRoster[static_cast<size_t>(chunk.TargetId)]) == out);
         }
+    }
+
+    for (const std::shared_ptr<MCMover>& unit : units)
+    {
+        unit->NetPlayerId = -1;
     }
 
     MCGameContext::Current().SetMultiPlayer(nullptr);
