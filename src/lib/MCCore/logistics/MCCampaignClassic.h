@@ -76,6 +76,8 @@ public:
     /// <summary>A key on the page: Return is the message box's OK and PURCHASING's dialog's ACCEPT; whether it took it.</summary>
     bool OnKey(int key);
     void Ask(std::string text, std::function<void()> ok) override;
+    /// <summary>Port-only (Redux HD): <see cref="Ask"/>, its box going unanswered once <paramref name="stands"/> says no.</summary>
+    void AskWhile(std::function<bool()> stands, std::string text, std::function<void()> ok);
     /// <summary>Whether a match's chat shows (BRIEFING on its operation tab): lines coming then aren't unread.</summary>
     bool ChatOpen() const;
     /// <summary>Release 12's SetUp*Inv(true, true) on PURCHASING or the 'MECH BAY alone: its logistics test's steps.</summary>
@@ -100,6 +102,8 @@ public:
     /// reconnecting (MCRoomEnd::ReconnectingLine) while it is.
     /// </summary>
     std::string TickerLine() const;
+    /// <summary>Whether the ticker has room for <paramref name="line"/>, in the game fonts' characters.</summary>
+    bool TickerFits(const std::string& line) const;
     /// <summary>The message box's words, its lines joined by a space; empty with none up (a test's look).</summary>
     std::string MessageWords() const;
     const MCPurchaseClassic& Purchase() const { return _Purchase; }
@@ -203,6 +207,8 @@ private:
         int Pieces = 0;
         bool TwoButton = false;
         std::function<void()> Strip;
+        /// <summary>Port-only (Redux HD): whether there's still something to ask (<see cref="AskWhile"/>).</summary>
+        std::function<bool()> Stands;
     };
 
     template <typename T> void Keep(MCRmlModel& model, const char* name, T& value, T now);
@@ -210,6 +216,8 @@ private:
     void OnMouse(int kind, int x, int y, int button);
     /// <summary>The ticker's help line: release 12's string <paramref name="id"/>, or none (cleared).</summary>
     void ShowHelp(std::optional<uint32_t> id) override;
+    /// <summary>A match's player whose light the stage's point is on; none elsewhere.</summary>
+    std::optional<MCRoomModel::MCPlayer> PlayerAt(int x, int y) const;
     /// <summary>The bar's zones the page's own hover help shares (release 12's ShowHoverHelp's first five); handled.</summary>
     bool BarHover(int x, int y) override;
     /// <summary>The bar's buttons pressed (release 12's HandleClick's): handled.</summary>

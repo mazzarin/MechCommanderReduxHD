@@ -471,8 +471,9 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): the host's right-click on player <paramref name="playerId"/>'s
-    /// name in the bar (Enter with the keys on it): the room's REMOVE's question, over the planning. False, asking
-    /// nothing, for a guest, on the host's own, or with something held half done.
+    /// name in the bar (Enter with the keys on it), or on their light in CLASSIC: the room's REMOVE's question, over the
+    /// planning in the style it's in. False, asking nothing, for a guest, on the host's own, or with something held half
+    /// done.
     /// </summary>
     bool PressRemove(uint32_t playerId);
 

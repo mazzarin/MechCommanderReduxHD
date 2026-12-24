@@ -26,6 +26,7 @@
 #include "logistics/MCCoopOrders.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCLoadingMenu.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCPurPilotList.h"
 #include "logistics/MCLogChat.h"
@@ -53,6 +54,7 @@
 #include "network/MCGameDataHash.h"
 #include "linkup/MCFidpPlayer.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRoomEnd.h"
 #include "object/MCMasterComponent.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
@@ -111,6 +113,9 @@ namespace
     constexpr std::string_view UnsentLineAddress = "127.0.0.1:29557";
     constexpr std::string_view ChatTargetAddress = "127.0.0.1:29559";
     constexpr std::string_view TeamGoneAddress = "127.0.0.1:29529";
+    constexpr std::string_view RemoveAddress = "127.0.0.1:29919";
+    constexpr std::string_view RemoveLoadAddress = "127.0.0.1:29965";
+    constexpr std::string_view RemoveGoneAddress = "127.0.0.1:29967";
     constexpr std::string_view GuestManyUnitsAddress = "127.0.0.1:29679";
     constexpr std::string_view GuestPartDealAddress = "127.0.0.1:29680";
     constexpr std::string_view GuestVariantAddress = "127.0.0.1:29683";
@@ -4927,6 +4932,178 @@ TEST_CASE_ISOLATED("game: a line typed on BRIEFING for the team goes to nobody o
     }
 
     CHECK(guest->ChatHeard().empty());
+}
+
+namespace
+{
+    constexpr std::string_view RemoveAnnAsks = "Remove ANN from the game? They can't come back for 10 minutes.";
+
+    /// <summary>The middle of player <paramref name="number"/>'s light (P1 first) on CLASSIC's bar, on the stage.</summary>
+    std::pair<int32_t, int32_t> LightSpot(int32_t number)
+    {
+        using namespace MCClassicTokens::Lights;
+        return {LightsLeft + (number - 1) * LightWidth + LightWidth / 2, LightHeight / 2};
+    }
+
+    /// <summary>The mouse onto that light from under the bar, a frame gone by: what the ticker says.</summary>
+    std::string TickerAt(int32_t number)
+    {
+        const auto [x, y] = LightSpot(number);
+        StageMove(x, y + MCClassicTokens::Lights::LightHeight);
+        StageMove(x, y);
+        MCTestGame::RunFrame(Frame);
+        return ClassicPages().TickerLine();
+    }
+
+    void RightClickLight(int32_t number)
+    {
+        const auto [x, y] = LightSpot(number);
+        StageRightClick(x, y);
+        MCTestGame::RunFrame(Frame);
+    }
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "REMOVE" in a match's planning, CLASSIC: on each page the host's pointer on another player's
+/// light has the ticker say "RIGHT-CLICK: REMOVE ANN" (the name alone, as 1998's, where it has no room for both), and a
+/// right-click asks in 1998's box: CANCEL keeps them, OK takes them out. Nothing on the host's own light, nor on a
+/// guest's game. Shot at --window with --classic-shots.
+/// </summary>
+TEST_CASE_ISOLATED("game: the host's REMOVE on a player's light in CLASSIC's planning asks first, then takes them out")
+{
+    using MCTab = MCCampaignScreen::MCTab;
+
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Help = "RIGHT-CLICK: REMOVE ANN";
+    const MCTestGame::KeepPrefs kept;
+    std::unique_ptr<Guest> ann = PlanClassicMatch(RemoveAddress);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const uint32_t annId = ann->Id();
+    SetWindowAndArt();
+    Settle();
+
+    for (const auto& [tab, name] : {std::pair{MCTab::Briefing, "briefing"}, std::pair{MCTab::Purchasing, "purchasing"},
+                                    std::pair{MCTab::MechBay, "mech bay"}})
+    {
+        const MCTest::Scope scope(name);
+        ShowPage(tab);
+        SettleSales();
+        CHECK_EQ(TickerAt(1), std::string("COMMANDER"));
+        RightClickLight(1);
+        CHECK_EQ(ClassicPages().MessageWords(), std::string());
+
+        CHECK_EQ(TickerAt(2), std::string(Help));
+        Shoot(std::format("remove {}", name));
+        RightClickLight(2);
+        CHECK_EQ(ClassicPages().MessageWords(), std::string(RemoveAnnAsks));
+        Shoot(std::format("remove {} question", name));
+        RealKey(SDL_SCANCODE_ESCAPE);
+        MCTestGame::RunFrame(Frame);
+        CHECK_EQ(ClassicPages().MessageWords(), std::string());
+        CHECK_EQ(ClassicPages().TickerLine(), std::string(Help));
+        CHECK(manager.GetPlayer(annId) != nullptr);
+    }
+
+    // A name the 4:3 ticker has no room for with the words (a wider window's has), and the right-click all the same.
+    ShowPage(MCTab::Briefing);
+    SettleSales();
+    const std::shared_ptr<MCFidpPlayer> player = manager.GetPlayer(annId);
+
+    for (const auto& [name, both] : {std::pair{"WOLFHOUND LEADER", false}, std::pair{"WOLFHOUND SIX", true}})
+    {
+        const MCTest::Scope scope(name);
+        player->Name = name;
+        Settle();
+        CHECK_EQ(TickerAt(2),
+                 both || StageExtra() > 0 ? std::format("RIGHT-CLICK: REMOVE {}", name) : std::string(name));
+        Shoot(std::format("remove {}", name));
+        RightClickLight(2);
+        CHECK(ClassicPages().MessageWords().starts_with(std::format("Remove {} from the game?", name)));
+        Shoot(std::format("remove {} question", name));
+        RealKey(SDL_SCANCODE_ESCAPE);
+    }
+
+    player->Name = "ANN";
+    Settle();
+
+    // A guest's game: the name alone, and nothing asked.
+    manager.IsHost = false;
+    CHECK_EQ(TickerAt(2), std::string("ANN"));
+    RightClickLight(2);
+    CHECK_EQ(ClassicPages().MessageWords(), std::string());
+    manager.IsHost = true;
+
+    // OK takes ANN out.
+    static_cast<void>(TickerAt(2));
+    RightClickLight(2);
+    CHECK_EQ(ClassicPages().MessageWords(), std::string(RemoveAnnAsks));
+    RealKey(SDL_SCANCODE_RETURN);
+    CHECK_EQ(ClassicPages().MessageWords(), std::string());
+    REQUIRE(SettleUntil([&ann] { return ann->Lost(); }));
+    Settle();
+    CHECK((ann->RoomEnds() == std::vector<int32_t>{std::to_underlying(MCRoomEnd::MCHow::Removed)}));
+    CHECK(manager.GetPlayer(annId) == nullptr);
+    CHECK(MCCampaignMenu::Shown());
+}
+
+/// <summary>REMOVE's question in CLASSIC's box as the player it's about leaves: gone, nothing left to answer.</summary>
+TEST_CASE_ISOLATED("game: REMOVE's question over CLASSIC's planning goes as its player leaves")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const std::unique_ptr<Guest> ann = PlanClassicMatch(RemoveGoneAddress);
+    const uint32_t annId = ann->Id();
+    RightClickLight(2);
+    REQUIRE_EQ(ClassicPages().MessageWords(), std::string(RemoveAnnAsks));
+    ann->Leave();
+    REQUIRE(SettleUntil([annId] { return MultiPlayer()->SessionManager->GetPlayer(annId) == nullptr; }));
+    MCTestGame::RunFrame(Frame);
+    CHECK_EQ(ClassicPages().MessageWords(), std::string());
+    CHECK(MCCampaignMenu::Shown());
+}
+
+/// <summary>
+/// REMOVE's question in CLASSIC's box as everyone is ready: it goes as the load begins, nothing of it over LOADING.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMOVE's question over a match's planning goes as the load begins, CLASSIC")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const std::unique_ptr<Guest> ann = PlanClassicMatch(RemoveLoadAddress);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const uint32_t annId = ann->Id();
+    RightClickLight(2);
+    REQUIRE_EQ(ClassicPages().MessageWords(), std::string(RemoveAnnAsks));
+
+    MCMPPlayerCheckInMessage checkIn{};
+    checkIn.Header = PlainHeader(MCMPMessageType::ReadyForBattle);
+    checkIn.CheckInId = static_cast<int8_t>(manager.GetPlayer(annId)->PlayerNumber);
+    ann->SendTo(manager.MyPlayerID, checkIn);
+    Settle();
+    // ANN ready: still there to answer.
+    CHECK_EQ(ClassicPages().MessageWords(), std::string(RemoveAnnAsks));
+    MultiPlayer()->SendReadyForBattle();
+    REQUIRE(SettleUntil([] { return MCLoadingMenu::Shown(); }));
+    CHECK(MCRemadeTest::OnTop<MCLoadingScreen>() != nullptr);
+    CHECK(manager.GetPlayer(annId) != nullptr);
+
+    if (const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+        screen.has_value() && screen->get().Classic().has_value())
+    {
+        CHECK_EQ(ClassicPages().MessageWords(), std::string());
+    }
 }
 
 /// <summary>

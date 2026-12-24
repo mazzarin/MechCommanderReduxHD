@@ -3,6 +3,7 @@
 #include "logistics/MCFanMaps.h"
 #include "MCPort.h"
 #include "ai/MCMoveGeometry.h"
+#include "gui/MCFontGlyphs.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
 #include "linkup/MCFidpPlayer.h"
@@ -1122,6 +1123,12 @@ bool MCCampaignScreen::PressRemove(uint32_t playerId)
     const auto remove = [playerId] { MCRemove::Player(playerId); };
     // The player gone, or the load begun: nothing left to ask.
     const auto stands = [playerId] { return MCRemove::Can(playerId); };
+
+    if (_Classic != nullptr)
+    {
+        _Classic->AskWhile(stands, MCFontGlyphs::TextOf(question), remove);
+        return true;
+    }
 
     MCQuestionWindow::Ask(*this, question, std::string(MCRemovable::Word), remove, {})->Stands = stands;
     return true;
