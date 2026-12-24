@@ -68,6 +68,7 @@
 #include "network/MCMPGameConfiguration.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
+#include "network/MCRoomEnd.h"
 #include "platform/MCDirectPlay.h"
 #include "platform/MCRenderer.h"
 #include "platform/MCDisplay.h"
@@ -3309,15 +3310,18 @@ TEST_CASE_ISOLATED("game: a match's remade briefing shows its players by team wi
     CHECK(screen.Tab() == MCCampaignScreen::MCTab::Briefing);
     CHECK(!screen.HasVideo());
     CHECK_EQ(screen.OurTeam(), (std::vector<MCCampaignScreen::MCBarPlayer>{{.Name = "COMMANDER", .Colour = myColour}}));
-    CHECK_EQ(screen.OtherTeam(), (std::vector<MCCampaignScreen::MCBarPlayer>{{.Name = "ANN", .Colour = herColour}}));
+    // (ANN, whom the host can remove.)
+    const auto annRemoves = static_cast<int>(ann.Id());
+    CHECK_EQ(screen.OtherTeam(),
+             (std::vector<MCCampaignScreen::MCBarPlayer>{{.Name = "ANN", .Colour = herColour, .Remove = annRemoves}}));
     CHECK_EQ(screen.ReadyCount(), std::string("0"));
     CHECK_EQ(screen.PlayerCount(), std::string("2"));
 
     // ANN's BEGIN MISSION (her light green): one of two ready.
     GlobalLog()->PlayerLights->SetPlayerStatus(ann.Id(), ReadyLight);
     MCTestGame::RunFrame(FlowFrame);
-    CHECK_EQ(screen.OtherTeam(),
-             (std::vector<MCCampaignScreen::MCBarPlayer>{{.Name = "ANN", .Colour = herColour, .Ready = true}}));
+    CHECK_EQ(screen.OtherTeam(), (std::vector<MCCampaignScreen::MCBarPlayer>{
+                                     {.Name = "ANN", .Colour = herColour, .Ready = true, .Remove = annRemoves}}));
     CHECK_EQ(screen.ReadyCount(), std::string("1"));
 
     // ANN's lines as the chat holds them (MCLogChat::ProcessChatString's): to all, then to her team.
@@ -3746,6 +3750,352 @@ TEST_CASE_ISOLATED("game: a match whose last player not ready leaves its plannin
     bob.Leave();
     REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::PrepareScenario).empty(); }));
     CHECK(MultiPlayer()->PrepareScenarioReceived);
+}
+
+namespace
+{
+    /// <summary>The REMOVE tests' matches' ports, their own so they run beside the others (--jobs).</summary>
+    constexpr std::string_view RemovePort = "29901";
+    constexpr std::string_view RemoveLastPort = "29903";
+    constexpr std::string_view RemoveEnemyPort = "29905";
+    constexpr std::string_view RemoveLoadPort = "29907";
+    constexpr std::string_view RemoveRowPort = "29909";
+    constexpr std::string_view RemoveAnnAsks = "Remove ANN from the game? They can't come back for 10 minutes.";
+    constexpr const char* MouseHint = "remove-mouse";
+    constexpr const char* KeysHint = "remove-keys";
+
+    /// <summary>The bar's players as the document shows them: each one's light and name.</summary>
+    std::vector<Rml::Element*> BarPlayers(const MCCampaignScreen& screen)
+    {
+        REQUIRE(screen.Document().has_value());
+        Rml::ElementList players;
+        screen.Document()->get().QuerySelectorAll(players, ".players .player");
+        // (The hidden element that the list's rows are made from is among them.)
+        std::erase_if(players, [](Rml::Element* player) { return !player->IsVisible(true); });
+        return players;
+    }
+
+    /// <summary>The bar's player <paramref name="name"/>.</summary>
+    Rml::Element& BarPlayer(const MCCampaignScreen& screen, std::string_view name)
+    {
+        const std::vector<Rml::Element*> players = BarPlayers(screen);
+        const auto found = std::ranges::find_if(players, [name](Rml::Element* player)
+                                                { return player->QuerySelector("span")->GetInnerRML() == name; });
+        REQUIRE(found != players.end());
+        return **found;
+    }
+
+    /// <summary>The mouse moved onto <paramref name="element"/> as a player's, a frame gone by.</summary>
+    void PointAt(const Rml::Element& element)
+    {
+        const Rml::Vector2f at = Middle(element);
+        MCScreenInput::PixelMove(at.x, at.y, FlowFrame);
+        MCTestGame::RunFrame(FlowFrame);
+    }
+
+    /// <summary>Where the first of its words stand (below, with the head's rule's test).</summary>
+    float BaselineOf(Rml::Element& element);
+
+    /// <summary>Whether the bar says "2 of 3 ready" now.</summary>
+    bool CountShown(const MCCampaignScreen& screen)
+    {
+        return screen.Document()->get().QuerySelector(".players .count")->IsVisible(true);
+    }
+
+    /// <summary>--shots: the game's window as it is, <paramref name="name"/>.</summary>
+    void WindowShot(const std::string& name)
+    {
+        if (MCTest::Option("shots").has_value())
+        {
+            MCScreenInput::SaveWindowShot(name);
+        }
+    }
+}
+
+/// <summary>
+/// SPEC-mco-hosting.md's "REMOVE" in a match's planning, MODERN: on each of its screens the host's pointer on another
+/// player's name in the bar shows "Remove" after the names, and a right-click asks, as the room's card does; the keys on
+/// the name the same with Enter. CANCEL keeps them, REMOVE takes them out. The question goes as its player leaves.
+/// Nothing on the host's own name, nor on a guest's game. Drawn at 1280x720 with --shots.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: the host's REMOVE on a name in a match's planning asks first, by a right-click or Enter, then "
+    "takes the player out")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr MCMenusPictures::MCWindowSize Window{1280, 720};
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    MCCampaignScreen& screen = PlanMatch(ann, RemovePort, InnerSphereTeam, bob);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const uint32_t annId = ann.Id();
+    const uint32_t bobId = bob.Id();
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), Window.Width, Window.Height));
+    RunWhileChanging();
+    // The host ready, as one held up is.
+    GlobalLog()->PlayerLights->SetPlayerStatus(manager.MyPlayerID, ReadyLight);
+    MCTestGame::RunFrame(FlowFrame);
+
+    for (const auto& [tab, name] : {std::pair{MCCampaignScreen::MCTab::Briefing, "briefing"},
+                                    std::pair{MCCampaignScreen::MCTab::Purchasing, "purchasing"},
+                                    std::pair{MCCampaignScreen::MCTab::MechBay, "mech bay"}})
+    {
+        const MCTest::Scope scope(name);
+        screen.ChooseTab(tab);
+        RunWhileChanging();
+        MCTestGame::RunFrame(FlowFrame);
+        PointAt(ElementOf(screen, "mainmenu"));
+        CHECK(!MCRemadeTest::Visible(screen, MouseHint));
+
+        // The host's own name: nothing to say, nothing asked.
+        PointAt(BarPlayer(screen, "COMMANDER"));
+        CHECK(!MCRemadeTest::Visible(screen, MouseHint));
+        ClickOn(BarPlayer(screen, "COMMANDER"), SDL_BUTTON_RIGHT);
+        CHECK_EQ(MCRemadeTest::Asked(), std::string());
+
+        // ANN's: said, the count still there; a left click asks nothing.
+        PointAt(BarPlayer(screen, "ANN"));
+        CHECK(MCRemadeTest::Visible(screen, MouseHint));
+        CHECK(!MCRemadeTest::Visible(screen, KeysHint));
+        CHECK(CountShown(screen));
+        WindowShot(std::format("planning remove {} 1280x720", name));
+        ClickOn(BarPlayer(screen, "ANN"));
+        CHECK_EQ(MCRemadeTest::Asked(), std::string());
+        ClickOn(BarPlayer(screen, "ANN"), SDL_BUTTON_RIGHT);
+        CHECK_EQ(MCRemadeTest::Asked(), std::string(RemoveAnnAsks));
+        MCTestGuest::Settle();
+        WindowShot(std::format("planning remove {} question 1280x720", name));
+        MCRemadeTest::Answer(false);
+        MCTestGame::RunFrame(FlowFrame);
+        CHECK_EQ(MCRemadeTest::Asked(), std::string());
+        CHECK(manager.GetPlayer(annId) != nullptr);
+    }
+
+    // A guest's game: ANN's name says nothing, and a right-click asks nothing.
+    manager.IsHost = false;
+    MCTestGame::RunFrame(FlowFrame);
+    PointAt(BarPlayer(screen, "ANN"));
+    CHECK(!MCRemadeTest::Visible(screen, MouseHint));
+    ClickOn(BarPlayer(screen, "ANN"), SDL_BUTTON_RIGHT);
+    CHECK_EQ(MCRemadeTest::Asked(), std::string());
+    manager.IsHost = true;
+    MCTestGame::RunFrame(FlowFrame);
+
+    // The question about BOB goes as he leaves.
+    ClickOn(BarPlayer(screen, "BOB"), SDL_BUTTON_RIGHT);
+    CHECK_EQ(MCRemadeTest::Asked(), std::string("Remove BOB from the game? They can't come back for 10 minutes."));
+    bob.Leave();
+    REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(bobId) == nullptr; }));
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(MCRemadeTest::Asked(), std::string());
+
+    // The keys on ANN's name (from MAIN MENU, as they come to it; the click left them there without the ring): Enter
+    // asks, and REMOVE takes her out.
+    ElementOf(screen, "mainmenu").Focus(true);
+    BarPlayer(screen, "ANN").Focus(true);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(MCRemadeTest::Visible(screen, KeysHint));
+    CHECK(!MCRemadeTest::Visible(screen, MouseHint));
+    WindowShot("planning remove keys 1280x720");
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    CHECK_EQ(MCRemadeTest::Asked(), std::string(RemoveAnnAsks));
+    MCRemadeTest::Answer(true);
+    REQUIRE(MCTestGuest::SettleUntil([&ann] { return ann.Lost(); }));
+    MCTestGuest::Settle();
+    CHECK((ann.RoomEnds() == std::vector<int32_t>{std::to_underlying(MCRoomEnd::MCHow::Removed)}));
+    CHECK(manager.GetPlayer(annId) == nullptr);
+    CHECK_EQ(BarPlayers(screen).size(), size_t{1});
+    CHECK(MCCampaignMenu::Shown());
+}
+
+/// <summary>
+/// The last player not ready taken out of a match's planning by REMOVE, their game frozen (it answers nothing): out
+/// within the moment a goodbye waits (MCRoomEnd::LeaveWait), and the match starts for the others.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMOVE on the last player not ready, their game frozen, starts the match for the others")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // Past the goodbye's wait: the frames it is seen on.
+    constexpr auto Most = MCRoomEnd::LeaveWait + std::chrono::seconds(1);
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    ann.Watch(MCMPMessageType::PrepareScenario);
+    MCCampaignScreen& screen = PlanMatch(ann, RemoveLastPort, InnerSphereTeam, bob);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    MultiPlayer()->SendReadyForBattle();
+    SendCheckIn(ann, manager.MyPlayerID, MCMPMessageType::ReadyForBattle, manager.GetPlayer(ann.Id())->PlayerNumber);
+    REQUIRE(MCTestGuest::SettleUntil([&screen] { return screen.ReadyCount() == "2"; }));
+    CHECK(!MultiPlayer()->PrepareScenarioReceived);
+    bob.Hold(true);
+    ClickOn(BarPlayer(screen, "BOB"), SDL_BUTTON_RIGHT);
+    MCRemadeTest::Answer(true);
+    const auto since = std::chrono::steady_clock::now();
+    REQUIRE(MCTestGuest::SettleUntil([] { return MultiPlayer()->PrepareScenarioReceived; }));
+    CHECK(std::chrono::steady_clock::now() - since < Most);
+    REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::PrepareScenario).empty(); }));
+}
+
+/// <summary>The only player on the other team taken out by REMOVE: BEGIN MISSION goes back to the room, open again.</summary>
+TEST_CASE_ISOLATED(
+    "game: REMOVE on the only player of the other team takes the match back to its room, not into battle")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCCampaignScreen& screen = PlanMatch(ann, RemoveEnemyPort);
+    ClickOn(BarPlayer(screen, "ANN"), SDL_BUTTON_RIGHT);
+    MCRemadeTest::Answer(true);
+    REQUIRE(MCTestGuest::SettleUntil([&screen] { return screen.OtherTeam().empty(); }));
+    MCTestGuest::Settle();
+    CHECK(MCCampaignMenu::Shown());
+    MultiPlayer()->SendReadyForBattle();
+    REQUIRE(MCTestGuest::SettleUntil([] { return MCMenuScreens::Top() == MCMenuScreens::Room(); }));
+    MCTestGuest::Settle();
+    CHECK(!MultiPlayer()->PrepareScenarioReceived);
+    CHECK(std::ranges::contains(MCChatView::Read(MultiPlayer()->Chat), std::string(MCRoomEnd::NoOpponentsText),
+                                &MCChatView::MCLine::Text));
+}
+
+/// <summary>REMOVE's question still up as everyone is ready: it goes as the load begins, nothing of it over LOADING.</summary>
+TEST_CASE_ISOLATED("game: REMOVE's question over a match's planning goes as the load begins, MODERN")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCCampaignScreen& screen = PlanMatch(ann, RemoveLoadPort);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const uint32_t annId = ann.Id();
+    ClickOn(BarPlayer(screen, "ANN"), SDL_BUTTON_RIGHT);
+    REQUIRE_EQ(MCRemadeTest::Asked(), std::string(RemoveAnnAsks));
+    MultiPlayer()->SendReadyForBattle();
+    SendCheckIn(ann, manager.MyPlayerID, MCMPMessageType::ReadyForBattle, manager.GetPlayer(annId)->PlayerNumber);
+    REQUIRE(MCTestGuest::SettleUntil([] { return MCLoadingMenu::Shown(); }));
+    CHECK_EQ(MCRemadeTest::Asked(), std::string());
+    CHECK(MCRemadeTest::OnTop<MCLoadingScreen>() != nullptr);
+    CHECK(manager.GetPlayer(annId) != nullptr);
+}
+
+/// <summary>
+/// "Remove" in the planning's row of six players: whole at every window the players' reports name, the names where they
+/// were, in the count's place where the row has no room for both; over the names' end only where they run past that
+/// place themselves. Nobody pointed at, the row is as it was.
+/// </summary>
+TEST_CASE_ISOLATED("game: REMOVE's words stand whole in the planning's row of six players, long names and all")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr size_t PlayersATeam = 3;
+    // RmlUi's layout is floats.
+    constexpr float Slack = 0.5f;
+    using MCNames = std::array<std::string_view, 2 * PlayersATeam>;
+    // Nine letters each, and up to a name's most (16).
+    constexpr std::array<MCNames, 2> Rows = {{
+        {"COMMANDER", "BANDICOOT", "FIRESTORM", "ANNABELLE", "WOLFHOUND", "ROADBLOCK"},
+        {"COMMANDER HUNTER", "BANDICOOT SEVEN", "FIRESTORM ALPHA", "ANNABELLE FOSTER", "WOLFHOUND LEADER",
+         "ROADBLOCK BRAVO"},
+    }};
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCCampaignScreen& screen = PlanMatch(ann, RemoveRowPort);
+    Rml::ElementDocument& document = screen.Document()->get();
+    Rml::ElementList teams;
+    document.QuerySelectorAll(teams, ".players .team");
+    REQUIRE_EQ(teams.size(), size_t{2});
+
+    for (Rml::Element* team : teams)
+    {
+        for (size_t player = 1; player < PlayersATeam; ++player)
+        {
+            team->AppendChild(team->QuerySelector(".player")->Clone());
+        }
+    }
+
+    Rml::Context& context = MCMenusPictures::GameMenus().Menus().Context();
+    const auto left = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).x; };
+    const auto right = [&left](Rml::Element& element)
+    { return left(element) + element.GetBox().GetSize(Rml::BoxArea::Border).x; };
+    Rml::Element& hint = ElementOf(screen, MouseHint);
+    Rml::Element& row = *document.QuerySelector(".players");
+    Rml::Element& count = *document.QuerySelector(".players .count");
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    std::vector<MCMenusPictures::MCWindowSize> windows{{1280, 720}};
+    windows.insert(windows.end(), MCMenusPictures::PlayersWindows.begin(), MCMenusPictures::PlayersWindows.end());
+
+    for (const MCNames& names : Rows)
+    {
+        manager.GetPlayer(manager.MyPlayerID)->Name = names.front();
+        manager.GetPlayer(ann.Id())->Name = names[PlayersATeam];
+        PointAt(ElementOf(screen, "mainmenu"));
+        const std::vector<Rml::Element*> players = BarPlayers(screen);
+        REQUIRE_EQ(players.size(), names.size());
+
+        for (size_t player = 0; player < names.size(); ++player)
+        {
+            players[player]->QuerySelector("span")->SetInnerRML(std::string(names[player]));
+        }
+
+        for (const MCMenusPictures::MCWindowSize& window : windows)
+        {
+            const MCTest::Scope scope(std::format("{} {}x{}", names.back(), window.Width, window.Height));
+            // The names laid out before the pointer finds what it's on.
+            MCMenusPictures::MenusAt(window);
+            context.ProcessMouseMove(0, 0, 0);
+            screen.OnFrame();
+            MCMenusPictures::MenusAt(window);
+            CHECK(!hint.IsVisible(true));
+            CHECK(count.IsVisible(true));
+            const float unit = MCRmlMenus::MenusUnit(window.Width, window.Height);
+            const std::string before = MCRmlChecks::BoxProblems(context) + MCRmlChecks::Illegible(context, unit);
+            std::vector<float> places;
+            std::ranges::transform(players, std::back_inserter(places),
+                                   [&](Rml::Element* player) { return left(*player->QuerySelector("span")); });
+
+            const Rml::Vector2f at = Middle(*players[PlayersATeam]);
+            context.ProcessMouseMove(static_cast<int>(at.x), static_cast<int>(at.y), 0);
+            screen.OnFrame();
+            MCMenusPictures::MenusDrawnAt(
+                window, std::format("planning remove six {} {}x{}", names.back(), window.Width, window.Height));
+            CHECK(hint.IsVisible(true));
+            CHECK(hint.GetScrollWidth() <= hint.GetClientWidth() + Slack);
+            CHECK(left(hint) >= left(row) - Slack);
+            CHECK(right(hint) <= right(row) + Slack);
+            CHECK((!count.IsVisible(true) || right(hint) <= left(count) + Slack));
+
+            for (size_t player = 0; player < names.size(); ++player)
+            {
+                CHECK(std::abs(left(*players[player]->QuerySelector("span")) - places[player]) <= Slack);
+                // On one line, the host's own and those lit under the pointer.
+                CHECK(std::abs(BaselineOf(*players[player]) - BaselineOf(*players.front())) <= Slack);
+            }
+
+            // The names end before it, unless they run into its place at the row's end themselves.
+            const float namesEnd = right(*players.back()->QuerySelector("span"));
+            const bool clear = namesEnd <= left(hint) + Slack;
+            CHECK((clear || std::abs(right(hint) - right(row)) <= Slack));
+
+            if (clear)
+            {
+                CHECK_EQ(MCRmlChecks::BoxProblems(context) + MCRmlChecks::Illegible(context, unit),
+                         count.IsVisible(true) ? before : std::string());
+            }
+        }
+    }
 }
 
 /// <summary>

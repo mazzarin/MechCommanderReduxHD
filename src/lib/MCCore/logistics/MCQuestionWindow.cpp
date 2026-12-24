@@ -100,6 +100,14 @@ void MCQuestionWindow::OnLoaded(Rml::ElementDocument& document)
     OnClick(NoId, [this] { Answer(_No); });
 }
 
+void MCQuestionWindow::OnFrame()
+{
+    if (Stands && !Stands())
+    {
+        Close();
+    }
+}
+
 void MCQuestionWindow::Answer(const std::function<void()>& then)
 {
     // The work outlives the window, which closes first (its screen under it shows the answer's result).

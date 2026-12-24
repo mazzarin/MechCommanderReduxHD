@@ -5,6 +5,8 @@
 #include "ai/MCMoveGeometry.h"
 #include "gui/MCScreenChange.h"
 #include "gui/MCScreenFlow.h"
+#include "linkup/MCFidpPlayer.h"
+#include "linkup/MCSessionManager.h"
 #include "logistics/MCBriefingText.h"
 #include "logistics/MCChatView.h"
 #include "logistics/MCCoopSession.h"
@@ -13,6 +15,8 @@
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCMissionNames.h"
 #include "logistics/MCOperationVideo.h"
+#include "logistics/MCQuestionWindow.h"
+#include "logistics/MCRemovable.h"
 #include "logistics/MCCampaignClassic.h"
 #include "logistics/MCSaves.h"
 #include "logistics/MCSmuti.h"
@@ -29,6 +33,7 @@
 #include "mission/MCMission.h"
 #include "mission/MCCoopIds.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRemove.h"
 #include "network/MCRoomEnd.h"
 #include "platform/MCInput.h"
 #include "sound/MCMenuSounds.h"
@@ -71,6 +76,13 @@ namespace
     constexpr int AllChoice = 1;
     /// <summary>A player's light once they've pressed BEGIN MISSION (MCMPPlayerLights' status 2, 1998's blinking green).</summary>
     constexpr int32_t ReadyLight = 2;
+    /// <summary>
+    /// Port-only (Redux HD): the bar's "Remove" by the pointer (a right-click) and by the keys (Enter), and the row's room
+    /// between the names and the count.
+    /// </summary>
+    constexpr const char* RemoveByMouseId = "remove-mouse";
+    constexpr const char* RemoveByKeysId = "remove-keys";
+    constexpr const char* PlayersRoomId = "players-room";
     constexpr const char* TabsId = "tabs";
     constexpr const char* MapId = "bf-map";
     /// <summary>BRIEFING's foot row's box: the picked unit's row.</summary>
@@ -506,9 +518,13 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     model.ComparedList("footRow", _FootRow, std::pair{"name", &MCUnitRow::Name});
     model.ComparedList("ramp", _Ramp, std::pair{"height", &MCSegment::Height}, std::pair{"state", &MCSegment::State});
     model.ComparedList("ours", _Ours, std::pair{"name", &MCBarPlayer::Name}, std::pair{"colour", &MCBarPlayer::Colour},
-                       std::pair{"ready", &MCBarPlayer::Ready});
+                       std::pair{"ready", &MCBarPlayer::Ready}, std::pair{"remove", &MCBarPlayer::Remove});
     model.ComparedList("theirs", _Theirs, std::pair{"name", &MCBarPlayer::Name},
-                       std::pair{"colour", &MCBarPlayer::Colour}, std::pair{"ready", &MCBarPlayer::Ready});
+                       std::pair{"colour", &MCBarPlayer::Colour}, std::pair{"ready", &MCBarPlayer::Ready},
+                       std::pair{"remove", &MCBarPlayer::Remove});
+    model.Value("removeBy", _RemoveBy);
+    model.Value("removeLeft", _RemoveLeft);
+    model.Value("removeFull", _RemoveFull);
     model.Value("readyCount", _ReadyCount);
     model.Value("playerCount", _PlayerCount);
     model.Value("reconnecting", _Reconnecting);
@@ -1044,8 +1060,9 @@ bool MCCampaignScreen::FillPlayers()
 
     for (const MCCampaignMenu::MCMatchPlayer& player : players)
     {
+        const int remove = MCRemove::Can(player.Id) ? static_cast<int>(player.Id) : 0;
         (player.Ours ? ours : theirs)
-            .push_back(MCBarPlayer{.Name = player.Name, .Colour = player.Colour, .Ready = player.Ready});
+            .push_back({.Name = player.Name, .Colour = player.Colour, .Ready = player.Ready, .Remove = remove});
         ready += player.Ready ? 1 : 0;
     }
 
@@ -1064,6 +1081,49 @@ bool MCCampaignScreen::FillPlayers()
     _ReadyCount = std::move(readyCount);
     _PlayerCount = std::move(playerCount);
     _Reconnecting = std::move(reconnecting);
+    return true;
+}
+
+bool MCCampaignScreen::ShowRemoveHint()
+{
+    // Port-only (Redux HD): the keys' name while its ring shows, else the pointer's.
+    Rml::Context& context = Layer().Context();
+    const MCOptionalRef<Rml::Element> focused = MCRemovable::Around(MCOptionalOf(context.GetFocusElement()));
+    const std::string by = focused.has_value() && focused->get().IsPseudoClassSet(FocusVisible)       ? RemoveByKeysId
+                           : MCRemovable::Around(MCOptionalOf(context.GetHoverElement())).has_value() ? RemoveByMouseId
+                                                                                                      : "";
+    const MCOptionalRef<Rml::Element> hint = by.empty() ? MCOptionalRef<Rml::Element>() : ElementById(by);
+    const MCOptionalRef<Rml::Element> room = ElementById(PlayersRoomId);
+    float left = 0.0f;
+    bool full = false;
+
+    if (hint.has_value() && room.has_value())
+    {
+        // Laid out unseen, so its width is known before it shows.
+        const float width = hint->get().GetBox().GetSize(Rml::BoxArea::Border).x;
+        const float start = room->get().GetOffsetLeft();
+        left = std::min(start, room->get().GetParentNode()->GetBox().GetSize().x - width);
+        full = left + width > start + room->get().GetBox().GetSize().x;
+    }
+
+    const bool changed = std::tie(by, left, full) != std::tie(_RemoveBy, _RemoveLeft, _RemoveFull);
+    std::tie(_RemoveBy, _RemoveLeft, _RemoveFull) = std::tie(by, left, full);
+    return changed;
+}
+
+bool MCCampaignScreen::PressRemove(uint32_t playerId)
+{
+    if (!MCRemove::Can(playerId) || !SwitchesSoon())
+    {
+        return false;
+    }
+
+    const std::string question = MCRemovable::Question(MultiPlayer()->SessionManager->GetPlayer(playerId)->Name);
+    const auto remove = [playerId] { MCRemove::Player(playerId); };
+    // The player gone, or the load begun: nothing left to ask.
+    const auto stands = [playerId] { return MCRemove::Can(playerId); };
+
+    MCQuestionWindow::Ask(*this, question, std::string(MCRemovable::Word), remove, {})->Stands = stands;
     return true;
 }
 
@@ -2194,6 +2254,12 @@ void MCCampaignScreen::PlaceCarried()
 
 void MCCampaignScreen::OnMouse(Rml::Event& event)
 {
+    // Port-only (Redux HD): the host's REMOVE on a name in the bar, whichever tab shows.
+    if (PressRemove(MCRemovable::PlayerOf(MCRemovable::RightPressed(event))))
+    {
+        return;
+    }
+
     if (Tab() == MCTab::Purchasing || Tab() == MCTab::MechBay)
     {
         _Logistics->OnMouse(event);
@@ -2337,6 +2403,13 @@ bool MCCampaignScreen::OnKey(int key, int modifiers)
     if (_Classic != nullptr)
     {
         return _Classic->OnKey(key);
+    }
+
+    // Port-only (Redux HD): Enter with the keys on a name the host can remove, as its right-click.
+    if ((key == Rml::Input::KI_RETURN || key == Rml::Input::KI_NUMPADENTER) &&
+        PressRemove(MCRemovable::PlayerOf(MCRemovable::Around(MCOptionalOf(Layer().Context().GetFocusElement())))))
+    {
+        return true;
     }
 
     if (Tab() == MCTab::Purchasing || Tab() == MCTab::MechBay)
@@ -2570,6 +2643,7 @@ void MCCampaignScreen::OnFrame()
     if (_Multiplayer)
     {
         changed = FillPlayers() || changed;
+        changed = ShowRemoveHint() || changed;
         // The map's drop zone tags follow its box (a window resized, BRIEFING shown again).
         changed = PlaceZoneTags(MapId, _ZoneBox, _Zones) || changed;
 

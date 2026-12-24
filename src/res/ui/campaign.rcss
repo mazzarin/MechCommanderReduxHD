@@ -23,14 +23,21 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 .mp #topbar { height: 63dp; }
 .mp #topbar .tabs-row { border-bottom: var(--line) var(--c-rule); }
 .mp #page { padding-top: 75dp /* place */; }
-.players { display: flex; flex-direction: row; align-items: center; height: 18dp; gap: var(--s-24); font-size: var(--font-data); line-height: var(--h-list-row); font-weight: var(--weight-caps); white-space: nowrap; }
+.players { position: relative; display: flex; flex-direction: row; align-items: center; height: 18dp; gap: var(--s-24); font-size: var(--font-data); line-height: var(--h-list-row); font-weight: var(--weight-caps); white-space: nowrap; }
 .players > * { flex: 0 0 auto; }
 .players > .grow { flex: 1 1 0; }
-.players .team { display: flex; flex-direction: row; align-items: center; gap: var(--s-12); }
+.players .team { display: flex; flex-direction: row; align-items: center; gap: var(--s-12); padding-right: 6dp /* place */; margin-right: -6dp /* place */; }
 .players .team > * { flex: 0 0 auto; }
 .players .team-name { font-size: var(--font-fine); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
 .players .player { display: flex; flex-direction: row; align-items: center; gap: var(--s-4); }
 .players .player > * { flex: 0 0 auto; }
+/* Port-only (Redux HD): a name the host can remove, lit under the pointer and the keys: its ground reaches half the gap to
+   the next, so nothing moves. "Remove" stands after the names, over the count's place where the row has no room. */
+.players .player.removable { padding: 0 6dp /* place */; margin: 0 -6dp /* place */; line-height: 14dp /* place */; tab-index: auto; nav: auto; focus: auto; }
+.players .player.removable:hover, .players .player.removable:focus-visible { background-color: var(--c-raised-hover); }
+.players .remove-hint { position: absolute; top: 0; display: flex; flex-direction: row; align-items: center; height: 18dp; background-color: var(--c-raised); font-size: var(--font-fine); font-weight: var(--weight-text); color: var(--c-grey); visibility: hidden; pointer-events: none; }
+.players .remove-hint.shown { visibility: visible; }
+.players.full .count { visibility: hidden; }
 .players .light { box-sizing: border-box; width: 6dp; height: 6dp; border-radius: 3dp /* place */; border: var(--line) var(--c-dim); }
 .players .light.ready { background-color: var(--c-green); border-color: var(--c-green); }
 .players .count { font-size: var(--font-fine); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
