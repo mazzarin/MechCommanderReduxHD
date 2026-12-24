@@ -2156,8 +2156,10 @@ auto MCRoomEnd::AwayPlaces() -> std::vector<MCAway>
 
     for (const MCRematch::MCPlayer& player : MCRematch::Players())
     {
-        const auto inSession = std::ranges::find_if(players, [&player](const std::shared_ptr<MCFidpPlayer>& present)
-                                                    { return present != nullptr && present->Name == player.Name; });
+        // (By its number, not its name: this game's own may be another of that name.)
+        const auto inSession =
+            std::ranges::find_if(players, [&player](const std::shared_ptr<MCFidpPlayer>& present)
+                                 { return present != nullptr && MCRematch::OtherOf(present->Id) == &player; });
         const bool in = inSession != players.end();
         // Still on its results in the session, or a rematcher not in it yet; any other is in the room, or gone.
         const bool rejoining = !in && player.Choice == MCRematch::MCChoice::Rematch && NextRoomOpened.has_value() &&

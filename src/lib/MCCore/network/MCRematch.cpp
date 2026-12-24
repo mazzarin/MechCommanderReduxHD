@@ -51,6 +51,20 @@ namespace
         return player != nullptr ? player->Name : std::string();
     }
 
+    /// <summary>Whether session player <paramref name="playerId"/> is this game's own.</summary>
+    bool IsOwn(uint32_t playerId)
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        return game != nullptr && game->SessionManager != nullptr && playerId == game->SessionManager->MyPlayerID;
+    }
+
+    /// <summary>The match's player this game's own is.</summary>
+    MCRematch::MCPlayer* OwnPlayer()
+    {
+        const auto me = std::ranges::find(Match, true, &MCRematch::MCPlayer::Me);
+        return me != Match.end() ? &*me : nullptr;
+    }
+
     /// <summary>Whether session player <paramref name="playerId"/> is in this game's session.</summary>
     bool InSession(uint32_t playerId)
     {
@@ -68,6 +82,13 @@ namespace
     /// </summary>
     MCRematch::MCPlayer* PlayerOf(uint32_t playerId, std::string_view name)
     {
+        // Port fix (Redux HD): this game's own is itself, by its number: by its name, it was another of that name who
+        // isn't back yet. A host took himself for a guest still on the results: no row in his room, no team, no START.
+        if (IsOwn(playerId))
+        {
+            return OwnPlayer();
+        }
+
         if (const auto heard = std::ranges::find_if(
                 Match, [playerId, name](const MCRematch::MCPlayer& player)
                 { return !player.Me && player.HeardFrom == playerId && (name.empty() || player.Name == name); });
@@ -186,9 +207,9 @@ auto MCRematch::Kept() -> bool
 
 auto MCRematch::Choose(MCChoice choice) -> void
 {
-    const auto me = std::ranges::find(Match, true, &MCPlayer::Me);
+    MCPlayer* me = OwnPlayer();
 
-    if (me == Match.end())
+    if (me == nullptr)
     {
         return;
     }
@@ -200,8 +221,8 @@ auto MCRematch::Choose(MCChoice choice) -> void
 
 auto MCRematch::Own() -> MCChoice
 {
-    const auto me = std::ranges::find(Match, true, &MCPlayer::Me);
-    return me != Match.end() ? me->Choice : MCChoice::None;
+    const MCPlayer* me = OwnPlayer();
+    return me != nullptr ? me->Choice : MCChoice::None;
 }
 
 auto MCRematch::Heard(uint32_t playerId, int32_t value) -> void
@@ -309,12 +330,10 @@ auto MCRematch::AtStart(uint32_t playerId) -> uint32_t
         return playerId;
     }
 
-    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
-
-    if (game != nullptr && game->SessionManager != nullptr && playerId == game->SessionManager->MyPlayerID)
+    if (IsOwn(playerId))
     {
-        const auto me = std::ranges::find(Match, true, &MCPlayer::Me);
-        return me != Match.end() ? me->AtStart : 0;
+        const MCPlayer* me = OwnPlayer();
+        return me != nullptr ? me->AtStart : 0;
     }
 
     MCPlayer* player = PlayerOf(playerId, NameOf(playerId));

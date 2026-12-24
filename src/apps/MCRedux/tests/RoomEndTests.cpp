@@ -2131,6 +2131,40 @@ TEST_CASE_ISOLATED("game: two players of one name keep their own teams as a matc
 }
 
 /// <summary>
+/// Port fix (Redux HD): a host and his guest of one name, the guest still on the match's results as the rematch's room
+/// opens: the host has his row there and his team, and the guest alone is on the results. Red before: the host took
+/// himself for the other, with no row, no team and no START, and stayed so once the guest had come back.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: a host is in his rematch's room though a guest of his name isn't back")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::string address = "127.0.0.1:29957";
+    const MCTestGame::SaveGameCleanup saves;
+    HostNextSession(address, {"COMMANDER"}, [](std::span<const std::unique_ptr<Guest>> guests)
+                    { SeatAtStart({MultiPlayer()->SessionManager->MyPlayerID}, {guests[0]->Id()}); });
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+    const std::unique_ptr<Guest> other = JoinAs("COMMANDER", address);
+    OpenRematchRoom();
+    CHECK(!MCRoomEnd::OnResults(host));
+    CHECK(MCRoomEnd::OnResults(other->Id()));
+    CHECK(MCTestGuest::RoomShows(host));
+    CHECK_EQ(GlobalLog()->Room.Team1Players[0], host);
+    REQUIRE_EQ(MCRoomEnd::AwayPlaces().size(), 1u);
+    CHECK_EQ(MCRoomEnd::AwayPlaces().front().Team, MCRoomModel::Team2);
+
+    other->SendTo(host, RematchChoice(MCRematch::MCChoice::Rematch));
+    other->SendSeatsInPlace(host);
+    REQUIRE(SettleUntil([&] { return GlobalLog()->Room.Team2Players[0] == other->Id(); }));
+    CHECK(TeamsAre({host}, {other->Id()}));
+    CHECK(MCRoomEnd::AwayPlaces().empty());
+}
+
+/// <summary>
 /// Port fix (Redux HD): ANN's room, open on the rematch before BOB's, shows her and then him in their slots at once, as
 /// the match had them, but only shows him there: on the session's teams she is on hers, by her own game, and he where his
 /// word puts him; it then puts her off her team, and on his. Red before: her room put them on the match's teams for every
