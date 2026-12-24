@@ -254,6 +254,13 @@ namespace MCContentList
         /// reads past), each id once; their files are in their sets (<see cref="CampaignSet"/>).
         /// </summary>
         std::vector<MCPackage> Packages;
+        /// <summary>
+        /// Port-only (Redux HD, SPEC-install-and-updates.md's Formats only grow): the first key read, anywhere in the
+        /// list, that this program doesn't know and the list doesn't name in <c>optional</c>; empty when it knows them
+        /// all. Such a list is taken as one of a newer format (MCContentUpdater), so a part added later is fetched by the
+        /// program that knows it, never left out in silence.
+        /// </summary>
+        std::string UnknownPart;
     };
 
     /// <summary>

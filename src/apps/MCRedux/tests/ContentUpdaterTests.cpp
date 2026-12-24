@@ -185,7 +185,13 @@ namespace
         void SetList(MCContentList::MCList list, uint64_t issue = 1, uint64_t number = 2)
         {
             List = std::move(list);
-            ListText = MCContentList::Write(List);
+            SetListText(MCContentList::Write(List), issue, number);
+        }
+
+        /// <summary>As <see cref="SetList"/>, the list's file being <paramref name="text"/>.</summary>
+        void SetListText(std::string text, uint64_t issue = 1, uint64_t number = 2)
+        {
+            ListText = std::move(text);
             Write(Host.Path() / "lists" / (MCSha256::Hex(MCSha256::Of(ListText)) + ".json"), ListText);
             Publish(issue, number, RunningBuild);
         }
@@ -2045,6 +2051,35 @@ TEST_CASE("content updater: a list of format 2, with the 2x set, is read, and on
     CHECK(!release.Armed());
     const MCInstalled::MCDue due{.Release = 2, .LowestProgram = NewerBuild};
     CHECK(MCInstalled::ReadDue(*disk, game) == due);
+}
+
+TEST_CASE("content updater: a list with a part this game doesn't know brings the program alone, its release's content "
+          "noted due; one its list says is optional is read past")
+{
+    MCHostedRelease release("list-unknown-part");
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    MCFolderSource source(release.Host.Path());
+    MCUpdateJson::MCJson list = MCUpdateJson::Object(MCContentList::Write(release.List));
+    list["files"][0]["later"] = "a part a later program reads";
+    release.SetListText(list.dump());
+    release.Publish(2, 2, NewerBuild);
+    const auto unknown = MCContentUpdater::Check(release.Setup(), *disk, source);
+    REQUIRE(unknown.has_value());
+    REQUIRE(unknown->has_value());
+    CHECK((*unknown)->Content == nullptr);
+    CHECK((*unknown)->ProgramBuild == std::optional<uint64_t>(NewerBuild));
+    REQUIRE(MCContentUpdater::Arm(release.Setup(), *disk, **unknown).has_value());
+    CHECK(!release.Armed());
+    const MCInstalled::MCDue due{.Release = 2, .LowestProgram = NewerBuild};
+    CHECK(MCInstalled::ReadDue(*disk, release.Game.Path()) == due);
+
+    // Optional: the player loses nothing without it, so the content comes with the program.
+    list["optional"] = {"later"};
+    release.SetListText(list.dump(), 3);
+    const auto optional = MCContentUpdater::Check(release.Setup(), *disk, source);
+    REQUIRE(optional.has_value());
+    REQUIRE(optional->has_value());
+    CHECK((*optional)->Content != nullptr);
 }
 
 TEST_CASE("updater: the art a program installed alone came for downloads by itself even where the player skipped its "

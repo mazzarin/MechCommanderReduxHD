@@ -41,6 +41,30 @@ namespace
     constexpr std::string_view SolosKey = "solos";
     /// <summary>The packages a package sits on (MCPackage::Over), bottom first.</summary>
     constexpr std::string_view OverKey = "over";
+    /// <summary>A file's hashes in earlier releases, which the release script keeps for its patches; not read here.</summary>
+    constexpr std::string_view EarlierKey = "earlier";
+    /// <summary>The keys a program that doesn't know them reads past (MCList::UnknownPart).</summary>
+    constexpr std::string_view OptionalKey = "optional";
+    /// <summary>
+    /// The keys known, object by object: the list's own, then those of each kind of entry in it (InnerKeys, by the key
+    /// that holds them). A key read or written is named here too, or its own list stops the update.
+    /// </summary>
+    using MCKeys = std::span<const std::string_view>;
+    constexpr std::array ListKeys = {FormatKey, ReleaseKey, LowestProgramKey, OptionalKey,
+                                     ZipsKey,   FilesKey,   VariantsKey,      PackagesKey};
+    constexpr std::array ZipKeys = {NameKey, SizeKey, Sha256Key};
+    constexpr std::array FileKeys = {PathKey, SetKey, SizeKey, Sha256Key, ZipKey, PatchesKey, EarlierKey};
+    constexpr std::array PatchKeys = {FromKey, NameKey, SizeKey, Sha256Key};
+    constexpr std::array PackageKeys = {IdKey,       VersionKey,    NameKey,  CampaignsKey,
+                                        SharedHdKey, DefinitiveKey, SolosKey, OverKey};
+    constexpr std::array CampaignKeys = {SlotKey,     NameKey,   AuthorsKey,   MissionsKey,
+                                         IncludesKey, CreditKey, CreditPageKey};
+    constexpr std::array<std::pair<std::string_view, MCKeys>, 6> InnerKeys = {{{ZipsKey, ZipKeys},
+                                                                               {FilesKey, FileKeys},
+                                                                               {VariantsKey, FileKeys},
+                                                                               {PatchesKey, PatchKeys},
+                                                                               {PackagesKey, PackageKeys},
+                                                                               {CampaignsKey, CampaignKeys}}};
     constexpr char Separator = '/';
     /// <summary>Characters Windows refuses in a name.</summary>
     constexpr std::string_view WindowsRefuses = "\\:*?\"<>|";
@@ -711,6 +735,41 @@ std::string MCContentList::PathProblem(std::string_view path)
     return {};
 }
 
+namespace
+{
+    /// <summary>
+    /// The first key of <paramref name="object"/>, or of the entries in it, that is neither known (one of
+    /// <paramref name="known"/>, an entry's InnerKeys') nor in <paramref name="optional"/>; empty when there's none.
+    /// </summary>
+    std::string UnknownKey(const MCJson& object, MCKeys known, const std::vector<std::string>& optional)
+    {
+        for (const auto& [key, value] : object.items())
+        {
+            if (std::ranges::find(known, key) == known.end() && std::ranges::find(optional, key) == optional.end())
+            {
+                return key;
+            }
+
+            const auto inner = std::ranges::find(InnerKeys, key, &std::pair<std::string_view, MCKeys>::first);
+
+            if (inner == InnerKeys.end())
+            {
+                continue;
+            }
+
+            for (const MCJson& entry : value)
+            {
+                if (std::string unknown = UnknownKey(entry, inner->second, optional); !unknown.empty())
+                {
+                    return unknown;
+                }
+            }
+        }
+
+        return {};
+    }
+}
+
 std::expected<MCList, std::string> MCContentList::Read(std::string_view payload)
 {
     return MCUpdateJson::Read("the content list",
@@ -756,6 +815,7 @@ std::expected<MCList, std::string> MCContentList::Read(std::string_view payload)
 
                                   // The fan campaigns' packages, which a game before them reads past.
                                   list.Packages = ReadPackages(json);
+                                  list.UnknownPart = UnknownKey(json, ListKeys, StringsOr(json, OptionalKey));
                                   return list;
                               });
 }
