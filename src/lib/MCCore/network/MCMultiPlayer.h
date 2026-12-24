@@ -1286,6 +1286,12 @@ public:
 
     bool IsMyTeammate(uint32_t playerID) const;
 
+    /// <summary>
+    /// Port-only (Redux HD): whether a match's battle has started here a moment ago at most: long enough for another player's
+    /// game to have taken over from a host's that went as it started it, a player who hadn't heard the start waiting still.
+    /// Never a co-op mission, which ends as its host goes.
+    /// </summary>
+    bool BattleJustStarted() const;
     /// <summary>Whether every numbered player has checked in.</summary>
     bool AllPlayersCheckedIn();
     /// <summary>
@@ -1577,7 +1583,7 @@ public:
     /// </summary>
     bool PrepareScenarioReceived = false;
     /// <summary>
-    /// Port-only (Redux HD): the session was lost while the scenario started up, when the original only counted the
+    /// Port-only (Redux HD): the session was lost while the scenario loaded or started up, when the original only counted the
     /// word (DPSYS_SESSIONLOST), which the port's DirectPlay gives once: the scenario takes it as it waits for the host's
     /// start, or once its start-up turns have ended (TakeHeldSessionLoss). A co-op mission's host leaving as it loads too
     /// (<see cref="PlayerLeftGame"/>).

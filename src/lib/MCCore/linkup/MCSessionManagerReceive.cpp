@@ -66,10 +66,18 @@ void MCSessionManager::ProcessMessages()
 
     std::scoped_lock lock(CriticalSection);
 
+    // Behind this pass's others, unless one of them has this machine leave the session (ForgetSession).
+    if (std::shared_ptr<MCFidpMessage> end = TakeSessionEnd())
+    {
+        HeldInOrder.push_back(std::move(end));
+    }
+
     if (ProcessSystemMessages() != -1)
     {
         ProcessApplicationMessages();
     }
+
+    ProcessHold();
 }
 
 void MCSessionManager::HoldMessages()
@@ -80,6 +88,7 @@ void MCSessionManager::HoldMessages()
     }
 
     std::scoped_lock lock(CriticalSection);
+    std::shared_ptr<MCFidpMessage> end = TakeSessionEnd();
 
     // This pass's, behind the passes' before it, in the order its frame would have acted on them.
     const auto hold = [this](std::deque<std::shared_ptr<MCFidpMessage>>& queue)
@@ -105,6 +114,24 @@ void MCSessionManager::HoldMessages()
             HeldInOrder.push_back(std::move(msg));
         }
     }
+
+    if (end != nullptr)
+    {
+        HeldInOrder.push_back(std::move(end));
+    }
+}
+
+std::shared_ptr<MCFidpMessage> MCSessionManager::TakeSessionEnd()
+{
+    // DirectPlay says nothing after it.
+    if (SystemMessages.empty() || SystemTypeOf(*SystemMessages.back()) != DPSYS_SESSIONLOST)
+    {
+        return nullptr;
+    }
+
+    std::shared_ptr<MCFidpMessage> end = std::move(SystemMessages.back());
+    SystemMessages.pop_back();
+    return end;
 }
 
 bool MCSessionManager::ProcessHold()

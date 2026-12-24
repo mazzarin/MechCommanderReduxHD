@@ -23,8 +23,6 @@ namespace
     constexpr auto ShortIdleDeadline = std::chrono::milliseconds(1000);
     /// <summary>How long a link that finds no path waits before the service carries it, in the tests that let it.</summary>
     constexpr auto ShortServiceDeadline = std::chrono::milliseconds(300);
-    /// <summary>How long a guest's link the service carries outlives the word that its host is gone from it.</summary>
-    constexpr auto ShortGoneDeadline = std::chrono::milliseconds(700);
     /// <summary>What a link the service carries takes each way: a lobby's worth and more.</summary>
     constexpr size_t ServiceBytes = 200 * 1024;
     /// <summary>The unsent bytes past which a connection's sends wait (MCIceTransport.cpp's SendWindowBytes).</summary>
@@ -729,7 +727,9 @@ TEST_CASE("ice transport: a guest's link through the service falls silent as its
         MCLinkLog links;
         MCFakeSignalBoard board;
         board.Host(GameCode, "host");
-        const MCIceTransport::Deadlines deadlines{.Service = ShortServiceDeadline, .Gone = ShortGoneDeadline};
+        // The clock its time after the word goes by, which the test alone moves.
+        auto now = std::chrono::steady_clock::now();
+        const MCIceTransport::Deadlines deadlines{.Service = ShortServiceDeadline, .GoneClock = [&now] { return now; }};
         std::optional<MCIceTransport> host(std::in_place, board.Endpoint("host"), deadlines, links.Reports());
         MCIceTransport guest(board.Endpoint(blocked, {.RelayOnly = true, .BindAddress = "127.0.0.1"}), deadlines,
                              links.Reports());
@@ -746,7 +746,6 @@ TEST_CASE("ice transport: a guest's link through the service falls silent as its
         std::vector<uint8_t> atHost;
 
         board.SayGone(GameCode, blocked);
-        const auto said = std::chrono::steady_clock::now();
         CHECK(Drain(guest, stream, atGuest));
         CHECK_EQ(guest.Links(), size_t{1});
         CHECK_EQ(host->Send(accepted, Bytes("still here")), static_cast<int>(Bytes("still here").size()));
@@ -755,14 +754,20 @@ TEST_CASE("ice transport: a guest's link through the service falls silent as its
         CHECK(Drain(*host, accepted, atHost));
         CHECK(atGuest.empty());
         CHECK(atHost.empty());
+        now += deadlines.Gone - std::chrono::milliseconds(1);
+        CHECK(Drain(guest, stream, atGuest));
+        CHECK_EQ(guest.Links(), size_t{1});
 
         if (hostCloses)
         {
             host.reset();
         }
+        else
+        {
+            now += std::chrono::milliseconds(1);
+        }
 
         REQUIRE(Until([&] { return !Drain(guest, stream, atGuest); }));
-        CHECK_EQ(std::chrono::steady_clock::now() - said >= ShortGoneDeadline, !hostCloses);
         CHECK_EQ(guest.Links(), size_t{0});
         CHECK(atGuest.empty());
         REQUIRE_EQ(links.Of(GuestEnd).size(), size_t{1});

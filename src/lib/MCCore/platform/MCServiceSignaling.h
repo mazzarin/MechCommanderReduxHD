@@ -112,7 +112,10 @@ enum class MCServiceRefusal
     Removed,
     /// <summary>Anything else the service refused.</summary>
     Refused,
-    /// <summary>The service couldn't be reached, or a dropped socket couldn't come back while its place waited.</summary>
+    /// <summary>
+    /// The service couldn't be reached, or a dropped socket couldn't come back while its place waited (never a host's that
+    /// was in: it tries on).
+    /// </summary>
     Unreachable,
 };
 

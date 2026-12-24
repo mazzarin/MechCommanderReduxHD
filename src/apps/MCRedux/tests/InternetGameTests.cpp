@@ -548,6 +548,140 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>A socket to the stand-in service at <paramref name="path"/>, in (or turned away) from now.</summary>
+    std::unique_ptr<MCWebSocket> SocketAt(const MCWebSocketOpener& open, std::string_view path)
+    {
+        std::unique_ptr<MCWebSocket> socket = open(std::format("{}{}", Service, path));
+        static_cast<void>(socket->GetState());
+        return socket;
+    }
+
+    /// <summary>What <paramref name="socket"/> has heard since it was last asked, each message's type in turn.</summary>
+    std::string Said(MCWebSocket& socket)
+    {
+        std::string said;
+
+        for (const MCWebSocket::Message& message : socket.Take())
+        {
+            said += std::format("{}{}", said.empty() ? "" : " ", Json::parse(message.Data).at("t").get<std::string>());
+        }
+
+        return said;
+    }
+
+    /// <summary>A guest's place in the game on the stand-in service: its socket, and its name and token as joined says.</summary>
+    struct GuestsPlace
+    {
+        explicit GuestsPlace(const MCWebSocketOpener& open) : Socket(SocketAt(open, std::format("/join/{}?", Code)))
+        {
+            const std::vector<MCWebSocket::Message> joined = Socket->Take();
+            REQUIRE_EQ(joined.size(), size_t{1});
+            Name = Json::parse(joined[0].Data).at("guest");
+            Token = Json::parse(joined[0].Data).at("token");
+        }
+
+        std::unique_ptr<MCWebSocket> Socket;
+        std::string Name;
+        std::string Token;
+    };
+}
+
+/// <summary>
+/// Port-only (Redux HD): the stand-in service, as the service itself since its second round (the workspace's
+/// tools/cloudflare/games/README.md, "/takeover" and "/game"): a new host whose hosted was lost asks again by the same
+/// token and is hosted again; each guest it hasn't answered hears host (after an away, unless that was the last it heard)
+/// at each return of either; once it has answered one, a question of its come late is refused as anyone's, and that guest
+/// is told of it no more.
+/// </summary>
+TEST_CASE("games service's stand-in: a new host is hosted again, and each guest told of it, until it has answered them")
+{
+    const std::string signal =
+        Json{{"t", "signal"}, {"link", 1}, {"kind", "offer"}, {"text", "v=0"}, {"mid", "0"}}.dump();
+    MCFakeGamesService service;
+    const MCWebSocketOpener open = service.Opener();
+    const std::unique_ptr<MCWebSocket> host = SocketAt(open, "/host?");
+    CHECK_EQ(Said(*host), "hosted");
+    GuestsPlace ann(open);
+    GuestsPlace cat(open);
+    CHECK_EQ(Said(*host), "guest guest");
+    ann.Socket->SendText(signal);
+    const std::string annsQuestion = std::format("/takeover/{}?token={}", Code, ann.Token);
+    const std::string annsReturn = std::format("/game/{}?token={}", Code, ann.Token);
+    const std::string catsReturn = std::format("/game/{}?token={}", Code, cat.Token);
+
+    // The yes lost with its socket, whether the service saw that go or not.
+    service.LoseHost();
+    CHECK_EQ(Said(*cat.Socket), "away");
+    SocketAt(open, annsQuestion);
+    CHECK_EQ(Said(*cat.Socket), "host");
+    SocketAt(open, annsQuestion);
+    CHECK_EQ(Said(*cat.Socket), "away host");
+    service.LoseHost();
+    CHECK_EQ(Said(*cat.Socket), "away");
+    std::unique_ptr<MCWebSocket> anns = SocketAt(open, annsQuestion);
+    CHECK_EQ(Said(*anns), "hosted guest");
+    CHECK_EQ(Said(*cat.Socket), "host");
+
+    // Either comes back, the new host not having answered yet.
+    cat.Socket->CloseAway();
+    cat.Socket = SocketAt(open, catsReturn);
+    CHECK_EQ(Said(*cat.Socket), "back host");
+    service.LoseHost();
+    cat.Socket->CloseAway();
+    cat.Socket = SocketAt(open, catsReturn);
+    CHECK_EQ(Said(*cat.Socket), "back away");
+    anns = SocketAt(open, annsReturn);
+    CHECK_EQ(Said(*anns), "back guest");
+    CHECK_EQ(Said(*cat.Socket), "host");
+
+    // Answered: the game is hers for good, and Cat's told no more.
+    Json answer = Json::parse(signal);
+    answer["guest"] = cat.Name;
+    anns->SendText(answer.dump());
+    CHECK_EQ(Said(*cat.Socket), "signal");
+    CHECK_EQ(Said(*SocketAt(open, annsQuestion)), "hostin");
+    cat.Socket->CloseAway();
+    cat.Socket = SocketAt(open, catsReturn);
+    CHECK_EQ(Said(*cat.Socket), "back");
+    service.LoseHost();
+    anns = SocketAt(open, annsReturn);
+    CHECK_EQ(Said(*anns), "back");
+    CHECK_EQ(Said(*cat.Socket), "away");
+}
+
+/// <summary>
+/// Port-only (Redux HD): the service gives Ann's game her host's, and its yes is lost with the question's socket. She asks
+/// again and hosts it, and Cat's game, told anew, reaches hers.
+/// </summary>
+TEST_CASE("internet game: a guest whose yes from the service was lost asks again, and hosts the game")
+{
+    MCFakeGamesService service;
+    const MCInternetSetupScope setup(service);
+    MCNetSwitch hostNet(std::make_unique<MCLoopbackTransport>());
+    MCNetSwitch annNet(std::make_unique<MCLoopbackTransport>());
+    MCNetSwitch catNet(std::make_unique<MCLoopbackTransport>());
+    std::unique_ptr<MCInternetGame> host = MCInternetGame::Host(hostNet, false);
+    REQUIRE(host != nullptr);
+    REQUIRE(Until(*host, *host, [&] { return host->Update() == MCInternetGame::Stage::Ready; }));
+    REQUIRE(hostNet.ListenTcp(GamePort) != MCSocket::InvalidHandle);
+    std::unique_ptr<MCInternetGame> ann = MCInternetGame::Join(annNet, Code, false);
+    REQUIRE(ann != nullptr);
+    REQUIRE(Until(*host, *ann, [&] { return ann->Update() == MCInternetGame::Stage::Ready; }));
+    std::unique_ptr<MCInternetGame> cat = MCInternetGame::Join(catNet, Code, false);
+    REQUIRE(cat != nullptr);
+    REQUIRE(Until(*host, *cat, [&] { return cat->Update() == MCInternetGame::Stage::Ready; }));
+    REQUIRE(annNet.ListenTcp(GamePort) != MCSocket::InvalidHandle);
+
+    // (The host's game is never moved along again: its socket doesn't come back.)
+    service.LosesHosted = true;
+    service.LoseHost();
+    TakesOver(*ann, *cat);
+    CHECK(!service.LosesHosted);
+    REQUIRE(Until(*ann, *cat, [&] { return cat->HostReached(); }));
+}
+
 /// <summary>
 /// Port-only (Redux HD): the host's game leaves (SPEC-host-rollover.md): the service keeps the game, its guests told the
 /// host is away, and Ann's game, which the session rolled over to, takes it over as its host, the same code, its room
@@ -855,4 +989,60 @@ TEST_CASE("internet game: the tests' service takes and refuses what the real one
     CHECK_EQ(takes(places[2]), "expired");
     CHECK_EQ(takes(Json{{"token", token + "0"}}), "expired");
     CHECK_EQ(takes(places[0]), "hosted");
+}
+
+/// <summary>
+/// Port-only (Redux HD): Ann's game takes the game over and answers Cat's as its socket to the service drops, before their
+/// link has opened. The service says Ann's away, and never that she's back: Cat's game tries on, and reaches her once she
+/// is. Once their link has opened, a host that goes is no longer reached for: the next one is waited for. Red before: Cat's
+/// game waited for a word that never came.
+/// </summary>
+TEST_CASE(
+    "internet game: a guest reaches its new host once that one's socket is back, though the service never says so")
+{
+    constexpr auto WhileAway = std::chrono::milliseconds(300);
+    MCFakeGamesService service;
+    const MCInternetSetupScope setup(service);
+    MCNetSwitch hostNet(std::make_unique<MCLoopbackTransport>());
+    MCNetSwitch annNet(std::make_unique<MCLoopbackTransport>());
+    MCNetSwitch catNet(std::make_unique<MCLoopbackTransport>());
+    std::unique_ptr<MCInternetGame> host = MCInternetGame::Host(hostNet, false);
+    REQUIRE(host != nullptr);
+    REQUIRE(Until(*host, *host, [&] { return host->Update() == MCInternetGame::Stage::Ready; }));
+    REQUIRE(hostNet.ListenTcp(GamePort) != MCSocket::InvalidHandle);
+    std::unique_ptr<MCInternetGame> ann = MCInternetGame::Join(annNet, Code, false);
+    REQUIRE(ann != nullptr);
+    REQUIRE(Until(*host, *ann, [&] { return ann->Update() == MCInternetGame::Stage::Ready; }));
+    std::unique_ptr<MCInternetGame> cat = MCInternetGame::Join(catNet, Code, false);
+    REQUIRE(cat != nullptr);
+    REQUIRE(Until(*host, *cat, [&] { return cat->Update() == MCInternetGame::Stage::Ready; }));
+    REQUIRE(annNet.ListenTcp(GamePort) != MCSocket::InvalidHandle);
+
+    service.LoseHost();
+    TakesOver(*ann, *cat);
+    REQUIRE(Until(*ann, *cat, [&] { return cat->HostWords()->Moved > 0; }));
+
+    // Cat's offer is answered, and the answer waits for her with the word that Ann's away.
+    const size_t before = service.GuestSignals().size();
+    CHECK(!cat->HostReached());
+    REQUIRE(Until(*cat, *cat, [&] { return service.GuestSignals().size() > before; }));
+    REQUIRE(Until(*ann, *ann, [&] { return service.NewHostAnswered(); }));
+    service.LoseHost();
+    REQUIRE(Until(*ann, *cat, [&] { return cat->HostReached(); }));
+    CHECK_EQ(cat->HostWords()->Moved, 1);
+
+    // Ann's game goes in its turn: no link to her is begun again.
+    const int32_t aways = cat->HostWords()->Away;
+    service.LoseHost();
+    ann->End();
+    REQUIRE(Until(*cat, *cat, [&] { return cat->HostWords()->Away > aways && !cat->HostReached(); }));
+    const size_t after = service.GuestSignals().size();
+    const auto since = Clock::now();
+    REQUIRE(Until(*cat, *cat,
+                  [&]
+                  {
+                      CHECK(!cat->HostReached());
+                      return Clock::now() - since > WhileAway;
+                  }));
+    CHECK_EQ(service.GuestSignals().size(), after);
 }

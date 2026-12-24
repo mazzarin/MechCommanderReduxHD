@@ -47,6 +47,8 @@ struct MCInternetSetup
     /// <summary>How long the service gets to answer a host or a guest.</summary>
     std::chrono::milliseconds ServiceWait = DefaultServiceWait;
     MCIceTransport::Deadlines Deadlines;
+    /// <summary>Port-only (Redux HD): how a dropped socket comes back to its place (a test's shorter).</summary>
+    MCServiceComeback Comeback;
     /// <summary>The links bind to this address alone (the tests' loopback: MCServiceSignaling::BindLinksTo).</summary>
     std::string BindAddress;
 };
@@ -140,8 +142,9 @@ public:
     /// <summary>A host's place on the service, once its game is there: what a restart comes back to.</summary>
     std::optional<MCInternetPlace> Place();
     /// <summary>
-    /// Whether <see cref="End"/> keeps this game's places on the service (a game restarting into an update): its sockets
-    /// close as drops, and a host's game waits 5 minutes for it to come back (<see cref="HostAgain"/>).
+    /// Whether <see cref="End"/> keeps this game's places on the service (a game restarting into an update, or a guest its
+    /// host removed): its sockets close as drops, and a host's game waits 5 minutes for it to come back
+    /// (<see cref="HostAgain"/>).
     /// </summary>
     void KeepPlace(bool kept) { _KeepPlace = kept; }
     bool KeepsPlace() const { return _KeepPlace; }
@@ -189,7 +192,7 @@ public:
     void TakeOver();
     /// <summary>
     /// Port-only (Redux HD), a guest whose session is rolling over to another guest's game: whether its link to the
-    /// game's new host is open, opening one once the service says the game has a new host.
+    /// game's new host is open, opening one once the service says the game has a new host, that one away since or not.
     /// </summary>
     bool HostReached();
     /// <summary>
@@ -236,6 +239,8 @@ private:
     std::chrono::milliseconds _ServiceWait;
     /// <summary>Port-only (Redux HD), a guest: the new host (the service's count of them) its link was opened for.</summary>
     int32_t _ReachedFor = 0;
+    /// <summary>Port-only (Redux HD), a guest: the new host (as above) its link last opened to.</summary>
+    int32_t _OpenedFor = 0;
     /// <summary>A guest's link to its host: when it began opening, and how long it may take (the transport's own wait, and more).</summary>
     Clock::time_point _ReachingSince;
     std::chrono::milliseconds _ReachWait;

@@ -370,6 +370,14 @@ void HandleAppPlayerCheckIn(uint32_t fromID, std::span<const uint8_t> msg)
         // check-in sent then (by a changed game) as the last not ready started nothing and wiped it, for good.
         if (!game.PrepareScenarioReceived)
         {
+            // Port-only (Redux HD): the server before this one went as it started the battle, its start heard here and maybe
+            // not by this player, who'd wait for good: said again (to one already in the battle it changes nothing).
+            if (game.BattleJustStarted())
+            {
+                game.SendStartScenario(game.PlayerCheckedIn, "");
+                return;
+            }
+
             Dropped("a check-in outside a battle's load", fromID);
             return;
         }
@@ -2308,7 +2316,11 @@ void MultiPlayerSystemCallback(MCFidpMessage& msg)
 
         case DPSYS_SESSIONLOST:
         {
-            if (Scenario() == nullptr || Scenario()->StartingUp == 0)
+            // Port-only (Redux HD): with the battle's start read and its load to come, the loss waits for the scenario too, as
+            // its host's leaving does (PlayerLeftGame): the planning's way out crashed there.
+            const bool loads = Game().PrepareScenarioReceived && !Game().InMission;
+
+            if (!loads && (Scenario() == nullptr || Scenario()->StartingUp == 0))
             {
                 HandleLocalPlayerRemoved();
             }

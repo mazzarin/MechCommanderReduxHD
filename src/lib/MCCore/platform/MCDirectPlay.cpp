@@ -142,11 +142,17 @@ namespace
     constexpr uint64_t HostLastBytesMs = 1000;
     /// <summary>
     /// Port-only (Redux HD): how often the next in line asks the games service for the game of a host its link to has
-    /// ended. The service has a host whose computer has gone without a word in until it has been silent 20 seconds.
+    /// ended, or again after a question that had no answer. The service has a host whose computer has gone without a word
+    /// in until it has been silent 20 seconds.
     /// </summary>
     constexpr uint64_t HostAskEveryMs = 2000;
     /// <summary>Port-only (Redux HD): MCDirectPlay::ReconnectingAfter, in the waits' unit.</summary>
     constexpr uint64_t ReconnectingAfterMs = uint64_t{MCDirectPlay::ReconnectingAfter.count()};
+    /// <summary>
+    /// Port-only (Redux HD): how long a question still out as the asking's time is up has yet for its answer: in a battle
+    /// the first yes there can be comes in that time's last seconds, and a slow one after it.
+    /// </summary>
+    constexpr uint64_t HostAnswerMs = 5000;
     /// <summary>Port-only (Redux HD): the bytes of the key a machine proves itself with as it resumes.</summary>
     constexpr size_t MachineKeyBytes = 32;
     using MachineKey = std::array<uint8_t, MachineKeyBytes>;
@@ -757,7 +763,7 @@ struct MCDirectPlay::Impl
     {
         /// <summary>It's out: the session stands as it is until its answer.</summary>
         bool Out = false;
-        /// <summary>The link to the hub gone: when it's asked next, and when it's given up.</summary>
+        /// <summary>When it may be asked next and, the link to the hub gone, when it's given up.</summary>
         uint64_t NextAt = 0;
         std::optional<uint64_t> Until;
     };
@@ -2206,6 +2212,14 @@ struct MCDirectPlay::Impl
             Question.Until = NowMs() + static_cast<uint64_t>(HostService->AskFor().count());
         }
 
+        // One heard after the word is alive, and the word is spent: as the battle loads too (there only the asking waits),
+        // and though its link has ended since, which can be read together with the last it said. Before an answer is
+        // taken: a no isn't of a hub that was away and is back, then, but maybe of one that has just gone.
+        if (Word == HubWord::Away && Server.HeardAt > WordAt + HostLastBytesMs)
+        {
+            Word = HubWord::None;
+        }
+
         if (Question.Out && !TakeAnswer(words))
         {
             return;
@@ -2240,7 +2254,7 @@ struct MCDirectPlay::Impl
         {
             LoseSession("its host has gone, and the games service didn't give this machine its game");
         }
-        else if (Server.Dead ? NowMs() >= Question.NextAt : HubIsAway())
+        else if (NowMs() >= Question.NextAt && (Server.Dead || HubIsAway()))
         {
             SDL_Log("MCDirectPlay: the host of \"%s\" %s; asking the games service for its game", Session.Name.c_str(),
                     Server.Dead ? "has gone" : "is away and silent");
@@ -2266,7 +2280,7 @@ struct MCDirectPlay::Impl
 
         if (answer == MCHostAnswer::Awaited)
         {
-            if (Server.Dead && AskingIsOver())
+            if (Server.Dead && AskingIsOver(HostAnswerMs))
             {
                 LoseSession("its host has gone, and the games service never answered");
             }
@@ -2278,7 +2292,13 @@ struct MCDirectPlay::Impl
 
         if (!Server.Dead)
         {
-            Word = HubWord::None;
+            // No answer isn't a no: the service may have given this machine the game, its yes lost with the question's
+            // connection, and says no more of it unasked. The word stands, and it's asked again.
+            if (answer != MCHostAnswer::Unanswered)
+            {
+                Word = HubWord::None;
+            }
+
             return true;
         }
 
@@ -2295,22 +2315,22 @@ struct MCDirectPlay::Impl
         return true;
     }
 
-    /// <summary>Port-only (Redux HD), the next in line, its link to the hub gone: whether it has asked for its time.</summary>
-    bool AskingIsOver() const { return Question.Until.has_value() && NowMs() >= *Question.Until; }
+    /// <summary>
+    /// Port-only (Redux HD), the next in line, its link to the hub gone: whether it has asked for its time, and
+    /// <paramref name="more"/> milliseconds have passed since.
+    /// </summary>
+    bool AskingIsOver(uint64_t more = 0) const
+    {
+        return Question.Until.has_value() && NowMs() >= *Question.Until + more;
+    }
 
     /// <summary>
     /// Port-only (Redux HD), the next in line, its link to the hub up: whether the hub, away from the service, has been
     /// silent since for long enough to ask for its game: the service has it back within that time if only its socket
-    /// dropped. One heard after the word is alive, and the word is spent, as the battle loads too; there only the asking
-    /// waits.
+    /// dropped. Never as the battle loads.
     /// </summary>
-    bool HubIsAway()
+    bool HubIsAway() const
     {
-        if (Word == HubWord::Away && Server.HeardAt > WordAt + HostLastBytesMs)
-        {
-            Word = HubWord::None;
-        }
-
         return Word != HubWord::None && !HostService->Loading() &&
                NowMs() - std::max(Server.HeardAt, WordAt) >= HostSilenceMs;
     }
@@ -2365,6 +2385,8 @@ struct MCDirectPlay::Impl
         // What it hadn't sent goes with it: the game sends its guaranteed messages again until they're answered.
         Server = Link{};
         Question = {};
+        // A goodbye read by now was the old hub's: the next one hands the session on as it goes, as any does.
+        Ending = false;
         std::erase_if(Machines, [&](const Machine& machine) { return machine.Id == gone; });
 
         if (mine)

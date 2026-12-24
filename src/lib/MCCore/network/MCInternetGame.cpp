@@ -154,8 +154,9 @@ std::string MCInternetGame::CodeOf(std::string_view typed)
 MCInternetGame::MCInternetGame(Key, MCNetSwitch& net, const MCInternetSetup& setup, bool hosting, bool isPublic,
                                std::string code)
     : _Net(net)
-    , _Signaling(std::make_shared<MCServiceSignaling>(
-          setup.Service, setup.Open, MCServiceIdentity{.Copy = setup.Copy, .Version = setup.Version}, isPublic))
+    , _Signaling(std::make_shared<MCServiceSignaling>(setup.Service, setup.Open,
+                                                      MCServiceIdentity{.Copy = setup.Copy, .Version = setup.Version},
+                                                      isPublic, setup.Comeback))
     , _Hosting(hosting)
     , _Public(isPublic)
     , _Code(std::move(code))
@@ -413,7 +414,7 @@ bool MCInternetGame::HostReached()
     // host gets a link of its own, the one to the host before let go of first: it may look open yet.
     const int32_t moves = _Signaling->HostMoves(_Code);
 
-    if (moves == 0 || _Signaling->HostAway(_Code))
+    if (moves == 0)
     {
         return false;
     }
@@ -423,6 +424,13 @@ bool MCInternetGame::HostReached()
 
     if (reached == MCIceTransport::Reaching::Failed)
     {
+        // The service says that the new host is away too, never that it's back: it's tried on till a link to it has
+        // opened. After that it's as gone as the host before it, and the next one is waited for.
+        if (_OpenedFor == moves && _Signaling->HostAway(_Code))
+        {
+            return false;
+        }
+
         if (_ReachedFor != moves)
         {
             _Transport->LetGo(_Code);
@@ -433,7 +441,13 @@ bool MCInternetGame::HostReached()
         return false;
     }
 
-    return reached == MCIceTransport::Reaching::Open;
+    if (reached != MCIceTransport::Reaching::Open)
+    {
+        return false;
+    }
+
+    _OpenedFor = moves;
+    return true;
 }
 
 std::optional<MCHostWords> MCInternetGame::HostWords()

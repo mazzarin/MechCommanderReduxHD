@@ -4959,6 +4959,87 @@ TEST_CASE(
 }
 
 /// <summary>
+/// Port-only (Redux HD): the host's game gone as it starts the battle, its start heard by one player and not by the other,
+/// who still waits for it. This game, in the battle, takes the match over: it answers the other's check-in with the start.
+/// Or the other does, and waits for every player's check-in: this game says it's loaded. Not later in a battle, when every
+/// player has long started. Red before: neither was said, and the one waiting waited for good.
+/// </summary>
+TEST_CASE("network: the host's game gone as the battle starts, a player already in it has the other start too")
+{
+    struct ClockScope
+    {
+        float Saved = ScenarioTime;
+        ~ClockScope() { ScenarioTime = Saved; }
+    } const clock;
+
+    constexpr float JustStarted = 30.0f;
+    constexpr float LongStarted = 600.0f;
+    // The passes in which what one says at once has surely come (in this process).
+    constexpr int32_t PassesToHear = 40;
+
+    for (const bool takesOver : {true, false})
+    {
+        for (const float started : {JustStarted, LongStarted})
+        {
+            MCTestContextScope scope;
+            scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+            scope.Context().SetScenario(std::make_unique<MCScenario>());
+            MCMultiPlayer& game = InstallGame(scope);
+            REQUIRE_EQ(game.Start(), 0);
+            MCSessionManager& mine = *game.SessionManager;
+            constexpr std::string_view address = "127.0.0.1:28976";
+            std::optional<MCSessionManager> bob(std::in_place, MultiPlayerAppGuid);
+            bob->ConnectTcp(address);
+            MCFidpSession hosted(MultiPlayerAppGuid);
+            hosted.SetName("Starting battle");
+            REQUIRE_EQ(bob->HostSession(hosted, "BOB"), 0);
+            MCSessionManager other(MultiPlayerAppGuid);
+            // The earliest joined takes over.
+            MCSessionManager& first = takesOver ? mine : other;
+            MCSessionManager& second = takesOver ? other : mine;
+            REQUIRE(JoinRolling(first, *bob, address, "ANN"));
+            REQUIRE(ExchangeAmong({*bob, first}, [&] { return first.HasPlayerNumber; }));
+            REQUIRE(JoinRolling(second, *bob, address, "CAT"));
+            REQUIRE(ExchangeAmong(
+                {*bob, first, second},
+                [&] { return second.HasPlayerNumber && first.Players.size() == 3 && second.Players.size() == 3; }));
+            std::vector<uint16_t> heard;
+            other.ApplicationCallback = [&heard](MCFidpMessage& msg)
+            { heard.push_back(static_cast<uint16_t>(msg.Type())); };
+            mine.ApplicationCallback = [](MCFidpMessage& msg) { MultiPlayerApplicationCallback(msg); };
+
+            NumLanPlayers = 3;
+            game.InLogistics = true;
+            game.InMission = true;
+            game.ServerID = bob->MyPlayerID;
+            game.HostID = bob->MyPlayerID;
+            game.CheckInId = mine.MyPlayer()->PlayerNumber;
+            ScenarioTime = started;
+            bob.reset();
+            REQUIRE(ExchangeAmong({mine, other}, [&]
+                                  { return game.ServerID == first.MyPlayerID && other.ServerID == first.MyPlayerID; }));
+
+            // The other, waiting for the start, checks in with the game that took over, as every build's does.
+            if (takesOver)
+            {
+                MCMPPlayerCheckInMessage checkIn{};
+                checkIn.Header = GuaranteedHeader(MCMPMessageType::PlayerCheckIn);
+                checkIn.CheckInId = static_cast<int8_t>(other.MyPlayer()->PlayerNumber);
+                other.SendMessageToServerGuaranteed(LinkupBytes(checkIn));
+            }
+
+            const auto wanted =
+                static_cast<uint16_t>(takesOver ? MCMPMessageType::StartScenario : MCMPMessageType::PlayerCheckIn);
+            int32_t passes = 0;
+            REQUIRE(ExchangeAmong({mine, other}, [&] { return ++passes > PassesToHear; }));
+            CHECK_EQ(std::ranges::count(heard, wanted), started == JustStarted ? 1 : 0);
+            CHECK(game.InMission);
+            NumLanPlayers = 1;
+        }
+    }
+}
+
+/// <summary>
 /// Port fix (Redux HD): the match's host gone while the battle loads, the game that became the server holds the
 /// players' units as another game's (its start file a guest's): it takes them over as the battle starts. A game that
 /// loaded as the server, or is a guest still, takes none. Red before: no unit moved on any screen.
@@ -5182,7 +5263,7 @@ TEST_CASE("network: a guest's battle says it's waiting for the host's game after
     MCMultiPlayer& game = InstallGame(scope);
     REQUIRE_EQ(game.Start(), 0);
     MCSessionManager& ann = *game.SessionManager;
-    constexpr std::string_view address = "127.0.0.1:29787";
+    constexpr std::string_view address = "127.0.0.1:29987";
     MCSessionManager bob(MultiPlayerAppGuid);
     bob.ConnectTcp(address);
     MCFidpSession hosted(MultiPlayerAppGuid);

@@ -3418,6 +3418,66 @@ TEST_CASE_ISOLATED("game: an internet host whose room another player's game took
 }
 
 /// <summary>
+/// Port-only (Redux HD): the games service is out of reach for longer than it keeps a dropped player's place, with ANN
+/// still linked to this game's waiting room. The room stays as it is, ready to START; the service in reach again, the
+/// room is back in its place there, or closes as the service says the place has gone. Red before: it closed while the
+/// service was still out.
+/// </summary>
+TEST_CASE_ISOLATED("game: an internet host's room stays up while the games service is out of reach, however long")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr auto PlaceKept = std::chrono::milliseconds(100);
+    constexpr auto Outage = PlaceKept * 5;
+
+    for (const bool placeGone : {false, true})
+    {
+        const std::string address = std::format("127.0.0.1:{}", placeGone ? 29789 : 29787);
+        MCServiceScript::ListScript list;
+        MCFakeGames::MCFakeGamesService service;
+        const MCInternetSpots::MCServicesScope scope(list, service);
+        MCInternetSpots::LinksOnLoopback();
+        MCInternetSetup setup = MCInternetGame::SetupNow();
+        setup.Comeback = {.PlaceKept = PlaceKept, .Tries = {.First = PlaceKept / 10, .Most = PlaceKept / 10}};
+        MCInternetGame::Setup(std::move(setup));
+        REQUIRE(MCTestGame::StartLogistics());
+        MCSessionManager& manager = HostMatchRoom(address);
+        const std::unique_ptr<Guest> ann = JoinAs("ANN", address);
+        REQUIRE(manager.BeginInternet(true, {}, false));
+        REQUIRE(SettleUntil([&] { return service.Room().has_value(); }));
+
+        service.OutOfReach = true;
+        const auto since = std::chrono::steady_clock::now();
+        REQUIRE(SettleUntil([&] { return std::chrono::steady_clock::now() - since > Outage; }));
+        REQUIRE(InSession());
+        CHECK(!ann->Lost());
+        CHECK_EQ(DialogText(), std::string());
+
+        if (placeGone)
+        {
+            service.GiveHostsGameAway();
+        }
+
+        service.OutOfReach = false;
+        REQUIRE(SettleUntil([&] { return placeGone ? !InSession() : service.HostIn(); }));
+        Settle();
+        CHECK_EQ(InSession(), !placeGone);
+        CHECK_EQ(DialogText(),
+                 std::string(placeGone ? "The connection was lost for too long, so your room closed." : ""));
+
+        if (!placeGone)
+        {
+            CHECK(!ann->Lost());
+            // (Before the stand-in service goes: its game's sockets are to it.)
+            manager.LeaveSession();
+        }
+    }
+}
+
+/// <summary>
 /// Port-only (Redux HD): the room this game hosts under its results for the rematch, taken over by another player's game
 /// while this one was off the service: it leaves it, its results staying up and saying why there's no REMATCH. Red before:
 /// it kept the room under them, a second one nobody could find, and REMATCH opened it.

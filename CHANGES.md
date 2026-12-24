@@ -183,7 +183,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the crashed one has closed. Before, everyone waited about half a minute. After 5 seconds of silence from a host the
   games service has lost, the next player's game asks the service for the room, and nothing changes until it says yes: a
   host whose connection only dropped for a few seconds keeps the room. A crash as a battle loads still takes that half a
-  minute. A host cut off for so long that another player's game took its room over leaves the room once it's back.
+  minute. A host cut off for so long that another player's game took its room over, or for more than 5 minutes, leaves
+  the room once it's back.
 - **Redux HD.** A player whose own connection to an internet game's host breaks no longer becomes the host of a second
   room that nobody can find. Their game asks the games service for the room for half a minute (10 seconds in a battle);
   if the host is still there, it says the connection was lost and goes back to the list of games.
@@ -844,6 +845,14 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A co-op host's RESTART waits for a player still on the last mission's results. Before, that player could
   be told that the connection was lost.
 - **Redux HD.** A READY pressed just as the host leaves no longer reaches the host of the next room its player joins.
+- **Redux HD.** A player hears the host's REMATCH, REMOVE or LEAVE even when the host's game goes at once after it.
+  Before, a game that got both together said only that the connection was lost, and wasn't taken along to a rematch.
+- **Redux HD.** A player removed from an internet game stays out of it even if the host's connection to the games
+  service was down just then. Before, they could join again as soon as it was back.
+- **Redux HD.** When the host's game goes just as it starts a battle, a player who hadn't had the start yet has it from
+  the new host. Before, they could wait for it for good.
+- **Redux HD.** A match whose host leaves just as the battle starts to load takes its players back to the list of games.
+  Before, their games could crash.
 
 ### Graphics and Text
 
