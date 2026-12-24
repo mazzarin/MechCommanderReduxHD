@@ -143,7 +143,8 @@ namespace
     /// <summary>
     /// Port-only (Redux HD): how often the next in line asks the games service for the game of a host its link to has
     /// ended, or again after a question that had no answer. The service has a host whose computer has gone without a word
-    /// in until it has been silent 20 seconds.
+    /// in until it has been silent 20 seconds. No sooner: it takes 30 tries a minute from a network (its JOINS), and one
+    /// past them isn't an answer.
     /// </summary>
     constexpr uint64_t HostAskEveryMs = 2000;
     /// <summary>

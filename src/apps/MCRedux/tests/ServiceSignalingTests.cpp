@@ -677,6 +677,46 @@ TEST_CASE("service signaling: a host keeps trying to come back until the service
 }
 
 /// <summary>
+/// Port-only (Redux HD): a host on its way back to its place is turned away by the service's limit on tries, which every
+/// player of its network counts to: it tries again, as a guest does, and is back in. Once it has left it tries no more.
+/// Red before: it never tried again, its room up and out of everyone's reach.
+/// </summary>
+TEST_CASE("service signaling: a host the service's limit on tries turns away tries again, till it's back or has left")
+{
+    constexpr int32_t looks = 10;
+    MCScriptedService service;
+    MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
+    signaling.Host();
+    service.At(HostUrl).Arrived.push_back(Text(HostedMessage));
+    CHECK(signaling.Take().empty());
+    service.At(HostUrl).Now = MCWebSocket::State::Closed;
+    CHECK(signaling.Take().empty());
+    CHECK(signaling.Take().empty());
+    REQUIRE_EQ(service.OpenedTo(BackUrl), size_t{1});
+
+    service.At(BackUrl).Arrived.push_back(Text(R"({"t":"slow"})"));
+    service.At(BackUrl).Now = MCWebSocket::State::Closed;
+    CHECK(signaling.Take().empty());
+    CHECK(!signaling.Refusal().has_value());
+    REQUIRE_EQ(service.OpenedTo(BackUrl), size_t{2});
+    service.At(BackUrl).Arrived.push_back(Text(R"({"t":"back"})"));
+    CHECK(signaling.Take().empty());
+    CHECK(!signaling.Refusal().has_value());
+    CHECK(signaling.HostedCode() == std::optional<std::string>(GameCode));
+
+    service.At(BackUrl).Now = MCWebSocket::State::Closed;
+    CHECK(signaling.Take().empty());
+    signaling.Leave();
+
+    for (int32_t look = 0; look < looks; look++)
+    {
+        CHECK(signaling.Take().empty());
+    }
+
+    CHECK_EQ(service.OpenedTo(BackUrl), size_t{2});
+}
+
+/// <summary>
 /// Port-only (Redux HD): asking for a game (AskToTakeOver) keeps this game's socket to it open while the service hasn't
 /// made it the host (that socket's own close would be its leaving), and is one question however often it's asked while
 /// it's out, for as long as its socket is open. What the service says is told apart: this game's, not while its host is

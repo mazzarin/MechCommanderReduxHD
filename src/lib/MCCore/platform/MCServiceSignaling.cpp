@@ -1354,6 +1354,14 @@ void MCServiceSignaling::HearHost(const MCWebSocket::Message& message, std::vect
         _Host->Refusal = MCServiceRefusal::Refused;
         return;
     }
+    else if (type == SlowType && _Host->Hosted && !_Host->In)
+    {
+        // Port-only (Redux HD): on its way back to its place, past the service's rate limit (as a guest's, HearGame): the
+        // service closes it, and it tries again (Tend) for as long as its room lasts.
+        SDL_Log("MCServiceSignaling: the service said %s as the hosted game's socket comes back: trying again",
+                type->c_str());
+        return;
+    }
     else if (type == NameNotice)
     {
         SDL_Log("MCServiceSignaling: the service won't list the room by its name");
