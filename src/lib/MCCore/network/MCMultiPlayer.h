@@ -385,7 +385,11 @@ std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0, uint32_t featu
 /// </summary>
 uint32_t MCOwnFeatures();
 
-/// <summary>Tests' hook: whether this game says it keeps its room (MCMatchFeature::KeepsRoom), which no game does yet.</summary>
+/// <summary>
+/// The switch of the rooms that stay open (MCMatchFeature::KeepsRoom), for the tests and the trial's player: whether this
+/// game says it keeps its room, which no other build does yet. It counts from the next START, not in a match under way, and
+/// one copy that doesn't say it is enough for its whole room to end as 0.9.4's did.
+/// </summary>
 void MCSayKeepsRoomForTests(bool says);
 
 /// <summary>
@@ -1335,6 +1339,12 @@ public:
     bool BothTeamsHavePlayers(uint32_t leaving = 0) const;
 
     /// <summary>
+    /// Port-only (Redux HD): <see cref="NamesAtStart"/> from the session's players, as any match starts: a room's
+    /// (MCRoomEnd::MatchStarts), or a launcher's, which starts without one (MPBeginConfiguredMatch).
+    /// </summary>
+    void NamePlayersAtStart();
+
+    /// <summary>
     /// Port-only (Redux HD): how many players still in the session fight for <paramref name="team"/>, by their
     /// commanders, as the battle loaded them (MCMechHandover::Takers reads them so).
     /// </summary>
@@ -1543,8 +1553,9 @@ public:
     /// </summary>
     MPMatchState Match;
     /// <summary>
-    /// Port-only (Redux HD): the match's players by their numbers, as it started (MCRoomEnd::MatchStarts): its results
-    /// name one who has left since (MCMissionEnd::CommanderLines).
+    /// Port-only (Redux HD): the match's players by their numbers, as it started (<see cref="NamePlayersAtStart"/>): its
+    /// results name one who has left since (MCMissionEnd::CommanderLines), and a side they have all left loses
+    /// (<see cref="EmptySideResult"/>).
     /// </summary>
     std::map<int32_t, std::string> NamesAtStart;
     std::string SessionName;

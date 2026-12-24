@@ -316,6 +316,11 @@ public:
     /// </summary>
     void ForgetLock() { _SessionLocked = false; }
     /// <summary>
+    /// Whether <paramref name="session"/>, this host's, is past its room (START's lock, the start itself, or closed by the
+    /// host it came from): in battle to the service's list, which nobody who picks it could join.
+    /// </summary>
+    bool Started(const MCFidpSession& session) const;
+    /// <summary>
     /// Closes this machine's player and the session, and recreates the DirectPlay object. Port-only (Redux HD): a host's
     /// session goes on under another machine (MCDirectPlay::Leave) while <see cref="HandsOn"/>, else it ends for
     /// everyone (MCDirectPlay::Close); <see cref="HandsOn"/> is set again for the next session.
@@ -830,12 +835,6 @@ private:
     /// <summary>This machine's player made (<see cref="MyPlayerID"/>): its messages, its number on the host, the session's players and groups read.</summary>
     void PlayerCreated();
 
-    /// <summary>
-    /// Whether <paramref name="session"/>, this host's, is past its room (START's lock, the start itself, or closed by the
-    /// host it came from): in battle to the service's list, which nobody who picks it could join.
-    /// </summary>
-    bool Started(const MCFidpSession& session) const;
-
     /// <summary>The closed sessions' links pumped, each dropped once its joiners have closed theirs.</summary>
     void PumpClosedLinks();
     /// <summary>This machine's session and player forgotten, as a leave does; whether it had them.</summary>
@@ -955,6 +954,11 @@ private:
     bool ProcessHold();
     /// <summary>Hands each player's in-order guaranteed messages to the application handler.</summary>
     void ProcessGuaranteedMessages();
+    /// <summary>
+    /// Hands <paramref name="player"/>'s to it (none for this game's own, or a player no longer here). False when this
+    /// game left the session on one.
+    /// </summary>
+    bool ProcessGuaranteedMessagesFrom(std::shared_ptr<MCFidpPlayer> player);
     /// <summary>
     /// Port-only (Redux HD): whether the game has left the session it was in as player <paramref name="playerId"/>, on
     /// the message just handled. What came behind that one was the session's, and goes with it: nothing is acted on in

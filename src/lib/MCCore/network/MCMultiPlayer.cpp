@@ -9,6 +9,7 @@
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCMcoSeats.h"
 #include "network/MCNameFilter.h"
+#include "network/MCRematch.h"
 #include "network/MCRoomEnd.h"
 #include "network/MCRemove.h"
 #include "gui/MCUpdateDisplay.h"
@@ -2041,6 +2042,19 @@ bool MCMultiPlayer::BothTeamsHavePlayers(uint32_t leaving) const
     return hasPlayers(MCRoomModel::Team1) && hasPlayers(MCRoomModel::Team2);
 }
 
+void MCMultiPlayer::NamePlayersAtStart()
+{
+    NamesAtStart.clear();
+
+    for (const std::shared_ptr<MCFidpPlayer>& player : SessionManager->GetPlayers(nullptr))
+    {
+        if (player != nullptr)
+        {
+            NamesAtStart[player->PlayerNumber] = player->Name;
+        }
+    }
+}
+
 int32_t MCMultiPlayer::PlayersLeftOn(const MCTeam& team) const
 {
     return static_cast<int32_t>(
@@ -2443,7 +2457,8 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID, bool heldSession)
     // launcher's to two) ends.
     const bool coopGoesOn = MCCoopIds::InForce() || MCCoopSession::Playing();
 
-    if (!coopGoesOn && (!LaunchedFromLobby ? NumPlayers() < 2 : NumPlayers() == 2))
+    // (Port fix, Redux HD: a match whose end was heard ends by its result, not by who has gone since.)
+    if (ScenarioResult == 0 && !coopGoesOn && (!LaunchedFromLobby ? NumPlayers() < 2 : NumPlayers() == 2))
     {
         Mission()->EndScenarioRequested = EndFromNetwork;
     }
@@ -2564,13 +2579,15 @@ void MCMultiPlayer::TakeSessionHost()
         GlobalLog()->Room.TellOpen();
     }
 
+    // Port-only (Redux HD): a choice made while the last host was going went with it, for whoever hosts now.
+    MCRematch::TellAgain();
+
     if (!IsHost || AllPlayerGroupID != 0)
     {
         return;
     }
 
-    // The old host's set-up of this game went with it: a leave is handled before what was sent just before it. The groups
-    // it made are the session's still, by their names.
+    // The old host went before it had set this game up. The groups it made are the session's still, by their names.
     const auto named = [this](std::string_view name)
     {
         const auto group = std::ranges::find(SessionManager->Groups, name, &MCFidpGroup::Name);

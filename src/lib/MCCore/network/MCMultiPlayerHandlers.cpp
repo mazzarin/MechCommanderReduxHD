@@ -512,6 +512,7 @@ void HandleAppSwitchScreen(uint32_t, std::span<const uint8_t> msg)
         // (MCRoomEnd::PlanningBackToRoom): the match's state goes first, as the host's did.
         if (MCMultiPlayer& game = Game(); game.InLogistics && !game.InMission)
         {
+            MCRoomEnd::ForgetMatch();
             game.ResetForNewGame();
             MCScreenFlow::Land(MCMenuScreens::RoomStack());
         }
@@ -562,8 +563,26 @@ void HandleAppMatchOptions(uint32_t fromID, std::span<const uint8_t> msg)
         return;
     }
 
-    const auto options = ReadLinkupMessage<MCMPMatchOptionsMessage>(msg);
     MCMultiPlayer& game = Game();
+    // Port-only (Redux HD): under its results in a kept room, this game's room is still the match's.
+    const bool underResults = MCRoomEnd::KeepsRoom() && MCRoomEnd::InNextSession() && game.InMission;
+
+    // Port fix (Redux HD): the host says them as its room opens. In a battle they are only a new host's.
+    if (const std::shared_ptr<MCFidpPlayer> host =
+            game.SessionManager != nullptr ? game.SessionManager->GetPlayer(fromID) : nullptr;
+        host != nullptr && (!game.InMission || underResults || (Mission() != nullptr && Mission()->AtResults())))
+    {
+        host->RoomClosed = false;
+    }
+
+    // It takes none of the changes its host makes in the room meanwhile, so none of these: a room of the last match's map
+    // with the next one's weather, if it comes to host. They come again as its room opens.
+    if (underResults)
+    {
+        return;
+    }
+
+    const auto options = ReadLinkupMessage<MCMPMatchOptionsMessage>(msg);
     MCMatchOptions& match = game.Played;
     match.Weather = options.Weather >= 0 && options.Weather <= static_cast<int8_t>(MCWeatherKind::Blizzard)
                         ? std::optional(static_cast<MCWeatherKind>(options.Weather))
@@ -576,14 +595,6 @@ void HandleAppMatchOptions(uint32_t fromID, std::span<const uint8_t> msg)
     match.Features = msg.size() >= sizeof(MCMPMatchFeaturesMessage)
                          ? ReadLinkupMessage<MCMPMatchFeaturesMessage>(msg).Features & MCMatchFeature::Supported
                          : 0;
-
-    // Port fix (Redux HD): the host says them as its room opens. In a battle they are only a new host's.
-    if (const std::shared_ptr<MCFidpPlayer> host =
-            game.SessionManager != nullptr ? game.SessionManager->GetPlayer(fromID) : nullptr;
-        host != nullptr && (!game.InMission || (Mission() != nullptr && Mission()->AtResults())))
-    {
-        host->RoomClosed = false;
-    }
 }
 
 void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
@@ -2372,6 +2383,8 @@ void MultiPlayerSystemCallback(MCFidpMessage& msg)
                 // Port-only (Redux HD; SPEC-rematch.md): one of the match's players gone without REMATCH chose DONE.
                 MCRoomEnd::PlayerLeft(destroy.dpId);
                 Game().PlayerLeftGame(destroy.dpId, (destroy.dwFlags & DPPLAYER_SERVERPLAYER) != 0);
+                // Port-only (Redux HD): behind it: the room gives the place back as it takes the old player out.
+                MCRoomEnd::PlayerGone();
             }
 
             break;

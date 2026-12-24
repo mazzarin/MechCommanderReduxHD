@@ -1152,12 +1152,19 @@ auto MCRoomModel::PlaceReturning(MCRoomPicks& picks) -> void
             }
 
             starters[slot] = NoPlayer;
+            std::optional<int8_t> open =
+                players[slot] == NoPlayer ? std::optional(static_cast<int8_t>(slot)) : std::nullopt;
 
-            if (players[slot] == NoPlayer && FindSlot(Team1Players, back->Id) < 0 &&
-                FindSlot(Team2Players, back->Id) < 0)
+            // Port-only (Redux HD): another has it: in a kept room, its host finds them another on their team.
+            if (!open.has_value() && Hosting() && MCRoomEnd::KeepsRoom())
             {
-                SDL_Log("Session screen: %s back in team %d's slot %zu", back->Name.c_str(), team, slot);
-                AssignPlayer(back->Id, team, static_cast<int8_t>(slot), false, !Hosting());
+                open = SlotOf(players, NoPlayer);
+            }
+
+            if (open.has_value() && PlaceOf(back->Id).Team == NoTeam)
+            {
+                SDL_Log("Session screen: %s back in team %d's slot %d", back->Name.c_str(), team, *open);
+                AssignPlayer(back->Id, team, *open, false, !Hosting());
             }
         }
     }

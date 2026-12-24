@@ -165,6 +165,8 @@ namespace
     {
         MCMultiPlayer& game = *MultiPlayer();
         game.Match = match;
+        // Port fix (Redux HD): as a room's start does: a side whose players all leave the battle loses it.
+        game.NamePlayersAtStart();
         game.TakeOwnTeam(game.TeamOf(game.SessionManager->MyPlayerID));
         GlobalLog()->SetUpPlayerLights(SortedSessionIds());
         game.SessionManager->SendLatencyInfo();
