@@ -4126,6 +4126,13 @@ void MCCoopSession::RoomTakenOver()
     }
 
     logistics->Room.JoinTeam(OwnId(), MCRoomModel::Team1);
+
+    // Its host gone after its NEXT MISSION and before its own room was open again, which opens the session to new players
+    // (MCRoomEnd's OpenRoomInSession): it's closed still, from START.
+    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && game->SessionManager != nullptr)
+    {
+        game->SessionManager->ReopenSession();
+    }
 }
 
 bool MCCoopSession::RoomTold()
