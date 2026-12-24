@@ -8,13 +8,18 @@
 #include "ai/MCTacticalOrder.h"
 #include "camera/MCCamera.h"
 #include "camera/MCMainWindow.h"
+#include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCBattleModel.h"
 #include "iface/MCCommandParser.h"
+#include "iface/MCJumpRing.h"
 #include "iface/MCKeyBindings.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCOrderSink.h"
 #include "iface/MCTacticalInterface.h"
+#include "main/MCGameContext.h"
+#include "network/MCMultiPlayer.h"
+#include "object/MCBattleMech.h"
 #include "object/MCForces.h"
 #include "object/MCGroundVehicle.h"
 #include "object/MCMechWarrior.h"
@@ -60,14 +65,17 @@ namespace
             Orders.push_back({mover.PartId, false, true, order});
         }
 
-        void SendToServer(MCTacticalOrder&, bool, std::span<int32_t>, std::span<const std::weak_ptr<MCMoverGroup>>,
-                          bool) override
+        void SendToServer(MCTacticalOrder&, bool, std::span<int32_t> moverParts,
+                          std::span<const std::weak_ptr<MCMoverGroup>>, bool) override
         {
             ServerOrders++;
+            ServerParts.assign(moverParts.begin(), moverParts.end());
         }
 
         std::vector<MCRecordedOrder> Orders;
         int32_t ServerOrders = 0;
+        /// <summary>The part ids of the movers the last order sent to the server was for.</summary>
+        std::vector<int32_t> ServerParts;
     };
 
     /// <summary>Sends the interface a key going down (type 9) or up (type 8).</summary>
@@ -1232,6 +1240,36 @@ TEST_CASE_ISOLATED("interface: a 'Mech still to be found takes none of its lance
     CHECK(moved.X != found.X || moved.Y != found.Y);
 }
 
+namespace
+{
+    /// <summary>
+    /// An open cell <paramref name="away"/> world units from <paramref name="from"/>, the first round the compass that
+    /// <paramref name="fits"/>.
+    /// </summary>
+    MCVector3D OpenPointAway(
+        const MCVector3D& from, float away,
+        const std::function<bool(const MCVector3D&)>& fits = [](const MCVector3D&) { return true; })
+    {
+        constexpr int32_t Bearings = 72;
+
+        for (int32_t turn = 0; turn < Bearings; turn++)
+        {
+            const double angle = 2.0 * std::numbers::pi * turn / Bearings;
+            MCVector3D point(static_cast<float>(from.X + std::cos(angle) * away),
+                             static_cast<float>(from.Y + std::sin(angle) * away), 0.0f);
+            point.Z = MCTerrain::GetTerrainElevation(point);
+
+            if (GameMap().CellPassable(point) != 0 && fits(point))
+            {
+                return point;
+            }
+        }
+
+        FAIL_CHECK(std::format("no open cell {} world units away", away));
+        return from;
+    }
+}
+
 /// <summary>
 /// OB-307: a player's jump order out of a 'Mech's reach is refused as the jump would start, whichever way it was given:
 /// a queued jump and a lance's jump, three times the reach away, leave the 'Mech where it stands (the original's flew
@@ -1255,30 +1293,8 @@ TEST_CASE_ISOLATED("game: a queued or a lance's jump past a 'Mech's reach is ref
     const double reachMeters = mech->JumpReachMeters();
     constexpr float PastReach = 3.0f;
     constexpr float WithinReach = 0.75f;
-    constexpr int32_t Bearings = 72;
     constexpr int32_t TwentySeconds = 300;
-
-    // An open cell away world units from the 'Mech, round the compass.
-    const auto openPointAway = [&](float away)
-    {
-        const MCVector3D from = mech->GetPosition();
-
-        for (int32_t turn = 0; turn < Bearings; turn++)
-        {
-            const double angle = 2.0 * std::numbers::pi * turn / Bearings;
-            MCVector3D point(static_cast<float>(from.X + std::cos(angle) * away),
-                             static_cast<float>(from.Y + std::sin(angle) * away), 0.0f);
-            point.Z = MCTerrain::GetTerrainElevation(point);
-
-            if (GameMap().CellPassable(point) != 0)
-            {
-                return point;
-            }
-        }
-
-        FAIL_CHECK(std::format("no open cell {} world units from the 'Mech", away));
-        return from;
-    };
+    const auto openPointAway = [&](float away) { return OpenPointAway(mech->GetPosition(), away); };
 
     const auto jumpTo = [](const MCVector3D& goal)
     {
@@ -1344,9 +1360,8 @@ namespace
         SendKey(scanCode, modifiers, false);
     }
 
-    /// <summary>Makes four lances of two of the force's 'Mechs, as MAKE LANCE does.</summary>
-    /// <returns>Their units' part ids, a lance after another.</returns>
-    std::vector<int32_t> MakeFourLances(MCTacticalInterface& iface)
+    /// <summary>The player's 'Mechs in play.</summary>
+    std::vector<std::shared_ptr<MCMover>> ForceMechs()
     {
         std::vector<std::shared_ptr<MCMover>> mechs;
 
@@ -1360,6 +1375,14 @@ namespace
             }
         }
 
+        return mechs;
+    }
+
+    /// <summary>Makes four lances of two of the force's 'Mechs, as MAKE LANCE does.</summary>
+    /// <returns>Their units' part ids, a lance after another.</returns>
+    std::vector<int32_t> MakeFourLances(MCTacticalInterface& iface)
+    {
+        const std::vector<std::shared_ptr<MCMover>> mechs = ForceMechs();
         REQUIRE(mechs.size() >= LanceKeys.size() * MadeLanceSize);
         std::vector<int32_t> parts;
 
@@ -1485,4 +1508,462 @@ TEST_CASE_ISOLATED("game: a lance picked and broken up takes the next order as i
     REQUIRE_EQ(toThird.size(), size_t{1});
     CHECK(toThird[0].ToLance);
     CHECK_EQ(toThird[0].Subject, 2);
+}
+
+namespace
+{
+    constexpr uint8_t LanceJets = 4;
+    /// <summary>How far, in jumps, a point well within a 'Mech's jump is, one well out of it, and two 'Mechs side by side.</summary>
+    constexpr float WellWithin = 0.5f;
+    constexpr float WellPast = 3.0f;
+    constexpr float SideBySide = 0.25f;
+    /// <summary>1998's keys: J picks a jump, F11 held queues one.</summary>
+    constexpr int16_t JumpKey = 0x24;
+    constexpr int16_t ForceJumpKey = 0x57;
+
+    /// <summary>
+    /// Mission 10 with the player's 'Mechs given jump jets, seen from furthest out, for the lances of
+    /// <see cref="Make"/> (each picked with its key, F1 to F4).
+    /// </summary>
+    struct JumpingLances
+    {
+        JumpingLances()
+        {
+            REQUIRE(MCTestGame::StartMission(EightMechMission));
+            Iface = TacticalInterface();
+            REQUIRE(Iface != nullptr);
+            Mechs = ForceMechs();
+            REQUIRE(Mechs.size() >= size_t{8});
+
+            for (const std::shared_ptr<MCMover>& mech : Mechs)
+            {
+                std::static_pointer_cast<MCBattleMech>(mech)->NumJumpJets = LanceJets;
+            }
+
+            Reach = Mechs[0]->GetJumpRange();
+        }
+
+        ~JumpingLances()
+        {
+            Iface->SetOrderSink(nullptr);
+            MCFixedZoomHeight = ZoomWas;
+        }
+
+        JumpingLances(const JumpingLances&) = delete;
+        JumpingLances& operator=(const JumpingLances&) = delete;
+
+        /// <summary>Makes <paramref name="units"/>, the first its leader, lance <paramref name="lance"/>, and picks it.</summary>
+        void Make(size_t lance, const std::vector<std::shared_ptr<MCMover>>& units) const
+        {
+            Iface->SetUnit(static_cast<int32_t>(lance), units, 0);
+            REQUIRE(Iface->Battle().IsLinked(static_cast<int32_t>(lance)));
+            Pick(lance);
+        }
+
+        static void Pick(size_t lance) { PressKey(LanceKeys[lance]); }
+
+        static void Lose(MCMover& unit)
+        {
+            unit.GetObjectType()->HandleDestruction(unit, 0);
+            REQUIRE(unit.IsDisabled() != 0);
+        }
+
+        /// <summary>
+        /// A point a jump can go to, <see cref="WellWithin"/> one from <paramref name="from"/>, that the mouse can point at:
+        /// nothing over it on the screen, and nobody standing there.
+        /// </summary>
+        MCVector3D Spot(const MCVector3D& from) const
+        {
+            LookAt(from);
+            return OpenPointAway(from, WellWithin * Reach,
+                                 [this](const MCVector3D& at)
+                                 {
+                                     const auto [x, y] = OnScreen(at);
+                                     MCScreenInput::SendMouse(7, x, y, false);
+                                     return ScreenWindow()->FindObject(x, y) == MCMainView() &&
+                                            Iface->MouseTarget == MCMouseTarget::Nothing;
+                                 });
+        }
+
+        /// <summary>Whether the interface takes a jump to <paramref name="spot"/>, queued or not (the cursor's own check).</summary>
+        bool Takes(const MCVector3D& spot, bool queued = false) const
+        {
+            return Iface->CanSelectionJumpTo(spot, nullptr, queued);
+        }
+
+        /// <summary>
+        /// Clicks a jump to <paramref name="spot"/> with J, or queues one with F11 held, the mouse moved there first.
+        /// </summary>
+        void Click(const MCVector3D& spot, bool queued = false) const
+        {
+            LookAt(spot);
+            ClickInView(spot, queued);
+        }
+
+        /// <summary><see cref="Click"/>, the view on <paramref name="spot"/> already.</summary>
+        static void ClickInView(const MCVector3D& spot, bool queued)
+        {
+            const auto [x, y] = OnScreen(spot);
+            const int16_t key = queued ? ForceJumpKey : JumpKey;
+            SendKey(key);
+            MCScreenInput::SendMouse(7, x, y, false);
+            MCScreenInput::SendMouse(1, x, y, true);
+            MCScreenInput::SendMouse(4, x, y, false);
+            SendKey(key, 0, false);
+        }
+
+        /// <summary>The orders that click gives, given to nobody.</summary>
+        std::vector<MCRecordedOrder> Orders(const MCVector3D& spot, bool queued = false) const
+        {
+            const auto sink = std::make_shared<MCRecordingOrderSink>();
+            Iface->SetOrderSink(sink);
+            Click(spot, queued);
+            Iface->SetOrderSink(nullptr);
+            return sink->Orders;
+        }
+
+        /// <summary>The part ids a guest's game sends its host as that click queues a jump, given to nobody.</summary>
+        std::vector<int32_t> GuestSends(const MCVector3D& spot) const
+        {
+            const auto sink = std::make_shared<MCRecordingOrderSink>();
+            const auto guest = std::make_shared<MCMultiPlayer>();
+            guest->IsServer = 0;
+            LookAt(spot);
+            Iface->SetOrderSink(sink);
+            MCGameContext::Current().SetMultiPlayer(guest);
+            ClickInView(spot, true);
+            MCGameContext::Current().SetMultiPlayer(nullptr);
+            Iface->SetOrderSink(nullptr);
+            CHECK_EQ(sink->ServerOrders, 1);
+            std::ranges::sort(sink->ServerParts);
+            return sink->ServerParts;
+        }
+
+        /// <summary>Queues a walk to <paramref name="goal"/> on <paramref name="mech"/>'s pilot, not set out on.</summary>
+        static void QueueWalk(MCMover& mech, const MCVector3D& goal)
+        {
+            MCTacticalOrder walk;
+            walk.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+            const MCWayPathPoint point{goal, true};
+            walk.InitWayPath(std::span(&point, 1));
+            walk.Pack();
+            REQUIRE_EQ(mech.GetPilot()->AddQueuedTacOrder(walk), 0);
+        }
+
+        /// <summary>
+        /// Checks that a jump now, or a queued one, is measured from <paramref name="from"/> alone, for the click and the
+        /// jump ring alike (each unit is asked as itself and as its lance's).
+        /// </summary>
+        void MeasuredFrom(const std::vector<MCVector3D>& from, bool queued = false) const
+        {
+            std::vector<MCJumpReach> jumps;
+            Iface->SelectionJumps(queued, jumps);
+            const auto at = [](const MCVector3D& a, const MCVector3D& b) { return a.X == b.X && a.Y == b.Y; };
+
+            for (const MCVector3D& point : from)
+            {
+                CHECK(std::ranges::any_of(jumps, [&](const MCJumpReach& jump) { return at(jump.From, point); }));
+            }
+
+            for (const MCJumpReach& jump : jumps)
+            {
+                CHECK(std::ranges::any_of(from, [&](const MCVector3D& point) { return at(jump.From, point); }));
+            }
+        }
+
+        std::shared_ptr<MCTacticalInterface> Iface;
+        std::vector<std::shared_ptr<MCMover>> Mechs;
+        float Reach = 0.0f;
+
+    private:
+        static void LookAt(const MCVector3D& at)
+        {
+            Eye()->SetPosition(at);
+            MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+        }
+
+        static std::pair<int32_t, int32_t> OnScreen(const MCVector3D& at)
+        {
+            const MCVector2D shown = MCMainView()->WorldToScreen(Eye()->Project(at));
+            return {static_cast<int32_t>(shown.X), static_cast<int32_t>(shown.Y)};
+        }
+
+        float ZoomWas = std::exchange(MCFixedZoomHeight, MCViewWindow::ZoomFurthest);
+    };
+
+    /// <summary>The part ids <paramref name="orders"/>, each a jump, went to, unit by unit, in order.</summary>
+    std::vector<int32_t> Told(const std::vector<MCRecordedOrder>& orders)
+    {
+        std::vector<int32_t> told;
+
+        for (const MCRecordedOrder& order : orders)
+        {
+            CHECK(!order.ToLance);
+            CHECK(order.Order.IsJumpOrder());
+            told.push_back(order.Subject);
+        }
+
+        std::ranges::sort(told);
+        return told;
+    }
+}
+
+/// <summary>
+/// OB-317 (fixed): a lance made with MAKE LANCE that has lost a unit jumps where those left can, and they alone go. Red
+/// before: a wrecked 'Mech's own reach, from where it lay, refused nearly every jump, and a wrecked vehicle, with none,
+/// refused them all. A lance with no 'Mech left that jumps is still refused.
+/// </summary>
+TEST_CASE_ISOLATED("game: a lance made by the player jumps where those left of it can, its wrecks not asked (OB-317)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t TwentySeconds = 300;
+    constexpr double LandsWithinMeters = 15.0;
+    const JumpingLances battle;
+    MCTacticalInterface& iface = *battle.Iface;
+    const std::shared_ptr<MCMover>& lead = battle.Mechs[0];
+    const std::shared_ptr<MCMover>& wing = battle.Mechs[1];
+    MCVector3D beside = OpenPointAway(lead->GetPosition(), SideBySide * battle.Reach);
+    wing->SetPosition(beside);
+
+    // A 'Mech lost far behind, and the lance picked again.
+    {
+        const MCTest::Scope scope("a wrecked 'Mech");
+        const std::shared_ptr<MCMover>& lost = battle.Mechs[2];
+        MCVector3D behind = OpenPointAway(lead->GetPosition(), WellPast * battle.Reach);
+        lost->SetPosition(behind);
+        battle.Make(0, {lead, wing, lost});
+        JumpingLances::Lose(*lost);
+        JumpingLances::Pick(0);
+        REQUIRE(iface.IsSelected(*HomeCommander()->GetGroup(0)));
+        const MCVector3D spot = battle.Spot(lead->GetPosition());
+        CHECK(iface.CanSelectionJump());
+        CHECK(battle.Takes(spot));
+        battle.MeasuredFrom({lead->GetPosition(), wing->GetPosition()});
+        const std::vector<MCRecordedOrder> orders = battle.Orders(spot);
+        REQUIRE_EQ(orders.size(), size_t{1});
+        CHECK(orders[0].ToLance);
+        CHECK(orders[0].Order.Code == MCTacticalOrderCode::JumpToPoint);
+
+        // Given for good: both left of it land there, and the wreck is told nothing.
+        battle.Click(spot);
+        CHECK_EQ(lost->GetPilot()->NewTacOrderReceivedOf(MCOrderState::Player), 0);
+        const std::array left = {lead, wing};
+        std::array<bool, 2> jumped{};
+
+        for (int32_t turn = 0; turn < TwentySeconds; turn++)
+        {
+            MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+
+            for (size_t i = 0; i < left.size(); i++)
+            {
+                jumped[i] = jumped[i] || std::static_pointer_cast<MCBattleMech>(left[i])->InJump != 0;
+            }
+        }
+
+        for (size_t i = 0; i < left.size(); i++)
+        {
+            MCVector3D goal = spot;
+            CHECK(jumped[i]);
+            CHECK(left[i]->DistanceFrom(goal) < LandsWithinMeters);
+        }
+
+        CHECK(!lost->GetPilot()->CurTacOrder.IsJumpOrder());
+    }
+
+    // None of those left can jump, and then none is left.
+    {
+        const MCTest::Scope scope("nobody left who can jump");
+        const MCVector3D spot = battle.Spot(lead->GetPosition());
+        JumpingLances::Pick(0);
+        REQUIRE(battle.Takes(spot));
+        std::static_pointer_cast<MCBattleMech>(lead)->NumJumpJets = 0;
+        std::static_pointer_cast<MCBattleMech>(wing)->NumJumpJets = 0;
+        CHECK(!iface.CanSelectionJump());
+        CHECK(!battle.Takes(spot));
+        CHECK(battle.Orders(spot).empty());
+        std::static_pointer_cast<MCBattleMech>(lead)->NumJumpJets = LanceJets;
+        std::static_pointer_cast<MCBattleMech>(wing)->NumJumpJets = LanceJets;
+        REQUIRE(battle.Takes(spot));
+        JumpingLances::Lose(*lead);
+        JumpingLances::Lose(*wing);
+        CHECK(!iface.CanSelectionJump());
+        CHECK(!battle.Takes(spot));
+        CHECK(!battle.Takes(spot, true));
+    }
+}
+
+/// <summary>
+/// OB-317 (fixed): so does one with a wrecked vehicle, which had no reach at all; and one whose leader is lost while it's
+/// picked, a 'Mech (its wreck stays among the picked) or a vehicle (JUMP went dim too).
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a lance that lost its vehicle, or its leader while picked, jumps where those left can (OB-317)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t MostTurns = 900;
+    // As many orders as a queue takes.
+    constexpr int32_t FullQueue = 15;
+    const JumpingLances battle;
+    MCTacticalInterface& iface = *battle.Iface;
+    std::vector<std::shared_ptr<MCMover>> vehicles;
+
+    for (int32_t part = MCMover::FirstPartId; part < MCMover::EndPartId; part++)
+    {
+        if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(part);
+            mover != nullptr && mover->ObjectClass == MCObjectClass::GroundVehicle && mover->IsDisabled() == 0)
+        {
+            vehicles.push_back(mover);
+        }
+    }
+
+    REQUIRE(vehicles.size() >= size_t{2});
+
+    // (The player's force here has 'Mechs alone: a vehicle of the mission's on a card of the player's.)
+    for (const std::shared_ptr<MCMover>& vehicle : std::span(vehicles).first(2))
+    {
+        if (!iface.IsOurs(vehicle->PartId))
+        {
+            iface.AddMech(vehicle->PartId, NoLance, true, true);
+        }
+
+        REQUIRE(iface.IsOurs(vehicle->PartId));
+    }
+
+    {
+        const MCTest::Scope scope("a wrecked vehicle");
+        const std::shared_ptr<MCMover>& mech = battle.Mechs[0];
+        battle.Make(0, {mech, vehicles[0]});
+        CHECK(!iface.CanSelectionJump());
+        JumpingLances::Lose(*vehicles[0]);
+        JumpingLances::Pick(0);
+        REQUIRE(iface.IsSelected(*HomeCommander()->GetGroup(0)));
+        const MCVector3D spot = battle.Spot(mech->GetPosition());
+        CHECK(iface.CanSelectionJump());
+        CHECK(battle.Takes(spot));
+        battle.MeasuredFrom({mech->GetPosition()});
+        CHECK_EQ(battle.Orders(spot).size(), size_t{1});
+        CHECK(!battle.Takes(OpenPointAway(mech->GetPosition(), WellPast * battle.Reach)));
+    }
+
+    {
+        const MCTest::Scope scope("a vehicle leading, lost while picked");
+        const std::shared_ptr<MCMover>& mech = battle.Mechs[1];
+        battle.Make(1, {vehicles[1], mech});
+        JumpingLances::Lose(*vehicles[1]);
+        REQUIRE(iface.IsSelected(vehicles[1]->PartId));
+        CHECK(iface.CanSelectionJump());
+        const MCVector3D spot = battle.Spot(mech->GetPosition());
+        CHECK(battle.Takes(spot));
+        CHECK((Told(battle.Orders(spot)) == std::vector<int32_t>{mech->PartId}));
+    }
+
+    {
+        const MCTest::Scope scope("a 'Mech leading, lost while picked");
+        const std::shared_ptr<MCMover>& leader = battle.Mechs[2];
+        const std::shared_ptr<MCMover>& left = battle.Mechs[3];
+        const std::shared_ptr<MCMover>& right = battle.Mechs[4];
+        MCVector3D ahead = OpenPointAway(left->GetPosition(), WellPast * battle.Reach);
+        MCVector3D beside = OpenPointAway(left->GetPosition(), SideBySide * battle.Reach);
+        leader->SetPosition(ahead);
+        right->SetPosition(beside);
+        battle.Make(2, {leader, left, right});
+        JumpingLances::Lose(*leader);
+        // As it falls, and once it lies there: its lance is theirs no more, and it is still among the picked.
+        const MCVector3D spot = battle.Spot(left->GetPosition());
+        CHECK(battle.Takes(spot));
+
+        for (int32_t turn = 0; turn < MostTurns && iface.Battle().IsLinked(2); turn++)
+        {
+            MCTestGame::RunFrame(MCBusyBattle::TurnSeconds);
+        }
+
+        REQUIRE(!iface.Battle().IsLinked(2));
+        REQUIRE(iface.IsSelected(leader->PartId));
+        const std::vector<int32_t> two = {left->PartId, right->PartId};
+        CHECK(iface.CanSelectionJump());
+        CHECK(battle.Takes(spot));
+        battle.MeasuredFrom({left->GetPosition(), right->GetPosition()});
+        CHECK((Told(battle.Orders(spot)) == two));
+        const std::vector<MCRecordedOrder> queued = battle.Orders(spot, true);
+        CHECK(std::ranges::all_of(queued, &MCRecordedOrder::Queued));
+        CHECK((Told(queued) == two));
+        // A guest's host, which would have the wreck take the landing next to the click, is told of the two alone.
+        CHECK((battle.GuestSends(spot) == two));
+
+        // Nor does the wreck's queue, full as it fell, keep theirs from taking more.
+        for (int32_t i = 0; i < FullQueue; i++)
+        {
+            JumpingLances::QueueWalk(*leader, spot);
+        }
+
+        CHECK((Told(battle.Orders(spot, true)) == two));
+    }
+}
+
+/// <summary>
+/// OB-317 (fixed): a lance with way points queued takes a jump now where its 'Mechs can jump from where they stand, as
+/// 'Mechs picked one by one do; a queued jump starts from the last way point. Red before: the lance's were always
+/// measured from the last way point.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a lance with way points queued jumps now from where it stands, a queued jump from the last (OB-317)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const JumpingLances battle;
+    const std::shared_ptr<MCMover>& lead = battle.Mechs[0];
+    const std::shared_ptr<MCMover>& wing = battle.Mechs[1];
+    MCVector3D beside = OpenPointAway(lead->GetPosition(), SideBySide * battle.Reach);
+    wing->SetPosition(beside);
+    battle.Make(0, {lead, wing});
+    const MCVector3D first = OpenPointAway(lead->GetPosition(), WellPast * battle.Reach);
+    const MCVector3D last = OpenPointAway(first, WellPast * battle.Reach,
+                                          [&](const MCVector3D& at)
+                                          {
+                                              const MCVector3D here = lead->GetPosition();
+                                              return std::hypot(at.X - here.X, at.Y - here.Y) > WellPast * battle.Reach;
+                                          });
+    // Each its own last way point.
+    const MCVector3D wingLast = OpenPointAway(last, SideBySide * battle.Reach);
+    const MCVector3D here = battle.Spot(lead->GetPosition());
+    const MCVector3D there = battle.Spot(last);
+    JumpingLances::QueueWalk(*lead, first);
+    JumpingLances::QueueWalk(*lead, last);
+    JumpingLances::QueueWalk(*wing, first);
+    JumpingLances::QueueWalk(*wing, wingLast);
+
+    // Now: from where they stand.
+    CHECK(battle.Takes(here));
+    CHECK(!battle.Takes(there));
+    battle.MeasuredFrom({lead->GetPosition(), wing->GetPosition()});
+
+    // Queued: from the last way point.
+    CHECK(battle.Takes(there, true));
+    CHECK(!battle.Takes(here, true));
+    battle.MeasuredFrom({last, wingLast}, true);
+    const std::vector<MCRecordedOrder> queued = battle.Orders(there, true);
+    CHECK(std::ranges::all_of(queued, &MCRecordedOrder::Queued));
+    CHECK((Told(queued) == std::vector<int32_t>{lead->PartId, wing->PartId}));
+
+    // The click now takes the way points' place.
+    const std::vector<MCRecordedOrder> now = battle.Orders(here);
+    REQUIRE_EQ(now.size(), size_t{1});
+    CHECK(now[0].ToLance);
+    battle.Click(here);
+
+    for (const std::shared_ptr<MCMover>& mech : {lead, wing})
+    {
+        CHECK_EQ(mech->GetPilot()->GetTacOrderQueueSize(), 0);
+    }
 }

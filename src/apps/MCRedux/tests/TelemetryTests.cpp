@@ -507,6 +507,60 @@ TEST_CASE("reports: an internet game's link is reported as it ends, with no addr
 }
 
 /// <summary>
+/// Port-only (Redux HD): REPORTS turned on in Preferences sends nothing until ACCEPT (MCTelemetry::Chosen), whatever ends
+/// or is refused meanwhile, a room's network going on under the screen. Red before: a link's end, a player kept out over
+/// the game's data and a refused load each went, under no ID, and CANCEL couldn't take them back. Once accepted they go,
+/// and at the next start with nothing asked again.
+/// </summary>
+TEST_CASE("reports: REPORTS turned on in Preferences sends nothing before ACCEPT, and everything after")
+{
+    const auto somethingOfEach = []
+    {
+        MCTelemetry::LinkEnded({.End = MCTelemetry::MCLinkEnd::GuestLeft});
+        MCTelemetry::DataRefused({.Mission = "mc2mp_01"});
+        MCTelemetry::LoadRefused({.Reason = MCTelemetry::MCLoadRefusal::BattleUnread, .Kind = "battle"});
+    };
+
+    constexpr size_t Each = 3;
+    MCFakeReports reports;
+    reports.Log->Countries = {"FR"};
+    MCTelemetry::Start();
+    MCTelemetry::Answered(false);
+
+    // Turned on, and CANCEL.
+    GReports = 1;
+    CHECK(!MCTelemetry::Reporting());
+    somethingOfEach();
+    CHECK(reports.Log->Requests.empty());
+    GReports = 0;
+    somethingOfEach();
+    CHECK(reports.Log->Requests.empty());
+
+    // Turned on, and ACCEPT: all go from here, and none of what came before.
+    GReports = 1;
+    somethingOfEach();
+    MCTelemetry::Chosen();
+    CHECK(MCTelemetry::Reporting());
+    CHECK(reports.Log->Requests.empty());
+    somethingOfEach();
+    REQUIRE_EQ(reports.Log->Requests.size(), Each);
+    const std::string id = IdOf(reports.Log->Requests.front().second);
+    CHECK(!id.empty());
+
+    // Accepted by an earlier run: from the start.
+    reports.Restart();
+    MCTelemetry::Start();
+    CHECK(MCTelemetry::Reporting());
+    somethingOfEach();
+    REQUIRE_EQ(reports.Log->Requests.size(), Each);
+
+    for (const auto& [path, report] : reports.Log->Requests)
+    {
+        CHECK_EQ(IdOf(report), id);
+    }
+}
+
+/// <summary>
 /// Port-only (Redux HD): a battle's save refused says the build that made it, and where its battle didn't read, in the
 /// save format's own names.
 /// </summary>

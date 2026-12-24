@@ -4031,6 +4031,38 @@ TEST_CASE("network: a guest's order to four lances reaches all four on the host"
 }
 
 /// <summary>
+/// What OB-317's fix relies on in a match: a guest's jump for a lance that has lost a unit goes, on the host, to those
+/// left of it alone. (The guest's own check of its reach, and whom a queued jump is sent for, unit by unit, are the
+/// interface's, tested in InterfaceTests.cpp; the host's check, as each jump starts, is MCMover::RefuseJumpOutOfReach.)
+/// </summary>
+TEST_CASE("network: a guest's jump for a lance that lost a unit goes to those left of it on the host")
+{
+    // MCMPPlayerOrderMessage::Flags: the first lance's bit.
+    constexpr uint8_t FirstLance = 0x02;
+    constexpr int8_t Wrecked = 2;
+    const OrderedHost host;
+    const std::array lance = {std::make_shared<FakeMover>(), std::make_shared<FakeMover>(),
+                              std::make_shared<FakeMover>()};
+
+    for (const std::shared_ptr<FakeMover>& unit : lance)
+    {
+        CommanderById(OrderedHost::Guest)->GetGroup(0)->Add(unit);
+    }
+
+    lance[1]->Status = Wrecked;
+    const MCVector3D post = host.Map->CellCentre(4, 7);
+    MCTacticalOrder jump = PlayerOrder(MCTacticalOrderCode::JumpToPoint);
+    jump.SetWayPoint(0, post);
+    jump.Pack();
+    OrderedHost::SendPacked({jump.Data[0], jump.Data[1]},
+                            {std::bit_cast<uint32_t>(post.X), std::bit_cast<uint32_t>(post.Y)}, FirstLance);
+    // Each unit given it takes an order's id.
+    CHECK_EQ(lance[0]->FakePilot->NextTacOrderId, 2);
+    CHECK_EQ(lance[1]->FakePilot->NextTacOrderId, 1);
+    CHECK_EQ(lance[2]->FakePilot->NextTacOrderId, 2);
+}
+
+/// <summary>
 /// Port-only (Redux HD): a guest's move orders are timed for its match's report (network/MCOrderTimes.h): from the click
 /// to the host's first update with one of its units on the order, and to the first step of a unit that stood at the
 /// click. Not timed: a second click before the first's answer, an order the host's updates never showed, a unit whose

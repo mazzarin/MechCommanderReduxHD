@@ -411,7 +411,10 @@ namespace MCTelemetry
     /// <summary>REPORTS was changed in HD OPTIONS: the player has chosen, so no notice or question comes.</summary>
     void Chosen();
 
-    /// <summary>Whether reports are being sent (a backend, REPORTS on, and the player has seen what they hold).</summary>
+    /// <summary>
+    /// Whether reports are being sent: a backend, REPORTS on, and the player has seen what they hold and accepted (the
+    /// copy has its ID).
+    /// </summary>
     bool Reporting();
 
     /// <summary>One frame of the game's loop: its time, measured since the last, and the replies come in.</summary>

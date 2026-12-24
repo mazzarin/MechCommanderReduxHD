@@ -326,11 +326,14 @@ public:
     /// <summary>The icon of the mover with part id <paramref name="partId"/> (on the bar or in reserve), or null.</summary>
     std::shared_ptr<MCFriendlyMechIcon> GetMechIconFromID(int32_t partId) const;
 
-    /// <summary>Whether every selected mover can jump (the tactical map's jump button too). Original name lost.</summary>
+    /// <summary>
+    /// Whether every selected mover still in the fight can jump, and there is one (the tactical map's jump button too).
+    /// Original name lost.
+    /// </summary>
     bool CanSelectionJump() const;
     /// <summary>
     /// Whether the selection (movers and lances) can jump to <paramref name="position"/>: passable, not onto one of the
-    /// player's movers, and within every mover's jump range (from its last queued point with
+    /// player's movers, and within the jump range of every mover still in the fight (from its last queued point with
     /// <paramref name="fromWayPoint"/>). Original name lost.
     /// </summary>
     bool CanSelectionJumpTo(MCVector3D position, std::shared_ptr<MCGameObject> target, bool fromWayPoint) const;

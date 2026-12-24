@@ -504,6 +504,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   disk as you press ACCEPT leaves the old settings as they were (OB-245). A prefs.cfg that can't be read starts the game
   with every setting at its default. The original emptied the file before writing it again, and checked none of the
   writes; a file left empty or cut short then stopped the game from starting until it was deleted.
+- **Redux HD.** REPORTS turned on in Preferences sends nothing until you press ACCEPT. Before, and in 0.9.4, a short
+  report could go before then, when an internet game's connection ended behind the screen or a player couldn't join your
+  match over their game data, and CANCEL couldn't take it back.
 - **Redux HD.** The menus are remade, and the 1998 screens are gone with these bugs of theirs:
   - A component picked up with the right mouse button could be lost when it couldn't be mounted (OB-079).
   - Ticker text wider than the ticker never scrolled (OB-072). The ticker is gone: the hint line and the players' row
@@ -624,6 +627,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A 'Mech you have yet to find isn't picked with its lance, and waits where it is once you find it (OB-304). In the
   original it took the lance's orders while it hid, its waypoints drawn across the map, and set off for them as you
   found it.
+- A lance you made with MAKE LANCE that has lost a unit jumps wherever those left of it can (OB-317). In the original,
+  and in 0.9.4, its wrecks had to reach too: with a 'Mech lost nearly every jump was refused, and with a vehicle lost all
+  of them. With way points queued, a jump given without Ctrl now counts from where its 'Mechs stand, as it does for ones
+  picked one by one; before, the lance's counted from its last way point, as a queued jump's still does.
 - A running Thor's or Uller's shots leave from its guns, and shots at its legs reach them (OB-305). The original's files
   have the running Thor's guns and legs 120 units up, twice its height, so its shots started in the air over it and those
   at its legs passed over it; the Uller's guns were all on its left side and its legs off to the left of it. One frame of
