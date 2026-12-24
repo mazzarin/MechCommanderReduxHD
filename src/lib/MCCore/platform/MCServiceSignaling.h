@@ -338,7 +338,10 @@ public:
     /// until the service says one.
     /// </summary>
     uint16_t GameHostPort(std::string_view game);
-    /// <summary>Why the host's socket or <paramref name="game"/>'s closed, if it did (for the log and the trial).</summary>
+    /// <summary>
+    /// Why the host's socket or <paramref name="game"/>'s closed, once <see cref="Take"/> has found it so (for the log and
+    /// the trial).
+    /// </summary>
     std::optional<std::string> WhyClosed(std::string_view game = {});
     /// <summary>
     /// Closes every socket, as this game's player leaving: the service frees its places, and a host's ends its game
@@ -443,8 +446,11 @@ private:
     /// <summary>A socket to the service's <paramref name="path"/>, or one closed at once when the system can't open it.</summary>
     std::unique_ptr<MCWebSocket> Opened(std::string_view path, std::string_view token = {},
                                         std::string_view mcoSession = {}, uint16_t mcoPort = 0);
-    /// <summary>A closed socket's end told once, and its coming back tried while its place waits.</summary>
-    void Tend(Socket& socket, std::string_view game, Clock::time_point now, std::vector<Heard>& heard);
+    /// <summary>
+    /// A closed socket's end told once, and its coming back tried: one <paramref name="closed"/> before its messages were
+    /// taken, so that what came with its close is known.
+    /// </summary>
+    void Tend(Socket& socket, bool closed, std::string_view game, Clock::time_point now, std::vector<Heard>& heard);
     /// <summary>Port-only (Redux HD): says each of the host's removals the service hasn't answered (under the lock).</summary>
     void SendRemovals();
     /// <summary>Port-only (Redux HD): says the host's removal of <paramref name="guest"/> (under the lock).</summary>

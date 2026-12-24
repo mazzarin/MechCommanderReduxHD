@@ -863,10 +863,12 @@ uint16_t MCServiceSignaling::GameHostPort(std::string_view game)
 std::optional<std::string> MCServiceSignaling::WhyClosed(std::string_view game)
 {
     const std::scoped_lock lock(_Lock);
+    // (Not before Take has it: the service's refusal may have come with the close.)
     const auto why = [](const Socket& socket)
     {
-        return socket.Ws->GetState() == MCWebSocket::State::Closed ? std::optional(socket.Ws->WhyClosed())
-                                                                   : std::nullopt;
+        return socket.Told && socket.Ws->GetState() == MCWebSocket::State::Closed
+                   ? std::optional(socket.Ws->WhyClosed())
+                   : std::nullopt;
     };
 
     if (game.empty())
@@ -996,17 +998,22 @@ std::vector<MCIceSignaling::Heard> MCServiceSignaling::Take()
         return heard;
     }
 
+    // Port-only (Redux HD): each socket's state is read before its messages: what the service says as it closes one is
+    // taken before the close counts, never after.
+    const auto isClosed = [](const Socket& socket) { return socket.Ws->GetState() == MCWebSocket::State::Closed; };
+
     if (_Host.has_value())
     {
         // Before what came: a socket back now says only the removals still in their time.
         ForgetRemovals(now);
+        const bool closed = isClosed(*_Host);
 
         for (const MCWebSocket::Message& message : _Host->Ws->Take())
         {
             HearHost(message, heard);
         }
 
-        Tend(*_Host, {}, now, heard);
+        Tend(*_Host, closed, {}, now, heard);
         MCServicePingIfDue(*_Host->Ws, _Host->LastPing, now);
         // A room that waited for the pace goes once it allows, whether or not the room changes again.
         SendRoom();
@@ -1014,12 +1021,14 @@ std::vector<MCIceSignaling::Heard> MCServiceSignaling::Take()
 
     for (auto& [game, socket] : _Games)
     {
+        const bool closed = isClosed(socket);
+
         for (const MCWebSocket::Message& message : socket.Ws->Take())
         {
             HearGame(game, socket, message, heard);
         }
 
-        Tend(socket, game, now, heard);
+        Tend(socket, closed, game, now, heard);
         MCServicePingIfDue(*socket.Ws, socket.LastPing, now);
     }
 
@@ -1042,9 +1051,10 @@ void MCServiceSignaling::TellGone(std::string_view game, std::vector<Heard>& hea
     }
 }
 
-void MCServiceSignaling::Tend(Socket& socket, std::string_view game, Clock::time_point now, std::vector<Heard>& heard)
+void MCServiceSignaling::Tend(Socket& socket, bool closed, std::string_view game, Clock::time_point now,
+                              std::vector<Heard>& heard)
 {
-    if (socket.Ws->GetState() != MCWebSocket::State::Closed)
+    if (!closed)
     {
         return;
     }
@@ -1161,6 +1171,9 @@ std::optional<MCServiceMcoGame> MCServiceSignaling::McoGame(std::string_view ser
             return std::nullopt;
         }
 
+        // (Its state before its messages, as Take reads them: the answer comes with the close.)
+        const bool closed = ws->GetState() == MCWebSocket::State::Closed;
+
         for (const MCWebSocket::Message& message : ws->Take())
         {
             const Json parsed = message.Binary ? Json() : Json::parse(message.Data, nullptr, false);
@@ -1185,7 +1198,7 @@ std::optional<MCServiceMcoGame> MCServiceSignaling::McoGame(std::string_view ser
             return std::nullopt;
         }
 
-        if (ws->GetState() == MCWebSocket::State::Closed)
+        if (closed)
         {
             SDL_Log("MCServiceSignaling: no game for MCO session %.*s: %s", static_cast<int>(mcoSession.size()),
                     mcoSession.data(), ws->WhyClosed().c_str());

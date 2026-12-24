@@ -114,6 +114,8 @@ namespace
         size_t Waiting = 0;
         /// <summary>Closed as a drop (CloseAway), its place kept.</summary>
         bool Away = false;
+        /// <summary>What the service says with its close, both coming just after the game next takes what arrived.</summary>
+        std::string LastWord;
     };
 
     /// <summary>A socket whose far end the test plays (<see cref="MCScriptedEnd"/>).</summary>
@@ -128,7 +130,19 @@ namespace
             _End->Sent.push_back({true, {bytes.begin(), bytes.end()}});
         }
 
-        std::vector<Message> Take() override { return std::exchange(_End->Arrived, {}); }
+        std::vector<Message> Take() override
+        {
+            std::vector<Message> taken = std::exchange(_End->Arrived, {});
+
+            if (!_End->LastWord.empty())
+            {
+                _End->Arrived.push_back({false, std::exchange(_End->LastWord, {})});
+                _End->Now = State::Closed;
+            }
+
+            return taken;
+        }
+
         State GetState() const override { return _End->Now; }
         std::string WhyClosed() const override { return "closed (1000)"; }
         size_t Unsent() const override { return _End->Waiting; }
@@ -674,6 +688,57 @@ TEST_CASE("service signaling: a host keeps trying to come back until the service
     CHECK(signaling.Take().empty());
     CHECK(signaling.Refusal() == std::optional(MCServiceRefusal::Unreachable));
     CHECK_EQ(service.OpenedTo(BackUrl), size_t{1});
+}
+
+/// <summary>
+/// Port-only (Redux HD): what the service says as it closes a socket comes just after the game has taken what was there
+/// before it: it's read before the close counts, the service's yes to a question for the game, a join's refusal, a
+/// game found by its MCO session. Red before: each was taken for a socket closed with no answer.
+/// </summary>
+TEST_CASE("service signaling: what the service says as it closes a socket is read before the close counts")
+{
+    {
+        MCScriptedService service;
+        MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
+        signaling.Join(GameCode);
+        service.At(JoinUrl).Arrived.push_back(Text(JoinedMessage));
+        CHECK(signaling.Take().empty());
+        signaling.AskToTakeOver(GameCode);
+        service.At(TakeoverUrl).LastWord = HostedMessage;
+        signaling.Take();
+        CHECK(signaling.TakeoverAnswer(GameCode) == MCHostAnswer::Awaited);
+        signaling.Take();
+        CHECK(signaling.TakeoverAnswer(GameCode) == MCHostAnswer::Given);
+        CHECK(service.At(JoinUrl).Now == MCWebSocket::State::Closed);
+
+        // Its host now, back in the place its socket dropped from.
+        signaling.Take();
+        CHECK_EQ(service.OpenedTo(BackUrl), size_t{1});
+    }
+
+    {
+        MCScriptedService service;
+        MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
+        signaling.Join(GameCode);
+        service.At(JoinUrl).LastWord = R"({"t":"full"})";
+        signaling.Take();
+        CHECK(!signaling.Refusal(GameCode).has_value());
+        CHECK(!signaling.WhyClosed(GameCode).has_value());
+        signaling.Take();
+        CHECK(signaling.Refusal(GameCode) == std::optional(MCServiceRefusal::Full));
+        CHECK(signaling.WhyClosed(GameCode).has_value());
+    }
+
+    constexpr auto lookupWait = std::chrono::seconds(2);
+    const MCWebSocketOpener finds = [](const std::string&)
+    {
+        auto end = std::make_shared<MCScriptedEnd>();
+        end->LastWord = std::format(R"({{"t":"game","game":"{}"}})", GameCode);
+        return std::make_unique<MCScriptedSocket>(std::move(end));
+    };
+
+    CHECK(MCServiceSignaling::McoGame(Service, finds, Identity, "0123456789ab", lookupWait) ==
+          std::optional(MCServiceMcoGame{.Code = std::string(GameCode)}));
 }
 
 /// <summary>
