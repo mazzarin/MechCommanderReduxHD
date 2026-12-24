@@ -4950,6 +4950,129 @@ TEST_CASE_ISOLATED("game: a room left to a guest still on its results has RESTAR
     CHECK(SettleUntil(MCLobbyUpdate::CanRestart));
 }
 
+namespace
+{
+    /// <summary>
+    /// Port fix (Redux HD): BOB hands the rematch's room on as DAN's opens, unheard by ANN's game, and his game isn't back
+    /// to hers yet: her room, open on her REMATCH with CAL in his place, has DAN on his results still, and doesn't start
+    /// without him. START lights by itself once he's back (<paramref name="comes"/>), whose game says then that his room is
+    /// open, or once his game is given up.
+    /// </summary>
+    void CheckStartWaits(std::string_view port, bool comes)
+    {
+        constexpr std::string_view MatchMission = "ARENA";
+        constexpr std::chrono::seconds Reached{30};
+        constexpr std::chrono::seconds GivenUpAfter{4};
+        const std::string address = std::format("127.0.0.1:{}", port);
+        const MCTestGame::SaveGameCleanup saves;
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        std::vector<std::unique_ptr<Guest>> played;
+        const std::unique_ptr<Host> bob =
+            FollowBobsNextSession(port,
+                                  [&](Host& host)
+                                  {
+                                      SeatCalAndDan(host, address, played);
+                                      const uint32_t ann = MultiPlayer()->SessionManager->MyPlayerID;
+                                      // CAL against ANN and DAN.
+                                      SeatAtStart({host.Id(), played[0]->Id()}, {ann, played[1]->Id()}, MatchMission);
+                                  });
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        const uint32_t ann = manager.MyPlayerID;
+        std::vector<std::unique_ptr<Guest>> guests;
+
+        for (const std::string_view name : {"CAL", "DAN"})
+        {
+            Guest& guest = *guests.emplace_back(std::make_unique<Guest>(std::string(name), MCMatchRule::Supported));
+            guest.SayItHas(MCMatchFeature::Supported);
+            guest.AnswerFiles(MCMissionDataHash(GamePath(SavePath, MatchMission, ".mpk")));
+            REQUIRE(guest.Join(*manager.DirectPlay, address));
+            REQUIRE(SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
+            guest.SendRules(ann, MCMatchRule::Supported, MCMatchFeature::Supported);
+        }
+
+        const auto opensRoom = [ann](Guest& guest)
+        {
+            guest.SendTo(ann, RematchChoice(MCRematch::MCChoice::Rematch));
+            guest.SendSeatsInPlace(ann);
+        };
+
+        const uint32_t cal = guests.front()->Id();
+        Guest& danGame = *guests.back();
+        const uint32_t dan = danGame.Id();
+        opensRoom(*guests.front());
+        bob->SendNumbers(ann, {bob->Id(), ann, cal, dan});
+        REQUIRE(SettleUntil([] { return MCRematch::ChoiceOf("CAL") == MCRematch::MCChoice::Rematch; }));
+        manager.DirectPlay->SetRolloverReach({}, Reached, comes ? Reached : GivenUpAfter);
+        danGame.Hold(true);
+        bob->HandOn();
+        REQUIRE(SettleUntil([&] { return manager.IsHost && manager.AnyComingBack(); }));
+
+        // (DAN's game isn't asked for the map with CAL's: its answer would have the room look at START again.)
+        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, cal));
+        OpenRematchRoom();
+        const MCRoomModel& room = GlobalLog()->Room;
+        // START as each frame leaves it, CAL's game having answered for the map: whether it was ever lit with DAN away.
+        REQUIRE(SettleUntil([&] { return MCTestGuest::RoomShows(cal) && !room.AskingFiles(); }));
+        CHECK(MCRoomEnd::OnResults(dan));
+        bool lit = false;
+        const auto lights = [&]
+        {
+            lit = lit || (room.CanStart && manager.AnyComingBack());
+            return room.CanStart;
+        };
+
+        if (comes)
+        {
+            for (int32_t frame = 0; frame < MostChangeFrames; frame++)
+            {
+                Step();
+                static_cast<void>(lights());
+            }
+
+            CHECK(manager.AnyComingBack());
+            danGame.Hold(false);
+        }
+
+        CHECK(SettleUntil(lights));
+        CHECK(!lit);
+        CHECK(!manager.AnyComingBack());
+        CHECK((manager.GetPlayer(dan) != nullptr) == comes);
+
+        if (comes)
+        {
+            opensRoom(danGame);
+            CHECK(SettleUntil([&] { return MCTestGuest::RoomShows(dan) && room.CanStart; }));
+        }
+
+        CHECK(MCRoomEnd::StartQuestion().empty());
+        manager.LeaveSession();
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): <see cref="CheckStartWaits"/>. Red before: she could start without him, and his game's way back was
+/// refused then ("Lost the connection to BOB's game."); and with the wait alone, START never lit again.
+/// </summary>
+TEST_CASE_ISOLATED("game: a room's new host can't start until every guest's game is back to it")
+{
+    if (MCTestGame::Available())
+    {
+        CheckStartWaits("28722", true);
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): the same, DAN's game given up. Red before: she could start while he was on his way.
+/// </summary>
+TEST_CASE_ISOLATED("game: a room's new host can start once a guest's game that never came back is given up")
+{
+    if (MCTestGame::Available())
+    {
+        CheckStartWaits("28724", false);
+    }
+}
+
 /// <summary>
 /// Port fix (Redux HD): BOB leaves his room, open here, to CAT's game: this one, ANN's, tells it that her room is open, as
 /// it told BOB's when it opened. Red before: nobody told the new host, whose game may be on its results still.
