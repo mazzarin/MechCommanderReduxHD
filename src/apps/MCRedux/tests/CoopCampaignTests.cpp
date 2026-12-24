@@ -3396,3 +3396,84 @@ TEST_CASE_ISOLATED("game: the 257th spare 'Mech and vehicle sold are the ones th
     checkLastSold(logistics.MechList->Mechs);
     checkLastSold(logistics.VehicleList->Vehicles);
 }
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a copy kept off the game's thread is the one
+/// kept on it, byte for byte, by the same rules: a newer one only, unless it's the host's; this game's own line backed up
+/// once; and a file changed behind this game's back backed up, whatever it holds. Whatever reads the copies waits for it.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op save: a copy kept off the game's thread is kept as on it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const StartedCampaign started;
+    MCCoopCampaign campaign = DealtCampaign(2);
+    const std::string& id = campaign.Id;
+    const auto saveAt = [&campaign](uint32_t serial)
+    {
+        campaign.Serial = serial;
+        std::expected<std::vector<uint8_t>, std::string> save = campaign.Image();
+        REQUIRE(save.has_value());
+        return *save;
+    };
+
+    const auto keep = [&id](const std::vector<uint8_t>& save, MCCoopKeepAs as)
+    {
+        const uint64_t write = MCCoopCampaign::KeepLater(id, save, std::move(as));
+        MCCoopCampaign::FinishKeeping();
+        const std::optional<MCCoopKept> kept = MCCoopCampaign::KeptLater(write);
+        REQUIRE(kept.has_value());
+        return *kept;
+    };
+
+    const auto backups = [&id]
+    {
+        return MCFileSystem::FindFiles(GamePath(SavePath, std::format("{}-*", id), MCCoopCampaign::BackupExtension))
+            .size();
+    };
+
+    const std::vector<uint8_t> first = saveAt(1);
+    const std::vector<uint8_t> second = saveAt(2);
+    const std::vector<uint8_t> third = saveAt(3);
+
+    // The newest asked is what's read, however many wait.
+    static_cast<void>(MCCoopCampaign::KeepLater(id, first, {}));
+    static_cast<void>(MCCoopCampaign::KeepLater(id, second, {}));
+    CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(id), std::expected<std::vector<uint8_t>, std::string>(second)),
+             std::optional<size_t>());
+    CHECK(keep(first, {}) == MCCoopKept::NotNewer);
+    CHECK(keep(second, {}) == MCCoopKept::NotNewer);
+    CHECK_EQ(backups(), size_t{0});
+
+    // The host's, whatever its serial: this game's own line backed up, once.
+    const auto line = std::make_shared<MCCoopLine>();
+    line->Own = true;
+    CHECK(keep(first, {.Hosts = true, .Line = line}) == MCCoopKept::Kept);
+    CHECK(!line->Own);
+    CHECK(line->Kept == first);
+    CHECK_EQ(backups(), size_t{1});
+    CHECK(keep(third, {.Hosts = true, .Line = line}) == MCCoopKept::Kept);
+    CHECK_EQ(backups(), size_t{1});
+    CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(id), std::expected<std::vector<uint8_t>, std::string>(third)),
+             std::optional<size_t>());
+
+    // Another program's write between two of this game's: backed up before the next takes its place.
+    {
+        std::ofstream file(MCFileSystem::ResolveWrite(GamePath(SavePath, id, MCCoopCampaign::CopyExtension)),
+                           std::ios::binary | std::ios::trunc);
+        file << "not a save";
+    }
+
+    CHECK(keep(second, {.Hosts = true, .Line = line}) == MCCoopKept::Kept);
+    CHECK_EQ(backups(), size_t{2});
+
+    // Another campaign's save isn't kept as this one's.
+    const std::expected<std::vector<uint8_t>, std::string> others = DealtCampaign(2).Image();
+    REQUIRE(others.has_value());
+    CHECK(keep(*others, {.Hosts = true}) == MCCoopKept::Refused);
+    CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(id), std::expected<std::vector<uint8_t>, std::string>(second)),
+             std::optional<size_t>());
+}

@@ -1641,17 +1641,22 @@ bool MCCoopSession::TakeCampaign(MCCoopCampaign campaign, std::span<const uint8_
 
 bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
 {
-    const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(save);
-
-    if (!facts.has_value() || facts->Id != _Table.CampaignId)
+    const auto dropped = [this]
     {
         SDL_Log("Co-op: the host's save dropped: it isn't the room's campaign %s's", _Table.CampaignId.c_str());
         return false;
-    }
+    };
 
     // At the results (the host's win, sent as they came up) there is no logistics to read its seats with.
     if (GlobalLog() == nullptr)
     {
+        const std::expected<MCCoopCopy, std::string> facts = MCCoopCampaign::Facts(save);
+
+        if (!facts.has_value() || facts->Id != _Table.CampaignId)
+        {
+            return dropped();
+        }
+
         // (One the disk didn't take is tried again on the way back, which says it and tells the host.)
         KeepHosts(save);
         _WinSave.assign(save.begin(), save.end());
@@ -1660,9 +1665,15 @@ bool MCCoopSession::TakeHostSave(std::span<const uint8_t> save)
         return true;
     }
 
+    // (Checked whole as it's read, once: it came with each player who sat down.)
     std::expected<MCCoopCampaign, std::string> read = MCCoopCampaign::FromImage(save);
 
-    if (!read.has_value() || !TakeCampaign(std::move(*read), save))
+    if (!read.has_value() || read->Id != _Table.CampaignId)
+    {
+        return dropped();
+    }
+
+    if (!TakeCampaign(std::move(*read), save))
     {
         return false;
     }
@@ -1683,21 +1694,23 @@ void MCCoopSession::KeepHosts(std::span<const uint8_t> save, std::optional<uint3
     // fewer than one replayed and shopped in), so it's taken as this game's own line and backed up.
     if (!_LineJudged)
     {
-        const std::expected<MCCoopCopy, std::string> hosts = MCCoopCampaign::Facts(save);
         // (Read once the copies asked for are written: the line is this thread's then.)
-        const std::expected<std::vector<uint8_t>, std::string> kept =
-            hosts.has_value() ? MCCoopCampaign::ReadCopy(hosts->Id) : std::unexpected(hosts.error());
-        const std::expected<MCCoopCopy, std::string> keptFacts =
-            kept.has_value() ? MCCoopCampaign::Facts(*kept) : std::unexpected(kept.error());
-        _Line->Own =
-            keptFacts.has_value() && !std::ranges::equal(*kept, save) && !std::ranges::equal(*kept, _Line->Kept);
+        const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(Campaign.Id);
+        _Line->Own = kept.has_value() && !std::ranges::equal(*kept, save) && !std::ranges::equal(*kept, _Line->Kept);
         _LineJudged = true;
 
         if (_Line->Own)
         {
+            const auto serial = [](std::span<const uint8_t> copy)
+            {
+                return MCCoopCampaign::Facts(copy)
+                    .transform([](const MCCoopCopy& facts) { return facts.Serial; })
+                    .value_or(0);
+            };
+
             SDL_Log("Co-op: this game's copy of campaign %s (serial %u) isn't the host's (serial %u): the room plays "
                     "the host's, this copy backed up before the host's takes its place",
-                    hosts->Id.c_str(), keptFacts->Serial, hosts->Serial);
+                    Campaign.Id.c_str(), serial(*kept), serial(save));
         }
     }
 
