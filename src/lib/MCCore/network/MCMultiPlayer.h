@@ -724,25 +724,26 @@ public:
     int32_t AddWeaponHitChunk(MCGameObject& target, MCWeaponShotInfo& shotInfo, int hitFlag);
 
     /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): queues a co-op host's critical hit on
-    /// <paramref name="mover"/> among the weapon hits, where it falls (MCWeaponHitChunk::CriticalHit).
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): queues the host's critical hit on
+    /// <paramref name="mover"/> among the weapon hits, where it falls (MCWeaponHitChunk::CriticalHit), in a battle that
+    /// tells of them so (<see cref="HitsInOrder"/>).
     /// </summary>
     int32_t AddCriticalHitChunk(MCMover& mover, int32_t bodyLocation, int32_t criticalSpace);
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): queues the host's <paramref name="mover"/>'s pilot
     /// ejecting among the weapon hits, where it falls (MCWeaponHitChunk::BuildEjection), in a battle that tells of its
-    /// ejections so (<see cref="EjectionsInOrder"/>).
+    /// ejections so (<see cref="HitsInOrder"/>).
     /// </summary>
     int32_t AddEjectionChunk(MCMover& mover);
 
     /// <summary>
-    /// Port-only (Redux HD): whether the battle's ejections are told among its host's hits (<see
-    /// cref="AddEjectionChunk"/>), and the mover update's flag left alone, on every game in it: a co-op mission's, and a
-    /// match's whose every game takes them so (MCMatchFeature::EjectionsInOrder), as agreed before it loaded: whoever
+    /// Port-only (Redux HD): whether the battle's critical hits and ejections are told among its host's weapon
+    /// hits (<see cref="AddCriticalHitChunk"/>, <see cref="AddEjectionChunk"/>), and the mover update's flag left alone, on every game in it: a co-op mission's, and a
+    /// match's whose every game takes them so (MCMatchFeature::HitsInOrder), as agreed before it loaded: whoever
     /// leaves or takes over as its host, it stays so to the end.
     /// </summary>
-    static bool EjectionsInOrder();
+    static bool HitsInOrder();
 
     /// <summary>Moves up to <paramref name="chunks"/>' size of the queued weapon-hit words into it.</summary>
     /// <returns>How many.</returns>

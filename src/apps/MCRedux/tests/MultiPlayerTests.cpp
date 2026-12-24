@@ -1830,9 +1830,10 @@ namespace
 /// <summary>
 /// Port-only (Redux HD): a match's pilot who ejects comes to the same end on a guest's game as on the host's, alive or
 /// dead by the last of his wounds, whichever of a hit on his cockpit and his ejection was first. Where every game takes
-/// it so, the ejection goes among the hits, in their order (MCMatchFeature::EjectionsInOrder), and the unit's update's
-/// flag is left alone. Red before: with the update going in the same pass, or another pilot ejecting before it went, the
-/// guest's pilot came to the other end; and with a critical hit that wounded him told of in one pass with his ejection.
+/// it so, the critical hits and the ejection go among the hits, in their order (MCMatchFeature::HitsInOrder), and the
+/// unit's update's flag is left alone. Red before: with the update going in the same pass, or another pilot ejecting
+/// before it went, the guest's pilot came to the other end; with a critical hit that wounded him told of in one pass with
+/// his ejection; and with his ammunition blown up, whose damage put him out there before its wounds.
 ///
 /// With an older game in the match, the ejection goes to the guests in its unit's next update, the hits in messages of
 /// their own: the host sends the hits it holds as he ejects, and none early for a tenth of a second after, by when the
@@ -1854,6 +1855,7 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
     constexpr float DeadlyWounds = 6.0f;
     constexpr int32_t Ejected = 3;
     constexpr int32_t Dead = 4;
+    constexpr int16_t LoadedRounds = 100;
     const int32_t players = NumLanPlayers;
 
     struct MCMoment
@@ -1876,10 +1878,15 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
         bool RacedWithOlder = false;
         /// <summary>The hit is a critical one on his 'Mech's ammunition (two wounds), not one on his cockpit (one).</summary>
         bool OnAmmunition = false;
+        /// <summary>
+        /// That ammunition's rounds all there, and no CASE to vent them: they blow up, and the damage passed on to the
+        /// centre torso puts him out. What else it blows up wounds him too: his end is the host's, whatever it is.
+        /// </summary>
+        bool Loaded = false;
         /// <summary>The seconds since the host's last world-state update: its next sends all the host holds.</summary>
         float SinceWorldState = 0.0f;
         /// <summary>What the match has in force: how its ejections are told.</summary>
-        uint32_t Features = MCMatchFeature::EjectionsInOrder;
+        uint32_t Features = MCMatchFeature::HitsInOrder;
     };
 
     constexpr float OnePassSeconds = MoverSeconds * 0.4f;
@@ -1938,8 +1945,8 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
                  .EndWounds = DeadlyWounds,
                  .EndStatus = Dead,
                  .AnotherAfter = true},
-        // A critical hit goes in a message of its own and waits for the unit's turn on the guest's game: an ejection come
-        // in the same pass was made first there.
+        // A critical hit in a message of its own waits for the unit's turn on the guest's game: an ejection come in the
+        // same pass was made first there.
         MCMoment{.Name = "his ammunition hit just before he ejects, told of in one pass, kills him",
                  .Wounds = 3.0f,
                  .ToMoverUpdate = MoverSeconds,
@@ -1957,6 +1964,14 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
         older.Features = 0;
         moments.push_back(older);
     }
+
+    // The damage of the ammunition blown up went before the critical hit that blew it up, and put him out there before
+    // its wounds. The last moment: it wrecks both 'Mechs.
+    moments.push_back(MCMoment{.Name = "his ammunition blown up puts him out",
+                               .Wounds = 1.0f,
+                               .ToMoverUpdate = MoverSeconds,
+                               .OnAmmunition = true,
+                               .Loaded = true});
 
     // A 'Mech for the host's game and one for the guest's, and another two whose pilots eject after them.
     constexpr size_t MechsNeeded = 4;
@@ -2095,12 +2110,17 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
         {
             const auto [location, space] = *ammunition;
 
-            // The last of its rounds shot off: it wounds him, and does the 'Mech nothing.
+            // The last of its rounds shot off: it wounds him, and does the 'Mech nothing (or all there).
             for (size_t unit = 0; unit < 2; unit++)
             {
                 MCInventoryItem& bin = ammunitionIn(*staged[unit], location, space)->get();
                 bin.Health = 1;
-                bin.Amount = 0;
+                bin.Amount = moment.Loaded ? LoadedRounds : int16_t{0};
+
+                if (moment.Loaded)
+                {
+                    staged[unit]->BodyAt(location).HasCase = 0;
+                }
             }
 
             mech.AddCriticalHitChunk(0, location, space);
@@ -2119,8 +2139,11 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
             orderedOut();
         }
 
-        CHECK_EQ(pilot->Wounds, moment.EndWounds);
-        CHECK_EQ(pilot->Status, moment.EndStatus);
+        const float endWounds = moment.Loaded ? pilot->Wounds : moment.EndWounds;
+        const int32_t endStatus = moment.Loaded ? pilot->Status : moment.EndStatus;
+        CHECK_EQ(pilot->Wounds, endWounds);
+        CHECK_EQ(pilot->Status, endStatus);
+        CHECK((!moment.Loaded || mech.EjectOrderGiven != 0));
 
         if (moment.AnotherAfter)
         {
@@ -2176,16 +2199,17 @@ TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a 
         if (moment.RacedWithOlder && moment.Features == 0)
         {
             raced++;
-            otherEnds += guestPilot->Status != moment.EndStatus ? 1 : 0;
+            otherEnds += guestPilot->Status != endStatus ? 1 : 0;
         }
         else
         {
-            CHECK_EQ(guestPilot->Wounds, moment.EndWounds);
-            CHECK_EQ(guestPilot->Status, moment.EndStatus);
+            CHECK_EQ(guestPilot->Wounds, endWounds);
+            CHECK_EQ(guestPilot->Status, endStatus);
         }
 
         // An older game is sent none among the hits, which it couldn't read.
-        CHECK_EQ(ejectionsTold, moment.Features == 0 ? 0 : (moment.AnotherAfter ? 2 : 1));
+        const int32_t ejections = (mech.EjectOrderGiven != 0 ? 1 : 0) + (moment.AnotherAfter ? 1 : 0);
+        CHECK_EQ(ejectionsTold, moment.Features == 0 ? 0 : ejections);
         // No hit waits for it longer than for any other early sending.
         REQUIRE(hitTold.has_value());
         CHECK(*hitTold < landed + MCMultiPlayer::EarlyShotsSeconds + 2.0f * FrameSeconds);
@@ -5225,7 +5249,7 @@ TEST_CASE("network: the weather's play and the night lights are needs a game has
     // map's needs: none has a word.
     CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCMatchFeature::Supported)).Features,
              MCMatchFeature::Supported & ~(MCMatchFeature::RematchAll | MCMatchFeature::McoHandOn |
-                                           MCMatchFeature::FromMenus | MCMatchFeature::EjectionsInOrder));
+                                           MCMatchFeature::FromMenus | MCMatchFeature::HitsInOrder));
     CHECK_EQ(MCNeedsWords(MCMatchFeature::WeatherPlay | (1u << 30)), std::string("WeatherPlay"));
     CHECK(MCNeedsWords(0).empty());
     CHECK((MCMatchNeedsOf("weatherplay NIGHTLIGHTS").Features == environment));
@@ -6235,7 +6259,7 @@ TEST_CASE_ISOLATED("game: a match's new server counts a player's orders on, and 
     out->HandleEjection();
     REQUIRE(out->EjectOrderGiven != 0);
 
-    for (const uint32_t features : {MCMatchFeature::EjectionsInOrder, 0u})
+    for (const uint32_t features : {MCMatchFeature::HitsInOrder, 0u})
     {
         MCTest::Scope scope(features != 0 ? "every game takes them so" : "an older game there");
         const MCFeaturesInForce told(features);

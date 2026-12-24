@@ -140,11 +140,12 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t FromMenus = 65536;
     /// <summary>
-    /// No map's need: the build takes a match's ejections among its host's hits, where they fall, as a co-op mission's
-    /// (MCMultiPlayer::EjectionsInOrder). In force in a match whose every game has it; with an earlier one there, the
-    /// mover update's flag tells of them, as in 1998. (131072 is the kept room's.)
+    /// No map's need: the build takes a match's critical hits and ejections among its host's hits, where they fall, as a
+    /// co-op mission's (MCMultiPlayer::HitsInOrder). In force in a match whose every game has it; with an earlier one
+    /// there, the critical hits' own message and the mover update's flag tell of them, as in 1998. (131072 is the kept
+    /// room's.)
     /// </summary>
-    inline constexpr uint32_t EjectionsInOrder = 262144;
+    inline constexpr uint32_t HitsInOrder = 262144;
     /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
@@ -153,10 +154,10 @@ namespace MCMatchFeature
                                          MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders;
     /// <summary>
     /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, the MCO room's hand-over,
-    /// its menus' start, and a match's ejections among the hits.
+    /// its menus' start, and a match's critical hits and ejections in order.
     /// </summary>
     inline constexpr uint32_t Supported =
-        MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech | McoHandOn | FromMenus | EjectionsInOrder;
+        MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech | McoHandOn | FromMenus | HitsInOrder;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>

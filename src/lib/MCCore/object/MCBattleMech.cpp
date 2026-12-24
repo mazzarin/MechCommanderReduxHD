@@ -1868,9 +1868,9 @@ auto MCBattleMech::HandleEjection() -> int
     // ejection killed the pilot there, not on the guest's).
     if (MultiPlayer() != nullptr && MultiPlayer()->IsServer != 0)
     {
-        // Port-only (Redux HD): a match's hits held so far go first, its critical ones too, which go in a message of
-        // their own after the rest. With an earlier build's game there, the ejection goes in the mover update's flag, as
-        // 1998's, and that is all that keeps their order: none goes early for MCMultiPlayer::EarlyShotsSeconds after, by
+        // Port-only (Redux HD): a match's hits held so far go first. With an earlier build's game there, its critical
+        // ones go in a message of their own after the rest and the ejection in the mover update's flag, as 1998's, and
+        // that is all that keeps their order: none goes early for MCMultiPlayer::EarlyShotsSeconds after, by
         // when an ordered ejection's update has gone (EarlyMoverUpdateShare). (Two cases are left there: a guest that
         // takes the hits and the update in one pass takes the update first, as in 0.9.4, and another pilot ejecting
         // before the update sends the hits made since.)
@@ -1879,7 +1879,7 @@ auto MCBattleMech::HandleEjection() -> int
             MultiPlayer()->SendHeldUpdates();
         }
 
-        if (MCMultiPlayer::EjectionsInOrder())
+        if (MCMultiPlayer::HitsInOrder())
         {
             MultiPlayer()->AddEjectionChunk(*this);
         }

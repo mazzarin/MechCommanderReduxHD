@@ -945,9 +945,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   whose connection has fallen behind gets them as before, and so do co-op's guests for a third of a second in every
   four, just after the host's check that the games are alike.
 - **Redux HD.** In a match, a pilot who ejects comes to the same end in every player's results, however close the last hit
-  on the cockpit. The hit that got a pilot out alive often reached the other players' games after the ejection and cost
-  the pilot one more wound, so the results there listed a pilot as killed who had lived. With a game of 0.9.4 or earlier
-  in the match, it can still happen, but rarely.
+  on the cockpit, and with the 'Mech's ammunition blown up too. The hit that got a pilot out alive often reached the
+  other players' games after the ejection and cost the pilot one more wound, so the results there listed a pilot as
+  killed who had lived. With a game of 0.9.4 or earlier in the match, it can still happen, but rarely.
 - **Redux HD.** The HD ground on the expansion's maps (and the maps made in its colours) is the expansion's lifeless
   grey-tan, as in the original, not violet with blue specks or the original campaign's green: its HD art was coloured
   from the original campaign's palette, which the expansion's recolours.

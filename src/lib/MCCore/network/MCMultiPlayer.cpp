@@ -141,7 +141,7 @@ namespace
 
             // Port-only (Redux HD): who has ejected is told again: the last server's word of one may not have reached
             // every game before it went, and nothing else tells them. One that has it changes nothing.
-            if (mover->EjectOrderGiven != 0 && MCMultiPlayer::EjectionsInOrder())
+            if (mover->EjectOrderGiven != 0 && MCMultiPlayer::HitsInOrder())
             {
                 multiPlayer.AddEjectionChunk(*mover);
             }
@@ -702,9 +702,9 @@ int32_t MCMultiPlayer::AddEjectionChunk(MCMover& mover)
     return AddWeaponHitChunk(chunk);
 }
 
-bool MCMultiPlayer::EjectionsInOrder()
+bool MCMultiPlayer::HitsInOrder()
 {
-    return MCCoopIds::InForce() || MCMatchHas(MCMatchFeature::EjectionsInOrder);
+    return MCCoopIds::InForce() || MCMatchHas(MCMatchFeature::HitsInOrder);
 }
 
 size_t MCMultiPlayer::GrabWeaponHitChunks(std::span<uint32_t> chunks)
@@ -1636,7 +1636,7 @@ MCMatchOptions MCMultiPlayer::PlayedOptions() const
     MCMatchOptions played = MCPlayedOptions(MatchOptions, WantedRules(), AgreedRules(MCMatchRule::Supported));
     // Port-only (Redux HD): and how the battle tells of its ejections: among the hits where every game takes them so.
     played.Features =
-        features | (PlayersLacking(MCMatchFeature::EjectionsInOrder).empty() ? MCMatchFeature::EjectionsInOrder : 0);
+        features | (PlayersLacking(MCMatchFeature::HitsInOrder).empty() ? MCMatchFeature::HitsInOrder : 0);
     return played;
 }
 

@@ -1161,10 +1161,11 @@ auto MCMover::ClearCriticalHitChunks(int32_t which) -> int32_t
 
 auto MCMover::AddCriticalHitChunk(int32_t which, int32_t bodyLocation, int32_t criticalSpace) -> int32_t
 {
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's critical hit goes among its weapon
-    // hits, where it falls, so a guest's game makes it in the host's order. In its own queue it went after every hit of
-    // the update, and a guest's game made it after hits the host's made after it (a location destroyed first there).
-    if (which == 0 && MultiPlayer() != nullptr && MCCoopIds::InForce())
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a host's critical hit goes among its weapon hits,
+    // where it falls, so a guest's game makes it in the host's order. In its own queue it went after every hit of the
+    // update, and a guest's game made it after hits the host's made after it (a location destroyed first there, or its
+    // pilot out before the wounds of the ammunition that blew up).
+    if (which == 0 && MultiPlayer() != nullptr && MCMultiPlayer::HitsInOrder())
     {
         MultiPlayer()->AddCriticalHitChunk(*this, bodyLocation, criticalSpace);
         return NumCriticalHitChunks[which];

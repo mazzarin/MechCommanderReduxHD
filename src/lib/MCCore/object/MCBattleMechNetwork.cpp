@@ -529,7 +529,7 @@ auto MCBattleMech::HandleStatusChunk(int32_t updateAge, uint32_t chunk) -> int32
     // Port-only (Redux HD): in co-op, and in a match whose every game takes it so, the ejection comes among the host's
     // hits, in their order (MCBattleMech::HandleEjection); the update's flag could come before hits the host's game made
     // first.
-    if (EjectOrderGiven == 0 && StatusChunk.EjectOrderGiven != 0 && !MCMultiPlayer::EjectionsInOrder())
+    if (EjectOrderGiven == 0 && StatusChunk.EjectOrderGiven != 0 && !MCMultiPlayer::HitsInOrder())
     {
         EjectOrderGiven = 1;
         HandleEjection();

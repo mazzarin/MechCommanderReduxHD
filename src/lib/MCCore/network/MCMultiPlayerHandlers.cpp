@@ -1792,28 +1792,25 @@ void HandleAppMoreUnitsTurretUpdate(uint32_t fromID, std::span<const uint8_t> ms
 namespace
 {
     /// <summary>
-    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): makes a co-op host's critical hit
-    /// <paramref name="chunk"/> on this guest's game where it falls among the host's hits, as its mover makes the ones
-    /// it queues (UpdateCriticalHitChunks, which skips a location or space the mover doesn't have). One outside co-op,
-    /// or naming no mover of the roster, is dropped, but for an ejection in a match that tells of them so.
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): makes a host's critical hit
+    /// <paramref name="chunk"/>, or its pilot's ejection, on this guest's game where it falls among the host's hits, as
+    /// its mover makes the ones it queues (UpdateCriticalHitChunks, which skips a location or space the mover doesn't
+    /// have). One in a match that doesn't tell of them so, or naming no mover of the roster, is dropped.
     /// </summary>
     void MakeCoopCriticalHit(MCMultiPlayer& game, const MCWeaponHitChunk& chunk, uint32_t fromID)
     {
-        const bool taken = chunk.Ejection != 0 ? MCMultiPlayer::EjectionsInOrder() : MCCoopIds::InForce();
-        const std::shared_ptr<MCMover> mover = taken ? game.RosterMover(chunk.TargetId) : nullptr;
+        const std::shared_ptr<MCMover> mover =
+            MCMultiPlayer::HitsInOrder() ? game.RosterMover(chunk.TargetId) : nullptr;
 
         if (mover == nullptr)
         {
-            Dropped("a critical hit outside co-op or on no mover", fromID);
+            Dropped("a critical hit out of its order or on no mover", fromID);
             return;
         }
 
-        // Its pilot ejecting, where the host's did: none when its own hits here ejected it already (HandleEjection). A
-        // match's critical hits come in their own message and wait for the unit's next turn: those here now are the ones
-        // the host's made before it (one on its ammunition wounds the pilot).
+        // Its pilot ejecting, where the host's did: none when its own hits here ejected it already (HandleEjection).
         if (chunk.Ejection != 0)
         {
-            mover->UpdateCriticalHitChunks(1);
             mover->EjectOrderGiven = 1;
             mover->HandleEjection();
             return;

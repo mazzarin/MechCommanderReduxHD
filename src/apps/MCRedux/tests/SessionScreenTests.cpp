@@ -3477,7 +3477,7 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // and Cal's 0x69c99b01033b1e1f; with 0x3fff, before CoopStates, Ann's 0x181f5c28b0baf631 and Cal's
     // 0xbf7b784d48a2aaf9; with 0x7fff, before McoHandOn, Ann's 0x19bd9fee76b2d2a9 and Cal's 0x83ea353bd409297e; with
     // 0xffff, before FromMenus, Ann's 0x6a15700cdae52f95 and Cal's 0xc15814a5e50dc9d9; with 0x1ffff, before
-    // EjectionsInOrder, Ann's 0x324714efdeea7f3d and Cal's 0x28b33c37772dc302: the same messages but for those bits.
+    // HitsInOrder, Ann's 0x324714efdeea7f3d and Cal's 0x28b33c37772dc302: the same messages but for those bits.
     // Port fix (Redux HD): the players' numbers (2) go to Ann too as Cal joins, for a guest whose launcher started
     // its game (before, Ann's 0x4e29914d75c46e6f without them).
     constexpr std::array<uint16_t, 48> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7,  7,  41, 7,  41,  43,
@@ -3910,14 +3910,14 @@ TEST_CASE_ISOLATED("game: a room on a map that needs Redux HD's features lets in
     REQUIRE(SettleUntil([&] { return room.MapHeld.empty(); }));
     CHECK(game.PlayersLacking(both).empty());
     // And the battle tells of its ejections among the hits, every game there taking them so.
-    constexpr uint32_t played = both | MCMatchFeature::EjectionsInOrder;
+    constexpr uint32_t played = both | MCMatchFeature::HitsInOrder;
     REQUIRE(SettleUntil([&] { return sentFeatures(fay) == std::optional(played); }));
     CHECK_EQ(game.Played.Features, played);
 
     // An ordinary map: no needs, and CAL's game joins as before; with it there, the ejections are told as in 0.9.4.
     room.LoadMission(PlainMission);
     CHECK(game.RoomNeeds == MCMatchNeeds{});
-    REQUIRE(SettleUntil([&] { return sentFeatures(fay) == std::optional(MCMatchFeature::EjectionsInOrder); }));
+    REQUIRE(SettleUntil([&] { return sentFeatures(fay) == std::optional(MCMatchFeature::HitsInOrder); }));
     // FAY's is told so, and GUS's, which knows nothing of it, isn't.
     Guest gus("GUS", MCMatchRule::Supported);
     CHECK(gus.Join(*manager.DirectPlay, NeedsHostAddress));
