@@ -3041,10 +3041,12 @@ namespace
     /// A LAN match hosted as COMMANDER (on <paramref name="myTeam"/>, team 1 unless said) on <paramref name="port"/>
     /// with <paramref name="ann"/> (the tests' player, on the other team) and, if given, <paramref name="mate"/> on
     /// COMMANDER's, its mission's file theirs too, and the room's BEGIN PLANNING pressed: the match's remade briefing.
+    /// <paramref name="inRoom"/> runs before the press, <paramref name="onTheWay"/> after it, the briefing yet to show.
     /// </summary>
     MCCampaignScreen& PlanMatch(MCTestGuest::Guest& ann, std::string_view port, int32_t myTeam = InnerSphereTeam,
                                 MCOptionalRef<MCTestGuest::Guest> mate = std::nullopt,
-                                const std::function<void(MCRoomScreen&)>& inRoom = {})
+                                const std::function<void(MCRoomScreen&)>& inRoom = {},
+                                const std::function<void()>& onTheWay = {})
     {
         REQUIRE(MCTestGame::StartLogistics());
         MCTestGuest::OpenLan();
@@ -3098,6 +3100,12 @@ namespace
         }
 
         remade->PressBegin();
+
+        if (onTheWay)
+        {
+            onTheWay();
+        }
+
         REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
         RunWhileChanging();
         return Shown();
@@ -4492,6 +4500,195 @@ TEST_CASE_ISOLATED(
     CHECK(MCTestGuest::OnLan());
     CHECK_EQ(MCTestGuest::DialogText(), std::string(MCRoomEnd::NoOpponentsText));
     bob.Close();
+}
+
+namespace
+{
+    /// <summary>The ports of the matches that lose a player at START, their own so they run beside the others.</summary>
+    constexpr std::string_view LostAtStartPort = "29201";
+    constexpr std::string_view LostAtStartClassicPort = "29203";
+    constexpr std::string_view TeamLostAtStartPort = "29205";
+    constexpr std::string_view LostAtStartGuestPort = "29207";
+    constexpr std::string_view LostAtStartGuestClassicPort = "29209";
+    constexpr std::string_view HostLostAtStartPort = "29215";
+
+    /// <summary>
+    /// A match hosted on <paramref name="port"/> in INTERFACE STYLE <paramref name="style"/> with BOB on this game's team
+    /// and ANN on the other, and BOB's game gone at START.
+    /// </summary>
+    void HostLosesPlayerAtStart(MCInterfaceStyle style, std::string_view port)
+    {
+        if (!MCTestGame::Available())
+        {
+            return;
+        }
+
+        MCTestGame::BootOptions.MenusStyle = style;
+        MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+        MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+        ann.Watch(MCMPMessageType::Chat);
+        ann.Watch(MCMPMessageType::PrepareScenario);
+        MCCampaignScreen& screen =
+            PlanMatch(ann, port, InnerSphereTeam, bob, {}, [&bob] { MCTestGuest::GoneBeforeBriefing(bob); });
+        REQUIRE_EQ(screen.Classic().has_value(), style == MCInterfaceStyle::Classic);
+        MCTestGuest::PlanningGoesOn();
+
+        // Said once in the chat, here and to ANN.
+        constexpr std::string_view Left = "BOB has left the game.";
+        CHECK_EQ(std::ranges::count(MCChatView::Read(MultiPlayer()->Chat), Left, &MCChatView::MCLine::Text), 1);
+        CHECK_EQ(std::ranges::count(ann.ChatHeard(), Left), 1);
+
+        // BOB off his team, and off MODERN's bar; both players left ready, the battle starts, BOB waited for no more.
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        CHECK_EQ(MultiPlayer()->PlayersOnHomeTeam()->size(), size_t{1});
+        CHECK(style == MCInterfaceStyle::Classic || screen.PlayerCount() == "2");
+        MultiPlayer()->SendReadyForBattle();
+        SendCheckIn(ann, manager.MyPlayerID, MCMPMessageType::ReadyForBattle,
+                    manager.GetPlayer(ann.Id())->PlayerNumber);
+        REQUIRE(MCTestGuest::SettleUntil([&ann] { return !ann.Watched(MCMPMessageType::PrepareScenario).empty(); }));
+        CHECK(MultiPlayer()->PrepareScenarioReceived);
+    }
+
+    /// <summary>
+    /// <paramref name="bob"/>'s match, just opened on <paramref name="port"/>, joined by this game as ANN and by
+    /// <paramref name="cat"/>, on his team, and started by his game: this one is on its way to the briefing.
+    /// </summary>
+    void StartWithCat(MCTestGuest::Host& bob, MCTestGuest::Guest& cat, std::string_view port)
+    {
+        MCTestGuest::JoinFromLan(port, "ANN");
+        const MCMultiPlayer& game = *MultiPlayer();
+        MCSessionManager& manager = *game.SessionManager;
+        const uint32_t ann = manager.MyPlayerID;
+        REQUIRE(cat.Join(*manager.DirectPlay, std::format("127.0.0.1:{}", port)));
+        REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(cat.Id()) != nullptr; }));
+        bob.SendNumbers(ann, {bob.Id(), ann, cat.Id()});
+        REQUIRE(MCTestGuest::SettleUntil([&] { return manager.HasPlayerNumber; }));
+        bob.SendSetup(ann);
+        REQUIRE(MCTestGuest::SettleUntil([&] { return game.ClanGroupID != 0; }));
+        bob.SendJoinTeam(ann, bob.Id(), ClanTeam, 0);
+        bob.SendJoinTeam(ann, ann, InnerSphereTeam, 0);
+        bob.SendJoinTeam(ann, cat.Id(), ClanTeam, 1);
+        REQUIRE(MCTestGuest::SettleUntil([&] { return game.PlayersOnEnemyTeam()->size() == 2; }));
+        bob.SendLoadMission(ann, GamePath(SavePath, MatchMission, ".mpk"));
+        MCTestGuest::Settle();
+        bob.SendStart(ann, MatchMission);
+        REQUIRE(MCTestGuest::SettleUntil([&] { return game.InLogistics; }));
+    }
+
+    /// <summary>
+    /// BOB's match on <paramref name="port"/> in INTERFACE STYLE <paramref name="style"/>, this game ANN's, his guest,
+    /// and CAT's game gone at START.
+    /// </summary>
+    void GuestLosesPlayerAtStart(MCInterfaceStyle style, std::string_view port)
+    {
+        if (!MCTestGame::Available())
+        {
+            return;
+        }
+
+        MCTestGame::BootOptions.MenusStyle = style;
+        REQUIRE(MCTestGame::StartLogistics());
+        MCTestGuest::OpenLan();
+        MCTestGuest::Host bob;
+        bob.MakesGroups();
+        REQUIRE(bob.Open(port, "BOB", "BOB'S GAME"));
+        MCTestGuest::Guest cat("CAT", MCMatchRule::Supported);
+        StartWithCat(bob, cat, port);
+        MCTestGuest::GoneBeforeBriefing(cat);
+        REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
+        RunWhileChanging();
+        REQUIRE_EQ(Shown().Classic().has_value(), style == MCInterfaceStyle::Classic);
+        MCTestGuest::PlanningGoesOn();
+        CHECK_EQ(MultiPlayer()->SessionManager->GetPlayers(nullptr).size(), size_t{2});
+        bob.Close();
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): a player whose game goes as START is pressed, before the briefing shows: the match goes on for the
+/// others, the chat saying who left. Red before: "Returning you to the Main Menu" stood over their briefing, and took them
+/// out of the match at its OK or after five seconds.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match goes on when a player's game goes as its host presses START")
+{
+    HostLosesPlayerAtStart(MCInterfaceStyle::Modern, LostAtStartPort);
+}
+
+/// <summary>The same through CLASSIC's pages.</summary>
+TEST_CASE_ISOLATED("game: a match goes on when a player's game goes as its host presses START, in CLASSIC")
+{
+    HostLosesPlayerAtStart(MCInterfaceStyle::Classic, LostAtStartClassicPort);
+}
+
+/// <summary>The guests' side of it: the match goes on there too. Red before, as the host's.</summary>
+TEST_CASE_ISOLATED("game: a guest's match goes on when another player's game goes at START")
+{
+    GuestLosesPlayerAtStart(MCInterfaceStyle::Modern, LostAtStartGuestPort);
+}
+
+/// <summary>The same through CLASSIC's pages.</summary>
+TEST_CASE_ISOLATED("game: a guest's match goes on when another player's game goes at START, in CLASSIC")
+{
+    GuestLosesPlayerAtStart(MCInterfaceStyle::Classic, LostAtStartGuestClassicPort);
+}
+
+/// <summary>
+/// The host's own game gone at START: the match is this game's to host, and goes on against CAT into the battle. Red
+/// before: as with another player's, everyone left was taken out of it.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match goes on under its next host when its host's game goes at START")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGuest::OpenLan();
+    MCTestGuest::Host bob;
+    bob.MakesGroups();
+    REQUIRE(bob.Open(HostLostAtStartPort, "BOB", "BOB'S GAME", DPSESSION_KEEPALIVE | DPSESSION_MIGRATEHOST));
+    MCTestGuest::Guest cat("CAT", MCMatchRule::Supported);
+    StartWithCat(bob, cat, HostLostAtStartPort);
+    MCMultiPlayer& game = *MultiPlayer();
+    MCTestGuest::GoneBeforeBriefing(bob);
+    REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
+    RunWhileChanging();
+    MCTestGuest::PlanningGoesOn();
+    CHECK(game.IsHost);
+    CHECK_EQ(std::ranges::count(MCChatView::Read(game.Chat), std::string_view("BOB has left the game."),
+                                &MCChatView::MCLine::Text),
+             1);
+    CHECK(game.BothTeamsHavePlayers());
+    game.SendReadyForBattle();
+    SendCheckIn(cat, game.SessionManager->MyPlayerID, MCMPMessageType::ReadyForBattle,
+                game.SessionManager->GetPlayer(cat.Id())->PlayerNumber);
+    CHECK(MCTestGuest::SettleUntil([&game] { return game.PrepareScenarioReceived; }));
+}
+
+/// <summary>
+/// The other team's only player gone at START: as once the briefing is up, the chat says it, and BEGIN MISSION takes
+/// everyone left back to the room. Red before: they were taken out of the match.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match whose other team is gone at START goes back to the room from its briefing")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    PlanMatch(ann, TeamLostAtStartPort, InnerSphereTeam, bob, {}, [&ann] { MCTestGuest::GoneBeforeBriefing(ann); });
+    MCTestGuest::PlanningGoesOn();
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    MultiPlayer()->SendReadyForBattle();
+    SendCheckIn(bob, manager.MyPlayerID, MCMPMessageType::ReadyForBattle, manager.GetPlayer(bob.Id())->PlayerNumber);
+    REQUIRE(MCTestGuest::SettleUntil([] { return MCMenuScreens::Top() == MCMenuScreens::Room(); }));
+    CHECK(!MultiPlayer()->InLogistics);
+    CHECK_EQ(std::ranges::count(MCChatView::Read(MultiPlayer()->Chat), MCRoomEnd::NoOpponentsText,
+                                &MCChatView::MCLine::Text),
+             1);
 }
 
 /// <summary>

@@ -795,6 +795,20 @@ namespace MCTestGuest
     void IntoRoom(const Guest& guest);
 
     /// <summary>
+    /// <paramref name="player"/>'s game, or <paramref name="host"/>'s, whose session the next machine then runs, gone as
+    /// the room's match (or co-op mission) starts: this game, on its way to the briefing, reads it before the briefing
+    /// shows.
+    /// </summary>
+    void GoneBeforeBriefing(Guest& player);
+    void GoneBeforeBriefing(Host& host);
+
+    /// <summary>
+    /// Checks that the planning goes on: the briefing up with nothing said over it, now and past the five seconds after
+    /// which 1998's message that a player has left ends the game (LostPlayerHandler).
+    /// </summary>
+    void PlanningGoesOn();
+
+    /// <summary>
     /// <paramref name="guest"/> joins the game's room at <paramref name="address"/> as this build's game does: its rules,
     /// then its word that it seats a player who joins after it (MCMPMessageType::SeatsInPlace) as its room opens, then
     /// its pings (its room up); whether the game's room came to show it (unless <paramref name="untilShown"/> is false:
