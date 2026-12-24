@@ -916,11 +916,12 @@ auto MCResultsScreen::ShowChoices() -> bool
             continue;
         }
 
-        const auto place = std::ranges::find(_Places, player.Name, &MCPlaceRow::Name);
+        // Its own: another player may have its name.
+        const bool placed = std::ranges::contains(_Places, player.Name, &MCPlaceRow::Name);
         const std::string_view word = MCRematch::WordOf(player.Choice);
         chosen = chosen || player.Choice != MCRematch::MCChoice::None;
         _Choices.push_back(MCChoiceRow{.Name = player.Name,
-                                       .Colour = place != _Places.end() ? place->Colour : std::string(ChoiceColour),
+                                       .Colour = placed ? player.Colour : std::string(ChoiceColour),
                                        .Word = std::string(word),
                                        .WordClass = player.Choice == MCRematch::MCChoice::Rematch
                                                         ? std::string(ChoiceRematchClass)
