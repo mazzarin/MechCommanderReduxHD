@@ -60,6 +60,13 @@ namespace MCMcoApi
     inline constexpr size_t MessageTextMost = 1024;
     inline constexpr size_t MessageFieldMost = 64;
     /// <summary>
+    /// Port-only (Redux HD): the most bytes of a room's or a player's name that are checked (MCNameFilter) and drawn: twice
+    /// what INTERNET's list has room for. The check of a longer one, up to <see cref="ReplyMost"/>, held the menus up: 0.7 s
+    /// at 256 KB, and three times as long at twice that; at this, the slowest found takes under a millisecond, and a usual
+    /// name 3 microseconds.
+    /// </summary>
+    inline constexpr size_t NameShownMost = 128;
+    /// <summary>
     /// Port-only (Redux HD): the most rooms a lobby's answer gives (MCO's lobby lists a few dozen), and the most players a
     /// room's (it seats RoomMost): an answer listing more costs the game no more than these.
     /// </summary>
@@ -388,7 +395,8 @@ namespace MCMcoApi
 
     /// <summary>
     /// Port-only (Redux HD): an MCO room's name as it's drawn: <see cref="Printable"/>, an offensive one GAME and its
-    /// number (MCNameFilter::GameName). The room itself keeps MCO's, which MCO is asked for it by.
+    /// number (MCNameFilter::GameName), and no more of it than a screen can show (<see cref="NameShownMost"/>). The room
+    /// itself keeps MCO's, which MCO is asked for it by.
     /// </summary>
     std::string RoomShown(std::string_view name);
 

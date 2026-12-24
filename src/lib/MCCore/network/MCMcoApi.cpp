@@ -242,11 +242,12 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD): the player's name in <paramref name="object"/>'s <paramref name="key"/>, checked
-    /// (MCNameFilter::PlayerName), as every name MCO sends is read.
+    /// (MCNameFilter::PlayerName), as every name MCO sends is read: its first MCMcoApi::NameShownMost bytes.
     /// </summary>
     std::string NameOf(const Json& object, std::string_view key, std::string_view otherwise = {})
     {
-        return MCNameFilter::PlayerName(TextOf(object, key, otherwise));
+        const std::string name = TextOf(object, key, otherwise);
+        return MCNameFilter::PlayerName(MCFileSystem::WholeCharacters(name, MCMcoApi::NameShownMost));
     }
 
     /// <summary>Overwrites <paramref name="text"/> (a body that held a password or token) before it's freed.</summary>
@@ -843,7 +844,7 @@ namespace MCMcoApi
 
     std::string RoomShown(std::string_view name)
     {
-        return Printable(MCNameFilter::GameName(name));
+        return Printable(MCNameFilter::GameName(MCFileSystem::WholeCharacters(name, NameShownMost)));
     }
 
     std::string Describe(const MCError& error)

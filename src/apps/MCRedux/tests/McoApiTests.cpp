@@ -1233,6 +1233,40 @@ TEST_CASE("mco api: a lobby's rooms and a room's players are kept to their most,
     CHECK_EQ(state->Players.front().Username.size(), MCMcoApi::MessageFieldMost);
 }
 
+/// <summary>
+/// Port-only (Redux HD): the names an answer lists are checked and drawn to MCMcoApi::NameShownMost bytes, more than any
+/// screen can show: the check of one as long as an answer may be (MCMcoApi::ReplyMost) held the menus up for seconds. The
+/// room keeps MCO's name whole, which it's asked for by.
+/// </summary>
+TEST_CASE("mco api: a room's name and its host's are checked and shown to what a screen can show, however long")
+{
+    MCFakeMco mco;
+    MCMcoApi::MCService service(mco, TestClient());
+    MCMcoApi::MCPeer peer = Registered();
+    // Three bytes a character: the cut falls between two.
+    std::string longName;
+
+    while (longName.size() < MCMcoApi::NameShownMost * 4)
+    {
+        longName += "\xe6\x9d\x8e";
+    }
+
+    const Json room = {{"room_id", "r1"}, {"name", longName}, {"host", longName}, {"engine", "redux"}};
+    mco.AnswerJson(Success({{"peers", Json::array()}, {"rooms", Json::array({room})}}));
+    const auto lobby = service.Lobby(peer);
+    REQUIRE(lobby);
+    REQUIRE_EQ(lobby->Rooms.size(), size_t{1});
+    CHECK(lobby->Rooms.front().Name == longName);
+
+    for (const std::string& shown : {MCMcoApi::RoomShown(lobby->Rooms.front().Name), lobby->Rooms.front().Host})
+    {
+        CHECK_EQ(shown.size(), MCMcoApi::NameShownMost / 3 * 3);
+        CHECK(longName.starts_with(shown));
+    }
+
+    CHECK_EQ(MCMcoApi::RoomShown("Steel Rain"), std::string("Steel Rain"));
+}
+
 TEST_CASE("mco api: START asks for the match with the room's engine and no countdown, held to what the launcher "
           "takes: protocol 2, hex session and room, a relay named by DNS on a port it allows")
 {
