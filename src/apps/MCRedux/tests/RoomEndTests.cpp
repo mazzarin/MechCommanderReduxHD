@@ -55,6 +55,7 @@
 #include "sprite/MCWeather.h"
 #include "ui/MCMenusStyle.h"
 #include "ui/MCRmlDialog.h"
+#include "ui/MCRmlFlow.h"
 
 #include <RmlUi/Core/ElementUtilities.h>
 #include <thread>
@@ -268,6 +269,19 @@ TEST_CASE_ISOLATED("game: a launcher's guest whose host closes the room says so 
     Settle();
     CHECK_EQ(DialogText(), std::string("BOB closed the game."));
     bob.Close();
+}
+
+/// <summary>
+/// Port fix (Redux HD): a launcher's guest that loses its host in the battle, no remade screen up, reads the host's name
+/// as typed. Red before: the line was made in capitals there, and the dialog wrote "Lost the connection to fox's game.".
+/// </summary>
+TEST_CASE_ISOLATED("game: a guest who loses its host in the battle reads the host's name as typed")
+{
+    REQUIRE(!MCRmlFlow::Showing());
+    MCRoomEnd::HostLeft("Fox");
+    CHECK_EQ(MCRmlDialogs::AsSentence(MCRoomEnd::GuestLine()), std::string("Lost the connection to Fox's game."));
+    MCRoomEnd::ForgetRoom();
+    CHECK_EQ(MCRmlDialogs::AsSentence(MCRoomEnd::GuestLine()), std::string("Lost the connection to the host's game."));
 }
 
 /// <summary>

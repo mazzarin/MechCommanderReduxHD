@@ -3,7 +3,6 @@
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCMenuScreens.h"
 #include "network/MCRoomEnd.h"
-#include "ui/MCRmlFlow.h"
 #include "gui/MCGuiSystem.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
@@ -39,18 +38,11 @@ namespace
 {
     using Clock = std::chrono::steady_clock;
 
-    /// <summary>What a guest says of its host <paramref name="name"/>, who closed the room as it left.</summary>
-    constexpr std::string_view ClosedFormat = "{} CLOSED THE GAME.";
-    /// <summary>What a guest says of its host <paramref name="name"/>, whose game it lost (or lost its own connection).</summary>
-    constexpr std::string_view LostFormat = "LOST THE CONNECTION TO {}'S GAME.";
-    /// <summary>The host's name when the game doesn't know it.</summary>
-    constexpr std::string_view SomeHost = "THE HOST";
-    /// <summary>
-    /// Port-only (SPEC-menus.md's stage 3): the same over the remade games list, in sentence case with the host's name as
-    /// typed ("Bob closed the game.").
-    /// </summary>
+    /// <summary>What a guest says of its host <paramref name="name"/>, as typed, who closed the room as it left.</summary>
     constexpr std::string_view ClosedSentence = "{} closed the game.";
+    /// <summary>What a guest says of its host <paramref name="name"/>, whose game it lost (or lost its own connection).</summary>
     constexpr std::string_view LostSentence = "Lost the connection to {}'s game.";
+    /// <summary>The host's name when the game doesn't know it.</summary>
     constexpr std::string_view SomeHostSentence = "the host";
     /// <summary>Port-only (Redux HD): what a guest reads while its link to its host is gone and its game still tries.</summary>
     constexpr std::string_view ReconnectingFormat = "Reconnecting to {}'s game...";
@@ -324,27 +316,9 @@ namespace
         return TestClock ? TestClock() : Clock::now();
     }
 
-    /// <summary><paramref name="text"/> in capitals, as the menus write names.</summary>
-    std::string Upper(std::string_view text)
-    {
-        std::string upper(text);
-        std::ranges::transform(upper, upper.begin(),
-                               [](char c) { return static_cast<char>(std::toupper(static_cast<unsigned char>(c))); });
-        return upper;
-    }
-
     /// <summary>
     /// What a guest says of its room's end: closed by its host <paramref name="closedBy"/>, as it said, else its
-    /// connection to <paramref name="host"/>'s game lost.
-    /// </summary>
-    std::string LineOf(const std::optional<std::string>& closedBy, std::string_view host)
-    {
-        return closedBy.has_value() ? std::format(ClosedFormat, *closedBy) : std::format(LostFormat, host);
-    }
-
-    /// <summary>
-    /// <see cref="LineOf"/> over the remade games list: <paramref name="host"/> as typed, in a sentence. A name the host
-    /// said (<paramref name="closedBy"/>) is its own.
+    /// connection to <paramref name="host"/>'s game lost. The names are as typed.
     /// </summary>
     std::string SentenceOf(const std::optional<std::string>& closedBy, std::string_view host)
     {
@@ -352,12 +326,11 @@ namespace
     }
 
     /// <summary>
-    /// The host's name in the menus' capitals, as the session has it: its host's player (as the transport marks it), or
-    /// the game's host or server; none when the session holds none of them.
+    /// The host's name as typed, as the session has it: its host's player (as the transport marks it), or the game's host
+    /// or server; none when the session holds none of them.
     /// </summary>
-    std::optional<std::string> FoundHostName(const MCMultiPlayer& game, bool capitals)
+    std::optional<std::string> FoundHostName(const MCMultiPlayer& game)
     {
-        const auto named = [capitals](std::string_view name) { return capitals ? Upper(name) : std::string(name); };
         MCSessionManager& manager = *game.SessionManager;
         const uint32_t hub = manager.HubPlayer();
 
@@ -365,7 +338,7 @@ namespace
         {
             if (const std::shared_ptr<MCFidpPlayer> host = id != 0 ? manager.GetPlayer(id) : nullptr; host != nullptr)
             {
-                return named(host->Name);
+                return host->Name;
             }
         }
 
@@ -373,9 +346,9 @@ namespace
     }
 
     /// <summary>The host's name (<see cref="FoundHostName"/>), or a host's without one.</summary>
-    std::string HostName(const MCMultiPlayer& game, bool capitals = true)
+    std::string HostName(const MCMultiPlayer& game)
     {
-        return FoundHostName(game, capitals).value_or(std::string(capitals ? SomeHost : SomeHostSentence));
+        return FoundHostName(game).value_or(std::string(SomeHostSentence));
     }
 
     /// <summary>Whether player <paramref name="id"/>'s build takes the host's word that the room ends.</summary>
@@ -1443,33 +1416,23 @@ auto MCRoomEnd::HostLeft(std::optional<std::string> name) -> void
 
 auto MCRoomEnd::GuestLine() -> std::string
 {
-    // The launcher's guest says it in the 1998 dialog's capitals (the name kept as typed, for the games list's line).
-    // Port-only (SPEC-menus.md's stage 4): over the remade room, in a sentence with the names as typed.
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    const bool inSession = game != nullptr && game->SessionManager != nullptr;
 
     // Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): removed, the host named (its OK ends the game all the same).
-    if (game != nullptr && game->SessionManager != nullptr)
+    if (inSession)
     {
-        if (const std::optional<std::string> removedBy = RemovedByHost(*game, HostName(*game, false));
-            removedBy.has_value())
+        if (const std::optional<std::string> removedBy = RemovedByHost(*game, HostName(*game)); removedBy.has_value())
         {
-            const std::string line = MCRemove::RemovedLine(*removedBy);
-            return MCRmlFlow::Showing() ? line : Upper(line);
+            return MCRemove::RemovedLine(*removedBy);
         }
     }
 
-    if (MCRmlFlow::Showing())
-    {
-        return SentenceOf(ClosedBy, GoneHost.has_value() ? *GoneHost
-                                    : game != nullptr && game->SessionManager != nullptr
-                                        ? HostName(*game, false)
-                                        : std::string(SomeHostSentence));
-    }
-
-    const std::optional<std::string> closedBy = ClosedBy.has_value() ? std::optional(Upper(*ClosedBy)) : std::nullopt;
-    return LineOf(closedBy, GoneHost.has_value()                                 ? Upper(*GoneHost)
-                            : game != nullptr && game->SessionManager != nullptr ? HostName(*game)
-                                                                                 : std::string(SomeHost));
+    // Port fix (Redux HD): a sentence with the names as typed, in the battle too. In the 1998 dialog's capitals there,
+    // the remade dialog put it in a sentence itself, the host's name in small letters ("fox's game").
+    return SentenceOf(ClosedBy, GoneHost.has_value() ? *GoneHost
+                                : inSession          ? HostName(*game)
+                                                     : std::string(SomeHostSentence));
 }
 
 auto MCRoomEnd::ForgetRoom() -> void
@@ -1748,7 +1711,7 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
                                    .Internet = room->From == MCGames::Internet,
                                    .RelayOnly = room->Public,
                                    .PlayerName = room->PlayerName},
-                          .HostName = HostName(*game, false),
+                          .HostName = HostName(*game),
                           .Since = now,
                           .NextTry = now,
                           .GiveUpAt = std::exchange(RematchWanted, std::nullopt)
@@ -1765,7 +1728,7 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
                                    .Internet = room->From == MCGames::Internet,
                                    .RelayOnly = room->Public,
                                    .PlayerName = room->PlayerName,
-                                   .Text = std::format(RejoiningFormat, HostName(*game, false))}};
+                                   .Text = std::format(RejoiningFormat, HostName(*game))}};
         RejoinHeard = true;
         return false;
     }
@@ -1809,7 +1772,7 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
     // to an MCO player: this game leaves, its seat in that room kept (MCMcoSeats::HostSaidHandedOn), saying so.
     if (how == std::to_underlying(MCHow::ToMco))
     {
-        const std::string from = HostName(*game, false);
+        const std::string from = HostName(*game);
 
         if (std::optional<std::string> to = MCMcoSeats::TakeHandedTo(); to.has_value())
         {
@@ -1829,7 +1792,7 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
     // closing the room would make it.
     if (how == std::to_underlying(MCHow::Removed))
     {
-        RemovedBy = HostName(*game, false);
+        RemovedBy = HostName(*game);
         SDL_Log("Room end: %s removed this game's player", RemovedBy->c_str());
 
         // Its place on the games service stays for the host's removal, which frees it and keeps this copy out: that comes
@@ -1849,7 +1812,7 @@ auto MCRoomEnd::HostSaid(uint32_t fromId, int32_t how) -> bool
     }
 
     // At the results the battle is over: the session goes as it does when lost there.
-    ClosedBy = HostName(*game, false);
+    ClosedBy = HostName(*game);
     SDL_Log("Room end: %s closed the room", ClosedBy->c_str());
     return true;
 }
@@ -1870,7 +1833,7 @@ auto MCRoomEnd::ReconnectingLine(bool named) -> std::string
         return {};
     }
 
-    return std::format(ReconnectingFormat, named ? HostName(*game, false) : std::string(SomeHostSentence));
+    return std::format(ReconnectingFormat, named ? HostName(*game) : std::string(SomeHostSentence));
 }
 
 auto MCRoomEnd::SessionLost() -> bool
@@ -1879,9 +1842,8 @@ auto MCRoomEnd::SessionLost() -> bool
     const std::optional<std::string> closedBy = std::exchange(ClosedBy, std::nullopt);
     const std::optional<std::string> goneHost = std::exchange(GoneHost, std::nullopt);
     // Port-only (Redux HD; SPEC-mco-hosting.md's "REMOVE"): removed by its host, as it said or the service did.
-    const std::optional<std::string> removedBy = game != nullptr && game->SessionManager != nullptr
-                                                     ? RemovedByHost(*game, HostName(*game, false))
-                                                     : std::nullopt;
+    const std::optional<std::string> removedBy =
+        game != nullptr && game->SessionManager != nullptr ? RemovedByHost(*game, HostName(*game)) : std::nullopt;
     RemovedBy.reset();
     const std::optional<MCHandedToMco> handedToMco = std::exchange(HandedToMco, std::nullopt);
 
@@ -1919,7 +1881,7 @@ auto MCRoomEnd::SessionLost() -> bool
         {
             // (The host it has now, as ReconnectingLine names it: another player's game may have had it from the one followed.)
             // Gone before this game had its number there, the session is this machine's by now: the host is the one named then.
-            NextLine = SentenceOf(closedBy, goneHost.value_or(HostName(*game, false)));
+            NextLine = SentenceOf(closedBy, goneHost.value_or(HostName(*game)));
             Next.reset();
         }
 
@@ -1953,7 +1915,7 @@ auto MCRoomEnd::SessionLost() -> bool
     // When MCO said why the player is out of its room (taken out, the room closed), INTERNET says that instead.
     const bool mcoMatch = games == MCGames::Mco && (game->PrepareScenarioReceived || game->InMission);
     const bool mcoSaid = games == MCGames::Mco && MCMcoRooms::Available() && !MCMcoRooms::Now().Seen().Left.empty();
-    const std::string hostName = goneHost.value_or(HostName(*game, false));
+    const std::string hostName = goneHost.value_or(HostName(*game));
     std::string line = removedBy.has_value()     ? MCRemove::RemovedLine(*removedBy)
                        : handedToMco.has_value() ? std::format(HandedOnSentence, handedToMco->From, handedToMco->To)
                        : mcoSaid                 ? std::string()
@@ -2398,7 +2360,7 @@ auto MCRoomEnd::WaitedHostName() -> std::string
 {
     const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     return game != nullptr && game->SessionManager != nullptr && !game->IsHost
-               ? FoundHostName(*game, false).value_or(std::string())
+               ? FoundHostName(*game).value_or(std::string())
                : std::string();
 }
 

@@ -5,9 +5,9 @@
 // CONNECTION), never the main menu.
 //
 // - The room ends under a guest (its host's game gone, whatever the cause, and nobody took over): back to the games,
-//   saying why: "BOB CLOSED THE GAME." when the host said so as it left (its LEAVE tells the guests whose builds take
+//   saying why: "Bob closed the game." when the host said so as it left (its LEAVE tells the guests whose builds take
 //   it, MCMatchRule::Rematch, with MCMPMessageType::RoomEnds, and goes at once, its session kept apart a moment until
-//   they have left: MCSessionManager::LeaveAfterGoodbye), else "LOST THE CONNECTION TO BOB'S GAME.". A match ended so
+//   they have left: MCSessionManager::LeaveAfterGoodbye), else "Lost the connection to Bob's game.". A match ended so
 //   goes back to the games once its scenario has ended.
 // - At the match's results the battle is over: a session lost there leaves the results up, and DONE goes back to the
 //   games.
@@ -196,8 +196,8 @@ namespace MCRoomEnd
     void HostLeft(std::optional<std::string> name);
 
     /// <summary>
-    /// Port-only (SPEC-menus.md's stage 2): what a guest says as its room ends under it ("BOB CLOSED THE GAME.", or
-    /// "LOST THE CONNECTION TO BOB'S GAME."): for a launcher's guest, whose room is the stack's end, the original's
+    /// Port-only (SPEC-menus.md's stage 2): what a guest says as its room ends under it ("Bob closed the game.", or
+    /// "Lost the connection to Bob's game."): for a launcher's guest, whose room is the stack's end, the original's
     /// message's text, its OK ending the game. Asked before <see cref="SessionLost"/>, which takes the host's word.
     /// </summary>
     std::string GuestLine();
