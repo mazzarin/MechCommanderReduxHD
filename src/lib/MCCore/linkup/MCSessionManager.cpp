@@ -1121,8 +1121,7 @@ MCSessionManager::MCOurRoute MCSessionManager::TryOurRoute(std::string_view laun
         return joined;
     }
 
-    SignInToLauncher(*helperPort, session);
-    return MCOurRoute::Joined;
+    return SignInToLauncher(*helperPort, session) ? MCOurRoute::Joined : MCOurRoute::CalledOff;
 }
 
 MCSessionManager::MCOurRoute MCSessionManager::TimeRoutes(const MCServiceMcoGame& ours, uint16_t helperPort)
@@ -1159,7 +1158,7 @@ MCSessionManager::MCOurRoute MCSessionManager::TimeRoutes(const MCServiceMcoGame
     const std::optional<double> oursMs = overOurs.Middle();
     const auto said = [](const std::optional<double>& ms)
     { return ms.has_value() ? std::format("{:.0f} ms", *ms) : std::string("no answer in time"); };
-    const bool sooner = oursMs.has_value() && (!mcoMs.has_value() || *oursMs + RouteGainMs <= *mcoMs);
+    const bool sooner = oursMs.has_value() && mcoMs.has_value() && *oursMs + RouteGainMs <= *mcoMs;
     SDL_Log("SetupLobbyConnection: the host's answer over our links: %s; over MechCommander Online's relay: %s: played "
             "over %s",
             said(oursMs).c_str(), said(mcoMs).c_str(), sooner ? "ours" : "MechCommander Online's");
@@ -1237,15 +1236,21 @@ MCSessionManager::MCOurRoute MCSessionManager::JoinOverOurs(const MCServiceMcoGa
     return MCOurRoute::None;
 }
 
-void MCSessionManager::SignInToLauncher(uint16_t helperPort, const DPSESSIONDESC2& session)
+bool MCSessionManager::SignInToLauncher(uint16_t helperPort, const DPSESSIONDESC2& session)
 {
     LauncherSignIn = std::make_unique<MCLauncherSignIn>(helperPort, session);
     MCLauncherSignIn::Stage stage = LauncherSignIn->Update();
 
-    // The session's own messages wait in DirectPlay meanwhile. The player's Escape says nothing here: the room is joined.
+    // The session's own messages wait in DirectPlay meanwhile. The player's Escape says nothing here, the room joined;
+    // the window's closing does.
     while (stage != MCLauncherSignIn::Stage::In && stage != MCLauncherSignIn::Stage::Failed)
     {
-        static_cast<void>(KeepWaiting(LobbyInternetEveryMs));
+        if (!MCInput::WaitMessage(LobbyInternetEveryMs))
+        {
+            EndInternet();
+            return false;
+        }
+
         static_cast<void>(Internet->Update());
         stage = LauncherSignIn->Update();
     }
@@ -1253,12 +1258,13 @@ void MCSessionManager::SignInToLauncher(uint16_t helperPort, const DPSESSIONDESC
     if (stage == MCLauncherSignIn::Stage::In)
     {
         SDL_Log("SetupLobbyConnection: signed in to the match over MechCommander Online's relay");
-        return;
+        return true;
     }
 
     // Nothing to fall back to: MCO's helper takes one connection. Its launcher may end this game.
     SDL_Log("SetupLobbyConnection: signing in to the match over MechCommander Online's relay failed: %s",
             LauncherSignIn->Why().c_str());
+    return true;
 }
 
 void MCSessionManager::SearchAtHostPort()

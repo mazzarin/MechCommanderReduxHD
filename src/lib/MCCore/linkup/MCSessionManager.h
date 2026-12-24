@@ -775,8 +775,11 @@ private:
     /// CalledOff.
     /// </summary>
     MCOurRoute TimeRoutes(const MCServiceMcoGame& ours, uint16_t helperPort);
-    /// <summary>TryOurRoute's sign-in, once joined: <see cref="LauncherSignIn"/>, waited for.</summary>
-    void SignInToLauncher(uint16_t helperPort, const DPSESSIONDESC2& session);
+    /// <summary>
+    /// TryOurRoute's sign-in, once joined: <see cref="LauncherSignIn"/>, waited for. False when the window closed
+    /// meanwhile, the internet game ended.
+    /// </summary>
+    bool SignInToLauncher(uint16_t helperPort, const DPSESSIONDESC2& session);
     /// <summary>Port (Redux HD): the internet game moved along, and a host's room said to the service.</summary>
     void TendInternet();
     /// <summary>Creates the DirectPlay object if needed and enumerates the connections.</summary>

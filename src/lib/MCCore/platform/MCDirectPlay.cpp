@@ -96,6 +96,11 @@ namespace
     constexpr size_t MaxUnsentBytes = 8u << 20;
     /// <summary>Host: session queries answered per second at most (the answers are bigger than the questions).</summary>
     constexpr uint32_t MaxAnswersPerSecond = 20;
+    /// <summary>
+    /// Port-only (Redux HD): the same for those asked over an internet game's links, MCO's relay's here among them, whose
+    /// senders can't be forged: room for a full match's guests to time the host over both ways at once (MCSearchTimer).
+    /// </summary>
+    constexpr uint32_t MaxLinkAnswersPerSecond = 200;
     /// <summary>How long a join or a create waits for the host's answer.</summary>
     constexpr uint64_t ReplyTimeoutMs = 5000;
     /// <summary>How often a request that waits for the host's answer (WaitForReply) pumps the link.</summary>
@@ -654,6 +659,7 @@ struct MCDirectPlay::Impl
     /// <summary>Host: when the current second of query answers began, and how many went out in it.</summary>
     uint64_t AnswerWindowStart = 0;
     uint32_t AnswersInWindow = 0;
+    uint32_t LinkAnswersInWindow = 0;
 
     /// <summary>Joiner: the answers the host sent to its requests (JoinReply, CreateReply) not yet taken.</summary>
     std::deque<std::pair<FrameType, std::vector<uint8_t>>> Replies;
@@ -1900,14 +1906,18 @@ struct MCDirectPlay::Impl
             {
                 AnswerWindowStart = now;
                 AnswersInWindow = 0;
+                LinkAnswersInWindow = 0;
             }
 
-            if (AnswersInWindow >= MaxAnswersPerSecond)
+            const bool overLink = MCSocket::IsLinkIp(from.Ip);
+            uint32_t& answers = overLink ? LinkAnswersInWindow : AnswersInWindow;
+
+            if (answers >= (overLink ? MaxLinkAnswersPerSecond : MaxAnswersPerSecond))
             {
                 continue;
             }
 
-            AnswersInWindow++;
+            answers++;
 
             Writer reply;
             reply.U32(ProtocolMagic);

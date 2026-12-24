@@ -86,6 +86,9 @@ namespace MCFakeMcoHelper
         size_t Connections() const { return _Taken; }
         /// <summary>The connections open now.</summary>
         size_t Open() const { return _Open; }
+        /// <summary>The searches' questions carried to the game, and its answers carried back.</summary>
+        size_t Questions() const { return _Questions; }
+        size_t Answers() const { return _Answered; }
 
     private:
         static constexpr size_t ReadBytes = 4096;
@@ -213,6 +216,8 @@ namespace MCFakeMcoHelper
                     at->second = _GameNet.OpenUdp(0);
                 }
 
+                ++_Questions;
+
                 static_cast<void>(
                     _GameNet.SendTo(at->second, _Game, std::span(buffer).first(static_cast<size_t>(size))));
             }
@@ -231,6 +236,7 @@ namespace MCFakeMcoHelper
                     _Answers.push_back({.At = std::chrono::steady_clock::now() + _Options.AnswerAfter,
                                         .To = MCSocket::Address{caller.first, caller.second},
                                         .Bytes = std::vector<uint8_t>(answer.begin(), answer.end())});
+                    ++_Answered;
                 }
             }
 
@@ -262,6 +268,8 @@ namespace MCFakeMcoHelper
         std::deque<MCAnswer> _Answers;
         std::atomic<size_t> _Taken = 0;
         std::atomic<size_t> _Open = 0;
+        std::atomic<size_t> _Questions = 0;
+        std::atomic<size_t> _Answered = 0;
         /// <summary>Last: it runs on the rest, and stops before they go.</summary>
         std::jthread _Thread;
     };
@@ -320,6 +328,9 @@ namespace MCFakeMcoHelper
         /// <summary>Whether the join has passed as it waits for it: MCO's launcher takes the game as in the match.</summary>
         bool Joined() const { return _Step == MCStep::Joined; }
         size_t Connections() const { return _Carry.Connections(); }
+        /// <summary>The searches' questions it has carried to the host's game, and the answers back.</summary>
+        size_t Questions() const { return _Carry.Questions(); }
+        size_t Answers() const { return _Carry.Answers(); }
         /// <summary>Whether its connection has ended: MCO's launcher ends the game.</summary>
         bool Ended() const { return _Carry.Connections() != 0 && _Carry.Open() == 0; }
         /// <summary>The frames passed either way since the join: a game played over MCO's relay.</summary>

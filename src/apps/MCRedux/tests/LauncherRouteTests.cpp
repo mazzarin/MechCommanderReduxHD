@@ -21,6 +21,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Port-only (Redux HD; the workspace's SPEC-launcher-route.md): a match started from MechCommander Online's launcher over
 // our links, by PREFS "FastestRoute" (Preferences' NETWORK ROUTE): a guest's game finds its match on our games service by
@@ -304,6 +305,7 @@ TEST_CASE_ISOLATED("launcher route: a launcher's host plays with a guest over MC
     constexpr uint16_t CatsLinkPort = 28943;
     constexpr uint16_t HostPort = 28940;
     constexpr size_t EveryoneIn = 3;
+    constexpr size_t GuestsTiming = 5;
 
     MCServiceScript::ListScript list;
     MCFakeGames::MCFakeGamesService games;
@@ -347,6 +349,30 @@ TEST_CASE_ISOLATED("launcher route: a launcher's host plays with a guest over MC
     MCTestGuest::Guest cat("CAT");
     cat.NeverTakesOver();
     REQUIRE(cat.Join(*manager.DirectPlay, std::format("127.0.0.1:{}", CatsLinkPort)));
+
+    // More guests timing the host over both ways at once than a LAN's searches are answered: every question answered.
+    {
+        MCSocketTransport sockets;
+        std::vector<std::unique_ptr<MCSearchTimer>> timers;
+
+        for (size_t guest = 0; guest < GuestsTiming; guest++)
+        {
+            for (const uint16_t port : {AnnsHelperPort, CatsLinkPort})
+            {
+                timers.push_back(std::make_unique<MCSearchTimer>(sockets, MCSocket::Address{MCSocket::LoopbackIp, port},
+                                                                 MultiPlayerAppGuid));
+            }
+        }
+
+        CHECK(SettleUntil(
+            [&]
+            {
+                return std::ranges::count_if(timers, [](const auto& timer) { return timer->Update(); }) ==
+                       std::ssize(timers);
+            }));
+        CHECK_EQ(annsHelper.Answers(), annsHelper.Questions());
+        CHECK_EQ(catsLink.Answers(), catsLink.Questions());
+    }
 
     // CAT's sign-in over MCO's relay.
     const MCFakeMcoHelper::MCHelper catsHelper(CatsHelperPort, HostPort, LauncherSession);
