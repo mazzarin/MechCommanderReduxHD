@@ -148,6 +148,12 @@ namespace
     /// </summary>
     constexpr uint64_t HostAskEveryMs = 2000;
     /// <summary>
+    /// Port-only (Redux HD): how long it asks as often with its link to the host up, silent, and none of its questions
+    /// answered, and how often it asks after that: the service's tries a minute are its whole network's.
+    /// </summary>
+    constexpr uint64_t HostAskOftenForMs = 30000;
+    constexpr uint64_t HostAskSeldomMs = 10000;
+    /// <summary>
     /// Port-only (Redux HD): how long a question still out as the asking's time is up has yet for its answer: in a battle
     /// the first yes there can be comes in that time's last seconds, and a slow one after it.
     /// </summary>
@@ -762,8 +768,8 @@ struct MCDirectPlay::Impl
     {
         /// <summary>It's out: the session stands as it is until its answer.</summary>
         bool Out = false;
-        /// <summary>When it may be asked next and, the link to the hub gone, when it's given up.</summary>
-        uint64_t NextAt = 0;
+        /// <summary>When it was last asked and, the link to the hub gone, when it's given up.</summary>
+        std::optional<uint64_t> AskedAt;
         std::optional<uint64_t> Until;
     };
 
@@ -2193,13 +2199,13 @@ struct MCDirectPlay::Impl
         {
             LoseSession("its host has gone, and the games service didn't give this machine its game");
         }
-        else if (NowMs() >= Question.NextAt && (Server.Dead || HubIsAway()))
+        else if (MayAskAgain() && (Server.Dead || HubIsAway()))
         {
             SDL_Log("MCDirectPlay: the host of \"%s\" %s; asking the games service for its game", Session.Name.c_str(),
                     Server.Dead ? "has gone" : "is away and silent");
             HostService->Ask();
             Question.Out = true;
-            Question.NextAt = NowMs() + HostAskEveryMs;
+            Question.AskedAt = NowMs();
         }
     }
 
@@ -2270,20 +2276,32 @@ struct MCDirectPlay::Impl
     /// </summary>
     bool HubIsAway() const
     {
-        return Word != HubWord::None && !HostService->Loading() &&
-               NowMs() - std::max(Server.HeardAt, WordAt) >= HostSilenceMs;
+        return Word != HubWord::None && !HostService->Loading() && SilentSinceWordMs() >= HostSilenceMs;
+    }
+
+    /// <summary>Port-only (Redux HD), a joiner: how long the hub has been silent since the service's last word of it.</summary>
+    uint64_t SilentSinceWordMs() const { return NowMs() - std::max(Server.HeardAt, WordAt); }
+
+    /// <summary>
+    /// Port-only (Redux HD), the next in line: whether its last question to the service, if any, was long enough ago for
+    /// another, whatever the service has said since.
+    /// </summary>
+    bool MayAskAgain() const
+    {
+        const bool seldom = !Server.Dead && SilentSinceWordMs() >= HostSilenceMs + HostAskOftenForMs;
+        return !Question.AskedAt.has_value() ||
+               NowMs() - *Question.AskedAt >= (seldom ? HostAskSeldomMs : HostAskEveryMs);
     }
 
     /// <summary>
     /// Port-only (Redux HD), a joiner: takes the games service's further words of the hub in. That another machine has the
-    /// game stands over that the hub is away; that it's away has the next in line whose link is gone ask at once.
+    /// game stands over that the hub is away.
     /// </summary>
     void HearHostWords(const MCHostWords& words)
     {
         Word = words.Moved != WordsSeen.Moved || Word == HubWord::Moved ? HubWord::Moved : HubWord::Away;
         WordAt = NowMs();
         WordsSeen = words;
-        Question.NextAt = 0;
     }
 
     /// <summary>

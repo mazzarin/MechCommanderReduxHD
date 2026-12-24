@@ -1339,6 +1339,8 @@ namespace
     /// <summary>The silence that confirms the service's word (HostSilenceMs), just short of it, and just past.</summary>
     constexpr auto NotYetSilent = std::chrono::milliseconds(4999);
     constexpr auto Silent = std::chrono::milliseconds(5001);
+    /// <summary>The gap between two questions to the service (HostAskEveryMs).</summary>
+    constexpr auto AskEvery = std::chrono::seconds(2);
     /// <summary>A silence longer than any of the waits.</summary>
     constexpr auto LongSilence = std::chrono::seconds(60);
 }
@@ -1508,16 +1510,18 @@ TEST_CASE("directplay: a no from the service, and the next in line leaves the se
 /// Port-only (Redux HD): the question for her silent host's game closed with no answer, her link to him up. It's no no:
 /// the service may have made her the host, its yes lost on the way, and says nothing more of it unasked. The session is as
 /// it was, and she asks again every 2 seconds, until he's heard (he lives, and the word is spent) or the service answers.
-/// Red before: she took it for a no, and asked nothing more until her link to him ended.
+/// After half a minute of it, every 10 seconds: the service's tries a minute are her whole network's. His link ended, it's
+/// every 2 again. Red before: she took it for a no, and asked nothing more until her link to him ended.
 /// </summary>
 TEST_CASE("directplay: a question the service never answered is asked again every 2 seconds while the host is silent")
 {
-    constexpr auto AskEvery = std::chrono::seconds(2);
+    constexpr auto AskSeldom = std::chrono::seconds(10);
+    constexpr auto AskOftenFor = std::chrono::seconds(30);
     constexpr auto Just = std::chrono::milliseconds(1);
-    constexpr int32_t Tries = 2;
 
     for (const bool heard : {false, true})
     {
+        const auto tries = heard ? 2 : static_cast<int32_t>(AskOftenFor / AskEvery);
         ClockedMachines machines(29739);
         machines.OnInternet();
         machines.ToAnn.Answer = MCHostAnswer::Unanswered;
@@ -1526,7 +1530,7 @@ TEST_CASE("directplay: a question the service never answered is asked again ever
         machines.CheckNothingChanged();
         machines.Pass(Silent);
 
-        for (int32_t asked = 1; asked <= Tries; asked++)
+        for (int32_t asked = 1; asked <= tries; asked++)
         {
             machines.CheckNothingChanged();
             machines.CheckNothingChanged();
@@ -1542,21 +1546,34 @@ TEST_CASE("directplay: a question the service never answered is asked again ever
             machines.HostIsHeard();
             machines.Pass(LongSilence);
             machines.CheckNothingChanged();
-            CHECK_EQ(machines.ToAnn.Asked, Tries);
+            CHECK_EQ(machines.ToAnn.Asked, tries);
             continue;
         }
 
+        machines.Pass(AskSeldom - AskEvery - Just);
+        machines.CheckNothingChanged();
+        CHECK_EQ(machines.ToAnn.Asked, tries);
+        machines.Pass(Just);
+        machines.CheckNothingChanged();
+        CHECK_EQ(machines.ToAnn.Asked, tries + 1);
+
+        machines.CutAnnsLink();
+        machines.Pass(AskEvery - Just);
+        machines.CheckAsItWas(machines.Session.AnnMachine);
+        CHECK_EQ(machines.ToAnn.Asked, tries + 1);
+        machines.Pass(Just);
         machines.ToAnn.Answer = MCHostAnswer::Given;
         CHECK(machines.AnnTakesOver());
-        CHECK_EQ(machines.ToAnn.Asked, Tries + 1);
+        CHECK_EQ(machines.ToAnn.Asked, tries + 2);
     }
 }
 
 /// <summary>
 /// Port-only (Redux HD): Ann's link to Bob ends by itself. She asks the service for his game at once, and is its host with
 /// its yes alone; Cat, whose link ends too, asks nothing and comes to her.
-/// The first no is no answer yet: he may have left a moment ago, his socket still closing, and she asks again as the
-/// service says he's away. Red before: she was the host as her link ended, whatever the service then said.
+/// The first no is no answer yet: he may have left a moment ago, his socket still closing, and she asks again 2 seconds
+/// after, no sooner though the service has said by then that he's away. Red before: she was the host as her link ended,
+/// whatever the service then said.
 /// </summary>
 TEST_CASE("directplay: a guest whose link to its host ends asks the service for the game, and hosts with its yes alone")
 {
@@ -1576,6 +1593,10 @@ TEST_CASE("directplay: a guest whose link to its host ends asks the service for 
 
     machines.ToAnn.Answer = MCHostAnswer::Given;
     machines.ToAnn.Words.Away++;
+    machines.Pass(AskEvery - std::chrono::milliseconds(1));
+    machines.CheckAsItWas(session.AnnMachine);
+    CHECK_EQ(machines.ToAnn.Asked, 1);
+    machines.Pass(std::chrono::milliseconds(1));
     CHECK(machines.AnnTakesOver());
     CHECK_EQ(machines.ToAnn.Asked, 2);
 
@@ -1592,7 +1613,6 @@ TEST_CASE("directplay: a guest whose link to its host ends asks the service for 
 /// </summary>
 TEST_CASE("directplay: a guest the service never gives its host's game asks every 2 seconds, then loses the session")
 {
-    constexpr auto AskEvery = std::chrono::seconds(2);
     constexpr auto Just = std::chrono::milliseconds(1);
     constexpr auto InARoom = MCSessionManager::InternetRolloverWait;
     constexpr auto InBattle = std::chrono::milliseconds(10000);
@@ -1870,6 +1890,7 @@ TEST_CASE("directplay: a host heard as the battle loads is not away, and his goi
     CHECK_EQ(machines.ToAnn.Asked, 1);
     machines.ToAnn.Answer = MCHostAnswer::Given;
     machines.ToAnn.Words.Away++;
+    machines.Pass(AskEvery);
     CHECK(machines.AnnTakesOver());
     CHECK_EQ(machines.ToAnn.Asked, 2);
 }
@@ -1909,6 +1930,7 @@ TEST_CASE("directplay: a host heard once more as its link ends was not away, and
         CHECK_EQ(machines.ToAnn.Asked, 1);
         machines.ToAnn.Answer = MCHostAnswer::Given;
         machines.ToAnn.Words.Away++;
+        machines.Pass(AskEvery);
         CHECK(machines.AnnTakesOver());
         CHECK_EQ(machines.ToAnn.Asked, 2);
     }
