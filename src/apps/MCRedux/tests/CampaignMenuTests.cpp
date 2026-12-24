@@ -4094,6 +4094,8 @@ TEST_CASE_ISOLATED("game: REMOVE's words stand whole in the planning's row of si
             const float namesEnd = right(*players.back()->QuerySelector("span"));
             const bool clear = namesEnd <= left(hint) + Slack;
             CHECK((clear || std::abs(right(hint) - right(row)) <= Slack));
+            // Over them it has its own ground, so no letters show through, and the count is out of the way.
+            CHECK((clear || (!count.IsVisible(true) && hint.GetComputedValues().background_color().alpha == 255)));
 
             if (clear)
             {

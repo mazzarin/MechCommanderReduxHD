@@ -1094,17 +1094,16 @@ bool MCCampaignScreen::ShowRemoveHint()
                            : MCRemovable::Around(MCOptionalOf(context.GetHoverElement())).has_value() ? RemoveByMouseId
                                                                                                       : "";
     const MCOptionalRef<Rml::Element> hint = by.empty() ? MCOptionalRef<Rml::Element>() : ElementById(by);
-    const MCOptionalRef<Rml::Element> room = ElementById(PlayersRoomId);
     float left = 0.0f;
     bool full = false;
 
-    if (hint.has_value() && room.has_value())
+    if (const MCOptionalRef<Rml::Element> room = ElementById(PlayersRoomId); room.has_value() && hint.has_value())
     {
         // Laid out unseen, so its width is known before it shows.
         const float width = hint->get().GetBox().GetSize(Rml::BoxArea::Border).x;
         const float start = room->get().GetOffsetLeft();
         left = std::min(start, room->get().GetParentNode()->GetBox().GetSize().x - width);
-        full = left + width > start + room->get().GetBox().GetSize().x;
+        full = left < start || left + width > start + room->get().GetBox().GetSize().x;
     }
 
     const bool changed = std::tie(by, left, full) != std::tie(_RemoveBy, _RemoveLeft, _RemoveFull);
