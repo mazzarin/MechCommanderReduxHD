@@ -920,7 +920,7 @@ TEST_CASE(
         const auto link = MCTlsLink::Connect(TestSettings(server.Port()));
         REQUIRE(!link.has_value());
         CHECK_EQ(link.error().substr(link.error().rfind('(') + 1),
-                 std::format("-0x{:04x})", static_cast<unsigned>(-MBEDTLS_ERR_SSL_BAD_PROTOCOL_VERSION)));
+                 std::format("-0x{:04x})", static_cast<unsigned>(-(MBEDTLS_ERR_SSL_BAD_PROTOCOL_VERSION))));
     }
 }
 
