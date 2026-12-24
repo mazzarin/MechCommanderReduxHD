@@ -652,8 +652,14 @@ std::expected<std::optional<MCOffer>, std::string> MCContentUpdater::Check(const
     const bool bringsDue = due && MCReleaseFile::OrderOf(release) >= MCReleaseFile::MCOrder{due->Epoch, due->Release};
 
     // Below the lowest release a copy may stay on, the program comes whatever the player skipped; so does the art due,
-    // but not with a release whose files this copy doesn't take.
-    if (release.Number == chosen->Kept.Skipped && !chosen->BelowRequired && (!bringsDue || chosen->ByHand))
+    // but not with a release whose files this copy doesn't take. Once the release's program is in all the same (it came
+    // by itself, or the player installed it), a skip the older one kept hides its files no more: only that program's
+    // own does.
+    const bool programSinceIn = MCReleaseFile::ProgramFor(release, setup.Platform) <= setup.RunningBuild &&
+                                chosen->Kept.SkippedBy < setup.RunningBuild;
+
+    if (release.Number == chosen->Kept.Skipped && !programSinceIn && !chosen->BelowRequired &&
+        (!bringsDue || chosen->ByHand))
     {
         SDL_Log("Updates: release %llu was skipped", static_cast<unsigned long long>(release.Number));
         return std::nullopt;
@@ -1178,7 +1184,7 @@ std::expected<void, std::string> MCContentUpdater::Arm(const MCSetup& setup, MCU
 
 namespace
 {
-    /// <summary>Keeps <paramref name="release"/> as the one the player skipped (0: none).</summary>
+    /// <summary>Keeps <paramref name="release"/> as the one the player skipped, with this build (0: none).</summary>
     std::expected<void, std::string> KeepSkipped(const MCContentUpdater::MCSetup& setup, MCUpdateDisk& disk,
                                                  uint64_t release)
     {
@@ -1189,12 +1195,15 @@ namespace
             return std::unexpected(kept.error());
         }
 
-        if (kept->Skipped == release)
+        const uint64_t by = release != 0 ? setup.RunningBuild : 0;
+
+        if (kept->Skipped == release && kept->SkippedBy == by)
         {
             return {};
         }
 
         kept->Skipped = release;
+        kept->SkippedBy = by;
         return WriteKept(setup, disk, *kept);
     }
 }

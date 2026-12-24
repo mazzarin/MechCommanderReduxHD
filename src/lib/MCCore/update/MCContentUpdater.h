@@ -222,8 +222,8 @@ namespace MCContentUpdater
     /// <paramref name="goOn"/> asked as it hashes.
     /// </summary>
     /// <returns>
-    /// The update; none when nothing's newer, the player skipped it, or an update already waits for the next start; or
-    /// why there's none (the files refused, the host out of reach, a game folder this account can't write). Below
+    /// The update; none when nothing's newer, the player skipped it (its files come all the same once a later program
+    /// that is the release's own runs), or an update already waits for the next start; or why there's none (the files refused, the host out of reach, a game folder this account can't write). Below
     /// release.json's lowest release a copy may stay on, the program alone, forced (<see cref="MCOffer::Forced"/>),
     /// skipped or not; the art a program installed alone came for, forced too (<see cref="MCOffer::Due"/>), skipped
     /// or not. A release whose newer program this copy can't install is one to download by hand

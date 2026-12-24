@@ -31,6 +31,7 @@ namespace
     constexpr std::string_view ReleaseIssueKey = "releaseIssue";
     constexpr std::string_view RolloutNumberKey = "rolloutNumber";
     constexpr std::string_view SkippedKey = "skipped";
+    constexpr std::string_view SkippedByKey = "skippedBy";
     constexpr std::string_view EpochKey = "epoch";
     constexpr std::string_view EdSignaturesKey = "edSignatures";
     constexpr std::string_view MirrorsKey = "mirrors";
@@ -454,6 +455,7 @@ MCKept MCReleaseFile::Keep(const MCKept& kept, const MCTrusted& trusted)
         taken.Epoch = trusted.Keys.Epoch;
         taken.ReleaseIssue = 0;
         taken.Skipped = 0;
+        taken.SkippedBy = 0;
     }
 
     taken.KeyListIssue = std::max(kept.KeyListIssue, trusted.Keys.Issue);
@@ -512,6 +514,7 @@ std::expected<MCKept, std::string> MCReleaseFile::ReadKept(std::string_view text
                     if (json.contains(SkippedKey))
                     {
                         kept.Skipped = Count(json, SkippedKey);
+                        kept.SkippedBy = CountOr(json, SkippedByKey, 0);
                     }
 
                     kept.Mirrors = MirrorsOf(json, KeptFile);
@@ -531,6 +534,7 @@ std::string MCReleaseFile::KeptText(const MCKept& kept)
     if (kept.Skipped != 0)
     {
         json[std::string(SkippedKey)] = kept.Skipped;
+        json[std::string(SkippedByKey)] = kept.SkippedBy;
     }
 
     if (!kept.Mirrors.empty())

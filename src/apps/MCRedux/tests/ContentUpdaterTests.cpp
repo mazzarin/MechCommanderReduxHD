@@ -1252,7 +1252,7 @@ TEST_CASE("updater: the program alone holds the staging lock from INSTALL until 
 
 TEST_CASE(
     "content updater: below the lowest release a copy may stay on, the program comes alone and forced, skipped or "
-    "not; at it, the update is as ever; a forced program arms no content and notes none due")
+    "not; at it, the update is as ever; a forced program arms no content and notes none due, its files offered next")
 {
     MCHostedRelease release("forced-check");
     const std::filesystem::path& game = release.Game.Path();
@@ -1295,9 +1295,18 @@ TEST_CASE(
     REQUIRE(atIt.has_value());
     CHECK(!atIt->has_value());
 
-    // The new program on the old content: the release the player skipped stays skipped (only its program was
-    // forced), and the next release's update offers the content, as ever, the player's to take.
+    // The new program on the old content: the skip was the old program's, so the release's files are offered. Skipped
+    // again by its own program they stay skipped, and the next release's are offered, as ever, the player's to take.
     release.Build = NewerBuild;
+    const auto files = MCContentUpdater::Check(release.Setup(), *disk, source);
+    REQUIRE(files.has_value());
+    REQUIRE(files->has_value());
+    CHECK_EQ((*files)->Release.Number, uint64_t{2});
+    CHECK(!(*files)->Forced);
+    CHECK(!(*files)->ProgramBuild.has_value());
+    REQUIRE((*files)->Content != nullptr);
+    CHECK((*files)->Content->Plan.Changes());
+    REQUIRE(MCContentUpdater::Skip(release.Setup(), *disk, **files).has_value());
     const auto stillSkipped = MCContentUpdater::Check(release.Setup(), *disk, source);
     REQUIRE(stillSkipped.has_value());
     CHECK(!stillSkipped->has_value());

@@ -530,6 +530,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** The room's line about an update reads "Version 0.9.5 is out". Before, it read "Is out", as the points in
   the version's number were taken for a sentence's end.
 - **Redux HD.** The main menu cuts a fan campaign's long name short of UPDATE. Before, the button was drawn over it.
+- **Redux HD.** A skipped version's game files come once you have that version all the same. Before, it played the old
+  files until the next version came out.
 
 ### Mission Scripts
 

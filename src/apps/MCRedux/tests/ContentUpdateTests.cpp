@@ -581,6 +581,7 @@ TEST_CASE("update files: a key list of a later epoch starts release.json's issue
     CHECK_EQ(poisoned->Releases.Current.Epoch, uint64_t{0});
     MCReleaseFile::MCKept kept = MCReleaseFile::Keep({}, *poisoned);
     kept.Skipped = 9;
+    kept.SkippedBy = 500;
     CHECK(!MCReleaseFile::Check(KeyList(root, 3, {replacement.Public}, 5), Releases(replacement, 1, 5), roots, kept)
                .has_value());
 
@@ -597,6 +598,7 @@ TEST_CASE("update files: a key list of a later epoch starts release.json's issue
     CHECK_EQ(afterwards.ReleaseIssue, uint64_t{1});
     CHECK_EQ(afterwards.KeyListIssue, uint64_t{3});
     CHECK_EQ(afterwards.Skipped, uint64_t{0});
+    CHECK_EQ(afterwards.SkippedBy, uint64_t{0});
 
     // Within the epoch everything is as before; an earlier epoch's list, however high its issue, is refused.
     CHECK(!MCReleaseFile::Check(recovered, Releases(stolen, 2, 6), roots, afterwards).has_value());

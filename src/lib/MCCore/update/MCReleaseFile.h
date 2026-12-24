@@ -191,6 +191,11 @@ namespace MCReleaseFile
         /// <summary>The release the player skipped (0: none): it isn't offered again, and a higher one is.</summary>
         uint64_t Skipped = 0;
         /// <summary>
+        /// The build that ran as they skipped it (0: kept by a version before this was). A later program that is that
+        /// release's own offers its files all the same (MCContentUpdater::Check).
+        /// </summary>
+        uint64_t SkippedBy = 0;
+        /// <summary>
         /// The mirrors of the <c>release.json</c> last taken (<see cref="MCReleases::Mirrors"/>), for a change of sets
         /// planned against the release installed, which reads no <c>release.json</c>.
         /// </summary>
