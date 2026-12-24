@@ -1618,7 +1618,8 @@ public:
     float WorldStateUpdateFrequency = 0;
     /// <summary>
     /// Port-only (Redux HD): scenarioTime from which shots and hits (<see cref="HoldsShots"/>) go before the next
-    /// world-state update: <see cref="EarlyShotsSeconds"/> after the held updates last went.
+    /// world-state update: <see cref="EarlyShotsSeconds"/> after the held updates last went, or that update's own time
+    /// after one that took a co-op digest.
     /// </summary>
     float NextEarlyShotsTime = 0;
     /// <summary>Port-only (Redux HD): the least seconds from one sending of the held updates to an early one.</summary>

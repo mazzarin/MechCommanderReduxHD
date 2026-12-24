@@ -1719,6 +1719,9 @@ int32_t MCMultiPlayer::UpdateClients()
         {
             SendCoopDigest();
             CoopCheck.NextDigestTime = ScenarioTime + MCCoopDigestSeconds;
+            // No shots or hits go early till the next update: a guest that took the digest and an early hit in one pass
+            // had its unit past the state the digest tells of, and after two such asked again for one it had right.
+            NextEarlyShotsTime = NextWorldStateUpdateTime;
         }
     }
     else if (NextEarlyShotsTime <= ScenarioTime && HoldsShots() &&

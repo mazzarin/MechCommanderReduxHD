@@ -133,6 +133,16 @@ namespace
         std::shared_ptr<MCMultiPlayer> Game;
     };
 
+    /// <summary>The match's features in force (MCSetMatchFeaturesInForce) until the scope ends, then none.</summary>
+    struct MCFeaturesInForce
+    {
+        explicit MCFeaturesInForce(uint32_t features) { MCSetMatchFeaturesInForce(features); }
+        ~MCFeaturesInForce() { MCSetMatchFeaturesInForce(0); }
+
+        MCFeaturesInForce(const MCFeaturesInForce&) = delete;
+        MCFeaturesInForce& operator=(const MCFeaturesInForce&) = delete;
+    };
+
     /// <summary>A message of the game's: its header word, then <paramref name="body"/>.</summary>
     std::vector<uint8_t> Message(MCMPMessageType type, std::initializer_list<uint8_t> body)
     {
@@ -1396,6 +1406,36 @@ TEST_CASE("network: a host's shots wait for its update while a guest is behind")
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Drift"): a co-op host's shots and hits after its digest wait for
+/// the next world-state update, so a guest that takes a digest and what came after it in one pass, up to a third of a
+/// second behind, still finds the state the digest tells of. Red before: they went a tenth of a second after it.
+/// </summary>
+TEST_CASE("network: a co-op host's shots wait for the update after its digest")
+{
+    HostGame host;
+    MCMultiPlayer& game = *host.Game;
+    const MCFeaturesInForce coop(MCMatchFeature::Coop);
+    const auto shotFrames = [&]
+    {
+        game.WeaponHitChunks.push_back(1);
+        return host.FramesToSend();
+    };
+
+    // The digest goes with the update, after the hits it holds.
+    const std::vector hitsThenDigest = {MCMPMessageType::WeaponHitUpdate, MCMPMessageType::CoopDigest};
+    game.CoopCheck.NextDigestTime = ScenarioTime;
+    game.WeaponHitChunks.push_back(1);
+    host.PlayUpdate();
+    CHECK(host.Sent == hitsThenDigest);
+    CHECK_EQ(shotFrames(), HostGame::NothingSent);
+    host.PlayUpdate();
+    CHECK(host.Sent == std::vector{MCMPMessageType::WeaponHitUpdate});
+
+    // No digest with that one: as they happen.
+    CHECK(shotFrames() != HostGame::NothingSent);
+}
+
+/// <summary>
 /// Port-only (Redux HD): a match's host tells its guests what came of a player's order as soon as it's known, not at the
 /// next mover update's time: a 'Mech's way as it's planned, a group's later unit's once its time has come, a stop, a
 /// jump as it begins. Each order is told once, and no sooner after the update before than the most often updates go.
@@ -1718,19 +1758,6 @@ TEST_CASE("network: a client skips update entries that name movers, turrets or e
     fire[9] = 1;
     HandleAppMoverWeaponFireUpdate(1, fire);
     CHECK_EQ(mover->NumWeaponFireChunks[1], 1);
-}
-
-namespace
-{
-    /// <summary>The match's features in force (MCSetMatchFeaturesInForce) until the scope ends, then none.</summary>
-    struct MCFeaturesInForce
-    {
-        explicit MCFeaturesInForce(uint32_t features) { MCSetMatchFeaturesInForce(features); }
-        ~MCFeaturesInForce() { MCSetMatchFeaturesInForce(0); }
-
-        MCFeaturesInForce(const MCFeaturesInForce&) = delete;
-        MCFeaturesInForce& operator=(const MCFeaturesInForce&) = delete;
-    };
 }
 
 /// <summary>
