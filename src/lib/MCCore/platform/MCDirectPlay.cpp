@@ -119,11 +119,10 @@ namespace
     /// <summary>Port-only (Redux HD): how long each step of a sign-in waits, its answers coming through MCO's relay.</summary>
     constexpr uint64_t SignInStepMs = 10000;
     /// <summary>
-    /// Port-only (Redux HD): the answers a host's game is timed by (MCSearchTimer), the least that say how far it is, and
-    /// how long one is waited for before it's taken as lost.
+    /// Port-only (Redux HD): the answers a host's game is timed by (MCSearchTimer), the fewest whose middle leaves an odd
+    /// one out, and how long one is waited for before it's taken as lost and the question asked again.
     /// </summary>
-    constexpr size_t TimedAnswers = 5;
-    constexpr size_t TimedLeast = 3;
+    constexpr size_t TimedAnswers = 3;
     constexpr std::chrono::milliseconds TimedAnswerWait{1000};
     /// <summary>How long a typed host name that couldn't be resolved waits before EnumSessions looks it up again.</summary>
     constexpr uint64_t ResolveRetryMs = 10000;
@@ -4573,7 +4572,7 @@ bool MCSearchTimer::Update()
 
 std::optional<double> MCSearchTimer::Middle() const
 {
-    if (_Impl->Trips.size() < TimedLeast)
+    if (_Impl->Trips.size() < TimedAnswers)
     {
         return std::nullopt;
     }
