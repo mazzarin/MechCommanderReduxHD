@@ -202,6 +202,7 @@ namespace
     /// <summary>The match's players: the host and the guest.</summary>
     constexpr size_t Players = 2;
 
+    using MCTwoGames::Heard;
     using MCTwoGames::HostEnded;
     using MCTwoGames::Say;
 
@@ -2001,7 +2002,7 @@ namespace
     /// </summary>
     void CompareUnits(const std::filesystem::path& file, const std::vector<MCUnit>& units)
     {
-        std::ifstream theirs(file);
+        std::istringstream theirs(Heard(file));
 
         for (const MCUnit& unit : units)
         {
@@ -2023,7 +2024,7 @@ namespace
     /// </summary>
     void CompareBuildings(const std::filesystem::path& file)
     {
-        std::ifstream theirs(file);
+        std::istringstream theirs(Heard(file));
         std::istringstream ours(DescribeBuildings());
         std::string seen;
         std::string here;
@@ -2057,7 +2058,7 @@ namespace
         int32_t shots = 0;
         size_t movedPast = 0;
         size_t firedPast = 0;
-        std::ifstream theirs(file);
+        std::istringstream theirs(Heard(file));
         REQUIRE(theirs >> moved >> fired >> shots >> movedPast >> firedPast);
         std::cout << std::format(
             "  the guest's game saw {} of them move, {} fire {} shots; past 1998's 24, {} move and "
@@ -2215,7 +2216,7 @@ namespace
     void CompareRenegades(const std::filesystem::path& file)
     {
         MCRenegadesWatch theirs;
-        std::ifstream said(file);
+        std::istringstream said(Heard(file));
 
         for (std::array<int32_t, ShotSideCount>& row : theirs.TurretShots)
         {
@@ -3498,8 +3499,7 @@ TEST_CASE_ISOLATED("game: two games play a LAN match, from the room to the resul
     const std::string places = Leave();
     CheckNetworkReported(reports, true);
     CHECK(ann.Passed(MCTest::Option(MapOption).has_value()));
-    std::ifstream guestPlaces(folder.Path() / GuestPlacesFile);
-    CHECK_EQ(std::string(std::istreambuf_iterator<char>(guestPlaces), {}), places);
+    CHECK_EQ(Heard(folder.Path() / GuestPlacesFile), places);
 }
 
 /// <summary>
@@ -3601,13 +3601,6 @@ namespace
     std::filesystem::path WordOf(const std::filesystem::path& folder, std::string_view word, std::string_view name)
     {
         return folder / std::format("{}-{}", word, name);
-    }
-
-    /// <summary>What the file <paramref name="path"/> says.</summary>
-    std::string Said(const std::filesystem::path& path)
-    {
-        std::ifstream file(path);
-        return {std::istreambuf_iterator<char>(file), {}};
     }
 
     /// <summary>
@@ -3890,7 +3883,7 @@ namespace
         REQUIRE(MCTestGame::StartLogistics());
         JoinRoomOfThree(folder, RoomLeftPort, name);
         PlayTo("BOB's picks", [&folder] { return std::filesystem::exists(folder / PickedFile); });
-        const std::string picked = Said(folder / PickedFile);
+        const std::string picked = Heard(folder / PickedFile);
         PlayTo("the room as BOB picked it",
                [&picked] { return MatchAsPicked() == picked && RoomSeen().Pool.empty() && RoomHostedBy(HostName); });
         const MCRoomScreen::MCSeen before = RoomSeen();
@@ -4010,10 +4003,10 @@ namespace
         MCResultsScreen& results = ResultsUp();
         const std::string places = PlacesOf(results);
         Say(WordOf(folder, PlacesWord, name), places);
-        CHECK_EQ(Said(wait(PlacesWord)), places);
+        CHECK_EQ(Heard(wait(PlacesWord)), places);
 
         RematchToTheRoom(results);
-        const std::string picked = Said(folder / PickedFile);
+        const std::string picked = Heard(folder / PickedFile);
         PlayTo("both in ANN's room, the match as BOB picked it",
                [&picked]
                {

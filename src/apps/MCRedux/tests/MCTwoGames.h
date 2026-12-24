@@ -16,6 +16,8 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <ios>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <string>
@@ -39,9 +41,8 @@ namespace MCTwoGames
 
     /// <summary>How long a game waits for the other, which boots and loads beside it on a loaded machine.</summary>
     inline constexpr std::chrono::seconds PeerWait{90};
-    /// <summary>The match's seconds in one of the clock's, the same in both games, and the least time a frame takes.</summary>
+    /// <summary>The match's seconds in one of the clock's, the same in both games.</summary>
     inline constexpr float MatchSpeed = 4.0f;
-    inline constexpr std::chrono::milliseconds LeastFrame{16};
 
     /// <summary>The guest's: the host's word that its test has ended (none in the host's own game).</summary>
     inline std::filesystem::path HostEnded;
@@ -65,6 +66,82 @@ namespace MCTwoGames
     /// <summary>What a game says out of a mission.</summary>
     inline constexpr float OutOfMission = -1.0f;
 
+    /// <summary>What a file being written is named past its name, until it's whole.</summary>
+    inline constexpr std::string_view UnfinishedExtension = ".part";
+    /// <summary>The most a file is tried again for (<see cref="TryAgain"/>): the other game holds one for a moment.</summary>
+    inline constexpr std::chrono::seconds FileWait{5};
+
+    /// <summary>
+    /// Tries <paramref name="once"/> until it says it's done, for <see cref="FileWait"/> at most; whether it was. For the
+    /// games' files: on Windows one still being put in place doesn't open, and one being read can't be replaced.
+    /// </summary>
+    inline bool TryAgain(const std::function<bool()>& once)
+    {
+        const auto deadline = std::chrono::steady_clock::now() + FileWait;
+
+        while (!once())
+        {
+            if (std::chrono::steady_clock::now() >= deadline)
+            {
+                return false;
+            }
+
+            std::this_thread::sleep_for(StepPoll);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// What the file <paramref name="path"/> holds, as another game put it there whole (<see cref="Say"/>), opened as
+    /// <paramref name="mode"/> says; empty while it isn't there. Every file a game says is read by this.
+    /// </summary>
+    inline std::string Heard(const std::filesystem::path& path, std::ios::openmode mode = std::ios::in)
+    {
+        std::ifstream file;
+        std::error_code error;
+        const bool over = TryAgain(
+            [&]
+            {
+                file.open(path, mode);
+                return file.is_open() ||
+                       std::filesystem::status(path, error).type() == std::filesystem::file_type::not_found;
+            });
+
+        if (!over)
+        {
+            std::cout << std::format("  {} is there and doesn't open\n", MCFileSystem::ToUtf8(path));
+        }
+
+        return std::string(std::istreambuf_iterator<char>(file), {});
+    }
+
+    /// <summary>
+    /// Writes <paramref name="text"/> as the file <paramref name="path"/>, opened as <paramref name="mode"/> says: whole once
+    /// it's there. Whether it was; if not, why is printed.
+    /// </summary>
+    inline bool Put(const std::filesystem::path& path, std::string_view text, std::ios::openmode mode = std::ios::out)
+    {
+        std::filesystem::path unfinished = path;
+        unfinished += UnfinishedExtension;
+        std::error_code error;
+        const bool written = static_cast<bool>(std::ofstream(unfinished, mode) << text << std::flush);
+
+        if (written && TryAgain(
+                           [&]
+                           {
+                               std::filesystem::rename(unfinished, path, error);
+                               return !error;
+                           }))
+        {
+            return true;
+        }
+
+        std::cout << std::format("  {} wasn't put there: {}\n", MCFileSystem::ToUtf8(path),
+                                 written ? error.message() : "it wasn't written");
+        return false;
+    }
+
     /// <summary>
     /// From now on this game's mission frames keep in step with the other games' that say their times in
     /// <paramref name="folder"/>, rather than with the wall's clock: each a single player's frame, as fast as the
@@ -84,29 +161,11 @@ namespace MCTwoGames
         return Scenario() != nullptr && game != nullptr && game->InMission ? ScenarioTime : OutOfMission;
     }
 
-    /// <summary>Says <paramref name="time"/> as this game's, whole once it's there.</summary>
+    /// <summary>Says <paramref name="time"/> as this game's.</summary>
     inline void SayStepTime(float time)
     {
-        const std::filesystem::path said = StepFolder / StepName;
-        std::filesystem::path unfinished = said;
-        unfinished += ".part";
-
-        if (!(std::ofstream(unfinished) << time))
-        {
-            std::cout << std::format("  this game's mission time wasn't written to {}\n",
-                                     MCFileSystem::ToUtf8(unfinished));
-            return;
-        }
-
-        // Another game reading the old one at that moment can hold it on Windows: said again next frame.
-        std::error_code error;
-        std::filesystem::rename(unfinished, said, error);
-
-        if (error)
-        {
-            std::cout << std::format("  this game's mission time wasn't put in {}: {}\n", MCFileSystem::ToUtf8(said),
-                                     error.message());
-        }
+        // (One that couldn't be is said again next frame.)
+        static_cast<void>(Put(StepFolder / StepName, std::format("{}", time)));
     }
 
     /// <summary>
@@ -131,17 +190,16 @@ namespace MCTwoGames
         {
             const std::string name = MCFileSystem::ToUtf8(entry.path().filename());
 
-            if (name == StepName || entry.path().extension() == ".part")
+            if (name == StepName || entry.path().extension() == UnfinishedExtension)
             {
                 continue;
             }
 
-            std::string text;
-            std::getline(std::ifstream(entry.path()), text);
+            const std::string text = Heard(entry.path());
             char* end = nullptr;
             const float time = std::strtof(text.c_str(), &end);
 
-            // A file being replaced reads as nothing this frame.
+            // A game that has gone reads as nothing.
             if (text.empty() || end != text.c_str() + text.size())
             {
                 continue;
@@ -218,11 +276,7 @@ namespace MCTwoGames
             return;
         }
 
-        std::this_thread::sleep_until(last + LeastFrame);
-        const auto now = std::chrono::steady_clock::now();
-        const float seconds = std::chrono::duration<float>(now - last).count() * MatchSpeed;
-        last = now;
-        MCTestGame::RunFrame(std::min(seconds, MCScenario::MaxFrameLength));
+        MCTestGuest::ClockFrame(last, MatchSpeed);
 
         if (!StepFolder.empty())
         {
@@ -265,12 +319,12 @@ namespace MCTwoGames
         }
     }
 
-    /// <summary>Writes <paramref name="text"/> as the file <paramref name="path"/>, whole once it's there.</summary>
-    inline void Say(const std::filesystem::path& path, std::string_view text)
+    /// <summary>
+    /// Writes <paramref name="text"/> as the file <paramref name="path"/> for the other games (<see cref="Put"/>), ending the
+    /// test when it can't.
+    /// </summary>
+    inline void Say(const std::filesystem::path& path, std::string_view text, std::ios::openmode mode = std::ios::out)
     {
-        std::filesystem::path unfinished = path;
-        unfinished += ".part";
-        std::ofstream(unfinished) << text;
-        std::filesystem::rename(unfinished, path);
+        REQUIRE(Put(path, text, mode));
     }
 }

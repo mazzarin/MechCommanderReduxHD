@@ -3491,6 +3491,7 @@ namespace
         const std::string address = std::format("127.0.0.1:{}", port);
         MCTestGuest::HostFromLan(address, "COMMANDER", "COMMANDER'S GAME", 4);
         MCTestGuest::Settle();
+        MultiPlayer()->HashSharedDataNow();
         MCSessionManager& manager = *MultiPlayer()->SessionManager;
         MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
         MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
@@ -3511,7 +3512,8 @@ namespace
             }
         }
 
-        REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
+        // The host gives its guests 15 seconds to say they have the map's files, its own look at them first.
+        REQUIRE(MCTestGuest::SettleAsPlayed([] { return MCCampaignMenu::Shown(); }));
         RunWhileChanging();
         MCCampaignScreen& screen = Shown();
         REQUIRE(screen.ToTeam());

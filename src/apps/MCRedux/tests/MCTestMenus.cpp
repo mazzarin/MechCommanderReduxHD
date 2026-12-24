@@ -8,12 +8,16 @@
 #include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCRoomScreen.h"
 #include "main/MCGameContext.h"
+#include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "ui/MCRmlDialog.h"
 
 #include <RmlUi/Core/ElementDocument.h>
+
+#include <algorithm>
+#include <thread>
 
 namespace MCTestGuest
 {
@@ -48,6 +52,34 @@ namespace MCTestGuest
             }
 
             Step();
+        }
+
+        return true;
+    }
+
+    void ClockFrame(std::chrono::steady_clock::time_point& last, float speed)
+    {
+        std::this_thread::sleep_until(last + LeastClockFrame);
+        const auto now = std::chrono::steady_clock::now();
+        const float seconds = std::chrono::duration<float>(now - last).count() * speed;
+        last = now;
+        MCTestGame::RunFrame(std::min(seconds, MCScenario::MaxFrameLength));
+    }
+
+    bool SettleAsPlayed(const std::function<bool()>& done)
+    {
+        constexpr float PlaySpeed = 1.0f;
+        auto last = std::chrono::steady_clock::now();
+        const auto deadline = last + PlayedWait;
+
+        while (!done())
+        {
+            if (last >= deadline)
+            {
+                return false;
+            }
+
+            ClockFrame(last, PlaySpeed);
         }
 
         return true;

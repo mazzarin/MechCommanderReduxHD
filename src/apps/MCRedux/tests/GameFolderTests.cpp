@@ -336,7 +336,10 @@ TEST_CASE("launcher: the first start carries over the original's settings and sa
     CHECK(MCGameFolder::VirtualStore(game).empty());
 
 #if defined(_WIN32)
-    // On Windows, a folder on the system drive (the temp folder's) whose VirtualStore copy exists has it.
+    // On Windows, a folder on the system drive whose VirtualStore copy exists has it: the test's folder as it would be
+    // there, as the temp folder may be on another drive.
+    const std::filesystem::path there =
+        MCFileSystem::FromUtf8(std::format("{}\\", SDL_getenv("SystemDrive"))) / game.relative_path();
     const std::filesystem::path virtualStore = MCFileSystem::FromUtf8(SDL_getenv("LOCALAPPDATA")) / "VirtualStore";
     const std::filesystem::path copy = virtualStore / game.relative_path();
     // The outermost folder the test makes there, removed after.
@@ -348,7 +351,7 @@ TEST_CASE("launcher: the first start carries over the original's settings and sa
     }
 
     std::filesystem::create_directories(copy);
-    CHECK(MCGameFolder::VirtualStore(game) == copy);
+    CHECK(MCGameFolder::VirtualStore(there) == copy);
     std::filesystem::remove_all(made);
 #endif
 }

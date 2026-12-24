@@ -2469,25 +2469,21 @@ namespace
     /// <summary>Writes <paramref name="bytes"/> as the file <paramref name="path"/>, whole once it's there.</summary>
     void SayBytes(const std::filesystem::path& path, std::span<const uint8_t> bytes)
     {
-        std::filesystem::path unfinished = path;
-        unfinished += ".part";
-        std::ofstream(unfinished, std::ios::binary)
-            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        std::filesystem::rename(unfinished, path);
+        MCTwoGames::Say(path, std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()),
+                        std::ios::binary);
     }
 
     /// <summary>The bytes of the file <paramref name="path"/>.</summary>
     std::vector<uint8_t> BytesSaid(const std::filesystem::path& path)
     {
-        std::ifstream file(path, std::ios::binary);
-        return {std::istreambuf_iterator<char>(file), {}};
+        const std::string said = MCTwoGames::Heard(path, std::ios::binary);
+        return {said.begin(), said.end()};
     }
 
     /// <summary>The words of the file <paramref name="path"/>, empty before it's there.</summary>
     std::string WordsSaid(const std::filesystem::path& path)
     {
-        std::ifstream file(path);
-        return std::string(std::istreambuf_iterator<char>(file), {});
+        return MCTwoGames::Heard(path);
     }
 
     /// <summary>Whether a guest holds the campaign the host's table tells, at its serial, and is seated in it.</summary>
@@ -4193,8 +4189,7 @@ namespace
                     hostsView = SeatForceText();
                 }
 
-                std::ifstream saidForce(guestForce);
-                CHECK_EQ(std::string(std::istreambuf_iterator<char>(saidForce), {}), hostsView);
+                CHECK_EQ(WordsSaid(guestForce), hostsView);
             }
 
             const std::vector<MCSeatHeld> before = SeatsHeld(session);
@@ -4214,8 +4209,7 @@ namespace
             const std::filesystem::path guestResult = folder / std::format("{}{}", CoopGuestResultFile, round);
             MCTwoGames::PlayTo("the guest's result",
                                [&guestResult, &ann] { return std::filesystem::exists(guestResult) || ann.Ended(); });
-            std::ifstream said(guestResult);
-            CHECK_EQ(std::string(std::istreambuf_iterator<char>(said), {}), std::format("{}", run.Result));
+            CHECK_EQ(WordsSaid(guestResult), std::format("{}", run.Result));
 
             // NEXT MISSION (REMATCH's place: a co-op room's way on with everyone, REPLAY MISSION after a loss; no
             // player chooses alone) from the results: the guest told, the room again in its session at the campaign's mission.
@@ -4234,12 +4228,10 @@ namespace
             CHECK(!hostCards.empty());
             const std::string guestPage = PageText(session.Campaign.Seats[1].Name, guestCards);
             const std::string hostPage = PageText(session.Campaign.Seats[0].Name, hostCards);
-            std::ifstream guestCardsSaid(folder / std::format("{}{}", CoopGuestCardsFile, round));
-            CHECK_EQ(std::string(std::istreambuf_iterator<char>(guestCardsSaid), {}), guestPage + hostPage);
+            CHECK_EQ(WordsSaid(folder / std::format("{}{}", CoopGuestCardsFile, round)), guestPage + hostPage);
             CHECK_EQ(CardsShown(), hostPage + guestPage);
             // Who got which salvage, the same on both.
-            std::ifstream guestSalvage(folder / std::format("{}{}", CoopGuestSalvageFile, round));
-            CHECK_EQ(std::string(std::istreambuf_iterator<char>(guestSalvage), {}), SalvageShown());
+            CHECK_EQ(WordsSaid(folder / std::format("{}{}", CoopGuestSalvageFile, round)), SalvageShown());
             std::cout << std::format("  salvage listed on both games:\n{}", SalvageShown());
             // The screen as its counts end, for a look at it (--shots).
             MCResultsMenu::Screen()->get().Skip();
@@ -4282,8 +4274,7 @@ namespace
                 REQUIRE_EQ(session.AfterMission->Shares.size(), size_t{2});
                 CHECK_EQ(earned, session.AfterMission->Shares[0]);
                 CHECK(earned > 0);
-                std::ifstream guestEarned(folder / std::format("{}{}", CoopGuestEarnedFile, round));
-                CHECK_EQ(std::string(std::istreambuf_iterator<char>(guestEarned), {}),
+                CHECK_EQ(WordsSaid(folder / std::format("{}{}", CoopGuestEarnedFile, round)),
                          std::format("{}", session.AfterMission->Shares[1]));
             }
 
@@ -4342,8 +4333,7 @@ namespace
     {
         const std::filesystem::path word = folder / CoopGuestLeftFile;
         MCTwoGames::PlayTo("the guest's word", [&word, &ann] { return std::filesystem::exists(word) || ann.Ended(); });
-        std::ifstream read(word);
-        const std::string said(std::istreambuf_iterator<char>(read), {});
+        const std::string said = WordsSaid(word);
         std::cout << std::format("  the guest: {}\n", said);
         CHECK(said.starts_with(LeftWord));
         MCTwoGames::PlayTo("the guest gone", [] { return MCTestGuest::PlayerNamed(CoopGuestName) == nullptr; });
@@ -5021,9 +5011,7 @@ namespace
         CHECK(BytesSaid(folder / CoopGuestKeptFile) == before);
 
         REQUIRE(WordWithoutFrames(folder / CoopGuestRehostedFile, ann));
-        std::ifstream rehosted(folder / CoopGuestRehostedFile);
-        CHECK_EQ(std::string(std::istreambuf_iterator<char>(rehosted), {}),
-                 RehostedLine(CoopFirstMission, CoopMission));
+        CHECK_EQ(WordsSaid(folder / CoopGuestRehostedFile), RehostedLine(CoopFirstMission, CoopMission));
         CHECK(ann.Passed());
     }
 
@@ -5346,7 +5334,7 @@ namespace
     /// <summary>The host's file's units (its first line's indexes), and their lines (the rest); none before it's there.</summary>
     std::optional<std::pair<std::vector<uint16_t>, std::string>> ReadFocusHost(const std::filesystem::path& path)
     {
-        std::ifstream file(path);
+        std::istringstream file(WordsSaid(path));
         std::string head;
 
         if (!std::getline(file, head))
@@ -5778,7 +5766,7 @@ namespace
                                return std::filesystem::exists(report) || ann.Ended();
                            });
 
-        std::ifstream theirs(report);
+        std::istringstream theirs(WordsSaid(report));
         std::string asked;
         std::getline(theirs, asked);
         asked += "\n";
@@ -5938,10 +5926,9 @@ namespace
             const std::filesystem::path said = CaptureFile(folder, CaptureGuestFile, step);
             MCTwoGames::PlayTo("the guest's look at what was taken",
                                [&said, &ann] { return std::filesystem::exists(said) || ann.Ended(); });
-            std::ifstream file(said);
             const std::string_view shown = CaptureShown[static_cast<size_t>(step)];
             MCTest::Scope scope(std::format("step {}", static_cast<int32_t>(step)));
-            CHECK_EQ(std::string(std::istreambuf_iterator<char>(file), {}), shown);
+            CHECK_EQ(WordsSaid(said), shown);
             CHECK_EQ(PrizeSeen(prize), shown);
         };
 
@@ -5988,6 +5975,22 @@ namespace
         const uint16_t mech = CommandersMechs(1).front();
         const std::shared_ptr<MCMechWarrior> pilot = RosterMech(mech).GetPilot();
         REQUIRE(pilot != nullptr);
+        // Every line the pilot says in a step, in order. The host's come in at the end of a frame and are said in the next,
+        // several together where he took a shot as he answered: the last he said may not be his answer.
+        std::vector<MCRadioMessageType> lines;
+        const auto hearing = [&]
+        {
+            const MCMover& unit = RosterMech(mech);
+            const std::vector<uint8_t> waiting(unit.RadioChunks[1].begin(),
+                                               unit.RadioChunks[1].begin() + unit.NumRadioChunks[1]);
+            MCTwoGames::PacedFrame();
+
+            if (!waiting.empty() && pilot->LastMessageTime == ScenarioTime)
+            {
+                std::ranges::transform(waiting, std::back_inserter(lines),
+                                       [](uint8_t line) { return static_cast<MCRadioMessageType>(line); });
+            }
+        };
 
         for (int32_t at = 0; at < static_cast<int32_t>(MCCaptureStep::Count); at++)
         {
@@ -5995,9 +5998,10 @@ namespace
             const std::filesystem::path word = CaptureFile(folder, CaptureHostFile, step);
             MCTwoGames::PlayTo("the host's word", [&word] { return std::filesystem::exists(word); });
             int32_t part = 0;
-            REQUIRE(static_cast<bool>(std::ifstream(word) >> part));
+            REQUIRE(static_cast<bool>(std::istringstream(WordsSaid(word)) >> part));
             const std::shared_ptr<MCGameObject> prize = PrizeOf(part);
             const float from = ScenarioTime;
+            lines.clear();
 
             if (step != MCCaptureStep::HostTook)
             {
@@ -6019,14 +6023,23 @@ namespace
                     case MCCaptureStep::Vehicle:
                         return prize->IsCaptured() != 0;
                     default:
-                        return pilot->LastMessageType == static_cast<int32_t>(MCRadioMessageType::CannotCapture) &&
-                               pilot->LastMessageTime >= from;
+                        return std::ranges::contains(lines, MCRadioMessageType::CannotCapture);
                 }
             };
 
             // What this game is never told of ends the wait too: the host's check then says what is missing.
-            MCTwoGames::PlayTo("the step's end on the guest's game",
-                               [&] { return shown() || ScenarioTime >= from + CaptureSeenSeconds; });
+            MCTwoGames::PlayTo(
+                "the step's end on the guest's game",
+                [&] { return shown() || ScenarioTime >= from + CaptureSeenSeconds; }, hearing);
+            std::string heard;
+
+            for (const MCRadioMessageType line : lines)
+            {
+                heard += std::format(" {}", std::to_underlying(line));
+            }
+
+            std::cout << std::format("  step {}: over in {:.1f} s, the pilot's lines{}\n", at, ScenarioTime - from,
+                                     heard.empty() ? " none" : heard);
             CHECK(shown());
             MCTwoGames::Say(CaptureFile(folder, CaptureGuestFile, step), PrizeSeen(*prize));
         }
@@ -8371,8 +8384,7 @@ namespace
         std::cout << ours;
         const std::filesystem::path theirsFile = folder / CoopGuestBesideFile;
         MCTwoGames::PlayTo("the guest's lance", [&theirsFile] { return std::filesystem::exists(theirsFile); });
-        std::ifstream theirs(theirsFile);
-        CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), ours);
+        CHECK_EQ(WordsSaid(theirsFile), ours);
     }
 
     /// <summary>
@@ -8382,9 +8394,8 @@ namespace
     /// </summary>
     void CheckSameStart(const std::filesystem::path& folder)
     {
-        std::ifstream theirs(folder / CoopGuestStartFile);
         const std::string start = StartFileSeen();
-        CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), start);
+        CHECK_EQ(WordsSaid(folder / CoopGuestStartFile), start);
     }
 
     /// <summary>
@@ -8428,8 +8439,7 @@ namespace
         std::cout << ours;
         const std::filesystem::path theirsFile = folder / CoopGuestFieldedFile;
         MCTwoGames::PlayTo("the guest's fielded units", [&theirsFile] { return std::filesystem::exists(theirsFile); });
-        std::ifstream theirs(theirsFile);
-        CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), ours);
+        CHECK_EQ(WordsSaid(theirsFile), ours);
         CheckSameStart(folder);
     }
 
@@ -8474,9 +8484,9 @@ namespace
             "the save after the outage", [&room] { return room.CanStart; },
             [&]
             {
-                std::this_thread::sleep_for(MCTwoGames::LeastFrame);
+                std::this_thread::sleep_for(MCTestGuest::LeastClockFrame);
                 const Clock::time_point before = Clock::now();
-                MCTestGame::RunFrame(std::chrono::duration<float>(MCTwoGames::LeastFrame).count());
+                MCTestGame::RunFrame(std::chrono::duration<float>(MCTestGuest::LeastClockFrame).count());
                 worst = std::max(worst, Clock::now() - before);
                 beganEarly = beganEarly || (room.CanStart && Clock::now() < **back);
             });
@@ -8879,8 +8889,7 @@ namespace
 
         const std::filesystem::path guestUnits = folder.Path() / CoopGuestUnitsFile;
         MCTwoGames::PlayTo("the guest's units", [&guestUnits] { return std::filesystem::exists(guestUnits); });
-        std::ifstream theirs(guestUnits);
-        CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), UnitsSeen());
+        CHECK_EQ(WordsSaid(guestUnits), UnitsSeen());
 
         // Port-only (the workspace's SPEC-coop.md, "The room and the door"): both games play the mission at the host's
         // difficulty (HARD), the guest's own Preferences EASY.
@@ -8895,8 +8904,7 @@ namespace
             const std::filesystem::path guestDifficulty = folder.Path() / CoopGuestDifficultyFile;
             MCTwoGames::PlayTo("the guest's difficulty", [&guestDifficulty, &ann]
                                { return std::filesystem::exists(guestDifficulty) || ann.Ended(); });
-            std::ifstream said(guestDifficulty);
-            CHECK_EQ(std::string(std::istreambuf_iterator<char>(said), {}), expected);
+            CHECK_EQ(WordsSaid(guestDifficulty), expected);
             CHECK(ann.Passed());
             return;
         }
@@ -8941,8 +8949,7 @@ namespace
             const std::filesystem::path guestPilots = folder.Path() / CoopGuestPilotsFile;
             MCTwoGames::PlayTo("the guest's pilots",
                                [&guestPilots, &ann] { return std::filesystem::exists(guestPilots) || ann.Ended(); });
-            std::ifstream pilots(guestPilots);
-            CHECK_EQ(std::string(std::istreambuf_iterator<char>(pilots), {}), campaign);
+            CHECK_EQ(WordsSaid(guestPilots), campaign);
         }
 
         // Whether the guest asked for a resend: its process's output is then printed, its drift lines with it.
@@ -8985,7 +8992,7 @@ namespace
             const std::filesystem::path guestOutcome = folder.Path() / CoopGuestOutcomeFile;
             MCTwoGames::PlayTo("the guest's outcome",
                                [&guestOutcome, &ann] { return std::filesystem::exists(guestOutcome) || ann.Ended(); });
-            std::ifstream said(guestOutcome);
+            std::istringstream said(WordsSaid(guestOutcome));
             std::string asked;
             std::getline(said, asked);
             std::cout << std::format("  the guest {}\n", asked);
@@ -9859,9 +9866,7 @@ namespace
         const std::filesystem::path guestRoom = folder.Path() / LauncherGuestRoomFile;
         MCTwoGames::PlayTo("the guest's room",
                            [&guestRoom, &ann] { return std::filesystem::exists(guestRoom) || ann.Ended(); });
-        std::ifstream said(guestRoom);
-        CHECK_EQ(std::string(std::istreambuf_iterator<char>(said), {}),
-                 LauncherRoomLine(CoopSecondMission, size_t{1}, true));
+        CHECK_EQ(WordsSaid(guestRoom), LauncherRoomLine(CoopSecondMission, size_t{1}, true));
 
         // The guest's LEAVE ends its game: its player leaves the session, this room going on.
         MCTwoGames::Say(folder.Path() / LauncherHostCheckedSignal, "1");
@@ -13445,8 +13450,7 @@ namespace
             MCTwoGames::PlayTo(
                 std::format("{}'s units", SweepNames[seat]),
                 [&units, &guest] { return std::filesystem::exists(units) || guest.Ended(); }, SweepFrame);
-            std::ifstream theirs(units);
-            CHECK_EQ(std::string(std::istreambuf_iterator<char>(theirs), {}), seen);
+            CHECK_EQ(WordsSaid(units), seen);
         }
 
         const std::string ours = Outcome(MCScriptedRun{.Steps = run.Steps, .Result = run.Result});
@@ -13481,7 +13485,7 @@ namespace
             MCTwoGames::PlayTo(
                 std::format("{}'s outcome", SweepNames[seat]),
                 [&said, &guest] { return std::filesystem::exists(said) || guest.Ended(); }, SweepFrame);
-            std::ifstream file(said);
+            std::istringstream file(WordsSaid(said));
             std::string theirs;
             std::string head;
 

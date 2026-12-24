@@ -782,8 +782,7 @@ namespace
         {
             MCTwoGames::PlayTo("the guest's copy",
                                [&folder] { return std::filesystem::exists(folder / GuestCopyFile); });
-            std::ifstream said(folder / GuestCopyFile);
-            copies[KestrelSeat] = std::string(std::istreambuf_iterator<char>(said), {});
+            copies[KestrelSeat] = MCTwoGames::Heard(folder / GuestCopyFile);
         }
 
         HostKeptRoom(port, ThreeSeats, copies);
@@ -1436,8 +1435,7 @@ namespace
     {
         MCTwoGames::PlayTo("the guest's key", [&folder] { return std::filesystem::exists(folder / GuestCopyFile); });
         std::array<std::string, 2> copies{};
-        std::ifstream said(folder / GuestCopyFile);
-        copies[IronsideSeat] = std::string(std::istreambuf_iterator<char>(said), {});
+        copies[IronsideSeat] = MCTwoGames::Heard(folder / GuestCopyFile);
         HostKeptRoom(port, TwoSeats, copies);
         const std::string id = Session().Campaign.Id;
 
@@ -1515,10 +1513,7 @@ namespace
                            [&] { return std::filesystem::exists(folder / HostingSignal) || fox.Ended(); });
         REQUIRE(!fox.Ended());
         const auto read = [&folder](std::string_view name)
-        {
-            std::ifstream file(folder / name, std::ios::binary);
-            return std::string(std::istreambuf_iterator<char>(file), {});
-        };
+        { return MCTwoGames::Heard(folder / name, std::ios::binary); };
 
         const std::string own = ownLine ? read(OwnLineFile) : std::string();
         MCJoined joined{.Id = read(HostingSignal), .OwnLine = {own.begin(), own.end()}};

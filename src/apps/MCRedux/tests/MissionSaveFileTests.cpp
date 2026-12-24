@@ -108,8 +108,8 @@ namespace
         Put(path, std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size()));
     }
 
-    /// <summary>The battle's turns played, each turn's state a line.</summary>
-    std::string Play(int32_t from, int32_t turns)
+    /// <summary>The battle's turns played, each turn's state a line, <paramref name="each"/> looking after each.</summary>
+    std::string Play(int32_t from, int32_t turns, const std::function<void()>& each = [] {})
     {
         std::string states;
 
@@ -125,6 +125,7 @@ namespace
             }
 
             states += '\n';
+            each();
         }
 
         return states;
@@ -620,10 +621,17 @@ TEST_CASE_ISOLATED("game: F6 saves the battle and F8 goes back to it, playing on
     const float savedAt = ScenarioTime;
     const int32_t savedTurn = Turn;
     Press(SDL_SCANCODE_F6);
-    const std::string turns = Play(SavedAfter, PlayedOn);
+    // "Saved." shows for two seconds of the player's, not of the battle's, which may take longer over these turns.
+    bool told = false;
+    const auto look = [&told]
+    {
+        told = told || NoticeWords() == MCQuickSave::SavedText;
+        return told;
+    };
+
+    const std::string turns = Play(SavedAfter, PlayedOn, look);
+    CHECK(WaitFor(look));
     REQUIRE(std::filesystem::exists(QuickSaveFile()));
-    // (For two seconds of the player's, not of the battle's.)
-    CHECK_EQ(NoticeWords(), std::string(MCQuickSave::SavedText));
     MCScreenInput::SaveWindowShot("quick_saved");
 
     for (const bool fromPause : {false, true, true})

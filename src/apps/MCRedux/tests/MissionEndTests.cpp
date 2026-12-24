@@ -30,7 +30,6 @@
 #include "platform/MCFileSystem.h"
 #include <filesystem>
 #include <format>
-#include <fstream>
 #include <map>
 #include <set>
 #include <string>
@@ -174,13 +173,6 @@ namespace
         REQUIRE(MCTestGame::ReachFirstResults(Won));
         Leave();
         FAIL("the mission ended without its game stopping");
-    }
-
-    /// <summary>What the file <paramref name="path"/> says.</summary>
-    std::string Said(const std::filesystem::path& path)
-    {
-        std::ifstream file(path);
-        return {std::istreambuf_iterator<char>(file), {}};
     }
 
     /// <summary>The single mission <paramref name="name"/> loaded and begun with its force's first 'Mech.</summary>
@@ -453,7 +445,7 @@ TEST_CASE_ISOLATED(
 
         // Its saves, loaded here as the game started again would.
         const MCSavesSeen before = SavesNow();
-        const std::filesystem::path left = MCFileSystem::FromUtf8(Said(folder.Path() / SavesFile));
+        const std::filesystem::path left = MCFileSystem::FromUtf8(MCTwoGames::Heard(folder.Path() / SavesFile));
         std::map<int32_t, int32_t> points;
 
         for (const auto& entry : std::filesystem::directory_iterator(left))
@@ -478,7 +470,7 @@ TEST_CASE_ISOLATED(
         if (saved)
         {
             REQUIRE(points.contains(1));
-            CHECK_EQ(points[1], points[0] + std::stoi(Said(folder.Path() / EarnedFile)));
+            CHECK_EQ(points[1], points[0] + std::stoi(MCTwoGames::Heard(folder.Path() / EarnedFile)));
         }
     }
 }
