@@ -6534,14 +6534,10 @@ namespace
         word(CoopGuestDamageSignal);
         DamageGuestSeat(session, std::nullopt);
 
-        // The guest's seat without points in this game's save alone: its answers carry it (MCCoopSession::SeatImages).
+        // The guest's seat without points in this game's save alone, not told: its answers carry it.
         word(CoopGuestRefusalSignal);
         session.Campaign.Seats[ScreensGuestSeat].Company.ResourcePoints = 0;
-        const std::expected<std::vector<uint8_t>, std::string> save = session.MakeSave();
-        REQUIRE(save.has_value());
-        std::expected<MCCoopImages, std::string> images = MCCoopCampaign::Images(*save);
-        REQUIRE(images.has_value());
-        session.SeatImages = std::move(images->Seats);
+        REQUIRE(session.HoldChange(ScreensGuestSeat));
         MCTwoGames::Say(folder / CoopHostLoweredSignal, "1");
 
         word(CoopGuestScreensFile);

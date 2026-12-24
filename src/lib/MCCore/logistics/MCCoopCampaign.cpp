@@ -37,6 +37,8 @@ namespace
     /// the logistics (MCCoopCompany::ImagesRead).
     /// </summary>
     uint64_t TheImagesRead = 0;
+    /// <summary>How many this thread has packed (MCCoopImagesPacked).</summary>
+    thread_local uint64_t TheImagesPacked = 0;
 }
 
 namespace
@@ -914,10 +916,10 @@ namespace
     }
 
     /// <summary>
-    /// The co-op save's header for <paramref name="campaign"/> (MCCoopCampaign's remarks), its images' digests
+    /// The co-op save's header <paramref name="campaign"/> (MCCoopCampaign's remarks), its images' digests
     /// <paramref name="digests"/> (the seats', then the openings'): a FIT file's bytes, or why it wasn't made.
     /// </summary>
-    std::expected<std::vector<uint8_t>, std::string> HeaderImage(const MCCoopCampaign& campaign,
+    std::expected<std::vector<uint8_t>, std::string> HeaderImage(const MCCoopHeader& campaign,
                                                                  std::span<const std::string> digests)
     {
         MCFitIniFile file;
@@ -942,7 +944,7 @@ namespace
 
         file.WriteIdULong(DealTurnEntry, campaign.DealTurn);
         file.WriteIdULong(SeatsEntry, static_cast<uint32_t>(campaign.Seats.size()));
-        file.WriteIdULong(OpeningsEntry, static_cast<uint32_t>(campaign.Openings.size()));
+        file.WriteIdULong(OpeningsEntry, static_cast<uint32_t>(campaign.Openings));
         size_t image = 0;
 
         for (size_t seat = 0; seat < campaign.Seats.size(); seat++)
@@ -953,7 +955,7 @@ namespace
             file.WriteIdString(DigestEntry, digests[image++]);
         }
 
-        for (size_t opening = 0; opening < campaign.Openings.size(); opening++)
+        for (size_t opening = 0; opening < campaign.Openings; opening++)
         {
             file.WriteBlock(IndexedBlock(OpeningBlock, opening));
             file.WriteIdString(DigestEntry, digests[image++]);
@@ -1224,6 +1226,11 @@ std::vector<MCCoopCompany> MCCoopCompany::Deal(MCCoopCompany& start, size_t seat
 
 std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
 {
+    return Parts().and_then([](const MCCoopParts& parts) { return MCCoopImageOf(parts); });
+}
+
+std::expected<MCCoopParts, std::string> MCCoopCompany::Parts()
+{
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
     if (logistics == nullptr)
@@ -1234,7 +1241,7 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
     const MCCoopSeatInUse inUse(*this, *logistics);
     const MCHeldForImage held(*logistics);
     logistics->GiveSeatNumbers();
-    const std::expected<MCMissionLogisticsBridge::MCSaveParts, int32_t> parts =
+    std::expected<MCMissionLogisticsBridge::MCSaveParts, int32_t> parts =
         MCMissionLogisticsBridge::PackSaveGame(SeatImageName);
 
     if (!parts.has_value())
@@ -1242,10 +1249,10 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
         return Refused(std::format("a seat's save wasn't made ({})", CodeText(parts.error())));
     }
 
-    return MCCoopImageOf(parts->Packets);
+    return std::move(parts->Packets);
 }
 
-std::expected<std::vector<std::vector<uint8_t>>, std::string> MCCoopImageParts(std::span<const uint8_t> image)
+std::expected<MCCoopParts, std::string> MCCoopImageParts(std::span<const uint8_t> image)
 {
     MCPacketFile file;
 
@@ -1255,7 +1262,7 @@ std::expected<std::vector<std::vector<uint8_t>>, std::string> MCCoopImageParts(s
     }
 
     // (Another game's bytes: the parts together held to what a state is laid out in, not each one alone.)
-    std::vector<std::vector<uint8_t>> parts;
+    MCCoopParts parts;
     size_t left = MCCoopMostLaidOut;
 
     for (int32_t packet = 0; packet < file.GetNumPackets(); packet++)
@@ -1277,8 +1284,14 @@ std::expected<std::vector<std::vector<uint8_t>>, std::string> MCCoopImageParts(s
     return parts;
 }
 
+uint64_t MCCoopImagesPacked()
+{
+    return TheImagesPacked;
+}
+
 std::expected<std::vector<uint8_t>, std::string> MCCoopImageOf(std::span<const std::vector<uint8_t>> parts)
 {
+    ++TheImagesPacked;
     std::expected<std::vector<uint8_t>, int32_t> packed = MCMissionLogisticsBridge::PackSaveImage(SeatImageName, parts);
 
     if (!packed.has_value())
@@ -1317,7 +1330,7 @@ std::expected<std::vector<uint8_t>, std::string> MCCoopShopOf(std::span<const ui
 std::expected<std::vector<uint8_t>, std::string> MCCoopWithShop(std::span<const uint8_t> image,
                                                                 std::span<const uint8_t> shop)
 {
-    std::expected<std::vector<std::vector<uint8_t>>, std::string> parts = MCCoopImageParts(image);
+    std::expected<MCCoopParts, std::string> parts = MCCoopImageParts(image);
 
     if (!parts.has_value())
     {
@@ -1733,38 +1746,110 @@ std::expected<MCCoopPacked, std::string> MCCoopCampaign::Pack()
     return packed;
 }
 
-std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::SaveOf(const MCCoopPacked& packed) const
+namespace
 {
-    std::expected<std::vector<uint8_t>, std::string> header = HeaderImage(*this, packed.Digests);
-
-    if (!header.has_value())
+    /// <summary>Co-op campaign <paramref name="header"/>'s save made of its companies <paramref name="packed"/>, or why not (logged).</summary>
+    std::expected<std::vector<uint8_t>, std::string> SaveMade(const MCCoopHeader& header, const MCCoopPacked& packed)
     {
-        return Refused(std::format("co-op campaign {}'s save: {}", Id, header.error()));
+        const std::expected<std::vector<uint8_t>, std::string> file =
+            HeaderImage(header, packed.Digests)
+                .and_then([&packed](const std::vector<uint8_t>& bytes) { return PackCoopFile(bytes, packed.Images); });
+
+        if (!file.has_value())
+        {
+            return Refused(std::format("co-op campaign {}'s save: {}", header.Id, file.error()));
+        }
+
+        return file;
     }
-
-    std::expected<std::vector<uint8_t>, std::string> file = PackCoopFile(*header, packed.Images);
-
-    if (!file.has_value())
-    {
-        return Refused(std::format("co-op campaign {}'s save: {}", Id, file.error()));
-    }
-
-    return std::move(*file);
 }
 
-std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::SaveOf(MCCoopImages images) const
+std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::SaveOf(const MCCoopPacked& packed) const
 {
-    if (images.Seats.size() != Seats.size() || images.Openings.size() != Openings.size())
+    return SaveMade(Header(), packed);
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopCampaign::SaveOf(const MCCoopImages& images) const
+{
+    return Header().SaveOf(images);
+}
+
+MCCoopHeader MCCoopCampaign::Header() const
+{
+    MCCoopHeader header{.Id = Id,
+                        .Serial = Serial,
+                        .Planet = Planet,
+                        .Mission = Mission,
+                        .Won = Won,
+                        .AllTech = AllTech,
+                        .DealTurn = DealTurn,
+                        .Openings = Openings.size()};
+    std::ranges::transform(Seats, std::back_inserter(header.Seats), [](const MCCoopSeat& seat)
+                           { return MCCoopHeader::MCSeat{.Key = seat.Key, .Name = seat.Name}; });
+    return header;
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopHeader::SaveOf(const MCCoopImages& images) const
+{
+    if (images.Seats.size() != Seats.size() || images.Openings.size() != Openings)
     {
         return Refused(std::format("co-op campaign {}'s save: {} seats' and {} openings' images, not {} and {}", Id,
-                                   images.Seats.size(), images.Openings.size(), Seats.size(), Openings.size()));
+                                   images.Seats.size(), images.Openings.size(), Seats.size(), Openings));
     }
 
-    MCCoopPacked packed{.Images = std::move(images.Seats)};
-    std::ranges::move(images.Openings, std::back_inserter(packed.Images));
+    MCCoopPacked packed{.Images = images.Seats};
+    std::ranges::copy(images.Openings, std::back_inserter(packed.Images));
     std::ranges::transform(packed.Images, std::back_inserter(packed.Digests),
                            [](const std::vector<uint8_t>& image) { return DigestOf(image); });
-    return SaveOf(packed);
+    return SaveMade(*this, packed);
+}
+
+void MCCoopNewer::PutIn(MCCoopImages& images) const
+{
+    if (Shop.empty())
+    {
+        return;
+    }
+
+    const auto take = [](std::vector<uint8_t>& image, std::expected<std::vector<uint8_t>, std::string> now)
+    {
+        if (now.has_value())
+        {
+            image = std::move(*now);
+        }
+        else
+        {
+            SDL_Log("Co-op: a seat's or an opening's image stays as it came: %s", now.error().c_str());
+        }
+    };
+
+    for (size_t seat = 0; seat < images.Seats.size(); seat++)
+    {
+        if (const auto changed = Seats.find(seat); changed != Seats.end())
+        {
+            MCCoopParts parts = changed->second;
+            parts.back() = Shop;
+            take(images.Seats[seat], MCCoopImageOf(parts));
+        }
+        else
+        {
+            take(images.Seats[seat], MCCoopWithShop(images.Seats[seat], Shop));
+        }
+    }
+
+    for (size_t opening = 0; opening < images.Openings.size(); opening++)
+    {
+        take(images.Openings[opening],
+             MCCoopWithShop(images.Openings[opening],
+                            opening < OpeningShops.size() ? std::span(OpeningShops[opening]) : std::span(Shop)));
+    }
+}
+
+std::expected<std::vector<uint8_t>, std::string> MCCoopUnpacked::Pack() const
+{
+    MCCoopImages images = Images;
+    Newer.PutIn(images);
+    return Header.SaveOf(images);
 }
 
 std::expected<MCCoopCampaign, std::string> MCCoopCampaign::FromImage(std::span<const uint8_t> image)
@@ -2058,21 +2143,43 @@ namespace
     }
 }
 
+namespace
+{
+    /// <summary>
+    /// The save <paramref name="make"/> gives, on the writer's thread, kept there as campaign <paramref name="id"/>'s copy
+    /// (<see cref="KeepOnWriter"/>); not written when there's none (logged). The job's number.
+    /// </summary>
+    uint64_t KeepMadeLater(std::string_view id, std::function<std::expected<std::vector<uint8_t>, std::string>()> make,
+                           MCCoopKeepAs as)
+    {
+        return CopyWrites().Ask(
+            [place = MCCopyPlace(id), make = std::move(make), as = std::move(as)]
+            {
+                try
+                {
+                    const std::expected<std::vector<uint8_t>, std::string> image = make();
+                    return image.has_value() ? KeepOnWriter(place, *image, as) : MCCoopKept::NotWritten;
+                }
+                catch (const std::exception& failed)
+                {
+                    SDL_Log("Co-op: a save of campaign %s wasn't kept: %s", place.Id.c_str(), failed.what());
+                    return MCCoopKept::NotWritten;
+                }
+            });
+    }
+}
+
 uint64_t MCCoopCampaign::KeepLater(std::string_view id, std::vector<uint8_t> image, MCCoopKeepAs as)
 {
-    return CopyWrites().Ask(
-        [place = MCCopyPlace(id), image = std::move(image), as = std::move(as)]
-        {
-            try
-            {
-                return KeepOnWriter(place, image, as);
-            }
-            catch (const std::exception& failed)
-            {
-                SDL_Log("Co-op: a save of %zu bytes wasn't kept: %s", image.size(), failed.what());
-                return MCCoopKept::NotWritten;
-            }
-        });
+    return KeepMadeLater(
+        id, [image = std::move(image)] { return std::expected<std::vector<uint8_t>, std::string>(image); },
+        std::move(as));
+}
+
+uint64_t MCCoopCampaign::KeepLater(MCCoopUnpacked save, MCCoopKeepAs as)
+{
+    const std::string id = save.Header.Id;
+    return KeepMadeLater(id, [save = std::move(save)] { return save.Pack(); }, std::move(as));
 }
 
 std::optional<MCCoopKept> MCCoopCampaign::KeptLater(uint64_t number)

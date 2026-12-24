@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <expected>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -51,6 +52,13 @@ std::optional<float> MCCoopLightestDrop(const MCLogMechList& mechs, const MCLogM
 /// each one unit (4-1's 15 tons, X3-2's 70), just enough to: their sum, in whole tons.
 /// </summary>
 int32_t MCCoopDropWeight(int32_t missionTons, std::span<const std::optional<float>> lightest);
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a company's save's parts as they're written,
+/// none packed, in order: its campaign file, each thing's profile, and last the campaign's shop, which every seat's holds
+/// alike.
+/// </summary>
+using MCCoopParts = std::vector<std::vector<uint8_t>>;
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): one co-op player's own campaign holdings,
@@ -102,6 +110,13 @@ struct MCCoopCompany
     /// </summary>
     /// <returns>The bytes, or why they weren't made (logged).</returns>
     std::expected<std::vector<uint8_t>, std::string> Image();
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the parts <see cref="Image"/> packs, which is
+    /// most of its work: what a planning's change is found in, and told from.
+    /// </summary>
+    /// <returns>The parts, or why they weren't made (logged).</returns>
+    std::expected<MCCoopParts, std::string> Parts();
 
     /// <summary>
     /// A company read from its image (<see cref="Image"/>) by single player's load of a save (MCLogistics::LoadCampaign,
@@ -157,13 +172,15 @@ struct MCCoopCompany
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the parts company image
-/// <paramref name="image"/> (MCCoopCompany::Image) packs, in order: its campaign file, each thing's profile, and last
-/// the campaign's shop, which every seat's image holds alike. Or why it doesn't read.
+/// <paramref name="image"/> (MCCoopCompany::Image) packs (MCCoopCompany::Parts). Or why it doesn't read.
 /// </summary>
-std::expected<std::vector<std::vector<uint8_t>>, std::string> MCCoopImageParts(std::span<const uint8_t> image);
+std::expected<MCCoopParts, std::string> MCCoopImageParts(std::span<const uint8_t> image);
 
 /// <summary>Port-only (Redux HD): the image <paramref name="parts"/> (<see cref="MCCoopImageParts"/>) pack into: the same parts, the same bytes.</summary>
 std::expected<std::vector<uint8_t>, std::string> MCCoopImageOf(std::span<const std::vector<uint8_t>> parts);
+
+/// <summary>Port-only (Redux HD): how many images this thread has packed (<see cref="MCCoopImageOf"/>), for the tests.</summary>
+uint64_t MCCoopImagesPacked();
 
 /// <summary>
 /// Port-only (Redux HD): why company image <paramref name="image"/>, from another game, isn't one this game would read
@@ -321,6 +338,66 @@ struct MCCoopImages
 };
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): what a planning's orders changed since a
+/// campaign's images (<see cref="MCCoopImages"/>) were packed.
+/// </summary>
+struct MCCoopNewer
+{
+    /// <summary>The seats changed, by their places, as their saves' parts.</summary>
+    std::map<size_t, MCCoopParts> Seats;
+    /// <summary>The shop, the newest of them all; empty: each image holds it already.</summary>
+    std::vector<uint8_t> Shop;
+    /// <summary>With it, each opening's (<see cref="MCCoopShopFor"/>).</summary>
+    std::vector<std::vector<uint8_t>> OpeningShops;
+
+    /// <summary>
+    /// <paramref name="images"/> as they'd be packed now. One that doesn't take it stays as it is (logged). Any thread's:
+    /// it reads nothing of the game's.
+    /// </summary>
+    void PutIn(MCCoopImages& images) const;
+};
+
+/// <summary>Port-only (Redux HD): what a co-op save's header says of its campaign (MCCoopCampaign's remarks), but its images' digests.</summary>
+struct MCCoopHeader
+{
+    struct MCSeat
+    {
+        std::string Key;
+        std::string Name;
+    };
+
+    std::string Id;
+    uint32_t Serial = 0;
+    int32_t Planet = 0;
+    int32_t Mission = 0;
+    bool Won = false;
+    bool AllTech = false;
+    uint32_t DealTurn = 0;
+    std::vector<MCSeat> Seats;
+    size_t Openings = 0;
+
+    /// <summary>
+    /// The campaign's save with this header, made of its companies' <paramref name="images"/>, none packed again; or why
+    /// it wasn't made (logged). Any thread's.
+    /// </summary>
+    std::expected<std::vector<uint8_t>, std::string> SaveOf(const MCCoopImages& images) const;
+};
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a campaign's save as it stands, still to be
+/// packed: copies of all it takes, so the thread that writes it packs it (<see cref="MCCoopCampaign::KeepLater"/>).
+/// </summary>
+struct MCCoopUnpacked
+{
+    MCCoopHeader Header;
+    MCCoopImages Images;
+    MCCoopNewer Newer;
+
+    /// <summary>The save's bytes, or why they weren't made (logged). Any thread's.</summary>
+    std::expected<std::vector<uint8_t>, std::string> Pack() const;
+};
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign, as the host's game keeps
 /// it: its seats and how far it has got.
 /// </summary>
@@ -421,7 +498,10 @@ struct MCCoopCampaign
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): the campaign's save made of its companies'
     /// images, as last packed or as its host sent them, none packed again: <see cref="SaveOf"/> of them.
     /// </summary>
-    std::expected<std::vector<uint8_t>, std::string> SaveOf(MCCoopImages images) const;
+    std::expected<std::vector<uint8_t>, std::string> SaveOf(const MCCoopImages& images) const;
+
+    /// <summary>Port-only (Redux HD): what the campaign's save's header says of it as it stands.</summary>
+    MCCoopHeader Header() const;
 
     /// <summary>Why the campaign's companies can't be packed now (<see cref="Image"/>'s returns); none when they can.</summary>
     std::optional<std::string> NotPacked() const;
@@ -483,6 +563,8 @@ struct MCCoopCampaign
     /// </summary>
     /// <returns>Its number, for <see cref="KeptLater"/>.</returns>
     static uint64_t KeepLater(std::string_view id, std::vector<uint8_t> image, MCCoopKeepAs as);
+    /// <summary>The same of a save not made yet: the thread that writes it packs it first.</summary>
+    static uint64_t KeepLater(MCCoopUnpacked save, MCCoopKeepAs as);
     /// <summary>What became of <see cref="KeepLater"/>'s <paramref name="number"/> (or of a later one written in its place); none till it has ended.</summary>
     static std::optional<MCCoopKept> KeptLater(uint64_t number);
     /// <summary>Waits until every copy asked for has been written, or refused.</summary>

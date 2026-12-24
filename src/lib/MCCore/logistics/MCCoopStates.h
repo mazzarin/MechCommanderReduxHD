@@ -8,10 +8,11 @@
 #include "network/MCCoopSeatMessages.h"
 
 /// <summary>
-/// Port-only (Redux HD): a seat's state, its save <paramref name="image"/> (MCCoopCompany::Image) and what that leaves out,
-/// laid out to find what changed in it: <paramref name="unsaved"/>, then the save's parts (MCCoopImageParts), each with its
-/// length. Or why its save doesn't read.
+/// Port-only (Redux HD): a seat's state, its save's <paramref name="parts"/> (MCCoopCompany::Parts) and what that leaves
+/// out, laid out to find what changed in it: <paramref name="unsaved"/>, then the parts, each with its length.
 /// </summary>
+std::vector<uint8_t> MCCoopLaidOut(const MCCoopUnsaved& unsaved, const MCCoopParts& parts);
+/// <summary>The same of its save's <paramref name="image"/> (MCCoopCompany::Image); or why that doesn't read.</summary>
 std::expected<std::vector<uint8_t>, std::string> MCCoopLaidOut(const MCCoopUnsaved& unsaved,
                                                                std::span<const uint8_t> image);
 
@@ -34,10 +35,11 @@ public:
     void Begin(std::span<const std::vector<uint8_t>> images);
 
     /// <summary>
-    /// The host's: seat <paramref name="seat"/>'s state now, <paramref name="unsaved"/> and <paramref name="image"/>, as
-    /// what changed in it since the last, which it then is. None (logged) when it can't be made: that state goes whole.
+    /// The host's: seat <paramref name="seat"/>'s state now, <paramref name="unsaved"/> and its save's
+    /// <paramref name="parts"/>, as what changed in it since the last, which it then is. None (logged) when it can't be
+    /// made: that state goes whole.
     /// </summary>
-    std::optional<MCCoopSeatChange> Tell(size_t seat, const MCCoopUnsaved& unsaved, std::span<const uint8_t> image);
+    std::optional<MCCoopSeatChange> Tell(size_t seat, const MCCoopUnsaved& unsaved, const MCCoopParts& parts);
 
     /// <summary>
     /// A guest's: seat <paramref name="seat"/>'s state (MCCoopStateImage) as <paramref name="change"/> makes it of the last,
