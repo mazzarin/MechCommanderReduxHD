@@ -3509,6 +3509,61 @@ TEST_CASE("updater on Windows: a release whose setup level is above the copy's r
     release.CheckIsRelease2();
 }
 
+TEST_CASE("updater on Windows: a setup that waits for the player's own start is named by its own version, a later "
+          "release out or skipped, and offline; armed with none kept, only while its release is the one out")
+{
+    MCHostedRelease release("setup-named");
+    PublishProgram(release, 2, 1);
+    MCInAJob job;
+
+    {
+        MCSetupScope scope(release);
+        InstallUntilDone();
+        REQUIRE(Stage() == MCStage::Ready);
+        MCUpdater::Quit();
+    }
+
+    // What a later start by the launcher says, and the notes it shows.
+    const auto said = [&]
+    {
+        MCSetupScope scope(release);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        return std::pair(MCUpdateScreen::StatusText(MCUpdater::Status(), RunningShown), MCUpdater::Status().Notes);
+    };
+
+    const auto itsOwn = [](std::string_view notes)
+    {
+        return std::pair(std::format("Version {} installs when you start Redux HD yourself.", ReleaseVersion),
+                         std::string(notes));
+    };
+
+    // As 0.9.4 and the versions before it armed one, and read it still: no version.
+    const std::string armed = Read(ArmedRecord(release));
+    MCUpdateJson::MCJson before = MCUpdateJson::Object(armed);
+    CHECK_EQ(before.erase("version"), size_t{1});
+    CHECK(before.contains("build"));
+    CHECK(before.contains("sha256"));
+    CHECK(before.contains("arguments"));
+    Write(ArmedRecord(release), before.dump());
+    CHECK(said() == itsOwn(ReleaseNotes));
+
+    // The next release out: it isn't what waits.
+    MCReleaseFile::MCRelease next = release.Entry(3, NewerBuild + 1);
+    next.Version = "0.2.3";
+    next.Notes = "Later missions.";
+    release.Publish({.Format = 1, .Issue = 2, .Current = next});
+    CHECK(said() == std::pair(std::string(), std::string()));
+    Write(ArmedRecord(release), armed);
+    CHECK(said() == itsOwn(""));
+    REQUIRE(MCContentUpdater::Skip(release.Setup(), *MakeDisk(), {.Release = next}).has_value());
+    CHECK(said() == itsOwn(""));
+
+    // Out of the host's reach.
+    std::filesystem::remove(release.Host.Path() / "release.json");
+    CHECK(said() == itsOwn(""));
+}
+
 TEST_CASE(
     "updater on Windows: a setup that waits for the player's start holds its files for Windows' program alone; one "
     "that ran and didn't install leaves them out, offered again")

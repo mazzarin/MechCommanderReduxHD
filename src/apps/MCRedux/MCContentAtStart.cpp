@@ -180,7 +180,7 @@ std::optional<MCContentSwap::MCResult> MCContentAtStart::SwapStaged(const MCStar
     }
 
     const bool setupWaits =
-        start.Content && MCSetupBackend::Waits(start.Content->Platform, start.GameFolder, start.RunningBuild);
+        start.Content && MCSetupBackend::Waiting(start.Content->Platform, start.GameFolder, start.RunningBuild);
     const MCContentSwap::MCResult result =
         MCContentSwap::RunAtStart(*MakeDisk(), start.GameFolder, lock, start.RunningBuild, deadline, setupWaits);
 

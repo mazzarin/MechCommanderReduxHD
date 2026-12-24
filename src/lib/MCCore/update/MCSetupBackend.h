@@ -78,11 +78,20 @@ namespace MCSetupBackend
     bool RunLeftOver(const std::filesystem::path& gameFolder, uint64_t runningBuild, const MCPlatform& platform,
                      bool canStart = true);
 
+    /// <summary>A setup armed and still waiting: the build it installs, and its release's version ("0.9.6").</summary>
+    struct MCWaiting
+    {
+        uint64_t Build = 0;
+        /// <summary>Empty when a version before it was recorded armed it.</summary>
+        std::string Version;
+    };
+
     /// <summary>
-    /// Whether a setup for a build newer than <paramref name="runningBuild"/> is still armed (<see cref="RunLeftOver"/>
-    /// left it for a start that can run it): the content armed with it waits too (MCContentSwap::RunAtStart). Never for
+    /// The setup for a build newer than <paramref name="runningBuild"/> still armed (<see cref="RunLeftOver"/> left it for
+    /// a start that can run it), or none: the content armed with it waits too (MCContentSwap::RunAtStart). None for
     /// another <paramref name="platform"/> than Windows (release.json's name for the program running), whose program
     /// sharing the folder can't run it.
     /// </summary>
-    bool Waits(std::string_view platform, const std::filesystem::path& gameFolder, uint64_t runningBuild);
+    std::optional<MCWaiting> Waiting(std::string_view platform, const std::filesystem::path& gameFolder,
+                                     uint64_t runningBuild);
 }

@@ -314,11 +314,14 @@ namespace MCUpdater
         virtual void Answer(MCAnswer answer) = 0;
 
         /// <summary>
-        /// The program release.json gives this copy, told just before <see cref="Check"/> looks for its build: a
-        /// backend that installs the program itself (Windows', update/MCSetupBackend.h) fetches it from here; Sparkle
-        /// reads its own feed.
+        /// The program release.json gives this copy, of release <paramref name="version"/> ("0.9.6"), told just before
+        /// <see cref="Check"/> looks for its build: a backend that installs the program itself (Windows',
+        /// update/MCSetupBackend.h) fetches it from here; Sparkle reads its own feed.
         /// </summary>
-        virtual void Offered([[maybe_unused]] const MCReleaseFile::MCProgram& program) {}
+        virtual void Offered([[maybe_unused]] const MCReleaseFile::MCProgram& program,
+                             [[maybe_unused]] std::string_view version)
+        {
+        }
 
         /// <summary>Each frame, on the main thread: a backend working on a thread of its own reports its steps here.</summary>
         virtual void Frame() {}

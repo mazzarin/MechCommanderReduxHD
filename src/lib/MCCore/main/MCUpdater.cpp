@@ -278,7 +278,7 @@ namespace
         if (const auto program = Offer->Release.Programs.find(Content->Platform);
             program != Offer->Release.Programs.end())
         {
-            Backend->Offered(program->second);
+            Backend->Offered(program->second, Offer->Release.Version);
         }
 
         Backend->Check(Offer->ProgramBuild);

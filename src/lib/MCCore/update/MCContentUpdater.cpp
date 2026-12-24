@@ -630,6 +630,19 @@ std::expected<std::optional<MCOffer>, std::string> MCContentUpdater::Check(const
                                                                            MCContentStage::MCSource& source,
                                                                            const MCGoOn& goOn)
 {
+    // A setup armed at an earlier start is said by its own version, the host in reach or not: a release out since doesn't
+    // change what the player's own start installs.
+    const auto waits = MCSetupBackend::Waiting(setup.Platform, setup.GameFolder, setup.RunningBuild);
+
+    if (waits && !waits->Version.empty())
+    {
+        SDL_Log("Updates: %s waits for its setup, which a start of the player's own runs", waits->Version.c_str());
+        return MCOffer{.Release = {.Version = waits->Version},
+                       .ProgramBuild = waits->Build,
+                       .ReleaseBuild = waits->Build,
+                       .SetupWaits = true};
+    }
+
     const auto chosen = ReleaseFor(setup, disk, source);
 
     if (!chosen)
@@ -707,7 +720,8 @@ std::expected<std::optional<MCOffer>, std::string> MCContentUpdater::Check(const
             return std::unexpected(waiting.error());
         }
 
-        if (offer.ProgramBuild && MCSetupBackend::Waits(setup.Platform, setup.GameFolder, setup.RunningBuild))
+        // Armed with no version kept: only the same build's release says which it is.
+        if (waits && offer.ProgramBuild == waits->Build)
         {
             SDL_Log("Updates: an update waits for its setup, which a start of the player's own runs");
             offer.SetupWaits = true;

@@ -534,6 +534,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   files until the next version came out.
 - **Redux HD.** UPDATE says when a version's game files wait for you to start Redux HD yourself, as a launcher's start is
   too short for them, and what has kept them out at three starts. Before, the old files played and nothing was said.
+- **Redux HD.** UPDATE says when a version's installer waits for you to start Redux HD yourself, and which version it is,
+  a newer one out or not. Before, a launcher's start offered the update again.
 
 ### Mission Scripts
 

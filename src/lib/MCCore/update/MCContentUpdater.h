@@ -175,7 +175,8 @@ namespace MCContentUpdater
         bool ByHand = false;
         /// <summary>
         /// An update armed at an earlier start whose setup still waits for one of the player's own
-        /// (MCSetupBackend::Waits): nothing to fetch or ask, no content, only said, as nothing else would.
+        /// (MCSetupBackend::Waiting): nothing to fetch or ask, no content, only said, as nothing else would. By the version
+        /// armed, whatever the host has since, with no notes; armed with none kept, only while its release is the one out.
         /// </summary>
         bool SetupWaits = false;
         /// <summary>The content (none: a list in a format this game can't read, so the program comes alone).</summary>

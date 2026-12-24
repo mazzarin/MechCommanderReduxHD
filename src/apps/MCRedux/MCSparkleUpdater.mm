@@ -416,7 +416,10 @@ namespace
                                 [bundle objectForInfoDictionaryKey:BuildKey]);
         }
 
-        void Offered(const MCReleaseFile::MCProgram& program) override { _Offered = program; }
+        void Offered(const MCReleaseFile::MCProgram& program, std::string_view /*version*/) override
+        {
+            _Offered = program;
+        }
 
         void Check(std::optional<uint64_t> build) override
         {
