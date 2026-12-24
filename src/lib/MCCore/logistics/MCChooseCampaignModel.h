@@ -1,7 +1,8 @@
 #pragma once
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN's state and actions, for both
 // INTERFACE STYLEs (the remade room's window draws it, logistics/MCChooseCampaignWindow; CLASSIC's will). A room opened
-// with nothing chosen whose PLAYERS is two or three offers it to its host beside CHOOSE MAP (four or more never); a co-op
+// with nothing chosen whose PLAYERS is two or three offers it to its host beside CHOOSE MAP (four or more never; a
+// launcher's room, whose size is the launcher's, while three or fewer are in); a co-op
 // room's host's CHANGE opens it on the room's campaign. It lists 1998's two campaigns (MechCommander, Desperate Measures;
 // never a fan campaign), one picked, and the picked one's co-op campaigns this game holds, newest first, then a new one
 // (logistics/MCCoopRows, as the co-op HOST GAME lists them), one picked. CHOOSE makes the room co-op on the one picked,
@@ -47,7 +48,7 @@ public:
     /// <summary>
     /// Whether room <paramref name="room"/> offers CHOOSE CAMPAIGN beside CHOOSE MAP: this game hosts it and may change
     /// it, nothing is chosen yet, and its PLAYERS is two or three (MCHostWindow::FewestPlayers to a co-op campaign's most
-    /// seats).
+    /// seats). A launcher's room, whatever its size: three players or fewer are in.
     /// </summary>
     static bool Offered(const MCRoomModel& room);
 
@@ -60,6 +61,11 @@ public:
     /// when not).
     /// </summary>
     static bool Host(const MCCoopChoice& choice);
+    /// <summary>
+    /// What the room says once <see cref="Host"/> hasn't hosted <paramref name="choice"/>: more players are in than a co-op
+    /// campaign has (one came into a launcher's room while its host chose), or that the campaign, named, couldn't be.
+    /// </summary>
+    static std::string NotHostedText(const MCCoopChoice& choice);
 
     /// <summary>
     /// The campaigns and the co-op campaigns this game keeps read again, <paramref name="pick"/> picked (a room's: its
@@ -102,6 +108,7 @@ public:
 
     /// <summary>The words: a campaign's line, its authors and how many missions it has.</summary>
     static constexpr std::string_view LineFormat = "{} · {} missions";
+    static constexpr std::string_view TooManyText = "Co-op is for three players at most.";
 
 private:
     /// <summary>The picked campaign's rows read from the copies kept, the copy <paramref name="kept"/> picked (none: the first).</summary>

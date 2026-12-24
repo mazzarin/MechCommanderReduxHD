@@ -341,15 +341,17 @@ void MCSessionManager::HandlePreSystemMessage(MCFidpMessage& msg)
     }
     else if (type == DPSYS_SETSESSIONDESC)
     {
-        const uint32_t closed =
-            ReadLinkupMessage<DPMSG_SETSESSIONDESC>(buffer).dpDesc.dwFlags & DPSESSION_NEWPLAYERSDISABLED;
+        const auto now = ReadLinkupMessage<DPMSG_SETSESSIONDESC>(buffer);
+        const uint32_t closed = now.dpDesc.dwFlags & DPSESSION_NEWPLAYERSDISABLED;
 
         // Port fix (Redux HD): this machine's own description of the session says whether it's closed too: a guest the
-        // battle's session rolls over to lists it by it (TendInternet), and sends it on as its own.
+        // battle's session rolls over to lists it by it (TendInternet), and sends it on as its own. And how many it takes,
+        // which its host changes as a launcher's room becomes a co-op one (LimitPlayers).
         if (const std::shared_ptr<MCFidpSession> session = CurrentSession(); session != nullptr)
         {
             session->SessionDesc.dwFlags =
                 (session->SessionDesc.dwFlags & ~uint32_t{DPSESSION_NEWPLAYERSDISABLED}) | closed;
+            session->SessionDesc.dwMaxPlayers = now.dpDesc.dwMaxPlayers;
         }
 
         if (closed != 0 && LaunchedFromLobby)

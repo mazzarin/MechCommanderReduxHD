@@ -314,6 +314,8 @@ public:
     std::string Name() const;
     /// <summary>The most players the room takes.</summary>
     int32_t Most() const;
+    /// <summary>Port-only (Redux HD): the players in now, by the session's own count (MCSessionManager::PlayersIn).</summary>
+    int32_t PlayersIn() const;
     MCWhere Where() const;
     /// <summary>An internet room's: whether it's listed, and its code (empty while the service hasn't given it).</summary>
     bool Public() const;

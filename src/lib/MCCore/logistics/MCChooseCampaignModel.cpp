@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCChooseCampaignModel.h"
+#include "logistics/MCCoopHostWindow.h"
 #include "logistics/MCCoopSession.h"
 #include "logistics/MCGamesScreen.h"
 #include "logistics/MCMainMenuModel.h"
@@ -17,6 +18,9 @@ namespace
     constexpr std::string_view KeptLogged = "{}'s co-op campaign {}";
     constexpr std::string_view NewLogged = "a new {} co-op campaign";
 
+    /// <summary>The most players a co-op campaign has, as a room counts them.</summary>
+    constexpr auto MostPlayers = static_cast<int32_t>(MCCoopCampaign::MostSeats);
+
     /// <summary>Whether <paramref name="at"/> is a place in <paramref name="rows"/>.</summary>
     template <typename Rows> bool Holds(const Rows& rows, int at)
     {
@@ -26,9 +30,19 @@ namespace
 
 bool MCChooseCampaignModel::Offered(const MCRoomModel& room)
 {
+    if (!room.Made() || !room.CanChangeTeams() || room.HasMission())
+    {
+        return false;
+    }
+
+    // A launcher's room is as big as its launcher made it, before its players were known: who is in says.
+    if (room.Where() == MCRoomModel::MCWhere::Launcher)
+    {
+        return room.PlayersIn() <= MostPlayers;
+    }
+
     const int32_t most = room.Most();
-    return room.Made() && room.CanChangeTeams() && !room.HasMission() && most >= MCHostWindow::FewestPlayers &&
-           most <= static_cast<int32_t>(MCCoopCampaign::MostSeats);
+    return most >= MCHostWindow::FewestPlayers && most <= MostPlayers;
 }
 
 std::optional<MCCoopChoice> MCChooseCampaignModel::RoomsChoice()
@@ -67,6 +81,13 @@ bool MCChooseCampaignModel::Host(const MCCoopChoice& choice)
 
     SDL_Log("CHOOSE CAMPAIGN: the room plays %s", logged.c_str());
     return true;
+}
+
+std::string MCChooseCampaignModel::NotHostedText(const MCCoopChoice& choice)
+{
+    return GlobalLog()->Room.PlayersIn() > MostPlayers
+               ? std::string(TooManyText)
+               : std::format(MCCoopHostMenu::NotHostedFormat, MCMainMenuModel::TitleOf(choice.Campaign));
 }
 
 void MCChooseCampaignModel::Read(const std::optional<MCCoopChoice>& pick)

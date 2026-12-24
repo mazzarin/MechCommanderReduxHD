@@ -262,7 +262,8 @@ public:
     /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Hosting"): CAMPAIGNS' and LOAD GAME's co-op HOST GAME once its room is
     /// up (logistics/MCCoopHostWindow): this game put on the room's first team's first place, as the co-op room's start
-    /// wants its players (MCRoomModel's: no one on the second team), then the copy it keeps of campaign
+    /// wants its players (MCRoomModel's: no one on the second team), a launcher's room for more made one for a campaign's
+    /// seats (refused with more in; its size again if the campaign isn't hosted), then the copy it keeps of campaign
     /// <paramref name="kept"/> hosted (<see cref="HostKept"/>), or with none a new campaign from start file
     /// <paramref name="startFile"/> (<see cref="HostNew"/>, ALL with <paramref name="allTech"/>). Whether it could be
     /// (logged when not).

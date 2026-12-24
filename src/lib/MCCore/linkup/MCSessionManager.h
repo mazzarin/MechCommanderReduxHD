@@ -431,6 +431,17 @@ public:
     /// <summary>Port-only (the personal build): opens the hosted session to new players again, or closes it (rejoins).</summary>
     void AdmitNewPlayers(bool admit);
     /// <summary>
+    /// Port-only (Redux HD): how many players are in the session as DirectPlay counts them for its limit: one who came in
+    /// this frame too, before <see cref="Players"/> has heard of them.
+    /// </summary>
+    int32_t PlayersIn() const;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): the hosted session takes at most
+    /// <paramref name="most"/> players from now on, those in counted; with more in already it stays as it is. Whether it
+    /// does (logged when not).
+    /// </summary>
+    bool LimitPlayers(int32_t most);
+    /// <summary>
     /// Port-only (the personal build): whether the host has locked this session (<see cref="LockSession"/>, as its first
     /// match started). Before that its room takes players until START.
     /// </summary>

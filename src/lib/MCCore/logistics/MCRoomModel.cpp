@@ -485,6 +485,12 @@ auto MCRoomModel::Most() const -> int32_t
                               : static_cast<int32_t>(MaxPlayers);
 }
 
+auto MCRoomModel::PlayersIn() const -> int32_t
+{
+    const MCOptionalRef<MCSessionManager> manager = Manager();
+    return manager.has_value() ? manager->get().PlayersIn() : 0;
+}
+
 auto MCRoomModel::Where() const -> MCWhere
 {
     if (LaunchedFromLobby)

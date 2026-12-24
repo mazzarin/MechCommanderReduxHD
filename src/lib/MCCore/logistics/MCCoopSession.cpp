@@ -467,12 +467,28 @@ bool MCCoopSession::HostInRoom(std::string_view startFile, const std::optional<s
         return false;
     }
 
+    // A launcher's room for more takes no more than the campaign has seats from here on, so nobody comes in past them; one
+    // with more in stays as it is.
+    constexpr auto Seats = static_cast<int32_t>(MCCoopCampaign::MostSeats);
+    const int32_t most = logistics->Room.Most();
+
+    if (most > Seats && !game->SessionManager->LimitPlayers(Seats))
+    {
+        return false;
+    }
+
     // The co-op room's players on one side, this game's in the first place.
     logistics->Room.Assign(OwnId(), MCRoomModel::Team1, HostPlace);
 
     if (kept.has_value() ? HostKept(*kept) : HostNew(startFile, allTech))
     {
         return true;
+    }
+
+    // Not co-op's after all: the room's size again (a refusal is logged there).
+    if (most > Seats)
+    {
+        game->SessionManager->LimitPlayers(most);
     }
 
     // Port fix (Redux HD): the campaign the room goes on with read again, its players in their seats: the other one's

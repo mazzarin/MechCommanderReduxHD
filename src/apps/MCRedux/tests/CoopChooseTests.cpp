@@ -35,6 +35,7 @@
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
 #include "ui/MCRmlArt.h"
+#include "ui/MCRmlDialog.h"
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
@@ -47,7 +48,8 @@
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN, the room's door to a co-op campaign:
 // offered to the host of a room of two or three with nothing chosen, its rows (1998's campaigns, the picked one's co-op
 // campaigns kept, newest first, then a new one) and keys, CHOOSE making the room co-op (a player seated by key, a
-// newcomer waiting), CHANGE switching it to another. With --coop-choose-shots 1 and --shots <folder> the room offering it,
+// newcomer waiting), CHANGE switching it to another; and to the host of a launcher's room, whatever its size, while three
+// or fewer are in, co-op making it a room for three. With --coop-choose-shots 1 and --shots <folder> the room offering it,
 // its window on MechCommander's co-op campaigns and on Desperate Measures' new one are saved at 1920x1080 (the frames b1,
 // b2 and b3), and its window on more co-op campaigns than its list shows, scrolled (b4).
 
@@ -62,6 +64,8 @@ namespace
     constexpr int32_t RoomPlayers = 3;
     constexpr int32_t PairPlayers = 2;
     constexpr int32_t MatchPlayers = 4;
+    /// <summary>A launcher's room's: MCO's launcher's own number, unless its host changes it there.</summary>
+    constexpr int32_t LauncherPlayers = 6;
     constexpr std::string_view HostName = "Fox";
     constexpr std::string_view IronsideName = "Ironside";
     constexpr std::string_view KestrelName = "Kestrel";
@@ -92,6 +96,9 @@ namespace
     constexpr std::string_view OlderGamePort = "29107";
     constexpr std::string_view LongListPort = "29108";
     constexpr std::string_view FailedChangePort = "29699";
+    constexpr std::string_view LauncherOfferPort = "28640";
+    constexpr std::string_view LauncherFourthPort = "28642";
+    constexpr std::string_view LauncherLimitPort = "28644";
     /// <summary>The room's places (room.rml's): CHOOSE MAP, CHOOSE CAMPAIGN, a co-op room's CHANGE; the well's words.</summary>
     constexpr const char* ChooseMapId = "choose-map";
     constexpr const char* ChangeMapId = "change-map";
@@ -725,8 +732,9 @@ namespace
     /// <summary>
     /// A folder where the room packet of 1998's campaign's mission <paramref name="mission"/> (its index) goes: it can't
     /// be written, as on a full disk. (A packet there goes first: the pinned saves have those of the tests before this one.)
+    /// The folder.
     /// </summary>
-    void BlockPacket(int32_t mission)
+    std::filesystem::path BlockPacket(int32_t mission)
     {
         const MCSaves::MCSave save = MCSaves::ReleaseMission(MCSaves::MCCampaign::Original, mission);
         REQUIRE(save.Read);
@@ -734,6 +742,7 @@ namespace
             MCFileSystem::ResolveWrite(GamePath(SavePath, MCCoopRoom::PacketName(save.Scenario), MCMatchMapExtension));
         std::filesystem::remove(packet);
         REQUIRE(std::filesystem::create_directory(packet));
+        return packet;
     }
 }
 
@@ -798,6 +807,174 @@ TEST_CASE_ISOLATED("game: a co-op room's CHANGE that fails leaves the room on th
         CHECK_EQ(Session().Campaign.SeatOf(ironside->Id()), std::optional(seat));
         REQUIRE(SettleUntil([&room] { return room.Seen().CanBegin; }));
     }
+}
+
+namespace
+{
+    /// <summary>
+    /// This game started by its launcher (-host) as the host of a room of <see cref="LauncherPlayers"/> on
+    /// <paramref name="port"/>, as Fox, its saves the test's own: the room.
+    /// </summary>
+    MCRoomScreen& HostLaunchedRoom(std::string_view port, std::optional<MCTestGame::PinnedSaves>& pinned)
+    {
+        REQUIRE(MCTestGame::StartLobby(
+            std::format("-host -port {} -player {} -maxplayers {}", port, HostName, LauncherPlayers)));
+        REQUIRE(LaunchedFromLobby);
+        pinned.emplace();
+        REQUIRE(SettleUntil(MCTestGuest::InRoom));
+        Settle();
+        CHECK_EQ(GlobalLog()->Room.Most(), LauncherPlayers);
+        return RoomShown();
+    }
+
+    /// <summary>Whether <paramref name="room"/> offers CHOOSE CAMPAIGN, its model and its button alike.</summary>
+    bool OffersCampaign(const MCRoomScreen& room)
+    {
+        const bool offered = MCChooseCampaignModel::Offered(GlobalLog()->Room);
+        CHECK_EQ(MCRemadeTest::Visible(room, ChooseCampaignId), offered);
+        return offered;
+    }
+
+    /// <summary>CHOOSE CAMPAIGN's New campaign chosen in the room.</summary>
+    void ChooseNewCampaign()
+    {
+        MCTestGuest::PressInRoom(ChooseCampaignId);
+        ChooseShown().PressChoose();
+        Settle();
+        CHECK(!ChooseCampaignWindowShown());
+    }
+
+    /// <summary>The room's dialog says <paramref name="text"/>, and nothing after its OK.</summary>
+    void CheckRoomSays(std::string_view text)
+    {
+        CHECK_EQ(MCTestGuest::DialogText(), std::string(text));
+        REQUIRE(MCRmlDialogs::Shown());
+        MCRmlDialogs::Dialog()->PressMain();
+        REQUIRE(SettleUntil([] { return MCTestGuest::DialogText().empty(); }));
+    }
+
+    /// <summary>
+    /// Whether <paramref name="name"/>'s game, looking for the room on <paramref name="port"/> as a launcher's guest or
+    /// LAN's list does, finds it to join and is let in (it leaves again).
+    /// </summary>
+    bool LetIn(std::string_view port, std::string_view name)
+    {
+        Guest guest(std::string(name), MCMatchRule::Supported);
+        guest.SayItHas(MCMatchFeature::Supported);
+        return guest.Join(*MultiPlayer()->SessionManager->DirectPlay, std::format(HostAddressFormat, port));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a launcher's room is as big as its launcher makes it
+/// (six, unless its host changes it there), so it offers its host CHOOSE CAMPAIGN by who is in: alone, with one guest and
+/// with two; not with three, and again once one of them has left. Red before: never in a room of six.
+/// </summary>
+TEST_CASE_ISOLATED("game: a launcher's room for six offers CHOOSE CAMPAIGN while three players or fewer are in")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    MCRoomScreen& room = HostLaunchedRoom(LauncherOfferPort, pinned);
+    CHECK(OffersCampaign(room));
+    CHECK_EQ(WellWord(room), NoCampaignWord);
+    const std::unique_ptr<Guest> ironside = JoinRoom(LauncherOfferPort, IronsideName);
+    CHECK(OffersCampaign(room));
+    const std::unique_ptr<Guest> kestrel = JoinRoom(LauncherOfferPort, KestrelName);
+    CHECK(OffersCampaign(room));
+
+    // The fourth: it goes, and its press does nothing.
+    const std::unique_ptr<Guest> talon = JoinRoom(LauncherOfferPort, TalonName);
+    CHECK(!OffersCampaign(room));
+    CHECK_EQ(WellWord(room), NoMapWord);
+    room.PressChooseCampaign();
+    Settle();
+    CHECK(!ChooseCampaignWindowShown());
+
+    talon->Leave();
+    CHECK(SettleUntil([&room] { return MCRemadeTest::Visible(room, ChooseCampaignId); }));
+    CHECK(OffersCampaign(room));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a fourth player into a launcher's room while its host
+/// chooses a campaign: CHOOSE is refused, saying why, the room as it was: no campaign, its size, its host's place.
+/// </summary>
+TEST_CASE_ISOLATED("game: a campaign chosen in a launcher's room as a fourth player came in is refused, saying why")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    MCRoomScreen& room = HostLaunchedRoom(LauncherFourthPort, pinned);
+    const uint32_t host = MultiPlayer()->SessionManager->MyPlayerID;
+    GlobalLog()->Room.Assign(host, MCRoomModel::Team2, 1);
+    const std::unique_ptr<Guest> ironside = JoinRoom(LauncherFourthPort, IronsideName);
+    const std::unique_ptr<Guest> kestrel = JoinRoom(LauncherFourthPort, KestrelName);
+    MCTestGuest::PressInRoom(ChooseCampaignId);
+    MCChooseCampaignWindow& choose = ChooseShown();
+    const std::unique_ptr<Guest> talon = JoinRoom(LauncherFourthPort, TalonName);
+    REQUIRE(ChooseCampaignWindowShown());
+    choose.PressChoose();
+    Settle();
+    CHECK(!MCCoopSession::Current().has_value());
+    CHECK_EQ(GlobalLog()->Room.Most(), LauncherPlayers);
+    CHECK_EQ(GlobalLog()->Room.Team2Players[1], host);
+    CheckRoomSays("Co-op is for three players at most.");
+
+    // It takes a fifth as before.
+    CHECK(LetIn(LauncherFourthPort, "Wolf"));
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The room and the door"): a campaign chosen in a launcher's room of
+/// six makes it a room for three: a fourth is let in no more, one of the three who dropped is. A campaign that can't be
+/// hosted leaves the room for six, saying so.
+/// </summary>
+TEST_CASE_ISOLATED("game: a campaign chosen in a launcher's room for six makes it a room for three")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    MCRoomScreen& room = HostLaunchedRoom(LauncherLimitPort, pinned);
+    const std::unique_ptr<Guest> ironside = JoinRoom(LauncherLimitPort, IronsideName);
+    std::unique_ptr<Guest> kestrel = JoinRoom(LauncherLimitPort, KestrelName);
+
+    // The campaign's room packet can't be written: it isn't hosted, and the room takes a fourth as before.
+    const std::filesystem::path blocked = BlockPacket(0);
+    ChooseNewCampaign();
+    CHECK(!MCCoopSession::Current().has_value());
+    CHECK_EQ(GlobalLog()->Room.Most(), LauncherPlayers);
+    CheckRoomSays("MechCommander's co-op campaign couldn't be hosted.");
+    CHECK(LetIn(LauncherLimitPort, TalonName));
+    REQUIRE(SettleUntil([] { return GlobalLog()->Room.PlayersIn() == RoomPlayers; }));
+    REQUIRE(std::filesystem::remove(blocked));
+
+    ChooseNewCampaign();
+    REQUIRE(MCCoopSession::Current().has_value());
+    CHECK_EQ(MultiPlayer()->RoomNeeds.Features, MCCoopNeeds);
+    CHECK_EQ(GlobalLog()->Room.Most(), RoomPlayers);
+    CHECK_EQ(room.Seen().Facts, std::string("3 of 3 players"));
+    CHECK(!LetIn(LauncherLimitPort, TalonName));
+    AnswerAndAsk(*ironside, MCTestGuest::CoopSecretFor(IronsideSeat));
+    AnswerAndAsk(*kestrel, MCTestGuest::CoopSecretFor(KestrelSeat));
+
+    // One of the three drops and comes back to their seat; there's a place for no other.
+    kestrel->Leave();
+    REQUIRE(SettleUntil([] { return GlobalLog()->Room.PlayersIn() < RoomPlayers; }));
+    kestrel = JoinRoom(LauncherLimitPort, KestrelName);
+    CHECK(!LetIn(LauncherLimitPort, TalonName));
+    AnswerAndAsk(*kestrel, MCTestGuest::CoopSecretFor(KestrelSeat));
+    CHECK_EQ(Session().Campaign.SeatOf(kestrel->Id()), std::optional(KestrelSeat));
+    CHECK_EQ(GlobalLog()->Room.Most(), RoomPlayers);
 }
 
 /// <summary>

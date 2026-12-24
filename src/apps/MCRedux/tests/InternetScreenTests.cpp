@@ -989,6 +989,8 @@ TEST_CASE_ISOLATED("game: an internet co-op room's host lists its campaign and m
     REQUIRE(MCCoopSession::HostInRoom(MCSaves::StartFileOf(MCSaves::MCCampaign::Original), copy));
     const Json original{{"campaign", "MechCommander"}, {"operation", kept.Operation}, {"mission", kept.Mission}};
     REQUIRE(SettleUntil([&] { return service.Room()->value("coop", Json()) == original; }));
+    // Its size too, a co-op room's: the service turns a fourth player's code away by it.
+    CHECK_EQ(service.Room()->value("max", 0), static_cast<int>(MCCoopCampaign::MostSeats));
 
     // CHANGE: a new campaign on the expansion, at its first mission.
     const MCSaves::MCSave first = MCSaves::ReleaseMission(MCSaves::MCCampaign::Expansion, std::nullopt);

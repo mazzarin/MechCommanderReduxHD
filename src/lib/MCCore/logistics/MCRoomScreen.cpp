@@ -8,9 +8,7 @@
 #include "logistics/MCChatView.h"
 #include "logistics/MCChooseCampaignWindow.h"
 #include "logistics/MCChooseMapWindow.h"
-#include "logistics/MCCoopHostWindow.h"
 #include "logistics/MCCoopSession.h"
-#include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMatchOptionRows.h"
 #include "logistics/MCMatchOptionsWindow.h"
@@ -1062,7 +1060,7 @@ void MCRoomScreen::ShowMatch()
     const bool hasMap = room.HasMission();
     Keep("has_map", _HasMap, hasMap);
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): CHOOSE CAMPAIGN beside CHOOSE MAP for a room of two
-    // or three, the host's.
+    // or three, the host's; a launcher's while three or fewer are in it.
     Keep("can_campaign", _CanCampaign, MCChooseCampaignModel::Offered(room));
     // Its name as the menus show it (the packet's own, which the room sends, for a map not in the app's names).
     Keep("map_title", _MapTitle, hasMap ? MCMissionNames::Map(room.LoadedMission, room.MissionName) : std::string());
@@ -1550,21 +1548,20 @@ void MCRoomScreen::PressChooseCampaign()
 
     // Its window, the co-op room's campaign picked (CHANGE's); its CHOOSE hosts the one picked in the room, or the room
     // says why not, naming it.
-    ShowChooseCampaignWindow(
-        changing ? MCChooseCampaignModel::RoomsChoice() : std::nullopt,
-        [](const MCCoopChoice& choice)
-        {
-            if (GlobalLog() == nullptr || MCChooseCampaignModel::Host(choice))
-            {
-                return;
-            }
+    ShowChooseCampaignWindow(changing ? MCChooseCampaignModel::RoomsChoice() : std::nullopt,
+                             [](const MCCoopChoice& choice)
+                             {
+                                 if (GlobalLog() == nullptr || MCChooseCampaignModel::Host(choice))
+                                 {
+                                     return;
+                                 }
 
-            MCRmlDialogs::Show(MCRmlDialog::MCSay{
-                .Eyebrow = GlobalLog()->Room.Name(),
-                .Text = std::format(MCCoopHostMenu::NotHostedFormat, MCMainMenuModel::TitleOf(choice.Campaign)),
-                .Main = std::string(OkWord),
-                .UntilAnswered = true});
-        });
+                                 MCRmlDialogs::Show(
+                                     MCRmlDialog::MCSay{.Eyebrow = GlobalLog()->Room.Name(),
+                                                        .Text = MCChooseCampaignModel::NotHostedText(choice),
+                                                        .Main = std::string(OkWord),
+                                                        .UntilAnswered = true});
+                             });
 }
 
 void MCRoomScreen::PressOptions()
