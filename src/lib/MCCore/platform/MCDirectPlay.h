@@ -111,7 +111,7 @@ struct MCHostService
     std::function<std::chrono::milliseconds()> AskFor;
     /// <summary>Asks it, once, to make this machine the game's host in the one's place.</summary>
     std::function<void()> Ask;
-    /// <summary>Its answer to that.</summary>
+    /// <summary>Its answer to that; asked or not, Never once this machine's place in the game is gone for good.</summary>
     std::function<MCHostAnswer()> Answer;
 };
 

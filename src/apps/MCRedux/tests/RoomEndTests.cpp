@@ -2260,6 +2260,53 @@ TEST_CASE_ISOLATED("game: a guest whose internet host leaves never reads that it
 }
 
 /// <summary>
+/// Port-only (Redux HD): this game was away from the games service for longer than its place there is kept, its link to BOB's
+/// game up. That one goes too, CAT the next in line: this game could never hear who has his game, so its session is lost at
+/// once, in the same words, and nobody reads that it's reconnecting. Red before: it said so for half a minute first.
+/// </summary>
+TEST_CASE_ISOLATED("game: a guest whose place on the games service is gone for good never reads that it's reconnecting")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28536";
+    constexpr auto PlaceKept = std::chrono::milliseconds(100);
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope services(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    MCInternetSetup setup = MCInternetGame::SetupNow();
+    setup.Comeback = {.PlaceKept = PlaceKept, .Tries = {.First = PlaceKept / 10, .Most = PlaceKept / 10}};
+    MCInternetGame::Setup(std::move(setup));
+    Host bob;
+    Guest cat("CAT");
+    MCDirectPlay noHostHere;
+    MCSessionManager& manager = IntoBobsGame(bob, Port, MCPlayerAt::Room,
+                                             [&] { REQUIRE(cat.Join(noHostHere, std::format("127.0.0.1:{}", Port))); });
+    MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(manager, bobsGame);
+    service.OutOfReach = true;
+    REQUIRE(SettleUntil([&] { return manager.Internet->Update() == MCInternetGame::Stage::Failed; }));
+    CHECK(InSession());
+
+    cat.Hold(true);
+    bob.HandOn();
+    bool read = false;
+    REQUIRE(SettleUntil(
+        [&]
+        {
+            read = read || (RoomScreen() && SaysReconnecting(ReadWhere(MCPlayerAt::Room)));
+            return !InSession();
+        }));
+    CHECK(!read);
+    REQUIRE(SettleUntil([] { return MCTestGuest::OnInternet() || OnLan(); }));
+    Settle();
+    CHECK_EQ(DialogText(), std::string("Lost the connection to BOB's game."));
+}
+
+/// <summary>
 /// Port-only (Redux HD): a LAN game's guest reads nothing of it, however long it waits: BOB leaves, and CAT, whose game is
 /// to have his, is slow to take it.
 /// </summary>

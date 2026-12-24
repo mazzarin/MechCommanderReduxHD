@@ -2503,12 +2503,20 @@ struct MCDirectPlay::Impl
     {
         Rolling& roll = *Roll;
 
-        if (const std::optional<MCHostWords> words = SaidByService();
-            words.has_value() && Word != HubWord::Moved && words->Moved != WordsSeen.Moved)
+        if (const std::optional<MCHostWords> words = SaidByService(); words.has_value() && Word != HubWord::Moved)
         {
-            // The service has given the game to another machine: its wait from here on is that one's.
-            HearHostWords(*words);
-            roll.Until = NowMs() + RollWait();
+            if (words->Moved != WordsSeen.Moved)
+            {
+                // The service has given the game to another machine: its wait from here on is that one's.
+                HearHostWords(*words);
+                roll.Until = NowMs() + RollWait();
+            }
+            else if (HostService->Answer() == MCHostAnswer::Never)
+            {
+                // It would never hear which machine that is.
+                LoseSession("its host has gone, and this machine is no longer in the game");
+                return;
+            }
         }
 
         if (Server.Socket == MCSocket::InvalidHandle)

@@ -1983,6 +1983,43 @@ TEST_CASE("directplay: a guest waits for the next in line for as long as that on
 }
 
 /// <summary>
+/// Port-only (Redux HD): Cat's own place in the game is gone from the service for good, while Bob's link goes on. As that
+/// ends she could never hear that Ann has the game, so her session is lost at once, and she's told nothing before it; but
+/// one that has heard so already goes to Ann. Red before: she waited half a minute for a word that couldn't come.
+/// </summary>
+TEST_CASE("directplay: a guest with no place in its game on the service doesn't wait to hear of a new host")
+{
+    for (const bool heard : {false, true})
+    {
+        const MCTest::Scope scope(heard ? "she has heard that Ann has the game" : "she has heard nothing");
+        ClockedMachines machines(28532);
+        machines.OnInternet();
+        ThreeMachines& session = machines.Session;
+        MCDirectPlay& cat = session.CatMachine;
+        machines.ToCat.Answer = MCHostAnswer::Never;
+        machines.HostIsHeard();
+        machines.CheckNothingChanged();
+        machines.CutAnnsLink();
+        REQUIRE(machines.AnnTakesOver());
+        machines.ToCat.Words.Moved += heard ? 1 : 0;
+        machines.CutCatsLink();
+
+        if (heard)
+        {
+            CHECK(HubLeft(Drain(cat, {session.AnnMachine}), session.Bob, session.Team));
+            CHECK(cat.IsSessionHostPlayer(session.Ann));
+        }
+        else
+        {
+            CHECK(ClockedMachines::Lost(cat));
+            CHECK(cat.HostLink() == MCHostLink::Up);
+        }
+
+        CHECK_EQ(machines.ToCat.Asked, 0);
+    }
+}
+
+/// <summary>
 /// Port-only (Redux HD): a LAN game's guest, or one of a game of MCO's launcher, never is: no service says who hosts, and
 /// the next in line hosts at once; Cat, who waits for her a while, is told nothing of it.
 /// </summary>
