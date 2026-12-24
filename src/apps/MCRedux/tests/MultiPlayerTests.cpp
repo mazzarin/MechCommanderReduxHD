@@ -1439,7 +1439,8 @@ TEST_CASE("network: a co-op host's shots wait for the update after its digest")
 /// Port-only (Redux HD): a match's pilot who ejects comes to the same end on a guest's game as on the host's, alive or
 /// dead by the last of his wounds, whichever of a hit on his cockpit and his ejection was first. The ejection goes to the
 /// guest in its unit's next update, the hits in messages of their own: the host sends the hits it holds as he ejects,
-/// and no more till that update has gone. Red before: each of the three came out the other way on the guest.
+/// and none early for a tenth of a second after, by when the update that tells of an ordered one has gone (one that a hit
+/// forced the guest's game makes itself). Red before: each of the three came out the other way on the guest.
 /// </summary>
 TEST_CASE_ISOLATED("game: a match's pilot who ejects comes to the same end on a guest's game as on the host's")
 {

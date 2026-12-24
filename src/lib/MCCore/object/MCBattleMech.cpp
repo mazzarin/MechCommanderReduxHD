@@ -1877,7 +1877,8 @@ auto MCBattleMech::HandleEjection() -> int
             // Port-only (Redux HD): a match's goes in the mover update's flag, as 1998's. The hits held so far go before
             // it, the one that ejects the pilot among them, and none goes early for MCMultiPlayer::EarlyShotsSeconds
             // after, by when an ordered ejection's update has gone (EarlyMoverUpdateShare): a hit on the wrong side of
-            // it left a pilot dead on a guest's game and alive on the host's, or the other way.
+            // it left a pilot dead on a guest's game and alive on the host's, or the other way. (One case is left, as in
+            // 0.9.4: a guest that takes the hits and the update in one pass takes the update first.)
             MultiPlayer()->SendHeldUpdates();
         }
     }

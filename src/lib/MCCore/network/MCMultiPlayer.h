@@ -1260,7 +1260,7 @@ public:
     /// <summary>
     /// The server's world-state update, on its timer or before a co-op resend: the co-op script's effects, the world
     /// state, and the fire, hits and critical hits it holds. Port-only (Redux HD): or as shots and hits happen
-    /// (<see cref="HoldsShots"/>).
+    /// (<see cref="HoldsShots"/>), and as a match's pilot ejects (MCBattleMech::HandleEjection).
     /// </summary>
     void SendHeldUpdates();
 
