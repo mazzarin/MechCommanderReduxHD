@@ -5973,7 +5973,10 @@ namespace
                                                unit.RadioChunks[1].begin() + unit.NumRadioChunks[1]);
             MCTwoGames::PacedFrame();
 
-            if (!waiting.empty() && pilot->LastMessageTime == ScenarioTime)
+            // (Said, as the last of them or the refusal itself is the last line he has said.)
+            if (!waiting.empty() && pilot->LastMessageTime == ScenarioTime &&
+                (pilot->LastMessageType == waiting.back() ||
+                 pilot->LastMessageType == static_cast<int32_t>(MCRadioMessageType::CannotCapture)))
             {
                 std::ranges::transform(waiting, std::back_inserter(lines),
                                        [](uint8_t line) { return static_cast<MCRadioMessageType>(line); });
