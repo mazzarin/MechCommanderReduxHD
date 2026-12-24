@@ -99,6 +99,8 @@ namespace
     bool RightMouseButtonDown = false;
     /// <summary>OldMouseX and OldMouseY's place that no mouse is at: its next look is a move, wherever it stands.</summary>
     constexpr int NotSeen = -1;
+    /// <summary>Whether another program has the front: a match plays on behind it (WM_ACTIVATEAPP).</summary>
+    bool InBackground = false;
 
     /// <summary>
     /// Port fix: what the player had pressed in the game is given up as a screen over it, or another program, takes the
@@ -795,8 +797,8 @@ auto ScrollScreen() -> void
     }
 
     // Port-only: a menu, a question or a notice over the battle takes the mouse, so its place (at an edge, say) doesn't
-    // scroll the view under it.
-    if (MCInput::LayerShowsScreen())
+    // scroll the view under it. Port fix: nor does it once another program has the mouse, a match playing on.
+    if (MCInput::LayerShowsScreen() || InBackground)
     {
         return;
     }
@@ -1109,6 +1111,7 @@ auto WindowProc(uint32_t message, uint32_t wParam, int32_t lParam) -> int32_t
         case WM_ACTIVATEAPP:
         {
             gui.CloseMovie();
+            InBackground = wParam == 0;
 
             if (wParam != 0)
             {

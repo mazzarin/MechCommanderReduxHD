@@ -1865,6 +1865,19 @@ TEST_CASE_ISOLATED("game: a press held in the battle as a menu, a question or an
         drops(away);
         dropsUnheld(menu);
         dropsUnheld(away);
+
+        // The view stays where it is with the mouse left at the window's edge, the match playing on behind the other
+        // program; back in front, it scrolls.
+        constexpr int32_t ScrollFrames = 15;
+        away.Open();
+        MCScreenInput::RealMove(0, pane->GlobalY() + pane->Height() / 2);
+        const MCVector3D eye = Eye()->Position;
+        RunFrames(ScrollFrames);
+        CHECK_EQ(Eye()->Position.X, eye.X);
+        CHECK_EQ(Eye()->Position.Y, eye.Y);
+        away.Close();
+        RunFrames(ScrollFrames);
+        CHECK((Eye()->Position.X != eye.X || Eye()->Position.Y != eye.Y));
     }
 
     // A whole click still sends them, MENU's key in the same slow frame or not.
