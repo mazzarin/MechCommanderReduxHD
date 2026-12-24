@@ -549,6 +549,8 @@ namespace MCFakeGames
             if (OutOfReach)
             {
                 line.Open = false;
+                // Closed for good: the service, back in reach, never hears of it.
+                line.Pending.reset();
                 return;
             }
 
