@@ -31,6 +31,7 @@
 #include "mission/MCMission.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCGpuLimits.h"
 #include "platform/MCInput.h"
 #include "platform/MCMemoryRoom.h"
@@ -1305,10 +1306,12 @@ TEST_CASE("reports: the menus' frame times go with the next match or missions re
     constexpr std::string_view MenusKey = R"("menus":{)";
     // 2500 frames of 8 ms and one of 150: 20.15 s.
     constexpr std::string_view Menus =
-        R"("menus":{"minutes":0.34,"p50":8.50,"p95":8.50,"p99":8.50,"worst":150.00,"over33":1,"over100":1})";
+        R"("menus":{"minutes":0.34,"p50":8.50,"p95":8.50,"p99":8.50,"worst":150.00,"over33":1,"over100":1,)"
+        R"("freezes":{"ms":150.00,"showMs":0.00,"slices":[1,0,0,0,0,0,0,0,0,0,0,0]}})";
     // 2000 frames of 12 ms, the results' and the menus' after them: 24 s.
     constexpr std::string_view Results =
-        R"("menus":{"minutes":0.40,"p50":12.50,"p95":12.50,"p99":12.50,"worst":12.00,"over33":0,"over100":0})";
+        R"("menus":{"minutes":0.40,"p50":12.50,"p95":12.50,"p99":12.50,"worst":12.00,"over33":0,"over100":0,)"
+        R"("freezes":{"ms":0.00,"showMs":0.00,"slices":[0,0,0,0,0,0,0,0,0,0,0,0]}})";
     const auto frames = [](int32_t count, double milliseconds)
     {
         for (int32_t i = 0; i < count; i++)
@@ -1378,6 +1381,176 @@ TEST_CASE("reports: the menus' frame times go with the next match or missions re
     match("mc2mp_04");
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{5});
     CHECK(!Holds(reports.Log->Requests[4].second, MenusKey));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a report's "freezes", the frames of 100 ms or more in a battle and in the menus: their time in
+/// all, how much of it was the wait to show them, and how many ended in each 5 s of the clock's minute.
+/// </summary>
+TEST_CASE("reports: the freezes of a battle and of the menus say their time, their wait to be shown and their place in "
+          "the clock's minute")
+{
+    constexpr double PlaySeconds = 130.0;
+    MCFakeReports reports;
+    StartReporting(reports);
+    const int64_t minute = reports.Log->Now - reports.Log->Now % 60;
+    // A freeze that ends <second> into the clock's minute.
+    const auto freeze = [&reports, minute](int64_t second, double milliseconds, double showMilliseconds)
+    {
+        reports.Log->Now = minute + second;
+        MCTelemetry::Frame(milliseconds, showMilliseconds);
+    };
+
+    // In the menus: one, the whole of it the game's own work.
+    freeze(59, 250.0, 0.0);
+    MCTelemetry::PlayLoading("mc2mp_01", true);
+    // The load's own frames are nobody's.
+    freeze(30, 900.0, 900.0);
+    MCTelemetry::PlayStarted(2, true);
+    Play(PlaySeconds);
+    // In the battle: two as the minute turns, one either side of a slice's end; a frame just short of a freeze says
+    // nothing, nor its wait; and a wait never longer than its frame, however the clocks differ.
+    freeze(0, 300.0, 280.5);
+    freeze(4, 100.0, 60.25);
+    freeze(5, 120.0, 0.0);
+    freeze(20, 99.5, 99.5);
+    freeze(60 + 59, 500.0, 750.0);
+    MCTelemetry::PlayEnded();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    const std::string& match = reports.Log->Requests[0].second;
+    CHECK(Holds(match, R"("over100":4,"freezes":{"ms":1020.00,"showMs":840.75,"slices":[2,1,0,0,0,0,0,0,0,0,0,1]},)"
+                       R"("loadSeconds":)"));
+    CHECK(Holds(match, R"("over100":1,"freezes":{"ms":250.00,"showMs":0.00,"slices":[0,0,0,0,0,0,0,0,0,0,0,1]}}})"));
+
+    // Without any, it says so.
+    reports.Reply(0, HttpOk);
+    MCTelemetry::PlayLoading("mc2mp_01", true);
+    MCTelemetry::PlayStarted(2, true);
+    Play(PlaySeconds);
+    MCTelemetry::PlayEnded();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
+    CHECK(Holds(reports.Log->Requests[1].second,
+                R"("over100":0,"freezes":{"ms":0.00,"showMs":0.00,"slices":[0,0,0,0,0,0,0,0,0,0,0,0]},)"));
+
+    // A clock set before 1970 is a place in its minute too.
+    reports.Reply(1, HttpOk);
+    MCTelemetry::PlayLoading("mc2mp_01", true);
+    MCTelemetry::PlayStarted(2, true);
+    Play(PlaySeconds);
+    reports.Log->Now = -1;
+    MCTelemetry::Frame(100.0);
+    MCTelemetry::PlayEnded();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{3});
+    CHECK(Holds(reports.Log->Requests[2].second, R"("slices":[0,0,0,0,0,0,0,0,0,0,0,1])"));
+}
+
+TEST_CASE("reports: a freeze's wait to be shown is its own frame's, timed with no frame log open")
+{
+    using std::chrono::milliseconds;
+    CHECK(!MCFrameLog::Enabled());
+
+    struct MCFrameLogClock
+    {
+        MCFrameLogClock()
+        {
+            MCFrameLog::SetClockForTests([this] { return Ticks; });
+        }
+
+        ~MCFrameLogClock() { MCFrameLog::SetClockForTests(nullptr); }
+        MCFrameLogClock(const MCFrameLogClock&) = delete;
+        MCFrameLogClock& operator=(const MCFrameLogClock&) = delete;
+
+        uint64_t Ticks = 0;
+    } clock;
+
+    MCFakeReports reports;
+    StartReporting(reports);
+    // A frame of the game's loop: its work, then its wait to be shown.
+    const auto frame = [&reports, &clock](milliseconds work, milliseconds show)
+    {
+        {
+            const MCFrameLog::ShowScope wait("present.show");
+            clock.Ticks += static_cast<uint64_t>(show.count()) * SDL_GetPerformanceFrequency() / 1000;
+        }
+
+        reports.Log->Awake += work + show;
+    };
+
+    MCTelemetry::PlayLoading("mc2mp_01", true);
+    // The load's pictures wait for the screen too: not the first frame's, nor are those the player doesn't see.
+    frame(milliseconds(0), milliseconds(700));
+    MCTelemetry::PlayStarted(2, true);
+    MCTelemetry::Frame();
+    frame(milliseconds(10), milliseconds(190));
+    MCTelemetry::Frame();
+    frame(milliseconds(0), milliseconds(400));
+    MCTelemetry::Unseen();
+    MCTelemetry::Frame();
+    frame(milliseconds(120), milliseconds(3));
+    MCTelemetry::Frame();
+    Play(130.0);
+    MCTelemetry::PlayEnded();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("over100":2,"freezes":{"ms":323.00,"showMs":193.00,)"));
+}
+
+TEST_CASE("reports: a mission's freezes are kept over a restart, and play an older build kept says none of its own")
+{
+    constexpr double PlaySeconds = 130.0;
+    constexpr std::string_view FreezesKey = R"("freezes":)";
+    constexpr std::string_view Kept = R"("freezes":{"ms":150.50,"showMs":120.25,"slices":[1,0,0,0,0,0,0,0,0,0,0,0]})";
+    constexpr std::string_view Both = R"("freezes":{"ms":301.00,"showMs":240.50,"slices":[2,0,0,0,0,0,0,0,0,0,0,0]})";
+    const auto mission = []
+    {
+        MCTelemetry::PlayLoading("mis0101", false);
+        MCTelemetry::PlayStarted(1, false);
+        Play(PlaySeconds);
+        MCTelemetry::Frame(150.5, 120.25);
+        MCTelemetry::PlayEnded();
+    };
+
+    MCFakeReports reports;
+    StartReporting(reports);
+    mission();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, Kept));
+
+    // Not taken, and the game started again: the next mission's report has both.
+    reports.Reply(0, ServerError);
+    reports.Restart();
+    MCTelemetry::Start();
+    mission();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, Both));
+    reports.Reply(0, ServerError);
+
+    // The same file as a build before the freezes leaves it: the stalls are counted, but no more is said of them, as
+    // half of them would be said as all.
+    const std::filesystem::path path = MCTest::SettingsFolder() / StateFile;
+    std::string older;
+    {
+        std::ifstream file(path, std::ios::binary);
+
+        for (std::string line; std::getline(file, line);)
+        {
+            older += line.contains("Freezes") ? std::string() : line + "\n";
+        }
+    }
+
+    CHECK(older.contains("Histogram"));
+    REQUIRE(std::ofstream(path, std::ios::binary | std::ios::trunc) << older);
+    reports.Restart();
+    MCTelemetry::Start();
+    mission();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("over100":3,"loadSeconds":)"));
+    CHECK(!Holds(reports.Log->Requests[0].second, FreezesKey));
+
+    // Taken: the play after it is this build's alone, and says them.
+    reports.Reply(0, HttpOk);
+    mission();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
+    CHECK(Holds(reports.Log->Requests[1].second, Kept));
 }
 
 namespace

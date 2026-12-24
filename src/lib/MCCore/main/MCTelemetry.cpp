@@ -8,6 +8,7 @@
 #include "main/MCHdSettings.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCMemoryRoom.h"
 #include "platform/MCNeverDestroyed.h"
 #include "sprite/MCHdArt.h"
@@ -40,6 +41,9 @@ namespace
     /// <summary>Frames this long are hitches, and stalls.</summary>
     constexpr double HitchMilliseconds = 33.0;
     constexpr double StallMilliseconds = 100.0;
+    /// <summary>Port-only (Redux HD): the clock's minute in slices of 5 s, for when in it the freezes come (MCFreezes).</summary>
+    constexpr std::chrono::seconds FreezeSlice{5};
+    constexpr size_t FreezeSlices = std::chrono::minutes(1) / FreezeSlice;
     /// <summary>Play shorter than this counts for nothing (a match left in its first minutes, a mission restarted).</summary>
     constexpr double MinimumPlaySeconds = 120.0;
     /// <summary>The machine's heat and power are read this often in play.</summary>
@@ -184,6 +188,37 @@ namespace
 
     static_assert(std::is_trivially_copyable_v<MCBlackBox>);
 
+    /// <summary>
+    /// Port-only (Redux HD): the frames of StallMilliseconds or more of a stretch of play: their time in all, how much of
+    /// it was the wait to show them (MCFrameLog::ShowScope), the rest the game's own work, and how many ended in each
+    /// slice of the clock's minute (the first its :00 to :05). By their end: a freeze that something sets off as the
+    /// minute turns begins in the frame already running, a little before.
+    /// </summary>
+    struct MCFreezes
+    {
+        double Milliseconds = 0.0;
+        double ShowMilliseconds = 0.0;
+        std::array<uint32_t, FreezeSlices> Slices{};
+
+        /// <summary>A freeze of <paramref name="milliseconds"/> that ended at <paramref name="now"/> (seconds since 1970).</summary>
+        void Count(double milliseconds, double showMilliseconds, int64_t now)
+        {
+            Milliseconds += milliseconds;
+            ShowMilliseconds += std::clamp(showMilliseconds, 0.0, milliseconds);
+            const std::chrono::seconds time(now);
+            Slices[static_cast<size_t>((time - std::chrono::floor<std::chrono::minutes>(time)) / FreezeSlice)]++;
+        }
+
+        void Add(const MCFreezes& other)
+        {
+            Milliseconds += other.Milliseconds;
+            ShowMilliseconds += other.ShowMilliseconds;
+            std::ranges::transform(Slices, other.Slices, Slices.begin(), std::plus<>());
+        }
+
+        uint64_t Total() const { return std::accumulate(Slices.begin(), Slices.end(), uint64_t{0}); }
+    };
+
     /// <summary>A stretch of play measured: missions or a match.</summary>
     struct MCTally
     {
@@ -192,6 +227,7 @@ namespace
         /// <summary>The loads' seconds, all together.</summary>
         double LoadSeconds = 0.0;
         double WorstMilliseconds = 0.0;
+        MCFreezes Freezes;
         int32_t MoviesBehind = 0;
         /// <summary>The seconds the HD weather threw fewer of its pieces to keep up.</summary>
         double WeatherThinnedSeconds = 0.0;
@@ -208,6 +244,7 @@ namespace
             Seconds += other.Seconds;
             LoadSeconds += other.LoadSeconds;
             WorstMilliseconds = std::max(WorstMilliseconds, other.WorstMilliseconds);
+            Freezes.Add(other.Freezes);
             MoviesBehind += other.MoviesBehind;
             WeatherThinnedSeconds += other.WeatherThinnedSeconds;
             WeatherLeast = std::min(WeatherLeast, other.WeatherLeast);
@@ -523,12 +560,20 @@ namespace
         return std::min(static_cast<size_t>(std::max(milliseconds, 0.0) / BucketMilliseconds), Buckets - 1);
     }
 
-    /// <summary>A frame of <paramref name="milliseconds"/> in <paramref name="tally"/>: its bucket, its time, the worst.</summary>
-    void CountFrame(MCTally& tally, double milliseconds)
+    /// <summary>
+    /// A frame of <paramref name="milliseconds"/>, <paramref name="showMilliseconds"/> of them waiting to show it, in
+    /// <paramref name="tally"/>: its bucket, its time, the worst, and the freezes when it is one.
+    /// </summary>
+    void CountFrame(MCTally& tally, double milliseconds, double showMilliseconds)
     {
         tally.Histogram[Bucket(milliseconds)]++;
         tally.Seconds += milliseconds / MillisecondsPerSecond;
         tally.WorstMilliseconds = std::max(tally.WorstMilliseconds, milliseconds);
+
+        if (milliseconds >= StallMilliseconds)
+        {
+            tally.Freezes.Count(milliseconds, showMilliseconds, Backend->Now());
+        }
     }
 
     /// <summary>The frames of <paramref name="milliseconds"/> or longer (to the bucket).</summary>
@@ -591,6 +636,27 @@ namespace
         return true;
     }
 
+    /// <summary>Counts as reports.cfg keeps them.</summary>
+    std::vector<int32_t> KeptCounts(std::span<const uint32_t> counts)
+    {
+        std::vector<int32_t> kept(counts.size());
+        std::ranges::transform(
+            counts, kept.begin(), [](uint32_t count)
+            { return static_cast<int32_t>(std::min<uint32_t>(count, std::numeric_limits<int32_t>::max())); });
+        return kept;
+    }
+
+    /// <summary>The counts <paramref name="file"/> keeps as <paramref name="name"/>, into <paramref name="counts"/> when they're as many.</summary>
+    void ReadCounts(MCFitIniFile& file, std::string_view name, std::span<uint32_t> counts)
+    {
+        if (const MCFitResult<std::vector<int32_t>> kept = file.ReadArray<int32_t>(name);
+            kept.has_value() && kept->size() == counts.size())
+        {
+            std::ranges::transform(*kept, counts.begin(),
+                                   [](int32_t count) { return static_cast<uint32_t>(std::max(count, 0)); });
+        }
+    }
+
     MCTally ReadTally(MCFitIniFile& file)
     {
         MCTally tally;
@@ -598,20 +664,16 @@ namespace
         tally.Seconds = file.Read<float>("Seconds").value_or(0.0f);
         tally.LoadSeconds = file.Read<float>("LoadSeconds").value_or(0.0f);
         tally.WorstMilliseconds = file.Read<float>("Worst").value_or(0.0f);
+        tally.Freezes.Milliseconds = file.Read<float>("FreezesMs").value_or(0.0f);
+        tally.Freezes.ShowMilliseconds = file.Read<float>("FreezesShowMs").value_or(0.0f);
+        ReadCounts(file, "FreezesSlices", tally.Freezes.Slices);
         tally.MoviesBehind = file.Read<int32_t>("MoviesBehind").value_or(0);
         tally.WeatherThinnedSeconds = file.Read<float>("WeatherThinned").value_or(0.0f);
         tally.WeatherLeast = file.Read<float>("WeatherLeast").value_or(1.0f);
         tally.Thermal = file.Read<int32_t>("Thermal").value_or(0);
         tally.Battery = file.Read<bool>("Battery").value_or(false);
         tally.LowPower = file.Read<bool>("LowPower").value_or(false);
-
-        if (const MCFitResult<std::vector<int32_t>> histogram = file.ReadArray<int32_t>("Histogram");
-            histogram.has_value() && histogram->size() == Buckets)
-        {
-            std::ranges::transform(*histogram, tally.Histogram.begin(),
-                                   [](int32_t count) { return static_cast<uint32_t>(std::max(count, 0)); });
-        }
-
+        ReadCounts(file, "Histogram", tally.Histogram);
         return tally;
     }
 
@@ -660,10 +722,6 @@ namespace
             tally.Add(*sending);
         }
 
-        std::vector<int32_t> histogram(Buckets);
-        std::ranges::transform(
-            tally.Histogram, histogram.begin(), [](uint32_t count)
-            { return static_cast<int32_t>(std::min<uint32_t>(count, std::numeric_limits<int32_t>::max())); });
         file.WriteBlock(StateBlock);
         file.WriteIdLong("Seen", State.Seen);
         file.WriteIdBoolean("FirstSent", State.FirstSent);
@@ -682,13 +740,16 @@ namespace
         file.WriteIdFloat("Seconds", static_cast<float>(tally.Seconds));
         file.WriteIdFloat("LoadSeconds", static_cast<float>(tally.LoadSeconds));
         file.WriteIdFloat("Worst", static_cast<float>(tally.WorstMilliseconds));
+        file.WriteIdFloat("FreezesMs", static_cast<float>(tally.Freezes.Milliseconds));
+        file.WriteIdFloat("FreezesShowMs", static_cast<float>(tally.Freezes.ShowMilliseconds));
+        file.WriteIdLongArray("FreezesSlices", KeptCounts(tally.Freezes.Slices));
         file.WriteIdLong("MoviesBehind", tally.MoviesBehind);
         file.WriteIdFloat("WeatherThinned", static_cast<float>(tally.WeatherThinnedSeconds));
         file.WriteIdFloat("WeatherLeast", tally.WeatherLeast);
         file.WriteIdLong("Thermal", tally.Thermal);
         file.WriteIdBoolean("Battery", tally.Battery);
         file.WriteIdBoolean("LowPower", tally.LowPower);
-        file.WriteIdLongArray("Histogram", histogram);
+        file.WriteIdLongArray("Histogram", KeptCounts(tally.Histogram));
     }
 
     /// <summary>
@@ -863,19 +924,45 @@ namespace
         return report;
     }
 
+    /// <summary>Port-only (Redux HD): <paramref name="freezes"/> as a report says them.</summary>
+    std::string FreezesJson(const MCFreezes& freezes)
+    {
+        std::string slices;
+
+        for (const uint32_t count : freezes.Slices)
+        {
+            slices += (slices.empty() ? "" : ",") + std::to_string(count);
+        }
+
+        return MCJsonObject()
+            .Number("ms", freezes.Milliseconds)
+            .Number("showMs", freezes.ShowMilliseconds)
+            .Raw("slices", "[" + slices + "]")
+            .Close();
+    }
+
     /// <summary>
     /// A tally's frame times, added to <paramref name="json"/>: how long, the percentiles, the worst, and the frames as
-    /// long as a hitch and a stall.
+    /// long as a hitch and a stall; and those stalls' "freezes" (MCFreezes), with none too, so a report without them is one
+    /// that can't say: play kept in reports.cfg by a build before them counted some of the stalls and says no more of them.
     /// </summary>
     MCJsonObject& FrameTimes(MCJsonObject& json, const MCTally& tally)
     {
-        return json.Number("minutes", tally.Seconds / SecondsPerMinute)
+        const uint64_t stalls = FramesOver(tally.Histogram, StallMilliseconds);
+        json.Number("minutes", tally.Seconds / SecondsPerMinute)
             .Number("p50", MCTelemetry::Percentile(tally.Histogram, MedianShare))
             .Number("p95", MCTelemetry::Percentile(tally.Histogram, SlowShare))
             .Number("p99", MCTelemetry::Percentile(tally.Histogram, 0.99))
             .Number("worst", tally.WorstMilliseconds)
             .Integer("over33", static_cast<int64_t>(FramesOver(tally.Histogram, HitchMilliseconds)))
-            .Integer("over100", static_cast<int64_t>(FramesOver(tally.Histogram, StallMilliseconds)));
+            .Integer("over100", static_cast<int64_t>(stalls));
+
+        if (tally.Freezes.Total() == stalls)
+        {
+            json.Raw("freezes", FreezesJson(tally.Freezes));
+        }
+
+        return json;
     }
 
     /// <summary>
@@ -1683,6 +1770,9 @@ auto MCTelemetry::Reporting() -> bool
 
 auto MCTelemetry::Frame() -> void
 {
+    // Of the frame that just ended, or of one that isn't measured: taken either way, so never counted in the next.
+    const double showWait = MCFrameLog::TakeShowWait();
+
     if (Backend == nullptr)
     {
         FrameWeather = 1.0f;
@@ -1696,7 +1786,7 @@ auto MCTelemetry::Frame() -> void
 
     if (last.has_value())
     {
-        Frame(std::chrono::duration<double, std::milli>(now - *last).count());
+        Frame(std::chrono::duration<double, std::milli>(now - *last).count(), showWait);
     }
     else
     {
@@ -1709,6 +1799,7 @@ auto MCTelemetry::Frame() -> void
 
 auto MCTelemetry::Unseen() -> void
 {
+    MCFrameLog::TakeShowWait();
     FrameWeather = 1.0f;
     LastFrame.reset();
 
@@ -1718,7 +1809,7 @@ auto MCTelemetry::Unseen() -> void
     }
 }
 
-auto MCTelemetry::Frame(double milliseconds) -> void
+auto MCTelemetry::Frame(double milliseconds, double showMilliseconds) -> void
 {
     const float weather = std::exchange(FrameWeather, 1.0f);
 
@@ -1735,14 +1826,14 @@ auto MCTelemetry::Frame(double milliseconds) -> void
         // turned on and not yet kept isn't leave), and not while a screen fades into another or into a load.
         if (InMenus(Box.get().Phase) && Reporting() && !State.Id.empty() && !MCScreenChange::Running())
         {
-            CountFrame(Menus, milliseconds);
+            CountFrame(Menus, milliseconds, showMilliseconds);
         }
 
         return;
     }
 
     MCTally& tally = Play.Tally;
-    CountFrame(tally, milliseconds);
+    CountFrame(tally, milliseconds, showMilliseconds);
 
     if (weather < 1.0f)
     {

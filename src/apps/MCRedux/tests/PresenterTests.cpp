@@ -27,6 +27,7 @@
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameComposer.h"
+#include "platform/MCFrameLog.h"
 #include "platform/MCInput.h"
 #include "platform/MCPresenter.h"
 #include "platform/MCRegisteredBlock.h"
@@ -42,7 +43,9 @@
 #include "terrain/MCTerrain.h"
 
 #include <algorithm>
+#include <atomic>
 #include <random>
+#include <thread>
 #include <vector>
 
 namespace
@@ -155,6 +158,41 @@ namespace
         }
 
         CHECK_EQ(different, 0);
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): with no frame log open, the frames' wait to be shown is timed for the reports' freezes
+    /// (MCFrameLog::ShowScope), on the game's thread alone: by a clock that moves on each time it's read.
+    /// </summary>
+    void CheckShowWait(MCDisplay& display)
+    {
+        constexpr int32_t Frames = 3;
+        const std::thread::id game = std::this_thread::get_id();
+        std::atomic<uint64_t> ticks = 0;
+        std::atomic<bool> readElsewhere = false;
+        CHECK(!MCFrameLog::Enabled());
+        MCFrameLog::SetClockForTests(
+            [game, &ticks, &readElsewhere]
+            {
+                if (std::this_thread::get_id() != game)
+                {
+                    readElsewhere = true;
+                }
+
+                return ++ticks;
+            });
+
+        for (int32_t frame = 0; frame < Frames; frame++)
+        {
+            MCTestGame::RunFrame(1.0f / 15.0f);
+            MCFrameLog::TakeShowWait();
+            CHECK(display.Present().has_value());
+            display.ShowPresented();
+            CHECK(MCFrameLog::TakeShowWait() > 0.0);
+        }
+
+        MCFrameLog::SetClockForTests(nullptr);
+        CHECK(!readElsewhere);
     }
 
     /// <summary>
@@ -2520,6 +2558,7 @@ TEST_CASE_ISOLATED("game: the software renderer shows the CPU's composite")
     CheckReadFrame(*display);
     CheckFade(*display);
     CheckMouseRoundTrip(*display);
+    CheckShowWait(*display);
 }
 
 /// <summary>
@@ -2659,6 +2698,7 @@ TEST_CASE_ISOLATED("game: the Vulkan renderer presents and maps the mouse")
     // The GPU's surfaces hold colours already resolved through the palette, so this is the fade the palette can't do.
     CheckFade(*display);
     CheckMouseRoundTrip(*display);
+    CheckShowWait(*display);
 }
 
 /// <summary>

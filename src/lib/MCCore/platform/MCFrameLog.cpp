@@ -112,6 +112,8 @@ namespace
         MCSecond Second;
         /// <summary>The stretch being tallied whole (MCFrameLog::StartTally), if one is.</summary>
         std::optional<MCFrameLog::MCTally> Tally;
+        /// <summary>The ticks waited to show frames since last taken (MCFrameLog::TakeShowWait), a log open or not.</summary>
+        uint64_t ShowWait = 0;
     };
 
     /// <summary>A frame's parts, counts and notes, taken from the state to be written.</summary>
@@ -721,5 +723,19 @@ namespace MCFrameLog
         {
             AddNamed(log.Parts, _Name, ticks);
         }
+    }
+
+    ShowScope::ShowScope(std::string_view name) : _Part(name), _Start(now())
+    {
+    }
+
+    ShowScope::~ShowScope()
+    {
+        state().ShowWait += now() - _Start;
+    }
+
+    double TakeShowWait()
+    {
+        return toMs(std::exchange(state().ShowWait, 0));
     }
 }

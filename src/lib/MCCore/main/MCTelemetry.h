@@ -382,8 +382,11 @@ namespace MCTelemetry
     /// <summary>One frame of the game's loop: its time, measured since the last, and the replies come in.</summary>
     void Frame();
 
-    /// <summary>One frame of <paramref name="milliseconds"/> (the tests' clock).</summary>
-    void Frame(double milliseconds);
+    /// <summary>
+    /// One frame of <paramref name="milliseconds"/> (the tests' clock), <paramref name="showMilliseconds"/> of them waiting
+    /// to show it (MCFrameLog::TakeShowWait).
+    /// </summary>
+    void Frame(double milliseconds, double showMilliseconds = 0.0);
 
     /// <summary>
     /// One frame of the game's loop that the player didn't see (the window minimized or covered), or the wait while

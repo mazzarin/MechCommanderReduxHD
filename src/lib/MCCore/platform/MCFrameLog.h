@@ -139,4 +139,26 @@ namespace MCFrameLog
         std::string _Name;
         uint64_t _Start = 0;
     };
+
+    /// <summary>
+    /// A part that waits to show the frame (for the screen to take it, or the graphics chip to finish those before it):
+    /// the frame log's part as <see cref="Scope"/>'s, timed with no log open too (the clock read twice), for the reports'
+    /// freezes (<see cref="TakeShowWait"/>). On the game's thread, never one inside another: both would count.
+    /// </summary>
+    class ShowScope
+    {
+    public:
+        /// <summary>Starts timing the wait, as part <paramref name="name"/> of the frame.</summary>
+        explicit ShowScope(std::string_view name);
+        ~ShowScope();
+        ShowScope(const ShowScope&) = delete;
+        ShowScope& operator=(const ShowScope&) = delete;
+
+    private:
+        Scope _Part;
+        uint64_t _Start;
+    };
+
+    /// <summary>The time waited to show frames (ms, <see cref="ShowScope"/>) since this was last asked; on the game's thread.</summary>
+    double TakeShowWait();
 }
