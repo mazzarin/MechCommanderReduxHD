@@ -952,10 +952,11 @@ namespace
     /// <summary>
     /// Port-only (SPEC-rematch.md): whether the host begins its room's next session now, its results up: someone chose
     /// REMATCH, or every guest's build takes REMATCH for every player (an older guest is pulled to it only on a REMATCH).
+    /// Never as they close on a DONE: a guest made the host in that moment would call the others to a room it leaves.
     /// </summary>
     bool NextDue(MCMultiPlayer& game)
     {
-        if (!game.IsHost || Next.has_value() || Ending.has_value() || !AtResults() ||
+        if (!game.IsHost || Next.has_value() || Ending.has_value() || !AtResults() || Mission()->LeavingResults() ||
             game.SessionManager->CurrentSession() == nullptr || !MCRoomEnd::OffersRematchAll())
         {
             return false;
@@ -2886,11 +2887,11 @@ auto MCRoomEnd::Frame() -> void
         }
 
         // A DONE that waited: the host's step over (the room's next session hosted, someone in it to take it, or neither),
-        // or the session with its new host: the results close, handing the room on (AfterMatch).
-        if (DoneWanted.has_value() && !HandingOnWaits() && AtResults())
+        // or the session with its new host: the results close, handing the room on (AfterMatch). DONE stays pressed as they
+        // fade out: taken for unpressed there, the host's next session began under them, only to be left.
+        if (DoneWanted.has_value() && !HandingOnWaits() && AtResults() && !Mission()->LeavingResults())
         {
             SDL_Log("Room end: DONE, nothing more to wait for");
-            DoneWanted.reset();
             Mission()->AskToGoOn();
         }
     }

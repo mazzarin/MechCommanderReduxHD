@@ -1490,6 +1490,8 @@ void MCMechBayClassic::CatchUp()
     // Port-only (Redux HD; the release 16 review): what was carried goes back as the page lets it go (OnHide's), never
     // lost: a spare picked up has left its row's count until it's put down.
     ReturnCarry();
+    // A press waiting for its drag goes: its row's list is back at its top, another weapon under it, or its row another's.
+    _Waiting.reset();
     // A row's weapons may be another 'Mech's now.
     _Host.LetGoLists(static_cast<int>(MCGrab::List));
 

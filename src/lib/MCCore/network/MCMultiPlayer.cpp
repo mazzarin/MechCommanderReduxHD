@@ -2437,10 +2437,10 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID, bool heldSession)
     }
 
     // Port-only (Redux HD): said by a player already in the battle too: its server may have gone as it started it, the new
-    // one, which never heard the start, waiting for every player's. Not by the new server before its own load begins: it
-    // says so as that ends, and a start sent earlier passed it over.
-    if (playerID == serverId && ((InLogistics && PrepareScenarioReceived && (!IsServer || Scenario() != nullptr)) ||
-                                 (!IsServer && BattleJustStarted())))
+    // one, which never heard the start, waiting for every player's. Not before this game's own load begins, the new
+    // server's or a guest's: it says so as that ends, and a start sent earlier passed it over.
+    if (playerID == serverId &&
+        ((InLogistics && PrepareScenarioReceived && Scenario() != nullptr) || (!IsServer && BattleJustStarted())))
     {
         SendPlayerCheckIn();
     }

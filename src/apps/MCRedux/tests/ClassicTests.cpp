@@ -124,6 +124,8 @@ namespace
     constexpr std::string_view GuestWhyAddress = "127.0.0.1:29684";
     constexpr std::string_view HostSavesAddress = "127.0.0.1:28629";
     constexpr std::string_view GuestPressAddress = "127.0.0.1:28631";
+    constexpr std::string_view GuestWaitingAddress = "127.0.0.1:28660";
+    constexpr std::string_view RemoveTypingAddress = "127.0.0.1:28662";
     constexpr std::string_view ClassicCoopGame = "Classic campaign";
     constexpr int32_t ClassicCoopPlayers = 2;
     constexpr int32_t ClassicCoopMission = 5;
@@ -4770,6 +4772,55 @@ TEST_CASE_ISOLATED("game: a co-op guest's press on CLASSIC's pages takes hold as
 }
 
 /// <summary>
+/// Port fix (Redux HD): the first press on a row of CLASSIC's 'MECH BAY waits for a drag, and the host's state comes
+/// meanwhile, a frame before the mouse moves or none: the drag takes nothing. Its row's list is back at its top, so another
+/// weapon may be under the press, or another 'Mech in the row. Red before: whatever was there then was taken off.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: a co-op guest's press waiting for a drag in CLASSIC's 'MECH BAY goes as the host's state comes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    const MCGuestPlanning guest(GuestWaitingAddress);
+    SwitchTo(true);
+    guest.HostsSeat(SetUpMechBay);
+    SettleSlid();
+    SwitchScreen().ChooseTab(MCPlanningTab::MechBay);
+    SettleSlid();
+    const MCMechBayClassic& bay = ClassicPages().MechBay();
+
+    for (const bool frameBetween : {true, false})
+    {
+        const MCTest::Scope way(frameBetween ? "a frame before the mouse moves" : "as the mouse moves");
+        // The second picked, so that the press on the first is its row's first.
+        Click(ForceUnit(1));
+        MCTestGame::RunFrame(Frame);
+        REQUIRE(bay.PickedMech() == GlobalLog()->ForceMechList->Mechs[1]);
+        const size_t fitted = MCMechBay::FittedCopies(*GlobalLog()->ForceMechList->Mechs.front()).size();
+        const auto [x, y] = OnStage(FittedWeapon().Stage.first, FittedWeapon().Stage.second);
+        PixelMove(x, y, Frame);
+        PixelButton(LeftButton, true, x, y, Frame);
+        REQUIRE(bay.PickedMech() == GlobalLog()->ForceMechList->Mechs.front());
+        guest.HostsSeat(SetUpMechBay);
+
+        if (frameBetween)
+        {
+            MCTestGame::RunFrame(Frame);
+        }
+
+        const auto [awayX, awayY] = OnStage(Nowhere.Stage.first, Nowhere.Stage.second);
+        PixelMove(awayX, awayY, Frame);
+        CHECK(!ClassicPages().Holds());
+        PixelButton(LeftButton, false, awayX, awayY, Frame);
+        CHECK_EQ(MCMechBay::FittedCopies(*GlobalLog()->ForceMechList->Mechs.front()).size(), fitted);
+    }
+}
+
+/// <summary>
 /// Port-only (Redux HD; SPEC-menus.md's INTERFACE STYLE): a store 'Mech's variant picked in CLASSIC is the one MODERN shows
 /// after F7, though the shop was read again meanwhile (the host's answer to a purchase): the older pick, MODERN's own, came
 /// back, and BUY bought that. One picked in MODERN is there still after a purchase made on another of CLASSIC's pages.
@@ -5184,6 +5235,57 @@ TEST_CASE_ISOLATED("game: the host's REMOVE on a player's light in CLASSIC's pla
     CHECK((ann->RoomEnds() == std::vector<int32_t>{std::to_underlying(MCRoomEnd::MCHow::Removed)}));
     CHECK(manager.GetPlayer(annId) == nullptr);
     CHECK(MCCampaignMenu::Shown());
+}
+
+/// <summary>
+/// Port fix (Redux HD): the host's chat box on CLASSIC's BRIEFING still has the keys as REMOVE's question comes up: Enter
+/// answers the question, with a line half typed or none, and the line stays, said to nobody. Red before: Enter said it to
+/// everyone, the player asked about too, and the question stayed.
+/// </summary>
+TEST_CASE_ISOLATED("game: Enter answers REMOVE's question over CLASSIC's BRIEFING, the chat's box still with the keys")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    struct MCRemoved
+    {
+        std::reference_wrapper<Guest> Player;
+        std::string_view Asks;
+        int32_t Light;
+        std::string_view HalfTyped;
+    };
+
+    const MCTestGame::KeepPrefs kept;
+    Guest bob("BOB", MCMatchRule::Supported);
+    const std::unique_ptr<Guest> ann = PlanClassicMatch(RemoveTypingAddress, bob);
+    const std::vector<MCLogChat::HistoryLine>& said = MultiPlayer()->Chat.Lines;
+    const auto say = []() -> Rml::Element&
+    { return MCRemadeTest::ElementOf(SwitchScreen(), MCCampaignMenu::ClassicSayId); };
+    say().Focus();
+
+    for (const auto& [player, asks, light, halfTyped] :
+         {MCRemoved{.Player = bob,
+                    .Asks = "Remove BOB from the game? They can't come back for 10 minutes.",
+                    .Light = 3,
+                    .HalfTyped = {}},
+          MCRemoved{.Player = *ann, .Asks = RemoveAnnAsks, .Light = 2, .HalfTyped = "Are you th"}})
+    {
+        const MCTest::Scope box(halfTyped.empty() ? "nothing typed" : "a line half typed");
+        MCTestGuest::RealType(std::string(halfTyped));
+        Settle();
+        REQUIRE_EQ(say().GetAttribute<Rml::String>("value", ""), std::string(halfTyped));
+        static_cast<void>(TickerAt(light));
+        RightClickLight(light);
+        REQUIRE_EQ(ClassicPages().MessageWords(), std::string(asks));
+        const size_t lines = said.size();
+        RealKey(SDL_SCANCODE_RETURN);
+        CHECK_EQ(ClassicPages().MessageWords(), std::string());
+        CHECK_EQ(said.size(), lines);
+        CHECK_EQ(say().GetAttribute<Rml::String>("value", ""), std::string(halfTyped));
+        CHECK(SettleUntil([&player] { return player.get().Lost(); }));
+    }
 }
 
 /// <summary>

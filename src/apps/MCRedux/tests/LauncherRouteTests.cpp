@@ -500,8 +500,19 @@ TEST_CASE_ISOLATED("launcher route: a guest's game started by MCO's launcher pla
 
     CHECK(EndOfGame([] { MCMenuScreens::ExitMatch(); }) == std::optional<int32_t>(0));
     CHECK(!match.Helper().Ended());
-    // The game's quit, as StopGame ends its internet game.
+    // The game's quit, as StopGame ends its internet game: her place on our service, which tells the host, goes while the
+    // sign-in is still there. (This game's thread is held there long enough for the helper's to see it end.)
+    constexpr std::chrono::milliseconds SeenBy = 50 * MCFakeMcoHelper::Rest;
+    std::optional<bool> signedInAsItLeft;
+    match.Games.GuestLeaves = [&]
+    {
+        std::this_thread::sleep_for(SeenBy);
+        signedInAsItLeft = !match.Helper().Ended();
+    };
+
     MultiPlayer()->SessionManager->EndInternet();
+    match.Games.GuestLeaves = {};
+    CHECK(signedInAsItLeft == std::optional(true));
     CHECK(SettleUntil([&] { return match.Helper().Ended(); }));
 }
 

@@ -4240,13 +4240,16 @@ namespace
         dan.Hold(false);
         CHECK(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
         CHECK(SettleUntil([&] { return !dan.Watched(MCMPMessageType::EndScenario).empty(); }));
+        // Nor is he told of a rematch she's leaving, as her results fade out.
+        CHECK(dan.RoomEnds().empty());
         IsMPlayerGame = false;
     }
 }
 
 /// <summary>
 /// Port fix (Redux HD): <see cref="CheckDoneAsNewHost"/>, DAN's game back a moment later. Red before: her results closed at
-/// once, and the session with them, before he had read that he won.
+/// once, and the session with them, before he had read that he won; and then, in their fade, her game hosted the rematch's
+/// room, told him to follow, and left it.
 /// </summary>
 TEST_CASE_ISOLATED("game: DONE on the new host's results waits for a guest's game on its way back to it")
 {
@@ -4254,6 +4257,38 @@ TEST_CASE_ISOLATED("game: DONE on the new host's results waits for a guest's gam
     {
         CheckDoneAsNewHost("28700", true);
     }
+}
+
+/// <summary>
+/// Port fix (Redux HD): ANN presses DONE with nothing to wait for, and BOB's game goes as her results fade out: made the
+/// host in that moment, her game calls DAN to no rematch she is leaving. Red before: it hosted the rematch's room and told
+/// him to follow.
+/// </summary>
+TEST_CASE_ISOLATED("game: a host gone as a guest's results close on DONE leaves no rematch begun by that guest")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    auto bob = std::make_unique<Host>();
+    const std::vector<std::unique_ptr<Guest>> others = JoinBobsMatchWith(*bob, "28672", {"DAN"});
+    Guest& dan = *others.front();
+    MCMultiPlayer& game = *MultiPlayer();
+    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+    REQUIRE(results != nullptr);
+    results->MoveOn();
+    REQUIRE(Mission()->LeavingResults());
+    bob.reset();
+    REQUIRE(SettleUntil([&] { return game.IsHost != 0 || Mission()->State != MCMissionState::Results; }));
+    CHECK(game.IsHost != 0);
+    CHECK(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
+    Settle();
+    CHECK(dan.RoomEnds().empty());
+    IsMPlayerGame = false;
 }
 
 /// <summary>Port fix (Redux HD): the same, DAN's game never back: DONE goes 5 seconds after its press. Red before: at once.</summary>
@@ -6549,65 +6584,107 @@ TEST_CASE_ISOLATED("game: a co-op guest whose host's game goes as NEXT MISSION c
     IsMPlayerGame = false;
 }
 
+namespace
+{
+    /// <summary>
+    /// Port fix (Redux HD): BOB's NEXT MISSION heard, his game goes, and the session is this game's: before this one's results
+    /// have closed, or with its room open and his not yet (<paramref name="roomOpen"/>). The co-op room goes on with his
+    /// campaign from the last whole save he sent, as a room he leaves does, and takes new players, whom his START had kept out.
+    /// </summary>
+    void CheckHostGoneAfterNextMission(std::string_view port, bool roomOpen)
+    {
+        constexpr uint32_t Won = 5;
+        constexpr int32_t NextMission = 3;
+        constexpr std::array<std::string_view, 2> Seats = {"ANN", "BOB"};
+        const MCTestGame::SaveGameCleanup saves;
+        REQUIRE(MCTestGame::StartLogistics());
+        const std::string id = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, Seats, NextMission);
+        const std::vector<uint8_t> save = MCCoopCampaign::ReadCopy(id).value_or(std::vector<uint8_t>());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        Host bob;
+        REQUIRE(bob.Open(port, "BOB", "BOB'S GAME", GameSessionFlags));
+        const MCSessionManager& manager = JoinBobsMatch(bob, port, MCCoopNeeds);
+        bob.SendNumbers(manager.MyPlayerID, {bob.Id(), manager.MyPlayerID});
+        REQUIRE(SettleUntil([&] { return manager.ServerID == bob.Id() && manager.HasPlayerNumber; }));
+        bob.Lock();
+        REQUIRE(PlayToResults() != nullptr);
+        MCCoopSeatTable table = BobsSeatTable();
+        table.CampaignId = id;
+        MCCoopSession::TakeSeatTable(table);
+        REQUIRE(MCCoopSession::Current().has_value());
+        MCCoopSession::Current()->get().Campaign.Id = id;
+        ScenarioResult = Won;
+        REQUIRE(MCCoopSession::AwaitsWin());
+
+        const uint32_t bobs = bob.Id();
+        CHECK(!MCRoomEnd::HostSaid(bobs, std::to_underlying(MCRoomEnd::MCHow::GoesOn)));
+        const auto roomShows = [] { return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Room()); };
+        const auto saveComes = [&]
+        {
+            for (const std::vector<uint8_t>& message :
+                 MCCoopImageMessages(MCMPMessageType::CoopSave, {.CampaignId = id}, save))
+            {
+                std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
+                REQUIRE(piece.has_value());
+                REQUIRE(MCCoopSession::TakeSavePiece(bobs, std::move(*piece)));
+            }
+        };
+
+        if (roomOpen)
+        {
+            saveComes();
+            REQUIRE(SettleUntil(roomShows));
+            REQUIRE(!MultiPlayer()->IsHost);
+        }
+
+        bob.HandOn();
+        REQUIRE(SettleUntil([] { return MultiPlayer()->IsHost != 0; }));
+
+        if (!roomOpen)
+        {
+            REQUIRE(Mission()->State == MCMissionState::Results);
+            REQUIRE(GlobalLog() == nullptr);
+            // (His save of the win was here whole by then: taken last, as it ends the results' wait.)
+            saveComes();
+            REQUIRE(SettleUntil(roomShows));
+        }
+
+        REQUIRE(SettleUntil([] { return !GlobalLog()->Room.LoadedMission.empty(); }));
+        const MCCoopSession& session = *MCCoopSession::Current();
+        CHECK(session.Hosting);
+        CHECK_EQ(session.Campaign.Id, id);
+        CHECK_EQ(session.Campaign.Mission, NextMission);
+        CHECK(MCCoopSession::SeatTold());
+        CHECK(SettleUntil([] { return GlobalLog()->Room.CanStart; }));
+        Guest dan("DAN", MCMatchRule::Supported);
+        dan.SayItHas(MCMatchFeature::Supported);
+        CHECK(dan.Join(*manager.DirectPlay, std::format("127.0.0.1:{}", port)));
+        IsMPlayerGame = false;
+    }
+}
+
 /// <summary>
-/// Port fix (Redux HD): BOB's NEXT MISSION heard, his game goes before this one's results have closed, and the session is
-/// this game's: they close into the co-op room, which goes on with his campaign from the last whole save he sent, as a
-/// room he leaves does. Red before: a room with a host and no campaign, whose START never lit.
+/// Port fix (Redux HD): <see cref="CheckHostGoneAfterNextMission"/>, his game gone before this one's results have closed.
+/// Red before: a room with a host and no campaign, whose START never lit.
 /// </summary>
 TEST_CASE_ISOLATED("game: a co-op guest whose host goes just after its NEXT MISSION hosts the campaign on in the room")
 {
-    if (!MCTestGame::Available())
+    if (MCTestGame::Available())
     {
-        return;
+        CheckHostGoneAfterNextMission("28748", false);
     }
+}
 
-    constexpr uint32_t Won = 5;
-    constexpr int32_t NextMission = 3;
-    constexpr std::string_view Port = "28748";
-    constexpr std::array<std::string_view, 2> Seats = {"ANN", "BOB"};
-    const MCTestGame::SaveGameCleanup saves;
-    REQUIRE(MCTestGame::StartLogistics());
-    const std::string id = MCTestGuest::KeepCoopCopy(MCSaves::MCCampaign::Original, Seats, NextMission);
-    const std::vector<uint8_t> save = MCCoopCampaign::ReadCopy(id).value_or(std::vector<uint8_t>());
-    REQUIRE(MCTestGame::StartCampaignMission());
-    Host bob;
-    REQUIRE(bob.Open(Port, "BOB", "BOB'S GAME", GameSessionFlags));
-    const MCSessionManager& manager = JoinBobsMatch(bob, Port, MCCoopNeeds);
-    bob.SendNumbers(manager.MyPlayerID, {bob.Id(), manager.MyPlayerID});
-    REQUIRE(SettleUntil([&] { return manager.ServerID == bob.Id() && manager.HasPlayerNumber; }));
-    REQUIRE(PlayToResults() != nullptr);
-    MCCoopSeatTable table = BobsSeatTable();
-    table.CampaignId = id;
-    MCCoopSession::TakeSeatTable(table);
-    REQUIRE(MCCoopSession::Current().has_value());
-    MCCoopSession::Current()->get().Campaign.Id = id;
-    ScenarioResult = Won;
-    REQUIRE(MCCoopSession::AwaitsWin());
-
-    const uint32_t bobs = bob.Id();
-    CHECK(!MCRoomEnd::HostSaid(bobs, std::to_underlying(MCRoomEnd::MCHow::GoesOn)));
-    bob.HandOn();
-    REQUIRE(SettleUntil([] { return MultiPlayer()->IsHost != 0; }));
-    REQUIRE(Mission()->State == MCMissionState::Results);
-    REQUIRE(GlobalLog() == nullptr);
-
-    // (His save of the win was here whole by then: taken last, as it ends the results' wait.)
-    for (const std::vector<uint8_t>& message : MCCoopImageMessages(MCMPMessageType::CoopSave, {.CampaignId = id}, save))
+/// <summary>
+/// Port fix (Redux HD): the same, this game's room open and BOB's not yet: his opening is what lets players in again. Red
+/// before: nobody could join the room until its next mission was over.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room left to a guest just after its host's NEXT MISSION takes new players")
+{
+    if (MCTestGame::Available())
     {
-        std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
-        REQUIRE(piece.has_value());
-        REQUIRE(MCCoopSession::TakeSavePiece(bobs, std::move(*piece)));
+        CheckHostGoneAfterNextMission("28664", true);
     }
-
-    REQUIRE(SettleUntil([] { return GlobalLog() != nullptr && OnScreen(MCMenuScreens::Room()); }));
-    REQUIRE(SettleUntil([] { return !GlobalLog()->Room.LoadedMission.empty(); }));
-    const MCCoopSession& session = *MCCoopSession::Current();
-    CHECK(session.Hosting);
-    CHECK_EQ(session.Campaign.Id, id);
-    CHECK_EQ(session.Campaign.Mission, NextMission);
-    CHECK(MCCoopSession::SeatTold());
-    CHECK(SettleUntil([] { return GlobalLog()->Room.CanStart; }));
-    IsMPlayerGame = false;
 }
 
 namespace
