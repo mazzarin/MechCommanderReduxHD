@@ -910,6 +910,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   up to ten times a second, not at its next regular update up to a third of a second later: a guest sees shots sooner
   (typically by 0.15 seconds, the slowest by 0.21), whatever the connection, and their damage within a tenth of a second
   of their landing. A guest whose connection has fallen behind gets them as before.
+- **Redux HD.** In multiplayer, the host sends the other players' games the hits it holds as a pilot ejects, before they
+  hear of the ejection. The hit that got a pilot out alive often reached a guest after it and cost the pilot one more
+  wound, so the results there listed a pilot as killed who had lived.
 - **Redux HD.** The HD ground on the expansion's maps (and the maps made in its colours) is the expansion's lifeless
   grey-tan, as in the original, not violet with blue specks or the original campaign's green: its HD art was coloured
   from the original campaign's palette, which the expansion's recolours.
