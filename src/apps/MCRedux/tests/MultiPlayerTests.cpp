@@ -1262,6 +1262,17 @@ TEST_CASE_ISOLATED("game: a player's order over before the host tells of it stil
     MCToldOrders host(MatchUpdateSeconds);
     constexpr float AfterUpdate = 3.0f * MatchUpdateSeconds;
 
+    // To straight after an update: the next may not go till the order is over.
+    const auto toUpdate = [&host]
+    {
+        for (host.Updates.clear(); host.Updates.empty();)
+        {
+            host.Frame(ShortFrame);
+        }
+
+        host.Updates.clear();
+    };
+
     // A stop, and a way point the 'Mech is at already.
     for (const bool stop : {true, false})
     {
@@ -1277,14 +1288,8 @@ TEST_CASE_ISOLATED("game: a player's order over before the host tells of it stil
             order = host.To(MCTacticalOrderCode::MoveToPoint, 0.0f);
         }
 
-        // Straight after an update: the next may not go till the order is over.
-        for (host.Updates.clear(); host.Updates.empty();)
-        {
-            host.Frame(ShortFrame);
-        }
-
+        toUpdate();
         host.Give(order);
-        host.Updates.clear();
         const float from = ScenarioTime;
 
         while (ScenarioTime < from + AfterUpdate)
@@ -1300,6 +1305,33 @@ TEST_CASE_ISOLATED("game: a player's order over before the host tells of it stil
         CHECK_EQ(host.Updates.back().Order, 0);
         CHECK(host.Guest->QueuedOrders.Empty());
     }
+
+    // A jump out of reach refused and the stop after it, both over before an update: it tells of the stop, the later,
+    // and both leave the queue (told of the jump, the guest kept the stop's marker).
+    constexpr float PastReach = 3.0f;
+    const auto reach = static_cast<float>(host.Mech->JumpReachMeters());
+    MCTacticalOrder stop;
+    stop.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Stop, 0);
+    toUpdate();
+    host.Give(host.To(MCTacticalOrderCode::JumpToPoint, PastReach * reach));
+
+    while (host.Pilot->RefusedTacOrderId == 0)
+    {
+        host.Frame(ShortFrame);
+        REQUIRE(host.Updates.empty());
+    }
+
+    host.Give(stop);
+
+    for (const float from = ScenarioTime; ScenarioTime < from + AfterUpdate;)
+    {
+        host.Frame(ShortFrame);
+    }
+
+    REQUIRE(!host.Updates.empty());
+    CHECK_EQ(host.Updates.front().Order, host.LastId);
+    CHECK_EQ(host.Updates.back().Order, 0);
+    CHECK(host.Guest->QueuedOrders.Empty());
 }
 
 /// <summary>

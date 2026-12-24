@@ -1134,7 +1134,8 @@ int32_t MCMultiPlayer::SendMoverUpdate()
         // before any update told of it (a stop, done as it's taken), which the original told as none.
         MCMechWarrior& pilot = *LockObject(MoverRoster[i])->GetPilot();
         const int32_t refused = std::exchange(pilot.RefusedTacOrderId, 0);
-        const int32_t ended = refused != 0 ? refused : pilot.UntoldTacOrderId;
+        // The untold one is always the later, and a guest's queue drops those before it.
+        const int32_t ended = pilot.UntoldTacOrderId != 0 ? pilot.UntoldTacOrderId : refused;
         movers[static_cast<size_t>(i)].Order =
             static_cast<uint8_t>(pilot.CurTacOrder.Id != 0 ? pilot.CurTacOrder.Id : ended);
 
