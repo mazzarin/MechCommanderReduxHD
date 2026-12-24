@@ -796,6 +796,15 @@ void MCServiceSignaling::AskToTakeOver(std::string_view game)
 
     Socket& joined = found->second;
 
+    // A link the service carried ends as this game's socket to it does, its host's game going on: he may only be on his way
+    // back to his place, so this game is back in its own first.
+    if (joined.Carries && !joined.In)
+    {
+        SDL_Log("MCServiceSignaling: can't ask for game \"%.*s\" yet: this game isn't back in its place",
+                static_cast<int>(game.size()), game.data());
+        return;
+    }
+
     // On its way back to its place, it would close the new host's socket, should it be in after the place is the host's.
     if (joined.Ws->GetState() == MCWebSocket::State::Opening)
     {
@@ -968,7 +977,9 @@ void MCServiceSignaling::BytesToHost(std::string_view game, uint32_t link, std::
     std::vector<uint8_t> message;
     PutU32(message, link);
     message.insert(message.end(), bytes.begin(), bytes.end());
-    GameSocket(game).Ws->SendBinary(message);
+    Socket& socket = GameSocket(game);
+    socket.Carries = true;
+    socket.Ws->SendBinary(message);
 }
 
 void MCServiceSignaling::BytesToGuest(std::string_view guest, uint32_t link, std::span<const uint8_t> bytes)

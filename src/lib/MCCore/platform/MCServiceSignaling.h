@@ -314,7 +314,8 @@ public:
     /// has, which closes it: that socket's own close would be its player leaving, which frees the place the takeover needs.
     /// The service tells the game's other guests to reach it. Not asked while an earlier question is still out. The place
     /// is what's asked with, wherever this game's own socket is: one on its way back to the place is let go of, as its
-    /// coming in would close the new host's, and none is opened till the answer.
+    /// coming in would close the new host's, and none is opened till the answer. Only one whose link to the host the service
+    /// carried asks once its own is back: that link ended with it, whatever became of the host.
     /// </summary>
     void AskToTakeOver(std::string_view game);
     /// <summary>
@@ -423,6 +424,8 @@ private:
         int32_t HostMoves = 0;
         /// <summary>Port-only (Redux HD), a guest's: the times the service said its game's host is away.</summary>
         int32_t HostDrops = 0;
+        /// <summary>Port-only (Redux HD), a guest's: the service has carried its link to the host (BytesToHost).</summary>
+        bool Carries = false;
         /// <summary>
         /// Port-only (Redux HD): this game took the game it reached over (AskToTakeOver): the socket closes, never coming
         /// back (its place is the host's now).

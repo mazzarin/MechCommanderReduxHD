@@ -930,6 +930,37 @@ TEST_CASE("service signaling: a guest's socket stays away from its place while i
 }
 
 /// <summary>
+/// Port-only (Redux HD): the service, which carries a guest's link to the host, is out of reach for a while. That link has
+/// ended with the guest's own socket, and says nothing of the host, on his way back to his place too: the guest asks for
+/// the game only once its own socket is back. Red before: it asked at once, and again every 2 seconds, and had the room as
+/// soon as the service was back, before the host was.
+/// </summary>
+TEST_CASE("service signaling: a guest whose link the service carried asks for the game once its own socket is back")
+{
+    MCScriptedService service;
+    MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
+    signaling.Join(GameCode);
+    service.At(JoinUrl).Arrived.push_back(Text(JoinedMessage));
+    CHECK(signaling.Take().empty());
+    signaling.BytesToHost(GameCode, LinkNumber, Bytes("abc"));
+    service.At(JoinUrl).Now = MCWebSocket::State::Closed;
+    CHECK(AllGone(signaling.Take()));
+    CHECK(AllGone(signaling.Take()));
+    service.At(BackUrl).Now = MCWebSocket::State::Opening;
+    signaling.AskToTakeOver(GameCode);
+    CHECK_EQ(service.OpenedTo(TakeoverUrl), size_t{0});
+    CHECK(signaling.TakeoverAnswer(GameCode) == MCHostAnswer::Unanswered);
+    CHECK(service.At(BackUrl).Now == MCWebSocket::State::Opening);
+
+    service.At(BackUrl).Now = MCWebSocket::State::Open;
+    service.At(BackUrl).Arrived.push_back(Text(R"({"t":"back","guest":"g1"})"));
+    CHECK(signaling.Take().empty());
+    signaling.AskToTakeOver(GameCode);
+    CHECK_EQ(service.OpenedTo(TakeoverUrl), size_t{1});
+    CHECK(signaling.TakeoverAnswer(GameCode) == MCHostAnswer::Awaited);
+}
+
+/// <summary>
 /// A guest's socket coming back to its place while the game's guests are at the cap: the service refuses it as full
 /// (closing it), and it tries again while its place waits, rather than giving the game up.
 /// </summary>
