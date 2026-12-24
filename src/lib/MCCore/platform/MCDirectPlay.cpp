@@ -2162,7 +2162,7 @@ struct MCDirectPlay::Impl
 
         if (!IsRollingOver())
         {
-            ForgetLinkEnd(State == Mode::Host ? "this machine hosts it now" : Lost ? "given up" : "it has a new host");
+            ForgetLinkEnd(State == Mode::Host ? "this machine hosts it now" : "given up");
         }
         else if (!HubLinkEnd->Told && NowMs() - HubLinkEnd->At >= ReconnectingAfterMs)
         {
@@ -2594,6 +2594,8 @@ struct MCDirectPlay::Impl
         }
 
         HubMachine = Roll->Successor;
+        // Here, not at the next look (WatchLinkEnd): the new hub's link may have ended by then, a moment of its own.
+        ForgetLinkEnd("it has a new host");
         SeeHostWords();
         Key = Roll->NextKey;
         EndRollover();

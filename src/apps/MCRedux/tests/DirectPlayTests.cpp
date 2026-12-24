@@ -1866,6 +1866,25 @@ TEST_CASE("directplay: a guest whose link to its internet host is gone is told s
     }
 
     {
+        const MCTest::Scope both("Ann takes the game and Cat back, and goes, before Cat's next look");
+        ClockedMachines machines(28504);
+        told(machines);
+        MCDirectPlay& ann = machines.Session.AnnMachine;
+        MCDirectPlay& cat = machines.Session.CatMachine;
+        machines.ToAnn.Answer = MCHostAnswer::Given;
+        machines.ToAnn.Words.Away++;
+        machines.ToCat.Answer = MCHostAnswer::Refused;
+        CHECK(std::ranges::contains(SystemTypes(Drain(ann, {})), uint32_t{DPSYS_HOST}));
+        REQUIRE_EQ(ann.Leave(), DP_OK);
+        CHECK(!Drain(cat, {}).empty());
+        CHECK_EQ(machines.ToCat.Asked, 1);
+        CHECK(cat.HostLink() == MCHostLink::JustEnded);
+        machines.Pass(MCDirectPlay::ReconnectingAfter);
+        CHECK(Drain(cat, {}).empty());
+        CHECK(cat.HostLink() == MCHostLink::Reconnecting);
+    }
+
+    {
         const MCTest::Scope lost("nobody is given the game");
         ClockedMachines machines(28504);
         told(machines);
