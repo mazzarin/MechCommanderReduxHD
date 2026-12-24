@@ -659,6 +659,7 @@ void MCCoopSession::KeepHeld()
     {
         SDL_Log("Co-op: campaign %s's save at the host's serial %u wasn't made: %s", Campaign.Id.c_str(),
                 Campaign.Serial, save.error().c_str());
+        NoteNotKept();
         return;
     }
 
@@ -1109,14 +1110,19 @@ void MCCoopSession::LetGo()
 
     SDL_Log("Co-op: campaign %s let go of, with the room it was played in", current->get().Campaign.Id.c_str());
     TakeOwnSeatOut();
-
-    // Port-only (Redux HD): what becomes of its last write is said once it's known, unless its chat said it already.
-    if (const MCCoopSession& session = *current; session._Keeping.has_value() && !session._CopyNotKept)
-    {
-        TheLastWrite = MCLastWrite{.Write = session._Keeping->Write, .Hosts = session.Hosting};
-    }
-
+    // (One refused before, in the room or the planning, is tried once more.)
+    current->get().SaveIfDue(true);
     MultiPlayer()->CoopSession.reset();
+}
+
+MCCoopSession::~MCCoopSession()
+{
+    // Port-only (Redux HD): gone with a room left, or with a match done with (DONE at its results): what becomes of its
+    // last write is said once it's known, unless its chat said it already.
+    if (_Keeping.has_value() && (!_CopyNotKept || _NotSavedUntold))
+    {
+        TheLastWrite = MCLastWrite{.Write = _Keeping->Write, .Hosts = Hosting};
+    }
 }
 
 void MCCoopSession::TendLastWrite()
@@ -1795,6 +1801,13 @@ void MCCoopSession::KeepHosts(std::string_view id, std::span<const uint8_t> save
     _Keeping = MCKeeping{.Write = write, .Taken = taken.has_value() || !_Keeping.has_value() ? taken : _Keeping->Taken};
 }
 
+void MCCoopSession::NoteNotKept()
+{
+    _NotSavedUntold = _NotSavedUntold || !_CopyNotKept;
+    _CopyNotKept = true;
+    NoteUnwritten();
+}
+
 void MCCoopSession::TendKeeping()
 {
     const std::optional<MCCoopKept> kept =
@@ -1811,17 +1824,13 @@ void MCCoopSession::TendKeeping()
     if (written)
     {
         _NotSavedUntold = false;
+        _CopyNotKept = false;
         _SaveUnkept = _SaveUnkept && !Hosting;
     }
     else
     {
-        // Said once, on the room's or the planning's next frame (at the results there is no chat); tried again as a
-        // change is.
-        _NotSavedUntold = _NotSavedUntold || !_CopyNotKept;
-        NoteUnwritten();
+        NoteNotKept();
     }
-
-    _CopyNotKept = !written;
 
     if (taken.has_value())
     {
@@ -2050,8 +2059,8 @@ void MCCoopSession::DoOrder(uint32_t from, const MCCoopOrder& order)
 
     // Port-only: a change of the host's own not yet sent (MCPlanningActions::Tend sends it at most every quarter
     // second) goes first, in a save of its own. Saved with this order instead, the shop it changed reached the guests
-    // in this seat's state, before the host's seat did.
-    MCPlanningActions::SendOwnSeat();
+    // in this seat's state, before the host's seat did. (Under the host's hand too: this order's save has it.)
+    MCPlanningActions::SendOwnSeat(true);
 
     MCCoopAnswer answer = MCCoopAnswer::Refused;
     const uint32_t next = NextNumber(*seat);
@@ -2660,7 +2669,8 @@ void MCCoopSession::ReadSeatBack(size_t seat)
 
 void MCCoopSession::OwnSeatChanged()
 {
-    if (const std::optional<size_t> own = OwnSeat(); Hosting && own.has_value())
+    // (The seat in the planning: the session, and this game's number in it, may have been left already.)
+    if (const std::optional<size_t> own = OwnSeatIn.has_value() ? OwnSeatIn : OwnSeat(); Hosting && own.has_value())
     {
         SeatChanged(*own);
     }

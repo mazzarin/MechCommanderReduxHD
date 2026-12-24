@@ -750,13 +750,13 @@ void MCPlanningActions::Tend()
     SendOwnSeat();
 }
 
-void MCPlanningActions::SendOwnSeat(bool over)
+void MCPlanningActions::SendOwnSeat(bool underHand)
 {
     const MCOptionalRef<MCCoopSession> session = Planning();
 
     // Nor under the host's hand (a deal's window, a carry, a knob): a save that isn't made undoes the change, its lists
     // read back.
-    if (!session.has_value() || !TheOwnSeatChanged || (!over && HandBusy()) || !session->get().Hosting)
+    if (!session.has_value() || !TheOwnSeatChanged || (!underHand && HandBusy()) || !session->get().Hosting)
     {
         return;
     }

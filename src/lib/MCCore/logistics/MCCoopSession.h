@@ -209,6 +209,12 @@ public:
     /// disk): a mission's results that made it are dropped; a planning's changes stay, and it's tried again.
     /// </summary>
     static constexpr std::string_view NotSavedText = "Couldn't save the co-op campaign.";
+
+    MCCoopSession() = default;
+    ~MCCoopSession();
+    MCCoopSession(const MCCoopSession&) = delete;
+    MCCoopSession& operator=(const MCCoopSession&) = delete;
+
     /// <summary>
     /// Port-only (Redux HD): what a guest's chat says in the host's next room when the campaign's save there is the one
     /// from before a mission they won together: the host's game kept none of its results (<see cref="Apply"/>).
@@ -792,6 +798,11 @@ private:
     bool HoldChange(size_t seat);
     /// <summary>The campaign held changed, its copy on the disk not yet (<see cref="SaveIfDue"/>).</summary>
     void NoteUnwritten();
+    /// <summary>
+    /// The campaign not kept on the disk, or no save made of it: said once until one is kept, on the room's or the
+    /// planning's next frame (at the results there is no chat), and tried again as a change is.
+    /// </summary>
+    void NoteNotKept();
     /// <summary>Whether the disk has all this game holds of the campaign: nothing unwritten, nothing on its way.</summary>
     bool Written() const;
     /// <summary>The host's: its save on its way to its copy (<see cref="SaveIfDue"/>).</summary>

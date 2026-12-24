@@ -7277,6 +7277,8 @@ TEST_CASE_ISOLATED("game: a co-op host's change made under its hand is saved as 
     const int32_t points = ResourcePoints;
     CHECK(points < PlentyOfPoints);
     MCPlanningActions::SendOwnSeat();
+    // (LEAVE's order: the session first, and this game's number in it.)
+    MultiPlayer()->LeaveSession();
     MCCoopSession::TakeOwnSeatOut();
     MCCoopCampaign::FinishKeeping();
     CHECK_EQ(CompanyOf(own).ResourcePoints, points);

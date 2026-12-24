@@ -125,9 +125,10 @@ namespace MCPlanningActions
     /// <summary>
     /// The co-op host's own seat sent now if a change waits (<see cref="Tend"/>), as its drop readies (MCDeploy::Begin):
     /// every game holds the seat as the host leaves the planning with it. Not under the host's hand (a deal's window, a
-    /// carry, a knob), unless the planning is <paramref name="over"/>: what's in hand is saved in its place.
+    /// carry, a knob), unless <paramref name="underHand"/> (the planning over, or another player's order about to be saved with it):
+    /// what's in hand is saved in its place.
     /// </summary>
-    void SendOwnSeat(bool over = false);
+    void SendOwnSeat(bool underHand = false);
     /// <summary>
     /// What waits to go to the other games sent now, before this player says it's ready (MCDeploy::Begin): the co-op
     /// host's own seat (<see cref="SendOwnSeat"/>), a guest's repair slider's last place.
