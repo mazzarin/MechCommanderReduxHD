@@ -418,14 +418,14 @@ namespace MCMcoSeats
 
     /// <summary>
     /// The session's lines for MCO's room lines (<paramref name="chat"/>) after the id <paramref name="after"/>: a waiting
-    /// player's line (<paramref name="waitingIds"/>, their MCO ids; or one gone since, by <paramref name="waited"/>) as
-    /// "Clanner: text"; MCO's own of one joining that
-    /// waits (<paramref name="waitingNames"/>) as "Clanner joined.", and of one gone (left, removed, its connection lost)
+    /// player's line (<paramref name="waitedIds"/>, their MCO ids; Port fix (Redux HD): and those of players gone since,
+    /// whose last words were lost, but for one the host removed) as "Clanner: text"; MCO's own of one joining that waits
+    /// (<paramref name="waitingNames"/>) as "Clanner joined.", and of one gone (left, removed, its connection lost)
     /// that waited and isn't in the session (<paramref name="waited"/>) as "Clanner left."; the rest (the host's, a seated
     /// guest's, a player's let in, MCO's other sentences) left out.
     /// </summary>
     std::vector<std::string> SessionLinesOf(std::span<const MCMcoChatLine> chat, int64_t after,
-                                            const std::set<std::string>& waitingIds,
+                                            const std::set<std::string>& waitedIds,
                                             const std::set<std::string>& waitingNames,
                                             const std::set<std::string>& waited);
 

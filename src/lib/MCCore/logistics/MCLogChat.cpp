@@ -166,11 +166,13 @@ auto MCLogChat::Clear() -> void
     Lines.clear();
     Version = NextVersion();
     Match = Version;
+    ToTeam = false;
 }
 
 auto MCLogChat::StartMatch() -> void
 {
     Match = NextVersion();
+    ToTeam = false;
 }
 
 auto MCLogChat::NextVersion() -> uint64_t

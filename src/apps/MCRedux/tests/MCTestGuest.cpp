@@ -1190,6 +1190,17 @@ namespace MCTestGuest
         return shown;
     }
 
+    std::unique_ptr<Guest> JoinOnTeam(std::string_view name, std::string_view address, int8_t team, int8_t slot)
+    {
+        auto guest = std::make_unique<Guest>(std::string(name), MCMatchRule::Supported);
+        guest->VerifyMessages();
+        REQUIRE(guest->Join(*MultiPlayer()->SessionManager->DirectPlay, address));
+        REQUIRE(SettleUntil([&guest] { return RoomShows(guest->Id()); }));
+        GlobalLog()->Room.AssignPlayer(guest->Id(), team, slot, false);
+        Settle();
+        return guest;
+    }
+
     std::string CoopSecretFor(size_t seat)
     {
         return std::format("{:0{}}", seat, MCRandomIdDigits);

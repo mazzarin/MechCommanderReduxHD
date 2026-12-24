@@ -6499,6 +6499,8 @@ TEST_CASE("network: the host gone as it sends the word to load, the next one tel
         CHECK_EQ(std::ranges::count(heard, static_cast<uint16_t>(MCMPMessageType::PrepareScenario)),
                  catHas != 0 ? 1 : 0);
         CHECK(game.PrepareScenarioReceived);
+        // Its own load to come, it isn't counted as loaded: CAT's done first would start the battle without it.
+        CHECK(!std::ranges::contains(game.PlayerCheckedIn, static_cast<int32_t>(mine.MyPlayerID)));
         NumLanPlayers = 1;
     }
 }

@@ -1573,6 +1573,74 @@ TEST_CASE_ISOLATED("game: MODERN's DATA shows 1998's schematic made in the load,
 }
 
 /// <summary>
+/// Port fix (Redux HD): CLASSIC's battle chat has its TEAM as the planning left it, and while someone else is on the team
+/// alone: as BOB, the last of them, leaves, half a line typed for him goes with him, never to SALLY, the enemy; TEAM pressed
+/// in after comes out as it's drawn, a line typed for all still for all. Red before: his line stayed in the box to be said
+/// to a team of one, TEAM in.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's battle chat has TEAM only with someone else on the team, whose half line goes with "
+                   "them")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28744";
+    constexpr int32_t Places = 3;
+    MCTestGame::BootOptions.Started = [] { TacticalInterface()->SetStyle(MCInterfaceStyle::Modern); };
+    REQUIRE(MCTestGame::StartMission(1));
+    const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch(Port, "ANN", "BATTLETEAM", Places);
+    MCSessionManager& manager = *game->SessionManager;
+    MCTestGuest::Guest bob("BOB", MCMatchRule::Supported);
+    MCTestGuest::Guest sally("SALLY", MCMatchRule::Supported);
+
+    for (MCTestGuest::Guest& guest : {std::ref(bob), std::ref(sally)})
+    {
+        guest.Watch(MCMPMessageType::Chat);
+        REQUIRE(guest.Join(*manager.DirectPlay, std::format("127.0.0.1:{}", Port)));
+        REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
+    }
+
+    game->Match.Team1Players = {manager.MyPlayerID, bob.Id(), MPMatchState::NoPlayer};
+    game->Match.Team2Players = {sally.Id(), MPMatchState::NoPlayer, MPMatchState::NoPlayer};
+    // TEAM chosen in the planning; CLASSIC's map made in the match, which gives it its chat.
+    game->Chat.ToTeam = true;
+    TacticalInterface()->SetStyle(MCInterfaceStyle::Classic);
+    Frames(2);
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    Frames(2);
+    const MCGuiHandle<MCGuiChatInput> input = TacticalMap()->ChatWindow->ChatInput;
+    REQUIRE(GuiSystem().HasText(*input));
+    CHECK(input->TeamButton->Pushed);
+    CHECK(input->Text.empty());
+    MCTestGuest::RealType("Ambush at");
+    Frames(2);
+    REQUIRE_EQ(input->Text, std::string("Ambush at"));
+
+    const uint32_t bobId = bob.Id();
+    bob.Leave();
+    REQUIRE(MCTestGuest::SettleUntil([&] { return manager.GetPlayer(bobId) == nullptr; }));
+    // Entered in the frame he's gone in, before the box is drawn.
+    const size_t lines = game->Chat.Lines.size();
+    CHECK(game->SayInChat("Ambush at the gate", true) == MCMultiPlayer::MCSent::Nobody);
+    CHECK_EQ(game->Chat.Lines.size(), lines);
+    Frames(1);
+    CHECK(input->Text.empty());
+    CHECK(!input->TeamButton->Pushed);
+    CHECK(!game->Chat.ToTeam);
+
+    MCTestGuest::RealType("Good luck");
+    input->TeamButton->Pushed = true;
+    Frames(1);
+    CHECK(!input->TeamButton->Pushed);
+    CHECK_EQ(input->Text, std::string("Good luck"));
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    CHECK(MCTestGuest::SettleUntil([&] { return std::ranges::contains(sally.ChatHeard(), "Good luck"); }));
+    CHECK(std::ranges::none_of(sally.ChatHeard(), [](const std::string& line) { return line.contains("Ambush"); }));
+}
+
+/// <summary>
 /// Port-only (Redux HD): CLASSIC's chat box in a battle takes what every other chat box does, and says it as they do: an
 /// accent as itself, no '%' (the chat formatter's code), an emoji as its words, which Backspace takes back whole. Red
 /// before: an emoji typed there was lost, and the room's box said it.

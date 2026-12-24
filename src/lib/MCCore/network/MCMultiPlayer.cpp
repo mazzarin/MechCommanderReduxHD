@@ -33,6 +33,7 @@
 #include "mission/MCCoopIds.h"
 #include "mission/MCCoopMission.h"
 #include "mission/MCMission.h"
+#include "mission/MCScenario.h"
 #include "object/MCControl.h"
 #include "object/MCForces.h"
 #include "object/MCGameObject.h"
@@ -999,6 +1000,21 @@ bool MCMultiPlayer::IsMyTeammate(uint32_t playerID) const
     return team != MCRoomModel::NoTeam && team == TeamOf(SessionManager->MyPlayerID);
 }
 
+std::vector<uint32_t> MCMultiPlayer::TeamMates() const
+{
+    std::vector<uint32_t> mates;
+
+    for (const std::shared_ptr<MCFidpPlayer>& player : SessionManager->Players)
+    {
+        if (player->Id != SessionManager->MyPlayerID && IsMyTeammate(player->Id))
+        {
+            mates.push_back(player->Id);
+        }
+    }
+
+    return mates;
+}
+
 void MCMultiPlayer::TakeOwnTeam(int8_t team)
 {
     if (team == MCRoomModel::NoTeam)
@@ -1014,7 +1030,11 @@ void MCMultiPlayer::TakeOwnTeam(int8_t team)
 
 void MCMultiPlayer::PutOnTeam(uint32_t playerID)
 {
-    if (!IsHost || SessionManager->GetPlayer(playerID) == nullptr)
+    // Under an earlier build's host a guest's game puts its own player there, as that build's own does: its host may only
+    // add them to their new team, never taking them off the one their room was drawn with.
+    const bool ours = IsHost || (playerID == SessionManager->MyPlayerID && !HostHas(MCMatchFeature::TeamsBySlots));
+
+    if (!ours || SessionManager->GetPlayer(playerID) == nullptr)
     {
         return;
     }
@@ -1038,6 +1058,13 @@ void MCMultiPlayer::PutOnTeam(uint32_t playerID)
 
 void MCMultiPlayer::PutOnTeams()
 {
+    // A guest's game puts its own player there as it hears of their team, not each frame: the host's change may be ahead of
+    // its word.
+    if (!IsHost)
+    {
+        return;
+    }
+
     for (const std::shared_ptr<MCFidpPlayer>& player : SessionManager->Players)
     {
         PutOnTeam(player->Id);
@@ -2396,8 +2423,10 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID, bool heldSession)
     }
 
     // Port-only (Redux HD): said by a player already in the battle too: its server may have gone as it started it, the new
-    // one, which never heard the start, waiting for every player's.
-    if (playerID == serverId && ((InLogistics && PrepareScenarioReceived) || (!IsServer && BattleJustStarted())))
+    // one, which never heard the start, waiting for every player's. Not by the new server before its own load begins: it
+    // says so as that ends, and a start sent earlier passed it over.
+    if (playerID == serverId && ((InLogistics && PrepareScenarioReceived && (!IsServer || Scenario() != nullptr)) ||
+                                 (!IsServer && BattleJustStarted())))
     {
         SendPlayerCheckIn();
     }

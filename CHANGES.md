@@ -823,8 +823,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** The code shown in a room hosted from MechCommander Online's launcher lets a friend in from
   INTERNET. Before, their game couldn't connect. The friend needs this version, not the host.
 - **Redux HD.** A co-op mission's chat no longer says who called an artillery strike, a sensor probe or a camera drone.
-- **Redux HD.** A player on no team who says something with TEAM on says it to everyone, and sees it so. Before, it showed
-  as said to the team, and not everyone got it.
+- **Redux HD.** The chat of every match's planning and battle starts on ALL, in both interface styles. Before, MODERN's
+  planning started on TEAM: a MODERN player who typed plans to the team by habit now has to pick TEAM.
+- **Redux HD.** TEAM can be picked in the room, the planning and the battle only while someone else is on the player's
+  team. As the last of them leaves, it goes back to ALL, and a line half typed for the team goes with them. Before, such a
+  line showed as said and nobody got it.
 - **Redux HD.** A line said to the team while planning a match a launcher set up (`-matchmap`) goes to the team alone.
   Before, CLASSIC's BRIEFING sent it to everyone, the other team too.
 - **Redux HD.** A line typed for the team and not sent is that team's alone: the host taking its player off the team, or
@@ -975,6 +978,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the line in its box until they pick ALL. Before, it went to everyone.
 - **Redux HD.** A launcher's match isn't started when a player has left since they were asked about its map, and the
   others stay in the room. Before, it was started without them, and the other players' games refused it.
+- **Redux HD.** When a player leaves just as a launcher's match starts, the others still go into it. Before, their games
+  could stay in the room while the host planned.
 - **Redux HD.** A launcher's match asks a player who has only just joined about its map too. Before, it could wait for an
   answer to a question they never had, then give up.
 - **Redux HD.** What a player waiting in the MechCommander Online room says just before they leave shows in the host's
@@ -991,10 +996,12 @@ adds are in the [README](README.md#what-redux-hd-adds).
   joined just before it started was missing.
 - **Redux HD.** When the host leaves a match's results, DONE waits up to 5 seconds for the players whose games are still
   finding the new host. Before, the new host's DONE could end the match before a player had their results.
+- **Redux HD.** When the host leaves a room, its new host's START waits until every player's game has found the new host.
+  Before, a match started at once left the others out, told the connection was lost.
 - **Redux HD.** A side whose players have all left the battle loses it at once. Before, the other side had to hunt down
   every unit left standing.
-- **Redux HD.** When a co-op host leaves as the next mission's room opens, the room goes on with its campaign. Before,
-  everyone was sent back to their games.
+- **Redux HD.** When a co-op host leaves as the next mission's room opens, or just before it does, the room goes on with
+  its campaign. Before, everyone was sent back to their games, or was left in a room that couldn't start.
 - **Redux HD.** A weapon a co-op host drags off a 'Mech in MODERN's 'MECH BAY goes where it's let go, even if the campaign
   is saved meanwhile. Before, nothing happened.
 - **Redux HD.** In CLASSIC's PURCHASING and 'MECH BAY, what a co-op guest picks up stays in hand even if another player's

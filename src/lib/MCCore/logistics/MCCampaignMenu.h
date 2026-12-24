@@ -444,7 +444,12 @@ public:
     const std::string& Reconnecting() const { return _Reconnecting; }
     /// <summary>A match's chat as shown, and whether the line typed goes to the team (TEAM) or to all (ALL).</summary>
     const std::vector<MCChatView::MCLine>& ChatLines() const { return _Chat.Lines(); }
-    bool ToTeam() const { return _Open.ToTeam; }
+    bool ToTeam() const;
+    /// <summary>
+    /// TEAM (true) or ALL chosen for the match's chat, whose places all follow it. TEAM can't be, with nobody else on the
+    /// player's team (MCMultiPlayer::ChatTeam).
+    /// </summary>
+    void ChooseWhoReads(bool toTeam);
     /// <summary>The unit carried, by the mouse or the keys; none while none is.</summary>
     std::shared_ptr<MCLogPart> Carried() const { return _Carry.has_value() ? _Carry->Part.lock() : nullptr; }
 
@@ -621,12 +626,10 @@ private:
     bool StepRamp(double now);
     /// <summary>A match's players in the bar, read again; whether they changed.</summary>
     bool FillPlayers();
-    /// <summary>TEAM (true) or ALL chosen in one of the chat's places, the others following.</summary>
-    void ChooseWhoReads(bool toTeam);
     /// <summary>The document's mouse and the tabs let go of, before either goes.</summary>
     void LetGoDocument();
-    /// <summary>MODERN's page filled as the campaign stands, on its tab; the chat's lines to the team or to all.</summary>
-    void FillRemade(bool toTeam);
+    /// <summary>MODERN's page filled as the campaign stands, on its tab.</summary>
+    void FillRemade();
     /// <summary>Port-only: the line typed in the other style's chat box put in this one's, and the keys if it had them.</summary>
     void TakeTyped();
     /// <summary>The line typed in the chat's box of the style shown.</summary>
@@ -642,7 +645,8 @@ private:
     void SetClassicSay();
     /// <summary>
     /// The chat's boxes emptied of a line not sent once another match starts (MCChatView::NewMatch), or its player leaves
-    /// the team it was typed for (MCChatView::TeamLeft), TEAM as each style starts it.
+    /// the team it was typed for or is left alone on it (MCChatView::TeamLeft), and back to ALL. TEAM is held while nobody
+    /// else is on the team.
     /// </summary>
     void EmptySayLeft();
     /// <summary>
@@ -788,6 +792,8 @@ private:
     std::string _RemoveBy;
     float _RemoveLeft = 0.0f;
     bool _RemoveFull = false;
+    /// <summary>Port-only (Redux HD): the chat's TEAM can be chosen: someone else is on the player's team.</summary>
+    bool _CanTeamChat = false;
     /// <summary>A match's chat as the document binds it (stage 4's, the room's too).</summary>
     MCChatView _Chat;
     /// <summary>The line being typed, one in all the chat's places (each box's value).</summary>

@@ -534,16 +534,11 @@ void MCCampaignScreen::MakeModels(Rml::Context& context)
     _Chat.Bind(model, "chat");
     _Chat.BindLast(model, "chat_last", ChatStripLines);
     model.Value("say", _Say);
+    model.Value("can_team_chat", _CanTeamChat);
     _Logistics->Bind(model);
 
     if (DocumentPath() == MCCampaignClassic::Document)
     {
-        // Made as it opens, not by a switch from MODERN: its chat starts to all.
-        if (_ParkedClassic == nullptr && _StyleKept == nullptr)
-        {
-            _Open.ToTeam = false;
-        }
-
         _Classic = _ParkedClassic != nullptr ? std::move(_ParkedClassic) : std::make_unique<MCCampaignClassic>(*this);
         _Classic->Bind(model);
     }
@@ -703,7 +698,7 @@ void MCCampaignScreen::OnStyleTaken(bool shown)
 
     MCDeploy::CountTons();
     _Logistics->Resume();
-    FillRemade(_Open.ToTeam);
+    FillRemade();
 }
 
 void MCCampaignScreen::TakeTyped()
@@ -845,16 +840,16 @@ void MCCampaignScreen::SetUp(MCTab tab)
     }
 
     _Open.Unit = {};
-    FillRemade(true);
+    FillRemade();
 }
 
-void MCCampaignScreen::FillRemade(bool toTeam)
+void MCCampaignScreen::FillRemade()
 {
     const MCTab tab = Tab();
     ReadBriefing();
     FillBar();
     FillPlayers();
-    ChooseWhoReads(toTeam);
+    ChooseWhoReads(ToTeam());
     FillCards();
     FillWeight();
     _ShownOn = SegmentsOf(Weighed().Base);
@@ -1135,10 +1130,30 @@ bool MCCampaignScreen::PressRemove(uint32_t playerId)
     return true;
 }
 
+namespace
+{
+    /// <summary>Whether someone else is on the player's team, for the chat's TEAM to reach.</summary>
+    bool CanTeamChat()
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        return game != nullptr && game->ChatTeam() != MCRoomModel::NoTeam;
+    }
+}
+
+bool MCCampaignScreen::ToTeam() const
+{
+    const MCOptionalRef<MCLogChat> chat = MenusChat();
+    return chat.has_value() && chat->get().ToTeam;
+}
+
 void MCCampaignScreen::ChooseWhoReads(bool toTeam)
 {
-    _Open.ToTeam = toTeam;
-    const int choice = toTeam ? TeamChoice : AllChoice;
+    if (const MCOptionalRef<MCLogChat> chat = MenusChat(); chat.has_value())
+    {
+        chat->get().ToTeam = toTeam && CanTeamChat();
+    }
+
+    const int choice = ToTeam() ? TeamChoice : AllChoice;
 
     // One place of the chat shows at a time (a tab's, or its column at 21:9): the others follow it.
     for (const char* id : ToIds)
@@ -1166,18 +1181,18 @@ std::string MCCampaignScreen::Typed()
 bool MCCampaignScreen::SayTyped(const std::string& typed)
 {
     // As the room's chat says it: to the team or to all, sent to the room and put in the chat. Its player may have left
-    // the team it's for since the last frame.
-    if (_Chat.TeamLeft(!typed.empty(), _Open.ToTeam))
+    // the team it's for since the last frame, or its last other player has.
+    if (_Chat.TeamLeft(!typed.empty(), ToTeam()))
     {
-        ChooseWhoReads(_Classic == nullptr);
+        ChooseWhoReads(false);
     }
-    else if (!MCChatView::CanSay(_Open.ToTeam))
+    else if (!MCChatView::CanSay(ToTeam()))
     {
         return false;
     }
     else
     {
-        MCChatView::Say(typed, _Open.ToTeam);
+        MCChatView::Say(typed, ToTeam());
     }
 
     EmptySay();
@@ -1203,12 +1218,22 @@ void MCCampaignScreen::EmptySay()
 void MCCampaignScreen::EmptySayLeft()
 {
     // Port-only (the WIP 15 review): a line typed and not sent stays with its match while the screen shows again, and
-    // the next match's boxes start empty, as the room's own does, their TEAM as each style starts it. Port fix (Redux HD):
-    // and a line typed for the team stays with that team.
-    if (_Chat.NewMatch() || _Chat.TeamLeft(!Typed().empty(), _Open.ToTeam))
+    // the next match's boxes start empty, as the room's own does, and to all. Port fix (Redux HD): and a line typed for the
+    // team stays with that team.
+    if (_Chat.NewMatch() || _Chat.TeamLeft(!Typed().empty(), ToTeam()))
     {
         EmptySay();
-        ChooseWhoReads(_Classic == nullptr);
+        ChooseWhoReads(false);
+    }
+
+    if (const bool can = CanTeamChat(); std::exchange(_CanTeamChat, can) != can && _Model != nullptr)
+    {
+        _Model->Changed("can_team_chat");
+    }
+
+    if (ToTeam() && !_CanTeamChat)
+    {
+        ChooseWhoReads(false);
     }
 }
 

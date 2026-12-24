@@ -31,6 +31,7 @@
 #include "network/MCMcoSeats.h"
 #include "network/MCMcoSwitch.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRemove.h"
 #include "network/MCRoomEnd.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCSocket.h"
@@ -649,7 +650,7 @@ TEST_CASE_ISOLATED("game: the host's START in a MechCommander Online room takes 
             { return line.value("username", "") == screen.PlayerName() && line.value("message", "") == text; });
     };
 
-    // The player on a team (one on none says TEAM's line to all): numbered and set up by BOB's game, then seated.
+    // The player on a team with BOB (alone, TEAM's line goes to nobody): numbered and set up by BOB's game, then seated.
     MCMultiPlayer& game = *MultiPlayer();
     const uint32_t me = game.SessionManager->MyPlayerID;
     bobs.Game.SendNumbers(me, {bobs.Game.Id(), me});
@@ -657,11 +658,13 @@ TEST_CASE_ISOLATED("game: the host's START in a MechCommander Online room takes 
     bobs.Game.SendSetup(me);
     REQUIRE(SettleUntil([&] { return game.InnerSphereGroupID != 0; }));
     GlobalLog()->Room.AssignPlayer(me, MCRoomModel::Team1, 0, false);
+    GlobalLog()->Room.AssignPlayer(bobs.Game.Id(), MCRoomModel::Team1, 1, false);
     MCChatView::Say("briefing stays native", false);
     MCRoomScreen::Say("to my team", true);
     MCRoomScreen::Say("on my way", false);
     CHECK(SettleUntil([&] { return inMco("on my way"); }));
     CHECK(!inMco("to my team"));
+    CHECK(std::ranges::contains(MCChatView::Read(MultiPlayer()->Chat), "to my team", &MCChatView::MCLine::Text));
     CHECK(!inMco("briefing stays native"));
     CHECK_EQ(std::ranges::count_if(MCChatView::Read(MultiPlayer()->Chat),
                                    [](const MCChatView::MCLine& line) { return line.Text == "on my way"; }),
@@ -1159,6 +1162,59 @@ TEST_CASE_ISOLATED("game: an internet game hosted on MechCommander Online too ha
     CHECK(SettleUntil([&] { return inMco("welcome"); }));
     CHECK(!inMco("anyone else"));
     CHECK_EQ(ChatLinesWith("anyone else"), size_t{1});
+}
+
+/// <summary>
+/// Port fix (Redux HD): what a player waiting in the MCO room said just before they left it is in the host's room, and
+/// nothing a player the host removed says, though MCO's room lists a line of theirs yet. Red before: a sayer gone went by
+/// their name, so the removed player's was said too.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: the last words of a player gone from the host's MechCommander Online room are in its chat, and "
+    "none of one the host removed")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCSwitchRestore restore;
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCMcoSeats::SetHostsOn(true);
+    HostFrom(OpenWithRooms(standIns.List, 4));
+    const std::string roomId = OwnMcoRoom(standIns.Mco);
+    REQUIRE(!roomId.empty());
+
+    // Each waits; a line of theirs then comes once they're out of the room, the first gone alone, the second removed.
+    for (const auto& [name, removed] : {std::pair{"KERENSKY", false}, std::pair{"CAMERON", true}})
+    {
+        const MCTest::Scope scope(name);
+        standIns.Mco.AddPlayer(roomId, name, false);
+        REQUIRE(SettleUntil([] { return !MCMcoSeats::Waiting().empty(); }));
+        const std::string id = MCMcoSeats::Waiting().front().ClientId;
+        REQUIRE(!id.empty());
+
+        if (removed)
+        {
+            REQUIRE(MCRemove::Waiting(name, id));
+        }
+        else
+        {
+            standIns.Mco.Leave(roomId, name);
+        }
+
+        REQUIRE(SettleUntil([&] { return ChatLinesWith(std::format("{} left.", name)) == 1; }));
+        CHECK(MCMcoSeats::Waiting().empty());
+        standIns.Mco.AddLine(
+            roomId, {{"sender_client_id", id}, {"username", name}, {"message", "one last thing"}, {"type", "text"}});
+        standIns.Mco.AddPlayer(roomId, "SHINOBI", false);
+        standIns.Mco.Say(roomId, "SHINOBI", std::format("after {}", name));
+        REQUIRE(SettleUntil([&] { return ChatLinesWith(std::format("SHINOBI: after {}", name)) == 1; }));
+        CHECK_EQ(ChatLinesWith(std::format("{}: one last thing", name)), size_t{removed ? 0u : 1u});
+        standIns.Mco.Leave(roomId, "SHINOBI");
+        REQUIRE(SettleUntil([] { return MCMcoSeats::Waiting().empty(); }));
+    }
 }
 
 /// <summary>

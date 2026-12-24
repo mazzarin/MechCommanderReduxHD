@@ -670,7 +670,7 @@ void MCRoomClassic::ShowChat(MCRmlModel& model)
         _ChatSeen = version;
     }
 
-    // TEAM's button comes back out for a player no longer on a team, whose lines go to all.
+    // TEAM's button comes back out for a player no longer on a team, or alone on one, whose lines go to all.
     Keep(model, "c_team_chat", _TeamChat, _TeamChat && _CanTeamChat);
     Keep(model, "c_chat_blink", _ChatBlink,
          _OptionsFront && version > _ChatSeen && (MCPort::Milliseconds() / BlinkMs) % 2 == 0);

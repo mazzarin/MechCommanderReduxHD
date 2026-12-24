@@ -9,6 +9,7 @@
 #include "logistics/MCChatView.h"
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCLogChat.h"
+#include "logistics/MCRoomModel.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
@@ -88,7 +89,8 @@ auto MCGuiChatInput::Init(int32_t xPos, int32_t yPos, int32_t width, int32_t hei
             made.SetDownPicture("mfdsbg00.tga");
             made.SetUpPicture("mfdsbh00.tga");
             made.SetGrayPicture("mfdsbn00.tga");
-            made.Pushed = false;
+            const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+            made.Pushed = game != nullptr && game->Chat.ToTeam;
         });
 
     CursorX = 0x15;
@@ -114,8 +116,35 @@ auto MCGuiChatInput::ShowCaret() -> void
     GuiSystem().AddTimer(weak_from_this(), BlinkTimer, static_cast<int32_t>(MCPort::CaretBlinkTime()), 0, 0, false);
 }
 
+auto MCGuiChatInput::FollowTeam() -> void
+{
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (game == nullptr)
+    {
+        return;
+    }
+
+    const bool pressed = TeamButton->Pushed;
+    TeamButton->Pushed = pressed && game->ChatTeam() != MCRoomModel::NoTeam;
+
+    // (Just pressed with nobody to read it, the line is one for all.)
+    if (std::exchange(game->Chat.ToTeam, TeamButton->Pushed) && pressed && !TeamButton->Pushed)
+    {
+        Empty();
+    }
+}
+
+auto MCGuiChatInput::Empty() -> void
+{
+    Text.clear();
+    _Typed.clear();
+    SetCursorPos(0);
+}
+
 auto MCGuiChatInput::Draw() -> void
 {
+    FollowTeam();
     DrawAndCheck(0);
 
     // Port: the caret, which the original drew into the picture in Display (a vertical line a text line high; it blinks:
@@ -244,9 +273,7 @@ auto MCGuiChatInput::HandleEvent(MCGuiEvent& event) -> void
                     ChatOf(*this).ShowNewest();
                 }
 
-                Text.clear();
-                _Typed.clear();
-                SetCursorPos(0);
+                Empty();
                 GuiSystem().ReleaseText();
                 CursorVisible = true;
             }

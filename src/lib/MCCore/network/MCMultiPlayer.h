@@ -809,14 +809,14 @@ public:
     /// The player's chat line <paramref name="line"/> (the chat's bytes, MCChatView::AsChatBytes) said to everyone or to
     /// their team, as 1998's chat boxes said it: sent, and put in <see cref="Chat"/> as it was sent. Nothing when empty
     /// or without a session. Port fix (Redux HD): one to the team goes to each teammate (<see cref="IsMyTeammate"/>) by
-    /// their id, never to the session's group, where a player moved a moment ago can be on both teams; and to nobody from
-    /// a player on no team.
+    /// their id, never to the session's group, where a player moved a moment ago can be on both teams; and to nobody, not
+    /// shown as said either, from a player with nobody else on their team (<see cref="ChatTeam"/>).
     /// </summary>
     MCSent SayInChat(std::string_view line, bool toTeam);
 
     /// <summary>
     /// Port-only (Redux HD): the team a line the player says to the team goes to as they stand (<see cref="SayInChat"/>);
-    /// 0 for one on none.
+    /// 0 for one on none, and for one nobody else is on, whose line nobody would read.
     /// </summary>
     int8_t ChatTeam() const;
 
@@ -1351,6 +1351,9 @@ public:
     /// <summary>Whether player <paramref name="playerID"/> is on this player's team (<see cref="TeamOf"/>).</summary>
     bool IsMyTeammate(uint32_t playerID) const;
 
+    /// <summary>Port-only (Redux HD): the players still in the session on this one's team, but for this one.</summary>
+    std::vector<uint32_t> TeamMates() const;
+
     /// <summary>
     /// Port-only (Redux HD): this machine's player on team <paramref name="team"/> (1 or 2): its side, and the groups of
     /// the two sides.
@@ -1361,14 +1364,15 @@ public:
     /// Port fix (Redux HD): on the host, player <paramref name="playerID"/> put in the session's group of their team
     /// (<see cref="TeamOf"/>) and out of the other's. The two groups are for earlier builds' games, which talk to their
     /// team and count its players by them, and are the host's alone to change: a guest's game that changed them as it
-    /// heard of a move could put back one its host had made since. Nothing here goes by them but an earlier host's shares
+    /// heard of a move could put back one its host had made since. (Under an earlier build's host, whose own guests change
+    /// them, a guest's game does so for its own player.) Nothing here goes by them but an earlier host's shares
     /// (<see cref="TeamShares"/>).
     /// </summary>
     void PutOnTeam(uint32_t playerID);
 
     /// <summary>
-    /// <see cref="PutOnTeam"/> for every player in the session: in the room and the match each frame, for what an earlier
-    /// build's game's late word changed.
+    /// On the host, <see cref="PutOnTeam"/> for every player in the session: in the room and the match each frame, for
+    /// what an earlier build's game's late word changed.
     /// </summary>
     void PutOnTeams();
 

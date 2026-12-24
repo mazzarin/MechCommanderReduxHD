@@ -1344,8 +1344,8 @@ auto MCRoomModel::WatchRoom() -> void
         }
     }
 
-    // START waits for a player who joined until it is shown.
-    if (!AllShown())
+    // START waits for a player who joined until it is shown, and lights again by itself.
+    if (!AllShown() || !CanStart)
     {
         CheckGoodToGo();
     }
@@ -2496,8 +2496,11 @@ auto MCRoomModel::CheckGoodToGo() -> void
     // every player is seated and holds the campaign's save.
     std::vector<uint32_t> seated;
     std::ranges::transform(Seats, std::back_inserter(seated), &MCSeat::Id);
+    // Port-only (Redux HD): nor while a guest's game is on its way back to this one, the room's new host: START would ask
+    // about a player whose room is open, and leave them out for good.
     const bool goodToGo = everyonePlaced && !MissionFile.empty() && sides && filled(Team1Players) && AllShown() &&
-                          !AskingFiles() && MapHeld.empty() && MCCoopSession::EveryoneSeated(seated);
+                          !AskingFiles() && MapHeld.empty() && MCCoopSession::EveryoneSeated(seated) &&
+                          !(manager.has_value() && manager->get().AnyComingBack());
 
     // Port-only: while a guest away updating has its place kept, its line is in the update's line's place, and START
     // asks before it starts without it.
