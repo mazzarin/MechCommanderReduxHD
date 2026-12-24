@@ -261,6 +261,6 @@ input.text.field.small.rp-box { width: 48dp; color: var(--c-cream); }
 #campaign-pick > .coop-list { background-color: var(--c-sunk); padding: var(--s-2) 0dp; }
 #campaign-pick .coop-list > .scroller { max-height: 128dp /* four rows */; overflow-y: auto; padding-right: 0dp; }
 
-/* Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a room of two or three with nothing chosen: its host's
-   CHOOSE MAP and CHOOSE CAMPAIGN one over the other in the well, one width (CHOOSE CAMPAIGN's), plain. */
-.map-empty > .button.pair { width: 128dp /* CHOOSE CAMPAIGN's word, padding and frame */; }
+/* Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): a room of two or three, or a launcher's, with nothing
+   chosen: its host's CHOOSE MAP and CHOOSE CAMPAIGN one over the other in the well, one width (CHOOSE CAMPAIGN's), plain. */
+.map-empty > .button.pair { width: 128dp /* CHOOSE CAMPAIGN's word, 11 to each side */; padding: 0 var(--pad-button); }
