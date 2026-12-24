@@ -270,6 +270,17 @@ public:
     /// (who numbers the players and groups while players can still join).
     /// </summary>
     bool SpeaksForSession(uint32_t fromID) const;
+    /// <summary>
+    /// Port-only (Redux HD): the player whose machine holds the session, as DirectPlay marks it (0: none here): the room's
+    /// host. The server (<see cref="ServerID"/>) runs the match, and an earlier build's host may have moved it (0.9.3's at
+    /// START).
+    /// </summary>
+    uint32_t HubPlayer() const;
+    /// <summary>
+    /// Port-only (Redux HD), a new host: whether a player's machine is yet to come back to it after the rollover
+    /// (MCDirectPlay::ComingBack): left meanwhile, the session is lost to that player.
+    /// </summary>
+    bool AnyComingBack() const;
     /// <summary>The host closes the session to new players.</summary>
     /// <returns>Whether it was locked (false when not hosting, or the session is another machine's).</returns>
     bool LockSession();
@@ -648,18 +659,22 @@ public:
     std::vector<std::shared_ptr<MCFidpPlayer>> Players;
     /// <summary>The groups of the current session.</summary>
     std::vector<std::shared_ptr<MCFidpGroup>> Groups;
-    /// <summary>DirectPlay system messages waiting for the game thread.</summary>
+    /// <summary>
+    /// DirectPlay system messages waiting for the game thread. This session's, as those below: each starts with none
+    /// (PlayerCreated).
+    /// </summary>
     std::deque<std::shared_ptr<MCFidpMessage>> SystemMessages;
     /// <summary>Application messages waiting for the game thread.</summary>
     std::deque<std::shared_ptr<MCFidpMessage>> ApplicationMessages;
     /// <summary>
     /// Port-only (Redux HD, H010): what came while the window was held (<see cref="HoldMessages"/>), system and
-    /// application messages in the order to act on them; and the session's end, behind its pass's.
+    /// application messages in the order to act on them; and the session's end, behind its pass's. Gone as the session is
+    /// left (ForgetSession).
     /// </summary>
     std::deque<std::shared_ptr<MCFidpMessage>> HeldInOrder;
     /// <summary>
     /// Guaranteed messages received before this machine had a player number (it can't read their send counts yet);
-    /// handled once the server's player numbers arrive.
+    /// handled once the server's player numbers arrive. This session's: each starts with none (PlayerCreated).
     /// </summary>
     std::deque<std::shared_ptr<MCFidpMessage>> PreIDReceivedMessages;
     /// <summary>

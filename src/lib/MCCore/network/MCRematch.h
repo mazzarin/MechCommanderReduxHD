@@ -41,6 +41,8 @@ namespace MCRematch
         /// for it. In the next session the first of its name to speak for it is.
         /// </summary>
         uint32_t HeardFrom = 0;
+        /// <summary>The session's player it was at START, whatever its number since: its slot's in the match's picks.</summary>
+        uint32_t AtStart = 0;
     };
 
     /// <summary>
@@ -57,6 +59,19 @@ namespace MCRematch
     /// battle, else one of its name (two players of one name each their own).
     /// </summary>
     const MCPlayer* OtherOf(uint32_t playerId);
+
+    /// <summary>
+    /// Port fix (Redux HD): the match's battle starts: a choice of the last match's, heard since START, is forgotten. One
+    /// gone since stays done.
+    /// </summary>
+    void BattleStarts();
+
+    /// <summary>
+    /// The number session player <paramref name="playerId"/> had at START: its own, in the match's session; in the room's
+    /// next, whose numbers are new, that of the match's player it is, which it then speaks for (two of one name each its
+    /// own). None (0) for a player who wasn't in the match; its own with no match kept.
+    /// </summary>
+    uint32_t AtStart(uint32_t playerId);
 
     /// <summary>No match's choices kept: a room left, a match's way back to the games.</summary>
     void Forget();
@@ -75,7 +90,8 @@ namespace MCRematch
 
     /// <summary>
     /// Player <paramref name="playerId"/> leaves this game's session: one of the match's who hadn't chosen REMATCH chose
-    /// DONE. Asked before the session forgets the player.
+    /// DONE. One who had is following the host to the next session, unless the room is kept (MCRoomEnd::KeepsRoom): done
+    /// then too. Asked before the session forgets the player.
     /// </summary>
     void PlayerLeft(uint32_t playerId);
 

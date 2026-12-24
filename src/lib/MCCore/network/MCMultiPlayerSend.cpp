@@ -378,7 +378,7 @@ int32_t MCMultiPlayer::SendMatchOptions()
     return 0;
 }
 
-void MCMultiPlayer::SendPlayersRules()
+void MCMultiPlayer::SendPlayersRules(bool starting)
 {
     // Every field set: the buffer holds the last message's bytes past the header. Port-only (Redux HD): each player's
     // features after the rules, which an earlier build doesn't read.
@@ -403,7 +403,15 @@ void MCMultiPlayer::SendPlayersRules()
     // Port fix (Redux HD): a launcher's host says it takes no REMATCH for every player, its game ending after its results:
     // the menus' guests were offered one that never came. (A launcher's guest still says it: a host takes a guest that
     // doesn't for an older build's, and hosts no next session until someone chooses REMATCH.)
-    const uint32_t own = LaunchedFromLobby ? MCOwnFeatures() & ~MCMatchFeature::RematchAll : MCOwnFeatures();
+    uint32_t own = LaunchedFromLobby ? MCOwnFeatures() & ~MCMatchFeature::RematchAll : MCOwnFeatures();
+
+    // Port-only (Redux HD): the room isn't kept with a starter whose game said nothing. Said in the host's own features,
+    // not by listing that game as one with none: an earlier build takes any game listed for a Redux HD one.
+    if (starting &&
+        !std::ranges::all_of(SessionManager->OtherIds(), [this](uint32_t id) { return PlayerFeatures.contains(id); }))
+    {
+        own &= ~MCMatchFeature::KeepsRoom;
+    }
 
     for (const auto& [id, rules] : players)
     {
@@ -421,6 +429,17 @@ void MCMultiPlayer::SendPlayersRules()
 
     PutMessage(said);
     SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPPlayersFeaturesMessage)));
+
+    // Port-only (Redux HD): the host goes by what it said, as its guests do.
+    if (starting)
+    {
+        PlayerFeatures.clear();
+
+        for (size_t at = 0; at < said.Count; ++at)
+        {
+            PlayerFeatures.insert_or_assign(uint32_t{said.Players[at].PlayerId}, said.Features[at]);
+        }
+    }
 }
 
 void MCMultiPlayer::UpdateMatchOptions()

@@ -2458,6 +2458,7 @@ auto MCMission::EndToMainMenu() -> void
     {
         MCMcoSeats::MatchOver();
         MCGameContext::Current().SetMultiPlayer(nullptr);
+        MCRoomEnd::ForgetRoom();
     }
 
     LastLogisticsMissionState = 0;

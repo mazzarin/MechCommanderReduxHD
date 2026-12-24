@@ -63,7 +63,7 @@ std::filesystem::path MCProgramPath()
 #endif
 }
 
-bool MCStartAgain([[maybe_unused]] std::span<const std::string> arguments)
+bool MCStartAgain([[maybe_unused]] std::span<const std::string> arguments, std::span<const std::string> added)
 {
 #ifdef _WIN32
     // Windows' own command line, as it was given: nothing lost turning it into words and back.
@@ -76,6 +76,13 @@ bool MCStartAgain([[maybe_unused]] std::span<const std::string> arguments)
     }
 
     std::wstring commandLine = GetCommandLineW();
+
+    for (const std::string& word : added)
+    {
+        commandLine += L' ';
+        commandLine.append(word.begin(), word.end());
+    }
+
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
@@ -119,6 +126,8 @@ bool MCStartAgain([[maybe_unused]] std::span<const std::string> arguments)
     {
         words.insert(words.end(), arguments.begin() + 1, arguments.end());
     }
+
+    words.insert(words.end(), added.begin(), added.end());
 
     std::vector<char*> argv;
 

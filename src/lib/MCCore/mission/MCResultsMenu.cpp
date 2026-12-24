@@ -396,9 +396,9 @@ void MCResultsScreen::SetUp(MCMissionResults results)
               : _RetryShown ? MCResultsMenu::ChangeForceWord
               : lost        ? MCResultsMenu::ReplayMissionWord
                             : MCResultsMenu::NextMissionWord;
-    _RematchWord = !MCCoopIds::Played() ? MCResultsMenu::RematchWord
-                   : lost               ? MCResultsMenu::ReplayMissionWord
-                                        : MCResultsMenu::NextMissionWord;
+    _RematchWord = !MCRoomEnd::PlayedCoop() ? MCResultsMenu::RematchWord
+                   : lost                   ? MCResultsMenu::ReplayMissionWord
+                                            : MCResultsMenu::NextMissionWord;
     Keys = {{"Enter", _MoveOn}};
     _Figures.clear();
 
@@ -966,6 +966,13 @@ bool MCResultsScreen::OnKey(int key, int /*modifiers*/)
 
 void MCResultsScreen::MoveOn()
 {
+    // Port fix (Redux HD): DONE counts from its press, before the wait below: the host's NEXT MISSION heard meanwhile took
+    // the player along.
+    if (_Match && !MCRoomEnd::Rematching())
+    {
+        MCRoomEnd::DonePressed();
+    }
+
     // Port-only (Redux HD): a co-op guest with the win, once the host's save has brought it (a moment after the results).
     if (_Match && MCCoopSession::AwaitsWin())
     {

@@ -174,11 +174,11 @@ namespace MCLobbyUpdate
     void PlayerJoined(uint32_t playerId, std::optional<uint32_t> was = std::nullopt);
 
     /// <summary>
-    /// Port-only (Redux HD): the words an update with no program restarts the game with (the program's name first, as
-    /// main gets them): <paramref name="arguments"/>, and a lobby's guest restarting into its room says the player it
-    /// was there (MCRejoinNote::WasSwitch), as the rejoin note's words do.
+    /// Port-only (Redux HD): the words an update with no program adds to the game's own as it restarts it: a lobby's guest
+    /// restarting into its room says the player it was there (MCRejoinNote::WasSwitch) and that it rejoins
+    /// (MCRejoinNote::RejoinSwitch), as the rejoin note's words do.
     /// </summary>
-    std::vector<std::string> RestartArguments(std::span<const std::string> arguments);
+    std::vector<std::string> RestartWords();
 
     /// <summary>
     /// Player <paramref name="playerId"/> left the session: a guest away updating, gone, no longer counts for START
@@ -238,8 +238,14 @@ namespace MCLobbyUpdate
     /// </summary>
     void KeepPlacesFor(std::span<const MCPlace> guests);
 
-    /// <summary>Port-only (Redux HD): the room is left for the games: the places it kept go with it.</summary>
+    /// <summary>
+    /// Port-only (Redux HD): the room is left (MCRoomEnd::ForgetRoom): the places it kept go with it, and whose it has
+    /// kept once.
+    /// </summary>
     void ForgetPlaces();
+
+    /// <summary>Port-only (Redux HD): whether a room's places are kept here still (<see cref="ForgetPlaces"/>).</summary>
+    bool KeepsPlaces();
 
     /// <summary>Port-only (SPEC-rematch.md): whether the room keeps a rematch's place for the player named <paramref name="name"/>.</summary>
     bool KeepsPlaceOf(std::string_view name);

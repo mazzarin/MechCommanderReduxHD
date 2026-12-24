@@ -1636,6 +1636,134 @@ TEST_CASE("linkup: what came behind the message that had a guest leave its sessi
 }
 
 /// <summary>
+/// Port fix (Redux HD): what a guest was sent in a room it left before it had its number there goes with that room. In the
+/// next, whose host has the number the last one had, it isn't heard as that host's. Red before: it waited for the next
+/// room's number, and was its host's first word.
+/// </summary>
+TEST_CASE("linkup: what a guest was sent before its number in one room isn't heard in the next")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint16_t SameIds = 0x5e5e;
+    constexpr uint32_t LastRooms = 1;
+    constexpr uint32_t ThisRooms = 2;
+    MCDirectPlay::SetIdsHighWordForTests(SameIds);
+    MCSessionManager bob(TestApplication);
+    MCSessionManager cat(TestApplication);
+    MCSessionManager guest(TestApplication);
+    std::vector<uint32_t> heard;
+    std::vector<uint8_t> word;
+    guest.ApplicationCallback = [&heard, &word](MCFidpMessage& msg)
+    {
+        KeepBurstValue(msg, heard);
+        word.assign(msg.Bytes().begin(), msg.Bytes().end());
+    };
+
+    // The last host's first word after the numbers, held as it is when it comes before them.
+    HostWithGuest(bob, guest, "127.0.0.1:29565");
+    SendBurstMessage(bob, guest, LastRooms);
+    REQUIRE(Exchange(bob, guest, [&heard] { return !heard.empty(); }));
+    auto held = std::make_shared<MCFidpMessage>(guest.MyPlayerID, static_cast<uint32_t>(word.size()));
+    held->SetMessageBuffer(word);
+    held->FromID = bob.MyPlayerID;
+    guest.PreIDReceivedMessages.push_back(std::move(held));
+    heard.clear();
+    REQUIRE(guest.LeaveSession());
+    HostWithGuest(cat, guest, "127.0.0.1:29567");
+    MCDirectPlay::SetIdsHighWordForTests(std::nullopt);
+    REQUIRE_EQ(cat.MyPlayerID, bob.MyPlayerID);
+    SendBurstMessage(cat, guest, ThisRooms);
+    REQUIRE(Exchange(cat, guest, [&heard] { return !heard.empty(); }));
+    CHECK(heard == std::vector<uint32_t>{ThisRooms});
+}
+
+/// <summary>
+/// Port fix (Redux HD): what still waits to be read as a guest leaves its room, the session's own word (its host gone) and
+/// the game's, goes with the room. In the next it isn't read as that one's. Red before: the next room was lost as it was
+/// joined, and what the last host had said was heard in it.
+/// </summary>
+TEST_CASE("linkup: what a guest hadn't read as it left one room isn't read in the next")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t LastRooms = 1;
+    constexpr uint32_t ThisRooms = 2;
+    constexpr int32_t MostHolds = 400;
+    std::optional<MCSessionManager> bob(std::in_place, TestApplication);
+    MCSessionManager cat(TestApplication);
+    MCSessionManager guest(TestApplication);
+    std::vector<uint32_t> heard;
+    int32_t gone = 0;
+    HostWithGuest(*bob, guest, "127.0.0.1:29987");
+    guest.ApplicationCallback = [&heard](MCFidpMessage& msg) { KeepBurstValue(msg, heard); };
+    guest.SystemCallback = [&gone](MCFidpMessage& msg)
+    {
+        const uint32_t type = ReadLinkupMessage<DPMSG_GENERIC>(msg.Buffer()).dwType;
+        gone += type == DPSYS_SESSIONLOST || type == DPSYS_DESTROYPLAYERORGROUP ? 1 : 0;
+    };
+
+    MCFIValueMessage plain = BurstMessage(LastRooms);
+    plain.Header = BurstType;
+    bob->SendPlainMessage(guest.MyPlayerID, LinkupBytes(plain));
+    bob->LeaveSession();
+    bob.reset();
+
+    const auto holds = [&guest](bool system)
+    {
+        return std::ranges::any_of(guest.HeldInOrder, [system](const std::shared_ptr<MCFidpMessage>& held)
+                                   { return (held->FromID == DPID_SYSMSG) == system; });
+    };
+
+    for (int32_t hold = 0; hold < MostHolds && !(holds(true) && holds(false)); hold++)
+    {
+        guest.HoldMessages();
+        SDL_Delay(5);
+    }
+
+    REQUIRE(holds(true));
+    REQUIRE(holds(false));
+    REQUIRE(guest.LeaveSession());
+    HostWithGuest(cat, guest, "127.0.0.1:29989");
+    SendBurstMessage(cat, guest, ThisRooms);
+    REQUIRE(Exchange(cat, guest, [&] { return std::ranges::contains(heard, ThisRooms); }));
+    CHECK(heard == std::vector<uint32_t>{ThisRooms});
+    CHECK_EQ(gone, 0);
+}
+
+/// <summary>
+/// Port fix (Redux HD): a guest removed from one room hears the next one's host. Red before: its removal, which stays at
+/// the head of what it reads until it leaves, stayed there in the next room too, and everything said there waited behind
+/// it for good.
+/// </summary>
+TEST_CASE("linkup: a guest removed from one room hears what is said in the next")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t ThisRooms = 2;
+    MCSessionManager bob(TestApplication);
+    MCSessionManager cat(TestApplication);
+    MCSessionManager guest(TestApplication);
+    std::vector<uint32_t> heard;
+    int32_t removals = 0;
+    guest.ApplicationCallback = [&heard, &removals](MCFidpMessage& msg)
+    {
+        KeepBurstValue(msg, heard);
+        removals += static_cast<MCLinkupMessageType>(msg.Type()) == MCLinkupMessageType::PlayerRemoved ? 1 : 0;
+    };
+
+    const std::shared_ptr<MCFidpPlayer> guestOnBob = HostWithGuest(bob, guest, "127.0.0.1:29991");
+    REQUIRE_EQ(bob.RemovePlayerFromGame(*guestOnBob), 0);
+    REQUIRE(Exchange(bob, guest, [&removals] { return removals > 0; }));
+    REQUIRE(guest.LeaveSession());
+    HostWithGuest(cat, guest, "127.0.0.1:29993");
+    MCFIValueMessage plain = BurstMessage(ThisRooms);
+    plain.Header = BurstType;
+    cat.SendPlainMessage(guest.MyPlayerID, LinkupBytes(plain));
+    CHECK(Exchange(cat, guest, [&heard] { return !heard.empty(); }));
+    CHECK(heard == std::vector<uint32_t>{ThisRooms});
+}
+
+/// <summary>
 /// Port-only (Redux HD; the release 16 review): no more than MostWaiting messages ever wait for a player that answers
 /// slower than it's sent them: one more and it's removed from the game, its line dropped.
 /// </summary>

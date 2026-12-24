@@ -309,7 +309,7 @@ void HandleSysCreatePlayer(const DPMSG_CREATEPLAYERORGROUP& msg, std::span<const
             game.LearnRules(msg.dpId, *rules & MCMatchRule::Supported, source,
                             MCDirectPlayMessageName(message, msg.dpnName).ShortName.value_or(""));
             // Port-only (Redux HD): and its features (none on an earlier build's card).
-            game.LearnFeatures(msg.dpId, MCJoinCardFeatures(card) & MCMatchFeature::Supported, source);
+            game.LearnFeatures(msg.dpId, MCJoinCardFeatures(card) & MCMatchFeature::Known, source);
             game.SendPlayersRules();
         }
     }
@@ -405,8 +405,11 @@ void HandleAppPlayerSetup(uint32_t, std::span<const uint8_t> msg)
     }
 
     game.InitUpdateFrequencies();
-    game.HostID = sessionManager.ServerID;
-    game.ServerID = game.HostID;
+    // Port fix (Redux HD): the host is the player whose machine holds the session. The server, which 0.9.3's host moves to
+    // the machine with the most memory at START, was taken for it by a guest set up after that.
+    const uint32_t hub = sessionManager.HubPlayer();
+    game.HostID = hub != 0 ? hub : sessionManager.ServerID;
+    game.ServerID = sessionManager.ServerID;
     game.AllPlayerGroupID = setup.AllPlayerGroupID;
     game.ClanGroupID = setup.ClanGroupID;
     game.InnerSphereGroupID = setup.InnerSphereGroupID;
@@ -547,7 +550,7 @@ void HandleAppPlayersRules(uint32_t fromID, std::span<const uint8_t> msg)
         const uint32_t playerId = said.Players[at].PlayerId;
         game.LearnRules(playerId, said.Players[at].Rules & MCMatchRule::Supported, source, before);
         const uint32_t features = withFeatures.has_value() ? withFeatures->Features[at] : 0;
-        game.LearnFeatures(playerId, features & MCMatchFeature::Supported, source, featuresBefore);
+        game.LearnFeatures(playerId, features & MCMatchFeature::Known, source, featuresBefore);
     }
 }
 
@@ -560,7 +563,8 @@ void HandleAppMatchOptions(uint32_t fromID, std::span<const uint8_t> msg)
     }
 
     const auto options = ReadLinkupMessage<MCMPMatchOptionsMessage>(msg);
-    MCMatchOptions& match = Game().Played;
+    MCMultiPlayer& game = Game();
+    MCMatchOptions& match = game.Played;
     match.Weather = options.Weather >= 0 && options.Weather <= static_cast<int8_t>(MCWeatherKind::Blizzard)
                         ? std::optional(static_cast<MCWeatherKind>(options.Weather))
                         : std::nullopt;
@@ -572,6 +576,14 @@ void HandleAppMatchOptions(uint32_t fromID, std::span<const uint8_t> msg)
     match.Features = msg.size() >= sizeof(MCMPMatchFeaturesMessage)
                          ? ReadLinkupMessage<MCMPMatchFeaturesMessage>(msg).Features & MCMatchFeature::Supported
                          : 0;
+
+    // Port fix (Redux HD): the host says them as its room opens. In a battle they are only a new host's.
+    if (const std::shared_ptr<MCFidpPlayer> host =
+            game.SessionManager != nullptr ? game.SessionManager->GetPlayer(fromID) : nullptr;
+        host != nullptr && (!game.InMission || (Mission() != nullptr && Mission()->AtResults())))
+    {
+        host->RoomClosed = false;
+    }
 }
 
 void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
@@ -625,6 +637,9 @@ void HandleAppStartScenario(uint32_t fromID, std::span<const uint8_t> msg)
 
     const bool begins = !std::exchange(game.InMission, true);
     game.PrepareScenarioReceived = false;
+    // Port fix (Redux HD): every player's game has come this far, so nothing said of the last match is still to come.
+    MCRoomEnd::RoomsClose();
+    MCRematch::BattleStarts();
     // Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a new mission, whatever host the last one lost.
     game.CoopHostGone = false;
     // Port fix (Redux HD): the server gone as the battle loaded, the game that took over ran nobody's units.
@@ -2212,6 +2227,7 @@ namespace
         MCScreenFlow::Change("main menu",
                              [] { MCMenuScreens::ShowBack(MCMenuScreens::Main(), MCMenuScreens::MCBackWay::InPlace); });
         game.LeaveSession();
+        MCRoomEnd::ForgetRoom();
     }
 }
 
@@ -2318,7 +2334,7 @@ void MultiPlayerSystemCallback(MCFidpMessage& msg)
             {
                 // Port-only (Redux HD; SPEC-rematch.md): one of the match's players gone without REMATCH chose DONE.
                 MCRoomEnd::PlayerLeft(destroy.dpId);
-                Game().PlayerLeftGame(destroy.dpId);
+                Game().PlayerLeftGame(destroy.dpId, (destroy.dwFlags & DPPLAYER_SERVERPLAYER) != 0);
             }
 
             break;
@@ -2849,7 +2865,7 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
                 game.LearnFeatures(fromID,
                                    bytes.size() >= sizeof(MCMPPlayerRulesMessage)
                                        ? ReadLinkupMessage<MCMPPlayerRulesMessage>(bytes).Features &
-                                             MCMatchFeature::Supported
+                                             MCMatchFeature::Known
                                        : 0,
                                    source);
 
@@ -2957,11 +2973,13 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
 
         case MCMPMessageType::SeatsInPlace:
         {
-            // Port-only (Redux HD): the guest seats a newcomer itself (MCRoomModel::WatchRoom). Kept by its id: the word
-            // can come before the host has taken in the guest's arrival.
-            if (Game().SessionManager->IsHost && GlobalLog() != nullptr)
+            // Port-only (Redux HD): the guest's room is open, and seats a newcomer itself (MCRoomModel::WatchRoom). Port
+            // fix: kept on the player, so a host on its results, without a room, knows it once its own opens.
+            if (const std::shared_ptr<MCFidpPlayer> guest = Game().SessionManager->GetPlayer(fromID); guest != nullptr)
             {
-                GlobalLog()->Room.GuestSeatsInPlace(fromID);
+                SDL_Log("MultiPlayer: %s's room is open, and seats a player who joins after it", guest->Name.c_str());
+                guest->SeatsInPlace = true;
+                guest->RoomClosed = false;
             }
 
             // Port-only (SPEC-rematch.md): a match's player whose room opens chose REMATCH, and a guest's room seats it. No

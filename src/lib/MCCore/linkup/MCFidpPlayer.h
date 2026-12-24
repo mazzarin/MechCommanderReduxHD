@@ -157,6 +157,16 @@ public:
     /// (MCMultiPlayer::WatchHost, which clears it).
     /// </summary>
     bool Heard = false;
+    /// <summary>
+    /// Port-only (Redux HD): whether its room is open and seats a player who joins after it, so nobody need be shown the
+    /// room again for one: said as it opens (MCMPMessageType::SeatsInPlace), forgotten at START.
+    /// </summary>
+    bool SeatsInPlace = false;
+    /// <summary>
+    /// Port fix (Redux HD): whether a match has started since its room was last known open (MCRoomEnd::RoomsClose): a
+    /// guest's opens with its SeatsInPlace, the host's with its match options.
+    /// </summary>
+    bool RoomClosed = false;
     /// <summary>Base delay before an unverified message is resent, in ms.</summary>
     uint32_t ResendDelay = 1500;
     /// <summary>The player's physical memory (from its FISystemInfoMessage).</summary>

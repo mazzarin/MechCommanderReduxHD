@@ -929,6 +929,28 @@ TEST_CASE("directplay: a joiner makes no group in the session, and new machines 
 }
 
 /// <summary>
+/// Port fix (Redux HD): the player with the highest id, Cat's, leaves (its game restarts into an update, say, its place in
+/// the room kept by that id), and then the host's machine goes: Ann's, which takes the session over, gives the next to
+/// join, Dan's, one past it. Red before: it counted from the players still there, and Dan's had Cat's id, and her place.
+/// (On the process's own network: a LAN search reaches every machine on the port.)
+/// </summary>
+TEST_CASE("directplay: a machine that takes the session over gives nobody the id of a player who has left it")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    ThreeMachines session(":29995");
+    REQUIRE_EQ(session.CatMachine.Close(), DP_OK);
+    Drain(session.AnnMachine, {*session.Host});
+    const std::map<uint32_t, std::string> without{{session.Bob, "Bob"}, {session.Ann, "Ann"}};
+    REQUIRE(Listed(session.AnnMachine, false) == without);
+    session.Host.reset();
+    Drain(session.AnnMachine, {});
+    REQUIRE(session.AnnMachine.IsSessionHostPlayer(session.Ann));
+    MCDirectPlay danMachine;
+    CHECK(JoinAs(danMachine, session.AnnMachine, session.Address, "Dan") > session.Cat);
+}
+
+/// <summary>
 /// The host's link cut (its machine gone without a word): the session goes on under Ann's machine, the earliest
 /// joined, with the same instance, players, ids and groups; Cat's machine comes back to it. Ann's game hears Bob leave
 /// (out of his group first, flagged as the hub's player) and that it hosts; Cat's hears Bob leave. Messages go between

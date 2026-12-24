@@ -599,7 +599,11 @@ namespace MCTestGuest
         /// <paramref name="to"/>, as a host's session does as a player joins (MCSessionManager's PlayerNumbers): the
         /// player's game knows who hosts and each player's colour.
         /// </summary>
-        void SendNumbers(uint32_t to, std::initializer_list<uint32_t> players);
+        void SendNumbers(uint32_t to, std::span<const uint32_t> players);
+        void SendNumbers(uint32_t to, std::initializer_list<uint32_t> players)
+        {
+            SendNumbers(to, std::span(players.begin(), players.size()));
+        }
 
         /// <summary>
         /// Gives team <paramref name="team"/> (1 or 2) tech base <paramref name="techBase"/>, telling player

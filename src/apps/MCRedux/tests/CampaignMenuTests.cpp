@@ -3685,8 +3685,8 @@ TEST_CASE_ISOLATED("game: a match whose other team left in its planning goes bac
     CHECK(!MultiPlayer()->InLogistics);
     CHECK_EQ(MultiPlayer()->SessionManager->GetPlayers(nullptr).size(), size_t{2});
     const MCRoomPicks picks = GlobalLog()->Room.Picks();
-    CHECK_EQ(picks.Team1[0], std::string("COMMANDER"));
-    CHECK_EQ(picks.Team1[1], std::string("BOB"));
+    CHECK_EQ(picks.Team1[0], myId);
+    CHECK_EQ(picks.Team1[1], bobId);
     CHECK(picks.Mission.contains(MatchMission));
     CHECK(said(MCRoomEnd::NoOpponentsText));
     CHECK(said(RoomLine));

@@ -1787,6 +1787,13 @@ void MCSessionManager::PlayerCreated()
         std::scoped_lock lock(CriticalSection);
         PreIDGroupMessages.clear();
         PreIDServerMessages.clear();
+        // Port fix (Redux HD): and what came for it there before its number did: the next room's host may have the number
+        // of the last one's, and was heard to say it.
+        PreIDReceivedMessages.clear();
+        // Port fix (Redux HD): and what it left there unread. A lost session's word, read in the next, lost that one too;
+        // its own removal, which stays first in line until it leaves, kept everything said in the next one waiting.
+        SystemMessages.clear();
+        ApplicationMessages.clear();
     }
 
     {

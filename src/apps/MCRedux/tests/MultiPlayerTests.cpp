@@ -4530,7 +4530,8 @@ TEST_CASE("network: a map's needs and each game's features ride after the rules,
     PutWord(rules, 0xffffffff);
     Deliver(9, rules);
     CHECK_EQ(game.PlayerRules[9], MCMatchRule::Supported);
-    CHECK_EQ(game.PlayerFeatures[9], MCMatchFeature::Supported);
+    // With one this build knows but doesn't say itself yet (KeepsRoom).
+    CHECK_EQ(game.PlayerFeatures[9], MCMatchFeature::Known);
 
     // The host's word for every player: each one's features after the 1998 layout, in the players' order.
     const auto playersMessage =

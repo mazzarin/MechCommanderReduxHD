@@ -1473,12 +1473,12 @@ namespace
         constexpr uint32_t BothSidesLost = 3;
         constexpr int32_t MostFramesToResults = 300;
         constexpr float FrameSeconds = 1.0f / 15.0f;
+        host->Played.Features = features;
         MCRoomEnd::MatchStarts();
         MCGameContext::Current().SetMultiPlayer(nullptr);
         const bool started = MCTestGame::StartCampaignMission();
         MCGameContext::Current().SetMultiPlayer(host);
         REQUIRE(started);
-        host->Played.Features = features;
         host->InMission = true;
         IsMPlayerGame = true;
         ScenarioResult = BothSidesLost;
