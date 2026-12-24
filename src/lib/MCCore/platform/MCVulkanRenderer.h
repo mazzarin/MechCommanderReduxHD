@@ -508,6 +508,11 @@ public:
         int64_t TreesPatched = 0;
         int64_t Patches = 0;
         int64_t PatchPixels = 0;
+        /// <summary>
+        /// Port-only (SPEC-kept-forest.md, part 2): the rectangles compared to find the patches (a draw's with each tree's
+        /// near it, a patch's with the others so far).
+        /// </summary>
+        int64_t PatchTests = 0;
     };
 
     /// <summary>The kept ground's counts (<see cref="GroundCounts"/>), once a frame running has run.</summary>
@@ -1189,6 +1194,11 @@ private:
         int32_t ViewCycleStep = 0;
         /// <summary>The overlays' draws it holds: each one's key (OverlayKeys) and its window rectangle from the origin.</summary>
         std::vector<std::pair<uint64_t, MCRect>> ViewOverlays;
+        /// <summary>
+        /// Port-only (SPEC-kept-forest.md, part 2): the frames still to draw their trees themselves, the view without
+        /// them (TreesOutFrames from the last that had too many patches); 0: the view holds the trees.
+        /// </summary>
+        int32_t TreesOut = 0;
     };
 
     /// <summary>Port-only: what shaders/ground.pshader draws of the kept ground (its modes).</summary>

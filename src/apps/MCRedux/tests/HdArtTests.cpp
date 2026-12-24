@@ -11272,142 +11272,237 @@ TEST_CASE_ISOLATED("game: the kept view's overlays show as a frame drawing them,
     std::filesystem::remove_all(scratch);
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (SPEC-kept-forest.md, part 2): mission 1's world over the HD ground with every terrain overlay from a
+    /// pack, the whole map seen, the view still on one of its forests' edges and kept, the game paused with its colour
+    /// cycle held, so a frame shown again shows the same.
+    /// </summary>
+    struct ForestScene
+    {
+        std::shared_ptr<MCVulkanRenderer> Renderer;
+        std::shared_ptr<MCMiscTerrainObject> Edge;
+        std::filesystem::path Scratch;
+        std::unique_ptr<MCHdArtOn> HdArt;
+        int32_t PaletteCycle = 0;
+
+        ~ForestScene()
+        {
+            GamePaused = false;
+            GuiSystem().PaletteCycle = PaletteCycle;
+            HdArt.reset();
+            std::filesystem::remove_all(Scratch);
+        }
+    };
+
+    /// <summary>A frame with the tactical map's markers lit (they blink five times a second).</summary>
+    void ShowMarkersLit()
+    {
+        MCMinimap::MarkersLit = true;
+        MCMinimap::MarkerBlinkTime = 0.0f;
+        MCTestGame::RunFrame(FrameSeconds);
+    }
+
+    using ForestEdges = std::vector<std::shared_ptr<MCMiscTerrainObject>>;
+
+    /// <summary>Every edge of the map's forests (its standing trees).</summary>
+    ForestEdges AllForestEdges()
+    {
+        ForestEdges edges;
+
+        for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+        {
+            for (const std::shared_ptr<MCBaseObject> object : *list)
+            {
+                if (object->ObjectClass != MCObjectClass::MiscTerrainObject)
+                {
+                    continue;
+                }
+
+                if (auto forest = std::static_pointer_cast<MCMiscTerrainObject>(object);
+                    forest->Kind == MCMiscTerrainKind::Forest && forest->ForestEdgeFrame().has_value())
+                {
+                    edges.push_back(std::move(forest));
+                }
+            }
+        }
+
+        return edges;
+    }
+
+    float GroundDistance(const MCVector3D& a, const MCVector3D& b)
+    {
+        return std::hypot(a.X - b.X, a.Y - b.Y);
+    }
+
+    /// <summary>The edge nearest the map's middle (the view round it all on the map).</summary>
+    std::shared_ptr<MCMiscTerrainObject> EdgeNearestMiddle(const ForestEdges& edges)
+    {
+        const MCVector3D middle(TileColToWorld(GameMap().Width / 2), TileRowToWorld(GameMap().Height / 2), 0.0f);
+        return *std::ranges::min_element(edges, {}, [&](const std::shared_ptr<MCMiscTerrainObject>& edge)
+                                         { return GroundDistance(edge->GetPosition(), middle); });
+    }
+
+    /// <summary>The edge with the most others in view round it (EdgesInView world units of it).</summary>
+    std::shared_ptr<MCMiscTerrainObject> EdgeAmongMost(const ForestEdges& edges)
+    {
+        constexpr float EdgesInView = 400.0f;
+        return *std::ranges::max_element(
+            edges, {},
+            [&](const std::shared_ptr<MCMiscTerrainObject>& edge)
+            {
+                return std::ranges::count_if(
+                    edges, [&](const std::shared_ptr<MCMiscTerrainObject>& other)
+                    { return GroundDistance(edge->GetPosition(), other->GetPosition()) < EdgesInView; });
+            });
+    }
+
+    /// <summary>
+    /// The scene, its view on the edge <paramref name="pick"/> picks, its pack under the tests' folder
+    /// <paramref name="scratch"/>; none (noted) without the game or a GPU.
+    /// </summary>
+    std::unique_ptr<ForestScene> SetUpForestScene(
+        std::string_view scratch, const std::function<std::shared_ptr<MCMiscTerrainObject>(const ForestEdges&)>& pick)
+    {
+        // The frames a jump of the view may take to keep it again (its ground's mesh and HD tiles made for it), most, and
+        // the frames shown after, the view kept, before the first is compared.
+        constexpr int32_t MostSettling = 60;
+        constexpr int32_t Settled = 3;
+
+        if (!MCTestGame::Available())
+        {
+            return nullptr;
+        }
+
+        MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
+        REQUIRE(MCTestGame::StartMission(1));
+        const auto renderer = std::dynamic_pointer_cast<MCVulkanRenderer>(MCRenderer::Hardware());
+
+        if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
+        {
+            MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
+            return nullptr;
+        }
+
+        SingleStepMode = 1;
+        MCTestGame::RunFrame(FrameSeconds);
+        // (The fog of war hides a forest unseen: its tiles and trees aren't drawn.)
+        RevealAll();
+        auto scene = std::make_unique<ForestScene>();
+        scene->PaletteCycle = GuiSystem().PaletteCycle;
+        scene->Renderer = renderer;
+        const ForestEdges edges = AllForestEdges();
+        REQUIRE(!edges.empty());
+        scene->Edge = pick(edges);
+
+        // The view on it, and the pack's HD ground made from the mesh in use there.
+        Eye()->SetPosition(scene->Edge->GetPosition());
+        MCTestGame::RunFrame(FrameSeconds);
+        MCTestGame::RunFrame(FrameSeconds);
+        const MCOptionalRef<const MCTerrainMesh> inUse = MCTerrainMeshInUse();
+        REQUIRE(inUse.has_value());
+        std::array<SDL_Color, 256> colors{};
+        MCInput::Display()->GetShownColors(colors);
+        scene->Scratch = std::filesystem::temp_directory_path() / scratch;
+        std::filesystem::remove_all(scene->Scratch);
+        const std::filesystem::path pack = scene->Scratch / "pack";
+        REQUIRE(WriteTerrainPack(pack, *inUse, colors) > 0);
+        REQUIRE(WriteOverlays(OverlayFolderOf(pack), colors, TestPackScale, Inverted).Written > 0);
+        WritePaletteRgb(pack, colors);
+        scene->HdArt = std::make_unique<MCHdArtOn>(pack);
+        MCTestGame::RunFrame(FrameSeconds);
+        MCTestGame::RunFrame(FrameSeconds);
+        REQUIRE(renderer->HdTerrain());
+        GamePaused = true;
+        GuiSystem().PaletteCycle = 0;
+
+        // The view kept.
+        const MCVulkanRenderer::GroundCounts before = renderer->KeptGroundCounts();
+        int32_t settling = 0;
+
+        for (; settling < MostSettling && renderer->KeptGroundCounts().Viewed == before.Viewed; ++settling)
+        {
+            ShowMarkersLit();
+        }
+
+        for (int32_t frame = 0; frame < Settled; ++frame)
+        {
+            ShowMarkersLit();
+        }
+
+        const MCVulkanRenderer::GroundCounts after = renderer->KeptGroundCounts();
+        const MCVector3D eye = Eye()->GetPosition();
+        const MCVector3D centre = scene->Edge->GetPosition();
+        const MCVector2D shown = scene->Edge->GetScreenPos();
+        std::cout << std::format(
+            "  {} forest edges; the view on one kept after {} frames (the ground then {} direct, {} "
+            "whole, {} kept, {} shifted, {} viewed); the camera at {:.0f},{:.0f}, the edge at "
+            "{:.0f},{:.0f}, shown at {:.0f},{:.0f}\n",
+            edges.size(), settling, after.Direct - before.Direct, after.Whole - before.Whole, after.Kept - before.Kept,
+            after.Shifted - before.Shifted, after.Viewed - before.Viewed, eye.X, eye.Y, centre.X, centre.Y, shown.X,
+            shown.Y);
+        REQUIRE(settling < MostSettling);
+        return scene;
+    }
+
+    /// <summary>
+    /// Shows a frame of <paramref name="scene"/>, then the same frame drawing its standing trees itself, and counts the
+    /// pixels that differ, saying the first of them, named <paramref name="what"/>.
+    /// </summary>
+    int64_t TreesDifferingFromDrawn(ForestScene& scene, std::string_view what)
+    {
+        ShowMarkersLit();
+        const auto viewed = MCInput::Display()->ReadFrame();
+        REQUIRE(viewed.has_value());
+        scene.Renderer->SetKeepsTrees(false);
+        ShowMarkersLit();
+        const auto drawn = MCInput::Display()->ReadFrame();
+        scene.Renderer->SetKeepsTrees(true);
+        REQUIRE(drawn.has_value());
+        REQUIRE_EQ(viewed->size(), drawn->size());
+        const auto width = static_cast<size_t>(MCInput::Display()->Width());
+        int64_t differing = 0;
+
+        for (size_t i = 0; i < viewed->size(); ++i)
+        {
+            const SDL_Color a = (*viewed)[i];
+            const SDL_Color b = (*drawn)[i];
+
+            if (!SameColor(a, b) && differing++ == 0)
+            {
+                std::cout << std::format("  first difference, {}, pixel {},{}: {},{},{} kept, {},{},{} drawn\n", what,
+                                         i % width, i / width, a.r, a.g, a.b, b.r, b.g, b.b);
+            }
+        }
+
+        return differing;
+    }
+}
+
 /// <summary>
-/// Port-only (SPEC-kept-forest.md, part 2): mission 1's world over the HD ground with every terrain overlay from a pack,
-/// the game paused and the view still, the player's mech set down in turn round the forest's edge nearest it: each
-/// frame, its standing trees copied from the kept view and drawn again only in the patches where the mech's draws come
-/// before a tree's, shows as the same frame shown again drawing its trees itself, pixel for pixel.
+/// Port-only (SPEC-kept-forest.md, part 2): in the forest's scene, the player's mech set down in turn round the edge:
+/// each frame, its standing trees copied from the kept view and drawn again only in the patches where the mech's draws
+/// come before a tree's, shows as the same frame shown again drawing its trees itself, pixel for pixel.
 /// </summary>
 TEST_CASE_ISOLATED("game: the kept view's trees show as a frame drawing them, a mech set down round a forest's edge")
 {
     // The mech's places round the edge: this many tiles each way, across and down.
     constexpr int32_t Reach = 2;
-    // The frames a jump of the view may take to keep it again (its ground's mesh and HD tiles made for it), most, and
-    // the frames shown after, the view kept, before the first is compared.
-    constexpr int32_t MostSettling = 60;
-    constexpr int32_t Settled = 3;
+    const std::unique_ptr<ForestScene> scene = SetUpForestScene("mc_tests_hd_view_trees", EdgeNearestMiddle);
 
-    if (!MCTestGame::Available())
+    if (scene == nullptr)
     {
         return;
     }
 
-    MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
-    REQUIRE(MCTestGame::StartMission(1));
-    const auto renderer = std::dynamic_pointer_cast<MCVulkanRenderer>(MCRenderer::Hardware());
-
-    if (renderer == nullptr || MCRenderer::GpuDrawing() != MCGpuDrawing::On)
-    {
-        MCTest::ReportSkip(MCTestGame::NoGpuRenderer);
-        return;
-    }
-
-    SingleStepMode = 1;
-    MCTestGame::RunFrame(FrameSeconds);
-    // (The fog of war hides a forest unseen: its tiles and trees aren't drawn.)
-    RevealAll();
-
-    // The player's mech, and the forest's edge nearest the map's middle (the view round it all on the map).
     const std::shared_ptr<MCMover> mech = GetMoverFromPartId(PlayerMechPartId);
     REQUIRE(mech != nullptr);
-    const float middleX = TileColToWorld(GameMap().Width / 2);
-    const float middleY = TileRowToWorld(GameMap().Height / 2);
-    int32_t edges = 0;
-    std::shared_ptr<MCMiscTerrainObject> edge;
-    float nearest = std::numeric_limits<float>::max();
-
-    for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
-    {
-        for (const std::shared_ptr<MCBaseObject> object : *list)
-        {
-            if (object->ObjectClass != MCObjectClass::MiscTerrainObject)
-            {
-                continue;
-            }
-
-            const auto forest = std::static_pointer_cast<MCMiscTerrainObject>(object);
-
-            if (forest->Kind != MCMiscTerrainKind::Forest || !forest->ForestEdgeFrame().has_value())
-            {
-                continue;
-            }
-
-            ++edges;
-            const MCVector3D where = forest->GetPosition();
-            const float distance = std::hypot(where.X - middleX, where.Y - middleY);
-
-            if (distance < nearest)
-            {
-                nearest = distance;
-                edge = forest;
-            }
-        }
-    }
-
-    REQUIRE(edge != nullptr);
-
-    // The view on it, and the pack's HD ground made from the mesh in use there.
-    Eye()->SetPosition(edge->GetPosition());
-    MCTestGame::RunFrame(FrameSeconds);
-    MCTestGame::RunFrame(FrameSeconds);
-    const MCOptionalRef<const MCTerrainMesh> inUse = MCTerrainMeshInUse();
-    REQUIRE(inUse.has_value());
-    std::array<SDL_Color, 256> colors{};
-    MCInput::Display()->GetShownColors(colors);
-    const std::filesystem::path scratch = std::filesystem::temp_directory_path() / "mc_tests_hd_view_trees";
-    std::filesystem::remove_all(scratch);
-    const std::filesystem::path pack = scratch / "pack";
-    REQUIRE(WriteTerrainPack(pack, *inUse, colors) > 0);
-    REQUIRE(WriteOverlays(OverlayFolderOf(pack), colors, TestPackScale, Inverted).Written > 0);
-    WritePaletteRgb(pack, colors);
-    const MCHdArtOn hdArt(pack);
-    MCTestGame::RunFrame(FrameSeconds);
-    MCTestGame::RunFrame(FrameSeconds);
-    REQUIRE(renderer->HdTerrain());
-
-    // Paused, with the colour cycle and the tactical map's markers held, a frame shown again shows the same.
-    GamePaused = true;
-    const int32_t paletteCycle = GuiSystem().PaletteCycle;
-    GuiSystem().PaletteCycle = 0;
-    const auto show = []
-    {
-        MCMinimap::MarkersLit = true;
-        MCMinimap::MarkerBlinkTime = 0.0f;
-        MCTestGame::RunFrame(FrameSeconds);
-    };
-
-    // The view kept.
-    const MCVector3D centre = edge->GetPosition();
-    const MCVulkanRenderer::GroundCounts settled = renderer->KeptGroundCounts();
-    int32_t settling = 0;
-
-    for (int64_t viewed = renderer->KeptGroundCounts().Viewed;
-         settling < MostSettling && renderer->KeptGroundCounts().Viewed == viewed; ++settling)
-    {
-        show();
-    }
-
-    for (int32_t frame = 0; frame < Settled; ++frame)
-    {
-        show();
-    }
-
-    const MCVulkanRenderer::GroundCounts before = renderer->KeptGroundCounts();
-    const MCVector3D eye = Eye()->GetPosition();
-    const MCVector2D shown = edge->GetScreenPos();
-    std::cout << std::format("  {} forest edges; the view on the one nearest the map's middle kept after {} frames "
-                             "(the ground then {} direct, {} whole, {} kept, {} shifted, {} viewed; HD ground {}); "
-                             "the camera at {:.0f},{:.0f}, the edge at {:.0f},{:.0f}, shown at {:.0f},{:.0f}\n",
-                             edges, settling, before.Direct - settled.Direct, before.Whole - settled.Whole,
-                             before.Kept - settled.Kept, before.Shifted - settled.Shifted,
-                             before.Viewed - settled.Viewed, renderer->HdTerrain(), eye.X, eye.Y, centre.X, centre.Y,
-                             shown.X, shown.Y);
-    REQUIRE(settling < MostSettling);
+    const MCVulkanRenderer::GroundCounts before = scene->Renderer->KeptGroundCounts();
+    const MCVector3D centre = scene->Edge->GetPosition();
     const float tile = TileColToWorld(1) - TileColToWorld(0);
-    const int32_t width = MCInput::Display()->Width();
     int32_t frames = 0;
     int64_t differing = 0;
-    std::string first;
 
     for (int32_t down = -Reach; down <= Reach; ++down)
     {
@@ -11417,58 +11512,127 @@ TEST_CASE_ISOLATED("game: the kept view's trees show as a frame drawing them, a 
                              0.0f);
             place.Z = MCTerrain::GetTerrainElevation(place);
             mech->SetPosition(place);
-            show();
             ++frames;
-            auto viewed = MCInput::Display()->ReadFrame();
-            REQUIRE(viewed.has_value());
-            renderer->SetKeepsTrees(false);
-            show();
-            auto drawn = MCInput::Display()->ReadFrame();
-            renderer->SetKeepsTrees(true);
-            REQUIRE(drawn.has_value());
-            REQUIRE_EQ(viewed->size(), drawn->size());
-
-            for (size_t i = 0; i < viewed->size(); ++i)
-            {
-                const SDL_Color a = (*viewed)[i];
-                const SDL_Color b = (*drawn)[i];
-
-                if (a.r == b.r && a.g == b.g && a.b == b.b)
-                {
-                    continue;
-                }
-
-                if (differing++ == 0)
-                {
-                    first =
-                        std::format("frame {}, pixel {},{}: {},{},{} kept, {},{},{} drawn", frames,
-                                    static_cast<int64_t>(i % static_cast<size_t>(width)),
-                                    static_cast<int64_t>(i / static_cast<size_t>(width)), a.r, a.g, a.b, b.r, b.g, b.b);
-                }
-            }
+            differing += TreesDifferingFromDrawn(*scene, std::format("frame {}", frames));
         }
     }
 
-    const MCVulkanRenderer::GroundCounts after = renderer->KeptGroundCounts();
+    const MCVulkanRenderer::GroundCounts after = scene->Renderer->KeptGroundCounts();
     std::cout << std::format("  {} frames: the kept view copied {} times, {} tree draws left out, {} drawn again in {} "
-                             "patches ({} drawn pixels); {} pixels differ\n",
+                             "patches ({} drawn pixels), {} rectangles compared; {} pixels differ\n",
                              frames, after.Viewed - before.Viewed, after.TreesLeft - before.TreesLeft,
                              after.TreesPatched - before.TreesPatched, after.Patches - before.Patches,
-                             after.PatchPixels - before.PatchPixels, differing);
-
-    if (differing != 0)
-    {
-        std::cout << std::format("  first difference: {}\n", first);
-    }
-
-    GamePaused = false;
-    GuiSystem().PaletteCycle = paletteCycle;
+                             after.PatchPixels - before.PatchPixels, after.PatchTests - before.PatchTests, differing);
     CHECK(after.Viewed - before.Viewed >= frames);
     CHECK(after.TreesLeft - before.TreesLeft > 0);
     CHECK(after.Patches - before.Patches > 0);
     CHECK(after.TreesPatched - before.TreesPatched > 0);
     CHECK_EQ(differing, 0);
-    std::filesystem::remove_all(scratch);
+}
+
+/// <summary>
+/// Port-only (SPEC-kept-forest.md, part 2): rain and snow over a forest's scene, thin and as they fall: each frame
+/// shows as the same frame drawing its trees itself, pixel for pixel, and finding where the drops come before a tree
+/// takes a bounded number of comparisons, however many fall. A thin shower's trees are copied from the kept view, those
+/// under its drops drawn again in patches; once a thick one is over, the view holds the trees again.
+/// </summary>
+TEST_CASE_ISOLATED("game: thousands of drops over a forest are bounded work, its trees shown as a frame drawing them")
+{
+    struct Shower
+    {
+        std::string_view Name;
+        int Weather = HdWeatherOff;
+        /// <summary>How many fall, times the weather's own (MCWeatherSettings::Amount), and at least how many at once.</summary>
+        float Amount = 1.0f;
+        size_t LeastDrops = 1;
+        bool Thick = false;
+    };
+
+    // A thin shower's drops lie over a few trees (a flake stays in the air longer than a drop); light rain's over most of
+    // them, each apart from the others.
+    constexpr float ThinRain = 0.004f;
+    constexpr float LightRain = 0.2f;
+    constexpr float ThinSnow = 0.001f;
+    constexpr size_t Hundreds = 500;
+    constexpr size_t Thousands = 2000;
+    constexpr std::array<Shower, 6> Showers{{{"thin rain", HdWeatherRain, ThinRain},
+                                             {"light rain", HdWeatherRain, LightRain, Hundreds, true},
+                                             {"rain", HdWeatherRain, 1.0f, Thousands, true},
+                                             {"a downpour", HdWeatherDownpour, 1.0f, Thousands, true},
+                                             {"thin snow", HdWeatherSnow, ThinSnow},
+                                             {"a blizzard", HdWeatherBlizzard, 1.0f, Thousands, true}}};
+    // Long enough for the first drops and flakes to land, others still falling.
+    constexpr int32_t FallFrames = 60;
+    constexpr float FallStep = 1.0f / 30.0f;
+    // The comparisons a frame may take, most: a few hundred for each patch it may have. (Each drop's with every other's took
+    // up to a thousand million in play, over two seconds a frame.)
+    constexpr int64_t MostTests = 10000;
+    // The frames after a shower for the view to hold the trees again, most.
+    constexpr int32_t MostClearing = 300;
+    const std::unique_ptr<ForestScene> scene = SetUpForestScene("mc_tests_hd_view_drops", EdgeAmongMost);
+
+    if (scene == nullptr)
+    {
+        return;
+    }
+
+    MCVulkanRenderer& renderer = *scene->Renderer;
+
+    for (const Shower& shower : Showers)
+    {
+        MCTest::Scope scope(std::string(shower.Name));
+        GHdWeather = shower.Weather;
+        MCWeather::Settings().Amount = shower.Amount;
+        MCWeather::Clear();
+        // The drops fall with the game's time, moved on here while the game is paused; the view's trees left out of it
+        // meanwhile (what they cost is asked of the frame after).
+        renderer.SetKeepsTrees(false);
+
+        for (int32_t frame = 0; frame < FallFrames; ++frame)
+        {
+            ScenarioTime += FallStep;
+            ShowMarkersLit();
+        }
+
+        renderer.SetKeepsTrees(true);
+        const MCVulkanRenderer::GroundCounts before = renderer.KeptGroundCounts();
+        const int64_t differing = TreesDifferingFromDrawn(*scene, shower.Name);
+        const MCVulkanRenderer::GroundCounts after = renderer.KeptGroundCounts();
+        const int64_t tests = after.PatchTests - before.PatchTests;
+        std::cout << std::format("  {}: {} drops, {} rectangles compared, {} patches ({} drawn pixels), {} tree draws "
+                                 "left out; {} pixels differ\n",
+                                 shower.Name, MCWeather::Count(), tests, after.Patches - before.Patches,
+                                 after.PatchPixels - before.PatchPixels, after.TreesLeft - before.TreesLeft, differing);
+        CHECK(MCWeather::Count() >= shower.LeastDrops);
+        CHECK(tests > 0);
+        CHECK(tests <= MostTests);
+        CHECK_EQ(differing, 0);
+
+        if (!shower.Thick)
+        {
+            CHECK(after.Patches - before.Patches > 0);
+            CHECK(after.TreesLeft - before.TreesLeft > 0);
+            continue;
+        }
+
+        // Over: the view holds the trees again, soon.
+        GHdWeather = HdWeatherOff;
+        MCWeather::Clear();
+        const int64_t left = renderer.KeptGroundCounts().TreesLeft;
+        int32_t clearing = 0;
+
+        for (; clearing < MostClearing && renderer.KeptGroundCounts().TreesLeft == left; ++clearing)
+        {
+            ShowMarkersLit();
+        }
+
+        CHECK(clearing < MostClearing);
+        CHECK_EQ(TreesDifferingFromDrawn(*scene, std::format("after {}", shower.Name)), 0);
+    }
+
+    GHdWeather = HdWeatherOff;
+    MCWeather::Settings() = {};
+    MCWeather::Clear();
 }
 
 namespace
