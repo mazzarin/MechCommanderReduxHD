@@ -3898,11 +3898,12 @@ TEST_CASE_ISOLATED(
     MCTestGame::RunFrame(FlowFrame);
     CHECK_EQ(MCRemadeTest::Asked(), std::string());
 
-    // The keys on ANN's name (from MAIN MENU, as they come to it; the click left them there without the ring): Enter
-    // asks, and REMOVE takes her out.
-    ElementOf(screen, "mainmenu").Focus(true);
-    BarPlayer(screen, "ANN").Focus(true);
+    // Tab from the bar's CLASSIC brings the keys to ANN's name, past the host's own: Enter asks, and REMOVE takes her
+    // out.
+    ElementOf(screen, "style-button").Focus(true);
+    MCScreenInput::RealKey(SDL_SCANCODE_TAB);
     MCTestGame::RunFrame(FlowFrame);
+    CHECK(BarPlayer(screen, "ANN").IsPseudoClassSet("focus-visible"));
     CHECK(MCRemadeTest::Visible(screen, KeysHint));
     CHECK(!MCRemadeTest::Visible(screen, MouseHint));
     WindowShot("planning remove keys 1280x720");
