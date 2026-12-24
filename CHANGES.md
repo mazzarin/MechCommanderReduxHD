@@ -949,6 +949,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   answer to a question they never had, then give up.
 - **Redux HD.** What a player waiting in the MechCommander Online room says just before they leave shows in the host's
   room. Before, it could be lost.
+- **Redux HD.** A match starts even when another player's game has loaded before the host's begins to, as when the host
+  holds the window's title bar. Before, everyone waited at LOADING for good.
 
 ### Graphics and Text
 

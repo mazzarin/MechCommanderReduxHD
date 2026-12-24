@@ -3017,6 +3017,8 @@ namespace
     constexpr std::string_view MovedBeforePort = "28123";
     constexpr std::string_view MovedAfterPort = "28125";
     constexpr std::string_view GuestSharesPort = "28127";
+    /// <summary>The ports of a match whose guest has loaded before its host, and of a launcher's guest's host lost.</summary>
+    constexpr std::string_view SlowHostPort = "28129";
     /// <summary>The port of a launcher's match a player leaves as the others are still asked for its mission.</summary>
     constexpr std::string_view LaunchersLeaverPort = "28139";
     /// <summary>The ports of the matches whose last player not ready leaves: a guest, the host.</summary>
@@ -4725,6 +4727,32 @@ TEST_CASE_ISOLATED("game: a match's loading screen lights each game as it's in, 
     CHECK(Scenario() != nullptr);
     CHECK(Mission()->State == MCMissionState::Scenario);
     CHECK(Turn > 1);
+}
+
+/// <summary>
+/// Port fix (Redux HD): ANN's game, quicker than its host's, has loaded and says so before the host's own load begins (its
+/// title bar held, or a slow computer): the match starts once the host has loaded too. Red before: the host's load forgot
+/// who had said so, and everyone waited at LOADING for good.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match starts though a guest has loaded before its host begins to")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGuest::Guest ann("ANN", MCMatchRule::Supported);
+    PlanMatch(ann, SlowHostPort);
+    MCMultiPlayer& game = *MultiPlayer();
+    const uint32_t hostId = game.SessionManager->MyPlayerID;
+    const int32_t herNumber = game.SessionManager->GetPlayer(ann.Id())->PlayerNumber;
+    game.SendReadyForBattle();
+    SendCheckIn(ann, hostId, MCMPMessageType::ReadyForBattle, herNumber);
+    REQUIRE(MCTestGuest::SettleUntil([&game] { return game.PrepareScenarioReceived; }));
+    SendCheckIn(ann, hostId, MCMPMessageType::PlayerCheckIn, herNumber);
+    REQUIRE(MCTestGuest::SettleUntil([&] { return std::ranges::contains(game.PlayerCheckedIn, ann.Id()); }));
+    REQUIRE(Scenario() == nullptr);
+    CHECK(MCTestGuest::SettleUntil([&game] { return game.InMission; }));
 }
 
 /// <summary>
