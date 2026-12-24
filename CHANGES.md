@@ -943,8 +943,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   hear of the ejection. The hit that got a pilot out alive often reached a guest after it and cost the pilot one more
   wound, so the results there listed a pilot as killed who had lived.
 - **Redux HD.** Rain and snow over a forest no longer slow the game to a crawl. With rain or snow picked in HD OPTIONS or
-  for a match, a forest your units had uncovered took a mission from 120 frames a second to as low as 40 on a fast Mac, and a
-  thick one to a frame every two seconds.
+  for a match, a forest your units had uncovered took a mission from 120 frames a second to as low as 40 on a fast Mac,
+  and a thick one to a frame every two seconds.
 - **Redux HD.** The HD ground on the expansion's maps (and the maps made in its colours) is the expansion's lifeless
   grey-tan, as in the original, not violet with blue specks or the original campaign's green: its HD art was coloured
   from the original campaign's palette, which the expansion's recolours.
