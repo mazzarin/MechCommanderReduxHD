@@ -5963,6 +5963,22 @@ namespace
         const uint16_t mech = CommandersMechs(1).front();
         const std::shared_ptr<MCMechWarrior> pilot = RosterMech(mech).GetPilot();
         REQUIRE(pilot != nullptr);
+        // Every line the pilot says in a step, in order. The host's come in at the end of a frame and are said in the next,
+        // several together where he took a shot as he answered: the last he said may not be his answer.
+        std::vector<MCRadioMessageType> lines;
+        const auto hearing = [&]
+        {
+            const MCMover& unit = RosterMech(mech);
+            const std::vector<uint8_t> waiting(unit.RadioChunks[1].begin(),
+                                               unit.RadioChunks[1].begin() + unit.NumRadioChunks[1]);
+            MCTwoGames::PacedFrame();
+
+            if (!waiting.empty() && pilot->LastMessageTime == ScenarioTime)
+            {
+                std::ranges::transform(waiting, std::back_inserter(lines),
+                                       [](uint8_t line) { return static_cast<MCRadioMessageType>(line); });
+            }
+        };
 
         for (int32_t at = 0; at < static_cast<int32_t>(MCCaptureStep::Count); at++)
         {
@@ -5973,6 +5989,7 @@ namespace
             REQUIRE(static_cast<bool>(std::istringstream(WordsSaid(word)) >> part));
             const std::shared_ptr<MCGameObject> prize = PrizeOf(part);
             const float from = ScenarioTime;
+            lines.clear();
 
             if (step != MCCaptureStep::HostTook)
             {
@@ -5994,14 +6011,23 @@ namespace
                     case MCCaptureStep::Vehicle:
                         return prize->IsCaptured() != 0;
                     default:
-                        return pilot->LastMessageType == static_cast<int32_t>(MCRadioMessageType::CannotCapture) &&
-                               pilot->LastMessageTime >= from;
+                        return std::ranges::contains(lines, MCRadioMessageType::CannotCapture);
                 }
             };
 
             // What this game is never told of ends the wait too: the host's check then says what is missing.
-            MCTwoGames::PlayTo("the step's end on the guest's game",
-                               [&] { return shown() || ScenarioTime >= from + CaptureSeenSeconds; });
+            MCTwoGames::PlayTo(
+                "the step's end on the guest's game",
+                [&] { return shown() || ScenarioTime >= from + CaptureSeenSeconds; }, hearing);
+            std::string heard;
+
+            for (const MCRadioMessageType line : lines)
+            {
+                heard += std::format(" {}", std::to_underlying(line));
+            }
+
+            std::cout << std::format("  step {}: over in {:.1f} s, the pilot's lines{}\n", at, ScenarioTime - from,
+                                     heard.empty() ? " none" : heard);
             CHECK(shown());
             MCTwoGames::Say(CaptureFile(folder, CaptureGuestFile, step), PrizeSeen(*prize));
         }
