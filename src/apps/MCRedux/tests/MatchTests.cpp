@@ -4393,3 +4393,729 @@ TEST_CASE_ISOLATED(
 {
     PlayThree(RoomKeptPort, PlayInKeptRoomAsHost, PlayInKeptRoomAsGuest);
 }
+#define TRIAL_KEEPS_ROOM
+
+// ---- Scratch, never merged: the kept rooms' trial's player (from live-rooms' d974696ca), appended to MatchTests.cpp ----
+// Plays by orders: --room-player <folder> --room-name <player> reads order-001, order-002... from the folder and says in
+// said.txt, a line each with the time (UTC): ORDER/DID/FAILED <n>; and in JSON STATE (whatever changed on its screen,
+// in its session and room), PLAN (once a match, at the planning), LOOK (the order look) and RESULT (once a match).
+// Says it keeps its room (KeepsRoom) in a build that can, unless --room-old. TRIAL_KEEPS_ROOM comes from make_player.sh.
+#include "../MCWebSocketOpen.h"
+#include "MCTestVersion.h"
+#include "logistics/MCUnitLimits.h"
+#include "network/MCInternetGame.h"
+#include "network/MCRematch.h"
+#include "network/MCRoomEnd.h"
+#include <nlohmann/json.hpp>
+#include <sstream>
+
+namespace
+{
+    using PlayerJson = nlohmann::json;
+    /// <summary>The least time a frame takes (its own: MCTwoGames' went on 24 Dec).</summary>
+    constexpr std::chrono::milliseconds PlayerLeastFrame{16};
+    std::ofstream PlayerSaid;
+    /// <summary>The matches this game has started, and the last it said its PLAN and its RESULT of.</summary>
+    int32_t PlayerMatch = 0;
+    int32_t PlayerPlanned = 0;
+    int32_t PlayerResulted = 0;
+    /// <summary>What to do at a moment of its own (the order arm): "end crash", "results stall 5".</summary>
+    std::string PlayerArmed;
+    /// <summary>Where each unit stood at this game's last look, by its part.</summary>
+    std::map<int32_t, MCVector3D> PlayerStood;
+    /// <summary>The count's own proof (the order wrong-team): this player said on the other team, by this game alone.</summary>
+    std::string PlayerWrongTeam;
+
+    void PlayerSay(std::string_view text)
+    {
+        const auto now = std::chrono::floor<std::chrono::milliseconds>(std::chrono::system_clock::now());
+        PlayerSaid << std::format("{:%H:%M:%S} {}\n", now, text) << std::flush;
+    }
+
+    MCSessionManager* PlayerSession()
+    {
+        MCSessionManager* manager = MultiPlayer() != nullptr ? MultiPlayer()->SessionManager.get() : nullptr;
+        return manager != nullptr && manager->CurrentSession() != nullptr ? manager : nullptr;
+    }
+
+    /// <summary>
+    /// The session (none out of one), by the random high word its players' numbers all share (MCDirectPlay): the same on
+    /// every game in it, a change of host too, and another once the room is hosted again. A host can't say its GUID.
+    /// </summary>
+    PlayerJson PlayerSessionId()
+    {
+        MCSessionManager* manager = PlayerSession();
+        return manager != nullptr ? PlayerJson(std::format("{:04x}", manager->MyPlayerID >> 16)) : PlayerJson(nullptr);
+    }
+
+    /// <summary>Player <paramref name="id"/>'s name, one who has just left too.</summary>
+    std::string PlayerNameOf(uint32_t id)
+    {
+        static std::map<uint32_t, std::string> names;
+
+        for (const auto& player : PlayerSession()->GetPlayers(nullptr))
+        {
+            if (player != nullptr)
+            {
+                names[player->Id] = player->Name;
+            }
+        }
+
+        const auto found = names.find(id);
+        return found != names.end() ? found->second : std::format("?{}", id);
+    }
+
+    /// <summary>Everyone's team and slot as <paramref name="from"/> has them (the room, or the match at START).</summary>
+    PlayerJson PlayerTeams(const auto& from)
+    {
+        PlayerJson teams = PlayerJson::array();
+
+        for (const int32_t team : {1, 2})
+        {
+            const auto& ids = team == 1 ? from.Team1Players : from.Team2Players;
+
+            for (size_t slot = 0; slot < ids.size(); ++slot)
+            {
+                if (ids[slot] != MCRoomModel::NoPlayer)
+                {
+                    const std::string name = PlayerNameOf(ids[slot]);
+                    teams.push_back({name, name == PlayerWrongTeam ? 3 - team : team, slot});
+                }
+            }
+        }
+
+        return teams;
+    }
+
+    PlayerJson PlayerKeeps()
+    {
+#ifdef TRIAL_KEEPS_ROOM
+        return MCRoomEnd::KeepsRoom();
+#else
+        return nullptr;
+#endif
+    }
+
+    bool PlayerResultsUp()
+    {
+        return Scenario() != nullptr && Mission() != nullptr && Mission()->State == MCMissionState::Results &&
+               Mission()->ResultsUp();
+    }
+
+    std::string PlayerScreen()
+    {
+        if (Scenario() != nullptr && Mission() != nullptr && Mission()->State == MCMissionState::Results)
+        {
+            return Mission()->ResultsUp() ? "results" : "battle over";
+        }
+
+        if (MultiPlayer() != nullptr && MultiPlayer()->InMission && Scenario() != nullptr)
+        {
+            return Scenario()->StartingUp ? "starting" : "battle";
+        }
+
+        return GlobalLog() == nullptr         ? "between"
+               : MCCampaignMenu::Shown()      ? "planning"
+               : MCTestGuest::InRoom()        ? "room"
+               : MCTestGuest::OnInternet()    ? "internet"
+               : MCTestGuest::OnLan()         ? "lan"
+               : MCScreenChange::HoldsInput() ? "changing"
+                                              : "another screen";
+    }
+
+    PlayerJson PlayerState()
+    {
+        const std::string screen = PlayerScreen();
+        PlayerJson state = {{"screen", screen}, {"match", PlayerMatch}, {"sid", PlayerSessionId()}};
+
+        if (MCSessionManager* manager = PlayerSession(); manager != nullptr)
+        {
+            state["host"] = manager->IsHost != 0;
+            state["server"] = MultiPlayer()->IsServer != 0;
+            state["kept"] = PlayerKeeps();
+            PlayerJson players = PlayerJson::array();
+
+            for (const auto& player : manager->GetPlayers(nullptr))
+            {
+                if (player != nullptr)
+                {
+                    players.push_back({player->Name, player->Id});
+                }
+            }
+
+            state["players"] = players;
+
+            if (manager->Internet != nullptr)
+            {
+                state["code"] = manager->Internet->Code();
+            }
+
+            if (screen == "room")
+            {
+                const MCRoomModel& room = GlobalLog()->Room;
+                PlayerJson away = PlayerJson::array();
+
+                for (const MCRoomEnd::MCAway& place : MCRoomEnd::AwayPlaces())
+                {
+                    away.push_back({place.Name, place.Note});
+                }
+
+                state["room"] = {{"hosting", room.Hosting()},
+                                 {"map", room.MissionName},
+                                 {"canstart", room.CanStart},
+                                 {"waits", room.StartWaits},
+                                 {"teams", PlayerTeams(room)},
+                                 {"points", {room.Team1Points, room.Team2Points}},
+                                 {"rules", MultiPlayer()->OwnOptions.Rules.value_or(0)},
+                                 {"away", away}};
+            }
+        }
+
+        if (PlayerResultsUp())
+        {
+            const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
+            state["choice"] = static_cast<int32_t>(MCRematch::Own());
+            state["rematch"] = results.has_value() && results->get().RematchShown();
+            state["choices"] = results.has_value() ? results->get().ChoicesText() : "";
+        }
+
+        if (screen == "internet" || screen == "lan")
+        {
+            state["rows"] =
+                MCTestGuest::Games(screen == "lan" ? MCGamesWhere::Lan : MCGamesWhere::Internet)->Seen().Rows;
+        }
+
+        if (const std::string dialog = MCTestGuest::DialogText(); !dialog.empty())
+        {
+            state["dialog"] = dialog;
+        }
+
+        return state;
+    }
+
+    /// <summary>The match as this game plays it: its session, its players' teams, the points, the map and the options.</summary>
+    PlayerJson PlayerMatchFacts()
+    {
+        const MCMultiPlayer& game = *MultiPlayer();
+        return {{"match", PlayerMatch},
+                {"sid", PlayerSessionId()},
+                {"kept", PlayerKeeps()},
+                {"teams", PlayerTeams(game.Match)},
+                {"pools", {game.Match.Team1Points, game.Match.Team2Points}},
+                {"map", GlobalLog() != nullptr ? GlobalLog()->Room.MissionName : ""},
+                {"options",
+                 {game.Played.Rules.value_or(0), static_cast<int32_t>(game.Played.Weather.value_or(MCWeatherKind{})),
+                  static_cast<int32_t>(game.Played.TimeOfDay.value_or(MCTimeOfDay{}))}}};
+    }
+
+    void PlayerSaysLook()
+    {
+        PlayerJson look = PlayerMatchFacts();
+        look["screen"] = PlayerScreen();
+        look["server"] = MultiPlayer()->IsServer != 0;
+        look["seconds"] = Scenario()->RunningTime;
+        look["tile"] = MCTerrain::MetersPerVertex;
+        PlayerJson units = PlayerJson::array();
+
+        for (int32_t i = 0; i < MultiPlayer()->NumMovers; ++i)
+        {
+            const std::shared_ptr<MCMover> unit = MultiPlayer()->RosterMover(i);
+
+            if (unit == nullptr)
+            {
+                continue;
+            }
+
+            float left = 0.0f;
+            std::ranges::for_each(unit->Armor, [&left](const MCArmorLocation& place) { left += place.CurArmor; });
+            std::ranges::for_each(unit->Body,
+                                  [&left](const MCBodyLocation& place) { left += place.CurInternalStructure; });
+            const MCVector3D at = unit->GetPosition();
+            const auto stood = PlayerStood.find(unit->PartId);
+            const float gone = stood != PlayerStood.end() ? (at - stood->second).Magnitude() : 0.0f;
+            units.push_back(PlayerJson::array({static_cast<int32_t>(unit->PartId), unit->GetCommanderId(),
+                                               static_cast<int32_t>(unit->GetAlignment()), at.X, at.Y,
+                                               unit->IsDisabled() != 0, left, gone, IsComputerUnit(*unit)}));
+            PlayerStood[unit->PartId] = at;
+        }
+
+        look["units"] = units;
+        PlayerSay("LOOK " + look.dump());
+    }
+
+    /// <summary>What was armed for <paramref name="moment"/> done, once.</summary>
+    void PlayerAt(std::string_view moment)
+    {
+        std::istringstream words(PlayerArmed);
+        std::string when;
+        std::string what;
+        float seconds = 0.0f;
+        words >> when >> what >> seconds;
+
+        if (when != moment)
+        {
+            return;
+        }
+
+        PlayerArmed.clear();
+        PlayerSay(std::format("ARMED {} at {}", what, moment));
+
+        if (what == "crash")
+        {
+            std::_Exit(0);
+        }
+
+        // The whole game's thread stopped, as a hung one (its links' own threads go on).
+        std::this_thread::sleep_for(std::chrono::duration<float>(seconds));
+        PlayerSay("goes on");
+    }
+
+    /// <summary>A frame at the clock's own pace, what's armed for it done, and what changed said.</summary>
+    void PlayerFrame()
+    {
+        constexpr auto LookEvery = std::chrono::milliseconds(100);
+        static auto last = std::chrono::steady_clock::now();
+        static auto looked = last;
+        static std::string said;
+        static bool planning = false;
+
+        std::this_thread::sleep_until(last + PlayerLeastFrame);
+        const auto now = std::chrono::steady_clock::now();
+        const float seconds = std::chrono::duration<float>(now - last).count();
+        last = now;
+        MCTestGame::RunFrame(std::min(seconds, MCScenario::MaxFrameLength));
+
+        if (MultiPlayer() != nullptr && MultiPlayer()->InLogistics != planning)
+        {
+            planning = MultiPlayer()->InLogistics;
+
+            if (planning)
+            {
+                ++PlayerMatch;
+                PlayerSay(std::format("START {}", PlayerMatch));
+                PlayerAt("start");
+            }
+        }
+
+        if (MCCampaignMenu::Shown() && PlayerPlanned != PlayerMatch && PlayerSession() != nullptr)
+        {
+            PlayerPlanned = PlayerMatch;
+            PlayerJson plan = PlayerMatchFacts();
+            plan["points"] = ResourcePoints;
+            plan["tons"] = MaxDeployTonnage;
+            PlayerSay("PLAN " + plan.dump());
+            PlayerAt("planning");
+        }
+
+        if (Scenario() != nullptr && MultiPlayer() != nullptr && MultiPlayer()->InMission && ScenarioResult != 0)
+        {
+            PlayerAt("end");
+        }
+
+        if (PlayerResultsUp() && PlayerResulted != PlayerMatch)
+        {
+            PlayerResulted = PlayerMatch;
+            PlayerJson places = PlayerJson::array();
+
+            for (const MCResultsScreen::MCPlaceRow& place : MCResultsMenu::Screen()->get().Places())
+            {
+                places.push_back({place.At, place.Name, place.Kills, place.Side});
+            }
+
+            PlayerSay("RESULT " +
+                      PlayerJson{{"match", PlayerMatch}, {"result", ScenarioResult}, {"places", places}}.dump());
+            PlayerAt("results");
+        }
+
+        if (now - looked >= LookEvery)
+        {
+            looked = now;
+
+            if (std::string state = PlayerState().dump(); state != said)
+            {
+                PlayerSay("STATE " + state);
+                said = std::move(state);
+            }
+        }
+    }
+
+    void PlayerPlayTo(std::string_view what, const std::function<bool()>& done)
+    {
+        // A slow machine's load, and the longest wait of the trial's faults, are inside it.
+        constexpr std::chrono::seconds Longest{180};
+        const auto from = std::chrono::steady_clock::now();
+
+        while (!done())
+        {
+            if (std::chrono::steady_clock::now() - from > Longest)
+            {
+                FAIL(std::format("waited for {}", what));
+            }
+
+            PlayerFrame();
+        }
+    }
+
+    std::shared_ptr<MCFidpPlayer> PlayerCalled(const std::string& name)
+    {
+        std::shared_ptr<MCFidpPlayer> player = MCTestGuest::PlayerNamed(name);
+        REQUIRE(player != nullptr);
+        return player;
+    }
+
+    /// <summary>INTERNET, or the LAN games at <paramref name="address"/>, with this player's name on it.</summary>
+    MCGamesScreen& PlayerGames(bool internet, const std::string& address, const std::string& name)
+    {
+        if (!(internet ? MCTestGuest::OnInternet() : MCTestGuest::OnLan()))
+        {
+            MCMainMenuModel::SetNetworkForTests(true);
+            MCMainMenuScreens::ShowNow(MCMainPanel::Multiplayer);
+            PlayerPlayTo("MULTIPLAYER", MCTestGuest::OnAccess);
+            internet ? MCTestGuest::PressInternet() : MCTestGuest::PressLan();
+            PlayerPlayTo("the games", internet ? MCTestGuest::OnInternet : MCTestGuest::OnLan);
+            MCMainMenuModel::SetNetworkForTests(std::nullopt);
+        }
+
+        if (!internet)
+        {
+            MultiPlayer()->SessionManager->ConnectTcp(address);
+        }
+
+        MCGamesScreen& games = *MCTestGuest::Games(internet ? MCGamesWhere::Internet : MCGamesWhere::Lan);
+        games.SetPlayerName(name);
+        return games;
+    }
+
+    /// <summary>From the planning to the battle: the 'Mechs bought and dropped, BEGIN MISSION, the load.</summary>
+    void PlayerDeploys()
+    {
+        PlayerPlayTo("the planning", [] { return MCCampaignMenu::Shown() && PlayerPlanned == PlayerMatch; });
+        MCCampaignScreen& screen = MCRemadeTest::CampaignScreen(MCCampaignScreen::MCTab::Briefing);
+
+        if (MCDeploy::ReadyUnits().empty())
+        {
+            MCRemadeTest::FieldMechs(screen, MechsFielded());
+        }
+
+        screen.ChooseTab(MCCampaignScreen::MCTab::Briefing);
+        PlayerFrame();
+
+        for (const std::shared_ptr<MCLogPart>& unit : MCDeploy::ReadyUnits())
+        {
+            if (MCDeploy::CantDrop(*unit) == MCDeploy::MCRefusal::None)
+            {
+                CHECK(MCDeploy::Lift(*unit) == MCDeploy::MCRefusal::None);
+                CHECK(MCDeploy::Send(*unit, std::nullopt) == MCDeploy::MCRefusal::None);
+            }
+        }
+
+        PlayerFrame();
+        REQUIRE(MCDeploy::CanBegin());
+        screen.PressBegin();
+        PlayerPlayTo(
+            "the battle",
+            [] { return MultiPlayer()->InMission && Scenario() != nullptr && !Scenario()->StartingUp && Turn > 1; });
+        PlayerStood.clear();
+        PlayerSaysLook();
+    }
+
+    /// <summary>This player's units sent towards the other side's nearest, or stopped where they are.</summary>
+    void PlayerSends(bool go)
+    {
+        const std::vector<std::shared_ptr<MCMover>> mine = Side(true);
+        REQUIRE(!mine.empty());
+        MCTacticalOrder order;
+
+        if (!go)
+        {
+            order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Stop, 0);
+            OrderMine(order);
+            return;
+        }
+
+        std::shared_ptr<MCMover> enemy;
+
+        for (const std::shared_ptr<MCMover>& unit : Side(false))
+        {
+            const MCVector3D from = mine.front()->GetPosition();
+
+            if (unit->GetTeam() != mine.front()->GetTeam() && unit->IsDisabled() == 0 &&
+                (enemy == nullptr ||
+                 (unit->GetPosition() - from).Magnitude() < (enemy->GetPosition() - from).Magnitude()))
+            {
+                enemy = unit;
+            }
+        }
+
+        REQUIRE(enemy != nullptr);
+        const MCWayPathPoint point{enemy->GetPosition(), true};
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+        order.InitWayPath(std::span(&point, 1));
+        order.MoveParams.Wait = 0;
+        OrderMine(order);
+    }
+
+    /// <summary>Does <paramref name="order"/>; false when it ends this player's game.</summary>
+    bool PlayerDoes(const std::string& order, const std::string& name)
+    {
+        std::istringstream words(order);
+        std::string verb;
+        words >> verb;
+        const auto word = [&words]
+        {
+            std::string next;
+            words >> next;
+            return next;
+        };
+
+        const auto number = [&word] { return std::stoi(word()); };
+        const auto rest = [&words]
+        {
+            std::string text;
+            std::getline(words >> std::ws, text);
+            return text.substr(0, text.find_last_not_of("\r ") + 1);
+        };
+
+        if (verb == "host")
+        {
+            // host net|public|<LAN address:port> <players> <the room's name>
+            const std::string where = word();
+            const bool internet = where == "net" || where == "public";
+            const int32_t players = number();
+            MCGamesScreen& games = PlayerGames(internet, where, name);
+            games.PressHost();
+            REQUIRE(games.HostWindow());
+            games.HostWindow()->SetChoices({.GameName = rest(), .MaxPlayers = players, .Public = where == "public"});
+            games.HostWindow()->PressHost();
+            PlayerPlayTo("the room", MCTestGuest::InRoom);
+        }
+        else if (verb == "join")
+        {
+            // join net <code>, join public <the room's name>, or join <LAN address:port> <the room's name>
+            const std::string where = word();
+            const std::string which = rest();
+            MCGamesScreen& games = PlayerGames(where == "net" || where == "public", where, name);
+
+            if (where == "net")
+            {
+                games.SetCode(which);
+                games.PressJoin();
+            }
+            else
+            {
+                const auto row = [&games, &which]
+                {
+                    const std::vector<std::string> rows = games.Seen().Rows;
+                    const auto found = std::ranges::find_if(rows, [&which](const std::string& text)
+                                                            { return text.starts_with(which); });
+                    return found != rows.end() ? static_cast<int32_t>(found - rows.begin()) : -1;
+                };
+
+                PlayerPlayTo("the room on the list", [&row] { return row() >= 0; });
+                MCTestGuest::JoinLanRow(games, row());
+            }
+
+            PlayerPlayTo("the room, or a word why not",
+                         []
+                         {
+                             const std::string dialog = MCTestGuest::DialogText();
+                             return (MCTestGuest::InRoom() && MCTestGuest::InSession()) ||
+                                    (!dialog.empty() && !dialog.starts_with("Joining the game"));
+                         });
+            REQUIRE(MCTestGuest::InRoom());
+        }
+        else if (verb == "list")
+        {
+            PlayerGames(true, "", name); // INTERNET's list, left open: STATE says its rows
+        }
+        else if (verb == "seat")
+        {
+            const uint32_t id = PlayerCalled(word())->Id;
+            const int8_t team = static_cast<int8_t>(number());
+            const int8_t slot = static_cast<int8_t>(number());
+
+            // Someone who has just come has no row in the room for a moment, and can't be moved before it.
+            PlayerPlayTo("the player's place",
+                         [id, team, slot]
+                         {
+                             MCRoomModel& room = GlobalLog()->Room;
+                             room.Assign(id, team, slot);
+                             return team == 0 ? std::ranges::find(room.Team1Players, id) == room.Team1Players.end() &&
+                                                    std::ranges::find(room.Team2Players, id) == room.Team2Players.end()
+                                              : (team == 1 ? room.Team1Players : room.Team2Players).at(slot) == id;
+                         });
+        }
+        else if (verb == "points")
+        {
+            for (const int8_t team : {MCRoomModel::Team1, MCRoomModel::Team2})
+            {
+                MCRoomScreen::TypePoints(team, word());
+            }
+        }
+        else if (verb == "map")
+        {
+            GlobalLog()->Room.ChooseMission(word());
+        }
+        else if (verb == "begin")
+        {
+            const MCGuiHandle<MCRoomScreen> screen = RoomScreen();
+            REQUIRE(screen);
+            PlayerPlayTo("BEGIN PLANNING", [&screen] { return screen->Seen().CanBegin; });
+            screen->PressBegin();
+        }
+        else if (verb == "deploy")
+        {
+            PlayerDeploys();
+        }
+        else if (verb == "go" || verb == "stop")
+        {
+            PlayerSends(verb == "go");
+        }
+        else if (verb == "look")
+        {
+            PlayerSaysLook();
+        }
+        else if (verb == "play")
+        {
+            const auto until = std::chrono::steady_clock::now() + std::chrono::duration<float>(std::stof(word()));
+            PlayerPlayTo("the time", [until] { return std::chrono::steady_clock::now() >= until; });
+        }
+        else if (verb == "end")
+        {
+            // The match over by a result (BothSidesLost, or 1: team 1 won, 2: team 2 won), as its script says it.
+            const std::string result = word();
+            ScenarioResult = result.empty() ? BothSidesLost : static_cast<uint32_t>(std::stoi(result));
+            MultiPlayer()->SendEndScenario(static_cast<int32_t>(ScenarioResult));
+        }
+        else if (verb == "abort")
+        {
+            Mission()->EndScenarioRequested = -1;
+            ScenarioResult = BothSidesLost;
+        }
+        else if (verb == "rematch" || verb == "done")
+        {
+            PlayerPlayTo("the results", PlayerResultsUp);
+            MCResultsScreen& results = MCResultsMenu::Screen()->get();
+
+            if (verb == "rematch")
+            {
+                PlayerPlayTo("REMATCH offered", [&results] { return results.RematchShown(); });
+            }
+
+            PlayerSay("PRESSED " + verb);
+            verb == "rematch" ? results.Rematch() : results.MoveOn();
+            PlayerAt(verb);
+            PlayerPlayTo("the results gone", [] { return Scenario() == nullptr && GlobalLog() != nullptr; });
+        }
+        else if (verb == "arm")
+        {
+            // arm <start|planning|end|results|rematch|done> <crash|stall> [seconds]
+            PlayerArmed = rest();
+        }
+        else if (verb == "stall")
+        {
+            PlayerArmed = "now stall " + word();
+            PlayerAt("now");
+        }
+        else if (verb == "wrong-team")
+        {
+            PlayerWrongTeam = word();
+        }
+        else if (verb == "ok" || verb == "cancel")
+        {
+            // In real time: the tests' own press runs two seconds of the game's clock at once, and START's wait for a player
+            // it goes on without (that clock's) was over before his removal (the real one's), so it asked again.
+            constexpr std::chrono::seconds Closing{1};
+            REQUIRE(MCRmlDialogs::Shown());
+            verb == "ok" ? MCRmlDialogs::Dialog()->PressMain() : MCRmlDialogs::Dialog()->PressOther();
+            const auto from = std::chrono::steady_clock::now();
+
+            while (MCRmlDialogs::Shown() && std::chrono::steady_clock::now() - from < Closing)
+            {
+                PlayerFrame();
+            }
+        }
+        else if (verb == "leave")
+        {
+            RoomScreen()->PressLeave();
+        }
+        else if (verb == "crash")
+        {
+            std::_Exit(0);
+        }
+        else if (verb == "quit")
+        {
+            StopGame();
+            return false;
+        }
+        else
+        {
+            FAIL(std::format("no such order: {}", order));
+        }
+
+        return true;
+    }
+}
+
+TEST_CASE_ISOLATED("tool: --room-player plays a room by orders, on a machine of its own")
+{
+    const std::optional<std::string_view> given = MCTest::Option("room-player");
+    const std::optional<std::string_view> named = MCTest::Option("room-name");
+
+    if (!given.has_value() || !named.has_value() || !MCTestGame::Available())
+    {
+        return;
+    }
+
+    const std::filesystem::path folder = MCFileSystem::FromUtf8(*given);
+    const std::string name(*named);
+    std::filesystem::create_directories(folder);
+    PlayerSaid.open(folder / "said.txt", std::ios::app);
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCInternetGame::Setup({.Open = [](const std::string& url) { return MCOpenWebSocket(url); },
+                           .Version = std::string(MCTestVersion::Shown())});
+#ifdef TRIAL_KEEPS_ROOM
+    MCSayKeepsRoomForTests(!MCTest::Option("room-old").has_value());
+#endif
+    PlayerSay(std::format("READY {} on {}", name, MCTestVersion::Shown()));
+
+    for (int32_t next = 1;;)
+    {
+        PlayerFrame();
+        const std::filesystem::path order = folder / std::format("order-{:03}", next);
+
+        if (!std::filesystem::exists(order))
+        {
+            continue;
+        }
+
+        std::string text;
+        std::getline(std::ifstream(order), text);
+        ++next;
+        PlayerSay(std::format("ORDER {}: {}", next - 1, text));
+
+        try
+        {
+            const bool goesOn = PlayerDoes(text, name);
+            PlayerSay(std::format("DID {}: {}", next - 1, text));
+
+            if (!goesOn)
+            {
+                break;
+            }
+        }
+        catch (const MCTest::RequireFailed&)
+        {
+            PlayerSay(std::format("FAILED {}: {}; {}", next - 1, text, PlayerState().dump()));
+        }
+    }
+
+    // As the game's end does: its leaving said to the session and the service.
+    if (MultiPlayer() != nullptr && MultiPlayer()->SessionManager != nullptr)
+    {
+        MultiPlayer()->SessionManager->EndInternet(std::chrono::seconds(3));
+    }
+
+    PlayerSay("ENDED");
+}
