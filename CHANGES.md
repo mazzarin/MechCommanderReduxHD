@@ -846,6 +846,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   installs after the match. Before, RESTART closed the room, and nobody could come back to it.
 - **Redux HD.** A player taken out of one room because their game had stopped answering can play in the next one they
   join. Before, their game took in nothing said there until it was closed.
+- **Redux HD.** RESTART in a room you host on the internet shows once the games service has the room. Before, one pressed
+  sooner did nothing, and no room had RESTART after that until the game was closed.
 
 ### Graphics and Text
 

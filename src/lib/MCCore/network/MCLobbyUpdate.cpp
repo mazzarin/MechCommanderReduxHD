@@ -158,8 +158,11 @@ namespace
     std::optional<uint32_t> RestartsAs;
     /// <summary>The players in the room at RESTART, the host's guests: their places are kept if the restart is called off.</summary>
     std::vector<MCComing> RoomAtRestart;
-    /// <summary>The rejoin note couldn't be written: RESTART waits for the match's end from then on.</summary>
-    bool NoteUnwritten = false;
+    /// <summary>
+    /// The session whose room's rejoin note couldn't be written: RESTART waits for the match's end in it from then on. Port
+    /// fix (Redux HD): in that room alone; in any, until the game was closed.
+    /// </summary>
+    std::weak_ptr<MCFidpSession> NoteUnwrittenIn;
     /// <summary>The guests restarting into an update, by the order they said so.</summary>
     std::vector<MCComing> Coming;
     /// <summary>
@@ -846,7 +849,8 @@ namespace
     bool RoomRejoins()
     {
         return MCLobbyUpdate::InRoom() && MCUpdater::CanStartAgain() && !MCLobbyUpdate::MatchUnderWay() &&
-               !HostsAsLaunchersGuest() && Coming.empty() && !NoteUnwritten && !OwnPlaceUsed() &&
+               !HostsAsLaunchersGuest() && Coming.empty() &&
+               NoteUnwrittenIn.lock() != MultiPlayer()->SessionManager->CurrentSession() && !OwnPlaceUsed() &&
                MCUpdater::ExpectedBuild().has_value() &&
                std::ranges::all_of(MultiPlayer()->SessionManager->OtherPlayers(),
                                    [](const auto& player) { return Rejoins(*player); });
@@ -901,7 +905,9 @@ auto MCLobbyUpdate::JoinAfterLine() -> std::string
 
 auto MCLobbyUpdate::CanRestart() -> bool
 {
-    return RoomRejoins() && RoomsUp();
+    // Port fix (Redux HD): and the room can be named: a host's internet game has its place on the service, which its new
+    // version comes back to. Offered before that, RESTART failed, and none came after.
+    return RoomRejoins() && RoomsUp() && RoomCommandLine().has_value();
 }
 
 namespace
@@ -1074,7 +1080,7 @@ auto MCLobbyUpdate::Restart() -> bool
         SDL_Log(
             "Lobby updates: RESTART waits: no rejoin note (%s): the update installs as the game exits after the match",
             written.error().c_str());
-        NoteUnwritten = true;
+        NoteUnwrittenIn = MultiPlayer()->SessionManager->CurrentSession();
         return true;
     }
 

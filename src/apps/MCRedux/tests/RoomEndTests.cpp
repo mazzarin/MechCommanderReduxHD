@@ -38,6 +38,7 @@
 #include "network/MCGameDataHash.h"
 #include "network/MCLobbyUpdate.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCRejoinNote.h"
 #include "network/MCRematch.h"
 #include "network/MCRemove.h"
 #include "network/MCRoomEnd.h"
@@ -1073,6 +1074,16 @@ namespace
                 static_cast<void>(bobsGame.Game->Update());
                 return manager.Internet != nullptr && manager.Internet->Update() == MCInternetGame::Stage::Ready;
             }));
+    }
+
+    /// <summary>
+    /// The room this game hosts is an internet game's too, on the stand-in service, its place there confirmed: what its
+    /// RESTART comes back to.
+    /// </summary>
+    void HostOnService(MCSessionManager& manager)
+    {
+        REQUIRE(manager.BeginInternet(true, {}, false));
+        REQUIRE(SettleUntil([&manager] { return manager.Internet->Place().has_value(); }));
     }
 
     /// <summary>An update found, downloaded and ready to install (its backend the test's stand-in).</summary>
@@ -3205,8 +3216,7 @@ TEST_CASE_ISOLATED("game: a host's restart waits for a guest whose room hasn't o
     Guest cal("CAL", MCMatchRule::Supported);
     cal.SayItHas(MCMatchFeature::Supported);
     REQUIRE(MCTestGuest::JoinSeatingInPlace(cal, std::format("127.0.0.1:{}", Port)));
-    const MCInternetSpots::MCBobsGame bobsGame;
-    JoinBobsInternetGame(manager, bobsGame);
+    HostOnService(manager);
     UpdateReady();
     REQUIRE(SettleUntil(MCLobbyUpdate::CanRestart));
 
@@ -3394,8 +3404,7 @@ TEST_CASE_ISOLATED("game: a room left to a guest still on its results has RESTAR
     const std::unique_ptr<Guest> cat = TakeRoomWithCatsOpen("29639");
     OpenRematchRoom();
     REQUIRE(MCTestGuest::RoomShows(cat->Id()));
-    const MCInternetSpots::MCBobsGame bobsGame;
-    JoinBobsInternetGame(*MultiPlayer()->SessionManager, bobsGame);
+    HostOnService(*MultiPlayer()->SessionManager);
     UpdateReady();
     CHECK(SettleUntil(MCLobbyUpdate::CanRestart));
 }
@@ -3522,6 +3531,48 @@ TEST_CASE_ISOLATED("game: a launcher's guest its room was left to has no restart
     Settle();
     CHECK(!MCLobbyUpdate::CanRestart());
     CHECK_EQ(MCLobbyUpdate::ReadyText(), std::string("DOWNLOADED. IT WILL INSTALL AFTER THE MATCH."));
+}
+
+/// <summary>
+/// Port fix (Redux HD): an internet host's RESTART waits for its room's place on the service, which its new version comes
+/// back to; and a rejoin note that couldn't be written keeps it from that room alone. Red before: pressed before the
+/// place had come it did nothing, and either way no room this game was in had RESTART again until it was closed.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: an internet host's restart waits for its room's place, and a room it failed in is the only one "
+    "without it")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestUpdater::MCFakeUpdater updater;
+    REQUIRE(MCTestGame::StartLogistics());
+    UpdateReady();
+    MCSessionManager& first = HostMatchRoom("127.0.0.1:29973");
+    REQUIRE(first.BeginInternet(true, {}, false));
+    REQUIRE(!first.Internet->Place().has_value());
+    CHECK(!MCLobbyUpdate::CanRestart());
+    REQUIRE(SettleUntil([&first] { return first.Internet->Place().has_value(); }));
+    CHECK(MCLobbyUpdate::CanRestart());
+
+    // The note's file taken by a folder (any note an earlier test in this worker's user folder left goes first).
+    const std::filesystem::path note = MCTestGame::UserFolder() / MCRejoinNote::FileName;
+    std::filesystem::remove(note);
+    std::filesystem::create_directories(note);
+    CHECK(MCLobbyUpdate::Restart());
+    CHECK(!MCLobbyUpdate::CanRestart());
+    std::filesystem::remove(note);
+    CHECK(!MCLobbyUpdate::CanRestart());
+    MultiPlayer()->LeaveSession();
+
+    HostOnService(HostMatchRoom("127.0.0.1:29975"));
+    CHECK(MCLobbyUpdate::CanRestart());
 }
 
 /// <summary>
@@ -4232,8 +4283,7 @@ TEST_CASE_ISOLATED("game: a co-op host's restart waits for a guest whose room ha
     clock.Advance(MCRoomEnd::ReturnWait);
     CheckRoomKept(game.Session);
 
-    const MCInternetSpots::MCBobsGame bobsGame;
-    JoinBobsInternetGame(manager, bobsGame);
+    HostOnService(manager);
     UpdateReady();
     Settle();
     CHECK(!MCLobbyUpdate::CanRestart());
