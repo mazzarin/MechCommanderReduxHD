@@ -757,7 +757,7 @@ auto TranslateGuiMessage(uint32_t message, uint32_t wParam, int32_t lParam) -> i
             if (const auto chat = std::dynamic_pointer_cast<MCGuiChatWindow>(GuiSystem().GrabbedObject());
                 chat != nullptr)
             {
-                chat->LetGoOfWheel();
+                chat->FollowPressedWheel();
             }
             break;
         }
