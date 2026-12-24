@@ -212,6 +212,9 @@ namespace
     constexpr std::string_view SwitchedShopPort = "29489";
     constexpr std::string_view HostLeavesLoadingPort = "29444";
     constexpr std::string_view HostGoneAndLostPort = "29710";
+    constexpr std::string_view GuestGoneAtStartPort = "29211";
+    constexpr std::string_view GuestGoneAtStartClassicPort = "29217";
+    constexpr std::string_view HostGoneAtStartPort = "29213";
     constexpr std::string_view LoadingGoneAndLostPort = "29711";
     constexpr std::string_view LoadingLostPort = "29715";
     constexpr std::string_view LoadingClosedPort = "29714";
@@ -5792,9 +5795,10 @@ namespace
 {
     /// <summary>
     /// Fox's room on <paramref name="port"/> with Ironside in its seat, its planning begun (BRIEFING): Ironside's game,
-    /// which keeps the drops and the answers it is sent.
+    /// which keeps the drops and the answers it is sent. <paramref name="onTheWay"/> runs with it before the briefing
+    /// shows.
     /// </summary>
-    std::unique_ptr<Guest> PlanWithIronside(std::string_view port)
+    std::unique_ptr<Guest> PlanWithIronside(std::string_view port, const std::function<void(Guest&)>& onTheWay = {})
     {
         HostKeptRoom(port, TwoSeats);
         MCRoomScreen& room = RoomShown();
@@ -5804,6 +5808,12 @@ namespace
         ironside->Watch(MCMPMessageType::CoopUnready);
         REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
         room.PressBegin();
+
+        if (onTheWay)
+        {
+            onTheWay(*ironside);
+        }
+
         REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
         return ironside;
     }
@@ -6351,6 +6361,78 @@ TEST_CASE_ISOLATED("game: a co-op planning whose host leaves as the session is l
     CHECK(MCTestGuest::OnLan());
     CHECK_EQ(MCTestGuest::DialogText(), std::format("{} has left the game.", IronsideName));
     CHECK(MCCoopCampaign::ReadCopy(id) == told);
+}
+
+namespace
+{
+    /// <summary>
+    /// Fox's co-op planning on <paramref name="port"/> in INTERFACE STYLE <paramref name="style"/>, Ironside's game gone
+    /// as START is pressed: it goes on, the chat saying once who left.
+    /// </summary>
+    void LosesGuestAtStart(MCInterfaceStyle style, std::string_view port)
+    {
+        if (!MCTestGame::Available())
+        {
+            return;
+        }
+
+        const MCTestGame::KeepPrefs keptPrefs;
+        MCTestGame::BootOptions.MenusStyle = style;
+        std::optional<MCTestGame::PinnedSaves> pinned;
+        StartRoomGame(pinned);
+        PlanWithIronside(port, [](Guest& ironside) { MCTestGuest::GoneBeforeBriefing(ironside); });
+        REQUIRE_EQ(MCCampaignMenu::Screen()->get().Classic().has_value(), style == MCInterfaceStyle::Classic);
+        MCTestGuest::PlanningGoesOn();
+        CHECK(MCCoopSession::Playing());
+        CHECK_EQ(std::ranges::count(MCChatView::Read(MultiPlayer()->Chat),
+                                    std::format("{} has left the game.", IronsideName), &MCChatView::MCLine::Text),
+                 1);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a co-op guest whose game goes as START is pressed, before the briefing shows: the planning goes
+/// on without them, the chat saying who left, as once it is up.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op planning goes on when a guest's game goes as its host presses START")
+{
+    LosesGuestAtStart(MCInterfaceStyle::Modern, GuestGoneAtStartPort);
+}
+
+/// <summary>The same through CLASSIC's pages.</summary>
+TEST_CASE_ISOLATED("game: a co-op planning goes on when a guest's game goes as its host presses START, in CLASSIC")
+{
+    LosesGuestAtStart(MCInterfaceStyle::Classic, GuestGoneAtStartClassicPort);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a co-op host whose game goes there: the planning ends on its guest's game as it would once the
+/// briefing is up, back at the LAN games, saying who left.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op planning whose host's game goes at START ends at the LAN games, saying who")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(HostGoneAtStartPort, TwoSeats);
+    MCRoomScreen& room = RoomShown();
+    const std::unique_ptr<Guest> ironside =
+        JoinAndAsk(HostGoneAtStartPort, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat));
+    REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
+    room.PressBegin();
+    MakeGuestOf(*ironside);
+    Session().Hosting = false;
+    MCTestGuest::GoneBeforeBriefing(*ironside);
+    REQUIRE(SettleUntil(BackAtLanGames));
+    Settle();
+    CHECK(MCTestGuest::OnLan());
+    CHECK(!MCCampaignMenu::Shown());
+    CHECK_EQ(MCTestGuest::DialogText(), std::format("{} has left the game.", IronsideName));
 }
 
 /// <summary>

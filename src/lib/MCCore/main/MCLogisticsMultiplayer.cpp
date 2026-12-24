@@ -979,22 +979,21 @@ auto MCLogistics::HandleLostPlayer(uint32_t playerID, int) const -> void
     // A launcher's match ends as 1998's did once one of its teams is empty, with no player from the menus left in it
     // (MatchPlansOn); with both teams' it goes on, as the menus' do (1998 ended every launcher's game as anyone left).
     const bool endsGame = game != nullptr && !coopGoesOn && !game->MatchPlansOn(playerID);
+    const std::string name = game->SessionManager->GetPlayer(playerID)->Name;
 
-    // "<player> has left the game" (or, in a lobby game, the variant that ends it).
-    const std::string text = LoadGameString(endsGame ? 0x365 : 0x35f, 0xfe);
-    HoldString = std::format("{} {}", game->SessionManager->GetPlayer(playerID)->Name, text).substr(0, 0xff);
-
-    // Port-only (SPEC-menus.md's stage 8): over the remade briefing the chat says it, as in the room: the host's line
-    // to every game (MCMultiPlayer::PlayerLeftGame). The dialog's "Returning you to the Main Menu" returned nowhere.
-    // A launcher's game ends as 1998's did: its dialog says the words that end it over the remade briefing, and its
-    // answer or its five seconds end the game (LostPlayerHandler, CancelBool's KillTheGame).
-    if (coopGoesOn || (!endsGame && (MCCampaignMenu::Shown() || LaunchedFromLobby != 0)))
+    // Port-only (SPEC-menus.md's stage 8): the chat says it, as in the room: the host's line to every game
+    // (MCMultiPlayer::PlayerLeftGame). Port fix (Redux HD): on the way there from the room's START too, the briefing not
+    // up yet: 1998's dialog ("Returning you to the Main Menu") took everyone left out of a match that goes on.
+    if (!endsGame)
     {
-        SDL_Log("MCLogistics: %s (the chat says so%s)", HoldString.c_str(),
-                coopGoesOn ? ", the co-op campaign's planning going on" : " over the remade briefing");
+        SDL_Log("MCLogistics: %s has left, and the %s goes on: the chat says so", name.c_str(),
+                coopGoesOn ? "co-op campaign's planning" : "match");
         return;
     }
 
+    // A launcher's game ends as 1998's did: its dialog says the words that end it, "<player> has left the game" with the
+    // game's end after it, and its answer or its five seconds end the game (LostPlayerHandler, CancelBool's KillTheGame).
+    HoldString = std::format("{} {}", name, LoadGameString(0x365, 0xfe)).substr(0, 0xff);
     MCMenuDialog& dialog = *Message;
 
     // A dialog already up whose button exits keeps showing; the message follows once it is answered.

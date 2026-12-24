@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTestGuest.h"
+#include "logistics/MCCampaignMenu.h"
 
 // The bodies of MCTestGuest.h's: some 34 files include it, and a change here compiles this one alone.
 
@@ -1044,6 +1045,80 @@ namespace MCTestGuest
             });
         Settle();
         return shown && OnScreen(MCMenuScreens::Room());
+    }
+
+    namespace
+    {
+        /// <summary>A frame's length (seconds) while a player leaves at START, and after.</summary>
+        constexpr float PlanningFrame = 1.0f / 60.0f;
+
+        /// <summary>Whether <paramref name="directPlay"/>'s session has player <paramref name="id"/>.</summary>
+        bool HasPlayer(MCDirectPlay& directPlay, uint32_t id)
+        {
+            bool has = false;
+            directPlay.EnumPlayers(
+                [&has, id](uint32_t player, uint32_t, const DPNAME&, uint32_t)
+                {
+                    has = has || player == id;
+                    return !has;
+                },
+                0);
+            return has;
+        }
+
+        /// <summary>
+        /// Player <paramref name="id"/>'s <paramref name="leave"/>, read before the briefing shows: no frame passes, nor
+        /// the change to the briefing with it, until the network has brought it.
+        /// </summary>
+        void ReadBeforeBriefing(uint32_t id, const std::function<void()>& leave)
+        {
+            MCSessionManager& manager = *MultiPlayer()->SessionManager;
+            MCDirectPlay& directPlay = *manager.DirectPlay;
+            REQUIRE(MultiPlayer()->InLogistics);
+            REQUIRE(!MCCampaignMenu::Shown());
+            leave();
+            const auto deadline = std::chrono::steady_clock::now() + AnswerWait;
+
+            while (HasPlayer(directPlay, id))
+            {
+                REQUIRE(std::chrono::steady_clock::now() < deadline);
+                SDL_Delay(1);
+                directPlay.Pump();
+            }
+
+            while (manager.GetPlayer(id) != nullptr)
+            {
+                REQUIRE(!MCCampaignMenu::Shown());
+                MCTestGame::RunFrame(PlanningFrame);
+            }
+
+            REQUIRE(!MCCampaignMenu::Shown());
+        }
+    }
+
+    void GoneBeforeBriefing(Guest& player)
+    {
+        ReadBeforeBriefing(player.Id(), [&player] { player.Leave(); });
+    }
+
+    void GoneBeforeBriefing(Host& host)
+    {
+        ReadBeforeBriefing(host.Id(), [&host] { host.HandOn(); });
+    }
+
+    void PlanningGoesOn()
+    {
+        constexpr float PastMessage = 6.0f;
+        CHECK_EQ(DialogText(), std::string());
+
+        for (float seconds = 0.0f; seconds < PastMessage; seconds += PlanningFrame)
+        {
+            MCTestGame::RunFrame(PlanningFrame);
+        }
+
+        REQUIRE(InSession());
+        CHECK_EQ(DialogText(), std::string());
+        CHECK(MCCampaignMenu::Shown());
     }
 
     bool JoinSeatingInPlace(Guest& guest, std::string_view address, bool untilShown)

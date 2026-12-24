@@ -928,6 +928,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   service was down just then. Before, they could join again as soon as it was back.
 - **Redux HD.** When the host's game goes just as it starts a battle, a player who hadn't had the start yet has it from
   the new host. Before, they could wait for it for good.
+- **Redux HD.** A match goes on when a player's game crashes just as the host presses START, and the chat says who left.
+  Before, the others were sent back to the main menu.
 - An order you give in another player's match that is over at once, such as a move to where the unit already stands, no
   longer leaves its marker on your map until the unit's next order (OB-316). In the original, and in 0.9.4, it did.
 - **Redux HD.** A jump you queue at the end of a long walk in another player's match is made once the 'Mech gets there.
