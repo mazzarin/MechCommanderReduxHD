@@ -10,7 +10,9 @@
 
 #include <SDL3/SDL_time.h>
 
+#include <atomic>
 #include <expected>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -247,6 +249,28 @@ enum class MCCoopKept : uint8_t
 };
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a guest's copy against its room's host's
+/// saves, shared with the thread that writes them (<see cref="MCCoopCampaign::KeepLater"/>).
+/// </summary>
+struct MCCoopLine
+{
+    /// <summary>The copy kept is this game's own line of the campaign, not yet backed up: false once a host's is kept.</summary>
+    std::atomic<bool> Own = false;
+    /// <summary>The last save of a host's kept. The writer's alone till <see cref="MCCoopCampaign::FinishKeeping"/>.</summary>
+    std::vector<uint8_t> Kept;
+};
+
+/// <summary>Port-only (Redux HD): how <see cref="MCCoopCampaign::KeepLater"/> keeps a save.</summary>
+struct MCCoopKeepAs
+{
+    /// <summary>The host's: whatever the serial of the copy kept (KeepHostsCopy); else only one newer (KeepCopy).</summary>
+    bool Hosts = false;
+    /// <summary>The host's: a copy kept that differs is backed up first; with a <see cref="Line"/>, while it's its own.</summary>
+    bool BackUp = false;
+    std::shared_ptr<MCCoopLine> Line;
+};
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): a co-op campaign's companies packed for its
 /// save (<see cref="MCCoopCampaign::Pack"/>), each with its digest: the seats' first, then the openings'.
 /// </summary>
@@ -403,15 +427,16 @@ struct MCCoopCampaign
     static MCCoopKept KeepHostsCopy(std::span<const uint8_t> image, bool backUp);
 
     /// <summary>
-    /// Port-only (Redux HD): <paramref name="keep"/> (a KeepCopy or KeepHostsCopy) run off the game's thread, on the one
-    /// thread the copies are written on, so no frame waits on the disk: after the one under way, in place of one still
-    /// waiting. Everything here that reads the kept copies waits for it first (<see cref="FinishKeeping"/>).
+    /// Port-only (Redux HD): <see cref="KeepCopy"/> or <see cref="KeepHostsCopy"/> (<paramref name="as"/>) of a save of
+    /// campaign <paramref name="id"/> this game made or has checked, off the game's thread, so no frame waits on the disk: after the one being written, in
+    /// place of one still waiting. A copy kept that this game neither wrote nor read last is backed up first, whatever it
+    /// holds. Everything here that reads the copies kept waits for it (<see cref="FinishKeeping"/>).
     /// </summary>
     /// <returns>Its number, for <see cref="KeptLater"/>.</returns>
-    static uint64_t KeepLater(std::function<MCCoopKept()> keep);
-    /// <summary>What became of <see cref="KeepLater"/>'s <paramref name="number"/> (or of the newer one run in its place); none till it has ended.</summary>
+    static uint64_t KeepLater(std::string_view id, std::vector<uint8_t> image, MCCoopKeepAs as);
+    /// <summary>What became of <see cref="KeepLater"/>'s <paramref name="number"/> (or of a later one written in its place); none till it has ended.</summary>
     static std::optional<MCCoopKept> KeptLater(uint64_t number);
-    /// <summary>Waits until every copy asked for has been written (the game's quit, a reader of the copies).</summary>
+    /// <summary>Waits until every copy asked for has been written, or refused.</summary>
     static void FinishKeeping();
 
     /// <summary>

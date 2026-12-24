@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ClassicStage.h"
+#include "MCCoopHostSide.h"
 #include "MCTest.h"
 #include "MCMissionModules.h"
 #include "MCPort.h"
@@ -2921,7 +2922,7 @@ namespace
                                      static_cast<int32_t>(FieldedGunnery), armour);
         }
 
-        session.SeatChanged(seat);
+        MCCoopHostSide::ChangeSeat(session, seat);
         return armour;
     }
 
@@ -3018,7 +3019,7 @@ namespace
             }
         }
 
-        session.SeatChanged(seat);
+        MCCoopHostSide::ChangeSeat(session, seat);
     }
 
     /// <summary>
@@ -5218,7 +5219,7 @@ namespace
                                   { GivePilotState(warrior, CampaignPilot(static_cast<int32_t>(seat), unit)); });
             }
 
-            session.SeatChanged(seat);
+            MCCoopHostSide::ChangeSeat(session, seat);
         }
     }
 
@@ -6485,7 +6486,7 @@ namespace
             }
         }
 
-        session.SeatChanged(ScreensGuestSeat);
+        MCCoopHostSide::ChangeSeat(session, ScreensGuestSeat);
     }
 
     /// <summary>
@@ -6728,7 +6729,7 @@ namespace
         word(CoopGuestOnBaySignal);
         DamageFirstMech(ClassicEngineHits);
         ResourcePoints = ScreensPoints;
-        session.OwnSeatChanged();
+        MCCoopHostSide::ChangeOwnSeat(session);
         ShowClassicBay();
         const uint32_t revision = session.Revision;
         MendOnClassicBay([](std::string_view) { MCTwoGames::PacedFrame(); });
@@ -6897,10 +6898,10 @@ namespace
         REQUIRE(std::filesystem::exists(folder / SyncGuestPendingSignal));
         ResourcePoints++;
         session.Campaign.Seats[*guestSeat].Company.ResourcePoints = 1;
-        session.SeatChanged(*guestSeat);
+        MCCoopHostSide::ChangeSeat(session, *guestSeat);
         const uint32_t together = session.Campaign.Serial;
         MCTwoGames::PacedFrame();
-        session.OwnSeatChanged();
+        MCCoopHostSide::ChangeOwnSeat(session);
         CHECK_EQ(session.Campaign.Serial, together);
         SayBytes(folder / SyncHostPendingFile, CoopSaveMade());
         MCTwoGames::PlayTo("the guest's checks", [&folder, &ann]

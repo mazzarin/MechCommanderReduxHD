@@ -57,6 +57,31 @@ namespace MCCoopHostSide
         std::unique_ptr<MCInventoryList> _Parts;
     };
 
+    /// <summary>The host changed seat <paramref name="seat"/> itself (MCCoopSession::SeatChanged): its save on the disk, and told to every guest.</summary>
+    inline void ChangeSeat(MCCoopSession& session, size_t seat)
+    {
+        session.SeatChanged(seat);
+        session.FinishCommits();
+    }
+
+    /// <summary><see cref="ChangeSeat"/> for the host's own.</summary>
+    inline void ChangeOwnSeat(MCCoopSession& session)
+    {
+        session.OwnSeatChanged();
+        session.FinishCommits();
+    }
+
+    /// <summary>The host takes guest <paramref name="from"/>'s <paramref name="order"/> (MCCoopSession::TakeOrder), and has answered it.</summary>
+    inline void GiveOrder(uint32_t from, const MCCoopOrder& order)
+    {
+        MCCoopSession::TakeOrder(from, order);
+
+        if (const MCOptionalRef<MCCoopSession> session = MCCoopSession::Current(); session.has_value())
+        {
+            session->get().FinishCommits();
+        }
+    }
+
     /// <summary>The host's game to this one, a co-op guest planning with nothing out: its seat and shop as they are now.</summary>
     class MCHostsGame
     {

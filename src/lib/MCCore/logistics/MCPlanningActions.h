@@ -66,6 +66,8 @@ namespace MCPlanningActions
     void Busy();
     /// <summary>Whether the screen held something this frame or the last (<see cref="Busy"/>).</summary>
     bool Holding();
+    /// <summary>Port-only (Redux HD): whether the player's hand is on anything: that, or a thing picked up.</summary>
+    bool HandBusy();
 
     /// <summary>Whether a co-op guest's order is out, its answer not come (its seat still takes more).</summary>
     bool Waiting();
@@ -121,8 +123,13 @@ namespace MCPlanningActions
     /// </summary>
     void SendOwnSeat();
     /// <summary>
+    /// Port-only (Redux HD): the co-op host's own change not yet sent (<see cref="SendOwnSeat"/>), if one waits, isn't to be:
+    /// whether one did. The caller reads the seat back without it.
+    /// </summary>
+    bool DropOwnChange();
+    /// <summary>
     /// What waits to go to the other games sent now, before this player says it's ready (MCDeploy::Begin): the co-op
-    /// host's own seat (<see cref="SendOwnSeat"/>), a guest's repair slider's last place.
+    /// host's own seat (<see cref="SendOwnSeat"/>), its save on the disk, a guest's repair slider's last place.
     /// </summary>
     void SendWaiting();
 

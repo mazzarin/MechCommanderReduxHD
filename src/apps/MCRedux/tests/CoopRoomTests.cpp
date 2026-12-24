@@ -507,7 +507,7 @@ namespace
         {
             order.Number = ++_Given;
             order.Seat = static_cast<uint8_t>(seat);
-            MCCoopSession::TakeOrder(Player(seat), order);
+            MCCoopHostSide::GiveOrder(Player(seat), order);
             std::optional<MCCoopImageHead> answer;
             const auto answered = [&]
             {
@@ -631,7 +631,7 @@ namespace
             logistics.NumberHoldings();
         }
 
-        Session().SeatChanged(seat);
+        MCCoopHostSide::ChangeSeat(Session(), seat);
         const MCLogMechList& list = force ? *CompanyOf(seat).ForceMechList : *CompanyOf(seat).MechList;
         const auto numberOf = [&list, &file](bool worn)
         {
@@ -1376,7 +1376,7 @@ namespace
     {
         const uint32_t serial = Session().Campaign.Serial;
         Session().Campaign.Seats[IronsideSeat].Company.ResourcePoints++;
-        Session().SeatChanged(IronsideSeat);
+        MCCoopHostSide::ChangeSeat(Session(), IronsideSeat);
         CHECK(MCSerialBefore(serial, Session().Campaign.Serial));
     }
 
@@ -1778,9 +1778,9 @@ namespace
             // Not taken by the disk still: said, and kept with the campaign's next change once it can be.
             CHECK_EQ(TimesSaid(MCCoopSession::NotSavedText), unkept + 1);
             MCTestGuest::UnblockCoopCopy(id);
-            Session().SeatChanged(IronsideSeat);
+            MCCoopHostSide::ChangeSeat(Session(), IronsideSeat);
             ResourcePoints++;
-            Session().SeatChanged(IronsideSeat);
+            MCCoopHostSide::ChangeSeat(Session(), IronsideSeat);
             CHECK(MCSerialBefore(serial, Session().Campaign.Serial));
             CHECK_EQ(KeptSerial(id), std::optional(Session().Campaign.Serial));
         }
@@ -2747,10 +2747,10 @@ TEST_CASE_ISOLATED("game: a co-op guest's order the host's disk can't save is re
     constexpr uint16_t BuyOrder = 1;
     MCTestGuest::BlockCoopCopy(id);
     std::optional<MCTempBlocked> blocked(std::in_place);
-    MCCoopSession::TakeOrder(ironside->Id(), MCCoopOrder{.Number = BuyOrder,
-                                                         .Op = MCCoopOp::BuyParts,
-                                                         .Index = (*part)->MasterID,
-                                                         .Seat = static_cast<uint8_t>(IronsideSeat)});
+    MCCoopHostSide::GiveOrder(ironside->Id(), MCCoopOrder{.Number = BuyOrder,
+                                                          .Op = MCCoopOp::BuyParts,
+                                                          .Index = (*part)->MasterID,
+                                                          .Seat = static_cast<uint8_t>(IronsideSeat)});
     const auto answered = [&ironside]() -> std::optional<MCCoopImageHead>
     {
         for (const std::vector<uint8_t>& message : ironside->Watched(MCMPMessageType::CoopSeatState))
@@ -2964,7 +2964,7 @@ TEST_CASE_ISOLATED("game: a co-op win leaves nobody with nothing to field, and t
         company.WarriorList->Warriors.clear();
         company.AssignedWarriorList->Warriors.clear();
         company.ResourcePoints = Left;
-        Session().SeatChanged(seat);
+        MCCoopHostSide::ChangeSeat(Session(), seat);
     }
 
     const std::vector<int32_t> before = PointsOfSeats();
@@ -3039,14 +3039,14 @@ TEST_CASE_ISOLATED("game: a co-op win spends the vehicle that was dropped, whoev
         GlobalLog()->NumberHoldings();
     }
 
-    Session().SeatChanged(IronsideSeat);
+    MCCoopHostSide::ChangeSeat(Session(), IronsideSeat);
 
     const std::vector<std::string> force = VehiclesIn(*Session().Campaign.Seats[IronsideSeat].Company.ForceVehicleList);
     REQUIRE_EQ(force.size(), VehicleProfiles.size());
 
     // Kestrel's order the last.
     Session().Campaign.Seats[KestrelSeat].Company.ResourcePoints++;
-    Session().SeatChanged(KestrelSeat);
+    MCCoopHostSide::ChangeSeat(Session(), KestrelSeat);
     MCCoopAfterMission after = WinFor(0);
     after.GoneVehicles[IronsideSeat] = {
         Session().Campaign.Seats[IronsideSeat].Company.ForceVehicleList->Vehicles.front()->SeatNumber};
@@ -3112,7 +3112,7 @@ TEST_CASE_ISOLATED("game: a co-op guest's order on one of two 'Mechs alike takes
             logistics.NumberHoldings();
         }
 
-        Session().SeatChanged(IronsideSeat);
+        MCCoopHostSide::ChangeSeat(Session(), IronsideSeat);
 
         // The row as the guest's game holds it: the seat's image read.
         std::expected<MCCoopCompany, std::string> guests = MCCoopCompany::FromImage(Session().SeatImages[IronsideSeat]);
@@ -3128,17 +3128,17 @@ TEST_CASE_ISOLATED("game: a co-op guest's order on one of two 'Mechs alike takes
             parts, [points](const std::shared_ptr<MCLogInventoryItem>& item)
             { return item->Count > 0 && MasterComponentList[item->MasterID].ResourcePoints <= points; });
         REQUIRE(part != parts.end());
-        MCCoopSession::TakeOrder(ironside->Id(), MCCoopOrder{.Number = ++number,
-                                                             .Op = MCCoopOp::BuyParts,
-                                                             .Index = (*part)->MasterID,
-                                                             .Seat = static_cast<uint8_t>(IronsideSeat)});
-        MCCoopSession::TakeOrder(ironside->Id(), MCCoopOrder{.Number = ++number,
-                                                             .Op = op,
-                                                             .Kind = MCCoopUnitKind::Mech,
-                                                             .Index = otherRow,
-                                                             .Seat = static_cast<uint8_t>(IronsideSeat),
-                                                             .Unit = picks,
-                                                             .Name = variant});
+        MCCoopHostSide::GiveOrder(ironside->Id(), MCCoopOrder{.Number = ++number,
+                                                              .Op = MCCoopOp::BuyParts,
+                                                              .Index = (*part)->MasterID,
+                                                              .Seat = static_cast<uint8_t>(IronsideSeat)});
+        MCCoopHostSide::GiveOrder(ironside->Id(), MCCoopOrder{.Number = ++number,
+                                                              .Op = op,
+                                                              .Kind = MCCoopUnitKind::Mech,
+                                                              .Index = otherRow,
+                                                              .Seat = static_cast<uint8_t>(IronsideSeat),
+                                                              .Unit = picks,
+                                                              .Name = variant});
         const MCCoopCompany& company = Session().Campaign.Seats[IronsideSeat].Company;
         CHECK(!holds(*company.MechList, Worn));
         CHECK(holds(*company.MechList, Whole));
@@ -3736,7 +3736,7 @@ namespace
             logistics.ReIndexInventory();
         }
 
-        Session().SeatChanged(seat);
+        MCCoopHostSide::ChangeSeat(Session(), seat);
     }
 
     /// <summary>The 'Mech the list buys: none of the seats' is one.</summary>
@@ -5032,7 +5032,7 @@ TEST_CASE_ISOLATED("game: after every kind of co-op order the host's seat is, fi
             {
                 order = listed.Make(*GlobalLog());
                 answer = MCCoopOrders::Apply(order);
-                Session().OwnSeatChanged();
+                MCCoopHostSide::ChangeOwnSeat(Session());
             }
             else
             {
@@ -5093,7 +5093,7 @@ TEST_CASE_ISOLATED(
             if (seat == own)
             {
                 static_cast<void>(MCCoopOrders::Apply(listed.Make(*GlobalLog())));
-                Session().OwnSeatChanged();
+                MCCoopHostSide::ChangeOwnSeat(Session());
                 return;
             }
 
@@ -6568,6 +6568,8 @@ TEST_CASE_ISOLATED(
     BuyOnePart();
     screen.PressBegin();
     REQUIRE(MCDeploy::Locked());
+    // (The mission's own limit not weighed again meanwhile: it holds this drop.)
+    MCCoopSession::Weigh(0);
     MaxDeployTonnage = CurDeployTonnage - 1;
     CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
     MCPlanningActions::Tend();
