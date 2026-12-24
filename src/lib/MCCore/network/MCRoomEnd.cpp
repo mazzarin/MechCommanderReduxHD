@@ -1817,7 +1817,8 @@ auto MCRoomEnd::SessionLost() -> bool
         // Port-only (SPEC-rematch.md): the room's next session gone under the results (nobody took it on): no REMATCH.
         if (Next.has_value() && Next->In)
         {
-            NextLine = SentenceOf(closedBy, Next->HostName.empty() ? HostName(*game, false) : Next->HostName);
+            // (The host it has now, as ReconnectingLine names it: another player's game may have had it from the one followed.)
+            NextLine = SentenceOf(closedBy, HostName(*game, false));
             Next.reset();
         }
 

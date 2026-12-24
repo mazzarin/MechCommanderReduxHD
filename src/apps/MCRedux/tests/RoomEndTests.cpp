@@ -2640,6 +2640,19 @@ TEST_CASE_ISOLATED("game: REMATCH for every player: a rematch's room left by its
 namespace
 {
     /// <summary>
+    /// Port-only (SPEC-rematch.md): <paramref name="bob"/>'s word at the results that his room goes on to its next session,
+    /// which this game leaves the battle's on (<paramref name="manager"/>); his game's gone from it then.
+    /// </summary>
+    void BobMovesHisRoom(std::unique_ptr<Host>& bob, const MCSessionManager& manager)
+    {
+        bob->Lock();
+        bob->SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
+        REQUIRE(SettleUntil([] { return !InSession(); }));
+        bob->Close();
+        bob.reset();
+    }
+
+    /// <summary>
     /// Port-only (SPEC-rematch.md): BOB's match on <paramref name="port"/> with this game in it as ANN (the campaign mission
     /// standing in for it), <paramref name="played"/> done as it starts, played to its results; then his room's next
     /// session, this game in it on its results, which BOB leaves to it at once (his DONE), what he sent it as it joined
@@ -2652,11 +2665,7 @@ namespace
         MCSessionManager& manager = JoinBobsMatch(*bob, port);
         played(*bob);
         REQUIRE(PlayToResults() != nullptr);
-        bob->Lock();
-        bob->SendRoomEnds(manager.MyPlayerID, std::to_underlying(MCRoomEnd::MCHow::Rematch));
-        REQUIRE(SettleUntil([] { return !InSession(); }));
-        bob->Close();
-        bob.reset();
+        BobMovesHisRoom(bob, manager);
         auto bobNext = std::make_unique<Host>();
         bobNext->MakesGroups();
         REQUIRE(bobNext->Open(port, "BOB", "BOB'S GAME", GameSessionFlags));
@@ -2670,6 +2679,62 @@ namespace
         CHECK(Mission()->State == MCMissionState::Results);
         return manager;
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD): the room's next session, this game in it on its results, passes from BOB's game to CAT's, and then
+/// CAT's goes too, nobody given its game: the results say "Reconnecting to CAT's game..." and then that the connection to
+/// CAT's game is lost. Red before: to BOB's, whom it had followed.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: REMATCH for every player: the results name one host as the link to the next session's goes and "
+    "as it's given up")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Port = "28534";
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope services(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    auto bob = std::make_unique<Host>();
+    REQUIRE(bob->Open(Port, "BOB", "BOB'S GAME"));
+    MCSessionManager& manager = JoinBobsMatch(*bob, Port);
+    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+    REQUIRE(results != nullptr);
+    BobMovesHisRoom(bob, manager);
+
+    // CAT is in his next session before this game, so it's hers as he leaves it.
+    Host bobNext;
+    REQUIRE(bobNext.Open(Port, "BOB", "BOB'S GAME", GameSessionFlags));
+    auto cat = std::make_unique<Guest>("CAT");
+    MCDirectPlay noHostHere;
+    REQUIRE(cat->Join(noHostHere, std::format("127.0.0.1:{}", Port)));
+    REQUIRE(SettleUntil([] { return MCRoomEnd::InNextSession(); }));
+    const uint32_t cats = cat->Id();
+    bobNext.HandOn();
+    REQUIRE(SettleUntil([&] { return manager.DirectPlay->IsSessionHostPlayer(cats); }));
+
+    // On the internet from here, where this game asks the service for her game as it goes, and isn't given it.
+    MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(manager, bobsGame);
+    const auto skipped = std::make_shared<uint64_t>(0);
+    manager.DirectPlay->SetClockForTests([skipped] { return SDL_GetTicks() + *skipped; });
+    cat.reset();
+    REQUIRE(SettleUntil([&] { return SaysReconnecting(results->ChoicesText()); }));
+    CHECK(results->ChoicesText().contains("Reconnecting to CAT's game..."));
+    *skipped = static_cast<uint64_t>(MCSessionManager::InternetRolloverWait.count());
+    REQUIRE(SettleUntil([] { return !InSession(); }));
+    Settle();
+    CHECK(Mission()->State == MCMissionState::Results);
+    CHECK(results->ChoicesText().contains("Lost the connection to CAT's game."));
+    IsMPlayerGame = false;
 }
 
 /// <summary>
