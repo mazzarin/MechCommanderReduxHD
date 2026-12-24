@@ -180,21 +180,21 @@ namespace
     constexpr std::string_view ReadyWaitsPort = "29678";
     constexpr std::string_view LeftReadyPort = "29681";
     constexpr std::string_view LeftReadyHeldPort = "29682";
-    constexpr std::string_view NoFileWorkPort = "29951";
-    constexpr std::string_view NoGuestFileWorkPort = "29952";
-    constexpr std::string_view ChangesPort = "29953";
-    constexpr std::string_view WantedPort = "29954";
-    constexpr std::string_view UnreadPort = "29955";
-    constexpr std::string_view WriteMomentsPort = "29956";
-    constexpr std::string_view WentWithCompanyPort = "29960";
-    constexpr std::string_view HeldWritePort = "29961";
-    constexpr std::string_view HandSavePort = "29962";
-    constexpr std::string_view QuickClicksPort = "29963";
-    constexpr std::string_view LastWriteLostPort = "29964";
-    constexpr std::string_view GuestVariantPort = "29965";
-    constexpr std::string_view ShopBetweenPort = "29966";
-    constexpr std::string_view OpeningPilotPort = "29967";
-    constexpr std::string_view RetryLostPort = "29968";
+    constexpr std::string_view NoFileWorkPort = "28580";
+    constexpr std::string_view NoGuestFileWorkPort = "28581";
+    constexpr std::string_view ChangesPort = "28582";
+    constexpr std::string_view WantedPort = "28583";
+    constexpr std::string_view UnreadPort = "28584";
+    constexpr std::string_view WriteMomentsPort = "28585";
+    constexpr std::string_view WentWithCompanyPort = "28586";
+    constexpr std::string_view HeldWritePort = "28587";
+    constexpr std::string_view HandSavePort = "28588";
+    constexpr std::string_view QuickClicksPort = "28589";
+    constexpr std::string_view LastWriteLostPort = "28590";
+    constexpr std::string_view GuestVariantPort = "28591";
+    constexpr std::string_view ShopBetweenPort = "28592";
+    constexpr std::string_view OpeningPilotPort = "28593";
+    constexpr std::string_view RetryLostPort = "28594";
 
     /// <summary>A start file no mission is loaded from.</summary>
     constexpr std::string_view UnusedStartFile = "mc_unused";
