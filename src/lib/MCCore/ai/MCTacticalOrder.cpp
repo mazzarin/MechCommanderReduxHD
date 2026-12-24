@@ -94,6 +94,9 @@ namespace
         return flags;
     }
 
+    /// <summary>How near its prize a unit takes it, in meters.</summary>
+    constexpr float CaptureMeters = 30.0f;
+
     /// <summary>
     /// Takes <paramref name="prize"/>: captured, on <paramref name="side"/> from now on when one is given, and what it
     /// holds listed as salvage. Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): the capture is made as
@@ -1190,7 +1193,16 @@ auto MCTacticalOrder::CaptureStatus(MCMechWarrior& pilot) const -> bool
 
     MCVector3D prizePos = prize->GetPosition();
     const auto distance = static_cast<float>(vehicle->DistanceFrom(prizePos));
+    const bool beside = distance < CaptureMeters;
     const int32_t alignment = pilot.Alignment;
+
+    // OB-314 (fixed): taken already, or destroyed, it's nothing to capture: the unit walks up to it, as in 1998, and its
+    // order is over there, without a word. The original's stood by it, still capturing, and what was queued after never
+    // ran. (A match's building may be taken back: it stays one to capture.)
+    if (prize->IsCaptureable() == 0 && (prize->IsCaptured() != 0 || prize->IsDestroyed() != 0))
+    {
+        return beside || (pilot.GetMovePath().NumStepsWhenNotPaused == 0 && pilot.MovePathRequest.lock() == nullptr);
+    }
 
     if (prize->GetCaptureBlocker(alignment) != nullptr)
     {
@@ -1198,7 +1210,7 @@ auto MCTacticalOrder::CaptureStatus(MCMechWarrior& pilot) const -> bool
         return true;
     }
 
-    if (distance >= 30.0f || prize->IsCaptureable() == 0)
+    if (!beside || prize->IsCaptureable() == 0)
     {
         return false;
     }

@@ -1398,6 +1398,64 @@ TEST_CASE_ISOLATED("game: a capture whose prize is taken off the map is over (OB
     CHECK(unit.GetPilot()->LastMessageType != static_cast<int32_t>(MCRadioMessageType::CannotCapture));
 }
 
+/// <summary>
+/// Of two units sent to capture the same building, the second to come finds it taken: its order is over there, without a
+/// word, and what the player queued after it runs (OB-314). So too for a building destroyed before its unit comes. Red
+/// before: the second stood by it, still capturing, for the rest of the mission.
+/// </summary>
+TEST_CASE_ISOLATED("game: a capture of what is taken already, or destroyed, ends and the next order runs (OB-314)")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCCaptureStage stage = StageCapture();
+    const auto& [first, second] = stage.Units;
+    MCVector3D home = second->GetPosition();
+
+    for (const bool destroyed : {false, true})
+    {
+        const std::shared_ptr<MCGameObject>& prize = stage.Prizes[destroyed ? 1 : 0];
+        MCTest::Scope scope(destroyed ? "destroyed" : "taken already");
+        MCTestGame::SetDownBy(*second, *prize, SecondMeters);
+        const std::shared_ptr<MCMechWarrior> pilot = second->GetPilot();
+        const float from = ScenarioTime;
+        OrderCapture(*second, prize);
+        MCTacticalOrder next;
+        next.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+        next.SetWayPoint(0, home);
+        next.MoveParams.Wait = 0;
+        REQUIRE_EQ(second->HandleTacticalOrder(next, 1, 1), 0);
+        REQUIRE(RunUntil(OrderTakenSeconds, [&second] { return Captures(*second); }));
+
+        if (destroyed)
+        {
+            constexpr int32_t DestroyedStatus = 2;
+            prize->Status = DestroyedStatus;
+            REQUIRE(prize->IsDestroyed() != 0);
+        }
+        else
+        {
+            MCTestGame::SetDownBy(*first, *prize, FirstMeters);
+            OrderCapture(*first, prize);
+            REQUIRE(RunUntil(CaptureWalkSeconds, [&prize] { return prize->IsCaptured() != 0; }));
+            CHECK(RunUntil(OrderTakenSeconds, [&first] { return !Captures(*first); }));
+        }
+
+        // It walks on up to what's taken, as in 1998, and only then goes on.
+        CHECK(Captures(*second));
+        CHECK(RunUntil(CaptureWalkSeconds, [&second] { return !Captures(*second); }));
+        MCVector3D there = prize->GetPosition();
+        std::cout << std::format("  {:.0f} m from it as the order ended\n", second->DistanceFrom(there));
+        CHECK((destroyed || second->DistanceFrom(there) < FirstMeters));
+        CHECK(RunUntil(OrderTakenSeconds,
+                       [&pilot] { return pilot->CurTacOrder.Code == MCTacticalOrderCode::MoveToPoint; }));
+        CHECK((pilot->LastMessageType != static_cast<int32_t>(MCRadioMessageType::CannotCapture) ||
+               pilot->LastMessageTime < from));
+    }
+}
+
 namespace
 {
     /// <summary>How far past the spot it was repaired on a mech that walked out of its bay is (two cells: ~14 m).</summary>

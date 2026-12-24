@@ -407,6 +407,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A Rail Gun's shot lands at any frame rate (OB-298). The original waited for the shot's tail to come near enough to the
   target, which the Rail Gun's long shot manages at 15 or 30 frames a second, but from about 70 its blue ball hung at
   the target for the rest of the battle, its flash kept following the mech that fired, and the hit never did its damage.
+- A unit sent to capture something another of your units has taken by the time it gets there, or that is destroyed on the
+  way, goes on to its next order (OB-314). In the original, and in 0.9.4, it stood there for the rest of the mission, and
+  the orders you had queued after never came.
 
 ### Logistics and Menus
 
