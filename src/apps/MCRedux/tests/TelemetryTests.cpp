@@ -1962,8 +1962,9 @@ TEST_CASE_ISOLATED("game: a report of a game the CPU draws names the primary dis
     const MCTestGame::KeepPrefs prefs;
     MCFakeReports reports;
     GRenderer = static_cast<int>(MCRendererKind::Software);
-    StartReporting(reports);
     REQUIRE(MCTestGame::StartLogistics());
+    // After the game's start, which reads REPORTS off from PREFS and starts the reports itself.
+    StartReporting(reports);
     const auto display = [&reports]
     {
         ReportMatch(reports, [] {});
