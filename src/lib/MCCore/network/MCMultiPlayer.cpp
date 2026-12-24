@@ -2028,6 +2028,19 @@ bool MCMultiPlayer::BothTeamsHavePlayers(uint32_t leaving) const
     return hasPlayers(MCRoomModel::Team1) && hasPlayers(MCRoomModel::Team2);
 }
 
+void MCMultiPlayer::NamePlayersAtStart()
+{
+    NamesAtStart.clear();
+
+    for (const std::shared_ptr<MCFidpPlayer>& player : SessionManager->GetPlayers(nullptr))
+    {
+        if (player != nullptr)
+        {
+            NamesAtStart[player->PlayerNumber] = player->Name;
+        }
+    }
+}
+
 int32_t MCMultiPlayer::PlayersLeftOn(const MCTeam& team) const
 {
     return static_cast<int32_t>(

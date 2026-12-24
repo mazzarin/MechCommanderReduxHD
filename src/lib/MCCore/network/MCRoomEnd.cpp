@@ -2107,7 +2107,7 @@ auto MCRoomEnd::MatchStarts() -> void
         game->HostLeft = false;
         // Port-only (Redux HD): nor the last match's end, heard in the room (a next host's, who played that match out).
         game->ScenarioResult = 0;
-        game->NamesAtStart.clear();
+        game->NamePlayersAtStart();
         RoomsClose();
 
         for (const std::shared_ptr<MCFidpPlayer>& player : game->SessionManager->GetPlayers(nullptr))
@@ -2115,7 +2115,6 @@ auto MCRoomEnd::MatchStarts() -> void
             if (player != nullptr)
             {
                 const bool me = player->Id == game->SessionManager->MyPlayerID;
-                game->NamesAtStart[player->PlayerNumber] = player->Name;
                 players.push_back(MCRematch::MCPlayer{.Name = player->Name,
                                                       .Me = me,
                                                       .Colour = MCChatView::ColourOf(player->PlayerNumber),

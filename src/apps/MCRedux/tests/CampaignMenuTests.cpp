@@ -3579,6 +3579,11 @@ namespace
         {
             CHECK_EQ(player.Ours, ours.contains(player.Id));
         }
+
+        // Who it started with is known, as in a room's match: a side they have all left loses the battle
+        // (MCMultiPlayer::EmptySideResult). Red before: nobody was, and the battle went on.
+        CHECK(MultiPlayer()->NamesAtStart ==
+              (std::map<int32_t, std::string>{{0, "COMMANDER"}, {1, "ANN"}, {2, "BOB"}}));
     }
 }
 
@@ -3807,7 +3812,8 @@ namespace
 /// <summary>
 /// Port fix (Redux HD): a launcher's match whose start names a player gone by the time ANN's game, BOB's guest, hears it:
 /// she goes in with those left, the points hers alone. Red before: her game dropped the start, and she stayed in the room
-/// while BOB planned.
+/// while BOB planned. Her game knows who it started with, for a side they all leave (it may be the server by then); red
+/// before: it knew nobody.
 /// </summary>
 TEST_CASE_ISOLATED("game: a guest goes into a launcher's match whose start names a player who has just left")
 {
@@ -3841,6 +3847,7 @@ TEST_CASE_ISOLATED("game: a guest goes into a launcher's match whose start names
     REQUIRE(MCTestGuest::SettleUntil([] { return MCCampaignMenu::Shown(); }));
     CHECK_EQ(game.HomeTeamShares(), 1);
     CHECK_EQ(ResourcePoints, game.Match.Team1Points);
+    CHECK(game.NamesAtStart == (std::map<int32_t, std::string>{{0, "BOB"}, {1, "ANN"}}));
 }
 
 /// <summary>
