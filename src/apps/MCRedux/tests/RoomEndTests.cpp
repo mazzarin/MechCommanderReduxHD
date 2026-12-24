@@ -4240,13 +4240,16 @@ namespace
         dan.Hold(false);
         CHECK(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
         CHECK(SettleUntil([&] { return !dan.Watched(MCMPMessageType::EndScenario).empty(); }));
+        // Nor is he told of a rematch she's leaving, as her results fade out.
+        CHECK(dan.RoomEnds().empty());
         IsMPlayerGame = false;
     }
 }
 
 /// <summary>
 /// Port fix (Redux HD): <see cref="CheckDoneAsNewHost"/>, DAN's game back a moment later. Red before: her results closed at
-/// once, and the session with them, before he had read that he won.
+/// once, and the session with them, before he had read that he won; and then, in their fade, her game hosted the rematch's
+/// room, told him to follow, and left it.
 /// </summary>
 TEST_CASE_ISOLATED("game: DONE on the new host's results waits for a guest's game on its way back to it")
 {

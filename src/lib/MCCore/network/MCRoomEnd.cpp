@@ -2886,11 +2886,11 @@ auto MCRoomEnd::Frame() -> void
         }
 
         // A DONE that waited: the host's step over (the room's next session hosted, someone in it to take it, or neither),
-        // or the session with its new host: the results close, handing the room on (AfterMatch).
-        if (DoneWanted.has_value() && !HandingOnWaits() && AtResults())
+        // or the session with its new host: the results close, handing the room on (AfterMatch). DONE stays pressed as they
+        // fade out: taken for unpressed there, the host's next session began under them, only to be left.
+        if (DoneWanted.has_value() && !HandingOnWaits() && AtResults() && !Mission()->LeavingResults())
         {
             SDL_Log("Room end: DONE, nothing more to wait for");
-            DoneWanted.reset();
             Mission()->AskToGoOn();
         }
     }
