@@ -825,19 +825,18 @@ namespace
     /// </summary>
     bool BattleCounts()
     {
-        return MCTelemetry::Reporting() && !State.Id.empty() && Play.Id == State.Id;
+        return MCTelemetry::Reporting() && Play.Id == State.Id;
     }
 
     /// <summary>
     /// Port-only (Redux HD): whether the frame that ends now goes in a report: a battle's (<see cref="BattleCounts"/>), or
-    /// the menus' (a report's "menus") once reports go (the copy has its ID: a switch turned on and not yet kept isn't
-    /// leave) and not while a screen fades into another or into a load. No other frame's clocks are read.
+    /// the menus' (a report's "menus") once reports go and not while a screen fades into another or into a load. No other
+    /// frame's clocks are read.
     /// </summary>
     bool Measured()
     {
         return Play.Running ? BattleCounts()
-                            : InMenus(Box.get().Phase) && MCTelemetry::Reporting() && !State.Id.empty() &&
-                                  !MCScreenChange::Running();
+                            : InMenus(Box.get().Phase) && MCTelemetry::Reporting() && !MCScreenChange::Running();
     }
 
     /// <summary>
@@ -2116,7 +2115,10 @@ auto MCTelemetry::Chosen() -> void
 
 auto MCTelemetry::Reporting() -> bool
 {
-    return Backend != nullptr && Started && GReports != 0 && Decided();
+    // The ID is made as the player accepts (KeepId). REPORTS turned on in Preferences and not yet kept isn't leave: an
+    // internet game's link ending behind the screen, or a player kept out over the game's data, was reported there and
+    // then, under no ID, and CANCEL couldn't take it back.
+    return Backend != nullptr && Started && GReports != 0 && Decided() && !State.Id.empty();
 }
 
 auto MCTelemetry::MCProcessorTimes::Since(const MCProcessorTimes& start) const -> MCProcessorTimes

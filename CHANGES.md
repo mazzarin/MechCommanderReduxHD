@@ -501,6 +501,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   disk as you press ACCEPT leaves the old settings as they were (OB-245). A prefs.cfg that can't be read starts the game
   with every setting at its default. The original emptied the file before writing it again, and checked none of the
   writes; a file left empty or cut short then stopped the game from starting until it was deleted.
+- **Redux HD.** REPORTS turned on in Preferences sends nothing until you press ACCEPT. Before, and in 0.9.4, a short
+  report could go before then, when an internet game's connection ended behind the screen or a player couldn't join your
+  match over their game data, and CANCEL couldn't take it back.
 - **Redux HD.** The menus are remade, and the 1998 screens are gone with these bugs of theirs:
   - A component picked up with the right mouse button could be lost when it couldn't be mounted (OB-079).
   - Ticker text wider than the ticker never scrolled (OB-072). The ticker is gone: the hint line and the players' row
