@@ -2074,8 +2074,9 @@ TEST_CASE_ISOLATED("game: CLASSIC's co-op room seats and moves its players by th
     Settle();
     CHECK(Classic().OptionsFront);
 
-    // A match's map in the room, the session still holding the campaign it hosted: the match's options are the host's.
-    GlobalLog()->Room.ChooseMission("ARENA");
+    // A match's map in the room, the session still holding a campaign (the host's own CHOOSE lets go of its: here the map
+    // alone is loaded): the match's options are the host's.
+    GlobalLog()->Room.LoadMission("ARENA");
     Settle();
     REQUIRE(MCCoopSession::Current().has_value());
     REQUIRE(!Screen().Coop().Seen().Shown);
