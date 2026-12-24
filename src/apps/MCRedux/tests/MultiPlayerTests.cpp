@@ -1358,6 +1358,45 @@ TEST_CASE_ISOLATED("game: a host's mover updates keep their least time apart aft
 }
 
 /// <summary>
+/// An order far across the map is told as its first leg is planned, though the next leg is asked for in the same frame.
+/// Red before: any way asked for held it back, till the next leg was planned too.
+/// </summary>
+TEST_CASE_ISOLATED("game: a long move is told as its first leg is planned, not its second")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float FarMetres = 900.0f;
+    constexpr int32_t MostFrames = 10;
+    constexpr int8_t ByLegs = 2;
+    // Half of it since the last update as the order comes: an early one may go, the next one's time long off.
+    constexpr float RegularSeconds = 6.0f;
+    MCToldOrders host(RegularSeconds);
+
+    while (host.Updates.empty() || ScenarioTime < host.Updates.back().Time + RegularSeconds / 2.0f)
+    {
+        host.Frame(MCBusyBattle::TurnSeconds);
+    }
+
+    host.Give(host.To(MCTacticalOrderCode::MoveToPoint, FarMetres));
+    host.Frame(MCBusyBattle::TurnSeconds);
+    host.Updates.clear();
+
+    for (int32_t frame = 0; frame < MostFrames && host.Pilot->MoveOrders.PathType == 0; frame++)
+    {
+        CHECK(host.Updates.empty());
+        host.Frame(MCBusyBattle::TurnSeconds);
+    }
+
+    REQUIRE_EQ(host.Pilot->MoveOrders.PathType, ByLegs);
+    REQUIRE(host.Pilot->MovePathRequest.lock() != nullptr);
+    REQUIRE_EQ(std::ssize(host.Updates), 1);
+    CHECK_EQ(host.Updates.front().Order, host.LastId);
+}
+
+/// <summary>
 /// Port-only (Redux HD): a match's host tells its guests what came of a player's order as soon as it's known, not at the
 /// next mover update's time: a 'Mech's way as it's planned, a group's later unit's once its time has come, a stop, a
 /// jump as it begins. Each order is told once, and no sooner after the update before than the most often updates go.
