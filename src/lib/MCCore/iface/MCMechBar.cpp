@@ -110,6 +110,13 @@ auto MCMechBar::HandleEvent(MCGuiEvent& event) -> void
         MoveTo(1, GuiSystem().Height() - Height() - 1, false);
     }
 
+    // Port fix (Redux HD): a key is the battle's before it comes here (gui/MCGuiInput.cpp), as the world's view knows. With
+    // the mouse over the bar's empty end each did its work twice: RANGE RINGS' toggle came to nothing.
+    if (event.Type == MCGuiEventType::KeyDown || event.Type == MCGuiEventType::KeyUp)
+    {
+        return;
+    }
+
     event.Target = MainHolder()->GetActivePane();
     TacticalInterface()->HandleEvent(event);
 }

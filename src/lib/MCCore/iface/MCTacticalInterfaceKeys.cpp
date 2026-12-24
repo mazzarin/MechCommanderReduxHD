@@ -636,7 +636,10 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
     }
 
     // Port-only (Redux HD): the range rings go as their key comes up, whatever modifiers are held by then.
-    if (static_cast<int16_t>(key) == static_cast<int16_t>(Key(MCKeyCommand::RangeRings)))
+    const bool ringsLetGo =
+        RangeRingsHeld && static_cast<int16_t>(key) == static_cast<int16_t>(Key(MCKeyCommand::RangeRings));
+
+    if (ringsLetGo)
     {
         RangeRingsHeld = false;
     }
@@ -654,7 +657,9 @@ auto MCTacticalInterface::HandleKeyUp(MCGuiEvent& event) -> void
         return;
     }
 
-    if (!IsLanceLink(_Battle->Mode))
+    // Port-only (Redux HD): but not an order's mode as RANGE RINGS is let go (the original has no such key): a jump is
+    // aimed with the rings looked at, then clicked.
+    if (!IsLanceLink(_Battle->Mode) && !ringsLetGo)
     {
         SetMode(MCInterfaceMode::None);
     }

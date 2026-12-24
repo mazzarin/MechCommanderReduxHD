@@ -9,6 +9,7 @@
 #include "iface/MCCommandParser.h"
 #include "iface/MCJumpRing.h"
 #include "iface/MCKeyBindings.h"
+#include "iface/MCMechBar.h"
 #include "iface/MCRangeRings.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFitIniFile.h"
@@ -618,8 +619,9 @@ TEST_CASE_ISOLATED("range rings: held V draws the selected mech's rings at its w
 
 /// <summary>
 /// RANGE RINGS as TOGGLE, mission 1 on the CPU: a press of V shows the rings, its release and its repeats leave them, and
-/// the next press hides them. They follow the selection. A text line opened, the window's focus lost and a menu over the
-/// battle leave them on, where a held V lets go; the next mission's battle starts with them off.
+/// the next press hides them, the mouse over the empty end of CLASSIC's units bar too. They follow the selection. A text
+/// line opened, the window's focus lost and a menu over the battle leave them on, where a held V lets go; the next
+/// mission's battle starts with them off, and so does TOGGLE picked again.
 /// </summary>
 TEST_CASE_ISOLATED(
     "range rings: as TOGGLE, a press of V shows them until the next, through a text line and a loss of focus")
@@ -686,13 +688,30 @@ TEST_CASE_ISOLATED(
     MCScreenInput::RealKey(SDL_SCANCODE_V);
     CHECK(!MCRangeRings::Shown());
 
+    // The mouse over the empty end of the units' bar: a press is one press there too. Red before: the bar gave the key to
+    // the battle a second time, and the rings went as they came.
+    {
+        const std::shared_ptr<MCMechBar> bar = iface->MechBar.Lock();
+        REQUIRE(bar != nullptr);
+        const int32_t emptyX = bar->GlobalX() + bar->Width() - bar->Height() / 2;
+        const int32_t emptyY = bar->GlobalY() + bar->Height() / 2;
+        REQUIRE(ScreenWindow()->FindObject(emptyX, emptyY) == bar);
+        MCScreenInput::RealMove(emptyX, emptyY);
+        MCScreenInput::RealKey(SDL_SCANCODE_V);
+        CHECK(MCRangeRings::Shown());
+        MCScreenInput::RealKey(SDL_SCANCODE_V);
+        CHECK(!MCRangeRings::Shown());
+    }
+
     // On again as the next mission's battle starts: off there.
     MCScreenInput::RealKey(SDL_SCANCODE_V);
     CHECK(MCRangeRings::Shown());
     iface->StartScenario();
     CHECK(!MCRangeRings::Shown());
 
-    // OFF: a press shows nothing, and TOGGLE picked again starts off.
+    // OFF picked with them on: they go, a press shows nothing, and TOGGLE picked again starts off.
+    MCScreenInput::RealKey(SDL_SCANCODE_V);
+    CHECK(MCRangeRings::Shown());
     GRangeRings = RangeRingsOff;
     MCScreenInput::RealKey(SDL_SCANCODE_V);
     CHECK(!MCRangeRings::Shown());
@@ -1141,20 +1160,41 @@ TEST_CASE_ISOLATED(
     MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, false, SDL_KMOD_NONE);
     CHECK(!shown());
     constexpr float WayPointAway = 160.0f;
-    MCTacticalOrder order;
-    order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
-    MCWayPathPoint wayPoint;
-    wayPoint.Location = lead->GetPosition();
-    wayPoint.Location.X -= WayPointAway;
-    wayPoint.Location.Z = MCTerrain::GetTerrainElevation(wayPoint.Location);
-    order.InitWayPath(std::span(&wayPoint, 1));
-    order.Pack();
-    REQUIRE_EQ(lead->GetPilot()->AddQueuedTacOrder(order), 0);
+    const auto queueMove = [&lead](float x, float y)
+    {
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+        MCWayPathPoint wayPoint;
+        wayPoint.Location = lead->GetPosition();
+        wayPoint.Location.X += x;
+        wayPoint.Location.Y += y;
+        wayPoint.Location.Z = MCTerrain::GetTerrainElevation(wayPoint.Location);
+        order.InitWayPath(std::span(&wayPoint, 1));
+        order.Pack();
+        REQUIRE_EQ(lead->GetPilot()->AddQueuedTacOrder(order), 0);
+        return wayPoint.Location;
+    };
+
+    queueMove(-WayPointAway, 0.0f);
     MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, true, SDL_KMOD_NONE);
     CHECK(JumpLines() == fromHere);
     iface->ForcingOrder = true;
     CHECK(JumpLines() != fromHere);
     CheckEdgeIsTheClicks(*iface);
+
+    // Two more queued behind the one under way: from the last of them (the ring and the click ask the same function, so
+    // its point is checked itself).
+    {
+        queueMove(0.0f, WayPointAway);
+        const MCVector3D last = queueMove(0.0f, -WayPointAway);
+        std::vector<MCJumpReach> jumps;
+        iface->SelectionJumps(true, jumps);
+        REQUIRE_EQ(jumps.size(), size_t{1});
+        CHECK_EQ(jumps.front().From.X, last.X);
+        CHECK_EQ(jumps.front().From.Y, last.Y);
+        CHECK_EQ(jumps.front().From.Z, last.Z);
+    }
+
     iface->ForcingOrder = false;
 
     // The option off: none, however long J is held.
@@ -1168,7 +1208,8 @@ TEST_CASE_ISOLATED(
 /// <summary>
 /// Mission 1 on the CPU: the jump ring is there while a jump is aimed and drawn on the ground, whichever way it was picked
 /// (J, the command palette's button), and gone as the aim ends: by the click that gives the jump, by Escape, and by a
-/// key that picks another selection. While J stays held over a new selection the ring is the new one's.
+/// key that picks another selection. While J stays held over a new selection the ring is the new one's, and V, tapped over
+/// an aim, shows the weapons' rings with it and leaves it as it was.
 /// </summary>
 TEST_CASE_ISOLATED("jump ring: it shows while a jump is aimed, and goes with a click, Escape or a new selection")
 {
@@ -1263,6 +1304,25 @@ TEST_CASE_ISOLATED("jump ring: it shows while a jump is aimed, and goes with a c
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     MCTestGame::RunFrame(FrameSeconds);
     CHECK(!shown());
+
+    // V tapped over an aim: the weapons' rings come and go beside it, and it stays, J's until J is let go and the palette's
+    // until its click. Red before: V let go ended the aim, as any key does, and the next click walked.
+    GRangeRings = RangeRingsHold;
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, true, SDL_KMOD_NONE);
+    MCScreenInput::RealKey(SDL_SCANCODE_V);
+    CHECK(shown());
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_J, false, SDL_KMOD_NONE);
+    CHECK(!shown());
+    iface->SetOneShotMode(MCInterfaceMode::Jump);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, true, SDL_KMOD_NONE);
+    MCTestGame::RunFrame(FrameSeconds);
+    CHECK(MCRangeRings::Shown());
+    CHECK(shown());
+    CHECK(shareDrawn(JumpLines()) >= MostDrawn);
+    MCScreenInput::RealKeyEvent(SDL_SCANCODE_V, false, SDL_KMOD_NONE);
+    CHECK(!MCRangeRings::Shown());
+    CHECK(shown());
+    GRangeRings = RangeRingsOff;
 
     // The palette's button, then a key that selects (F1, the first lance): its key-up ends the aim.
     iface->SetOneShotMode(MCInterfaceMode::Jump);

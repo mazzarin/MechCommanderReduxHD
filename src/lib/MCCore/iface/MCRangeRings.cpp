@@ -730,6 +730,12 @@ auto MCRangeRings::Shown(MCRingKind kind) -> bool
         iface->RangeRingsHeld = false;
     }
 
+    // Another setting picked in battle: TOGGLE picked again starts with them off.
+    if (GRangeRings != RangeRingsToggle)
+    {
+        iface->RangeRingsOn = false;
+    }
+
     return GRangeRings == RangeRingsToggle ? iface->RangeRingsOn
                                            : GRangeRings != RangeRingsOff && iface->RangeRingsHeld;
 }

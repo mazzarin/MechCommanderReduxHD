@@ -153,6 +153,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** ABORT MISSION, and Enter while the Pause key has the mission paused, ask first. The original ended the
   mission at once.
 - **Redux HD.** Any key or click ends a movie. In the original, only Escape did.
+- **Redux HD.** With the mouse over the empty end of the units' bar, a key does its work once, as anywhere else. Before,
+  the headlights went off and on again.
+- **Redux HD.** Letting go of V leaves the order you're aiming as it was. Before, a jump picked on the command palette
+  became a walk.
 - The system's input methods (an IME, or macOS's accent menu on a held letter) work in text fields only, so they no
   longer hold back or swallow mission keys.
 - The CONTROLS screen names keys as your keyboard types them: on a German keyboard the keys right of 0 show as ß and

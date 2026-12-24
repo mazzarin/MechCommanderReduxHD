@@ -431,7 +431,7 @@ public:
     bool RangeRingsHeld = false;
     /// <summary>
     /// Port-only (Redux HD): whether a press of RANGE RINGS has the rings on where it toggles them (iface/MCRangeRings.h);
-    /// off as each mission starts, a loaded one too.
+    /// off as each mission starts, a loaded one too, and once another setting is picked.
     /// </summary>
     bool RangeRingsOn = false;
     /// <summary>The floating tags shown over movers (kept: one per mover of a full force).</summary>
