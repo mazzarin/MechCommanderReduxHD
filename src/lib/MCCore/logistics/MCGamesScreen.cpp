@@ -1415,8 +1415,6 @@ void MCGamesScreen::PressHost()
         return;
     }
 
-    SaveUserName(_PlayerName);
-
     if (!_HostWindow)
     {
         const std::weak_ptr<MCRmlScreen> self = weak_from_this();
@@ -1439,6 +1437,8 @@ void MCGamesScreen::PressHost()
 
 void MCGamesScreen::Host(const MCHostWindow::MCHost& host)
 {
+    // Port-only (Redux HD): remembered once the window's names are both taken: a game's that is refused saves nothing.
+    SaveUserName(_PlayerName);
     _HostAhead.reset();
     _RoomUp = nullptr;
     BeginHost(host);

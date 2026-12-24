@@ -207,7 +207,9 @@ public:
     /// <summary>HOST GAME's window (none before HOST GAME first opened it).</summary>
     MCGuiHandle<MCHostWindow> HostWindow() const { return _HostWindow; }
 
-    /// <summary>Hosts a game as <paramref name="host"/> says (HOST GAME's window's HOST GAME).</summary>
+    /// <summary>
+    /// Hosts a game as <paramref name="host"/> says (HOST GAME's window's HOST GAME), the player's name remembered.
+    /// </summary>
     void Host(const MCHostWindow::MCHost& host);
 
     /// <summary>

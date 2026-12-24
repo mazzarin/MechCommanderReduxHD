@@ -809,6 +809,7 @@ TEST_CASE_ISOLATED("game: LAN says an offensive player's or game's name typed is
         window.PressHost();
         CheckRefusal("Game name", GameRefused, window, "game-name");
         CHECK(window.Shown());
+        CHECK_EQ(SavedPlayerName().value_or(std::string()), std::string("Falcon"));
     }
 
     CHECK(!InSession());
@@ -820,6 +821,8 @@ TEST_CASE_ISOLATED("game: LAN says an offensive player's or game's name typed is
     REQUIRE(SettleUntil([] { return OnScreen(MCMenuScreens::Room()) && InSession(); }));
     CHECK(DialogText().empty());
     CHECK_EQ(Manager().CurrentSession()->Name, swearing);
+    // Hosted under it, the player's name is kept.
+    CHECK_EQ(SavedPlayerName().value_or(std::string()), std::string("ANN"));
     LeaveRoom();
 
     // One saved before.
