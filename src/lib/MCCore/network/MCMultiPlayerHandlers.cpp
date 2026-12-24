@@ -2302,6 +2302,7 @@ void TakeHeldSessionLoss()
     if (const std::shared_ptr<MCScenario> scenario = Scenario();
         game->InMission && scenario != nullptr && scenario->StartingUp)
     {
+        MCCoopMission::HostGone();
         return;
     }
 

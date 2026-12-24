@@ -953,6 +953,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   holds the window's title bar. Before, everyone waited at LOADING for good.
 - **Redux HD.** When the host's game goes just as everyone is told to load the battle, a player who hadn't heard it is
   told by the new host. Before, everyone waited for them at LOADING.
+- **Redux HD.** A co-op player paused by the host in a mission's first moments is let go when the host's game goes. Before,
+  their mission stood still for good.
 
 ### Graphics and Text
 

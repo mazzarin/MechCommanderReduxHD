@@ -31,6 +31,7 @@
 #include "main/MCLogistics.h"
 #include "main/MCSystemConfig.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCCoopMission.h"
 #include "mission/MCMission.h"
 #include "object/MCControl.h"
 #include "object/MCGameObject.h"
@@ -2108,6 +2109,7 @@ void MCMultiPlayer::EndCoopMissionHostGone(uint32_t playerID, const std::shared_
             role.data());
     Mission()->EndScenarioRequested = EndFromNetwork;
     CoopHostGone = true;
+    MCCoopMission::HostGone();
 
     // Each game says it for itself (the original's "... has left the game."), no server being left to say it.
     if (leaving != nullptr)

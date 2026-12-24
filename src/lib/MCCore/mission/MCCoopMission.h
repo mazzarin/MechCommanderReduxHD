@@ -59,6 +59,12 @@ namespace MCCoopMission
     std::string EndEarlyQuestion();
 
     /// <summary>
+    /// Port fix (Redux HD): a guest's pause by its host let go, the host's game or the session gone: nobody else ends it,
+    /// and a mission paused in its first turns, which ends only after them, stood still for good.
+    /// </summary>
+    void HostGone();
+
+    /// <summary>
     /// The host ends the mission early for everyone: the pause let go, then every game's result
     /// <see cref="EarlyEndResult"/> (MCMultiPlayer::SendEndScenario). The host stays in the session, as each guest does:
     /// the results and the campaign's way on are co-op's.
