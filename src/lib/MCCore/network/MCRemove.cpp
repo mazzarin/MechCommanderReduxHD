@@ -55,7 +55,7 @@ namespace
                         std::chrono::seconds::zero());
     }
 
-    /// <summary>The host's game, in its room (never in a battle); none otherwise.</summary>
+    /// <summary>The host's game, in its room or its planning (never once the battle loads); none otherwise.</summary>
     std::shared_ptr<MCMultiPlayer> HostInRoom()
     {
         const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
@@ -70,15 +70,22 @@ namespace
     }
 }
 
-bool MCRemove::Player(uint32_t playerId)
+bool MCRemove::Can(uint32_t playerId)
 {
     const std::shared_ptr<MCMultiPlayer> game = HostInRoom();
+    return game != nullptr && playerId != game->SessionManager->MyPlayerID &&
+           game->SessionManager->GetPlayer(playerId) != nullptr;
+}
 
-    if (game == nullptr || playerId == game->SessionManager->MyPlayerID)
+bool MCRemove::Player(uint32_t playerId)
+{
+    if (!Can(playerId))
     {
+        SDL_Log("Remove: player %u can't be removed (gone, this game not its host's, or the battle loading)", playerId);
         return false;
     }
 
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
     MCSessionManager& manager = *game->SessionManager;
     const std::shared_ptr<MCFidpPlayer> player = manager.GetPlayer(playerId);
     const std::optional<uint32_t> ip = manager.DirectPlay->PlayerIp(playerId);

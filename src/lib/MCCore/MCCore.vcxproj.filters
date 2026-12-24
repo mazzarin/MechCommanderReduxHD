@@ -687,6 +687,9 @@
     <ClCompile Include="logistics\MCRegistrySettings.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCRemovable.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCReportsNotice.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -2519,6 +2522,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCRegistrySettings.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCRemovable.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCReportsNotice.h">

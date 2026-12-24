@@ -10,6 +10,7 @@
 #include "logistics/MCMechBay.h"
 #include "logistics/MCMenuScreens.h"
 #include "logistics/MCPrefsScreen.h"
+#include "logistics/MCQuestionWindow.h"
 #include "main/MCLogWarrior.h"
 #include "main/MCLogistics.h"
 #include "ui/MCRmlDialog.h"
@@ -92,6 +93,21 @@ namespace MCRemadeTest
 
         element->Click();
         return true;
+    }
+
+    /// <summary>What the question window over a screen (MCQuestionWindow) asks; empty while none shows.</summary>
+    inline std::string Asked()
+    {
+        const std::shared_ptr<MCQuestionWindow> question = OnTop<MCQuestionWindow>();
+        return question != nullptr ? Words(*question, "heading") : std::string();
+    }
+
+    /// <summary>That question answered: its act's button ("Remove"), or CANCEL.</summary>
+    inline void Answer(bool act)
+    {
+        const std::shared_ptr<MCQuestionWindow> question = OnTop<MCQuestionWindow>();
+        REQUIRE(question != nullptr);
+        REQUIRE(Press(*question, act ? "yes" : "no"));
     }
 
     /// <summary>The words of switch <paramref name="id"/>'s chosen choice (the look's switch); empty without one.</summary>
