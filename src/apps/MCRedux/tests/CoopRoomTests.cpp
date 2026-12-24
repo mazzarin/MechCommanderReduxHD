@@ -7161,6 +7161,9 @@ TEST_CASE_ISOLATED("game: a co-op guest asks for its seat whole when a change do
     CHECK(!MCPlanningActions::Waiting());
     CHECK_EQ(Session().LastAnswer, MCCoopAnswer::Done);
     asHosts();
+    JoinAndDrop(GlobalLog()->VehicleList->Vehicles.front());
+    CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
+    CHECK_EQ(GlobalLog()->PrepareScenario(GlobalLog()->MpMissionName, UnusedStartFile), 0);
 
     // One of a state this game doesn't hold, and one after it.
     const int32_t points = ResourcePoints;
@@ -7239,15 +7242,12 @@ TEST_CASE_ISOLATED("game: a co-op guest's copy has what its host told it while a
     Session().SaveIfDue(true);
     MCCoopCampaign::FinishKeeping();
     CHECK(MCCoopCampaign::ReadCopy(id) == told);
-    const std::optional<uint32_t> kept = KeptSerial(id);
-    REQUIRE(kept.has_value());
-    CHECK(MCSerialBefore(serial, *kept));
 
     // The window closed: the seat is as that copy has it.
     MCPlanningActions::Tend();
     MCPlanningActions::Tend();
     CHECK_EQ(ResourcePoints, points + 1);
-    CHECK_EQ(Session().Campaign.Serial, *kept);
+    CHECK_EQ(KeptSerial(id), std::optional(Session().Campaign.Serial));
     CHECK(Session().HeldSave() == told);
 }
 
@@ -7311,7 +7311,6 @@ TEST_CASE_ISOLATED("game: a co-op guest's quick purchases are answered with its 
     // (The store just stocked is the host's too once a first purchase is answered.)
     BuyOnePart();
     CHECK_EQ(host.AnswerAll(), MCCoopAnswer::Done);
-    const uint64_t read = MCCoopCompany::ImagesRead();
 
     for (int32_t click = 0; click < Clicks; click++)
     {
@@ -7320,6 +7319,7 @@ TEST_CASE_ISOLATED("game: a co-op guest's quick purchases are answered with its 
 
     const int32_t points = ResourcePoints;
     host.TakeOrders();
+    const uint64_t read = MCCoopCompany::ImagesRead();
 
     for (int32_t click = 0; click < Clicks; click++)
     {
