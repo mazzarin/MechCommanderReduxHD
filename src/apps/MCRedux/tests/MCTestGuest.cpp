@@ -700,7 +700,7 @@ namespace MCTestGuest
         Send(to, message);
     }
 
-    void Host::SendNumbers(uint32_t to, std::initializer_list<uint32_t> players)
+    void Host::SendNumbers(uint32_t to, std::span<const uint32_t> players)
     {
         MCFIPlayerNumbersMessage message{};
         message.Header = LinkupHeader(MCLinkupMessageType::PlayerNumbers, FIMSG_GUARANTEED);
@@ -949,6 +949,14 @@ namespace MCTestGuest
         return digest;
     }
 
+    void IntoRoom(const Guest& guest)
+    {
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        REQUIRE(SettleUntil([&] { return manager.GetPlayer(guest.Id()) != nullptr; }));
+        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest.Id()));
+        REQUIRE(SettleUntil([&guest] { return RoomShows(guest.Id()) && guest.SessionScreens() > 0; }));
+    }
+
     void CheckRecorded(Guest& guest, std::span<const MCNamedId> ids, uint32_t idBase, const _GUID& instance,
                        std::span<const uint16_t> types, uint64_t digest)
     {
@@ -1051,7 +1059,7 @@ namespace MCTestGuest
         guest.SendRules(manager.MyPlayerID, MCMatchRule::Supported);
         guest.SendSeatsInPlace(manager.MyPlayerID);
 
-        if (!SettleUntil([&] { return GlobalLog()->Room.SeatingGuests.contains(guest.Id()); }))
+        if (!SettleUntil([&] { return manager.GetPlayer(guest.Id())->SeatsInPlace; }))
         {
             return false;
         }

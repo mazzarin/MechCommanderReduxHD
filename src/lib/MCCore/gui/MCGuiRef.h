@@ -1,5 +1,7 @@
 #pragma once
 
+#include <SDL3/SDL_assert.h>
+
 template <typename T> class MCGuiHandle;
 
 /// <summary>

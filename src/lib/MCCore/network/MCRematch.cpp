@@ -4,6 +4,7 @@
 #include "linkup/MCSessionManager.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerMessages.h"
+#include "network/MCRoomEnd.h"
 #include <algorithm>
 #include <utility>
 
@@ -50,6 +51,20 @@ namespace
         return player != nullptr ? player->Name : std::string();
     }
 
+    /// <summary>Whether session player <paramref name="playerId"/> is this game's own.</summary>
+    bool IsOwn(uint32_t playerId)
+    {
+        const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+        return game != nullptr && game->SessionManager != nullptr && playerId == game->SessionManager->MyPlayerID;
+    }
+
+    /// <summary>The match's player this game's own is.</summary>
+    MCRematch::MCPlayer* OwnPlayer()
+    {
+        const auto me = std::ranges::find(Match, true, &MCRematch::MCPlayer::Me);
+        return me != Match.end() ? &*me : nullptr;
+    }
+
     /// <summary>Whether session player <paramref name="playerId"/> is in this game's session.</summary>
     bool InSession(uint32_t playerId)
     {
@@ -62,21 +77,29 @@ namespace
     /// The match's player session player <paramref name="playerId"/> is: the one it was in the battle or last heard for
     /// (MCRematch::MCPlayer::HeardFrom), else the first of its name whose player has left (it comes back with another
     /// id in the next session), else the first of its name (which SpeaksFor turns away). Two players of one name each
-    /// keep their own choice. The id counts only under its name (or for one gone, whose name the session no longer
-    /// knows): a battle's id given to another player in the next session isn't that player's.
+    /// keep their own choice, this game's own never another's. The id counts only under its name (or for one gone, whose
+    /// name the session no longer knows): a battle's id given to another player in the next session isn't that player's.
     /// </summary>
     MCRematch::MCPlayer* PlayerOf(uint32_t playerId, std::string_view name)
     {
-        if (const auto heard =
-                std::ranges::find_if(Match, [playerId, name](const MCRematch::MCPlayer& player)
-                                     { return player.HeardFrom == playerId && (name.empty() || player.Name == name); });
+        // Port fix (Redux HD): this game's own is itself, by its number: by its name, it was another of that name who
+        // isn't back yet. A host took himself for a guest still on the results: no row in his room, no team, no START.
+        if (IsOwn(playerId))
+        {
+            return OwnPlayer();
+        }
+
+        if (const auto heard = std::ranges::find_if(
+                Match, [playerId, name](const MCRematch::MCPlayer& player)
+                { return !player.Me && player.HeardFrom == playerId && (name.empty() || player.Name == name); });
             heard != Match.end())
         {
             return &*heard;
         }
 
-        const auto free = std::ranges::find_if(Match, [name](const MCRematch::MCPlayer& player)
-                                               { return player.Name == name && !InSession(player.HeardFrom); });
+        const auto free =
+            std::ranges::find_if(Match, [name](const MCRematch::MCPlayer& player)
+                                 { return !player.Me && player.Name == name && !InSession(player.HeardFrom); });
         return free != Match.end() ? &*free : PlayerNamed(name);
     }
 
@@ -155,6 +178,17 @@ auto MCRematch::MatchStarts(std::vector<MCPlayer> players) -> void
     ChangeCount++;
 }
 
+auto MCRematch::BattleStarts() -> void
+{
+    for (MCPlayer& player : Match)
+    {
+        if (player.Me || InSession(player.HeardFrom))
+        {
+            Set(player, MCChoice::None);
+        }
+    }
+}
+
 auto MCRematch::Forget() -> void
 {
     if (Begun)
@@ -173,9 +207,9 @@ auto MCRematch::Kept() -> bool
 
 auto MCRematch::Choose(MCChoice choice) -> void
 {
-    const auto me = std::ranges::find(Match, true, &MCPlayer::Me);
+    MCPlayer* me = OwnPlayer();
 
-    if (me == Match.end())
+    if (me == nullptr)
     {
         return;
     }
@@ -187,8 +221,8 @@ auto MCRematch::Choose(MCChoice choice) -> void
 
 auto MCRematch::Own() -> MCChoice
 {
-    const auto me = std::ranges::find(Match, true, &MCPlayer::Me);
-    return me != Match.end() ? me->Choice : MCChoice::None;
+    const MCPlayer* me = OwnPlayer();
+    return me != nullptr ? me->Choice : MCChoice::None;
 }
 
 auto MCRematch::Heard(uint32_t playerId, int32_t value) -> void
@@ -201,6 +235,13 @@ auto MCRematch::Heard(uint32_t playerId, int32_t value) -> void
     {
         SDL_Log("Rematch: a choice %d from player %u (\"%s\"), not one of the match's, ignored", value, playerId,
                 name.c_str());
+        return;
+    }
+
+    // Port-only (Redux HD): read after its leave, which comes first: gone from a kept room it isn't coming along.
+    if (MCRoomEnd::KeepsRoom() && !InSession(playerId))
+    {
+        SDL_Log("Rematch: a choice of %s's, who has left the room, ignored", player->Name.c_str());
         return;
     }
 
@@ -217,9 +258,10 @@ auto MCRematch::PlayerLeft(uint32_t playerId) -> void
 {
     MCPlayer* player = PlayerOf(playerId, NameOf(playerId));
 
-    if (player != nullptr && !player->Me && player->Choice != MCChoice::Rematch && SpeaksFor(*player, playerId))
+    if (player != nullptr && !player->Me && (player->Choice != MCChoice::Rematch || MCRoomEnd::KeepsRoom()) &&
+        SpeaksFor(*player, playerId))
     {
-        SDL_Log("Rematch: %s left without REMATCH", player->Name.c_str());
+        SDL_Log("Rematch: %s left, done", player->Name.c_str());
         Set(*player, MCChoice::Done);
     }
 }
@@ -279,6 +321,31 @@ auto MCRematch::OtherOf(uint32_t playerId) -> const MCPlayer*
 {
     const MCPlayer* player = PlayerOf(playerId, NameOf(playerId));
     return player != nullptr && !player->Me ? player : nullptr;
+}
+
+auto MCRematch::AtStart(uint32_t playerId) -> uint32_t
+{
+    if (!Begun)
+    {
+        return playerId;
+    }
+
+    if (IsOwn(playerId))
+    {
+        const MCPlayer* me = OwnPlayer();
+        return me != nullptr ? me->AtStart : 0;
+    }
+
+    MCPlayer* player = PlayerOf(playerId, NameOf(playerId));
+
+    // A newcomer of the name of one of the match's still here isn't that player.
+    if (player == nullptr || player->Me || (player->HeardFrom != playerId && InSession(player->HeardFrom)))
+    {
+        return 0;
+    }
+
+    player->HeardFrom = playerId;
+    return player->AtStart;
 }
 
 auto MCRematch::Players() -> std::span<const MCPlayer>

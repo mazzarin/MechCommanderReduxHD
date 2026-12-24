@@ -396,9 +396,9 @@ void MCResultsScreen::SetUp(MCMissionResults results)
               : _RetryShown ? MCResultsMenu::ChangeForceWord
               : lost        ? MCResultsMenu::ReplayMissionWord
                             : MCResultsMenu::NextMissionWord;
-    _RematchWord = !MCCoopIds::Played() ? MCResultsMenu::RematchWord
-                   : lost               ? MCResultsMenu::ReplayMissionWord
-                                        : MCResultsMenu::NextMissionWord;
+    _RematchWord = !MCRoomEnd::PlayedCoop() ? MCResultsMenu::RematchWord
+                   : lost                   ? MCResultsMenu::ReplayMissionWord
+                                            : MCResultsMenu::NextMissionWord;
     Keys = {{"Enter", _MoveOn}};
     _Figures.clear();
 
@@ -891,10 +891,13 @@ auto MCResultsScreen::ChoicesText() const -> std::string
 auto MCResultsScreen::ShowChoices() -> bool
 {
     const uint32_t changes = MCRematch::Changes();
-    // Port-only (the 0.8.6 trial's playtest): a co-op guest's NEXT MISSION pressed, whom it waits for.
+    // Port-only (the 0.8.6 trial's playtest): a co-op guest's NEXT MISSION pressed, whom it waits for; before either,
+    // that this game's own link to the room is gone (MCRoomEnd::ReconnectingLine).
     const bool waits = MCRoomEnd::WaitsForHost();
-    const std::string said =
-        _RematchChosen && waits ? std::format(WaitingFormat, MCRoomEnd::WaitedHostName()) : MCRoomEnd::ResultsLine();
+    const std::string reconnecting = MCRoomEnd::ReconnectingLine();
+    const std::string said = !reconnecting.empty()     ? reconnecting
+                             : _RematchChosen && waits ? std::format(WaitingFormat, MCRoomEnd::WaitedHostName())
+                                                       : MCRoomEnd::ResultsLine();
     const bool offered = MCRoomEnd::OffersRematchAll() || waits;
 
     if (_ChoicesSeen == changes && said == _ChoicesSaid && offered == _OfferedSeen)
@@ -963,6 +966,13 @@ bool MCResultsScreen::OnKey(int key, int /*modifiers*/)
 
 void MCResultsScreen::MoveOn()
 {
+    // Port fix (Redux HD): DONE counts from its press, before the wait below: the host's NEXT MISSION heard meanwhile took
+    // the player along.
+    if (_Match && !MCRoomEnd::Rematching())
+    {
+        MCRoomEnd::DonePressed();
+    }
+
     // Port-only (Redux HD): a co-op guest with the win, once the host's save has brought it (a moment after the results).
     if (_Match && MCCoopSession::AwaitsWin())
     {

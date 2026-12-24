@@ -4,6 +4,7 @@
 #include "gui/MCGuiSystem.h"
 #include "iface/MCKeyBindings.h"
 #include "lib/MCFitIniFile.h"
+#include "lib/MCNewestJob.h"
 #include "main/MCArtModes.h"
 #include "main/MCBenchmark.h"
 #include "main/MCPreviewMap.h"
@@ -15,7 +16,6 @@
 #include "sound/MCSoundSystem.h"
 #include "update/MCUpdateDisk.h"
 
-#include <condition_variable>
 #include <set>
 
 int32_t GameDifficulty = 1;
@@ -131,122 +131,35 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD, the WIP 15 review's #6): the settings' saves (SavePrefs), written to the disk on a thread of
-    /// its own, one at a time, so the frame never waits on the disk (the flushes, a Windows scanner holding the file):
-    /// the latest snapshot asked for, a snapshot still waiting replaced by a newer one (which holds every setting).
-    /// <see cref="Finish"/> waits for the last; the game's quit, and a read of prefs.cfg, call it.
+    /// its own, so the frame never waits on the disk: the latest snapshot asked for, one still waiting replaced by a
+    /// newer one (which holds every setting). The game's quit, and a read of prefs.cfg, wait for the last (Finish).
     /// </summary>
-    /// <remarks>Threads: any.</remarks>
-    class MCPrefsWriter
+    MCNewestJob<bool>& PrefsWrites()
     {
-    public:
-        MCPrefsWriter() = default;
-        ~MCPrefsWriter() = default;
-        MCPrefsWriter(const MCPrefsWriter&) = delete;
-        MCPrefsWriter& operator=(const MCPrefsWriter&) = delete;
+        static MCNewestJob<bool> writes;
+        return writes;
+    }
 
-        /// <summary>The game's.</summary>
-        static MCPrefsWriter& Game()
+    /// <summary>Settings snapshot <paramref name="bytes"/> written to <paramref name="path"/> (PrefsWrites' thread).</summary>
+    bool WriteSnapshot(const std::filesystem::path& path, const std::string& bytes)
+    {
+        // Port-only (the WIP 16 review): what a crash mid-save left beside the file taken away, once a run.
+        static std::set<std::filesystem::path> swept;
+
+        if (swept.insert(path).second)
         {
-            static MCPrefsWriter writer;
-            return writer;
+            SweepBeside(path);
         }
 
-        /// <summary>
-        /// <paramref name="bytes"/> to be written to <paramref name="path"/> once the write under way (if any) is done;
-        /// a snapshot still waiting is dropped for it.
-        /// </summary>
-        /// <returns>The write's number (<see cref="Ended"/>), from 1.</returns>
-        uint64_t Write(std::filesystem::path path, std::string bytes)
+        // None made in memory (SettingsBytes logged why): the file is left as it was, never emptied.
+        if (!bytes.empty() && PutBytesDurably(*MakePrefsDisk(), path, bytes))
         {
-            const std::scoped_lock lock(_Lock);
-            const uint64_t number = ++_Asked;
-            _Next = MCJob{.Number = number, .Path = std::move(path), .Bytes = std::move(bytes)};
-
-            if (!_Thread.joinable())
-            {
-                _Thread = std::jthread([this](std::stop_token stop) { Run(stop); });
-            }
-
-            _Asks.notify_one();
-            return number;
+            return true;
         }
 
-        /// <summary>
-        /// Whether write <paramref name="number"/>'s settings are on the disk, once it has ended (or a newer one written
-        /// in its place has): the latest write's result. None while it waits or runs.
-        /// </summary>
-        std::optional<bool> Ended(uint64_t number)
-        {
-            const std::scoped_lock lock(_Lock);
-            return number > _EndedThrough ? std::nullopt : std::optional<bool>(_LastWritten);
-        }
-
-        /// <summary>Waits until every write asked has ended.</summary>
-        void Finish()
-        {
-            std::unique_lock lock(_Lock);
-            _Idle.wait(lock, [this] { return !_Next.has_value() && !_Writing; });
-        }
-
-    private:
-        /// <summary>A snapshot of the settings to write, and where.</summary>
-        struct MCJob
-        {
-            uint64_t Number = 0;
-            std::filesystem::path Path;
-            std::string Bytes;
-        };
-
-        /// <summary>The writer's thread: each snapshot written in turn; asked to stop, what waits is written first.</summary>
-        void Run(const std::stop_token& stop)
-        {
-            std::unique_lock lock(_Lock);
-
-            while (_Asks.wait(lock, stop, [this] { return _Next.has_value(); }))
-            {
-                const MCJob job = *std::exchange(_Next, std::nullopt);
-                _Writing = true;
-                lock.unlock();
-
-                // Port-only (the WIP 16 review): what a crash mid-save left beside the file taken away, once a run.
-                if (_Swept.insert(job.Path).second)
-                {
-                    SweepBeside(job.Path);
-                }
-
-                // None made in memory (SettingsBytes logged why): the file is left as it was, never emptied.
-                const bool written = !job.Bytes.empty() && PutBytesDurably(*MakePrefsDisk(), job.Path, job.Bytes);
-
-                if (!written)
-                {
-                    SDL_Log("Settings: %s isn't saved (write %llu); the file is as it was",
-                            MCFileSystem::ToUtf8(job.Path).c_str(), static_cast<unsigned long long>(job.Number));
-                }
-
-                lock.lock();
-                _Writing = false;
-                _EndedThrough = job.Number;
-                _LastWritten = written;
-                _Idle.notify_all();
-            }
-        }
-
-        std::mutex _Lock;
-        /// <summary>Told when a snapshot is asked for (and when the thread is asked to stop).</summary>
-        std::condition_variable_any _Asks;
-        /// <summary>Told when a write ends.</summary>
-        std::condition_variable _Idle;
-        std::optional<MCJob> _Next;
-        /// <summary>The files whose leftovers (SweepBeside) are taken away this run: the writer's thread's.</summary>
-        std::set<std::filesystem::path> _Swept;
-        bool _Writing = false;
-        uint64_t _Asked = 0;
-        /// <summary>The newest write ended (the snapshots before it too), and whether it was written.</summary>
-        uint64_t _EndedThrough = 0;
-        bool _LastWritten = true;
-        /// <summary>Last, so it stops (writing what waits) before the rest goes.</summary>
-        std::jthread _Thread;
-    };
+        SDL_Log("Settings: %s isn't saved; the file is as it was", MCFileSystem::ToUtf8(path).c_str());
+        return false;
+    }
 }
 
 bool WritePrefsDurably(std::string_view target, const std::function<void(MCFitIniFile&)>& fill)
@@ -298,17 +211,18 @@ uint64_t SavePrefs()
     // Port-only (Redux HD, the WIP 15 review's #6): the settings as they are now made here, in memory; the disk's work
     // (the write, its flushes, the rename) on the writer's thread.
     const std::string target = MCFileSystem::SettingsToWrite(PrefsFile);
-    return MCPrefsWriter::Game().Write(MCFileSystem::ResolveWrite(target), SettingsBytes(target, WriteSettings));
+    return PrefsWrites().Ask([path = MCFileSystem::ResolveWrite(target), bytes = SettingsBytes(target, WriteSettings)]
+                             { return WriteSnapshot(path, bytes); });
 }
 
 std::optional<bool> PrefsWritten(uint64_t write)
 {
-    return write == 0 ? std::optional<bool>(true) : MCPrefsWriter::Game().Ended(write);
+    return write == 0 ? std::optional<bool>(true) : PrefsWrites().Ended(write);
 }
 
 void FinishPrefsWrites()
 {
-    MCPrefsWriter::Game().Finish();
+    PrefsWrites().Finish();
 }
 
 void SetPrefsDisk(std::function<std::unique_ptr<MCUpdateDisk>()> make)

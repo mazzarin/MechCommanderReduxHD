@@ -3,6 +3,7 @@
 #include "gui/MCScreenChange.h"
 #include "lib/MCFatal.h"
 #include "logistics/MCIdleCheck.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCSettingsModel.h"
 #include "main/MCHdSettings.h"
 #include "platform/MCDisplay.h"
@@ -259,6 +260,7 @@ void MCRmlFlow::Tend()
         running->get().Deck().Tend();
         // Port-only (Redux HD): Preferences' ACCEPT's save, once written off the game's thread, said if it failed.
         MCSettingsModel::Tend();
+        MCCoopSession::TendLastWrite();
         // A dialog's say a change of screens hid comes back once the screens have changed.
         MCRmlDialogs::Tend();
     }

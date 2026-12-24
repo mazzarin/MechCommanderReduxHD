@@ -712,6 +712,69 @@ TEST_CASE("ice transport: a link that finds no path goes through the service, an
     CHECK(hostLink.End == MCLinkEnd::Closed);
 }
 
+/// <summary>
+/// Port-only (Redux HD): a host's socket to the service can close with his game going on, and so can the guest's own: a
+/// guest's link the service carries outlives it a while, silent both ways, and ends then. His own close of it ends it at
+/// once. Red before: it ended at the word, and his game with it for her.
+/// </summary>
+TEST_CASE("ice transport: a guest's link through the service falls silent as its host leaves the service, and ends a "
+          "while later")
+{
+    constexpr std::string_view blocked = "blocked";
+
+    for (const bool hostCloses : {false, true})
+    {
+        MCLinkLog links;
+        MCFakeSignalBoard board;
+        board.Host(GameCode, "host");
+        // The clock its time after the word goes by, which the test alone moves.
+        auto now = std::chrono::steady_clock::now();
+        const MCIceTransport::Deadlines deadlines{.Service = ShortServiceDeadline, .GoneClock = [&now] { return now; }};
+        std::optional<MCIceTransport> host(std::in_place, board.Endpoint("host"), deadlines, links.Reports());
+        MCIceTransport guest(board.Endpoint(blocked, {.RelayOnly = true, .BindAddress = "127.0.0.1"}), deadlines,
+                             links.Reports());
+        const MCSocket::Handle listener = host->ListenTcp(GamePort);
+        const std::optional<uint32_t> game = guest.Resolve(GameCode);
+        REQUIRE(game.has_value());
+        const MCSocket::Handle stream =
+            WithPumped(*host, [&] { return guest.ConnectTcp({*game, GamePort}, ConnectMs); });
+        REQUIRE(stream != MCSocket::InvalidHandle);
+        MCSocket::Address connected;
+        const MCSocket::Handle accepted = host->AcceptTcp(listener, connected);
+        REQUIRE(accepted != MCSocket::InvalidHandle);
+        std::vector<uint8_t> atGuest;
+        std::vector<uint8_t> atHost;
+
+        board.SayGone(GameCode, blocked);
+        CHECK(Drain(guest, stream, atGuest));
+        CHECK_EQ(guest.Links(), size_t{1});
+        CHECK_EQ(host->Send(accepted, Bytes("still here")), static_cast<int>(Bytes("still here").size()));
+        CHECK(guest.Send(stream, Bytes("and here")) >= 0);
+        CHECK(Drain(guest, stream, atGuest));
+        CHECK(Drain(*host, accepted, atHost));
+        CHECK(atGuest.empty());
+        CHECK(atHost.empty());
+        now += deadlines.Gone - std::chrono::milliseconds(1);
+        CHECK(Drain(guest, stream, atGuest));
+        CHECK_EQ(guest.Links(), size_t{1});
+
+        if (hostCloses)
+        {
+            host.reset();
+        }
+        else
+        {
+            now += std::chrono::milliseconds(1);
+        }
+
+        REQUIRE(Until([&] { return !Drain(guest, stream, atGuest); }));
+        CHECK_EQ(guest.Links(), size_t{0});
+        CHECK(atGuest.empty());
+        REQUIRE_EQ(links.Of(GuestEnd).size(), size_t{1});
+        CHECK(links.Of(GuestEnd)[0].End == (hostCloses ? MCLinkEnd::Closed : MCLinkEnd::Lost));
+    }
+}
+
 TEST_CASE("ice transport: a link the other end takes nothing from is cut off")
 {
     MCLinkLog links;

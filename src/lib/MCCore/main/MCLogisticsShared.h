@@ -8,6 +8,8 @@
 #include "lib/MCFitIniFile.h"
 #include "object/MCMasterComponent.h"
 
+class MCLogWarriorList;
+
 /// <summary>The object packet file under <c>ObjectPath</c> the chassis profiles are read from.</summary>
 inline constexpr std::string_view ObjectPakName = "object2.pak";
 
@@ -65,6 +67,14 @@ template <MCFitValue T> bool ReadEntry(MCFitIniFile& file, std::string_view name
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): opens the game's own <paramref name="path"/> to
+/// read, its bytes kept from the first time (lib/MCKeptReads.h): what a company or the shop is read with, again with
+/// each co-op answer that replaces one. Never a file the game writes.
+/// </summary>
+/// <returns>0, or why it doesn't open (nothing kept).</returns>
+int32_t OpenKept(MCFitIniFile& file, const std::string& path);
+
+/// <summary>
 /// The text of entry <paramref name="name"/>, as the original's <c>readIdString</c> into a buffer of
 /// <paramref name="maxLength"/> bytes left it: a text of <paramref name="maxLength"/> characters or more is an error
 /// (BufferTooSmall), cut to <paramref name="maxLength"/> characters in <paramref name="text"/>.
@@ -102,6 +112,14 @@ uint32_t InternalClassString(int32_t internals);
 /// code's digit) becomes '9' (a shorter one is left).
 /// </summary>
 void PrepareInfoDescription(std::string& description);
+
+/// <summary>
+/// A pilot's status in the shop from the player's own copy of it (matched by <paramref name="descIndex"/>), the spare
+/// pilots' (<paramref name="spare"/>) before the assigned ones': 3 sold, 1 alive, 2 dead; <paramref name="status"/> when
+/// the player has none. The last match of a list wins.
+/// </summary>
+int32_t OwnPilotStatus(const MCLogWarriorList& spare, const MCLogWarriorList& assigned, int32_t descIndex,
+                       int32_t status);
 
 /// <summary>The form of master component <paramref name="masterID"/>.</summary>
 MCComponentForm ComponentForm(uint8_t masterID);

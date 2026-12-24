@@ -384,6 +384,9 @@ std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was = 0, uint32_t featu
 /// </summary>
 uint32_t MCOwnFeatures();
 
+/// <summary>Tests' hook: whether this game says it keeps its room (MCMatchFeature::KeepsRoom), which no game does yet.</summary>
+void MCSayKeepsRoomForTests(bool says);
+
 /// <summary>
 /// Port-only (Redux HD): this build's join card (<see cref="MCJoinCard"/>): its rules and features, and the player it
 /// was in the room it joins again (<paramref name="was"/>; 0 none).
@@ -790,7 +793,8 @@ public:
     /// Port-only (Redux HD): shows chat <paramref name="text"/> on this game alone, as <paramref name="kind"/>: what each
     /// game says for itself when no game can say it for everyone (a co-op mission's host gone, PlayerLeftGame).
     /// </summary>
-    void ShowChat(std::string_view text, MCChatKind kind);
+    /// <returns>The line (MCLogChat::HistoryLine::Id); none with no session, which shows nothing.</returns>
+    std::optional<uint64_t> ShowChat(std::string_view text, MCChatKind kind);
 
     /// <summary>Whom a line the player said went to (<see cref="SayInChat"/>).</summary>
     enum class MCSent : uint8_t
@@ -860,9 +864,11 @@ public:
     /// <summary>
     /// Port, the host: sends everyone the rules each player's build plays by as it heard them (<see cref="PlayerRules"/>,
     /// its own with them), as one comes: a guest's MATCH OPTIONS then names whose game lacks an option as the host's
-    /// does.
+    /// does. Port-only (Redux HD): once more just before START (<paramref name="starting"/>), so every game, this one
+    /// too, goes by the same list of who starts, whatever leave it reads first. A starter whose game said nothing (1998's,
+    /// base Redux) isn't in it: the host leaves MCMatchFeature::KeepsRoom out of its own features there instead.
     /// </summary>
-    void SendPlayersRules();
+    void SendPlayersRules(bool starting = false);
 
     /// <summary>
     /// Port: keeps <paramref name="rules"/> as <paramref name="playerId"/>'s (<see cref="PlayerRules"/>), heard by way
@@ -1118,9 +1124,14 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): a co-op host's seat state <paramref name="image"/> (MCCoopStateImage) in pieces, to every
-    /// player (MCMPMessageType::CoopSeatState).
+    /// player (MCMPMessageType::CoopSeatState); with <paramref name="change"/> (MCCoopChangeImage), what changed in it alone
+    /// to those that take changes (CoopSeatChange; MCMatchFeature::CoopChanges).
     /// </summary>
-    void SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image);
+    void SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image,
+                           std::span<const uint8_t> change = {});
+
+    /// <summary>Port-only (Redux HD): whether another player's game takes a seat's changes (MCMatchFeature::CoopChanges).</summary>
+    bool CoopChangesTaken() const;
 
     /// <summary>Port-only (Redux HD): a co-op guest's logistics operation, to the host (MCMPMessageType::CoopOrder).</summary>
     void SendCoopOrder(const MCCoopOrder& order);
@@ -1149,7 +1160,9 @@ public:
     /// Port-only (Redux HD; the user's, 23 Dec): a guest's battle, each frame of it at <paramref name="now"/> (ms), says
     /// "Waiting for BOB's game." in its own chat once nothing at all has come from the host's game for
     /// <see cref="HostSilentMs"/>: once for each silence, and nothing when the host's is back. Time this game itself stood
-    /// still (loading, paused, its window held) doesn't count.
+    /// still (loading, paused, its window held) doesn't count. Its link to the host known to be gone (an internet game's:
+    /// MCSessionManager::HostLink), it isn't said any more, but "Reconnecting to BOB's game..." once that is, in the same
+    /// way: in the other line's place, if this silence had it (nor do both stand the other way round).
     /// </summary>
     void WatchHost(uint64_t now);
 
@@ -1304,6 +1317,12 @@ public:
 
     bool IsMyTeammate(uint32_t playerID) const;
 
+    /// <summary>
+    /// Port-only (Redux HD): whether a match's battle has started here a moment ago at most: long enough for another player's
+    /// game to have taken over from a host's that went as it started it, a player who hadn't heard the start waiting still.
+    /// Never on the results of a short one, nor a co-op mission, which ends as its host goes.
+    /// </summary>
+    bool BattleJustStarted() const;
     /// <summary>Whether every numbered player has checked in.</summary>
     bool AllPlayersCheckedIn();
     /// <summary>
@@ -1329,13 +1348,14 @@ public:
     /// Handles player <paramref name="playerID"/> leaving: host and server hand-over, messages, ending a lone game. Port-only
     /// (Redux HD): in a mission the server hands its units on to a teammate (network/MCMechHandover.h); a co-op
     /// mission's host or server leaving ends the mission on this game, nothing taken over (<see cref="CoopHostGone"/>).
+    /// Whether the player's machine held the session (<paramref name="heldSession"/>), which was the room's host then.
     /// </summary>
-    void PlayerLeftGame(uint32_t playerID);
+    void PlayerLeftGame(uint32_t playerID, bool heldSession);
 
     /// <summary>
-    /// Port-only (SPEC-rematch.md): the session's host and server as the transport has them, this game's part with them:
-    /// a room's next session handed on while its games are on their results, where a leave moves nothing else. Hosting it,
-    /// this game sets itself up when the old host's set-up never came.
+    /// Port-only (SPEC-rematch.md): the room's host gone, at any stage: the session's host and server as the transport has
+    /// them, this game's part with them. Hosting it now, this game has the match options it played by
+    /// (<see cref="TakeRoomOptions"/>), and sets itself up when the old host's set-up never came.
     /// </summary>
     void TakeSessionHost();
 
@@ -1447,7 +1467,9 @@ public:
     bool IsServer = false;
     /// <summary>Whether this machine hosted the session.</summary>
     bool IsHost = false;
-    /// <summary>Set when the host left and the server took over.</summary>
+    /// <summary>
+    /// Set when the host left and the server took over; port-only (Redux HD): of this match, forgotten as the next starts.
+    /// </summary>
     bool HostLeft = false;
     /// <summary>This machine's check-in id (player slot; -1 until known, 0 on a scripted server).</summary>
     int32_t CheckInId = -1;
@@ -1710,6 +1732,10 @@ public:
         uint64_t Since = 0;
         uint64_t LookedAt = 0;
         bool Said = false;
+        /// <summary>That the game is reconnecting, said too.</summary>
+        bool SaidReconnecting = false;
+        /// <summary>The one line of the two the chat has of this silence (MCLogChat::HistoryLine::Id): the last said.</summary>
+        std::optional<uint64_t> Line;
     } HostSilence;
     /// <summary>
     /// The update periods in seconds, as InitUpdateFrequencies settled them: mover updates, turret updates, world-state

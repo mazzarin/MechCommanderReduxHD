@@ -3,7 +3,7 @@
 // Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): co-op's messages between missions, built and
 // read here apart from the game, so the tests take them apart: a guest's ask for its seat (CoopSeat), the host's seat
 // table (CoopSeats), a campaign's save and one seat's company (its save and what that leaves out: MCCoopStateImage) sent
-// in pieces (CoopSave, CoopSeatState) and put back together (MCCoopAssembly), a guest's logistics operation
+// in pieces (CoopSave, CoopSeatState, CoopSeatChange) and put back together (MCCoopAssembly), a guest's logistics operation
 // (CoopOrder), and the host's results of a mission (CoopResults). A read refuses what isn't as built: cut
 // short or padded, an id or key that isn't one, a name too long or holding what a save can't, a piece outside its
 // image, an operation, kind or place unknown, a setting below zero, a difficulty or planet unknown.
@@ -258,7 +258,7 @@ struct MCCoopImageHead
     bool operator==(const MCCoopImageHead&) const = default;
 };
 
-/// <summary>Port-only (Redux HD): a piece of a co-op image, as a CoopSave or CoopSeatState message carries it.</summary>
+/// <summary>Port-only (Redux HD): a piece of a co-op image, as a CoopSave, CoopSeatState or CoopSeatChange message carries it.</summary>
 struct MCCoopImagePiece
 {
     MCCoopImageHead Head;
@@ -272,7 +272,7 @@ struct MCCoopImagePiece
 
 /// <summary>
 /// Port-only (Redux HD): <paramref name="image"/> (one byte at least, at most MCCoopMostImage) as messages of
-/// <paramref name="type"/> (CoopSave, CoopSeatState), each under MCMultiPlayer::MaxWireMessage, in order.
+/// <paramref name="type"/> (CoopSave, CoopSeatState, CoopSeatChange), each under MCMultiPlayer::MaxWireMessage, in order.
 /// </summary>
 std::vector<std::vector<uint8_t>> MCCoopImageMessages(MCMPMessageType type, const MCCoopImageHead& head,
                                                       std::span<const uint8_t> image);
@@ -293,7 +293,38 @@ std::vector<uint8_t> MCCoopStateImage(const MCCoopUnsaved& unsaved, std::span<co
 /// <summary>Port-only (Redux HD): the state a CoopSeatState's image holds, put back together; none when cut short or with no save.</summary>
 std::optional<MCCoopSeatState> MCReadCoopState(std::span<const uint8_t> bytes);
 
-/// <summary>Port-only (Redux HD): the piece a CoopSave or CoopSeatState message carries; none when malformed.</summary>
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): what changed in a seat's state, as a
+/// CoopSeatChange's image carries it (MCMPCoopSeatChange).
+/// </summary>
+struct MCCoopSeatChange
+{
+    /// <summary>The digests of the state it changes, laid out, and of the one it makes.</summary>
+    uint64_t Base = 0;
+    uint64_t Made = 0;
+    /// <summary>The bytes the state it makes is laid out in.</summary>
+    uint32_t Size = 0;
+    /// <summary>The tons of the seat's lightest unit that could drop (MCCoopLightestDrop); none with none.</summary>
+    std::optional<float> Lightest;
+    /// <summary>The change (MCZstd::PackChange).</summary>
+    std::vector<uint8_t> Packed;
+
+    bool operator==(const MCCoopSeatChange&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): the most bytes a seat's state is laid out in for a change: a save's packets unpacked.</summary>
+inline constexpr uint32_t MCCoopMostLaidOut = 4 * MCCoopMostImage;
+
+/// <summary>Port-only (Redux HD): the image of a CoopSeatChange, <paramref name="change"/>.</summary>
+std::vector<uint8_t> MCCoopChangeImage(const MCCoopSeatChange& change);
+
+/// <summary>
+/// Port-only (Redux HD): the change a CoopSeatChange's image holds; none when cut short, with no change in it, or of more
+/// bytes than MCCoopMostLaidOut (or none).
+/// </summary>
+std::optional<MCCoopSeatChange> MCReadCoopChange(std::span<const uint8_t> bytes);
+
+/// <summary>Port-only (Redux HD): the piece a CoopSave, CoopSeatState or CoopSeatChange message carries; none when malformed.</summary>
 std::optional<MCCoopImagePiece> MCReadCoopImage(std::span<const uint8_t> message);
 
 /// <summary>
@@ -388,10 +419,16 @@ enum class MCCoopOp : uint8_t
     /// either alike. (A game from before the 1 says 0 whatever its disk did.)
     /// </summary>
     SaveTaken = 22,
+    /// <summary>
+    /// Port-only (the workspace's SPEC-coop.md, "Planning orders"): no operation, a guest's word that it couldn't make seat
+    /// Index's state of the change it was sent (CoopSeatChange): the host sends that seat whole. Not answered; its Number
+    /// counts for nothing. Only to a host that sends changes.
+    /// </summary>
+    StateWanted = 23,
 };
 
 /// <summary>Port-only (Redux HD): how many operations there are (one past the last's value).</summary>
-inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::SaveTaken) + 1;
+inline constexpr uint8_t MCCoopOps = static_cast<uint8_t>(MCCoopOp::StateWanted) + 1;
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): what became of a guest's copy of the campaign

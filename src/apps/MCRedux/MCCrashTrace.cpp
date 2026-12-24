@@ -109,7 +109,9 @@ namespace
     /// </summary>
     constexpr DWORD MostSessionReportMs = 15'000;
 
-    /// <summary>Nonzero once a thread has entered the handler; a second one waits for the first to end the process.</summary>
+    /// <summary>
+    /// The id of the first thread to enter the handler, 0 before one has; any other waits for it to end the process.
+    /// </summary>
     volatile LONG Handling = 0;
 
     /// <summary>The report's path when it goes to a file, else empty.</summary>
@@ -501,15 +503,24 @@ namespace
     LONG WINAPI OnUnhandledException(EXCEPTION_POINTERS* exception)
     {
         // This runs on the crashed thread, maybe at the end of its stack: it only hands the crash to the worker.
-        if (InterlockedCompareExchange(&Handling, 1, 0) != 0)
+        const LONG thread = static_cast<LONG>(GetCurrentThreadId());
+
+        if (const LONG first = InterlockedCompareExchange(&Handling, thread, 0); first != 0)
         {
-            // Another thread crashed first (or this one faulted again): its report ends the process.
+            // Port fix (Redux HD): this thread again, as it hands its crash on or writes the report itself: nothing else
+            // would end the process.
+            if (first == thread)
+            {
+                TerminateProcess(GetCurrentProcess(), exception->ExceptionRecord->ExceptionCode);
+            }
+
+            // Another thread crashed first: its report ends the process.
             Sleep(INFINITE);
         }
 
         CrashRecord = *exception->ExceptionRecord;
         CrashContext = *exception->ContextRecord;
-        CrashThreadId = GetCurrentThreadId();
+        CrashThreadId = static_cast<DWORD>(thread);
         MCCrashState& state = State();
         CrashShowsBox = state.ShowsBox == nullptr || state.ShowsBox();
 
@@ -523,9 +534,16 @@ namespace
                 TerminateProcess(GetCurrentProcess(), CrashRecord.ExceptionCode);
             }
         }
-        else
+        else if (CrashShowsBox)
         {
             WriteCrashReport();
+        }
+        else
+        {
+            // Port fix (Redux HD): with no worker nothing times the report, whose dump may hang on what broke, while a
+            // session's other players wait on this game: the record alone, for the next start to send.
+            WriteRecord();
+            TerminateProcess(GetCurrentProcess(), CrashRecord.ExceptionCode);
         }
 
         return EXCEPTION_CONTINUE_SEARCH;

@@ -11,6 +11,8 @@
 #include "lib/MCOptionalRef.h"
 #include "network/MCMPGameConfiguration.h"
 
+#include <set>
+
 enum class MCFileCheck : uint8_t;
 class MCRoomTicker;
 struct MCRoomPicks;
@@ -250,12 +252,10 @@ public:
     /// <summary>Port-only (Redux HD): the host's inquiry of the mission's file (<see cref="MCInquiry"/>).</summary>
     MCInquiry Inquiry;
     /// <summary>
-    /// Port-only (Redux HD): on the host, the guests whose games said they seat a newcomer themselves
-    /// (MCMPMessageType::SeatsInPlace), so a player joining after them need not have the room opened again for everyone.
+    /// Port-only (Redux HD): on a guest, tells the room's host that its room is open and seats a newcomer itself
+    /// (MCFidpPlayer::SeatsInPlace): as it opens, and as the room is left to another host.
     /// </summary>
-    std::set<uint32_t> SeatingGuests;
-    /// <summary>Port-only (Redux HD): the host told guest <paramref name="playerId"/>'s game seats a newcomer itself.</summary>
-    void GuestSeatsInPlace(uint32_t playerId);
+    void TellOpen() const;
     /// <summary>
     /// Port-only (Redux HD): on a guest, the host's moves (team and slot) of newcomers the session hasn't numbered yet,
     /// each made as the guest seats its player (at most one a player, and as many players as a room holds).
@@ -453,35 +453,37 @@ public:
     bool ShownWithGameUp(uint32_t playerId) const;
 
     /// <summary>
-    /// Port-only (Redux HD): the room's picks as they stand, the players by name (a rematch's, network/MCRoomEnd.h): the
-    /// host's, or a guest's as its host told them (the mission as its host named it).
+    /// Port-only (Redux HD): the room's picks as they stand (a rematch's, network/MCRoomEnd.h): the host's, or a guest's as
+    /// its host told them (the mission as its host named it).
     /// </summary>
     MCRoomPicks Picks() const;
 
     /// <summary>
     /// Port-only (Redux HD): the host's room, hosted again, takes <paramref name="picks"/>: the mission (asked of everyone
-    /// there), the points and tech bases unless it fixes them, and each player there back in its slot by name.
+    /// there), the points and tech bases unless it fixes them, and each player there back in its slot
+    /// (<see cref="PlaceReturning"/>).
     /// </summary>
-    void TakePicks(const MCRoomPicks& picks);
+    void TakePicks(MCRoomPicks& picks);
 
     /// <summary>
-    /// Port-only (Redux HD): each player on the screen whose name has a slot in <paramref name="picks"/>, on no team, goes
-    /// back to it if it is free, told to everyone by the host; port-only (SPEC-rematch.md): only player
-    /// <paramref name="only"/> when it's given.
+    /// Port-only (Redux HD): each player on the screen with a slot in <paramref name="picks"/>, by its number at START
+    /// (MCRematch::AtStart), goes back to it if it's on no team and the slot is free: the host tells everyone, a guest only
+    /// shows it. Once: its slot in <paramref name="picks"/> is then empty, so a player the host moves off its team stays off
+    /// as another comes back.
     /// </summary>
-    void PlaceByName(const MCRoomPicks& picks, uint32_t only = NoPlayer);
+    void PlaceReturning(MCRoomPicks& picks);
 
     /// <summary>
     /// Port-only (SPEC-rematch.md): a guest's room opened on its match's next session is drawn from the match's
     /// <paramref name="picks"/> as it opens, here only: the mission read as its host named it, each player there in its
-    /// slot by name, the tech bases and the points. Its host's room places everyone the same way, and tells it.
+    /// slot, the tech bases and the points. Its host's room places everyone the same way, and tells it.
     /// </summary>
-    void ShowPicks(const MCRoomPicks& picks);
+    void ShowPicks(MCRoomPicks& picks);
 
     /// <summary>
     /// Port-only (Redux HD): a guest seats each player who joined after it (<see cref="GuestSeatsNewcomers"/>), on no
     /// team; port-only (SPEC-rematch.md): in its match's next session, one of the match's players goes in its slot from
-    /// the match, as its host's room places it (network/MCRoomEnd.h's PlaceArrival).
+    /// the match, as its host's room places it (network/MCRoomEnd.h's PlaceReturning).
     /// </summary>
     void SeatArrivals();
 
@@ -493,9 +495,17 @@ public:
 
     /// <summary>
     /// Moves <paramref name="playerId"/> to team <paramref name="team"/> (0 = unassigned) at <paramref name="slot"/>;
-    /// unless <paramref name="remote"/>, tells the other players.
+    /// unless <paramref name="remote"/>, tells the other players. Port-only (Redux HD): <paramref name="drawn"/>: a guest
+    /// shows it there before its host's word, which alone puts another player on the session's team; this game's own is on
+    /// it at once.
     /// </summary>
-    void AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool remote);
+    void AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool remote, bool drawn = false);
+
+    /// <summary>
+    /// Port fix (Redux HD): on the host, takes out of each of the session's teams, which the match shares its points and
+    /// its weight by, every player the room doesn't show on it: one its last host moved as it went is on two.
+    /// </summary>
+    void MatchTeamsToSlots();
 
     /// <summary>The map for mission file <paramref name="fileName"/> (none when empty).</summary>
     void SetMap(std::string_view fileName);
@@ -538,17 +548,18 @@ public:
     /// </summary>
     void PlayerBack(uint32_t keptId, uint32_t backId);
 
+    /// <summary>Port-only (Redux HD): a team's slots with nobody in them.</summary>
+    static constexpr std::array<uint32_t, TeamSlots> EmptySlots()
+    {
+        std::array<uint32_t, TeamSlots> none{};
+        none.fill(NoPlayer);
+        return none;
+    }
+
     /// <summary>Port-only (Redux HD): no team slot kept for a guest back from an update (<see cref="BackInSlots"/>).</summary>
     static constexpr std::array<std::array<uint32_t, TeamSlots>, 2> NoneBackInSlots()
     {
-        std::array<std::array<uint32_t, TeamSlots>, 2> none{};
-
-        for (std::array<uint32_t, TeamSlots>& team : none)
-        {
-            team.fill(NoPlayer);
-        }
-
-        return none;
+        return {EmptySlots(), EmptySlots()};
     }
 
     /// <summary>
@@ -640,7 +651,7 @@ private:
     /// Port-only (the personal build): the host's watch on its room, each tick: a configured match's start, and a player
     /// who joined (or a guest whose game was not yet up when it was shown the room) given the room, as long as nothing is
     /// under way in it. Port-only (Redux HD): a newcomer whose game seats in place, in a room whose every guest does
-    /// (<see cref="SeatingGuests"/>), is given the room alone (<see cref="GiveNewcomerTheRoom"/>); otherwise
+    /// (MCFidpPlayer::SeatsInPlace), is given the room alone (<see cref="GiveNewcomerTheRoom"/>); otherwise
     /// everyone is shown the room again (<see cref="ShowRoomAgain"/>) once the newcomer's game is up (it pinged,
     /// <c>MCFidpPlayer::HeardPing</c>), or after <c>ShowAnywayMs</c>. A guest's own watch seats a newcomer itself
     /// (<see cref="SeatNewcomer"/>).
@@ -649,8 +660,8 @@ private:
 
     /// <summary>
     /// Port-only (Redux HD): player <paramref name="playerId"/>, who joined after the room opened, seated in its first
-    /// free seat, on no team, with its light, as the room's opening seats each player; whether it was (not seated
-    /// already, a seat free).
+    /// free seat, on no team, with its light, as the room's opening seats each player, then in its slot of the match if it
+    /// has one waiting (network/MCRoomEnd.h's PlaceReturning); whether it was (not seated already, a seat free).
     /// </summary>
     bool SeatNewcomer(uint32_t playerId);
 
@@ -696,16 +707,16 @@ private:
 };
 
 /// <summary>
-/// Port-only (Redux HD): the host's picks for its room, its players by name: a rematch's room, hosted again, takes them
+/// Port-only (Redux HD): the host's picks for its room, its players by number: a rematch's room, hosted again, takes them
 /// (network/MCRoomEnd.h), each player back in its slot as it returns.
 /// </summary>
 struct MCRoomPicks
 {
     /// <summary>The mission, as the host loaded it (MCRoomModel::LoadMission's name); empty: none.</summary>
     std::string Mission;
-    /// <summary>Each team's players' names by slot; empty: no one.</summary>
-    std::array<std::string, MCRoomModel::TeamSlots> Team1;
-    std::array<std::string, MCRoomModel::TeamSlots> Team2;
+    /// <summary>Each team's players by slot (<see cref="MCRoomModel::NoPlayer"/>: no one).</summary>
+    std::array<uint32_t, MCRoomModel::TeamSlots> Team1 = MCRoomModel::EmptySlots();
+    std::array<uint32_t, MCRoomModel::TeamSlots> Team2 = MCRoomModel::EmptySlots();
     std::array<int8_t, 2> TechBases = {MCRoomModel::InnerSphere, MCRoomModel::Clan};
     std::array<int32_t, 2> Points = {};
 };

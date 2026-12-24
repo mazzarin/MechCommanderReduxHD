@@ -17,6 +17,7 @@
 #include "abl/MCAblRuntime.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiStartup.h"
+#include "logistics/MCCoopCampaign.h"
 #include "main/MCBenchmark.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCHdSettings.h"
@@ -1129,6 +1130,7 @@ int main(int argc, char** argv)
     MCHdArt::StopReaders();
     // The settings' last save (written off the game's thread, main/MCPrefs.h) is on the disk before the game goes.
     FinishPrefsWrites();
+    MCCoopCampaign::FinishKeeping();
 
     // A clean quit: staging stops (what's staged stays for the next try), and the reports' black box marks the run as
     // ended.
@@ -1139,7 +1141,7 @@ int main(int argc, char** argv)
 
     // RESTART into an update with no program: the new copy waits for this one's lock, which the system lets go once
     // this process has ended and closed every file it held, then swaps the content in.
-    if (MCUpdater::RestartWanted() && MCStartAgain(MCLobbyUpdate::RestartArguments(utf8Arguments)))
+    if (MCUpdater::RestartWanted() && MCStartAgain(utf8Arguments, MCLobbyUpdate::RestartWords()))
     {
         static_cast<void>(gameLock.release());
     }

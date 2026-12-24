@@ -1758,6 +1758,20 @@ TEST_CASE_ISOLATED(
     Frames(Settle);
     CHECK(bottom().ends_with(name(line)));
 
+    // A line the game takes back goes from it too, the one said after it left, and the next one comes.
+    const uint64_t takenBack = MultiPlayer()->Chat.Lines.back().Id;
+    say(++line);
+    Frames(Settle);
+    MultiPlayer()->Chat.TakeBack(takenBack);
+    say(++line);
+    Frames(Settle);
+    const std::vector<std::string> left{name(line - 3), name(line - 1), name(line)};
+    REQUIRE(chat->ShownLines().size() >= left.size());
+    CHECK(std::ranges::equal(
+        chat->ShownLines() | std::views::drop(chat->ShownLines().size() - left.size()), left,
+        [](const std::string& shown, const std::string& said) { return shown.ends_with(said); },
+        &MCGuiChatWindow::ChatLine::Text));
+
     // While a line is typed: Page Up and Page Down. Said, it's followed.
     MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     REQUIRE(GuiSystem().HasText(*chat->ChatInput));

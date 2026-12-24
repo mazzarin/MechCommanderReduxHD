@@ -1323,13 +1323,17 @@ TEST_CASE("network: a host sends its guests shots and hits as they happen")
     CHECK(host.SendsAfterLeastTime(ScenarioTime));
     CHECK(host.Sent == updateOrder);
 
-    // The next match's clock starts again from 0: its first shots wait for nothing from the last one's.
+    // The next match's clock starts again from 0: its first shots and mover update wait for nothing from the last one's.
     CHECK(game.NextEarlyShotsTime > 0.0f);
+    game.LastMoverUpdateTime = ScenarioTime;
     game.ResetForNewGame();
     CHECK_EQ(game.NextEarlyShotsTime, 0.0f);
+    CHECK(!game.LastMoverUpdateTime.has_value());
     game.NextEarlyShotsTime = ScenarioTime;
+    game.LastMoverUpdateTime = ScenarioTime;
     game.InitStartupParameters();
     CHECK_EQ(game.NextEarlyShotsTime, 0.0f);
+    CHECK(!game.LastMoverUpdateTime.has_value());
 }
 
 /// <summary>
@@ -4169,6 +4173,98 @@ TEST_CASE("network: a guest's move orders are timed to the host's answer and to 
 }
 
 /// <summary>
+/// Port-only (Redux HD): a battle's start said again to a player already in it (its new host answers another's late
+/// check-in: MCMultiPlayer::BattleJustStarted) leaves the match's report as it was: an order on its way still has its time.
+/// The next match's begins its own. Red before: the report began again, the order forgotten.
+/// </summary>
+TEST_CASE("network: a battle's start said again to a player already in it leaves the match's report as it was")
+{
+    constexpr uint64_t NanosecondsPerMs = 1'000'000;
+    constexpr double PlayedMilliseconds = 130'000.0;
+
+    ClientGame client;
+    MCManualClock& clock = client.Scope.Context().SetClock(std::make_unique<MCManualClock>());
+    MCReportsTest::MCFakeReports reports;
+    MCReportsTest::StartReporting(reports);
+    MCMultiPlayer& game = *client.Game;
+    const auto unit = std::make_shared<FakeMover>();
+    MCMPStartScenarioMessage start{};
+    start.Header = GuaranteedHeader(MCMPMessageType::StartScenario);
+
+    // A match from its start, an order's answer 300 ms after its click, the start said again meanwhile or not.
+    const auto play = [&](bool saidAgain)
+    {
+        game.InMission = false;
+        unit->FakePilot->LastTacOrderId = 0;
+        MCTelemetry::PlayLoading("mc2mp_01", true);
+        MCTelemetry::PlayStarted(2, false);
+        HandleAppStartScenario(1, LinkupBytes(start));
+        CHECK(game.InMission);
+        game.OrderTimes.Given(std::vector<MCOrderTimes::MCOrdered>{{unit, 1}});
+        clock.Advance(300 * NanosecondsPerMs);
+
+        if (saidAgain)
+        {
+            HandleAppStartScenario(1, LinkupBytes(start));
+        }
+
+        game.OrderTimes.Answered(*unit, 1);
+        MCTelemetry::Frame(PlayedMilliseconds);
+        MCTelemetry::PlayEnded();
+    };
+
+    play(true);
+    play(false);
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
+
+    for (const auto& [address, report] : reports.Log->Requests)
+    {
+        CHECK(report.contains(R"("orderAnswers":{"count":1,"p50":300,"p95":300})"));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a battle's start said again to a player already in it (above) takes nothing back that another
+/// has done since: BOB, soon out of a short match, is on its results, his choice made and his room open again. The next
+/// match's start ends both. Red before: his REMATCH was forgotten and his room taken for closed.
+/// </summary>
+TEST_CASE("network: a battle's start said again to a player already in it takes back nobody's choice after the match")
+{
+    constexpr uint32_t BobId = 2;
+    constexpr uint32_t AnnId = 3;
+    ClientGame client;
+    MCMultiPlayer& game = *client.Game;
+    REQUIRE_EQ(game.Start(), 0);
+    const auto bob = std::make_shared<MCFidpPlayer>(BobId, DPNAME{"BOB", "BOB"}, 0);
+    game.SessionManager->Players = {bob, std::make_shared<MCFidpPlayer>(AnnId, DPNAME{"ANN", "ANN"}, 0)};
+    game.SessionManager->MyPlayerID = AnnId;
+    MCMPStartScenarioMessage start{};
+    start.Header = GuaranteedHeader(MCMPMessageType::StartScenario);
+    MCRematch::MatchStarts({{.Name = "BOB", .Chooses = true, .HeardFrom = BobId},
+                            {.Name = "ANN", .Me = true, .Chooses = true, .HeardFrom = AnnId}});
+    bob->SeatsInPlace = true;
+    game.InMission = false;
+    HandleAppStartScenario(BobId, LinkupBytes(start));
+    CHECK(bob->RoomClosed);
+    CHECK(!bob->SeatsInPlace);
+
+    MCRematch::Heard(BobId, std::to_underlying(MCRematch::MCChoice::Rematch));
+    bob->SeatsInPlace = true;
+    bob->RoomClosed = false;
+    HandleAppStartScenario(AnnId, LinkupBytes(start));
+    CHECK(!bob->RoomClosed);
+    CHECK(bob->SeatsInPlace);
+    CHECK(MCRematch::Players()[0].Choice == MCRematch::MCChoice::Rematch);
+
+    game.InMission = false;
+    HandleAppStartScenario(BobId, LinkupBytes(start));
+    CHECK(bob->RoomClosed);
+    CHECK(!bob->SeatsInPlace);
+    CHECK(MCRematch::Players()[0].Choice == MCRematch::MCChoice::None);
+    MCRematch::Forget();
+}
+
+/// <summary>
 /// A guest's order to no point says zeros for its way point, not the last message's bytes (a chat's letters): the hosts
 /// of earlier releases check it for every order.
 /// </summary>
@@ -4830,7 +4926,8 @@ TEST_CASE("network: a map's needs and each game's features ride after the rules,
     PutWord(rules, 0xffffffff);
     Deliver(9, rules);
     CHECK_EQ(game.PlayerRules[9], MCMatchRule::Supported);
-    CHECK_EQ(game.PlayerFeatures[9], MCMatchFeature::Supported);
+    // With one this build knows but doesn't say itself yet (KeepsRoom).
+    CHECK_EQ(game.PlayerFeatures[9], MCMatchFeature::Known);
 
     // The host's word for every player: each one's features after the 1998 layout, in the players' order.
     const auto playersMessage =
@@ -5296,11 +5393,12 @@ TEST_CASE("network: the weather's play and the night lights are needs a game has
     CHECK(MCIsPluralRow("UNITS"));
     CHECK(!MCIsPluralRow("SENSORS"));
 
-    // REMATCH for every player, the MCO room's hand-over, the menus' start and a match's ejections among the hits are no
-    // map's needs: none has a word.
+    // REMATCH for every player, the MCO room's hand-over, the menus' start, a match's ejections among the hits and co-op's
+    // changes are no map's needs: none has a word.
     CHECK_EQ(MCMatchNeedsOf(MCNeedsWords(MCMatchFeature::Supported)).Features,
-             MCMatchFeature::Supported & ~(MCMatchFeature::RematchAll | MCMatchFeature::McoHandOn |
-                                           MCMatchFeature::FromMenus | MCMatchFeature::HitsInOrder));
+             MCMatchFeature::Supported &
+                 ~(MCMatchFeature::RematchAll | MCMatchFeature::McoHandOn | MCMatchFeature::FromMenus |
+                   MCMatchFeature::HitsInOrder | MCMatchFeature::CoopChanges));
     CHECK_EQ(MCNeedsWords(MCMatchFeature::WeatherPlay | (1u << 30)), std::string("WeatherPlay"));
     CHECK(MCNeedsWords(0).empty());
     CHECK((MCMatchNeedsOf("weatherplay NIGHTLIGHTS").Features == environment));
@@ -6234,6 +6332,113 @@ TEST_CASE(
 }
 
 /// <summary>
+/// Port-only (Redux HD): the host's game gone as it starts the battle, its start heard by one player and not by the other,
+/// who still waits for it. This game, in the battle, takes the match over: it answers the other's check-in with the start.
+/// Or the other does, and waits for every player's check-in: this game says it's loaded. Not later in a battle, when every
+/// player has long started; nor once a short match is over, its results up. Red before: neither was said, and the one
+/// waiting waited for good; and the results' check-in started the battle again for everyone.
+/// </summary>
+TEST_CASE("network: the host's game gone as the battle starts, a player already in it has the other start too")
+{
+    struct BattleScope
+    {
+        float Time = ScenarioTime;
+        int Results = EventsToMissionResultsScreen;
+
+        ~BattleScope()
+        {
+            ScenarioTime = Time;
+            EventsToMissionResultsScreen = Results;
+        }
+    } const battle;
+
+    constexpr float JustStarted = 30.0f;
+    constexpr float LongStarted = 600.0f;
+    // The passes in which what one says at once has surely come (in this process).
+    constexpr int32_t PassesToHear = 40;
+
+    for (const bool takesOver : {true, false})
+    {
+        for (const float started : {JustStarted, LongStarted})
+        {
+            MCTestContextScope scope;
+            scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+            scope.Context().SetScenario(std::make_unique<MCScenario>());
+            MCMultiPlayer& game = InstallGame(scope);
+            REQUIRE_EQ(game.Start(), 0);
+            MCSessionManager& mine = *game.SessionManager;
+            constexpr std::string_view address = "127.0.0.1:28976";
+            std::optional<MCSessionManager> bob(std::in_place, MultiPlayerAppGuid);
+            bob->ConnectTcp(address);
+            MCFidpSession hosted(MultiPlayerAppGuid);
+            hosted.SetName("Starting battle");
+            REQUIRE_EQ(bob->HostSession(hosted, "BOB"), 0);
+            MCSessionManager other(MultiPlayerAppGuid);
+            // The earliest joined takes over.
+            MCSessionManager& first = takesOver ? mine : other;
+            MCSessionManager& second = takesOver ? other : mine;
+            REQUIRE(JoinRolling(first, *bob, address, "ANN"));
+            REQUIRE(ExchangeAmong({*bob, first}, [&] { return first.HasPlayerNumber; }));
+            REQUIRE(JoinRolling(second, *bob, address, "CAT"));
+            REQUIRE(ExchangeAmong(
+                {*bob, first, second},
+                [&] { return second.HasPlayerNumber && first.Players.size() == 3 && second.Players.size() == 3; }));
+            std::vector<uint16_t> heard;
+            other.ApplicationCallback = [&heard](MCFidpMessage& msg)
+            { heard.push_back(static_cast<uint16_t>(msg.Type())); };
+            mine.ApplicationCallback = [](MCFidpMessage& msg) { MultiPlayerApplicationCallback(msg); };
+
+            NumLanPlayers = 3;
+            game.InLogistics = true;
+            game.InMission = true;
+            game.ServerID = bob->MyPlayerID;
+            game.HostID = bob->MyPlayerID;
+            game.CheckInId = mine.MyPlayer()->PlayerNumber;
+            ScenarioTime = started;
+            bob.reset();
+            REQUIRE(ExchangeAmong({mine, other}, [&]
+                                  { return game.ServerID == first.MyPlayerID && other.ServerID == first.MyPlayerID; }));
+
+            // The other, waiting for the start, checks in with the game that took over, as every build's does.
+            const auto checkIn = [&other]
+            {
+                MCMPPlayerCheckInMessage message{};
+                message.Header = GuaranteedHeader(MCMPMessageType::PlayerCheckIn);
+                message.CheckInId = static_cast<int8_t>(other.MyPlayer()->PlayerNumber);
+                other.SendMessageToServerGuaranteed(LinkupBytes(message));
+            };
+
+            if (takesOver)
+            {
+                checkIn();
+            }
+
+            const auto wanted =
+                static_cast<uint16_t>(takesOver ? MCMPMessageType::StartScenario : MCMPMessageType::PlayerCheckIn);
+            const auto timesHeard = [&]
+            {
+                int32_t passes = 0;
+                REQUIRE(ExchangeAmong({mine, other}, [&] { return ++passes > PassesToHear; }));
+                return std::ranges::count(heard, wanted);
+            };
+
+            CHECK_EQ(timesHeard(), started == JustStarted ? 1 : 0);
+
+            if (takesOver && started == JustStarted)
+            {
+                EventsToMissionResultsScreen = 1;
+                checkIn();
+                CHECK_EQ(timesHeard(), 1);
+                EventsToMissionResultsScreen = 0;
+            }
+
+            CHECK(game.InMission);
+            NumLanPlayers = 1;
+        }
+    }
+}
+
+/// <summary>
 /// Port fix (Redux HD): the match's host gone while the battle loads, the game that became the server holds the
 /// players' units as another game's (its start file a guest's): it takes them over as the battle starts. A game that
 /// loaded as the server, or is a guest still, takes none. Red before: no unit moved on any screen.
@@ -6529,7 +6734,9 @@ TEST_CASE("network: the host's game gone mid-match, its mechs go to the teammate
 /// Port-only (Redux HD; the user's, 23 Dec): a guest's battle says it is waiting for the host's game once nothing at all has
 /// come from it for three seconds: once for each silence, and nothing when it's back. An ordinary slow line's gaps say
 /// nothing, nor does the time this game itself stood still (paused, loading), nor a battle that has ended. Only the
-/// guest's own chat has it. Red before: the host's game froze and nothing said so.
+/// guest's own chat has it. Red before: the host's game froze and nothing said so. Then his link gone, an internet game's
+/// guest reads once that it's reconnecting, in the place of that it waits: one line for one loss, the earlier silences' and
+/// what was said meanwhile left. Red before: both stood in the chat, one under the other.
 /// </summary>
 TEST_CASE("network: a guest's battle says it's waiting for the host's game after three silent seconds, once each time")
 {
@@ -6538,7 +6745,7 @@ TEST_CASE("network: a guest's battle says it's waiting for the host's game after
     MCMultiPlayer& game = InstallGame(scope);
     REQUIRE_EQ(game.Start(), 0);
     MCSessionManager& ann = *game.SessionManager;
-    constexpr std::string_view address = "127.0.0.1:29787";
+    constexpr std::string_view address = "127.0.0.1:29987";
     MCSessionManager bob(MultiPlayerAppGuid);
     bob.ConnectTcp(address);
     MCFidpSession hosted(MultiPlayerAppGuid);
@@ -6647,6 +6854,52 @@ TEST_CASE("network: a guest's battle says it's waiting for the host's game after
     constexpr int32_t Rounds = 20;
     CHECK(ExchangeAmong({bob, ann}, [round = 0]() mutable { return ++round > Rounds; }));
     CHECK(!std::ranges::contains(bobHeard, static_cast<uint16_t>(MCMPMessageType::Chat)));
+
+    const std::string waits = "Waiting for BOB's game.";
+    const std::string reconnecting = "Reconnecting to BOB's game...";
+    const auto texts = [&]
+    {
+        std::vector<std::string> said;
+        std::ranges::transform(game.Chat.Lines, std::back_inserter(said),
+                               [](const auto& line) { return MCChatView::ReadLine(line).Text; });
+        return said;
+    };
+
+    {
+        const MCTest::Scope again("reconnected, and nothing from his game then");
+        REQUIRE(hear());
+        pass(FrameMs);
+        game.HostSilence.SaidReconnecting = true;
+        game.HostSilence.Line = game.ShowChat(reconnecting, MCChatKind::Notice);
+        CHECK((texts() == std::vector{waits, waits, reconnecting}));
+        pass(2 * MCMultiPlayer::HostSilentMs);
+        CHECK((texts() == std::vector{waits, waits, waits}));
+    }
+
+    {
+        const MCTest::Scope gone("silent for three seconds, then his link gone, the service never answering");
+        uint64_t linkNow = 0;
+        ann.DirectPlay->SetClockForTests([&linkNow] { return linkNow; });
+        ann.DirectPlay->SetHostService({.Words = [] { return std::optional(MCHostWords{}); },
+                                        .Loading = [] { return false; },
+                                        .AskFor = [] { return MCSessionManager::InternetBattleAskFor; },
+                                        .Ask = [] {},
+                                        .Answer = [] { return MCHostAnswer::Awaited; }});
+        REQUIRE(hear());
+        pass(MCMultiPlayer::HostSilentMs + FrameMs);
+        CHECK_EQ(lines(), 4u);
+        CHECK(game.SayInChat("Bob?", false) == MCMultiPlayer::MCSent::Everyone);
+        bob.DirectPlay->Leave();
+        REQUIRE(ExchangeAmong({ann}, [&] { return ann.DirectPlay->RollingOver(); }));
+        pass(2 * MCMultiPlayer::HostSilentMs);
+        CHECK_EQ(lines(), 5u);
+        linkNow += static_cast<uint64_t>(MCDirectPlay::ReconnectingAfter.count());
+        ann.DirectPlay->Pump();
+        pass(2 * MCMultiPlayer::HostSilentMs);
+        CHECK((texts() == std::vector<std::string>{waits, waits, waits, "Bob?", reconnecting}));
+        CHECK(MCChatView::ReadLine(game.Chat.Lines.back()).Game);
+        ann.DirectPlay->SetClockForTests({});
+    }
 }
 
 /// <summary>

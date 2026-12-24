@@ -27,6 +27,12 @@ public:
     /// <summary>The endpoint <paramref name="endpoint"/> hosts the game <paramref name="game"/>: its guests' signals go there.</summary>
     void Host(std::string_view game, std::string_view endpoint);
 
+    /// <summary>
+    /// The service says to <paramref name="guest"/> that <paramref name="game"/>'s host has gone from it, or that endpoint's
+    /// own socket to it has closed: both hear the same.
+    /// </summary>
+    void SayGone(std::string_view game, std::string_view guest);
+
     /// <summary>Every endpoint says it holds <paramref name="bytes"/> unsent, as a service that stopped reading would.</summary>
     void HoldUnsent(size_t bytes);
 

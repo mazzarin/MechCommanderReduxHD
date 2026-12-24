@@ -123,6 +123,8 @@ void HandleAppCoopSave(uint32_t fromID, std::span<const uint8_t> msg);
 void HandleAppCoopOrder(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>Port-only (Redux HD): a co-op guest takes a piece of a seat's state (MCMPMessageType::CoopSeatState).</summary>
 void HandleAppCoopSeatState(uint32_t fromID, std::span<const uint8_t> msg);
+/// <summary>Port-only (Redux HD): a co-op guest takes a piece of what changed in a seat's state (MCMPMessageType::CoopSeatChange).</summary>
+void HandleAppCoopSeatChange(uint32_t fromID, std::span<const uint8_t> msg);
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Pause, ending early and marks"): a co-op guest takes its host's
 /// pause, or its end (MCMPMessageType::CoopPause); one outside a co-op guest's mission is dropped.

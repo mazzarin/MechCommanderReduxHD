@@ -117,6 +117,12 @@ MCGameContext::MCGameContext(std::shared_ptr<MCGameContext> parent) : _Parent(st
 {
 }
 
+uint64_t MCGameContext::NextFilesNumber()
+{
+    static std::atomic<uint64_t> last = 0;
+    return ++last;
+}
+
 MCGameContext::~MCGameContext()
 {
     Clear();
@@ -158,6 +164,7 @@ void MCGameContext::Clear()
     _Palette.reset();
     _DescriptionTexts.reset();
     _FastFiles.reset();
+    _FilesNumber = NextFilesNumber();
     _Net.reset();
     _Audio.reset();
     _Files.reset();
@@ -203,6 +210,7 @@ MCFastFileSet& MCGameContext::FastFiles() const
 
 MCFastFileSet& MCGameContext::SetFastFiles(std::unique_ptr<MCFastFileSet> fastFiles)
 {
+    _FilesNumber = NextFilesNumber();
     return Install(_FastFiles, std::move(fastFiles));
 }
 

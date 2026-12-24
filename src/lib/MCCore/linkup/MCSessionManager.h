@@ -18,8 +18,11 @@
 #include <functional>
 
 enum class MCServiceRefusal;
+enum class MCHostLink : uint8_t;
 class MCDirectPlay;
 class MCInternetGame;
+class MCLauncherSignIn;
+struct MCServiceMcoGame;
 
 namespace MCMcoBridge
 {
@@ -98,6 +101,13 @@ struct MCLobbyLaunchArgs
 
 extern MCLobbyLaunchArgs LobbyLaunchArgs;
 
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): PREFS "FastestRoute", Preferences' NETWORK ROUTE: 1 has
+/// a match joined from MCO's launcher played over our links when its host's game is on our games service too; 0 over the
+/// launcher's own relay. This player's alone: the match's other games play over theirs.
+/// </summary>
+extern int GFastestRoute;
+
 /// <summary>Port-only (the personal build): why a lobby's join found no room to join (rejoin's message says).</summary>
 enum class MCRoomRefusal : uint8_t
 {
@@ -175,14 +185,23 @@ class MCSessionManager
 {
 public:
     /// <summary>
-    /// Port-only (Redux HD): how long an internet game's rollover waits (MCDirectPlay::SetRolloverReach): the new host
-    /// taking the game over on the service, then each guest's link to it through the relays.
+    /// Port-only (Redux HD): how long, out of a battle, the next in line asks the games service for the game of a host its
+    /// link to has ended; and how long a guest has, once the service has named the game's new host, for its link to that one
+    /// through the relays (MCDirectPlay::SetRolloverReach).
     /// </summary>
     static constexpr std::chrono::milliseconds InternetRolloverWait{30000};
     /// <summary>
+    /// Port-only (Redux HD): how long, in a battle and on its results, the next in line asks the games service for the game
+    /// of a host its link to has ended (<see cref="InternetRolloverWait"/> elsewhere): the battle has no server
+    /// meanwhile. A link takes 13 seconds at least to end by itself, and the service gives the game of a host whose computer
+    /// has gone without a word once that has been silent for 20.
+    /// </summary>
+    static constexpr std::chrono::milliseconds InternetBattleAskFor{10000};
+    /// <summary>
     /// Port-only (Redux HD): how long an internet game's new host keeps each guest's slot. One of 0.9.4 or before doesn't
     /// act on the service's word that the host has gone: its link to it ends up to 31 seconds later, and its way back
-    /// begins then.
+    /// begins then. The service tells a guest of the new host for as long (its SLOT_KEPT_MS, the workspace's
+    /// tools/cloudflare/games/src/game.js): the two change together.
     /// </summary>
     static constexpr std::chrono::milliseconds InternetReturnWait{45000};
 
@@ -260,6 +279,17 @@ public:
     /// (who numbers the players and groups while players can still join).
     /// </summary>
     bool SpeaksForSession(uint32_t fromID) const;
+    /// <summary>
+    /// Port-only (Redux HD): the player whose machine holds the session, as DirectPlay marks it (0: none here): the room's
+    /// host. The server (<see cref="ServerID"/>) runs the match, and an earlier build's host may have moved it (0.9.3's at
+    /// START).
+    /// </summary>
+    uint32_t HubPlayer() const;
+    /// <summary>
+    /// Port-only (Redux HD), a new host: whether a player's machine is yet to come back to it after the rollover
+    /// (MCDirectPlay::ComingBack): left meanwhile, the session is lost to that player.
+    /// </summary>
+    bool AnyComingBack() const;
     /// <summary>The host closes the session to new players.</summary>
     /// <returns>Whether it was locked (false when not hosting, or the session is another machine's).</returns>
     bool LockSession();
@@ -283,10 +313,16 @@ public:
     /// <returns>Whether a session was left.</returns>
     bool LeaveSession();
     /// <summary>
+    /// Port-only (Redux HD), a guest: how its link to its internet game's host stands (MCDirectPlay::HostLink); Up with no
+    /// session.
+    /// </summary>
+    MCHostLink HostLink() const;
+    /// <summary>
     /// Port-only (Redux HD), a host in its room: whether another player's game has the room by now, as the games service
     /// says (this game's place there is gone): it took it over while this one's line and its socket there were both down.
     /// (It says the same of a game it ended itself, a host's unheard of for 5 minutes: nobody can come to that room any
-    /// more either.) Not once the match has started, which plays on over its links with whoever stayed.
+    /// more either. A service out of reach says nothing, and the room stays.) Not once the match has started, which plays
+    /// on over its links with whoever stayed.
     /// </summary>
     bool RoomTaken() const;
 
@@ -475,13 +511,15 @@ public:
 
     /// <summary>
     /// The per-frame pump: pings when due, receives, resends unverified messages and processes the system and
-    /// application queues.
+    /// application queues. Port-only (Redux HD): the session's end goes behind both, where it was the first of them: what its
+    /// host said last came before it, and can come in the same pass.
     /// </summary>
     void ProcessMessages();
     /// <summary>
     /// Port-only (Redux HD, H010): the pump while the system holds the window and no frame runs: the links are kept up,
     /// and what comes is received, verified and queued, however much of it. What it does to the game waits for the next
-    /// frame's <see cref="ProcessMessages"/>, which takes it in the order it came.
+    /// frame's <see cref="ProcessMessages"/>, which acts on it as the frames held would have: a pass's system messages,
+    /// then its application messages, then the next pass's. The session's end, behind its pass's others, ends it.
     /// </summary>
     void HoldMessages();
 
@@ -630,13 +668,22 @@ public:
     std::vector<std::shared_ptr<MCFidpPlayer>> Players;
     /// <summary>The groups of the current session.</summary>
     std::vector<std::shared_ptr<MCFidpGroup>> Groups;
-    /// <summary>DirectPlay system messages waiting for the game thread.</summary>
+    /// <summary>
+    /// DirectPlay system messages waiting for the game thread. This session's, as those below: each starts with none
+    /// (PlayerCreated).
+    /// </summary>
     std::deque<std::shared_ptr<MCFidpMessage>> SystemMessages;
     /// <summary>Application messages waiting for the game thread.</summary>
     std::deque<std::shared_ptr<MCFidpMessage>> ApplicationMessages;
     /// <summary>
+    /// Port-only (Redux HD, H010): what came while the window was held (<see cref="HoldMessages"/>), system and
+    /// application messages in the order to act on them; and the session's end, behind its pass's. Gone as the session is
+    /// left (ForgetSession).
+    /// </summary>
+    std::deque<std::shared_ptr<MCFidpMessage>> HeldInOrder;
+    /// <summary>
     /// Guaranteed messages received before this machine had a player number (it can't read their send counts yet);
-    /// handled once the server's player numbers arrive.
+    /// handled once the server's player numbers arrive. This session's: each starts with none (PlayerCreated).
     /// </summary>
     std::deque<std::shared_ptr<MCFidpMessage>> PreIDReceivedMessages;
     /// <summary>
@@ -721,6 +768,11 @@ public:
     /// our games service too (<see cref="HostMcoBattleToo"/>); it ends with the internet game.
     /// </summary>
     std::unique_ptr<MCMcoBridge::MCLoopback> McoLoopback;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): a launcher's guest's sign-in to its match over MCO's
+    /// relay, while the game plays over our links; it ends with the internet game.
+    /// </summary>
+    std::unique_ptr<MCLauncherSignIn> LauncherSignIn;
     /// <summary>The <see cref="MCNetProtocol"/> bits of the connections found.</summary>
     uint32_t AvailableProtocols = 0;
     /// <summary>
@@ -786,6 +838,42 @@ private:
     /// ended, when the service didn't take it in time (the battle hosted on this computer alone, as before).
     /// </summary>
     bool HostMcoBattleToo(std::string_view mcoSession, uint16_t port);
+    /// <summary>What came of trying a launcher's match over our links.</summary>
+    enum class MCOurRoute : uint8_t
+    {
+        /// <summary>No session answers at the launcher's address yet: asked again.</summary>
+        NoRoomYet,
+        /// <summary>Not to be had: the match is joined over the launcher's relay.</summary>
+        None,
+        Joined,
+        /// <summary>The player's Escape, or the window closed.</summary>
+        CalledOff,
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): a guest's game started by MCO's launcher at
+    /// <paramref name="launcherAddress"/> looks for its match on our games service, by the name its host's session has
+    /// there, and, when our links reach the host sooner than the launcher's relay, joins it over them and signs in over
+    /// that relay. Left as it was, for the join at the launcher's address, unless it's joined.
+    /// </summary>
+    MCOurRoute TryOurRoute(std::string_view launcherAddress, std::string_view playerName);
+    /// <summary>
+    /// TryOurRoute's join of <paramref name="session"/> in <paramref name="game"/> on our games service, once it's timed
+    /// sooner there than at the launcher's <paramref name="helperPort"/>.
+    /// </summary>
+    MCOurRoute JoinOverOurs(const MCServiceMcoGame& game, uint16_t helperPort, const _GUID& session,
+                            std::string_view playerName);
+    /// <summary>
+    /// JoinOverOurs's timing, our link open: Joined when the host's game is sooner over it, in
+    /// <paramref name="ours"/>, than at the launcher's <paramref name="helperPort"/> by enough to feel; else None, or
+    /// CalledOff.
+    /// </summary>
+    MCOurRoute TimeRoutes(const MCServiceMcoGame& ours, uint16_t helperPort);
+    /// <summary>
+    /// TryOurRoute's sign-in, once joined: <see cref="LauncherSignIn"/>, waited for. False when the window closed
+    /// meanwhile, the internet game ended.
+    /// </summary>
+    bool SignInToLauncher(uint16_t helperPort, const DPSESSIONDESC2& session);
     /// <summary>Port (Redux HD): the internet game moved along, and a host's room said to the service.</summary>
     void TendInternet();
     /// <summary>Creates the DirectPlay object if needed and enumerates the connections.</summary>
@@ -835,6 +923,15 @@ private:
     /// when due, receives, verifies and resends. Whether this machine is in a session.
     /// </summary>
     bool TakeMessages();
+    /// <summary>
+    /// Port-only (Redux HD): the session's end (DPSYS_SESSIONLOST), off the system messages, if this pass brought it.
+    /// </summary>
+    std::shared_ptr<MCFidpMessage> TakeSessionEnd();
+    /// <summary>
+    /// Port-only (Redux HD, H010): acts on what came while the window was held (<see cref="HeldInOrder"/>). False when it
+    /// ended the session.
+    /// </summary>
+    bool ProcessHold();
     /// <summary>Hands each player's in-order guaranteed messages to the application handler.</summary>
     void ProcessGuaranteedMessages();
     /// <summary>

@@ -189,7 +189,17 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the crashed one has closed. Before, everyone waited about half a minute. After 5 seconds of silence from a host the
   games service has lost, the next player's game asks the service for the room, and nothing changes until it says yes: a
   host whose connection only dropped for a few seconds keeps the room. A crash as a battle loads still takes that half a
-  minute. A host cut off for so long that another player's game took its room over leaves the room once it's back.
+  minute. A host cut off for so long that another player's game took its room over, or for more than 5 minutes, leaves
+  the room once it's back.
+- **Redux HD.** A break in the games service no longer keeps another player's game from taking over when the host leaves
+  or crashes soon after. Before, a player's game that wasn't back in touch with the service didn't ask it for the room,
+  and stopped trying to get back in touch after 5 minutes.
+- **Redux HD.** A player whose own connection to an internet game's host breaks no longer becomes the host of a second
+  room that nobody can find. Their game asks the games service for the room for half a minute (10 seconds in a battle);
+  if the host is still there, it says the connection was lost and goes back to the list of games.
+- **Redux HD.** While that goes on, and while a game waits for its internet room's next host, its player reads
+  "Reconnecting to BOB's game..." in the room, in the planning, as the battle loads, in the battle's chat (in the place of
+  "Waiting for BOB's game.") and on the results.
 - **Redux HD.** On Windows, a multiplayer game goes on hearing and answering the others while its window is moved or
   resized, or has a menu open. What the others did meanwhile shows once the window is let go. Before, a player who held
   the title bar long enough was dropped from the battle.
@@ -221,6 +231,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   TIME OF DAY. UPDATE YOUR GAME TO JOIN."); the host's chat says so. A pick that plays the same in every version
   (dusk) lets older games in. Games from before this check say nothing at the door, so they join only a room whose
   host has picked no options.
+- **Redux HD.** **Network route** in Preferences (GAME) says how the game reaches the host of a match started from a
+  launcher: FASTEST, the default, times the ways there as it joins and takes the quicker; STANDARD takes the launcher's.
+  Each player's is their own, whatever the others in the match have.
 - **Redux HD.** The battle's latency line (Ctrl+Alt+P twice: a guest's to the host, the host's to each player) shows the mean
   of the last few messages' round trips, a number that can be read; the original's was the last message's alone,
   another with each one.
@@ -846,6 +859,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   too. Before, it stayed, and kept the host out of the other rooms there.
 - **Redux HD.** The 'Mechs and vehicles of a player who leaves a match's planning go to a teammate as the battle starts,
   as those of one who leaves the battle do. Before, they stood on the field, no one's.
+- **Redux HD.** Buying, fitting and repairing between co-op missions no longer make the game hitch, whoever does it.
+  Before, each change by any player had every game save the campaign to disk, sent that player's whole company to
+  everyone, and had their games read it and the shop again.
+- **Redux HD.** A co-op player who comes back to the room after the host's RESTART was called off gets their seat again.
+  Before, and in 0.9.4, they waited for one that never came, and nobody could START until they left and joined again.
 - **Redux HD.** A co-op player whose launcher started their game has NEXT MISSION on their results too, which waits for
   the host's. Before, they had DONE alone, which closes their game.
 - **Redux HD.** Hits, movement and turrets show as promptly in a match whose host's launcher started the host's game as
@@ -887,7 +905,25 @@ adds are in the [README](README.md#what-redux-hd-adds).
   again in the rematch's room and in the next one they join. Before, they had none until they closed the game.
 - **Redux HD.** A co-op host's RESTART waits for a player still on the last mission's results. Before, that player could
   be told that the connection was lost.
+- **Redux HD.** When the host's game crashes on a match's results, the next player hosts the rematch, with the host's
+  match options. Before, REMATCH waited half a minute for the host, then gave up.
+- **Redux HD.** When the host leaves during a match's planning, or as its battle loads, the host's match options stay in
+  force after it, as they do when the host leaves the battle. Before, the next host's own came back.
+- **Redux HD.** A co-op player's results have only DONE once the host's game has crashed. Before, NEXT MISSION went on
+  waiting, with nobody left to go on with the campaign.
+- **Redux HD.** A co-op player who presses DONE leaves, even if the host presses NEXT MISSION a moment later. Before,
+  their game could follow the host into the next mission's room. Their own NEXT MISSION goes as they press DONE.
+- **Redux HD.** A match's results keep REMATCH when the host, back in the room first, picks a co-op campaign there.
+  Before, it became NEXT MISSION, and waited for the host.
+- **Redux HD.** When the host of a rematch's room restarts into an update and opens it again, the room starts afresh.
+  Before, the players back in it saw the host as still on the last match's results.
 - **Redux HD.** A READY pressed just as the host leaves no longer reaches the host of the next room its player joins.
+- **Redux HD.** A player hears the host's REMATCH, REMOVE or LEAVE even when the host's game goes at once after it.
+  Before, a game that got both together said only that the connection was lost, and wasn't taken along to a rematch.
+- **Redux HD.** A player removed from an internet game stays out of it even if the host's connection to the games
+  service was down just then. Before, they could join again as soon as it was back.
+- **Redux HD.** When the host's game goes just as it starts a battle, a player who hadn't had the start yet has it from
+  the new host. Before, they could wait for it for good.
 - An order you give in another player's match that is over at once, such as a move to where the unit already stands, no
   longer leaves its marker on your map until the unit's next order (OB-316). In the original, and in 0.9.4, it did.
 - **Redux HD.** A jump you queue at the end of a long walk in another player's match is made once the 'Mech gets there.
@@ -895,6 +931,31 @@ adds are in the [README](README.md#what-redux-hd-adds).
   and its marker stayed on your map.
 - **Redux HD.** The waypoints you queue for a unit you were handed by a player who left stay on your map until the unit
   gets to them. In 0.9.4, they all went from it as the unit set off for the first.
+- **Redux HD.** A player the host takes off a team in a rematch's room stays off it when another player comes back
+  from the results. Before, both went back to the teams they had played on.
+- **Redux HD.** In a rematch's room, a team's points and weight count only the players the room shows on it. Before, a
+  player moved while others were still on the results, or just as the host left, could count for both teams.
+- **Redux HD.** Two players with the same name keep their own teams when a match goes back from its planning to its
+  room. Before, they could change teams.
+- **Redux HD.** RESTART in a room waits until the rooms of those who need to know have opened again after a match: every
+  player's for the host's RESTART, the host's for a player's. Before, a player could be told that the connection was
+  lost, or come back to a room that hadn't kept their place.
+- **Redux HD.** When a rematch's room is left to a player still on the results, the others' screens stay as they are
+  when someone joins, and its new host has RESTART. Before, everyone was shown the room again.
+- **Redux HD.** On Windows, a player whose game a launcher started comes back to their own place after RESTART. Before,
+  the room took them for a new player.
+- **Redux HD.** A player who gets to a rematch's room just as its host's game goes is told that the connection was lost.
+  Before, their REMATCH opened a room with no host.
+- **Redux HD.** A player away for an update keeps their place in the room when its host leaves meanwhile. Before, the next
+  player to join could be given it.
+- **Redux HD.** When the host leaves a match's results, REMATCH waits for as long as the next host may wait for the other
+  players. Before, it could give up after half a minute, with the rematch's room about to open.
+- **Redux HD.** A player whose game a launcher started has no RESTART in a room its host has left to them: the update
+  installs after the match. Before, RESTART closed the room, and nobody could come back to it.
+- **Redux HD.** A player taken out of one room because their game had stopped answering can play in the next one they
+  join. Before, their game took in nothing said there until it was closed.
+- **Redux HD.** RESTART in a room you host on the internet shows once the games service has the room. Before, one pressed
+  sooner did nothing, and no room had RESTART after that until the game was closed.
 
 ### Graphics and Text
 

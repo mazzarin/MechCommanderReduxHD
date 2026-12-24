@@ -1134,10 +1134,17 @@ TEST_CASE("linkup: messages sent in turn all reach an answering player, in order
     CHECK(guestOnHost->HasPlayerNumber);
 }
 
+namespace
+{
+    /// <summary>The passes of the network in which what a game sent, or its going, has surely come (in this process).</summary>
+    constexpr int32_t PassesToHear = 10;
+}
+
 /// <summary>
 /// H010: while a guest's window is held (HoldMessages) its host's messages are verified, more of them than the numbers
 /// they have, and none is acted on: they're handed over in order afterwards, all of them. The host leaving in a hold is
-/// heard of after it too, and what it had sent goes unread, as when both come in one frame.
+/// heard of after it too, behind what it had sent in the frames before. Red before: every leaving was acted on ahead of
+/// every message of the hold, and what the leaver had sent went unread.
 /// </summary>
 TEST_CASE("linkup: messages that come while the window is held are answered then, and acted on afterwards, in order")
 {
@@ -1187,11 +1194,151 @@ TEST_CASE("linkup: messages that come while the window is held are answered then
     REQUIRE(holdUntil([&] { return guestOnHost->VerifyList.empty(); }));
     host->LeaveSession();
     host.reset();
-    REQUIRE(holdUntil([&] { return !guest.SystemMessages.empty(); }));
+    int32_t passes = 0;
+    REQUIRE(holdUntil([&] { return ++passes > PassesToHear; }));
     CHECK(guest.GetPlayer(hostId) != nullptr);
     guest.ProcessMessages();
     CHECK(guest.GetPlayer(hostId) == nullptr);
-    CHECK(received == InOrder(Bursts * EachBurst));
+    CHECK(received == InOrder(Bursts * EachBurst + 1));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a host's last word to its guest (REMATCH's, say), then the end of its session, both while the
+/// guest's window is held: the word is acted on, then the session's end, and nothing of that session after it. Red before:
+/// the end came first, and the word went unread: a guest who held the window as its host went on to a REMATCH lost it.
+/// </summary>
+TEST_CASE("linkup: a host's last word while the window is held is acted on before the end of its session")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    std::optional<MCSessionManager> host(std::in_place, TestApplication);
+    MCSessionManager guest(TestApplication);
+    const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(*host, guest, "127.0.0.1:29141");
+    std::vector<uint32_t> received;
+    std::optional<size_t> receivedAtEnd;
+    guest.ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
+    guest.SystemCallback = [&](MCFidpMessage& msg)
+    {
+        if (ReadLinkupMessage<DPMSG_GENERIC>(msg.Buffer()).dwType == DPSYS_SESSIONLOST)
+        {
+            receivedAtEnd = received.size();
+        }
+    };
+
+    SendBurstMessage(*host, guest, 0);
+
+    for (int32_t pass = 0; pass < PassesToHear; pass++)
+    {
+        host->ProcessMessages();
+        guest.HoldMessages();
+    }
+
+    REQUIRE(guestOnHost->VerifyList.empty());
+    host->HandsOn = false;
+    host->LeaveSession();
+    host.reset();
+
+    for (int32_t pass = 0; pass < PassesToHear; pass++)
+    {
+        guest.HoldMessages();
+    }
+
+    CHECK(received.empty());
+    CHECK(!receivedAtEnd.has_value());
+    guest.ProcessMessages();
+    CHECK(received == InOrder(1));
+    CHECK(receivedAtEnd == std::optional<size_t>(1));
+}
+
+/// <summary>
+/// Port-only (Redux HD): the same with the word and the session's end read in one pass, the window held or not: the word is
+/// acted on, then the end, unless the word had the guest leave, whose session is over then without it. Red before: a
+/// pass's system messages all went first, the session's end with them, and the word went unread.
+/// </summary>
+TEST_CASE("linkup: a host's last word read together with the end of its session is acted on before it")
+{
+    enum class Guest
+    {
+        Plays,
+        HoldsItsWindow,
+        LeavesOnTheWord,
+    };
+
+    for (const Guest how : {Guest::Plays, Guest::HoldsItsWindow, Guest::LeavesOnTheWord})
+    {
+        MCTestContextScope scope;
+        scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+        std::optional<MCSessionManager> host(std::in_place, TestApplication);
+        MCSessionManager guest(TestApplication);
+        HostWithGuest(*host, guest, "127.0.0.1:29144");
+        std::vector<uint32_t> received;
+        std::vector<size_t> receivedAtEnd;
+        guest.ApplicationCallback = [&](MCFidpMessage& msg)
+        {
+            KeepBurstValue(msg, received);
+
+            if (how == Guest::LeavesOnTheWord)
+            {
+                guest.LeaveSession();
+            }
+        };
+
+        guest.SystemCallback = [&](MCFidpMessage& msg)
+        {
+            if (ReadLinkupMessage<DPMSG_GENERIC>(msg.Buffer()).dwType == DPSYS_SESSIONLOST)
+            {
+                receivedAtEnd.push_back(received.size());
+            }
+        };
+
+        // All of it waits for the guest's next pass.
+        SendBurstMessage(*host, guest, 0);
+        host->ProcessMessages();
+        host->HandsOn = false;
+        host->LeaveSession();
+        host.reset();
+
+        if (how == Guest::HoldsItsWindow)
+        {
+            guest.HoldMessages();
+            CHECK(received.empty());
+            CHECK(receivedAtEnd.empty());
+        }
+
+        guest.ProcessMessages();
+        CHECK(received == InOrder(1));
+        CHECK((receivedAtEnd == (how == Guest::LeavesOnTheWord ? std::vector<size_t>{} : std::vector<size_t>{1})));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a guest leaves its session with what came while its window was held not acted on yet: none of it
+/// is, then or in the next session. Red before: the first of it was, with no session to act on it in.
+/// </summary>
+TEST_CASE("linkup: what came while the window was held goes with the session a guest leaves")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    MCSessionManager host(TestApplication);
+    MCSessionManager guest(TestApplication);
+    const std::shared_ptr<MCFidpPlayer> guestOnHost = HostWithGuest(host, guest, "127.0.0.1:29142");
+    std::vector<uint32_t> received;
+    guest.ApplicationCallback = [&received](MCFidpMessage& msg) { KeepBurstValue(msg, received); };
+    SendBurstMessage(host, guest, 0);
+    SendBurstMessage(host, guest, 1);
+
+    for (int32_t pass = 0; pass < PassesToHear; pass++)
+    {
+        host.ProcessMessages();
+        guest.HoldMessages();
+    }
+
+    REQUIRE(guestOnHost->VerifyList.empty());
+    CHECK_EQ(guest.HeldInOrder.size(), size_t{2});
+    REQUIRE(guest.LeaveSession());
+    guest.ProcessMessages();
+    CHECK(received.empty());
+    CHECK(guest.HeldInOrder.empty());
 }
 
 /// <summary>
@@ -1486,6 +1633,134 @@ TEST_CASE("linkup: what came behind the message that had a guest leave its sessi
     SendBurstMessage(host, guest, InNext);
     REQUIRE(Exchange(host, guest, [&values] { return !values.empty(); }));
     CHECK(values == std::vector<uint32_t>{InNext});
+}
+
+/// <summary>
+/// Port fix (Redux HD): what a guest was sent in a room it left before it had its number there goes with that room. In the
+/// next, whose host has the number the last one had, it isn't heard as that host's. Red before: it waited for the next
+/// room's number, and was its host's first word.
+/// </summary>
+TEST_CASE("linkup: what a guest was sent before its number in one room isn't heard in the next")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint16_t SameIds = 0x5e5e;
+    constexpr uint32_t LastRooms = 1;
+    constexpr uint32_t ThisRooms = 2;
+    MCDirectPlay::SetIdsHighWordForTests(SameIds);
+    MCSessionManager bob(TestApplication);
+    MCSessionManager cat(TestApplication);
+    MCSessionManager guest(TestApplication);
+    std::vector<uint32_t> heard;
+    std::vector<uint8_t> word;
+    guest.ApplicationCallback = [&heard, &word](MCFidpMessage& msg)
+    {
+        KeepBurstValue(msg, heard);
+        word.assign(msg.Bytes().begin(), msg.Bytes().end());
+    };
+
+    // The last host's first word after the numbers, held as it is when it comes before them.
+    HostWithGuest(bob, guest, "127.0.0.1:29565");
+    SendBurstMessage(bob, guest, LastRooms);
+    REQUIRE(Exchange(bob, guest, [&heard] { return !heard.empty(); }));
+    auto held = std::make_shared<MCFidpMessage>(guest.MyPlayerID, static_cast<uint32_t>(word.size()));
+    held->SetMessageBuffer(word);
+    held->FromID = bob.MyPlayerID;
+    guest.PreIDReceivedMessages.push_back(std::move(held));
+    heard.clear();
+    REQUIRE(guest.LeaveSession());
+    HostWithGuest(cat, guest, "127.0.0.1:29567");
+    MCDirectPlay::SetIdsHighWordForTests(std::nullopt);
+    REQUIRE_EQ(cat.MyPlayerID, bob.MyPlayerID);
+    SendBurstMessage(cat, guest, ThisRooms);
+    REQUIRE(Exchange(cat, guest, [&heard] { return !heard.empty(); }));
+    CHECK(heard == std::vector<uint32_t>{ThisRooms});
+}
+
+/// <summary>
+/// Port fix (Redux HD): what still waits to be read as a guest leaves its room, the session's own word (its host gone) and
+/// the game's, goes with the room. In the next it isn't read as that one's. Red before: the next room was lost as it was
+/// joined, and what the last host had said was heard in it.
+/// </summary>
+TEST_CASE("linkup: what a guest hadn't read as it left one room isn't read in the next")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t LastRooms = 1;
+    constexpr uint32_t ThisRooms = 2;
+    constexpr int32_t MostHolds = 400;
+    std::optional<MCSessionManager> bob(std::in_place, TestApplication);
+    MCSessionManager cat(TestApplication);
+    MCSessionManager guest(TestApplication);
+    std::vector<uint32_t> heard;
+    int32_t gone = 0;
+    HostWithGuest(*bob, guest, "127.0.0.1:29987");
+    guest.ApplicationCallback = [&heard](MCFidpMessage& msg) { KeepBurstValue(msg, heard); };
+    guest.SystemCallback = [&gone](MCFidpMessage& msg)
+    {
+        const uint32_t type = ReadLinkupMessage<DPMSG_GENERIC>(msg.Buffer()).dwType;
+        gone += type == DPSYS_SESSIONLOST || type == DPSYS_DESTROYPLAYERORGROUP ? 1 : 0;
+    };
+
+    MCFIValueMessage plain = BurstMessage(LastRooms);
+    plain.Header = BurstType;
+    bob->SendPlainMessage(guest.MyPlayerID, LinkupBytes(plain));
+    bob->LeaveSession();
+    bob.reset();
+
+    const auto holds = [&guest](bool system)
+    {
+        return std::ranges::any_of(guest.HeldInOrder, [system](const std::shared_ptr<MCFidpMessage>& held)
+                                   { return (held->FromID == DPID_SYSMSG) == system; });
+    };
+
+    for (int32_t hold = 0; hold < MostHolds && !(holds(true) && holds(false)); hold++)
+    {
+        guest.HoldMessages();
+        SDL_Delay(5);
+    }
+
+    REQUIRE(holds(true));
+    REQUIRE(holds(false));
+    REQUIRE(guest.LeaveSession());
+    HostWithGuest(cat, guest, "127.0.0.1:29989");
+    SendBurstMessage(cat, guest, ThisRooms);
+    REQUIRE(Exchange(cat, guest, [&] { return std::ranges::contains(heard, ThisRooms); }));
+    CHECK(heard == std::vector<uint32_t>{ThisRooms});
+    CHECK_EQ(gone, 0);
+}
+
+/// <summary>
+/// Port fix (Redux HD): a guest removed from one room hears the next one's host. Red before: its removal, which stays at
+/// the head of what it reads until it leaves, stayed there in the next room too, and everything said there waited behind
+/// it for good.
+/// </summary>
+TEST_CASE("linkup: a guest removed from one room hears what is said in the next")
+{
+    MCTestContextScope scope;
+    scope.Context().SetNet(std::make_unique<MCLoopbackTransport>());
+    constexpr uint32_t ThisRooms = 2;
+    MCSessionManager bob(TestApplication);
+    MCSessionManager cat(TestApplication);
+    MCSessionManager guest(TestApplication);
+    std::vector<uint32_t> heard;
+    int32_t removals = 0;
+    guest.ApplicationCallback = [&heard, &removals](MCFidpMessage& msg)
+    {
+        KeepBurstValue(msg, heard);
+        removals += static_cast<MCLinkupMessageType>(msg.Type()) == MCLinkupMessageType::PlayerRemoved ? 1 : 0;
+    };
+
+    const std::shared_ptr<MCFidpPlayer> guestOnBob = HostWithGuest(bob, guest, "127.0.0.1:29991");
+    REQUIRE_EQ(bob.RemovePlayerFromGame(*guestOnBob), 0);
+    REQUIRE(Exchange(bob, guest, [&removals] { return removals > 0; }));
+    REQUIRE(guest.LeaveSession());
+    HostWithGuest(cat, guest, "127.0.0.1:29993");
+    MCFIValueMessage plain = BurstMessage(ThisRooms);
+    plain.Header = BurstType;
+    cat.SendPlainMessage(guest.MyPlayerID, LinkupBytes(plain));
+    CHECK(Exchange(cat, guest, [&heard] { return !heard.empty(); }));
+    CHECK(heard == std::vector<uint32_t>{ThisRooms});
 }
 
 /// <summary>

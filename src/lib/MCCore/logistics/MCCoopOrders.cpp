@@ -638,6 +638,7 @@ namespace
             case MCCoopOp::RepairForce:
             case MCCoopOp::RefitForce:
             case MCCoopOp::SaveTaken:
+            case MCCoopOp::StateWanted:
                 break;
         }
 
@@ -768,6 +769,7 @@ namespace
             case MCCoopOp::StripUnrepaired:
                 return DoStripUnrepaired(logistics, order);
             case MCCoopOp::SaveTaken:
+            case MCCoopOp::StateWanted:
                 // The session's (MCCoopSession::TakeOrder): nothing to do on a seat.
                 break;
         }

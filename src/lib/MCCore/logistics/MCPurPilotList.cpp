@@ -3,6 +3,7 @@
 #include "object/MCMoverGameSystem.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
+#include "lib/MCKeptReads.h"
 #include "main/MCGamePaths.h"
 #include "logistics/MCPurProfile.h"
 #include "main/MCLogistics.h"
@@ -12,42 +13,79 @@ auto MCPurPilotList::Clear() -> void
     Pilots.clear();
 }
 
+namespace
+{
+    /// <summary>A profile read: the pilot, and whether its file is one of the game's own (<see cref="OpenProfile"/>).</summary>
+    struct MCPilotRead
+    {
+        MCPurPilotData Data;
+        bool Games = false;
+    };
+
+    /// <summary>MCPurPilotList::ReadPilot, from the file.</summary>
+    MCPilotRead PilotFromFile(std::string_view fileName)
+    {
+        MCFitIniFile file;
+        const bool games = OpenProfile(file, WarriorPath, fileName, true, " could not open scenario file ");
+
+        MCPurPilotData data;
+        data.FileName = fileName;
+        int32_t result = file.SeekBlock("General");
+        Assert(result == 0, result, " could not find general block in pilot file ");
+        result = file.ReadIdLong("NameIndex", data.NameIndex);
+        Assert(result == 0, result, "could not read NameIndex in pilot profile");
+        data.Callsign = ReadProfileString(file, "Callsign", 0x14, " could not read callsign in pilot file ");
+        data.PilotAudio = ReadProfileString(file, "pilotAudio", 0xff, " Could not find pilotAudio in General Block ");
+        file.ReadIdLong("DescIndex", data.DescIndex);
+        data.LoadDescription(data.DescIndex);
+        result = file.SeekBlock("Skills");
+        Assert(result == 0, result, " could not find skills block in pilot file ");
+        result = file.ReadIdChar("Piloting", data.Piloting);
+        Assert(result == 0, result, " could not read Piloting in pilot file ");
+        result = file.ReadIdChar("Gunnery", data.Gunnery);
+        Assert(result == 0, result, " could not read Gunnery in pilot file ");
+        result = file.ReadIdChar("Jumping", data.Jumping);
+        Assert(result == 0, result, " could not read Jumping in pilot file ");
+        result = file.ReadIdChar("Sensors", data.Sensors);
+        Assert(result == 0, result, " could not read Sensors in pilot file ");
+        result = file.SeekBlock("Status");
+        Assert(result == 0, result, " could not find status block in pilot file ");
+        char wounds = 0;
+        result = file.ReadIdChar("Wounds", wounds);
+        Assert(result == 0, result, " could not read Wounds in pilot file ");
+        data.Health = static_cast<char>(6 - wounds);
+        data.Rank = 0;
+        data.CalcRank();
+        file.Close();
+        return {.Data = std::move(data), .Games = games};
+    }
+}
+
+auto MCPurPilotList::ReadPilot(std::string_view fileName) -> MCPurPilotData
+{
+    static MCKeptReads<std::string, MCPurPilotData> kept;
+    const std::string name(fileName);
+
+    if (const auto found = kept.Find(name); found.has_value())
+    {
+        return *found;
+    }
+
+    MCPilotRead read = PilotFromFile(name);
+
+    if (read.Games)
+    {
+        kept.Keep(name, read.Data);
+    }
+
+    return std::move(read.Data);
+}
+
 auto MCPurPilotList::AddPilot(std::string_view fileName, int32_t status) -> void
 {
-    MCFitIniFile file;
-    OpenProfile(file, WarriorPath, fileName, true, " could not open scenario file ");
-
-    auto data = std::make_shared<MCPurPilotData>();
-    data->FileName = fileName;
-    int32_t result = file.SeekBlock("General");
-    Assert(result == 0, result, " could not find general block in pilot file ");
-    result = file.ReadIdLong("NameIndex", data->NameIndex);
-    Assert(result == 0, result, "could not read NameIndex in pilot profile");
-    data->Callsign = ReadProfileString(file, "Callsign", 0x14, " could not read callsign in pilot file ");
-    data->PilotAudio = ReadProfileString(file, "pilotAudio", 0xff, " Could not find pilotAudio in General Block ");
-    file.ReadIdLong("DescIndex", data->DescIndex);
-    data->LoadDescription(data->DescIndex);
-    result = file.SeekBlock("Skills");
-    Assert(result == 0, result, " could not find skills block in pilot file ");
-    result = file.ReadIdChar("Piloting", data->Piloting);
-    Assert(result == 0, result, " could not read Piloting in pilot file ");
-    result = file.ReadIdChar("Gunnery", data->Gunnery);
-    Assert(result == 0, result, " could not read Gunnery in pilot file ");
-    result = file.ReadIdChar("Jumping", data->Jumping);
-    Assert(result == 0, result, " could not read Jumping in pilot file ");
-    result = file.ReadIdChar("Sensors", data->Sensors);
-    Assert(result == 0, result, " could not read Sensors in pilot file ");
-    result = file.SeekBlock("Status");
-    Assert(result == 0, result, " could not find status block in pilot file ");
-    char wounds = 0;
-    result = file.ReadIdChar("Wounds", wounds);
-    Assert(result == 0, result, " could not read Wounds in pilot file ");
-    data->Health = static_cast<char>(6 - wounds);
-    data->Rank = 0;
-    data->CalcRank();
+    auto data = std::make_shared<MCPurPilotData>(ReadPilot(fileName));
     data->Cost = GlobalLog()->PilotCosts[data->Rank];
     data->Status = status;
-    file.Close();
     Insert(std::move(data));
 }
 

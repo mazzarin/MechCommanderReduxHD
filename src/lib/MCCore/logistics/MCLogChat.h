@@ -35,6 +35,11 @@ public:
         /// with no colour codes, its sayer in <see cref="Sender"/> (<see cref="AddMcoLine"/>).
         /// </summary>
         bool FromMco = false;
+        /// <summary>
+        /// Port-only (Redux HD): the line's own number, of every chat's lines, higher with each: what <see cref="TakeBack"/>
+        /// takes, and what a view that keeps its lines knows them by (MCGuiChatWindow::Read).
+        /// </summary>
+        uint64_t Id = 0;
     };
 
     /// <summary>The most characters a chat line takes (a game rule: the chat message's size).</summary>
@@ -97,6 +102,12 @@ public:
     /// </summary>
     void AddMcoLine(std::string_view line);
 
+    /// <summary>
+    /// Port-only (Redux HD): takes a line of the game's own (<see cref="HistoryLine::Id"/>) out of the history, another to say
+    /// how things stand in its place; nothing for one gone already.
+    /// </summary>
+    void TakeBack(uint64_t line);
+
     /// <summary>Clears the history: another room, its lines and its players its own.</summary>
     void Clear();
 
@@ -109,13 +120,8 @@ public:
     /// </summary>
     std::vector<HistoryLine> Lines;
     /// <summary>
-    /// Port-only (Redux HD): how many lines have gone, past <see cref="MostLines"/> or cleared, so a view that keeps its
-    /// place among them knows which of its own have.
-    /// </summary>
-    uint64_t Dropped = 0;
-    /// <summary>
-    /// Port: which state of the chat this is, higher with each line, each clear and each chat made, and never one another
-    /// chat has had: what a view compares to know there's something new to read.
+    /// Port: which state of the chat this is, higher with each line, each line taken back, each clear and each chat made,
+    /// and never one another chat has had: what a view compares to know there's something new to read.
     /// </summary>
     uint64_t Version = NextVersion();
     /// <summary>

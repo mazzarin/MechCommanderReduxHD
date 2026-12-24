@@ -16,9 +16,10 @@
 //   again, a new session as each battle's is (SPEC-in-game-lobby.md's "No link outlives its battle"): its name, size
 //   and port, or an internet game's code (its place on the service kept through the leave, MCInternetGame::KeepPlace),
 //   and the picks the match started with: the mission, the points, the tech bases, the match options, and each player's
-//   team and slot by name, taken again as the player returns. The room keeps its guests' places for a while, as it does
-//   for guests away updating (network/MCLobbyUpdate.h). Each guest's results close, and its game joins the room again
-//   as a guest whose host restarts into an update does; one that doesn't come back is said over the games.
+//   team and slot by its number at START (MCRematch::AtStart), taken again as it returns. The room keeps its guests'
+//   places for a while, as it does for guests away updating (network/MCLobbyUpdate.h). Each guest's results close, and its
+//   game joins the room again as a guest whose host restarts into an update does; one that doesn't come back is said over
+//   the games.
 // - Port-only (Redux HD; SPEC-rematch.md): REMATCH for every player, between builds with MCMatchFeature::RematchAll
 //   (network/MCRematch.h keeps the choices). The host's game hosts the room's next session under its results, as they
 //   show when every guest's build takes it, else at the first REMATCH: it tells the room (RoomEnds, Rematch), waits for
@@ -106,6 +107,19 @@ namespace MCRoomEnd
     /// </summary>
     inline constexpr std::chrono::seconds ReturnWait{15};
 
+    /// <summary>
+    /// Port-only (Redux HD): a room left for good: its match, its next session, its choices, what its host said and the
+    /// places it kept are forgotten together. Not one whose host restarts, until it's known not to come back
+    /// (network/MCLobbyUpdate.h).
+    /// </summary>
+    void ForgetRoom();
+
+    /// <summary>
+    /// Port-only (Redux HD): whether a room before left anything of itself here, which the next would take for its own:
+    /// asked at its door (MCGameJoin::Begin).
+    /// </summary>
+    bool LeftBehind();
+
     /// <summary>The games screen this game's room was reached from, as the room stands now.</summary>
     MCGames GamesOf();
 
@@ -189,6 +203,15 @@ namespace MCRoomEnd
     std::string GuestLine();
 
     /// <summary>
+    /// Port-only (Redux HD; the user's, 23 Dec: "Show it"): what a guest of an internet game reads, wherever it is, while its
+    /// link to its host is gone and its game still tries to go on ("Reconnecting to BOB's game...", the name as typed, in
+    /// UTF-8); empty otherwise, and on the results of a co-op mission that ended with its host's game. When is
+    /// MCDirectPlay::HostLink's to say: the screens ask each frame. <paramref name="named"/> false: without his name, for a
+    /// place too narrow for it.
+    /// </summary>
+    std::string ReconnectingLine(bool named = true);
+
+    /// <summary>
     /// Port-only (Redux HD): what a host says over its games as it leaves a room whose place on the games service has gone
     /// while its connection was away: to another player's game, or for good (it can't tell which).
     /// </summary>
@@ -263,11 +286,10 @@ namespace MCRoomEnd
     void Rematch();
 
     /// <summary>
-    /// Port-only (Redux HD), the host: whether its co-op room opened again after the mission without guest
-    /// <paramref name="playerId"/>'s, which hasn't opened since (its results still up): until
-    /// <see cref="RoomOpenedBy"/>, or the next match's start.
+    /// Port fix (Redux HD): the match leaves the room: every player's is closed until its game says it's open again
+    /// (MCFidpPlayer::RoomClosed). At START, and as the battle starts, once what was on its way at START is in.
     /// </summary>
-    bool RoomYetToOpen(uint32_t playerId);
+    void RoomsClose();
 
     /// <summary>
     /// Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"), the host: guest
@@ -275,6 +297,29 @@ namespace MCRoomEnd
     /// MISSION waits for it no longer, and its game is told the campaign's seats again.
     /// </summary>
     void RoomOpenedBy(uint32_t playerId);
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the match just played is a co-op mission, as it was at START: its results offer by it
+    /// what follows, whatever the host picks meanwhile in the room opened again (the match options MCCoopIds::Played
+    /// reads).
+    /// </summary>
+    bool PlayedCoop();
+
+    /// <summary>
+    /// Port-only (Redux HD): whether the room of the match last started stays open after it, its players in it: a LAN or
+    /// internet room of the menus, no co-op, every game in it at START saying it keeps its room
+    /// (MCMatchFeature::KeepsRoom). Every game answers alike, by the host's word just before START, until the next START,
+    /// whoever leaves or takes the room over meanwhile. Nothing goes by it yet.
+    /// </summary>
+    bool KeepsRoom();
+
+    /// <summary>
+    /// Port fix (Redux HD): DONE pressed on a match's results, which may wait a moment before they close (a co-op guest's,
+    /// for its host's save). A co-op guest's, or a launcher's co-op game's, stands from then: its host's NEXT MISSION
+    /// (<see cref="MCHow::GoesOn"/>, or <see cref="MCHow::Rematch"/> with an older guest in the room) no longer takes it
+    /// along, one heard and not acted on yet included. Nobody is told.
+    /// </summary>
+    void DonePressed();
 
     /// <summary>
     /// Port-only (Redux HD; SPEC-rematch.md): the results' DONE in a match: in one offering REMATCH for every player, the
@@ -321,13 +366,6 @@ namespace MCRoomEnd
     bool OpensInPlace();
 
     /// <summary>
-    /// Port-only (SPEC-rematch.md): a guest's room on its match's next session has seated player
-    /// <paramref name="playerId"/>: one of the match's goes in its slot from the match if it's free, as its host's room
-    /// places it (MCRoomModel::PlaceByName).
-    /// </summary>
-    void PlaceArrival(MCRoomModel& room, uint32_t playerId);
-
-    /// <summary>
     /// Port-only (SPEC-rematch.md): a guest's room on its match's next session seats the players come into it at once
     /// (MCRoomModel::SeatArrivals), as their choices are heard and each frame, not on its tick: a host back from its
     /// results goes from its place there straight to its slot.
@@ -370,10 +408,18 @@ namespace MCRoomEnd
     bool Rematching();
 
     /// <summary>
-    /// The host shows its room again (MCRoomModel::ShowRoomAgain), or seats a newcomer in place
-    /// (MCRoomModel::GiveNewcomerTheRoom): a rematch's player who returned goes back to its team and slot.
+    /// A room is shown again (MCRoomModel::ShowRoomAgain), or a newcomer seated in it (MCRoomModel::SeatNewcomer): a
+    /// rematch's player who returned goes back to its team and slot, once each time it comes (<see cref="LeftSlot"/>). The
+    /// host tells everyone; a guest's room shows it there too.
     /// </summary>
     void PlaceReturning(MCRoomModel& room);
+
+    /// <summary>
+    /// Port fix (Redux HD): player <paramref name="playerId"/> has left the room from slot <paramref name="slot"/> of team
+    /// <paramref name="team"/> (MCRoomModel::Team1 or Team2): the slot is its own again if it had it at the match's START,
+    /// so back before the next, it goes back to it (<see cref="PlaceReturning"/>). It did the first time alone.
+    /// </summary>
+    void LeftSlot(uint32_t playerId, int8_t team, size_t slot);
 
     /// <summary>
     /// Leaves the session (the room's way out, the original's CancelToConnect): from the LAN games back to the main menu,

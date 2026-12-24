@@ -2,6 +2,7 @@
 #include "logistics/MCPurMechList.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
+#include "lib/MCKeptReads.h"
 #include "main/MCGamePaths.h"
 #include "logistics/MCPurProfile.h"
 #include "main/MCLogistics.h"
@@ -32,119 +33,158 @@ auto MCPurMechList::Clear() -> void
     Mechs.clear();
 }
 
-auto MCPurMechList::ReadVariant(std::string_view fileName) -> std::unique_ptr<MCPurMechData>
+namespace
 {
-    MCFitIniFile file;
-    OpenProfile(file, ProfilePath, fileName, true, " could not open mech file ");
-
-    auto data = std::make_unique<MCPurMechData>();
-    data->FileName = fileName;
-    data->Inventory = std::make_unique<MCInventoryList>();
-
-    int32_t result = file.SeekBlock("Header");
-    Assert(result == 0, result, "Could not find header in mech file");
-    const std::string fileType =
-        ReadProfileString(file, "FileType", 0x14, "Could not find filetype string in mech file");
-    Assert(fileType == "MechProfile", 0, "File is not a mech file");
-    result = file.SeekBlock("General");
-    Assert(result == 0, result, "Could not find general block in mech file");
-    result = file.ReadIdFloat("CurTonnage", data->CurTonnage);
-    Assert(result == 0, result, "Could not find curTonnage in mech file");
-    // The type name is checked only (the display name comes from the string table below).
-    ReadProfileString(file, "MechType", 0x28, "Could not read MechType in mech file");
-    result = file.ReadIdLong("NameIndex", data->NameIndex);
-    Assert(result == 0, result, " AddPurMech: could not find NameIndex ");
-
-    if (file.ReadIdLong("ResourcePoints", data->Cost) != 0)
+    /// <summary>A profile read: the variant, and whether its file is one of the game's own (<see cref="OpenProfile"/>).</summary>
+    struct MCVariantRead
     {
-        data->Cost = 100;
-    }
+        std::unique_ptr<MCPurMechData> Data;
+        bool Games = false;
+    };
 
-    if (file.ReadIdLong("ChassisBR", data->ChassisBR) != 0)
+    /// <summary>MCPurMechList::ReadVariant, from the file.</summary>
+    MCVariantRead VariantFromFile(std::string_view fileName)
     {
-        data->ChassisBR = 100;
-    }
+        MCFitIniFile file;
+        const bool games = OpenProfile(file, ProfilePath, fileName, true, " could not open mech file ");
 
-    file.ReadIdLong("DescIndex", data->DescIndex);
-    data->LoadDescription(data->DescIndex);
-    // The display name replaces the MechType read above.
-    data->Name = LoadGameString(static_cast<uint32_t>(data->DescIndex + 300), 0x28);
+        auto data = std::make_unique<MCPurMechData>();
+        data->FileName = fileName;
+        data->Inventory = std::make_unique<MCInventoryList>();
 
-    result = file.SeekBlock("Engine");
-    Assert(result == 0, result, "Could not find Engine block in mech file");
-    result = file.ReadIdUChar("MaxRunSpeed", data->MaxRunSpeed);
-    Assert(result == 0, result, "Could not read MaxRunSpeed in mech file");
-    result = file.SeekBlock("Armor");
-    Assert(result == 0, result, "Could not find Armor block in mech file");
-    result = file.ReadIdFloat("Tonnage", data->ArmorTonnage);
-    Assert(result == 0, result, "Could not read Tonnage in mech file");
-    result = file.SeekBlock("MaxArmorPoints");
-    Assert(result == 0, result, "Could not find MaxArmorPoints block in mech file");
+        int32_t result = file.SeekBlock("Header");
+        Assert(result == 0, result, "Could not find header in mech file");
+        const std::string fileType =
+            ReadProfileString(file, "FileType", 0x14, "Could not find filetype string in mech file");
+        Assert(fileType == "MechProfile", 0, "File is not a mech file");
+        result = file.SeekBlock("General");
+        Assert(result == 0, result, "Could not find general block in mech file");
+        result = file.ReadIdFloat("CurTonnage", data->CurTonnage);
+        Assert(result == 0, result, "Could not find curTonnage in mech file");
+        // The type name is checked only (the display name comes from the string table below).
+        ReadProfileString(file, "MechType", 0x28, "Could not read MechType in mech file");
+        result = file.ReadIdLong("NameIndex", data->NameIndex);
+        Assert(result == 0, result, " AddPurMech: could not find NameIndex ");
 
-    for (size_t location = 0; location < ArmorLocationNames.size(); ++location)
-    {
-        result = file.ReadIdUChar(ArmorLocationNames[location], data->Armor[location].MaxArmor);
-        Assert(result == 0, result, "Could not read armor in maxArmor block in mech file");
-    }
-
-    result = file.SeekBlock("CurArmorPoints");
-    Assert(result == 0, result, "Could not find CurArmorPoints block in mech file");
-    int32_t armorPoints = 0;
-
-    for (size_t location = 0; location < ArmorLocationNames.size(); ++location)
-    {
-        result = file.ReadIdUChar(ArmorLocationNames[location], data->Armor[location].CurArmor);
-        Assert(result == 0, result, "Could not read armor in curArmorPoins block in mech file");
-        armorPoints += data->Armor[location].CurArmor;
-    }
-
-    data->Cost += armorPoints * ArmorPointCost;
-
-    result = file.SeekBlock("InventoryInfo");
-    Assert(result == 0, result, "Could not find InventoryInfo block in vehicle file");
-    result = file.ReadIdUChar("NumOther", data->NumOther);
-    Assert(result == 0, result, "Could not read NumOther in mech file");
-    result = file.ReadIdUChar("NumWeapons", data->NumWeapons);
-    Assert(result == 0, result, "Could not read NumWeapons in mech file");
-    result = file.ReadIdUChar("NumAmmo", data->NumAmmo);
-    Assert(result == 0, result, "Could not read NumAmmo in mech file");
-    data->Cost += ReadInventory(file, *data->Inventory, data->NumOther, data->NumWeapons, data->NumAmmo);
-
-    // The body locations: internal structure and the critical slots (component copy, damage).
-    float internalPoints = 0.0f;
-
-    for (size_t location = 0; location < BodyLocationNames.size(); ++location)
-    {
-        result = file.SeekBlock(BodyLocationNames[location]);
-        Assert(result == 0, result, "Could not find BodyLocation block in mech file");
-        result = file.ReadIdUChar("CurInternalStructure", data->CurInternalStructure[location]);
-        Assert(result == 0, result, "Could not read CurInternalStructure in mech file");
-        internalPoints = static_cast<float>(data->CurInternalStructure[location]) + internalPoints;
-
-        for (int32_t slot = 0; slot < NumLocationCriticalSpaces[location]; ++slot)
+        if (file.ReadIdLong("ResourcePoints", data->Cost) != 0)
         {
-            std::array<uint8_t, 2> component{};
-            result = file.ReadIdUCharArray(std::format("Component:{}", slot), component);
-            Assert(result == 0, result, "Could not read component in mech file");
-            data->CriticalSlots[location][static_cast<size_t>(slot)] = {component[0], component[1]};
+            data->Cost = 100;
+        }
 
-            if (component[0] != 0xff)
+        if (file.ReadIdLong("ChassisBR", data->ChassisBR) != 0)
+        {
+            data->ChassisBR = 100;
+        }
+
+        file.ReadIdLong("DescIndex", data->DescIndex);
+        data->LoadDescription(data->DescIndex);
+        // The display name replaces the MechType read above.
+        data->Name = LoadGameString(static_cast<uint32_t>(data->DescIndex + 300), 0x28);
+
+        result = file.SeekBlock("Engine");
+        Assert(result == 0, result, "Could not find Engine block in mech file");
+        result = file.ReadIdUChar("MaxRunSpeed", data->MaxRunSpeed);
+        Assert(result == 0, result, "Could not read MaxRunSpeed in mech file");
+        result = file.SeekBlock("Armor");
+        Assert(result == 0, result, "Could not find Armor block in mech file");
+        result = file.ReadIdFloat("Tonnage", data->ArmorTonnage);
+        Assert(result == 0, result, "Could not read Tonnage in mech file");
+        result = file.SeekBlock("MaxArmorPoints");
+        Assert(result == 0, result, "Could not find MaxArmorPoints block in mech file");
+
+        for (size_t location = 0; location < ArmorLocationNames.size(); ++location)
+        {
+            result = file.ReadIdUChar(ArmorLocationNames[location], data->Armor[location].MaxArmor);
+            Assert(result == 0, result, "Could not read armor in maxArmor block in mech file");
+        }
+
+        result = file.SeekBlock("CurArmorPoints");
+        Assert(result == 0, result, "Could not find CurArmorPoints block in mech file");
+        int32_t armorPoints = 0;
+
+        for (size_t location = 0; location < ArmorLocationNames.size(); ++location)
+        {
+            result = file.ReadIdUChar(ArmorLocationNames[location], data->Armor[location].CurArmor);
+            Assert(result == 0, result, "Could not read armor in curArmorPoins block in mech file");
+            armorPoints += data->Armor[location].CurArmor;
+        }
+
+        data->Cost += armorPoints * ArmorPointCost;
+
+        result = file.SeekBlock("InventoryInfo");
+        Assert(result == 0, result, "Could not find InventoryInfo block in vehicle file");
+        result = file.ReadIdUChar("NumOther", data->NumOther);
+        Assert(result == 0, result, "Could not read NumOther in mech file");
+        result = file.ReadIdUChar("NumWeapons", data->NumWeapons);
+        Assert(result == 0, result, "Could not read NumWeapons in mech file");
+        result = file.ReadIdUChar("NumAmmo", data->NumAmmo);
+        Assert(result == 0, result, "Could not read NumAmmo in mech file");
+        data->Cost += ReadInventory(file, *data->Inventory, data->NumOther, data->NumWeapons, data->NumAmmo);
+
+        // The body locations: internal structure and the critical slots (component copy, damage).
+        float internalPoints = 0.0f;
+
+        for (size_t location = 0; location < BodyLocationNames.size(); ++location)
+        {
+            result = file.SeekBlock(BodyLocationNames[location]);
+            Assert(result == 0, result, "Could not find BodyLocation block in mech file");
+            result = file.ReadIdUChar("CurInternalStructure", data->CurInternalStructure[location]);
+            Assert(result == 0, result, "Could not read CurInternalStructure in mech file");
+            internalPoints = static_cast<float>(data->CurInternalStructure[location]) + internalPoints;
+
+            for (int32_t slot = 0; slot < NumLocationCriticalSpaces[location]; ++slot)
             {
-                if (component[1] != 0)
-                {
-                    data->Inventory->HitItem(component[0], component[1]);
-                }
+                std::array<uint8_t, 2> component{};
+                result = file.ReadIdUCharArray(std::format("Component:{}", slot), component);
+                Assert(result == 0, result, "Could not read component in mech file");
+                data->CriticalSlots[location][static_cast<size_t>(slot)] = {component[0], component[1]};
 
-                // The slot index is passed as the location (faithful).
-                data->Inventory->SetStatLoc(component[0], slot);
+                if (component[0] != 0xff)
+                {
+                    if (component[1] != 0)
+                    {
+                        data->Inventory->HitItem(component[0], component[1]);
+                    }
+
+                    // The slot index is passed as the location (faithful).
+                    data->Inventory->SetStatLoc(component[0], slot);
+                }
             }
         }
+
+        data->Cost = static_cast<int32_t>(static_cast<double>(internalPoints) * InternalPointCost + data->Cost);
+        data->CalcBR();
+        file.Close();
+        return {.Data = std::move(data), .Games = games};
+    }
+}
+
+std::unique_ptr<MCPurMechData> MCPurMechData::Copied() const
+{
+    auto copy = std::make_unique<MCPurMechData>();
+    static_cast<MCPurMechFacts&>(*copy) = *this;
+    copy->Inventory = Inventory->Copied();
+    return copy;
+}
+
+auto MCPurMechList::ReadVariant(std::string_view fileName) -> std::unique_ptr<MCPurMechData>
+{
+    static MCKeptReads<std::string, std::unique_ptr<MCPurMechData>> kept;
+    const std::string name(fileName);
+
+    if (const auto found = kept.Find(name); found.has_value())
+    {
+        return found->get()->Copied();
     }
 
-    data->Cost = static_cast<int32_t>(static_cast<double>(internalPoints) * InternalPointCost + data->Cost);
-    data->CalcBR();
-    file.Close();
-    return data;
+    MCVariantRead read = VariantFromFile(name);
+
+    if (read.Games)
+    {
+        kept.Keep(name, read.Data->Copied());
+    }
+
+    return std::move(read.Data);
 }
 
 auto MCPurMechList::AddMech(std::string_view fileA, int32_t countA, std::string_view fileJ, int32_t countJ,

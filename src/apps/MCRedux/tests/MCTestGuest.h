@@ -526,6 +526,15 @@ namespace MCTestGuest
         void MakesGroups() { _MakesGroups = true; }
 
         /// <summary>
+        /// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): its session takes MCO's launcher's guests'
+        /// sign-ins, as this build's launcher's host's does, said before <see cref="Open"/>.
+        /// </summary>
+        void TakesSignIns()
+        {
+            _DirectPlay.SetSignIns([](uint32_t) { return true; });
+        }
+
+        /// <summary>
         /// Port-only (Redux HD): sets player <paramref name="to"/> up as a host's game does once it has numbered it: the
         /// groups' ids, guaranteed, the next such message to it after its number (<see cref="SendNumbers"/>).
         /// </summary>
@@ -599,7 +608,11 @@ namespace MCTestGuest
         /// <paramref name="to"/>, as a host's session does as a player joins (MCSessionManager's PlayerNumbers): the
         /// player's game knows who hosts and each player's colour.
         /// </summary>
-        void SendNumbers(uint32_t to, std::initializer_list<uint32_t> players);
+        void SendNumbers(uint32_t to, std::span<const uint32_t> players);
+        void SendNumbers(uint32_t to, std::initializer_list<uint32_t> players)
+        {
+            SendNumbers(to, std::span(players.begin(), players.size()));
+        }
 
         /// <summary>
         /// Gives team <paramref name="team"/> (1 or 2) tech base <paramref name="techBase"/>, telling player
@@ -773,6 +786,13 @@ namespace MCTestGuest
     /// <paramref name="guests"/> join it; whether the room came to show them all (the host shows it again for each).
     /// </summary>
     bool HostLobbyRoom(std::string_view port, std::initializer_list<std::reference_wrapper<Guest>> guests);
+
+    /// <summary>
+    /// Waits for the host's room to show <paramref name="guest"/>, just joined, and to be shown to it; the guest in every
+    /// player's group from the first, as a game is once told the groups. Put there after the wait, it missed what the
+    /// room asked the group just before, on a busy machine: whether it has the mission, and the room waited on.
+    /// </summary>
+    void IntoRoom(const Guest& guest);
 
     /// <summary>
     /// <paramref name="guest"/> joins the game's room at <paramref name="address"/> as this build's game does: its rules,

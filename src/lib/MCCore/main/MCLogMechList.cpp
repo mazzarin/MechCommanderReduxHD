@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "main/MCLogMechList.h"
 #include "appear/MCAppearanceTypeList.h"
+#include "lib/MCKeptReads.h"
 #include "lib/MCPacketFile.h"
 #include "logistics/MCMechBay.h"
 #include "logistics/MCMissionLogisticsBridge.h"
@@ -244,40 +245,52 @@ namespace
     }
 }
 
-std::expected<std::array<uint8_t, MCLogMech::NumBodyLocations>, MCChassisFault> MechChassisInternals(uint32_t chassis)
+namespace
 {
-    std::array<uint8_t, MCLogMech::NumBodyLocations> internals{};
-    MCPacketFile objects;
-    const int32_t result = objects.Open(GamePath(ObjectPath, ObjectPakName));
-    Assert(result == 0, 0, "(AddMech) could not open file 8");
+    using MCChassisInternals = std::expected<std::array<uint8_t, MCLogMech::NumBodyLocations>, MCChassisFault>;
 
-    if (std::cmp_greater_equal(chassis, objects.GetNumPackets()) ||
-        objects.SeekPacket(static_cast<int32_t>(chassis)) != 0)
+    /// <summary>MechChassisInternals, read from the object file.</summary>
+    MCChassisInternals InternalsFromFile(uint32_t chassis)
     {
-        return std::unexpected(MCChassisFault::NoPacket);
-    }
+        std::array<uint8_t, MCLogMech::NumBodyLocations> internals{};
+        MCPacketFile objects;
+        const int32_t result = objects.Open(GamePath(ObjectPath, ObjectPakName));
+        Assert(result == 0, 0, "(AddMech) could not open file 8");
 
-    MCFitIniFile file;
+        if (std::cmp_greater_equal(chassis, objects.GetNumPackets()) ||
+            objects.SeekPacket(static_cast<int32_t>(chassis)) != 0)
+        {
+            return std::unexpected(MCChassisFault::NoPacket);
+        }
 
-    if (file.Open(objects, static_cast<uint32_t>(objects.GetPacketSize())) != 0 ||
-        file.SeekBlock("InternalStructure") != 0)
-    {
-        return std::unexpected(MCChassisFault::NotMechs);
-    }
+        MCFitIniFile file;
 
-    for (size_t location = 0; location < MCLogMech::NumBodyLocations; ++location)
-    {
-        const MCFitResult<uint8_t> points = file.Read<uint8_t>(MechLocationBlocks[location]);
-
-        if (!points.has_value())
+        if (file.Open(objects, static_cast<uint32_t>(objects.GetPacketSize())) != 0 ||
+            file.SeekBlock("InternalStructure") != 0)
         {
             return std::unexpected(MCChassisFault::NotMechs);
         }
 
-        internals[location] = *points;
-    }
+        for (size_t location = 0; location < MCLogMech::NumBodyLocations; ++location)
+        {
+            const MCFitResult<uint8_t> points = file.Read<uint8_t>(MechLocationBlocks[location]);
 
-    return internals;
+            if (!points.has_value())
+            {
+                return std::unexpected(MCChassisFault::NotMechs);
+            }
+
+            internals[location] = *points;
+        }
+
+        return internals;
+    }
+}
+
+MCChassisInternals MechChassisInternals(uint32_t chassis)
+{
+    static MCKeptReads<uint32_t, MCChassisInternals> kept;
+    return kept.Of(chassis, [chassis] { return InternalsFromFile(chassis); });
 }
 
 auto MCLogMechList::AddMech(MCFitIniFile& file, bool required, bool sorted, bool widgets) -> std::shared_ptr<MCLogMech>
@@ -619,51 +632,62 @@ auto MCLogMechList::SaveMechText(std::string_view fileName, int32_t index) const
     return MCMissionLogisticsBridge::LogisticsMechProfileWriter(fileName, *mech, false);
 }
 
+namespace
+{
+    /// <summary>MechTreeFolders, read from the object and sprite files: the 90-pixel parts' with <paramref name="use90"/>.</summary>
+    std::vector<std::filesystem::path> TreeFoldersFromFiles(uint32_t chassis, bool use90)
+    {
+        // A mech chassis's packet: "ObjectClass"'s "ObjectTypeNum" (the original's BattleMech type class).
+        constexpr int32_t MechTypeClass = 2;
+        // A part's first packet's folder, as a mission's hold list names a mech's.
+        constexpr std::string_view FirstPacketFolder = "0";
+        MCPacketFile objects;
+        MCFitIniFile packet;
+
+        if (objects.Open(GamePath(ObjectPath, ObjectPakName)) != 0 ||
+            objects.SeekPacket(static_cast<int32_t>(chassis)) != 0 || objects.GetPacketSize() == 0 ||
+            packet.Open(objects, static_cast<uint32_t>(objects.GetPacketSize())) != 0 ||
+            packet.SeekBlock("ObjectClass") != 0 || packet.Read<int32_t>("ObjectTypeNum").value_or(-1) != MechTypeClass)
+        {
+            return {};
+        }
+
+        // The appearance its type would draw, read without making the type (a packet that won't make one stops the game).
+        const int32_t appearance =
+            packet.SeekBlock("ObjectType") == 0 ? packet.Read<int32_t>("Appearance").value_or(-1) : -1;
+        std::expected<std::unique_ptr<MCAppearanceTypeList>, std::string> appearances =
+            appearance >= 0 ? MCAppearanceTypeList::Create(MechSpriteFile)
+                            : std::unexpected(std::format("chassis {} has no appearance", chassis));
+
+        if (!appearances.has_value())
+        {
+            SDL_Log("Mech trees: chassis %u's HD folders not worked out: %s", chassis, appearances.error().c_str());
+            return {};
+        }
+
+        const auto tree =
+            std::dynamic_pointer_cast<MCSpriteTree>((*appearances)->GetAppearance(static_cast<uint32_t>(appearance)));
+
+        if (tree == nullptr)
+        {
+            SDL_Log("Mech trees: chassis %u's appearance %d isn't a mech's tree", chassis, appearance);
+            return {};
+        }
+
+        std::vector<std::filesystem::path> folders = tree->HdFolders(use90);
+
+        for (std::filesystem::path& folder : folders)
+        {
+            folder /= FirstPacketFolder;
+        }
+
+        return folders;
+    }
+}
+
 auto MechTreeFolders(uint32_t chassis) -> std::vector<std::filesystem::path>
 {
-    // A mech chassis's packet: "ObjectClass"'s "ObjectTypeNum" (the original's BattleMech type class).
-    constexpr int32_t MechTypeClass = 2;
-    // A part's first packet's folder, as a mission's hold list names a mech's.
-    constexpr std::string_view FirstPacketFolder = "0";
-    MCPacketFile objects;
-    MCFitIniFile packet;
-
-    if (objects.Open(GamePath(ObjectPath, ObjectPakName)) != 0 ||
-        objects.SeekPacket(static_cast<int32_t>(chassis)) != 0 || objects.GetPacketSize() == 0 ||
-        packet.Open(objects, static_cast<uint32_t>(objects.GetPacketSize())) != 0 ||
-        packet.SeekBlock("ObjectClass") != 0 || packet.Read<int32_t>("ObjectTypeNum").value_or(-1) != MechTypeClass)
-    {
-        return {};
-    }
-
-    // The appearance its type would draw, read without making the type (a packet that won't make one stops the game).
-    const int32_t appearance =
-        packet.SeekBlock("ObjectType") == 0 ? packet.Read<int32_t>("Appearance").value_or(-1) : -1;
-    std::expected<std::unique_ptr<MCAppearanceTypeList>, std::string> appearances =
-        appearance >= 0 ? MCAppearanceTypeList::Create(MechSpriteFile)
-                        : std::unexpected(std::format("chassis {} has no appearance", chassis));
-
-    if (!appearances.has_value())
-    {
-        SDL_Log("Mech trees: chassis %u's HD folders not worked out: %s", chassis, appearances.error().c_str());
-        return {};
-    }
-
-    const auto tree =
-        std::dynamic_pointer_cast<MCSpriteTree>((*appearances)->GetAppearance(static_cast<uint32_t>(appearance)));
-
-    if (tree == nullptr)
-    {
-        SDL_Log("Mech trees: chassis %u's appearance %d isn't a mech's tree", chassis, appearance);
-        return {};
-    }
-
-    std::vector<std::filesystem::path> folders = tree->HdFolders(Use90PixelSprite != 0);
-
-    for (std::filesystem::path& folder : folders)
-    {
-        folder /= FirstPacketFolder;
-    }
-
-    return folders;
+    static MCKeptReads<std::pair<uint32_t, bool>, std::vector<std::filesystem::path>> kept;
+    const bool use90 = Use90PixelSprite != 0;
+    return kept.Of(std::pair(chassis, use90), [chassis, use90] { return TreeFoldersFromFiles(chassis, use90); });
 }

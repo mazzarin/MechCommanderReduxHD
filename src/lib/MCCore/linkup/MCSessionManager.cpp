@@ -32,6 +32,7 @@
 
 bool LaunchedFromLobby = false;
 MCLobbyLaunchArgs LobbyLaunchArgs;
+int GFastestRoute = 0;
 
 namespace
 {
@@ -49,6 +50,22 @@ namespace
     /// 45 s for the game to host.
     /// </summary>
     constexpr std::chrono::milliseconds McoServiceWait{5000};
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): how long MCO's launcher's guest's game asks our games
+    /// service for its match, and then how long its link and its join there may take, before it joins over MCO's relay.
+    /// MCO's launcher waits 45 s in all for a guest's game to have joined over that relay, so that both, and that join
+    /// after them, fit.
+    /// </summary>
+    constexpr std::chrono::milliseconds LauncherMatchWait{5000};
+    constexpr std::chrono::milliseconds LauncherLinkWait{12000};
+    /// <summary>
+    /// Port-only (Redux HD): how long a launcher's match's two ways to its host are timed at most, how often their answers
+    /// are looked for, and how much sooner ours must be to be played over: less isn't felt, and the match stays on MCO's
+    /// relay.
+    /// </summary>
+    constexpr std::chrono::milliseconds RouteTimingWait{3000};
+    constexpr uint32_t RouteTimingEveryMs = 1;
+    constexpr double RouteGainMs = 30.0;
 
     /// <summary>The port in a launcher's address (":port", or "host:port"); none without one.</summary>
     std::optional<uint16_t> PortIn(std::string_view address)
@@ -869,9 +886,27 @@ uint32_t MCSessionManager::SetupLobbyConnection(const std::function<void()>& sho
 
         SDL_Log("SetupLobbyConnection: connecting to %s as \"%s\"...", targetAddr.c_str(), playerName.c_str());
 
+        // Port-only (Redux HD; the workspace's SPEC-launcher-route.md): MCO's launcher's match over our links, when the
+        // player's NETWORK ROUTE and its host let it.
+        bool asksOurs = GFastestRoute != 0 && !LobbyLaunchArgs.Internet && JoinsThroughThisComputer(targetAddr);
+
         for (int32_t attempt = 0; attempt < LobbyJoinTries; ++attempt)
         {
-            MCLobbyJoin tried = TryLobbyJoin(playerName);
+            const MCOurRoute ours = asksOurs ? TryOurRoute(targetAddr, playerName) : MCOurRoute::None;
+            asksOurs = ours == MCOurRoute::NoRoomYet;
+
+            if (ours == MCOurRoute::Joined || ours == MCOurRoute::CalledOff)
+            {
+                if (hideStatus)
+                {
+                    hideStatus();
+                }
+
+                return ours == MCOurRoute::Joined ? DP_OK : DPERR_USERCANCEL;
+            }
+
+            // Not found for our links yet, it isn't joined over the launcher's relay either: its answer may come between.
+            MCLobbyJoin tried = asksOurs ? MCLobbyJoin::NoRoom : TryLobbyJoin(playerName);
 
             // Port-only (the personal build): a rejoin finding its room there but full or started (the list of rooms
             // to join leaves those out) stops at once, saying so.
@@ -959,6 +994,12 @@ bool MCSessionManager::BeginInternet(bool host, std::string_view code, bool isPu
                  const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
                  return match != nullptr && match->PrepareScenarioReceived && !match->InMission;
              },
+             .AskFor =
+                 []
+             {
+                 const std::shared_ptr<MCMultiPlayer> match = MultiPlayer();
+                 return match != nullptr && match->InMission ? InternetBattleAskFor : InternetRolloverWait;
+             },
              .Ask =
                  [this]
              {
@@ -967,15 +1008,7 @@ bool MCSessionManager::BeginInternet(bool host, std::string_view code, bool isPu
                      Internet->AskToTakeOver();
                  }
              },
-             .Answer = [this] { return Internet != nullptr ? Internet->TakeoverAnswer() : false; },
-             .TakeBack =
-                 [this]
-             {
-                 if (Internet != nullptr)
-                 {
-                     Internet->TakeBackTakeover();
-                 }
-             }});
+             .Answer = [this] { return Internet != nullptr ? Internet->TakeoverAnswer() : MCHostAnswer::Never; }});
     }
 
     return Internet != nullptr;
@@ -1062,6 +1095,213 @@ bool MCSessionManager::HostMcoBattleToo(std::string_view mcoSession, uint16_t po
     return true;
 }
 
+MCSessionManager::MCOurRoute MCSessionManager::TryOurRoute(std::string_view launcherAddress,
+                                                           std::string_view playerName)
+{
+    const std::optional<uint16_t> helperPort = PortIn(launcherAddress);
+
+    if (!helperPort || !MCInternetGame::Available())
+    {
+        return MCOurRoute::None;
+    }
+
+    const auto sessions = GetSessions();
+
+    if (!sessions.has_value() || sessions->empty())
+    {
+        return MCOurRoute::NoRoomYet;
+    }
+
+    // The match by the name MCO's launcher gives its host's session, and a host that takes the sign-in the guest's
+    // launcher waits for: any other is joined over MCO's relay alone.
+    const std::shared_ptr<MCFidpSession> listed = sessions->front();
+    const std::optional<std::string> match = MCMcoApi::LauncherSessionKey(listed->Name);
+
+    if (!match || !DirectPlay->TakesSignIns(listed->SessionDesc.guidInstance))
+    {
+        SDL_Log("SetupLobbyConnection: the host's game takes no sign-in: joined over MechCommander Online's relay");
+        return MCOurRoute::None;
+    }
+
+    bool calledOff = false;
+    const std::optional<MCServiceMcoGame> game = MCInternetGame::McoGame(*match, LauncherMatchWait,
+                                                                         [&]
+                                                                         {
+                                                                             calledOff = calledOff || !KeepWaiting(0);
+                                                                             return calledOff;
+                                                                         });
+
+    if (calledOff)
+    {
+        return MCOurRoute::CalledOff;
+    }
+
+    if (!game)
+    {
+        SDL_Log("SetupLobbyConnection: the match isn't on our games service: joined over MechCommander Online's relay");
+        return MCOurRoute::None;
+    }
+
+    const DPSESSIONDESC2 session = listed->SessionDesc;
+    const MCOurRoute joined = JoinOverOurs(*game, *helperPort, session.guidInstance, playerName);
+
+    if (joined != MCOurRoute::Joined)
+    {
+        // As it was: the launcher's address, where this game never takes the session over.
+        EndInternet();
+        ConnectTcp(launcherAddress);
+        DirectPlay->NeverTakeOver();
+        SDL_Log("SetupLobbyConnection: the match wasn't joined over our links: %s",
+                joined == MCOurRoute::CalledOff ? "called off" : "joined over MechCommander Online's relay");
+        return joined;
+    }
+
+    return SignInToLauncher(*helperPort, session) ? MCOurRoute::Joined : MCOurRoute::CalledOff;
+}
+
+MCSessionManager::MCOurRoute MCSessionManager::TimeRoutes(const MCServiceMcoGame& ours, uint16_t helperPort)
+{
+    MCNetTransport& links = MCGameContext::Current().Net();
+    const std::optional<uint32_t> host = links.Resolve(ours.Code);
+
+    if (!host)
+    {
+        return MCOurRoute::None;
+    }
+
+    // MCO's helper is on this computer, not on our links; its answers go to whoever asked last, which is this alone now.
+    MCSocketTransport system;
+    MCSearchTimer overMco(system, MCSocket::Address{MCSocket::LoopbackIp, helperPort}, _AppGuid);
+    MCSearchTimer overOurs(links, MCSocket::Address{*host, ours.Port != 0 ? ours.Port : MCDirectPlay::DefaultPort},
+                           _AppGuid);
+    const auto until = std::chrono::steady_clock::now() + RouteTimingWait;
+    bool timed = false;
+
+    while (!timed && std::chrono::steady_clock::now() < until)
+    {
+        const bool mcoTimed = overMco.Update();
+        const bool oursTimed = overOurs.Update();
+        timed = mcoTimed && oursTimed;
+
+        if (!KeepWaiting(RouteTimingEveryMs))
+        {
+            return MCOurRoute::CalledOff;
+        }
+    }
+
+    const std::optional<double> mcoMs = overMco.Middle();
+    const std::optional<double> oursMs = overOurs.Middle();
+    const auto said = [](const std::optional<double>& ms)
+    { return ms.has_value() ? std::format("{:.0f} ms", *ms) : std::string("no answer in time"); };
+    const bool sooner = oursMs.has_value() && mcoMs.has_value() && *oursMs + RouteGainMs <= *mcoMs;
+    SDL_Log("SetupLobbyConnection: the host's answer over our links: %s; over MechCommander Online's relay: %s: played "
+            "over %s",
+            said(oursMs).c_str(), said(mcoMs).c_str(), sooner ? "ours" : "MechCommander Online's");
+    return sooner ? MCOurRoute::Joined : MCOurRoute::None;
+}
+
+MCSessionManager::MCOurRoute MCSessionManager::JoinOverOurs(const MCServiceMcoGame& game, uint16_t helperPort,
+                                                            const _GUID& session, std::string_view playerName)
+{
+    // At the port MCO's launcher gave the host's game (the service says it), else the game's own.
+    ConnectTcp(game.Port != 0 ? std::format("{}:{}", game.Code, game.Port) : game.Code);
+    // The match ends with its host, as over MCO's relay: MCO's launcher closes this game as the host's goes.
+    DirectPlay->NeverTakeOver();
+
+    // Its links take relays only: a launcher's room's players are strangers.
+    if (!BeginInternet(false, game.Code, true))
+    {
+        return MCOurRoute::None;
+    }
+
+    const auto until = std::chrono::steady_clock::now() + LauncherLinkWait;
+    bool sooner = false;
+
+    while (std::chrono::steady_clock::now() < until)
+    {
+        const MCInternetGame::Stage stage = Internet->Update();
+
+        // The host timed over both ways, before either is joined: MCO's helper takes one connection.
+        if (stage == MCInternetGame::Stage::Ready && !sooner)
+        {
+            if (const MCOurRoute timed = TimeRoutes(game, helperPort); timed != MCOurRoute::Joined)
+            {
+                return timed;
+            }
+
+            sooner = true;
+        }
+
+        if (stage == MCInternetGame::Stage::Failed)
+        {
+            return MCOurRoute::None;
+        }
+
+        if (stage == MCInternetGame::Stage::Ready)
+        {
+            // The match's own session alone, as MCO's relay lists it.
+            const auto sessions = GetSessions();
+            const bool found = sessions.has_value() && FindMatchingSession(session) != nullptr;
+
+            if (found)
+            {
+                const int32_t result = JoinSession(session, playerName);
+
+                if (result != 0)
+                {
+                    SDL_Log("SetupLobbyConnection: the match refused this game over our links (result %d)", result);
+                    return MCOurRoute::None;
+                }
+
+                IsHost = false;
+                // MCO's room's battle, never one of ours to seat there (network/MCMcoSeats).
+                McoMatch = true;
+                SDL_Log("SetupLobbyConnection: joined session \"%s\" over our links, as game %s",
+                        CurrentSession()->Name.c_str(), game.Code.c_str());
+                return MCOurRoute::Joined;
+            }
+        }
+
+        if (!KeepWaiting(LobbyInternetEveryMs))
+        {
+            return MCOurRoute::CalledOff;
+        }
+    }
+
+    return MCOurRoute::None;
+}
+
+bool MCSessionManager::SignInToLauncher(uint16_t helperPort, const DPSESSIONDESC2& session)
+{
+    LauncherSignIn = std::make_unique<MCLauncherSignIn>(helperPort, session);
+    MCLauncherSignIn::Stage stage = LauncherSignIn->Update();
+
+    // The session's own messages wait in DirectPlay meanwhile. The player's Escape says nothing here, the room joined;
+    // the window's closing does.
+    while (stage != MCLauncherSignIn::Stage::In && stage != MCLauncherSignIn::Stage::Failed)
+    {
+        if (!MCInput::WaitMessage(LobbyInternetEveryMs))
+        {
+            EndInternet();
+            return false;
+        }
+
+        static_cast<void>(Internet->Update());
+        stage = LauncherSignIn->Update();
+    }
+
+    if (stage == MCLauncherSignIn::Stage::In)
+    {
+        SDL_Log("SetupLobbyConnection: signed in to the match over MechCommander Online's relay");
+        return true;
+    }
+
+    // Nothing to fall back to: MCO's helper takes one connection. Its launcher may end this game.
+    SDL_Log("SetupLobbyConnection: signing in to the match over MechCommander Online's relay failed: %s",
+            LauncherSignIn->Why().c_str());
+    return true;
+}
+
 void MCSessionManager::SearchAtHostPort()
 {
     if (const uint16_t port = Internet != nullptr ? Internet->HostPort() : uint16_t{0}; port != 0)
@@ -1080,6 +1320,9 @@ void MCSessionManager::EndInternet(std::chrono::milliseconds wait)
 {
     // Port-only (Redux HD): an MCO battle's port on this computer goes with the internet game it led into.
     McoLoopback.reset();
+    // A launcher's guest's sign-in goes last, whichever way this ends: MCO's launcher closes the game as it does, and the
+    // match's host hears this game leave first.
+    const std::unique_ptr<MCLauncherSignIn> signIn = std::move(LauncherSignIn);
 
     if (Internet == nullptr)
     {
@@ -1485,6 +1728,19 @@ int32_t MCSessionManager::HostSession(const MCFidpSession& session, std::string_
     DirectPlay->SetAdmission(Admission);
     DirectPlay->SetJoinName(JoinName);
 
+    // Port-only (Redux HD; the workspace's SPEC-launcher-route.md): MCO's launcher's battle, hosted on our games service
+    // too, takes its guests' sign-ins, which come in through MCO's helper here (GuestAt's empty name), never over a link.
+    if (McoLoopback != nullptr)
+    {
+        DirectPlay->SetSignIns(
+            [this](uint32_t ip)
+            {
+                const std::optional<std::string> guest =
+                    Internet != nullptr ? Internet->GuestAt(ip) : std::optional<std::string>();
+                return guest.has_value() && guest->empty();
+            });
+    }
+
     _CurrentSession = Sessions.emplace_back(std::make_shared<MCFidpSession>(session));
 
     if (CreatePlayer(playerName) != 0)
@@ -1675,6 +1931,11 @@ bool MCSessionManager::ReopenSession()
     return true;
 }
 
+MCHostLink MCSessionManager::HostLink() const
+{
+    return DirectPlay != nullptr ? DirectPlay->HostLink() : MCHostLink::Up;
+}
+
 bool MCSessionManager::RoomTaken() const
 {
     const std::shared_ptr<MCFidpSession> session = CurrentSession();
@@ -1696,6 +1957,8 @@ bool MCSessionManager::LeaveHandsOn() const
 bool MCSessionManager::ForgetSession()
 {
     MCInSession = false;
+    // Port-only (Redux HD, H010): what came of it while the window was held isn't the next session's.
+    HeldInOrder.clear();
 
     if (CurrentSession() == nullptr || MyPlayer() == nullptr)
     {
@@ -1782,6 +2045,13 @@ void MCSessionManager::PlayerCreated()
         std::scoped_lock lock(CriticalSection);
         PreIDGroupMessages.clear();
         PreIDServerMessages.clear();
+        // Port fix (Redux HD): and what came for it there before its number did: the next room's host may have the number
+        // of the last one's, and was heard to say it.
+        PreIDReceivedMessages.clear();
+        // Port fix (Redux HD): and what it left there unread. A lost session's word, read in the next, lost that one too;
+        // its own removal, which stays first in line until it leaves, kept everything said in the next one waiting.
+        SystemMessages.clear();
+        ApplicationMessages.clear();
     }
 
     {

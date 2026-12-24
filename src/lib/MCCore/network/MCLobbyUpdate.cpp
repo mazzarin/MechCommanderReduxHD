@@ -158,8 +158,11 @@ namespace
     std::optional<uint32_t> RestartsAs;
     /// <summary>The players in the room at RESTART, the host's guests: their places are kept if the restart is called off.</summary>
     std::vector<MCComing> RoomAtRestart;
-    /// <summary>The rejoin note couldn't be written: RESTART waits for the match's end from then on.</summary>
-    bool NoteUnwritten = false;
+    /// <summary>
+    /// The session whose room's rejoin note couldn't be written: RESTART waits for the match's end in it from then on. Port
+    /// fix (Redux HD): in that room alone; in any, until the game was closed.
+    /// </summary>
+    std::weak_ptr<MCFidpSession> NoteUnwrittenIn;
     /// <summary>The guests restarting into an update, by the order they said so.</summary>
     std::vector<MCComing> Coming;
     /// <summary>
@@ -167,6 +170,11 @@ namespace
     /// with its Updating (one after its wait was over, or after it came back, is ignored).
     /// </summary>
     std::vector<MCKept> KeptOnce;
+    /// <summary>
+    /// Port fix (Redux HD): the session whose room those are: another numbers its players afresh, and has kept no one's
+    /// place (<see cref="KeptHere"/>).
+    /// </summary>
+    std::weak_ptr<MCFidpSession> KeptOnceIn;
     /// <summary>
     /// The room (its session's instance) that has kept this guest's place once already: it said it restarts and called it
     /// off, or it is back from its update (the start with -rejoin). Its next update then installs after the match, as the
@@ -291,17 +299,24 @@ namespace
     }
 
     /// <summary>
-    /// Whether every guest's game is up to hear the room's word: on the host, each has pinged from its room's screen
-    /// (MCFidpPlayer::HeardPing). A joiner's game still opening the room would miss the host's restart, and take its
-    /// leave for a lost connection. Port fix (Redux HD): as would one still on its co-op mission's results, whose pings are
-    /// from the room before it (MCRoomEnd::RoomYetToOpen).
+    /// Whether the games that must hear the room's word are up to hear it: on the host, each guest's has said its room's
+    /// screen is up (MCFidpPlayer::HeardPing, SeatsInPlace). A joiner's game still opening the room would miss the host's
+    /// restart, and take its leave for a lost connection. Port fix (Redux HD): as would one still on the match's results,
+    /// whose word is of the room before it (MCFidpPlayer::RoomClosed); and on a guest, the host's, which keeps its place
+    /// only in its room.
     /// </summary>
-    bool GuestsUp()
+    bool RoomsUp()
     {
-        return !MultiPlayer()->IsHost ||
-               std::ranges::all_of(MultiPlayer()->SessionManager->OtherPlayers(),
-                                   [](const std::shared_ptr<MCFidpPlayer>& player)
-                                   { return player->HeardPing && !MCRoomEnd::RoomYetToOpen(player->Id); });
+        const MCMultiPlayer& game = *MultiPlayer();
+
+        if (!game.IsHost)
+        {
+            const std::shared_ptr<MCFidpPlayer> host = game.SessionManager->GetPlayer(game.HostID);
+            return host == nullptr || (!host->RoomClosed && !MCRoomEnd::OnResults(host->Id));
+        }
+
+        return std::ranges::all_of(game.SessionManager->OtherPlayers(), [](const std::shared_ptr<MCFidpPlayer>& player)
+                                   { return !player->RoomClosed && (player->HeardPing || player->SeatsInPlace); });
     }
 
     /// <summary>The room this guest is in has kept its place, now or as it came back to it (OwnPlaceKept).</summary>
@@ -326,13 +341,26 @@ namespace
                MCSameGuid(room->SessionDesc.guidInstance, *OwnPlaceKept);
     }
 
+    /// <summary>The guests whose places this session's room has kept (KeptOnce).</summary>
+    std::vector<MCKept>& KeptHere()
+    {
+        if (const std::shared_ptr<MCFidpSession> session = MultiPlayer()->SessionManager->CurrentSession();
+            KeptOnceIn.lock() != session)
+        {
+            KeptOnce.clear();
+            KeptOnceIn = session;
+        }
+
+        return KeptOnce;
+    }
+
     /// <summary>
     /// Whether the room has kept a place for <paramref name="player"/> before, by its id (moved to its new one on a
     /// recognised return). The WIP 16 review: by its name too, a second player of the name got no place kept.
     /// </summary>
     bool KeptBefore(const MCFidpPlayer& player)
     {
-        return std::ranges::any_of(KeptOnce, [&](const MCKept& kept) { return kept.Id == player.Id; });
+        return std::ranges::contains(KeptHere(), player.Id, &MCKept::Id);
     }
 
     /// <summary>Sends this game's <paramref name="type"/> (Updating or RestartOff, a header alone) to every player.</summary>
@@ -533,6 +561,7 @@ namespace
     void GiveUpHostWait(std::string_view text)
     {
         EndHostWait();
+        MCRoomEnd::ForgetRoom();
         MCHdArt::LetGoHold();
         MCCoopSession::LetGo();
         ShowJoinFailed(text);
@@ -641,7 +670,7 @@ namespace
 
             if (!sameRoom)
             {
-                KeptOnce.clear();
+                MCRoomEnd::ForgetRoom();
             }
 
             RoomLeft.reset();
@@ -804,7 +833,16 @@ auto MCLobbyUpdate::MatchUnderWay() -> bool
 namespace
 {
     /// <summary>
-    /// Whether the room can restart into the update, but for a guest's game still opening it (GuestsUp): a guest away
+    /// Port fix (Redux HD): whether this game is a launcher's guest its room was left to by its host: its launcher's words
+    /// join a host, so started again with them it looked for one at an address that has none, its room gone.
+    /// </summary>
+    bool HostsAsLaunchersGuest()
+    {
+        return LobbyLaunchArgs.Active && !LobbyLaunchArgs.IsHost && MultiPlayer()->IsHost != 0;
+    }
+
+    /// <summary>
+    /// Whether the room can restart into the update, but for a game that hasn't opened it yet (RoomsUp): a guest away
     /// updating can't be told, so the room restarts only once it is back; the new version comes back only with the
     /// note, which needs the build it starts as; a room keeps a guest's place once. Never into an update that waits for a
     /// start of the player's own: one that comes back to the room is as short as a launcher's.
@@ -813,7 +851,9 @@ namespace
     {
         return MCLobbyUpdate::InRoom() && MCUpdater::CanStartAgain() &&
                MCUpdater::Status().GoesIn != MCUpdater::MCGoesIn::PlayersStart && !MCLobbyUpdate::MatchUnderWay() &&
-               Coming.empty() && !NoteUnwritten && !OwnPlaceUsed() && MCUpdater::ExpectedBuild().has_value() &&
+               !HostsAsLaunchersGuest() && Coming.empty() &&
+               NoteUnwrittenIn.lock() != MultiPlayer()->SessionManager->CurrentSession() && !OwnPlaceUsed() &&
+               MCUpdater::ExpectedBuild().has_value() &&
                std::ranges::all_of(MultiPlayer()->SessionManager->OtherPlayers(),
                                    [](const auto& player) { return Rejoins(*player); });
     }
@@ -874,7 +914,9 @@ auto MCLobbyUpdate::JoinAfterLine() -> std::string
 
 auto MCLobbyUpdate::CanRestart() -> bool
 {
-    return RoomRejoins() && GuestsUp();
+    // Port fix (Redux HD): and the room can be named: a host's internet game has its place on the service, which its new
+    // version comes back to. Offered before that, RESTART failed, and none came after.
+    return RoomRejoins() && RoomsUp() && RoomCommandLine().has_value();
 }
 
 namespace
@@ -1048,7 +1090,7 @@ auto MCLobbyUpdate::Restart() -> bool
         SDL_Log(
             "Lobby updates: RESTART waits: no rejoin note (%s): the update installs as the game exits after the match",
             written.error().c_str());
-        NoteUnwritten = true;
+        NoteUnwrittenIn = MultiPlayer()->SessionManager->CurrentSession();
         return true;
     }
 
@@ -1187,7 +1229,7 @@ auto MCLobbyUpdate::Updating(uint32_t fromId) -> void
     }
 
     SDL_Log("Lobby updates: %s restarts into an update; the room keeps its place", player->Name.c_str());
-    KeptOnce.push_back({.Id = fromId, .Name = player->Name});
+    KeptHere().push_back({.Id = fromId, .Name = player->Name});
     Coming.push_back({.Id = fromId, .Name = player->Name, .Until = Now() + RejoinWait});
 
     if (game.IsHost)
@@ -1289,7 +1331,7 @@ auto MCLobbyUpdate::PlayerJoined(uint32_t playerId, std::optional<uint32_t> was)
     Coming.erase(coming);
 
     // The place kept once is this player's under its new id.
-    for (MCKept& kept : KeptOnce)
+    for (MCKept& kept : KeptHere())
     {
         if (kept.Id == back.Id)
         {
@@ -1314,18 +1356,17 @@ auto MCLobbyUpdate::PlayerJoined(uint32_t playerId, std::optional<uint32_t> was)
     PlacesChanged();
 }
 
-auto MCLobbyUpdate::RestartArguments(std::span<const std::string> arguments) -> std::vector<std::string>
+auto MCLobbyUpdate::RestartWords() -> std::vector<std::string>
 {
-    std::vector<std::string> words(arguments.begin(), arguments.end());
-
-    // A start with the lobby's words alone takes no note: they say it (one the menus opened takes the note's).
-    if (RestartsAs.has_value() && LobbyLaunchArgs.Active)
+    // A start with the lobby's words alone takes no note: they say it (one the menus opened takes the note's). Port fix
+    // (Redux HD): that it rejoins, too. Without it a room full or started meanwhile wasn't told from no room, and RESTART
+    // was offered in the room again, which keeps its place once.
+    if (!RestartsAs.has_value() || !LobbyLaunchArgs.Active)
     {
-        words.emplace_back(MCRejoinNote::WasSwitch);
-        words.emplace_back(std::to_string(*RestartsAs));
+        return {};
     }
 
-    return words;
+    return {std::string(MCRejoinNote::WasSwitch), std::to_string(*RestartsAs), std::string(MCRejoinNote::RejoinSwitch)};
 }
 
 auto MCLobbyUpdate::RejoinFailedText(MCRoomRefusal refusal, std::optional<std::chrono::seconds> keptOut) -> std::string
@@ -1436,6 +1477,13 @@ auto MCLobbyUpdate::BackInRoom() -> void
 auto MCLobbyUpdate::ForgetPlaces() -> void
 {
     Coming.clear();
+    KeptOnce.clear();
+    RoomLeft.reset();
+}
+
+auto MCLobbyUpdate::KeepsPlaces() -> bool
+{
+    return !Coming.empty() || !KeptOnce.empty() || RoomLeft.has_value();
 }
 
 auto MCLobbyUpdate::WaitForRoom(const MCRoomAgain& room) -> void
@@ -1443,9 +1491,7 @@ auto MCLobbyUpdate::WaitForRoom(const MCRoomAgain& room) -> void
     MCSessionManager& manager = *MultiPlayer()->SessionManager;
     SDL_Log("Lobby updates: joining the host's room at %s again", room.Address.c_str());
     // A new room, which has kept no one's place.
-    RoomLeft.reset();
-    Coming.clear();
-    KeptOnce.clear();
+    ForgetPlaces();
     manager.ConnectTcp(room.Address);
     ShowWaitingDialog(room.Text);
     const Clock::time_point now = Now();

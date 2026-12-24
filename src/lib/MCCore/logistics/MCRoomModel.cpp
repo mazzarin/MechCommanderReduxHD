@@ -14,6 +14,7 @@
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "lib/MCReleaseData.h"
+#include "linkup/MCFidpGroup.h"
 #include "linkup/MCFidpPlayer.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
@@ -33,6 +34,7 @@
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCMcoSeats.h"
+#include "network/MCRematch.h"
 #include "network/MCRoomEnd.h"
 #include "sound/MCSoundSystem.h"
 
@@ -286,6 +288,8 @@ namespace
         // Port-only (Redux HD): the room starts from where its points are typed: a change the tick hasn't sent yet goes
         // first, so every game starts with the host's points.
         Room().SendChangedPoints();
+        // Port-only (Redux HD): what every starter's game has, so all agree on what they start (MCRoomEnd::KeepsRoom).
+        MultiPlayer()->SendPlayersRules(true);
         SendFileName(GuaranteedHeader(MCMPMessageType::Start), missionName);
         Room().StopTick();
         MultiPlayer()->SessionManager->SendLatencyInfo();
@@ -844,12 +848,6 @@ auto MCRoomModel::Activate(bool refresh) -> void
     NumPlayers = static_cast<int32_t>(players.size());
     StartOnceGone.reset();
 
-    // Port-only (Redux HD): a host's room opened alone (hosting) has heard no guest's word yet.
-    if (isHost && !refresh && players.size() == 1)
-    {
-        SeatingGuests.clear();
-    }
-
     // Port-only (Redux HD): the slots kept for guests back from an update, only while the host shows its room again.
     if (!isHost || refresh || players.size() == 1)
     {
@@ -877,7 +875,7 @@ auto MCRoomModel::Activate(bool refresh) -> void
     for (const auto& player : players)
     {
         // Port-only (SPEC-rematch.md): opened in place, a guest whose room is open (it seats in place) is up.
-        if (player->HeardPing || (inPlace && SeatingGuests.contains(player->Id)))
+        if (player->HeardPing || (inPlace && player->SeatsInPlace))
         {
             ShownReady.insert(player->Id);
         }
@@ -908,9 +906,7 @@ auto MCRoomModel::Activate(bool refresh) -> void
     // ping says its room is up.
     if (!isHost)
     {
-        MCFIGuaranteedMessageHeader seatsInPlace{};
-        seatsInPlace.Header = GuaranteedHeader(MCMPMessageType::SeatsInPlace);
-        MultiPlayer()->SessionManager->SendMessageToServerGuaranteed(LinkupBytes(seatsInPlace));
+        TellOpen();
     }
 
     if (!isHost || refresh)
@@ -1070,6 +1066,7 @@ auto MCRoomModel::ShowRoomAgain() -> void
     // Port-only (Redux HD): a rematch's player back in its slot (network/MCRoomEnd.h), and a guest back from its update.
     MCRoomEnd::PlaceReturning(*this);
     PlaceBackInSlots();
+    MatchTeamsToSlots();
     SetTeamsAgain(techBases, points);
 }
 
@@ -1094,77 +1091,77 @@ auto MCRoomModel::SetTeamsAgain(const std::array<int8_t, 2>& techBases, const st
 
 auto MCRoomModel::Picks() const -> MCRoomPicks
 {
-    MCRoomPicks picks;
-    picks.Mission = HasMission() ? LoadedMission : std::string();
-    MCSessionManager& manager = *MultiPlayer()->SessionManager;
-    const auto names =
-        [&manager](const std::array<uint32_t, TeamSlots>& players, std::array<std::string, TeamSlots>& into)
-    {
-        for (size_t slot = 0; slot < TeamSlots; ++slot)
-        {
-            const std::shared_ptr<MCFidpPlayer> player =
-                players[slot] != NoPlayer ? manager.GetPlayer(players[slot]) : nullptr;
-            into[slot] = player != nullptr ? player->Name : std::string();
-        }
-    };
-
-    names(Team1Players, picks.Team1);
-    names(Team2Players, picks.Team2);
-    picks.TechBases = {Team1TechBase, Team2TechBase};
-    picks.Points = {Team1Points, Team2Points};
-    return picks;
+    return {.Mission = HasMission() ? LoadedMission : std::string(),
+            .Team1 = Team1Players,
+            .Team2 = Team2Players,
+            .TechBases = {Team1TechBase, Team2TechBase},
+            .Points = {Team1Points, Team2Points}};
 }
 
-auto MCRoomModel::TakePicks(const MCRoomPicks& picks) -> void
+auto MCRoomModel::TakePicks(MCRoomPicks& picks) -> void
 {
     if (!picks.Mission.empty())
     {
         LoadMission(picks.Mission);
     }
 
-    PlaceByName(picks);
+    PlaceReturning(picks);
+    MatchTeamsToSlots();
     SetTeamsAgain(picks.TechBases, picks.Points);
 }
 
-auto MCRoomModel::PlaceByName(const MCRoomPicks& picks, uint32_t only) -> void
+auto MCRoomModel::PlaceReturning(MCRoomPicks& picks) -> void
 {
-    MCSessionManager& manager = *MultiPlayer()->SessionManager;
-
     for (int8_t team = Team1; team <= Team2; ++team)
     {
-        const std::array<std::string, TeamSlots>& names = team == Team1 ? picks.Team1 : picks.Team2;
+        std::array<uint32_t, TeamSlots>& starters = team == Team1 ? picks.Team1 : picks.Team2;
+        const std::array<uint32_t, TeamSlots>& players = team == Team1 ? Team1Players : Team2Players;
 
         for (size_t slot = 0; slot < TeamSlots; ++slot)
         {
-            const std::array<uint32_t, TeamSlots>& players = team == Team1 ? Team1Players : Team2Players;
+            const auto back = std::ranges::find_if(
+                Seats, [starter = starters[slot]](const MCSeat& seat)
+                { return starter != NoPlayer && seat.Id != NoPlayer && MCRematch::AtStart(seat.Id) == starter; });
 
-            if (names[slot].empty() || players[slot] != NoPlayer)
+            if (back == Seats.end())
             {
                 continue;
             }
 
-            // The player of that name in the room, on no team yet.
-            const auto& inRoom = manager.GetPlayers(nullptr);
-            const auto named = std::ranges::find_if(inRoom,
-                                                    [&](const std::shared_ptr<MCFidpPlayer>& player)
-                                                    {
-                                                        return player != nullptr && player->Name == names[slot] &&
-                                                               (only == NoPlayer || player->Id == only) &&
-                                                               SeatIndexOf(player->Id).has_value() &&
-                                                               FindSlot(Team1Players, player->Id) < 0 &&
-                                                               FindSlot(Team2Players, player->Id) < 0;
-                                                    });
+            starters[slot] = NoPlayer;
 
-            if (named != inRoom.end())
+            if (players[slot] == NoPlayer && FindSlot(Team1Players, back->Id) < 0 &&
+                FindSlot(Team2Players, back->Id) < 0)
             {
-                SDL_Log("Session screen: %s back in team %d's slot %zu", names[slot].c_str(), team, slot);
-                AssignPlayer((*named)->Id, team, static_cast<int8_t>(slot), false);
+                SDL_Log("Session screen: %s back in team %d's slot %zu", back->Name.c_str(), team, slot);
+                AssignPlayer(back->Id, team, static_cast<int8_t>(slot), false, !Hosting());
             }
         }
     }
 }
 
-auto MCRoomModel::ShowPicks(const MCRoomPicks& picks) -> void
+auto MCRoomModel::MatchTeamsToSlots() -> void
+{
+    MCMultiPlayer& game = *MultiPlayer();
+
+    for (const auto& [groupId, slots] : {std::pair{game.InnerSphereGroupID, std::span<const uint32_t>(Team1Players)},
+                                         std::pair{game.ClanGroupID, std::span<const uint32_t>(Team2Players)}})
+    {
+        const std::shared_ptr<MCFidpGroup> group = game.SessionManager->GetGroup(groupId);
+
+        // A copy: a player taken out leaves the list.
+        for (const uint32_t player : group != nullptr ? group->Players : std::vector<uint32_t>())
+        {
+            if (FindSlot(slots, player) < 0)
+            {
+                SDL_Log("Session screen: player %u is on no slot of the team it was put on; off it", player);
+                game.SessionManager->RemovePlayerFromGroup(groupId, player);
+            }
+        }
+    }
+}
+
+auto MCRoomModel::ShowPicks(MCRoomPicks& picks) -> void
 {
     if (Hosting())
     {
@@ -1177,7 +1174,7 @@ auto MCRoomModel::ShowPicks(const MCRoomPicks& picks) -> void
         LoadMission(path);
     }
 
-    PlaceByName(picks);
+    PlaceReturning(picks);
 
     for (int8_t team = Team1; team <= Team2; ++team)
     {
@@ -1290,8 +1287,7 @@ auto MCRoomModel::WatchRoom() -> void
                                                 [&](const auto& player)
                                                 {
                                                     return player == nullptr || player->Id == manager.MyPlayerID ||
-                                                           !SeatIndexOf(player->Id).has_value() ||
-                                                           SeatingGuests.contains(player->Id);
+                                                           !SeatIndexOf(player->Id).has_value() || player->SeatsInPlace;
                                                 });
     std::vector<uint32_t> newcomers;
 
@@ -1308,7 +1304,7 @@ auto MCRoomModel::WatchRoom() -> void
 
         if (!SeatIndexOf(player->Id).has_value())
         {
-            if (guestsSeat && SeatingGuests.contains(player->Id))
+            if (guestsSeat && player->SeatsInPlace)
             {
                 newcomers.push_back(player->Id);
                 continue;
@@ -1398,9 +1394,9 @@ auto MCRoomModel::SeatArrivals() -> void
     for (const std::shared_ptr<MCFidpPlayer>& player : manager->get().GetPlayers(nullptr))
     {
         if (player != nullptr && player->HasPlayerNumber && !SeatIndexOf(player->Id).has_value() &&
-            !MCRoomEnd::OnResults(player->Id) && SeatNewcomer(player->Id))
+            !MCRoomEnd::OnResults(player->Id))
         {
-            MCRoomEnd::PlaceArrival(*this, player->Id);
+            SeatNewcomer(player->Id);
         }
     }
 }
@@ -1432,6 +1428,11 @@ auto MCRoomModel::SeatNewcomer(uint32_t playerId) -> bool
     lights.SetPlayerID(static_cast<int32_t>(seat), playerId);
     lights.SetPlayerStatus(playerId, LightIdle);
 
+    // A rematch's player back in its slot (network/MCRoomEnd.h): the host tells everyone, as the room shown again does.
+    // Port fix (Redux HD): before the host's own word of it, which has the last say: a player that word seated here still
+    // had the slot waiting, and went back to it as the next one came, though the host had taken it off since.
+    MCRoomEnd::PlaceReturning(*this);
+
     // Port-only (Redux HD): on a guest, the host's move of it that came before it could be seated.
     if (const auto held = HeldMoves.find(playerId); held != HeldMoves.end())
     {
@@ -1443,15 +1444,11 @@ auto MCRoomModel::SeatNewcomer(uint32_t playerId) -> bool
     return true;
 }
 
-auto MCRoomModel::GuestSeatsInPlace(uint32_t playerId) -> void
+auto MCRoomModel::TellOpen() const -> void
 {
-    if (SeatingGuests.insert(playerId).second)
-    {
-        const MCOptionalRef<MCSessionManager> manager = Manager();
-        const std::shared_ptr<MCFidpPlayer> guest = manager.has_value() ? manager->get().GetPlayer(playerId) : nullptr;
-        SDL_Log("MultiPlayer: %s seats a player who joins after it",
-                guest != nullptr ? guest->Name.c_str() : std::format("player {}", playerId).c_str());
-    }
+    MCFIGuaranteedMessageHeader seatsInPlace{};
+    seatsInPlace.Header = GuaranteedHeader(MCMPMessageType::SeatsInPlace);
+    MultiPlayer()->SessionManager->SendMessageToServerGuaranteed(LinkupBytes(seatsInPlace));
 }
 
 auto MCRoomModel::SendPointsTo(uint32_t playerId) const -> void
@@ -1503,9 +1500,7 @@ auto MCRoomModel::GiveNewcomerTheRoom(uint32_t playerId) -> bool
             seat.has_value() ? seat->get().Name.c_str() : "a newcomer");
     ShownReady.insert(playerId);
 
-    // A rematch's player back in its slot, told to everyone (network/MCRoomEnd.h), as the room shown again places it; so
-    // is a guest back from its update.
-    MCRoomEnd::PlaceReturning(*this);
+    // A guest back from its update in its slot, told to everyone, as the room shown again places it.
     PlaceBackInSlots();
 
     const auto tellPlace = [playerId](uint32_t placedId, int8_t team, size_t slot)
@@ -1594,7 +1589,7 @@ auto MCRoomModel::LayOutUnassigned(uint32_t skipId) -> void
     }
 }
 
-auto MCRoomModel::AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool remote) -> void
+auto MCRoomModel::AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool remote, bool drawn) -> void
 {
     // Port-only (Redux HD): a guest seats a newcomer itself, on its room's tick (WatchRoom), which the host's move of it
     // can beat: the move seats it now, or waits for its seat while the session hasn't numbered it yet. Dropped, the
@@ -1690,9 +1685,17 @@ auto MCRoomModel::AssignPlayer(uint32_t playerId, int8_t team, int8_t slot, bool
 
         teamPlayers[slotIndex] = playerId;
         const uint32_t groupID = team == Team1 ? MultiPlayer()->InnerSphereGroupID : MultiPlayer()->ClanGroupID;
-        MultiPlayer()->SessionManager->AddPlayerToGroup(groupID, playerId);
+        const bool mine = MultiPlayer()->SessionManager->MyPlayer()->Id == playerId;
 
-        if (MultiPlayer()->SessionManager->MyPlayer()->Id == playerId)
+        // Port fix (Redux HD): a group is the session's, so a guest's own drawing of its room put players on their last
+        // match's teams for everyone, wherever the host had them since. Its own player alone it still puts there, as each
+        // game does: what they say to their team before the host's room opens goes to that team, and not to everyone.
+        if (!drawn || mine)
+        {
+            MultiPlayer()->SessionManager->AddPlayerToGroup(groupID, playerId);
+        }
+
+        if (mine)
         {
             MultiPlayer()->HomeTeam = team == Team1 ? 0 : 1;
             MultiPlayer()->HomeTeamGroupID = groupID;
@@ -1740,11 +1743,13 @@ auto MCRoomModel::RemovePlayer(uint32_t playerId) -> void
     // Each game takes it off its own room (its own place-keeping times it out), so nothing is sent.
     if (const int32_t slot = FindSlot(Team1Players, playerId); slot >= 0)
     {
+        MCRoomEnd::LeftSlot(playerId, Team1, static_cast<size_t>(slot));
         Team1Players[static_cast<size_t>(slot)] = NoPlayer;
         MultiPlayer()->SessionManager->RemovePlayerFromGroup(MultiPlayer()->InnerSphereGroupID, playerId);
     }
     else if (const int32_t team2Slot = FindSlot(Team2Players, playerId); team2Slot >= 0)
     {
+        MCRoomEnd::LeftSlot(playerId, Team2, static_cast<size_t>(team2Slot));
         Team2Players[static_cast<size_t>(team2Slot)] = NoPlayer;
         MultiPlayer()->SessionManager->RemovePlayerFromGroup(MultiPlayer()->ClanGroupID, playerId);
     }
@@ -1757,7 +1762,6 @@ auto MCRoomModel::RemovePlayer(uint32_t playerId) -> void
     SeenSince.erase(playerId);
     PingedSince.erase(playerId);
     Inquiry.Newcomers.erase(playerId);
-    SeatingGuests.erase(playerId);
     CheckGoodToGo();
 
     // The mission's file asked of it: the answers go on without it (it may have been the last one waited for).
@@ -1824,16 +1828,6 @@ auto MCRoomModel::PlaceBackInSlots() -> void
 
 auto MCRoomModel::TakeOverRoom(std::string_view host) -> void
 {
-    // Port-only (Redux HD): the host's choices were what the room played, as far as every game in it plays them; this
-    // game's own (its command line's) are no longer the room's, and what the room played is this host's own now, the
-    // rows another map leaves out starting at it (the room's map gave its starting values already, its host's taking
-    // them, and loads again below). Taken at once: the next frame's tend sends the match options of a game that hosts
-    // (MCMultiPlayer::UpdateMatchOptions), which would send this game's own as the room's before the look below.
-    if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr)
-    {
-        game->TakeRoomOptions();
-    }
-
     // Port-only (the workspace's SPEC-coop.md, "Leaving"): a co-op room's campaign with it, from the save this game was
     // sent. A co-op room by its mission, or by its host's word while this game hasn't loaded that yet.
     const bool coop = MCCoopRoom::MissionOf(LoadedMission).has_value() || MCCoopSession::RoomTold();
@@ -1852,11 +1846,7 @@ auto MCRoomModel::TakeOverRoom(std::string_view host) -> void
 
 auto MCRoomModel::LeaveCoopRoom() -> void
 {
-    MCSessionManager& manager = *MultiPlayer()->SessionManager;
-
-    if (manager.DirectPlay != nullptr &&
-        std::ranges::any_of(manager.GetPlayers(nullptr), [&manager](const auto& player)
-                            { return player != nullptr && manager.DirectPlay->ComingBack(player->Id); }))
+    if (MultiPlayer()->SessionManager->AnyComingBack())
     {
         return;
     }

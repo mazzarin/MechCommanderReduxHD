@@ -263,6 +263,9 @@
     <ClCompile Include="tests\LauncherFolderTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\LauncherRouteTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\LibTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -567,6 +570,9 @@
     <ClInclude Include="tests\fakes\MCFakeGamesService.h">
       <Filter>tests\fakes</Filter>
     </ClInclude>
+    <ClInclude Include="tests\fakes\MCFakeMcoHelper.h">
+      <Filter>tests\fakes</Filter>
+    </ClInclude>
     <ClInclude Include="tests\fakes\MCFakeMcoRelay.h">
       <Filter>tests\fakes</Filter>
     </ClInclude>
@@ -694,6 +700,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestHost.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCTestLog.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestMenus.h">

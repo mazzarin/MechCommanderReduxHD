@@ -309,15 +309,16 @@ int32_t MCMultiPlayer::SendChat(uint32_t toID, std::string_view text, MCChatKind
     return 0;
 }
 
-void MCMultiPlayer::ShowChat(std::string_view text, MCChatKind kind)
+std::optional<uint64_t> MCMultiPlayer::ShowChat(std::string_view text, MCChatKind kind)
 {
     if (SessionManager == nullptr || SessionManager->MyPlayer() == nullptr)
     {
         SDL_Log("MCMultiPlayer: chat line not shown, no session: %.*s", static_cast<int>(text.size()), text.data());
-        return;
+        return std::nullopt;
     }
 
     ShowBuiltChat(BuildChat(0, text, kind));
+    return Chat.Lines.back().Id;
 }
 
 int32_t MCMultiPlayer::SendPlayerRules()
@@ -391,7 +392,7 @@ int32_t MCMultiPlayer::SendMatchOptions(uint32_t having)
     return 0;
 }
 
-void MCMultiPlayer::SendPlayersRules()
+void MCMultiPlayer::SendPlayersRules(bool starting)
 {
     // Every field set: the buffer holds the last message's bytes past the header. Port-only (Redux HD): each player's
     // features after the rules, which an earlier build doesn't read.
@@ -416,7 +417,15 @@ void MCMultiPlayer::SendPlayersRules()
     // Port fix (Redux HD): a launcher's host says it takes no REMATCH for every player, its game ending after its results:
     // the menus' guests were offered one that never came. (A launcher's guest still says it: a host takes a guest that
     // doesn't for an older build's, and hosts no next session until someone chooses REMATCH.)
-    const uint32_t own = LaunchedFromLobby ? MCOwnFeatures() & ~MCMatchFeature::RematchAll : MCOwnFeatures();
+    uint32_t own = LaunchedFromLobby ? MCOwnFeatures() & ~MCMatchFeature::RematchAll : MCOwnFeatures();
+
+    // Port-only (Redux HD): the room isn't kept with a starter whose game said nothing. Said in the host's own features,
+    // not by listing that game as one with none: an earlier build takes any game listed for a Redux HD one.
+    if (starting &&
+        !std::ranges::all_of(SessionManager->OtherIds(), [this](uint32_t id) { return PlayerFeatures.contains(id); }))
+    {
+        own &= ~MCMatchFeature::KeepsRoom;
+    }
 
     for (const auto& [id, rules] : players)
     {
@@ -434,6 +443,17 @@ void MCMultiPlayer::SendPlayersRules()
 
     PutMessage(said);
     SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPPlayersFeaturesMessage)));
+
+    // Port-only (Redux HD): the host goes by what it said, as its guests do.
+    if (starting)
+    {
+        PlayerFeatures.clear();
+
+        for (size_t at = 0; at < said.Count; ++at)
+        {
+            PlayerFeatures.insert_or_assign(uint32_t{said.Players[at].PlayerId}, said.Features[at]);
+        }
+    }
 }
 
 void MCMultiPlayer::UpdateMatchOptions()
@@ -671,15 +691,30 @@ void MCMultiPlayer::SendCoopSave(uint32_t to, const MCCoopImageHead& head, std::
     SessionManager->SendInTurn(to, MCCoopImageMessages(MCMPMessageType::CoopSave, head, save));
 }
 
-void MCMultiPlayer::SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image)
+bool MCMultiPlayer::CoopChangesTaken() const
 {
-    const std::vector<std::vector<uint8_t>> pieces = MCCoopImageMessages(MCMPMessageType::CoopSeatState, head, image);
+    return std::ranges::any_of(SessionManager->Players,
+                               [this](const std::shared_ptr<MCFidpPlayer>& other)
+                               {
+                                   return other != nullptr && other->Id != SessionManager->MyPlayerID &&
+                                          (FeaturesOf(other->Id) & MCMatchFeature::CoopChanges) != 0;
+                               });
+}
+
+void MCMultiPlayer::SendCoopSeatState(const MCCoopImageHead& head, std::span<const uint8_t> image,
+                                      std::span<const uint8_t> change)
+{
+    const std::vector<std::vector<uint8_t>> whole = MCCoopImageMessages(MCMPMessageType::CoopSeatState, head, image);
+    const std::vector<std::vector<uint8_t>> changed =
+        change.empty() ? std::vector<std::vector<uint8_t>>{}
+                       : MCCoopImageMessages(MCMPMessageType::CoopSeatChange, head, change);
 
     for (const std::shared_ptr<MCFidpPlayer>& other : SessionManager->Players)
     {
         if (other != nullptr && other->Id != SessionManager->MyPlayerID)
         {
-            SessionManager->SendInTurn(other->Id, pieces);
+            const bool takesChanges = !changed.empty() && (FeaturesOf(other->Id) & MCMatchFeature::CoopChanges) != 0;
+            SessionManager->SendInTurn(other->Id, takesChanges ? changed : whole);
         }
     }
 }

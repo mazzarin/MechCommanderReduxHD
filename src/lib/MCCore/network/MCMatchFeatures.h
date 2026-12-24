@@ -147,6 +147,12 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t HitsInOrder = 262144;
     /// <summary>
+    /// No map's need, nor a co-op room's (Port-only; the workspace's SPEC-coop.md, "Planning orders"): the build takes a
+    /// co-op seat's state as what changed in it (MCMPMessageType::CoopSeatChange). A host sends an earlier build each state
+    /// whole.
+    /// </summary>
+    inline constexpr uint32_t CoopChanges = 524288;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
@@ -154,10 +160,18 @@ namespace MCMatchFeature
                                          MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders;
     /// <summary>
     /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, the MCO room's hand-over,
-    /// its menus' start, and a match's critical hits and ejections in order.
+    /// its menus' start, a match's critical hits and ejections in order, and co-op's changes.
     /// </summary>
-    inline constexpr uint32_t Supported =
-        MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech | McoHandOn | FromMenus | HitsInOrder;
+    inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech |
+                                          McoHandOn | FromMenus | HitsInOrder | CoopChanges;
+    /// <summary>
+    /// No map's need, nor a build's but a game's own: its room stays open from one match to the next, once everyone who
+    /// starts the match says so (network/MCRoomEnd.h's KeepsRoom). Left out by a launcher's game, which ends after its
+    /// match, and in MCO's match, whose room is MCO's (MCOwnFeatures). No game says it yet: not in <see cref="Supported"/>.
+    /// </summary>
+    inline constexpr uint32_t KeepsRoom = 131072;
+    /// <summary>Every feature this build knows of another's game, said by its own or not.</summary>
+    inline constexpr uint32_t Known = Supported | KeepsRoom;
 } // namespace MCMatchFeature
 
 /// <summary>Port-only (Redux HD): a feature a map can need, as its room packet names it and as the menus name it.</summary>

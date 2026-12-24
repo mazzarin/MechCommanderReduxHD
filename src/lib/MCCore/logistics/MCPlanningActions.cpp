@@ -144,12 +144,13 @@ namespace
         return session.has_value() && session->get().Hosting;
     }
 
-    /// <summary>The co-op host's own seat changed here: sent at a frame's end (Tend).</summary>
+    /// <summary>The co-op host's own seat changed here: sent at a frame's end (Tend), its save due from now on.</summary>
     void Changed()
     {
         if (Hosting())
         {
             TheOwnSeatChanged = true;
+            Planning()->get().NoteUnwritten();
         }
     }
 
@@ -391,6 +392,7 @@ namespace
             case MCCoopOp::TakeOutPart:
                 return "wasn't taken out";
             case MCCoopOp::SaveTaken:
+            case MCCoopOp::StateWanted:
                 break;
         }
 
@@ -491,6 +493,7 @@ namespace
             case MCCoopOp::PilotOut:
             case MCCoopOp::TakeOutPart:
             case MCCoopOp::SaveTaken:
+            case MCCoopOp::StateWanted:
                 break;
         }
 
@@ -664,6 +667,17 @@ bool MCPlanningActions::AheadOfHost()
     return Waiting() || Holding() || TheKnobWanted.has_value();
 }
 
+bool MCPlanningActions::AnswersAll(uint16_t number)
+{
+    return (TheOut.empty() || TheOut.back().Number == number) && !Holding() && !TheKnobWanted.has_value();
+}
+
+bool MCPlanningActions::MoreAfter(uint16_t number)
+{
+    return std::ranges::contains(TheOut, number, &MCOut::Number) &&
+           (TheOut.back().Number != number || TheKnobWanted.has_value());
+}
+
 uint64_t MCPlanningActions::Replaced()
 {
     return MCCoopCompany::ImagesRead() + TheChangesElsewhere;
@@ -684,17 +698,20 @@ bool MCPlanningActions::Holding()
     return TheBusy || TheWasBusy;
 }
 
+bool MCPlanningActions::HandBusy()
+{
+    return HandHeld() || Holding();
+}
+
 void MCPlanningActions::Tend()
 {
     const MCOptionalRef<MCCoopSession> session = Planning();
     TheWasBusy = std::exchange(TheBusy, false);
 
-    // A guest's seat states held under the player's hand, taken on the first frame it holds nothing; its copy kept
-    // once the seat is the host's.
+    // A guest's seat states held under the player's hand, taken on the first frame it holds nothing.
     if (session.has_value() && !TheWasBusy)
     {
         session->get().TakeHeldSeatStates();
-        session->get().KeepIfDue();
     }
 
     // Outside a co-op planning nothing is out, held or to send.
@@ -710,6 +727,14 @@ void MCPlanningActions::Tend()
         TheOwnSeatSent.reset();
         return;
     }
+
+    // (A change of the host's own still under its hand by then goes in this save, not another minute on.)
+    if (session->get().SaveDue())
+    {
+        SendOwnSeat(true);
+    }
+
+    session->get().SaveIfDue(false);
 
     if (session->get().Hosting)
     {
@@ -732,13 +757,13 @@ void MCPlanningActions::Tend()
     SendOwnSeat();
 }
 
-void MCPlanningActions::SendOwnSeat()
+void MCPlanningActions::SendOwnSeat(bool underHand)
 {
     const MCOptionalRef<MCCoopSession> session = Planning();
 
-    // Nor under the host's hand (a deal's window, a carry, a knob): a save its disk doesn't take undoes the change, its
-    // lists read back.
-    if (!session.has_value() || !TheOwnSeatChanged || HandHeld() || Holding() || !session->get().Hosting)
+    // Nor under the host's hand (a deal's window, a carry, a knob): a save that isn't made undoes the change, its lists
+    // read back.
+    if (!session.has_value() || !TheOwnSeatChanged || (!underHand && HandBusy()) || !session->get().Hosting)
     {
         return;
     }

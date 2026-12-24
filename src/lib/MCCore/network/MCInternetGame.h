@@ -13,6 +13,7 @@
 #include "update/MCHttpTransfer.h"
 
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -46,6 +47,14 @@ struct MCInternetSetup
     /// <summary>How long the service gets to answer a host or a guest.</summary>
     std::chrono::milliseconds ServiceWait = DefaultServiceWait;
     MCIceTransport::Deadlines Deadlines;
+    /// <summary>Port-only (Redux HD): how a dropped socket comes back to its place (a test's shorter).</summary>
+    MCServiceComeback Comeback;
+    /// <summary>
+    /// Port-only (Redux HD): how long a guest gives its game's new host, away from the service, to come back before it
+    /// reaches for it all the same, by default: nearly every one is back by then, its first try within 3 seconds.
+    /// </summary>
+    static constexpr std::chrono::milliseconds DefaultNewHostBackWait{5000};
+    std::chrono::milliseconds NewHostBackWait = DefaultNewHostBackWait;
     /// <summary>The links bind to this address alone (the tests' loopback: MCServiceSignaling::BindLinksTo).</summary>
     std::string BindAddress;
 };
@@ -139,8 +148,9 @@ public:
     /// <summary>A host's place on the service, once its game is there: what a restart comes back to.</summary>
     std::optional<MCInternetPlace> Place();
     /// <summary>
-    /// Whether <see cref="End"/> keeps this game's places on the service (a game restarting into an update): its sockets
-    /// close as drops, and a host's game waits 5 minutes for it to come back (<see cref="HostAgain"/>).
+    /// Whether <see cref="End"/> keeps this game's places on the service (a game restarting into an update, or a guest its
+    /// host removed): its sockets close as drops, and a host's game waits 5 minutes for it to come back
+    /// (<see cref="HostAgain"/>).
     /// </summary>
     void KeepPlace(bool kept) { _KeepPlace = kept; }
     bool KeepsPlace() const { return _KeepPlace; }
@@ -181,20 +191,14 @@ public:
     std::optional<std::chrono::seconds> KeptOut() const;
 
     /// <summary>
-    /// Port-only (Redux HD), a guest: its session rolled over to this game (SPEC-host-rollover.md), which takes the game
-    /// over on the service as its host, the same code: it hosts it from now, its room listed as the old host's was. The
-    /// service may keep the old host in a while (its computer gone without a word): the game asks for up to
-    /// <paramref name="wait"/>, the rollover's, and fails after it.
+    /// Port-only (Redux HD), a guest the service has made the game's host (<see cref="TakeoverAnswer"/>), its session
+    /// rolled over to it (SPEC-host-rollover.md): it hosts the game from now, the same code, its room listed as the old
+    /// host's was.
     /// </summary>
-    void TakeOver(std::chrono::milliseconds wait);
-    /// <summary>
-    /// Port-only (Redux HD): whether the service has yet to answer this game's takeover (<see cref="TakeOver"/>): it has no
-    /// <see cref="Place"/> until then.
-    /// </summary>
-    bool TakingOver();
+    void TakeOver();
     /// <summary>
     /// Port-only (Redux HD), a guest whose session is rolling over to another guest's game: whether its link to the
-    /// game's new host is open, opening one once the service says the game has a new host.
+    /// game's new host is open, opening one once the service says the game has a new host, that one away since or not.
     /// </summary>
     bool HostReached();
     /// <summary>
@@ -203,14 +207,12 @@ public:
     /// </summary>
     std::optional<MCHostWords> HostWords();
     /// <summary>
-    /// Port-only (Redux HD), a guest whose host is away and silent: asks the service, once, to make this game the host,
-    /// the session still with the old one (MCHostService). <see cref="TakeOver"/> goes on from the answer.
+    /// Port-only (Redux HD), a guest whose host is away or gone: asks the service, once, to make this game the host
+    /// (MCHostService::Ask).
     /// </summary>
     void AskToTakeOver();
-    /// <summary>Port-only (Redux HD): whether it has (<see cref="AskToTakeOver"/>): none until the service answers.</summary>
-    std::optional<bool> TakeoverAnswer();
-    /// <summary>Port-only (Redux HD): the question (<see cref="AskToTakeOver"/>) let go, answered no or no longer wanted.</summary>
-    void TakeBackTakeover();
+    /// <summary>Port-only (Redux HD): the service's answer to that (<see cref="AskToTakeOver"/>).</summary>
+    MCHostAnswer TakeoverAnswer();
 
     /// <summary>
     /// Ends it: its links close, and its sockets close as its player leaving (or as drops, its place kept:
@@ -222,6 +224,10 @@ public:
 private:
     using Clock = std::chrono::steady_clock;
 
+    /// <summary>
+    /// Port-only (Redux HD), a guest: whether its game's new host, away from the service, has had its time to come back.
+    /// </summary>
+    bool NewHostHadItsTime();
     /// <summary>Fails with <paramref name="refusal"/>, saying why in the log.</summary>
     Stage Fail(MCServiceRefusal refusal, std::string_view why);
     /// <summary>The game as the log names it: its code, or that it's being hosted.</summary>
@@ -243,6 +249,15 @@ private:
     std::chrono::milliseconds _ServiceWait;
     /// <summary>Port-only (Redux HD), a guest: the new host (the service's count of them) its link was opened for.</summary>
     int32_t _ReachedFor = 0;
+    /// <summary>Port-only (Redux HD), a guest: the new host (as above) its link last opened to.</summary>
+    int32_t _OpenedFor = 0;
+    /// <summary>
+    /// Port-only (Redux HD), a guest: the time its game's new host, away, has to come back (MCInternetSetup's), and since
+    /// when it's away: the service's word of it (its count of them), as it was first seen.
+    /// </summary>
+    std::chrono::milliseconds _NewHostBackWait;
+    int32_t _AwayFor = 0;
+    Clock::time_point _AwaySince;
     /// <summary>A guest's link to its host: when it began opening, and how long it may take (the transport's own wait, and more).</summary>
     Clock::time_point _ReachingSince;
     std::chrono::milliseconds _ReachWait;

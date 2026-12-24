@@ -25,9 +25,9 @@
 //   as themselves, their key proving it (an internet game's reach it by the game's name, MCIceTransport). Each game
 //   then hears the old hub's players leave (DPSYS_DESTROYPLAYERORGROUP, flagged DPPLAYER_SERVERPLAYER), and the new
 //   hub's DPSYS_HOST, as DirectPlay's did. What the old hub hadn't relayed is lost; the game sends its guaranteed
-//   messages again until answered. An internet game's joiner needn't wait for the link's own end, up to half a minute:
-//   the game's service says the hub is away, and once it has given the hub's game to the next in line, which asks it
-//   first, that one takes the session over and the others come to it (SetHostService). A machine that can't reach the
+//   messages again until answered. An internet game has a service that says who hosts it, and there no machine picks itself: the
+//   next in line asks the service for the hub's game, as its link ends or once the service says the hub is away, takes
+//   the session over with its yes alone, and the others come to it (SetHostService). A machine that can't reach the
 //   new hub in time, a session whose hub is an older build, and an older build's joiner lose the session
 //   (DPSYS_SESSIONLOST), as before.
 // Differences from DirectPlay: every message is delivered in order (TCP), the guaranteed flag changes nothing; a host
@@ -38,8 +38,11 @@
 
 // Port: its GUIDs (_GUID) are the port's (platform/MCWin32Defs.h), included here for the files that build without the
 // precompiled header (the tests' MCTest.cpp, which reaches this through the campaign menu's headers).
+#include "platform/MCSocket.h"
 #include "platform/MCWin32Defs.h"
 
+#include <chrono>
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -57,9 +60,41 @@ struct MCHostWords
     bool operator==(const MCHostWords&) const = default;
 };
 
+/// <summary>Port-only (Redux HD): what an internet game's service says of making this game its host (MCHostService::Ask).</summary>
+enum class MCHostAnswer : uint8_t
+{
+    /// <summary>Not answered yet, and it still may.</summary>
+    Awaited,
+    /// <summary>This game is the host.</summary>
+    Given,
+    /// <summary>Not while the host is in, as far as the service can tell.</summary>
+    Refused,
+    /// <summary>
+    /// No answer came: the question's connection ended, or none could be made. The service may have made this game the host
+    /// all the same.
+    /// </summary>
+    Unanswered,
+    /// <summary>Not this game, now or later: it has no place in the game any more.</summary>
+    Never,
+};
+
 /// <summary>
-/// Port-only (Redux HD): an internet game's service, as a guest goes by it when its host says nothing more
-/// (MCDirectPlay::SetHostService). The service settles who hosts a game: it gives it to no one while its host is in.
+/// Port-only (Redux HD): how a guest's link to its internet game's host stands, for its player to be told
+/// (MCDirectPlay::HostLink).
+/// </summary>
+enum class MCHostLink : uint8_t
+{
+    /// <summary>Nothing to tell: it's up, or this machine hosts, or the game has no service to go by.</summary>
+    Up,
+    /// <summary>It has only just ended: a host who leaves is replaced within about a second.</summary>
+    JustEnded,
+    /// <summary>It ended a moment ago (MCDirectPlay::ReconnectingAfter), and this machine still tries to go on.</summary>
+    Reconnecting,
+};
+
+/// <summary>
+/// Port-only (Redux HD): an internet game's service, which alone says who hosts the game, as a guest goes by it
+/// (MCDirectPlay::SetHostService).
 /// </summary>
 struct MCHostService
 {
@@ -70,12 +105,15 @@ struct MCHostService
     /// a live host's too): what the service says is taken in, and waits.
     /// </summary>
     std::function<bool()> Loading;
+    /// <summary>
+    /// How long it's asked, the link to the host gone, before the session is lost; a machine that waits for the next in line
+    /// gives that one as long.
+    /// </summary>
+    std::function<std::chrono::milliseconds()> AskFor;
     /// <summary>Asks it, once, to make this machine the game's host in the one's place.</summary>
     std::function<void()> Ask;
-    /// <summary>Whether it has: none until it answers; false when it won't, or can't be asked.</summary>
-    std::function<std::optional<bool>()> Answer;
-    /// <summary>Lets the question go: the answer was no, or it's no longer wanted.</summary>
-    std::function<void()> TakeBack;
+    /// <summary>Its answer to that; asked or not, Never once this machine's place in the game is gone for good.</summary>
+    std::function<MCHostAnswer()> Answer;
 };
 
 /// <summary>DirectPlay's <c>DPNAME</c>: a player's or group's short and long name.</summary>
@@ -462,8 +500,22 @@ public:
     /// </summary>
     uint32_t Leave();
 
-    /// <summary>Port-only (Redux HD), a joiner: its hub has gone, and it is coming back to the machine taking over.</summary>
+    /// <summary>
+    /// Port-only (Redux HD), a joiner: its link to the hub has ended with the session going on: it is coming back to the
+    /// machine taking over, or asking the games service to be it (<see cref="SetHostService"/>).
+    /// </summary>
     bool RollingOver() const;
+
+    /// <summary>
+    /// Port-only (Redux HD), a joiner of an internet game (<see cref="SetHostService"/>): how its link to its host stands,
+    /// the one place that says so: its player reads that the game is reconnecting (MCRoomEnd::ReconnectingLine) from
+    /// <see cref="ReconnectingAfter"/> after the link's end until the session goes on, under this machine or another, or is
+    /// lost. Up on a LAN and wherever no service says who hosts, whose games never say it.
+    /// </summary>
+    MCHostLink HostLink() const;
+
+    /// <summary>How long that link has been gone before its player reads it: a host who leaves is replaced sooner.</summary>
+    static constexpr std::chrono::milliseconds ReconnectingAfter{1500};
 
     /// <summary>
     /// Port-only (Redux HD), a host: whether another machine in its session takes the session over should this one leave
@@ -483,17 +535,22 @@ public:
     /// <summary>
     /// Port-only (Redux HD): whether the machine a rollover goes to can be connected to now (<paramref name="ready"/>:
     /// an internet game's link to the game's new host open), asked before each try; none, at once. A machine then waits
-    /// up to <paramref name="wait"/> for the machine taking over, and a new hub <paramref name="back"/> for each machine
-    /// to come back.
+    /// up to <paramref name="wait"/> for the machine taking over (an internet game's once its service has given it the
+    /// game: <see cref="SetHostService"/>), and a new hub <paramref name="back"/> for each machine to come back.
     /// </summary>
     void SetRolloverReach(std::function<bool()> ready, std::chrono::milliseconds wait, std::chrono::milliseconds back);
 
     /// <summary>
     /// Port-only (Redux HD), a joiner of an internet game: the games service that says who hosts it
-    /// (<paramref name="service"/>). Told the host is away, the next in line asks it for the game after 5 seconds without a
-    /// byte from the host, and takes the session over once it has it; the others let go of a host silent as long once told
-    /// another has the game. Until then nothing of the session changes: a host heard again before it's asked, or a no, and
-    /// the word is forgotten. Neither the word alone nor silence alone does anything.
+    /// (<paramref name="service"/>), whatever ends the link to the host. The next in line asks it for the game once told the
+    /// host is away and without a byte from it for 5 seconds, or as its link to the host ends; it takes the session over
+    /// with the service's yes alone. Until that comes nothing of the session changes, a goodbye of the host's among what
+    /// waits. A no leaves the session as it is, its link to the host still up; with no answer it asks again every 2 seconds,
+    /// after half a minute every 10, till the host is heard. That link gone, it asks again every 2 for
+    /// <see cref="MCHostService::AskFor"/>, then loses the session (a question still out then has 5 seconds more for its
+    /// answer). The others go to the machine the service has given the game to as soon as it says so, whatever the old host
+    /// says; one whose link is gone waits for that as long as the next in line can still be given it, those 5 seconds too,
+    /// and then loses the session.
     /// </summary>
     void SetHostService(MCHostService service);
 
@@ -547,6 +604,18 @@ public:
     /// </summary>
     using JoinName = std::function<std::optional<std::string>(uint32_t ip)>;
     void SetJoinName(JoinName name);
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-launcher-route.md), a host: whether it takes a launcher's guest's sign-in
+    /// (<see cref="MCLauncherSignIn"/>) from the IPv4 address (host order) <paramref name="ip"/>. Set, its answers to
+    /// searches say that it does; none: it takes none, and says nothing.
+    /// </summary>
+    using SignIns = std::function<bool(uint32_t ip)>;
+    void SetSignIns(SignIns takes);
+    /// <summary>
+    /// Port-only (Redux HD): whether the host of the listed session <paramref name="session"/> (its guidInstance) said it
+    /// takes sign-ins (<see cref="SetSignIns"/>).
+    /// </summary>
+    bool TakesSignIns(const _GUID& session) const;
     /// <summary>
     /// Port-only (Redux HD), a host: <paramref name="places"/> held for players coming another way (an internet game's
     /// MCO players waiting, or let in and on their way: network/MCMcoSeats.h), taken at its door: a join past the most
@@ -628,6 +697,70 @@ public:
     /// The host vouches for the sender of every message it relays, so this tells which messages came from the host.
     /// </summary>
     bool IsSessionHostPlayer(uint32_t playerID) const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> _Impl;
+};
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): how far a host's game is over one network: the question a
+/// search asks, sent to it a few times, each once the last was answered (or given up on), and the answers timed. The
+/// host's frame's wait is in them, as it's in an order's.
+/// </summary>
+class MCSearchTimer
+{
+public:
+    /// <summary>Asks the game of <paramref name="application"/> at <paramref name="host"/> over <paramref name="net"/>.</summary>
+    MCSearchTimer(MCNetTransport& net, const MCSocket::Address& host, const _GUID& application);
+    ~MCSearchTimer();
+    MCSearchTimer(const MCSearchTimer&) = delete;
+    MCSearchTimer& operator=(const MCSearchTimer&) = delete;
+
+    /// <summary>Moves it along, never waiting: whether it has every answer it asks for.</summary>
+    bool Update();
+    /// <summary>The middle of the answers' round trips, in ms; none before a few have come.</summary>
+    std::optional<double> Middle() const;
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> _Impl;
+};
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): a guest's game started by MCO's launcher signs in to its
+/// match over MCO's relay while it plays over our links. MCO's launcher ends a guest's game whose join its helper hasn't
+/// seen answered in 45 seconds, and at once when the helper's connection ends: this makes the join the helper looks for
+/// (a stock game's, its answers a host's that takes sign-ins: MCDirectPlay::SetSignIns), on a connection of its own to
+/// the helper's port on this computer, and keeps it open, nothing more said on it. The helper keeps its own way to MCO's
+/// relay alive.
+/// </summary>
+class MCLauncherSignIn
+{
+public:
+    enum class Stage : uint8_t
+    {
+        Connecting,
+        /// <summary>The join asked for, its answer awaited.</summary>
+        Joining,
+        /// <summary>The player asked for, its answer awaited.</summary>
+        Naming,
+        /// <summary>Signed in: the connection only kept.</summary>
+        In,
+        /// <summary>Refused, not answered in time, or its connection ended (<see cref="Why"/>).</summary>
+        Failed,
+    };
+
+    /// <summary>Signs in to <paramref name="session"/>, as listed at the helper's <paramref name="port"/>.</summary>
+    MCLauncherSignIn(uint16_t port, const DPSESSIONDESC2& session);
+    ~MCLauncherSignIn();
+    MCLauncherSignIn(const MCLauncherSignIn&) = delete;
+    MCLauncherSignIn& operator=(const MCLauncherSignIn&) = delete;
+
+    /// <summary>Moves it along, never waiting: how far it has got.</summary>
+    Stage Update();
+    /// <summary>Why it failed.</summary>
+    const std::string& Why() const;
 
 private:
     struct Impl;

@@ -435,19 +435,18 @@ auto MCGuiChatWindow::Read(const MCLogChat& chat) -> void
     if (chat.Match != _Match)
     {
         _Match = chat.Match;
-        _Dropped = chat.Dropped;
         _Lines.clear();
         _Back = 0;
     }
 
-    const auto gone = static_cast<std::ptrdiff_t>(std::min<uint64_t>(chat.Dropped - _Dropped, _Lines.size()));
-    _Dropped = chat.Dropped;
-    _Lines.erase(_Lines.begin(), _Lines.begin() + gone);
+    // The chat's oldest gone past its most, and one taken back: what's left of these lines is the start of the chat's.
+    std::erase_if(_Lines, [&chat](const ChatLine& line)
+                  { return !std::ranges::contains(chat.Lines, line.Id, &MCLogChat::HistoryLine::Id); });
     int32_t added = 0;
 
     for (const MCLogChat::HistoryLine& said : chat.Lines | std::views::drop(_Lines.size()))
     {
-        ChatLine line{.Text = DrawnText(said)};
+        ChatLine line{.Text = DrawnText(said), .Id = said.Id};
         line.Height = GuiSystem().TextFormatter.Process(line.Text, std::nullopt, Port().Width(), 0);
         added += line.Height;
         _Lines.push_back(std::move(line));

@@ -115,6 +115,12 @@ void MCFakeSignalBoard::TamperToGuests(std::function<void(MCIceLink::Signal&)> t
     _Board->TamperToGuests = std::move(tamper);
 }
 
+void MCFakeSignalBoard::SayGone(std::string_view game, std::string_view guest)
+{
+    const std::scoped_lock lock(_Board->Lock);
+    _Board->Inboxes[std::string(guest)].push_back({.Sender = MCIceSignaling::From::Host, .Peer = std::string(game)});
+}
+
 void MCFakeSignalBoard::HoldUnsent(size_t bytes)
 {
     const std::scoped_lock lock(_Board->Lock);

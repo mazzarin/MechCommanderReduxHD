@@ -154,13 +154,15 @@ std::string MCInternetGame::CodeOf(std::string_view typed)
 MCInternetGame::MCInternetGame(Key, MCNetSwitch& net, const MCInternetSetup& setup, bool hosting, bool isPublic,
                                std::string code)
     : _Net(net)
-    , _Signaling(std::make_shared<MCServiceSignaling>(
-          setup.Service, setup.Open, MCServiceIdentity{.Copy = setup.Copy, .Version = setup.Version}, isPublic))
+    , _Signaling(std::make_shared<MCServiceSignaling>(setup.Service, setup.Open,
+                                                      MCServiceIdentity{.Copy = setup.Copy, .Version = setup.Version},
+                                                      isPublic, setup.Comeback))
     , _Hosting(hosting)
     , _Public(isPublic)
     , _Code(std::move(code))
     , _AskedAt(Clock::now())
     , _ServiceWait(setup.ServiceWait)
+    , _NewHostBackWait(setup.NewHostBackWait)
     , _ReachWait(std::chrono::duration_cast<std::chrono::milliseconds>(setup.Deadlines.Open + ReachMargin))
 {
     if (!setup.BindAddress.empty())
@@ -375,21 +377,18 @@ bool MCInternetGame::TakeUnlistedNotice()
     return true;
 }
 
-void MCInternetGame::TakeOver(std::chrono::milliseconds wait)
+void MCInternetGame::TakeOver()
 {
-    if (_Hosting || _Signaling == nullptr || _Stage != Stage::Ready)
+    if (TakeoverAnswer() != MCHostAnswer::Given)
     {
+        SDL_Log("Internet game %s: not taken over: the service hasn't given it", _Code.c_str());
         return;
     }
 
     // A public game's guest taking it over stays public: its links relayed, its room listed as the old host's was.
     _Public = _Public || _Signaling->GamePublic(_Code);
-
-    if (_Signaling->TakeOver(_Code, wait))
-    {
-        _Hosting = true;
-        SDL_Log("Internet game %s: taking it over as its host", _Code.c_str());
-    }
+    _Hosting = true;
+    SDL_Log("Internet game %s: taken over as its host", _Code.c_str());
 }
 
 void MCInternetGame::AskToTakeOver()
@@ -400,22 +399,9 @@ void MCInternetGame::AskToTakeOver()
     }
 }
 
-std::optional<bool> MCInternetGame::TakeoverAnswer()
+MCHostAnswer MCInternetGame::TakeoverAnswer()
 {
-    return !_Hosting && _Signaling != nullptr ? _Signaling->TakeoverAnswer() : false;
-}
-
-void MCInternetGame::TakeBackTakeover()
-{
-    if (!_Hosting && _Signaling != nullptr)
-    {
-        _Signaling->TakeBackTakeover();
-    }
-}
-
-bool MCInternetGame::TakingOver()
-{
-    return _Hosting && _Signaling != nullptr && _Signaling->TakingOver();
+    return !_Hosting && _Signaling != nullptr ? _Signaling->TakeoverAnswer(_Code) : MCHostAnswer::Never;
 }
 
 bool MCInternetGame::HostReached()
@@ -429,7 +415,7 @@ bool MCInternetGame::HostReached()
     // host gets a link of its own, the one to the host before let go of first: it may look open yet.
     const int32_t moves = _Signaling->HostMoves(_Code);
 
-    if (moves == 0 || _Signaling->HostAway(_Code))
+    if (moves == 0)
     {
         return false;
     }
@@ -439,6 +425,15 @@ bool MCInternetGame::HostReached()
 
     if (reached == MCIceTransport::Reaching::Failed)
     {
+        // The service says that the new host is away too, and not always that it's back: it's tried on till a link to it
+        // has opened. After that it's as gone as the host before it, and the next one is waited for. Not at once: one
+        // that's back is said to be the new host again once its relays are made, and a guest whose link to it has opened
+        // by then leaves it for yet another host.
+        if (_Signaling->HostAway(_Code) && (_OpenedFor == moves || !NewHostHadItsTime()))
+        {
+            return false;
+        }
+
         if (_ReachedFor != moves)
         {
             _Transport->LetGo(_Code);
@@ -449,7 +444,24 @@ bool MCInternetGame::HostReached()
         return false;
     }
 
-    return reached == MCIceTransport::Reaching::Open;
+    if (reached != MCIceTransport::Reaching::Open)
+    {
+        return false;
+    }
+
+    _OpenedFor = moves;
+    return true;
+}
+
+bool MCInternetGame::NewHostHadItsTime()
+{
+    if (const int32_t drops = _Signaling->HostDrops(_Code); _AwayFor != drops)
+    {
+        _AwayFor = drops;
+        _AwaySince = Clock::now();
+    }
+
+    return Clock::now() - _AwaySince >= _NewHostBackWait;
 }
 
 std::optional<MCHostWords> MCInternetGame::HostWords()

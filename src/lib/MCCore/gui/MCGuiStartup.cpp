@@ -12,6 +12,7 @@
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCLinkupMessages.h"
 #include "linkup/MCSessionManager.h"
+#include "logistics/MCCoopSession.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCSoloMissions.h"
 #include "main/MCBenchmark.h"
@@ -1039,6 +1040,9 @@ auto StopGame(std::chrono::milliseconds internetLeaveWait) -> void
 {
     // Port-only (Redux HD): a benchmark's run lets go of the mission's units while the game is still there.
     MCBenchmark::Release();
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "Planning orders"): a co-op planning quit from: what it changed
+    // goes to this game's copy of the campaign (which the quit waits for: MCCoopCampaign::FinishKeeping).
+    MCCoopSession::TakeOwnSeatOut();
 
     // Port-only (SPEC-menus.md, "In the room"): a host's goodbye to its room (a launcher's LEAVE, or a LEAVE just before
     // quitting) reaches its guests before the game ends, the window gone first: nothing on the screen waits for it.

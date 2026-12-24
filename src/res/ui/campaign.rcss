@@ -34,6 +34,9 @@ body.night > .veil, body.night > .window-place { z-index: 2; }
 .players .light { box-sizing: border-box; width: 6dp; height: 6dp; border-radius: 3dp /* place */; border: var(--line) var(--c-dim); }
 .players .light.ready { background-color: var(--c-green); border-color: var(--c-green); }
 .players .count { font-size: var(--font-fine); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
+/* Port-only: "Reconnecting to Bob's game..." in the count's place, whole: a match of long names has them cut for it. */
+.players .lost-link { color: var(--c-grey); }
+.players.cut .team { flex: 0 1 auto; overflow: hidden; }
 
 /* The page under the bar: the margin all round. */
 #page { padding-top: 56dp /* place */; padding-bottom: 34dp /* place */; }

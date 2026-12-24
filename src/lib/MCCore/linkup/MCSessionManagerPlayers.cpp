@@ -21,6 +21,24 @@ bool MCSessionManager::SpeaksForSession(uint32_t fromID) const
     return fromID != 0 && (fromID == ServerID || (DirectPlay != nullptr && DirectPlay->IsSessionHostPlayer(fromID)));
 }
 
+uint32_t MCSessionManager::HubPlayer() const
+{
+    if (DirectPlay == nullptr)
+    {
+        return 0;
+    }
+
+    const auto hub = std::ranges::find_if(Players, [this](const std::shared_ptr<MCFidpPlayer>& player)
+                                          { return DirectPlay->IsSessionHostPlayer(player->Id); });
+    return hub != Players.end() ? (*hub)->Id : 0;
+}
+
+bool MCSessionManager::AnyComingBack() const
+{
+    return DirectPlay != nullptr && std::ranges::any_of(Players, [this](const std::shared_ptr<MCFidpPlayer>& player)
+                                                        { return DirectPlay->ComingBack(player->Id); });
+}
+
 bool MCSessionManager::MaySend(MCLinkupMessageType type, uint32_t fromID) const
 {
     switch (type)
@@ -315,10 +333,10 @@ void MCSessionManager::HandlePreSystemMessage(MCFidpMessage& msg)
             DirectPlay->NameSession(session->Name);
         }
 
-        // Its internet game is the game's host on the service now, and the game's other guests reach it there.
+        // Its internet game, which the service has made the game's host: the game's other guests reach it there.
         if (Internet != nullptr)
         {
-            Internet->TakeOver(InternetRolloverWait);
+            Internet->TakeOver();
         }
     }
     else if (type == DPSYS_SETSESSIONDESC)

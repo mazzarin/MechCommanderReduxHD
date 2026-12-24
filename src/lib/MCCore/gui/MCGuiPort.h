@@ -3,6 +3,8 @@
 #include "platform/MCRenderer.h"
 #include "vfx/MCVfxView.h"
 
+#include <SDL3/SDL_assert.h>
+
 /// <summary>Port-only (Redux HD): a TGA's colour map, its 256 colours as the file holds them.</summary>
 using MCTgaColors = std::array<SDL_Color, 256>;
 

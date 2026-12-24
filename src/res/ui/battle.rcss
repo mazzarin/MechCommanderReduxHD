@@ -161,8 +161,13 @@ body.over-battle .obj-head, body.over-battle .strip, body.over-battle .mc-plate,
 .choices { display: flex; flex-direction: row; align-items: center; gap: var(--s-16); margin-bottom: var(--s-8); }
 .choices > * { flex: 0 0 auto; }
 .choices > .grow { flex: 1 1 0; }
-.choices .who { display: flex; flex-direction: row; align-items: center; gap: var(--s-4); font-size: var(--font-text); line-height: var(--h-list-row); font-weight: var(--weight-caps); white-space: nowrap; }
+.choices .who { display: flex; flex-direction: row; align-items: center; gap: 3dp /* place */; font-size: var(--font-text); line-height: var(--h-list-row); font-weight: var(--weight-caps); white-space: nowrap; }
 .choices .who > * { flex: 0 0 auto; }
+/* More long names than the row has room for are cut, so what the line says at its end stands whole. A name keeps a pixel
+   of its gap to its word as padding: a word whose width isn't a whole number of pixels (REMATCH's, at an interface size of
+   1.25) leaves the name a hair short of its letters, and RmlUi would cut one there's room for. */
+.choices > .who { flex: 0 1 auto; }
+.choices .who > .name { flex: 0 1 auto; padding-right: 1dp /* place */; overflow: hidden; text-overflow: ellipsis; }
 .choices .state { font-size: var(--font-data); font-weight: var(--weight-caps); letter-spacing: var(--track-06); text-transform: uppercase; color: var(--c-grey); }
 .choices .state.cream { color: var(--c-cream); }
 .choices .said { font-size: var(--font-data); color: var(--c-white); }

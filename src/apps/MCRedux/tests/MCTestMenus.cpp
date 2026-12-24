@@ -245,12 +245,13 @@ namespace MCTestGuest
         ClickOn(MCMainPanel::Multiplayer, "lan");
     }
 
-    std::string HostFrom(MCGamesScreen& screen)
+    std::string HostFrom(MCGamesScreen& screen, bool isPublic)
     {
         screen.PressHost();
         REQUIRE(screen.HostWindow());
         MCHostWindow::MCHost host = screen.HostWindow()->Choices();
         host.MaxPlayers = HostedPlayers;
+        host.Public = isPublic;
         screen.HostWindow()->SetChoices(host);
         screen.HostWindow()->PressHost();
         REQUIRE(SettleUntil(InRoom));

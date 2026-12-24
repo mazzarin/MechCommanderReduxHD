@@ -5,6 +5,7 @@
 #include "lib/MCRandomId.h"
 #include "main/MCGameContext.h"
 #include "network/MCInternetCopy.h"
+#include "platform/MCDirectPlay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCServiceSignaling.h"
 
@@ -113,6 +114,8 @@ namespace
         size_t Waiting = 0;
         /// <summary>Closed as a drop (CloseAway), its place kept.</summary>
         bool Away = false;
+        /// <summary>What the service says with its close, both coming just after the game next takes what arrived.</summary>
+        std::string LastWord;
     };
 
     /// <summary>A socket whose far end the test plays (<see cref="MCScriptedEnd"/>).</summary>
@@ -127,7 +130,19 @@ namespace
             _End->Sent.push_back({true, {bytes.begin(), bytes.end()}});
         }
 
-        std::vector<Message> Take() override { return std::exchange(_End->Arrived, {}); }
+        std::vector<Message> Take() override
+        {
+            std::vector<Message> taken = std::exchange(_End->Arrived, {});
+
+            if (!_End->LastWord.empty())
+            {
+                _End->Arrived.push_back({false, std::exchange(_End->LastWord, {})});
+                _End->Now = State::Closed;
+            }
+
+            return taken;
+        }
+
         State GetState() const override { return _End->Now; }
         std::string WhyClosed() const override { return "closed (1000)"; }
         size_t Unsent() const override { return _End->Waiting; }
@@ -470,7 +485,7 @@ TEST_CASE("service signaling: a public game's guest stays relay-only as its sock
     CHECK(signaling.GamePublic(GameCode));
 
     // Its session rolled over to it: it hosts the game, the links to its guests through relays only.
-    REQUIRE(signaling.TakeOver(GameCode, std::chrono::seconds(30)));
+    signaling.AskToTakeOver(GameCode);
     service.At(TakeoverUrl).Arrived.push_back(Text(HostedMessage));
     service.At(TakeoverUrl).Arrived.push_back(Text(GuestMessage));
     signaling.Take();
@@ -602,56 +617,170 @@ TEST_CASE("service signaling: a guest's socket dropping says its game is gone on
     CHECK_EQ(service.OpenedTo(JoinUrl), size_t{2});
 }
 
-TEST_CASE("service signaling: a dropped socket that can't come back while its place waits is given up")
+/// <summary>
+/// Port-only (Redux HD): a player that was in, the host or a guest, keeps trying to come back past the time its place
+/// waits: the service may be out for everyone, the place there still, and only its own answer says the place is gone
+/// (MCSessionManager::RoomTaken closes a host's room by it). A host that never got in gives up then, the service
+/// unreached. Red before: each took its place for gone by the clock: the host's room closed with the service still out,
+/// and a guest could never take the room over after.
+/// </summary>
+TEST_CASE("service signaling: a player keeps trying to come back until the service answers, unless it was never in")
 {
+    /// <summary>A try takes two looks (AtOnce): several tries' worth.</summary>
+    constexpr int32_t looks = 10;
+    constexpr size_t fewestTries = 3;
+    MCServiceComeback pastItsTime = AtOnce;
+    pastItsTime.PlaceKept = std::chrono::milliseconds(0);
+
+    for (const bool host : {true, false})
+    {
+        const std::string& url = host ? HostUrl : JoinUrl;
+        const std::string_view game = host ? std::string_view() : GameCode;
+
+        for (const bool placeKept : {true, false})
+        {
+            MCScriptedService service;
+            MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, pastItsTime);
+            const auto in = [&] { return host ? signaling.HostedCode().has_value() : signaling.Joined(GameCode); };
+            host ? signaling.Host() : signaling.Join(GameCode);
+            service.At(url).Arrived.push_back(Text(host ? HostedMessage : JoinedMessage));
+            CHECK(signaling.Take().empty());
+            service.At(url).Now = MCWebSocket::State::Closed;
+
+            for (int32_t look = 0; look < looks; look++)
+            {
+                CHECK(AllGone(signaling.Take()));
+
+                if (service.OpenedTo(BackUrl) > 0)
+                {
+                    service.At(BackUrl).Now = MCWebSocket::State::Closed;
+                }
+            }
+
+            CHECK(!signaling.Refusal(game).has_value());
+            REQUIRE(service.OpenedTo(BackUrl) >= fewestTries);
+
+            for (int32_t look = 0; look < looks && service.At(BackUrl).Now == MCWebSocket::State::Closed; look++)
+            {
+                CHECK(AllGone(signaling.Take()));
+            }
+
+            service.At(BackUrl).Arrived.push_back(Text(placeKept ? R"({"t":"back"})" : R"({"t":"expired"})"));
+            CHECK(AllGone(signaling.Take()));
+            CHECK(signaling.Refusal(game) == (placeKept ? std::nullopt : std::optional(MCServiceRefusal::PlaceGone)));
+            CHECK_EQ(in(), placeKept);
+        }
+    }
+
     MCScriptedService service;
-    MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false,
-                                 {.PlaceKept = std::chrono::milliseconds(0)});
-    signaling.Join(GameCode);
-    service.At(JoinUrl).Arrived.push_back(Text(JoinedMessage));
+    MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, pastItsTime);
+    signaling.HostAgain(GameCode, Token);
+    service.At(BackUrl).Now = MCWebSocket::State::Closed;
     CHECK(signaling.Take().empty());
-    service.At(JoinUrl).Now = MCWebSocket::State::Closed;
-    CHECK_EQ(signaling.Take().size(), size_t{1});
     CHECK(signaling.Take().empty());
-    CHECK(signaling.Refusal(GameCode) == std::optional(MCServiceRefusal::Unreachable));
-    CHECK_EQ(service.OpenedTo(BackUrl), size_t{0});
+    CHECK(signaling.Refusal() == std::optional(MCServiceRefusal::Unreachable));
+    CHECK_EQ(service.OpenedTo(BackUrl), size_t{1});
 }
 
 /// <summary>
-/// Port-only (Redux HD): taking a game over keeps this game's socket to it open while the service hasn't made it the host
-/// (that socket's own close would be its leaving), and a takeover the service hasn't taken by its wait's end gives up,
-/// its socket closed, though that socket was never answered.
+/// Port-only (Redux HD): what the service says as it closes a socket comes just after the game has taken what was there
+/// before it: it's read before the close counts, the service's yes to a question for the game, a join's refusal, a
+/// game found by its MCO session. Red before: each was taken for a socket closed with no answer.
 /// </summary>
-TEST_CASE("service signaling: a takeover keeps its socket to the game until taken, and gives up at its wait's end")
+TEST_CASE("service signaling: what the service says as it closes a socket is read before the close counts")
 {
-    constexpr auto wait = std::chrono::milliseconds(50);
+    {
+        MCScriptedService service;
+        MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
+        signaling.Join(GameCode);
+        service.At(JoinUrl).Arrived.push_back(Text(JoinedMessage));
+        CHECK(signaling.Take().empty());
+        signaling.AskToTakeOver(GameCode);
+        service.At(TakeoverUrl).LastWord = HostedMessage;
+        signaling.Take();
+        CHECK(signaling.TakeoverAnswer(GameCode) == MCHostAnswer::Awaited);
+        signaling.Take();
+        CHECK(signaling.TakeoverAnswer(GameCode) == MCHostAnswer::Given);
+        CHECK(service.At(JoinUrl).Now == MCWebSocket::State::Closed);
+
+        // Its host now, back in the place its socket dropped from.
+        signaling.Take();
+        CHECK_EQ(service.OpenedTo(BackUrl), size_t{1});
+    }
+
+    {
+        MCScriptedService service;
+        MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
+        signaling.Join(GameCode);
+        service.At(JoinUrl).LastWord = R"({"t":"full"})";
+        signaling.Take();
+        CHECK(!signaling.Refusal(GameCode).has_value());
+        CHECK(!signaling.WhyClosed(GameCode).has_value());
+        signaling.Take();
+        CHECK(signaling.Refusal(GameCode) == std::optional(MCServiceRefusal::Full));
+        CHECK(signaling.WhyClosed(GameCode).has_value());
+    }
+
+    constexpr auto lookupWait = std::chrono::seconds(2);
+    const MCWebSocketOpener finds = [](const std::string&)
+    {
+        auto end = std::make_shared<MCScriptedEnd>();
+        end->LastWord = std::format(R"({{"t":"game","game":"{}"}})", GameCode);
+        return std::make_unique<MCScriptedSocket>(std::move(end));
+    };
+
+    CHECK(MCServiceSignaling::McoGame(Service, finds, Identity, "0123456789ab", lookupWait) ==
+          std::optional(MCServiceMcoGame{.Code = std::string(GameCode)}));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a host on its way back to its place is turned away by the service's limit on tries, which every
+/// player of its network counts to: it tries again, as a guest does, and is back in. Once it has left it tries no more.
+/// Red before: it never tried again, its room up and out of everyone's reach.
+/// </summary>
+TEST_CASE("service signaling: a host the service's limit on tries turns away tries again, till it's back or has left")
+{
+    constexpr int32_t looks = 10;
     MCScriptedService service;
     MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
-    signaling.Join(GameCode);
-    service.At(JoinUrl).Arrived.push_back(Text(JoinedMessage));
+    signaling.Host();
+    service.At(HostUrl).Arrived.push_back(Text(HostedMessage));
     CHECK(signaling.Take().empty());
-    REQUIRE(signaling.Joined(GameCode));
+    service.At(HostUrl).Now = MCWebSocket::State::Closed;
+    CHECK(signaling.Take().empty());
+    CHECK(signaling.Take().empty());
+    REQUIRE_EQ(service.OpenedTo(BackUrl), size_t{1});
 
-    REQUIRE(signaling.TakeOver(GameCode, wait));
-    signaling.Take();
-    CHECK(service.At(JoinUrl).Now == MCWebSocket::State::Open);
-    CHECK(service.At(TakeoverUrl).Now == MCWebSocket::State::Open);
+    service.At(BackUrl).Arrived.push_back(Text(R"({"t":"slow"})"));
+    service.At(BackUrl).Now = MCWebSocket::State::Closed;
+    CHECK(signaling.Take().empty());
     CHECK(!signaling.Refusal().has_value());
+    REQUIRE_EQ(service.OpenedTo(BackUrl), size_t{2});
+    service.At(BackUrl).Arrived.push_back(Text(R"({"t":"back"})"));
+    CHECK(signaling.Take().empty());
+    CHECK(!signaling.Refusal().has_value());
+    CHECK(signaling.HostedCode() == std::optional<std::string>(GameCode));
 
-    std::this_thread::sleep_for(wait);
-    signaling.Take();
-    CHECK(service.At(TakeoverUrl).Now == MCWebSocket::State::Closed);
-    CHECK(signaling.Refusal() == std::optional(MCServiceRefusal::Refused));
-    CHECK(!signaling.HostedCode().has_value());
-    CHECK_EQ(service.OpenedTo(TakeoverUrl), size_t{1});
+    service.At(BackUrl).Now = MCWebSocket::State::Closed;
+    CHECK(signaling.Take().empty());
+    signaling.Leave();
+
+    for (int32_t look = 0; look < looks; look++)
+    {
+        CHECK(signaling.Take().empty());
+    }
+
+    CHECK_EQ(service.OpenedTo(BackUrl), size_t{2});
 }
 
 /// <summary>
-/// Port-only (Redux HD): a game asked for with its host's session still going (AskToTakeOver) is asked for once: any no,
-/// a socket closed with no answer among them, is the answer, and this game's place in the room is as it was. Taken back,
-/// the question's socket closes.
+/// Port-only (Redux HD): asking for a game (AskToTakeOver) keeps this game's socket to it open while the service hasn't
+/// made it the host (that socket's own close would be its leaving), and is one question however often it's asked while
+/// it's out, for as long as its socket is open. What the service says is told apart: this game's, not while its host is
+/// in, no answer at all, and never. A no leaves this game's place in the room as it was, and the next question is a new
+/// one. Red before: 10 seconds unanswered was a no, the question's socket closed as its player leaving.
 /// </summary>
-TEST_CASE("service signaling: a game asked for once is this one's or it isn't, and a no leaves its place in the room")
+TEST_CASE("service signaling: a game asked for is this one's or it isn't, and a no leaves its place in the room")
 {
     /// <summary>More looks than a try coming back takes (AtOnce).</summary>
     constexpr int32_t looks = 5;
@@ -663,123 +792,172 @@ TEST_CASE("service signaling: a game asked for once is this one's or it isn't, a
         }
     };
 
-    for (const std::string_view answer :
-         {R"({"t":"hosted"})", R"({"t":"hostin"})", R"({"t":"expired"})", R"({"t":"nogame"})", "", "taken back"})
+    for (const auto& [says, answer] : {std::pair{std::string_view(HostedMessage), MCHostAnswer::Given},
+                                       std::pair{std::string_view(R"({"t":"hostin"})"), MCHostAnswer::Refused},
+                                       std::pair{std::string_view(R"({"t":"slow"})"), MCHostAnswer::Unanswered},
+                                       std::pair{std::string_view(), MCHostAnswer::Unanswered},
+                                       std::pair{std::string_view(R"({"t":"expired"})"), MCHostAnswer::Never},
+                                       std::pair{std::string_view(R"({"t":"nogame"})"), MCHostAnswer::Never}})
     {
-        const bool given = answer == R"({"t":"hosted"})";
-        const bool takenBack = answer == "taken back";
+        const bool given = answer == MCHostAnswer::Given;
         MCScriptedService service;
         MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
-        CHECK(signaling.TakeoverAnswer() == std::optional(false));
+        CHECK(signaling.TakeoverAnswer(GameCode) == MCHostAnswer::Never);
         signaling.Join(GameCode);
         service.At(JoinUrl).Arrived.push_back(Text(JoinedMessage));
         CHECK(signaling.Take().empty());
 
         signaling.AskToTakeOver(GameCode);
         look(signaling);
-        CHECK(!signaling.TakeoverAnswer().has_value());
+        signaling.AskToTakeOver(GameCode);
+        CHECK_EQ(service.OpenedTo(TakeoverUrl), size_t{1});
+        CHECK(signaling.TakeoverAnswer(GameCode) == MCHostAnswer::Awaited);
         CHECK(signaling.Joined(GameCode));
+        CHECK(!signaling.HostedCode().has_value());
 
-        if (takenBack)
+        if (!says.empty())
         {
-            signaling.TakeBackTakeover();
+            service.At(TakeoverUrl).Arrived.push_back(Text(says));
         }
-        else if (given)
-        {
-            service.At(TakeoverUrl).Arrived.push_back(Text(HostedMessage));
-        }
-        else
-        {
-            if (!answer.empty())
-            {
-                service.At(TakeoverUrl).Arrived.push_back(Text(answer));
-            }
 
+        if (!given)
+        {
             service.At(TakeoverUrl).Now = MCWebSocket::State::Closed;
         }
 
         look(signaling);
-        CHECK(signaling.TakeoverAnswer() == std::optional(given));
+        CHECK(signaling.TakeoverAnswer(GameCode) == answer);
         CHECK(service.At(TakeoverUrl).Now == (given ? MCWebSocket::State::Open : MCWebSocket::State::Closed));
         CHECK(signaling.Joined(GameCode) == !given);
+        CHECK(signaling.HostedCode() == (given ? std::optional<std::string>(GameCode) : std::nullopt));
         CHECK_EQ(service.OpenedTo(TakeoverUrl), size_t{1});
 
-        // The session rolls over to this game: given, there's nothing more to ask; else it's asked for afresh.
-        REQUIRE(signaling.TakeOver(GameCode, std::chrono::hours(1)));
-        look(signaling);
+        // Asked again: given, there's nothing more to ask.
+        signaling.AskToTakeOver(GameCode);
         CHECK_EQ(service.OpenedTo(TakeoverUrl), given ? size_t{1} : size_t{2});
-        CHECK(signaling.TakingOver() == !given);
-        CHECK(signaling.HostedCode() == (given ? std::optional<std::string>(GameCode) : std::nullopt));
+        CHECK(signaling.TakeoverAnswer(GameCode) == (given ? MCHostAnswer::Given : MCHostAnswer::Awaited));
     }
 }
 
 /// <summary>
-/// Port-only (Redux HD): the session rolls over to this game (its host's link ended) with the question still out: that
-/// question is the takeover's, not asked twice, and a no isn't the end of it any more.
+/// Port-only (Redux HD): this game leaves the room with its question still out: the question's socket closes as a drop, as
+/// the service may have made this game the host just now, and its own socket to the game as its leaving. The host's own
+/// socket closes as the host leaving once the game is this one's.
 /// </summary>
-TEST_CASE("service signaling: a takeover goes on from the question already out")
+TEST_CASE("service signaling: a question for a game closes as a drop, never as its player leaving")
 {
-    MCScriptedService service;
-    MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
-    signaling.Join(GameCode);
-    service.At(JoinUrl).Arrived.push_back(Text(JoinedMessage));
-    CHECK(signaling.Take().empty());
-    signaling.AskToTakeOver(GameCode);
-    REQUIRE(signaling.TakeOver(GameCode, std::chrono::hours(1)));
-    CHECK_EQ(service.OpenedTo(TakeoverUrl), size_t{1});
-    service.At(TakeoverUrl).Arrived.push_back(Text(R"({"t":"hostin"})"));
-    signaling.Take();
-    CHECK(signaling.TakingOver());
-    CHECK(!signaling.Refusal().has_value());
-}
-
-/// <summary>
-/// Port-only (Redux HD): the service closes this game's own socket to a game it takes over as soon as the place is the
-/// host's, and says hosted only after its calls out: the socket doesn't come back to the place meanwhile (it did after up
-/// to 3 s, and its coming back closed the new host's own socket). It does once the takeover is given up.
-/// </summary>
-TEST_CASE("service signaling: a guest's socket stays away from its place while its game takes the game over")
-{
-    constexpr auto longWait = std::chrono::hours(1);
-    constexpr auto shortWait = std::chrono::milliseconds(50);
-    /// <summary>A dropped socket's try at coming back takes two looks (AtOnce); a few more than that.</summary>
-    constexpr int32_t looks = 5;
-
-    for (const bool taken : {true, false})
+    for (const bool given : {false, true})
     {
         MCScriptedService service;
         MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
         signaling.Join(GameCode);
         service.At(JoinUrl).Arrived.push_back(Text(JoinedMessage));
         CHECK(signaling.Take().empty());
-        REQUIRE(signaling.TakeOver(GameCode, taken ? std::chrono::milliseconds(longWait) : shortWait));
-        service.At(JoinUrl).Now = MCWebSocket::State::Closed;
+        signaling.AskToTakeOver(GameCode);
 
-        for (int32_t look = 0; look < looks; look++)
-        {
-            signaling.Take();
-        }
-
-        CHECK_EQ(service.OpenedTo(BackUrl), size_t{0});
-
-        if (taken)
+        if (given)
         {
             service.At(TakeoverUrl).Arrived.push_back(Text(HostedMessage));
         }
-        else
-        {
-            std::this_thread::sleep_for(shortWait);
-        }
 
-        for (int32_t look = 0; look < looks; look++)
-        {
-            signaling.Take();
-        }
-
-        CHECK(signaling.HostedCode() == (taken ? std::optional<std::string>(GameCode) : std::nullopt));
-        CHECK(service.At(TakeoverUrl).Now == (taken ? MCWebSocket::State::Open : MCWebSocket::State::Closed));
-        CHECK_EQ(service.OpenedTo(BackUrl), taken ? size_t{0} : size_t{1});
+        signaling.Take();
+        signaling.Leave();
+        CHECK_EQ(service.At(TakeoverUrl).Away, !given);
+        CHECK(!service.At(JoinUrl).Away);
+        CHECK(service.At(TakeoverUrl).Now == MCWebSocket::State::Closed);
+        CHECK(service.At(JoinUrl).Now == MCWebSocket::State::Closed);
     }
+}
+
+/// <summary>
+/// Port-only (Redux HD): the service closes this game's own socket to a game it takes over as soon as the place is the
+/// host's, and says hosted only after its calls out: the socket doesn't come back to the place meanwhile (it did after up
+/// to 3 s, and its coming back closed the new host's own socket). It does once the service has said no, and the game is
+/// asked for again wherever that socket is: one still opening is let go of, as the place may be the host's by the time
+/// it's in, and one on its way in at the service already stays. Red before: nothing was asked until it was back in, which
+/// can be half a minute off.
+/// </summary>
+TEST_CASE("service signaling: a guest's socket stays away from its place while its game asks for the game")
+{
+    /// <summary>A dropped socket's try at coming back takes two looks (AtOnce); a few more than that.</summary>
+    constexpr int32_t looks = 5;
+
+    for (const auto& [given, back] :
+         {std::pair{true, MCWebSocket::State::Open}, std::pair{false, MCWebSocket::State::Opening},
+          std::pair{false, MCWebSocket::State::Open}, std::pair{false, MCWebSocket::State::Closed}})
+    {
+        MCScriptedService service;
+        MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
+        const auto look = [&]
+        {
+            for (int32_t i = 0; i < looks; i++)
+            {
+                signaling.Take();
+            }
+        };
+
+        signaling.Join(GameCode);
+        service.At(JoinUrl).Arrived.push_back(Text(JoinedMessage));
+        CHECK(signaling.Take().empty());
+        signaling.AskToTakeOver(GameCode);
+        service.At(JoinUrl).Now = MCWebSocket::State::Closed;
+        look();
+        CHECK_EQ(service.OpenedTo(BackUrl), size_t{0});
+        service.At(TakeoverUrl).Arrived.push_back(Text(given ? HostedMessage : R"({"t":"hostin"})"));
+        look();
+        CHECK(signaling.HostedCode() == (given ? std::optional<std::string>(GameCode) : std::nullopt));
+        CHECK_EQ(service.OpenedTo(BackUrl), given ? size_t{0} : size_t{1});
+
+        if (given)
+        {
+            continue;
+        }
+
+        service.At(BackUrl).Now = back;
+        signaling.AskToTakeOver(GameCode);
+        CHECK_EQ(service.OpenedTo(TakeoverUrl), size_t{2});
+        CHECK(signaling.TakeoverAnswer(GameCode) == MCHostAnswer::Awaited);
+        look();
+        CHECK_EQ(service.OpenedTo(BackUrl), size_t{1});
+        CHECK_EQ(service.At(BackUrl).Away, back == MCWebSocket::State::Opening);
+        CHECK_EQ(service.At(BackUrl).Now == MCWebSocket::State::Open, back == MCWebSocket::State::Open);
+        service.At(TakeoverUrl).Arrived.push_back(Text(HostedMessage));
+        look();
+        CHECK(signaling.HostedCode() == std::optional<std::string>(GameCode));
+        CHECK(service.At(BackUrl).Now == MCWebSocket::State::Closed);
+        CHECK_EQ(service.OpenedTo(BackUrl), size_t{1});
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): the service, which carries a guest's link to the host, is out of reach for a while. That link has
+/// ended with the guest's own socket, and says nothing of the host, on his way back to his place too: the guest asks for
+/// the game only once its own socket is back. Red before: it asked at once, and again every 2 seconds, and had the room as
+/// soon as the service was back, before the host was.
+/// </summary>
+TEST_CASE("service signaling: a guest whose link the service carried asks for the game once its own socket is back")
+{
+    MCScriptedService service;
+    MCServiceSignaling signaling(std::string(Service), service.Opener(), Identity, false, AtOnce);
+    signaling.Join(GameCode);
+    service.At(JoinUrl).Arrived.push_back(Text(JoinedMessage));
+    CHECK(signaling.Take().empty());
+    signaling.BytesToHost(GameCode, LinkNumber, Bytes("abc"));
+    service.At(JoinUrl).Now = MCWebSocket::State::Closed;
+    CHECK(AllGone(signaling.Take()));
+    CHECK(AllGone(signaling.Take()));
+    service.At(BackUrl).Now = MCWebSocket::State::Opening;
+    signaling.AskToTakeOver(GameCode);
+    CHECK_EQ(service.OpenedTo(TakeoverUrl), size_t{0});
+    CHECK(signaling.TakeoverAnswer(GameCode) == MCHostAnswer::Unanswered);
+    CHECK(service.At(BackUrl).Now == MCWebSocket::State::Opening);
+
+    service.At(BackUrl).Now = MCWebSocket::State::Open;
+    service.At(BackUrl).Arrived.push_back(Text(R"({"t":"back","guest":"g1"})"));
+    CHECK(signaling.Take().empty());
+    signaling.AskToTakeOver(GameCode);
+    CHECK_EQ(service.OpenedTo(TakeoverUrl), size_t{1});
+    CHECK(signaling.TakeoverAnswer(GameCode) == MCHostAnswer::Awaited);
 }
 
 /// <summary>

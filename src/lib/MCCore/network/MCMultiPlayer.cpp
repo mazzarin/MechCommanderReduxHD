@@ -61,6 +61,12 @@ namespace
     constexpr uint32_t PlayerLeftString = 0x382;
     constexpr int PlayerLeftStringLength = 0xfe;
 
+    /// <summary>
+    /// Port-only (Redux HD): how long a battle has only just started for (<see cref="MCMultiPlayer::BattleJustStarted"/>): a
+    /// host's computer gone without a word has its match taken over 33 seconds later at most, and the others come back.
+    /// </summary>
+    constexpr float JustStartedSeconds = 60.0f;
+
     /// <summary>What a co-op mission's leaver was to it, as the log names it (MCMultiPlayer::EndCoopMissionHostGone).</summary>
     constexpr std::string_view HostRole = "host";
     constexpr std::string_view ServerRole = "server";
@@ -826,8 +832,9 @@ int32_t MCMultiPlayer::ProcessReceiveList()
     SessionManager->ProcessMessages();
 
     // Port-only (Redux HD): another player's game has this host's room, which goes on there: this one leaves, for the
-    // games, its own session over for whoever is still in it. Two hosts would each wait for the other's players.
-    if (!InMission && !PrepareScenarioReceived && SessionManager->RoomTaken())
+    // games, its own session over for whoever is still in it. Two hosts would each wait for the other's players. The
+    // room's next session under the results too (SPEC-rematch.md), the match's mission still this game's.
+    if (((!InMission && !PrepareScenarioReceived) || MCRoomEnd::InNextSession()) && SessionManager->RoomTaken())
     {
         SDL_Log("Multiplayer: this room's place on the games service has gone, to another player's game or for good; "
                 "leaving it");
@@ -1303,9 +1310,27 @@ std::vector<uint8_t> MCJoinCard(uint32_t rules, uint32_t was, uint32_t features)
     return card;
 }
 
+namespace
+{
+    /// <summary>Whether this game says it keeps its room (MCSayKeepsRoomForTests).</summary>
+    bool SaysKeepsRoom = false;
+}
+
+void MCSayKeepsRoomForTests(bool says)
+{
+    SaysKeepsRoom = says;
+}
+
 uint32_t MCOwnFeatures()
 {
-    return LaunchedFromLobby ? MCMatchFeature::Supported & ~MCMatchFeature::FromMenus : MCMatchFeature::Supported;
+    if (LaunchedFromLobby)
+    {
+        return MCMatchFeature::Supported & ~MCMatchFeature::FromMenus;
+    }
+
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+    const bool mcoMatch = game != nullptr && game->SessionManager != nullptr && game->SessionManager->McoMatch;
+    return MCMatchFeature::Supported | (SaysKeepsRoom && !mcoMatch ? MCMatchFeature::KeepsRoom : 0);
 }
 
 std::vector<uint8_t> MCOwnJoinCard(uint32_t was)
@@ -1882,6 +1907,12 @@ bool MCMultiPlayer::BothTeamsHavePlayers(uint32_t leaving) const
     return hasPlayers(PlayersOnHomeTeam()) && hasPlayers(PlayersOnEnemyTeam());
 }
 
+bool MCMultiPlayer::BattleJustStarted() const
+{
+    // (InMission stays through the results, and the battle's time as it was.)
+    return InMission && EventsToMissionResultsScreen == 0 && !MCCoopIds::InForce() && ScenarioTime < JustStartedSeconds;
+}
+
 bool MCMultiPlayer::AllPlayersCheckedIn()
 {
     return std::ranges::all_of(SessionManager->GetPlayers(nullptr),
@@ -2040,6 +2071,27 @@ void MCMultiPlayer::WatchHost(uint64_t now)
         return;
     }
 
+    // One line for one silence: what it said before goes as this comes.
+    const auto say = [this](std::string_view text)
+    {
+        if (HostSilence.Line.has_value())
+        {
+            Chat.TakeBack(*HostSilence.Line);
+        }
+
+        HostSilence.Line = ShowChat(text, MCChatKind::Notice);
+    };
+
+    if (const MCHostLink link = SessionManager->HostLink(); link != MCHostLink::Up)
+    {
+        if (link == MCHostLink::Reconnecting && !std::exchange(HostSilence.SaidReconnecting, true))
+        {
+            say(MCChatView::AsNameBytes(MCRoomEnd::ReconnectingLine()));
+        }
+
+        return;
+    }
+
     if (now - HostSilence.LookedAt > StoodStillMs)
     {
         HostSilence.Since = now;
@@ -2052,7 +2104,7 @@ void MCMultiPlayer::WatchHost(uint64_t now)
         HostSilence.Said = true;
         SDL_Log("MultiPlayer: nothing from player %u, whose game runs the battle, for %llu ms: the chat says it waits",
                 ServerID, static_cast<unsigned long long>(now - HostSilence.Since));
-        ShowChat(std::format("Waiting for {}'s game.", MCChatView::AsNameBytes(host->Name)), MCChatKind::Notice);
+        say(std::format("Waiting for {}'s game.", MCChatView::AsNameBytes(host->Name)));
     }
 }
 
@@ -2065,11 +2117,14 @@ bool MCMultiPlayer::MatchPlansOn(uint32_t leaving) const
                                  { return (FeaturesOf(player) & MCMatchFeature::FromMenus) != 0; })));
 }
 
-void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
+void MCMultiPlayer::PlayerLeftGame(uint32_t playerID, bool heldSession)
 {
     // Port-only (Redux HD): the session's host and server before this leave moves them (a co-op mission's end, below).
     const uint32_t hostId = HostID;
     const uint32_t serverId = ServerID;
+    // Port-only (Redux HD): the room's host gone: the player its set-up named, or the one whose machine held the session (a
+    // set-up that never came names nobody). Never by the server's number alone, which 0.9.3's host moves at START.
+    const bool hostGone = playerID == hostId || heldSession;
 
     // Port (personal): the match's report counts the players lost (main/MCTelemetry.h).
     MCTelemetry::PlayerLost();
@@ -2079,13 +2134,33 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
         NumLanPlayers--;
     }
 
+    // Port fix (Redux HD): the host gone from a rematch's next session this game has only just followed it to, before its
+    // number there came, and the session its machine's to run now: its game doesn't know who else is in it, by which
+    // numbers, nor what they play, so it can't host it. Lost, as one nobody takes over is. It stayed, its REMATCH opening
+    // a room without a host.
+    if (heldSession && MCRoomEnd::InNextSession() && !SessionManager->HasPlayerNumber &&
+        SessionManager->HubPlayer() == SessionManager->MyPlayerID)
+    {
+        const std::shared_ptr<MCFidpPlayer> host = SessionManager->GetPlayer(playerID);
+        MCRoomEnd::HostLeft(host != nullptr ? std::optional(host->Name) : std::nullopt);
+        HandleLocalPlayerRemoved();
+        return;
+    }
+
     if (EventsToMissionResultsScreen != 0)
     {
-        // Port-only (SPEC-rematch.md): the room's next session, its host gone: this game may host it now, still on its
-        // results, and a player who joins before its room opens is set up by it as by any host (HandleSysCreatePlayer).
-        if (MCRoomEnd::InNextSession())
+        // Port-only (SPEC-rematch.md): the room's host gone, from the match's session or the room's next: this game may
+        // host it now, still on its results, and a player who joins before its room opens is set up by it as by any host
+        // (HandleSysCreatePlayer). Not in a session whose server an earlier build's host moved: it has gone to one game,
+        // the match to another, and neither can host the room alone.
+        if (hostGone)
         {
-            TakeSessionHost();
+            HostLeft = true;
+
+            if (SessionManager->HubPlayer() == SessionManager->ServerID)
+            {
+                TakeSessionHost();
+            }
         }
 
         return;
@@ -2140,11 +2215,10 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
         return;
     }
 
-    if (playerID == HostID)
+    if (hostGone)
     {
-        HostID = SessionManager->ServerID;
         HostLeft = true;
-        IsHost = SessionManager->IsHost;
+        TakeSessionHost();
     }
 
     if (SessionManager->IsHost)
@@ -2174,14 +2248,9 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
         }
     }
 
-    // Port fix (Redux HD): a launcher's game that has become the host tells the room it takes no REMATCH for every player
-    // (SendPlayersRules): as a guest it said it does.
-    if (IsHost && !wasHost && LaunchedFromLobby)
-    {
-        SendPlayersRules();
-    }
-
-    if (playerID == ServerID && InLogistics && PrepareScenarioReceived)
+    // Port-only (Redux HD): said by a player already in the battle too: its server may have gone as it started it, the new
+    // one, which never heard the start, waiting for every player's.
+    if (playerID == serverId && ((InLogistics && PrepareScenarioReceived) || (!IsServer && BattleJustStarted())))
     {
         SendPlayerCheckIn();
     }
@@ -2200,13 +2269,6 @@ void MCMultiPlayer::PlayerLeftGame(uint32_t playerID)
 
     if (InMission)
     {
-        // Port-only (Redux HD): the match's host gone, its match options are this game's as it becomes the host, for the
-        // room its REMATCH opens, as for a room left to it (MCRoomModel::TakeOverRoom).
-        if (IsHost && !wasHost)
-        {
-            TakeRoomOptions();
-        }
-
         if (IsServer && !wasServer)
         {
             TakeOverMovers(*this);
@@ -2284,6 +2346,11 @@ void MCMultiPlayer::TakeRoomOptions()
         OptionsBeforeTakeOver = OwnOptions;
     }
 
+    // The host's choices were what the room played, as far as every game in it plays them; this game's own (its command
+    // line's) are no longer the room's, and what the room played is this host's own now, the rows another map leaves out
+    // starting at it (the room's map gave its starting values already, its host's taking them, and loads again once the
+    // room is this game's). Taken at once: the next frame's tend sends the match options of a game that hosts
+    // (UpdateMatchOptions), which would send this game's own as the room's.
     MatchOptions = Played;
     OwnOptions = Played;
     MapOptionsFrom = RoomMap.Packet;
@@ -2300,6 +2367,20 @@ void MCMultiPlayer::TakeSessionHost()
     if (IsHost && !wasHost)
     {
         TakeRoomOptions();
+
+        // Port fix (Redux HD): a launcher's game that has become the host tells the room it takes no REMATCH for every
+        // player (SendPlayersRules): as a guest it said it does.
+        if (LaunchedFromLobby)
+        {
+            SendPlayersRules();
+        }
+    }
+
+    // Port fix (Redux HD): the new host is told this game's room is open, as the last one was: it may be on its results
+    // still, where no one's word had reached it.
+    if (!IsHost && MCMenuScreens::Top() == MCMenuScreens::Room())
+    {
+        GlobalLog()->Room.TellOpen();
     }
 
     if (!IsHost || AllPlayerGroupID != 0)

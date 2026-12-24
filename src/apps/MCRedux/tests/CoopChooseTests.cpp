@@ -194,8 +194,7 @@ namespace
 
         guest->HoldFileAnswers();
         REQUIRE(guest->Join(*manager.DirectPlay, std::format(HostAddressFormat, port)));
-        REQUIRE(SettleUntil([&guest] { return MCTestGuest::RoomShows(guest->Id()) && guest->SessionScreens() > 0; }));
-        REQUIRE(manager.AddPlayerToGroup(MultiPlayer()->AllPlayerGroupID, guest->Id()));
+        MCTestGuest::IntoRoom(*guest);
 
         if (coop)
         {

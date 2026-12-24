@@ -17,7 +17,8 @@ std::string LoadDescriptionText(int32_t descIndex);
 /// the save-temp folder's name.fit and, when <paramref name="bareName"/>, its bare name. Not finding it is fatal
 /// (<paramref name="error"/>).
 /// </summary>
-void OpenProfile(MCFitIniFile& file, std::string_view dir, std::string_view name, bool bareName,
+/// <returns>Port-only: whether it's one of the game's own files, the same each time; the save-temp folder's change.</returns>
+bool OpenProfile(MCFitIniFile& file, std::string_view dir, std::string_view name, bool bareName,
                  std::string_view error);
 
 /// <summary>
