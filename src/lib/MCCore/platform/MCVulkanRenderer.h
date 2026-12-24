@@ -607,15 +607,11 @@ public:
     /// </summary>
     void SetFoldsIndexPasses(bool folds) { _FoldsIndexPasses = folds; }
     /// <summary>
-    /// Port-only (SPEC-kept-forest.md): whether the kept ground's view holds the overlays, a frame copying them (on; the
-    /// tests draw a frame both ways to compare). Off, a frame draws its overlays itself and leaves the view as it was.
+    /// Port-only (SPEC-kept-forest.md): whether the kept ground's view holds the overlays and the standing trees, a frame
+    /// copying them (on; the tests draw a frame both ways to compare). Off, a frame draws them itself and leaves the view
+    /// as it was.
     /// </summary>
     void SetKeepsOverlays(bool keeps) { _KeepsOverlays = keeps; }
-    /// <summary>
-    /// Port-only (SPEC-kept-forest.md, part 2): whether the kept view holds the standing trees too (on; the tests draw a
-    /// frame both ways to compare). Off, the frame draws them itself.
-    /// </summary>
-    void SetKeepsTrees(bool keeps) { _KeepsTrees = keeps; }
     /// <summary>
     /// Port-only: how many times a stripped shape table's rows were asked for (a version 2 pack's, drawn without its HD
     /// frame: RowsGone), each drawn as nothing.
@@ -1196,7 +1192,8 @@ private:
         std::vector<std::pair<uint64_t, MCRect>> ViewOverlays;
         /// <summary>
         /// Port-only (SPEC-kept-forest.md, part 2): the frames still to draw their trees themselves, the view without
-        /// them (TreesOutFrames from the last that had too many patches); 0: the view holds the trees.
+        /// them (TreesOutFrames from the last that had too many patches, but none over a new mesh); 0: the view holds the
+        /// trees.
         /// </summary>
         int32_t TreesOut = 0;
     };
@@ -2452,7 +2449,6 @@ private:
     /// </summary>
     std::optional<std::bitset<256>> _TreeColours;
     bool _KeepsOverlays = true;
-    bool _KeepsTrees = true;
     bool _FoldsIndexPasses = true;
     int64_t _StrippedRowsAsked = 0;
     /// <summary>The draw command being audited (while <see cref="Audit"/> is set).</summary>

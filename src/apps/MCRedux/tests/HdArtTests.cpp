@@ -91,6 +91,7 @@
 #include "object/MCProjectileLaser.h"
 #include "object/MCSensorSystem.h"
 #include "object/MCMiscTerrainObject.h"
+#include "object/MCMiscTerrainObjectType.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
@@ -11275,9 +11276,9 @@ TEST_CASE_ISOLATED("game: the kept view's overlays show as a frame drawing them,
 namespace
 {
     /// <summary>
-    /// Port-only (SPEC-kept-forest.md, part 2): mission 1's world over the HD ground with every terrain overlay from a
-    /// pack, the whole map seen, the view still on one of its forests' edges and kept, the game paused with its colour
-    /// cycle held, so a frame shown again shows the same.
+    /// Port-only (SPEC-kept-forest.md, part 2): mission 1's world over the HD ground with every terrain overlay and its
+    /// forests' edges (its standing trees) from a pack, the edges swaying, the whole map seen, the view still on one of
+    /// them and kept, the game paused with its colour cycle held, so a frame shown again shows the same.
     /// </summary>
     struct ForestScene
     {
@@ -11291,6 +11292,7 @@ namespace
         {
             GamePaused = false;
             GuiSystem().PaletteCycle = PaletteCycle;
+            GHdSway = 0;
             HdArt.reset();
             std::filesystem::remove_all(Scratch);
         }
@@ -11359,6 +11361,44 @@ namespace
     }
 
     /// <summary>
+    /// Writes the frames of the forests' edges' shape table <paramref name="table"/> into <paramref name="pack"/> as a
+    /// version 2 pack's (MarkPackVersion2), the black of their painted shadows marked, so they sway; their colours
+    /// inverted. How many.
+    /// </summary>
+    size_t WriteForestEdges(const std::filesystem::path& pack, std::span<const uint8_t> table,
+                            std::span<const SDL_Color, 256> colors)
+    {
+        // Index 0xd8 is the water's colour cycle, which no tree draws.
+        constexpr uint8_t NeverDrawn = 0xd8;
+        std::array<SDL_Color, 256> inverted{};
+        std::ranges::transform(colors, inverted.begin(), Inverted);
+        const std::filesystem::path folder = pack / MCHdArt::ShapeTableFolder(MCHdArt::ShapeTableHash(table));
+        std::filesystem::create_directories(folder);
+
+        for (int32_t number = 0; number < VfxShapeCount(table); ++number)
+        {
+            const auto frame = Decode(table, number);
+
+            if (!frame.has_value() || std::ranges::find(frame->Drawn, 1) == frame->Drawn.end())
+            {
+                continue;
+            }
+
+            const auto indexAt = [&frame](int32_t column, int32_t row)
+            {
+                const size_t at = static_cast<size_t>(row) * frame->Width + column;
+                return frame->Drawn[at] != 0 ? std::optional(frame->Index[at]) : std::nullopt;
+            };
+
+            WriteObjectFrame(folder / std::to_string(number), frame->Width, frame->Height, TestPackScale, inverted,
+                             indexAt, [&indexAt](int32_t column, int32_t row)
+                             { return indexAt(column, row) == MCHdArt::BakedShadowIndex; });
+        }
+
+        return MarkPackVersion2(folder, NeverDrawn);
+    }
+
+    /// <summary>
     /// The scene, its view on the edge <paramref name="pick"/> picks, its pack under the tests' folder
     /// <paramref name="scratch"/>; none (noted) without the game or a GPU.
     /// </summary>
@@ -11409,8 +11449,11 @@ namespace
         const std::filesystem::path pack = scene->Scratch / "pack";
         REQUIRE(WriteTerrainPack(pack, *inUse, colors) > 0);
         REQUIRE(WriteOverlays(OverlayFolderOf(pack), colors, TestPackScale, Inverted).Written > 0);
+        REQUIRE(WriteForestEdges(pack, scene->Edge->TypeAs<MCMiscTerrainObjectType>().ForestEdgeShapes.Bytes(),
+                                 colors) > 0);
         WritePaletteRgb(pack, colors);
         scene->HdArt = std::make_unique<MCHdArtOn>(pack);
+        GHdSway = 1;
         MCTestGame::RunFrame(FrameSeconds);
         MCTestGame::RunFrame(FrameSeconds);
         REQUIRE(renderer->HdTerrain());
@@ -11426,6 +11469,8 @@ namespace
             ShowMarkersLit();
         }
 
+        const int64_t hdTrees = renderer->HdFolds();
+
         for (int32_t frame = 0; frame < Settled; ++frame)
         {
             ShowMarkersLit();
@@ -11438,27 +11483,37 @@ namespace
         std::cout << std::format(
             "  {} forest edges; the view on one kept after {} frames (the ground then {} direct, {} "
             "whole, {} kept, {} shifted, {} viewed); the camera at {:.0f},{:.0f}, the edge at "
-            "{:.0f},{:.0f}, shown at {:.0f},{:.0f}\n",
+            "{:.0f},{:.0f}, shown at {:.0f},{:.0f}; {} trees a frame from the pack\n",
             edges.size(), settling, after.Direct - before.Direct, after.Whole - before.Whole, after.Kept - before.Kept,
             after.Shifted - before.Shifted, after.Viewed - before.Viewed, eye.X, eye.Y, centre.X, centre.Y, shown.X,
-            shown.Y);
+            shown.Y, (renderer->HdFolds() - hdTrees) / Settled);
         REQUIRE(settling < MostSettling);
+        // The standing trees are the pack's (nothing else in it folds its index pass into its draw).
+        REQUIRE(renderer->HdFolds() - hdTrees >= Settled);
         return scene;
     }
 
-    /// <summary>
-    /// Shows a frame of <paramref name="scene"/>, then the same frame drawing its standing trees itself, and counts the
-    /// pixels that differ, saying the first of them, named <paramref name="what"/>.
-    /// </summary>
-    int64_t TreesDifferingFromDrawn(ForestScene& scene, std::string_view what)
+    /// <summary>Shows a frame of <paramref name="scene"/>: whether it copied its standing trees from the kept view.</summary>
+    bool ShowsKeptTrees(const ForestScene& scene)
     {
+        const int64_t before = scene.Renderer->KeptGroundCounts().TreesLeft;
         ShowMarkersLit();
+        return scene.Renderer->KeptGroundCounts().TreesLeft > before;
+    }
+
+    /// <summary>
+    /// The pixels of the frame <paramref name="scene"/> showed last unlike the same frame shown again drawing its overlays
+    /// and standing trees itself, saying the first of them, named <paramref name="what"/>. The kept view is neither read
+    /// nor changed by that one: a fault in it shows, and the next frame goes on from it.
+    /// </summary>
+    int64_t ShownDifferingFromDrawn(ForestScene& scene, std::string_view what)
+    {
         const auto viewed = MCInput::Display()->ReadFrame();
         REQUIRE(viewed.has_value());
-        scene.Renderer->SetKeepsTrees(false);
+        scene.Renderer->SetKeepsOverlays(false);
         ShowMarkersLit();
         const auto drawn = MCInput::Display()->ReadFrame();
-        scene.Renderer->SetKeepsTrees(true);
+        scene.Renderer->SetKeepsOverlays(true);
         REQUIRE(drawn.has_value());
         REQUIRE_EQ(viewed->size(), drawn->size());
         const auto width = static_cast<size_t>(MCInput::Display()->Width());
@@ -11477,6 +11532,21 @@ namespace
         }
 
         return differing;
+    }
+
+    /// <summary>Shows a frame of <paramref name="scene"/> and compares it (<see cref="ShownDifferingFromDrawn"/>).</summary>
+    int64_t TreesDifferingFromDrawn(ForestScene& scene, std::string_view what)
+    {
+        ShowMarkersLit();
+        return ShownDifferingFromDrawn(scene, what);
+    }
+
+    /// <summary>Ends the weather, its drops gone.</summary>
+    void StopWeather()
+    {
+        GHdWeather = HdWeatherOff;
+        MCWeather::Settings() = {};
+        MCWeather::Clear();
     }
 }
 
@@ -11534,7 +11604,8 @@ TEST_CASE_ISOLATED("game: the kept view's trees show as a frame drawing them, a 
 /// Port-only (SPEC-kept-forest.md, part 2): rain and snow over a forest's scene, thin and as they fall: each frame
 /// shows as the same frame drawing its trees itself, pixel for pixel, and finding where the drops come before a tree
 /// takes a bounded number of comparisons, however many fall. A thin shower's trees are copied from the kept view, those
-/// under its drops drawn again in patches; once a thick one is over, the view holds the trees again.
+/// under its drops drawn again in patches. As a thick one falls the trees leave the view, and a while after it's over
+/// they come back: those very frames show as drawn too. Over the ground of a new mission the view holds them at once.
 /// </summary>
 TEST_CASE_ISOLATED("game: thousands of drops over a forest are bounded work, its trees shown as a frame drawing them")
 {
@@ -11546,6 +11617,8 @@ TEST_CASE_ISOLATED("game: thousands of drops over a forest are bounded work, its
         float Amount = 1.0f;
         size_t LeastDrops = 1;
         bool Thick = false;
+        /// <summary>The edge it falls over.</summary>
+        decltype(&EdgeAmongMost) Edge = &EdgeAmongMost;
     };
 
     // A thin shower's drops lie over a few trees (a flake stays in the air longer than a drop); light rain's over most of
@@ -11555,20 +11628,25 @@ TEST_CASE_ISOLATED("game: thousands of drops over a forest are bounded work, its
     constexpr float ThinSnow = 0.001f;
     constexpr size_t Hundreds = 500;
     constexpr size_t Thousands = 2000;
-    constexpr std::array<Shower, 6> Showers{{{"thin rain", HdWeatherRain, ThinRain},
-                                             {"light rain", HdWeatherRain, LightRain, Hundreds, true},
-                                             {"rain", HdWeatherRain, 1.0f, Thousands, true},
-                                             {"a downpour", HdWeatherDownpour, 1.0f, Thousands, true},
-                                             {"thin snow", HdWeatherSnow, ThinSnow},
-                                             {"a blizzard", HdWeatherBlizzard, 1.0f, Thousands, true}}};
+    // (Leaving a dense wood's view and coming back, the trees are drawn again as one part, the view; the last shower's,
+    // over a few trees, each in its own.)
+    constexpr std::array<Shower, 7> Showers{
+        {{"thin rain", HdWeatherRain, ThinRain},
+         {"light rain", HdWeatherRain, LightRain, Hundreds, true},
+         {"rain", HdWeatherRain, 1.0f, Thousands, true},
+         {"a downpour", HdWeatherDownpour, 1.0f, Thousands, true},
+         {"thin snow", HdWeatherSnow, ThinSnow},
+         {"a blizzard", HdWeatherBlizzard, 1.0f, Thousands, true},
+         {"a blizzard over a few trees", HdWeatherBlizzard, 1.0f, Thousands, true, &EdgeNearestMiddle}}};
     // Long enough for the first drops and flakes to land, others still falling.
     constexpr int32_t FallFrames = 60;
     constexpr float FallStep = 1.0f / 30.0f;
     // The comparisons a frame may take, most: a few hundred for each patch it may have. (Each drop's with every other's took
     // up to a thousand million in play, over two seconds a frame.)
     constexpr int64_t MostTests = 10000;
-    // The frames after a shower for the view to hold the trees again, most.
-    constexpr int32_t MostClearing = 300;
+    // The frames after a shower that still draw their trees themselves, least and most.
+    constexpr int32_t LeastOut = 60;
+    constexpr int32_t MostOut = 300;
     const std::unique_ptr<ForestScene> scene = SetUpForestScene("mc_tests_hd_view_drops", EdgeAmongMost);
 
     if (scene == nullptr)
@@ -11576,25 +11654,42 @@ TEST_CASE_ISOLATED("game: thousands of drops over a forest are bounded work, its
         return;
     }
 
-    MCVulkanRenderer& renderer = *scene->Renderer;
+    const MCVulkanRenderer& renderer = *scene->Renderer;
+    const ForestEdges edges = AllForestEdges();
+
+    // Shows the next frame of a shower: the drops fall with the game's time, moved on here while the game is paused.
+    const auto showsKeptTreesFalling = [&]
+    {
+        ScenarioTime += FallStep;
+        return ShowsKeptTrees(*scene);
+    };
 
     for (const Shower& shower : Showers)
     {
         MCTest::Scope scope(std::string(shower.Name));
+        // The view on its edge, holding its trees.
+        Eye()->SetPosition(shower.Edge(edges)->GetPosition());
+        ShowMarkersLit();
+        REQUIRE(ShowsKeptTrees(*scene));
         GHdWeather = shower.Weather;
         MCWeather::Settings().Amount = shower.Amount;
         MCWeather::Clear();
-        // The drops fall with the game's time, moved on here while the game is paused; the view's trees left out of it
-        // meanwhile (what they cost is asked of the frame after).
-        renderer.SetKeepsTrees(false);
+        std::optional<int32_t> leaving;
 
+        // Each frame until the trees have left is compared, the one they leave in too: the renderer's own count says which
+        // that is, and a frame that lost its trees could still count them as copied.
         for (int32_t frame = 0; frame < FallFrames; ++frame)
         {
-            ScenarioTime += FallStep;
-            ShowMarkersLit();
+            const bool kept = showsKeptTreesFalling();
+
+            if (!leaving.has_value())
+            {
+                CHECK_EQ(ShownDifferingFromDrawn(*scene, std::format("frame {} of {}", frame, shower.Name)), 0);
+                leaving = kept ? std::nullopt : std::optional(frame);
+            }
         }
 
-        renderer.SetKeepsTrees(true);
+        CHECK_EQ(leaving.has_value(), shower.Thick);
         const MCVulkanRenderer::GroundCounts before = renderer.KeptGroundCounts();
         const int64_t differing = TreesDifferingFromDrawn(*scene, shower.Name);
         const MCVulkanRenderer::GroundCounts after = renderer.KeptGroundCounts();
@@ -11615,24 +11710,43 @@ TEST_CASE_ISOLATED("game: thousands of drops over a forest are bounded work, its
             continue;
         }
 
-        // Over: the view holds the trees again, soon.
-        GHdWeather = HdWeatherOff;
-        MCWeather::Clear();
-        const int64_t left = renderer.KeptGroundCounts().TreesLeft;
-        int32_t clearing = 0;
+        // Over: the view holds the trees again, neither at once nor much later. Nothing moves now: until then each frame
+        // shows the same (one drawing them over the view's would count none copied).
+        StopWeather();
+        std::optional<std::vector<SDL_Color>> still;
+        int32_t out = 0;
+        int32_t unlike = 0;
 
-        for (; clearing < MostClearing && renderer.KeptGroundCounts().TreesLeft == left; ++clearing)
+        for (; out < MostOut && !ShowsKeptTrees(*scene); ++out)
         {
-            ShowMarkersLit();
+            auto shown = MCInput::Display()->ReadFrame();
+            REQUIRE(shown.has_value());
+            unlike += still.has_value() && !std::ranges::equal(*shown, *still, SameColor) ? 1 : 0;
+            still = std::move(*shown);
         }
 
-        CHECK(clearing < MostClearing);
-        CHECK_EQ(TreesDifferingFromDrawn(*scene, std::format("after {}", shower.Name)), 0);
+        std::cout << std::format("  {}: the trees out of the view from frame {} on, and for {} frames after it\n",
+                                 shower.Name, leaving.value_or(FallFrames), out);
+        CHECK(out >= LeastOut);
+        CHECK(out < MostOut);
+        CHECK_EQ(unlike, 0);
+        CHECK_EQ(ShownDifferingFromDrawn(*scene, std::format("the trees back after {}", shower.Name)), 0);
     }
 
-    GHdWeather = HdWeatherOff;
-    MCWeather::Settings() = {};
-    MCWeather::Clear();
+    // The mission over in the rain, its ground let go of with its terrain: the next one's first frame keeps its trees.
+    GHdWeather = HdWeatherDownpour;
+    int32_t falling = 0;
+
+    while (falling < FallFrames && showsKeptTreesFalling())
+    {
+        ++falling;
+    }
+
+    CHECK(falling < FallFrames);
+    StopWeather();
+    MCTerrainForgetMesh();
+    CHECK(ShowsKeptTrees(*scene));
+    CHECK_EQ(ShownDifferingFromDrawn(*scene, "a new mission's trees"), 0);
 }
 
 namespace
