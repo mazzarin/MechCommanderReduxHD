@@ -680,6 +680,11 @@ TEST_CASE("games service's stand-in: a new host is hosted again, and each guest 
     anns = SocketAt(open, annsReturn);
     CHECK_EQ(Said(*anns), "back");
     CHECK_EQ(Said(*cat.Socket), "away");
+
+    // And once the guest she answered has left.
+    cat.Socket->Close();
+    CHECK_EQ(Said(*anns), "left");
+    CHECK_EQ(Said(*SocketAt(open, annsQuestion)), "hostin");
 }
 
 /// <summary>

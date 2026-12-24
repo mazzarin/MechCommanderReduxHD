@@ -273,7 +273,8 @@ namespace MCFakeGames
         bool NewHostAnswered()
         {
             const std::scoped_lock lock(_Lock);
-            return AnsweredAGuest();
+            return std::ranges::any_of(_Lines, [](const auto& line)
+                                       { return HoldsHostsPlace(line.second) && line.second.AnsweredAGuest; });
         }
 
         /// <summary>Port-only (Redux HD): the takeovers refused while the host's socket was in (hostin).</summary>
@@ -400,6 +401,7 @@ namespace MCFakeGames
                     if (line.Open && line.Guest == guest)
                     {
                         line.Answered = true;
+                        from.AnsweredAGuest = true;
                         Say(line, signal.dump());
                     }
                 }
@@ -528,6 +530,11 @@ namespace MCFakeGames
             /// over until that one has (the service's unanswered, turned round); none before either.
             /// </summary>
             std::optional<bool> Answered;
+            /// <summary>
+            /// Port-only (Redux HD): whether this host has said anything to a guest, which may have gone since (the service's
+            /// answered, on the host's own place).
+            /// </summary>
+            bool AnsweredAGuest = false;
             /// <summary>Port-only (Redux HD): the last a guest's socket heard of its host is that it's away.</summary>
             bool HostAway = false;
             /// <summary>Port-only (Redux HD): when a host took the game over; none for the one that hosted it first.</summary>
@@ -563,6 +570,9 @@ namespace MCFakeGames
         }
 
         static bool HoldsGuestsPlace(const Line& line) { return !line.Guest.empty() && !line.Token.empty(); }
+
+        /// <summary>Whether it's the game's host's, its socket in or away: not one's whose game was taken over.</summary>
+        static bool HoldsHostsPlace(const Line& line) { return line.Host && !line.Token.empty(); }
 
         /// <summary>What a copy the host removed is told: at once, and at its joins.</summary>
         static std::string RemovedWord()
@@ -630,14 +640,6 @@ namespace MCFakeGames
         static bool WaitsForAnswer(const Line& line)
         {
             return HoldsGuestsPlace(line) && line.Answered == std::optional(false);
-        }
-
-        /// <summary>Whether the host has said anything to a guest since the game last went over to one (under the lock).</summary>
-        bool AnsweredAGuest() const
-        {
-            return std::ranges::any_of(
-                _Lines, [](const auto& line)
-                { return HoldsGuestsPlace(line.second) && line.second.Answered == std::optional(true); });
         }
 
         /// <summary>
@@ -763,6 +765,7 @@ namespace MCFakeGames
             line.Token = std::exchange(old.Token, {});
             line.Spoke = old.Spoke;
             line.Answered = old.Answered;
+            line.AnsweredAGuest = old.AnsweredAGuest;
             line.TookOverAt = old.TookOverAt;
             line.McoSession = old.McoSession;
             line.McoPort = old.McoPort;
@@ -787,8 +790,8 @@ namespace MCFakeGames
             }
             else if (WaitsForAnswer(line))
             {
-                const auto host = std::ranges::find_if(_Lines, [](const auto& other)
-                                                       { return other.second.Host && !other.second.Token.empty(); });
+                const auto host =
+                    std::ranges::find_if(_Lines, [](const auto& other) { return HoldsHostsPlace(other.second); });
 
                 if (host != _Lines.end() && KeepsSlots(host->second))
                 {
@@ -928,7 +931,8 @@ namespace MCFakeGames
                 const bool hostsAgain =
                     !host.has_value() && _HostsAgainBy.has_value() && std::chrono::steady_clock::now() < *_HostsAgainBy;
                 // The one that took it over asks again: its hosted was lost. One that has answered a guest had it.
-                const bool again = taker.has_value() && taker->get().TookOverAt.has_value() && !AnsweredAGuest();
+                const bool again =
+                    taker.has_value() && taker->get().TookOverAt.has_value() && !taker->get().AnsweredAGuest;
 
                 if (!again && ((host.has_value() && !HostSilent) || hostsAgain))
                 {
