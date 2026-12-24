@@ -78,6 +78,12 @@ protected:
     /// out).
     /// </summary>
     bool EventOnButton(const MCGuiEvent& event);
+    /// <summary>
+    /// OB-315 (fixed): turned off while it's held (the palette's order as its unit is lost), the button lets go of the
+    /// mouse with the release, and does nothing. The original's took no heed of the release and kept the mouse: nothing
+    /// else took a click from then on.
+    /// </summary>
+    void ReleaseDisabled(const MCGuiEvent& event);
 
 private:
     /// <summary>
