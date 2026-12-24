@@ -93,6 +93,14 @@ namespace MCGameFolder
     MCPlayed Played(MCUpdateDisk& disk, const std::filesystem::path& found, bool named, std::string_view commandLine,
                     const std::filesystem::path& install);
 
+    /// <summary>
+    /// Whether the program running is <paramref name="gameFolder"/>'s own, in it (<paramref name="install"/>: Windows'
+    /// InstallFolder), so the program an update puts in that folder is the one the next start runs. A program run from
+    /// elsewhere (--data, the copy chosen) stays the old one whatever goes in there. Folders that can't be compared count as
+    /// the same: every copy the setup or the player installed is.
+    /// </summary>
+    bool HoldsRunning(const std::filesystem::path& gameFolder, const std::filesystem::path& install);
+
     /// <summary>The Redux HD install whose HD a game plays with (<see cref="HdInstall"/>), held for the game's run.</summary>
     struct MCHdInstall
     {

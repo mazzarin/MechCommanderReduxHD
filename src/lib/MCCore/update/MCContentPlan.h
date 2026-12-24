@@ -23,9 +23,9 @@ class MCContentFolder;
 /// A file found is hashed only when neither the record nor the hashes kept from the last plan (<see cref="MCHashes"/>)
 /// have it at its size and time: a copy with no record yet (one the program reached first) hashes its files once.
 ///
-/// The program's own files in the game folder are left to the program (<see cref="LeftToProgram"/>): on Windows the
-/// game (under MCX.EXE's name too) and Redux's editor take the paths of the original's MCX.EXE and MCEditor.exe, which
-/// the release lists.
+/// The Windows program's own files are left to the program in the folder, whichever system's updates it
+/// (<see cref="HoldsProgram"/>, <see cref="LeftToProgram"/>): the game (under MCX.EXE's name too) and Redux's editor take
+/// the paths of the original's MCX.EXE and MCEditor.exe, which the release lists.
 /// </summary>
 namespace MCContentPlan
 {
@@ -45,11 +45,22 @@ namespace MCContentPlan
                                                                      "MECHCOMMANDER REDUX LICENCES.TXT"};
 
     /// <summary>
-    /// Whether the file at <paramref name="path"/> is the program's own on <paramref name="platform"/> (release.json's
-    /// name for it; none: no platform's): never planned, so never fetched, checked, replaced, kept aside, removed or
-    /// recorded. On the Mac the program is the app, outside the game folder, so every listed file is content.
+    /// Whether <paramref name="folder"/> holds the Windows program, so its files there are the program's own: always for
+    /// that program itself (<paramref name="platform"/>, release.json's name for the one running), and for another
+    /// system's where the folder is a Windows Redux HD's (a CrossOver bottle's, one copied from a PC, one on a share), told
+    /// by its MCRedux.exe or its setup's record (an antivirus may have taken the program). A plain install of the
+    /// original, or the Mac app's own game folder, holds none: every listed file is content. A wrong yes costs nothing: no
+    /// other system's game uses those files.
     /// </summary>
-    bool LeftToProgram(std::string_view platform, std::string_view path);
+    /// <returns>Whether it does, or why the folder can't be looked at (never taken for no).</returns>
+    std::expected<bool, std::string> HoldsProgram(MCContentFolder& folder, std::string_view platform);
+
+    /// <summary>
+    /// Whether the file at <paramref name="path"/> is the Windows program's own, in a folder that holds that program
+    /// (<paramref name="holdsProgram"/>, <see cref="HoldsProgram"/>): never planned, so never fetched, checked, replaced,
+    /// kept aside, removed or recorded.
+    /// </summary>
+    bool LeftToProgram(bool holdsProgram, std::string_view path);
 
     /// <summary>A file found and hashed, as found.</summary>
     struct MCHash
@@ -133,8 +144,9 @@ namespace MCContentPlan
     /// <summary>
     /// The plan to bring <paramref name="folder"/> from <paramref name="installed"/> to <paramref name="list"/>'s
     /// files of <paramref name="sets"/>; <paramref name="listHash"/> is the list's own hash, for the record;
-    /// <paramref name="hashes"/> those the last plan kept. The program's own files on <paramref name="platform"/> are
-    /// left out, listed or recorded (<see cref="LeftToProgram"/>). <paramref name="goOn"/>, when given, is asked
+    /// <paramref name="hashes"/> those the last plan kept. The Windows program's own files are left out, listed or
+    /// recorded, where the folder holds that program (<see cref="HoldsProgram"/>, asked for the program running's
+    /// <paramref name="platform"/>). <paramref name="goOn"/>, when given, is asked
     /// before each file and between a hash's reads, and returns false to stop (a copy's first plan may read gigabytes);
     /// <paramref name="looked"/>, when given, is told the listed files' bytes looked at as it goes, by their sizes in the
     /// list, from none to all of them.
@@ -152,9 +164,9 @@ namespace MCContentPlan
     /// <summary>
     /// The plan taking out of <paramref name="folder"/> every set <paramref name="installed"/> records but
     /// <paramref name="sets"/> (HD OPTIONS' REMOVE), from the record alone: no list is read. Each recorded file of a
-    /// set taken out is removed, deleted whatever it holds; those of the sets kept stay as recorded. The program's own
-    /// files on <paramref name="platform"/> are left out of it (<see cref="LeftToProgram"/>). <paramref name="goOn"/> as
-    /// for <see cref="Make"/>.
+    /// set taken out is removed, deleted whatever it holds; those of the sets kept stay as recorded. The Windows
+    /// program's own files are left out of it, <paramref name="platform"/> and <paramref name="goOn"/> as for
+    /// <see cref="Make"/>.
     /// </summary>
     /// <returns>
     /// The plan, or why there's none (a file can't be read, a folder can't be listed; MCSha256::StoppedError: stopped).

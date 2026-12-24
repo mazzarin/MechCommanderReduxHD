@@ -212,6 +212,19 @@ TEST_CASE("update files: release.json is taken only from a release key the root'
     CHECK(belowLowest.error().find("lowest") != std::string::npos);
 }
 
+TEST_CASE(
+    "update files: a release's files are for its program's build on the system asked for, or the highest it names "
+    "where it has none for that one; for any where it names no program")
+{
+    MCReleaseFile::MCRelease release{.Number = 7};
+    CHECK_EQ(MCReleaseFile::ProgramFor(release, "mac"), uint64_t{0});
+    release.Programs["mac"] = {.Build = 610};
+    release.Programs["windows"] = {.Build = 600};
+    CHECK_EQ(MCReleaseFile::ProgramFor(release, "mac"), uint64_t{610});
+    CHECK_EQ(MCReleaseFile::ProgramFor(release, "windows"), uint64_t{600});
+    CHECK_EQ(MCReleaseFile::ProgramFor(release, "linux"), uint64_t{610});
+}
+
 TEST_CASE("update files: a rollout reaches its share of copies and no others; widening brings more")
 {
     MCReleaseFile::MCReleases releases{.Format = 1, .Issue = 1, .Current = Release(7)};
@@ -253,7 +266,9 @@ TEST_CASE("update files: a rollout reaches its share of copies and no others; wi
     const uint64_t newer = releases.Rollout->Programs.at("windows").Build;
     CHECK_EQ(MCReleaseFile::ForNewCopy(releases, 0, "windows", newer - 1).Number, uint64_t{7});
     CHECK_EQ(MCReleaseFile::ForNewCopy(releases, 0, "windows", newer).Number, uint64_t{8});
-    CHECK_EQ(MCReleaseFile::ForNewCopy(releases, 0, "another", 0).Number, uint64_t{8});
+    // A system the release has no program for: judged by the build its files are for, the highest named.
+    CHECK_EQ(MCReleaseFile::ForNewCopy(releases, 0, "another", 0).Number, uint64_t{7});
+    CHECK_EQ(MCReleaseFile::ForNewCopy(releases, 0, "another", newer).Number, uint64_t{8});
     releases.Rollout.reset();
     CHECK_EQ(MCReleaseFile::For(releases, 0).Number, uint64_t{7});
 
@@ -566,6 +581,7 @@ TEST_CASE("update files: a key list of a later epoch starts release.json's issue
     CHECK_EQ(poisoned->Releases.Current.Epoch, uint64_t{0});
     MCReleaseFile::MCKept kept = MCReleaseFile::Keep({}, *poisoned);
     kept.Skipped = 9;
+    kept.SkippedBy = 500;
     CHECK(!MCReleaseFile::Check(KeyList(root, 3, {replacement.Public}, 5), Releases(replacement, 1, 5), roots, kept)
                .has_value());
 
@@ -582,6 +598,7 @@ TEST_CASE("update files: a key list of a later epoch starts release.json's issue
     CHECK_EQ(afterwards.ReleaseIssue, uint64_t{1});
     CHECK_EQ(afterwards.KeyListIssue, uint64_t{3});
     CHECK_EQ(afterwards.Skipped, uint64_t{0});
+    CHECK_EQ(afterwards.SkippedBy, uint64_t{0});
 
     // Within the epoch everything is as before; an earlier epoch's list, however high its issue, is refused.
     CHECK(!MCReleaseFile::Check(recovered, Releases(stolen, 2, 6), roots, afterwards).has_value());
@@ -1180,8 +1197,8 @@ TEST_CASE("content plan: a file as recorded keeps its hash; one changed since is
     CHECK(!dropped->Record.Sets.contains(std::string(MCContentList::HdSet)));
 }
 
-TEST_CASE("content plan: on Windows the program's own files are left to it, never planned or recorded; on the Mac "
-          "they're content")
+TEST_CASE("content plan: on Windows the program's own files are left to it, never planned or recorded; on the Mac, in "
+          "a folder with no Windows Redux HD, they're content")
 {
     const ScratchFolder scratch("plan-program");
     const std::filesystem::path& root = scratch.Path();
@@ -1228,9 +1245,79 @@ TEST_CASE("content plan: on Windows the program's own files are left to it, neve
     CHECK(ActionFor(*mac, "MCX.EXE") == MCAction::Fetch);
     CHECK(ActionFor(*mac, "mceditor.EXE") == MCAction::Fetch);
     CHECK(mac->Record.Files.contains("MCX.EXE"));
-    CHECK(MCContentPlan::LeftToProgram(MCReleaseFile::WindowsPlatform, "mechcommander redux README.txt"));
-    CHECK(!MCContentPlan::LeftToProgram(MCReleaseFile::MacPlatform, "MCX.EXE"));
-    CHECK(!MCContentPlan::LeftToProgram(MCReleaseFile::WindowsPlatform, "data/MCX.EXE"));
+    CHECK(MCContentPlan::LeftToProgram(true, "mechcommander redux README.txt"));
+    CHECK(!MCContentPlan::LeftToProgram(false, "MCX.EXE"));
+    CHECK(!MCContentPlan::LeftToProgram(true, "data/MCX.EXE"));
+}
+
+/// <summary>
+/// A Windows Redux HD's folder updated by another system's program (the Mac app on a CrossOver bottle's copy, a copy on
+/// a share): known by its MCRedux.exe, whatever its case, or by its setup's record alone (an antivirus took the program).
+/// </summary>
+TEST_CASE("content plan: a folder that holds a Windows Redux HD keeps its program's files whichever system updates it, "
+          "and the rest is the release's")
+{
+    struct MCHeld
+    {
+        std::string_view Name;
+        std::string_view Mark;
+    };
+
+    constexpr std::array Folders = {MCHeld{"program", "MCRedux.exe"}, MCHeld{"program-case", "mcredux.EXE"},
+                                    MCHeld{"setup", "Redux update/setup.json"}};
+    MCContentList::MCList list{.Format = 1, .Release = 2};
+    list.Zips = {{"base-1.zip", 1000, MCSha256::Of("z1")}};
+    list.Files.push_back(Listed("MCX.EXE", "the original", "base-1.zip"));
+    list.Files.push_back(Listed("MCEditor.exe", "the original editor", "base-1.zip"));
+    list.Files.push_back(Listed("data/m01.fit", "mission v2", "base-1.zip"));
+    list.Files.push_back(Listed("HD/terrain.hda", "terrain", "base-1.zip", std::string(MCContentList::HdSet)));
+
+    for (const std::string_view platform : {MCReleaseFile::MacPlatform, std::string_view("another")})
+    {
+        for (const MCHeld& held : Folders)
+        {
+            const ScratchFolder scratch(std::format("plan-held-{}-{}", held.Name, platform));
+            const std::filesystem::path& root = scratch.Path();
+            WriteText(root / held.Mark, "Windows'");
+            WriteText(root / "MCX.EXE", "the game");
+            WriteText(root / "data" / "m01.fit", "mission v1");
+            WriteText(root / "HD" / "terrain.hda", "terrain");
+            // An update by an earlier Mac app put the original's editor in and recorded both.
+            WriteText(root / "MCEditor.exe", "the original editor");
+            MCInstalled::MCRecord installed;
+            installed.Release = 1;
+            installed.Sets = GameAndHd;
+            installed.Files["MCX.EXE"] = {
+                .Path = "MCX.EXE", .Set = "game", .Sha256 = MCSha256::Of("the game"), .Size = 8, .Placed = true};
+            installed.Files["MCEDITOR.EXE"] = {.Path = "MCEditor.exe",
+                                               .Set = "game",
+                                               .Sha256 = MCSha256::Of("the original editor"),
+                                               .Size = 19,
+                                               .Placed = true};
+            installed.Files["HD/TERRAIN.HDA"] = {
+                .Path = "HD/terrain.hda", .Set = "hd", .Sha256 = MCSha256::Of("terrain"), .Size = 7};
+
+            MCContentFolder folder(root);
+            const auto plan =
+                MCContentPlan::Make(folder, installed, list, MCSha256::Of("list"), GameAndHd, {}, platform);
+            REQUIRE(plan.has_value());
+            CHECK(!StepFor(*plan, "MCX.EXE"));
+            CHECK(!StepFor(*plan, "MCEditor.exe"));
+            CHECK(ActionFor(*plan, "data/m01.fit") == MCAction::Fetch);
+            CHECK_EQ(plan->Steps.size(), size_t{2});
+            CHECK(!plan->Record.Files.contains("MCX.EXE"));
+            CHECK(!plan->Record.Files.contains("MCEDITOR.EXE"));
+            CHECK_EQ(plan->Record.SetBytes.at("game"), uint64_t{10});
+
+            // HD OPTIONS' REMOVE takes HD out, and lets go of what the earlier update recorded, its files left there.
+            MCContentFolder removalFolder(root);
+            const auto removal = MCContentPlan::Removal(removalFolder, installed, GameOnly, {}, platform);
+            REQUIRE(removal.has_value());
+            CHECK_EQ(removal->Steps.size(), size_t{1});
+            CHECK(ActionFor(*removal, "HD/terrain.hda") == MCAction::Remove);
+            CHECK(removal->Record.Files.empty());
+        }
+    }
 }
 
 TEST_CASE("content plan: a folder or link in a file's place stops the plan, naming it")

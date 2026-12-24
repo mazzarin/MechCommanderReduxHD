@@ -739,8 +739,8 @@ auto MCMainMenuModel::Foot() -> MCFoot
 
     // A release due besides the art keeps its UPDATE beside the art's line; the foot has no room for RESTART too, so
     // UPDATE's page has it, putting the release and the art in together. UPDATE names the release it brings, or none for
-    // the release running's content alone.
-    foot.Update = UpdateButtonText(running, status.Version);
+    // the release running's content alone; one to download by hand it says is out.
+    foot.Update = UpdateButtonText(running, status.Version, status.Brings);
     return foot;
 }
 

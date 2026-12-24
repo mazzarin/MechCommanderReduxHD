@@ -2,6 +2,7 @@
 #include "update/MCContentPlan.h"
 #include "platform/MCFileSystem.h"
 #include "update/MCContentFolder.h"
+#include "update/MCProgramSwap.h"
 #include "update/MCReleaseFile.h"
 #include "update/MCUpdateJson.h"
 
@@ -214,10 +215,34 @@ namespace
     }
 }
 
-bool MCContentPlan::LeftToProgram(std::string_view platform, std::string_view path)
+std::expected<bool, std::string> MCContentPlan::HoldsProgram(MCContentFolder& folder, std::string_view platform)
 {
-    return platform == MCReleaseFile::WindowsPlatform &&
-           std::ranges::find(WindowsProgramFiles, FoldedPath(path)) != WindowsProgramFiles.end();
+    if (platform == MCReleaseFile::WindowsPlatform)
+    {
+        return true;
+    }
+
+    for (const std::string_view mark : {MCProgramSwap::GameName, MCProgramSwap::SetupFile})
+    {
+        const auto found = folder.Find(mark);
+
+        if (!found)
+        {
+            return std::unexpected(found.error());
+        }
+
+        if (found->Kind == MCContentFolder::MCKind::File)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool MCContentPlan::LeftToProgram(bool holdsProgram, std::string_view path)
+{
+    return holdsProgram && std::ranges::find(WindowsProgramFiles, FoldedPath(path)) != WindowsProgramFiles.end();
 }
 
 bool MCContentPlan::MCPlan::Changes() const
@@ -237,6 +262,13 @@ std::expected<MCPlan, std::string> MCContentPlan::Make(MCContentFolder& folder, 
                                                        const MCHashes& hashes, std::string_view platform,
                                                        const std::function<bool()>& goOn, const MCLooked& looked)
 {
+    const auto holdsProgram = HoldsProgram(folder, platform);
+
+    if (!holdsProgram)
+    {
+        return std::unexpected(holdsProgram.error());
+    }
+
     MCPlan plan;
     plan.Record.Release = list.Release;
     plan.Record.List = listHash;
@@ -250,7 +282,7 @@ std::expected<MCPlan, std::string> MCContentPlan::Make(MCContentFolder& folder, 
 
     // Each set's bytes, the program's own files left out (a variant set's: the sets it varies, its files in place).
     MCContentList::MCList counted = list;
-    const auto programs = [&](const MCContentList::MCFile& file) { return LeftToProgram(platform, file.Path); };
+    const auto programs = [&](const MCContentList::MCFile& file) { return LeftToProgram(*holdsProgram, file.Path); };
     std::erase_if(counted.Files, programs);
     std::erase_if(counted.Variants, programs);
     plan.Record.SetBytes = MCContentList::SetBytes(counted);
@@ -356,7 +388,7 @@ std::expected<MCPlan, std::string> MCContentPlan::Make(MCContentFolder& folder, 
 
     for (const auto& [folded, had] : installed.Files)
     {
-        if (listed.contains(folded) || LeftToProgram(platform, had.Path))
+        if (listed.contains(folded) || LeftToProgram(*holdsProgram, had.Path))
         {
             continue;
         }
@@ -385,6 +417,13 @@ std::expected<MCPlan, std::string> MCContentPlan::Removal(MCContentFolder& folde
                                                           const MCHashes& hashes, std::string_view platform,
                                                           const std::function<bool()>& goOn)
 {
+    const auto holdsProgram = HoldsProgram(folder, platform);
+
+    if (!holdsProgram)
+    {
+        return std::unexpected(holdsProgram.error());
+    }
+
     MCPlan plan;
     plan.Record = installed;
     plan.Record.Sets = sets;
@@ -392,7 +431,7 @@ std::expected<MCPlan, std::string> MCContentPlan::Removal(MCContentFolder& folde
 
     for (const auto& [folded, had] : installed.Files)
     {
-        if (LeftToProgram(platform, had.Path))
+        if (LeftToProgram(*holdsProgram, had.Path))
         {
             continue;
         }

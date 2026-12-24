@@ -21,6 +21,7 @@ namespace
 {
     using MCContentUpdater::MCOffer;
     using MCUpdater::MCAnswer;
+    using MCUpdater::MCBrings;
     using MCUpdater::MCLook;
     using MCUpdater::MCStage;
 
@@ -142,6 +143,15 @@ namespace
     MCUpdater::MCHdPack Hd;
     /// <summary>This run's start left its change for a later one, another copy running (MCUpdater::NoteCopyRunningAtStart).</summary>
     bool CopyRanAtStart = false;
+
+    /// <summary>The release whose files this run's start put back, and why: empty, for want of time.</summary>
+    struct MCPutBack
+    {
+        uint64_t Release = 0;
+        std::string Failure;
+    };
+
+    std::optional<MCPutBack> PutBackAtStart;
     /// <summary>
     /// The copy's record, read once as the content's updater is set: nothing changes it until the next start's swap,
     /// so HD OPTIONS never reads it again on the main thread.
@@ -189,6 +199,11 @@ namespace
     };
 
     std::shared_ptr<MCSetsEnd> SetsEnd;
+    /// <summary>
+    /// The release shown for the player to download by hand (MCStatus::Brings), kept for SKIP: never the update under way,
+    /// so nothing waits for it.
+    /// </summary>
+    std::optional<MCOffer> ByHand;
     /// <summary>The last change of sets failed: why, of its kind. Its packages show it until chosen again.</summary>
     std::optional<MCUpdateWork::MCFailure> SetsFailure;
     /// <summary>The update shown was put aside for a package's change: it's looked for again once that ends.</summary>
@@ -263,7 +278,7 @@ namespace
         if (const auto program = Offer->Release.Programs.find(Content->Platform);
             program != Offer->Release.Programs.end())
         {
-            Backend->Offered(program->second);
+            Backend->Offered(program->second, Offer->Release.Version);
         }
 
         Backend->Check(Offer->ProgramBuild);
@@ -293,6 +308,7 @@ namespace
         StopWork();
         StagingLock.reset();
         Offer.reset();
+        ByHand.reset();
         Step = MCStep::Idle;
         RestartAfterQuit = false;
         Hd = {};
@@ -515,6 +531,7 @@ namespace
         Step = MCStep::Offered;
         Current = {.Stage = again ? MCStage::Downloading : MCStage::Found,
                    .Version = Printable(Offer->ShownVersion(Content->RunningBuild), MaxVersionLength, false),
+                   .Brings = Offer->ProgramBuild ? MCBrings::Version : MCBrings::Files,
                    .Notes = Printable(Offer->Release.Notes, MaxNotesLength, true),
                    .Expected = DownloadBytes()};
         SDL_Log("Updater: %s is out (%llu bytes to download)", Current.Version.c_str(),
@@ -582,7 +599,7 @@ namespace
         }
         else if (Offer->Due)
         {
-            SDL_Log("Updater: release %llu downloads by itself: it brings the art this program was installed for",
+            SDL_Log("Updater: release %llu downloads by itself: it brings files this program went in without",
                     static_cast<unsigned long long>(Offer->Release.Number));
             InstallAgain = MCAgain::Looking;
         }
@@ -651,6 +668,16 @@ namespace
                                 !armed)
                             {
                                 return std::unexpected(armed.error());
+                            }
+
+                            // Noted before the program goes in: should it start without them (a crash before they
+                            // were armed, or an older copy's start that disarmed them while its installer still ran),
+                            // its own check brings them by itself, from what's staged. Without the note it offers them.
+                            if (const auto noted = offer.ProgramBuild ? MCContentUpdater::NoteDue(setup, *disk, offer)
+                                                                      : std::expected<void, std::string>();
+                                !noted)
+                            {
+                                SDL_Log("Updater: the update's files aren't noted due: %s", noted.error().c_str());
                             }
 
                             return {};
@@ -1366,6 +1393,60 @@ namespace
         }
     }
 
+    /// <summary>
+    /// The release found is one the player downloads by hand: it's shown, and the updater goes on as with none found (HD
+    /// OPTIONS and CAMPAIGNS change the release installed meanwhile).
+    /// </summary>
+    void ShowByHand(MCOffer offer)
+    {
+        ByHand = std::move(offer);
+        InstallAgain = MCAgain::No;
+        Asked = MCLook::None;
+        Current = {.Stage = MCStage::Found,
+                   .Version = Printable(ByHand->ShownVersion(Content->RunningBuild), MaxVersionLength, false),
+                   .Brings = MCBrings::ByHand,
+                   .Notes = Printable(ByHand->Release.Notes, MaxNotesLength, true)};
+        SDL_Log("Updater: %s is out, for the player to download", Current.Version.c_str());
+        Changed();
+        Settle();
+    }
+
+    /// <summary>
+    /// The update armed at an earlier start still waits for its setup, which this start can't run (a launcher's, whose job
+    /// would end it): the page says it installs at a start of the player's own, as it did once armed. A player whom only a
+    /// launcher starts would else be told that no newer version is out, for good.
+    /// </summary>
+    void ShowSetupWaits(MCOffer offer)
+    {
+        Offer = std::move(offer);
+        InstallAgain = MCAgain::No;
+        Asked = MCLook::None;
+        Step = MCStep::Armed;
+        Current = {.Stage = MCStage::Ready,
+                   .Version = Printable(Offer->ShownVersion(Content->RunningBuild), MaxVersionLength, false),
+                   .Notes = Printable(Offer->Release.Notes, MaxNotesLength, true),
+                   .GoesIn = MCUpdater::MCGoesIn::PlayersStart};
+        SDL_Log("Updater: %s waits for its setup, at a start the player makes", Current.Version.c_str());
+        Changed();
+    }
+
+    /// <summary>
+    /// The update whose files this run's start put back (<see cref="PutBackAtStart"/>) waits: the page says it installs at a
+    /// start of the player's own, or why it failed. Its program came in before its files, so its version is the one running.
+    /// </summary>
+    void ShowPutBack(const std::string& failure)
+    {
+        Step = MCStep::Armed;
+        Current = {.Stage = failure.empty() ? MCStage::Ready : MCStage::Failed,
+                   .Version = Content->RunningVersion,
+                   .Brings = MCBrings::Files,
+                   .Error = Printable(failure, MaxErrorLength, false),
+                   .GoesIn = MCUpdater::MCGoesIn::PlayersStart};
+        SDL_Log("Updater: %s's files wait: the start put them back (%s)", Current.Version.c_str(),
+                failure.empty() ? "for want of time" : failure.c_str());
+        Changed();
+    }
+
     /// <summary>The check's end: nothing, an update to show, or one to look for the program of first.</summary>
     void CheckDone(const std::string& error, std::optional<MCOffer> offer)
     {
@@ -1398,10 +1479,23 @@ namespace
             return;
         }
 
-        if (!offer)
+        // A start of the player's own finds a setup waiting only while another copy runs, which has said so.
+        if (!offer || (offer->SetupWaits && StartsAgain))
         {
-            SDL_Log("Updater: nothing newer than %s", Content->RunningVersion.c_str());
+            SDL_Log("Updater: nothing newer than %s to install now", Content->RunningVersion.c_str());
             Settle();
+            return;
+        }
+
+        if (offer->SetupWaits)
+        {
+            ShowSetupWaits(std::move(*offer));
+            return;
+        }
+
+        if (offer->ByHand)
+        {
+            ShowByHand(std::move(*offer));
             return;
         }
 
@@ -1423,18 +1517,9 @@ namespace
             return;
         }
 
+        // Only with a backend to install it (MCSetup::InstallsProgram).
         if (Offer->ProgramBuild)
         {
-            if (Backend == nullptr)
-            {
-                SDL_Log("Updater: release %llu needs build %llu, which this build can't install",
-                        static_cast<unsigned long long>(Offer->Release.Number),
-                        static_cast<unsigned long long>(*Offer->ProgramBuild));
-                Offer.reset();
-                Settle();
-                return;
-            }
-
             Step = MCStep::CheckingProgram;
 
             if (!ProgramClosing)
@@ -1536,9 +1621,20 @@ namespace
         SDL_Log("Updater: install %s again: a fresh check first", Current.Version.c_str());
         InstallAgain = MCAgain::Looking;
         Offer.reset();
-        Current = {.Stage = MCStage::Downloading, .Version = Current.Version};
+        Current = {.Stage = MCStage::Downloading, .Version = Current.Version, .Brings = Current.Brings};
         Changed();
         LookForUpdate();
+    }
+
+    /// <summary>The player skipped the version shown, <paramref name="offer"/>'s: it isn't offered again.</summary>
+    void KeepSkip(const MCOffer& offer)
+    {
+        SDL_Log("Updater: skip at %s", Current.Version.c_str());
+
+        if (const auto skipped = MCContentUpdater::Skip(*Content, *MakeDisk(), offer); !skipped)
+        {
+            SDL_Log("Updater: the skip isn't kept: %s", skipped.error().c_str());
+        }
     }
 
     /// <summary>The player's answer, with the content's updater set.</summary>
@@ -1553,15 +1649,16 @@ namespace
         {
             InstallAfterFailure();
         }
+        else if (ByHand && answer == MCAnswer::Skip)
+        {
+            KeepSkip(*ByHand);
+            ByHand.reset();
+            Current = {};
+            Changed();
+        }
         else if (Current.Stage == MCStage::Found && Step == MCStep::Offered && answer == MCAnswer::Skip)
         {
-            SDL_Log("Updater: skip at %s", Current.Version.c_str());
-            const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
-
-            if (const auto skipped = MCContentUpdater::Skip(*Content, *disk, *Offer); !skipped)
-            {
-                SDL_Log("Updater: the skip isn't kept: %s", skipped.error().c_str());
-            }
+            KeepSkip(*Offer);
 
             if (Offer->ProgramBuild)
             {
@@ -1600,6 +1697,12 @@ auto MCUpdater::SetBackend(std::unique_ptr<MCBackend> backend) -> void
 {
     ResetContent();
     Backend = std::move(backend);
+
+    if (Content)
+    {
+        Content->InstallsProgram = Backend != nullptr;
+    }
+
     Current = {};
     CheckedAtStart = false;
     Changed();
@@ -1610,6 +1713,7 @@ auto MCUpdater::SetContent(const MCContentUpdater::MCSetup& setup, MCSourceMaker
 {
     ResetContent();
     Content = setup;
+    Content->InstallsProgram = Backend != nullptr;
     MakeSource = std::move(source);
     Current = {};
     CheckedAtStart = false;
@@ -1621,6 +1725,7 @@ auto MCUpdater::ClearContent() -> void
 {
     ResetContent();
     CopyRanAtStart = false;
+    PutBackAtStart.reset();
     GameLock.reset();
     Content.reset();
     MakeSource = nullptr;
@@ -1836,6 +1941,11 @@ auto MCUpdater::NoteCopyRunningAtStart() -> void
     Changed();
 }
 
+auto MCUpdater::NotePutBackAtStart(uint64_t release, std::string failure) -> void
+{
+    PutBackAtStart = {.Release = release, .Failure = std::move(failure)};
+}
+
 auto MCUpdater::Available() -> bool
 {
     return Backend != nullptr || Content.has_value();
@@ -1886,6 +1996,12 @@ auto MCUpdater::CheckAtStart() -> void
     if (!Content)
     {
         Backend->Check(std::nullopt);
+        return;
+    }
+
+    if (PutBackAtStart && PutBackAtStart->Release != Record.Release)
+    {
+        ShowPutBack(PutBackAtStart->Failure);
         return;
     }
 
@@ -2496,8 +2612,7 @@ auto MCUpdater::Waiting() -> bool
 
 auto MCUpdater::DueArt() -> bool
 {
-    return Content && Offer && Offer->Due && Offer->Content != nullptr &&
-           Offer->Content->Plan.Record.Sets.contains(MCContentList::HdSet);
+    return Content && Offer && Offer->DueArt;
 }
 
 auto MCUpdater::DueArtAlone() -> bool

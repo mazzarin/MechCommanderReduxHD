@@ -30,6 +30,7 @@
 #include "main/MCLogistics.h"
 #include "main/MCUpdater.h"
 #include "network/MCIntroNote.h"
+#include "network/MCLobbyUpdate.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCRejoinNote.h"
 #include "platform/MCDisplay.h"
@@ -43,6 +44,7 @@
 #include "update/MCContentUpdater.h"
 #include "update/MCHttpSource.h"
 #include "update/MCProgramSwap.h"
+#include "update/MCReleaseHosts.h"
 #include "update/MCSetupBackend.h"
 #include "update/MCSyncedFolder.h"
 #include "update/MCUpdatePlace.h"
@@ -50,6 +52,7 @@
 #include "update/MCUpdateDisk.h"
 #include "update/MCUpdateJson.h"
 #include "update/MCUpdateLock.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
@@ -86,6 +89,8 @@ namespace
     constexpr uint64_t ProgramSize = 7'000'000;
     constexpr std::string_view RunningShown = "0.2.1 (500)";
     constexpr std::string_view ReleaseVersion = "0.2.2";
+    /// <summary>A system no release has a program for.</summary>
+    constexpr std::string_view OtherPlatform = "linux";
     constexpr std::string_view ReleaseNotes = "New missions.";
 
     /// <summary>How long a test waits for the updater's work, and how often it looks.</summary>
@@ -123,20 +128,42 @@ namespace
         void Publish(uint64_t issue, uint64_t number, uint64_t build, bool macSigned = true,
                      std::optional<MCReleaseFile::MCRequired> required = std::nullopt) const
         {
+            MCReleaseFile::MCRelease release = Entry(number, build);
+
+            if (!macSigned)
+            {
+                release.Programs["mac"].EdSignatures.clear();
+            }
+
+            Publish({.Format = 1, .Issue = issue, .Current = release, .Required = std::move(required)});
+        }
+
+        /// <summary>release.json as <paramref name="releases"/>.</summary>
+        void Publish(const MCReleaseFile::MCReleases& releases) const
+        {
+            Write(Host.Path() / "release.json",
+                  ReleaseKey.Envelope(MCSignedFile::ReleaseType, MCReleaseFile::ReleasesPayload(releases)));
+        }
+
+        /// <summary>Release <paramref name="number"/> with the list, its Mac and Windows programs at <paramref name="build"/>.</summary>
+        MCReleaseFile::MCRelease Entry(uint64_t number, uint64_t build) const
+        {
             MCReleaseFile::MCRelease release{.Number = number,
                                              .Version = std::string(ReleaseVersion),
                                              .Notes = std::string(ReleaseNotes),
                                              .List = MCSha256::Of(ListText),
                                              .ListSize = ListText.size()};
-            release.Programs["mac"] = {.Build = build,
-                                       .Size = ProgramSize,
-                                       .EdSignatures = macSigned ? std::vector{MacSignature}
-                                                                 : std::vector<MCReleaseFile::MCEdSignature>{}};
+            release.Programs["mac"] = {.Build = build, .Size = ProgramSize, .EdSignatures = {MacSignature}};
             release.Programs["windows"] = {.Build = build, .Size = ProgramSize};
-            const MCReleaseFile::MCReleases releases{
-                .Format = 1, .Issue = issue, .Current = release, .Required = std::move(required)};
-            Write(Host.Path() / "release.json",
-                  ReleaseKey.Envelope(MCSignedFile::ReleaseType, MCReleaseFile::ReleasesPayload(releases)));
+            return release;
+        }
+
+        /// <summary>The copy on a system no release has a program for.</summary>
+        MCContentUpdater::MCSetup OtherSetup() const
+        {
+            MCContentUpdater::MCSetup setup = Setup();
+            setup.Platform = std::string(OtherPlatform);
+            return setup;
         }
 
         MCContentUpdater::MCSetup Setup() const
@@ -1225,7 +1252,7 @@ TEST_CASE("updater: the program alone holds the staging lock from INSTALL until 
 
 TEST_CASE(
     "content updater: below the lowest release a copy may stay on, the program comes alone and forced, skipped or "
-    "not; at it, the update is as ever; a forced program arms no content and notes none due")
+    "not; at it, the update is as ever; a forced program arms no content and notes none due, its files offered next")
 {
     MCHostedRelease release("forced-check");
     const std::filesystem::path& game = release.Game.Path();
@@ -1268,12 +1295,29 @@ TEST_CASE(
     REQUIRE(atIt.has_value());
     CHECK(!atIt->has_value());
 
-    // The new program on the old content: the release the player skipped stays skipped (only its program was
-    // forced), and the next release's update offers the content, as ever, the player's to take.
+    // The new program on the old content: the skip was the old program's, so the release's files are offered. Skipped
+    // again by its own program they stay skipped, and the next release's are offered, as ever, the player's to take.
     release.Build = NewerBuild;
-    const auto stillSkipped = MCContentUpdater::Check(release.Setup(), *disk, source);
-    REQUIRE(stillSkipped.has_value());
-    CHECK(!stillSkipped->has_value());
+    const auto files = MCContentUpdater::Check(release.Setup(), *disk, source);
+    REQUIRE(files.has_value());
+    REQUIRE(files->has_value());
+    CHECK_EQ((*files)->Release.Number, uint64_t{2});
+    CHECK(!(*files)->Forced);
+    CHECK(!(*files)->ProgramBuild.has_value());
+    REQUIRE((*files)->Content != nullptr);
+    CHECK((*files)->Content->Plan.Changes());
+    REQUIRE(MCContentUpdater::Skip(release.Setup(), *disk, **files).has_value());
+
+    // Under a later build too (someone's own), which is no more the release's own than the one that skipped them.
+    for (const uint64_t build : {NewerBuild, NewerBuild + 1})
+    {
+        release.Build = build;
+        const auto stillSkipped = MCContentUpdater::Check(release.Setup(), *disk, source);
+        REQUIRE(stillSkipped.has_value());
+        CHECK(!stillSkipped->has_value());
+    }
+
+    release.Build = NewerBuild;
     release.Publish(3, 3, NewerBuild, true, required);
     const auto content = MCContentUpdater::Check(release.Setup(), *disk, source);
     REQUIRE(content.has_value());
@@ -1285,7 +1329,7 @@ TEST_CASE(
 }
 
 TEST_CASE("content updater: a Mac copy below the lowest release whose program release.json gives no signature for "
-          "isn't forced: its update plans the content as ever")
+          "isn't forced: it's the player's to download, skipped or not, none of its files taken")
 {
     MCHostedRelease release("forced-unsigned");
     release.Publish(1, 2, NewerBuild, false, MCReleaseFile::MCRequired{.Release = 2, .Builds = {{"mac", NewerBuild}}});
@@ -1294,8 +1338,16 @@ TEST_CASE("content updater: a Mac copy below the lowest release whose program re
     REQUIRE(offer.has_value());
     REQUIRE(offer->has_value());
     CHECK(!(*offer)->Forced);
+    CHECK((*offer)->ByHand);
     CHECK(!(*offer)->ProgramBuild.has_value());
-    CHECK((*offer)->Content != nullptr);
+    CHECK((*offer)->Content == nullptr);
+
+    // Below the lowest release a copy may stay on, a skip doesn't hold.
+    REQUIRE(MCContentUpdater::Skip(release.Setup(), *MakeDisk(), **offer).has_value());
+    const auto again = MCContentUpdater::Check(release.Setup(), *MakeDisk(), source);
+    REQUIRE(again.has_value());
+    REQUIRE(again->has_value());
+    CHECK((*again)->ByHand);
 }
 
 TEST_CASE("updater: below the lowest release a copy may stay on, the program downloads by itself and goes in as the "
@@ -2441,8 +2493,8 @@ TEST_CASE("content updater: REPAIR and the first start never install a release o
     CHECK(earlier.error().find("epoch") != std::string::npos);
 }
 
-TEST_CASE(
-    "content updater: a Mac program release.json gives no archive signature for isn't offered; Windows' needs none")
+TEST_CASE("content updater: a Mac program release.json gives no archive signature for is the player's to download; "
+          "Windows' needs none")
 {
     MCHostedRelease release("mac-unsigned");
     UpdateToRelease2(release);
@@ -2450,44 +2502,492 @@ TEST_CASE(
     MCFolderSource source(release.Host.Path());
     const auto mac = MCContentUpdater::Check(release.Setup(), *MakeDisk(), source);
     REQUIRE(mac.has_value());
-    CHECK(!mac->has_value());
+    REQUIRE(mac->has_value());
+    CHECK((*mac)->ByHand);
+    CHECK(!(*mac)->ProgramBuild.has_value());
 
     MCContentUpdater::MCSetup windows = release.Setup();
     windows.Platform = MCReleaseFile::WindowsPlatform;
     const auto program = MCContentUpdater::Check(windows, *MakeDisk(), source);
     REQUIRE(program.has_value());
     REQUIRE(program->has_value());
+    CHECK(!(*program)->ByHand);
     CHECK((*program)->ProgramBuild == NewerBuild);
 }
 
+namespace
+{
+    /// <summary>What <paramref name="setup"/>'s copy is offered from <paramref name="source"/>: none, or the update.</summary>
+    std::optional<MCContentUpdater::MCOffer> Offered(const MCContentUpdater::MCSetup& setup,
+                                                     MCContentStage::MCSource& source)
+    {
+        auto offer = MCContentUpdater::Check(setup, *MakeDisk(), source);
+        REQUIRE_EQ(offer.error_or(std::string()), std::string());
+        return std::move(*offer);
+    }
+
+    /// <summary>The same from the release's host.</summary>
+    std::optional<MCContentUpdater::MCOffer> Offered(const MCHostedRelease& release,
+                                                     const MCContentUpdater::MCSetup& setup)
+    {
+        MCFolderSource source(release.Host.Path());
+        return Offered(setup, source);
+    }
+
+    /// <summary>Whether <paramref name="offer"/> is a release the player downloads by hand, bringing nothing itself.</summary>
+    bool IsByHand(const std::optional<MCContentUpdater::MCOffer>& offer)
+    {
+        return offer && offer->ByHand && !offer->ProgramBuild && offer->Content == nullptr && !offer->Quiet();
+    }
+
+    /// <summary>Whether <paramref name="offer"/> is a release's files alone, which go in under build <paramref name="build"/>.</summary>
+    bool IsFilesFor(const std::optional<MCContentUpdater::MCOffer>& offer, uint64_t build)
+    {
+        return offer && !offer->ByHand && !offer->ProgramBuild && offer->Content != nullptr &&
+               offer->Content->Plan.LowestProgram == build;
+    }
+}
+
+TEST_CASE("content updater: a release for a newer program than this system has is the player's to download: nothing of "
+          "it is asked for, and the folder stays as it was; its own build or a later one takes its files alone")
+{
+    MCHostedRelease release("by-hand");
+    const std::filesystem::path& game = release.Game.Path();
+    release.Publish(1, 2, NewerBuild);
+    const std::map<std::string, std::string> before = FolderContents(game);
+    MCFolderSource source(release.Host.Path());
+    const auto offer = Offered(release.OtherSetup(), source);
+    CHECK(IsByHand(offer));
+    CHECK_EQ(offer->Release.Number, uint64_t{2});
+    CHECK_EQ(offer->ShownVersion(RunningBuild), std::string(ReleaseVersion));
+    CHECK((source.Asked() == std::vector<std::string>{"keys.json", "release.json"}));
+    CHECK(FolderContents(game) == before);
+
+#ifndef _WIN32
+    // Said in a folder this account can't write too: nothing is written there.
+    std::filesystem::permissions(game, std::filesystem::perms::owner_write, std::filesystem::perm_options::remove);
+    const auto readOnly = MCContentUpdater::Check(release.OtherSetup(), *MakeDisk(), source);
+    std::filesystem::permissions(game, std::filesystem::perms::owner_write, std::filesystem::perm_options::add);
+    REQUIRE(readOnly.has_value());
+    CHECK(IsByHand(*readOnly));
+#endif
+
+    // Its files in already (another system's copy of the game shares the folder): the program is still the older one.
+    MCInstalled::MCRecord record = release.Installed;
+    record.Release = 2;
+    Write(game / "Redux update" / "installed.json", MCInstalled::Text(record));
+    CHECK(IsByHand(Offered(release, release.OtherSetup())));
+    Write(game / "Redux update" / "installed.json", MCInstalled::Text(release.Installed));
+
+    // The release's build: its files alone, as on the systems it names. A later one (someone's own): the files too, never
+    // called that version with this build.
+    release.Build = NewerBuild;
+    const auto same = Offered(release, release.OtherSetup());
+    CHECK(IsFilesFor(same, NewerBuild));
+    CHECK_EQ(same->ShownVersion(NewerBuild), std::format("{} ({})", ReleaseVersion, NewerBuild));
+    release.Build = NewerBuild + 1;
+    const auto later = Offered(release, release.OtherSetup());
+    CHECK(IsFilesFor(later, NewerBuild));
+    CHECK_EQ(later->ShownVersion(release.Build), std::string(ReleaseVersion));
+
+    // A release that names no program: its files for any, held to their list's own lowest.
+    MCReleaseFile::MCRelease none = release.Entry(2, NewerBuild);
+    none.Programs.clear();
+    release.Publish({.Format = 1, .Issue = 2, .Current = none});
+    release.Build = RunningBuild;
+    CHECK(IsFilesFor(Offered(release, release.OtherSetup()), release.List.LowestProgram));
+}
+
+TEST_CASE("content updater: a copy with no updater to install a program gets no release newer than it, on a system the "
+          "release names too")
+{
+    MCHostedRelease release("no-updater");
+    release.Publish(1, 2, NewerBuild);
+
+    for (const std::string_view platform : {MCReleaseFile::MacPlatform, MCReleaseFile::WindowsPlatform})
+    {
+        MCContentUpdater::MCSetup setup = release.Setup();
+        setup.Platform = std::string(platform);
+        setup.InstallsProgram = false;
+        CHECK(IsByHand(Offered(release, setup)));
+        setup.RunningBuild = NewerBuild;
+        CHECK(IsFilesFor(Offered(release, setup), NewerBuild));
+    }
+}
+
+TEST_CASE("content updater: a release to download by hand, skipped, stays skipped, the art due in it or not, until the "
+          "player asks or the next one is out")
+{
+    MCHostedRelease release("by-hand-skip");
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    const MCContentUpdater::MCSetup setup = release.OtherSetup();
+    release.Publish(1, 2, NewerBuild);
+    const auto offer = Offered(release, setup);
+    REQUIRE(IsByHand(offer));
+    REQUIRE(MCContentUpdater::Skip(setup, *disk, *offer).has_value());
+    CHECK(!Offered(release, setup).has_value());
+    REQUIRE(
+        MCInstalled::NoteDue(*disk, release.Game.Path(), {.Release = 2, .LowestProgram = RunningBuild}).has_value());
+    CHECK(!Offered(release, setup).has_value());
+
+    REQUIRE(MCContentUpdater::ForgetSkip(setup, *disk).has_value());
+    const auto asked = Offered(release, setup);
+    CHECK(IsByHand(asked));
+    CHECK(!asked->Due);
+
+    REQUIRE(MCContentUpdater::Skip(setup, *disk, *offer).has_value());
+    release.Publish(2, 3, NewerBuild);
+    const auto next = Offered(release, setup);
+    CHECK(IsByHand(next));
+    CHECK_EQ(next->Release.Number, uint64_t{3});
+}
+
+TEST_CASE("content updater: a copy that would have to download a rollout by hand takes the release every copy does "
+          "until the rollout is every copy's")
+{
+    MCHostedRelease release("by-hand-rollout");
+    constexpr double Everyone = 100.0;
+    release.Publish({.Format = 1,
+                     .Issue = 1,
+                     .Current = release.Entry(2, RunningBuild),
+                     .Rollout = release.Entry(3, NewerBuild),
+                     .RolloutShare = Everyone});
+    const auto files = Offered(release, release.OtherSetup());
+    CHECK(IsFilesFor(files, RunningBuild));
+    CHECK_EQ(files->Release.Number, uint64_t{2});
+    PutInPlace(release, *files);
+    CHECK(!Offered(release, release.OtherSetup()).has_value());
+
+    // The Mac's copy takes the rollout as ever, program and all.
+    const auto mac = Offered(release, release.Setup());
+    REQUIRE(mac.has_value());
+    CHECK_EQ(mac->Release.Number, uint64_t{3});
+    CHECK(mac->ProgramBuild == std::optional<uint64_t>(NewerBuild));
+
+    release.Publish(2, 3, NewerBuild);
+    CHECK(IsByHand(Offered(release, release.OtherSetup())));
+}
+
+TEST_CASE(
+    "content updater: a first start or a REPAIR on a system the release has no program for needs the release's own "
+    "build, saying a newer program is needed; an older Mac or Windows one takes the files, its own update to come")
+{
+    MCHostedRelease release("by-hand-first-start");
+    const std::filesystem::path& game = release.Game.Path();
+    release.Publish(1, 2, NewerBuild);
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    MCFolderSource source(release.Host.Path());
+    std::filesystem::remove(game / "Redux update" / "installed.json");
+    const std::map<std::string, std::string> before = FolderContents(game / "data");
+
+    for (const auto install : {MCContentUpdater::Install, MCContentUpdater::Repair})
+    {
+        const auto refused = install(release.OtherSetup(), *disk, source, GoOn);
+        REQUIRE(!refused.has_value());
+        CHECK(refused.error().Kind == MCUpdateWork::MCFailureKind::NewerProgram);
+        CHECK(refused.error().Reason.contains("download the newest installer"));
+        CHECK(!release.Armed());
+    }
+
+    CHECK((source.Asked() == std::vector<std::string>{"keys.json", "release.json", "keys.json", "release.json"}));
+    CHECK(FolderContents(game / "data") == before);
+
+    // The Mac's, as old: the files, held to their list's own lowest program, then the update that brings the new one.
+    REQUIRE(MCContentUpdater::Install(release.Setup(), *disk, source, GoOn).has_value());
+    const std::unique_ptr<MCUpdateLock> lock = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    REQUIRE(lock != nullptr);
+    CHECK(MCContentSwap::RunAtStart(*disk, game, *lock, RunningBuild).Outcome == MCContentSwap::MCOutcome::Swapped);
+    CHECK_EQ(Read(game / "data" / "changed.fit"), std::string("changed v2"));
+    const auto offer = Offered(release, release.Setup());
+    REQUIRE(offer.has_value());
+    CHECK(offer->ProgramBuild == std::optional<uint64_t>(NewerBuild));
+    CHECK(offer->Content == nullptr);
+}
+
+TEST_CASE("content updater: an update whose program never went in leaves its files out at the next start: the release "
+          "installed plays whole, and the update is offered again with nothing to download twice")
+{
+    MCHostedRelease release("half");
+    const std::filesystem::path& game = release.Game.Path();
+    release.Publish(1, 2, NewerBuild);
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    const MCContentUpdater::MCSetup setup = release.Setup();
+    const std::map<std::string, std::string> before = FolderContents(game / "data");
+    const std::unique_ptr<MCUpdateLock> lock = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    REQUIRE(lock != nullptr);
+
+    const auto stageAndArm = [&]
+    {
+        MCFolderSource source(release.Host.Path());
+        const auto offer = Offered(setup, source);
+        REQUIRE(offer.has_value());
+        CHECK(offer->ProgramBuild == std::optional<uint64_t>(NewerBuild));
+        REQUIRE(offer->Content != nullptr);
+        REQUIRE(MCContentUpdater::Stage(setup, *disk, source, *offer, GoOn).has_value());
+        REQUIRE(MCContentUpdater::Arm(setup, *disk, *offer).has_value());
+        return source.Sent();
+    };
+
+    CHECK(stageAndArm() != 0);
+
+    // The program's installer failed, or an older program shares the folder: the old release, whole.
+    CHECK(MCContentAtStart::SwapStaged({.GameFolder = game, .RunningBuild = RunningBuild, .Content = setup}, "", *lock)
+              ->Outcome == MCContentSwap::MCOutcome::Disarmed);
+    lock->Release();
+    CHECK(FolderContents(game / "data") == before);
+    const auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    CHECK_EQ(record->Release, uint64_t{1});
+    CHECK(!release.Armed());
+
+    // Offered again, all of it staged already; the new program's start puts it in.
+    CHECK_EQ(stageAndArm(), uint64_t{0});
+    CHECK(MCContentAtStart::SwapStaged({.GameFolder = game, .RunningBuild = NewerBuild, .Content = setup}, "", *lock)
+              ->Outcome == MCContentSwap::MCOutcome::Swapped);
+    release.CheckIsRelease2();
+}
+
+namespace
+{
+    /// <summary>
+    /// What UPDATE says at a start of the copy, out of the host's reach, once the start's swap ended:
+    /// <paramref name="line"/>, a launcher's with no time for it, or none, the player's own.
+    /// </summary>
+    std::string SaidAtStart(const MCHostedRelease& release, std::string_view line, MCContentSwap::MCOutcome expected)
+    {
+        const std::unique_ptr<MCUpdateLock> lock = MCUpdateLock::Open(release.Game.Path(), MCUpdateLock::GameLock);
+        REQUIRE(lock != nullptr);
+        const auto swapped = MCContentAtStart::SwapStaged({.GameFolder = release.Game.Path(),
+                                                           .RunningBuild = release.Build,
+                                                           .Content = release.Setup(),
+                                                           .LobbyTime = {}},
+                                                          line, *lock);
+        REQUIRE(swapped.has_value());
+        CHECK(swapped->Outcome == expected);
+        MCUpdaterScope scope(release, true, [nowhere = release.Host.Path() / "nowhere"]
+                             { return std::make_unique<MCFolderSource>(nowhere); });
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        CHECK(!UpdateRestartOffered());
+        CHECK_EQ(MCUpdater::Waiting(), !MCUpdateScreen::StatusText(MCUpdater::Status(), RunningShown).empty());
+        return MCUpdateScreen::StatusText(MCUpdater::Status(), RunningShown);
+    }
+}
+
+TEST_CASE("updater: an update a launcher's start has no time to put in says it installs at the player's own start, at "
+          "each such start; one with something in its way is told from its third start")
+{
+    MCHostedRelease release("put-back");
+    const std::filesystem::path& game = release.Game.Path();
+    const std::filesystem::path changed = game / "data" / "changed.fit";
+    release.Publish(1, 2, NewerBuild);
+    release.Build = NewerBuild;
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    const auto arm = [&]
+    {
+        MCFolderSource source(release.Host.Path());
+        const auto offer = Offered(release.Setup(), source);
+        REQUIRE(offer.has_value());
+        REQUIRE(MCContentUpdater::Stage(release.Setup(), *disk, source, *offer, GoOn).has_value());
+        REQUIRE(MCContentUpdater::Arm(release.Setup(), *disk, *offer).has_value());
+    };
+
+    using MCContentSwap::MCOutcome;
+
+    // Its program in, its files put back: told nothing, a player only a launcher starts would never have them, nor any
+    // later version.
+    arm();
+    const std::string waits =
+        std::format("Version {} installs when you start Redux HD yourself.", ReleaseOf(release.Setup().RunningVersion));
+
+    for (int start = 0; start < 2; ++start)
+    {
+        CHECK_EQ(SaidAtStart(release, LauncherJoin, MCOutcome::PutBack), waits);
+        CHECK_EQ(Read(changed), std::string("changed v1"));
+    }
+
+    // Something in a file's way, the player's own starts too: tried again, then told.
+    std::filesystem::remove(changed);
+    Write(changed / "in-the-way.txt", "a folder");
+    CHECK_EQ(SaidAtStart(release, "", MCOutcome::PutBack), std::string());
+    CHECK_EQ(SaidAtStart(release, "", MCOutcome::PutBack), std::string());
+
+    for (int start = 0; start < 2; ++start)
+    {
+        CHECK_EQ(SaidAtStart(release, "", MCOutcome::PutBack),
+                 std::string("The update failed: data/changed.fit: a folder is in its place."));
+    }
+
+    // Out of the way, it goes in, and nothing is said.
+    std::filesystem::remove_all(changed);
+    Write(changed, "changed v1");
+    CHECK_EQ(SaidAtStart(release, "", MCOutcome::Swapped), std::string());
+    release.CheckIsRelease2();
+
+    // A change of sets put back is no version's update: its own pages show it.
+    REQUIRE(MCContentUpdater::Choose(*disk, game, WithoutHd).has_value());
+    MCFolderSource source(release.Host.Path());
+    const auto removal = MCContentUpdater::CheckSets(release.Setup(), *disk, source);
+    REQUIRE(removal.has_value());
+    REQUIRE(removal->has_value());
+    REQUIRE(MCContentUpdater::Arm(release.Setup(), *disk, **removal).has_value());
+    CHECK_EQ(SaidAtStart(release, LauncherJoin, MCOutcome::PutBack), std::string());
+}
+
+TEST_CASE(
+    "updater: a release to download by hand is shown, with nothing to install: INSTALL does nothing, SKIP keeps it "
+    "off, asking shows it again, and the HD pack changes meanwhile")
+{
+    MCHostedRelease release("by-hand-updater");
+    UpdateToRelease2(release);
+    release.Publish(2, 3, NewerBuild);
+
+    // A system with no program in the release; and a Mac whose own updater couldn't start.
+    for (const bool backend : {true, false})
+    {
+        MCContentUpdater::MCSetup setup = backend ? release.OtherSetup() : release.Setup();
+        MCUpdaterScope scope(release, backend);
+        MCUpdater::SetContent(setup, [host = release.Host.Path()] { return std::make_unique<MCFolderSource>(host); });
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        CHECK(Stage() == MCStage::Found);
+        CHECK(MCUpdater::Status().Brings == MCUpdater::MCBrings::ByHand);
+        CHECK_EQ(MCUpdater::Status().Version, std::string(ReleaseVersion));
+        CHECK_EQ(MCUpdater::Status().Notes, std::string(ReleaseNotes));
+        CHECK_EQ(MCUpdater::Status().Expected, uint64_t{0});
+        CHECK(scope.Program->Checks.empty());
+        CHECK_EQ(UpdateLineText(), std::format("VERSION {} IS OUT", ReleaseVersion));
+        CHECK_EQ(MCMainMenuModel::Foot().Update, std::format("Version {} is out", ReleaseVersion));
+        CHECK(!UpdateRestartOffered());
+
+        MCUpdater::Answer(MCAnswer::Install);
+        CHECK(Stage() == MCStage::Found);
+        CHECK(!MCUpdater::Working());
+        CHECK(!release.Armed());
+
+        // SKIP: nothing shown, at the next look either, until the player asks.
+        MCUpdater::Answer(MCAnswer::Skip);
+        CHECK(Stage() == MCStage::None);
+        MCUpdater::LookNow();
+        REQUIRE(FramesUntilIdle());
+        CHECK(Stage() == MCStage::Found);
+        CHECK(MCUpdater::Look() == MCLook::None);
+        CHECK(MCUpdater::Status().Brings == MCUpdater::MCBrings::ByHand);
+    }
+
+    // The HD pack taken out, then got, from the release installed while it shows.
+    for (const bool hd : {false, true})
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        REQUIRE(MCUpdater::Status().Brings == MCUpdater::MCBrings::ByHand);
+        CHECK(MCUpdater::HdPack().Hold == MCUpdater::MCHdHold::None);
+        MCUpdater::ChooseHd(hd);
+        REQUIRE(FramesUntil([] { return MCUpdater::HdPack().Stage == MCStage::Ready; }));
+        CHECK(Stage() == MCStage::Found);
+        CHECK(MCUpdater::Status().Brings == MCUpdater::MCBrings::ByHand);
+        REQUIRE(MCContentSwap::Run(*MakeDisk(), release.Game.Path()).Outcome == MCContentSwap::MCOutcome::Swapped);
+        CHECK(InstalledSets(release) == (hd ? WithHd : WithoutHd));
+    }
+
+    // One chosen in an earlier run, stopped as the game quit: the start's check goes on with it.
+    {
+        REQUIRE(MCContentUpdater::Choose(*MakeDisk(), release.Game.Path(), WithoutHd).has_value());
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        CHECK(FramesUntil([] { return MCUpdater::HdPack().Stage == MCStage::Ready; }));
+        CHECK(MCUpdater::Status().Brings == MCUpdater::MCBrings::ByHand);
+        REQUIRE(MCContentSwap::Run(*MakeDisk(), release.Game.Path()).Outcome == MCContentSwap::MCOutcome::Swapped);
+        CHECK(InstalledSets(release) == WithoutHd);
+    }
+
+    // Skipped, the next start says nothing.
+    {
+        MCUpdaterScope scope(release, false);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        MCUpdater::Answer(MCAnswer::Skip);
+        MCUpdater::Quit();
+    }
+
+    MCUpdaterScope scope(release, false);
+    MCUpdater::CheckAtStart();
+    REQUIRE(FramesUntilIdle());
+    CHECK(Stage() == MCStage::None);
+}
+
+TEST_CASE("updater: another version's game files alone, for someone's own newer build, are never called that version "
+          "with this build, nor a version to restart into")
+{
+    MCHostedRelease release("own-build");
+    release.Build = NewerBuild;
+    MCUpdaterScope scope(release, true);
+    CheckUntilFound(scope, std::nullopt);
+    CHECK(MCUpdater::Status().Brings == MCUpdater::MCBrings::Files);
+    CHECK_EQ(MCUpdater::Status().Version, std::string(ReleaseVersion));
+    CHECK_EQ(MCMainMenuModel::Foot().Update, std::string("Update"));
+    CHECK_EQ(MCUpdateScreen::StatusText(MCUpdater::Status(), "0.3.0 (600)"),
+             std::format("New game files for {} are out: {} to download.", ReleaseVersion,
+                         MCUpdateWork::SizeText(release.ContentBytes())));
+    MCUpdater::Answer(MCAnswer::Install);
+    REQUIRE(FramesUntil([] { return Stage() == MCStage::Ready; }));
+    CHECK_EQ(MCUpdateScreen::StatusText(MCUpdater::Status(), "0.3.0 (600)"),
+             std::format("New game files for {} are in. Restart to play them.", ReleaseVersion));
+
+    // The program current: that version, as ever.
+    MCHostedRelease current("own-release");
+    MCUpdaterScope again(current, true);
+    CheckUntilFound(again, std::nullopt);
+    CHECK(MCUpdater::Status().Brings == MCUpdater::MCBrings::Files);
+    CHECK_EQ(MCUpdater::Status().Version, std::format("{} ({})", ReleaseVersion, RunningBuild));
+    CHECK_EQ(MCMainMenuModel::Foot().Update, std::format("Update to {}", ReleaseVersion));
+}
+
+namespace
+{
+    /// <summary>
+    /// <paramref name="release"/>'s list with the original's MCX.EXE and MCEditor.exe, hosted: where Redux's launcher
+    /// and editor are in a Windows Redux HD.
+    /// </summary>
+    void ListPrograms(MCHostedRelease& release)
+    {
+        const std::string zip = StoredZip({{"MCX.EXE", "the original game"}, {"MCEditor.exe", "the original editor"}});
+        Write(release.Host.Path() / "program-2.zip", zip);
+        release.List.Zips.push_back({"program-2.zip", zip.size(), MCSha256::Of(zip)});
+
+        for (const std::string_view path : {"MCX.EXE", "MCEditor.exe"})
+        {
+            const std::string_view bytes = path == "MCX.EXE" ? "the original game" : "the original editor";
+            release.List.Files.push_back({.Path = std::string(path),
+                                          .Set = "game",
+                                          .Size = bytes.size(),
+                                          .Sha256 = MCSha256::Of(bytes),
+                                          .Zip = "program-2.zip"});
+        }
+
+        release.SetList(release.List);
+    }
+}
+
 TEST_CASE("content updater: on Windows the first start leaves the setup's launcher and editor in MCX.EXE's and "
-          "MCEditor.exe's places; on the Mac they're the release's")
+          "MCEditor.exe's places; on the Mac they're the release's, but in a Windows Redux HD's folder")
 {
     MCHostedRelease release("program-files");
     const std::filesystem::path& game = release.Game.Path();
     const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
-    const std::string zip = StoredZip({{"MCX.EXE", "the original game"}, {"MCEditor.exe", "the original editor"}});
-    Write(release.Host.Path() / "program-2.zip", zip);
-    release.List.Zips.push_back({"program-2.zip", zip.size(), MCSha256::Of(zip)});
-
-    for (const std::string_view path : {"MCX.EXE", "MCEditor.exe"})
-    {
-        const std::string_view bytes = path == "MCX.EXE" ? "the original game" : "the original editor";
-        release.List.Files.push_back({.Path = std::string(path),
-                                      .Set = "game",
-                                      .Size = bytes.size(),
-                                      .Sha256 = MCSha256::Of(bytes),
-                                      .Zip = "program-2.zip"});
-    }
-
-    release.ListText = MCContentList::Write(release.List);
-    Write(release.Host.Path() / "lists" / (MCSha256::Hex(MCSha256::Of(release.ListText)) + ".json"), release.ListText);
-    release.Publish(1, 2, RunningBuild);
+    ListPrograms(release);
 
     // A folder the setup prepared: the launcher and Redux's editor, and its HD answer.
-    const auto installFor = [&](std::string_view platform)
+    const auto installFor = [&](std::string_view platform, bool windowsProgram = false)
     {
         std::filesystem::remove_all(game);
+
+        if (windowsProgram)
+        {
+            Write(game / "MCRedux.exe", "the Windows game");
+        }
+
         Write(game / "MCX.EXE", "the launcher");
         Write(game / "MCEditor.exe", "Redux's editor");
         REQUIRE(MCContentUpdater::Choose(*disk, game, WithoutHd).has_value());
@@ -2514,6 +3014,55 @@ TEST_CASE("content updater: on Windows the first start leaves the setup's launch
     CHECK_EQ(Read(game / "MCEditor.exe"), std::string("the original editor"));
     CHECK_EQ(Read(game / "Redux backup" / "MCX.EXE"), std::string("the launcher"));
     CHECK(mac.Files.contains("MCX.EXE"));
+
+    // The Mac app on a Windows Redux HD's folder (a CrossOver bottle's): the game's files go in, the program's stay.
+    const MCInstalled::MCRecord shared = installFor(MCReleaseFile::MacPlatform, true);
+    CHECK_EQ(Read(game / "MCRedux.exe"), std::string("the Windows game"));
+    CHECK_EQ(Read(game / "MCX.EXE"), std::string("the launcher"));
+    CHECK_EQ(Read(game / "MCEditor.exe"), std::string("Redux's editor"));
+    CHECK(!std::filesystem::exists(game / "Redux backup" / "MCX.EXE"));
+    CHECK(!shared.Files.contains("MCX.EXE"));
+    CHECK(!shared.Files.contains("MCEDITOR.EXE"));
+}
+
+TEST_CASE("content updater: an update a Mac's earlier version armed over a Windows Redux HD goes in without that "
+          "program's files; in a plain folder they're the release's")
+{
+    for (const bool windowsProgram : {true, false})
+    {
+        MCHostedRelease release(windowsProgram ? "armed-over-windows" : "armed-over-plain");
+        const std::filesystem::path& game = release.Game.Path();
+        const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+        ListPrograms(release);
+        Write(game / "MCX.EXE", "the launcher");
+        Write(game / "MCEditor.exe", "Redux's editor");
+        MCFolderSource source(release.Host.Path());
+        const auto offer = Offered(release.Setup(), source);
+        REQUIRE(offer.has_value());
+        REQUIRE(MCContentUpdater::Stage(release.Setup(), *disk, source, *offer, GoOn).has_value());
+        REQUIRE(MCContentUpdater::Arm(release.Setup(), *disk, *offer).has_value());
+
+        // Planned as 0.9.4 and those before it did, not looking for the Windows program beside them.
+        if (windowsProgram)
+        {
+            Write(game / "MCRedux.exe", "the Windows game");
+        }
+
+        const std::unique_ptr<MCUpdateLock> lock = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+        REQUIRE(lock != nullptr);
+        CHECK(MCContentAtStart::SwapStaged(
+                  {.GameFolder = game, .RunningBuild = RunningBuild, .Content = release.Setup()}, "", *lock)
+                  ->Outcome == MCContentSwap::MCOutcome::Swapped);
+        CHECK_EQ(Read(game / "MCX.EXE"), std::string(windowsProgram ? "the launcher" : "the original game"));
+        CHECK_EQ(Read(game / "MCEditor.exe"), std::string(windowsProgram ? "Redux's editor" : "the original editor"));
+        CHECK_EQ(std::filesystem::exists(game / "Redux backup" / "MCX.EXE"), !windowsProgram);
+        CHECK_EQ(Read(game / "data" / "changed.fit"), std::string("changed v2"));
+        const auto record = MCInstalled::Read(game);
+        REQUIRE(record.has_value());
+        CHECK_EQ(record->Release, uint64_t{2});
+        CHECK_EQ(record->Files.contains("MCX.EXE"), !windowsProgram);
+        CHECK_EQ(record->Files.contains("MCEDITOR.EXE"), !windowsProgram);
+    }
 }
 
 namespace
@@ -2955,10 +3504,227 @@ TEST_CASE("updater on Windows: a release whose setup level is above the copy's r
     CHECK(log->Started.empty());
     CHECK(std::filesystem::exists(ArmedRecord(release)));
 
-    // A start the player makes runs it.
+    // Its files wait with it: the launcher's game plays the release installed whole, its update still ready.
+    const std::filesystem::path& game = release.Game.Path();
+    const std::unique_ptr<MCUpdateLock> lock = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    REQUIRE(lock != nullptr);
+    MCContentUpdater::MCSetup setup = release.Setup();
+    setup.Platform = MCReleaseFile::WindowsPlatform;
+    const auto swapFor = [&](uint64_t build)
+    {
+        const auto swapped = MCContentAtStart::SwapStaged({.GameFolder = game, .RunningBuild = build, .Content = setup},
+                                                          LauncherJoin, *lock);
+        lock->Release();
+        REQUIRE(swapped.has_value());
+        return swapped->Outcome;
+    };
+
+    CHECK(swapFor(RunningBuild) == MCContentSwap::MCOutcome::PutBack);
+    CHECK_EQ(Read(game / "data" / "changed.fit"), std::string("changed v1"));
+    CHECK(release.Armed());
+
+    // UPDATE says so at each such start, as it did once armed: nothing to install or restart into, the HD pack's change
+    // waiting for it. Told nothing, a player only a launcher starts would stay on the old version for good.
+    {
+        MCSetupScope again(release);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        REQUIRE(Stage() == MCStage::Ready);
+        CHECK(MCUpdater::Status().GoesIn == MCUpdater::MCGoesIn::PlayersStart);
+        // A game picked on INTERNET that needs it isn't promised either: there's no RESTART to join it by.
+        MCLobbyUpdate::JoinAfterUpdate(
+            MCLobbyUpdate::MCJoinAfter{.Code = "W8ZE", .Name = "Next version", .PlayerName = "Commander"});
+        CHECK_EQ(MCUpdateScreen::StatusText(MCUpdater::Status(), RunningShown),
+                 std::format("Version {} installs when you start Redux HD yourself.", ReleaseVersion));
+        MCLobbyUpdate::JoinAfterUpdate(std::nullopt);
+        CHECK_EQ(MCMainMenuModel::Foot().Update, std::format("Update to {}", ReleaseVersion));
+        CHECK(!UpdateRestartOffered());
+        CHECK(MCUpdater::HdPack().Hold == MCUpdater::MCHdHold::UpdateReady);
+        MCUpdater::Answer(MCAnswer::Install);
+        CHECK(Stage() == MCStage::Ready);
+        MCUpdater::Quit();
+        CHECK(again.Log->Started.empty());
+    }
+
+    // A second copy of the player's own, beside the one that armed it, says nothing of it.
+    {
+        MCUpdater::SetCanStartAgain(true);
+        MCSetupScope second(release);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        CHECK(Stage() == MCStage::None);
+        MCUpdater::SetCanStartAgain(false);
+    }
+
+    REQUIRE(std::filesystem::exists(ArmedRecord(release)));
+
+    // A start the player makes runs it, and the new program's start puts the files in.
     CHECK(MCSetupBackend::RunLeftOver(release.Game.Path(), RunningBuild, FakeWindows(log), true));
     REQUIRE_EQ(log->Started.size(), size_t{1});
     CHECK(std::get<0>(log->Started.front()) == Downloaded(release));
+    REQUIRE(release.Armed());
+    CHECK(swapFor(NewerBuild) == MCContentSwap::MCOutcome::Swapped);
+    release.CheckIsRelease2();
+}
+
+TEST_CASE("updater on Windows: a setup that waits for the player's own start is named by its own version, a later "
+          "release out or skipped, and offline; armed with none kept, only while its release is the one out")
+{
+    MCHostedRelease release("setup-named");
+    PublishProgram(release, 2, 1);
+    MCInAJob job;
+
+    {
+        MCSetupScope scope(release);
+        InstallUntilDone();
+        REQUIRE(Stage() == MCStage::Ready);
+        MCUpdater::Quit();
+    }
+
+    // What a later start by the launcher says, and the notes it shows.
+    const auto said = [&]
+    {
+        MCSetupScope scope(release);
+        MCUpdater::CheckAtStart();
+        REQUIRE(FramesUntilIdle());
+        return std::pair(MCUpdateScreen::StatusText(MCUpdater::Status(), RunningShown), MCUpdater::Status().Notes);
+    };
+
+    const auto itsOwn = [](std::string_view notes)
+    {
+        return std::pair(std::format("Version {} installs when you start Redux HD yourself.", ReleaseVersion),
+                         std::string(notes));
+    };
+
+    // As 0.9.4 and the versions before it armed one, and read it still: no version.
+    const std::string armed = Read(ArmedRecord(release));
+    MCUpdateJson::MCJson before = MCUpdateJson::Object(armed);
+    CHECK_EQ(before.erase("version"), size_t{1});
+    CHECK(before.contains("build"));
+    CHECK(before.contains("sha256"));
+    CHECK(before.contains("arguments"));
+    Write(ArmedRecord(release), before.dump());
+    CHECK(said() == itsOwn(ReleaseNotes));
+
+    // The next release out: it isn't what waits.
+    MCReleaseFile::MCRelease next = release.Entry(3, NewerBuild + 1);
+    next.Version = "0.2.3";
+    next.Notes = "Later missions.";
+    release.Publish({.Format = 1, .Issue = 2, .Current = next});
+    CHECK(said() == std::pair(std::string(), std::string()));
+    Write(ArmedRecord(release), armed);
+    CHECK(said() == itsOwn(""));
+    REQUIRE(MCContentUpdater::Skip(release.Setup(), *MakeDisk(), {.Release = next}).has_value());
+    CHECK(said() == itsOwn(""));
+
+    // Out of the host's reach.
+    std::filesystem::remove(release.Host.Path() / "release.json");
+    CHECK(said() == itsOwn(""));
+}
+
+TEST_CASE(
+    "updater on Windows: a setup that waits for the player's start holds its files for Windows' program alone; one "
+    "that ran and didn't install leaves them out, offered again")
+{
+    for (const bool ran : {false, true})
+    {
+        MCHostedRelease release(ran ? "setup-failed" : "setup-shared");
+        const std::filesystem::path& game = release.Game.Path();
+        PublishProgram(release, 2, 1);
+        MCInAJob job;
+
+        {
+            MCSetupScope scope(release);
+            InstallUntilDone();
+            REQUIRE(Stage() == MCStage::Ready);
+        }
+
+        MCContentUpdater::MCSetup setup = release.Setup();
+
+        if (ran)
+        {
+            setup.Platform = MCReleaseFile::WindowsPlatform;
+            CHECK(MCSetupBackend::RunLeftOver(game, RunningBuild, FakeWindows(std::make_shared<MCSetupLog>()), true));
+        }
+
+        // The Mac app sharing the folder never runs that setup: held for it, the Mac would be offered nothing again.
+        const std::unique_ptr<MCUpdateLock> lock = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+        REQUIRE(lock != nullptr);
+        CHECK(MCContentAtStart::SwapStaged({.GameFolder = game, .RunningBuild = RunningBuild, .Content = setup}, "",
+                                           *lock)
+                  ->Outcome == MCContentSwap::MCOutcome::Disarmed);
+        CHECK_EQ(Read(game / "data" / "changed.fit"), std::string("changed v1"));
+        CHECK(!release.Armed());
+    }
+}
+
+TEST_CASE("updater on Windows: a program that went in without its files brings them by itself at its first check, "
+          "fetching none of them again, for the next start: the game stopped before they were armed, or another copy's "
+          "start put them aside while the setup ran")
+{
+    for (const bool stopped : {true, false})
+    {
+        MCHostedRelease release(stopped ? "files-stopped" : "files-late-setup");
+        const std::filesystem::path& game = release.Game.Path();
+        PublishProgram(release, stopped ? 1 : 2, 1);
+        MCContentUpdater::MCSetup setup = release.Setup();
+        setup.Platform = MCReleaseFile::WindowsPlatform;
+
+        {
+            MCSetupScope scope(release);
+            InstallUntilDone();
+            REQUIRE(Stage() == MCStage::Ready);
+
+            if (!stopped)
+            {
+                MCUpdater::Quit();
+                REQUIRE_EQ(scope.Log->Started.size(), size_t{1});
+            }
+        }
+
+        const std::unique_ptr<MCUpdateLock> lock = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+        REQUIRE(lock != nullptr);
+        const auto start = [&]
+        {
+            return MCContentAtStart::SwapStaged({.GameFolder = game, .RunningBuild = release.Build, .Content = setup},
+                                                "", *lock)
+                ->Outcome;
+        };
+
+        if (stopped)
+        {
+            std::filesystem::remove(game / "Redux update" / "ready.json");
+        }
+        else
+        {
+            CHECK(start() == MCContentSwap::MCOutcome::Disarmed);
+        }
+
+        // The program is in, and all of its files are here: the host has none of them left to fetch.
+        release.Build = NewerBuild;
+        setup.RunningBuild = NewerBuild;
+        CHECK(start() == MCContentSwap::MCOutcome::Nothing);
+        REQUIRE(!release.Armed());
+
+        for (const std::string_view hosted : {"base-1.zip", "update-2.zip", "patches"})
+        {
+            REQUIRE(std::filesystem::remove_all(release.Host.Path() / hosted) > 0);
+        }
+
+        {
+            MCSetupScope scope(release);
+            MCUpdater::CheckAtStart();
+            REQUIRE(FramesUntil(
+                [] { return Stage() == MCStage::Ready || Stage() == MCStage::Failed || Stage() == MCStage::Found; }));
+            CHECK_EQ(MCUpdater::Status().Error, std::string());
+            CHECK(Stage() == MCStage::Ready);
+            CHECK(MCUpdater::Status().GoesIn == MCUpdater::MCGoesIn::NextStart);
+        }
+
+        CHECK(start() == MCContentSwap::MCOutcome::Swapped);
+        release.CheckIsRelease2();
+        CHECK(!MCInstalled::ReadDue(*MakeDisk(), game).has_value());
+    }
 }
 
 TEST_CASE("updater on Windows: the setup is told the copy's folder in full, with no separator at its end")
@@ -5286,8 +6052,10 @@ namespace
     /// <summary>Release 9's full HD art as a download's whole: the widest figures the line writes.</summary>
     constexpr uint64_t ReleaseNineHdBytes = 7'400'000'000;
 
-    /// <summary>The port the room's test hosts its lobby game on.</summary>
+    /// <summary>The ports the rooms' tests host their lobby games on, each its own: they run at once.</summary>
     constexpr uint16_t DueRoomPort = 29839;
+    constexpr uint16_t ByHandRoomPort = 29885;
+    constexpr uint16_t ByHandClassicRoomPort = 29887;
 
     /// <summary>Runs the game's frames, and the updater's with them, until <paramref name="done"/>; false if it never is.</summary>
     bool GameFramesUntil(const std::function<bool()>& done)
@@ -5551,6 +6319,224 @@ TEST_CASE_ISOLATED("game: with a release due besides the new HD art a program in
     CHECK_EQ(MCRemadeTest::Words(*page, "act"), "Restart");
 }
 
+namespace
+{
+    /// <summary>The browser stood in for: the pages asked for, and whether they open.</summary>
+    class MCFakeBrowser
+    {
+    public:
+        MCFakeBrowser()
+        {
+            SetPageOpener(
+                [this](const std::string& address)
+                {
+                    Asked.push_back(address);
+                    return Opens;
+                });
+        }
+
+        ~MCFakeBrowser() { SetPageOpener(nullptr); }
+        MCFakeBrowser(const MCFakeBrowser&) = delete;
+        MCFakeBrowser& operator=(const MCFakeBrowser&) = delete;
+
+        std::vector<std::string> Asked;
+        bool Opens = false;
+    };
+
+    /// <summary>
+    /// --shots saves the screen on top, <paramref name="screen"/>, at a player's full HD window; then the game's own.
+    /// </summary>
+    void SaveFullHd(std::string_view screen, std::string_view name)
+    {
+        constexpr MCMenusPictures::MCWindowSize FullHd = {1920, 1080};
+        MCMenusPictures::MenusDrawnAt(FullHd, std::format("{}_{}_{}x{}", screen, name, FullHd.Width, FullHd.Height));
+        ScreenFrames();
+    }
+
+    /// <summary>
+    /// The screen on top as <see cref="CheckLaidOutAtFrames"/> checks it, and at every window the players' reports name;
+    /// --shots saves it at full HD too.
+    /// </summary>
+    void CheckLaidOutForPlayers(std::string_view screen, std::string_view name)
+    {
+        CheckLaidOutAtFrames(screen, name);
+        CHECK_EQ(MCMenusPictures::MenusProblems(), "");
+        SaveFullHd(screen, name);
+    }
+
+    /// <summary>The main menu's UPDATE clicked, and its page.</summary>
+    std::shared_ptr<MCUpdateScreen> OpenUpdatePage()
+    {
+        MCTestGuest::ClickOn(MCMainPanel::Main, "update");
+        REQUIRE(MCTestGame::FinishChanges());
+        std::shared_ptr<MCUpdateScreen> page = MCRemadeTest::OnTop<MCUpdateScreen>();
+        REQUIRE(page != nullptr);
+        return page;
+    }
+
+    /// <summary>The main menu up with the update found.</summary>
+    void StartWithUpdateFound()
+    {
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(GameFramesUntil([] { return Stage() == MCStage::Found; }));
+        REQUIRE(MCTestGame::FinishChanges());
+        ScreenFrames();
+        REQUIRE(MCMainMenuScreens::MainOnTop());
+    }
+}
+
+TEST_CASE_ISOLATED(
+    "game: a version whose program this copy can't install: the main menu says it's out, and UPDATE opens "
+    "its download's page in the browser, or gives the address when that doesn't open; SKIP puts it away")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCHostedRelease release("by-hand-page");
+    release.Publish(1, 2, NewerBuild);
+    MCFakeBrowser browser;
+    MCUpdaterScope scope(release, false);
+    StartWithUpdateFound();
+    CHECK_EQ(FootWords("version"), std::format("Redux HD {}", ReleaseOf(RunningShown)));
+    CHECK_EQ(FootWords("update"), std::format("Version {} is out", ReleaseVersion));
+    CheckLaidOutForPlayers("main_menu", "by_hand");
+
+    // UPDATE: nothing to install, its page to open.
+    const std::shared_ptr<MCUpdateScreen> page = OpenUpdatePage();
+    constexpr std::string_view ByHand =
+        "A newer version is out. This copy can't install it, so download it in your browser.";
+    CHECK_EQ(MCRemadeTest::Words(*page, "version"), std::format("Version {}", ReleaseVersion));
+    CHECK_EQ(MCRemadeTest::Words(*page, "status"), std::string(ByHand));
+    CHECK_EQ(MCRemadeTest::Words(*page, "act"), "Download in browser");
+    CHECK_EQ(MCRemadeTest::Words(*page, "second"), "Skip");
+    CHECK(!MCRemadeTest::Visible(*page, "size-fact"));
+    CHECK(!MCRemadeTest::Visible(*page, "meter"));
+    CheckLaidOutForPlayers("update", "by_hand");
+
+    // The browser doesn't open: the address, to type.
+    REQUIRE(MCRemadeTest::Press(*page, "act"));
+    CHECK((browser.Asked == std::vector{std::string(MCReleaseHosts::DownloadPage)}));
+    ScreenFrames();
+    CHECK_EQ(MCRemadeTest::Words(*page, "status"),
+             "The page didn't open. Go to github.com/mazzarin/\nMechCommanderReduxHD/releases.");
+    CheckLaidOutForPlayers("update", "page_shut");
+
+    // It does: the page once a press, and the first line again.
+    browser.Opens = true;
+    REQUIRE(MCRemadeTest::Press(*page, "act"));
+    ScreenFrames();
+    CHECK_EQ(browser.Asked.size(), size_t{2});
+    CHECK_EQ(MCRemadeTest::Words(*page, "status"), std::string(ByHand));
+    CHECK(Stage() == MCStage::Found);
+
+    // SKIP: the main menu, with nothing out.
+    REQUIRE(MCRemadeTest::Press(*page, "second"));
+    REQUIRE(MCTestGame::FinishChanges());
+    ScreenFrames();
+    REQUIRE(MCMainMenuScreens::MainOnTop());
+    CHECK_EQ(FootWords("update"), "");
+    CHECK_EQ(browser.Asked.size(), size_t{2});
+}
+
+TEST_CASE_ISOLATED("game: the main menu's version line, a fan campaign's long name in it, is cut short of UPDATE")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCHostedRelease release("by-hand-campaign");
+    release.Publish(1, 2, NewerBuild);
+    MCUpdaterScope scope(release, false);
+    StartWithUpdateFound();
+    Rml::Element* version = MCTestGuest::ElementOf(MCTestGuest::Panel(MCMainPanel::Main), "version");
+    REQUIRE(version != nullptr);
+    version->SetInnerRML("Redux HD 0.2.1 · Xenocide &amp; Bengal Lancers Reloaded");
+    CheckLaidOutForPlayers("main_menu", "by_hand_campaign");
+}
+
+TEST_CASE_ISOLATED(
+    "game: a game picked on INTERNET that needs a newer version isn't promised by an update of game files "
+    "alone: the page says they're in, and RESTART only restarts")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // Release 2's files, for someone's own newer build.
+    MCHostedRelease release("files-no-join");
+    release.Build = NewerBuild;
+    MCUpdaterScope scope(release, true);
+    StartWithUpdateFound();
+    CHECK_EQ(FootWords("update"), "Update");
+    MCLobbyUpdate::JoinAfterUpdate(
+        MCLobbyUpdate::MCJoinAfter{.Code = "W8ZE", .Name = "Next version", .PlayerName = "Commander"});
+    const std::shared_ptr<MCUpdateScreen> page = OpenUpdatePage();
+    CheckLaidOutForPlayers("update", "files_out");
+    MCUpdater::Answer(MCAnswer::Install);
+    REQUIRE(GameFramesUntil([] { return Stage() == MCStage::Ready; }));
+    ScreenFrames();
+    CHECK(MCUpdater::Status().Brings == MCUpdater::MCBrings::Files);
+    CheckLaidOutForPlayers("update", "files_in");
+    CHECK_EQ(MCRemadeTest::Words(*page, "status").contains("Next version"), false);
+    REQUIRE(MCRemadeTest::Press(*page, "act"));
+    CHECK_EQ(*scope.Quits, 1);
+    CHECK(!MCRejoinNote::TakeAtStart(MCTestGame::UserFolder(), NewerBuild, MCRejoinNote::Now()).has_value());
+    CHECK(MCIntroNote::TakeAtStart(MCTestGame::UserFolder(), MCRejoinNote::Now()));
+    MCLobbyUpdate::JoinAfterUpdate(std::nullopt);
+}
+
+namespace
+{
+    /// <summary>The lobby's room in <paramref name="style"/>, its line saying a version to download by hand is out.</summary>
+    void RoomSaysByHand(MCInterfaceStyle style)
+    {
+        const bool classic = style == MCInterfaceStyle::Classic;
+        MCHostedRelease release(classic ? "by-hand-room-classic" : "by-hand-room");
+        release.Publish(1, 2, NewerBuild);
+        MCUpdaterScope scope(release, false);
+        MCTestGame::BootOptions.MenusStyle = style;
+        REQUIRE(MCTestGame::StartLobby(
+            std::format("-host -port {} -player BOB", classic ? ByHandClassicRoomPort : ByHandRoomPort)));
+        REQUIRE(GameFramesUntil([] { return Stage() == MCStage::Found; }));
+        ScreenFrames();
+        REQUIRE(MCMenuScreens::Top() == MCMenuScreens::Room());
+        const MCGuiHandle<MCRoomScreen> room = RoomScreen();
+        REQUIRE(room);
+
+        if (!classic)
+        {
+            CHECK_EQ(room->Seen().UpdateLine, std::format("Version {} is out", ReleaseVersion));
+            CheckLaidOutForPlayers("room", "by_hand");
+            return;
+        }
+
+        REQUIRE(room->Classic().has_value());
+        CHECK(MCRemadeTest::Words(*room, "update").contains(std::format(">VERSION {} IS OUT<", ReleaseVersion)));
+        CHECK_EQ(MCTestGame::ClassicProblems(MCMenusPictures::GameMenus().Menus().Context()), "");
+        SaveFullHd("room", "by_hand_classic");
+    }
+}
+
+TEST_CASE_ISOLATED("game: a match's room's line says a version to download by hand is out")
+{
+    if (MCTestGame::Available())
+    {
+        RoomSaysByHand(MCInterfaceStyle::Modern);
+    }
+}
+
+TEST_CASE_ISOLATED("game: CLASSIC's room's line says a version to download by hand is out")
+{
+    if (MCTestGame::Available())
+    {
+        RoomSaysByHand(MCInterfaceStyle::Classic);
+    }
+}
+
 TEST_CASE_ISOLATED("game: a mission's briefing says once a run, the new HD art a program installed alone came for in "
                    "and waiting for its restart, that the game shows the old art until then")
 {
@@ -5707,24 +6693,37 @@ TEST_CASE_ISOLATED("game: a copy with no release due says nothing of new HD art:
     CHECK(!GlobalLog()->Message->IsShowing());
 }
 
-TEST_CASE("updater: the art a program installed alone came for, without HD (the player took it out), is no new HD "
-          "art: the line names the version downloading, then in")
+TEST_CASE("updater: the files a program went in without, with no HD in them (the player took it out, or the release "
+          "changes none), are no new HD art: the line names the version downloading, then in")
 {
-    MCHostedRelease release("due-without-hd");
-    NoteRelease2Due(release);
-    REQUIRE(MCContentUpdater::Choose(*MakeDisk(), release.Game.Path(), WithoutHd, MCContentUpdater::MCPicked::Player)
-                .has_value());
-    std::vector<std::string> lines;
-    MCUpdaterScope scope(release, false);
-    MCUpdater::SetListener([&] { lines.push_back(UpdateLineText()); });
-    MCUpdater::CheckAtStart();
-    const bool ready = FramesUntil([] { return Stage() == MCStage::Ready; });
-    MCUpdater::SetListener(nullptr);
-    REQUIRE(ready);
-    CHECK(std::ranges::find(lines, std::format("DOWNLOADING VERSION {} ({})", ReleaseVersion, RunningBuild)) !=
-          lines.end());
-    CHECK(std::ranges::none_of(lines, [](const std::string& line) { return line.starts_with("NEW HD ART"); }));
-    CHECK_EQ(UpdateLineText(), std::format("VERSION {} ({}) IS IN", ReleaseVersion, RunningBuild));
+    for (const bool hd : {false, true})
+    {
+        MCHostedRelease release(hd ? "due-same-hd" : "due-without-hd");
+        const std::filesystem::path& game = release.Game.Path();
+        NoteRelease2Due(release);
+
+        if (hd)
+        {
+            Write(game / "HD" / "terrain.hda", Text(MCFilePatchFixture::PatchNew()));
+        }
+        else
+        {
+            REQUIRE(
+                MCContentUpdater::Choose(*MakeDisk(), game, WithoutHd, MCContentUpdater::MCPicked::Player).has_value());
+        }
+
+        std::vector<std::string> lines;
+        MCUpdaterScope scope(release, false);
+        MCUpdater::SetListener([&] { lines.push_back(UpdateLineText()); });
+        MCUpdater::CheckAtStart();
+        const bool ready = FramesUntil([] { return Stage() == MCStage::Ready; });
+        MCUpdater::SetListener(nullptr);
+        REQUIRE(ready);
+        CHECK(std::ranges::find(lines, std::format("DOWNLOADING VERSION {} ({})", ReleaseVersion, RunningBuild)) !=
+              lines.end());
+        CHECK(std::ranges::none_of(lines, [](const std::string& line) { return line.starts_with("NEW HD ART"); }));
+        CHECK_EQ(UpdateLineText(), std::format("VERSION {} ({}) IS IN", ReleaseVersion, RunningBuild));
+    }
 }
 
 namespace
@@ -5917,6 +6916,29 @@ TEST_CASE("content updater: a package chosen comes by its own change, never with
     }
 
     CHECK_EQ(packageFiles, size_t{3});
+}
+
+TEST_CASE(
+    "updater: GET on a fan campaign's package works while a version to download by hand is shown, from the release "
+    "installed")
+{
+    MCHostedRelease release("campaign-by-hand");
+    ToReleaseWithPackages(release);
+    constexpr uint64_t LaterIssue = 9;
+    release.Publish(LaterIssue, 3, NewerBuild);
+    MCUpdaterScope scope(release, false);
+    MCUpdater::CheckAtStart();
+    REQUIRE(FramesUntilIdle());
+    REQUIRE(MCUpdater::Status().Brings == MCUpdater::MCBrings::ByHand);
+    MCUpdater::GetCampaign(Dh42);
+    REQUIRE(FramesUntil([] { return Row(Dh42).Installed; }));
+    REQUIRE(FramesUntilIdle());
+    CHECK(InstalledSets(release) == WithDh42);
+    CHECK(Stage() == MCStage::Found);
+    CHECK(MCUpdater::Status().Brings == MCUpdater::MCBrings::ByHand);
+    const auto record = MCInstalled::Read(release.Game.Path());
+    REQUIRE(record.has_value());
+    CHECK_EQ(record->Release, uint64_t{2});
 }
 
 TEST_CASE("updater: GET on a fan campaign's package downloads it while the game plays and puts it in at once; REMOVE "

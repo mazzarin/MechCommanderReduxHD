@@ -66,8 +66,10 @@
 .actions .row > .grow { flex: 1 1 0; }
 .gap-foot { height: 12dp; }
 
-/* The foot: the version line at the left; at the right the HD art's line and its RESTART, then UPDATE. */
+/* The foot: the version line at the left, a fan campaign's name in it cut short where it has no room; at the right the
+   HD art's line and its RESTART, then UPDATE. */
 #foot { margin: 0 var(--s-12); padding-top: var(--s-8); border-top: var(--line) var(--c-rule); gap: var(--s-8); }
+#version { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* The legal lines, painted into the 1998 painting's bottom rows, set again in Fine, at 4:3's width at most so the
    lines come out even; the bar holds four (three at most windows, four where the letters' whole pixels run wider). */

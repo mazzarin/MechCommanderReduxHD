@@ -32,8 +32,10 @@ namespace MCReleaseHosts
     constexpr std::string_view KeyListName = "keys.json";
     constexpr std::string_view ReleasesName = "release.json";
 
-    /// <summary>The page a player downloads from by hand.</summary>
+    /// <summary>The page a player downloads from by hand, and its address as a player reads and types it.</summary>
     constexpr std::string_view DownloadPage = "https://github.com/mazzarin/MechCommanderReduxHD/releases/latest";
+    constexpr std::string_view DownloadPageTyped = "github.com/mazzarin/MechCommanderReduxHD/releases";
+    static_assert(DownloadPage.contains(DownloadPageTyped));
 
     /// <summary>
     /// The root keys' public halves (base64), one of which signs the key list: the root key made 4 Nov 2026, kept

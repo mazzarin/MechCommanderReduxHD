@@ -806,14 +806,27 @@ namespace
     /// <summary>
     /// Whether the room can restart into the update, but for a guest's game still opening it (GuestsUp): a guest away
     /// updating can't be told, so the room restarts only once it is back; the new version comes back only with the
-    /// note, which needs the build it starts as; a room keeps a guest's place once.
+    /// note, which needs the build it starts as; a room keeps a guest's place once. Never into an update that waits for a
+    /// start of the player's own: one that comes back to the room is as short as a launcher's.
     /// </summary>
     bool RoomRejoins()
     {
-        return MCLobbyUpdate::InRoom() && MCUpdater::CanStartAgain() && !MCLobbyUpdate::MatchUnderWay() &&
+        return MCLobbyUpdate::InRoom() && MCUpdater::CanStartAgain() &&
+               MCUpdater::Status().GoesIn != MCUpdater::MCGoesIn::PlayersStart && !MCLobbyUpdate::MatchUnderWay() &&
                Coming.empty() && !NoteUnwritten && !OwnPlaceUsed() && MCUpdater::ExpectedBuild().has_value() &&
                std::ranges::all_of(MultiPlayer()->SessionManager->OtherPlayers(),
                                    [](const auto& player) { return Rejoins(*player); });
+    }
+
+    /// <summary>
+    /// Whether the update's restart joins the game picked to play once it's in: one that needs a newer version, so only a
+    /// new program gets in, never new game files under the same one; nor where the game can't start again (a launcher's
+    /// start), with no RESTART to join by.
+    /// </summary>
+    bool JoinsAfter()
+    {
+        return JoinAfter.has_value() && MCUpdater::CanStartAgain() &&
+               MCUpdater::Status().Brings == MCUpdater::MCBrings::Version && MCUpdater::ExpectedBuild().has_value();
     }
 }
 
@@ -821,9 +834,7 @@ auto MCLobbyUpdate::ReadyText() -> std::string
 {
     if (!InRoom())
     {
-        return JoinAfter.has_value() && MCUpdater::ExpectedBuild().has_value()
-                   ? std::format(JoinAfterFormat, Upper(JoinAfter->Name))
-                   : std::string();
+        return JoinsAfter() ? std::format(JoinAfterFormat, Upper(JoinAfter->Name)) : std::string();
     }
 
     // A lobby's game exits after the match, installing it; the menus' installs it as it restarts or quits. A joiner's
@@ -858,9 +869,7 @@ auto MCLobbyUpdate::ReadyText() -> std::string
 
 auto MCLobbyUpdate::JoinAfterLine() -> std::string
 {
-    return !InRoom() && JoinAfter.has_value() && MCUpdater::ExpectedBuild().has_value()
-               ? std::format(JoinAfterLineFormat, JoinAfter->Name)
-               : std::string();
+    return !InRoom() && JoinsAfter() ? std::format(JoinAfterLineFormat, JoinAfter->Name) : std::string();
 }
 
 auto MCLobbyUpdate::CanRestart() -> bool
@@ -984,7 +993,7 @@ auto MCLobbyUpdate::Restart() -> bool
     if (!InRoom())
     {
         // Port (Redux HD): a game the INTERNET screen picked, joined by the new version (the page then installs).
-        if (const std::optional<uint64_t> build = MCUpdater::ExpectedBuild(); JoinAfter.has_value() && build)
+        if (JoinsAfter())
         {
             const std::string words = MCRejoinNote::InternetRoomCommandLine({.Address = JoinAfter->Code,
                                                                              .Public = JoinAfter->RelayOnly,
@@ -992,7 +1001,8 @@ auto MCLobbyUpdate::Restart() -> bool
                                                                              .Rejoin = false});
 
             if (const auto written = MCRejoinNote::Write(
-                    MCFileSystem::UserRoot(), {.CommandLine = words, .Build = *build, .Time = MCRejoinNote::Now()});
+                    MCFileSystem::UserRoot(),
+                    {.CommandLine = words, .Build = *MCUpdater::ExpectedBuild(), .Time = MCRejoinNote::Now()});
                 !written)
             {
                 SDL_Log("Lobby updates: the game to join after the update isn't noted (%s)", written.error().c_str());

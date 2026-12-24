@@ -212,8 +212,8 @@ namespace MCLobbyUpdate
 
     /// <summary>
     /// Port (Redux HD): the game picked on the INTERNET screen that needs the update (JOIN GAME opens the UPDATE page for
-    /// it): RESTART leaves the rejoin note so the new version joins it, as the page says; none, and RESTART only
-    /// restarts.
+    /// it): RESTART leaves the rejoin note so the new version joins it, as the page says; none, or an update of game
+    /// files alone (the version stays the one that game won't take), and RESTART only restarts.
     /// </summary>
     void JoinAfterUpdate(std::optional<MCJoinAfter> game);
 

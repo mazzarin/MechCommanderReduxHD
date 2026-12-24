@@ -19,6 +19,7 @@ namespace
     constexpr std::string_view BuildKey = "build";
     constexpr std::string_view Sha256Key = "sha256";
     constexpr std::string_view ArgumentsKey = "arguments";
+    constexpr std::string_view VersionKey = "version";
 
     /// <summary>A setup's file in the program folder: its build between these.</summary>
     constexpr std::string_view SetupPrefix = "setup-";
@@ -27,12 +28,13 @@ namespace
     /// <summary>The bytes a program's file name may hold in its address: none needs escaping.</summary>
     constexpr std::string_view NameBytes = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
 
-    /// <summary>The setup armed: its build, hash, and the arguments that run it silently.</summary>
+    /// <summary>The setup armed: its build, hash, the arguments that run it silently, and its release's version.</summary>
     struct MCArmed
     {
         uint64_t Build = 0;
         MCSha256::MCDigest Sha256{};
         std::string Arguments;
+        std::string Version;
     };
 
     std::filesystem::path In(const std::filesystem::path& gameFolder, std::string_view relative)
@@ -49,8 +51,10 @@ namespace
 
     std::string ArmedText(const MCArmed& armed)
     {
-        return MCUpdateJson::MCJson{
-            {BuildKey, armed.Build}, {Sha256Key, MCSha256::Hex(armed.Sha256)}, {ArgumentsKey, armed.Arguments}}
+        return MCUpdateJson::MCJson{{BuildKey, armed.Build},
+                                    {Sha256Key, MCSha256::Hex(armed.Sha256)},
+                                    {ArgumentsKey, armed.Arguments},
+                                    {VersionKey, armed.Version}}
             .dump(1);
     }
 
@@ -68,7 +72,8 @@ namespace
                                                   const MCUpdateJson::MCJson json = MCUpdateJson::Object(text);
                                                   return MCArmed{.Build = MCUpdateJson::Count(json, BuildKey),
                                                                  .Sha256 = MCUpdateJson::Digest(json, Sha256Key),
-                                                                 .Arguments = MCUpdateJson::Text(json, ArgumentsKey)};
+                                                                 .Arguments = MCUpdateJson::Text(json, ArgumentsKey),
+                                                                 .Version = MCUpdateJson::TextOr(json, VersionKey, "")};
                                               });
                                       });
     }
@@ -214,10 +219,10 @@ namespace
 
     /// <summary>
     /// On the download's thread: <paramref name="program"/>'s setup fetched (resumed when cut off before), checked
-    /// against release.json, asked whether the system runs it, and armed.
+    /// against release.json, asked whether the system runs it, and armed as release <paramref name="version"/>'s.
     /// </summary>
     std::expected<void, std::string> FetchSetup(
-        const std::filesystem::path& gameFolder, const MCReleaseFile::MCProgram& program,
+        const std::filesystem::path& gameFolder, const MCReleaseFile::MCProgram& program, std::string_view version,
         const MCSetupBackend::MCSourceFor& sources,
         const std::function<std::string(const std::filesystem::path&)>& runnable, MCDownload& download,
         const std::stop_token& stop)
@@ -261,8 +266,10 @@ namespace
             return std::unexpected("stopped");
         }
 
-        const MCArmed armed{
-            .Build = program.Build, .Sha256 = *program.Sha256, .Arguments = SetupArguments(program, gameFolder)};
+        const MCArmed armed{.Build = program.Build,
+                            .Sha256 = *program.Sha256,
+                            .Arguments = SetupArguments(program, gameFolder),
+                            .Version = std::string(version)};
 
         if (!WriteDurably(*disk, gameFolder, In(gameFolder, MCSetupBackend::ArmedFile), ArmedText(armed)))
         {
@@ -337,7 +344,11 @@ namespace
 
         std::string RunningVersion() override { return _RunningVersion; }
 
-        void Offered(const MCReleaseFile::MCProgram& program) override { _Program = program; }
+        void Offered(const MCReleaseFile::MCProgram& program, std::string_view version) override
+        {
+            _Program = program;
+            _Version = version;
+        }
 
         void Check(std::optional<uint64_t> build) override
         {
@@ -539,11 +550,11 @@ namespace
             _Shown = 0;
             _Download = std::make_shared<MCDownload>();
             _Worker = std::jthread(
-                [download = _Download, folder = _GameFolder, program = *_Program, sources = _Sources,
-                 runnable = _Platform.Runnable, swaps = _Swaps](std::stop_token stop)
+                [download = _Download, folder = _GameFolder, program = *_Program, version = _Version,
+                 sources = _Sources, runnable = _Platform.Runnable, swaps = _Swaps](std::stop_token stop)
                 {
                     const auto done = swaps ? FetchFiles(folder, program, sources, *download, stop)
-                                            : FetchSetup(folder, program, sources, runnable, *download, stop);
+                                            : FetchSetup(folder, program, version, sources, runnable, *download, stop);
                     const std::scoped_lock lock(download->Mutex);
                     download->Finished = true;
 
@@ -571,6 +582,8 @@ namespace
         MCSetupBackend::MCSourceFor _Sources;
         MCSetupBackend::MCPlatform _Platform;
         std::optional<MCReleaseFile::MCProgram> _Program;
+        /// <summary>Its release's version ("0.9.6").</summary>
+        std::string _Version;
         /// <summary>The program's files go in by the swap (update/MCProgramSwap.h), not its setup.</summary>
         bool _Swaps = false;
         MCState _State = MCState::Idle;
@@ -685,4 +698,29 @@ bool MCSetupBackend::RunLeftOver(const std::filesystem::path& gameFolder, uint64
     SDL_Log("Updater: build %llu's setup, armed before the game last ended, installs it now",
             static_cast<unsigned long long>(left.Build));
     return true;
+}
+
+std::optional<MCSetupBackend::MCWaiting> MCSetupBackend::Waiting(std::string_view platform,
+                                                                 const std::filesystem::path& gameFolder,
+                                                                 uint64_t runningBuild)
+{
+    if (platform != MCReleaseFile::WindowsPlatform)
+    {
+        return std::nullopt;
+    }
+
+    const auto armed = ReadArmed(gameFolder);
+
+    if (!armed)
+    {
+        SDL_Log("Updater: the armed setup's record can't be read (%s): nothing waits for it", armed.error().c_str());
+        return std::nullopt;
+    }
+
+    if (!armed->has_value() || (*armed)->Build <= runningBuild)
+    {
+        return std::nullopt;
+    }
+
+    return MCWaiting{.Build = (*armed)->Build, .Version = (*armed)->Version};
 }

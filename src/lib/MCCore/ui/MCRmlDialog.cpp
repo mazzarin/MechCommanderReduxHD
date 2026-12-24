@@ -403,8 +403,13 @@ std::string MCRmlDialogs::SentenceCase(std::string_view text)
     sentence.reserve(text.size());
     bool start = true;
 
-    for (const char c : text)
+    // A version's or an amount's point ("0.9.6", "7.4 GB") ends no sentence.
+    const auto inNumber = [&](size_t point)
+    { return point + 1 < text.size() && std::isdigit(static_cast<unsigned char>(text[point + 1])) != 0; };
+
+    for (size_t at = 0; at < text.size(); at++)
     {
+        const char c = text[at];
         const auto letter = static_cast<unsigned char>(c);
         sentence += static_cast<char>(start ? std::toupper(letter) : std::tolower(letter));
 
@@ -412,7 +417,7 @@ std::string MCRmlDialogs::SentenceCase(std::string_view text)
         {
             start = false;
         }
-        else if (c == '.' || c == '?' || c == '\n')
+        else if ((c == '.' && !inNumber(at)) || c == '?' || c == '\n')
         {
             start = true;
         }

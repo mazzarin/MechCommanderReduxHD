@@ -25,6 +25,7 @@ body.painting { background-color: var(--c-stone); decorator: image(art/main_menu
 .fact .label { flex: 0 0 72dp; font-size: var(--font-data); font-weight: var(--weight-caps); text-transform: uppercase; letter-spacing: var(--track-06); color: var(--c-cyan); }
 .fact.hidden { display: none; }
 .status { margin-top: var(--s-12); font-size: var(--font-text); line-height: var(--leading-prose); white-space: normal; }
+#status { white-space: pre-line; }
 .status .meter { margin-top: var(--gap); }
 .meter.hidden { display: none; }
 .meter-fill.cream { background-color: var(--c-cream); }

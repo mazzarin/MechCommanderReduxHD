@@ -1409,6 +1409,11 @@ TEST_CASE_ISOLATED("game: a lobby's guest started from the rejoin note joins, an
     CHECK(MCMenuScreens::Top() == MCMenuScreens::Room());
     MultiPlayer()->PlayerRules[newBob.Id()] = MCMatchRule::Supported;
     CHECK(MCLobbyUpdate::CanRestart());
+
+    // Files this start had no time for wait for one of the player's own: a restart that comes back here has no more.
+    CHECK_EQ(readyAs(MCUpdater::MCGoesIn::PlayersStart),
+             std::format("VERSION {} INSTALLS WHEN YOU START REDUX HD YOURSELF.", NewVersion));
+    CHECK(!MCLobbyUpdate::CanRestart());
 }
 
 /// <summary>

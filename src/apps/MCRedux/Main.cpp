@@ -48,6 +48,7 @@
 #include "update/MCHttpSource.h"
 #include "update/MCInstalled.h"
 #include "update/MCReleaseCopy.h"
+#include "update/MCReleaseFile.h"
 #include "update/MCReleaseHosts.h"
 #include "update/MCSignedFile.h"
 #include "update/MCUpdateDisk.h"
@@ -129,11 +130,16 @@ namespace
     /// </summary>
     constexpr uint64_t LowestContentRelease = 0;
 
-    /// <summary>This platform's name in release.json.</summary>
-#ifdef _WIN32
-    constexpr std::string_view ReleasePlatform = "windows";
+    /// <summary>
+    /// This platform's name in release.json. One the releases have no program for has its own too: the Mac's program is
+    /// never taken for it (update/MCContentUpdater.h's MCOffer::ByHand).
+    /// </summary>
+#if defined(_WIN32)
+    constexpr std::string_view ReleasePlatform = MCReleaseFile::WindowsPlatform;
+#elif defined(__APPLE__)
+    constexpr std::string_view ReleasePlatform = MCReleaseFile::MacPlatform;
 #else
-    constexpr std::string_view ReleasePlatform = "mac";
+    constexpr std::string_view ReleasePlatform = "linux";
 #endif
 
     /// <summary>The command line's help text.</summary>
@@ -1065,10 +1071,17 @@ int main(int argc, char** argv)
 #if defined(__APPLE__)
     MCUpdater::SetBackend(MCMakeSparkleBackend());
 #elif defined(_WIN32)
-    if (updates)
+    // The program's update goes into the game folder. One run from another folder would stay the old one there, its files
+    // left out at every start: with no backend, a newer version is the player's to download (MCOffer::ByHand).
+    if (updates && MCGameFolder::HoldsRunning(options->DataFolder, MCGameFolder::InstallFolder()))
     {
         MCUpdater::SetBackend(
             MCSetupBackend::Make(options->DataFolder, MC_VERSION_SHOWN, MakeProgramSource, SetupPlatform()));
+    }
+    else if (updates)
+    {
+        SDL_Log(
+            "Updates: the program runs from another folder than the game's: a newer one is the player's to download");
     }
 #endif
 

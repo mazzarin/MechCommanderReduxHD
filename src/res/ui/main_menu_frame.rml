@@ -14,7 +14,7 @@
         <div id="menu" class="panel glass">
             <div id="menu-list"></div>
             <div id="foot" class="row">
-                <div class="fine grey grow nowrap" id="version">{{version}}</div>
+                <div class="fine grey grow nowrap cut" id="version">{{version}}</div>
                 <div class="fine grey nowrap" id="art" data-if="hasArt">{{art}}</div>
                 <div class="button small" id="restart" data-if="canRestart">Restart</div>
                 <div class="button small" id="update" data-if="canUpdate">{{update}}</div>

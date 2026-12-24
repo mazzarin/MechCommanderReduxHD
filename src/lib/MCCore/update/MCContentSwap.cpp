@@ -2,6 +2,7 @@
 #include "update/MCContentSwap.h"
 #include "platform/MCFileSystem.h"
 #include "update/MCContentList.h"
+#include "update/MCContentPlan.h"
 #include "update/MCInstalledJson.h"
 #include "update/MCReleaseFile.h"
 #include "update/MCUpdateDisk.h"
@@ -25,6 +26,7 @@ namespace
     constexpr std::string_view NewSizeKey = "newSize";
     constexpr std::string_view NewWrittenKey = "newWritten";
     constexpr std::string_view LowestProgramKey = "lowestProgram";
+    constexpr std::string_view FailedStartsKey = "failedStarts";
     /// <summary>A move's MCKeep, when not IfChanged: "always" or "never".</summary>
     constexpr std::string_view KeepKey = "keep";
     constexpr std::string_view KeepAlways = "always";
@@ -142,6 +144,9 @@ namespace
 
         /// <summary>Whether the installed record says the new set: the swap can then only go forward.</summary>
         bool Committed() const { return _Committed; }
+
+        /// <summary>The starts that failed, this one too once it's back (MCResult::FailedStarts).</summary>
+        uint64_t FailedStarts() const { return _Journal.FailedStarts; }
 
         /// <summary>
         /// Whether moving the files forward stopped at a new file whose staged copy isn't there as staged: this update
@@ -373,9 +378,10 @@ namespace
         /// Puts the previous set back: each new file back in staged/, each old one in place; the journal becomes
         /// ready.json again, for the next start. A swap begun this run moves back just what it moved, looking at
         /// nothing again; one a crash stopped looks at each move's files. It has no deadline: the previous set must be
-        /// whole before anything plays. Empty, or what failed.
+        /// whole before anything plays. <paramref name="counted"/>, the start counts as one that failed
+        /// (<see cref="FailedStarts"/>). Empty, or what failed.
         /// </summary>
-        std::string Back()
+        std::string Back(bool counted = false)
         {
             if (std::string error = _Fresh ? BackWhatMoved() : BackEveryMove(); !error.empty())
             {
@@ -385,6 +391,18 @@ namespace
             if (!FlushTouched())
             {
                 return "the folders can't be flushed";
+            }
+
+            if (counted)
+            {
+                ++_Journal.FailedStarts;
+
+                if (!WriteDurably(_Disk, _Game, At(JournalFile), JournalText(_Journal)))
+                {
+                    // A full disk, say: every start would be the first, and the player never told.
+                    SDL_Log("Updates: the start that failed can't be counted in %s", std::string(JournalFile).c_str());
+                    _Journal.FailedStarts = UncountedStarts;
+                }
             }
 
             if (!_Disk.Rename(At(JournalFile), At(ReadyFile)) || !_Disk.FlushFolder(At(UpdateFolder)))
@@ -938,7 +956,8 @@ std::string MCContentSwap::JournalText(const MCJournal& journal)
 
     return MCJson{{MovesKey, std::move(moves)},
                   {RecordKey, MCInstalled::ToJson(journal.Record)},
-                  {LowestProgramKey, journal.LowestProgram}}
+                  {LowestProgramKey, journal.LowestProgram},
+                  {FailedStartsKey, journal.FailedStarts}}
         .dump(1);
 }
 
@@ -970,6 +989,7 @@ std::expected<MCJournal, std::string> MCContentSwap::ReadJournal(std::string_vie
                                       journal.LowestProgram = Count(json, LowestProgramKey);
                                   }
 
+                                  journal.FailedStarts = CountOr(json, FailedStartsKey, 0);
                                   return journal;
                               });
 }
@@ -1073,10 +1093,25 @@ namespace
         return {MCOutcome::Disarmed, std::move(reason)};
     }
 
+    /// <summary>
+    /// Takes the Windows program's files out of <paramref name="journal"/> and <c>ready.json</c>, as a plan of now would
+    /// (MCContentPlan::LeftToProgram): a version before 0.9.5 on a Mac planned the original's in their places.
+    /// </summary>
+    /// <returns>False when <c>ready.json</c> can't be written.</returns>
+    bool LeaveWindowsProgram(MCUpdateDisk& disk, const std::filesystem::path& gameFolder, MCJournal& journal)
+    {
+        const size_t moves = std::erase_if(journal.Moves, [](const MCMove& move)
+                                           { return MCContentPlan::LeftToProgram(true, move.Path); });
+        const size_t files = std::erase_if(journal.Record.Files, [](const auto& file)
+                                           { return MCContentPlan::LeftToProgram(true, file.first); });
+        return (moves == 0 && files == 0) ||
+               WriteDurably(disk, gameFolder, gameFolder / MCFileSystem::FromUtf8(ReadyFile), JournalText(journal));
+    }
+
     /// <summary>The swap, a repair under way aside (<see cref="MCContentSwap::Run"/>).</summary>
     MCContentSwap::MCResult SwapOnce(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
                                      std::optional<std::chrono::steady_clock::time_point> deadline,
-                                     std::optional<uint64_t> runningBuild)
+                                     std::optional<uint64_t> runningBuild, bool programWaits, bool windowsProgramStays)
     {
         const std::filesystem::path journalPath = gameFolder / MCFileSystem::FromUtf8(JournalFile);
         const std::filesystem::path readyPath = gameFolder / MCFileSystem::FromUtf8(ReadyFile);
@@ -1111,11 +1146,17 @@ namespace
             {
                 if (std::string tooNew = TooNew(*journal, runningBuild); !tooNew.empty())
                 {
+                    if (programWaits)
+                    {
+                        return {MCOutcome::PutBack, std::format("{}, whose setup waits", tooNew)};
+                    }
+
                     return Disarm(disk, gameFolder, std::move(tooNew));
                 }
             }
 
-            if (!disk.Rename(readyPath, journalPath) ||
+            if ((journal && windowsProgramStays && !LeaveWindowsProgram(disk, gameFolder, *journal)) ||
+                !disk.Rename(readyPath, journalPath) ||
                 !disk.FlushFolder(gameFolder / MCFileSystem::FromUtf8(UpdateFolder)))
             {
                 return {MCOutcome::PutBack, "the swap couldn't begin"};
@@ -1128,6 +1169,7 @@ namespace
         }
 
         std::string tooNew = TooNew(*journal, runningBuild);
+        const uint64_t release = journal->Record.Release;
         MCSwapper swapper(disk, gameFolder, std::move(*journal), deadline, !*begun);
 
         // Begun under a newer program (one beside this, sharing the folder), and not yet committed: it goes back.
@@ -1155,8 +1197,9 @@ namespace
         }
 
         SDL_Log("Updates: the swap stopped (%s): putting the previous files back", forward.c_str());
+        const bool tooLate = forward == TooLateError;
 
-        if (const std::string back = swapper.Back(); !back.empty())
+        if (const std::string back = swapper.Back(!tooLate); !back.empty())
         {
             return {MCOutcome::Stuck, std::format("{}; then {}", forward, back)};
         }
@@ -1167,7 +1210,11 @@ namespace
             return Disarm(disk, gameFolder, forward);
         }
 
-        return {MCOutcome::PutBack, forward};
+        return {.Outcome = MCOutcome::PutBack,
+                .Error = forward,
+                .Release = release,
+                .TooLate = tooLate,
+                .FailedStarts = tooLate ? 0 : swapper.FailedStarts()};
     }
 }
 
@@ -1261,9 +1308,10 @@ std::expected<void, std::string> MCContentSwap::Abandon(MCUpdateDisk& disk, cons
 
 MCContentSwap::MCResult MCContentSwap::Run(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
                                            std::optional<std::chrono::steady_clock::time_point> deadline,
-                                           std::optional<uint64_t> runningBuild)
+                                           std::optional<uint64_t> runningBuild, bool programWaits,
+                                           bool windowsProgramStays)
 {
-    MCResult result = SwapOnce(disk, gameFolder, deadline, runningBuild);
+    MCResult result = SwapOnce(disk, gameFolder, deadline, runningBuild, programWaits, windowsProgramStays);
 
     if (result.Outcome == MCOutcome::Swapped || result.Outcome == MCOutcome::Stuck)
     {
@@ -1290,11 +1338,12 @@ MCContentSwap::MCResult MCContentSwap::Run(MCUpdateDisk& disk, const std::filesy
 
 MCContentSwap::MCResult MCContentSwap::RunAtStart(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
                                                   MCOptionalRef<MCUpdateLock> lock, uint64_t runningBuild,
-                                                  std::optional<std::chrono::steady_clock::time_point> deadline)
+                                                  std::optional<std::chrono::steady_clock::time_point> deadline,
+                                                  bool programWaits, bool windowsProgramStays)
 {
     if (!lock)
     {
-        return Run(disk, gameFolder, deadline, runningBuild);
+        return Run(disk, gameFolder, deadline, runningBuild, programWaits, windowsProgramStays);
     }
 
     MCUpdateLock& gameLock = *lock;
@@ -1315,7 +1364,7 @@ MCContentSwap::MCResult MCContentSwap::RunAtStart(MCUpdateDisk& disk, const std:
         // repair, whose files can't be played, up to the deadline.
         if (gameLock.ExclusiveBy(std::min(until, now + QuittingWait)))
         {
-            result = Run(disk, gameFolder, deadline, runningBuild);
+            result = Run(disk, gameFolder, deadline, runningBuild, programWaits, windowsProgramStays);
         }
         else if (const auto midway = Midway(disk, gameFolder); !midway)
         {
@@ -1327,7 +1376,7 @@ MCContentSwap::MCResult MCContentSwap::RunAtStart(MCUpdateDisk& disk, const std:
         }
         else if (gameLock.ExclusiveBy(until))
         {
-            result = Run(disk, gameFolder, deadline, runningBuild);
+            result = Run(disk, gameFolder, deadline, runningBuild, programWaits, windowsProgramStays);
         }
         else
         {

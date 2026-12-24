@@ -5,6 +5,7 @@
 #include "update/MCInstalled.h"
 
 #include <chrono>
+#include <limits>
 #include <vector>
 
 class MCUpdateDisk;
@@ -104,7 +105,15 @@ namespace MCContentSwap
         MCInstalled::MCRecord Record;
         /// <summary>The lowest program build the content needs (its list's; 0 in a journal from before).</summary>
         uint64_t LowestProgram = 0;
+        /// <summary>
+        /// The starts so far that began it and put it back for something in its way, not for want of time (0 in a
+        /// journal from before they were counted).
+        /// </summary>
+        uint64_t FailedStarts = 0;
     };
+
+    /// <summary>The starts that failed where they can't be counted (a full disk): more than any count, so it's told.</summary>
+    constexpr uint64_t UncountedStarts = std::numeric_limits<uint64_t>::max();
 
     enum class MCOutcome : uint8_t
     {
@@ -112,7 +121,10 @@ namespace MCContentSwap
         Nothing,
         /// <summary>The update is in place.</summary>
         Swapped,
-        /// <summary>It couldn't finish: the previous set is back, the update still staged (<see cref="MCResult::Error"/>).</summary>
+        /// <summary>
+        /// It couldn't finish, or waits for its program's setup: the previous set is in place, the update still staged
+        /// and ready (<see cref="MCResult::Error"/>).
+        /// </summary>
         PutBack,
         /// <summary>
         /// It needs a newer program than the one running, or a staged file of it is lost: the previous set is in place,
@@ -131,6 +143,14 @@ namespace MCContentSwap
         std::string Error;
         /// <summary>Put back as another copy of the game, still running, held the folder (RunAtStart).</summary>
         bool CopyRunning = false;
+        /// <summary>Put back once begun: its release, and whether only the deadline was in its way.</summary>
+        uint64_t Release = 0;
+        bool TooLate = false;
+        /// <summary>
+        /// ...or else how many starts something in its way has stopped (<see cref="MCJournal::FailedStarts"/>);
+        /// <see cref="UncountedStarts"/> when that can't be kept.
+        /// </summary>
+        uint64_t FailedStarts = 0;
     };
 
     std::string JournalText(const MCJournal& journal);
@@ -181,12 +201,16 @@ namespace MCContentSwap
     /// Swaps a ready update in, or finishes one a crash stopped; puts the previous set back if it can't, or if moving
     /// the files is still going at <paramref name="deadline"/> (a committed swap only finishes its clearing). An update
     /// needing a newer program than <paramref name="runningBuild"/> (none: any program will do) is disarmed instead,
-    /// one begun put back first. While a repair is under way there's no previous set to play: anything but a committed
-    /// swap is Stuck.
+    /// one begun put back first; not begun, with <paramref name="programWaits"/> (that program's setup is armed, for a
+    /// start of the player's own), it's left ready for the new program. One begun now with
+    /// <paramref name="windowsProgramStays"/> (another system's game, the folder holding a Windows Redux HD:
+    /// MCContentPlan::HoldsProgram) leaves out that program's files, which an earlier version planned with the rest.
+    /// While a repair is under way there's no previous set to play: anything but a committed swap is Stuck.
     /// </summary>
     MCResult Run(MCUpdateDisk& disk, const std::filesystem::path& gameFolder,
                  std::optional<std::chrono::steady_clock::time_point> deadline = std::nullopt,
-                 std::optional<uint64_t> runningBuild = std::nullopt);
+                 std::optional<uint64_t> runningBuild = std::nullopt, bool programWaits = false,
+                 bool windowsProgramStays = false);
 
     /// <summary>
     /// The start's swap (<see cref="Run"/>) under the game's lock (update/MCUpdateLock.h), which then stays held shared
@@ -195,9 +219,12 @@ namespace MCContentSwap
     /// waited for (another copy finishing it) until <paramref name="deadline"/> or, with none, <see cref="MidwayWait"/>;
     /// so is another copy holding the lock exclusive when it's to be held shared. Past that the start is Stuck, never
     /// waiting longer, and holds nothing. Without a lock (none could be opened) the swap runs as it is. The program
-    /// starting is build <paramref name="runningBuild"/>: content needing a newer one is disarmed.
+    /// starting is build <paramref name="runningBuild"/>: content needing a newer one is disarmed, or waits with its
+    /// setup (<paramref name="programWaits"/>), and leaves out a Windows program's files
+    /// (<paramref name="windowsProgramStays"/>).
     /// </summary>
     MCResult RunAtStart(MCUpdateDisk& disk, const std::filesystem::path& gameFolder, MCOptionalRef<MCUpdateLock> lock,
                         uint64_t runningBuild,
-                        std::optional<std::chrono::steady_clock::time_point> deadline = std::nullopt);
+                        std::optional<std::chrono::steady_clock::time_point> deadline = std::nullopt,
+                        bool programWaits = false, bool windowsProgramStays = false);
 }

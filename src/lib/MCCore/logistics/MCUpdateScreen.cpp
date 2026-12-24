@@ -8,6 +8,7 @@
 #include "ui/MCRmlLayer.h"
 #include "logistics/MCUpdateModel.h"
 #include "network/MCLobbyUpdate.h"
+#include "update/MCReleaseHosts.h"
 
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
@@ -16,6 +17,7 @@
 
 namespace
 {
+    using MCUpdater::MCBrings;
     using MCUpdater::MCLook;
     using MCUpdater::MCStage;
     using MCUpdater::MCStatus;
@@ -66,10 +68,17 @@ namespace
     /// <summary>The running release's own game files, found alone (the playtest's state; you, 25 Nov).</summary>
     constexpr std::string_view GameFilesFormat = "New game files for {} are out.";
     constexpr std::string_view GameFilesSizeFormat = "New game files for {} are out: {} to download.";
+    /// <summary>A version whose program this copy can't install: the player's to download, then its page not opening.</summary>
+    constexpr std::string_view ByHandText =
+        "A newer version is out. This copy can't install it, so download it in your browser.";
+    constexpr std::string_view PageShutFormat = "The page didn't open. Go to {}\n{}.";
     constexpr std::string_view DownloadingFormat = "Downloading: {}.";
     constexpr std::string_view StoppedFormat = "The download stopped at {}.";
     constexpr std::string_view InRestartFormat = "Version {} is in. Restart to play it.";
     constexpr std::string_view InNextStartFormat = "Version {} is in. It plays when the game starts again.";
+    constexpr std::string_view FilesInRestartFormat = "New game files for {} are in. Restart to play them.";
+    constexpr std::string_view FilesInNextStartFormat =
+        "New game files for {} are in. They play when the game starts again.";
     constexpr std::string_view PlayersStartFormat = "Version {} installs when you start Redux HD yourself.";
     constexpr std::string_view AsItQuitsFormat = "Version {} installs as you quit.";
     constexpr std::string_view InstallingText = "Installing. The game will restart by itself.";
@@ -95,22 +104,40 @@ namespace
     }
 
     /// <summary>
-    /// Port-only: the found update's line. A newer version; or, when it is the release <paramref name="running"/> is
-    /// (a program running on an older release's game files is offered its own release's, as the main menu's bare
-    /// "Update" says, MCUpdateModel's UpdateButtonText), its new game files.
+    /// The page's address, for the player to type, in two lines broken after its owner's name: in one it runs past the
+    /// column.
+    /// </summary>
+    std::string PageShutText()
+    {
+        constexpr std::string_view Address = MCReleaseHosts::DownloadPageTyped;
+        constexpr size_t OwnersEnd = Address.find('/', Address.find('/') + 1) + 1;
+        static_assert(OwnersEnd > 0);
+        return std::format(PageShutFormat, Address.substr(0, OwnersEnd), Address.substr(OwnersEnd));
+    }
+
+    /// <summary>
+    /// Port-only: the found update's line. A newer version, the player's to download when this copy can't install it; or,
+    /// when it is the release <paramref name="running"/> is (a program running on an older release's game files is offered
+    /// its own release's, as the main menu's bare "Update" says, MCUpdateModel's UpdateButtonText) or another version's
+    /// files alone, its new game files.
     /// </summary>
     std::string FoundLine(const MCStatus& status, std::string_view running)
     {
+        if (status.Brings == MCBrings::ByHand)
+        {
+            return std::string(ByHandText);
+        }
+
         const std::string_view release = ReleaseOf(status.Version);
-        const bool ownRelease = release == ReleaseOf(running);
+        const bool filesAlone = release == ReleaseOf(running) || FilesOfAnotherVersion(status);
 
         if (status.Expected == 0)
         {
-            return ownRelease ? std::format(GameFilesFormat, release) : std::string(FoundText);
+            return filesAlone ? std::format(GameFilesFormat, release) : std::string(FoundText);
         }
 
         const std::string size = MCUpdateWork::SizeText(status.Expected);
-        return ownRelease ? std::format(GameFilesSizeFormat, release, size) : std::format(FoundSizeFormat, size);
+        return filesAlone ? std::format(GameFilesSizeFormat, release, size) : std::format(FoundSizeFormat, size);
     }
 
     std::string ReadyText(const MCStatus& status)
@@ -135,8 +162,17 @@ namespace
         switch (status.GoesIn)
         {
             case MCUpdater::MCGoesIn::NextStart:
+            {
+                // Another version's files leave the game the version it is.
+                if (FilesOfAnotherVersion(status))
+                {
+                    return MCUpdater::CanStartAgain() ? std::format(FilesInRestartFormat, release)
+                                                      : std::format(FilesInNextStartFormat, release);
+                }
+
                 return MCUpdater::CanStartAgain() ? std::format(InRestartFormat, release)
                                                   : std::format(InNextStartFormat, release);
+            }
             case MCUpdater::MCGoesIn::PlayersStart:
                 return std::format(PlayersStartFormat, release);
             case MCUpdater::MCGoesIn::AsItQuits:
@@ -274,6 +310,8 @@ std::string_view MCUpdateScreen::Word(MCAct act)
     {
         case MCAct::Install:
             return "Install";
+        case MCAct::Browse:
+            return "Download in browser";
         case MCAct::Skip:
             return "Skip";
         case MCAct::Stop:
@@ -398,7 +436,9 @@ void MCUpdateScreen::Refresh()
     const MCStatus& status = MCUpdater::Status();
     const std::string release(ReleaseOf(status.Version));
     SetWords(document, VersionId, release.empty() ? std::string() : std::format(VersionFormat, release));
-    SetWords(document, BringsId, release.empty() ? std::string() : std::format(BringsFormat, release));
+    // An update that waits from an earlier start has no notes kept: no head over nothing.
+    SetWords(document, BringsId,
+             release.empty() || status.Notes.empty() ? std::string() : std::format(BringsFormat, release));
     ShowNotes(status);
 
     // The download's size while it's to come or coming.
@@ -408,7 +448,12 @@ void MCUpdateScreen::Refresh()
     SetShown(document, SizeFactId, sized);
     SetWords(document, SizeId, sized ? MCUpdateWork::SizeText(status.Expected) : std::string());
 
-    if (std::string words = StatusText(status, MCUpdater::RunningVersion()); words != _Status)
+    // The page's address, for the player to type, until the version shown goes.
+    const bool byHand = status.Stage == MCStage::Found && status.Brings == MCBrings::ByHand;
+    _PageShut = _PageShut && byHand;
+
+    if (std::string words = _PageShut ? PageShutText() : StatusText(status, MCUpdater::RunningVersion());
+        words != _Status)
     {
         _Status = std::move(words);
         SetWords(document, StatusId, _Status);
@@ -433,7 +478,7 @@ void MCUpdateScreen::Refresh()
     {
         case MCStage::Found:
         {
-            main = MCAct::Install;
+            main = byHand ? MCAct::Browse : MCAct::Install;
             second = MCAct::Skip;
             break;
         }
@@ -534,6 +579,9 @@ void MCUpdateScreen::Press(MCAct act)
     {
         case MCAct::Install:
             MCUpdater::Answer(MCUpdater::MCAnswer::Install);
+            break;
+        case MCAct::Browse:
+            _PageShut = !OpenDownloadPage();
             break;
         case MCAct::Retry:
         {

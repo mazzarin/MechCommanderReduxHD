@@ -3,7 +3,10 @@
 #include "gui/MCGuiStartup.h"
 #include "main/MCUpdater.h"
 #include "platform/MCFileSystem.h"
+#include "update/MCContentFolder.h"
+#include "update/MCContentPlan.h"
 #include "update/MCContentSwap.h"
+#include "update/MCSetupBackend.h"
 #include "update/MCUpdateDisk.h"
 #include "update/MCUpdateLock.h"
 
@@ -22,6 +25,9 @@ namespace
     /// <summary>The content downloaded, but another copy of the game holds the folder, so it can't go in yet.</summary>
     constexpr std::string_view HeldHeading = "THE GAME'S FILES ARE DOWNLOADED.";
     constexpr std::string_view HeldText = "ANOTHER COPY OF THE GAME IS RUNNING. CLOSE IT, THEN TRY AGAIN.";
+
+    /// <summary>The starts a swap must fail, for the same or another file in its way, before the player is told.</summary>
+    constexpr uint64_t ToldFailedStarts = 3;
 
     /// <summary>The way on when HD, chosen in the setup, doesn't fit the disk: the game without it.</summary>
     constexpr std::string_view WithoutHdButton = "PLAY WITHOUT HD";
@@ -67,6 +73,17 @@ namespace
         }
 
         return text;
+    }
+
+    /// <summary>
+    /// Whether the folder holds a Windows Redux HD, and this program is another system's: its files stay. One that can't
+    /// be looked at counts as held, as this system's game uses none of them.
+    /// </summary>
+    bool WindowsProgramStays(const MCStart& start)
+    {
+        MCContentFolder folder(start.GameFolder);
+        return start.Content && start.Content->Platform != MCReleaseFile::WindowsPlatform &&
+               MCContentPlan::HoldsProgram(folder, start.Content->Platform).value_or(true);
     }
 
     /// <summary>
@@ -145,7 +162,8 @@ namespace
 
             // The swap again, the lock taken exclusive (held already after a repair), then held shared to play.
             const MCContentSwap::MCResult result =
-                MCContentSwap::RunAtStart(*MakeDisk(), start.GameFolder, lock, start.RunningBuild);
+                MCContentSwap::RunAtStart(*MakeDisk(), start.GameFolder, lock, start.RunningBuild, std::nullopt, false,
+                                          WindowsProgramStays(start));
 
             if (result.Outcome != MCContentSwap::MCOutcome::Stuck)
             {
@@ -172,11 +190,13 @@ std::optional<MCContentSwap::MCResult> MCContentAtStart::SwapStaged(const MCStar
 
     if (StartsInLobby(commandLine))
     {
-        deadline = std::chrono::steady_clock::now() + MCContentSwap::LobbyStartTime;
+        deadline = std::chrono::steady_clock::now() + start.LobbyTime;
     }
 
-    const MCContentSwap::MCResult result =
-        MCContentSwap::RunAtStart(*MakeDisk(), start.GameFolder, lock, start.RunningBuild, deadline);
+    const bool setupWaits =
+        start.Content && MCSetupBackend::Waiting(start.Content->Platform, start.GameFolder, start.RunningBuild);
+    const MCContentSwap::MCResult result = MCContentSwap::RunAtStart(
+        *MakeDisk(), start.GameFolder, lock, start.RunningBuild, deadline, setupWaits, WindowsProgramStays(start));
 
     switch (result.Outcome)
     {
@@ -195,6 +215,11 @@ std::optional<MCContentSwap::MCResult> MCContentAtStart::SwapStaged(const MCStar
             if (result.CopyRunning)
             {
                 MCUpdater::NoteCopyRunningAtStart();
+            }
+            else if (result.TooLate || result.FailedStarts >= ToldFailedStarts)
+            {
+                // UPDATE says so: with an update waiting, the updater looks for no other, and nothing else would.
+                MCUpdater::NotePutBackAtStart(result.Release, result.TooLate ? std::string() : result.Error);
             }
 
             break;

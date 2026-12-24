@@ -540,6 +540,19 @@ adds are in the [README](README.md#what-redux-hd-adds).
   game's sort file, so a fan pack's new weapons (LosTech's Thunderbolt and Clan LRM-15) were never on sale.
 - Every spare part you hold has its own INVENTORY row (OB-293). The original numbered the rows up to the count of
   kinds, so a part outside the sort file's places, or one past that count, shared the first row.
+- **Redux HD.** The room's line about an update reads "Version 0.9.5 is out". Before, it read "Is out", as the points in
+  the version's number were taken for a sentence's end.
+- **Redux HD.** The main menu cuts a fan campaign's long name short of UPDATE. Before, the button was drawn over it.
+- **Redux HD.** A skipped version's game files come once you have that version all the same. Before, it played the old
+  files until the next version came out.
+- **Redux HD.** UPDATE says when a version's game files wait for you to start Redux HD yourself, as a launcher's start is
+  too short for them, and what has kept them out at three starts. Before, the old files played and nothing was said.
+- **Redux HD.** UPDATE says when a version's installer waits for you to start Redux HD yourself, and which version it is,
+  a newer one out or not. Before, a launcher's start offered the update again.
+- **Redux HD.** On a Mac, an update leaves the programs of a Windows Redux HD in the same folder alone. Before, the 1998
+  MCX.EXE and editor went in their places.
+- **Redux HD.** A version that came in without its game files, as when the game stopped midway through the update, brings
+  them by itself. Before, you had to install it again.
 
 ### Mission Scripts
 

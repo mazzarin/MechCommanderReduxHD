@@ -100,9 +100,10 @@ namespace MCInstalled
     bool Has(const MCRecord& record, const std::filesystem::path& gameFolder, std::string_view set);
 
     /// <summary>
-    /// The content a game armed a program alone for (its release's list in a format it can't read): the release, and
-    /// the program build that takes it (SPEC-install-and-updates.md's Formats only grow). In the game folder; a
-    /// committed swap of that release or a later one deletes it.
+    /// The content a program comes with, noted before it goes in, so it's missed if that starts without it: the release,
+    /// and the program build that takes it. Alone, when the game that armed that program can't read the release's list
+    /// (SPEC-install-and-updates.md's Formats only grow). In the game folder; a committed swap of that release or a later
+    /// one deletes it.
     /// </summary>
     constexpr std::string_view DueFile = "Redux update/due.json";
 

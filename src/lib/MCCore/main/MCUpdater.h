@@ -106,6 +106,20 @@ namespace MCUpdater
         PlayersStart,
     };
 
+    /// <summary>What an update puts in.</summary>
+    enum class MCBrings : uint8_t
+    {
+        /// <summary>A newer program, and its game files: a restart starts another build.</summary>
+        Version,
+        /// <summary>Game files alone: the program stays the one running.</summary>
+        Files,
+        /// <summary>
+        /// Nothing by itself: the version's program is one this copy can't install (update/MCContentUpdater.h's
+        /// MCOffer::ByHand), so the player downloads it from its page. It's shown Found, and can only be skipped.
+        /// </summary>
+        ByHand,
+    };
+
     /// <summary>The player's answer to the update shown, or the updater's own to the program's backend.</summary>
     enum class MCAnswer : uint8_t
     {
@@ -245,8 +259,13 @@ namespace MCUpdater
     struct MCStatus
     {
         MCStage Stage = MCStage::None;
-        /// <summary>The newer version, as shown ("0.2.1 (470)").</summary>
+        /// <summary>
+        /// The newer version, as shown ("0.2.1 (470)"); without a build where the program won't be that version's
+        /// (update/MCContentUpdater.h's MCOffer::ShownVersion).
+        /// </summary>
         std::string Version;
+        /// <summary>What it puts in (the program's backend alone: a program).</summary>
+        MCBrings Brings = MCBrings::Version;
         /// <summary>What it brings, as plain text (lines apart by newlines).</summary>
         std::string Notes;
         /// <summary>
@@ -295,11 +314,14 @@ namespace MCUpdater
         virtual void Answer(MCAnswer answer) = 0;
 
         /// <summary>
-        /// The program release.json gives this copy, told just before <see cref="Check"/> looks for its build: a
-        /// backend that installs the program itself (Windows', update/MCSetupBackend.h) fetches it from here; Sparkle
-        /// reads its own feed.
+        /// The program release.json gives this copy, of release <paramref name="version"/> ("0.9.6"), told just before
+        /// <see cref="Check"/> looks for its build: a backend that installs the program itself (Windows',
+        /// update/MCSetupBackend.h) fetches it from here; Sparkle reads its own feed.
         /// </summary>
-        virtual void Offered([[maybe_unused]] const MCReleaseFile::MCProgram& program) {}
+        virtual void Offered([[maybe_unused]] const MCReleaseFile::MCProgram& program,
+                             [[maybe_unused]] std::string_view version)
+        {
+        }
 
         /// <summary>Each frame, on the main thread: a backend working on a thread of its own reports its steps here.</summary>
         virtual void Frame() {}
@@ -327,7 +349,7 @@ namespace MCUpdater
     /// <summary>
     /// The game's own updater for the content, for the copy <paramref name="setup"/> describes, reading the release's
     /// host through what <paramref name="source"/> makes (before the game starts). <paramref name="installed"/> is the
-    /// copy's record as the start read it (none: it's read here).
+    /// copy's record as the start read it (none: it's read here). The copy installs programs while there's a backend.
     /// </summary>
     void SetContent(const MCContentUpdater::MCSetup& setup, MCSourceMaker source,
                     MCOptionalRef<const MCInstalled::MCRecord> installed = std::nullopt);
@@ -394,6 +416,15 @@ namespace MCUpdater
     /// folder: said before the content's updater is set (SetContent), HD OPTIONS shows the change waiting and why.
     /// </summary>
     void NoteCopyRunningAtStart();
+
+    /// <summary>
+    /// The start put release <paramref name="release"/>'s files back, still waiting for a later one: for want of time (a
+    /// launcher's start has little, one of the player's own no limit), or for <paramref name="failure"/>, which has
+    /// stopped several. Said before the content's updater is set (SetContent), <see cref="CheckAtStart"/> shows it in
+    /// place of a look: installing at a start of the player's own, or failed. Not for a change of sets, whose release is
+    /// the one installed: HD OPTIONS and CAMPAIGNS show those.
+    /// </summary>
+    void NotePutBackAtStart(uint64_t release, std::string failure);
 
     /// <summary>The HD pack (HD OPTIONS' HD PACK row).</summary>
     const MCHdPack& HdPack();
@@ -521,9 +552,9 @@ namespace MCUpdater
 
     /// <summary>
     /// Port-only (Redux HD): whether the update shown brings the HD art a program installed alone came for
-    /// (MCContentUpdater::MCOffer::Due, planned with the HD set): until a start puts it in, the game shows the old art
-    /// (SPEC-install-and-updates.md's Forced art), as the main menu's line and a notice say
-    /// (logistics/MCUpdatePage.h, logistics/MCDueArtNotice.h).
+    /// (MCContentUpdater::MCOffer::DueArt): until a start puts it in, the game shows the old art
+    /// (SPEC-install-and-updates.md's Forced art), as the main menu's line and a notice say (logistics/MCUpdatePage.h,
+    /// logistics/MCDueArtNotice.h).
     /// </summary>
     bool DueArt();
 

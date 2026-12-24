@@ -1107,7 +1107,8 @@ TEST_CASE("setup download: letting go of it ends its download at once, even whil
                       .Size = 100,
                       .Sha256 = MCSha256::Of("a setup"),
                       .Url = "https://example.test/programs/setup-600.exe",
-                      .Silent = "/VERYSILENT"});
+                      .Silent = "/VERYSILENT"},
+                     "0.9.6");
     backend->Check(Build);
     backend->Answer(MCUpdater::MCAnswer::Install);
 

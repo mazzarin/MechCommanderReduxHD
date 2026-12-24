@@ -88,7 +88,7 @@ namespace MCReleaseFile
         /// The Mac's: its archive's EdDSA signatures as Sparkle's feed gives them (<c>sparkle:edSignature</c>), one for
         /// each release key the feed signs it with (two while a key is replaced). Ed25519 signs deterministically, so
         /// each pins the archive's bytes: Sparkle installs only that archive (<see cref="FeedItemProblem"/>). Without
-        /// one the Mac takes no program from the release.
+        /// one the Mac takes no program from the release, nor the files made for it.
         /// </summary>
         std::vector<MCEdSignature> EdSignatures;
         /// <summary>
@@ -191,6 +191,11 @@ namespace MCReleaseFile
         /// <summary>The release the player skipped (0: none): it isn't offered again, and a higher one is.</summary>
         uint64_t Skipped = 0;
         /// <summary>
+        /// The build that ran as they skipped it (0: kept by a version before this was). Older than that release's own,
+        /// its files are offered all the same once that is in (MCContentUpdater::Check).
+        /// </summary>
+        uint64_t SkippedBy = 0;
+        /// <summary>
         /// The mirrors of the <c>release.json</c> last taken (<see cref="MCReleases::Mirrors"/>), for a change of sets
         /// planned against the release installed, which reads no <c>release.json</c>.
         /// </summary>
@@ -273,10 +278,18 @@ namespace MCReleaseFile
     const MCRelease& For(const MCReleases& releases, uint32_t rolloutNumber);
 
     /// <summary>
+    /// The build <paramref name="release"/>'s files are for on <paramref name="platform"/>: its program's there, or,
+    /// where it names none (a system it has no program for), the highest it names. 0: it names no program at all, its
+    /// files for any.
+    /// </summary>
+    uint64_t ProgramFor(const MCRelease& release, std::string_view platform);
+
+    /// <summary>
     /// The release a copy with nothing installed takes: <see cref="For"/>'s, but the one every copy takes when its
     /// program, build <paramref name="runningBuild"/> on <paramref name="platform"/>, is older than the rolling-out
-    /// release's. The shared installer gives a new copy the setup of the release every copy takes, whose program may be
-    /// too old for the other's files; its next start's check offers it that release, program and all.
+    /// release's (<see cref="ProgramFor"/>). The shared installer gives a new copy the setup of the release every copy
+    /// takes, whose program may be too old for the other's files; its next start's check offers it that release, program
+    /// and all.
     /// </summary>
     const MCRelease& ForNewCopy(const MCReleases& releases, uint32_t rolloutNumber, std::string_view platform,
                                 uint64_t runningBuild);
