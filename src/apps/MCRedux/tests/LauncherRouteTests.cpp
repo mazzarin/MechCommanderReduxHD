@@ -240,6 +240,9 @@ TEST_CASE_ISOLATED("launcher route: a guest's game started by MCO's launcher pla
     }
 
     CHECK(quit == std::optional<int32_t>(0));
+    CHECK(!match.Helper().Ended());
+    // The game's quit, as StopGame ends its internet game.
+    manager.EndInternet();
     CHECK(SettleUntil([&] { return match.Helper().Ended(); }));
 }
 

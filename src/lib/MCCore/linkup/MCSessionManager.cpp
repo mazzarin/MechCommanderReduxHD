@@ -1283,10 +1283,11 @@ bool MCSessionManager::HostsMcoBattle() const
 
 void MCSessionManager::EndInternet(std::chrono::milliseconds wait)
 {
-    // Port-only (Redux HD): an MCO battle's port on this computer goes with the internet game it led into, and a
-    // launcher's guest's sign-in with the game it's in.
+    // Port-only (Redux HD): an MCO battle's port on this computer goes with the internet game it led into.
     McoLoopback.reset();
-    LauncherSignIn.reset();
+    // A launcher's guest's sign-in goes last, whichever way this ends: MCO's launcher closes the game as it does, and the
+    // match's host hears this game leave first.
+    const std::unique_ptr<MCLauncherSignIn> signIn = std::move(LauncherSignIn);
 
     if (Internet == nullptr)
     {
