@@ -772,15 +772,21 @@ namespace
 bool MCLogisticsTabs::MCThing::Same(const MCThing& other) const
 {
     const auto same = [](const auto& a, const auto& b) { return !a.owner_before(b) && !b.owner_before(a); };
-    return Place == other.Place && ItemNum == other.ItemNum && same(Unit, other.Unit) &&
-           same(StoreMech, other.StoreMech) && same(StorePilot, other.StorePilot) &&
-           same(StoreVehicle, other.StoreVehicle) && same(Part, other.Part) && same(Warrior, other.Warrior);
+    return Place == other.Place && same(Unit, other.Unit) && same(StoreMech, other.StoreMech) &&
+           same(StorePilot, other.StorePilot) && same(StoreVehicle, other.StoreVehicle) && same(Part, other.Part) &&
+           same(Copy, other.Copy) && same(Warrior, other.Warrior);
 }
 
 bool MCLogisticsTabs::MCThing::Gone() const
 {
     return Unit.expired() && StoreMech.expired() && StorePilot.expired() && StoreVehicle.expired() && Part.expired() &&
            Warrior.expired();
+}
+
+uint8_t MCLogisticsTabs::MCThing::ItemNum() const
+{
+    const std::shared_ptr<MCLogInventoryStat> copy = Copy.lock();
+    return copy != nullptr ? static_cast<uint8_t>(copy->ItemNum) : uint8_t{0};
 }
 
 // MCLogisticsTabs
@@ -798,7 +804,7 @@ MCLogisticsTabs::~MCLogisticsTabs() = default;
 MCLogisticsTabs::MCThingKey MCLogisticsTabs::KeyOf(const MCThing& thing) const
 {
     using MCKind = MCThingKey::MCKind;
-    MCThingKey key{.Place = thing.Place, .ItemNum = thing.ItemNum};
+    MCThingKey key{.Place = thing.Place, .ItemNum = thing.ItemNum()};
     const std::shared_ptr<MCLogistics> logistics = GlobalLog();
 
     if (logistics == nullptr)
@@ -845,8 +851,7 @@ MCLogisticsTabs::MCThingKey MCLogisticsTabs::KeyOf(const MCThing& thing) const
         else if (const std::shared_ptr<MCLogMech> mech = WorkedMech(); mech != nullptr)
         {
             const std::vector<MCMechBay::MCFittedCopy> fitted = MCMechBay::FittedCopies(*mech);
-            const auto copy = std::ranges::find_if(fitted, [&](const MCMechBay::MCFittedCopy& at)
-                                                   { return at.Item == part && at.Copy->ItemNum == thing.ItemNum; });
+            const auto copy = std::ranges::find(fitted, thing.Copy.lock(), &MCMechBay::MCFittedCopy::Copy);
             key.Row = copy == fitted.end() ? 0 : static_cast<size_t>(copy - fitted.begin());
         }
     }
@@ -878,7 +883,7 @@ std::optional<MCLogisticsTabs::MCThing> MCLogisticsTabs::Again(const MCThingKey&
         return again != nullptr || !nearest ? again : NearestIn(list, key.Row, listed);
     };
 
-    MCThing thing{.ItemNum = key.ItemNum, .Place = key.Place};
+    MCThing thing{.Place = key.Place};
 
     switch (key.Kind)
     {
@@ -952,7 +957,7 @@ std::optional<MCLogisticsTabs::MCThing> MCLogisticsTabs::Again(const MCThingKey&
                 if (best.has_value())
                 {
                     thing.Part = fitted[*best].Item;
-                    thing.ItemNum = static_cast<uint8_t>(fitted[*best].Copy->ItemNum);
+                    thing.Copy = fitted[*best].Copy;
                 }
             }
 
@@ -1193,8 +1198,7 @@ void MCLogisticsTabs::FillPayload(MCCampaignScreen::MCUnitRow& row, const MCLogP
             row.Groups.push_back({.Range = std::string(RangeClasses[range]), .Name = std::string(RangeWords[range])});
         }
 
-        const MCThing thing{
-            .Part = fitted.Item, .ItemNum = static_cast<uint8_t>(fitted.Copy->ItemNum), .Place = MCPlace::Fitted};
+        const MCThing thing{.Part = fitted.Item, .Copy = fitted.Copy, .Place = MCPlace::Fitted};
         row.Groups.back().Lines.push_back(
             {.Name = fitted.Item->Name,
              .Tons = std::format(TenthsFormat, MCMechBay::FittedTons(fitted.Item->MasterID)),
@@ -2123,8 +2127,7 @@ void MCLogisticsTabs::FillLab()
                          .Name = item.Name,
                          .Tons = std::format(TonsFormat, MCMechBay::FittedTons(item.MasterID)),
                          .State = fitted.Copy->Hits != 0 ? std::string(DamagedWord) : std::string()});
-        _FitThings.push_back(MCThing{
-            .Part = fitted.Item, .ItemNum = static_cast<uint8_t>(fitted.Copy->ItemNum), .Place = MCPlace::Fitted});
+        _FitThings.push_back(MCThing{.Part = fitted.Item, .Copy = fitted.Copy, .Place = MCPlace::Fitted});
     }
 }
 
@@ -2992,7 +2995,7 @@ void MCLogisticsTabs::TakeOutPart(size_t fitted)
 
     PlayPickedUp();
     const MCPlanningActions::MCActed<std::optional<MCMechBay::MCTaken>> taken =
-        MCPlanningActions::TakeOut(*mech, *item, thing->ItemNum);
+        MCPlanningActions::TakeOut(*mech, *item, thing->ItemNum());
 
     if (!Done(taken) || !taken->has_value())
     {

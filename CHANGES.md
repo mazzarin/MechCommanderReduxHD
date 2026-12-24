@@ -995,6 +995,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   every unit left standing.
 - **Redux HD.** When a co-op host leaves as the next mission's room opens, the room goes on with its campaign. Before,
   everyone was sent back to their games.
+- **Redux HD.** A weapon a co-op host drags off a 'Mech in MODERN's 'MECH BAY goes where it's let go, even if the campaign
+  is saved meanwhile. Before, nothing happened.
 
 ### Graphics and Text
 

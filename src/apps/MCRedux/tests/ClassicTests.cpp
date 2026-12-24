@@ -121,6 +121,7 @@ namespace
     constexpr std::string_view GuestPartDealAddress = "127.0.0.1:29680";
     constexpr std::string_view GuestVariantAddress = "127.0.0.1:29683";
     constexpr std::string_view GuestWhyAddress = "127.0.0.1:29684";
+    constexpr std::string_view HostSavesAddress = "127.0.0.1:28629";
     constexpr std::string_view ClassicCoopGame = "Classic campaign";
     constexpr int32_t ClassicCoopPlayers = 2;
     constexpr int32_t ClassicCoopMission = 5;
@@ -4664,6 +4665,52 @@ TEST_CASE_ISOLATED("game: a co-op guest's planning keeps what's held, boxed and 
         MCTestGame::RunFrame(Frame);
         CHECK(outlines() == before);
     }
+}
+
+/// <summary>
+/// Port fix (Redux HD): a co-op host's campaign saved while they drag a weapon off a 'Mech in MODERN's 'MECH BAY: it goes
+/// where it's let go. The save numbers a 'Mech's parts anew, and what was held was known by its number: let go, it was
+/// taken for another part, and nothing was done or heard (seen in the two looks' script under load, a minute in).
+/// </summary>
+TEST_CASE_ISOLATED("game: a weapon a co-op host drags off a 'Mech goes where it's let go, its campaign saved meanwhile")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    MCCoopSession& session = CoopHostOnClassicMechBay(saves, HostSavesAddress);
+    REQUIRE(MCMenusPictures::SetWindowPixels(*MCInput::Display(), SwitchWindowWidth, SwitchWindowHeight));
+    SwitchTo(false);
+    StartCompany(StartingCompany(), MCScriptChapter{.SetUp = SetUpMechBay});
+    OpenShelf(MCPlanningTab::MechBay, MCShelf::Components);
+    SettleSlid();
+    MCLogMech& mech = WorkOnFirst();
+    // A weapon off and on again, the seat not sent since: its number isn't its place's.
+    const MCMechBay::MCFittedCopy first = MCMechBay::FittedCopies(mech).front();
+    REQUIRE(MCMechBay::TakeOut(mech, *first.Item, static_cast<uint8_t>(first.Copy->ItemNum)).has_value());
+    REQUIRE(MCMechBay::FitSpare(mech, *MCMechBay::AddSpare(first.Item->MasterID)));
+    MCDeploy::Changed();
+    MCTestGame::RunFrame(Frame);
+    const auto fitted = [&mech]
+    {
+        const std::vector<MCMechBay::MCFittedCopy> copies = MCMechBay::FittedCopies(mech);
+        std::vector<int32_t> numbers;
+        std::ranges::transform(copies, std::back_inserter(numbers),
+                               [](const MCMechBay::MCFittedCopy& copy) { return copy.Copy->ItemNum; });
+        return numbers;
+    };
+
+    const std::vector<int32_t> before = fitted();
+    const MCOnPage weapon = FittedWeapon();
+    Drag(weapon, InventoryColumn, false);
+    session.OwnSeatChanged();
+    REQUIRE(fitted().size() == before.size() && fitted() != before);
+    MCTestGame::RunFrame(Frame);
+    LetGo(InventoryColumn);
+    CHECK_EQ(fitted().size(), before.size() - 1);
 }
 
 /// <summary>

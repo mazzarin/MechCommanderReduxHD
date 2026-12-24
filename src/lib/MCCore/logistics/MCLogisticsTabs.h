@@ -378,14 +378,20 @@ private:
         std::weak_ptr<MCPurMech> StoreMech;
         std::weak_ptr<MCPurPilotData> StorePilot;
         std::weak_ptr<MCPurVehicle> StoreVehicle;
-        /// <summary>A part: the store's (Store) or a spare (Stock); a fitted one is its mech's item and copy.</summary>
+        /// <summary>A part: the store's (Store) or a spare (Stock); a fitted one is its mech's item and <see cref="Copy"/>.</summary>
         std::weak_ptr<MCLogInventoryItem> Part;
+        /// <summary>
+        /// A fitted part's copy. Port fix (Redux HD): known by its record, not by its number, which each save of a co-op
+        /// host's gives anew: a part held as one was made was taken for another as it was let go, and nothing was done.
+        /// </summary>
+        std::weak_ptr<MCLogInventoryStat> Copy;
         std::weak_ptr<MCLogWarrior> Warrior;
-        uint8_t ItemNum = 0;
         MCPlace Place = MCPlace::Force;
 
         bool Same(const MCThing& other) const;
         bool Gone() const;
+        /// <summary>The number <see cref="Copy"/> has now; 0 of anything else.</summary>
+        uint8_t ItemNum() const;
     };
 
     /// <summary>
