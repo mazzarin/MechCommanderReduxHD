@@ -959,6 +959,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   the game. Before, the message went with the loading screen and left them at a menu.
 - **Redux HD.** The briefing and the loading screen of a launcher's match name every player in it. Before, one who had
   joined just before it started was missing.
+- **Redux HD.** When the host leaves a match's results, DONE waits up to 5 seconds for the players whose games are still
+  finding the new host. Before, the new host's DONE could end the match before a player had their results.
 
 ### Graphics and Text
 

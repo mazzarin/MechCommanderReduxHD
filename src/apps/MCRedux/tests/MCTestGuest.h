@@ -133,6 +133,9 @@ namespace MCTestGuest
         /// <summary>Whether this player's machine hosts the session, its host gone (DPSYS_HOST: the rollover came to it).</summary>
         bool Hosts() const { return _Hosts; }
 
+        /// <summary>Whether this player's session said that player <paramref name="id"/> left it.</summary>
+        bool HeardLeave(uint32_t id);
+
         /// <summary>
         /// Holds this player's game back on the network from now on (<paramref name="held"/>): its listener does nothing,
         /// so what comes for it waits unread and it answers nothing, as a host slow to answer; or lets it go on.
@@ -232,6 +235,8 @@ namespace MCTestGuest
         std::atomic<int32_t> _RestartOffs = 0;
         std::atomic<bool> _Lost = false;
         std::atomic<bool> _Hosts = false;
+        /// <summary>The players and groups its session said left it (under the lock).</summary>
+        std::set<uint32_t> _Left;
         /// <summary>Whether the listener is held back (<see cref="Hold"/>).</summary>
         std::atomic<bool> _Held = false;
         /// <summary>What each RoomEnds said (guarded by <see cref="_Mutex"/>).</summary>

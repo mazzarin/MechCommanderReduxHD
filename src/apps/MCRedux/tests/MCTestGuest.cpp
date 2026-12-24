@@ -159,6 +159,18 @@ namespace MCTestGuest
             _Lost = _Lost || type == DPSYS_SESSIONLOST;
             _Hosts = _Hosts || type == DPSYS_HOST;
         }
+
+        if (type == DPSYS_DESTROYPLAYERORGROUP && message.size() >= sizeof(DPMSG_DESTROYPLAYERORGROUP))
+        {
+            const std::lock_guard lock(_Mutex);
+            _Left.insert(ReadLinkupMessage<DPMSG_DESTROYPLAYERORGROUP>(message).dpId);
+        }
+    }
+
+    bool Peer::HeardLeave(uint32_t id)
+    {
+        const std::lock_guard lock(_Mutex);
+        return _Left.contains(id);
     }
 
     void Peer::RecordAll(std::optional<uint32_t> from)

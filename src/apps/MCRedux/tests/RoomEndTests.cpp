@@ -4092,6 +4092,338 @@ TEST_CASE_ISOLATED(
     }
 }
 
+namespace
+{
+    /// <summary>How long DONE waits at most for a session that changes hosts (MCRoomEnd's HandOnWait).</summary>
+    constexpr std::chrono::seconds DoneWaits{5};
+
+    /// <summary>DONE pressed on this game's <paramref name="results"/>: whether they're still up and it's in the session.</summary>
+    bool DoneIsHeld(MCResultsScreen& results)
+    {
+        results.MoveOn();
+        Settle();
+        return Mission()->State == MCMissionState::Results && InSession();
+    }
+
+    /// <summary>
+    /// DONE's time runs out from here (<paramref name="clock"/>): the results stay up to its last moment, and then close,
+    /// once.
+    /// </summary>
+    void CheckDoneRunsOut(ManualClock& clock)
+    {
+        clock.Advance(DoneWaits - std::chrono::milliseconds(1));
+        Settle();
+        CHECK(Mission()->State == MCMissionState::Results);
+        clock.Advance(std::chrono::milliseconds(1));
+        CHECK(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
+        REQUIRE(SettleUntil([] { return OnLan() || MCTestGuest::OnInternet(); }));
+        IsMPlayerGame = false;
+    }
+
+    /// <summary>
+    /// Port fix (Redux HD): BOB's game gone from his match's results, ANN's has his match, and DAN's isn't back to hers yet
+    /// as she presses DONE: her results stay until he is (<paramref name="comes"/>), with the match's end she had for him,
+    /// or for DONE's 5 seconds.
+    /// </summary>
+    void CheckDoneAsNewHost(std::string_view port, bool comes)
+    {
+        constexpr int32_t TheirSideWon = 1;
+        const MCTestGame::SaveGameCleanup saves;
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        auto bob = std::make_unique<Host>();
+        const std::vector<std::unique_ptr<Guest>> others = JoinBobsMatchWith(*bob, port, {"DAN"});
+        Guest& dan = *others.front();
+        dan.Watch(MCMPMessageType::EndScenario);
+        MCMultiPlayer& game = *MultiPlayer();
+        const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+        REQUIRE(results != nullptr);
+        ManualClock clock;
+        dan.Hold(true);
+        bob.reset();
+        REQUIRE(SettleUntil([&] { return game.IsHost != 0; }));
+        game.SendEndScenario(TheirSideWon);
+        REQUIRE(DoneIsHeld(*results));
+        // A second press changes nothing, and REMATCH is gone.
+        CHECK(DoneIsHeld(*results));
+        CHECK(!results->RematchShown());
+        CHECK(MCRematch::Own() == MCRematch::MCChoice::Done);
+
+        if (!comes)
+        {
+            CheckDoneRunsOut(clock);
+            return;
+        }
+
+        dan.Hold(false);
+        CHECK(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
+        CHECK(SettleUntil([&] { return !dan.Watched(MCMPMessageType::EndScenario).empty(); }));
+        IsMPlayerGame = false;
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): <see cref="CheckDoneAsNewHost"/>, DAN's game back a moment later. Red before: her results closed at
+/// once, and the session with them, before he had read that he won.
+/// </summary>
+TEST_CASE_ISOLATED("game: DONE on the new host's results waits for a guest's game on its way back to it")
+{
+    if (MCTestGame::Available())
+    {
+        CheckDoneAsNewHost("28700", true);
+    }
+}
+
+/// <summary>Port fix (Redux HD): the same, DAN's game never back: DONE goes 5 seconds after its press. Red before: at once.</summary>
+TEST_CASE_ISOLATED("game: DONE on the new host's results waits 5 seconds at most for a guest's game to come back")
+{
+    if (MCTestGame::Available())
+    {
+        CheckDoneAsNewHost("28702", false);
+    }
+}
+
+namespace
+{
+    /// <summary>
+    /// Port fix (Redux HD): this game, DAN's, on its way from BOB's to CAT's, the next in line and slow to take it, as he
+    /// presses DONE on the results: they stay until CAT's game has him back (<paramref name="comes"/>) and hears that he
+    /// leaves, or for DONE's 5 seconds.
+    /// </summary>
+    void CheckDoneOnTheWay(std::string_view port, bool comes)
+    {
+        const std::string address = std::format("127.0.0.1:{}", port);
+        const MCTestGame::SaveGameCleanup saves;
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        auto bob = std::make_unique<Host>();
+        bob->MakesGroups();
+        REQUIRE(bob->Open(port, "BOB", "BOB'S GAME", GameSessionFlags));
+        Guest cat("CAT", MCMatchRule::Supported);
+        cat.SayItHas(MCMatchFeature::Supported);
+        MCDirectPlay noHostHere;
+        REQUIRE(cat.Join(noHostHere, address));
+        MCSessionManager& manager = JoinBobsMatch(*bob, port);
+        const uint32_t dan = manager.MyPlayerID;
+        bob->SendNumbers(dan, {bob->Id(), cat.Id(), dan});
+        REQUIRE(SettleUntil([&] { return manager.ServerID == bob->Id() && manager.HasPlayerNumber; }));
+        const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+        REQUIRE(results != nullptr);
+        ManualClock clock;
+        cat.Hold(true);
+        bob.reset();
+        REQUIRE(SettleUntil([&] { return manager.DirectPlay->RollingOver(); }));
+        REQUIRE(DoneIsHeld(*results));
+
+        if (!comes)
+        {
+            CheckDoneRunsOut(clock);
+            return;
+        }
+
+        cat.Hold(false);
+        CHECK(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
+        CHECK(SettleUntil([&] { return cat.HeardLeave(dan); }));
+        IsMPlayerGame = false;
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): <see cref="CheckDoneOnTheWay"/>. Red before: DAN left at once, nobody there to hear it, and CAT's
+/// game kept him in the match's session, on his results, until his place was given up.
+/// </summary>
+TEST_CASE_ISOLATED("game: DONE on a guest's results waits until the match's next host can hear it")
+{
+    if (MCTestGame::Available())
+    {
+        CheckDoneOnTheWay("28704", true);
+    }
+}
+
+/// <summary>Port fix (Redux HD): the same, CAT's game never taking it: DONE goes after 5 seconds. Red before: at once.</summary>
+TEST_CASE_ISOLATED("game: DONE on a guest's results waits 5 seconds at most for the match's next host")
+{
+    if (MCTestGame::Available())
+    {
+        CheckDoneOnTheWay("28706", false);
+    }
+}
+
+namespace
+{
+    /// <summary>How the games service is asked for BOB's game as ANN presses DONE (<see cref="CheckDoneAsked"/>).</summary>
+    enum class MCAsked : uint8_t
+    {
+        /// <summary>His link is dead: the service has him in, refuses, and is asked again.</summary>
+        LinkDead,
+        /// <summary>His link is only silent, the question out, its answer still to come.</summary>
+        LinkSilent,
+    };
+
+    /// <summary>
+    /// Port fix (Redux HD): BOB's internet game gone from his match's results, ANN's the next in line and DAN's in it, the
+    /// service asked for the game (<paramref name="asked"/>) as she presses DONE: her results stay. Given it
+    /// (<paramref name="given"/>), her game has the match, and DAN isn't back to it: the same 5 seconds go on, no new ones.
+    /// </summary>
+    void CheckDoneAsked(std::string_view port, MCAsked asked, bool given)
+    {
+        constexpr std::chrono::seconds UntilGiven{2};
+        MCServiceScript::ListScript list;
+        MCFakeGames::MCFakeGamesService service;
+        const MCInternetSpots::MCServicesScope scope(list, service);
+        MCInternetSpots::LinksOnLoopback();
+        const MCTestGame::SaveGameCleanup saves;
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+        Host bob;
+        const std::vector<std::unique_ptr<Guest>> others = JoinBobsMatchWith(bob, port, {"DAN"});
+        MCSessionManager& manager = *MultiPlayer()->SessionManager;
+        MCInternetSpots::MCBobsGame bobsGame;
+        JoinBobsInternetGame(manager, bobsGame);
+        // The room is an internet game's from the match's start.
+        MCRoomEnd::MatchStarts();
+        const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+        REQUIRE(results != nullptr);
+        ManualClock clock;
+
+        if (asked == MCAsked::LinkDead)
+        {
+            bob.HandOn();
+            REQUIRE(SettleUntil([&] { return service.TakeoversRefused() > 0; }));
+        }
+        else
+        {
+            // (Held, he passes nothing of DAN's on: silent.)
+            bob.Hold(true);
+            service.HoldsTakeovers = true;
+            service.HostCrashed = true;
+            bobsGame.Game->End();
+            REQUIRE(SettleUntil([&] { return manager.Internet->TakeoverAnswer() == MCHostAnswer::Awaited; }));
+            REQUIRE(!manager.DirectPlay->RollingOver());
+        }
+
+        REQUIRE(DoneIsHeld(*results));
+        CHECK(!manager.IsHost);
+
+        if (given)
+        {
+            clock.Advance(UntilGiven);
+            service.HostSilent = true;
+            service.HoldsTakeovers = false;
+            REQUIRE(SettleUntil([&] { return manager.IsHost; }));
+            Settle();
+            CHECK(Mission()->State == MCMissionState::Results);
+            clock.Advance(DoneWaits - UntilGiven);
+            CHECK(SettleUntil([] { return Mission()->State != MCMissionState::Results; }));
+            IsMPlayerGame = false;
+            return;
+        }
+
+        CheckDoneRunsOut(clock);
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): <see cref="CheckDoneAsked"/>, the link dead and the game given in the end. Red before: her results
+/// closed at once, and nobody was left to have the match.
+/// </summary>
+TEST_CASE_ISOLATED("game: DONE by an internet match's next in line waits while its game asks for the host's place")
+{
+    if (MCTestGame::Available())
+    {
+        CheckDoneAsked("28738", MCAsked::LinkDead, true);
+    }
+}
+
+/// <summary>Port fix (Redux HD): the same, BOB's link only silent. Red before: at once.</summary>
+TEST_CASE_ISOLATED("game: DONE by an internet match's next in line waits for the answer though the host's link is up")
+{
+    if (MCTestGame::Available())
+    {
+        CheckDoneAsked("28710", MCAsked::LinkSilent, true);
+    }
+}
+
+/// <summary>Port fix (Redux HD): the same, never given: DONE goes after 5 seconds, either way. Red before: at once.</summary>
+TEST_CASE_ISOLATED("game: DONE by an internet match's next in line waits 5 seconds at most, its host's link gone")
+{
+    if (MCTestGame::Available())
+    {
+        CheckDoneAsked("28712", MCAsked::LinkDead, false);
+    }
+}
+
+/// <summary>Port fix (Redux HD): the same with no answer, BOB's link only silent.</summary>
+TEST_CASE_ISOLATED("game: DONE by an internet match's next in line waits 5 seconds at most for the answer")
+{
+    if (MCTestGame::Available())
+    {
+        CheckDoneAsked("28714", MCAsked::LinkSilent, false);
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): an internet match of two, BOB's link dead and ANN's game asking for his: nobody else waits for
+/// it, so her DONE goes at once.
+/// </summary>
+TEST_CASE_ISOLATED("game: DONE goes at once in a match of two whose host has gone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCServiceScript::ListScript list;
+    MCFakeGames::MCFakeGamesService service;
+    const MCInternetSpots::MCServicesScope scope(list, service);
+    MCInternetSpots::LinksOnLoopback();
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    Host bob;
+    REQUIRE(JoinBobsMatchWith(bob, "28716", {}).empty());
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    const MCInternetSpots::MCBobsGame bobsGame;
+    JoinBobsInternetGame(manager, bobsGame);
+    MCRoomEnd::MatchStarts();
+    const std::shared_ptr<MCResultsScreen> results = PlayToResults();
+    REQUIRE(results != nullptr);
+    const ManualClock clock;
+    bob.HandOn();
+    REQUIRE(SettleUntil([&] { return service.TakeoversRefused() > 0; }));
+    REQUIRE(manager.DirectPlay->RollingOver());
+    CHECK(MCRoomEnd::Done());
+    manager.LeaveSession();
+    IsMPlayerGame = false;
+}
+
+/// <summary>
+/// Port-only (Redux HD): a launcher's match, whose room is the launcher's: its DONE goes at once as it did, though DAN's
+/// game isn't back to it.
+/// </summary>
+TEST_CASE_ISOLATED("game: DONE goes at once on a launcher's match's results though its host has gone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    auto bob = std::make_unique<Host>();
+    const std::vector<std::unique_ptr<Guest>> others = JoinBobsMatchWith(*bob, "28718", {"DAN"});
+    LaunchedFromLobby = true;
+    MCRoomEnd::MatchStarts();
+    REQUIRE(PlayToResults() != nullptr);
+    others.front()->Hold(true);
+    bob.reset();
+    REQUIRE(SettleUntil([] { return MultiPlayer()->SessionManager->AnyComingBack(); }));
+    CHECK(MCRoomEnd::Done());
+    LaunchedFromLobby = false;
+    IsMPlayerGame = false;
+}
+
 /// <summary>
 /// Port fix (Redux HD): the same with ANN's game a launcher's, which hosts no rematch: DAN's game, from the menus, hears so
 /// as the room comes to hers, as in the match. Red before: his REMATCH stayed, for a room that never came.
@@ -5305,6 +5637,31 @@ TEST_CASE_ISOLATED("game: a co-op guest whose host's session comes to another gu
     CHECK_EQ(game.HostID, dan.Id());
     CHECK(!MCRoomEnd::WaitsForHost());
     CHECK(!results->RematchShown());
+    CHECK(MCRoomEnd::Done());
+    IsMPlayerGame = false;
+}
+
+/// <summary>
+/// Port-only (Redux HD): a co-op mission's DONE never waits for a next host: with BOB gone there is nothing to go on with,
+/// though DAN's game, the next in line, is slow to have the session.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's DONE goes at once though its host's session is on its way to another guest")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    auto bob = std::make_unique<Host>();
+    Guest dan("DAN", MCMatchRule::Supported);
+    REQUIRE(WaitForBobsNextMission(*bob, "28720", GameSessionFlags, dan) != nullptr);
+    MCSessionManager& manager = *MultiPlayer()->SessionManager;
+    bob->SendNumbers(manager.MyPlayerID, {bob->Id(), dan.Id(), manager.MyPlayerID});
+    REQUIRE(SettleUntil([&] { return manager.HasPlayerNumber; }));
+    dan.Hold(true);
+    bob.reset();
+    REQUIRE(SettleUntil([&] { return manager.DirectPlay->RollingOver(); }));
     CHECK(MCRoomEnd::Done());
     IsMPlayerGame = false;
 }
