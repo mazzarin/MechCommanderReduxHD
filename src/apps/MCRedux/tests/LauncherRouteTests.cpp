@@ -6,12 +6,14 @@
 #include "fakes/MCFakeMcoHelper.h"
 #include "fakes/MCFakeSplitNet.h"
 #include "fakes/MCServiceScript.h"
+#include "lib/MCFitIniFile.h"
 #include "linkup/MCFidpSession.h"
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCMenuScreens.h"
 #include "main/MCGameContext.h"
 #include "main/MCGameSession.h"
 #include "network/MCMultiPlayer.h"
+#include "platform/MCFileSystem.h"
 #include "platform/MCSocket.h"
 
 #include <algorithm>
@@ -26,8 +28,9 @@
 // Port-only (Redux HD; the workspace's SPEC-launcher-route.md): a match started from MechCommander Online's launcher over
 // our links, by PREFS "FastestRoute" (Preferences' NETWORK ROUTE): a guest's game finds its match on our games service by
 // the name MCO's launcher gave its host's session, times its host over both, and where ours is sooner joins it there and
-// signs in over MCO's relay, where the launcher waits for it; anything short of that joins over MCO's relay as before. And a host with a guest on each. Against
-// stand-ins for MCO's helper (tests/fakes/MCFakeMcoHelper.h) and our service (tests/fakes/MCFakeGamesService.h).
+// signs in over MCO's relay, where the launcher waits for it; anything short of that joins over MCO's relay as before. And
+// a host with a guest on each. Against stand-ins for MCO's helper (tests/fakes/MCFakeMcoHelper.h) and our service
+// (tests/fakes/MCFakeGamesService.h).
 
 using MCTestGuest::InRoom;
 using MCTestGuest::SettleUntil;
@@ -52,6 +55,15 @@ namespace
         setup.BindAddress = "127.0.0.1";
         setup.Deadlines = {.Service = ServiceCarriesAfter};
         MCInternetGame::Setup(std::move(setup));
+    }
+
+    /// <summary>The player's NETWORK ROUTE in PREFS, before the game starts: it joins its launcher's match as it does.</summary>
+    void PrefsRoute(bool fastest)
+    {
+        MCFitIniFile prefs;
+        REQUIRE_EQ(prefs.Create(MCFileSystem::ToUtf8(MCTestGame::PrefsPath())), 0);
+        prefs.WriteBlock("MechCommander");
+        prefs.WriteIdBoolean("FastestRoute", fastest);
     }
 
     /// <summary>What a launcher's match has that decides a guest's way into it.</summary>
@@ -111,13 +123,11 @@ namespace
                                                             { static_cast<void>(game.get().Update()); }});
             }
 
-            // As PREFS says it, read by now: the launcher's join comes after.
-            MCTestGame::BootOptions.Started = [fastest = has.Fastest] { GFastestRoute = fastest ? 1 : 0; };
+            PrefsRoute(has.Fastest);
             REQUIRE(MCTestGame::StartLobby(std::format("-join 127.0.0.1:{} -player ANN", hostPort + 1)));
             REQUIRE(SettleUntil([] { return InRoom() && MCTestGuest::InSession(); }));
         }
 
-        ~MCLauncherMatch() { MCTestGame::BootOptions.Started = nullptr; }
         MCLauncherMatch(const MCLauncherMatch&) = delete;
         MCLauncherMatch& operator=(const MCLauncherMatch&) = delete;
 
@@ -137,6 +147,14 @@ namespace
                                        { return path.starts_with(std::format("/join/{}", MCFakeGames::GameCode)); });
         }
 
+        /// <summary>The host's game numbers its players, and ANN's hears it: the match's own messages come.</summary>
+        void CheckHostHeard()
+        {
+            const MCSessionManager& manager = *MultiPlayer()->SessionManager;
+            Host.SendNumbers(manager.MyPlayerID, {Host.Id(), manager.MyPlayerID});
+            CHECK(SettleUntil([&] { return manager.ServerID == Host.Id(); }));
+        }
+
         /// <summary>
         /// Joined over MCO's relay alone, on the one connection MCO's helper takes: the match is played there, and no
         /// internet game is left.
@@ -145,7 +163,8 @@ namespace
         {
             CHECK(_Helper.Joined());
             CHECK_EQ(_Helper.Connections(), size_t{1});
-            CHECK(SettleUntil([this] { return _Helper.FramesSinceJoined() > 0; }));
+            CheckHostHeard();
+            CHECK(_Helper.FramesSinceJoined() > 0);
             CHECK(MultiPlayer()->SessionManager->Internet == nullptr);
             CHECK_EQ(Host.Joined().size(), size_t{1});
         }
@@ -193,6 +212,8 @@ TEST_CASE_ISOLATED("launcher route: a guest's game started by MCO's launcher pla
     CHECK_EQ(match.Helper().Connections(), size_t{1});
     CHECK_EQ(match.Host.Joined().size(), size_t{1});
     CHECK_EQ(Players(), size_t{2});
+
+    match.CheckHostHeard();
 
     // Past a connection's time to ask to join: the sign-in is kept, nothing said on it.
     const auto until = std::chrono::steady_clock::now() + PastJoinTimeout;
@@ -377,7 +398,10 @@ TEST_CASE_ISOLATED("launcher route: a launcher's host plays with a guest over MC
     // CAT's sign-in over MCO's relay.
     const MCFakeMcoHelper::MCHelper catsHelper(CatsHelperPort, HostPort, LauncherSession);
     REQUIRE(catsHelper.Listening());
-    std::optional<MCLauncherSignIn> signIn(std::in_place, CatsHelperPort, manager.CurrentSession()->SessionDesc);
+    // (The session as a guest finds it: the host's own copy hasn't its id.)
+    DPSESSIONDESC2 session = manager.CurrentSession()->SessionDesc;
+    session.guidInstance = cat.Instance();
+    std::optional<MCLauncherSignIn> signIn(std::in_place, CatsHelperPort, session);
     REQUIRE(SettleUntil([&] { return signIn->Update() == MCLauncherSignIn::Stage::In; }));
     CHECK(catsHelper.Joined());
     net.OpenOnInternet(true);
