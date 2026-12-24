@@ -5,6 +5,7 @@
 #include "update/MCInstalled.h"
 
 #include <chrono>
+#include <limits>
 #include <vector>
 
 class MCUpdateDisk;
@@ -111,6 +112,9 @@ namespace MCContentSwap
         uint64_t FailedStarts = 0;
     };
 
+    /// <summary>The starts that failed where they can't be counted (a full disk): more than any count, so it's told.</summary>
+    constexpr uint64_t UncountedStarts = std::numeric_limits<uint64_t>::max();
+
     enum class MCOutcome : uint8_t
     {
         /// <summary>No update waiting.</summary>
@@ -142,7 +146,10 @@ namespace MCContentSwap
         /// <summary>Put back once begun: its release, and whether only the deadline was in its way.</summary>
         uint64_t Release = 0;
         bool TooLate = false;
-        /// <summary>...or else how many starts something in its way has stopped (<see cref="MCJournal::FailedStarts"/>).</summary>
+        /// <summary>
+        /// ...or else how many starts something in its way has stopped (<see cref="MCJournal::FailedStarts"/>);
+        /// <see cref="UncountedStarts"/> when that can't be kept.
+        /// </summary>
         uint64_t FailedStarts = 0;
     };
 

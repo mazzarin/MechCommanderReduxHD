@@ -55,11 +55,12 @@ namespace MCContentAtStart
     /// Puts a staged content update in place, or finishes one a crash stopped (update/MCContentSwap.h), before any of
     /// the game's files opens. A lobby's start (<paramref name="commandLine"/>) aims to keep it within
     /// <see cref="MCStart::LobbyTime"/>: past half of it the files stop moving, the previous ones play, and the next start
-    /// tries again. UPDATE says so (MCUpdater::NotePutBackAtStart), as it says what has stopped several starts. Content needing a newer program than this one (its update's program never went in) is left out, its
-    /// files staged for when the update is offered again, or waits with it where its setup waits for a start of the
-    /// player's own; content that lost a staged file waits for the next download. On another system than Windows, the
-    /// files of a Windows Redux HD in the folder stay, whatever the version that armed the update planned. Files it can't
-    /// play go to the recovery screen (REPAIR in a build that updates its content).
+    /// tries again. UPDATE says so (MCUpdater::NotePutBackAtStart), as it says what has stopped several starts. Content
+    /// needing a newer program than this one (its update's program never went in) is left out, its files staged for when
+    /// the update is offered again, or waits with it where its setup waits for a start of the player's own; content that
+    /// lost a staged file waits for the next download. On another system than Windows, the files of a Windows Redux HD in
+    /// the folder stay, whatever the version that armed the update planned. Files it can't play go to the recovery screen
+    /// (REPAIR in a build that updates its content).
     /// </summary>
     /// <returns>
     /// How the swap ended (before any recovery screen); none when the game can't play the files as they are (the player

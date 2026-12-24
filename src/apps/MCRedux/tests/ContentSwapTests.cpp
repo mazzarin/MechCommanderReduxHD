@@ -56,6 +56,9 @@ namespace
         /// <summary>The file at <paramref name="path"/> is held open: moving or replacing it fails (empty: none).</summary>
         void HoldOpen(std::string path) { _Held = std::move(path); }
 
+        /// <summary>No room for another byte: what's there still moves, but nothing is written.</summary>
+        void Fill(bool full) { _Full = full; }
+
         /// <summary>The folder flush right after a file moves into <paramref name="path"/> fails, once.</summary>
         void FailFlushAfterMoveTo(std::string path) { _FailFlushAfter = std::move(path); }
 
@@ -228,7 +231,7 @@ namespace
         bool WriteFlushed(const std::filesystem::path& path, std::string_view bytes) override
         {
             Step();
-            return Record({MCKind::Write, Key(path), {}, std::string(bytes), {Parent(path)}, true});
+            return !_Full && Record({MCKind::Write, Key(path), {}, std::string(bytes), {Parent(path)}, true});
         }
 
         bool FlushFile(const std::filesystem::path&) override
@@ -355,6 +358,7 @@ namespace
         int _Changes = 0;
         int64_t _Clock = 1000;
         std::string _Held;
+        bool _Full = false;
         std::string _FailFlushAfter;
         std::string _LastMovedTo;
         std::string _Unseen;
@@ -716,6 +720,27 @@ TEST_CASE("content swap: a file held open puts the old set back and keeps the up
 
     // Let go, the next start swaps it in.
     disk.HoldOpen({});
+    CHECK(MCContentSwap::Run(disk, Game).Outcome == MCOutcome::Swapped);
+    CHECK(update.IsNew(disk.Files()));
+}
+
+TEST_CASE("content swap: a full disk puts the old set back, told at its first start as none can be counted; with room "
+          "again the update goes in")
+{
+    const MCUpdate update;
+    MCCrashDisk disk(update.Files);
+    disk.Fill(true);
+
+    for (int start = 0; start < 2; ++start)
+    {
+        const MCContentSwap::MCResult full = MCContentSwap::Run(disk, Game);
+        CHECK(full.Outcome == MCOutcome::PutBack);
+        CHECK(!full.TooLate);
+        CHECK_EQ(full.FailedStarts, MCContentSwap::UncountedStarts);
+        CHECK(update.IsOldAndReady(disk.Files()));
+    }
+
+    disk.Fill(false);
     CHECK(MCContentSwap::Run(disk, Game).Outcome == MCOutcome::Swapped);
     CHECK(update.IsNew(disk.Files()));
 }

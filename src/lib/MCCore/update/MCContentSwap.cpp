@@ -145,6 +145,9 @@ namespace
         /// <summary>Whether the installed record says the new set: the swap can then only go forward.</summary>
         bool Committed() const { return _Committed; }
 
+        /// <summary>The starts that failed, this one too once it's back (MCResult::FailedStarts).</summary>
+        uint64_t FailedStarts() const { return _Journal.FailedStarts; }
+
         /// <summary>
         /// Whether moving the files forward stopped at a new file whose staged copy isn't there as staged: this update
         /// can't go in at any start until it's staged again.
@@ -376,7 +379,7 @@ namespace
         /// ready.json again, for the next start. A swap begun this run moves back just what it moved, looking at
         /// nothing again; one a crash stopped looks at each move's files. It has no deadline: the previous set must be
         /// whole before anything plays. <paramref name="counted"/>, the start counts as one that failed
-        /// (MCJournal::FailedStarts). Empty, or what failed.
+        /// (<see cref="FailedStarts"/>). Empty, or what failed.
         /// </summary>
         std::string Back(bool counted = false)
         {
@@ -392,12 +395,13 @@ namespace
 
             if (counted)
             {
-                // Uncounted, the player is told a start later.
                 ++_Journal.FailedStarts;
 
                 if (!WriteDurably(_Disk, _Game, At(JournalFile), JournalText(_Journal)))
                 {
+                    // A full disk, say: every start would be the first, and the player never told.
                     SDL_Log("Updates: the start that failed can't be counted in %s", std::string(JournalFile).c_str());
+                    _Journal.FailedStarts = UncountedStarts;
                 }
             }
 
@@ -1166,7 +1170,6 @@ namespace
 
         std::string tooNew = TooNew(*journal, runningBuild);
         const uint64_t release = journal->Record.Release;
-        const uint64_t failedStarts = journal->FailedStarts + 1;
         MCSwapper swapper(disk, gameFolder, std::move(*journal), deadline, !*begun);
 
         // Begun under a newer program (one beside this, sharing the folder), and not yet committed: it goes back.
@@ -1211,7 +1214,7 @@ namespace
                 .Error = forward,
                 .Release = release,
                 .TooLate = tooLate,
-                .FailedStarts = tooLate ? 0 : failedStarts};
+                .FailedStarts = tooLate ? 0 : swapper.FailedStarts()};
     }
 }
 
