@@ -21,9 +21,11 @@ MCLogMech::~MCLogMech()
 
 auto MCLogMech::CalcPilotModifier() -> int32_t
 {
-    std::shared_ptr<MCLogWarrior> warrior;
+    // (A match's teammate's is no hired one: MCLogistics::AddMechFromNetworkMessage.)
+    std::shared_ptr<MCLogWarrior> warrior = NetworkPilot.lock();
 
-    if (PilotIndex < 0 || GlobalLog()->AssignedWarriorList->GetWarriorInfo(PilotIndex, warrior) != 0)
+    if (warrior == nullptr &&
+        (PilotIndex < 0 || GlobalLog()->AssignedWarriorList->GetWarriorInfo(PilotIndex, warrior) != 0))
     {
         PilotModifier = 0;
         return 0;
@@ -97,6 +99,29 @@ auto MCLogMech::CalcBR() -> int32_t
 
     BattleRating = static_cast<int32_t>(static_cast<double>(ChassisBR) + rating);
     return BattleRating;
+}
+
+auto MCLogMech::InPayload(uint8_t masterID) -> bool
+{
+    const MCComponentForm form = MasterComponentList[masterID].Form;
+    return IsWeapon(form) || form == MCComponentForm::Ammo || form == MCComponentForm::Sensor ||
+           form == MCComponentForm::Ecm || form == MCComponentForm::Probe || form == MCComponentForm::Jammer;
+}
+
+auto MCLogMech::CountPayload() -> void
+{
+    float payload = 0.0f;
+
+    for (const std::shared_ptr<MCLogInventoryItem>& item : Inventory->Items)
+    {
+        if (InPayload(item->MasterID))
+        {
+            payload += MasterComponentList[item->MasterID].Tonnage * static_cast<float>(item->Stats.size());
+        }
+    }
+
+    UsedTonnage += payload - WeaponTonnage;
+    WeaponTonnage = payload;
 }
 
 auto MCLogMech::TakeArrivalState() -> void

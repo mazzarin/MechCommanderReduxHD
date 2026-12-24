@@ -1309,6 +1309,7 @@ void MCCampaignScreen::FillCards()
                 // as 1998's screen showed their block there. One without (the mission's closed, a teammate's empty)
                 // striped.
                 card = UnitCard(*unit, static_cast<int>(slot));
+                card.Picked = unit == picked;
             }
 
             shown.Cards.push_back(std::move(card));
@@ -2612,7 +2613,8 @@ void MCCampaignScreen::OnFrame()
         PlaceCarried();
     }
 
-    // The foot row follows the keys' focus over the cards (the mouse's press picks: the carry's).
+    // The foot row follows the focus over the cards: the keys', and a press's on a card it lifts nothing from (a
+    // teammate's, or the player's own once they're ready).
     if (Tab() == MCTab::Briefing && !_Carry.has_value())
     {
         if (const std::optional<std::pair<bool, size_t>> card =

@@ -3846,9 +3846,10 @@ namespace
 /// <summary>
 /// A match's BRIEFING (deploy_b_mp_mate) with COMMANDER and BOB on one team against ANN: BOB's 'Mech, put in his share of
 /// the drop (his game's deploy message), shows in its slot as COMMANDER's own would, its MechWarrior, chassis and tons,
-/// marked his: his name in his colour, as the bar and the chat name him, the card dim. It isn't COMMANDER's to move: a
-/// click or a drag picks nothing up, the right button sends nothing back, a unit dropped on it goes back to READY AREA,
-/// and the keys pass it by. The groups' tons and the drop's stay COMMANDER's own, as 1998's MpCalcTonnages counts them;
+/// marked his: his name in his colour, as the bar and the chat name him, the card dim. A click on it, or Space, shows its
+/// loadout along the foot, as CLASSIC's box does, once COMMANDER is ready too. It isn't COMMANDER's to move: a click or a
+/// drag picks nothing up, the right button sends nothing back, a unit dropped on it goes back to READY AREA, and a unit
+/// carried by the keys passes it by. The groups' tons and the drop's stay COMMANDER's own, as 1998's MpCalcTonnages counts them;
 /// BOB's empty slots stay striped. Laid out at every window the players' reports name; with --shots, each frame saved.
 /// </summary>
 TEST_CASE_ISOLATED("game: a match's BRIEFING shows a teammate's unit in their slot, theirs to move")
@@ -3911,11 +3912,23 @@ TEST_CASE_ISOLATED("game: a match's BRIEFING shows a teammate's unit in their sl
                         .NameIndex = static_cast<uint8_t>(model.NameIndex),
                         .PilotNameIndex = MatePilot};
 
+    // (BOB took one of its weapons out.)
+    std::optional<uint8_t> takenOut;
+
     for (const std::shared_ptr<MCLogInventoryItem>& item : model.Inventory->Items)
     {
-        force.Items.insert(force.Items.end(), item->Stats.size(), item->MasterID);
+        size_t copies = item->Stats.size();
+
+        if (!takenOut.has_value() && IsWeapon(MasterComponentList[item->MasterID].Form))
+        {
+            takenOut = item->MasterID;
+            --copies;
+        }
+
+        force.Items.insert(force.Items.end(), copies, item->MasterID);
     }
 
+    REQUIRE(takenOut.has_value());
     GlobalLog()->HandleDeployForceMessage(bob.Id(), PackDeployForce(force));
     MCTestGame::RunFrame(FlowFrame);
     const std::shared_ptr<MCLogPart> mate = MCDeploy::SlotUnit(his0);
@@ -3924,6 +3937,17 @@ TEST_CASE_ISOLATED("game: a match's BRIEFING shows a teammate's unit in their sl
     REQUIRE(mate->PartType == 1);
     const std::shared_ptr<MCLogWarrior> pilot = static_cast<const MCLogMech&>(*mate).NetworkPilot.lock();
     REQUIRE(pilot != nullptr);
+
+    // Its figures are its own as he outfitted it, not its variant's: the payload's weight and the rating without the
+    // weapon he took out, and what its MechWarrior takes off that.
+    const auto& mateMech = static_cast<const MCLogMech&>(*mate);
+    const MCMasterComponent& weapon = MasterComponentList[*takenOut];
+    constexpr float Hundredth = 0.01f;
+    constexpr int32_t RatingPerRank = 0x400;
+    CHECK(std::abs(mateMech.WeaponTonnage - (model.WeaponTonnage - weapon.Tonnage)) < Hundredth);
+    CHECK(std::abs(mateMech.UsedTonnage - (model.UsedTonnage - weapon.Tonnage)) < Hundredth);
+    CHECK_EQ(mateMech.BattleRating, model.BattleRating - static_cast<int32_t>(weapon.BattleRating));
+    CHECK_EQ(mateMech.PilotModifier, std::min((pilot->Rank - LogWeightClass(mateMech.CurTonnage)) * RatingPerRank, 0));
 
     // His card: his MechWarrior, the chassis and its tons, as COMMANDER's own card says them, marked BOB's.
     const MCCampaignScreen::MCCard& card = cardOf(his0);
@@ -3945,7 +3969,7 @@ TEST_CASE_ISOLATED("game: a match's BRIEFING shows a teammate's unit in their sl
     CHECK(!ElementOf(screen, slotId(mine.front())).IsClassSet("mate"));
     CHECK_EQ(his0Card.GetAttribute<Rml::String>("data-hint", "unread"), std::string());
     CHECK_EQ(his0Card.GetAttribute<Rml::String>("data-hint-right", "unread"), std::string());
-    CHECK(his0Card.GetComputedValues().tab_index() == Rml::Style::TabIndex::None);
+    CHECK(his0Card.GetComputedValues().tab_index() == Rml::Style::TabIndex::Auto);
 
     // BOB's empty slots stay striped, saying nothing; COMMANDER's tons his own (MpCalcTonnages).
     for (const size_t slot : his | std::views::drop(1))
@@ -3997,6 +4021,48 @@ TEST_CASE_ISOLATED("game: a match's BRIEFING shows a teammate's unit in their sl
     REQUIRE(MCDeploy::SlotUnit(myEmpty) == nullptr);
     ClickOn(his0Card);
     CHECK(screen.Carried() == nullptr);
+
+    // The click shows its loadout: his MechWarrior and his 'Mech's parts, nothing on it to mend.
+    const auto showsHis = [&]
+    {
+        REQUIRE_EQ(screen.FootRow().size(), size_t{1});
+        const MCCampaignScreen::MCUnitRow& row = screen.FootRow().front();
+        CHECK(screen.PickedUnit() == mate);
+        CHECK(cardOf(his0).Picked);
+        CHECK(!cardOf(mine.front()).Picked);
+        CHECK_EQ(row.Call, pilot->Callsign);
+        CHECK(!row.Groups.empty());
+        CHECK_EQ(row.PayNow, std::format("{:.1f}", mateMech.WeaponTonnage));
+        CHECK(!row.Buttons);
+        CHECK(!row.CanRefit);
+        CHECK(!row.CanRepair);
+    };
+
+    const auto showOwn = [&]
+    {
+        ClickOn(ElementOf(screen, slotId(mine.front())));
+        CHECK(screen.PickedUnit() == own);
+        CHECK(!cardOf(his0).Picked);
+    };
+
+    showsHis();
+    Shot("deploy_mp_mate_loadout");
+    showOwn();
+    his0Card.Focus();
+    MCScreenInput::RealKey(SDL_SCANCODE_SPACE);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(screen.Carried() == nullptr);
+    showsHis();
+
+    // Once COMMANDER is ready, his own are shown so too.
+    MCDeploy::SetLocked(true);
+    REQUIRE(MCDeploy::Locked());
+    showOwn();
+    ClickOn(his0Card);
+    showsHis();
+    MCDeploy::SetLocked(false);
+    REQUIRE(MCDeploy::SlotOf(*own) == mine.front());
+
     DragTo(his0Card, ElementOf(screen, slotId(myEmpty)));
     CHECK(screen.Carried() == nullptr);
     CHECK(MCDeploy::SlotUnit(myEmpty) == nullptr);
@@ -4034,6 +4100,45 @@ TEST_CASE_ISOLATED("game: a match's BRIEFING shows a teammate's unit in their sl
     MCTestGame::RunFrame(FlowFrame);
     CHECK(screen.Carried() == nullptr);
     CHECK(MCDeploy::SlotUnit(his0) == mate);
+
+    // BOB's vehicle in his next slot: a press lists its weapon too, as CLASSIC's box does (at 16:9: a window of 3:2 or
+    // narrower has no payload in the foot).
+    constexpr MCMenusPictures::MCWindowSize Wide{1280, 720};
+    REQUIRE(MCMenusPictures::SetWindowPixels(*display, Wide.Width, Wide.Height));
+    const size_t his1 = his[1];
+    const MCDeployForce vehicle{.IsMech = false,
+                                .ClanSide = force.ClanSide,
+                                .Lance = static_cast<uint8_t>(his1 / MCDeploy::GroupSlots),
+                                .Slot = static_cast<uint8_t>(his1 % MCDeploy::GroupSlots),
+                                .Items = {*takenOut}};
+    GlobalLog()->HandleDeployForceMessage(bob.Id(), PackDeployForce(vehicle));
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(MCDeploy::SlotUnit(his1) != nullptr);
+    ClickOn(ElementOf(screen, slotId(his1)));
+    CHECK(screen.PickedUnit() == MCDeploy::SlotUnit(his1));
+    REQUIRE_EQ(screen.FootRow().size(), size_t{1});
+    const MCCampaignScreen::MCUnitRow& row = screen.FootRow().front();
+    CHECK(!row.Mech);
+    REQUIRE_EQ(row.Groups.size(), size_t{1});
+    REQUIRE_EQ(row.Groups.front().Lines.size(), size_t{1});
+    CHECK_EQ(row.Groups.front().Lines.front().Name, std::string(weapon.Name));
+    Rml::Element& foot = ElementOf(screen, "bf-foot");
+    const auto shown = [&foot](const char* selector)
+    {
+        Rml::ElementList found;
+        foot.QuerySelectorAll(found, selector);
+        return std::ranges::count_if(found, [](const Rml::Element* element) { return element->IsVisible(true); });
+    };
+
+    CHECK_EQ(shown(".u-payload .pline .name"), 1);
+    CHECK_EQ(shown(".u-payload .meter"), 0);
+    CheckLaidOut(menus, "deploy mp mate vehicle");
+
+    for (const MCMenusPictures::MCWindowSize& size : MCMenusPictures::FrameWindows)
+    {
+        REQUIRE(MCMenusPictures::SetWindowPixels(*display, size.Width, size.Height));
+        Shot("deploy_mp_mate_vehicle");
+    }
 }
 
 /// <summary>

@@ -776,8 +776,9 @@
 .mp .group .slots > .mslot { flex-basis: 47dp; height: 41dp; }
 /* The keys reach a unit's card and a slot while a unit is carried by them (campaign.rcss's .card, as was). */
 .mslot { tab-index: auto; nav: auto; focus: auto; }
-.mslot.closed, .mslot.open, .mslot.mate { tab-index: none; }
+.mslot.closed, .mslot.open { tab-index: none; }
 .keyscarry .mslot.open { tab-index: auto; }
+.keyscarry .mslot.mate { tab-index: none; }
 /* READY AREA scrolls when its cards outgrow the band. */
 #bf-ready .ready-box { position: relative; }
 #bf-ready .ready-box > .scroll-box { position: absolute; left: 0; right: 0; top: 0; bottom: 0; }

@@ -149,9 +149,9 @@
                                     <div class="rep"><div class="uline"><div class="label">Engines</div><div class="grow"></div></div><div class="slider" data-if="!mp"><div class="slider-fill" data-style-width="r.engineShare"></div><div class="knob" data-style-left="r.engineShare"></div></div><div class="meter" data-if="mp"><div class="meter-fill" data-style-width="r.engineShare"></div></div></div>
                                 </div>
                             </div>
-                            <div class="u-payload" data-if="r.mech">
-                                <div class="phead"><div class="label grow">Payload</div><div><span class="cream">{{r.payNow}}</span><span class="of"> of {{r.payOf}}</span></div></div>
-                                <div class="meter"><div class="meter-fill" data-style-width="r.payShare"></div></div>
+                            <div class="u-payload" data-if="r.mech || r.groups.size &gt; 0">
+                                <div class="phead"><div class="label grow">Payload</div><div data-if="r.mech"><span class="cream">{{r.payNow}}</span><span class="of"> of {{r.payOf}}</span></div></div>
+                                <div class="meter" data-if="r.mech"><div class="meter-fill" data-style-width="r.payShare"></div></div>
                                 <div class="plist"><div class="scroll-box"><div class="scroller lines">
                                     <div data-for="p, k : r.groups" data-attr-class="k &lt; r.groups.size ? 'pgroup ' + p.range : 'pgroup'"><div class="pline sub"><div>{{p.name}}</div></div><div class="pline" data-for="l : p.lines"><div class="bul"></div><div class="grow name" data-class-damaged="l.state != ''">{{l.name}}</div></div></div>
                                 </div></div></div>

@@ -300,11 +300,11 @@ namespace MCMechBay
     };
 
     /// <summary>
-    /// <paramref name="mech"/>'s fitted weapons and equipment, a copy each, in 1998's order (MCMechRepairBlock's weapon
+    /// <paramref name="unit"/>'s fitted weapons and equipment, a copy each, in 1998's order (MCMechRepairBlock's weapon
     /// list): the short-, medium- and long-range weapons, each list by damage (<see cref="DamageOrder"/>), then the
     /// equipment in the inventory's order. Each copy keeps its own record (its damage, its item number).
     /// </summary>
-    std::vector<MCFittedCopy> FittedCopies(const MCLogMech& mech);
+    std::vector<MCFittedCopy> FittedCopies(const MCLogPart& unit);
 
     /// <summary>
     /// Why the part <paramref name="masterID"/> (<paramref name="tonnage"/> fitted) can't go into
