@@ -102,6 +102,24 @@ namespace
     constexpr uint32_t ReplyPumpEveryMs = 1;
     /// <summary>How long connecting to a host may take.</summary>
     constexpr int ConnectTimeoutMs = 3000;
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): "SIGN": after a host's answer to a search, that it
+    /// takes MCO's launcher's guests' sign-ins (SetSignIns); after a join's request, that it's one, no player's join.
+    /// </summary>
+    constexpr uint32_t SignInMark = 0x4e474953;
+    /// <summary>Port-only (Redux HD): the player a sign-in is answered with: none of the session's, only not 0.</summary>
+    constexpr uint32_t SignInPlayer = 1;
+    /// <summary>Port-only (Redux HD): the token a sign-in asks for its player by.</summary>
+    constexpr uint32_t SignInToken = 1;
+    /// <summary>Port-only (Redux HD): how long each step of a sign-in waits, its answers coming through MCO's relay.</summary>
+    constexpr uint64_t SignInStepMs = 10000;
+    /// <summary>
+    /// Port-only (Redux HD): the answers a host's game is timed by (MCSearchTimer), the least that say how far it is, and
+    /// how long one is waited for before it's taken as lost.
+    /// </summary>
+    constexpr size_t TimedAnswers = 5;
+    constexpr size_t TimedLeast = 3;
+    constexpr std::chrono::milliseconds TimedAnswerWait{1000};
     /// <summary>How long a typed host name that couldn't be resolved waits before EnumSessions looks it up again.</summary>
     constexpr uint64_t ResolveRetryMs = 10000;
     /// <summary>How long an answering session stays listed without answering again.</summary>
@@ -496,6 +514,11 @@ namespace
         /// </summary>
         bool TakesHeld = false;
         /// <summary>
+        /// Port-only (Redux HD), host side: a launcher's guest's sign-in (<see cref="HostSignIn"/>), its player in the
+        /// session over another link: never joined, kept open and sent nothing once answered.
+        /// </summary>
+        bool SignedIn = false;
+        /// <summary>
         /// Port-only (Redux HD), a new hub's: a slot with no connection yet, kept until then for a machine of the
         /// session to come back to (its players' messages held in <see cref="Output"/> meanwhile).
         /// </summary>
@@ -511,6 +534,8 @@ namespace
         MCSocket::Address Address;
         uint64_t SeenAt = 0;
         std::vector<Entity> Players;
+        /// <summary>Port-only (Redux HD): its host takes a launcher's guests' sign-ins (SetSignIns).</summary>
+        bool TakesSignIns = false;
     };
 
     /// <summary>The tests' high word for hosted sessions' ids (MCDirectPlay::SetIdsHighWordForTests), else none.</summary>
@@ -670,6 +695,8 @@ struct MCDirectPlay::Impl
     MCDirectPlay::Admission Admit;
     /// <summary>Port-only (Redux HD), a host: the session's name a joiner is told, by its address (SetJoinName).</summary>
     MCDirectPlay::JoinName NameForJoiner;
+    /// <summary>Port-only (Redux HD), a host: whether it takes a sign-in from an address (SetSignIns).</summary>
+    MCDirectPlay::SignIns TakesSignIn;
     /// <summary>Port-only (Redux HD), a host: places held for players coming another way (SetReserved).</summary>
     uint32_t Reserved = 0;
     /// <summary>Joiner: why the host refused its last player (MCDirectPlay::LastRefusal).</summary>
@@ -1417,10 +1444,57 @@ struct MCDirectPlay::Impl
         ShareMachines();
     }
 
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-launcher-route.md), a host: a launcher's guest signs in over MCO's relay
+    /// on <paramref name="link"/>, asking for the session as a stock game does (<paramref name="matches"/>: this one's):
+    /// answered as a join is, with the session alone, so MCO's helper takes its game as in. Its player is in the session
+    /// over another link: this one makes no machine and no player of it, and takes no place. Nobody it doesn't take one
+    /// from signs in, nor more than the session has places for.
+    /// </summary>
+    void HostSignIn(Link& link, bool matches)
+    {
+        const bool taken = matches && TakesSignIn && TakesSignIn(link.From.Ip) &&
+                           std::cmp_less(std::ranges::count_if(Joiners, &Link::SignedIn), Session.Desc.dwMaxPlayers);
+        Writer reply;
+        reply.U32(taken ? DP_OK : DPERR_NOSESSIONS);
+
+        if (taken)
+        {
+            link.SignedIn = true;
+            Session.Desc.dwCurrentPlayers = PlayerCount();
+            Session.Write(reply, false, NameForJoiner ? NameForJoiner(link.From.Ip) : std::optional<std::string>());
+            // No player or group listed.
+            reply.U32(0);
+        }
+        else
+        {
+            link.CloseWhenFlushed = true;
+        }
+
+        SDL_Log("MCDirectPlay: a launcher's guest %s \"%s\"", taken ? "signed in to" : "was refused signing in to",
+                Session.Name.c_str());
+        Queue(link, FrameType::JoinReply, reply);
+    }
+
     void HostHandle(int index, FrameType type, std::span<const uint8_t> payload)
     {
         Link& link = Joiners[index];
         Reader in(payload);
+
+        // Port-only (Redux HD): a sign-in's player, as MCO's helper waits for it; nothing else it says is the session's.
+        if (link.SignedIn)
+        {
+            if (type == FrameType::CreatePlayer)
+            {
+                Writer reply;
+                reply.U32(in.U32());
+                reply.U32(DP_OK);
+                reply.U32(SignInPlayer);
+                Queue(link, FrameType::CreateReply, reply);
+            }
+
+            return;
+        }
 
         if (!link.Joined)
         {
@@ -1448,7 +1522,15 @@ struct MCDirectPlay::Impl
             joiner.Address = MCSocket::Address{link.From.Ip, in.U16()};
             const std::vector<uint8_t> keyHash = in.Blob();
 
-            if (!in.Ok || keyHash.size() != joiner.KeyHash.size())
+            // Port-only (Redux HD): a launcher's guest's sign-in, its player here over another link.
+            if (in.U32() == SignInMark && in.Ok)
+            {
+                HostSignIn(link, magic == ProtocolMagic && MCSameGuid(application, Session.Desc.guidApplication) &&
+                                     MCSameGuid(instance, Session.Desc.guidInstance));
+                return;
+            }
+
+            if (keyHash.size() != joiner.KeyHash.size())
             {
                 joiner = Machine{};
             }
@@ -1654,8 +1736,9 @@ struct MCDirectPlay::Impl
             }
 
             // Issue #25: only a few connections may wait to join at once, so a flood of them is turned away.
-            if (std::ranges::count_if(Joiners, [](const Link& joiner)
-                                      { return joiner.Socket != MCSocket::InvalidHandle && !joiner.Joined; }) >=
+            if (std::ranges::count_if(
+                    Joiners, [](const Link& joiner)
+                    { return joiner.Socket != MCSocket::InvalidHandle && !joiner.Joined && !joiner.SignedIn; }) >=
                 MaxPendingJoiners)
             {
                 MCSocket::Close(socket);
@@ -1760,7 +1843,7 @@ struct MCDirectPlay::Impl
             }
 
             // A connection that hasn't asked to join in time is dropped (issue #25).
-            if (!Joiners[i].Joined && NowMs() - Joiners[i].AcceptedAt > JoinTimeoutMs)
+            if (!Joiners[i].Joined && !Joiners[i].SignedIn && NowMs() - Joiners[i].AcceptedAt > JoinTimeoutMs)
             {
                 EndLink(Joiners[i], "it didn't ask to join in time");
             }
@@ -1851,6 +1934,12 @@ struct MCDirectPlay::Impl
                 reply.U32(player.Id);
                 reply.String(player.ShortName);
                 reply.String(player.LongName);
+            }
+
+            // Port-only (Redux HD): after what every other game (and MCO's launcher) reads.
+            if (TakesSignIn)
+            {
+                reply.U32(SignInMark);
             }
 
             if (reply.Bytes.size() <= sizeof(datagram))
@@ -2801,6 +2890,8 @@ struct MCDirectPlay::Impl
                 continue;
             }
 
+            // Port-only (Redux HD): an older host's answer ends here.
+            found.TakesSignIns = in.U32() == SignInMark && in.Ok;
             found.SeenAt = NowMs();
             const auto same = std::ranges::find_if(
                 Found, [&](const FoundSession& session)
@@ -3270,6 +3361,17 @@ void MCDirectPlay::SetAdmission(Admission admission)
 void MCDirectPlay::SetJoinName(JoinName name)
 {
     _Impl->NameForJoiner = std::move(name);
+}
+
+void MCDirectPlay::SetSignIns(SignIns takes)
+{
+    _Impl->TakesSignIn = std::move(takes);
+}
+
+bool MCDirectPlay::TakesSignIns(const _GUID& session) const
+{
+    return std::ranges::any_of(_Impl->Found, [&](const FoundSession& found)
+                               { return found.TakesSignIns && MCSameGuid(found.Info.Desc.guidInstance, session); });
 }
 
 void MCDirectPlay::SetReserved(uint32_t places)
@@ -3961,4 +4063,320 @@ bool MCDirectPlay::IsSessionHostPlayer(uint32_t playerID) const
     const auto found = _Impl->Entities.find(playerID);
     return found != _Impl->Entities.end() && found->second.Type == DPPLAYERTYPE_PLAYER &&
            (found->second.Flags & DPPLAYER_SERVERPLAYER) != 0;
+}
+
+struct MCSearchTimer::Impl
+{
+    using Clock = std::chrono::steady_clock;
+
+    MCNetTransport& Net;
+    MCSocket::Address Host;
+    MCSocket::Handle Udp = MCSocket::InvalidHandle;
+    std::vector<uint8_t> Question;
+    /// <summary>When the question awaiting its answer went; none awaits one.</summary>
+    std::optional<Clock::time_point> AskedAt;
+    std::vector<double> Trips;
+
+    /// <summary>Whether an answer to the question has come.</summary>
+    bool Answered()
+    {
+        std::array<uint8_t, 1500> datagram{};
+        MCSocket::Address from;
+
+        for (int size = 0; (size = Net.ReceiveFrom(Udp, datagram, from)) > 0;)
+        {
+            Reader in(std::span<const uint8_t>(datagram).first(static_cast<size_t>(size)));
+            const uint32_t magic = in.U32();
+            const uint8_t kind = in.U8();
+
+            if (in.Ok && magic == ProtocolMagic && kind == DatagramReply && from.Ip == Host.Ip)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+};
+
+MCSearchTimer::MCSearchTimer(MCNetTransport& net, const MCSocket::Address& host, const _GUID& application)
+    : _Impl(std::make_unique<Impl>(net, host))
+{
+    Writer question;
+    question.U32(ProtocolMagic);
+    question.U8(DatagramQuery);
+    question.Guid(application);
+    _Impl->Question = std::move(question.Bytes);
+    _Impl->Udp = net.OpenUdp(0);
+}
+
+MCSearchTimer::~MCSearchTimer()
+{
+    _Impl->Net.Close(_Impl->Udp);
+}
+
+bool MCSearchTimer::Update()
+{
+    Impl& impl = *_Impl;
+
+    if (impl.Trips.size() >= TimedAnswers || impl.Udp == MCSocket::InvalidHandle)
+    {
+        return true;
+    }
+
+    const Impl::Clock::time_point now = Impl::Clock::now();
+
+    if (impl.AskedAt.has_value() && impl.Answered())
+    {
+        impl.Trips.push_back(std::chrono::duration<double, std::milli>(now - *impl.AskedAt).count());
+        impl.AskedAt.reset();
+    }
+    else if (impl.AskedAt.has_value() && now - *impl.AskedAt > TimedAnswerWait)
+    {
+        // Lost: its answer, should it still come, would be taken as the next question's, so its socket goes too.
+        impl.Net.Close(impl.Udp);
+        impl.Udp = impl.Net.OpenUdp(0);
+        impl.AskedAt.reset();
+    }
+
+    if (!impl.AskedAt.has_value() && impl.Trips.size() < TimedAnswers)
+    {
+        impl.Net.SendTo(impl.Udp, impl.Host, impl.Question);
+        impl.AskedAt = now;
+    }
+
+    return impl.Trips.size() >= TimedAnswers;
+}
+
+std::optional<double> MCSearchTimer::Middle() const
+{
+    if (_Impl->Trips.size() < TimedLeast)
+    {
+        return std::nullopt;
+    }
+
+    std::vector<double> trips = _Impl->Trips;
+    const auto middle = trips.begin() + static_cast<std::ptrdiff_t>(trips.size() / 2);
+    std::ranges::nth_element(trips, middle);
+    return *middle;
+}
+
+struct MCLauncherSignIn::Impl
+{
+    /// <summary>The system's own sockets: the launcher's helper is on this computer, not on an internet game's links.</summary>
+    MCSocketTransport Sockets;
+    MCSocket::Handle Socket = MCSocket::InvalidHandle;
+    _GUID Application{};
+    _GUID Session{};
+    Stage At = Stage::Connecting;
+    uint64_t Until = 0;
+    std::vector<uint8_t> Input;
+    std::vector<uint8_t> Output;
+    std::string Why;
+
+    void Fail(std::string why)
+    {
+        Sockets.Close(Socket);
+        Socket = MCSocket::InvalidHandle;
+        At = Stage::Failed;
+        Why = std::move(why);
+    }
+
+    void Step(Stage stage)
+    {
+        At = stage;
+        Until = SDL_GetTicks() + SignInStepMs;
+    }
+
+    void Queue(FrameType type, const Writer& payload)
+    {
+        Writer header;
+        header.U32(static_cast<uint32_t>(payload.Bytes.size() + 1));
+        header.U8(static_cast<uint8_t>(type));
+        Output.insert(Output.end(), header.Bytes.begin(), header.Bytes.end());
+        Output.insert(Output.end(), payload.Bytes.begin(), payload.Bytes.end());
+    }
+
+    /// <summary>A stock game's join of the session, and after it that it's a sign-in.</summary>
+    void AskToJoin()
+    {
+        Writer request;
+        request.U32(ProtocolMagic);
+        request.Guid(Application);
+        request.Guid(Session);
+        request.String("");
+        // No machine of the session: it plays no rollover, takes no connections and has no key.
+        request.U32(0);
+        request.U16(0);
+        request.Blob({});
+        request.U32(SignInMark);
+        Queue(FrameType::JoinRequest, request);
+        Step(Stage::Joining);
+    }
+
+    /// <summary>The host's answers, each the next step's: the session, then the player.</summary>
+    void Handle(FrameType type, std::span<const uint8_t> payload)
+    {
+        Reader in(payload);
+
+        if (At == Stage::Joining && type == FrameType::JoinReply)
+        {
+            if (const uint32_t result = in.U32(); !in.Ok || result != DP_OK)
+            {
+                Fail(std::format("the host refused it ({:#x})", result));
+                return;
+            }
+
+            Writer player;
+            player.U32(SignInToken);
+            Queue(FrameType::CreatePlayer, player);
+            Step(Stage::Naming);
+        }
+        else if (At == Stage::Naming && type == FrameType::CreateReply)
+        {
+            const uint32_t token = in.U32();
+            const uint32_t result = in.U32();
+            const uint32_t player = in.U32();
+
+            if (!in.Ok || token != SignInToken || result != DP_OK || player == 0)
+            {
+                Fail(std::format("the host gave it no player ({:#x})", result));
+                return;
+            }
+
+            At = Stage::In;
+        }
+    }
+
+    void Send()
+    {
+        while (!Output.empty())
+        {
+            const int sent = Sockets.Send(Socket, Output);
+
+            if (sent < 0)
+            {
+                Fail("its connection closed");
+                return;
+            }
+
+            if (sent == 0)
+            {
+                return;
+            }
+
+            Output.erase(Output.begin(), Output.begin() + sent);
+        }
+    }
+
+    void Read()
+    {
+        constexpr size_t SizeBytes = sizeof(uint32_t);
+        std::array<uint8_t, 4096> chunk{};
+
+        for (int32_t reads = 0; reads < MaxDropReads; reads++)
+        {
+            const int received = Sockets.Receive(Socket, chunk);
+
+            if (received < 0)
+            {
+                Fail("its connection closed");
+                return;
+            }
+
+            if (received == 0)
+            {
+                break;
+            }
+
+            Input.insert(Input.end(), chunk.begin(), chunk.begin() + received);
+        }
+
+        while (At != Stage::Failed && Input.size() > SizeBytes)
+        {
+            Reader in(Input);
+            const uint32_t size = in.U32();
+
+            if (size == 0 || size > MaxFrameSize)
+            {
+                Fail("a frame's size is out of bounds");
+                return;
+            }
+
+            if (Input.size() - SizeBytes < size)
+            {
+                return;
+            }
+
+            const auto type = static_cast<FrameType>(in.U8());
+            const std::vector<uint8_t> payload(Input.begin() + SizeBytes + 1, Input.begin() + SizeBytes + size);
+            Input.erase(Input.begin(), Input.begin() + SizeBytes + size);
+            Handle(type, payload);
+        }
+    }
+};
+
+MCLauncherSignIn::MCLauncherSignIn(uint16_t port, const DPSESSIONDESC2& session) : _Impl(std::make_unique<Impl>())
+{
+    _Impl->Application = session.guidApplication;
+    _Impl->Session = session.guidInstance;
+    _Impl->Step(Stage::Connecting);
+    _Impl->Socket = _Impl->Sockets.BeginConnectTcp(MCSocket::Address{MCSocket::LoopbackIp, port});
+
+    if (_Impl->Socket == MCSocket::InvalidHandle)
+    {
+        _Impl->Fail("the launcher's port takes no connection");
+    }
+}
+
+MCLauncherSignIn::~MCLauncherSignIn()
+{
+    _Impl->Sockets.Close(_Impl->Socket);
+}
+
+MCLauncherSignIn::Stage MCLauncherSignIn::Update()
+{
+    Impl& impl = *_Impl;
+
+    if (impl.At == Stage::Connecting)
+    {
+        const MCSocket::Connection connection = impl.Sockets.ConnectedTcp(impl.Socket);
+
+        if (connection == MCSocket::Connection::Made)
+        {
+            impl.AskToJoin();
+        }
+        else if (connection != MCSocket::Connection::Pending)
+        {
+            impl.Fail("the launcher's port takes no connection");
+        }
+    }
+
+    if (impl.At == Stage::Joining || impl.At == Stage::Naming)
+    {
+        impl.Send();
+    }
+
+    if (impl.At == Stage::Joining || impl.At == Stage::Naming || impl.At == Stage::In)
+    {
+        impl.Read();
+    }
+
+    if (impl.At == Stage::Naming)
+    {
+        // The player's asked for as the join's answer comes.
+        impl.Send();
+    }
+
+    if (impl.At != Stage::In && impl.At != Stage::Failed && SDL_GetTicks() > impl.Until)
+    {
+        impl.Fail("no answer in time");
+    }
+
+    return impl.At;
+}
+
+const std::string& MCLauncherSignIn::Why() const
+{
+    return _Impl->Why;
 }

@@ -955,6 +955,7 @@
     <ClCompile Include="tests\KeptScreenTests.cpp" />
     <ClCompile Include="tests\KeptWorldTests.cpp" />
     <ClCompile Include="tests\LauncherFolderTests.cpp" />
+    <ClCompile Include="tests\LauncherRouteTests.cpp" />
     <ClCompile Include="tests\LibTests.cpp" />
     <ClCompile Include="tests\LinkupTests.cpp" />
     <ClCompile Include="tests\LobbyUpdateTests.cpp" />
@@ -1060,6 +1061,7 @@
     <ClInclude Include="tests\BusyBattle.h" />
     <ClInclude Include="tests\ClassicStage.h" />
     <ClInclude Include="tests\fakes\MCFakeGamesService.h" />
+    <ClInclude Include="tests\fakes\MCFakeMcoHelper.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoRelay.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoService.h" />
     <ClInclude Include="tests\fakes\MCFakeMemorySystem.h" />

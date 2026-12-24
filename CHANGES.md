@@ -186,6 +186,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   TIME OF DAY. UPDATE YOUR GAME TO JOIN."); the host's chat says so. A pick that plays the same in every version
   (dusk) lets older games in. Games from before this check say nothing at the door, so they join only a room whose
   host has picked no options.
+- **Redux HD.** **Network route** in Preferences (GAME) says how the game reaches the host of a match started from a
+  launcher: FASTEST, the default, times the ways there as it joins and takes the quicker; STANDARD takes the launcher's.
+  Each player's is their own, whatever the others in the match have.
 - **Redux HD.** The battle's latency line (Ctrl+Alt+P twice: a guest's to the host, the host's to each player) shows the mean
   of the last few messages' round trips, a number that can be read; the original's was the last message's alone,
   another with each one.

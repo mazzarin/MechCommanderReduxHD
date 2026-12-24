@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
+#include "fakes/MCFakeMcoHelper.h"
 #include "fakes/MCFakeMcoRelay.h"
 #include "fakes/MCFakeSignaling.h"
 #include "fakes/MCFakeSplitNet.h"
@@ -1358,6 +1359,184 @@ TEST_CASE("directplay: a joiner the host names the session for is told it under 
     REQUIRE_EQ(again.size(), size_t{1});
     CHECK(again[0].SessionName == std::optional<std::string>("Falcon's game"));
     MCSocket::Close(stock);
+}
+
+namespace
+{
+    /// <summary>
+    /// Moves <paramref name="signIn"/> along, its host pumped meanwhile, until it's in or has failed (or a while has
+    /// passed): how far it got.
+    /// </summary>
+    MCLauncherSignIn::Stage SignedIn(MCLauncherSignIn& signIn, MCDirectPlay& host)
+    {
+        constexpr uint64_t WaitMs = 3000;
+        const uint64_t until = SDL_GetTicks() + WaitMs;
+        MCLauncherSignIn::Stage stage = signIn.Update();
+
+        while (stage != MCLauncherSignIn::Stage::In && stage != MCLauncherSignIn::Stage::Failed &&
+               SDL_GetTicks() < until)
+        {
+            host.Pump();
+            SDL_Delay(1);
+            stage = signIn.Update();
+        }
+
+        return stage;
+    }
+}
+
+/// <summary>
+/// The workspace's SPEC-launcher-route.md: a launcher's guest's game that plays over our links signs in to its match over
+/// MCO's relay: MCO's helper reads it as the join it waits for, while the session gets no player, machine or taken place
+/// of it, and says nothing to it after; its host's answers to searches say that it takes them.
+/// </summary>
+TEST_CASE(
+    "directplay: a launcher's guest signs in to a session that takes it, a join to MCO's helper and nobody to the "
+    "session")
+{
+    constexpr uint16_t port = 28990;
+    constexpr uint16_t helperPort = 28991;
+    constexpr std::string_view matchName = "MCO 0123456789ab";
+    constexpr uint32_t places = 2;
+    const std::string address = std::format("127.0.0.1:{}", port);
+    MCDirectPlay host;
+    MCDirectPlay ann;
+    REQUIRE_EQ(Connect(host, address), DP_OK);
+    REQUIRE_EQ(Host(host, "Falcon's game", places), DP_OK);
+    uint32_t hostPlayer = 0;
+    REQUIRE_EQ(NewPlayer(host, "Falcon", hostPlayer), DP_OK);
+    host.SetJoinName([matchName](uint32_t) { return std::optional<std::string>(matchName); });
+    REQUIRE_EQ(Connect(ann, address), DP_OK);
+    std::vector<DPSESSIONDESC2> sessions = Enumerate(ann, host, 0);
+    REQUIRE_EQ(sessions.size(), size_t{1});
+    CHECK(!ann.TakesSignIns(sessions[0].guidInstance));
+    host.SetSignIns([](uint32_t ip) { return ip == MCSocket::LoopbackIp; });
+    REQUIRE(WithHostRunning(host,
+                            [&]
+                            {
+                                const uint64_t until = SDL_GetTicks() + 2000;
+
+                                while (!ann.TakesSignIns(sessions[0].guidInstance) && SDL_GetTicks() < until)
+                                {
+                                    static_cast<void>(Enumerate(ann, ann, 0, 1));
+                                    SDL_Delay(5);
+                                }
+
+                                return ann.TakesSignIns(sessions[0].guidInstance) ? 1u : 0u;
+                            }) == 1u);
+
+    MCFakeMcoHelper::MCHelper helper(helperPort, port, matchName);
+    REQUIRE(helper.Listening());
+    std::optional<MCLauncherSignIn> signIn(std::in_place, helperPort, sessions[0]);
+    CHECK(SignedIn(*signIn, host) == MCLauncherSignIn::Stage::In);
+    CHECK(helper.Joined());
+    CHECK_EQ(helper.Connections(), size_t{1});
+    CHECK_EQ(Listed(host, false).size(), size_t{1});
+
+    // The session's other place is there for its player, who joins over another way.
+    REQUIRE_EQ(WithHostRunning(host, [&] { return ann.Open(sessions[0], DPOPEN_JOIN | DPOPEN_RETURNSTATUS); }), DP_OK);
+    uint32_t annPlayer = 0;
+    REQUIRE_EQ(WithHostRunning(host, [&] { return NewPlayer(ann, "Ann", annPlayer); }), DP_OK);
+    CHECK_EQ(Listed(host, false).size(), size_t{2});
+
+    // What the session says goes to its players alone.
+    static_cast<void>(Drain(ann, {host}));
+    REQUIRE_EQ(host.Send(hostPlayer, DPID_ALLPLAYERS, 0, Bytes("all")), DP_OK);
+    const std::optional<Received> heard = Next(ann, host);
+    REQUIRE(heard.has_value());
+    CHECK_EQ(heard->Text(), "all");
+    CHECK(Quiet(host, ann));
+    CHECK_EQ(helper.FramesSinceJoined(), size_t{0});
+    CHECK(signIn->Update() == MCLauncherSignIn::Stage::In);
+
+    // Its game gone, MCO's launcher sees it, and the session keeps its players.
+    signIn.reset();
+    CHECK(Quiet(host, ann));
+    CHECK(helper.Ended());
+    CHECK_EQ(Listed(host, false).size(), size_t{2});
+}
+
+TEST_CASE("directplay: a host's game timed by its answers to searches, by the way they come")
+{
+    constexpr uint16_t port = 28993;
+    constexpr uint16_t helperPort = 28994;
+    constexpr uint16_t nobodysPort = 28995;
+    constexpr auto trip = std::chrono::milliseconds(60);
+    constexpr uint64_t waitMs = 3000;
+    MCDirectPlay host;
+    REQUIRE_EQ(Connect(host, std::format("127.0.0.1:{}", port)), DP_OK);
+    REQUIRE_EQ(Host(host, "MCO 0123456789ab", 6), DP_OK);
+    MCFakeMcoHelper::MCHelper helper(helperPort, port, "MCO 0123456789ab", trip);
+    REQUIRE(helper.Listening());
+    MCSocketTransport sockets;
+    MCSearchTimer straight(sockets, {MCSocket::LoopbackIp, port}, TestApplication);
+    MCSearchTimer relayed(sockets, {MCSocket::LoopbackIp, helperPort}, TestApplication);
+    MCSearchTimer nobody(sockets, {MCSocket::LoopbackIp, nobodysPort}, TestApplication);
+    CHECK(!straight.Middle().has_value());
+    const uint64_t until = SDL_GetTicks() + waitMs;
+    bool done = false;
+
+    while (!done && SDL_GetTicks() < until)
+    {
+        const bool straightDone = straight.Update();
+        done = relayed.Update() && straightDone;
+        CHECK(!nobody.Update());
+        host.Pump();
+        SDL_Delay(1);
+    }
+
+    REQUIRE(done);
+    REQUIRE(straight.Middle().has_value());
+    REQUIRE(relayed.Middle().has_value());
+    CHECK(!nobody.Middle().has_value());
+    CHECK(*relayed.Middle() >= static_cast<double>(trip.count()));
+    CHECK(*straight.Middle() < *relayed.Middle());
+    // Asking joins nothing: the helper's one connection is there still.
+    CHECK_EQ(helper.Connections(), size_t{0});
+}
+
+TEST_CASE("directplay: a sign-in is refused by a host that takes none, for another's session, and past the session's "
+          "places")
+{
+    constexpr uint16_t port = 28992;
+    constexpr uint32_t places = 2;
+    const std::string address = std::format("127.0.0.1:{}", port);
+    MCDirectPlay host;
+    MCDirectPlay finder;
+    REQUIRE_EQ(Connect(host, address), DP_OK);
+    REQUIRE_EQ(Host(host, "MCO 0123456789ab", places), DP_OK);
+    uint32_t hostPlayer = 0;
+    REQUIRE_EQ(NewPlayer(host, "Falcon", hostPlayer), DP_OK);
+    REQUIRE_EQ(Connect(finder, address), DP_OK);
+    const std::vector<DPSESSIONDESC2> sessions = Enumerate(finder, host, 0);
+    REQUIRE_EQ(sessions.size(), size_t{1});
+    const auto refused = [&](const DPSESSIONDESC2& session)
+    {
+        MCLauncherSignIn signIn(port, session);
+        return SignedIn(signIn, host) == MCLauncherSignIn::Stage::Failed && !signIn.Why().empty();
+    };
+
+    CHECK(refused(sessions[0]));
+    host.SetSignIns([](uint32_t) { return false; });
+    CHECK(refused(sessions[0]));
+    host.SetSignIns([](uint32_t) { return true; });
+    DPSESSIONDESC2 other = sessions[0];
+    other.guidInstance.Data1 ^= 1;
+    CHECK(refused(other));
+
+    // One for each of its places; another once one has gone.
+    MCLauncherSignIn first(port, sessions[0]);
+    CHECK(SignedIn(first, host) == MCLauncherSignIn::Stage::In);
+    {
+        MCLauncherSignIn second(port, sessions[0]);
+        CHECK(SignedIn(second, host) == MCLauncherSignIn::Stage::In);
+        CHECK(refused(sessions[0]));
+    }
+
+    CHECK(Quiet(host));
+    MCLauncherSignIn third(port, sessions[0]);
+    CHECK(SignedIn(third, host) == MCLauncherSignIn::Stage::In);
+    CHECK_EQ(Listed(host, false).size(), size_t{1});
 }
 
 TEST_CASE("directplay: a rollover reaches the machine taking over where its host was, for one the host saw on its own "

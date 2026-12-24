@@ -1073,6 +1073,15 @@ namespace MCTestGuest
         void MakesGroups() { _MakesGroups = true; }
 
         /// <summary>
+        /// Port-only (Redux HD; the workspace's SPEC-launcher-route.md): its session takes MCO's launcher's guests'
+        /// sign-ins, as this build's launcher's host's does, said before <see cref="Open"/>.
+        /// </summary>
+        void TakesSignIns()
+        {
+            _DirectPlay.SetSignIns([](uint32_t) { return true; });
+        }
+
+        /// <summary>
         /// Port-only (Redux HD): sets player <paramref name="to"/> up as a host's game does once it has numbered it: the
         /// groups' ids, guaranteed, the next such message to it after its number (<see cref="SendNumbers"/>).
         /// </summary>

@@ -496,6 +496,16 @@ namespace
                                             .Look = false});
         campaignTech.ChangesPlay = true;
         all.push_back(std::move(campaignTech));
+        // Port-only (Redux HD; the workspace's SPEC-launcher-route.md): read as a match is joined.
+        MCSetting route = HdSetting({.Id = "network-route",
+                                     .Section = MCSection::Game,
+                                     .Group = GameGroup,
+                                     .Name = "Network route",
+                                     .Key = "FastestRoute",
+                                     .Choices = {"Standard", "Fastest"},
+                                     .Look = false});
+        route.Line = [] { return std::string("How your game reaches the host."); };
+        all.push_back(std::move(route));
 
         // DISPLAY: the picture's settings. Port-only (Redux HD): FULL SCREEN first, switched as it's chosen, as
         // Alt+Enter and maximizing the window switch it (KeepFullScreen keeps it with the screen's answer): CANCEL
