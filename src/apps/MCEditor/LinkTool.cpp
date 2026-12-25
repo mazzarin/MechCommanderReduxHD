@@ -55,8 +55,22 @@ void LinkAction::record(const ControlLink& link, Change change)
     records.push_back({link, change});
 }
 
+void LinkAction::recordSide(const EditorObject& structure)
+{
+    sides.push_back({{structure.cellCol, structure.cellRow}, structure.side});
+}
+
 bool LinkAction::undo()
 {
+    // Before the links: a set made again gives its structures its control's side.
+    for (SideRecord& entry : sides)
+    {
+        if (EditorObject* structure = map->objectCoveringCell(entry.cell.x, entry.cell.y); structure != nullptr)
+        {
+            std::swap(structure->side, entry.side);
+        }
+    }
+
     for (auto it = records.rbegin(); it != records.rend(); ++it)
     {
         Record& entry = *it;
@@ -320,18 +334,23 @@ bool LinkTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         linkAction->record(*links, LinkAction::Change::Created);
     }
 
-    // EB-086: a structure that wasn't linked before is linked without a record, so the use isn't undoable.
     if (ControlLink* owner = map.controlLinkWith(*target); owner != nullptr && owner != links)
     {
         linkAction->record(*owner, LinkAction::Change::Changed);
         owner->removeLinked(*target);
-        linkAction->record(*links, LinkAction::Change::Changed);
     }
 
-    links->addLinked(*target);
-
-    if (controllerClass != OBJECT_CLASS_POWER_STATION)
+    // EB-086 (fixed): the original recorded this only for a structure another control had, so linking any other one
+    // couldn't be undone, and nothing knew that the map had changed.
+    if (!links->isLinked(*target))
     {
+        linkAction->record(*links, LinkAction::Change::Changed);
+        links->addLinked(*target);
+    }
+
+    if (controllerClass != OBJECT_CLASS_POWER_STATION && target->side != controller->side)
+    {
+        linkAction->recordSide(*target);
         target->side = controller->side;
     }
 
