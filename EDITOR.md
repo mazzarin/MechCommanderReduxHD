@@ -1005,7 +1005,7 @@ also shows the names of their files.
 
 The maps of the campaigns have the names of their missions, such as "Campaign 1-1: Liberate work camps". They are "Ground
 only": you get the ground, the buildings, the roads and the trees, but no units and no objectives. Use one as the start
-of your own map. When you save it, the editor asks you for a new name.
+of a new map. When you save it, the editor asks you for a new name.
 
 You can also search for a size. To find the largest maps, type "240" or "180" in **Search**.
 
