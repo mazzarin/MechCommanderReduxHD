@@ -882,6 +882,7 @@ bool FitAbl::writeFitFile(short missionId)
                 line = Vb::CStr(unit["FITFileName"]);
             }
 
+            line = profileOf(static_cast<size_t>(Vb::CInt(counter) - 1), line);
             fit.Line("st ObjectProfile        = " + quote + line + quote + "        // " + text);
 
             if (Vb::Ne(assignments["Alignment"], Vb::String("aTrain")))

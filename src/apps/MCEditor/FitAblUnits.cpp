@@ -66,6 +66,11 @@ namespace
     }
 }
 
+CString FitAbl::profileOf(size_t unit, const CString& variants) const
+{
+    return unit < ownProfiles.size() && !ownProfiles[unit].empty() ? CString(ownProfiles[unit].c_str()) : variants;
+}
+
 bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units)
 {
     const CString missionText = Vb::CStr(missionId);
@@ -166,6 +171,7 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
             return false;
         }
 
+        unit.ObjectProfile = static_cast<LPCTSTR>(profileOf(units.size(), unit.ObjectProfile.c_str()));
         unit.X = number(rows["XCoordinate"]);
         unit.Y = number(rows["YCoordinate"]);
         unit.Rotation = number(rows["Rotation"]);

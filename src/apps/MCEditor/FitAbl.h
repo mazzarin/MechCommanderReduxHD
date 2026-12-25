@@ -5,6 +5,7 @@
 #include "VbRuntime.h"
 #include "network/MCScriptEvents.h"
 
+#include <string>
 #include <vector>
 
 struct MCMissionUnit;
@@ -70,7 +71,16 @@ public:
     /// <remarks>Public procedure 4 (0x60030016), 0x11059420.</remarks>
     bool WriteLookOutIncludeFile(short missionId, const CString& pathName);
 
+    /// <summary>
+    /// Port-only (Redux HD): the profiles of the mission's own that its units have in place of their variants', by the
+    /// units' order in their rows, the pilots' numbers less one; an empty name for a unit without. For before the FIT is
+    /// written: the database doesn't have them (MissionForce.h).
+    /// </summary>
+    std::vector<std::string> ownProfiles;
+
 private:
+    /// <summary>The profile of unit <paramref name="unit"/>, whose variant's is <paramref name="variants"/>.</summary>
+    CString profileOf(size_t unit, const CString& variants) const;
     /// <summary>
     /// Opens the database <paramref name="name"/> (".MDB" added when it has no .mdb) in <paramref name="path"/>.
     /// </summary>

@@ -1411,7 +1411,6 @@ BEGIN
     IDS_A_MAP_MAY_ONLY                       "A map may only contain %ld units."
     IDS_THE_MAXIMUM_NUMBER_OF                "The maximum number of turrets for this mission is %ld."
     IDS_A_PLAYER_MAY_ONLY                    "A player may only have %ld Drop Zones."
-    IDS_PLEASE_INSERT_THE_MECHCOMMANDER      "Please insert the MechCommander: Desperate Measures compact disc in the CD-ROM drive."
     IDS_THIS_S_IS_TARGETED                   "This %s is targeted by an enemy %s. Changing its alignment will reset the enemy %s's order. Continue anyway?"
     IDS_THE_S_AT_LD                          "The %s at (%ld,%ld) is placed in an invalid area. It will not be able to move in the game."
 END

@@ -42,6 +42,7 @@
     <ClCompile Include="EditorMapDraw.cpp" />
     <ClCompile Include="EditorMapEdit.cpp" />
     <ClCompile Include="EditorMapSave.cpp" />
+    <ClCompile Include="EditorMessage.cpp" />
     <ClCompile Include="EditorObject.cpp" />
     <ClCompile Include="EditorPalette.cpp" />
     <ClCompile Include="EditorPane.cpp" />
@@ -127,10 +128,12 @@
     <ClCompile Include="MissionDescriptionDialog.cpp" />
     <ClCompile Include="MissionEditorDialog.cpp" />
     <ClCompile Include="MissionFile.cpp" />
+    <ClCompile Include="MissionForce.cpp" />
     <ClCompile Include="MissionPreview.cpp" />
     <ClCompile Include="MissionRecordSet.cpp" />
     <ClCompile Include="MissionRecovery.cpp" />
     <ClCompile Include="MissionSave.cpp" />
+    <ClCompile Include="MissionStock.cpp" />
     <ClCompile Include="MissionText.cpp" />
     <ClCompile Include="MissionTextFile.cpp" />
     <ClCompile Include="MoverObject.cpp" />
@@ -172,9 +175,6 @@
       <Filter>portable</Filter>
     </ClCompile>
     <ClCompile Include="portable\PortableHandle.cpp">
-      <Filter>portable</Filter>
-    </ClCompile>
-    <ClCompile Include="portable\PortableMessage.cpp">
       <Filter>portable</Filter>
     </ClCompile>
     <ClCompile Include="portable\PortableObject.cpp">
@@ -264,6 +264,7 @@
     <ClInclude Include="EditorHdPictures.h" />
     <ClInclude Include="EditorIcons.h" />
     <ClInclude Include="EditorMap.h" />
+    <ClInclude Include="EditorMessage.h" />
     <ClInclude Include="EditorObject.h" />
     <ClInclude Include="EditorPalette.h" />
     <ClInclude Include="EditorPane.h" />
@@ -341,9 +342,11 @@
     <ClInclude Include="MissionDescriptionDialog.h" />
     <ClInclude Include="MissionEditorDialog.h" />
     <ClInclude Include="MissionFile.h" />
+    <ClInclude Include="MissionForce.h" />
     <ClInclude Include="MissionPreview.h" />
     <ClInclude Include="MissionRecordSet.h" />
     <ClInclude Include="MissionRecovery.h" />
+    <ClInclude Include="MissionStock.h" />
     <ClInclude Include="MissionText.h" />
     <ClInclude Include="MissionTextFile.h" />
     <ClInclude Include="MissionTimeOfDay.h" />

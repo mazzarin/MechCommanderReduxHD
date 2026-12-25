@@ -1,0 +1,212 @@
+// Port-only (Redux HD; the workspace's SPEC-mission-files.md): a unit's own equipment (mission/MCUnitEquipment.h) and a
+// solo mission's starting force and shop in the game's files (mission/MCMissionForce.h), on the game's own.
+#include "stdafx.h"
+#include "MCTest.h"
+
+#include "TestGame.h"
+#include "lib/MCFile.h"
+#include "lib/MCFitText.h"
+#include "mission/MCMissionForce.h"
+#include "mission/MCUnitEquipment.h"
+#include "object/MCMasterComponent.h"
+
+#include <algorithm>
+#include <format>
+#include <iterator>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace
+{
+    std::string TextOf(const std::string& path)
+    {
+        MCFile file;
+        REQUIRE_EQ(file.Open(path), 0);
+        std::string text(file.FileSize(), '\0');
+        REQUIRE_EQ(file.Read(std::span(reinterpret_cast<uint8_t*>(text.data()), text.size())),
+                   static_cast<int32_t>(text.size()));
+        return text;
+    }
+
+    std::string ProfileText(std::string_view name)
+    {
+        return TextOf(std::format("data\\missions\\profiles\\{}.fit", name));
+    }
+
+    /// <summary>The game's parts, as the map editor reads them.</summary>
+    const std::vector<MCMasterComponent>& Parts()
+    {
+        static const std::vector<MCMasterComponent> parts = MCMasterComponentsOf(TextOf("data\\objects\\compbas.csv"));
+        return parts;
+    }
+
+    /// <summary>The mistakes of a unit of <paramref name="profile"/> with <paramref name="equipment"/>, a line each.</summary>
+    std::string MistakesOf(std::string_view profile, const std::vector<MCNamedCount>& equipment)
+    {
+        std::string mistakes;
+
+        for (const MCEquipmentMistake& mistake : MCEquipUnit(ProfileText(profile), equipment, Parts()).Mistakes)
+        {
+            mistakes += std::format("{}{}: {}", mistakes.empty() ? "" : "\n", mistake.Part, mistake.What);
+        }
+
+        return mistakes;
+    }
+
+    /// <summary>"C ER PPC 2, Laser 1": a unit's equipment by its profile.</summary>
+    std::string EquipmentText(std::string_view profile)
+    {
+        std::string text;
+
+        for (const MCNamedCount& part : MCEquipmentOf(profile, Parts()))
+        {
+            text += std::format("{}{} {}", text.empty() ? "" : ", ", part.Name, part.Count);
+        }
+
+        return text;
+    }
+
+    /// <summary>The profiles of the game's 'Mechs, by the shops that sell them, and of its vehicles.</summary>
+    std::vector<std::string> SoldProfiles()
+    {
+        std::vector<std::string> profiles;
+
+        for (const char* shop : {"teditor\\issolo.pur", "teditor\\clansolo.pur"})
+        {
+            const MCShopFile sold = MCShopOf(TextOf(shop));
+
+            for (const MCShopFile::MCMech& mech : sold.Mechs)
+            {
+                std::ranges::transform(mech, std::back_inserter(profiles), &MCProfileCount::Profile);
+            }
+
+            std::ranges::transform(sold.Vehicles, std::back_inserter(profiles), &MCProfileCount::Profile);
+        }
+
+        return profiles;
+    }
+}
+
+TEST_CASE("equipment: every unit the shops sell may keep what it comes with, and weighs what the 'MECH BAY says")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const std::vector<std::string> profiles = SoldProfiles();
+    CHECK(profiles.size() > 60);
+
+    for (const std::string& name : profiles)
+    {
+        const std::string profile = ProfileText(name);
+        const MCEquippedUnit same = MCEquipUnit(profile, MCEquipmentOf(profile, Parts()), Parts());
+        CHECK_EQ(std::format("{} {}", name, same.Mistakes.size()), std::format("{} 0", name));
+        // Its variant's own profile does.
+        CHECK(!same.Profile.has_value());
+
+        // Emptied of its weapons and given them again, it's the same unit, unless it's too heavy as it comes.
+        const MCEquippedUnit bare = MCEquipUnit(profile, {}, Parts());
+        CHECK_EQ(bare.Mistakes.size(), size_t{0});
+
+        if (same.FreeTons >= 0 && bare.Profile.has_value())
+        {
+            const MCEquippedUnit again = MCEquipUnit(*bare.Profile, MCEquipmentOf(profile, Parts()), Parts());
+            CHECK_EQ(std::format("{} {}", name, again.Mistakes.size()), std::format("{} 0", name));
+            CHECK_EQ(EquipmentText(again.Profile.value_or("")), EquipmentText(profile));
+            CHECK_EQ(again.FreeTons, same.FreeTons);
+        }
+    }
+}
+
+TEST_CASE("equipment: what a unit can't have is said as the refit has it, with the tons it's over")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    CHECK_EQ(EquipmentText(ProfileText("pm207100")),
+             "C ER PPC 2, C LR Missile Rack 4, C Large PS Laser 1, C Heavy Flamer 1, C Sensor - Basic 1");
+    CHECK_EQ(MistakesOf("pm207100", {{"c er ppc", 2}, {"C Pulse Laser", 1}}), "");
+    CHECK_EQ(MistakesOf("pm207100", {{"C ER PCP", 2}}),
+             "C ER PCP: there is no weapon or sensor \"C ER PCP\"; did you mean \"C ER PPC\"?");
+    CHECK_EQ(MistakesOf("pm207100", {{"LRM Ammo", 1}}), "LRM Ammo: \"LRM Ammo\" comes with its weapon: leave it out");
+    CHECK_EQ(MistakesOf("pm207100", {{"jump jets", 1}}),
+             "jump jets: \"jump jets\" can't be changed: a unit's armor, engine, heat sinks and jump jets are its "
+             "variant's");
+    CHECK_EQ(MistakesOf("pm207100", {{"C ER PPC", 6}}),
+             ": 24 tons too heavy: it can carry 57 tons of weapons and sensors, and has 81 tons");
+    CHECK_EQ(MistakesOf("pm207100", {{"Beagle Probe", 1}}),
+             "Beagle Probe: only a Cougar, a Raven or an Uller can have a \"Beagle Probe\"");
+    CHECK_EQ(MistakesOf("pm201100", {{"Beagle Probe", 1}}), "");
+    CHECK_EQ(MistakesOf("pm207100", {{"C Sensor - Adv", 2}}),
+             "C Sensor - Adv: it can have one sensor, and has one already");
+    CHECK_EQ(MistakesOf("pm207100", {{"Machine Gun", 33}}), ": it has 33 weapons, and may have 32");
+    CHECK_EQ(MistakesOf("pv20500", {{"Heavy Flamer", 1}}), "Heavy Flamer: a vehicle can't have a \"Heavy Flamer\"");
+    CHECK_EQ(MistakesOf("pv20500", {{"Laser", 1}}), "");
+}
+
+TEST_CASE("equipment: a profile of its own is its variant's with the items it says, each weapon in a slot")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const std::string stock = ProfileText("pm207100");
+    const MCEquippedUnit unit = MCEquipUnit(
+        stock, std::vector<MCNamedCount>{{"C ER PPC", 1}, {"C Gauss Rifle", 1}, {"C Sensor - Adv", 1}}, Parts());
+    REQUIRE(unit.Profile.has_value());
+    CHECK_EQ(EquipmentText(*unit.Profile), "C ER PPC 1, C Gauss Rifle 1, C Sensor - Adv 1");
+    const MCFitText fit(*unit.Profile);
+    // Its variant's other items, the sensor swapped; one gun has ammunition.
+    CHECK_EQ(fit.Number("InventoryInfo", "NumOther").value_or(0), 13.0);
+    CHECK_EQ(fit.Number("InventoryInfo", "NumWeapons").value_or(0), 2.0);
+    CHECK_EQ(fit.Number("InventoryInfo", "NumAmmo").value_or(0), 1.0);
+    CHECK_EQ(fit.Value("Item:15", "MasterID").value_or(""), "213");
+    CHECK_EQ(fit.Value("Item:15", "Amount").value_or(""), "-1");
+    CHECK(!fit.HasBlock("Item:16"));
+    CHECK_EQ(fit.Value("General", "Name").value_or(""), "Mad Cat A");
+    // Large ones go to the side torsos first.
+    CHECK_EQ(fit.Value("LeftTorso", "Component:0").value_or(""), "13,0");
+    CHECK_EQ(fit.Value("RightTorso", "Component:0").value_or(""), "14,0");
+    // The rest of the file is as it was, its line ends too.
+    CHECK_EQ(unit.Profile->substr(0, stock.find("[InventoryInfo]")), stock.substr(0, stock.find("[InventoryInfo]")));
+    CHECK(unit.Profile->ends_with("\r\n\r\nFITEnd\r\n"));
+}
+
+TEST_CASE("force and shop: 1998's shops read and write again as themselves, and a starting force goes in its file")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    for (const char* path : {"teditor\\issolo.pur", "teditor\\clansolo.pur"})
+    {
+        const MCShopFile shop = MCShopOf(TextOf(path));
+        CHECK(shop.Mechs.size() > 10);
+        CHECK_EQ(shop.Pilots.size(), size_t{30});
+        CHECK((MCShopOf(MCPurchasesOf(shop)) == shop));
+    }
+
+    constexpr std::string_view Start = "FITini \r\n\r\n[Warriors]\r\nul NumWarriors=0\r\n\r\n[Mechs]\r\nul "
+                                       "NumMechs=0\r\n\r\n[Vehicles]\r\nul NumVehicles=0\r\n\r\n[Components]\r\nul "
+                                       "NumComponents=0\r\n\r\nFITend \r\n";
+    const std::string text = MCStartWithForce(Start, {.Mechs = {{"PM207400", 2}, {"x0000100", 1}},
+                                                      .Vehicles = {{"PV20500", 3}},
+                                                      .Pilots = {"pmw00052"},
+                                                      .Parts = {{143, 4}}});
+    const MCFitText fit(text);
+    CHECK_EQ(fit.Value("Mechs", "NumMechs").value_or(""), "2");
+    CHECK_EQ(fit.Value("Mech1", "Profile").value_or(""), "x0000100");
+    CHECK_EQ(fit.Value("Vehicle0", "NumAvailable").value_or(""), "3");
+    CHECK_EQ(fit.Value("Warrior0", "Profile").value_or(""), "pmw00052");
+    CHECK_EQ(fit.Value("Componant0", "ComponantID").value_or(""), "143");
+    CHECK(text.ends_with("l NumAvailable = 4\r\n\r\nFITend \r\n"));
+}

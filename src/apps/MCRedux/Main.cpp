@@ -8,6 +8,7 @@
 #include "MCMcoClient.h"
 #include "MCMcoProbe.h"
 #include "MCMemorySystem.h"
+#include "../MCEditor/MapCommand.h"
 #include "MCRestart.h"
 #include "MCSystemTrust.h"
 #include "MCTelemetryBackend.h"
@@ -56,7 +57,6 @@
 #include "update/MCUpdateLock.h"
 
 #if defined(__APPLE__)
-#include "../MCEditor/MapCommand.h"
 #include "MCSparkleUpdater.h"
 
 #include <unistd.h>
@@ -398,25 +398,47 @@ namespace
     /// </summary>
     int RunMapCommand(std::span<const std::string_view> words)
     {
-        std::vector<std::string> passed;
-        std::filesystem::path named;
+        const MapCommandLine line = mapCommandLineOf(words);
+        setMapCommandFolder(MapFolder(line.folder));
+        return runMapCommand(line.arguments, std::cout);
+    }
+#elif defined(_WIN32)
+    /// <summary>
+    /// Port-only (Redux HD): runs the map command by the map editor beside the game, whose code it is, with this command
+    /// line's words after the program and this program's input and output.
+    /// </summary>
+    int RunMapCommand(std::span<const std::string_view>)
+    {
+        const std::filesystem::path editor = MCProgramPath().parent_path() / MCProgramSwap::EditorName;
+        std::wstring_view words = GetCommandLineW();
+        // The program is in quotes, or ends at a blank.
+        const bool isQuoted = words.starts_with(L'"');
+        const size_t end = isQuoted ? words.find(L'"', 1) : words.find_first_of(L" \t");
+        words.remove_prefix(end == std::wstring_view::npos ? words.size() : end + (isQuoted ? 1 : 0));
+        std::wstring commandLine = std::format(L"\"{}\"{}", editor.wstring(), words);
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+        startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+        PROCESS_INFORMATION process{};
 
-        for (size_t i = 0; i < words.size(); i++)
+        if (!CreateProcessW(editor.c_str(), commandLine.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup,
+                            &process))
         {
-            const bool isFolder = words[i] == "--data" || words[i] == "-d";
-
-            if (isFolder && i + 1 < words.size())
-            {
-                named = MCFileSystem::FromUtf8(words[++i]);
-            }
-            else if (words[i] != MAP_COMMAND_OPTION)
-            {
-                passed.emplace_back(words[i]);
-            }
+            Report(std::format("{} runs {}, and it couldn't be started (error {}).",
+                               MCFileSystem::ToUtf8(editor.filename()), MAP_COMMAND_OPTION, GetLastError()),
+                   true);
+            return MAP_COMMAND_NOT_RUN;
         }
 
-        setMapCommandFolder(MapFolder(named));
-        return runMapCommand(passed, std::cout);
+        CloseHandle(process.hThread);
+        WaitForSingleObject(process.hProcess, INFINITE);
+        DWORD result = MAP_COMMAND_NOT_RUN;
+        GetExitCodeProcess(process.hProcess, &result);
+        CloseHandle(process.hProcess);
+        return static_cast<int>(result);
     }
 #endif
 
@@ -850,7 +872,7 @@ int main(int argc, char** argv)
 
     const std::vector<std::string_view> arguments(utf8Arguments.begin(), utf8Arguments.end());
 
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(_WIN32)
     // Wherever it stands: --data may come before it.
     if (std::ranges::contains(arguments, MAP_COMMAND_OPTION))
     {

@@ -47,8 +47,6 @@ namespace
     inline constexpr size_t PALETTE_HEADER_SIZE = 4;
     /// <summary>The colours of a .pal file: 256 RGB triples, 6 bits per component.</summary>
     inline constexpr UINT PALETTE_DATA_SIZE = 0x300;
-    /// <summary>A file the CD-ROM check looks for on the drive.</summary>
-    inline constexpr const char* CD_PROBE_FILE = "\\data\\tiles\\gtiles90.pak";
 
     /// <summary>The first word of a packet file (.elv, .obj).</summary>
     inline constexpr uint32_t PACKET_FILE_MAGIC = 0xfeedface;
@@ -594,119 +592,35 @@ void MapDocument::loadTemplate()
 
 bool MapDocument::findDataFile(CFile& config, const char* key, const CString& fileName, CString& path, bool searchCD)
 {
-    if (!readConfigPath(config, key, path))
+    const auto isThere = [&](const CString& folder)
+    {
+        path = (folder.Find(':') == -1 ? dataPath + folder : folder) + fileName;
+        return GetFileAttributes(path) != INVALID_FILE_ATTRIBUTES;
+    };
+
+    CString folder;
+
+    if (!readConfigPath(config, key, folder))
     {
         return false;
     }
 
-    bool found = true;
-    path += fileName;
-    CString fullPath;
-    WIN32_FIND_DATA findData;
+    // EB-038 (fixed): a path with a drive was taken for the game's CD-ROM, whose disc the editor waited for, for ever
+    // where that drive was no CD-ROM. A file in neither folder is said.
+    CString discFolder;
 
-    if (path.Find(':') == -1)
+    if (isThere(folder) ||
+        (searchCD && readConfigPath(config, CString("CD") + key, discFolder, false) && isThere(discFolder)))
     {
-        fullPath = dataPath + path;
-    }
-    else
-    {
-#ifdef MC_EDITOR_PORTABLE
-        // No disc is asked for: the game's files are in its folder.
-        reportOpenFailure(path);
-        return false;
-#else
-        // A path with a drive is taken for the CD-ROM: wait for a disc with the game on that drive.
-        fullPath = path;
-        const char drive[3] = {fullPath[0], ':', '\0'};
-        bool ready = false;
-
-        while (!ready)
-        {
-            // Original behaviour (EB-038): a drive that isn't a CD-ROM is asked again for ever.
-            if (GetDriveType(drive) != DRIVE_CDROM)
-            {
-                continue;
-            }
-
-            const CString probe = CString(drive) + CD_PROBE_FILE;
-
-            // Original behaviour (EB-038): the probe's find handle is never closed.
-            if (FindFirstFile(probe, &findData) != INVALID_HANDLE_VALUE)
-            {
-                ready = true;
-            }
-            else if (AfxMessageBox(IDS_PLEASE_INSERT_THE_MECHCOMMANDER, MB_OKCANCEL) == IDCANCEL)
-            {
-                return false;
-            }
-        }
-#endif
+        return true;
     }
 
-    HANDLE find = FindFirstFile(fullPath, &findData);
-
-    if (find == INVALID_HANDLE_VALUE)
-    {
-        if (!searchCD)
-        {
-            found = false;
-        }
-        else if (!readConfigPath(config, CString("CD") + key, path))
-        {
-            found = false;
-        }
-        else
-        {
-            path += fileName;
-            fullPath = path;
-            find = FindFirstFile(fullPath, &findData);
-
-            if (find == INVALID_HANDLE_VALUE)
-            {
-#ifdef MC_EDITOR_PORTABLE
-                found = false;
-#else
-                fullPath = path;
-                const char drive[3] = {fullPath[0], ':', '\0'};
-
-                for (;;)
-                {
-                    // Original behaviour (EB-038): waits for ever when the CD path's drive isn't a CD-ROM.
-                    while (GetDriveType(drive) != DRIVE_CDROM)
-                    {
-                    }
-
-                    const CString probe = CString(drive) + CD_PROBE_FILE;
-                    const HANDLE disc = FindFirstFile(probe, &findData);
-
-                    if (disc != INVALID_HANDLE_VALUE)
-                    {
-                        // The file itself isn't looked for again: the CD path is taken as found.
-                        FindClose(disc);
-                        return true;
-                    }
-
-                    if (AfxMessageBox(IDS_PLEASE_INSERT_THE_MECHCOMMANDER, MB_OKCANCEL) == IDCANCEL)
-                    {
-                        return false;
-                    }
-                }
-#endif
-            }
-        }
-    }
-
-    // The original also passes the invalid handle when the file wasn't found.
-    if (find != INVALID_HANDLE_VALUE)
-    {
-        FindClose(find);
-    }
-
-    path = fullPath;
-    return found;
+    isThere(folder);
+    reportOpenFailure(path);
+    return false;
 }
 
-bool MapDocument::readConfigPath(CFile& config, const char* key, CString& value)
+bool MapDocument::readConfigPath(CFile& config, const char* key, CString& value, bool saysMissing)
 {
     config.Seek(0, CFile::begin);
     const auto length = static_cast<UINT>(config.GetLength());
@@ -723,6 +637,11 @@ bool MapDocument::readConfigPath(CFile& config, const char* key, CString& value)
 
         if (_stricmp(word.c_str(), "fitend") == 0 || stream.fail() || stream.bad())
         {
+            if (!saysMissing)
+            {
+                return false;
+            }
+
             CString format;
             format.LoadString(IDS_COULDNT_FIND_S_IN);
             CString message;

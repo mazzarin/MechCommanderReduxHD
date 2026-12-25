@@ -5,6 +5,7 @@
 #include "EditorObject.h"
 #include "MatchMapDialogs.h"
 #include "MissionDescriptionDialog.h"
+#include "MissionForce.h"
 #include "MultiMap.h"
 #include "ObjectivesTeamDialog.h"
 #include "PlaceObjectTool.h"
@@ -446,6 +447,7 @@ void MultiView::OnFileWriteDistributionFileDpk()
     }
 
     response.WriteString(hdPictures);
+    response.WriteString(ownProfilesToPack(*map(), name));
 
     if (orders)
     {

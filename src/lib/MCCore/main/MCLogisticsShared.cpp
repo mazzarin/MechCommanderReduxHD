@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "main/MCLogisticsShared.h"
 #include "lib/MCKeptReads.h"
+#include "logistics/MCRefitRules.h"
 #include "main/MCGameStrings.h"
 #include "main/MCLogWarrior.h"
 #include "main/MCLogWarriorList.h"
@@ -25,11 +26,6 @@ auto LogWeightClass(float tonnage) -> int32_t
     }
 
     return 3;
-}
-
-auto LogSlotForm(uint8_t masterID) -> MCComponentForm
-{
-    return masterID < NumMasterComponents() ? MasterComponentList[masterID].Form : MCComponentForm::Simple;
 }
 
 auto LoadLogString(uint32_t id) -> std::string
@@ -226,8 +222,7 @@ auto ComponentForm(uint8_t masterID) -> MCComponentForm
 
 auto IsWeapon(MCComponentForm form) -> bool
 {
-    return form == MCComponentForm::WeaponEnergy || form == MCComponentForm::WeaponBallistic ||
-           form == MCComponentForm::WeaponMissile;
+    return MCRefitRules::IsWeapon(form);
 }
 
 auto WeaponWorth(const MCMasterComponent& component) -> int16_t
@@ -241,11 +236,10 @@ auto WeaponWorth(const MCMasterComponent& component) -> int16_t
 
 auto IsEquipment(MCComponentForm form) -> bool
 {
-    return form == MCComponentForm::Sensor || form == MCComponentForm::Ecm || form == MCComponentForm::Probe;
+    return MCRefitRules::IsEquipment(form);
 }
 
 auto UsesAmmo(uint8_t masterID) -> bool
 {
-    return ComponentForm(masterID) == MCComponentForm::WeaponBallistic ||
-           ComponentForm(masterID) == MCComponentForm::WeaponMissile;
+    return MCRefitRules::UsesAmmo(ComponentForm(masterID));
 }

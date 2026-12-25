@@ -9,6 +9,7 @@
 #include "FitAbl.h"
 #include "MapProblems.h"
 #include "MissionFile.h"
+#include "MissionForce.h"
 #include "MissionRecordSet.h"
 #include "ObjectLibrary.h"
 #include "QuietSave.h"
@@ -100,10 +101,9 @@ namespace
         SayOfSave(message);
     }
 
-#ifdef MC_EDITOR_PORTABLE
     /// <summary>
-    /// Counts the use of every tile of <paramref name="map"/>, which the editor's view does as it draws them: a save lists
-    /// the tiles in use for the game to read ahead (EditorMap::writePreload), and without a view none is.
+    /// Counts the use of every tile of <paramref name="map"/>, which 1998's editor did only of those its view had drawn: a
+    /// save lists the tiles in use for the game to read ahead (EditorMap::writePreload).
     /// </summary>
     void useTiles(EditorMap& map)
     {
@@ -122,7 +122,6 @@ namespace
             }
         }
     }
-#endif
 }
 
 CString MapDocument::workingPath()
@@ -536,9 +535,7 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
             return false;
         }
 
-#ifdef MC_EDITOR_PORTABLE
         useTiles(*map);
-#endif
         map->writePreload(preFile);
         map->writeTacticalImages(reinterpret_cast<const uint8_t*>(editorPalette->bitmapInfo->bmiColors), tgaName,
                                  nullptr, logisticName);
@@ -560,12 +557,23 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
             // The original creates FitAbl.WriteFitAbl through COM from its registered class id ("GuidFromString
             // failed", "LoadFitAbl.dll failed" when it can't); the port's FitAbl is built in.
             FitAbl writer;
+            const OwnProfiles own = unitProfilesOf(*map, name);
+            writeOwnFiles(own.files);
+            std::ranges::transform(map->unitsAsWritten, std::back_inserter(writer.ownProfiles),
+                                   [&own](const MoverObject* unit)
+                                   {
+                                       const auto found = own.ofUnits.find(unit);
+                                       return found != own.ofUnits.end() ? found->second : std::string();
+                                   });
 
             if (!writer.WriteMissionFITFile(missionsFolder, teditorFolder, FITABL_DATABASE, missionId) ||
                 !writer.WriteMissionScript(missionsFolder, teditorFolder, FITABL_DATABASE, missionId))
             {
                 return false;
             }
+
+            // Nothing names those of the save before any more.
+            deleteOwnFiles(name, map->ownFiles(name));
         }
     }
     catch (CException* exception)

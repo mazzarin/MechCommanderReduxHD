@@ -5,6 +5,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Port-only (Redux HD; the workspace's SPEC-mission-files.md, "The command"): a map checked, built, looked at and changed
 // from a command line, with no window, for a map maker's scripts and assistants. It works in the folder
@@ -12,6 +13,24 @@
 
 /// <summary>What starts the command on the game's own command line.</summary>
 inline constexpr std::string_view MAP_COMMAND_OPTION = "--map";
+
+/// <summary>The exit code of a command that couldn't run.</summary>
+inline constexpr int MAP_COMMAND_NOT_RUN = 2;
+
+/// <summary>The command on a program's command line.</summary>
+struct MapCommandLine
+{
+    /// <summary>What <see cref="runMapCommand"/> takes.</summary>
+    std::vector<std::string> arguments;
+    /// <summary>The game's folder --data (or -d) names, or none.</summary>
+    std::filesystem::path folder;
+};
+
+/// <summary>
+/// The command in <paramref name="words"/>, a command line in UTF-8 without the program: they may be in any order, but for
+/// what an option takes.
+/// </summary>
+MapCommandLine mapCommandLineOf(std::span<const std::string_view> words);
 
 /// <summary>Makes <paramref name="folder"/> the game's folder the command works in, from where it's run.</summary>
 void setMapCommandFolder(const std::filesystem::path& folder);

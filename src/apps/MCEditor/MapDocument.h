@@ -170,12 +170,9 @@ public:
     /// <summary>
     /// Finds <paramref name="fileName"/> in the folder System.cfg names for <paramref name="key"/> (relative to
     /// <see cref="dataPath"/> unless it has a drive). With <paramref name="searchCD"/>, a file missing there is looked
-    /// for in the folder of "CD" + <paramref name="key"/> on the CD-ROM, asking for the disc until it is in.
+    /// for in the folder of "CD" + <paramref name="key"/>; one in neither is said.
     /// </summary>
     /// <param name="path">Gets the file's full path, also when it wasn't found.</param>
-    /// <returns>
-    /// Whether the file exists; false also when the key is missing (after a message) or the disc request is cancelled.
-    /// </returns>
     /// <remarks>0x00449f50.</remarks>
     bool findDataFile(CFile& config, const char* key, const CString& fileName, CString& path, bool searchCD);
     /// <summary>
@@ -184,7 +181,7 @@ public:
     /// </summary>
     /// <returns>False, after a message, when the key isn't before "FITend".</returns>
     /// <remarks>0x0044a2f0.</remarks>
-    bool readConfigPath(CFile& config, const char* key, CString& value);
+    bool readConfigPath(CFile& config, const char* key, CString& value, bool saysMissing = true);
     /// <summary>
     /// Loads the fade table and the palette (hb.pal; g-prefixed names for GTiles) from the PalettePath folder or
     /// misc.fst, fills the translucency table, sets up <c>editorPalette</c> and adds Teditor\logistic.pal.

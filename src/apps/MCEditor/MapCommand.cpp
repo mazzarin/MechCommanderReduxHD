@@ -3,13 +3,10 @@
 #include "MapCommandParts.h"
 #include "EditorFiles.h"
 #include "EditorMap.h"
+#include "EditorMessage.h"
 #include "EditorObject.h"
 #include "ObjectLibrary.h"
 #include "platform/MCWindows1252.h"
-
-#ifdef MC_EDITOR_PORTABLE
-#include "portable/PortableMessage.h"
-#endif
 
 #include <charconv>
 #include <format>
@@ -321,6 +318,28 @@ std::string_view mapCommandUsage()
     return USAGE;
 }
 
+MapCommandLine mapCommandLineOf(std::span<const std::string_view> words)
+{
+    MapCommandLine line;
+
+    for (size_t i = 0; i < words.size(); i++)
+    {
+        const bool isFolder = words[i] == "--data" || words[i] == "-d";
+
+        if (isFolder && i + 1 < words.size())
+        {
+            const std::string_view folder = words[++i];
+            line.folder = std::u8string(folder.begin(), folder.end());
+        }
+        else if (words[i] != MAP_COMMAND_OPTION)
+        {
+            line.arguments.emplace_back(words[i]);
+        }
+    }
+
+    return line;
+}
+
 void setMapCommandFolder(const std::filesystem::path& folder)
 {
     // The editor makes the game's folder the current one: a folder named from here is the same one then.
@@ -352,7 +371,6 @@ int runMapCommand(std::span<const std::string> arguments, std::ostream& out)
 std::vector<SaidMessage> takeSaid()
 {
     std::vector<SaidMessage> said;
-#ifdef MC_EDITOR_PORTABLE
 
     for (const EditorMessage& message : takeEditorMessages())
     {
@@ -368,7 +386,7 @@ std::vector<SaidMessage> takeSaid()
 
         said.push_back({.text = std::move(text), .answer = asks ? "Yes" : ""});
     }
-#endif
+
     return said;
 }
 

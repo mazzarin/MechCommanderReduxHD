@@ -14,6 +14,8 @@ namespace
 {
     /// <summary>A mech type's id in the Mechs table: its TedIds.csv profile plus this.</summary>
     inline constexpr long MECH_ID_BASE = 100;
+    /// <summary>What a mech's variant adds to its type's profile for its MechID (variants 0, 1 and 2).</summary>
+    inline constexpr long VARIANT_OFFSETS[] = {MECH_ID_BASE, 400, 300};
     /// <summary>The fade table row of paint scheme row 0: a scheme's row is its PaintScheme plus this.</summary>
     inline constexpr long PAINT_SCHEME_FIRST_ROW = 0x20;
     /// <summary>Entries per fade table row.</summary>
@@ -44,6 +46,13 @@ const char* const PaintSchemeNames[PAINT_SCHEME_COUNT] = {"R/W", "W/R", "G/N", "
 long PaintSchemes[PAINT_SCHEME_COUNT] = {};
 
 std::list<std::pair<long, long>> MechTonnages;
+
+long unitFileNumber(const ObjectType& type, std::optional<int32_t> variant)
+{
+    const bool hasVariant =
+        variant.has_value() && *variant >= 0 && *variant < static_cast<int32_t>(std::size(VARIANT_OFFSETS));
+    return type.profile + (hasVariant ? VARIANT_OFFSETS[*variant] : 0);
+}
 
 void loadMoverTables(DaoDatabase& database)
 {
@@ -127,6 +136,7 @@ MoverObject::MoverObject(const MoverObject& other) : EditorObject(other)
     paintScheme = other.paintScheme;
     rank = other.rank;
     entryTime = other.entryTime;
+    equipment = other.equipment;
     // Original behaviour (EB-066): the copy's force group and role aren't set (the heap's garbage in the original); the
     // port's are 0.
     forceGroup = 0;
