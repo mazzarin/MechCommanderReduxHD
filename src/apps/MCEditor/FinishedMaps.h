@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,12 @@ struct FinishedListing
 /// out, as a copy of another or because it can't load, is left out here too.
 /// </summary>
 std::vector<FinishedListing> finishedMaps(const GameFiles& files);
+
+/// <summary>
+/// What to call the grounds of the game's campaigns, by their files' names in lower case: "Campaign 1-1: Liberate work
+/// camps", as the game's own screens call the mission. To the editor they are grounds without a mission.
+/// </summary>
+std::map<std::string, std::string> campaignGrounds(const GameFiles& files);
 
 /// <summary>
 /// Whether the files a map saved as <paramref name="name"/> has would take the place of the game's: one of 1998's names,

@@ -996,11 +996,18 @@ If a map has no units and no drop zones, the pane shows that the map has no miss
 3. Select the map. The picture shows it.
 4. Click **Open**.
 
-The list has your maps first, and then the maps of the game. Each line shows the name of the map, "Match" or "Solo
-mission", and "Yours" or "The game's". A map that you got from a different person is also "Yours".
+The list has your maps first, and then the maps of the game. Each line shows the name of the map, its type, and "Yours"
+or "The game's". The type is "Match", "Solo mission" or "Ground only". A map that you got from a different person is
+also "Yours". The size of the map is below its picture.
 
 The maps of the game have the names that the game shows in its list of maps. If two maps have the same name, the list
 also shows the names of their files.
+
+The maps of the campaigns have the names of their missions, such as "Campaign 1-1: Liberate work camps". They are "Ground
+only": you get the ground, the buildings, the roads and the trees, but no units and no objectives. Use one as the start
+of your own map. When you save it, the editor asks you for a new name.
+
+You can also search for a size. To find the largest maps, type "240" or "180" in **Search**.
 
 **Open its mission too** opens the units, the drop zones, the objectives and the settings. If you clear it, you get only
 the ground and the buildings. When you save them, the editor asks you for a new name. If this option is gray, the

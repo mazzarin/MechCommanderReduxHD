@@ -106,7 +106,9 @@ TEST_CASE("Finished map: the game's match maps are listed by the names it shows,
     const MCEditorTestGame game("finished-list");
     TakeMissions(game);
     WriteBytes(game.DataFolder().parent_path() / "ui" / "missions.json",
-               R"({"maps": {"captisld.mpk": "Capture Island", "cptrbase.mpk": 7}})");
+               R"({"maps": {"captisld.mpk": "Capture Island", "cptrbase.mpk": 7},
+                   "missions": {"brf0101.txt": "Liberate work camps", "brf0506.txt": "The spaceport",
+                                "xbrf0305.txt": "The last stand"}})");
     WriteBytes(game.DataFolder() / "savegame" / "fan_maps.json",
                R"({"maps": {"fort.mpk": {"listed": false}, "arena.mpk": {"name": "The Arena"}, "three.mpk": null}})");
     MapDocument document;
@@ -133,6 +135,21 @@ TEST_CASE("Finished map: the game's match maps are listed by the names it shows,
     REQUIRE(base != nullptr);
     CHECK(!base->own);
     CHECK_EQ(base->match, std::optional(true));
+
+    // The campaigns' are grounds alone, by the missions fought on them, whatever their files' numbers say.
+    const auto ground = [&maps](std::string_view name)
+    {
+        const auto map = std::ranges::find(maps, name, [](const MapListing& one) { return one.name.GetString(); });
+        return map == maps.end()
+                   ? std::string("not listed")
+                   : std::format("{}, {}{}", map->shown(), map->tiles, map->match.has_value() ? ", mission" : "");
+    };
+
+    CHECK_EQ(ground("m0101"), "Campaign 1-1: Liberate work camps, 120");
+    CHECK_EQ(ground("m0506"), "Campaign 5-6: The spaceport (m0506), 240");
+    CHECK_EQ(ground("m0506m"), "Campaign 5-6: The spaceport (m0506m), 180");
+    CHECK_EQ(ground("mx0305"), "Expansion 3-5: The last stand, 120");
+    CHECK_EQ(ground("m0203"), "m0203, 180");
 }
 
 TEST_CASE("Finished map: a match map of the game opens with its mission, and a copy of it keeps that")

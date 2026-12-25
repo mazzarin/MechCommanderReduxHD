@@ -27,7 +27,7 @@ struct MapListing
     CString name;
     /// <summary>
     /// What the game calls its mission, "Starbase", and that mission's room file, "starbase", when the mission is read from
-    /// the game's files (FinishedMaps.h); empty for another.
+    /// the game's files (FinishedMaps.h); empty for another. A campaign's ground has the name of its mission alone.
     /// </summary>
     std::string title;
     std::string room;
@@ -36,6 +36,8 @@ struct MapListing
     /// <summary>Whether its mission is a match's; none when there is no mission to open with it.</summary>
     std::optional<bool> match;
 
+    /// <summary>How many tiles its side has: 120, 180 or 240.</summary>
+    int32_t tiles = 0;
     /// <summary>The game calls another of its maps the same.</summary>
     bool sharesTitle = false;
 
@@ -50,7 +52,7 @@ struct MapListing
             return isOnAnothers() ? std::string(name.GetString()) + " (" + room + ")" : name.GetString();
         }
 
-        return sharesTitle ? title + " (" + room + ")" : title;
+        return sharesTitle ? title + " (" + (room.empty() ? std::string(name.GetString()) : room) + ")" : title;
     }
 
     /// <summary>Whether its mission is on the ground of another map, whose files the ground's are.</summary>
