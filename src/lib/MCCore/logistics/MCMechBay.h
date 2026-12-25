@@ -21,12 +21,6 @@ struct MCLogInventoryStat;
 namespace MCMechBay
 {
     /// <summary>
-    /// The master components a mech can only mount when its name index is 5, 0xe or 0x10 (a game rule:
-    /// <see cref="WhyNotFit"/>).
-    /// </summary>
-    inline constexpr std::array<uint8_t, 5> RestrictedComps = {15, 37, 38, 42, 43};
-
-    /// <summary>
     /// The most units the force holds (a game rule: the original turns back the unit just assigned to it past this,
     /// <see cref="ForceFull"/>).
     /// </summary>
@@ -244,22 +238,9 @@ namespace MCMechBay
     /// </summary>
     void RefitAnswered(const std::vector<std::shared_ptr<MCLogMech>>& mechs, const MCRefitPlan& plan, bool ok);
 
-    /// <summary>Why a part can't go into a mech.</summary>
-    enum class MCFit : uint8_t
-    {
-        /// <summary>It fits.</summary>
-        None,
-        /// <summary>No mech is picked.</summary>
-        NoMech,
-        /// <summary>More tons than the mech has free (the original's message 99).</summary>
-        TooHeavy,
-        /// <summary>One ECM, sensor or probe a mech, and it has one.</summary>
-        OneFitted,
-        /// <summary>A match's weapon bans ban it.</summary>
-        Banned,
-        /// <summary>Only a few mechs take it.</summary>
-        NotThisMech
-    };
+    /// <summary>Why a part can't go into a mech, and the parts only a few mechs take (the refit's rules).</summary>
+    using MCRefitRules::MCFit;
+    using MCRefitRules::RestrictedComps;
 
     /// <summary>What a part weighs fitted, with its ammunition.</summary>
     float FittedTons(uint8_t masterID);

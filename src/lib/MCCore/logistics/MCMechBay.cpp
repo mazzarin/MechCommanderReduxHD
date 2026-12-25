@@ -876,15 +876,7 @@ void MCMechBay::RefitAnswered(const std::vector<std::shared_ptr<MCLogMech>>& mec
 
 float MCMechBay::FittedTons(uint8_t masterID)
 {
-    const MCMasterComponent& component = MasterComponentList[masterID];
-    float tonnage = component.Tonnage;
-
-    if (UsesAmmo(masterID))
-    {
-        tonnage = MasterComponentList[component.AmmoMasterId].Tonnage + tonnage;
-    }
-
-    return tonnage;
+    return MCRefitRules::FittedTons(MasterComponentList, masterID);
 }
 
 std::optional<MCMechBay::MCFitList> MCMechBay::FitListOf(uint8_t masterID)
@@ -975,36 +967,19 @@ MCMechBay::MCFit MCMechBay::WhyNotFit(uint8_t masterID, float tonnage, MCOptiona
     }
 
     const MCLogMech& mech = *selected;
+    uint32_t forms = 0;
 
-    if (static_cast<double>(mech.CurTonnage) - mech.UsedTonnage < tonnage)
+    for (const std::shared_ptr<MCLogInventoryItem>& mounted : mech.Inventory->Items)
     {
-        return MCFit::TooHeavy;
+        forms |= MCRefitRules::FormBit(ComponentForm(mounted->MasterID));
     }
 
     // Port: nothing a match's weapon bans ban (MCWeaponBans.h).
-    if (MCComponentBanned(masterID, MCPlayedWeaponBans()))
-    {
-        return MCFit::Banned;
-    }
-
-    // One ECM, sensor or probe per mech.
-    const MCComponentForm form = ComponentForm(masterID);
-
-    if (IsEquipment(form))
-    {
-        for (const std::shared_ptr<MCLogInventoryItem>& mounted : mech.Inventory->Items)
-        {
-            if (form == ComponentForm(mounted->MasterID))
-            {
-                return MCFit::OneFitted;
-            }
-        }
-    }
-
-    // Some components only fit the mechs of name index 5, 0xe and 0x10.
-    const bool restricted = std::ranges::contains(RestrictedComps, masterID);
-    return !restricted || mech.NameIndex == 0xe || mech.NameIndex == 0x10 || mech.NameIndex == 5 ? MCFit::None
-                                                                                                 : MCFit::NotThisMech;
+    return MCRefitRules::WhyNotFit(MasterComponentList[masterID], tonnage,
+                                   {.FreeTons = static_cast<double>(mech.CurTonnage) - mech.UsedTonnage,
+                                    .NameIndex = mech.NameIndex,
+                                    .Forms = forms},
+                                   MCComponentBanned(masterID, MCPlayedWeaponBans()));
 }
 
 bool MCMechBay::Fit(MCLogMech& mech, uint8_t masterID)

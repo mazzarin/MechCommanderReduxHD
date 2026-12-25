@@ -16,12 +16,6 @@ inline constexpr std::string_view ObjectPakName = "object2.pak";
 /// <summary>The weight class of a tonnage: 0 light (below 40), 1 medium, 2 heavy (60), 3 assault (80).</summary>
 int32_t LogWeightClass(float tonnage);
 
-/// <summary>
-/// The form of component <paramref name="masterID"/>. An empty critical slot holds 0xff, one past the 255
-/// components; the original read the form from past the end of the table there. The port gives Simple (0).
-/// </summary>
-MCComponentForm LogSlotForm(uint8_t masterID);
-
 /// <summary>String <paramref name="id"/> of the string table (at most 0xfd characters).</summary>
 std::string LoadLogString(uint32_t id);
 

@@ -374,6 +374,9 @@
     <ClCompile Include="tests\MissionFileTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\MissionForceTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\MissionSaveFieldTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -519,6 +522,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\TurretTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\UnitEquipmentTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\UpdaterTests.cpp">

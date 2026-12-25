@@ -1,0 +1,180 @@
+#include "mission/MCMissionForce.h"
+
+#include "lib/MCFitText.h"
+
+#include <algorithm>
+#include <format>
+#include <iterator>
+#include <ranges>
+#include <span>
+
+// The game's reader takes an entry on a block's last line for missing (OB-136), so every block here ends in a blank one.
+
+namespace
+{
+    constexpr std::string_view Header = "Header";
+    /// <summary>A purchase file's counts of its blocks.</summary>
+    constexpr std::string_view NumMechs = "NumMechs";
+    constexpr std::string_view NumVehicles = "NumVehicles";
+    constexpr std::string_view NumParts = "NumComponants";
+    constexpr std::string_view NumPilots = "NumWarriors";
+    constexpr std::string_view NumAvailable = "NumAvailable";
+    constexpr std::string_view VehicleFile = "Filename";
+    constexpr std::string_view PartID = "ComponantID";
+    constexpr std::string_view Profile = "Profile";
+    /// <summary>A shop's variants, in the order of <see cref="MCShopFile::MCMech"/>.</summary>
+    constexpr std::array<char, 3> Variants = {'A', 'W', 'J'};
+
+    std::string CountName(char variant)
+    {
+        return std::format("Type{}Available", variant);
+    }
+
+    std::string FileName(char variant)
+    {
+        return std::format("Type{}File", variant);
+    }
+
+    /// <summary>A block for each of <paramref name="things"/>, numbered from 0, with the lines <paramref name="lines"/> gives.</summary>
+    template <typename T, typename Lines>
+    void AddBlocks(std::string& text, std::string_view name, std::span<const T> things, Lines&& lines)
+    {
+        for (size_t i = 0; i < things.size(); i++)
+        {
+            text += std::format("[{}{}]\n{}\n", name, i, lines(things[i]));
+        }
+    }
+
+    /// <summary>The blocks of a number of parts, the same in a start file and a purchase file.</summary>
+    void AddParts(std::string& text, std::span<const MCPartCount> parts)
+    {
+        AddBlocks(text, "Componant", parts, [](const MCPartCount& part)
+                  { return std::format("uc {} = {}\nl {} = {}\n", PartID, part.MasterID, NumAvailable, part.Count); });
+    }
+
+    /// <summary>A block's number that must be a whole one; 0 without it.</summary>
+    int32_t WholeOf(const MCFitText& fit, std::string_view block, std::string_view name)
+    {
+        constexpr double Most = INT32_MAX;
+        return static_cast<int32_t>(std::clamp(fit.Number(block, name).value_or(0.0), -Most, Most));
+    }
+
+    /// <summary>The blocks a header counts: no more than a file of 1998's could have.</summary>
+    int32_t BlocksOf(const MCFitText& fit, std::string_view count)
+    {
+        constexpr int32_t Most = 1000;
+        return std::clamp(WholeOf(fit, Header, count), 0, Most);
+    }
+}
+
+std::string MCStartWithForce(std::string_view start, const MCForceFile& force)
+{
+    MCFitText fit(start);
+    std::string blocks;
+    const auto unit = [](const MCProfileCount& line)
+    { return std::format("st {} = \"{}\"\nl {} = {}\n", Profile, line.Profile, NumAvailable, line.Count); };
+
+    fit.Set("Warriors", "ul", "NumWarriors", std::to_string(force.Pilots.size()));
+    fit.Set("Mechs", "ul", "NumMechs", std::to_string(force.Mechs.size()));
+    fit.Set("Vehicles", "ul", "NumVehicles", std::to_string(force.Vehicles.size()));
+    fit.Set("Components", "ul", "NumComponents", std::to_string(force.Parts.size()));
+    AddBlocks(blocks, "Warrior", std::span(force.Pilots),
+              [](const std::string& pilot) { return std::format("st {} = \"{}\"\n", Profile, pilot); });
+    AddBlocks(blocks, "Mech", std::span(force.Mechs), unit);
+    AddBlocks(blocks, "Vehicle", std::span(force.Vehicles), unit);
+    AddParts(blocks, force.Parts);
+    fit.Add(blocks);
+    return fit.Text();
+}
+
+MCShopFile MCShopOf(std::string_view purchases)
+{
+    const MCFitText fit(purchases);
+    MCShopFile shop;
+    // Read last first: a block without a count, or its file, has the one's after it (MCLogistics' ReadMechBlock).
+    MCShopFile::MCMech carried;
+
+    for (int32_t i = BlocksOf(fit, NumMechs) - 1; i >= 0; i--)
+    {
+        const std::string block = std::format("Mech{}", i);
+
+        for (size_t variant = 0; variant < Variants.size(); variant++)
+        {
+            MCProfileCount& sold = carried[variant];
+
+            if (const std::string count = CountName(Variants[variant]); fit.Number(block, count).has_value())
+            {
+                sold.Count = WholeOf(fit, block, count);
+                sold.Profile = fit.Value(block, FileName(Variants[variant])).value_or(sold.Profile);
+            }
+        }
+
+        shop.Mechs.push_back(carried);
+    }
+
+    std::ranges::reverse(shop.Mechs);
+
+    for (int32_t i = 0; i < BlocksOf(fit, NumVehicles); i++)
+    {
+        const std::string block = std::format("Vehicle{}", i);
+        shop.Vehicles.push_back(
+            {.Profile = fit.Value(block, VehicleFile).value_or(""), .Count = WholeOf(fit, block, NumAvailable)});
+    }
+
+    for (int32_t i = 0; i < BlocksOf(fit, NumParts); i++)
+    {
+        const std::string block = std::format("Componant{}", i);
+        shop.Parts.push_back({.MasterID = static_cast<uint8_t>(std::clamp(WholeOf(fit, block, PartID), 0, UINT8_MAX)),
+                              .Count = WholeOf(fit, block, NumAvailable)});
+    }
+
+    for (int32_t i = 0; i < BlocksOf(fit, NumPilots); i++)
+    {
+        shop.Pilots.push_back(fit.Value(std::format("Warrior{}", i), Profile).value_or(""));
+    }
+
+    return shop;
+}
+
+std::string MCPurchasesOf(const MCShopFile& shop)
+{
+    std::vector<MCShopFile::MCMech> mechs;
+    std::ranges::copy_if(shop.Mechs, std::back_inserter(mechs),
+                         [](const MCShopFile::MCMech& mech)
+                         {
+                             return std::ranges::any_of(mech, [](const MCProfileCount& variant)
+                                                        { return variant.Count != MCShopCount::None; });
+                         });
+    const auto isSold = [](const auto& thing) { return thing.Count != MCShopCount::None; };
+    std::vector<MCProfileCount> vehicles;
+    std::ranges::copy_if(shop.Vehicles, std::back_inserter(vehicles), isSold);
+    std::vector<MCPartCount> parts;
+    std::ranges::copy_if(shop.Parts, std::back_inserter(parts), isSold);
+    // 1998's line ends, the first line's, for all of it (MCFitText).
+    std::string text = std::format(
+        "FITini\r\n{}\n\n[{}]\nl NumGifts = 0\nl {} = {}\nl {} = {}\nl {} = {}\nl {} = {}\n\n", MCOwnShopMark, Header,
+        NumMechs, mechs.size(), NumVehicles, vehicles.size(), NumParts, parts.size(), NumPilots, shop.Pilots.size());
+    AddBlocks(text, "Mech", std::span<const MCShopFile::MCMech>(mechs),
+              [](const MCShopFile::MCMech& mech)
+              {
+                  std::string lines;
+
+                  for (size_t variant = 0; variant < Variants.size(); variant++)
+                  {
+                      lines += std::format("l {} = {}\nst {} = \"{}\"\n", CountName(Variants[variant]),
+                                           mech[variant].Count, FileName(Variants[variant]), mech[variant].Profile);
+                  }
+
+                  return lines;
+              });
+    AddBlocks(text, "Vehicle", std::span<const MCProfileCount>(vehicles),
+              [](const MCProfileCount& vehicle)
+              {
+                  return std::format("l {} = {}\nst {} = \"{}\"\n", NumAvailable, vehicle.Count, VehicleFile,
+                                     vehicle.Profile);
+              });
+    AddParts(text, parts);
+    AddBlocks(text, "Warrior", std::span(shop.Pilots),
+              [](const std::string& pilot) { return std::format("st {} = \"{}\"\nl Status = 0\n", Profile, pilot); });
+    return MCFitText(text + "FITend\n").Text();
+}

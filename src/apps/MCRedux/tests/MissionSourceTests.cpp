@@ -3,8 +3,10 @@
 
 #include "mission/MCMissionSource.h"
 
+#include <array>
 #include <format>
 #include <random>
+#include <span>
 #include <string>
 
 namespace
@@ -51,10 +53,42 @@ namespace
 }
 )";
 
-    /// <summary>The mistakes of <see cref="Hold"/> with <paramref name="from"/> made <paramref name="to"/>, a line each.</summary>
-    std::string MistakesWith(std::string_view from, std::string_view to)
+    /// <summary>A solo mission with a starting force, a shop and a unit with equipment of its own.</summary>
+    constexpr std::string_view Raid = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Raid",
+  "technology base": "clan",
+  "force": {
+    "units": [
+      { "type": "Mad Cat W", "number": 2 },
+      { "type": "Commando A", "equipment": { "Laser": 2, "C ER PPC": 1 } }
+    ],
+    "pilots": ["Hawk", "Siren"],
+    "parts": { "Laser": 4, "LR Missile/15": 1 }
+  },
+  "shop": {
+    "starts with": "inner sphere",
+    "units": { "Mad Cat W": 2, "Atlas A": "none", "Harasser": "no limit" },
+    "parts": { "Laser": 10 },
+    "pilots": { "Isis": "none", "Beast": "for sale" }
+  },
+  "units": {
+    "guard 1": {
+      "type": "Mad Cat A", "at": [203, 300], "side": "enemy",
+      "equipment": { "C ER PPC": 2, "C Sensor - Adv": 1, "Beagle Probe": 0 }
+    },
+    "bare": { "type": "Bulldog", "at": [31, 341], "side": "enemy", "equipment": {} }
+  }
+}
+)";
+
+    /// <summary>
+    /// The mistakes of <paramref name="of"/> with <paramref name="from"/> made <paramref name="to"/>, a line each.
+    /// </summary>
+    std::string MistakesWith(std::string_view from, std::string_view to, std::string_view of = Hold)
     {
-        std::string text(Hold);
+        std::string text(of);
         const size_t at = text.find(from);
         REQUIRE(at != std::string::npos);
         text.replace(at, from.size(), to);
@@ -66,6 +100,29 @@ namespace
         }
 
         return mistakes;
+    }
+
+    /// <summary>A few things by name, from <paramref name="random"/>, each with one of <paramref name="counts"/>.</summary>
+    std::vector<MCNamedCount> AnyCounts(std::mt19937& random, std::span<const int32_t> counts)
+    {
+        std::vector<MCNamedCount> things;
+
+        for (const std::string_view name : {"Laser", "LR Missile/15", "C ER PPC"})
+        {
+            if (random() % 2 == 0)
+            {
+                things.push_back({.Name = std::string(name), .Count = counts[random() % counts.size()]});
+            }
+        }
+
+        return things;
+    }
+
+    /// <summary>A unit's own equipment, none or an empty one among them.</summary>
+    std::optional<std::vector<MCNamedCount>> AnyEquipment(std::mt19937& random)
+    {
+        constexpr std::array<int32_t, 3> Counts = {0, 1, MCForceLimit::Weapons};
+        return random() % 2 == 0 ? std::nullopt : std::optional(AnyCounts(random, Counts));
     }
 
     /// <summary>A mission of anything its text can hold, from <paramref name="random"/>.</summary>
@@ -107,6 +164,22 @@ namespace
                 .Dispatch = text("Go"), .FireSupport = text("Fire"), .TacticalNotice = "", .Closing = text("Out")};
             mission.TechnologyBase = pick(MCMissionWords::TechnologyBases.size());
             mission.Teams[0].CameraDrones = pick(6);
+            constexpr std::array<int32_t, 2> ForceCounts = {1, MCForceLimit::Copies};
+            constexpr std::array<int32_t, 3> ShopCounts = {MCShopCount::NoLimit, MCShopCount::None, 7};
+            constexpr std::array<int32_t, 2> PilotCounts = {MCShopCount::None, 1};
+
+            for (int32_t i = pick(3); i > 0; i--)
+            {
+                mission.Force.Units.push_back(
+                    {.Type = "Vulture J", .Number = 1 + pick(9), .Equipment = AnyEquipment(random)});
+            }
+
+            mission.Force.Pilots = pick(2) == 0 ? std::vector<std::string>() : std::vector<std::string>{"Hawk", "Isis"};
+            mission.Force.Parts = AnyCounts(random, ForceCounts);
+            mission.Shop.Start = pick(2) == 0 ? std::nullopt : std::optional(pick(MCShopStarts.size()));
+            mission.Shop.Units = AnyCounts(random, ShopCounts);
+            mission.Shop.Parts = AnyCounts(random, ShopCounts);
+            mission.Shop.Pilots = AnyCounts(random, PilotCounts);
         }
 
         const size_t buildings = static_cast<size_t>(pick(5));
@@ -133,6 +206,7 @@ namespace
             unit.Pilot = pick(2) == 0 ? std::nullopt : std::optional(pick(MCMissionWords::Pilots.size()));
             unit.Color = pick(2) == 0 ? std::nullopt : std::optional(pick(MCMissionWords::Colors.size()));
             unit.Entry = pick(3) == 0 ? MCUnitEntry::OutOfPlay : pick(500);
+            unit.Equipment = AnyEquipment(random);
             const auto someOrders = [&](bool last)
             {
                 MCMissionOrders orders;
@@ -361,6 +435,53 @@ TEST_CASE("each mistake in a mission's text is named with its line")
     text.replace(text.find("\"elite\""), 7, "\"best\"");
     text.replace(text.find("\"radius\": 120"), 13, "\"radius\": 0");
     CHECK_EQ(MCReadMission(text).Mistakes.size(), size_t{3});
+}
+
+TEST_CASE("a solo mission's force, shop and a unit's equipment read as they say, and each mistake is named")
+{
+    const MCMissionReading reading = MCReadMission(Raid);
+    CHECK_EQ(MistakesWith("Raid", "Raid", Raid), "");
+    const MCMissionForce& force = reading.Mission.Force;
+    REQUIRE_EQ(force.Units.size(), size_t{2});
+    CHECK((force.Units[0] == MCStartingUnit{.Type = "Mad Cat W", .Number = 2, .Equipment = std::nullopt}));
+    CHECK_EQ(force.Units[1].Number, 1);
+    CHECK((force.Units[1].Equipment == std::vector<MCNamedCount>{{"Laser", 2}, {"C ER PPC", 1}}));
+    CHECK((force.Pilots == std::vector<std::string>{"Hawk", "Siren"}));
+    CHECK((force.Parts == std::vector<MCNamedCount>{{"Laser", 4}, {"LR Missile/15", 1}}));
+    const MCMissionShop& shop = reading.Mission.Shop;
+    CHECK(shop.Start == static_cast<int32_t>(MCShopStart::InnerSphere));
+    CHECK((shop.Units == std::vector<MCNamedCount>{
+                             {"Mad Cat W", 2}, {"Atlas A", MCShopCount::None}, {"Harasser", MCShopCount::NoLimit}}));
+    CHECK((shop.Pilots == std::vector<MCNamedCount>{{"Isis", MCShopCount::None}, {"Beast", 1}}));
+    const auto bare = reading.Mission.FindUnit("bare");
+    REQUIRE(bare.has_value());
+    // No weapons at all, which isn't its variant's.
+    CHECK((bare->get().Equipment == std::vector<MCNamedCount>()));
+    CHECK_EQ(reading.PlaceOf("force/parts/LR Missile/15").Line, 12);
+    CHECK_EQ(reading.PlaceOf("force/units/2/equipment/C ER PPC").Line, 9);
+    CHECK_EQ(MCMissionText(reading.Mission, Raid), std::string(Raid));
+
+    CHECK_EQ(MistakesWith("\"number\": 2", "\"number\": 0", Raid),
+             "8: force, units, 1: \"number\" must be a whole number from 1 to 50");
+    CHECK_EQ(MistakesWith("\"number\": 2", "\"number\": 50", Raid),
+             "7: force: it has 51 units, and a player may own 50");
+    CHECK_EQ(MistakesWith("\"Laser\": 2, ", "\"Laser\": 33, ", Raid),
+             "9: force, units, 2: \"Laser\" must be a whole number from 0 to 32");
+    CHECK_EQ(MistakesWith("\"Laser\": 4, ", "\"Laser\": \"no limit\", ", Raid),
+             "12: force: \"Laser\" must be a whole number from 1 to 1000");
+    CHECK_EQ(MistakesWith("\"Laser\": 4, ", "\"Laser\": 4, \"laser\": 1, ", Raid),
+             "12: force: \"laser\" is given twice");
+    CHECK_EQ(MistakesWith("\"Atlas A\": \"none\"", "\"Atlas A\": 0", Raid),
+             "16: shop: \"Atlas A\" must be \"none\" or \"no limit\", or a whole number from 1 to 1000");
+    CHECK_EQ(MistakesWith("\"Beast\": \"for sale\"", "\"Beast\": 2", Raid),
+             "18: shop: \"Beast\" must be \"for sale\" or \"none\"");
+    CHECK_EQ(MistakesWith("\"starts with\": \"inner sphere\"", "\"starts with\": \"is\"", Raid),
+             "15: shop: \"starts with\" must be \"inner sphere\", \"clan\" or \"nothing\"");
+    CHECK_EQ(MistakesWith("\"parts\": { \"Laser\": 10 }", "\"parts\": [\"Laser\"]", Raid),
+             "17: shop: \"parts\" must be { \"name\": number }");
+    // A match has neither.
+    CHECK_EQ(MistakesWith("\"title\": \"Pad\",", "\"title\": \"Pad\", \"force\": {},").substr(0, 27),
+             "5: \"force\" isn't known here");
 }
 
 TEST_CASE("a mission's text written again changes only what changed")

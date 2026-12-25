@@ -44,8 +44,9 @@ namespace
     inline constexpr const char* SOUND_FILES[] = {"button7.wav",  "cmpwin.wav", "plt24tnt.WAV",
                                                   "sfx_thor.wav", "steam.wav",  "wrongbt.WAV"};
 
-    /// <summary>The folder <see cref="SetEditorDataPath"/> set.</summary>
+    /// <summary>The folders <see cref="SetEditorDataPath"/> set.</summary>
     CString dataPathOverride;
+    CString gamePathOverride;
 
     /// <summary>
     /// The folder <paramref name="text"/> names, without a trailing backslash but for a drive's root ("E:" becomes
@@ -299,11 +300,23 @@ CString EditorDataPath()
     return CString(fs::path(exePath).parent_path().string().c_str());
 }
 
-void SetEditorDataPath(const CString& folder)
+CString EditorGamePath()
+{
+    return gamePathOverride.IsEmpty() ? EditorDataPath() : gamePathOverride;
+}
+
+void SetEditorDataPath(const CString& folder, const CString& game)
 {
     // Whole: a recovery copy is written from another current folder.
-    dataPathOverride = CString(fs::absolute(toPath(folder)).string().c_str());
-    dataPathOverride.TrimRight('\\');
+    const auto whole = [](const CString& path)
+    {
+        CString full(fs::absolute(toPath(path)).string().c_str());
+        full.TrimRight('\\');
+        return full;
+    };
+
+    gamePathOverride = game.IsEmpty() ? CString() : whole(game);
+    dataPathOverride = whole(folder);
 }
 
 CString QuickOrdersPath(const CString& scriptName)

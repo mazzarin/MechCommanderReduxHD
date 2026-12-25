@@ -1019,6 +1019,9 @@
     <ClCompile Include="tests\MissionFileTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="tests\MissionForceTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\MissionSaveFieldTests.cpp" />
     <ClCompile Include="tests\MissionSaveFileTests.cpp" />
     <ClCompile Include="tests\MissionSaveTests.cpp" />
@@ -1068,6 +1071,7 @@
     <ClCompile Include="tests\TerrainTests.cpp" />
     <ClCompile Include="tests\TestGame.cpp" />
     <ClCompile Include="tests\TurretTests.cpp" />
+    <ClCompile Include="tests\UnitEquipmentTests.cpp" />
     <ClCompile Include="tests\UpdaterTests.cpp" />
     <ClCompile Include="tests\UpdateScreenTests.cpp" />
     <ClCompile Include="tests\UploadSlotsTests.cpp" />

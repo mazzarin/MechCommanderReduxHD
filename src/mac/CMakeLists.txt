@@ -297,11 +297,17 @@ target_precompile_headers(MCCore PRIVATE ${MC_SRC}/lib/MCCore/stdafx.h)
 # problems (MCMapProblems.h), its walls (MCTileRuns.h), the search over names (MCNameSearch.h), pasted ground
 # (terrain/MCGroundStamp.h), the steps between a map's areas (ai/MCAreaSteps.h), the map pictures' drawing
 # (terrain/MCMapPictures.h) and the BC7 wrapper it packs with, a mission's text (lib/MCJsonText.h,
-# mission/MCMissionSource.h), its units' script (mission/MCOrdersScript.h) and 1998's letters (platform/MCWindows1252.h): plain C++ the map editor builds too, so
-# without the precompiled header, as on Windows, and a missing include shows here.
+# mission/MCMissionSource.h), its units' script (mission/MCOrdersScript.h), 1998's letters (platform/MCWindows1252.h), a
+# FIT file's text (lib/MCFitText.h), the
+# refit's rules with the parts they're about (logistics/MCRefitRules.h, object/MCMasterComponent.h) and what a mission's
+# player starts with and its units carry (mission/MCMissionForce.h, mission/MCUnitEquipment.h): plain C++ the map editor
+# builds too, so without the precompiled header, as on Windows, and a missing include shows here.
 set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/ai/MCAreaSteps.cpp
-                   ${MC_SRC}/lib/MCCore/lib/MCJsonText.cpp ${MC_SRC}/lib/MCCore/mission/MCMissionSource.cpp
-                   ${MC_SRC}/lib/MCCore/mission/MCOrdersScript.cpp ${MC_SRC}/lib/MCCore/platform/MCWindows1252.cpp
+                   ${MC_SRC}/lib/MCCore/lib/MCFitText.cpp ${MC_SRC}/lib/MCCore/lib/MCJsonText.cpp
+                   ${MC_SRC}/lib/MCCore/logistics/MCRefitRules.cpp ${MC_SRC}/lib/MCCore/mission/MCMissionForce.cpp
+                   ${MC_SRC}/lib/MCCore/mission/MCMissionSource.cpp ${MC_SRC}/lib/MCCore/mission/MCUnitEquipment.cpp
+                   ${MC_SRC}/lib/MCCore/mission/MCOrdersScript.cpp ${MC_SRC}/lib/MCCore/object/MCMasterComponentRow.cpp
+                   ${MC_SRC}/lib/MCCore/platform/MCWindows1252.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapNeeds.cpp ${MC_SRC}/lib/MCCore/network/MCMapPacket.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapUnits.cpp ${MC_SRC}/lib/MCCore/network/MCMatchFeatures.cpp
                    ${MC_SRC}/lib/MCCore/network/MCScriptEvents.cpp ${MC_SRC}/lib/MCCore/network/MCMapProblems.cpp
@@ -338,8 +344,8 @@ foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile Dro
              FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase LookOutPtRecord
              MapCommand MapCommandEdit MapCommandFiles MapCommandPicture MapCommandShow MapDelete MapDocument
              MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFind MapName MapOverlay
-             MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionFile
-             MissionRecordSet MissionSave MissionText MissionTextFile
+             MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionFile MissionForce
+             MissionRecordSet MissionSave MissionStock MissionText MissionTextFile
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
              ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PictureCanvas PictureFont
              PieceCatalog PilotRecord PlaceObjectTool QuietSave SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary
@@ -482,7 +488,8 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorPlayTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MapCommandTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp PROPERTIES
+                            ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/MissionForceTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
 target_link_libraries(mc_tests PRIVATE mc_editor MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
                       "-framework Metal" "-framework Security")

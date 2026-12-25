@@ -2,6 +2,7 @@
 #include "MapDelete.h"
 #include "DaoDatabase.h"
 #include "EditorFiles.h"
+#include "MissionForce.h"
 #include "MissionRecordSet.h"
 #include "MissionTextFile.h"
 #include "UnitRecord.h"
@@ -28,6 +29,7 @@ void deleteMap(DaoDatabase& database, const CString& name)
     }
 
     DeleteFile(missionTextPath(name));
+    deleteOwnFiles(name, {});
     DeleteFile(data + "SaveGame\\" + name + ".mpk");
     DeleteFile(data + "SaveGame\\" + name + ".sol");
 

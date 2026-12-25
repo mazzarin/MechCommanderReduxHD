@@ -8,6 +8,7 @@
 
 #include "lib/MCJsonText.h"
 #include "lib/MCOptionalRef.h"
+#include "mission/MCMissionForce.h"
 #include "network/MCMapPacket.h"
 #include "network/MCMapUnits.h"
 
@@ -79,7 +80,7 @@ namespace MCMissionWords
     inline constexpr std::array<std::string_view, 2> Teams = {"team 1", "team 2"};
     inline constexpr std::array<std::string_view, 3> ThirdSideFights = {"both teams", "alongside team 1",
                                                                         "alongside team 2"};
-    inline constexpr std::array<std::string_view, 2> TechnologyBases = {"is", "clan"};
+    inline constexpr std::array<std::string_view, 2> TechnologyBases = {"inner sphere", "clan"};
     inline constexpr std::array<std::string_view, 5> Pilots = {"vehicle crew", "green", "regular", "veteran", "elite"};
     /// <summary>By the map editor's paint schemes (PaintSchemeNames).</summary>
     inline constexpr std::array<std::string_view, 19> Colors = {
@@ -277,6 +278,8 @@ struct MCMissionUnitSource
     /// <summary>Its pilot's skill (MCMissionWords::Pilots) and its colors; none for the map editor's choice.</summary>
     std::optional<int32_t> Pilot;
     std::optional<int32_t> Color;
+    /// <summary>Its own equipment (mission/MCUnitEquipment.h); none for its variant's.</summary>
+    std::optional<std::vector<MCNamedCount>> Equipment;
     /// <summary>When it comes in (MCUnitEntry).</summary>
     int32_t Entry = MCUnitEntry::InPlay;
     MCMissionOrders Orders;
@@ -320,6 +323,9 @@ struct MCMissionSource
     int32_t TimeLimit = 0;
     /// <summary>A solo mission's (MCMissionWords::TechnologyBases).</summary>
     int32_t TechnologyBase = 0;
+    /// <summary>What a solo mission's player starts with, and can buy.</summary>
+    MCMissionForce Force;
+    MCMissionShop Shop;
     std::array<MCMissionTeam, 2> Teams;
     /// <summary>A match map's third side: its name, and what it fights (MCMissionWords::ThirdSideFights).</summary>
     std::string ThirdSide = "Renegades";

@@ -169,10 +169,12 @@
     <ClCompile Include="MissionDescriptionDialog.cpp" />
     <ClCompile Include="MissionEditorDialog.cpp" />
     <ClCompile Include="MissionFile.cpp" />
+    <ClCompile Include="MissionForce.cpp" />
     <ClCompile Include="MissionPreview.cpp" />
     <ClCompile Include="MissionRecordSet.cpp" />
     <ClCompile Include="MissionRecovery.cpp" />
     <ClCompile Include="MissionSave.cpp" />
+    <ClCompile Include="MissionStock.cpp" />
     <ClCompile Include="MissionText.cpp" />
     <ClCompile Include="MissionTextFile.cpp" />
     <ClCompile Include="MoverObject.cpp" />
@@ -367,9 +369,11 @@
     <ClInclude Include="MissionDescriptionDialog.h" />
     <ClInclude Include="MissionEditorDialog.h" />
     <ClInclude Include="MissionFile.h" />
+    <ClInclude Include="MissionForce.h" />
     <ClInclude Include="MissionPreview.h" />
     <ClInclude Include="MissionRecordSet.h" />
     <ClInclude Include="MissionRecovery.h" />
+    <ClInclude Include="MissionStock.h" />
     <ClInclude Include="MissionText.h" />
     <ClInclude Include="MissionTextFile.h" />
     <ClInclude Include="MissionTimeOfDay.h" />
@@ -821,6 +825,33 @@
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionSource.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCOrdersScript.h" />
     <ClInclude Include="$(MCLibDir)MCCore\platform\MCWindows1252.h" />
+  </ItemGroup>
+  <!-- A FIT file's text (lib/MCFitText.h), the refit's rules with the parts they're about (logistics/MCRefitRules.h,
+       object/MCMasterComponent.h), and what a mission's player starts with and its units carry
+       (mission/MCMissionForce.h, mission/MCUnitEquipment.h), shared from MCCore, which the editor doesn't link. Plain
+       C++, without the precompiled header. -->
+  <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\lib\MCFitText.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\logistics\MCRefitRules.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\mission\MCMissionForce.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\mission\MCUnitEquipment.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\object\MCMasterComponentRow.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\lib\MCFitText.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\logistics\MCRefitRules.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionForce.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\mission\MCUnitEquipment.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\object\MCMasterComponent.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\object\MCMechLocations.h" />
   </ItemGroup>
   <!-- The search over names, the list of a map's problems, the walls and bridges as whole pieces, pasted ground fitted
        into a map and the steps between its areas (network/MCNameSearch.h, MCMapProblems.h, MCTileRuns.h,
