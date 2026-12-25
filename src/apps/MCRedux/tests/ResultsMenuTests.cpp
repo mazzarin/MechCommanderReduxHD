@@ -44,6 +44,8 @@
 #include "terrain/MCTerrain.h"
 #include "ui/MCMenusStyle.h"
 #include "platform/MCPresenter.h"
+#include "../MCTelemetryBackend.h"
+#include "main/MCTelemetry.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlLayer.h"
@@ -1336,6 +1338,8 @@ TEST_CASE_ISOLATED("game: PROBE the results' cost")
     const bool classic = MCTest::Option("probe-classic").has_value();
     GRenderer = static_cast<int>(MCRendererKind::Software);
     GUnlimitedFrames = true;
+    GVSync = false;
+    GVSyncPreference = false;
     MCTestGame::BootOptions.WindowWidth = 1600;
     MCTestGame::BootOptions.WindowHeight = 900;
     MCTestGame::BootOptions.MenusStyle = classic ? MCInterfaceStyle::Classic : MCInterfaceStyle::Modern;
@@ -1343,19 +1347,27 @@ TEST_CASE_ISOLATED("game: PROBE the results' cost")
     REQUIRE(MCTestGame::StartCampaignMission());
     MCInput::Display()->SetVSync(false);
     MCTestGame::ProbeNoChecks = true;
-    const auto timed = [](const auto& work)
+    GVSync = false;
+    const std::unique_ptr<MCTelemetry::MCBackend> backend = MCMakeTelemetryBackend(std::filesystem::temp_directory_path(), "https://reports.invalid");
+    std::vector<double> own;
+    const auto timed = [&](const auto& work)
     {
+        const MCTelemetry::MCProcessorTimes used = backend->ProcessorTimes();
         const auto start = Clock::now();
         work();
-        return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        const double took = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        own.push_back(std::chrono::duration<double, std::milli>(backend->ProcessorTimes().Since(used).Thread.value_or(std::chrono::nanoseconds{})).count());
+        return took;
     };
     const auto say = [&](std::string_view what, std::vector<double> times)
     {
         const double sum = std::accumulate(times.begin(), times.end(), 0.0);
         std::ranges::sort(times);
-        std::cout << std::format("PROBE {:7} {:9} {:4} frames: median {:7.3f}, mean {:7.3f}, p95 {:7.3f}, most {:7.3f} ms\n",
+        std::cout << std::format("PROBE {:7} {:9} {:4} frames: median {:7.3f}, mean {:7.3f}, p95 {:7.3f}, most {:7.3f} ms, the thread's own mean {:7.3f}\n",
                                  classic ? "CLASSIC" : "MODERN", what, times.size(), times[times.size() / 2],
-                                 sum / static_cast<double>(times.size()), times[times.size() * 95 / 100], times.back());
+                                 sum / static_cast<double>(times.size()), times[times.size() * 95 / 100], times.back(),
+                                 std::accumulate(own.begin(), own.end(), 0.0) / static_cast<double>(own.size()));
+        own.clear();
     };
     const auto frame = [&] { return timed([] { MCTestGame::RunFrame(FrameSeconds); }); };
     std::vector<double> times;
@@ -1377,12 +1389,12 @@ TEST_CASE_ISOLATED("game: PROBE the results' cost")
     for (int i = 0; i < 300; i++) { times.push_back(frame()); }
     say("standing", times);
     times.clear();
-    for (int i = 0; i < 30; i++) { times.push_back(timed([i] { MCScreenInput::RealKey(i / 15 % 2 == 0 ? SDL_SCANCODE_DOWN : SDL_SCANCODE_UP); MCTestGame::RunFrame(FrameSeconds); })); }
+    for (int i = 0; i < 30; i++) { times.push_back(timed([i] { MCScreenInput::SendKeyEvent(i / 15 % 2 == 0 ? SDL_SCANCODE_DOWN : SDL_SCANCODE_UP, true, SDL_KMOD_NONE, false); MCTestGame::RunFrame(FrameSeconds); MCScreenInput::SendKeyEvent(i / 15 % 2 == 0 ? SDL_SCANCODE_DOWN : SDL_SCANCODE_UP, false, SDL_KMOD_NONE, false); })); }
     say("keys", times);
     times.clear();
     for (int i = 0; i < 6; i++)
     {
-        times.push_back(timed([] { MCScreenInput::RealKey(SDL_SCANCODE_F7); MCTestGame::RunFrame(FrameSeconds); }));
+        times.push_back(timed([] { MCScreenInput::SendKeyEvent(SDL_SCANCODE_F7, true, SDL_KMOD_NONE, false); MCTestGame::RunFrame(FrameSeconds); MCScreenInput::SendKeyEvent(SDL_SCANCODE_F7, false, SDL_KMOD_NONE, false); }));
         RunFrames(10);
     }
     say("F7", times);
