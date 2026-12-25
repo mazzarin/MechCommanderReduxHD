@@ -314,6 +314,22 @@ namespace
         }
 
     private:
+        /// <summary>
+        /// Whether a save writes the side of <paramref name="building"/>: a control's or another structure's with a part of
+        /// its own, and that of any a team is to capture.
+        /// </summary>
+        bool canHaveSide(const EditorObject& building)
+        {
+            const auto captures = [&](const Objective* objective)
+            {
+                return objective->type == OBJECTIVE_CAPTURE_BUILDINGS &&
+                       std::ranges::any_of(targetsOf(*objective), [&](const TargetParameter* target)
+                                           { return targetBuilding(*target) == &building; });
+            };
+
+            return isMissionStructure(objectIdClass(building.id)) || std::ranges::any_of(_map.objectives, captures);
+        }
+
         void addBuilding(EditorObject* building)
         {
             if (building != nullptr && _hasPart.insert(building).second)
@@ -351,9 +367,8 @@ namespace
 
             for (EditorObject* object : _map.objects)
             {
-                if (!isAreaFlag(object->id) &&
-                    ((object->side != MCMapSide::Neutral && isMissionStructure(objectIdClass(object->id))) ||
-                     (!object->name.empty() && !isMadeName(*object))))
+                if (!isAreaFlag(object->id) && ((object->side != MCMapSide::Neutral && canHaveSide(*object)) ||
+                                                (!object->name.empty() && !isMadeName(*object))))
                 {
                     addBuilding(object);
                 }
@@ -543,8 +558,7 @@ namespace
                 _controls, [&building](const Controlled& control)
                 { return givesItsSide(*control.control) && std::ranges::contains(control.controlled, &building); });
 
-            if (building.side != MCMapSide::Neutral && !takesItsControls &&
-                isMissionStructure(objectIdClass(building.id)))
+            if (building.side != MCMapSide::Neutral && !takesItsControls && canHaveSide(building))
             {
                 source.Side = building.side;
             }
@@ -900,10 +914,26 @@ namespace
                      std::format("{} and {} are the same \"{}\"", first->second, building.Name, building.Type));
             }
             else if (building.Side.value_or(MCMapSide::Neutral) != MCMapSide::Neutral &&
-                     !isMissionStructure(objectIdClass(object->id)))
+                     !isMissionStructure(objectIdClass(object->id)) && !isCaptured(building))
             {
                 note(path + "/side", std::format("{}: a \"{}\" can't have a side", building.Name, building.Type));
             }
+        }
+
+        /// <summary>
+        /// Whether a team is to capture <paramref name="building"/>: its script then puts a building of any type on its side.
+        /// </summary>
+        bool isCaptured(const MCMissionBuilding& building) const
+        {
+            const auto captures = [&building](const MCMissionObjective& objective)
+            {
+                return objective.Do == MCObjectiveKind::CaptureBuildings &&
+                       std::ranges::contains(objective.Targets, building.Name);
+            };
+
+            return std::ranges::any_of(_mission.Objectives,
+                                       [&captures](const std::vector<MCMissionObjective>& objectives)
+                                       { return std::ranges::any_of(objectives, captures); });
         }
 
         void checkControls(const MCMissionBuilding& building)

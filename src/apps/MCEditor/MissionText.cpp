@@ -79,6 +79,11 @@ void MissionText::read(const CString& path)
         return;
     }
 
+    read(file);
+}
+
+void MissionText::read(CStdioFile& file)
+{
     // EB-071 fixed: the original's buffer is the file's length, though every read may take 256 bytes; the port's is
     // at least 256 (and room for the longest section it copies back).
     const auto length = static_cast<size_t>(file.GetLength());

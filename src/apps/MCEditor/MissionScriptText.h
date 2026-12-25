@@ -1,0 +1,118 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "MissionReadBack.h"
+
+// Port-only (Redux HD): the text files a finished map's mission is in, as MissionReadBack.cpp reads them: a .fit's
+// blocks, and a script's lines with the files it includes in their places. They are a stranger's: whatever is in them,
+// reading them ends, with what could be read.
+
+/// <summary><paramref name="text"/> in small letters.</summary>
+std::string lowerOf(std::string_view text);
+/// <summary><paramref name="text"/> without the spaces and line breaks around it.</summary>
+std::string_view trimmed(std::string_view text);
+
+/// <summary>
+/// The game file <paramref name="path"/> as text, without carriage returns and zeros; none when it isn't there or is
+/// longer than a text file of the game's could be.
+/// </summary>
+std::optional<std::string> gameTextOf(const GameFileReader& read, const std::string& path);
+
+/// <summary>A .fit's blocks and their values, up to its FITend.</summary>
+class FitText
+{
+public:
+    explicit FitText(std::string_view text);
+
+    /// <summary>The value of <paramref name="key"/> in [<paramref name="block"/>], without its quotes.</summary>
+    std::optional<std::string> find(std::string_view block, std::string_view key) const;
+    /// <summary>The same as a number; none when it isn't one.</summary>
+    std::optional<double> number(std::string_view block, std::string_view key) const;
+    /// <summary>The same in full; <paramref name="otherwise"/> when it isn't a number an int32_t holds.</summary>
+    int32_t whole(std::string_view block, std::string_view key, int32_t otherwise = 0) const;
+
+private:
+    struct Value
+    {
+        std::string key;
+        std::string value;
+    };
+
+    struct Block
+    {
+        std::string name;
+        std::vector<Value> values;
+    };
+
+    std::vector<Block> _blocks;
+};
+
+/// <summary>The number <paramref name="text"/> is, whole and within an int32_t; none for any other text.</summary>
+std::optional<int32_t> wholeNumberOf(std::string_view text);
+
+/// <summary>A line of a script, up to its semicolon, "then" or "else".</summary>
+struct ScriptLine
+{
+    /// <summary>
+    /// It as MissionScriptForms.h has them: small letters, no comment, a space only between two words. "x =5" is "x=5".
+    /// </summary>
+    std::string text;
+    /// <summary>As its author wrote it, for a note.</summary>
+    std::string said;
+    /// <summary>Its file, in <see cref="MissionScript::files"/>, and its line there.</summary>
+    size_t file = 0;
+    int32_t line = 0;
+    /// <summary>Whether what it does is in the mission read, or in a note of its own.</summary>
+    bool isRead = false;
+};
+
+/// <summary>A line of a script with what an "if" does: its lines when it holds, and when it doesn't.</summary>
+struct ScriptCheck
+{
+    /// <summary>Its line, in <see cref="MissionScript::lines"/>, and the one after its last (its "endif").</summary>
+    size_t line = 0;
+    size_t end = 0;
+    std::vector<ScriptCheck> then;
+    std::vector<ScriptCheck> otherwise;
+};
+
+/// <summary>A mission's script with the files it includes, in their places.</summary>
+class MissionScript
+{
+public:
+    /// <summary>The script <paramref name="name"/> ("data\missions\NAME.abl").</summary>
+    MissionScript(const GameFileReader& read, const std::string& name);
+
+    /// <summary>Its lines as checks, one in another.</summary>
+    std::vector<ScriptCheck> checks() const;
+    /// <summary>"winter.abl, line 12".</summary>
+    std::string placeOf(const ScriptLine& line) const;
+
+    std::vector<std::string> files;
+    std::vector<ScriptLine> lines;
+    /// <summary>The files it names that aren't there.</summary>
+    std::vector<std::string> missing;
+
+private:
+    /// <summary>Adds the lines of the file <paramref name="name"/> of the missions' folder.</summary>
+    void addFile(const std::string& name);
+    void addText(const std::string& text, size_t file);
+    /// <summary>Adds a line, or what it includes.</summary>
+    void addLine(ScriptLine line);
+    std::vector<ScriptCheck> checksFrom(size_t& at, int32_t depth) const;
+
+    const GameFileReader& _read;
+};
+
+/// <summary>
+/// What <paramref name="text"/> has where <paramref name="form"/> has a ?, any number, or an @, any name; none when it
+/// isn't of that form (an empty form without either is a match without anything).
+/// </summary>
+std::optional<std::vector<std::string>> partsOf(std::string_view text, std::string_view form);

@@ -1,0 +1,1993 @@
+#include "stdafx.h"
+#include "MissionReadBack.h"
+
+#include <format>
+#include <set>
+#include <sstream>
+#include <utility>
+
+#include "ControlLink.h"
+#include "DaoDatabase.h"
+#include "EditorMap.h"
+#include "MissionFile.h"
+#include "MissionScriptForms.h"
+#include "MissionScriptText.h"
+#include "MoverObject.h"
+#include "MultiMap.h"
+#include "Objective.h"
+#include "ObjectLibrary.h"
+#include "PilotRecord.h"
+#include "StaticObject.h"
+#include "UnitBrain.h"
+#include "lib/lzdecomp.h"
+#include "platform/MCWindows1252.h"
+
+namespace
+{
+    /// <summary>The lines of a script that a note each quotes; of more, one note says how many there are.</summary>
+    constexpr size_t LINES_QUOTED = 20;
+    /// <summary>The longest line a note quotes.</summary>
+    constexpr size_t MOST_QUOTED = 120;
+    constexpr size_t TEAMS = 2;
+    /// <summary>The most units a mission has that are read: far past a map's.</summary>
+    constexpr int32_t MOST_UNITS = 1000;
+    /// <summary>The most objectives a mission has that are read.</summary>
+    constexpr int32_t MOST_OBJECTIVES = 32;
+
+    constexpr std::string_view MISSIONS_FOLDER = "data\\missions\\";
+    constexpr std::string_view OBJECTIVES_BLOCK = "Objectives";
+    constexpr std::string_view CAMPAIGN_BLOCK = "Campaign";
+    constexpr std::string_view TEAMS_BLOCK = "Teams";
+    constexpr std::string_view WARRIORS_BLOCK = "Warriors";
+    constexpr std::string_view PARTS_BLOCK = "Parts";
+    constexpr std::string_view ENVIRONMENT_BLOCK = "Environment";
+    constexpr std::string_view MULTIPLAYER_BLOCK = "Multiplayer";
+    constexpr std::string_view POINTS_BLOCK = "ResourcePoints";
+    constexpr std::string_view MUSIC_BLOCK = "Music";
+
+    /// <summary>What a team is called in a script (FitAblObjectives.cpp).</summary>
+    struct TeamWords
+    {
+        int32_t side;
+        std::string_view force;
+        std::string_view enemyForce;
+        /// <summary>The flag that all its enemy's units are dead.</summary>
+        std::string_view enemyDead;
+        std::string_view sideWord;
+        /// <summary>Its .fit blocks and keys.</summary>
+        std::string_view artilleryBlock;
+        std::string_view briefingKey;
+    };
+
+    constexpr std::array<TeamWords, TEAMS> TEAM_WORDS = {{
+        {.side = MCMapSide::Team1,
+         .force = "player_force",
+         .enemyForce = "clan_force",
+         .enemyDead = "clanforcedead",
+         .sideWord = "inner_sphere",
+         .artilleryBlock = "ISArtillery",
+         .briefingKey = "ISBriefingFile"},
+        {.side = MCMapSide::Team2,
+         .force = "clan_force",
+         .enemyForce = "player_force",
+         .enemyDead = "playerforcedead",
+         .sideWord = "clan",
+         .artilleryBlock = "ClanArtillery",
+         .briefingKey = "ClanBriefingFile"},
+    }};
+
+    /// <summary>A side as a script says it: its name in the game's includes, or its number.</summary>
+    struct SideWord
+    {
+        std::string_view word;
+        int32_t side;
+    };
+
+    constexpr std::array<SideWord, 5> SIDE_WORDS = {{{"neutral", MCMapSide::Neutral},
+                                                     {"clan", MCMapSide::Team2},
+                                                     {"inner_sphere", MCMapSide::Team1},
+                                                     {"renegades", MCMapSide::Third},
+                                                     {"3", MCMapSide::Third}}};
+
+    std::optional<int32_t> sideOf(std::string_view word)
+    {
+        const auto found = std::ranges::find(SIDE_WORDS, word, &SideWord::word);
+        return found != SIDE_WORDS.end() ? std::optional(found->side) : std::nullopt;
+    }
+
+    /// <summary>The words of a mission's text for <paramref name="side"/>: "team 1".</summary>
+    std::string_view sideName(int32_t side)
+    {
+        return MCMissionWords::MatchSides[static_cast<size_t>(side)];
+    }
+
+    /// <summary>A file's text (Windows-1252, one letter a byte) in a note, cut where it is too long.</summary>
+    std::string inQuotes(std::string_view text)
+    {
+        const std::string shown = MCWindows1252::Utf8Of(std::string(text.substr(0, MOST_QUOTED)));
+        return std::format("\"{}{}\"", shown, text.size() > MOST_QUOTED ? "..." : "");
+    }
+
+    std::string counted(size_t count, std::string_view one, std::string_view many)
+    {
+        return std::format("{} {}", count, count == 1 ? one : many);
+    }
+
+    /// <summary>A room file's packets, unpacked; those of a kind the game's have none of are empty.</summary>
+    std::vector<std::string> packetsOf(const std::vector<uint8_t>& bytes)
+    {
+        // Its magic number and its first packet's place, then each packet's: how it is stored in the top three bits.
+        constexpr size_t NumberSize = sizeof(uint32_t);
+        constexpr size_t HeaderSize = 2 * NumberSize;
+        constexpr size_t MostPackets = 16;
+        constexpr uint32_t KindShift = 29;
+        constexpr uint32_t PlaceMask = (1u << KindShift) - 1;
+        constexpr uint32_t Raw = 0;
+        constexpr uint32_t Packed = 2;
+        // LZDecomp's limits: a code has nine bits or more, and gives a string of its 4096 at most, and one letter.
+        constexpr size_t MostPacked = 16 * 1024;
+        constexpr size_t MostOfACode = (1u << 12) + 1;
+        std::vector<std::string> packets;
+
+        const auto numberAt = [&bytes](size_t at)
+        {
+            uint32_t number = 0;
+            std::memcpy(&number, bytes.data() + at, sizeof(number));
+            return number;
+        };
+
+        if (bytes.size() < HeaderSize)
+        {
+            return packets;
+        }
+
+        const size_t first = numberAt(NumberSize);
+
+        if (first <= HeaderSize || first > bytes.size() || first > HeaderSize + MostPackets * NumberSize)
+        {
+            return packets;
+        }
+
+        for (size_t entry = HeaderSize; entry + NumberSize <= first; entry += NumberSize)
+        {
+            const uint32_t place = numberAt(entry);
+            const size_t start = place & PlaceMask;
+            const size_t next =
+                entry + 2 * NumberSize <= first ? numberAt(entry + NumberSize) & PlaceMask : bytes.size();
+            const size_t end = (std::min)(next, bytes.size());
+            std::string& packet = packets.emplace_back();
+
+            if (start >= end)
+            {
+                continue;
+            }
+
+            if (place >> KindShift == Raw)
+            {
+                packet.assign(bytes.begin() + static_cast<ptrdiff_t>(start),
+                              bytes.begin() + static_cast<ptrdiff_t>(end));
+            }
+            else if (place >> KindShift == Packed && end - start > NumberSize && end - start <= MostPacked)
+            {
+                // Its size unpacked, then its data.
+                const size_t size = end - start - NumberSize;
+                std::vector<uint8_t> unpacked(size * MostOfACode);
+                const int32_t length =
+                    LZDecomp(unpacked.data(), bytes.data() + start + NumberSize, static_cast<uint32_t>(size));
+                packet.assign(unpacked.begin(), unpacked.begin() + length);
+            }
+        }
+
+        return packets;
+    }
+
+    std::vector<std::string> roomPacketsOf(const GameFileReader& read, std::string_view roomFile)
+    {
+        const std::optional<std::vector<uint8_t>> bytes = roomFile.empty() ? std::nullopt : read(roomFile);
+        return bytes.has_value() ? packetsOf(*bytes) : std::vector<std::string>();
+    }
+
+    /// <summary>A text in memory as the file MissionText::read takes.</summary>
+    class TextInMemory : public CStdioFile
+    {
+    public:
+        explicit TextInMemory(std::string_view text) : _text(text) {}
+
+        LPTSTR ReadString(LPTSTR line, UINT size) override
+        {
+            UINT length = 0;
+
+            while (length + 1 < size && _at < _text.size())
+            {
+                line[length++] = _text[_at];
+
+                if (_text[_at++] == '\n')
+                {
+                    break;
+                }
+            }
+
+            line[length] = '\0';
+            return length > 0 ? line : nullptr;
+        }
+
+        ULONGLONG GetPosition() const override { return _at; }
+        ULONGLONG GetLength() const override { return _text.size(); }
+
+    private:
+        std::string_view _text;
+        size_t _at = 0;
+    };
+
+    /// <summary>A building the script names, or gives a side.</summary>
+    struct FoundBuilding
+    {
+        /// <summary>What the script calls it, as written; empty for one it only has the number of.</summary>
+        std::string name;
+        EditorObject* object = nullptr;
+        /// <summary>The side the script puts it on, and the one it says that is ("...Alignment = CLAN;").</summary>
+        std::optional<int32_t> side;
+        std::optional<int32_t> alignment;
+        /// <summary>What it controls, in the script's order.</summary>
+        std::vector<EditorObject*> controlled;
+    };
+
+    /// <summary>An objective's marker, as the script places it.</summary>
+    struct FoundMarker
+    {
+        int32_t x = 0;
+        int32_t y = 0;
+    };
+
+    /// <summary>What a check of an objective asks.</summary>
+    struct FoundAction
+    {
+        MCObjectiveKind kind = MCObjectiveKind::DestroyAll;
+        EditorObject* target = nullptr;
+        /// <summary>An area's centre and radius.</summary>
+        int32_t x = 0;
+        int32_t y = 0;
+        int32_t radius = 0;
+        /// <summary>AreaParameter::extractionZone: no enemy may be there too.</summary>
+        bool extractionZone = false;
+        bool afterPrevious = false;
+    };
+
+    /// <summary>The values a script has set by one of its lines: "x = 44680;", "aPoint[0] = 128;".</summary>
+    struct ScriptValues
+    {
+        std::optional<int32_t> x;
+        std::array<std::optional<int32_t>, 3> point;
+    };
+
+    /// <summary>Reads a finished map's mission onto its ground: <see cref="readMissionBack"/>.</summary>
+    class MissionReader
+    {
+    public:
+        MissionReader(MultiMap& map, DaoDatabase& database, const FinishedMap& finished, const GameFileReader& read,
+                      std::string_view fit)
+            : _map(map)
+            , _database(database)
+            , _finished(finished)
+            , _read(read)
+            , _fit(fit)
+            , _script(read, _fit.find("Script", "ScenarioScript").value_or(finished.Mission))
+        {
+        }
+
+        MissionReadBack run()
+        {
+            findOldNumbers();
+            putMission(_map, settings());
+            readTexts();
+
+            for (const std::string& file : _script.missing)
+            {
+                note("The script's file {} isn't there, so nothing it does is read.", inQuotes(file));
+            }
+
+            readBuildings();
+            const std::vector<ScriptCheck> checks = _script.checks();
+            readStations(checks);
+            placeBuildings();
+            readUnits();
+            readObjectives(checks);
+            noteOwnLines();
+            _result.Mission = missionOf(_map);
+            checkKept();
+            return std::move(_result);
+        }
+
+    private:
+        template <typename... Values> void note(std::format_string<Values...> text, Values&&... values)
+        {
+            std::string said = std::format(text, std::forward<Values>(values)...);
+
+            if (!std::ranges::contains(_result.Notes, said))
+            {
+                _result.Notes.push_back(std::move(said));
+            }
+        }
+
+        /// <summary>
+        /// The .fit's <paramref name="key"/>, from <paramref name="least"/> to <paramref name="most"/>; a note where it isn't.
+        /// </summary>
+        int32_t limited(int32_t value, int32_t least, int32_t most, std::string_view what)
+        {
+            const int32_t kept = (std::clamp)(value, least, most);
+
+            if (kept != value)
+            {
+                note("{} is {}, and a mission's text takes {} to {}: {} it is.", what, value, least, most, kept);
+            }
+
+            return kept;
+        }
+
+        MCMissionTeam teamOf(const TeamWords& words, const FitText& room, size_t team)
+        {
+            const std::string name(sideName(words.side));
+            const auto strikes = [&](std::string_view key, std::string_view what)
+            {
+                return limited(_fit.whole(words.artilleryBlock, key), 0, MCMissionLimit::Strikes,
+                               std::format("The number of {}'s {}", name, what));
+            };
+
+            MCMissionTeam read;
+            read.ResourcePoints = limited(room.whole(POINTS_BLOCK, MCTeamPointsKeys[team], read.ResourcePoints), 0,
+                                          MCMissionLimit::ResourcePoints, std::format("{}'s resource points", name));
+            read.DropWeight =
+                limited(_fit.whole(CAMPAIGN_BLOCK, "MaxTonnage", read.DropWeight), MCMissionLimit::DropWeightLeast,
+                        MCMissionLimit::DropWeightMatch, "The drop weight");
+            read.SmallArtillery = strikes("NumSmallStrikes", "small artillery strikes");
+            read.LargeArtillery = strikes("NumLargeStrikes", "large artillery strikes");
+            read.SensorProbes = strikes("NumSensorStrikes", "sensor probes");
+
+            if (_fit.whole(words.artilleryBlock, "NumCameraStrikes") != 0)
+            {
+                note("{} has camera drones, which a match's text doesn't give.", name);
+            }
+
+            return read;
+        }
+
+        /// <summary>The mission's settings and drop zones; the rest is put on the map from the script.</summary>
+        MCMissionSource settings()
+        {
+            MCMissionSource mission;
+            const std::vector<std::string> packets = roomPacketsOf(_read, _finished.RoomFile);
+            const std::string roomText = packets.empty() ? std::string() : packets.front();
+            const FitText room(roomText);
+
+            if (roomText.empty())
+            {
+                note("It has no room file ({}), so its description, resource points and match options are the map "
+                     "editor's own.",
+                     inQuotes(_finished.RoomFile));
+            }
+
+            for (size_t team = 0; team < TEAMS; team++)
+            {
+                mission.Teams[team] = teamOf(TEAM_WORDS[team], room, team);
+            }
+
+            readTimeLimit(mission, room);
+            readEnvironment(mission);
+            mission.ThirdSide = MCThirdSideNameOf(_fit.find(TEAMS_BLOCK, MCThirdSideKey).value_or(mission.ThirdSide));
+
+            if (const std::optional<std::string> ally = _fit.find(TEAMS_BLOCK, MCThirdSideAllyKey); ally.has_value())
+            {
+                const auto team = std::ranges::find(MCThirdSideAllies, *ally);
+                mission.ThirdSideFights =
+                    team != MCThirdSideAllies.end() ? static_cast<int32_t>(team - MCThirdSideAllies.begin()) + 1 : 0;
+            }
+
+            mission.MatchOptions = MCMapOptionsOfPacket(roomText);
+
+            if (packets.size() > DESCRIPTION_PACKET)
+            {
+                std::string description = packets[DESCRIPTION_PACKET];
+                std::erase_if(description, [](char letter) { return letter == '\r' || letter == '\0'; });
+                mission.Description = MCWindows1252::Utf8Of(description);
+            }
+
+            // The areas' flags too: with its area read, a flag isn't a marker of the mission's own (missionOf).
+            for (const EditorObject* object : _map.objects)
+            {
+                if (isAreaFlag(object->id))
+                {
+                    mission.Markers.push_back({.Col = object->cellCol, .Row = object->cellRow});
+                }
+            }
+
+            readDropZones(mission);
+            return mission;
+        }
+
+        void readTimeLimit(MCMissionSource& mission, const FitText& room)
+        {
+            constexpr int32_t SecondsAMinute = 60;
+            const int32_t inRoom = room.whole(MULTIPLAYER_BLOCK, MCMissionTimeKey);
+            const int32_t limit = _fit.whole(OBJECTIVES_BLOCK, "TimeLeft", inRoom);
+
+            // A room file gives a mission without a time limit none, 0.
+            if (inRoom > 0 && (std::max)(limit, 0) != inRoom)
+            {
+                note("The room says a time limit of {} seconds, and the mission has {}.", inRoom, limit);
+            }
+
+            if (limit > 0)
+            {
+                mission.TimeLimit =
+                    limited(limit, MCMissionLimit::TimeLimitMinutesLeast * SecondsAMinute,
+                            MCMissionLimit::TimeLimitMinutes * SecondsAMinute, "The time limit, in seconds,");
+            }
+        }
+
+        void readEnvironment(MCMissionSource& mission)
+        {
+            const std::string time = lowerOf(_fit.find(ENVIRONMENT_BLOCK, "TimeOfDay").value_or(std::string()));
+            const auto word = std::ranges::find(MCMissionWords::TimesOfDay, std::string_view(time));
+
+            if (word != MCMissionWords::TimesOfDay.end())
+            {
+                mission.TimeOfDay = static_cast<int32_t>(word - MCMissionWords::TimesOfDay.begin());
+            }
+
+            const std::string sky = lowerOf(_fit.find(ENVIRONMENT_BLOCK, "Weather").value_or(std::string()));
+            const auto weather = std::ranges::find_if(MISSION_WEATHERS, [&sky](const MissionWeather& one)
+                                                      { return lowerOf(one.name) == sky; });
+
+            if (weather != MISSION_WEATHERS.end())
+            {
+                mission.Weather = static_cast<int32_t>(weather->value);
+            }
+        }
+
+        MCMapCell cellAt(int32_t x, int32_t y) const
+        {
+            MCMapCell cell;
+            _map.worldToCell(x, y, &cell.Col, &cell.Row);
+            return cell;
+        }
+
+        /// <summary>A place of <paramref name="block"/>; none off the ground.</summary>
+        std::optional<MCMapCell> placeIn(const std::string& block)
+        {
+            // Past any ground's: a map unit isn't more than a cell.
+            constexpr double Furthest = 1'000'000.0;
+            const std::optional<double> x = _fit.number(block, "PositionX");
+            const std::optional<double> y = _fit.number(block, "PositionY");
+
+            if (!x.has_value() || !y.has_value() || std::abs(*x) > Furthest || std::abs(*y) > Furthest)
+            {
+                return std::nullopt;
+            }
+
+            const MCMapCell cell = cellAt(static_cast<int32_t>(*x), static_cast<int32_t>(*y));
+            return _map.isCellInGrid(cell.Col, cell.Row) ? std::optional(cell) : std::nullopt;
+        }
+
+        /// <summary>
+        /// Whether the places of drop zone <paramref name="block"/> for a force's mechs are the ones a save writes: the
+        /// corners of a square of 100 map units, all facing the same way.
+        /// </summary>
+        bool isEditorsZone(const std::string& block)
+        {
+            constexpr double Side = 100.0;
+            constexpr std::array<std::pair<double, double>, 4> Places{
+                {{0.0, 0.0}, {0.0, -Side}, {Side, 0.0}, {Side, -Side}}};
+            bool isIt = _fit.whole(block, "NumSlots", static_cast<int32_t>(Places.size())) ==
+                        static_cast<int32_t>(Places.size());
+
+            for (size_t place = 0; place < Places.size(); place++)
+            {
+                const auto [x, y] = Places[place];
+                isIt = isIt && _fit.number(block, std::format("OffsetX{}", place)).value_or(x) == x &&
+                       _fit.number(block, std::format("OffsetY{}", place)).value_or(y) == y &&
+                       _fit.number(block, std::format("Rotation{}", place)).value_or(0.0) == 0.0;
+            }
+
+            return isIt;
+        }
+
+        /// <summary>The first half of the drop zones are team 1's, the rest team 2's: three each.</summary>
+        void readDropZones(MCMissionSource& mission)
+        {
+            constexpr int32_t MostZones = static_cast<int32_t>(TEAMS * MCMissionLimit::DropZones);
+            const int32_t count = _fit.whole(CAMPAIGN_BLOCK, "NumDropZones");
+            bool isEditors = true;
+
+            for (int32_t zone = 0; zone < limited(count, 0, MostZones, "The number of drop zones"); zone++)
+            {
+                const std::string block = std::format("DropZone{}", zone);
+                const std::optional<MCMapCell> cell = placeIn(block);
+
+                if (!cell.has_value())
+                {
+                    note("Drop zone {} isn't on the ground.", zone + 1);
+                    continue;
+                }
+
+                mission.DropZones[static_cast<size_t>(zone) / MCMissionLimit::DropZones].push_back(*cell);
+                isEditors = isEditors && isEditorsZone(block);
+            }
+
+            if (!isEditors)
+            {
+                note("The mechs' own places and facings in the drop zones are the map maker's: a save writes the map "
+                     "editor's.");
+            }
+
+            if (const int32_t tune = _fit.whole(MUSIC_BLOCK, "scenarioTuneNum"); tune != 0)
+            {
+                note("The mission's music is tune {}: a mission's text can't say so, and a save writes tune 0.", tune);
+            }
+        }
+
+        /// <summary>The briefings, straight onto the map.</summary>
+        void readTexts()
+        {
+            readBriefing(_map.missionText, TEAM_WORDS[0]);
+            readBriefing(_map.clanText, TEAM_WORDS[1]);
+        }
+
+        void readBriefing(MissionText& text, const TeamWords& words)
+        {
+            const std::string name = _fit.find(CAMPAIGN_BLOCK, words.briefingKey).value_or(std::string());
+            const std::optional<std::string> file =
+                name.empty() ? std::nullopt : gameTextOf(_read, std::string(MISSIONS_FOLDER) + name);
+            text = MissionText();
+
+            if (!file.has_value())
+            {
+                note("{}'s briefing {} isn't there.", sideName(words.side), inQuotes(name));
+                return;
+            }
+
+            // The map editor's has these, in this order (MissionText::write).
+            size_t at = 0;
+            const bool isEditors = std::ranges::all_of(
+                std::to_array<std::string_view>({"***", "FIRE SUPPORT:", "TACTICAL NOTICE", "<<<<END DISPATCH"}),
+                [&](std::string_view mark)
+                {
+                    at = file->find(mark, at);
+                    return at != std::string::npos;
+                });
+
+            if (isEditors)
+            {
+                TextInMemory lines(*file);
+                text.read(lines);
+                return;
+            }
+
+            note("{}'s briefing {} isn't laid out as the map editor's: all but its title is in the dispatch.",
+                 sideName(words.side), inQuotes(name));
+            readPlainBriefing(text, plainText(*file));
+        }
+
+        /// <summary>
+        /// A briefing the map maker laid out: its title, and all the rest for its dispatch, but for the lines a save writes
+        /// around it (the CLASSIFIED head, the rules, END DISPATCH).
+        /// </summary>
+        static void readPlainBriefing(MissionText& text, const std::string& plain)
+        {
+            constexpr std::string_view Head = "****CLASSIFIED****";
+            constexpr std::string_view End = "<<<<END DISPATCH";
+            constexpr std::string_view Title = "***";
+            constexpr std::string_view Break = "\r\n";
+            std::string dispatch;
+            std::istringstream lines(plain);
+
+            for (std::string line; std::getline(lines, line);)
+            {
+                const std::string_view said = trimmed(line);
+
+                if (said.starts_with(End))
+                {
+                    break;
+                }
+
+                if (said == Head || (!said.empty() && said.find_first_not_of('-') == std::string::npos))
+                {
+                    continue;
+                }
+
+                if (text.title.IsEmpty() && said.size() > 2 * Title.size() && said.starts_with(Title) &&
+                    said.ends_with(Title))
+                {
+                    text.title =
+                        std::string(trimmed(said.substr(Title.size(), said.size() - 2 * Title.size()))).c_str();
+                    continue;
+                }
+
+                dispatch.append(said).append(Break);
+            }
+
+            text.dispatch = std::string(trimmed(dispatch)).c_str();
+        }
+
+        /// <summary>
+        /// A briefing's text without the codes of its look: "%n" is a line break, and "%c", "%fs", "%fc6" and "%t12" (as wide
+        /// as they are) say how it is set.
+        /// </summary>
+        static std::string plainText(std::string_view text)
+        {
+            std::string plain;
+
+            for (size_t at = 0; at < text.size(); at++)
+            {
+                if (text[at] != '%' || at + 1 >= text.size())
+                {
+                    plain += text[at] == '\n' ? "" : std::string(1, text[at]);
+                    continue;
+                }
+
+                constexpr size_t TabCode = 3;
+                constexpr size_t FontCode = 2;
+                constexpr size_t ColorCode = 3;
+
+                switch (text[++at])
+                {
+                    case 'n':
+                        plain += "\r\n";
+                        break;
+                    case 't':
+                        at += TabCode - 1;
+                        break;
+                    case 'f':
+                        at += text.substr(at).starts_with("fc") ? ColorCode - 1 : FontCode - 1;
+                        break;
+                    default:
+                        break;
+                }
+            }
+
+            return plain;
+        }
+
+        /// <summary>The building of number <paramref name="partId"/>, or the one the 1998 editor meant by it.</summary>
+        EditorObject* objectOf(int32_t partId)
+        {
+            if (EditorObject* const object = objectInPlay(partId); object != nullptr)
+            {
+                return object;
+            }
+
+            const auto old = _oldNumbers.find(partId);
+
+            if (old == _oldNumbers.end())
+            {
+                return nullptr;
+            }
+
+            note("The script's {} is no building's in the game, as the 1998 editor counted a mine there too: it is "
+                 "read as the "
+                 "{} at {}, which a save makes it.",
+                 partId, objectTypeName(old->second->id), placeName(*old->second));
+            return old->second;
+        }
+
+        EditorObject* objectInPlay(int64_t partId) const
+        {
+            constexpr int64_t IdsPerBlock = int64_t{MCMapBlockTiles} * MCStructurePartIdsPerTile;
+            const int64_t index = partId - MCFirstStructurePartId;
+
+            if (index < 0)
+            {
+                return nullptr;
+            }
+
+            const int64_t tile = index % IdsPerBlock;
+            return _map.structureAt(static_cast<long>(index / IdsPerBlock),
+                                    static_cast<long>(tile / MCStructurePartIdsPerTile),
+                                    static_cast<long>(tile % MCStructurePartIdsPerTile));
+        }
+
+        /// <summary>
+        /// Finds the buildings the 1998 editor gave another number than the game: it counted the mines on their tile, and the
+        /// game passes over them. Read before the map's own Extraction Markers go.
+        /// </summary>
+        void findOldNumbers()
+        {
+            std::map<std::pair<int32_t, int32_t>, int32_t> counts;
+            std::map<std::pair<int32_t, int32_t>, bool> hasMine;
+
+            for (EditorObject* object : _map.objects)
+            {
+                std::pair<int32_t, int32_t> tile;
+                _map.blockVertex(*object, &tile.first, &tile.second);
+                const int32_t number = counts[tile]++;
+
+                if (MCIsPassedOverOnMap(objectFrame(object->id).fitId))
+                {
+                    hasMine[tile] = true;
+                }
+                else if (hasMine[tile])
+                {
+                    _oldNumbers[MCStructurePartId(tile.first, tile.second, number)] = object;
+                }
+            }
+        }
+
+        /// <summary>
+        /// The building a script means by <paramref name="said"/>: its number, or its place (getTerrainObjectPartId). None for
+        /// another value; null where none stands.
+        /// </summary>
+        std::optional<EditorObject*> buildingOf(std::string_view said)
+        {
+            if (const std::optional<int32_t> id = wholeNumberOf(said); id.has_value())
+            {
+                return *id >= MCFirstStructurePartId ? std::optional(objectOf(*id)) : std::nullopt;
+            }
+
+            for (const std::string_view form : {"getterrainobjectpartid(?,?)", "getterrainobjectpartid(?,?,?)"})
+            {
+                if (const auto parts = partsOf(said, form); parts.has_value())
+                {
+                    std::array<int32_t, 3> place = {};
+
+                    for (size_t i = 0; i < parts->size(); i++)
+                    {
+                        place[i] = wholeNumberOf((*parts)[i]).value_or(-1);
+                    }
+
+                    return _map.structureAt(place[0], place[1], place[2]);
+                }
+            }
+
+            return std::nullopt;
+        }
+
+        /// <summary>
+        /// Reads the script's first time through (its "function init"): the buildings it names, their sides, and what each
+        /// control has.
+        /// </summary>
+        void readBuildings()
+        {
+            const auto first = std::ranges::find(_script.lines, "function init", &ScriptLine::text);
+            const auto last = std::ranges::find(first, _script.lines.end(), "endfunction", &ScriptLine::text);
+
+            // The control named last, whose buildings the lines after it are about.
+            std::string control;
+
+            for (ScriptLine& line : std::ranges::subrange(first, last))
+            {
+                line.isRead = readName(line, control) || readSide(line, control) || readPlace(line);
+            }
+        }
+
+        /// <summary>"Turret_Control_012273000 = 44680;".</summary>
+        bool readName(const ScriptLine& line, std::string& control)
+        {
+            const size_t equals = line.text.find('=');
+
+            if (equals == std::string::npos || !partsOf(line.text.substr(0, equals), "@").has_value())
+            {
+                return false;
+            }
+
+            const std::optional<EditorObject*> object = buildingOf(std::string_view(line.text).substr(equals + 1));
+
+            if (!object.has_value())
+            {
+                return false;
+            }
+
+            const std::string name = line.text.substr(0, equals);
+            control = name;
+
+            if (*object == nullptr)
+            {
+                note("{}: {} names a building that isn't on the ground.", _script.placeOf(line), inQuotes(line.said));
+                _gone.insert(name);
+                return true;
+            }
+
+            _names[name] = _buildings.size();
+            _buildings.push_back({.name = line.said.substr(0, line.said.find_first_of(" =")), .object = *object});
+            return true;
+        }
+
+        FoundBuilding* named(const std::string& name)
+        {
+            const auto found = _names.find(name);
+            return found != _names.end() ? &_buildings[found->second] : nullptr;
+        }
+
+        bool isName(const std::string& word) const { return _names.contains(word) || _gone.contains(word); }
+
+        /// <summary>
+        /// "objectChangeSides(Turret_Control_012273000,CLAN);", "Turret_Control_012273000Alignment = CLAN;", and for what
+        /// the control named last has, "objectChangeSides(44688,CLAN);".
+        /// </summary>
+        bool readSide(const ScriptLine& line, const std::string& control)
+        {
+            constexpr std::string_view Changes = "objectchangesides(";
+            constexpr std::string_view Alignment = "alignment=";
+            const std::string_view text = line.text;
+            const size_t comma = text.rfind(',');
+            const size_t alignment = text.find(Alignment);
+
+            if (alignment != std::string_view::npos && isName(line.text.substr(0, alignment)))
+            {
+                const std::optional<int32_t> side = sideOf(text.substr(alignment + Alignment.size()));
+
+                if (FoundBuilding* building = named(line.text.substr(0, alignment)); building != nullptr)
+                {
+                    building->alignment = side;
+                }
+
+                return side.has_value();
+            }
+
+            if (!text.starts_with(Changes) || !text.ends_with(')') || comma == std::string_view::npos)
+            {
+                return false;
+            }
+
+            const std::string what(text.substr(Changes.size(), comma - Changes.size()));
+            const std::optional<int32_t> side = sideOf(text.substr(comma + 1, text.size() - comma - 2));
+
+            if (!side.has_value())
+            {
+                return false;
+            }
+
+            if (isName(what))
+            {
+                if (FoundBuilding* building = named(what); building != nullptr)
+                {
+                    building->side = side;
+                }
+
+                return true;
+            }
+
+            const std::optional<EditorObject*> object = buildingOf(what);
+
+            if (!object.has_value())
+            {
+                return false;
+            }
+
+            if (*object == nullptr)
+            {
+                note("{}: {} is about a building that isn't on the ground.", _script.placeOf(line),
+                     inQuotes(line.said));
+                return true;
+            }
+
+            linkOrGive(line, control, **object, *side);
+            return true;
+        }
+
+        /// <summary>
+        /// Gives <paramref name="object"/> to the control named last, if it can have it, and the side the script puts it on.
+        /// </summary>
+        void linkOrGive(const ScriptLine& line, const std::string& control, EditorObject& object, int32_t side)
+        {
+            FoundBuilding* const owner = named(control);
+            const auto known = std::ranges::find(_buildings, &object, &FoundBuilding::object);
+
+            if (known != _buildings.end())
+            {
+                known->side = side;
+                return;
+            }
+
+            if (owner == nullptr || !ControlLink::controls(objectIdClass(owner->object->id), objectIdClass(object.id)))
+            {
+                _buildings.push_back({.name = {}, .object = &object, .side = side});
+                return;
+            }
+
+            if (!std::ranges::contains(owner->controlled, &object))
+            {
+                owner->controlled.push_back(&object);
+            }
+
+            if (owner->side.value_or(MCMapSide::Neutral) != side)
+            {
+                note("{}: {} puts what {} controls on another side than it is on.", _script.placeOf(line),
+                     inQuotes(line.said), inQuotes(owner->name));
+            }
+        }
+
+        /// <summary>The lines of the first time through that go with a building's or an objective's.</summary>
+        bool readPlace(const ScriptLine& line)
+        {
+            if (const auto parts = partsOf(line.text, "setobjectivepos(?,?,?,0.0)"); parts.has_value())
+            {
+                const std::optional<int32_t> objective = wholeNumberOf((*parts)[0]);
+                const std::optional<int32_t> x = wholeNumberOf((*parts)[1]);
+                const std::optional<int32_t> y = wholeNumberOf((*parts)[2]);
+
+                if (objective.has_value() && x.has_value() && y.has_value())
+                {
+                    _markers[*objective] = {.x = *x, .y = *y};
+                    return true;
+                }
+
+                return false;
+            }
+
+            if (line.text.starts_with("obj_") && line.text.ends_with(FLAG_SET))
+            {
+                _doneAtStart.insert(line.text.substr(0, line.text.size() - FLAG_SET.size()));
+            }
+
+            static constexpr auto OfABuilding = std::to_array<std::string_view>(
+                {"setpotentialcontact(@,0)", "setcaptureable(@,true)", "mechbays[?]=@", "@triptime=-1.0"});
+            static constexpr auto Flags =
+                std::to_array<std::string_view>({"objective_?_decided=false", "obj_?_action_?_success=false",
+                                                 "obj_?_action_?_success=true", "lop?=true", "totalmechbays=?"});
+            return std::ranges::any_of(OfABuilding,
+                                       [&](std::string_view form)
+                                       {
+                                           const auto parts = partsOf(line.text, form);
+                                           return parts.has_value() && isName(parts->back());
+                                       }) ||
+                   std::ranges::any_of(Flags,
+                                       [&](std::string_view form) { return partsOf(line.text, form).has_value(); });
+        }
+
+        /// <summary>What each power station has: "if (isdead(Power_Station_005200000)) then setObjectActive(44680,FALSE);".</summary>
+        void readStations(const std::vector<ScriptCheck>& checks)
+        {
+            for (const ScriptCheck& check : checks)
+            {
+                const auto name = partsOf(_script.lines[check.line].text, "if(isdead(@))then");
+                FoundBuilding* const station = name.has_value() ? named(name->front()) : nullptr;
+
+                if (station != nullptr && objectIdClass(station->object->id) == OBJECT_CLASS_POWER_STATION)
+                {
+                    readStation(*station, check);
+                }
+
+                readStations(check.then);
+                readStations(check.otherwise);
+            }
+        }
+
+        void readStation(FoundBuilding& station, const ScriptCheck& check)
+        {
+            std::set<const EditorObject*> turnedOff;
+            std::set<const EditorObject*> ofItsControls;
+
+            for (const ScriptCheck& off : check.then)
+            {
+                const auto id = partsOf(_script.lines[off.line].text, "setobjectactive(?,false)");
+                EditorObject* const object = id.has_value() ? buildingOf(id->front()).value_or(nullptr) : nullptr;
+
+                if (object == nullptr)
+                {
+                    continue;
+                }
+
+                turnedOff.insert(object);
+
+                if (ControlLink::controls(OBJECT_CLASS_POWER_STATION, objectIdClass(object->id)) &&
+                    !std::ranges::contains(station.controlled, object))
+                {
+                    station.controlled.push_back(object);
+                }
+            }
+
+            // It turns off its controls' turrets with them. The 1998 editor left out the control itself at times.
+            for (const FoundBuilding& control : _buildings)
+            {
+                const auto isOff = [&turnedOff](const EditorObject* turret) { return turnedOff.contains(turret); };
+
+                if (!ControlLink::controls(OBJECT_CLASS_POWER_STATION, objectIdClass(control.object->id)) ||
+                    control.controlled.empty() || !std::ranges::all_of(control.controlled, isOff))
+                {
+                    continue;
+                }
+
+                if (!std::ranges::contains(station.controlled, control.object))
+                {
+                    note("The power station at {} turns off the turrets of the turret control at {}, and not the "
+                         "control: "
+                         "a save turns it off too.",
+                         placeName(*station.object), placeName(*control.object));
+                    station.controlled.push_back(control.object);
+                }
+
+                ofItsControls.insert(control.controlled.begin(), control.controlled.end());
+            }
+
+            ofItsControls.insert(station.controlled.begin(), station.controlled.end());
+            const auto others = std::ranges::count_if(turnedOff, [&ofItsControls](const EditorObject* building)
+                                                      { return !ofItsControls.contains(building); });
+
+            if (others > 0)
+            {
+                note("The power station at {} turns off {} that no turret control of its own has: a mission's text "
+                     "can't say "
+                     "so.",
+                     placeName(*station.object), counted(static_cast<size_t>(others), "building", "buildings"));
+            }
+        }
+
+        /// <summary>Whether the map editor made a building's name up: its type and nine digits.</summary>
+        static bool isMadeName(std::string_view name)
+        {
+            constexpr size_t Digits = 9;
+            const size_t last = name.rfind('_');
+            return last != std::string_view::npos && name.size() == last + 1 + Digits &&
+                   std::ranges::all_of(name.substr(last + 1),
+                                       [](char letter) { return letter >= '0' && letter <= '9'; });
+        }
+
+        /// <summary>
+        /// Says so when the script's name for <paramref name="building"/> is of another kind than the building's own, so that
+        /// the map editor can't give it the part the script does.
+        /// </summary>
+        void checkKind(const FoundBuilding& building)
+        {
+            // A turret no control has: its class has no name. And any building a team is to capture has a bay's.
+            constexpr std::string_view Unlinked = "unlinkedturret";
+            constexpr std::string_view Captured = "mech_bay";
+            const int32_t objectClass = objectIdClass(building.object->id);
+            std::string own = lowerOf(static_cast<const char*>(ObjectLibrary::className(objectClass)));
+            std::ranges::replace(own, ' ', '_');
+
+            const std::string said = lowerOf(building.name.substr(0, building.name.rfind('_')));
+
+            if (isMadeName(building.name) && said != Captured && said != (own.empty() ? Unlinked : own))
+            {
+                note("The script has the {} at {} as {}, which isn't what the map editor knows it as: what it controls "
+                     "or does "
+                     "isn't read.",
+                     objectTypeName(building.object->id), placeName(*building.object), inQuotes(building.name));
+            }
+        }
+
+        /// <summary>Puts the buildings' names, sides and links on the map.</summary>
+        void placeBuildings()
+        {
+            for (const FoundBuilding& building : _buildings)
+            {
+                EditorObject& object = *building.object;
+
+                if (!isMadeName(building.name) && !building.name.empty() &&
+                    building.name.size() <= MCMissionLimit::Name)
+                {
+                    object.name = building.name;
+                }
+
+                checkKind(building);
+                object.side = building.side.value_or(building.alignment.value_or(object.side));
+
+                if (building.alignment.value_or(object.side) != object.side)
+                {
+                    note("The script puts the {} at {} on {}'s side and starts it as {}'s: it is read as {}'s.",
+                         objectTypeName(object.id), placeName(object), sideName(object.side),
+                         sideName(*building.alignment), sideName(object.side));
+                }
+            }
+
+            for (const FoundBuilding& building : _buildings)
+            {
+                if (building.controlled.empty())
+                {
+                    continue;
+                }
+
+                auto link = std::make_unique<ControlLink>(*building.object);
+
+                for (EditorObject* controlled : building.controlled)
+                {
+                    link->addLinked(*controlled);
+
+                    if (objectIdClass(building.object->id) != OBJECT_CLASS_POWER_STATION)
+                    {
+                        controlled->side = building.object->side;
+                    }
+                }
+
+                if (_map.addControlLink(link.get()))
+                {
+                    static_cast<void>(link.release());
+                }
+            }
+        }
+
+        static std::string placeName(const MCMapCell& cell) { return std::format("[{}, {}]", cell.Col, cell.Row); }
+
+        static std::string placeName(const EditorObject& object)
+        {
+            return placeName(MCMapCell{.Col = object.cellCol, .Row = object.cellRow});
+        }
+
+        /// <summary>The mission's units, from its .fit's [Parts], with their orders.</summary>
+        void readUnits()
+        {
+            const int32_t count = _fit.whole(PARTS_BLOCK, "NumParts");
+            const auto kept = static_cast<size_t>(limited(count, 0, MOST_UNITS, "The number of units"));
+
+            if (kept == 0)
+            {
+                return;
+            }
+
+            readGroups(kept);
+            readEntries();
+            std::vector<MoverObject*> units;
+
+            for (size_t unit = 0; unit < kept; unit++)
+            {
+                units.push_back(readUnit(static_cast<int32_t>(unit) + 1));
+            }
+
+            const std::string file = _fit.find(WARRIORS_BLOCK, "BrainParameterFile").value_or(_finished.Mission);
+            const std::string path = std::format("{}warriors\\{}.fit", MISSIONS_FOLDER, file);
+            std::istringstream orders(gameTextOf(_read, path).value_or(std::string()));
+
+            for (size_t unit = 0; unit < units.size(); unit++)
+            {
+                if (units[unit] != nullptr)
+                {
+                    readOrders(*units[unit], orders, static_cast<int32_t>(unit) + 1);
+                }
+            }
+
+            for (const auto& [brain, given] : _ownBrains)
+            {
+                note("The orders of {} are the map maker's own script, {}: they have none here.",
+                     counted(given, "unit", "units"), inQuotes(brain));
+            }
+
+            if (_unitsMoved > 0)
+            {
+                note(
+                    "{} stood between two cells or faced between two of the four ways: each is on its cell, turned the "
+                    "nearest way.",
+                    counted(_unitsMoved, "unit", "units"));
+            }
+        }
+
+        /// <summary>
+        /// Reads each unit's group and place in it, "[Commander2Group:0] l[12] Mates = 1, 2, 0, ...": a script numbers the
+        /// units by them.
+        /// </summary>
+        void readGroups(size_t units)
+        {
+            _slots.assign(units, {.Side = MCMapSide::Team1, .Group = -1, .Role = 0});
+
+            for (const int32_t side : {MCMapSide::Team1, MCMapSide::Team2, MCMapSide::Third})
+            {
+                for (int32_t group = 0; group < MCUnitGroups; group++)
+                {
+                    const std::string block =
+                        std::format("Commander{}Group:{}", MCMissionUnitCommander(side, true), group);
+                    std::istringstream mates(_fit.find(block, "Mates").value_or(std::string()));
+                    std::string mate;
+
+                    for (int32_t role = 0; role < MCUnitGroupSize && std::getline(mates, mate, ','); role++)
+                    {
+                        std::erase(mate, ' ');
+                        const int32_t part = wholeNumberOf(mate).value_or(0);
+
+                        if (part > 0 && static_cast<size_t>(part) <= units)
+                        {
+                            _slots[static_cast<size_t>(part) - 1] = {.Side = side, .Group = group, .Role = role};
+                        }
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Reads when the script brings units in, by their numbers: "objectCreate(676); UnitsIn_180 = TRUE;" for those
+        /// that come in after three minutes.
+        /// </summary>
+        void readEntries()
+        {
+            std::vector<int32_t> created;
+
+            for (const ScriptLine& line : _script.lines)
+            {
+                if (const auto id = partsOf(line.text, "objectcreate(?)"); id.has_value())
+                {
+                    created.push_back(wholeNumberOf(id->front()).value_or(-1));
+                    continue;
+                }
+
+                if (const auto time = partsOf(line.text, "unitsin_?=true"); time.has_value())
+                {
+                    for (const int32_t id : created)
+                    {
+                        _entries[id] = wholeNumberOf(time->front()).value_or(MCUnitEntry::OutOfPlay);
+                    }
+                }
+
+                created.clear();
+            }
+        }
+
+        MoverObject* readUnit(int32_t part)
+        {
+            const std::string block = std::format("Part{}", part);
+            const std::string profile = _fit.find(block, "ObjectProfile").value_or(std::string());
+            const std::optional<MCMapCell> cell = placeIn(block);
+
+            if (!cell.has_value())
+            {
+                note("Unit {} ({}) isn't on the ground.", part, inQuotes(profile));
+                return nullptr;
+            }
+
+            std::unique_ptr<MoverObject> unit = unitOf(profile, *cell, block);
+
+            if (unit == nullptr)
+            {
+                note("Unit {} is of a type the map editor doesn't have, {}.", part, inQuotes(profile));
+                return nullptr;
+            }
+
+            readPilot(*unit, _fit.whole(block, "Pilot", part));
+
+            if (_fit.whole(block, "Exists", 1) == 0)
+            {
+                unit->entryTime = entryOf(part);
+            }
+
+            // The map takes it, unless one stands there.
+            if (!_map.addMover(unit.get()))
+            {
+                note("Unit {} ({}) is where another is, or where it can't stand.", part, inQuotes(profile));
+                return nullptr;
+            }
+
+            return unit.release();
+        }
+
+        /// <summary>
+        /// A unit of <paramref name="profile"/>: "PM207100" is a mech, its type and variant (1 A, 4 W, 3 J), "PV21300" a
+        /// vehicle.
+        /// </summary>
+        std::unique_ptr<MoverObject> unitOf(const std::string& profile, const MCMapCell& cell, const std::string& block)
+        {
+            constexpr size_t PrefixSize = 2;
+            constexpr size_t VariantDigit = 3;
+            constexpr std::string_view VariantDigits = "143";
+            constexpr int32_t WholeTurn = 360;
+            constexpr int32_t QuarterTurn = 90;
+            const std::string kind = lowerOf(profile.substr(0, PrefixSize));
+            const std::optional<int32_t> type = profile.size() > PrefixSize
+                                                    ? wholeNumberOf(std::string_view(profile).substr(PrefixSize))
+                                                    : std::nullopt;
+
+            if (!type.has_value() || *type <= 0 || (kind != "pm" && kind != "pv"))
+            {
+                return nullptr;
+            }
+
+            const int32_t turned = _fit.whole(block, "Rotation") % WholeTurn;
+            const int32_t rotation = turned < 0 ? turned + WholeTurn : turned;
+            // The frames face 45, 135, 225 and 315 degrees.
+            const int32_t facing = rotation / QuarterTurn;
+            const uint32_t frame = objectLibrary->findMoverFrame(*type, facing * QuarterTurn + QuarterTurn / 2);
+
+            if (frame == ObjectLibrary::NoFrame)
+            {
+                return nullptr;
+            }
+
+            int32_t x = 0;
+            int32_t y = 0;
+            _map.cellToWorld(cell.Col, cell.Row, &x, &y);
+
+            if (rotation % QuarterTurn != QuarterTurn / 2 || _fit.whole(block, "PositionX") != x ||
+                _fit.whole(block, "PositionY") != y)
+            {
+                _unitsMoved++;
+            }
+
+            const int32_t side = sideOfTeam(_fit.whole(block, "TeamID"));
+
+            if (kind == "pv")
+            {
+                return std::make_unique<VehicleObject>(frame, cell.Col, cell.Row, side);
+            }
+
+            const size_t variant = VariantDigits.find(profile[PrefixSize + VariantDigit]);
+            return std::make_unique<MechObject>(frame, cell.Col, cell.Row, side,
+                                                variant != std::string_view::npos ? static_cast<int32_t>(variant) : 0);
+        }
+
+        static int32_t sideOfTeam(int32_t team)
+        {
+            for (const int32_t side : {MCMapSide::Team1, MCMapSide::Team2, MCMapSide::Third})
+            {
+                if (MCMatchUnitTeam(side) == team)
+                {
+                    return side;
+                }
+            }
+
+            return MCMapSide::Third;
+        }
+
+        /// <summary>The pilot of warrior <paramref name="warrior"/>, "PMW00025": its number in the editor's database.</summary>
+        void readPilot(MoverObject& unit, int32_t warrior)
+        {
+            constexpr std::string_view Prefix = "pmw";
+            const std::string profile = _fit.find(std::format("Warrior{}", warrior), "Profile").value_or(std::string());
+            const std::string lower = lowerOf(profile);
+            const std::optional<int32_t> pilot =
+                lower.starts_with(Prefix) ? wholeNumberOf(std::string_view(lower).substr(Prefix.size())) : std::nullopt;
+
+            try
+            {
+                PilotRecord pilots(&_database);
+                pilots.Open(dbOpenDynaset, nullptr, 0);
+                CString filter;
+                filter.Format("[MWID] = %ld", static_cast<long>(pilot.value_or(-1)));
+
+                if (pilots.FindFirst(filter))
+                {
+                    unit.setPilot(_database, *pilot);
+                    return;
+                }
+            }
+            catch (DaoException* e)
+            {
+                e->Delete();
+            }
+
+            note("The pilot {} isn't one the map editor has.", inQuotes(profile));
+        }
+
+        /// <summary>
+        /// When unit <paramref name="part"/>, not in play from the start, comes in: the time the script's own check has, or
+        /// none, when the map maker's script brings it in.
+        /// </summary>
+        int32_t entryOf(int32_t part) const
+        {
+            const int32_t id = MCUnitPartIds(_slots, true)[static_cast<size_t>(part) - 1];
+            const auto entry = _entries.find(id);
+            const bool isTimed = entry != _entries.end() && entry->second > 0 && entry->second <= MCUnitEntry::Latest;
+            return isTimed ? entry->second : MCUnitEntry::OutOfPlay;
+        }
+
+        void readOrders(MoverObject& unit, std::istream& orders, int32_t warrior)
+        {
+            const std::string brain = _fit.find(std::format("Warrior{}", warrior), "Brain").value_or(std::string());
+            orders.clear();
+            orders.seekg(0);
+            std::unique_ptr<UnitBrain> read(readBrain(brain.c_str(), orders, _map, warrior));
+
+            if (read == nullptr)
+            {
+                _ownBrains[brain]++;
+                read.reset(createBrain(BRAIN_NULL));
+            }
+
+            delete unit.brain;
+            unit.brain = read.release();
+        }
+
+        /// <summary>Whether <paramref name="checks"/> only send a message: "sendMessage(3,0); handleMessage;".</summary>
+        bool onlySends(const std::vector<ScriptCheck>& checks) const
+        {
+            return std::ranges::all_of(checks,
+                                       [this](const ScriptCheck& check)
+                                       {
+                                           const std::string& text = _script.lines[check.line].text;
+                                           return text == "handlemessage" ||
+                                                  partsOf(text, "sendmessage(?,0)").has_value();
+                                       });
+        }
+
+        /// <summary>The script's check of objective <paramref name="objective"/>, while it isn't decided.</summary>
+        const ScriptCheck* checkOf(const std::vector<ScriptCheck>& checks, int32_t objective) const
+        {
+            const std::string text = std::format("if(checkobjectivestatus({})==incomplete)then", objective);
+
+            for (const ScriptCheck& check : checks)
+            {
+                if (_script.lines[check.line].text == text && !onlySends(check.then))
+                {
+                    return &check;
+                }
+
+                for (const std::vector<ScriptCheck>* const inside : {&check.then, &check.otherwise})
+                {
+                    if (const ScriptCheck* found = checkOf(*inside, objective); found != nullptr)
+                    {
+                        return found;
+                    }
+                }
+            }
+
+            return nullptr;
+        }
+
+        void readObjectives(const std::vector<ScriptCheck>& checks)
+        {
+            const int32_t count =
+                limited(_fit.whole(OBJECTIVES_BLOCK, "NumObjectives"), 0, MOST_OBJECTIVES, "The number of objectives");
+            const int32_t team1Count = _fit.whole(OBJECTIVES_BLOCK, "NumInnerSphereObjectives", count);
+
+            for (int32_t objective = 0; objective < count; objective++)
+            {
+                const size_t team = objective < team1Count ? 0 : 1;
+                const std::string block = std::format("Objective{}", objective);
+                const std::string name = _fit.find(block, "Name").value_or(std::string());
+                const bool isPrimary = _fit.whole(block, "Type") == 0;
+                _primaries[team] += isPrimary ? 1 : 0;
+                const ScriptCheck* const check = checkOf(checks, objective);
+                const int32_t first = team == 0 ? 0 : team1Count;
+                std::unique_ptr<Objective> read =
+                    check != nullptr ? readObjective(*check, team, objective, objective > first) : nullptr;
+
+                if (check != nullptr)
+                {
+                    // What it asks is in the objective, or in the note that it isn't.
+                    markRead(check->then);
+                }
+
+                if (read == nullptr)
+                {
+                    note("{}'s objective {}, {}, is left out: {}.", sideName(TEAM_WORDS[team].side),
+                         objective - first + 1, inQuotes(name),
+                         _notUnderstood.empty() ? std::string("the script doesn't check it as the map editor's do")
+                                                : _notUnderstood);
+                    _markers.erase(objective);
+                    continue;
+                }
+
+                if (read->name != name.c_str() && !name.empty())
+                {
+                    read->name = name.c_str();
+                }
+
+                read->primary = isPrimary;
+                _map.addObjective(read.release());
+                _put[team]++;
+            }
+
+            for (const auto& [objective, marker] : _markers)
+            {
+                note("Objective {} has a marker at {}, and a mission's text gives one only to an objective with a "
+                     "target.",
+                     objective + 1, placeName(cellAt(marker.x, marker.y)));
+            }
+        }
+
+        void markRead(const std::vector<ScriptCheck>& checks)
+        {
+            for (const ScriptCheck& check : checks)
+            {
+                for (size_t line = check.line; line < check.end; line++)
+                {
+                    _script.lines[line].isRead = true;
+                }
+            }
+        }
+
+        /// <summary>
+        /// The objective <paramref name="check"/> resolves; null when it does something else, which
+        /// <see cref="_notUnderstood"/> then says.
+        /// </summary>
+        std::unique_ptr<Objective> readObjective(const ScriptCheck& check, size_t team, int32_t number,
+                                                 bool hasPrevious)
+        {
+            ScriptValues values;
+            std::vector<FoundAction> actions;
+            _notUnderstood.clear();
+
+            const auto isUnknown = [this](const ScriptCheck& unknown)
+            {
+                const ScriptLine& line = _script.lines[unknown.line];
+                _notUnderstood = std::format("{} isn't an objective of the map editor's, {}", _script.placeOf(line),
+                                             inQuotes(line.said));
+                return nullptr;
+            };
+
+            for (const ScriptCheck& part : check.then)
+            {
+                const std::string& text = _script.lines[part.line].text;
+
+                if (readValue(text, values))
+                {
+                    continue;
+                }
+
+                // All of its targets' flags: "if ((Obj_0_Action_1_Success) AND (Obj_0_Action_2_Success)) then".
+                if (text.starts_with(
+                        std::format("if((obj_{}_action_1_success)and(obj_{}_action_2_success)", number, number)) &&
+                    onlySends(part.then) && part.otherwise.empty())
+                {
+                    continue;
+                }
+
+                std::optional<FoundAction> action =
+                    actionOf(part, values, TEAM_WORDS[team], hasPrevious ? std::optional(number - 1) : std::nullopt);
+
+                if (!action.has_value() || (!actions.empty() && actions.front().kind != action->kind))
+                {
+                    return isUnknown(part);
+                }
+
+                actions.push_back(*action);
+            }
+
+            if (actions.empty() || actions.size() > MCMissionLimit::Targets)
+            {
+                return isUnknown(check);
+            }
+
+            return objectiveOf(actions, team, number);
+        }
+
+        /// <summary>"x = 44680;", "aPoint[0] = 128;".</summary>
+        static bool readValue(std::string_view text, ScriptValues& values)
+        {
+            if (const auto x = partsOf(text, "x=?"); x.has_value())
+            {
+                values.x = wholeNumberOf(x->front());
+                return true;
+            }
+
+            const auto point = partsOf(text, "apoint[?]=?");
+            const std::optional<int32_t> index = point.has_value() ? wholeNumberOf(point->front()) : std::nullopt;
+
+            if (!index.has_value() || *index < 0 || static_cast<size_t>(*index) >= values.point.size())
+            {
+                return false;
+            }
+
+            values.point[static_cast<size_t>(*index)] = wholeNumberOf(point->back());
+            return true;
+        }
+
+        /// <summary>
+        /// A check of what is left of one without its first condition: "(isDead(x)))then" is "if(isDead(x))then", and of two
+        /// or more, "(...)and(...))then", "if((...)and(...))then".
+        /// </summary>
+        static std::string withoutParentheses(const std::string& rest)
+        {
+            constexpr std::string_view End = "))then";
+            int32_t open = 0;
+            size_t close = 0;
+
+            do
+            {
+                open += rest[close] == '(' ? 1 : rest[close] == ')' ? -1 : 0;
+                close++;
+            } while (close < rest.size() && open > 0);
+
+            const bool isOne = rest.starts_with('(') && rest.ends_with(End) && close + End.size() - 1 == rest.size();
+            return isOne ? "if" + rest.substr(0, close) + "then" : "if(" + rest;
+        }
+
+        /// <summary>
+        /// What a check of <paramref name="team"/>'s objective asks: a condition, what it does, and "else" the one it fails
+        /// by; none for any the map editor doesn't write.
+        /// </summary>
+        std::optional<FoundAction> actionOf(const ScriptCheck& check, const ScriptValues& values, const TeamWords& team,
+                                            std::optional<int32_t> previous)
+        {
+            if (check.otherwise.size() != 1 || !check.otherwise.front().otherwise.empty() || !onlySends(check.then) ||
+                !onlySends(check.otherwise.front().then))
+            {
+                return std::nullopt;
+            }
+
+            std::string asks = _script.lines[check.line].text;
+            std::string fails = _script.lines[check.otherwise.front().line].text;
+            FoundAction action;
+
+            // "if ((Obj_1_Action_1_Success) AND (" ... ")) then" after the objective's marker, which the 1998 editor wrote
+            // first and is done from the start: at any time, whatever "Complete Previous" was meant to do.
+            for (const std::string& done : _doneAtStart)
+            {
+                if (const std::string after = std::format("if(({})and", done); asks.starts_with(after))
+                {
+                    asks = withoutParentheses(asks.substr(after.size()));
+                }
+            }
+
+            // "if ((Objective_0_Decided) AND (" ... ")) then": once the one before is.
+            if (const std::string after = std::format("if((objective_{}_decided)and", previous.value_or(-1));
+                previous.has_value() && asks.starts_with(after))
+            {
+                action.afterPrevious = true;
+                asks = withoutParentheses(asks.substr(after.size()));
+
+                if (fails == std::format("if((gettimeleft==0.0)or(objective_{}_decided))then", *previous))
+                {
+                    fails = TIME_OUT;
+                }
+            }
+
+            return isAreaAsked(asks, fails, values, team, action) ||
+                           isBuildingAsked(asks, fails, values, team, action) ||
+                           (asks == std::format("if(isdead({}))then", team.enemyForce) && fails == TIME_OUT &&
+                            !action.afterPrevious)
+                       ? std::optional(action)
+                       : std::nullopt;
+        }
+
+        bool isAreaAsked(std::string_view asks, std::string_view fails, const ScriptValues& values,
+                         const TeamWords& team, FoundAction& action) const
+        {
+            if (fails != TIME_OUT || !values.point[0].has_value() || !values.point[1].has_value() ||
+                values.point[2] != std::optional(0))
+            {
+                return false;
+            }
+
+            const std::string anyone = std::format("distancetoposition({},apoint)<?", team.force);
+            const std::string alone = std::format("if((iswithinarea({},apoint,?))and(not inhotspot({},?,?,?)))then",
+                                                  team.force, team.enemyForce);
+            std::optional<std::vector<std::string>> parts = partsOf(asks, "if(" + anyone + ")then");
+            action.extractionZone = !parts.has_value();
+
+            if (!parts.has_value())
+            {
+                parts = partsOf(asks, alone);
+
+                if (!parts.has_value() || wholeNumberOf((*parts)[1]) != values.point[0] ||
+                    wholeNumberOf((*parts)[2]) != values.point[1])
+                {
+                    return false;
+                }
+            }
+
+            const std::optional<int32_t> radius = wholeNumberOf(parts->front());
+            constexpr int32_t EnemiesAway = 2;
+
+            if (!radius.has_value() || *radius < 1 || *radius > MCMissionLimit::AreaRadius ||
+                (action.extractionZone && wholeNumberOf(parts->back()) != std::optional(*radius * EnemiesAway)))
+            {
+                return false;
+            }
+
+            action.kind = MCObjectiveKind::MoveToArea;
+            action.x = *values.point[0];
+            action.y = *values.point[1];
+            action.radius = *radius;
+            return true;
+        }
+
+        bool isBuildingAsked(std::string_view asks, std::string_view fails, const ScriptValues& values,
+                             const TeamWords& team, FoundAction& action)
+        {
+            if (!values.x.has_value() || action.afterPrevious)
+            {
+                return false;
+            }
+
+            const bool isDead = asks == "if(isdead(x))then";
+
+            if (isDead && fails == TIME_OUT)
+            {
+                action.kind = MCObjectiveKind::DestroyBuildings;
+            }
+            else if (isDead && fails == std::format("if((gettimeleft==0.0)or({}))then", team.enemyDead))
+            {
+                action.kind = MCObjectiveKind::GuardBuildings;
+            }
+            else if (asks == std::format("if((iscaptured(x)==1)and(objectside(x)=={}))then", team.sideWord) &&
+                     fails == "if((gettimeleft==0.0)or(getobjectdamage(x)>99))then")
+            {
+                action.kind = MCObjectiveKind::CaptureBuildings;
+            }
+            else
+            {
+                return false;
+            }
+
+            action.target = objectOf(*values.x);
+            return action.target != nullptr;
+        }
+
+        /// <summary>The objective of <paramref name="actions"/>, with its marker if the script places it there.</summary>
+        std::unique_ptr<Objective> objectiveOf(const std::vector<FoundAction>& actions, size_t team, int32_t number)
+        {
+            const FoundAction& first = actions.front();
+            auto objective = std::make_unique<Objective>(static_cast<int32_t>(first.kind));
+            objective->side = TEAM_WORDS[team].side;
+            objective->afterLastAction = first.afterPrevious ? 1 : 0;
+
+            if (first.kind == MCObjectiveKind::MoveToArea)
+            {
+                auto& area = static_cast<AreaParameter&>(*objective->parameters[0]);
+                area.x = first.x;
+                area.y = first.y;
+                area.radius = first.radius;
+                area.extractionZone = first.extractionZone;
+                putAreaFlag(cellAt(first.x, first.y));
+            }
+
+            for (size_t i = 0; i < actions.size() && first.target != nullptr; i++)
+            {
+                auto& target = static_cast<TargetParameter&>(*objective->parameters[i]);
+                target.cellCol = actions[i].target->cellCol;
+                target.cellRow = actions[i].target->cellRow;
+                target.objectId = static_cast<int32_t>(actions[i].target->id);
+            }
+
+            int32_t x = 0;
+            int32_t y = 0;
+
+            const auto marker = _markers.find(number);
+
+            if (marker != _markers.end() && objective->parameters[0] != nullptr &&
+                objective->parameters[0]->getPosition(&x, &y, _map))
+            {
+                const MCMapCell asked = cellAt(marker->second.x, marker->second.y);
+                const MCMapCell target = cellAt(x, y);
+                objective->hasMarker = true;
+                _markers.erase(marker);
+
+                // The 1998 editor put it on the cell before a building's.
+                if (std::abs(asked.Col - target.Col) > 1 || std::abs(asked.Row - target.Row) > 1)
+                {
+                    note("Objective {}'s marker is at {}, and a save puts it on its first target, at {}.", number + 1,
+                         placeName(asked), placeName(target));
+                }
+            }
+
+            return objective;
+        }
+
+        /// <summary>The Extraction Marker an area's objective has on the map.</summary>
+        void putAreaFlag(const MCMapCell& cell)
+        {
+            auto flag = std::make_unique<StaticObject>(flagObjectId(), cell.Col, cell.Row, 0);
+
+            // Another's on the cell does for both.
+            if (_map.addObject(flag.get()))
+            {
+                static_cast<void>(flag.release());
+            }
+        }
+
+        /// <summary>
+        /// Whether the map editor writes <paramref name="line"/> for this mission whatever it is about: one of its script's
+        /// lines, with the number of primary objectives where it counts them.
+        /// </summary>
+        bool isEditorsLine(const ScriptLine& line) const
+        {
+            if (line.text.starts_with("module "))
+            {
+                return true;
+            }
+
+            if (line.text.contains("victorylevel>=") || line.text.contains("victorylevel<"))
+            {
+                const auto& [team1, team2] = _primaries;
+                return line.text == std::format("if((victorylevel>={})or(playerforcedead))then", team1) ||
+                       line.text == std::format("if((clanvictorylevel>={})or(clanforcedead))then", team2) ||
+                       line.text == std::format("if((victorylevel<{})and(clanvictorylevel<{}))then", team1, team2) ||
+                       line.text == std::format("if((victorylevel>={})and(clanvictorylevel<{}))then", team1, team2) ||
+                       // Original behaviour: the editor counts the other team's in these two (FitAblScript.cpp).
+                       line.text == std::format("if((clanvictorylevel>={})and(victorylevel<{}))then", team1, team2) ||
+                       line.text == std::format("if((clanvictorylevel>={})and(victorylevel>={}))then", team1, team2);
+            }
+
+            constexpr std::string_view AnyName = "@";
+            return std::ranges::any_of(MISSION_SCRIPT_FORMS,
+                                       [&](std::string_view form)
+                                       {
+                                           if (!form.contains(AnyName))
+                                           {
+                                               return partsOf(line.text, form).has_value();
+                                           }
+
+                                           const auto parts = partsOf(line.text, form);
+                                           return parts.has_value() &&
+                                                  std::ranges::all_of(
+                                                      *parts, [this](const std::string& part)
+                                                      { return !partsOf(part, "@").has_value() || isName(part); });
+                                       });
+        }
+
+        /// <summary>Says which of the script's lines the map maker wrote: what they do isn't in the mission.</summary>
+        void noteOwnLines()
+        {
+            std::vector<const ScriptLine*> own;
+
+            for (const ScriptLine& line : _script.lines)
+            {
+                if (!line.isRead && !isEditorsLine(line))
+                {
+                    own.push_back(&line);
+                }
+            }
+
+            const size_t shown = own.size() <= LINES_QUOTED ? own.size() : 1;
+
+            for (size_t i = 0; i < shown; i++)
+            {
+                note("{} is the map maker's own: {}.", _script.placeOf(*own[i]), inQuotes(own[i]->said));
+            }
+
+            if (shown < own.size())
+            {
+                note("{} more of the script's {} lines are the map maker's own: what they do isn't read.",
+                     own.size() - shown, _script.lines.size());
+            }
+        }
+
+        /// <summary>
+        /// Whether the mission read has the side of <paramref name="object"/>: its own, or that of what controls it.
+        /// </summary>
+        bool hasSide(const EditorObject& object) const
+        {
+            const auto isIt = [&object](const FoundBuilding& building)
+            { return std::ranges::contains(building.controlled, &object); };
+            const MCMapCell at{.Col = object.cellCol, .Row = object.cellRow};
+            const auto& buildings = _result.Mission.Buildings;
+            const auto own = std::ranges::find(buildings, at, &MCMissionBuilding::At);
+            return object.side == MCMapSide::Neutral || (own != buildings.end() && own->Side.has_value()) ||
+                   std::ranges::any_of(_buildings, isIt);
+        }
+
+        /// <summary>
+        /// Says which controls lost what they control: one is known by its cell, and another building may have that.
+        /// </summary>
+        void noteLostLinks()
+        {
+            for (const FoundBuilding& control : _buildings)
+            {
+                const MCMapCell at{.Col = control.object->cellCol, .Row = control.object->cellRow};
+                const auto isIt = [&](const MCMissionBuilding& building)
+                { return building.At == at && building.Controls.size() == control.controlled.size(); };
+
+                if (!control.controlled.empty() && !std::ranges::any_of(_result.Mission.Buildings, isIt))
+                {
+                    const EditorObject* const over = _map.objectCoveringCell(at.Col, at.Row);
+                    note("The {} at {} controls {}, and not all of it is read: {}.", objectTypeName(control.object->id),
+                         placeName(at), counted(control.controlled.size(), "building", "buildings"),
+                         over != nullptr && over != control.object
+                             ? std::format("it stands under a {}", objectTypeName(over->id))
+                             : std::string("some of them stand under another"));
+                }
+            }
+        }
+
+        /// <summary>
+        /// Says which controls, bays and turrets of the ground the script says nothing of: a save writes every one's part.
+        /// </summary>
+        void noteUnnamed()
+        {
+            std::set<const EditorObject*> known;
+            std::string first;
+            size_t count = 0;
+
+            for (const FoundBuilding& building : _buildings)
+            {
+                known.insert(building.object);
+                known.insert(building.controlled.begin(), building.controlled.end());
+            }
+
+            for (const EditorObject* object : _map.objects)
+            {
+                if (isMissionStructure(objectIdClass(object->id)) && !known.contains(object) && count++ == 0)
+                {
+                    first = std::format("a {} at {}", objectTypeName(object->id), placeName(*object));
+                }
+            }
+
+            if (count > 0)
+            {
+                note("The script says nothing of {} on the ground, the first {}: a save gives each its part.",
+                     counted(count, "building", "buildings"), first);
+            }
+        }
+
+        /// <summary>Says what of the mission put on the map its text doesn't have.</summary>
+        void checkKept()
+        {
+            for (const FoundBuilding& building : _buildings)
+            {
+                if (!hasSide(*building.object))
+                {
+                    note("The {} at {} is {}'s: a mission's text can't put one on a side unless a team is to capture "
+                         "it.",
+                         objectTypeName(building.object->id), placeName(*building.object),
+                         sideName(building.object->side));
+                }
+            }
+
+            noteLostLinks();
+            noteUnnamed();
+
+            for (size_t team = 0; team < TEAMS; team++)
+            {
+                const size_t kept = _result.Mission.Objectives[team].size();
+
+                if (kept < _put[team])
+                {
+                    note("{} has {} objectives, and a mission's text takes {}: the last are left out.",
+                         sideName(TEAM_WORDS[team].side), _put[team], kept);
+                }
+            }
+        }
+
+        /// <summary>How a line ends that sets a flag.</summary>
+        static constexpr std::string_view FLAG_SET = "=true";
+        /// <summary>The check an objective fails by when the time is up.</summary>
+        static constexpr std::string_view TIME_OUT = "if(gettimeleft==0.0)then";
+        /// <summary>The room file's packet with the map's description.</summary>
+        static constexpr size_t DESCRIPTION_PACKET = 1;
+
+        MultiMap& _map;
+        DaoDatabase& _database;
+        const FinishedMap& _finished;
+        const GameFileReader& _read;
+        FitText _fit;
+        MissionScript _script;
+        MissionReadBack _result;
+        /// <summary>The buildings, in the script's order, and the place in it of each it names.</summary>
+        std::vector<FoundBuilding> _buildings;
+        std::map<std::string, size_t> _names;
+        /// <summary>The buildings the 1998 editor numbered otherwise, by the numbers it gave them (findOldNumbers).</summary>
+        std::map<int32_t, EditorObject*> _oldNumbers;
+        /// <summary>The names of those not on the ground.</summary>
+        std::set<std::string> _gone;
+        /// <summary>The objectives' markers, by their numbers; those that go on an objective are taken out.</summary>
+        std::map<int32_t, FoundMarker> _markers;
+        /// <summary>The objectives' actions that are done from the start, "obj_1_action_1_success": their markers.</summary>
+        std::set<std::string> _doneAtStart;
+        /// <summary>How many of each team's objectives are primary, and are on the map.</summary>
+        std::array<int32_t, TEAMS> _primaries = {};
+        std::array<size_t, TEAMS> _put = {};
+        /// <summary>Why the last objective wasn't read.</summary>
+        std::string _notUnderstood;
+        /// <summary>Each unit's group and place in it, and the time the script brings each in at, by its number.</summary>
+        std::vector<MCUnitSlot> _slots;
+        std::map<int32_t, int32_t> _entries;
+        /// <summary>The brains that aren't the map editor's, and how many units have each.</summary>
+        std::map<std::string, size_t> _ownBrains;
+        size_t _unitsMoved = 0;
+    };
+
+    std::string missionPathOf(std::string_view name)
+    {
+        return std::format("{}{}.fit", MISSIONS_FOLDER, name);
+    }
+}
+
+std::optional<FinishedMap> finishedMapOf(std::string_view roomFile, const GameFileReader& read)
+{
+    const std::vector<std::string> packets = roomPacketsOf(read, roomFile);
+
+    if (packets.empty())
+    {
+        return std::nullopt;
+    }
+
+    FinishedMap finished{.RoomFile = std::string(roomFile), .Mission = {}, .Terrain = {}};
+    finished.Mission = FitText(packets.front()).find(MULTIPLAYER_BLOCK, MCMissionNameKey).value_or(std::string());
+    const std::optional<std::string> fit = gameTextOf(read, missionPathOf(finished.Mission));
+
+    if (!fit.has_value())
+    {
+        return std::nullopt;
+    }
+
+    finished.Terrain = FitText(*fit).find("TerrainSystem", "TerrainFileName").value_or(finished.Mission);
+    return finished;
+}
+
+std::optional<MissionReadBack> readMissionBack(EditorMap& map, DaoDatabase& database, const FinishedMap& finished,
+                                               const GameFileReader& read)
+{
+    const std::optional<std::string> fit = gameTextOf(read, missionPathOf(finished.Mission));
+
+    if (!map.isMatchMap() || !fit.has_value())
+    {
+        return std::nullopt;
+    }
+
+    return MissionReader(static_cast<MultiMap&>(map), database, finished, read, *fit).run();
+}
