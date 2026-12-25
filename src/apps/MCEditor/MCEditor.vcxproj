@@ -857,6 +857,9 @@
     <ClCompile Include="$(MCLibDir)MCCore\mission\MCMissionEvents.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\mission\MCEventSentence.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\mission\MCMissionSource.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -873,6 +876,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\lib\MCJsonText.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\mission\MCEventSentence.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionEventFields.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionEvents.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionFields.h" />

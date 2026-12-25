@@ -938,6 +938,7 @@
     <ClCompile Include="tests\EffectTests.cpp" />
     <ClCompile Include="tests\ElementalTests.cpp" />
     <ClCompile Include="tests\EngineTests.cpp" />
+    <ClCompile Include="tests\EventSentenceTests.cpp" />
     <ClCompile Include="tests\fakes\MCFakeSignaling.cpp" />
     <ClCompile Include="tests\fakes\MCLoopbackTransport.cpp" />
     <ClCompile Include="tests\fakes\MCMemoryFileSource.cpp" />

@@ -10,6 +10,7 @@
 #include "MoverObject.h"
 #include "TileLibrary.h"
 #include "main/MCTrialReport.h"
+#include "mission/MCEventSentence.h"
 #include "mission/MCMissionEventFields.h"
 #include "network/MCMapUnits.h"
 #include "platform/MCGameCopy.h"
@@ -377,7 +378,7 @@ namespace
             if (asked > 0 && asked <= asks.size())
             {
                 json["untrue"] = MCConditionJson(asks[asked - 1], _mission.Kind);
-                untrue = MCJsonText::OnOneLine(json["untrue"]);
+                untrue = MCEventSentence(asks[asked - 1], _mission);
             }
 
             if (isNever)
@@ -386,14 +387,15 @@ namespace
                 _report.json["never happened"].push_back(std::move(json));
                 _never += std::format("  \"{}\": {}\n", event.Name,
                                       untrue.empty() ? "its \"only if\" stopped it each time"
-                                                     : "still waiting for " + untrue);
+                                                     : std::format("still waiting for this: {}.", untrue));
                 return;
             }
 
             addEvent(line,
                      line.State == MCTrialState::Happened
                          ? std::format("event \"{}\" happened", event.Name)
-                         : std::format("event \"{}\" was stopped by its \"only if\": {} wasn't so", event.Name, untrue),
+                         : std::format("event \"{}\" was stopped by its \"only if\", as this wasn't so: {}.",
+                                       event.Name, untrue),
                      json);
         }
 
