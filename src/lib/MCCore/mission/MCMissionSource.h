@@ -77,6 +77,44 @@ enum class MCObjectiveKind : int32_t
     GuardForce = 11,
 };
 
+/// <summary>Whether an objective of the kind names units, buildings or either as its targets.</summary>
+constexpr bool MCObjectiveHasUnits(MCObjectiveKind kind)
+{
+    return kind == MCObjectiveKind::DestroyUnits || kind == MCObjectiveKind::GuardUnits ||
+           kind == MCObjectiveKind::CaptureUnits;
+}
+
+constexpr bool MCObjectiveHasBuildings(MCObjectiveKind kind)
+{
+    return kind == MCObjectiveKind::DestroyBuildings || kind == MCObjectiveKind::GuardBuildings ||
+           kind == MCObjectiveKind::CaptureBuildings || kind == MCObjectiveKind::HoldBuildings;
+}
+
+constexpr bool MCObjectiveHasTargets(MCObjectiveKind kind)
+{
+    return MCObjectiveHasUnits(kind) || MCObjectiveHasBuildings(kind);
+}
+
+/// <summary>Whether the kind may be about a type of unit: so many of the enemies, or of a force.</summary>
+constexpr bool MCObjectiveHasType(MCObjectiveKind kind)
+{
+    return kind == MCObjectiveKind::DestroyEnemies || kind == MCObjectiveKind::GuardForce;
+}
+
+constexpr bool MCObjectiveHasNumber(MCObjectiveKind kind)
+{
+    return MCObjectiveHasTargets(kind) || MCObjectiveHasType(kind) || kind == MCObjectiveKind::KeepEnemies;
+}
+
+/// <summary>
+/// Whether units that withdrew may count: of a force, whose count the game's scripts have. One unit's own status
+/// doesn't say it has left.
+/// </summary>
+constexpr bool MCObjectiveMayCountWithdrawn(MCObjectiveKind kind)
+{
+    return kind == MCObjectiveKind::DestroyAll || MCObjectiveHasType(kind);
+}
+
 /// <summary>The force an objective guards, by <see cref="MCMissionWords::Forces"/>.</summary>
 namespace MCObjectiveForce
 {

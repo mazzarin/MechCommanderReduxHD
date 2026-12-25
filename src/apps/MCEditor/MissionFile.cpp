@@ -256,6 +256,17 @@ namespace
                 readObjective(*objective);
             }
 
+            // One can be lost with the primaries' winning only beside one.
+            for (std::vector<MCMissionObjective>& objectives : _mission.Objectives)
+            {
+                const bool hasPrimary = std::ranges::any_of(objectives, &MCMissionObjective::Primary);
+
+                for (MCMissionObjective& objective : objectives)
+                {
+                    objective.EndsWithPrimaries = objective.EndsWithPrimaries && hasPrimary && !objective.Primary;
+                }
+            }
+
             readMarkers();
 
             return std::move(_mission);
@@ -420,9 +431,10 @@ namespace
                     .Closing = briefingTextOf(text.closing)};
         }
 
+        static constexpr int32_t SecondsAMinute = 60;
+
         void readSettings()
         {
-            constexpr int32_t SecondsAMinute = 60;
             _mission.Title = missionTextOf(_map.missionText.title);
             _mission.TimeOfDay = static_cast<int32_t>(_map.timeOfDay);
             _mission.Weather = static_cast<int32_t>(MissionWeatherOf(_map.weather).value);
@@ -645,8 +657,11 @@ namespace
             source.Number = within(objective.count, 0, MCMissionLimit::ForceUnits);
             source.Type = missionTextOf(objective.unitType);
             source.Force = objective.force;
-            source.WithdrawnCount = objective.withdrawnCount;
-            source.TimeLimit = objective.timeLimit;
+            source.WithdrawnCount = objective.withdrawnCount && source.Type.empty();
+            source.TimeLimit = objective.timeLimit <= 0
+                                   ? 0
+                                   : within(objective.timeLimit, MCMissionLimit::ObjectiveMinutesLeast * SecondsAMinute,
+                                            MCMissionLimit::TimeLimitMinutes * SecondsAMinute);
             source.Reward = within(objective.reward, 0, MCMissionLimit::ResourcePoints);
             source.EndsWithPrimaries = objective.endsWithPrimaries;
 
@@ -679,7 +694,7 @@ namespace
                 source.At = cellAt(_map, area);
                 source.Radius = within(area.radius, 1, MCMissionLimit::AreaRadius);
                 source.Who = area.who;
-                source.ClearOfEnemies = area.clearOfEnemies;
+                source.ClearOfEnemies = area.clearOfEnemies && area.who != MCObjectiveMover::OneUnit;
             }
             else if (objectiveTargetsUnits(objective.type) || objectiveTargetsBuildings(objective.type))
             {
@@ -697,6 +712,9 @@ namespace
                 {
                     return;
                 }
+
+                // One may have gone from the map since.
+                source.Number = std::min(source.Number, static_cast<int32_t>(source.Targets.size()));
             }
 
             objectives.push_back(std::move(source));
@@ -1086,10 +1104,7 @@ namespace
             }
         }
 
-        /// <summary>
-        /// Notes a type of unit there isn't, or fewer of it on the map than the objective is about. The game counts a
-        /// mech's variants as one.
-        /// </summary>
+        /// <summary>Notes a type of unit there isn't. The game counts a mech's variants as one.</summary>
         void checkObjectiveType(std::string_view path, std::string_view word, const MCMissionObjective& objective)
         {
             const std::vector<std::string> names = _names.typesWithoutVariant();
@@ -1101,31 +1116,6 @@ namespace
                                        variant.has_value()
                                            ? std::format(" here: every variant counts, so \"{}\"", variant->type->name)
                                            : meantOf(objective.Type, names)));
-                return;
-            }
-
-            const bool ofAllies =
-                objective.Do == MCObjectiveKind::GuardForce && objective.Force == MCObjectiveForce::Allies;
-
-            // What the player brings isn't known here.
-            if (objective.Do == MCObjectiveKind::GuardForce && objective.Force == MCObjectiveForce::Own)
-            {
-                return;
-            }
-
-            const int32_t side = ofAllies ? MCMapSide::Team1 : MCMapSide::Team2;
-            const auto there = std::ranges::count_if(
-                _mission.Units,
-                [&](const MCMissionUnitSource& unit)
-                {
-                    const std::optional<UnitType> type = _names.findType(unit.Type);
-                    return unit.Side == side && type.has_value() && isSameWord(type->type->name, objective.Type);
-                });
-
-            if (there < std::max(objective.Number, 1))
-            {
-                note(path, std::format("{}: the map has {} {} \"{}\"", word, there,
-                                       MCMissionWords::SoloSides[static_cast<size_t>(side)], objective.Type));
             }
         }
 

@@ -8,7 +8,6 @@
 #include "ObjectiveRecord.h"
 #include "QuietSave.h"
 #include "ScriptWords.h"
-#include "StructureRecord.h"
 #include "UnitRecord.h"
 #include "resource.h"
 

@@ -66,6 +66,15 @@ struct MCBlockedDropZone
     int32_t Team = 0;
 };
 
+/// <summary>An objective about more units than its side of the map has: it can't be won, or is lost at once.</summary>
+struct MCShortObjective
+{
+    /// <summary>Its description.</summary>
+    std::string Name;
+    int32_t Wanted = 0;
+    int32_t There = 0;
+};
+
 /// <summary>What a map's problems are worked out from (<see cref="MCMapProblemsOf"/>).</summary>
 struct MCMapFacts
 {
@@ -83,6 +92,10 @@ struct MCMapFacts
     bool HasGuardObjective = false;
     /// <summary>The mission's time limit in seconds; none for 0 or less.</summary>
     int32_t TimeLimit = 0;
+    /// <summary>A solo mission's objectives about more units than there are.</summary>
+    std::vector<MCShortObjective> ShortObjectives;
+    /// <summary>The descriptions of the objectives with a time limit of their own that is past the mission's.</summary>
+    std::vector<std::string> LateObjectives;
     std::vector<MCBrokenOrder> BrokenOrders;
     std::vector<MCUnlinkedControl> UnlinkedControls;
     /// <summary>A control building is linked to something.</summary>
@@ -117,6 +130,9 @@ enum class MCMapProblemKind
     // The time limit.
     NeverEnds,
     ShortTimeLimit,
+    LateObjective,
+    // An objective about more units than there are.
+    ShortObjective,
     // Pieces that do nothing where they are.
     StuckUnit,
     BlockedDropZone,

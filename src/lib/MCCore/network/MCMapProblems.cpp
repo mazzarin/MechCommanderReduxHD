@@ -99,8 +99,8 @@ namespace
         if (team1 + team2 > static_cast<int32_t>(MCMissionLimit::Objectives))
         {
             problems.push_back({MCMapProblemKind::PastLimit,
-                                std::format("A match takes {} objectives: Team 1 has {} and Team 2 has {}.",
-                                            MCMissionLimit::Objectives, team1, team2),
+                                std::format("This map has {} objectives; a match holds {}.", team1 + team2,
+                                            MCMissionLimit::Objectives),
                                 {}});
         }
 
@@ -215,6 +215,21 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
     if (map.TimeLimit > 0 && map.TimeLimit < ShortestTimeLimit)
     {
         problems.push_back({MCMapProblemKind::ShortTimeLimit, "The time limit must be more than 2 minutes.", {}});
+    }
+
+    for (const std::string& objective : map.LateObjectives)
+    {
+        problems.push_back({MCMapProblemKind::LateObjective,
+                            std::format("The time limit of \"{}\" is longer than the mission's.", objective),
+                            {}});
+    }
+
+    for (const MCShortObjective& objective : map.ShortObjectives)
+    {
+        problems.push_back({MCMapProblemKind::ShortObjective,
+                            std::format("\"{}\" is about {} {}, and the map has {}.", objective.Name, objective.Wanted,
+                                        objective.Wanted == 1 ? "unit" : "units", objective.There),
+                            {}});
     }
 
     for (const MCMapPiece& unit : map.StuckUnits)

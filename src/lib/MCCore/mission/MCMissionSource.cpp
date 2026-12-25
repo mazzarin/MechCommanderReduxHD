@@ -1147,43 +1147,6 @@ namespace
                      });
     }
 
-    constexpr bool ObjectiveHasUnits(MCObjectiveKind kind)
-    {
-        return kind == MCObjectiveKind::DestroyUnits || kind == MCObjectiveKind::GuardUnits ||
-               kind == MCObjectiveKind::CaptureUnits;
-    }
-
-    constexpr bool ObjectiveHasBuildings(MCObjectiveKind kind)
-    {
-        return kind == MCObjectiveKind::DestroyBuildings || kind == MCObjectiveKind::GuardBuildings ||
-               kind == MCObjectiveKind::CaptureBuildings || kind == MCObjectiveKind::HoldBuildings;
-    }
-
-    constexpr bool ObjectiveHasTargets(MCObjectiveKind kind)
-    {
-        return ObjectiveHasUnits(kind) || ObjectiveHasBuildings(kind);
-    }
-
-    /// <summary>Whether the kind may be about a type of unit: so many of the enemies, or of a force.</summary>
-    constexpr bool ObjectiveHasType(MCObjectiveKind kind)
-    {
-        return kind == MCObjectiveKind::DestroyEnemies || kind == MCObjectiveKind::GuardForce;
-    }
-
-    constexpr bool ObjectiveHasNumber(MCObjectiveKind kind)
-    {
-        return ObjectiveHasTargets(kind) || ObjectiveHasType(kind) || kind == MCObjectiveKind::KeepEnemies;
-    }
-
-    /// <summary>
-    /// Whether units that withdrew may count: of a force, whose count the game's scripts have. One unit's own status
-    /// doesn't say it has left.
-    /// </summary>
-    constexpr bool ObjectiveMayCountWithdrawn(MCObjectiveKind kind)
-    {
-        return kind == MCObjectiveKind::DestroyAll || ObjectiveHasType(kind);
-    }
-
     /// <summary>The area an objective moves to, and who must be in it.</summary>
     constexpr auto DescribeArea = [](auto& io, auto& objective)
     {
@@ -1209,7 +1172,7 @@ namespace
         DescribeKind(io, "do", objective.Do, MCMissionWords::Objectives, MCNeed::Must);
         io.Text("description", objective.Description, MCNeed::May, MCMissionLimit::Objective);
 
-        if (ObjectiveHasTargets(objective.Do))
+        if (MCObjectiveHasTargets(objective.Do))
         {
             io.Names(TargetsKey, objective.Targets, MCMissionLimit::Targets);
         }
@@ -1219,17 +1182,17 @@ namespace
             io.Word(ForceKey, objective.Force, MCMissionWords::Forces, MCNeed::May);
         }
 
-        if (ObjectiveHasNumber(objective.Do))
+        if (MCObjectiveHasNumber(objective.Do))
         {
             io.Number(NumberKey, objective.Number, 1, MCMissionLimit::ForceUnits);
         }
 
-        if (ObjectiveHasType(objective.Do))
+        if (MCObjectiveHasType(objective.Do))
         {
             io.Text(TypeKey, objective.Type, MCNeed::May, MCMissionLimit::Name);
         }
 
-        if (ObjectiveMayCountWithdrawn(objective.Do))
+        if (MCObjectiveMayCountWithdrawn(objective.Do))
         {
             io.Flag(WithdrawnKey, objective.WithdrawnCount);
         }
@@ -1389,7 +1352,7 @@ namespace
             if (const size_t team1 = _mission.Objectives[0].size(), team2 = _mission.Objectives[1].size();
                 team1 + team2 > MCMissionLimit::Objectives)
             {
-                Note(ObjectivesKey, std::format("a match takes {} objectives: team 1 has {} and team 2 has {}",
+                Note(ObjectivesKey, std::format("a match holds {} objectives: team 1 has {} and team 2 has {}",
                                                 MCMissionLimit::Objectives, team1, team2));
             }
 
@@ -1534,9 +1497,9 @@ namespace
         {
             const MCMissionObjective& objective = objectives[place];
             const std::string_view word = MCMissionWords::Objectives[static_cast<size_t>(objective.Do)];
-            const bool units = ObjectiveHasUnits(objective.Do);
+            const bool units = MCObjectiveHasUnits(objective.Do);
 
-            if ((units || ObjectiveHasBuildings(objective.Do)) && objective.Targets.empty())
+            if ((units || MCObjectiveHasBuildings(objective.Do)) && objective.Targets.empty())
             {
                 Note(path, std::format("{} needs {}", Quoted(word), Quoted(TargetsKey)));
             }
@@ -1567,12 +1530,6 @@ namespace
                                  Quoted(MCMissionWords::Movers[MCObjectiveMover::AllAllies])));
             }
 
-            if (_mission.TimeLimit > 0 && objective.TimeLimit > _mission.TimeLimit)
-            {
-                Note(std::format("{}/{}", path, TimeLimitKey),
-                     std::format("{}: its time limit is longer than the mission's", Quoted(word)));
-            }
-
             if (objective.EndsWithPrimaries &&
                 (objective.Primary || std::ranges::none_of(objectives, &MCMissionObjective::Primary)))
             {
@@ -1587,11 +1544,10 @@ namespace
             }
         }
 
-        /// <summary>The number an objective gives, against how many there are.</summary>
+        /// <summary>The number an objective gives, and what goes with it. (How many there are is the map's: MCMapProblems.h.)</summary>
         void ObjectiveNumber(const std::string& path, const MCMissionObjective& objective)
         {
             const std::string_view word = MCMissionWords::Objectives[static_cast<size_t>(objective.Do)];
-            const std::string at = std::format("{}/{}", path, NumberKey);
 
             if (objective.Do == MCObjectiveKind::DestroyEnemies && objective.Number == 0 && objective.Type.empty())
             {
@@ -1605,38 +1561,12 @@ namespace
                      std::format("{} doesn't go with {}", Quoted(WithdrawnKey), Quoted(TypeKey)));
             }
 
-            if (ObjectiveHasTargets(objective.Do))
+            if (MCObjectiveHasTargets(objective.Do) &&
+                objective.Number > static_cast<int32_t>(objective.Targets.size()))
             {
-                if (objective.Number > static_cast<int32_t>(objective.Targets.size()))
-                {
-                    Note(at, std::format("{}: {} is {}, and it has {} {}", Quoted(word), Quoted(NumberKey),
-                                         objective.Number, objective.Targets.size(), Quoted(TargetsKey)));
-                }
-
-                return;
-            }
-
-            // A match's players bring units of their own, and a solo mission's its player's force.
-            const bool ofEnemies = objective.Do == MCObjectiveKind::DestroyEnemies ||
-                                   objective.Do == MCObjectiveKind::KeepEnemies ||
-                                   objective.Force == MCObjectiveForce::Enemies;
-            const bool ofAllies =
-                objective.Do == MCObjectiveKind::GuardForce && objective.Force == MCObjectiveForce::Allies;
-
-            if (_mission.Kind == MCMissionKind::Match || !ObjectiveHasNumber(objective.Do) || (!ofEnemies && !ofAllies))
-            {
-                return;
-            }
-
-            const int32_t side = ofAllies ? MCMapSide::Team1 : MCMapSide::Team2;
-            const auto there =
-                static_cast<int32_t>(std::ranges::count(_mission.Units, side, &MCMissionUnitSource::Side));
-
-            if (std::max(objective.Number, 1) > there)
-            {
-                Note(objective.Number > 0 ? at : path,
-                     std::format("{}: there are {} {} units", Quoted(word), there,
-                                 MCMissionWords::SoloSides[static_cast<size_t>(side)]));
+                Note(std::format("{}/{}", path, NumberKey),
+                     std::format("{}: {} is {}, and it has {} {}", Quoted(word), Quoted(NumberKey), objective.Number,
+                                 objective.Targets.size(), Quoted(TargetsKey)));
             }
         }
 

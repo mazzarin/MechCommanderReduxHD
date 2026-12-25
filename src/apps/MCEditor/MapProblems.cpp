@@ -151,6 +151,35 @@ namespace
         return objectiveWaitsForTheEnd(objective.type) && objective.timeLimit == 0 && objective.isSet();
     }
 
+    /// <summary>
+    /// How many units <paramref name="objective"/> of a solo mission is about, and how many of them the map has; none for
+    /// one that names its own, or is about the units the player brings.
+    /// </summary>
+    std::optional<MCShortObjective> countOf(const EditorMap& map, const Objective& objective)
+    {
+        const auto kind = static_cast<MCObjectiveKind>(objective.type);
+        const bool guards = kind == MCObjectiveKind::GuardForce;
+
+        if (!MCObjectiveHasNumber(kind) || MCObjectiveHasTargets(kind) ||
+            (guards && objective.force == MCObjectiveForce::Own))
+        {
+            return std::nullopt;
+        }
+
+        const int32_t side =
+            guards && objective.force == MCObjectiveForce::Allies ? MCMapSide::Team1 : MCMapSide::Team2;
+        const auto isOne = [&](const EditorObject* unit)
+        {
+            const ObjectType& type = objectLibrary->moverGroups[objectIdGroup(unit->id)].types[objectIdType(unit->id)];
+            return unit->side == side &&
+                   (objective.unitType.IsEmpty() || objective.unitType.CompareNoCase(type.name.c_str()) == 0);
+        };
+
+        return MCShortObjective{.Name = std::string(objective.name),
+                                .Wanted = (std::max)(objective.count, 1),
+                                .There = static_cast<int32_t>(std::ranges::count_if(map.movers, isOne))};
+    }
+
     /// <summary>What <paramref name="map"/> holds against 1998's budgets.</summary>
     MCMapWeight weightOf(EditorMap& map)
     {
@@ -256,6 +285,23 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
     else if (const auto* solo = dynamic_cast<const SingleMap*>(&map); solo != nullptr)
     {
         facts.TimeLimit = solo->settings().timeLimit;
+
+        for (const Objective* objective : map.objectives)
+        {
+            if (const std::optional<MCShortObjective> count = countOf(map, *objective);
+                count.has_value() && count->There < count->Wanted)
+            {
+                facts.ShortObjectives.push_back(*count);
+            }
+        }
+    }
+
+    for (const Objective* objective : map.objectives)
+    {
+        if (facts.TimeLimit > 0 && objective->timeLimit > facts.TimeLimit)
+        {
+            facts.LateObjectives.emplace_back(objective->name);
+        }
     }
 
     facts.BrokenOrders = brokenOrders(map);

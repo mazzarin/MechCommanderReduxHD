@@ -468,8 +468,6 @@ TEST_CASE("each mistake in an objective is named with its line")
              "36: \"clear of enemies\" needs \"who\" \"all units\" or \"all allies\"");
     CHECK_EQ(MistakesWith(Area, "\"who\": \"all allies\""),
              "36: a match has no allies: a unit's side is one of its teams");
-    CHECK_EQ(MistakesWith(Area, "\"time limit\": 21"),
-             "36: \"move to area\": its time limit is longer than the mission's");
     CHECK_EQ(MistakesWith(Area, "\"lost once primaries are won\": true"),
              "36: \"lost once primaries are won\" is for an objective that isn't primary, with one that is");
     CHECK_EQ(MistakesWith(All, "\"do\": \"destroy enemies\""),
@@ -494,7 +492,7 @@ TEST_CASE("each mistake in an objective is named with its line")
 
     CHECK_EQ(
         MistakesWith("[{ \"do\": \"destroy all enemies\"", std::format("[{}{{ \"do\": \"destroy all enemies\"", seven)),
-        "33: a match takes 8 objectives: team 1 has 2 and team 2 has 8");
+        "33: a match holds 8 objectives: team 1 has 2 and team 2 has 8");
 }
 
 /// <summary>

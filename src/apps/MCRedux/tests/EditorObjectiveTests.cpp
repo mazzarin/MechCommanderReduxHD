@@ -394,8 +394,6 @@ TEST_CASE_ISOLATED("Editor: a solo mission's objectives are about a type of unit
              "16: destroy enemies: there is no \"Mad Cat J\" here: every variant counts, so \"Mad Cat\"\n");
     CHECK_EQ(MistakesOf(With(SoloKinds, "\"type\": \"Mad Cat\"", "\"type\": \"Mad Cta\"")),
              "16: destroy enemies: there is no \"Mad Cta\"; did you mean \"Mad Cat\"?\n");
-    CHECK_EQ(MistakesOf(With(SoloKinds, "\"number\": 1", "\"number\": 2")),
-             "16: destroy enemies: the map has 1 enemy \"Mad Cat\"\n");
 }
 
 /// <summary>
@@ -425,5 +423,30 @@ TEST_CASE_ISOLATED("Editor: a building's salvage is in its solo mission's script
              "7: store: there is no weapon or sensor \"Lasre\"; did you mean \"Laser\"?\n");
     CHECK_EQ(MistakesOf(With(SoloKinds, "\"Laser\": 4", "\"Laser\": 256")),
              "7: buildings, store: \"Laser\" must be a whole number from 1 to 255\n");
+}
+
+/// <summary>
+/// An objective about more units than the map has, as one is once a unit is taken off, is a problem of the map's: its text
+/// stays one the editor opens.
+/// </summary>
+TEST_CASE_ISOLATED("Editor: an objective about more units than a solo mission has is named")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("editor-play");
+    const MCMissionReading reading = MCReadMission(With(SoloKinds, "\"number\": 1", "\"number\": 2"));
+    MapDocument document;
+    MakeMap(document, reading.Mission);
+    REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
+    putMission(*document.map, reading.Mission);
+    const MCMapFacts facts = mapFactsOf(*document.map, nullptr);
+    REQUIRE_EQ(facts.ShortObjectives.size(), 1u);
+    CHECK_EQ(facts.ShortObjectives.front().Name, "Destroy Enemies");
+    CHECK_EQ(facts.ShortObjectives.front().Wanted, 2);
+    CHECK_EQ(facts.ShortObjectives.front().There, 1);
+    CHECK_EQ(LinesOf(MCReadMission(MCMissionText(missionOf(*document.map))).Mistakes), "");
 }
 #endif
