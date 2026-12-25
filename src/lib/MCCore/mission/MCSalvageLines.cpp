@@ -81,10 +81,13 @@ auto MCSalvageLines::Of(MCGameObject& object) -> std::vector<MCLine>
         return lines;
     }
 
-    // Port fix: a 'Mech's too (a mission's script can give one parts, which the campaign gets; 1998 listed no 'Mech's).
-    for (const MCSalvageItem& item : object.GetSalvage())
+    // (1998 listed no parts under a 'Mech: what's aboard it is listed above.)
+    if (object.ObjectClass != MCObjectClass::BattleMech)
     {
-        lines.push_back(Part(item.ItemId, item.NumItems));
+        for (const MCSalvageItem& item : object.GetSalvage())
+        {
+            lines.push_back(Part(item.ItemId, item.NumItems));
+        }
     }
 
     lines.push_back({});

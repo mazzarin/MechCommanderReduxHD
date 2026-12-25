@@ -25,7 +25,7 @@ namespace MCSalvageLines
 
     /// <summary>
     /// The lines of <paramref name="object"/>, an empty one last: a 'Mech with its undamaged weapons, then its sensor if
-    /// undamaged; a vehicle or a building; each with the parts it holds. None for anything else.
+    /// undamaged; a vehicle or a building with the parts it holds. None for anything else.
     /// </summary>
     std::vector<MCLine> Of(MCGameObject& object);
 
