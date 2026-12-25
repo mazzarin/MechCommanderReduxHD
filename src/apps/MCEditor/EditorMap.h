@@ -474,6 +474,18 @@ public:
     /// <remarks>0x004034a0, a free function of the tools; the place and move tools compute it inline.</remarks>
     bool viewToCell(int32_t viewX, int32_t viewY, int32_t* col, int32_t* row);
     /// <summary>
+    /// Whether nothing but an area's flag stands on <paramref name="object"/>'s cell (always for a cell off the grid), or
+    /// no other flag for a flag. Another object's edge may cover it: the tools see to their own outlines.
+    /// </summary>
+    bool canPlace(const EditorObject& object);
+    /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
+    bool isCellInGrid(int32_t col, int32_t row) const;
+    /// <summary>
+    /// Port-only (Redux HD): whether cell (<paramref name="col"/>, <paramref name="row"/>) is far enough inside the grid
+    /// for an object to stand on, 4 cells.
+    /// </summary>
+    bool isClearOfEdge(int32_t col, int32_t row) const;
+    /// <summary>
     /// Whether <paramref name="object"/> may be added: its cell at least 4 cells inside the grid and free, a drop zone
     /// within the mission's count (and with 6 allowed, at most 3 per side), a turret within the mission's count.
     /// </summary>
@@ -510,6 +522,12 @@ public:
     /// another object stands there; null when there is none.
     /// </summary>
     EditorObject* areaFlagAt(int32_t col, int32_t row) const;
+    /// <summary>Asks whether <paramref name="objective"/>, which refers to <paramref name="object"/>, may go with it.</summary>
+    bool askToDeleteObjective(const EditorObject& object, const Objective& objective);
+    /// <summary>
+    /// Asks whether <paramref name="unit"/>, whose orders aim at <paramref name="object"/>, may get new ones.
+    /// </summary>
+    bool askToResetOrders(const EditorObject& object, const EditorObject& unit);
     /// <summary>
     /// Removes the object like <paramref name="object"/> (same cell and id) from the map and deletes it. With
     /// <paramref name="checkReferences"/>, objectives that refer to it are deleted and units whose orders do get new
@@ -785,13 +803,6 @@ protected:
     static void closeWritten(FILE* file, const CString& path);
 
 private:
-    /// <summary>
-    /// Whether nothing but an area's flag stands on <paramref name="object"/>'s cell (always for a cell off the grid), or
-    /// no other flag for a flag. Another object's edge may cover it: the tools see to their own outlines.
-    /// </summary>
-    bool canPlace(const EditorObject& object);
-    /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
-    bool isCellInGrid(int32_t col, int32_t row) const;
     /// <summary>Where the cell grid has cell (<paramref name="col"/>, <paramref name="row"/>), on it or not.</summary>
     int64_t cellIndex(int32_t col, int32_t row) const;
     /// <summary>Whether <paramref name="object"/> stands on the cell the grid has at <paramref name="cell"/>.</summary>
@@ -813,6 +824,9 @@ private:
     void setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorObject* value);
     /// <summary>The view, for the questions the removals ask.</summary>
     static CView* activeView();
+    /// <summary>Asks <paramref name="question"/> in a message box over the view.</summary>
+    /// <returns>Whether the answer was Yes.</returns>
+    static bool ask(const CString& question);
     /// <summary>Inserts <paramref name="object"/> into <paramref name="list"/> before the first object after it by row, then column.</summary>
     /// <param name="inOrder">Port-only: the list is in order (a move leaves an object where it was in it).</param>
     static void insertSorted(std::list<EditorObject*>& list, EditorObject* object, bool inOrder = false);

@@ -54,14 +54,18 @@ int32_t EditorMap::areaAt(int32_t col, int32_t row) const
     return globalMap->calcArea(row / MAP_CELLS_PER_TILE, col / MAP_CELLS_PER_TILE);
 }
 
+bool EditorMap::isClearOfEdge(int32_t col, int32_t row) const
+{
+    const int32_t limit = maxRow * MAP_CELLS_PER_TILE - PLACE_MARGIN;
+    return col >= PLACE_MARGIN && col < limit && row >= PLACE_MARGIN && row < limit;
+}
+
 bool EditorMap::isPlaceable(const EditorObject& object)
 {
     const int32_t col = object.cellCol;
     const int32_t row = object.cellRow;
-    const int32_t limit = maxRow * MAP_CELLS_PER_TILE - PLACE_MARGIN;
 
-    if (col < PLACE_MARGIN || col >= limit || row < PLACE_MARGIN || row >= limit ||
-        cellGrid[static_cast<size_t>(maxRow * MAP_CELLS_PER_TILE * row + col)] != nullptr)
+    if (!isClearOfEdge(col, row) || cellGrid[static_cast<size_t>(maxRow * MAP_CELLS_PER_TILE * row + col)] != nullptr)
     {
         return false;
     }
@@ -363,6 +367,33 @@ void EditorMap::refillCells(int32_t col, int32_t row)
     }
 }
 
+bool EditorMap::askToDeleteObjective(const EditorObject& object, const Objective& objective)
+{
+    CString format;
+    format.LoadString(OBJECTIVE_QUESTION);
+    CString question;
+    question.Format(format, objectTypeName(object.id), static_cast<const char*>(objective.name));
+    return ask(question);
+}
+
+bool EditorMap::askToResetOrders(const EditorObject& object, const EditorObject& unit)
+{
+    CString format;
+    format.LoadString(ORDERS_QUESTION);
+    const char* unitName = objectTypeName(unit.id);
+    CString question;
+    question.Format(format, objectTypeName(object.id), unitName, unitName);
+    return ask(question);
+}
+
+bool EditorMap::ask(const CString& question)
+{
+    CString caption;
+    caption.LoadString(QUESTION_CAPTION);
+    activeView()->SendMessage(WM_MOUSELEAVE, 0, 0);
+    return activeView()->MessageBox(question, caption, MB_YESNO) == IDYES;
+}
+
 bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
 {
     const int32_t col = object.cellCol;
@@ -389,15 +420,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
 
         while (objective != nullptr)
         {
-            CString format;
-            format.LoadString(OBJECTIVE_QUESTION);
-            CString question;
-            question.Format(format, objectTypeName(current->id), static_cast<const char*>(objective->name));
-            CString caption;
-            caption.LoadString(QUESTION_CAPTION);
-            activeView()->SendMessage(WM_MOUSELEAVE, 0, 0);
-
-            if (activeView()->MessageBox(question, caption, MB_YESNO) == IDNO)
+            if (!askToDeleteObjective(*current, *objective))
             {
                 return false;
             }
@@ -429,16 +452,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
                 continue;
             }
 
-            CString format;
-            format.LoadString(ORDERS_QUESTION);
-            const char* moverName = objectLibrary->moverName(mover->id);
-            CString question;
-            question.Format(format, objectTypeName(object.id), moverName, moverName);
-            CString caption;
-            caption.LoadString(QUESTION_CAPTION);
-            activeView()->SendMessage(WM_MOUSELEAVE, 0, 0);
-
-            if (::MessageBoxA(nullptr, question, caption, MB_YESNO) != IDYES)
+            if (!askToResetOrders(object, *mover))
             {
                 return false;
             }
@@ -542,15 +556,7 @@ bool EditorMap::removeMover(const EditorObject& mover, bool checkReferences)
 
         while (objective != nullptr)
         {
-            CString format;
-            format.LoadString(OBJECTIVE_QUESTION);
-            CString question;
-            question.Format(format, objectTypeName(mover.id), static_cast<const char*>(objective->name));
-            CString caption;
-            caption.LoadString(QUESTION_CAPTION);
-            activeView()->SendMessage(WM_MOUSELEAVE, 0, 0);
-
-            if (::MessageBoxA(nullptr, question, caption, MB_YESNO) == IDNO)
+            if (!askToDeleteObjective(mover, *objective))
             {
                 return false;
             }
@@ -570,16 +576,7 @@ bool EditorMap::removeMover(const EditorObject& mover, bool checkReferences)
                 continue;
             }
 
-            CString format;
-            format.LoadString(ORDERS_QUESTION);
-            const char* otherName = objectLibrary->moverName(other->id);
-            CString question;
-            question.Format(format, objectLibrary->moverName(mover.id), otherName, otherName);
-            CString caption;
-            caption.LoadString(QUESTION_CAPTION);
-            activeView()->SendMessage(WM_MOUSELEAVE, 0, 0);
-
-            if (::MessageBoxA(nullptr, question, caption, MB_YESNO) != IDYES)
+            if (!askToResetOrders(mover, *other))
             {
                 return false;
             }

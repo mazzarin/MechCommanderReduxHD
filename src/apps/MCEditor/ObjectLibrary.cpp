@@ -18,6 +18,8 @@ namespace
     /// EB-145 fixed: rows as TedIds.csv's for the objects of the shipped maps it leaves out, which the original dropped
     /// from a map it opened. Their names are the game's own where it has one. The mines have the listed ones' effect
     /// (their MineType), which the game reads from the movement map.
+    /// Port-only (Redux HD): the rows after the mines are what the game's files hold and no shipped map uses, each with
+    /// art of its own in 1998's drawings and the HD pack's.
     /// </summary>
     constexpr const char* UNLISTED_OBJECTS = R"(p,209,181,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
 p,210,182,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
@@ -72,6 +74,35 @@ b,251,244,Team 2 (Enemy) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
 b,521,477,Team 2 (Enemy) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
 b,610,566,Team 1 (Allied) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
 b,612,568,Team 1 (Allied) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
+p,777,734,Large Rock,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,777,734,Large Rock,Rocks,NULL,0,2,l,NULL,0,0,0,1
+p,778,735,Large Rock,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,778,735,Large Rock,Rocks,NULL,0,2,l,NULL,0,0,0,1
+p,779,736,Large Rock,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,779,736,Large Rock,Rocks,NULL,0,2,l,NULL,0,0,0,1
+p,780,737,Large Rock,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,780,737,Large Rock,Rocks,NULL,0,2,l,NULL,0,0,0,1
+p,787,744,Dead Forest,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,787,744,Dead Forest,Trees,NULL,0,2,l,NULL,0,0,0,1
+p,790,747,Dead Forest,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,790,747,Dead Forest,Trees,NULL,0,2,l,NULL,0,0,0,1
+p,791,748,Dead Forest,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,791,748,Dead Forest,Trees,NULL,0,2,l,NULL,0,0,0,1
+p,792,749,Dead Forest,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,792,749,Dead Forest,Trees,NULL,0,2,l,NULL,0,0,0,1
+p,758,715,Seismic Sensor,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+g,758,715,Seismic Sensor,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,493,454,Small Sensor Tower,BaseMaker,NULL,0,2,l,Sensor Tower,0,1,1,1
+g,762,719,Engine Drill,Mission Objectives,NULL,0,2,l,NULL,0,1,1,1
+p,90,75,Field Storage,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,105,90,Pumping Station,Urban,NULL,0,2,l,NULL,0,1,1,1
+p,346,340,Purification Plant,Urban,NULL,0,2,l,NULL,0,1,1,1
+p,119,104,Heavy Industrial,Industrial,NULL,0,2,l,NULL,0,1,1,1
+p,147,132,Small Office Building,Offices,NULL,0,2,l,NULL,0,1,1,1
+p,154,139,Modern Office Building,Offices,NULL,0,2,l,NULL,0,1,1,1
+p,312,326,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,313,327,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,314,328,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 )";
 
     /// <summary>A line of TedIds.csv.</summary>
@@ -1512,6 +1543,38 @@ ShapeSlot* ObjectLibrary::getShapeSlot(uint32_t id)
     return &getFrame(id).slots[objectIdSlot(id)];
 }
 
+const uint8_t* ObjectLibrary::slotShape(ShapeSlot& slot, int32_t zoom)
+{
+    switch (zoom)
+    {
+        case 0:
+        {
+            if (slot.shape == nullptr)
+            {
+                slot.shape = getShape(slot.id);
+            }
+
+            return slot.shape;
+        }
+
+        case 1:
+        {
+            if (slot.halfShape == nullptr)
+            {
+                slot.halfShape = getHalfShape(slot.id);
+            }
+
+            return slot.halfShape;
+        }
+
+        default:
+        {
+            makeIcon(slot.id);
+            return slot.icon;
+        }
+    }
+}
+
 int32_t ObjectLibrary::freeShapes(uint32_t id)
 {
     ShapeSlot* slot = getShapeSlot(id);
@@ -1691,7 +1754,12 @@ const char* objectTypeName(uint32_t id)
 
 uint32_t flagObjectId()
 {
-    uint32_t id = 0xffffffff;
+    return objectIdOfFitId(FLAG_FIT_ID);
+}
+
+uint32_t objectIdOfFitId(int32_t fitId)
+{
+    uint32_t id = NO_OBJECT_ID;
     const std::vector<ObjectGroup>& groups = objectLibrary->objectGroups;
 
     for (size_t group = 0; group < groups.size(); group++)
@@ -1702,7 +1770,7 @@ uint32_t flagObjectId()
 
             for (size_t frame = 0; frame < objectType.frames.size(); frame++)
             {
-                if (objectType.frames[frame].fitId == FLAG_FIT_ID)
+                if (objectType.frames[frame].fitId == fitId)
                 {
                     id = makeObjectId(static_cast<uint32_t>(group), static_cast<uint32_t>(type),
                                       static_cast<uint32_t>(frame), static_cast<uint32_t>(objectType.objectClass));

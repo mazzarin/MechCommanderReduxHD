@@ -35,6 +35,15 @@ namespace
         const EditorTile* tile = map.getTile(object.cellCol / MAP_CELLS_PER_TILE, object.cellRow / MAP_CELLS_PER_TILE);
         return tile != nullptr && tile->selected;
     }
+
+    /// <summary>
+    /// Where on the screen the pointer was at the message being handled. The view's own position also changes as a drag
+    /// near its edge scrolls it.
+    /// </summary>
+    CPoint messagePoint()
+    {
+        return CPoint(static_cast<LPARAM>(GetMessagePos()));
+    }
 }
 
 bool SelectionMarker::draw(HDC dc, [[maybe_unused]] int32_t width, [[maybe_unused]] int32_t height, int32_t x,
@@ -137,7 +146,7 @@ bool SelectTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
 
     if (moveTool != nullptr)
     {
-        return moveTool->apply(map, x, y, keys);
+        return !isDragged() || moveTool->apply(map, x, y, keys);
     }
 
     if (marker == nullptr)
@@ -175,12 +184,12 @@ bool SelectTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
                         object->selected = true;
                         moveTool = new MoveObjectsTool();
                         moveTool->begin(map);
-
-                        if (moveTool->canApply(map, x, y, keys))
-                        {
-                            moveTool->apply(map, x, y, keys);
-                        }
-
+                        // EB-149 fixed: the move tool takes the object here and moves it once it is dragged. The original
+                        // moves it at the press, so a click that only selects a building puts its middle on the cell
+                        // clicked.
+                        moveTool->canApply(map, x, y, keys);
+                        pressPoint = messagePoint();
+                        dragged = false;
                         pressedObject = object;
                         return true;
                     }
@@ -281,10 +290,18 @@ bool SelectTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
 {
     if (moveTool != nullptr)
     {
-        return moveTool->canApply(map, x, y, keys);
+        return !isDragged() || moveTool->canApply(map, x, y, keys);
     }
 
     return true;
+}
+
+bool SelectTool::isDragged()
+{
+    const CSize moved = messagePoint() - pressPoint;
+    dragged =
+        dragged || std::abs(moved.cx) > GetSystemMetrics(SM_CXDRAG) || std::abs(moved.cy) > GetSystemMetrics(SM_CYDRAG);
+    return dragged;
 }
 
 void SelectTool::selectAll()

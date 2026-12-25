@@ -8,6 +8,11 @@
 
 class EditorObject;
 
+/// <summary>The drop zones a side may have, as the error box says.</summary>
+inline constexpr int32_t DROP_ZONES_PER_SIDE = 3;
+/// <summary>The most objects a tile may hold for one more to be placed on it.</summary>
+inline constexpr int32_t MAX_TILE_OBJECTS = 7;
+
 // The tools that place, erase and move the map's objects, and their undo records (virtual tables 0x004fa944,
 // 0x004fa9ec, 0x004fa99c and 0x004faa18). Their source file name wasn't kept; the names are the port's.
 
@@ -179,6 +184,32 @@ protected:
     /// <summary>Shows <paramref name="text"/> in the error box (made the first time) and ends the use of the tool.</summary>
     void showError(const CString& text);
 
+    // Port-only (Redux HD): what the paste tool shares.
+
+    /// <summary>
+    /// Whether <paramref name="tile"/>'s terrain and overlay take object <paramref name="id"/>, and its corners are no
+    /// steeper than the object's slope.
+    /// </summary>
+    static bool groundTakes(const EditorTile& tile, uint32_t id);
+    /// <summary>
+    /// Whether every cell of <paramref name="id"/>'s footprint around cell (<paramref name="col"/>,
+    /// <paramref name="row"/>) is free of objects (and of a mech or vehicle one cell down-right), but
+    /// <paramref name="ignored"/>.
+    /// </summary>
+    static bool footprintFree(EditorMap& map, uint32_t id, int32_t col, int32_t row, const EditorObject* ignored);
+    /// <summary>
+    /// How many objects cover cells of tile (<paramref name="tileCol"/>, <paramref name="tileRow"/>),
+    /// <paramref name="ignored"/> not counting.
+    /// </summary>
+    static int32_t objectsOnTile(EditorMap& map, int32_t tileCol, int32_t tileRow, const EditorObject* ignored);
+    /// <summary>The view position of cell (<paramref name="col"/>, <paramref name="row"/>)'s centre on the terrain.</summary>
+    static POINT cellCentreView(EditorMap& map, int32_t col, int32_t row);
+    /// <summary>
+    /// Takes the walls off cell (<paramref name="col"/>, <paramref name="row"/>)'s tile, where a gate goes, once
+    /// <paramref name="tiles"/> has recorded it.
+    /// </summary>
+    static void clearWalls(EditorMap& map, TileAction& tiles, int32_t col, int32_t row);
+
     /// <summary>The action of the current use (+4).</summary>
     ObjectsAction* action = nullptr;
 
@@ -214,7 +245,10 @@ public:
     /// <returns>true.</returns>
     /// <remarks>0x00403f80.</remarks>
     bool begin(EditorMap& map) override;
-    /// <summary>Records the cell the object ended on, then ends the action as the place tool does.</summary>
+    /// <summary>
+    /// Records the cell the object ended on, then ends the action as the place tool does. Port: none when the object is
+    /// where it was, so a click that only selects it is no step to undo.
+    /// </summary>
     /// <remarks>0x00404270.</remarks>
     EditorAction* end() override;
     /// <summary>Moves the object to the cell under (<paramref name="x"/>, <paramref name="y"/>).</summary>

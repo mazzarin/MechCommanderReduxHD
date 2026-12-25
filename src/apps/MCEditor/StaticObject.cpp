@@ -27,30 +27,12 @@ StaticObject::StaticObject(const EditorObject& other)
 
 void StaticObject::draw(uint8_t* buffer, int32_t width, int32_t height, int32_t x, int32_t y, int32_t size)
 {
-    ShapeSlot* slot = shapeSlot;
-    uint8_t** shapes[] = {&slot->shape, &slot->halfShape, &slot->icon};
+    const uint8_t* shape = objectLibrary->slotShape(*shapeSlot, size);
+    drawShape(buffer, width, height, shape, 0, x, y);
 
-    if (*shapes[size] == nullptr)
+    if (shapeSlot->delta && size != 2)
     {
-        if (size == 0)
-        {
-            slot->shape = objectLibrary->getShape(slot->id);
-        }
-        else if (size == 1)
-        {
-            slot->halfShape = objectLibrary->getHalfShape(slot->id);
-        }
-        else if (size == 2)
-        {
-            objectLibrary->makeIcon(slot->id);
-        }
-    }
-
-    drawShape(buffer, width, height, *shapes[size], 0, x, y);
-
-    if (slot->delta && size != 2)
-    {
-        drawShape(buffer, width, height, *shapes[size], 1, x, y);
+        drawShape(buffer, width, height, shape, 1, x, y);
     }
 }
 
