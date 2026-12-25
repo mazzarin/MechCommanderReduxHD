@@ -71,6 +71,15 @@ enum class MissionSave
     Quick,
 };
 
+/// <summary>Port-only (Redux HD): what goes with objects that are taken off a map, by the user's leave.</summary>
+struct LostReferences
+{
+    /// <summary>The objectives that refer to them.</summary>
+    std::vector<Objective*> objectives;
+    /// <summary>The other units whose orders aim at them.</summary>
+    std::vector<MoverObject*> units;
+};
+
 /// <summary>A tool's mark: a shape at a view position.</summary>
 struct MapMark
 {
@@ -552,6 +561,12 @@ public:
     /// Asks whether <paramref name="unit"/>, whose orders aim at <paramref name="object"/>, may get new ones.
     /// </summary>
     bool askToResetOrders(const EditorObject& object, const EditorObject& unit);
+    /// <summary>
+    /// Port-only (Redux HD): asks about everything that refers to <paramref name="group"/>, objects on this map to be taken
+    /// off together, before any of them goes. The group's own units aren't asked about.
+    /// </summary>
+    /// <returns>What refers to them; nothing after a No. The map is as it was.</returns>
+    std::optional<LostReferences> askToTakeOff(const std::vector<EditorObject*>& group);
     /// <summary>
     /// Removes the object like <paramref name="object"/> (same cell and id) from the map and deletes it. With
     /// <paramref name="checkReferences"/>, objectives that refer to it are deleted and units whose orders do get new

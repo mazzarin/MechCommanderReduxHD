@@ -5,6 +5,7 @@
 #include "EditorPalette.h"
 #include "EditorUtil.h"
 #include "MapOverlay.h"
+#include "MoverObject.h"
 #include "ObjectLibrary.h"
 #include "StaticObject.h"
 #include "TileLibrary.h"
@@ -190,14 +191,54 @@ bool ObjectsAction::removeRecorded()
         return true;
     }
 
-    for (EditorObject* object : objects)
+    std::vector<EditorObject*> group;
+
+    for (const EditorObject* object : objects)
     {
         // One that isn't there is off the map already.
-        if (objectMap->findLike(*object) != nullptr && !objectMap->removeAnyObject(*object, true))
+        if (EditorObject* onMap = objectMap->findLike(*object); onMap != nullptr)
         {
-            // EB-157 fixed: a No keeps them all, as the step isn't done then. The original takes the others off.
-            placeRecorded();
-            return false;
+            group.push_back(onMap);
+        }
+    }
+
+    // EB-157 fixed: a No keeps them all, as the step isn't done then, so every question comes before the first goes. The
+    // original asks about each as it goes, and takes the others off.
+    const std::optional<LostReferences> lost = objectMap->askToTakeOff(group);
+
+    if (!lost)
+    {
+        return false;
+    }
+
+    for (Objective* objective : lost->objectives)
+    {
+        objectMap->removeObjective(objective);
+    }
+
+    for (MoverObject* unit : lost->units)
+    {
+        unit->resetBrain();
+    }
+
+    // The group's units may aim at each other, which isn't asked about, as they all go. Each is looked for again: an
+    // objective takes its area's flag with it.
+    for (const EditorObject* object : objects)
+    {
+        EditorObject* onMap = objectMap->findLike(*object);
+
+        if (onMap != nullptr && isMoverClass(objectIdClass(onMap->id)))
+        {
+            static_cast<MoverObject*>(onMap)->resetBrain();
+        }
+    }
+
+    // Nothing refers to them now, so nothing is asked: the check only undoes their control links.
+    for (const EditorObject* object : objects)
+    {
+        if (objectMap->findLike(*object) != nullptr)
+        {
+            objectMap->removeAnyObject(*object, true);
         }
     }
 
@@ -216,7 +257,8 @@ bool ObjectsAction::placeRecorded()
 
     for (EditorObject* object : objects)
     {
-        // Original behaviour: a copy the map refuses is leaked. One is there already when a No stopped the others' removal.
+        // Original behaviour: a copy the map refuses is leaked. One is there already when another
+        // couldn't be placed before.
         if (objectMap->findLike(*object) == nullptr && !objectMap->placeAnyObject(object->clone()))
         {
             placed = false;

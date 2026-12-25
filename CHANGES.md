@@ -1217,7 +1217,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   The mission now counts as changed, so closing it asks to save.
 - Redo waits while a unit's settings are open, as Undo does. Redoing the unit's removal then crashed the editor. Both
   wait while the objectives are open too, and while a target or path is picked on the map.
-- Answering No to a question Undo or Redo asks keeps that step, to undo or redo it later. The original went on past it.
+- Answering No to a question Undo or Redo asks leaves the map as it was and keeps that step, to undo or redo it later. The
+  original took some of the step's objects away and went on past it.
+- Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from

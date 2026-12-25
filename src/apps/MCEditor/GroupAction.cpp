@@ -80,43 +80,11 @@ bool GroupAction::takeOff()
         return false;
     }
 
-    std::vector<Objective*> objectives;
-    std::vector<MoverObject*> units;
+    const std::optional<LostReferences> lost = objectMap->askToTakeOff(group);
 
-    for (EditorObject* object : group)
+    if (!lost)
     {
-        for (Objective* objective : objectMap->objectives)
-        {
-            if (std::ranges::contains(objectives, objective) || !objective->referencesObject(*object, *objectMap))
-            {
-                continue;
-            }
-
-            if (!objectMap->askToDeleteObjective(*object, *objective))
-            {
-                return false;
-            }
-
-            objectives.push_back(objective);
-        }
-
-        for (EditorObject* other : objectMap->movers)
-        {
-            auto* unit = static_cast<MoverObject*>(other);
-
-            if (std::ranges::contains(units, unit) || std::ranges::contains(group, other) ||
-                !unit->brain->referencesObject(*object, *objectMap))
-            {
-                continue;
-            }
-
-            if (!objectMap->askToResetOrders(*object, *unit))
-            {
-                return false;
-            }
-
-            units.push_back(unit);
-        }
+        return false;
     }
 
     // The objects, as they are now: their sides, settings and orders may have changed since they were recorded.
@@ -131,7 +99,7 @@ bool GroupAction::takeOff()
     takeLinks(group);
     _orders.clear();
 
-    for (MoverObject* unit : units)
+    for (MoverObject* unit : lost->units)
     {
         _orders.push_back({unit->id, {unit->cellCol, unit->cellRow}, std::unique_ptr<UnitBrain>(unit->brain->clone())});
         unit->resetBrain();
@@ -141,7 +109,7 @@ bool GroupAction::takeOff()
     _objectives.clear();
     std::map<int32_t, size_t> ofSide;
 
-    for (const Objective* objective : objectives)
+    for (const Objective* objective : lost->objectives)
     {
         ofSide[objective->side] = objectivesOf(*objectMap, objective->side);
     }
@@ -150,7 +118,7 @@ bool GroupAction::takeOff()
 
     for (auto objective = objectMap->objectives.begin(); objective != objectMap->objectives.end(); place++)
     {
-        if (!std::ranges::contains(objectives, *objective))
+        if (!std::ranges::contains(lost->objectives, *objective))
         {
             ++objective;
             continue;

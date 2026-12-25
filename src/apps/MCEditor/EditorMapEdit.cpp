@@ -386,6 +386,49 @@ bool EditorMap::askToResetOrders(const EditorObject& object, const EditorObject&
     return ask(question);
 }
 
+std::optional<LostReferences> EditorMap::askToTakeOff(const std::vector<EditorObject*>& group)
+{
+    LostReferences lost;
+
+    for (const EditorObject* object : group)
+    {
+        for (Objective* objective : objectives)
+        {
+            if (std::ranges::contains(lost.objectives, objective) || !objective->referencesObject(*object, *this))
+            {
+                continue;
+            }
+
+            if (!askToDeleteObjective(*object, *objective))
+            {
+                return std::nullopt;
+            }
+
+            lost.objectives.push_back(objective);
+        }
+
+        for (EditorObject* other : movers)
+        {
+            auto* unit = static_cast<MoverObject*>(other);
+
+            if (std::ranges::contains(lost.units, unit) || std::ranges::contains(group, other) ||
+                !unit->brain->referencesObject(*object, *this))
+            {
+                continue;
+            }
+
+            if (!askToResetOrders(*object, *unit))
+            {
+                return std::nullopt;
+            }
+
+            lost.units.push_back(unit);
+        }
+    }
+
+    return lost;
+}
+
 bool EditorMap::ask(const CString& question)
 {
     CString caption;
