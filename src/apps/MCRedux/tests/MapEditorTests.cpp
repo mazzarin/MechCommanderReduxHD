@@ -1174,6 +1174,59 @@ TEST_CASE("map editor: the ground around pasted ground blends into its textures,
     CHECK(Stamped(map, stamp, rules).Tiles[2 * 7 + 1] == map.Tiles[0]);
 }
 
+TEST_CASE("map editor: a pasted lake has a shore around it, at any height")
+{
+    // As the game's terrain sets are: water on a tile's lowest corners alone, the others level with it or 1 up.
+    MCGroundRules rules = PlainGround();
+    const auto plain = rules.HasTile;
+    rules.HasTile = [plain](const GroundTextures& textures, const GroundHeights& heights)
+    {
+        const bool lake = std::ranges::contains(textures, Water);
+
+        for (size_t corner = 0; lake && corner < MCGroundTile::Corners; corner++)
+        {
+            if (heights[corner] > (textures[corner] == Water ? 0 : 1))
+            {
+                return false;
+            }
+        }
+
+        return plain(textures, heights);
+    };
+
+    // On level ground the shore is the tiles around it, their other corners as they were.
+    const std::vector<MCGroundChange> lake = {{4 * 9 + 4, FlatGround(1, 1, Water, 4).Tiles[0]}};
+    const MCGroundMap level = Stamped(FlatGround(9, 9, Grass, 4), lake, rules);
+    CHECK((level.Tiles[4 * 9 + 3].Textures == GroundTextures{Grass, Water, Grass, Water}));
+    CHECK((level.Tiles[3 * 9 + 3].Textures == GroundTextures{Grass, Grass, Grass, Water}));
+    CHECK(level.Tiles[4 * 9 + 2] == FlatGround(1, 1, Grass, 4).Tiles[0]);
+
+    // In higher ground it is 1 up at the shore and the slope goes on from there; in lower ground the shore is level.
+    CHECK((HeightsAlong(Stamped(FlatGround(9, 9, Grass, 8), lake, rules), 4) ==
+           std::vector<int32_t>{8, 8, 7, 5, 4, 4, 5, 7, 8}));
+    CHECK((HeightsAlong(Stamped(FlatGround(9, 9, Grass, 1), lake, rules), 4) ==
+           std::vector<int32_t>{1, 1, 2, 4, 4, 4, 4, 2, 1}));
+
+    // Every tile beside it has one to show, and the water stays where it was put.
+    for (const int32_t ground : {1, 4, 5, 8})
+    {
+        const MCGroundMap map = Stamped(FlatGround(9, 9, Dirt, ground), lake, rules);
+        CHECK(IsWhole(map));
+
+        for (const size_t beside :
+             {3 * 9 + 3, 3 * 9 + 4, 3 * 9 + 5, 4 * 9 + 3, 4 * 9 + 5, 5 * 9 + 3, 5 * 9 + 4, 5 * 9 + 5})
+        {
+            const MCGroundTile& tile = map.Tiles[beside];
+            const int32_t lowest = std::ranges::min(tile.Elevations);
+            GroundHeights heights{};
+            std::ranges::transform(tile.Elevations, heights.begin(),
+                                   [lowest](int32_t elevation) { return static_cast<uint8_t>(elevation - lowest); });
+            CHECK(rules.HasTile(tile.Textures, heights));
+            CHECK(std::ranges::contains(tile.Textures, Water));
+        }
+    }
+}
+
 TEST_CASE("map editor: pasted ground stays as it was copied where nothing blends into it")
 {
     MCGroundRules rules = PlainGround();

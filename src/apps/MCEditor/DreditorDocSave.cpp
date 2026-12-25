@@ -781,9 +781,10 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
     // EB-138 fixed: the original empties the undo list and marks the document unmodified before it saves, so after a save
     // that was refused or failed, closing the editor lost the work without asking. Save Map Only keeps both, as it leaves
     // the mission's changes unsaved; the original's doesn't.
+    // EB-165 fixed: the steps before a save can be undone after it. The original empties the list.
     if (withMission)
     {
-        undoActions.reset();
+        SetModifiedFlag(FALSE);
         ForgetRecoveryCopies();
     }
 
@@ -991,7 +992,7 @@ void DreditorDoc::OnQuickSave()
     {
         nameDocument(path);
         // EB-138 fixed: the original does this after a refused or failed save too (saveAll).
-        undoActions.reset();
+        SetModifiedFlag(FALSE);
         ForgetRecoveryCopies();
     }
 }

@@ -12,6 +12,8 @@ namespace
 {
     using Textures = std::array<uint8_t, MCGroundTile::Corners>;
     using Heights = std::array<uint8_t, MCGroundTile::Corners>;
+    /// <summary>Something that holds or doesn't for each corner of a tile.</summary>
+    using CornerFlags = std::array<bool, MCGroundTile::Corners>;
 
     /// <summary>The most two corners of a tile may be apart, water counted as <see cref="WaterLevel"/>.</summary>
     constexpr int32_t TileReach = 2;
@@ -20,6 +22,8 @@ namespace
     /// every corner.
     /// </summary>
     constexpr int32_t WaterLevel = -1;
+    /// <summary>The most a lake's shore is above it.</summary>
+    constexpr int32_t ShoreReach = 1;
     /// <summary>What a corner changed costs a blend, against the place of its new texture among the choices.</summary>
     constexpr int32_t ChangeCost = 100;
 
@@ -169,6 +173,7 @@ namespace
                 }
             }
 
+            BoundShores(lowest, highest);
             Spread(lowest, -TileReach, [](int32_t a, int32_t b) { return (std::max)(a, b); });
             Spread(highest, TileReach, [](int32_t a, int32_t b) { return (std::min)(a, b); });
 
@@ -184,6 +189,47 @@ namespace
                     if (level < lowest[vertex] || level > highest[vertex])
                     {
                         elevation = ElevationOf((std::max)((std::min)(level, highest[vertex]), lowest[vertex]));
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Keeps the ground beside the stamp's lakes above elevation 0 level with them or 1 up, as a shore's tile is; at
+        /// elevation 0 the reach does (<see cref="WaterLevel"/>).
+        /// </summary>
+        void BoundShores(std::vector<int32_t>& lowest, std::vector<int32_t>& highest) const
+        {
+            std::vector<std::optional<int32_t>> lakes(VertexCount());
+            std::vector<bool> stamped(VertexCount());
+
+            for (size_t i = 0; i < _tiles.size(); i++)
+            {
+                for (size_t corner = 0; _stamped[i] && corner < MCGroundTile::Corners; corner++)
+                {
+                    const size_t vertex = VertexOf(i, corner);
+                    stamped[vertex] = true;
+
+                    if (_tiles[i].Textures[corner] == _rules.Water && _tiles[i].Elevations[corner] != 0)
+                    {
+                        lakes[vertex] = _tiles[i].Elevations[corner];
+                    }
+                }
+            }
+
+            for (size_t i = 0; i < _tiles.size(); i++)
+            {
+                for (size_t from = 0; !_stamped[i] && from < MCGroundTile::Corners; from++)
+                {
+                    const std::optional<int32_t>& lake = lakes[VertexOf(i, from)];
+
+                    for (size_t corner = 0; lake.has_value() && corner < MCGroundTile::Corners; corner++)
+                    {
+                        if (const size_t vertex = VertexOf(i, corner); !stamped[vertex])
+                        {
+                            lowest[vertex] = (std::max)(lowest[vertex], *lake);
+                            highest[vertex] = (std::min)(highest[vertex], *lake + ShoreReach);
+                        }
                     }
                 }
             }
@@ -277,7 +323,8 @@ namespace
             }
 
             Textures wanted = tile.Textures;
-            std::array<bool, MCGroundTile::Corners> free{};
+            CornerFlags free{};
+            CornerFlags wet{};
 
             for (size_t corner = 0; corner < MCGroundTile::Corners; corner++)
             {
@@ -286,34 +333,39 @@ namespace
                 if (tile.Elevations[corner] == 0)
                 {
                     wanted[corner] = _rules.Water;
+                    wet[corner] = true;
                 }
-                else if (fixed.has_value() && *fixed != _rules.Water)
+                else if (fixed.has_value())
                 {
                     wanted[corner] = *fixed;
+                    wet[corner] = *fixed == _rules.Water;
                 }
                 else
                 {
                     free[corner] = true;
+                    // Ground that moved takes no water with it.
+                    wet[corner] =
+                        wanted[corner] == _rules.Water && tile.Elevations[corner] == before.Elevations[corner];
                 }
             }
 
             wanted = Shown(wanted);
             const bool asBefore = wanted == Shown(before.Textures) && tile.Elevations == before.Elevations;
 
-            if (asBefore || IsShown(wanted, tile))
+            if (asBefore || IsShown(wanted, wet, tile))
             {
                 tile.Textures = asBefore ? before.Textures : wanted;
                 tile.Whole = asBefore && before.Whole;
                 return {};
             }
 
-            std::optional<Textures> best = Nearest(wanted, free, tile);
+            std::optional<Textures> best = Nearest(wanted, free, wet, tile);
             const bool seam = !best.has_value();
 
             // No tile keeps the corners it shares with the stamp: it is given the nearest there is, and the seam shows.
             if (seam)
             {
-                best = Nearest(wanted, {true, true, true, true}, tile);
+                best = Nearest(wanted, {true, true, true, true}, wet, tile);
             }
 
             tile.Whole = false;
@@ -340,8 +392,11 @@ namespace
             return changed;
         }
 
-        /// <summary>Whether there is a tile for <paramref name="textures"/> at <paramref name="tile"/>'s heights.</summary>
-        bool IsShown(const Textures& textures, const MCGroundTile& tile) const
+        /// <summary>
+        /// Whether there is a tile for <paramref name="textures"/> at <paramref name="tile"/>'s heights, with water only on
+        /// the <paramref name="wet"/> corners, and on every one at elevation 0.
+        /// </summary>
+        bool IsShown(const Textures& textures, const CornerFlags& wet, const MCGroundTile& tile) const
         {
             const int32_t lowest = std::ranges::min(tile.Elevations);
             Heights heights{};
@@ -349,9 +404,9 @@ namespace
             for (size_t corner = 0; corner < MCGroundTile::Corners; corner++)
             {
                 const int32_t height = tile.Elevations[corner] - lowest;
+                const bool isWater = textures[corner] == _rules.Water;
 
-                // Water is at elevation 0 alone, and nothing else is there.
-                if (height > TileReach || (textures[corner] == _rules.Water) != (tile.Elevations[corner] == 0))
+                if (height > TileReach || (isWater && !wet[corner]) || (!isWater && tile.Elevations[corner] == 0))
                 {
                     return false;
                 }
@@ -366,7 +421,7 @@ namespace
         /// The textures nearest <paramref name="wanted"/> there is a tile for at <paramref name="tile"/>'s heights, only the
         /// <paramref name="free"/> corners changed: the fewest of them, to a texture of the tile rather than another land's.
         /// </summary>
-        std::optional<Textures> Nearest(const Textures& wanted, const std::array<bool, MCGroundTile::Corners>& free,
+        std::optional<Textures> Nearest(const Textures& wanted, const CornerFlags& free, const CornerFlags& wet,
                                         const MCGroundTile& tile) const
         {
             std::vector<uint8_t> choices;
@@ -409,7 +464,7 @@ namespace
                     }
                 }
 
-                if (allowed && cost < bestCost && tried == Shown(tried) && IsShown(tried, tile))
+                if (allowed && cost < bestCost && tried == Shown(tried) && IsShown(tried, wet, tile))
                 {
                     best = tried;
                     bestCost = cost;

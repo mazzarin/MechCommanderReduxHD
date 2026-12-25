@@ -95,12 +95,8 @@ bool UndoList::undo()
     }
 
     current--;
-
-    if (actions.empty())
-    {
-        document->SetModifiedFlag(FALSE);
-    }
-
+    // The list goes on through a save (EB-165), so a step undone after one is a change to save.
+    document->SetModifiedFlag(TRUE);
     return true;
 }
 
@@ -113,5 +109,6 @@ bool UndoList::redo()
     }
 
     current++;
+    document->SetModifiedFlag(TRUE);
     return true;
 }

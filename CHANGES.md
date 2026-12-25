@@ -1239,6 +1239,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   original kept no undo step for it, so Undo took all of the control's links at once.
 - Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's
   no longer changes its turret controls' side.
+- Saving no longer empties the undo list: what you did before a save can still be undone.
 - Opening a side's objectives, or cancelling its settings, no longer marks the mission as changed.
 - Esc and Enter work wherever you are in the objectives and in a unit's settings. In a row's boxes or among the orders'
   values, they did nothing.

@@ -13,7 +13,8 @@
 
 /// <summary>
 /// The ground of a tile: the texture and elevation of each corner, the tile's own vertex (column, row) first, then
-/// (column + 1, row), (column, row + 1) and (column + 1, row + 1). A corner at elevation 0 is water.
+/// (column + 1, row), (column, row + 1) and (column + 1, row + 1). A corner at elevation 0 is water; a lake may lie
+/// higher too, its shore level with it or 1 up.
 /// </summary>
 struct MCGroundTile
 {
@@ -48,7 +49,7 @@ struct MCGroundRules
     std::function<bool(const std::array<uint8_t, MCGroundTile::Corners>& textures,
                        const std::array<uint8_t, MCGroundTile::Corners>& heights)>
         HasTile;
-    /// <summary>The texture of a corner at elevation 0, and of no other.</summary>
+    /// <summary>Water's texture, which every corner at elevation 0 has.</summary>
     uint8_t Water = 0;
     /// <summary>A texture only a tile of nothing else shows, and what its corners are in another tile.</summary>
     uint8_t Rough = 0;
