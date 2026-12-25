@@ -1559,28 +1559,7 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
         int16_t block;
         BYTE damage;
         archive >> objectNum >> offsetX >> offsetY >> vertex >> block >> damage;
-        uint32_t id = 0xffffffff;
-        const std::vector<ObjectGroup>& groups = objectLibrary->objectGroups;
-
-        // The last type with a frame of this FIT id wins, with its first such frame.
-        for (size_t g = 0; g < groups.size(); g++)
-        {
-            for (size_t t = 0; t < groups[g].types.size(); t++)
-            {
-                const ObjectType& type = groups[g].types[t];
-
-                for (size_t f = 0; f < type.frames.size(); f++)
-                {
-                    if (type.frames[f].fitId == objectNum)
-                    {
-                        id = makeObjectId(static_cast<uint32_t>(g), static_cast<uint32_t>(t), static_cast<uint32_t>(f),
-                                          static_cast<uint32_t>(type.objectClass));
-                        break;
-                    }
-                }
-            }
-        }
-
+        const uint32_t id = objectIdOfFitId(objectNum);
         const int32_t vertexCol = vertex % MAP_BLOCK_TILES + block % blocksPerRow * MAP_BLOCK_TILES;
         const int32_t vertexRow = vertex / MAP_BLOCK_TILES + block / blocksPerRow * MAP_BLOCK_TILES;
         int32_t x;
@@ -1595,7 +1574,7 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
         viewToMap(vertexViewX + offsetX, vertexViewY + offsetY, &x, &y, &z);
         const auto cellCol = static_cast<int32_t>((X87Extended(x) / X87Extended(cellSize)).truncate());
         const auto cellRow = static_cast<int32_t>((X87Extended(y) / X87Extended(cellSize)).truncate());
-        const bool unknown = id == 0xffffffff;
+        const bool unknown = id == NO_OBJECT_ID;
         // One off the map, which a damaged file can hold, stopped the save at its block: the objects after it were lost.
         const bool onMap = cellCol >= 0 && cellCol < (maxRow + 1) * MAP_CELLS_PER_TILE && cellRow >= 0 &&
                            cellRow < (maxCol + 1) * MAP_CELLS_PER_TILE;

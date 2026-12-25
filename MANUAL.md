@@ -279,6 +279,11 @@ file) into a new file, `FitAbl.db`, next to it, and uses that from then on. The 
 - **Light or dark.** **View > Dark Theme** switches between them.
 - **Pictures.** The lists, the tactical map and the mission preview use the HD art of the game folder the editor works
   in, full or 2x. Without the HD art they use the original's.
+- **Copy and paste.** Select buildings, units and Drop Zones, then **Edit > Copy** (Ctrl+C), **Cut** (Ctrl+X) or
+  **Duplicate** (Ctrl+D), or right-click one of them. **Paste** (Ctrl+V) shows the copy under the pointer, each piece
+  green where it fits and red where it doesn't. Click to put it down once all of it fits, or press Escape to give up.
+  The copy lasts until you close the editor, so it can go into another map. A unit whose old orders were for something
+  that isn't on that map gets attack orders.
 - **Recovery.** Every two minutes, a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
   you save, the next start offers it back.
 

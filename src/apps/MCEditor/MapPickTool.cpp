@@ -350,29 +350,12 @@ const uint8_t* MapPickTool::cursorImage(EditorMap& map, const POINT& position, P
         if (ShapeSlot* slot = flag != NO_ID ? objectLibrary->getShapeSlot(flag) : nullptr; slot != nullptr)
         {
             std::memset(pickImage, TRANSPARENT_PIXEL, sizeof(pickImage));
-            uint8_t** shapes[] = {&slot->shape, &slot->halfShape, &slot->icon};
-
-            if (*shapes[zoom] == nullptr)
-            {
-                if (zoom == 0)
-                {
-                    slot->shape = objectLibrary->getShape(slot->id);
-                }
-                else if (zoom == 1)
-                {
-                    slot->halfShape = objectLibrary->getHalfShape(slot->id);
-                }
-                else if (zoom == 2)
-                {
-                    objectLibrary->makeIcon(slot->id);
-                }
-            }
-
-            drawShape(pickImage, IMAGE_WIDTH, IMAGE_HEIGHT, *shapes[zoom], 0, IMAGE_HOT_X, IMAGE_HOT_Y);
+            const uint8_t* shape = objectLibrary->slotShape(*slot, zoom);
+            drawShape(pickImage, IMAGE_WIDTH, IMAGE_HEIGHT, shape, 0, IMAGE_HOT_X, IMAGE_HOT_Y);
 
             if (slot->delta && zoom != 2)
             {
-                drawShape(pickImage, IMAGE_WIDTH, IMAGE_HEIGHT, *shapes[zoom], 1, IMAGE_HOT_X, IMAGE_HOT_Y);
+                drawShape(pickImage, IMAGE_WIDTH, IMAGE_HEIGHT, shape, 1, IMAGE_HOT_X, IMAGE_HOT_Y);
             }
 
             for (uint8_t& pixel : pickImage)
