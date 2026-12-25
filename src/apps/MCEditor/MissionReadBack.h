@@ -36,7 +36,8 @@ struct FinishedMap
 
 /// <summary>
 /// The files of the match map whose room file is <paramref name="roomFile"/> ("data\savegame\winter.mpk"); none when it
-/// doesn't read, or its mission isn't there.
+/// doesn't read, its mission isn't there, or one of the names in them isn't a file's (isFileName): the caller can put each
+/// after a folder's path.
 /// </summary>
 std::optional<FinishedMap> finishedMapOf(std::string_view roomFile, const GameFileReader& read);
 

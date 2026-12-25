@@ -22,6 +22,7 @@
 #include <list>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -293,6 +294,21 @@ namespace
 }
 )";
     constexpr const char* YardMap = "achilles";
+
+    /// <summary>Puts the Yard on its map in <paramref name="document"/> and saves it in <paramref name="game"/>.</summary>
+    void SaveYard(const MCEditorTestGame& game, MapDocument& document)
+    {
+        game.TakeStockMap(YardMap);
+        const MCMissionReading reading = MCReadMission(Yard);
+        REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.openMap(game.MapPath(YardMap), true));
+        REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
+        static_cast<void>(MCEditorTestGame::Said());
+        putMission(*document.map, reading.Mission);
+        REQUIRE(document.saveAll(game.MapPath(YardMap), true));
+        REQUIRE_EQ(MCEditorTestGame::Said(), "");
+    }
 }
 
 /// <summary>A map maker's own map, with units: saved, its files read back the same, but for the names they don't have.</summary>
@@ -304,17 +320,8 @@ TEST_CASE("Mission read back: a map maker's own with units comes back whole")
     }
 
     const MCEditorTestGame game("readback_units");
-    game.TakeStockMap(YardMap);
-    const MCMissionReading reading = MCReadMission(Yard);
-    REQUIRE_EQ(LinesOf(reading.Mistakes), "");
     MapDocument document;
-    REQUIRE(document.openMissions() != nullptr);
-    REQUIRE(document.openMap(game.MapPath(YardMap), true));
-    REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
-    static_cast<void>(MCEditorTestGame::Said());
-    putMission(*document.map, reading.Mission);
-    REQUIRE(document.saveAll(game.MapPath(YardMap), true));
-    REQUIRE_EQ(MCEditorTestGame::Said(), "");
+    SaveYard(game, document);
 
     for (const std::list<EditorObject*>* const list : {&document.map->objects, &document.map->movers})
     {
@@ -327,6 +334,136 @@ TEST_CASE("Mission read back: a map maker's own with units comes back whole")
     REQUIRE(back.has_value());
     CHECK_EQ(LinesOf(back->Notes), "");
     CHECK_EQ(MCMissionText(back->Mission), saved);
+}
+
+namespace
+{
+    /// <summary>
+    /// A file's bytes with the first name in quotes after <paramref name="key"/> made <paramref name="name"/>; none when it
+    /// has no such key.
+    /// </summary>
+    std::optional<std::vector<uint8_t>> Renamed(const std::vector<uint8_t>& bytes, std::string_view key,
+                                                std::string_view name)
+    {
+        std::string text = TextOf(bytes);
+        const size_t found = text.find(key);
+        const size_t start = found == std::string::npos ? found : text.find('"', found + key.size());
+        const size_t end = start == std::string::npos ? start : text.find('"', start + 1);
+
+        if (end == std::string::npos)
+        {
+            return std::nullopt;
+        }
+
+        text.replace(start + 1, end - start - 1, name);
+        return std::vector<uint8_t>(text.begin(), text.end());
+    }
+
+    /// <summary>A reader of the files of <paramref name="read"/> that keeps what it is asked for, in small letters.</summary>
+    struct WatchedReader
+    {
+        GameFileReader Read;
+        /// <summary>The file with a name changed, the name's key and what it is changed to.</summary>
+        std::string File;
+        std::string_view Key;
+        std::string_view Name;
+        std::set<std::string> Asked;
+        bool IsRenamed = false;
+
+        GameFileReader Reader()
+        {
+            return [this](std::string_view path)
+            {
+                const std::string lower = lowerOf(path);
+                Asked.insert(lower);
+                std::optional<std::vector<uint8_t>> bytes = Read(path);
+
+                if (bytes.has_value() && lower == File)
+                {
+                    bytes = Renamed(*bytes, Key, Name);
+                    IsRenamed = bytes.has_value();
+                }
+
+                return bytes;
+            };
+        }
+    };
+}
+
+/// <summary>
+/// A stranger's map can name any file: one that isn't a name alone ("..\\secret") is never asked for, in no place that
+/// names one, and the rest of the mission is read.
+/// </summary>
+TEST_CASE("Mission read back: a name that leaves the game's folders is never asked for")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_names");
+    MapDocument document;
+    SaveYard(game, document);
+    const FinishedMap finished = SavedMap(YardMap);
+    const std::string fit = std::format("data\\missions\\{}.fit", YardMap);
+    const std::string script = std::format("data\\missions\\{}.abl", YardMap);
+
+    WatchedReader whole{.Read = SavedReader(game), .File = {}, .Key = {}, .Name = {}, .Asked = {}};
+    REQUIRE(readMissionBack(*document.map, document.database, finished, whole.Reader()).has_value());
+
+    // The script's first include is the game's, which isn't read: the one after it is the mission's.
+    constexpr std::string_view GameNames = "misconst.abi\"";
+    const std::vector<std::pair<std::string, std::string_view>> places = {{fit, "ISBriefingFile"},
+                                                                          {fit, "ClanBriefingFile"},
+                                                                          {fit, "BrainParameterFile"},
+                                                                          {fit, "ScenarioScript"},
+                                                                          {script, GameNames}};
+
+    for (const auto& [file, key] : places)
+    {
+        for (const std::string_view name : {"..\\secret", "../secret", "c:secret", "..", ".", ""})
+        {
+            WatchedReader watched{.Read = SavedReader(game), .File = file, .Key = key, .Name = name, .Asked = {}};
+            const std::optional<MissionReadBack> back =
+                readMissionBack(*document.map, document.database, finished, watched.Reader());
+            const std::string which = std::format("{} \"{}\"", key, name);
+            REQUIRE(watched.IsRenamed);
+            REQUIRE(back.has_value());
+
+            // Only what the whole mission has, and less than that.
+            std::string others;
+
+            for (const std::string& path : watched.Asked)
+            {
+                others += whole.Asked.contains(path) ? "" : path + "\n";
+            }
+
+            CHECK_EQ(std::format("{}: {}", which, others), std::format("{}: ", which));
+            CHECK(watched.Asked.size() < whole.Asked.size());
+            CHECK(!back->Notes.empty());
+            const MCMissionReading reading = MCReadMission(MCMissionText(back->Mission));
+            CHECK_EQ(std::format("{}: {}{}", which, LinesOf(reading.Mistakes),
+                                 LinesOf(mistakesOnMap(*document.map, reading))),
+                     std::format("{}: ", which));
+        }
+    }
+
+    // The room file's name for the mission, as long as the one it is in place of (the file counts its bytes), and the
+    // mission's for its ground, which the caller reads.
+    constexpr std::string_view Outside = "..\\evil1";
+    REQUIRE(finishedMapOf(finished.RoomFile, whole.Reader()).has_value());
+    WatchedReader room{.Read = SavedReader(game),
+                       .File = lowerOf(finished.RoomFile),
+                       .Key = "MissionName",
+                       .Name = Outside,
+                       .Asked = {}};
+    CHECK(!finishedMapOf(finished.RoomFile, room.Reader()).has_value());
+    CHECK(room.IsRenamed);
+    CHECK(room.Asked == std::set{lowerOf(finished.RoomFile)});
+    WatchedReader ground{
+        .Read = SavedReader(game), .File = fit, .Key = "TerrainFileName", .Name = Outside, .Asked = {}};
+    CHECK(!finishedMapOf(finished.RoomFile, ground.Reader()).has_value());
+    CHECK(ground.IsRenamed);
 }
 
 /// <summary>

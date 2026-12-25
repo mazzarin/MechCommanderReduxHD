@@ -19,11 +19,21 @@ std::string lowerOf(std::string_view text);
 /// <summary><paramref name="text"/> without the spaces and line breaks around it.</summary>
 std::string_view trimmed(std::string_view text);
 
+/// <summary>The missions' folder, as the game's paths have it.</summary>
+inline constexpr std::string_view MISSIONS_FOLDER = "data\\missions\\";
+
 /// <summary>
-/// The game file <paramref name="path"/> as text, without carriage returns and zeros; none when it isn't there or is
-/// longer than a text file of the game's could be.
+/// Whether <paramref name="name"/>, which a stranger's file gives, is a file's name and no more: not empty, "." or "..",
+/// and without a \, a / or a :, so that nothing outside the folder it is looked for in is read.
 /// </summary>
-std::optional<std::string> gameTextOf(const GameFileReader& read, const std::string& path);
+bool isFileName(std::string_view name);
+/// <summary>
+/// The game file <paramref name="name"/> with <paramref name="extension"/>, in <paramref name="folder"/>
+/// ("data\missions\"), as text without carriage returns and zeros; none when it isn't there or is longer than a text
+/// file of the game's could be, or when its name isn't one (isFileName): that is never asked for.
+/// </summary>
+std::optional<std::string> gameTextOf(const GameFileReader& read, std::string_view folder, std::string_view name,
+                                      std::string_view extension);
 
 /// <summary>A .fit's blocks and their values, up to its FITend.</summary>
 class FitText
@@ -102,7 +112,7 @@ public:
 
 private:
     /// <summary>Adds the lines of the file <paramref name="name"/> of the missions' folder.</summary>
-    void addFile(const std::string& name);
+    void addFile(const std::string& name, std::string_view extension);
     void addText(const std::string& text, size_t file);
     /// <summary>Adds a line, or what it includes.</summary>
     void addLine(ScriptLine line);

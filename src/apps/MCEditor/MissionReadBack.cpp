@@ -34,7 +34,9 @@ namespace
     /// <summary>The most objectives a mission has that are read.</summary>
     constexpr int32_t MOST_OBJECTIVES = 32;
 
-    constexpr std::string_view MISSIONS_FOLDER = "data\\missions\\";
+    /// <summary>Where the units' orders are.</summary>
+    constexpr std::string_view WARRIORS_FOLDER = "data\\missions\\warriors\\";
+    constexpr std::string_view FIT_EXTENSION = ".fit";
     constexpr std::string_view OBJECTIVES_BLOCK = "Objectives";
     constexpr std::string_view CAMPAIGN_BLOCK = "Campaign";
     constexpr std::string_view TEAMS_BLOCK = "Teams";
@@ -535,8 +537,7 @@ namespace
         void readBriefing(MissionText& text, const TeamWords& words)
         {
             const std::string name = _fit.find(CAMPAIGN_BLOCK, words.briefingKey).value_or(std::string());
-            const std::optional<std::string> file =
-                name.empty() ? std::nullopt : gameTextOf(_read, std::string(MISSIONS_FOLDER) + name);
+            const std::optional<std::string> file = gameTextOf(_read, MISSIONS_FOLDER, name, {});
             text = MissionText();
 
             if (!file.has_value())
@@ -1122,9 +1123,32 @@ namespace
                 units.push_back(readUnit(static_cast<int32_t>(unit) + 1));
             }
 
+            readAllOrders(units);
+
+            if (_unitsMoved > 0)
+            {
+                note(
+                    "{} stood between two cells or faced between two of the four ways: each is on its cell, turned the "
+                    "nearest way.",
+                    counted(_unitsMoved, "unit", "units"));
+            }
+        }
+
+        /// <summary>
+        /// The orders of <paramref name="units"/>, null for one that isn't on the map, from the file the mission's .fit names.
+        /// </summary>
+        void readAllOrders(const std::vector<MoverObject*>& units)
+        {
             const std::string file = _fit.find(WARRIORS_BLOCK, "BrainParameterFile").value_or(_finished.Mission);
-            const std::string path = std::format("{}warriors\\{}.fit", MISSIONS_FOLDER, file);
-            std::istringstream orders(gameTextOf(_read, path).value_or(std::string()));
+            const std::optional<std::string> text = gameTextOf(_read, WARRIORS_FOLDER, file, FIT_EXTENSION);
+
+            if (!text.has_value())
+            {
+                note("The file of the units' orders, {}, isn't there: they have none here.", inQuotes(file));
+                return;
+            }
+
+            std::istringstream orders(*text);
 
             for (size_t unit = 0; unit < units.size(); unit++)
             {
@@ -1138,14 +1162,6 @@ namespace
             {
                 note("The orders of {} are the map maker's own script, {}: they have none here.",
                      counted(given, "unit", "units"), inQuotes(brain));
-            }
-
-            if (_unitsMoved > 0)
-            {
-                note(
-                    "{} stood between two cells or faced between two of the four ways: each is on its cell, turned the "
-                    "nearest way.",
-                    counted(_unitsMoved, "unit", "units"));
             }
         }
 
@@ -1985,11 +2001,6 @@ namespace
         std::map<std::string, size_t> _ownBrains;
         size_t _unitsMoved = 0;
     };
-
-    std::string missionPathOf(std::string_view name)
-    {
-        return std::format("{}{}.fit", MISSIONS_FOLDER, name);
-    }
 }
 
 std::optional<FinishedMap> finishedMapOf(std::string_view roomFile, const GameFileReader& read)
@@ -2003,7 +2014,7 @@ std::optional<FinishedMap> finishedMapOf(std::string_view roomFile, const GameFi
 
     FinishedMap finished{.RoomFile = std::string(roomFile), .Mission = {}, .Terrain = {}};
     finished.Mission = FitText(packets.front()).find(MULTIPLAYER_BLOCK, MCMissionNameKey).value_or(std::string());
-    const std::optional<std::string> fit = gameTextOf(read, missionPathOf(finished.Mission));
+    const std::optional<std::string> fit = gameTextOf(read, MISSIONS_FOLDER, finished.Mission, FIT_EXTENSION);
 
     if (!fit.has_value())
     {
@@ -2011,13 +2022,13 @@ std::optional<FinishedMap> finishedMapOf(std::string_view roomFile, const GameFi
     }
 
     finished.Terrain = FitText(*fit).find("TerrainSystem", "TerrainFileName").value_or(finished.Mission);
-    return finished;
+    return isFileName(finished.Terrain) ? std::optional(std::move(finished)) : std::nullopt;
 }
 
 std::optional<MissionReadBack> readMissionBack(EditorMap& map, DaoDatabase& database, const FinishedMap& finished,
                                                const GameFileReader& read)
 {
-    const std::optional<std::string> fit = gameTextOf(read, missionPathOf(finished.Mission));
+    const std::optional<std::string> fit = gameTextOf(read, MISSIONS_FOLDER, finished.Mission, FIT_EXTENSION);
 
     if (!map.isMatchMap() || !fit.has_value())
     {

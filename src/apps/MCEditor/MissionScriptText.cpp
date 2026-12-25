@@ -113,9 +113,20 @@ std::string lowerOf(std::string_view text)
     return lower;
 }
 
-std::optional<std::string> gameTextOf(const GameFileReader& read, const std::string& path)
+bool isFileName(std::string_view name)
 {
-    const std::optional<std::vector<uint8_t>> bytes = read(path);
+    return !name.empty() && name != "." && name != ".." && name.find_first_of("\\/:") == std::string_view::npos;
+}
+
+std::optional<std::string> gameTextOf(const GameFileReader& read, std::string_view folder, std::string_view name,
+                                      std::string_view extension)
+{
+    if (!isFileName(name))
+    {
+        return std::nullopt;
+    }
+
+    const std::optional<std::vector<uint8_t>> bytes = read(std::format("{}{}{}", folder, name, extension));
 
     if (!bytes.has_value() || bytes->size() > MOST_TEXT)
     {
@@ -216,26 +227,21 @@ std::optional<int32_t> wholeNumberOf(std::string_view text)
 
 MissionScript::MissionScript(const GameFileReader& read, const std::string& name) : _read(read)
 {
-    addFile(name + ".abl");
+    addFile(name, ".abl");
 }
 
-void MissionScript::addFile(const std::string& name)
+void MissionScript::addFile(const std::string& name, std::string_view extension)
 {
-    // A name, not a path: nothing of a script is outside the missions' folder.
-    std::optional<std::string> text;
-
-    if (name.find_first_of("\\/:") == std::string::npos)
-    {
-        text = gameTextOf(_read, "data\\missions\\" + name);
-    }
+    const std::string file = std::format("{}{}", name, extension);
+    const std::optional<std::string> text = gameTextOf(_read, MISSIONS_FOLDER, name, extension);
 
     if (!text.has_value() || files.size() >= MOST_FILES)
     {
-        missing.push_back(name);
+        missing.push_back(file);
         return;
     }
 
-    files.push_back(name);
+    files.push_back(file);
     addText(*text, files.size() - 1);
 }
 
@@ -321,7 +327,7 @@ void MissionScript::addLine(ScriptLine line)
 
         if (name != GAME_NAMES)
         {
-            addFile(name);
+            addFile(name, {});
         }
 
         return;
