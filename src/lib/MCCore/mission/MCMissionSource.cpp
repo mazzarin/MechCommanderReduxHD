@@ -1378,6 +1378,14 @@ namespace
                      std::format("force: it has {} units, and a player may own {}", owned, MCForceLimit::Owned));
             }
 
+            // The game's list holds the teams' together.
+            if (const size_t team1 = _mission.Objectives[0].size(), team2 = _mission.Objectives[1].size();
+                team1 + team2 > MCMissionLimit::Objectives)
+            {
+                Note(ObjectivesKey, std::format("a match takes {} objectives: team 1 has {} and team 2 has {}",
+                                                MCMissionLimit::Objectives, team1, team2));
+            }
+
             for (size_t team = 0; team < _mission.Objectives.size(); team++)
             {
                 for (size_t i = 0; i < _mission.Objectives[team].size(); i++)

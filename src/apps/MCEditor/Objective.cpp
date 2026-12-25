@@ -34,8 +34,8 @@ namespace
     /// <summary>The Alignment of the player's side and of a match's team 1; the other side's is 1.</summary>
     inline constexpr int32_t PLAYER_SIDE = 2;
 
-    /// <summary>The number the game's scripts know the unit type <paramref name="name"/> by.</summary>
-    std::optional<int32_t> unitTypeNumber(const CString& name)
+    /// <summary>The type of unit named <paramref name="name"/> (a mech's without its variant), if there is one.</summary>
+    const ObjectType* unitTypeNamed(const CString& name)
     {
         for (const ObjectGroup& group : objectLibrary->moverGroups)
         {
@@ -44,11 +44,11 @@ namespace
 
             if (found != group.types.end())
             {
-                return found->objectTypeNum;
+                return &*found;
             }
         }
 
-        return std::nullopt;
+        return nullptr;
     }
 
     /// <summary>A count as a row's third value has it: <paramref name="number"/>, or all.</summary>
@@ -314,11 +314,14 @@ bool Objective::writePortRows(DaoDatabase& database, ObjectiveRecord& record, Ed
     // So many of a type, counted among a force's.
     const auto ofType = [&](const char* action, const char* ofForce)
     {
-        const std::optional<int32_t> typeNumber = unitTypeNumber(unitType);
+        const ObjectType* const named = unitTypeNamed(unitType);
+        const std::optional<int32_t> typeNumber =
+            named != nullptr ? gameTypeNumber(database, *named) : std::optional<int32_t>();
 
-        // The text's checks and the box take a type there is.
+        // (The text's checks and the box take only a type there is.)
         if (!typeNumber.has_value())
         {
+            SayOfSave("There is no \"" + unitType + "\". The objective about it is left out.");
             return false;
         }
 

@@ -751,6 +751,22 @@ namespace
 
         std::optional<UnitType> findType(std::string_view name) const { return typeNamed(_types, name); }
 
+        /// <summary>The types' names, a mech's once.</summary>
+        std::vector<std::string> typesWithoutVariant() const
+        {
+            std::vector<std::string> names;
+
+            for (const UnitType& type : _types)
+            {
+                if (type.variant.value_or(0) == 0)
+                {
+                    names.push_back(type.type->name);
+                }
+            }
+
+            return names;
+        }
+
         /// <summary>What to write for <paramref name="name"/>, which isn't a type of unit: the end of its mistake.</summary>
         std::string meantType(std::string_view name) const { return meantTypeOf(_types, name); }
 
@@ -1031,7 +1047,55 @@ namespace
                     {
                         checkTarget(std::format("{}/targets/{}", path, target), word, objective.Targets[target]);
                     }
+
+                    if (!objective.Type.empty())
+                    {
+                        checkObjectiveType(path + "/type", word, objective);
+                    }
                 }
+            }
+        }
+
+        /// <summary>
+        /// Notes a type of unit there isn't, or fewer of it on the map than the objective is about. The game counts a
+        /// mech's variants as one.
+        /// </summary>
+        void checkObjectiveType(std::string_view path, std::string_view word, const MCMissionObjective& objective)
+        {
+            const std::vector<std::string> names = _names.typesWithoutVariant();
+
+            if (std::ranges::none_of(names, [&](const std::string& name) { return isSameWord(name, objective.Type); }))
+            {
+                const std::optional<UnitType> variant = _names.findType(objective.Type);
+                note(path, std::format("{}: there is no \"{}\"{}", word, objective.Type,
+                                       variant.has_value()
+                                           ? std::format(" here: every variant counts, so \"{}\"", variant->type->name)
+                                           : meantOf(objective.Type, names)));
+                return;
+            }
+
+            const bool ofAllies =
+                objective.Do == MCObjectiveKind::GuardForce && objective.Force == MCObjectiveForce::Allies;
+
+            // What the player brings isn't known here.
+            if (objective.Do == MCObjectiveKind::GuardForce && objective.Force == MCObjectiveForce::Own)
+            {
+                return;
+            }
+
+            const int32_t side = ofAllies ? MCMapSide::Team1 : MCMapSide::Team2;
+            const auto there = std::ranges::count_if(
+                _mission.Units,
+                [&](const MCMissionUnitSource& unit)
+                {
+                    const std::optional<UnitType> type = _names.findType(unit.Type);
+                    return unit.Side == side && type.has_value() && isSameWord(type->type->name, objective.Type);
+                });
+
+            if (there < std::max(objective.Number, 1))
+            {
+                note(path, std::format("{}: the map has {} {} \"{}\"", word, there,
+                                       MCMissionWords::SoloSides[static_cast<size_t>(side)], objective.Type));
             }
         }
 

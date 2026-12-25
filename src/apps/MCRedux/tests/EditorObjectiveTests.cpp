@@ -11,6 +11,9 @@
 #include "object/MCObjectType.h"
 
 #include <format>
+#include <fstream>
+#include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -94,6 +97,82 @@ namespace
 }
 )";
 
+    /// <summary>A plant to destroy, then a depot to take: taken already as the plant falls, it counts then.</summary>
+    constexpr std::string_view Turns = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Objectives",
+  "description": "One after the other.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "plant": { "type": "Processing Plant", "at": [160, 250] },
+    "depot": { "type": "Processing Plant", "at": [160, 200] }
+  },
+  "units": {
+    "taker": { "type": "Bulldog", "at": [150, 200], "side": "team 1", "orders": { "do": "none" } },
+    "bystander": { "type": "Sedan", "at": [250, 100], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "objectives": {
+    "team 1": [
+      { "do": "destroy buildings", "targets": ["plant"] },
+      { "do": "capture buildings", "targets": ["depot"], "complete previous": true }
+    ],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>A solo mission's kinds that a match has not: types of unit, and allies.</summary>
+    constexpr std::string_view SoloKinds = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Objectives",
+  "drop zones": [[176, 66], [182, 66], [188, 66]],
+  "units": {
+    "friend": { "type": "Bulldog", "at": [150, 200], "side": "allied" },
+    "mech": { "type": "Mad Cat J", "at": [250, 100], "side": "enemy" },
+    "truck": { "type": "Harasser", "at": [260, 100], "side": "enemy" }
+  },
+  "objectives": [
+    { "do": "destroy enemies", "type": "Mad Cat", "number": 1, "reward": 700 },
+    { "do": "guard force", "force": "allies", "type": "bulldog", "time limit": 5 },
+    { "do": "destroy enemies", "type": "Harasser", "primary": false },
+    { "do": "move to area", "at": [150, 200], "who": "all allies", "complete previous": true, "primary": false }
+  ]
+}
+)";
+
+    /// <summary>The file <paramref name="name"/> of the mission given to the game last.</summary>
+    std::string Written(std::string_view name)
+    {
+        std::ifstream file(MCTestGame::UserFolder() / "data" / "Missions" / name, std::ios::binary);
+        REQUIRE(file.is_open());
+        return {std::istreambuf_iterator<char>(file), {}};
+    }
+
+    /// <summary>The mistakes of <paramref name="text"/> on a flat map without buildings.</summary>
+    std::string MistakesOf(std::string_view text)
+    {
+        const MCEditorTestGame game("editor-play");
+        const MCMissionReading reading = MCReadMission(text);
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        const std::optional<bool> made =
+            document.makeMap(reading.Mission.Kind == MCMissionKind::Match,
+                             NewMapSettings{.size = 0, .texture = 0, .water = 0, .forest = 0, .hill = 0});
+        REQUIRE(made.has_value() && *made);
+        return LinesOf(reading.Mistakes) + LinesOf(mistakesOnMap(*document.map, reading));
+    }
+
+    /// <summary><paramref name="text"/> with <paramref name="from"/> made <paramref name="to"/>.</summary>
+    std::string With(std::string_view text, std::string_view from, std::string_view to)
+    {
+        std::string changed(text);
+        const size_t at = changed.find(from);
+        REQUIRE(at != std::string::npos);
+        return changed.replace(at, from.size(), to);
+    }
+
     /// <summary>How the objectives stand, a letter each in the mission's order: pending, won or lost.</summary>
     std::string Stand()
     {
@@ -168,7 +247,10 @@ TEST_CASE_ISOLATED("game: an editor's objectives about what they name are won")
 
     const PlayedMission played = Start(Named);
     CHECK_EQ(Stand(), "........");
+    // EB-176: 1998's save dropped an objective's own reward and time limit.
     CHECK_EQ(Scenario()->Objectives[2].Points, 2500);
+    CHECK_EQ(Scenario()->Objectives[2].TimeLeft, 60.0f);
+    CHECK_EQ(Scenario()->Objectives[0].TimeLeft, -1.0f);
     Destroy(played.Unit("prey 1"));
     Destroy(played.Unit("guard 1"));
     Play(2);
@@ -269,5 +351,50 @@ TEST_CASE_ISOLATED("game: an editor's objectives about forces and areas are lost
     CHECK_EQ(Stand(), "WWLL..LL");
     Play(PastTheMinute - 7);
     CHECK_EQ(Stand(), "WWLLLLLL");
+}
+
+/// <summary>EB-174: "complete previous" did nothing for buildings, and for most of the other kinds.</summary>
+TEST_CASE_ISOLATED("game: an editor's objective waits for the one before it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = Start(Turns);
+    Capture(played, "taker", "depot");
+    Play(20);
+    CHECK(played.Building("depot")->IsCaptured() != 0);
+    CHECK_EQ(Stand(), "...");
+    Destroy(played.Building("plant"));
+    Play(2);
+    CHECK_EQ(Scenario()->Objectives[1].Status, MCScenarioObjective::Succeeded);
+}
+
+/// <summary>
+/// A type of unit goes to the script as the number the game knows it by, the Mechs table's for a mech's variants; and
+/// allies that move after another objective are the allies (EB-104: the player's force was checked).
+/// </summary>
+TEST_CASE_ISOLATED("Editor: a solo mission's objectives are about a type of unit and allies")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    GiveMap(SoloKinds);
+    const std::string script = Written("zzorders.ABL");
+    CHECK(script.contains("NumVehicleType(52,CLAN_FORCE,y)"));
+    CHECK(script.contains("NumVehicleType(405,ALLIED_FORCE,y)"));
+    CHECK(script.contains("NumVehicleType(412,CLAN_FORCE,y)"));
+    CHECK(script.contains("isWithinArea(ALLIED_FORCE"));
+    CHECK(!script.contains("PLAYER_FORCE,aPoint"));
+
+    CHECK_EQ(MistakesOf(With(SoloKinds, "\"type\": \"Mad Cat\"", "\"type\": \"Mad Cat J\"")),
+             "12: destroy enemies: there is no \"Mad Cat J\" here: every variant counts, so \"Mad Cat\"\n");
+    CHECK_EQ(MistakesOf(With(SoloKinds, "\"type\": \"Mad Cat\"", "\"type\": \"Mad Cta\"")),
+             "12: destroy enemies: there is no \"Mad Cta\"; did you mean \"Mad Cat\"?\n");
+    CHECK_EQ(MistakesOf(With(SoloKinds, "\"number\": 1", "\"number\": 2")),
+             "12: destroy enemies: the map has 1 enemy \"Mad Cat\"\n");
 }
 #endif

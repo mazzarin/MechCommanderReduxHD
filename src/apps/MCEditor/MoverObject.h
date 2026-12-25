@@ -41,6 +41,13 @@ extern std::list<std::pair<long, long>> MechTonnages;
 long unitFileNumber(const ObjectType& type, std::optional<int32_t> variant);
 
 /// <summary>
+/// Port-only (Redux HD): the number the game knows units of <paramref name="type"/> by, a mech's variants all one (its
+/// script's objectTypeId, a mission's ObjectNumber): the Mechs table's for a mech, the type's own for a vehicle; none for
+/// a mech the table hasn't.
+/// </summary>
+std::optional<int32_t> gameTypeNumber(DaoDatabase& database, const ObjectType& type);
+
+/// <summary>
 /// Reads <see cref="PaintSchemes"/> from the pilots and, the first time, <see cref="MechTonnages"/> from the mechs of
 /// <paramref name="database"/>.
 /// </summary>

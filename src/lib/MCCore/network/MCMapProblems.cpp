@@ -2,6 +2,7 @@
 // too (MCEditor.vcxproj).
 
 #include "network/MCMapProblems.h"
+#include "mission/MCMissionSource.h"
 
 #include <algorithm>
 #include <format>
@@ -91,6 +92,15 @@ namespace
             problems.push_back({MCMapProblemKind::TeamDropZones,
                                 std::format("Each team needs {} drop zones: Team 1 has {} and Team 2 has {}.",
                                             MCMapLimit::TeamDropZones, map.DropZones[0], map.DropZones[1]),
+                                {}});
+        }
+
+        // Port-only (Redux HD): the game's list holds the teams' together.
+        if (team1 + team2 > static_cast<int32_t>(MCMissionLimit::Objectives))
+        {
+            problems.push_back({MCMapProblemKind::PastLimit,
+                                std::format("A match takes {} objectives: Team 1 has {} and Team 2 has {}.",
+                                            MCMissionLimit::Objectives, team1, team2),
                                 {}});
         }
 

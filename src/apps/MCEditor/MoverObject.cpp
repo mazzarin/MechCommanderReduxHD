@@ -25,6 +25,14 @@ namespace
     inline constexpr long MEDIUM_TONNAGE = 0x37;
     inline constexpr long HEAVY_TONNAGE = 0x4b;
 
+    /// <summary>The Mechs row of the first variant of <paramref name="type"/>.</summary>
+    CString mechIdFilter(const ObjectType& type)
+    {
+        CString filter;
+        filter.Format("[ID] = %ld", type.profile + MECH_ID_BASE);
+        return filter;
+    }
+
     /// <summary>The fade table row the movers of paint scheme <paramref name="scheme"/> are remapped through.</summary>
     /// <remarks>The original's row can't be null; the port answers null when there is no fade table.</remarks>
     const uint8_t* paintSchemeRow(int32_t scheme)
@@ -52,6 +60,19 @@ long unitFileNumber(const ObjectType& type, std::optional<int32_t> variant)
     const bool hasVariant =
         variant.has_value() && *variant >= 0 && *variant < static_cast<int32_t>(std::size(VARIANT_OFFSETS));
     return type.profile + (hasVariant ? VARIANT_OFFSETS[*variant] : 0);
+}
+
+std::optional<int32_t> gameTypeNumber(DaoDatabase& database, const ObjectType& type)
+{
+    if (type.objectClass != OBJECT_CLASS_MECH)
+    {
+        return type.frames.front().fitId;
+    }
+
+    MechRecord mechs(&database);
+    mechs.Open(dbOpenDynaset, nullptr, 0);
+    return mechs.FindFirst(mechIdFilter(type)) ? std::optional(static_cast<int32_t>(mechs.m_ObjectNumber))
+                                               : std::nullopt;
 }
 
 void loadMoverTables(DaoDatabase& database)
@@ -107,13 +128,10 @@ void loadMoverTables(DaoDatabase& database)
             // The type is found again through its first frame's id.
             const uint32_t id = groupType.frames.front().slots[0].id;
             const ObjectType& type = objectLibrary->moverGroups[objectIdGroup(id)].types[objectIdType(id)];
-            const long mechId = type.profile + MECH_ID_BASE;
-            CString filter;
-            filter.Format("[ID] = %ld", mechId);
 
-            if (mechs.FindFirst(filter))
+            if (mechs.FindFirst(mechIdFilter(type)))
             {
-                MechTonnages.emplace_back(mechId, mechs.m_CurTonnage);
+                MechTonnages.emplace_back(type.profile + MECH_ID_BASE, mechs.m_CurTonnage);
             }
         }
     }
