@@ -347,9 +347,11 @@ public:
     /// <returns>true.</returns>
     /// <remarks>0x0046ccc0.</remarks>
     bool moveReference(const EditorObject& object, EditorMap& map, int32_t col, int32_t row) override;
+#ifndef MC_EDITOR_PORTABLE
     /// <summary>Draws a box around the object on the target's cell, if there is one.</summary>
     /// <remarks>0x0046da90.</remarks>
     bool drawMarks(EditorMap& map, const POINT& origin, HDC dc, int32_t width, int32_t height, int32_t zoom) override;
+#endif
 
     /// <summary>Port-only (Redux HD): whether the target is a wall or bridge (<see cref="WALL_TARGET_ID"/>).</summary>
     bool isWall() const;

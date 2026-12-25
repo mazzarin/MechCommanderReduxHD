@@ -8,7 +8,6 @@
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
 #include "UnitBrain.h"
-#include "UnitOrdersDialog.h"
 
 namespace
 {
@@ -52,7 +51,7 @@ namespace
     {
         return object.cellCol == target.cellCol && object.cellRow == target.cellRow &&
                MapPickTool::accepts(&object, target.structure ? PICK_STRUCTURE : PICK_UNIT,
-                                    UnitOrdersDialog::targetFilter(unit.brain->type, unit.side));
+                                    ordersTargetFilter(unit.brain->type, unit.side));
     }
 
     /// <summary>Whether a gate of <paramref name="group"/> goes on <paramref name="target"/>'s tile, whose walls it takes off.</summary>

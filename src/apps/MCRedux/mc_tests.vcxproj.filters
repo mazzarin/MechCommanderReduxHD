@@ -125,6 +125,9 @@
     <ClCompile Include="tests\EarthquakeTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\EditorWriterTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\EffectTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

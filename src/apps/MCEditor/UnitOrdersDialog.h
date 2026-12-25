@@ -49,12 +49,6 @@ public:
     /// <returns>1 when nothing was asked, -1 when the orders are to be reset, 0 when the change was refused.</returns>
     /// <remarks>0x00419670. Original behaviour: the side is taken even when the change is refused.</remarks>
     int32_t setSide(int32_t newSide);
-    /// <summary>
-    /// The filter the target fields pick by, for orders of kind <paramref name="orders"/> (UnitBrain::type) of a unit of
-    /// <paramref name="side"/>.
-    /// </summary>
-    /// <remarks>0x00419600, also inlined in <see cref="setBrain"/>.</remarks>
-    static int32_t targetFilter(int32_t orders, int32_t side);
 
 protected:
     /// <remarks>0x00418db0.</remarks>

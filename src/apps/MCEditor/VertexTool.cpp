@@ -2,6 +2,7 @@
 #include "VertexTool.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "EditorUtil.h"
 #include "MapOverlay.h"
 #include "ObjectLibrary.h"
 #include "PlaceObjectTool.h"
@@ -312,8 +313,8 @@ bool VertexTool::setSelectedElevation(EditorMap& map, int32_t elevation)
 bool VertexTool::makeHilly(EditorMap& map)
 {
     Work work;
-    auto up = static_cast<uint32_t>(std::rand());
-    auto down = static_cast<uint32_t>(std::rand());
+    auto up = static_cast<uint32_t>(nextRandom());
+    auto down = static_cast<uint32_t>(nextRandom());
     int32_t bit = 0;
 
     for (const POINT& vertex : map.selectedVertices)
@@ -330,8 +331,8 @@ bool VertexTool::makeHilly(EditorMap& map)
 
         if (bit >= HILL_BITS)
         {
-            up = static_cast<uint32_t>(std::rand());
-            down = static_cast<uint32_t>(std::rand());
+            up = static_cast<uint32_t>(nextRandom());
+            down = static_cast<uint32_t>(nextRandom());
             bit = 0;
         }
 

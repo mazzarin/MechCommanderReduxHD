@@ -5,6 +5,7 @@
 #include "EditorObject.h"
 #include "EditorPalette.h"
 #include "EditorUtil.h"
+#include "EditorWindow.h"
 #include "MapOverlay.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
@@ -429,8 +430,7 @@ bool PlaceObjectTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused
     if (!action->takeOff({object}))
     {
         // The user kept the object: the drag ends.
-        CView* view = static_cast<CFrameWnd*>(AfxGetThread()->GetMainWnd())->GetActiveView();
-        ::SendMessageA(view->m_hWnd, WM_LBUTTONUP, 0, 0);
+        endViewDrag();
     }
 
     return true;
@@ -683,20 +683,6 @@ bool PlaceObjectTool::canPlaceAt(EditorMap& map, int32_t col, int32_t row)
     }
 
     return false;
-}
-
-void PlaceObjectTool::showError(const CString& text)
-{
-    errorDialog.text = text;
-    active = false;
-
-    if (errorDialog.m_hWnd == nullptr)
-    {
-        errorDialog.Create(ErrorDialog::IDD, AfxGetThread()->GetMainWnd());
-    }
-
-    errorDialog.CenterWindow();
-    errorDialog.ShowWindow(SW_SHOW);
 }
 
 bool PlaceObjectTool::eraseSelected(EditorMap& map)

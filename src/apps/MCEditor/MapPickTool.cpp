@@ -30,11 +30,6 @@ namespace
     inline constexpr COLORREF CURSOR_LINE_COLOR = 0;
     /// <summary>The command the active window gets when the pick is done (ID_PAINT: back to the select tool).</summary>
     inline constexpr WPARAM DONE_COMMAND = ID_PAINT;
-    /// <summary>The sides an object can be on.</summary>
-    inline constexpr int32_t ENEMY_SIDE = 1;
-    inline constexpr int32_t PLAYER_SIDE = 2;
-    /// <summary>Port-only (Redux HD): a match map's third side (MCMapSide::Third).</summary>
-    inline constexpr int32_t THIRD_SIDE = 3;
     /// <summary>No object id.</summary>
     inline constexpr uint32_t NO_ID = 0xffffffff;
 }
@@ -279,65 +274,6 @@ int32_t MapPickTool::pickableWall(EditorMap& map, int32_t col, int32_t row) cons
 {
     return (mode >> FILTER_SHIFT & PICK_WALLS) != 0 && map.objectAtCell(col, row) == nullptr ? map.wallAtCell(col, row)
                                                                                              : OVERLAY_NONE;
-}
-
-bool MapPickTool::accepts(const EditorObject* object, int32_t kind, int32_t filter)
-{
-    // A mine has no number in play for the target to be written by.
-    if (object != nullptr && kind == PICK_STRUCTURE && MCIsPassedOverOnMap(objectFrame(object->id).fitId))
-    {
-        return false;
-    }
-
-    return passesFilter(object, filter);
-}
-
-bool MapPickTool::passesFilter(const EditorObject* object, int32_t filter)
-{
-    if (object == nullptr)
-    {
-        return false;
-    }
-
-    bool passes = true;
-
-    if ((filter & PICK_CAPTURABLE) != 0 && !objectLibrary->isCapturable(object->id))
-    {
-        passes = false;
-    }
-
-    if ((filter & PICK_DESTROYABLE) != 0 && !objectLibrary->isDestroyable(object->id) &&
-        !isMoverClass(objectIdClass(object->id)))
-    {
-        passes = false;
-    }
-
-    if ((filter & PICK_PLAYERS) != 0 && object->side != PLAYER_SIDE)
-    {
-        passes = false;
-    }
-
-    if ((filter & PICK_ENEMYS) != 0 && object->side != ENEMY_SIDE)
-    {
-        passes = false;
-    }
-
-    if ((filter & PICK_NOT_PLAYERS) != 0 && object->side == PLAYER_SIDE)
-    {
-        passes = false;
-    }
-
-    if ((filter & PICK_NOT_ENEMYS) != 0 && object->side == ENEMY_SIDE)
-    {
-        return false;
-    }
-
-    if ((filter & PICK_NOT_THIRD) != 0 && object->side == THIRD_SIDE)
-    {
-        return false;
-    }
-
-    return passes;
 }
 
 const uint8_t* MapPickTool::cursorImage(EditorMap& map, const POINT& position, POINT* topLeft, SIZE* size, int32_t zoom)

@@ -8,13 +8,12 @@
 #include "TileLibrary.h"
 #include "resource.h"
 #include "EditorFiles.h"
+#include "EditorPath.h"
 #include "EditorThirdSide.h"
 #include "MissionWeather.h"
 #include "network/MCMapUnits.h"
 
 #include <algorithm>
-#include <fstream>
-#include <io.h>
 #include <iterator>
 #include <string>
 
@@ -58,7 +57,7 @@ namespace
     /// </summary>
     std::optional<std::string> savedPacketText(const CString& savePath)
     {
-        std::ifstream save(static_cast<LPCTSTR>(savePath), std::ios::binary);
+        FileIn save(static_cast<LPCTSTR>(savePath), std::ios::binary);
 
         if (!save.is_open())
         {
@@ -256,7 +255,7 @@ void MultiMap::writeSave(const CString& name, const char* saveName, MissionSave 
         needs = MCMapNeedsOfPacket(*saved);
     }
 
-    FILE* file = std::fopen(savePath, "w+b");
+    FILE* file = openFile(savePath, "w+b");
 
     if (file == nullptr)
     {

@@ -15,9 +15,6 @@ namespace
     inline constexpr long ENGAGE_RADII[] = {0, 0x96, 0x15e, 0x28a};
     /// <summary>The fields' window style.</summary>
     inline constexpr DWORD FIELD_STYLE = WS_CHILD | WS_VISIBLE;
-    /// <summary>The player's side, and (Redux HD) a match map's third side.</summary>
-    inline constexpr int32_t PLAYER_SIDE = 2;
-    inline constexpr int32_t THIRD_SIDE = 3;
     /// <summary>The answer that the orders are to be reset, and that the change was refused.</summary>
     inline constexpr int32_t RESET_ORDERS = -1;
     inline constexpr int32_t REFUSED = 0;
@@ -91,66 +88,6 @@ void UnitOrdersDialog::OnClose()
 {
 }
 
-int32_t UnitOrdersDialog::targetFilter(int32_t orders, int32_t side)
-{
-    switch (orders)
-    {
-        case BRAIN_GUARD:
-        case BRAIN_ESCORT:
-        {
-            // A friend's own units. Port-only (Redux HD): none of a match map's third side's but its own.
-            switch (side)
-            {
-                case PLAYER_SIDE:
-                {
-                    return PICK_NOT_ENEMYS | PICK_NOT_THIRD;
-                }
-
-                case THIRD_SIDE:
-                {
-                    return PICK_NOT_PLAYERS | PICK_NOT_ENEMYS;
-                }
-
-                default:
-                {
-                    return PICK_NOT_PLAYERS | PICK_NOT_THIRD;
-                }
-            }
-        }
-
-        case BRAIN_DESTROY:
-        case BRAIN_KILL:
-        {
-            // Something of another side that can be destroyed. Port-only (Redux HD): to destroy, a wall or bridge too,
-            // on no side.
-            const int32_t destroyable = PICK_DESTROYABLE | (orders == BRAIN_DESTROY ? PICK_WALLS : 0);
-
-            switch (side)
-            {
-                case PLAYER_SIDE:
-                {
-                    return PICK_NOT_PLAYERS | destroyable;
-                }
-
-                case THIRD_SIDE:
-                {
-                    return PICK_NOT_THIRD | destroyable;
-                }
-
-                default:
-                {
-                    return PICK_NOT_ENEMYS | destroyable;
-                }
-            }
-        }
-
-        default:
-        {
-            return 0;
-        }
-    }
-}
-
 void UnitOrdersDialog::setBrain(UnitBrain* newBrain)
 {
     if (brain != nullptr)
@@ -207,7 +144,7 @@ void UnitOrdersDialog::setBrain(UnitBrain* newBrain)
             case PARAMETER_STRUCTURE:
             case PARAMETER_UNIT:
             {
-                field = new TargetField(static_cast<TargetParameter&>(*value), targetFilter(brain->type, side));
+                field = new TargetField(static_cast<TargetParameter&>(*value), ordersTargetFilter(brain->type, side));
                 break;
             }
 

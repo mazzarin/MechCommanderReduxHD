@@ -2,12 +2,12 @@
 #include "ai/move.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
-#include "MissionRecovery.h"
+#include "EditorPath.h"
 #include "ObjectLibrary.h"
+#include "QuietSave.h"
 #include "ai/MCAreaSteps.h"
 #include "lib/pqueue.h"
 
-#include <fstream>
 #include <unordered_map>
 
 namespace
@@ -1029,7 +1029,7 @@ namespace
     };
 
     /// <summary>Rewinds template.fit, clearing the end-of-file and failure marks of the last lookup.</summary>
-    void RewindTemplate(std::ifstream& stream)
+    void RewindTemplate(FileIn& stream)
     {
         // EB-033 fixed: template.fit ends with "FITend", not the "FitEnd" the lookup stops at, so a texture without a
         // template reads to the end of the file. The editor's rewind left that stream failed, failing every later
@@ -1044,7 +1044,7 @@ namespace
     /// </summary>
     /// <param name="scanIndex">Where the scan back over the mask's digits stopped (-1 when it ran off the line).</param>
     /// <returns>Whether the entry was found before "FitEnd" or the end of the file.</returns>
-    bool LookUpTemplate(std::ifstream& stream, char (&word)[TEMPLATE_WORD_SIZE], int32_t index, int32_t* mask,
+    bool LookUpTemplate(FileIn& stream, char (&word)[TEMPLATE_WORD_SIZE], int32_t index, int32_t* mask,
                         int32_t* scanIndex)
     {
         RewindTemplate(stream);
@@ -1151,7 +1151,7 @@ int32_t ScenarioMap::buildFromTerrain(CFile& elvFile, EditorMap* editorMap, cons
     char templateName[256];
     std::strcpy(templateName, dataPath);
     std::strcat(templateName, "teditor\\template.fit");
-    std::ifstream templateFile(templateName);
+    FileIn templateFile(templateName);
 
     if (templateFile.fail() || templateFile.bad())
     {

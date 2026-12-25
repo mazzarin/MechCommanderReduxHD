@@ -5,11 +5,11 @@
 #include "DaoDatabase.h"
 #include "DropZoneRecord.h"
 #include "EditorObject.h"
+#include "EditorPath.h"
 #include "LookOutPtRecord.h"
 #include "MapOverlay.h"
 #include "MapProblems.h"
 #include "MissionRecordSet.h"
-#include "MissionRecovery.h"
 #include "MoverObject.h"
 #include "MultiMap.h"
 #include "Objective.h"
@@ -17,6 +17,7 @@
 #include "ObjectiveRecord.h"
 #include "ObjectLibrary.h"
 #include "Parameter.h"
+#include "QuietSave.h"
 #include "StructureLink.h"
 #include "StructureRecord.h"
 #include "TileLibrary.h"
@@ -29,7 +30,6 @@
 #include "network/MCMapUnits.h"
 
 #include <algorithm>
-#include <fstream>
 #include <sstream>
 
 // The mission's records and files (0x00458d50, 0x004598e0, 0x0045ab80, 0x0045b450, 0x00470a90, 0x00471990,
@@ -533,7 +533,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
     quickOrdersPath = QuickOrdersPath(mission.m_ScriptFileName);
     const CString ordersPath =
         save == MissionSave::Quick ? quickOrdersPath + NEW_FILE_SUFFIX : ordersPathOf(mission.m_ScriptFileName);
-    std::ofstream orders(static_cast<LPCTSTR>(ordersPath));
+    FileOut orders(static_cast<LPCTSTR>(ordersPath));
     orders << warriors.str();
     orders.close();
 
@@ -1022,7 +1022,7 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave sa
     // The campaign file: Teditor\campaign.txt with the mission's name in it.
     const std::vector<char> campaign = readTemplate(dataPath() + "\\Teditor\\campaign.txt");
     const CString campaignPath = campaignPathOf(name);
-    FILE* file = std::fopen(campaignPath, "w+b");
+    FILE* file = openFile(campaignPath, "w+b");
 
     if (file == nullptr)
     {
@@ -1052,7 +1052,7 @@ void SingleMap::writeSave(const CString& name, const char* saveName)
     const CString path = dataPath();
     const std::vector<char> save = readTemplate(path + "\\Teditor\\sol.txt");
     const SaveWorkFiles workFiles;
-    FILE* file = std::fopen(SAVE_WORK_FILE, "w+b");
+    FILE* file = openFile(SAVE_WORK_FILE, "w+b");
 
     if (file == nullptr)
     {

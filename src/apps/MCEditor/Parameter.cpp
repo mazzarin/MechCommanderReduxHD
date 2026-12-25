@@ -491,24 +491,6 @@ bool TargetParameter::moveReference([[maybe_unused]] const EditorObject& object,
     return true;
 }
 
-bool TargetParameter::drawMarks(EditorMap& map, const POINT& origin, HDC dc, [[maybe_unused]] int32_t width,
-                                [[maybe_unused]] int32_t height, int32_t zoom)
-{
-    if (isWall())
-    {
-        if (wallStands(map))
-        {
-            map.drawTileBox(origin, dc, cellCol, cellRow, zoom, TARGET_BOX_COLOR, TARGET_BOX_SIZE, TARGET_BOX_MARGIN);
-        }
-    }
-    else if (const EditorObject* target = map.objectAt(cellCol, cellRow); target != nullptr)
-    {
-        map.drawObjectBox(origin, dc, *target, zoom, TARGET_BOX_COLOR, TARGET_BOX_SIZE, TARGET_BOX_MARGIN);
-    }
-
-    return true;
-}
-
 PathParameter::PathParameter() : Parameter(PARAMETER_PATH)
 {
 }
