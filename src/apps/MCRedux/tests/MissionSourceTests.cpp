@@ -34,7 +34,7 @@ namespace
   },
   "units": {
     "guard 1": {
-      "type": "Mad Cat A", "at": [203, 300], "side": "third side", "facing": 225, "pilot": "elite", "color": "gray/blue",
+      "type": "Mad Cat A", "at": [203, 300], "side": "third side", "facing": "west", "pilot": "elite", "color": "gray/blue",
       "orders": { "do": "patrol loop", "path": [[203, 300], [210, 296]], "engage": "long", "speed": "run" }
     },
     "breacher": { "type": "Masakari W", "at": [30, 340], "side": "team 2", "comes in at": "3:00",
@@ -82,7 +82,7 @@ namespace
         mission.Title = std::format("Map {}", pick(100));
         mission.TimeOfDay = pick(MCMissionWords::TimesOfDay.size());
         mission.Weather = pick(MCMissionWords::Weathers.size());
-        mission.TimeLimit = pick(40);
+        mission.TimeLimit = pick(3) == 0 ? 0 : 180 + pick(1000);
         const size_t teams = match ? 2 : 1;
 
         if (match)
@@ -103,7 +103,7 @@ namespace
         }
         else
         {
-            mission.Briefing = {
+            mission.Teams[0].Briefing = {
                 .Dispatch = text("Go"), .FireSupport = text("Fire"), .TacticalNotice = "", .Closing = text("Out")};
             mission.TechnologyBase = pick(MCMissionWords::TechnologyBases.size());
             mission.Teams[0].CameraDrones = pick(6);
@@ -114,8 +114,8 @@ namespace
 
         for (size_t i = 0; i < buildings; i++)
         {
-            MCMissionBuilding building{
-                .Name = std::format("house {}", i), .Type = "House", .At = cell(), .Side = pick(match ? 4 : 3)};
+            MCMissionBuilding building{.Name = std::format("house {}", i), .Type = "House", .At = cell()};
+            building.Side = pick(2) == 0 ? std::nullopt : std::optional(pick(match ? 4 : 3));
 
             if (i > 0 && pick(2) == 0)
             {
@@ -129,7 +129,7 @@ namespace
         {
             MCMissionUnitSource unit{
                 .Name = std::format("unit {}", i), .Type = "Vulture J", .At = cell(), .Side = 1 + pick(match ? 3 : 2)};
-            unit.Facing = MCMissionUnitSource::Facings[static_cast<size_t>(pick(4))];
+            unit.Facing = pick(MCMissionWords::Facings.size());
             unit.Pilot = pick(2) == 0 ? std::nullopt : std::optional(pick(MCMissionWords::Pilots.size()));
             unit.Color = pick(2) == 0 ? std::nullopt : std::optional(pick(MCMissionWords::Colors.size()));
             unit.Entry = pick(3) == 0 ? MCUnitEntry::OutOfPlay : pick(500);
@@ -185,6 +185,7 @@ namespace
             mission.Teams[team].ResourcePoints = pick(3) * 50'000;
             mission.Teams[team].DropWeight = 5 + pick(900);
             mission.Teams[team].LargeArtillery = pick(6);
+            mission.Teams[team].Briefing.Closing = text("Out");
             mission.DropZones[team].assign(static_cast<size_t>(pick(4)), cell());
 
             for (int32_t i = pick(5); i > 0; i--)
@@ -235,10 +236,12 @@ TEST_CASE("a mission written by hand reads as what it says")
     CHECK((mission.MatchOptions == std::vector<MCMapOptionValue>{{"Sensors", "off"}, {"Pilot", "veteran"}}));
     CHECK((mission.DropZones[1][2] == MCMapCell{.Col = 352, .Row = 52}));
     CHECK((mission.FindBuilding("pad gates")->get().Controls == std::vector<std::string>{"south gate"}));
-    CHECK_EQ(mission.FindBuilding("tower")->get().Side, MCMapSide::Third);
+    CHECK_EQ(mission.FindBuilding("tower")->get().Side.value(), MCMapSide::Third);
+    CHECK(!mission.FindBuilding("south gate")->get().Side.has_value());
+    CHECK_EQ(mission.TimeLimit, 1200);
     const auto guard = mission.FindUnit("guard 1");
     REQUIRE(guard.has_value());
-    CHECK_EQ(guard->get().Facing, 225);
+    CHECK_EQ(guard->get().Facing, 2);
     CHECK_EQ(*guard->get().Pilot, 4);
     CHECK(guard->get().Orders.Do == MCUnitOrder::PatrolLoop);
     CHECK_EQ(guard->get().Orders.Engage, 650);
@@ -261,10 +264,10 @@ TEST_CASE("each mistake in a mission's text is named with its line")
 {
     CHECK_EQ(MistakesWith("\"night\"", "\"nigt\""), "7: \"time of day\" can't be \"nigt\"; did you mean \"night\"?");
     CHECK_EQ(MistakesWith("\"night\"", "\"noon time\""), "7: \"time of day\" must be \"day\", \"dusk\" or \"night\"");
-    CHECK_EQ(MistakesWith("\"facing\": 225", "\"fcing\": 225"),
+    CHECK_EQ(MistakesWith("\"facing\": \"west\"", "\"fcing\": \"west\""),
              "26: units, guard 1: \"fcing\" isn't known here; did you mean \"facing\"?");
-    CHECK_EQ(MistakesWith("\"facing\": 225", "\"facing\": 90"),
-             "26: units, guard 1: \"facing\" must be one of 45, 135, 225, 315");
+    CHECK_EQ(MistakesWith("\"facing\": \"west\"", "\"facing\": 90"),
+             "26: units, guard 1: \"facing\" must be \"east\", \"south\", \"west\" or \"north\"");
     CHECK_EQ(MistakesWith("\"type\": \"Mad Cat A\", ", ""), "25: units, guard 1: \"type\" is missing");
     CHECK_EQ(MistakesWith("[\"south gate\"]", "[\"suoth gate\"]"),
              "21: no building is named \"suoth gate\"; did you mean \"south gate\"?");
@@ -275,8 +278,10 @@ TEST_CASE("each mistake in a mission's text is named with its line")
     CHECK_EQ(MistakesWith("\"3:00\"", "\"late\""),
              "29: units, breacher: \"comes in at\" must be minutes and seconds, as "
              "\"3:00\", up to \"99:59\", or \"never\"");
-    CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": \"20\""),
-             "9: \"time limit\" must be a whole number from 0 to 999");
+    CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": \"20 min\""),
+             "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
+    CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": 2"),
+             "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
     CHECK_EQ(MistakesWith("\"sensors\": \"off\"", "\"sensor\": \"off\""),
              "14: \"sensor\" isn't known here; did you mean \"sensors\"?");
     CHECK_EQ(MistakesWith("\"format\": 1", "\"format\": 2"),

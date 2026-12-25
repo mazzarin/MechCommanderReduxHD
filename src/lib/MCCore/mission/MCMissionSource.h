@@ -89,6 +89,8 @@ namespace MCMissionWords
         "default",        "joust",       "swarm",           "flank left",
         "flank right",    "attack rear", "fire from short", "fire from medium",
         "fire from long", "stop to fire"};
+    /// <summary>The way a unit faces, by the map editor's frames, a quarter turn each: as the screen shows it.</summary>
+    inline constexpr std::array<std::string_view, 4> Facings = {"east", "south", "west", "north"};
     inline constexpr std::array<std::string_view, 8> Directions = {"north", "northeast", "east", "southeast",
                                                                    "south", "southwest", "west", "northwest"};
     inline constexpr std::array<std::string_view, 8> Objectives = {
@@ -105,9 +107,9 @@ namespace MCMissionLimit
     inline constexpr std::array<int32_t, 4> EngageRadii = {0, 150, 350, 650};
     inline constexpr int32_t EngageMost = 10000;
     inline constexpr size_t Name = 40;
-    inline constexpr size_t Title = 50;
-    /// <summary>A match map's description, and one of a solo mission's texts.</summary>
-    inline constexpr size_t Description = 360;
+    inline constexpr size_t Title = 128;
+    /// <summary>A match map's description, and one of a briefing's texts.</summary>
+    inline constexpr size_t Description = 1000;
     inline constexpr size_t Briefing = 4000;
     inline constexpr size_t Objective = 40;
     inline constexpr size_t Objectives = 4;
@@ -119,6 +121,8 @@ namespace MCMissionLimit
     inline constexpr int32_t DropWeightLeast = 5;
     inline constexpr int32_t DropWeightMatch = 990;
     inline constexpr int32_t DropWeightSolo = 1200;
+    /// <summary>The least and the most a time limit is, when there is one.</summary>
+    inline constexpr int32_t TimeLimitMinutesLeast = 3;
     inline constexpr int32_t TimeLimitMinutes = 999;
     inline constexpr int32_t DelaySeconds = 9999;
     /// <summary>The largest map's cells a side (240 tiles of 3).</summary>
@@ -136,7 +140,20 @@ struct MCMapCell
     bool operator==(const MCMapCell&) const = default;
 };
 
-/// <summary>A team's supplies, or a solo mission's player's.</summary>
+/// <summary>What the player reads before the mission.</summary>
+struct MCMissionBriefing
+{
+    /// <summary>A match's team's own title; empty for the mission's.</summary>
+    std::string Title;
+    std::string Dispatch;
+    std::string FireSupport;
+    std::string TacticalNotice;
+    std::string Closing;
+
+    bool operator==(const MCMissionBriefing&) const = default;
+};
+
+/// <summary>A team's supplies and briefing, or a solo mission's player's.</summary>
 struct MCMissionTeam
 {
     int32_t ResourcePoints = 100'000;
@@ -146,19 +163,9 @@ struct MCMissionTeam
     int32_t SensorProbes = 0;
     /// <summary>A solo mission's alone.</summary>
     int32_t CameraDrones = 0;
+    MCMissionBriefing Briefing;
 
     bool operator==(const MCMissionTeam&) const = default;
-};
-
-/// <summary>A solo mission's briefing.</summary>
-struct MCMissionBriefing
-{
-    std::string Dispatch;
-    std::string FireSupport;
-    std::string TacticalNotice;
-    std::string Closing;
-
-    bool operator==(const MCMissionBriefing&) const = default;
 };
 
 /// <summary>A building with a part in the mission: a side, buildings it controls, or someone's target.</summary>
@@ -167,7 +174,8 @@ struct MCMissionBuilding
     std::string Name;
     std::string Type;
     MCMapCell At;
-    int32_t Side = MCMapSide::Neutral;
+    /// <summary>Its side; none for its control's, or neutral without one.</summary>
+    std::optional<int32_t> Side;
     /// <summary>The names of the buildings it controls.</summary>
     std::vector<std::string> Controls;
 
@@ -203,16 +211,14 @@ struct MCMissionUnitSource
     std::string Type;
     MCMapCell At;
     int32_t Side = MCMapSide::Team2;
-    /// <summary>The way it faces, one of <see cref="Facings"/>, in degrees.</summary>
-    int32_t Facing = 45;
+    /// <summary>The way it faces (MCMissionWords::Facings).</summary>
+    int32_t Facing = 0;
     /// <summary>Its pilot's skill (MCMissionWords::Pilots) and its colors; none for the map editor's choice.</summary>
     std::optional<int32_t> Pilot;
     std::optional<int32_t> Color;
     /// <summary>When it comes in (MCUnitEntry).</summary>
     int32_t Entry = MCUnitEntry::InPlay;
     MCMissionOrders Orders;
-
-    static constexpr std::array<int32_t, 4> Facings = {45, 135, 225, 315};
 
     bool operator==(const MCMissionUnitSource&) const = default;
 };
@@ -221,6 +227,7 @@ struct MCMissionUnitSource
 struct MCMissionObjective
 {
     MCObjectiveKind Do = MCObjectiveKind::DestroyAll;
+    /// <summary>What the player reads; empty for the map editor's words for it.</summary>
     std::string Description;
     /// <summary>The names of the units or buildings it's about.</summary>
     std::vector<std::string> Targets;
@@ -241,13 +248,12 @@ struct MCMissionSource
 {
     MCMissionKind Kind = MCMissionKind::Match;
     std::string Title;
-    /// <summary>A match map's text for its players, or a solo mission's briefing.</summary>
+    /// <summary>A match map's text for its players.</summary>
     std::string Description;
-    MCMissionBriefing Briefing;
     /// <summary>By their words' places (MCMissionWords).</summary>
     int32_t TimeOfDay = 0;
     int32_t Weather = 0;
-    /// <summary>In minutes; 0 for none.</summary>
+    /// <summary>In seconds; 0 for none.</summary>
     int32_t TimeLimit = 0;
     /// <summary>A solo mission's (MCMissionWords::TechnologyBases).</summary>
     int32_t TechnologyBase = 0;

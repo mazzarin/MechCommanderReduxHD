@@ -12,6 +12,7 @@ namespace
     using MCWords = std::span<const std::string_view>;
     using MCNodeRef = MCOptionalRef<const MCJsonNode>;
 
+    constexpr int32_t SecondsAMinute = 60;
     constexpr std::string_view FormatKey = "format";
     constexpr std::string_view KindKey = "kind";
     constexpr std::string_view OrdersKey = "orders";
@@ -124,33 +125,6 @@ namespace
             }
         }
 
-        /// <summary>One of a few numbers.</summary>
-        void NumberIn(std::string_view key, int32_t& value, std::span<const int32_t> numbers, int32_t = 0)
-        {
-            const MCNodeRef node = Member(key, MCNeed::May);
-
-            if (!node.has_value())
-            {
-                return;
-            }
-
-            if (!node->get().Value.is_number_integer() ||
-                !std::ranges::contains(numbers, node->get().Value.get<int64_t>()))
-            {
-                std::string known;
-
-                for (const int32_t number : numbers)
-                {
-                    known += (known.empty() ? "" : ", ") + std::to_string(number);
-                }
-
-                Mistake(node->get().Start, std::format("{} must be one of {}", Quoted(key), known));
-                return;
-            }
-
-            value = node->get().Value.get<int32_t>();
-        }
-
         void Flag(std::string_view key, bool& value, bool = false)
         {
             const MCNodeRef node = Member(key, MCNeed::May);
@@ -205,6 +179,36 @@ namespace
             else
             {
                 value = NumberOf(node->get(), key, 0, most).value_or(value);
+            }
+        }
+
+        /// <summary>A time in seconds: a number of minutes, or minutes and seconds ("12:30").</summary>
+        void Minutes(std::string_view key, int32_t& value, int32_t least, int32_t most)
+        {
+            const MCNodeRef node = Member(key, MCNeed::May);
+
+            if (!node.has_value())
+            {
+                return;
+            }
+
+            const MCOrderedJson& given = node->get().Value;
+            const std::optional<int32_t> time =
+                given.is_string() ? MCUnitEntryTimeOf(given.get<std::string>()) : std::nullopt;
+
+            if (time.has_value() && *time >= least * SecondsAMinute)
+            {
+                value = *time;
+            }
+            else if (given.is_number_integer() &&
+                     (given == 0 || (given.get<int64_t>() >= least && given.get<int64_t>() <= most)))
+            {
+                value = given.get<int32_t>() * SecondsAMinute;
+            }
+            else
+            {
+                Mistake(node->get().Start,
+                        std::format("{} must be 0 for none, or {} to {} minutes", Quoted(key), least, most));
             }
         }
 
@@ -560,11 +564,6 @@ namespace
             Put(key, value, value != start);
         }
 
-        void NumberIn(std::string_view key, int32_t value, std::span<const int32_t>, int32_t start = 0)
-        {
-            Put(key, value, value != start);
-        }
-
         void Flag(std::string_view key, bool value, bool start = false) { Put(key, value, value != start); }
 
         void Word(std::string_view key, int32_t value, MCWords words, MCNeed need, int32_t start = 0)
@@ -585,6 +584,13 @@ namespace
                 found != numbers.end() ? MCOrderedJson(WordAt(words, static_cast<int32_t>(found - numbers.begin())))
                                        : MCOrderedJson(value),
                 value != start);
+        }
+
+        void Minutes(std::string_view key, int32_t value, int32_t, int32_t)
+        {
+            const bool whole = value % SecondsAMinute == 0;
+            Put(key, whole ? MCOrderedJson(value / SecondsAMinute) : MCOrderedJson(MCUnitEntryTimeText(value)),
+                value != 0);
         }
 
         void Entry(std::string_view key, int32_t value)
@@ -688,22 +694,7 @@ namespace
     // The description of each structure, read and written alike: TIo is a reader with the structure to fill, or a
     // writer with the one to write.
 
-    template <typename TIo, typename T> void DescribeTeam(TIo& io, T& team, MCMissionKind kind)
-    {
-        const bool solo = kind == MCMissionKind::Solo;
-        constexpr MCMissionTeam Start;
-        io.Number("resource points", team.ResourcePoints, 0, MCMissionLimit::ResourcePoints, Start.ResourcePoints);
-        io.Number("drop weight", team.DropWeight, MCMissionLimit::DropWeightLeast,
-                  solo ? MCMissionLimit::DropWeightSolo : MCMissionLimit::DropWeightMatch, Start.DropWeight);
-        io.Number("small artillery", team.SmallArtillery, 0, MCMissionLimit::Strikes);
-        io.Number("large artillery", team.LargeArtillery, 0, MCMissionLimit::Strikes);
-        io.Number("sensor probes", team.SensorProbes, 0, MCMissionLimit::Strikes);
-
-        if (solo)
-        {
-            io.Number("camera drones", team.CameraDrones, 0, MCMissionLimit::Strikes);
-        }
-    }
+    constexpr std::string_view BriefingKey = "briefing";
 
     constexpr auto DescribeBriefing = [](auto& io, auto& briefing)
     {
@@ -713,11 +704,36 @@ namespace
         io.Text("closing", briefing.Closing, MCNeed::May, MCMissionLimit::Briefing);
     };
 
+    template <typename TIo, typename T> void DescribeTeam(TIo& io, T& team, MCMissionKind kind)
+    {
+        const bool solo = kind == MCMissionKind::Solo;
+        const MCMissionTeam start;
+        io.Number("resource points", team.ResourcePoints, 0, MCMissionLimit::ResourcePoints, start.ResourcePoints);
+        io.Number("drop weight", team.DropWeight, MCMissionLimit::DropWeightLeast,
+                  solo ? MCMissionLimit::DropWeightSolo : MCMissionLimit::DropWeightMatch, start.DropWeight);
+        io.Number("small artillery", team.SmallArtillery, 0, MCMissionLimit::Strikes);
+        io.Number("large artillery", team.LargeArtillery, 0, MCMissionLimit::Strikes);
+        io.Number("sensor probes", team.SensorProbes, 0, MCMissionLimit::Strikes);
+
+        if (solo)
+        {
+            io.Number("camera drones", team.CameraDrones, 0, MCMissionLimit::Strikes);
+            return;
+        }
+
+        io.Thing(BriefingKey, team.Briefing,
+                 [](auto& inside, auto& briefing)
+                 {
+                     inside.Text("title", briefing.Title, MCNeed::May, MCMissionLimit::Title);
+                     DescribeBriefing(inside, briefing);
+                 });
+    }
+
     template <typename TIo, typename T> void DescribeBuilding(TIo& io, T& building, MCMissionKind kind)
     {
         io.Text("type", building.Type, MCNeed::Must, MCMissionLimit::Name);
         io.Cell("at", building.At);
-        io.Word("side", building.Side, SidesOf(kind), MCNeed::May, MCMapSide::Neutral);
+        io.Word("side", building.Side, SidesOf(kind));
         // As many as there are buildings: only the map says which it can.
         io.Names(ControlsKey, building.Controls, SIZE_MAX);
     }
@@ -817,7 +833,7 @@ namespace
         io.Text("type", unit.Type, MCNeed::Must, MCMissionLimit::Name);
         io.Cell("at", unit.At);
         io.Word("side", unit.Side, SidesOf(kind), MCNeed::Must);
-        io.NumberIn("facing", unit.Facing, MCMissionUnitSource::Facings, MCMissionUnitSource{}.Facing);
+        io.Word("facing", unit.Facing, MCMissionWords::Facings, MCNeed::May);
         io.Word("pilot", unit.Pilot, MCMissionWords::Pilots);
         io.Word("color", unit.Color, MCMissionWords::Colors);
         io.Entry("comes in at", unit.Entry);
@@ -877,7 +893,7 @@ namespace
         const MCMissionKind kind = mission.Kind;
         const bool match = kind == MCMissionKind::Match;
         const auto team = [kind](auto& inside, auto& value) { DescribeTeam(inside, value, kind); };
-        io.Text("title", mission.Title, MCNeed::Must, MCMissionLimit::Title);
+        io.Text("title", mission.Title, MCNeed::May, MCMissionLimit::Title);
 
         if (match)
         {
@@ -885,12 +901,13 @@ namespace
         }
         else
         {
-            io.Thing("briefing", mission.Briefing, DescribeBriefing);
+            io.Thing(BriefingKey, mission.Teams[0].Briefing, DescribeBriefing);
         }
 
         io.Word("time of day", mission.TimeOfDay, MCMissionWords::TimesOfDay, MCNeed::May);
         io.Word("weather", mission.Weather, MCMissionWords::Weathers, MCNeed::May);
-        io.Number("time limit", mission.TimeLimit, 0, MCMissionLimit::TimeLimitMinutes);
+        io.Minutes("time limit", mission.TimeLimit, MCMissionLimit::TimeLimitMinutesLeast,
+                   MCMissionLimit::TimeLimitMinutes);
 
         // A match's two teams, a member each; a solo mission's player alone.
         const auto teams = [&](std::string_view key, auto& values, auto&& describe)
