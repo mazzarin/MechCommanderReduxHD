@@ -1715,6 +1715,12 @@ uint32_t flagObjectId()
     return id;
 }
 
+bool isAreaFlag(uint32_t id)
+{
+    const int32_t objectClass = objectIdClass(id);
+    return !isMoverClass(objectClass) && objectClass != OBJECT_CLASS_DROPZONE && objectFrame(id).fitId == FLAG_FIT_ID;
+}
+
 uint64_t frameFootprint(const ObjectFrame& frame)
 {
     return static_cast<uint64_t>(frame.footprintHigh) << 32 | frame.footprintLow;

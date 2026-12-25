@@ -372,5 +372,8 @@ inline constexpr int32_t FLAG_FIT_ID = 0x28e;
 /// <remarks>The editor searches inline in 0x00418560 and 0x00470130.</remarks>
 uint32_t flagObjectId();
 
+/// <summary>Port-only (Redux HD): whether object id <paramref name="id"/> is the flag that marks an area's centre.</summary>
+bool isAreaFlag(uint32_t id);
+
 /// <summary>The 8 x 8 footprint of <paramref name="frame"/>, bit row * 8 + column, its object's cell at (4, 4).</summary>
 uint64_t frameFootprint(const ObjectFrame& frame);

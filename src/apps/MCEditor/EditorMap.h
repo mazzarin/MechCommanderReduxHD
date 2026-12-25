@@ -506,6 +506,11 @@ public:
     /// <remarks>0x00404990.</remarks>
     EditorObject* objectCoveringCell(int32_t col, int32_t row);
     /// <summary>
+    /// Port-only (Redux HD): the flag of an area centred on cell (<paramref name="col"/>, <paramref name="row"/>), also when
+    /// another object stands there; null when there is none.
+    /// </summary>
+    EditorObject* areaFlagAt(int32_t col, int32_t row) const;
+    /// <summary>
     /// Removes the object like <paramref name="object"/> (same cell and id) from the map and deletes it. With
     /// <paramref name="checkReferences"/>, objectives that refer to it are deleted and units whose orders do get new
     /// orders, each after the user agrees (otherwise nothing is removed), and its control links are undone.
@@ -781,8 +786,8 @@ protected:
 
 private:
     /// <summary>
-    /// Whether nothing stands on <paramref name="object"/>'s cell (always for a cell off the grid). Another object's edge
-    /// may cover it: the tools see to their own outlines.
+    /// Whether nothing but an area's flag stands on <paramref name="object"/>'s cell (always for a cell off the grid), or
+    /// no other flag for a flag. Another object's edge may cover it: the tools see to their own outlines.
     /// </summary>
     bool canPlace(const EditorObject& object);
     /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
