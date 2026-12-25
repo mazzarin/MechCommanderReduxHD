@@ -72,6 +72,7 @@ bool GroupAction::undo()
 
 bool GroupAction::takeOff()
 {
+    refusal.Empty();
     std::vector<size_t> places;
     const std::vector<EditorObject*> group = findOnMap(places);
 

@@ -168,6 +168,8 @@ void ObjectsAction::recordObject(EditorObject& object)
 
 bool ObjectsAction::removeRecorded()
 {
+    refusal.Empty();
+
     if (replace)
     {
         swapRecorded();
@@ -195,7 +197,7 @@ bool ObjectsAction::takeOff(const std::vector<EditorObject*>& group)
         return false;
     }
 
-    for (const EditorObject* object : _taken.back()->objects)
+    for (EditorObject* object : _taken.back()->objects)
     {
         objects.push_back(object->clone());
     }
@@ -227,6 +229,8 @@ bool ObjectsAction::takeFromMap(const std::vector<EditorObject*>& group)
 
 bool ObjectsAction::placeRecorded()
 {
+    refusal.Empty();
+
     if (replace)
     {
         swapRecorded();
