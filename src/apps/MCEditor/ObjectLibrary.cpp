@@ -1512,6 +1512,38 @@ ShapeSlot* ObjectLibrary::getShapeSlot(uint32_t id)
     return &getFrame(id).slots[objectIdSlot(id)];
 }
 
+const uint8_t* ObjectLibrary::slotShape(ShapeSlot& slot, int32_t zoom)
+{
+    switch (zoom)
+    {
+        case 0:
+        {
+            if (slot.shape == nullptr)
+            {
+                slot.shape = getShape(slot.id);
+            }
+
+            return slot.shape;
+        }
+
+        case 1:
+        {
+            if (slot.halfShape == nullptr)
+            {
+                slot.halfShape = getHalfShape(slot.id);
+            }
+
+            return slot.halfShape;
+        }
+
+        default:
+        {
+            makeIcon(slot.id);
+            return slot.icon;
+        }
+    }
+}
+
 int32_t ObjectLibrary::freeShapes(uint32_t id)
 {
     ShapeSlot* slot = getShapeSlot(id);
@@ -1691,7 +1723,12 @@ const char* objectTypeName(uint32_t id)
 
 uint32_t flagObjectId()
 {
-    uint32_t id = 0xffffffff;
+    return objectIdOfFitId(FLAG_FIT_ID);
+}
+
+uint32_t objectIdOfFitId(int32_t fitId)
+{
+    uint32_t id = NO_OBJECT_ID;
     const std::vector<ObjectGroup>& groups = objectLibrary->objectGroups;
 
     for (size_t group = 0; group < groups.size(); group++)
@@ -1702,7 +1739,7 @@ uint32_t flagObjectId()
 
             for (size_t frame = 0; frame < objectType.frames.size(); frame++)
             {
-                if (objectType.frames[frame].fitId == FLAG_FIT_ID)
+                if (objectType.frames[frame].fitId == fitId)
                 {
                     id = makeObjectId(static_cast<uint32_t>(group), static_cast<uint32_t>(type),
                                       static_cast<uint32_t>(frame), static_cast<uint32_t>(objectType.objectClass));

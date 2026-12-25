@@ -361,6 +361,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** Solo maps hold up to 232 computer units (45 before), and 1998's limits on a solo map's objects (1,000,000
   bytes, 400 in play) are gone: Redux HD plays maps past them. A match map any game can play keeps to what 1998's game
   holds.
+- **Redux HD.** Cut, copy, paste and duplicate buildings, units and Drop Zones (**Edit**, or right-click them): Ctrl+X, C,
+  V and D. What you paste follows the pointer, green where it fits, until you click. Units keep their settings and
+  orders, control buildings their links to what was copied with them, and a copy can be pasted into another map.
+- **Redux HD.** Right-clicking a building or unit selects it.
 - **Redux HD.** Every two minutes a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
   it's saved, the next start offers it back.
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.

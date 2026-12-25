@@ -71,6 +71,12 @@ inline uint32_t objectIdSlot(uint32_t id)
     return id & 1;
 }
 
+/// <summary>Port-only (Redux HD): whether two object ids are of one type, whatever their frames and looks.</summary>
+inline bool isSameObjectType(uint32_t a, uint32_t b)
+{
+    return objectIdGroup(a) == objectIdGroup(b) && objectIdType(a) == objectIdType(b);
+}
+
 /// <summary>Whether an object id's class keeps its types in <see cref="ObjectLibrary::moverGroups"/>.</summary>
 inline bool isMoverClass(int32_t objectClass)
 {
@@ -266,6 +272,12 @@ public:
     /// <summary>The shape slot of <paramref name="id"/> (for a drop zone, its frame).</summary>
     ShapeSlot* getShapeSlot(uint32_t id);
     /// <summary>
+    /// Port-only (Redux HD): <paramref name="slot"/>'s shape table at zoom level <paramref name="zoom"/> (full size, half
+    /// size, icon), unpacked on first use.
+    /// </summary>
+    /// <returns>Null when it can't be read.</returns>
+    const uint8_t* slotShape(ShapeSlot& slot, int32_t zoom);
+    /// <summary>
     /// Moves <paramref name="id"/> <paramref name="delta"/> frames on in its type, wrapping around (past the last to the
     /// first, before the first to the last).
     /// </summary>
@@ -361,6 +373,16 @@ const ObjectFrame& objectFrame(uint32_t id);
 /// <summary>The name of <paramref name="id"/>'s type: empty for a drop zone.</summary>
 /// <remarks>The editor looks this up inline wherever it names an object.</remarks>
 const char* objectTypeName(uint32_t id);
+
+/// <summary>No object's id.</summary>
+inline constexpr uint32_t NO_OBJECT_ID = 0xffffffff;
+
+/// <summary>
+/// Port-only (Redux HD): the id of the object, other than a unit or a drop zone, with FIT id <paramref name="fitId"/>: in
+/// each type the first frame, the last type's winning. A map's objects are read so.
+/// </summary>
+/// <returns><see cref="NO_OBJECT_ID"/> when the library has none.</returns>
+uint32_t objectIdOfFitId(int32_t fitId);
 
 /// <summary>The FIT id of the flag object that marks an area's centre and is a location pick's cursor.</summary>
 inline constexpr int32_t FLAG_FIT_ID = 0x28e;

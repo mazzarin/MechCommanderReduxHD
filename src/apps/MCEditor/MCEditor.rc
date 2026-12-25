@@ -96,6 +96,11 @@ BEGIN
     BEGIN
         MENUITEM "&Undo\tCtrl+Z", ID_UNDO
         MENUITEM "&Redo\tCtrl+Y", ID_REDO
+        MENUITEM SEPARATOR
+        MENUITEM "Cu&t\tCtrl+X", ID_EDIT_CUT
+        MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
+        MENUITEM "&Paste\tCtrl+V", ID_EDIT_PASTE
+        MENUITEM "&Duplicate\tCtrl+D", ID_EDIT_DUPLICATE
     END
     POPUP "&View"
     BEGIN
@@ -210,6 +215,11 @@ BEGIN
         MENUITEM "&Neutral", ID_NEUTRAL
         MENUITEM "&Rotate Building", ID_ROTATE_BUILDING
         MENUITEM SEPARATOR
+        MENUITEM "Cu&t\tCtrl+X", ID_EDIT_CUT
+        MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
+        MENUITEM "&Paste\tCtrl+V", ID_EDIT_PASTE
+        MENUITEM "&Duplicate\tCtrl+D", ID_EDIT_DUPLICATE
+        MENUITEM SEPARATOR
         MENUITEM "&Help", ID_CONTEXT_HELP
     END
 END
@@ -224,6 +234,11 @@ BEGIN
         MENUITEM "&Neutral", ID_NEUTRAL
         MENUITEM "&Rotate Building", ID_ROTATE_BUILDING
         MENUITEM SEPARATOR
+        MENUITEM "C&ut\tCtrl+X", ID_EDIT_CUT
+        MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
+        MENUITEM "&Paste\tCtrl+V", ID_EDIT_PASTE
+        MENUITEM "&Duplicate\tCtrl+D", ID_EDIT_DUPLICATE
+        MENUITEM SEPARATOR
         MENUITEM "&Help", ID_CONTEXT_HELP
     END
 END
@@ -234,6 +249,11 @@ BEGIN
     BEGIN
         MENUITEM "&Unit Settings", ID_UNIT_SETTINGS
         MENUITEM "&Rotate Unit", ID_ROTATE_BUILDING
+        MENUITEM SEPARATOR
+        MENUITEM "Cu&t\tCtrl+X", ID_EDIT_CUT
+        MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
+        MENUITEM "&Paste\tCtrl+V", ID_EDIT_PASTE
+        MENUITEM "&Duplicate\tCtrl+D", ID_EDIT_DUPLICATE
         MENUITEM SEPARATOR
         MENUITEM "&Objectives", ID_MISSION_OBJECTIVES_TEAM_1
         MENUITEM "&Settings", ID_MISSION_SETTINGS_TEAM_1
@@ -331,6 +351,7 @@ BEGIN
     "9",           ID_OVERLAY_RAILROAD,             VIRTKEY, NOINVERT, SHIFT
     "C",           ID_EDIT_COPY,                    VIRTKEY, NOINVERT, CONTROL
     "D",           ID_TOOLS_DAMAGE,                 VIRTKEY, NOINVERT
+    "D",           ID_EDIT_DUPLICATE,               VIRTKEY, NOINVERT, CONTROL
     "E",           ID_TOOLS_ERASE,                  VIRTKEY, NOINVERT
     "F",           ID_TOOLS_FLATTEN,                VIRTKEY, NOINVERT
     "G",           ID_VIEW_GRIDLINES,               VIRTKEY, NOINVERT
@@ -1249,6 +1270,24 @@ BEGIN
     IDS_RECOVERY_NOT_KEPT "Couldn't keep a copy of this mission. Save it to keep your changes."
     IDS_TACTICAL_MAP "Tactical Map"
     ID_VIEW_DARK_THEME "Dark or light windows.\nDark Theme"
+END
+
+// Port-only (Redux HD): Cut, Copy, Paste and Duplicate.
+STRINGTABLE
+BEGIN
+    ID_EDIT_CUT                              "Cut the selected buildings, units and Drop Zones.\nCut"
+    ID_EDIT_COPY                             "Copy the selected buildings, units and Drop Zones.\nCopy"
+    ID_EDIT_PASTE                            "Paste what was cut or copied. Click to put it down.\nPaste"
+    ID_EDIT_DUPLICATE                        "Duplicate the selected buildings, units and Drop Zones. Click to put them down.\nDuplicate"
+    IDS_DROP_ZONE                            "Drop Zone"
+    IDS_PASTE_OFF_MAP                        "Part of the copy would be off the map or too near its edge."
+    IDS_PASTE_GROUND                         "The %s can't go on that ground."
+    IDS_PASTE_TAKEN                          "Something is in the way of the %s."
+    IDS_PASTE_FULL_TILE                      "There's no room for the %s on its tile."
+    IDS_PASTE_WRONG_SIDE                     "A single-player map has no third side and no Drop Zones for Team 2."
+    IDS_PASTED_UNIT_ORDERS                   "The pasted %s now has attack orders: its old orders were for something that isn't on this map."
+    IDS_PASTED_UNITS_ORDERS                  "%ld pasted units now have attack orders: their old orders were for things that aren't on this map."
+    IDS_COPY_NOT_IN_LIBRARY                  "Some of the copied buildings aren't in this map's terrain set."
 END
 
 STRINGTABLE
