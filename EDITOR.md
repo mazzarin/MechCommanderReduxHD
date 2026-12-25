@@ -981,6 +981,8 @@ Click a problem to select its cause on the map.
 | "The time limit of...is longer than the mission's." | Decrease the time limit of the [objective](#objectives). |
 | "...guards only the first of its units. Give it a number." | Click **More...**. Then type the **Number** of units to guard. |
 | "...is about 3 units, and the map has 2." | Decrease the number of the objective. As an alternative, add units. |
+| "NAME.mission.json, line 12:..." | Correct that line of the [text file](#mistakes-in-the-file). The map does not show the mission of the file until then. |
+| A note about the files of a map of the game | Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
 
 If a map has no units and no drop zones, the pane shows that the map has no mission. You can then use **Save Map Only**.
 
@@ -989,21 +991,31 @@ If a map has no units and no drop zones, the pane shows that the map has no miss
 ### Open a Map
 
 1. Click **File > Open...** (Ctrl+O).
-2. Click **Load Map with Mission Data**.
-3. Select the mission. The picture shows its map.
-4. Click **OK**.
+2. To find a map, type a part of its name in **Search**.
+3. Select the map. The picture shows it.
+4. Click **Open**.
 
-The list contains only the missions that you made with this editor on this computer. The match editor shows match maps,
-and the solo editor shows solo missions. To change to the other editor, close the editor. Then start it again.
+The list has your maps first, and then the maps of the game. Each line shows the name of the map, "Match" or "Solo
+mission", and "Yours" or "The game's". A map that you got from a different person is also "Yours".
 
-To delete a mission:
+The maps of the game have the names that the game shows in its list of maps. If two maps have the same name, the list
+also shows the names of their files.
 
-> **CAUTION:** Make sure that you do not use the mission again. The editor removes all its files. You cannot undo this
+**Open its mission too** opens the units, the drop zones, the objectives and the settings. If you clear it, you get only
+the ground and the buildings. When you save them, the editor asks you for a new name. If this option is gray, the
+editor cannot open the mission.
+
+You can open match maps and solo missions in the two editors. The editor changes to the correct one.
+
+To delete a map:
+
+> **CAUTION:** Make sure that you do not use the map again. The editor removes all its files. You cannot undo this
 > step.
 
 1. Click **File > Open...**.
-2. Click **Load Map with Mission Data**.
-3. Select the mission. Then click **Delete**.
+2. Select one of your maps.
+3. Click **Delete**.
+4. Click **Yes**.
 
 ### Save
 
@@ -1022,6 +1034,8 @@ A name must obey these rules:
 | **Save...** | Saves the map and its mission. |
 | **Save As...** | Saves them with a new name. |
 | **Save Map Only** | Saves the ground and the buildings, but not the mission. It does not examine the mission. |
+
+Each save also writes the mission as [text](#the-text-file-of-a-mission).
 
 The status bar shows "Saved" and the name. The editor then makes the pictures of the map for the briefing. You can
 continue your work during this time.
@@ -1068,17 +1082,23 @@ are the files, and they must go to the same folders:
 | `Data\Missions` | `NAME.fit`, `NAME.abl` and each `NAME_*.abi` |
 | `Data\Missions` | `isNAME.txt` and `cNAME.txt` (match map) |
 | `Data\Missions` | `NAME.txt` and `campaignNAME.fit` (solo mission) |
-| `Data\Missions\Warriors` | `NAMEParams.fit` |
+| `Data\Missions\Warriors` | `NAMEParams.fit`, and `NAMEOrders.abl` if it is there |
+| `Data\Missions\Profiles` | Each `x*.fit` that has the name of the map in its second line |
 | `Data\Terrain` | Each `NAME.*` |
+
+There is an `x*.fit` file only for units with **Custom** [equipment](#equipment). If the player must also change the
+mission, add `Data\Missions\NAME.mission.json`.
 
 ## Limits and Compatibility
 
 | Item | Match map | Solo mission |
 |---|---|---|
 | Computer units | 232 | 232 |
-| Turrets | 65,536 | 200 |
+| Turrets | 65,536 | 65,536 |
 | Drop zones | 3 for each team | 3 |
 | Objectives | 8 for the two teams together | 8 |
+| Orders of one unit | 16 | 16 |
+| Units in **Starting Force** | Not available | 50 |
 
 A match can have 256 units. The 24 units of the players are part of this number.
 
@@ -1099,19 +1119,28 @@ pane](#the-problems-pane) shows that the map has too many objects. A map for Red
 
 ## Change One of the Maps of the Game
 
-You can open the ground and the buildings of a map of the game. You cannot open its mission: its units, orders,
-objectives and drop zones.
+You can open a match map of the game with its mission. You then save it with a new name. The map of the game stays as
+it is.
 
 1. Start the editor.
-2. Click **Multiplayer Mission Editor** or **Solo Mission Editor**.
+2. Click **Multiplayer Mission Editor**.
 3. Click **Edit Mission**.
-4. Click **Load Map Only**.
-5. Select the map. Then click **OK**.
+4. Select the map. Then click **Open**.
+5. Read the notes in the [Problems pane](#the-problems-pane).
 6. Change the map.
-7. If you make a mission, add its units, drop zones and objectives.
-8. Click **File > Save As...**.
-9. Type a new name. The editor does not accept the names of the maps of the game.
-10. Click **OK**.
+7. Click **File > Save As...**.
+8. Type a new name. The editor does not accept the names of the maps of the game.
+9. Click **OK**.
+
+The editor reads the mission from the files that the game uses. These files can contain things that the editor cannot
+change, such as music or lines that a person wrote in the script. When you save, these things are not in your copy. Each
+note tells you one of them. The same notes are at the top of the [text file](#the-text-file-of-a-mission) of your copy.
+
+> **CAUTION:** Examine the objectives before you save. For 32 of the match maps, a person wrote the script. These maps
+> open without their objectives, and the notes tell you which objectives are not there.
+
+For a solo mission or a mission of a campaign, you can open only the ground and the buildings. Then add your units, drop
+zones and objectives.
 
 ## Keyboard Shortcuts
 
