@@ -185,7 +185,8 @@ int32_t TilePaste::liftAt(EditorMap& map, const POINT& offset) const
         return 0;
     }
 
-    const int32_t up = std::ranges::min(there->elevations) - std::ranges::min(_copy->tileAt(from)->ground.Elevations);
+    const int32_t up =
+        (std::ranges::min)(there->elevations) - (std::ranges::min)(_copy->tileAt(from)->ground.Elevations);
     // The lowest ground is at 1, over water.
     return std::clamp(up, 1 - lowest, EditorTile::MAX_ELEVATION - highest);
 }

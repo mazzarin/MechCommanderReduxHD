@@ -689,10 +689,14 @@
     </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapUnits.h" />
   </ItemGroup>
-  <!-- The search over names, the list of a map's problems, the walls and bridges as whole pieces and pasted ground fitted
-       into a map (network/MCNameSearch.h, MCMapProblems.h, MCTileRuns.h, terrain/MCGroundStamp.h), shared from MCCore,
-       which the editor doesn't link. Plain C++, without the precompiled header. -->
+  <!-- The search over names, the list of a map's problems, the walls and bridges as whole pieces, pasted ground fitted
+       into a map and the steps between its areas (network/MCNameSearch.h, MCMapProblems.h, MCTileRuns.h,
+       terrain/MCGroundStamp.h, ai/MCAreaSteps.h), shared from MCCore, which the editor doesn't link. Plain C++, without
+       the precompiled header. -->
   <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\ai\MCAreaSteps.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\network\MCMapProblems.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -705,6 +709,7 @@
     <ClCompile Include="$(MCLibDir)MCCore\terrain\MCGroundStamp.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\ai\MCAreaSteps.h" />
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapProblems.h" />
     <ClInclude Include="$(MCLibDir)MCCore\network\MCNameSearch.h" />
     <ClInclude Include="$(MCLibDir)MCCore\network\MCTileRuns.h" />

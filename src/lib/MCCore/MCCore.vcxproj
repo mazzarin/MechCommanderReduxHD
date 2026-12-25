@@ -68,6 +68,10 @@
     <ClCompile Include="abl\MCAblSymbolTable.cpp" />
     <ClCompile Include="abl\MCAblUnitRoutines.cpp" />
     <ClCompile Include="abl\MCScrollingTextWindow.cpp" />
+    <ClCompile Include="ai\MCAreaSteps.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="ai\MCGlobalMap.cpp" />
     <ClCompile Include="ai\MCMoveChunk.cpp" />
     <ClCompile Include="ai\MCMoveGeometry.cpp" />
@@ -773,6 +777,7 @@
     <ClInclude Include="abl\MCAblToken.h" />
     <ClInclude Include="abl\MCAblTokenLists.h" />
     <ClInclude Include="abl\MCScrollingTextWindow.h" />
+    <ClInclude Include="ai\MCAreaSteps.h" />
     <ClInclude Include="ai\MCGlobalMap.h" />
     <ClInclude Include="ai\MCMoveChunk.h" />
     <ClInclude Include="ai\MCMoveGeometry.h" />

@@ -295,9 +295,11 @@ target_precompile_headers(MCCore PRIVATE ${MC_SRC}/lib/MCCore/stdafx.h)
 # The map editor's shared parts: a match map's needs, room packet, feature words and script events' codes
 # (network/MCMapNeeds.h, MCMapPacket.h, MCMatchFeatures.h, MCScriptEvents.h), a map's units (MCMapUnits.h), its
 # problems (MCMapProblems.h), its walls (MCTileRuns.h), the search over names (MCNameSearch.h), pasted ground
-# (terrain/MCGroundStamp.h), the map pictures' drawing (terrain/MCMapPictures.h) and the BC7 wrapper it packs with: plain
-# C++ the map editor builds too, so without the precompiled header, as on Windows, and a missing include shows here.
-set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/network/MCMapNeeds.cpp ${MC_SRC}/lib/MCCore/network/MCMapPacket.cpp
+# (terrain/MCGroundStamp.h), the steps between a map's areas (ai/MCAreaSteps.h), the map pictures' drawing
+# (terrain/MCMapPictures.h) and the BC7 wrapper it packs with: plain C++ the map editor builds too, so without the
+# precompiled header, as on Windows, and a missing include shows here.
+set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/ai/MCAreaSteps.cpp
+                   ${MC_SRC}/lib/MCCore/network/MCMapNeeds.cpp ${MC_SRC}/lib/MCCore/network/MCMapPacket.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapUnits.cpp ${MC_SRC}/lib/MCCore/network/MCMatchFeatures.cpp
                    ${MC_SRC}/lib/MCCore/network/MCScriptEvents.cpp ${MC_SRC}/lib/MCCore/network/MCMapProblems.cpp
                    ${MC_SRC}/lib/MCCore/network/MCNameSearch.cpp ${MC_SRC}/lib/MCCore/network/MCTileRuns.cpp
