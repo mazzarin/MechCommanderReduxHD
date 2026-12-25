@@ -54,7 +54,7 @@ BOOL OpenMapDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
     _list.SetImageList(&_icons, LVSIL_SMALL);
-    _list.start(COLUMNS, GetDlgItem(IDC_OPEN_SEARCH));
+    _list.start(COLUMNS, *GetDlgItem(IDC_OPEN_SEARCH));
     CheckDlgButton(IDC_OPEN_MISSION, BST_CHECKED);
     showMaps();
     return TRUE;

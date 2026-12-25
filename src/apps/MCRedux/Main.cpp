@@ -412,35 +412,17 @@ namespace
     int RunMapCommand(std::span<const std::string_view>)
     {
         const std::filesystem::path editor = MCProgramPath().parent_path() / MCProgramSwap::EditorName;
-        std::wstring_view words = GetCommandLineW();
-        // The program is in quotes, or ends at a blank.
-        const bool isQuoted = words.starts_with(L'"');
-        const size_t end = isQuoted ? words.find(L'"', 1) : words.find_first_of(L" \t");
-        words.remove_prefix(end == std::wstring_view::npos ? words.size() : end + (isQuoted ? 1 : 0));
-        std::wstring commandLine = std::format(L"\"{}\"{}", editor.wstring(), words);
-        STARTUPINFOW startup{};
-        startup.cb = sizeof(startup);
-        startup.dwFlags = STARTF_USESTDHANDLES;
-        startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-        startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
-        startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-        PROCESS_INFORMATION process{};
+        const std::expected<int, uint32_t> ended = MCConsole::RunInPlace(editor);
 
-        if (!CreateProcessW(editor.c_str(), commandLine.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup,
-                            &process))
+        if (!ended.has_value())
         {
             Report(std::format("{} runs {}, and it couldn't be started (error {}).",
-                               MCFileSystem::ToUtf8(editor.filename()), MAP_COMMAND_OPTION, GetLastError()),
+                               MCFileSystem::ToUtf8(editor.filename()), MAP_COMMAND_OPTION, ended.error()),
                    true);
             return MAP_COMMAND_NOT_RUN;
         }
 
-        CloseHandle(process.hThread);
-        WaitForSingleObject(process.hProcess, INFINITE);
-        DWORD result = MAP_COMMAND_NOT_RUN;
-        GetExitCodeProcess(process.hProcess, &result);
-        CloseHandle(process.hProcess);
-        return static_cast<int>(result);
+        return *ended;
     }
 #endif
 
