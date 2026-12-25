@@ -1158,22 +1158,17 @@ namespace
                     continue;
                 }
 
-                auto link = std::make_unique<ControlLink>(*control);
+                std::vector<EditorObject*> controlled;
 
                 for (const std::string& name : building.Controls)
                 {
-                    if (EditorObject* controlled = named(name); controlled != nullptr)
+                    if (EditorObject* const one = named(name); one != nullptr)
                     {
-                        link->addLinked(*controlled);
-                        // The last of two controls' stands, as when the mission is opened.
-                        controlled->side = givesItsSide(*control) ? control->side : controlled->side;
+                        controlled.push_back(one);
                     }
                 }
 
-                if (_map.addControlLink(link.get()))
-                {
-                    static_cast<void>(link.release());
-                }
+                linkBuildings(_map, *control, controlled);
             }
         }
 
@@ -1355,6 +1350,23 @@ namespace
         const MCMissionSource& _mission;
         std::map<std::string, EditorObject*> _named;
     };
+}
+
+void linkBuildings(EditorMap& map, const EditorObject& control, const std::vector<EditorObject*>& controlled)
+{
+    auto link = std::make_unique<ControlLink>(control);
+
+    for (EditorObject* const one : controlled)
+    {
+        link->addLinked(*one);
+        // The last of two controls' stands, as when the mission is opened.
+        one->side = givesItsSide(control) ? control.side : one->side;
+    }
+
+    if (map.addControlLink(link.get()))
+    {
+        static_cast<void>(link.release());
+    }
 }
 
 MCMissionSource missionOf(EditorMap& map)

@@ -28,6 +28,8 @@ namespace
     constexpr size_t LINES_QUOTED = 20;
     /// <summary>The longest line a note quotes.</summary>
     constexpr size_t MOST_QUOTED = 120;
+    /// <summary>The most notes a map gets; of more, one says how many there are.</summary>
+    constexpr size_t MOST_NOTES = 200;
     constexpr size_t TEAMS = 2;
     /// <summary>The most units a mission has that are read: far past a map's.</summary>
     constexpr int32_t MOST_UNITS = 1000;
@@ -234,13 +236,6 @@ namespace
         std::vector<EditorObject*> controlled;
     };
 
-    /// <summary>An objective's marker, as the script places it.</summary>
-    struct FoundMarker
-    {
-        int32_t x = 0;
-        int32_t y = 0;
-    };
-
     /// <summary>What a check of an objective asks.</summary>
     struct FoundAction
     {
@@ -283,10 +278,7 @@ namespace
             putMission(_map, settings());
             readTexts();
 
-            for (const std::string& file : _script.missing)
-            {
-                note("The script's file {} isn't there, so nothing it does is read.", inQuotes(file));
-            }
+            noteUnreadFiles();
 
             readBuildings();
             const std::vector<ScriptCheck> checks = _script.checks();
@@ -297,6 +289,12 @@ namespace
             noteOwnLines();
             _result.Mission = missionOf(_map);
             checkKept();
+
+            if (_notesLeftOut > 0)
+            {
+                _result.Notes.push_back(std::format("{} more notes are left out.", _notesLeftOut));
+            }
+
             return std::move(_result);
         }
 
@@ -305,9 +303,57 @@ namespace
         {
             std::string said = std::format(text, std::forward<Values>(values)...);
 
-            if (!std::ranges::contains(_result.Notes, said))
+            if (std::ranges::contains(_result.Notes, said))
             {
-                _result.Notes.push_back(std::move(said));
+                return;
+            }
+
+            if (_result.Notes.size() >= MOST_NOTES)
+            {
+                _notesLeftOut++;
+                return;
+            }
+
+            _result.Notes.push_back(std::move(said));
+        }
+
+        /// <summary>
+        /// <paramref name="text"/>, in Windows-1252, up to the <paramref name="most"/> letters a mission's text takes; a note
+        /// where there are more.
+        /// </summary>
+        std::string cut(std::string text, size_t most, std::string_view what)
+        {
+            if (text.size() > most)
+            {
+                note("{} has {} letters, and a mission's text takes {}: the rest is left out.", what, text.size(),
+                     most);
+                text.resize(most);
+            }
+
+            return text;
+        }
+
+        void cut(CString& text, size_t most, std::string_view what)
+        {
+            text = cut(std::string(text.GetString()), most, what).c_str();
+        }
+
+        void noteUnreadFiles()
+        {
+            for (const std::string& file : _script.missing)
+            {
+                note("The script's file {} isn't there, so nothing it does is read.", inQuotes(file));
+            }
+
+            if (_script.hasMoreFiles)
+            {
+                note("The script has more files than are read, {}: what the rest do isn't read.",
+                     _script.files.size() + _script.missing.size());
+            }
+
+            if (_script.hasMoreLines)
+            {
+                note("The script has more lines than are read, {}: what the rest do isn't read.", _script.lines.size());
             }
         }
 
@@ -398,7 +444,8 @@ namespace
             {
                 std::string description = packets[DESCRIPTION_PACKET];
                 std::erase_if(description, [](char letter) { return letter == '\r' || letter == '\0'; });
-                mission.Description = MCWindows1252::Utf8Of(description);
+                mission.Description = MCWindows1252::Utf8Of(
+                    cut(std::move(description), MCMissionLimit::Description, "The map's description"));
             }
 
             // The areas' flags too: with its area read, a flag isn't a marker of the mission's own (missionOf).
@@ -461,21 +508,27 @@ namespace
             return cell;
         }
 
-        /// <summary>A place of <paramref name="block"/>; none off the ground.</summary>
-        std::optional<MCMapCell> placeIn(const std::string& block)
+        /// <summary>The cell of a place in map units; none off the ground.</summary>
+        std::optional<MCMapCell> groundAt(double x, double y) const
         {
             // Past any ground's: a map unit isn't more than a cell.
             constexpr double Furthest = 1'000'000.0;
-            const std::optional<double> x = _fit.number(block, "PositionX");
-            const std::optional<double> y = _fit.number(block, "PositionY");
 
-            if (!x.has_value() || !y.has_value() || std::abs(*x) > Furthest || std::abs(*y) > Furthest)
+            if (!(std::abs(x) <= Furthest) || !(std::abs(y) <= Furthest))
             {
                 return std::nullopt;
             }
 
-            const MCMapCell cell = cellAt(static_cast<int32_t>(*x), static_cast<int32_t>(*y));
+            const MCMapCell cell = cellAt(static_cast<int32_t>(x), static_cast<int32_t>(y));
             return _map.isCellInGrid(cell.Col, cell.Row) ? std::optional(cell) : std::nullopt;
+        }
+
+        /// <summary>A place of <paramref name="block"/>; none off the ground.</summary>
+        std::optional<MCMapCell> placeIn(const std::string& block) const
+        {
+            const std::optional<double> x = _fit.number(block, "PositionX");
+            const std::optional<double> y = _fit.number(block, "PositionY");
+            return x.has_value() && y.has_value() ? groundAt(*x, *y) : std::nullopt;
         }
 
         /// <summary>
@@ -554,26 +607,88 @@ namespace
                 return;
             }
 
-            // The map editor's has these, in this order (MissionText::write).
-            size_t at = 0;
-            const bool isEditors = std::ranges::all_of(
-                std::to_array<std::string_view>({"***", "FIRE SUPPORT:", "TACTICAL NOTICE", "<<<<END DISPATCH"}),
-                [&](std::string_view mark)
-                {
-                    at = file->find(mark, at);
-                    return at != std::string::npos;
-                });
-
-            if (isEditors)
+            if (isEditorsBriefing(*file))
             {
                 TextInMemory lines(*file);
                 text.read(lines);
-                return;
+            }
+            else
+            {
+                note("{}'s briefing {} isn't laid out as the map editor's: all but its title is in the dispatch.",
+                     sideName(words.side), inQuotes(name));
+                readPlainBriefing(text, plainText(*file));
             }
 
-            note("{}'s briefing {} isn't laid out as the map editor's: all but its title is in the dispatch.",
-                 sideName(words.side), inQuotes(name));
-            readPlainBriefing(text, plainText(*file));
+            const std::string whose = std::format("{}'s briefing", sideName(words.side));
+            cut(text.title, MCMissionLimit::Title, whose + "'s title");
+            cut(text.dispatch, MCMissionLimit::Briefing, whose);
+            cut(text.fireSupport, MCMissionLimit::Briefing, whose + "'s fire support");
+            cut(text.tacticalNotice, MCMissionLimit::Briefing, whose + "'s tactical warning");
+            cut(text.closing, MCMissionLimit::Briefing, whose + "'s tactical notice");
+        }
+
+        /// <summary>
+        /// Whether a briefing is laid out as the map editor lays one out (MissionText::write), line by line: MissionText::read
+        /// takes the lines between its texts and each text's codes for granted, whatever they say.
+        /// </summary>
+        static bool isEditorsBriefing(const std::string& text)
+        {
+            constexpr std::string_view Rule = "%fc5%c----------%n";
+            // What each part's lines start with, from the one its text starts with, and the lines that end it.
+            constexpr std::array<std::string_view, 5> SupportLines = {
+                "%fc6FIRE SUPPORT:%n", "%fc2%t12ARTILLERY:", "%t12SENSOR PROBE:", "%t12CAMERA DRONE:", Rule};
+            constexpr std::array<std::string_view, 2> WarningLines = {Rule, "%fc1%fm%c**TACTICAL WARNING**%n"};
+            constexpr std::array<std::string_view, 1> NoticeLines = {"%fm%fc6%c**TACTICAL NOTICE**%n"};
+            constexpr std::array<std::string_view, 1> EndLines = {"%fc6<<<<END DISPATCH"};
+            constexpr std::string_view TextEnd = "%n%n";
+            constexpr std::string_view TitleStart = "%fc6%c***";
+            constexpr std::string_view TitleEnd = "***%n";
+            constexpr size_t HeadLines = 3;
+            std::vector<std::string_view> lines;
+
+            for (size_t at = 0; at < text.size();)
+            {
+                const size_t end = (std::min)(text.find('\n', at), text.size());
+                lines.push_back(std::string_view(text).substr(at, end - at));
+                at = end + 1;
+            }
+
+            if (lines.size() < HeadLines || lines[0] != "%fm%fc1%c****CLASSIFIED****%n" ||
+                lines[1] != "%fs" + std::string(Rule) || !lines[2].starts_with(TitleStart) ||
+                !lines[2].ends_with(TitleEnd))
+            {
+                return false;
+            }
+
+            size_t at = HeadLines;
+            const auto isPart = [&](std::string_view start, std::span<const std::string_view> after)
+            {
+                if (at >= lines.size() || !lines[at].starts_with(start))
+                {
+                    return false;
+                }
+
+                // A text ends at the first line that is the next part's.
+                const size_t next =
+                    std::ranges::find_if(lines.begin() + static_cast<ptrdiff_t>(at), lines.end(),
+                                         [&](std::string_view line) { return line.contains(after[0]); }) -
+                    lines.begin();
+
+                if (next == at || next + after.size() > lines.size() || !lines[next - 1].ends_with(TextEnd))
+                {
+                    return false;
+                }
+
+                at = next + after.size();
+                return std::ranges::equal(after, std::span(lines).subspan(next, after.size()),
+                                          [](std::string_view fixed, std::string_view line)
+                                          { return line.starts_with(fixed); });
+            };
+
+            return isPart("%fc2", SupportLines) && isPart("%fc4", WarningLines) && isPart("%fc2%fs*", NoticeLines) &&
+                   isPart("%fs%fc2*", EndLines) &&
+                   std::ranges::all_of(lines.begin() + static_cast<ptrdiff_t>(at), lines.end(),
+                                       [](std::string_view line) { return trimmed(line).empty(); });
         }
 
         /// <summary>
@@ -591,11 +706,12 @@ namespace
 
             for (std::string line; std::getline(lines, line);)
             {
-                const std::string_view said = trimmed(line);
+                std::string_view said = trimmed(line);
 
+                // It has no line break of its own: what the map maker wrote after it is on its line.
                 if (said.starts_with(End))
                 {
-                    break;
+                    said = trimmed(said.substr(End.size()));
                 }
 
                 if (said == Head || (!said.empty() && said.find_first_not_of('-') == std::string::npos))
@@ -785,6 +901,12 @@ namespace
             }
 
             const std::string name = line.text.substr(0, equals);
+
+            if (name == SCRIPT_TARGET)
+            {
+                return true;
+            }
+
             control = name;
 
             if (*object == nullptr)
@@ -794,9 +916,29 @@ namespace
                 return true;
             }
 
-            _names[name] = _buildings.size();
-            _buildings.push_back({.name = line.said.substr(0, line.said.find_first_of(" =")), .object = *object});
+            const size_t building = buildingAt(**object);
+            _names[name] = building;
+
+            // The first of two names is its own.
+            if (_buildings[building].name.empty())
+            {
+                _buildings[building].name = line.said.substr(0, line.said.find_first_of(" ="));
+            }
+
             return true;
+        }
+
+        /// <summary>The place of <paramref name="object"/> among the buildings the script speaks of, where it is put.</summary>
+        size_t buildingAt(EditorObject& object)
+        {
+            const auto [place, isNew] = _places.try_emplace(&object, _buildings.size());
+
+            if (isNew)
+            {
+                _buildings.push_back({.name = {}, .object = &object});
+            }
+
+            return place->second;
         }
 
         FoundBuilding* named(const std::string& name)
@@ -878,17 +1020,11 @@ namespace
         void linkOrGive(const ScriptLine& line, const std::string& control, EditorObject& object, int32_t side)
         {
             FoundBuilding* const owner = named(control);
-            const auto known = std::ranges::find(_buildings, &object, &FoundBuilding::object);
 
-            if (known != _buildings.end())
+            if (_places.contains(&object) || owner == nullptr ||
+                !ControlLink::controls(objectIdClass(owner->object->id), objectIdClass(object.id)))
             {
-                known->side = side;
-                return;
-            }
-
-            if (owner == nullptr || !ControlLink::controls(objectIdClass(owner->object->id), objectIdClass(object.id)))
-            {
-                _buildings.push_back({.name = {}, .object = &object, .side = side});
+                _buildings[buildingAt(object)].side = side;
                 return;
             }
 
@@ -913,13 +1049,16 @@ namespace
                 const std::optional<int32_t> x = wholeNumberOf((*parts)[1]);
                 const std::optional<int32_t> y = wholeNumberOf((*parts)[2]);
 
-                if (objective.has_value() && x.has_value() && y.has_value())
+                const std::optional<MCMapCell> cell = x.has_value() && y.has_value() ? groundAt(*x, *y) : std::nullopt;
+
+                if (objective.has_value() && cell.has_value())
                 {
-                    _markers[*objective] = {.x = *x, .y = *y};
+                    _markers[*objective] = *cell;
                     return true;
                 }
 
-                return false;
+                note("{}: {} puts a marker off the ground.", _script.placeOf(line), inQuotes(line.said));
+                return true;
             }
 
             if (line.text.starts_with("obj_") && line.text.ends_with(FLAG_SET))
@@ -1085,22 +1224,7 @@ namespace
                     continue;
                 }
 
-                auto link = std::make_unique<ControlLink>(*building.object);
-
-                for (EditorObject* controlled : building.controlled)
-                {
-                    link->addLinked(*controlled);
-
-                    if (objectIdClass(building.object->id) != OBJECT_CLASS_POWER_STATION)
-                    {
-                        controlled->side = building.object->side;
-                    }
-                }
-
-                if (_map.addControlLink(link.get()))
-                {
-                    static_cast<void>(link.release());
-                }
+                linkBuildings(_map, *building.object, building.controlled);
             }
         }
 
@@ -1156,6 +1280,7 @@ namespace
                 return;
             }
 
+            _orders = FitText(*text);
             std::istringstream orders(*text);
 
             for (size_t unit = 0; unit < units.size(); unit++)
@@ -1252,6 +1377,10 @@ namespace
                 return nullptr;
             }
 
+            // Another's escort knows it by them.
+            const MCUnitSlot& slot = _slots[static_cast<size_t>(part) - 1];
+            unit->forceGroup = slot.Group;
+            unit->role = slot.Role;
             readPilot(*unit, _fit.whole(block, "Pilot", part));
 
             if (_fit.whole(block, "Exists", 1) == 0)
@@ -1330,8 +1459,11 @@ namespace
             // The frames face 45, 135, 225 and 315 degrees.
             const int32_t facing = rotation / QuarterTurn;
             const uint32_t frame = objectLibrary->findMoverFrame(*type, facing * QuarterTurn + QuarterTurn / 2);
+            const bool isMech = kind == "pm";
 
-            if (frame == ObjectLibrary::NoFrame)
+            // Every kind of unit is looked for: a mech's number is none for a vehicle.
+            if (frame == ObjectLibrary::NoFrame || (objectIdClass(frame) == OBJECT_CLASS_MECH) != isMech ||
+                (isMech && profile.size() <= PrefixSize + VariantDigit))
             {
                 return nullptr;
             }
@@ -1348,7 +1480,7 @@ namespace
 
             const int32_t side = sideOfTeam(_fit.whole(block, "TeamID"));
 
-            if (kind == "pv")
+            if (!isMech)
             {
                 return std::make_unique<VehicleObject>(frame, cell.Col, cell.Row, side);
             }
@@ -1422,12 +1554,48 @@ namespace
 
             if (read == nullptr)
             {
-                _ownBrains[brain]++;
+                if (std::ranges::any_of(BRAIN_NAMES,
+                                        [&brain](const char* name) { return lowerOf(name) == lowerOf(brain); }))
+                {
+                    note("Unit {}'s orders, {}, don't read, or what they are about isn't there: it has none here.",
+                         warrior, inQuotes(brain));
+                }
+                else
+                {
+                    _ownBrains[brain]++;
+                }
+
                 read.reset(createBrain(BRAIN_NULL));
+            }
+
+            if (read->type == BRAIN_GUARD)
+            {
+                findGuarded(static_cast<GuardBrain&>(*read), warrior);
+            }
+
+            if (const TargetParameter* const target = read->target(); target != nullptr && !target->isSet())
+            {
+                note("Unit {}'s orders, {}, are about something that isn't there: they have no target here.", warrior,
+                     inQuotes(brain));
             }
 
             delete unit.brain;
             unit.brain = read.release();
+        }
+
+        /// <summary>The building a guard has by the number the 1998 editor gave it (findOldNumbers).</summary>
+        void findGuarded(GuardBrain& guard, int32_t warrior)
+        {
+            TargetParameter& target = guard.structure;
+            const int32_t number = _orders.whole(std::format("Warrior{}Static0", warrior), "Value");
+            const EditorObject* const object = target.isSet() ? nullptr : objectOf(number);
+
+            if (object != nullptr)
+            {
+                target.objectId = static_cast<int32_t>(object->id);
+                target.cellCol = object->cellCol;
+                target.cellRow = object->cellRow;
+            }
         }
 
         /// <summary>Whether <paramref name="checks"/> only send a message: "sendMessage(3,0); handleMessage;".</summary>
@@ -1470,7 +1638,8 @@ namespace
         {
             const int32_t count =
                 limited(_fit.whole(OBJECTIVES_BLOCK, "NumObjectives"), 0, MOST_OBJECTIVES, "The number of objectives");
-            const int32_t team1Count = _fit.whole(OBJECTIVES_BLOCK, "NumInnerSphereObjectives", count);
+            const int32_t team1Count = limited(_fit.whole(OBJECTIVES_BLOCK, "NumInnerSphereObjectives", count), 0,
+                                               count, "The number of team 1's objectives");
 
             for (int32_t objective = 0; objective < count; objective++)
             {
@@ -1500,9 +1669,12 @@ namespace
                     continue;
                 }
 
-                if (read->name != name.c_str() && !name.empty())
+                if (!name.empty())
                 {
-                    read->name = name.c_str();
+                    read->name = cut(name, MCMissionLimit::Objective,
+                                     std::format("The text of {}'s objective {}", sideName(TEAM_WORDS[team].side),
+                                                 objective - first + 1))
+                                     .c_str();
                 }
 
                 read->primary = isPrimary;
@@ -1514,7 +1686,7 @@ namespace
             {
                 note("Objective {} has a marker at {}, and a mission's text gives one only to an objective with a "
                      "target.",
-                     objective + 1, placeName(cellAt(marker.x, marker.y)));
+                     objective + 1, placeName(marker));
             }
         }
 
@@ -1568,7 +1740,11 @@ namespace
                 std::optional<FoundAction> action =
                     actionOf(part, values, TEAM_WORDS[team], hasPrevious ? std::optional(number - 1) : std::nullopt);
 
-                if (!action.has_value() || (!actions.empty() && actions.front().kind != action->kind))
+                // Of those without a building, the map editor's have one.
+                const bool isSecond = !actions.empty() && action.has_value() &&
+                                      (actions.front().kind != action->kind || action->target == nullptr);
+
+                if (!action.has_value() || isSecond)
                 {
                     return isUnknown(part);
                 }
@@ -1708,6 +1884,11 @@ namespace
                 return false;
             }
 
+            if (!groundAt(*values.point[0], *values.point[1]).has_value())
+            {
+                return false;
+            }
+
             action.kind = MCObjectiveKind::MoveToArea;
             action.x = *values.point[0];
             action.y = *values.point[1];
@@ -1762,7 +1943,6 @@ namespace
                 area.y = first.y;
                 area.radius = first.radius;
                 area.extractionZone = first.extractionZone;
-                putAreaFlag(cellAt(first.x, first.y));
             }
 
             for (size_t i = 0; i < actions.size() && first.target != nullptr; i++)
@@ -1781,7 +1961,7 @@ namespace
             if (marker != _markers.end() && objective->parameters[0] != nullptr &&
                 objective->parameters[0]->getPosition(&x, &y, _map))
             {
-                const MCMapCell asked = cellAt(marker->second.x, marker->second.y);
+                const MCMapCell asked = marker->second;
                 const MCMapCell target = cellAt(x, y);
                 objective->hasMarker = true;
                 _markers.erase(marker);
@@ -1795,18 +1975,6 @@ namespace
             }
 
             return objective;
-        }
-
-        /// <summary>The Extraction Marker an area's objective has on the map.</summary>
-        void putAreaFlag(const MCMapCell& cell)
-        {
-            auto flag = std::make_unique<StaticObject>(flagObjectId(), cell.Col, cell.Row, 0);
-
-            // Another's on the cell does for both.
-            if (_map.addObject(flag.get()))
-            {
-                static_cast<void>(flag.release());
-            }
         }
 
         /// <summary>
@@ -1984,17 +2152,20 @@ namespace
         const FinishedMap& _finished;
         const GameFileReader& _read;
         FitText _fit;
+        /// <summary>The file of the units' orders.</summary>
+        FitText _orders{{}};
         MissionScript _script;
         MissionReadBack _result;
         /// <summary>The buildings, in the script's order, and the place in it of each it names.</summary>
         std::vector<FoundBuilding> _buildings;
         std::map<std::string, size_t> _names;
+        std::map<const EditorObject*, size_t> _places;
         /// <summary>The buildings the 1998 editor numbered otherwise, by the numbers it gave them (findOldNumbers).</summary>
         std::map<int32_t, EditorObject*> _oldNumbers;
         /// <summary>The names of those not on the ground.</summary>
         std::set<std::string> _gone;
         /// <summary>The objectives' markers, by their numbers; those that go on an objective are taken out.</summary>
-        std::map<int32_t, FoundMarker> _markers;
+        std::map<int32_t, MCMapCell> _markers;
         /// <summary>The objectives' actions that are done from the start, "obj_1_action_1_success": their markers.</summary>
         std::set<std::string> _doneAtStart;
         /// <summary>How many of each team's objectives are primary, and are on the map.</summary>
@@ -2008,6 +2179,7 @@ namespace
         /// <summary>The brains that aren't the map editor's, and how many units have each.</summary>
         std::map<std::string, size_t> _ownBrains;
         size_t _unitsMoved = 0;
+        size_t _notesLeftOut = 0;
     };
 }
 

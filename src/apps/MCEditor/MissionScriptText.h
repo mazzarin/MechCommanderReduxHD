@@ -67,6 +67,11 @@ private:
 /// <summary>The number <paramref name="text"/> is, whole and within an int32_t; none for any other text.</summary>
 std::optional<int32_t> wholeNumberOf(std::string_view text);
 
+/// <summary>
+/// The script's own variable for the building the next lines are about: "x = 44680;" names none.
+/// </summary>
+inline constexpr std::string_view SCRIPT_TARGET = "x";
+
 /// <summary>A line of a script, up to its semicolon, "then" or "else".</summary>
 struct ScriptLine
 {
@@ -93,7 +98,9 @@ struct ScriptCheck
     std::vector<ScriptCheck> otherwise;
 };
 
-/// <summary>A mission's script with the files it includes, in their places.</summary>
+/// <summary>
+/// A mission's script with the files it includes, in their places: as many files, and as many lines, as no script has.
+/// </summary>
 class MissionScript
 {
 public:
@@ -109,6 +116,9 @@ public:
     std::vector<ScriptLine> lines;
     /// <summary>The files it names that aren't there.</summary>
     std::vector<std::string> missing;
+    /// <summary>Whether it names more files, or has more lines, than are read.</summary>
+    bool hasMoreFiles = false;
+    bool hasMoreLines = false;
 
 private:
     /// <summary>Adds the lines of the file <paramref name="name"/> of the missions' folder.</summary>
@@ -120,6 +130,12 @@ private:
 
     const GameFileReader& _read;
 };
+
+/// <summary>
+/// The words of <paramref name="text"/>, a <see cref="ScriptLine::text"/>: its names, numbers, quoted texts and signs, one
+/// each.
+/// </summary>
+std::vector<std::string> scriptWords(std::string_view text);
 
 /// <summary>
 /// What <paramref name="text"/> has where <paramref name="form"/> has a ?, any number, or an @, any name; none when it

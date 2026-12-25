@@ -5,6 +5,7 @@
 #include "mission/MCMissionSource.h"
 
 class EditorMap;
+class EditorObject;
 
 // Port-only (Redux HD; the workspace's SPEC-mission-files.md): the mission of an open map as its text says it
 // (mission/MCMissionSource.h), and a mission's text put onto a map.
@@ -29,3 +30,9 @@ std::vector<MCTextMistake> mistakesOnMap(EditorMap& map, const MCMissionReading&
 /// buildings stay.
 /// </summary>
 void putMission(EditorMap& map, const MCMissionSource& mission);
+
+/// <summary>
+/// Gives <paramref name="control"/> of <paramref name="map"/> the buildings <paramref name="controlled"/>, which take its
+/// side, but for a power station's.
+/// </summary>
+void linkBuildings(EditorMap& map, const EditorObject& control, const std::vector<EditorObject*>& controlled);

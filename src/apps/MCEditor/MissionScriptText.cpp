@@ -12,7 +12,7 @@ namespace
 {
     /// <summary>The most a text file of a mission has: the longest the game ships has 200 KB.</summary>
     constexpr size_t MOST_TEXT = 4 * 1024 * 1024;
-    /// <summary>The most files a script includes and lines it has, all told, that are read.</summary>
+    /// <summary>The most files a script names and lines it has, all told, that are read.</summary>
     constexpr size_t MOST_FILES = 32;
     constexpr size_t MOST_LINES = 200'000;
     /// <summary>The deepest one check is in another.</summary>
@@ -232,10 +232,16 @@ MissionScript::MissionScript(const GameFileReader& read, const std::string& name
 
 void MissionScript::addFile(const std::string& name, std::string_view extension)
 {
+    if (files.size() + missing.size() >= MOST_FILES)
+    {
+        hasMoreFiles = true;
+        return;
+    }
+
     const std::string file = std::format("{}{}", name, extension);
     const std::optional<std::string> text = gameTextOf(_read, MISSIONS_FOLDER, name, extension);
 
-    if (!text.has_value() || files.size() >= MOST_FILES)
+    if (!text.has_value())
     {
         missing.push_back(file);
         return;
@@ -333,10 +339,13 @@ void MissionScript::addLine(ScriptLine line)
         return;
     }
 
-    if (lines.size() < MOST_LINES)
+    if (lines.size() >= MOST_LINES)
     {
-        lines.push_back(std::move(line));
+        hasMoreLines = true;
+        return;
     }
+
+    lines.push_back(std::move(line));
 }
 
 std::vector<ScriptCheck> MissionScript::checks() const
@@ -389,6 +398,25 @@ std::vector<ScriptCheck> MissionScript::checksFrom(size_t& at, int32_t depth) co
 std::string MissionScript::placeOf(const ScriptLine& line) const
 {
     return std::format("{}, line {}", files[line.file], line.line);
+}
+
+std::vector<std::string> scriptWords(std::string_view text)
+{
+    std::vector<std::string> words;
+
+    for (size_t at = 0; at < text.size();)
+    {
+        const size_t end = wordEnd(text, at);
+
+        if (text[at] != ' ')
+        {
+            words.emplace_back(text.substr(at, end - at));
+        }
+
+        at = end;
+    }
+
+    return words;
 }
 
 std::optional<std::vector<std::string>> partsOf(std::string_view text, std::string_view form)

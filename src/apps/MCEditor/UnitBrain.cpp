@@ -24,6 +24,12 @@ namespace
     /// is skipped (harmless: it starts "FITini").
     /// </summary>
     inline constexpr std::streamoff REWIND_POSITION = 1;
+    /// <summary>
+    /// Port-only (Redux HD): the most numbers a list has that is read, and the furthest a place is, in map units: past any
+    /// map's. A list with more or a place beyond is no unit's orders.
+    /// </summary>
+    inline constexpr long MOST_VALUES = 10'000;
+    inline constexpr double FURTHEST_PLACE = 1'000'000.0;
     /// <summary>Structure ids per map block: 400 tiles of 8 objects.</summary>
     inline constexpr long STRUCTURE_IDS_PER_BLOCK = MCMapBlockTiles * MCStructurePartIdsPerTile;
 
@@ -150,10 +156,14 @@ namespace
     }
 
     /// <summary>
-    /// Reads a list of floats (0x0043ae20): the "NumValues" line's count, then, after the "Values" line, one value per
-    /// line up to its comma.
+    /// Reads a list of floats (0x0043ae20), all places: the "NumValues" line's count, then, after the "Values" line, one
+    /// value per line up to its comma.
     /// </summary>
     /// <returns>Whether the list was found.</returns>
+    /// <remarks>
+    /// Port-only (Redux HD): a file is a stranger's too (MissionReadBack.cpp), so the list ends where the file does, and
+    /// one of too many values, or with one that is no place on any map, isn't a list.
+    /// </remarks>
     bool readFloats(std::istream& stream, std::vector<float>* values, int32_t warrior, int32_t cell, bool isStatic)
     {
         char line[FIT_LINE_SIZE];
@@ -165,18 +175,37 @@ namespace
 
         const long count = std::atol(trailingNumber(line, false));
         values->clear();
+
+        if (count > MOST_VALUES)
+        {
+            return false;
+        }
+
         stream.getline(line, FIT_LINE_SIZE);
 
         for (long i = 0; i < count; i++)
         {
             stream.getline(line, FIT_LINE_SIZE);
 
+            if (stream.fail())
+            {
+                break;
+            }
+
             if (char* comma = std::strchr(line, ','); comma != nullptr)
             {
                 *comma = '\0';
             }
 
-            values->push_back(static_cast<float>(std::atof(line)));
+            const double value = std::atof(line);
+
+            if (!(std::abs(value) <= FURTHEST_PLACE))
+            {
+                values->clear();
+                return false;
+            }
+
+            values->push_back(static_cast<float>(value));
         }
 
         return true;

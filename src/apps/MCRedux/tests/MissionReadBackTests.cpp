@@ -47,6 +47,14 @@ namespace
         return std::string(bytes.begin(), bytes.end());
     }
 
+    /// <summary>The same without carriage returns, so a line ends with one letter.</summary>
+    std::string LinesOf(const std::vector<uint8_t>& bytes)
+    {
+        std::string text = TextOf(bytes);
+        std::erase(text, '\r');
+        return text;
+    }
+
     /// <summary>The bytes of <paramref name="path"/>; none when it isn't there.</summary>
     std::optional<std::vector<uint8_t>> LooseBytes(const std::filesystem::path& path)
     {
@@ -280,6 +288,10 @@ namespace
       "type": "Mad Cat J", "at": [165, 124], "side": "team 2", "facing": "southwest", "comes in at": "never",
       "orders": { "do": "destroy unit", "target": "walker" }
     },
+    "shield": {
+      "type": "Mad Cat A", "at": [160, 118], "side": "third side",
+      "orders": { "do": "escort", "target": "warden", "direction": "right" }
+    },
     "taxi": { "type": "Sedan", "at": [166, 126], "side": "team 2", "comes in at": "2:00" }
   },
   "objectives": {
@@ -466,9 +478,306 @@ TEST_CASE("Mission read back: a name that leaves the game's folders is never ask
     CHECK(ground.IsRenamed);
 }
 
+namespace
+{
+    /// <summary>One of a saved map's files with some of it changed, and what the reading says of that.</summary>
+    struct ChangedFile
+    {
+        std::string_view What;
+        std::string File;
+        std::string From;
+        std::string To;
+        /// <summary>A part of the note there is; empty when what changed does nothing, and the mission is read whole.</summary>
+        std::string_view Note;
+    };
+
+    /// <summary>
+    /// The files of <paramref name="read"/> with the first <see cref="ChangedFile::From"/> of <paramref name="change"/>'s file
+    /// made its <see cref="ChangedFile::To"/>.
+    /// </summary>
+    GameFileReader Changed(const GameFileReader& read, const ChangedFile& change)
+    {
+        return [&read, &change](std::string_view path)
+        {
+            std::optional<std::vector<uint8_t>> bytes = read(path);
+
+            if (bytes.has_value() && lowerOf(path) == change.File)
+            {
+                std::string text = LinesOf(*bytes);
+                const size_t found = text.find(change.From);
+                REQUIRE(found != std::string::npos);
+                text.replace(found, change.From.size(), change.To);
+                bytes->assign(text.begin(), text.end());
+            }
+
+            return bytes;
+        };
+    }
+
+    /// <summary>Reads the Yard with each of <paramref name="changes"/>, and checks what is noted and that its text is right.</summary>
+    void CheckChanges(const MCEditorTestGame& game, const std::vector<ChangedFile>& changes)
+    {
+        MapDocument document;
+        SaveYard(game, document);
+        const GameFileReader read = SavedReader(game);
+        const std::optional<MissionReadBack> whole =
+            readMissionBack(*document.map, document.database, SavedMap(YardMap), read);
+        REQUIRE(whole.has_value());
+        CHECK_EQ(LinesOf(whole->Notes), "");
+
+        for (const ChangedFile& change : changes)
+        {
+            const std::optional<MissionReadBack> back =
+                readMissionBack(*document.map, document.database, SavedMap(YardMap), Changed(read, change));
+            REQUIRE(back.has_value());
+            const std::string notes = LinesOf(back->Notes);
+            const bool isNoted = change.Note.empty() ? notes.empty() : notes.contains(change.Note);
+            CHECK_EQ(std::format("{}: {}", change.What, isNoted ? "noted" : notes),
+                     std::format("{}: noted", change.What));
+
+            if (change.Note.empty())
+            {
+                CHECK_EQ(MCMissionText(back->Mission), MCMissionText(whole->Mission));
+            }
+
+            const MCMissionReading reading = MCReadMission(MCMissionText(back->Mission));
+            CHECK_EQ(std::format("{}: {}{}", change.What, LinesOf(reading.Mistakes),
+                                 LinesOf(mistakesOnMap(*document.map, reading))),
+                     std::format("{}: ", change.What));
+        }
+    }
+
+    std::string YardFile(std::string_view folder, std::string_view ending)
+    {
+        return std::format("data\\missions\\{}{}{}", folder, YardMap, ending);
+    }
+}
+
+/// <summary>A stranger's numbers, names and lengths, none of which a save writes: each is noted, and none stops the reading.</summary>
+TEST_CASE("Mission read back: what no save writes is noted")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_bounds");
+    const std::string fit = YardFile("", ".fit");
+    const std::string orders = YardFile("warriors\\", "params.fit");
+    const std::string script = YardFile("", ".abl");
+    const std::string start = YardFile("", "_init.abi");
+    const std::string briefing = YardFile("is", ".txt");
+    constexpr std::string_view FirstLine = "Objective_0_Decided = FALSE;";
+    std::string includes;
+    std::string lines;
+
+    for (int32_t file = 0; file < 1000; file++)
+    {
+        includes += std::format("#include_ \"file{}.abi\"\n", file);
+    }
+
+    for (int32_t line = 0; line < 201'000; line++)
+    {
+        lines += "Flag1 = FALSE;\n";
+    }
+
+    const std::string longText(MCMissionLimit::Briefing + 1, 'a');
+    const std::string longName(MCMissionLimit::Objective + 1, 'a');
+    CheckChanges(
+        game,
+        {{"a path of two billion places", orders, "l NumValues = 4", "l NumValues = 2000000000",
+          "Unit 3's orders, \"DredCircle01\", don't read"},
+         {"a path to a place off every map", orders, "Values = \n", "Values = \n1e30,\n",
+          "Unit 3's orders, \"DredCircle01\", don't read"},
+         {"a mech's number for a vehicle", fit, "ObjectProfile = \"PM207400\"", "ObjectProfile = \"PV207400\"",
+          "Unit 2 is of a type the map editor doesn't have, \"PV207400\""},
+         {"a vehicle's number for a mech", fit, "ObjectProfile = \"PV31500\"", "ObjectProfile = \"PM31500\"",
+          "Unit 5 is of a type the map editor doesn't have, \"PM31500\""},
+         {"a guard of a building that isn't there", orders, "l Value = 32000", "l Value = 4100",
+          "Unit 2's orders, \"DredGuard01\", are about something that isn't there"},
+         {"an escort of a unit that isn't there", orders, "\"VehicleMember\"\nl Value = 1",
+          "\"VehicleMember\"\nl Value = 11", "Unit 1's orders, \"DredEscort01\", are about something that isn't there"},
+         {"the script's own variable", start, std::string(FirstLine), std::format("x = 32000;\n{}", FirstLine), ""},
+         {"a second area", script, "aPoint[2] = 0.0;",
+          "aPoint[2] = 0.0;\nif (distancetoposition(PLAYER_FORCE,aPoint) < 50) then sendMessage(1,0); handleMessage; "
+          "else if (gettimeleft == 0.0) then sendMessage(1,0); handleMessage; endif; endif;",
+          "team 1's objective 2, \"Move to Area\", is left out"},
+         {"an area off every map", script, "aPoint[0] = -2539;", "aPoint[0] = 2000000000;",
+          "team 1's objective 2, \"Move to Area\", is left out"},
+         {"a marker off every map", start, "setObjectivePos(0,",
+          "setObjectivePos(0,2000000000.0,0.0,0.0);\nsetObjectivePos(0,", "puts a marker off the ground"},
+         {"a long objective", fit, "\"Destroy the plant\"", std::format("\"{}\"", longName),
+          "The text of team 1's objective 1 has 41 letters, and a mission's text takes 40"},
+         {"a long briefing", briefing, "Take it.", longText, "team 1's briefing has 30001 letters"},
+         {"more files than are read", script, "function init;", includes + "function init;",
+          "The script has more files than are read"},
+         {"more lines than are read", start, std::string(FirstLine), lines + std::string(FirstLine),
+          "The script has more lines than are read"},
+         {"fewer than no objectives", fit, "NumInnerSphereObjectives = 3", "NumInnerSphereObjectives = -2147483648",
+          "The number of team 1's objectives is -2147483648"}});
+}
+
+/// <summary>A briefing changed by hand keeps all its lines: in the dispatch when they aren't in the map editor's places.</summary>
+TEST_CASE("Mission read back: a briefing changed by hand loses no line")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_briefing");
+    MapDocument document;
+    SaveYard(game, document);
+    const GameFileReader read = SavedReader(game);
+    constexpr std::string_view Added = "Beware of the yard's dogs.";
+    const std::vector<std::pair<std::string, std::string>> places = {
+        {"%fs%fc5%c----------%n\n", "{0}{1}%n\n"},
+        {"%t12SENSOR PROBE:", "%fc2{1}%n\n{0}"},
+        {"%fc1%fm%c**TACTICAL WARNING**%n\n", "{0}{1}%n\n"},
+        {"%fc6<<<<END DISPATCH", "{0}\n{1}"},
+        {"%fc2Take it.", "{1} Take it."}};
+
+    for (const auto& [mark, with] : places)
+    {
+        const ChangedFile change{.What = mark,
+                                 .File = YardFile("is", ".txt"),
+                                 .From = mark,
+                                 .To = std::vformat(with, std::make_format_args(mark, Added)),
+                                 .Note = {}};
+        const std::optional<MissionReadBack> back =
+            readMissionBack(*document.map, document.database, SavedMap(YardMap), Changed(read, change));
+        REQUIRE(back.has_value());
+        const MCMissionBriefing& briefing = back->Mission.Teams[0].Briefing;
+        CHECK_EQ(std::format("{}: {}", mark,
+                             (briefing.Dispatch + briefing.FireSupport + briefing.TacticalNotice + briefing.Closing)
+                                 .contains(Added)),
+                 std::format("{}: true", mark));
+        CHECK(LinesOf(back->Notes).contains("isn't laid out as the map editor's"));
+    }
+}
+
 /// <summary>
-/// Files cut short, garbled or missing: reading them ends, and what it gives is a mission without mistakes.
+/// An escort's direction in 1998's maps is its place in a list, 0 to 7, which the game takes as degrees: the number stays, so
+/// a save writes the orders' file they have. Their tactics are the game's numbers.
 /// </summary>
+TEST_CASE("Mission read back: an escort's direction and tactic keep their numbers")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_escort");
+    MapDocument document;
+    SaveYard(game, document);
+    const GameFileReader read = SavedReader(game);
+    const std::string orders = YardFile("warriors\\", "params.fit");
+
+    for (int32_t place = 0; place < static_cast<int32_t>(MCMissionWords::Directions.size()); place++)
+    {
+        const int32_t tactic = place * 2 + 1;
+        const ChangedFile direction{.What = {},
+                                    .File = orders,
+                                    .From = "\"Direction\"\nl Value = 270",
+                                    .To = std::format("\"Direction\"\nl Value = {}", place),
+                                    .Note = {}};
+        const ChangedFile tactics{.What = {},
+                                  .File = orders,
+                                  .From = "l Cell = 28\nl MemType = 0\nl Value = 0",
+                                  .To = std::format("l Cell = 28\nl MemType = 0\nl Value = {}", tactic),
+                                  .Note = {}};
+        const GameFileReader old = Changed(read, direction);
+        const GameFileReader both = Changed(old, tactics);
+        const std::optional<std::vector<uint8_t>> before = both(orders);
+        REQUIRE(before.has_value());
+        const FinishedMap finished = SavedMap(YardMap);
+        const std::optional<MissionReadBack> back =
+            readMissionBack(*document.map, document.database, finished,
+                            [&](std::string_view path) { return lowerOf(path) == orders ? before : read(path); });
+        REQUIRE(back.has_value());
+        CHECK_EQ(LinesOf(back->Notes), "");
+        CHECK_EQ(MCMissionWords::Directions[static_cast<size_t>(back->Mission.Units.front().Orders.Direction)],
+                 "ahead");
+        CHECK_EQ(back->Mission.Units.front().Orders.Tactic, tactic);
+
+        REQUIRE(document.saveAll(game.MapPath(YardMap), true));
+        const std::optional<std::vector<uint8_t>> after = read(orders);
+        REQUIRE(after.has_value());
+        CHECK_EQ(LinesOf(*after), LinesOf(*before));
+
+        // For the next round's lines.
+        std::string text = LinesOf(*after);
+        text.replace(text.find(direction.To), direction.To.size(), direction.From);
+        text.replace(text.find(tactics.To), tactics.To.size(), tactics.From);
+        std::ofstream(game.DataFolder() / "Missions" / "WARRIORS" / std::format("{}Params.fit", YardMap),
+                      std::ios::binary)
+            << text;
+    }
+}
+
+namespace
+{
+    /// <summary>
+    /// Reads mission <paramref name="name"/> on <paramref name="document"/>'s map from files that <paramref name="read"/>
+    /// gives cut short, garbled or not at all: it ends, and what it gives is a mission without mistakes.
+    /// </summary>
+    void CheckDamaged(MapDocument& document, const std::string& name, const GameFileReader& read)
+    {
+        // Each round damages every file its own way, the same on every run.
+        constexpr uint32_t Rounds = 24;
+        constexpr uint32_t Step = 2654435761u;
+        uint32_t next = 1;
+        const auto below = [&next](size_t limit)
+        {
+            next = next * Step + 1;
+            return limit > 0 ? (next >> 8) % limit : 0;
+        };
+
+        for (uint32_t round = 0; round < Rounds; round++)
+        {
+            const GameFileReader damaged = [&](std::string_view path) -> std::optional<std::vector<uint8_t>>
+            {
+                std::optional<std::vector<uint8_t>> bytes = read(path);
+                const bool isMission = lowerOf(path).ends_with(std::format("{}.fit", name));
+
+                if (!bytes.has_value() || bytes->empty() || (!isMission && below(8) == 0))
+                {
+                    return std::nullopt;
+                }
+
+                if (round % 3 == 0)
+                {
+                    bytes->resize(below(bytes->size()));
+                    return bytes;
+                }
+
+                // Digits for the files' numbers, any byte for the rest.
+                for (size_t change = 0; change < 1 + bytes->size() / 200; change++)
+                {
+                    uint8_t& byte = (*bytes)[below(bytes->size())];
+                    byte = static_cast<uint8_t>(byte >= '0' && byte <= '9' ? '0' + below(10) : below(256));
+                }
+
+                return bytes;
+            };
+
+            const FinishedMap finished = SavedMap(name);
+            const std::optional<MissionReadBack> back =
+                readMissionBack(*document.map, document.database, finished, damaged);
+            static_cast<void>(finishedMapOf(finished.RoomFile, damaged));
+
+            if (back.has_value())
+            {
+                const MCMissionReading reading = MCReadMission(MCMissionText(back->Mission));
+                CHECK_EQ(std::format("{}, round {}: {}{}", name, round, LinesOf(reading.Mistakes),
+                                     LinesOf(mistakesOnMap(*document.map, reading))),
+                         std::format("{}, round {}: ", name, round));
+            }
+        }
+    }
+}
+
+/// <summary>Files cut short, garbled or missing, of a map the game ships and of one with units and their orders.</summary>
 TEST_CASE("Mission read back: damaged files give notes, never a mission with mistakes")
 {
     if (!MCEditorTestGame::HasEditor())
@@ -483,58 +792,11 @@ TEST_CASE("Mission read back: damaged files give notes, never a mission with mis
     MapDocument document;
     REQUIRE(document.openMissions() != nullptr);
     REQUIRE(document.openMap(game.MapPath(Name), true));
+    CheckDamaged(document, Name, GameBytes);
 
-    // Each round damages every file its own way, the same on every run.
-    constexpr uint32_t Rounds = 24;
-    constexpr uint32_t Step = 2654435761u;
-    uint32_t next = 1;
-    const auto below = [&next](size_t limit)
-    {
-        next = next * Step + 1;
-        return limit > 0 ? (next >> 8) % limit : 0;
-    };
-
-    for (uint32_t round = 0; round < Rounds; round++)
-    {
-        const GameFileReader damaged = [&](std::string_view path) -> std::optional<std::vector<uint8_t>>
-        {
-            std::optional<std::vector<uint8_t>> bytes = GameBytes(path);
-            const bool isMission = lowerOf(path).ends_with(".fit");
-
-            if (!bytes.has_value() || bytes->empty() || (!isMission && below(8) == 0))
-            {
-                return std::nullopt;
-            }
-
-            if (round % 3 == 0)
-            {
-                bytes->resize(below(bytes->size()));
-                return bytes;
-            }
-
-            // Digits for the files' numbers, any byte for the rest.
-            for (size_t change = 0; change < 1 + bytes->size() / 200; change++)
-            {
-                uint8_t& byte = (*bytes)[below(bytes->size())];
-                byte = static_cast<uint8_t>(byte >= '0' && byte <= '9' ? '0' + below(10) : below(256));
-            }
-
-            return bytes;
-        };
-
-        const FinishedMap finished = SavedMap(Name);
-        const std::optional<MissionReadBack> back =
-            readMissionBack(*document.map, document.database, finished, damaged);
-        static_cast<void>(finishedMapOf(finished.RoomFile, damaged));
-
-        if (back.has_value())
-        {
-            const MCMissionReading reading = MCReadMission(MCMissionText(back->Mission));
-            CHECK_EQ(std::format("round {}: {}{}", round, LinesOf(reading.Mistakes),
-                                 LinesOf(mistakesOnMap(*document.map, reading))),
-                     std::format("round {}: ", round));
-        }
-    }
+    MapDocument yard;
+    SaveYard(game, yard);
+    CheckDamaged(yard, YardMap, SavedReader(game));
 }
 
 /// <summary>Every finished map of a folder, read back and saved: for what each one's reading notes.</summary>
