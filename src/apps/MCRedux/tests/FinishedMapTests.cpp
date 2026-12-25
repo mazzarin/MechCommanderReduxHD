@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
+#include <map>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -264,7 +265,7 @@ TEST_CASE("Finished map: a mission on another map's ground is never saved as tha
     CHECK_EQ(Run({"build", Ground}).Code, Done);
     const std::filesystem::path rooms = game.DataFolder() / "SaveGame";
     std::filesystem::copy_file(rooms / std::format("{}.mpk", Ground), rooms / std::format("{}.mpk", OnIt));
-    const std::vector<std::pair<std::string, std::string>> before = FilesIn(game.DataFolder());
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
 
     for (const char* const verb : {"build", "read"})
     {
