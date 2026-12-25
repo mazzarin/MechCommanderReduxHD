@@ -154,7 +154,8 @@ bool AreaParameter::referencesObject(const EditorObject& object, EditorMap& map)
     int32_t col;
     int32_t row;
     map.worldToCell(x, y, &col, &row);
-    return object.cellCol == col && object.cellRow == row;
+    // EB-147 fixed: the original's area goes with whatever stands there too, and leaves its flag behind.
+    return isAreaFlag(object.id) && object.cellCol == col && object.cellRow == row;
 }
 
 bool AreaParameter::release(EditorMap& map)
