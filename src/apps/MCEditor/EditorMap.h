@@ -1,6 +1,7 @@
 #pragma once
 
 #include <list>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -420,7 +421,7 @@ public:
     /// <remarks>0x00404a40.</remarks>
     EditorObject* objectAt(int32_t col, int32_t row);
     /// <summary>The cell grid's entry for (<paramref name="col"/>, <paramref name="row"/>), null off the grid.</summary>
-    EditorObject* objectAtCell(int32_t col, int32_t row);
+    EditorObject* objectAtCell(int32_t col, int32_t row) const;
     /// <summary>The mech or vehicle <see cref="objectAt"/> finds, null for another object.</summary>
     /// <remarks>0x0045cfe0.</remarks>
     EditorObject* moverAt(int32_t col, int32_t row);
@@ -592,10 +593,11 @@ public:
     bool readElevations(CArchive& archive);
     /// <summary>
     /// Reads <paramref name="count"/> objects from a .obj file positioned at its first packet, places each at the cell
-    /// under its view position and adds it (<see cref="addObject"/>); objects of no known type are skipped.
+    /// under its view position and adds it (<see cref="addObject"/>); those of no known type, and those on a cell
+    /// another has, are kept as they are (<see cref="keptObjects"/>).
     /// </summary>
     /// <param name="blocksPerRow">Terrain blocks per side of the map.</param>
-    /// <returns>false when an object was skipped; otherwise what the original leaves in its result (true here).</returns>
+    /// <returns>false when an object's type isn't known; otherwise what the original leaves in its result (true here).</returns>
     bool readObjects(int32_t count, int32_t blocksPerRow, CArchive& archive);
 
     /// <summary>
@@ -631,6 +633,49 @@ public:
         bool valid = false;
     };
 
+    /// <summary>
+    /// Port-only (Redux HD): an object of the map's file the editor can't place: its type isn't known (TedIds.csv
+    /// and the rows ObjectLibrary adds), or another has its cell, which holds one in the editor and any number in the game.
+    /// </summary>
+    struct KeptObject
+    {
+        /// <summary>Its record in the file: FIT id, offset from its vertex in the view, block, vertex and flags.</summary>
+        int16_t fitId = 0;
+        int16_t offsetX = 0;
+        int16_t offsetY = 0;
+        int32_t block = 0;
+        int32_t vertex = 0;
+        uint8_t flags = 0;
+        /// <summary>The cell it stands on.</summary>
+        int32_t cellCol = 0;
+        int32_t cellRow = 0;
+        /// <summary>What the editor had on that cell once the map was read (an object id without its slot), if anything.</summary>
+        std::optional<uint32_t> over;
+        /// <summary>The file has it before the object on its own cell.</summary>
+        bool first = false;
+        /// <summary>Its type isn't known, though the game has it on the map.</summary>
+        bool hidden = false;
+    };
+
+    /// <summary>
+    /// Whether <paramref name="kept"/> is still on the map: it goes with what the editor shows on its cell, when that is
+    /// removed, moved or replaced, or something is placed there.
+    /// </summary>
+    bool isStillThere(const KeptObject& kept) const;
+    /// <summary>The id, without its slot, of the object on a cell (<see cref="objectAtCell"/>), if any.</summary>
+    std::optional<uint32_t> typeAtCell(int32_t col, int32_t row) const;
+    /// <summary>Whether the file has <paramref name="kept"/> before <paramref name="object"/> of its block.</summary>
+    static bool isBefore(const KeptObject& kept, const EditorObject& object);
+    /// <summary>
+    /// How many of the numbers in play of vertex <paramref name="vertex"/> of block <paramref name="block"/> the
+    /// <see cref="keptObjects"/> take: those the file has before <paramref name="object"/>, or all of them for null.
+    /// </summary>
+    int32_t keptNumbers(int32_t block, int32_t vertex, const EditorObject* object) const;
+    /// <summary>
+    /// The objects of the map's file the editor can't place, in the file's order (by block, then cell row and column):
+    /// written back as they were.
+    /// </summary>
+    std::vector<KeptObject> keptObjects;
     /// <summary>
     /// Port-only: every vertex's view position (column by column, <see cref="maxCol"/> + 1 a column) while
     /// <see cref="readObjects"/> places the objects, which holds the map and its tile sizes still; empty otherwise.

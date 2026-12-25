@@ -871,7 +871,9 @@ bool EditorMap::checkMissionSize()
     constexpr int32_t UNIT_OBJECTS = 5;
     constexpr int32_t OBJECTIVE_OBJECTS = 4;
     MCMapWeight weight;
-    weight.Objects = static_cast<int32_t>(objects.size());
+    weight.Objects = static_cast<int32_t>(objects.size()) +
+                     static_cast<int32_t>(std::ranges::count_if(keptObjects, [this](const KeptObject& kept)
+                                                                { return isStillThere(kept); }));
     weight.Units = static_cast<int32_t>(movers.size() + dropZones.size());
 
     for (int32_t col = 0; col < maxRow; col++)

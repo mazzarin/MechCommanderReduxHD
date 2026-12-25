@@ -208,6 +208,13 @@ public:
     /// </summary>
     /// <returns>false when the file doesn't open.</returns>
     bool loadIds(const char* fileName);
+    /// <summary>
+    /// Port-only (Redux HD): adds the rows of TedIds.csv, or of those it leaves out (<paramref name="unlisted"/>), which
+    /// skip an object the file lists.
+    /// </summary>
+    void readIds(std::istream& stream, bool unlisted);
+    /// <summary>Port-only (Redux HD): whether a type has a frame of <paramref name="fitId"/>.</summary>
+    bool isListed(int32_t fitId) const;
     /// <summary>Reads each frame's FIT text (its type number, appearance and footprint) from the object FIT file.</summary>
     bool loadFits(const char* fileName);
     /// <summary>

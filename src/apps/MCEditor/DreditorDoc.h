@@ -288,6 +288,8 @@ public:
 private:
     /// <summary>The map is about to be replaced: the tactical map and the views' open dialog boxes let go of it.</summary>
     void letGoOfMap();
+    /// <summary>Tells the map maker how many of the open map's objects the editor doesn't know, if any.</summary>
+    void tellOfHiddenObjects() const;
     /// <summary>Opens <paramref name="copy"/>, its changes not saved yet.</summary>
     /// <returns>Whether it opened; the caller says so when it didn't.</returns>
     bool openRecoveryCopy(const RecoveryCopy& copy);

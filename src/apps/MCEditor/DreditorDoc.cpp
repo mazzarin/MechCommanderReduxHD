@@ -56,6 +56,9 @@ namespace
     inline constexpr UINT MAP_ARCHIVE_BUFFER = 0x1000;
     /// <summary>A line of the map's .fit file.</summary>
     inline constexpr int32_t FIT_LINE_SIZE = 0x100;
+    /// <summary>Port-only (Redux HD): what a map maker is told of the objects the editor doesn't know.</summary>
+    inline constexpr const char* HIDDEN_OBJECTS = "The editor doesn't know %d of this map's objects, so they aren't "
+                                                  "shown. They stay in the map when you save it.";
     /// <summary>The size of one object record in a .obj file.</summary>
     inline constexpr uint32_t OBJ_RECORD_SIZE = 11;
     /// <summary>
@@ -477,7 +480,21 @@ bool DreditorDoc::openMission(bool multiplayer, bool retry)
         }
     } while (!opened);
 
+    tellOfHiddenObjects();
     return true;
+}
+
+void DreditorDoc::tellOfHiddenObjects() const
+{
+    const auto hidden =
+        map != nullptr ? std::ranges::count_if(map->keptObjects, &EditorMap::KeptObject::hidden) : ptrdiff_t{0};
+
+    if (hidden > 0)
+    {
+        CString message;
+        message.Format(HIDDEN_OBJECTS, static_cast<int>(hidden));
+        AfxMessageBox(message, MB_OK | MB_ICONINFORMATION);
+    }
 }
 
 bool DreditorDoc::loadMission(const CString& name)
@@ -598,6 +615,7 @@ void DreditorDoc::openMissionByMap()
     if (missions.FindFirst(filter))
     {
         loadMissionRecord(missions.m_MissionID, missions);
+        tellOfHiddenObjects();
     }
 }
 

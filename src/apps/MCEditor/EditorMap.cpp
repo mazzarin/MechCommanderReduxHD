@@ -4,6 +4,7 @@
 #include <climits>
 #include <fstream>
 #include <sstream>
+#include <tuple>
 #include "ControlLink.h"
 #include "DaoDatabase.h"
 #include "DropZoneRecord.h"
@@ -1602,12 +1603,6 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
             }
         }
 
-        if (id == 0xffffffff)
-        {
-            result = false;
-            continue;
-        }
-
         const int32_t vertexCol = vertex % MAP_BLOCK_TILES + block % blocksPerRow * MAP_BLOCK_TILES;
         const int32_t vertexRow = vertex / MAP_BLOCK_TILES + block / blocksPerRow * MAP_BLOCK_TILES;
         int32_t x;
@@ -1622,13 +1617,47 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
         viewToMap(vertexViewX + offsetX, vertexViewY + offsetY, &x, &y, &z);
         const auto cellCol = static_cast<int32_t>((X87Extended(x) / X87Extended(cellSize)).truncate());
         const auto cellRow = static_cast<int32_t>((X87Extended(y) / X87Extended(cellSize)).truncate());
-        auto* object = new StaticObject((damage & 0xf) | id, cellCol, cellRow, 0);
+        const bool unknown = id == 0xffffffff;
 
-        // The original leaves an object that can't be placed allocated; the port frees it.
-        if (!addObject(object, true))
+        if (!unknown)
         {
-            delete object;
+            // The original leaves an object that can't be placed allocated; the port frees it.
+            auto object = std::make_unique<StaticObject>((damage & 0xf) | id, cellCol, cellRow, 0);
+
+            if (addObject(object.get(), true))
+            {
+                object.release();
+                continue;
+            }
         }
+
+        // EB-144 fixed: the original drops both kinds without a word, so a map saved again lost them (108 of the 1946
+        // objects of the match map Starbase).
+        result = result && !unknown;
+
+        if (block >= 0 && block < blocksPerRow * blocksPerRow && vertex >= 0 &&
+            vertex < MAP_BLOCK_TILES * MAP_BLOCK_TILES)
+        {
+            keptObjects.push_back({.fitId = objectNum,
+                                   .offsetX = offsetX,
+                                   .offsetY = offsetY,
+                                   .block = block,
+                                   .vertex = vertex,
+                                   .flags = damage,
+                                   .cellCol = cellCol,
+                                   .cellRow = cellRow,
+                                   .over = std::nullopt,
+                                   .first = !typeAtCell(cellCol, cellRow).has_value(),
+                                   .hidden = unknown && !MCIsPassedOverOnMap(objectNum)});
+        }
+    }
+
+    std::ranges::stable_sort(keptObjects, {},
+                             [](const KeptObject& kept) { return std::tuple(kept.block, kept.cellRow, kept.cellCol); });
+
+    for (KeptObject& kept : keptObjects)
+    {
+        kept.over = typeAtCell(kept.cellCol, kept.cellRow);
     }
 
     tileWorldHeight = savedHeight;
@@ -1673,7 +1702,7 @@ void SingleMap::setSettings(const MissionSettings& settings)
     noUller = settings.noUller;
 }
 
-EditorObject* EditorMap::objectAtCell(int32_t col, int32_t row)
+EditorObject* EditorMap::objectAtCell(int32_t col, int32_t row) const
 {
     if (!isCellInGrid(col, row))
     {
@@ -1681,6 +1710,36 @@ EditorObject* EditorMap::objectAtCell(int32_t col, int32_t row)
     }
 
     return cellGrid[static_cast<size_t>(maxRow * MAP_CELLS_PER_TILE * row + col)];
+}
+
+std::optional<uint32_t> EditorMap::typeAtCell(int32_t col, int32_t row) const
+{
+    const EditorObject* object = objectAtCell(col, row);
+    return object != nullptr ? std::optional(object->id - objectIdSlot(object->id)) : std::nullopt;
+}
+
+bool EditorMap::isStillThere(const KeptObject& kept) const
+{
+    return typeAtCell(kept.cellCol, kept.cellRow) == kept.over;
+}
+
+int32_t EditorMap::keptNumbers(int32_t block, int32_t vertex, const EditorObject* object) const
+{
+    return static_cast<int32_t>(std::ranges::count_if(keptObjects,
+                                                      [&](const KeptObject& kept)
+                                                      {
+                                                          return kept.block == block && kept.vertex == vertex &&
+                                                                 !MCIsPassedOverOnMap(kept.fitId) &&
+                                                                 (object == nullptr || isBefore(kept, *object)) &&
+                                                                 isStillThere(kept);
+                                                      }));
+}
+
+bool EditorMap::isBefore(const KeptObject& kept, const EditorObject& object)
+{
+    const std::pair cell(kept.cellRow, kept.cellCol);
+    const std::pair objectCell(object.cellRow, object.cellCol);
+    return cell < objectCell || (cell == objectCell && kept.first);
 }
 
 EditorObject* EditorMap::objectAt(int32_t col, int32_t row)
@@ -1761,7 +1820,7 @@ int32_t EditorMap::wallPartId(int32_t col, int32_t row) const
                                                          object->cellRow / MAP_CELLS_PER_TILE == tileRow &&
                                                          takesNumber(*object);
                                               });
-    return MCStructurePartId(block, vertex, static_cast<int32_t>(onTile));
+    return MCStructurePartId(block, vertex, static_cast<int32_t>(onTile) + keptNumbers(block, vertex, nullptr));
 }
 
 void EditorMap::tileBlockVertex(int32_t tileCol, int32_t tileRow, int32_t* block, int32_t* vertex) const
@@ -1776,7 +1835,7 @@ void EditorMap::tileBlockVertex(int32_t tileCol, int32_t tileRow, int32_t* block
 void EditorMap::structureIndex(const EditorObject& object, int32_t* block, int32_t* vertex, int32_t* number) const
 {
     blockVertex(object, block, vertex);
-    *number = 0;
+    *number = keptNumbers(*block, *vertex, &object);
 
     for (const EditorObject* other : objects)
     {
@@ -1810,7 +1869,7 @@ EditorObject* EditorMap::structureAt(long block, long vertex, long number) const
 
         if (objectBlock == block && objectVertex == vertex && takesNumber(*object))
         {
-            if (count == number)
+            if (count + keptNumbers(objectBlock, objectVertex, object) == number)
             {
                 return object;
             }

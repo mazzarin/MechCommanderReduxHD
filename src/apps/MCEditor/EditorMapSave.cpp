@@ -156,7 +156,24 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
     const float halfCell = half.toFloat();
     const float cell = (half + half).toFloat();
     auto next = ordered.begin();
+    auto nextKept = keptObjects.begin();
     size_t slot = 0;
+    // Writes the kept objects of a block that come before one of its objects, or the rest of them for null.
+    const auto writeKept = [&](int32_t block, const EditorObject* object)
+    {
+        for (; nextKept != keptObjects.end() && nextKept->block == block &&
+               (object == nullptr || isBefore(*nextKept, *object));
+             ++nextKept)
+        {
+            if (isStillThere(*nextKept))
+            {
+                archive << nextKept->fitId << nextKept->offsetX << nextKept->offsetY;
+                archive << static_cast<int16_t>(nextKept->vertex) << static_cast<int16_t>(nextKept->block);
+                archive << nextKept->flags;
+            }
+        }
+    };
+
     // Original behaviour: an object whose tile's vertex isn't on the map keeps the last vertex position found.
     int32_t vertexViewX = 0;
     int32_t vertexViewY = 0;
@@ -195,6 +212,7 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
                     break;
                 }
 
+                writeKept(static_cast<int32_t>(slot) - 1, &object);
                 // The record: FIT id, offset from the vertex in the view, the tile in the block, the block, flags.
                 const ObjectFrame& frame = objectLibrary->objectGroups[objectIdGroup(object.id)]
                                                .types[objectIdType(object.id)]
@@ -208,6 +226,8 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
                 archive << static_cast<uint16_t>(blocks * objectBlockRow + objectBlockCol);
                 archive << static_cast<uint8_t>(objectIdSlot(object.id) | OBJECT_RECORD_FLAGS);
             }
+
+            writeKept(static_cast<int32_t>(slot) - 1, nullptr);
         }
     }
 
