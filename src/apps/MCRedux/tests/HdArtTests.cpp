@@ -66,6 +66,7 @@
 #include "main/MCHdSettings.h"
 #include "main/MCLogisticsShared.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCEarthquake.h"
 #include "mission/MCStagedBattle.h"
 #include "mission/MCTrailerMission.h"
 #include "object/MCArtillery.h"
@@ -16892,6 +16893,12 @@ TEST_CASE_ISOLATED("tool: --showcase records a mission's battle, picture and sou
         }
     };
 
+    // --showcase-earthquake <second>: one from that second of the mission, a bridge falling (mission/MCEarthquake.h).
+    if (const int32_t earthquake = ShowcaseOption("earthquake", -1); earthquake >= 0)
+    {
+        MCEarthquake::Force({.Time = static_cast<float>(earthquake), .Bridge = true});
+    }
+
     std::optional<MCHdArtOn> hdArt;
     StartPictures(*pack, hdArt, spec->Mission);
     std::string settingsLine;
@@ -16956,9 +16963,20 @@ TEST_CASE_ISOLATED("tool: --showcase records a mission's battle, picture and sou
     uint64_t rendered = 0;
     double secondEnergy = 0.0;
 
+    // --showcase-hold 1: the force stays where the mission starts it and the camera on it, with no orders.
+    const bool hold = ShowcaseOption("hold", 0) != 0;
+
+    if (hold)
+    {
+        MCMainView()->ZoomTo(static_cast<float>(ShowcaseOption("zoom", HudUiLines)));
+    }
+
     for (int32_t frame = 0; frame < last; ++frame)
     {
-        battle.Stage(frame);
+        if (!hold)
+        {
+            battle.Stage(frame);
+        }
 
         // RANGE RINGS held from its frame on (the staging may select the lance again: the mechs named, alone, each
         // frame).
@@ -17003,7 +17021,10 @@ TEST_CASE_ISOLATED("tool: --showcase records a mission's battle, picture and sou
             secondEnergy += static_cast<double>(sample) * sample;
         }
 
-        battle.Staged(frame);
+        if (!hold)
+        {
+            battle.Staged(frame);
+        }
 
         if ((frame + 1) % FramesPerSecond == 0)
         {

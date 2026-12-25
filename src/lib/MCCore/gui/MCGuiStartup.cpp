@@ -21,6 +21,7 @@
 #include "main/MCGameContext.h"
 #include "main/MCGameSession.h"
 #include "main/MCPreviewMap.h"
+#include "mission/MCEarthquake.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
 #include "network/MCNameFilter.h"
@@ -878,6 +879,27 @@ auto ParseCommandLine(std::string_view commandLine) -> void
             // a switch.
             const bool variantGiven = hasArgument && !words[i + 1].empty() && words[i + 1][0] != '-';
             MCBenchmark::Arm(variantGiven ? std::string_view(words[++i]) : std::string_view());
+        }
+        else if (MCIEquals(word, "-earthquake"))
+        {
+            // Port-only (Redux HD), for trying one (no player passes it): "-earthquake <seconds>": every single-player
+            // mission has an earthquake that long after its start, and a bridge falls (mission/MCEarthquake.h).
+            if (hasArgument)
+            {
+                const std::string_view value = words[++i];
+                const char* const end = value.data() + value.size();
+                int32_t seconds = 0;
+
+                if (const auto [at, error] = std::from_chars(value.data(), end, seconds);
+                    error == std::errc() && at == end && seconds >= 0)
+                {
+                    MCEarthquake::Force({.Time = static_cast<float>(seconds), .Bridge = true});
+                }
+                else
+                {
+                    SDL_Log("-earthquake %s: not a whole number of seconds", words[i].c_str());
+                }
+            }
         }
         else if (MCIEquals(word, "-hdbriefinghold"))
         {

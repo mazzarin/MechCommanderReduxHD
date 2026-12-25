@@ -862,6 +862,9 @@
     <ClCompile Include="mission\MCDifficultySettings.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="mission\MCEarthquake.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCMission.cpp">
       <Filter>mission</Filter>
     </ClCompile>
@@ -2731,6 +2734,9 @@
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCDifficultySettings.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCEarthquake.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCMission.h">

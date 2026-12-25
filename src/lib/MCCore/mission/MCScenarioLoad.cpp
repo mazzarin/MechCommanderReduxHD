@@ -30,6 +30,7 @@
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
 #include "main/MCPreviewMap.h"
+#include "mission/MCEarthquake.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCDifficultySettings.h"
 #include "mission/MCMission.h"
@@ -444,6 +445,8 @@ auto MCScenario::Load(std::string_view scenarioName, std::string_view terrainNam
     MCSceneLights::SetMissionTime(MCSceneLights::ReadTimeOfDay(file));
     // Port-only (HD weather): the weather the map maker set it in; clear without one.
     MCWeather::SetMissionWeather(MCWeather::Read(file));
+    // Port-only (Redux HD): the earthquake the map maker set in it, if any.
+    MCEarthquake::Set(MCEarthquake::Read(file));
     // Port-only: in a match, the time of day and weather its host chose (MATCH OPTIONS) where every player's build
     // plays them, over the mission's own. Port-only (Redux HD): a map's preview has no host's choices, only what its
     // map needs (main/MCPreviewMap.h).

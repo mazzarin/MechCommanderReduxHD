@@ -11,6 +11,7 @@
 #include "lib/MCVector3D.h"
 #include "appear/MCAppearanceTypeList.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCEarthquake.h"
 #include "object/MCExplosionType.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectTypeManager.h"
@@ -310,6 +311,21 @@ namespace
     /// <summary>A burst this many of the view's half widths from its middle shakes it half as much.</summary>
     constexpr float ShakeReach = 1.2f;
 
+    /// <summary>One of the waves an earthquake shakes the picture with: how many a second, and its share of the whole.</summary>
+    struct RumbleWave
+    {
+        float Rate = 0.0f;
+        float Share = 0.0f;
+    };
+
+    /// <summary>The most an earthquake moves the picture each way, in the world pane's pixels.</summary>
+    constexpr float RumbleMost = 6.0f;
+    constexpr std::array RumbleAcross{RumbleWave{.Rate = 2.3f, .Share = 0.45f},
+                                      RumbleWave{.Rate = 5.9f, .Share = 0.35f},
+                                      RumbleWave{.Rate = 11.3f, .Share = 0.2f}};
+    constexpr std::array RumbleDown{RumbleWave{.Rate = 3.1f, .Share = 0.4f}, RumbleWave{.Rate = 7.3f, .Share = 0.35f},
+                                    RumbleWave{.Rate = 12.7f, .Share = 0.25f}};
+
     constexpr float TwoPi = 2.0f * std::numbers::pi_v<float>;
 
     /// <summary>What a particle is: how it moves and how it's drawn.</summary>
@@ -401,6 +417,13 @@ namespace
         MCParticles::MCBurstSize Size;
         uint16_t Ramp = 0;
         bool Shakes = false;
+    };
+
+    /// <summary>Dust shaken off a building this frame: its place, and how wide in pixels.</summary>
+    struct PendingDust
+    {
+        MCVector3D At;
+        float Spread = 0.0f;
     };
 
     /// <summary>A flame burning this frame: its place, its bright pixels' centre (across and up from it) and size.</summary>
@@ -498,6 +521,21 @@ namespace
                                  .LifeLow = 1.2f,
                                  .LifeHigh = 2.0f,
                                  .Rise = 6.0f};
+    /// <summary>Dust an earthquake shakes off the ground, in pixels: low, wide and thin.</summary>
+    constexpr SmokeLook ShakenDustLook{.Grey = 0.58f,
+                                       .Warmth = 0.16f,
+                                       .Alpha = 0.42f,
+                                       .Radius = 15.0f,
+                                       .Grow = 24.0f,
+                                       .LifeLow = 1.6f,
+                                       .LifeHigh = 3.2f,
+                                       .Rise = 7.0f};
+    /// <summary>How many places in the view a second that dust rises from at the hardest, and each one's puffs.</summary>
+    constexpr float ShakenDustRate = 55.0f;
+    constexpr int32_t ShakenDustPuffs = 3;
+    constexpr float ShakenDustSpread = 14.0f;
+    /// <summary>The puffs shaken off a building.</summary>
+    constexpr int32_t BuildingDustPuffs = 14;
     /// <summary>A shell's smoke, as a share of the burst's extent.</summary>
     constexpr SmokeLook ShellSmokeLook{
         .Grey = 0.3f, .Alpha = 0.3f, .Radius = 0.1f, .Grow = 0.12f, .LifeLow = 1.5f, .LifeHigh = 3.0f, .Rise = 10.0f};
@@ -615,6 +653,8 @@ namespace
         std::optional<float> Time;
         uint64_t Frame = 0;
         std::vector<PendingBurst> Bursts;
+        /// <summary>The buildings an earthquake's shock hit this frame: where their dust rises, and how wide.</summary>
+        std::vector<PendingDust> Dust;
         std::vector<PendingFire> Fires;
         std::vector<PendingMover> Movers;
         std::vector<PendingStep> Steps;
@@ -1288,6 +1328,26 @@ namespace
         }
     }
 
+    /// <summary>Dust shaken off the dry ground all over the view while an earthquake shakes <paramref name="hard"/>.</summary>
+    void ShakeDust(State& state, float hard, float step, const MCCamera& camera)
+    {
+        MCDice& dice = state.Dice;
+        const int32_t places = dice.Count(ShakenDustRate * hard * step * std::max(state.Look.Amount, 0.0f));
+
+        for (int32_t i = 0; i < places; ++i)
+        {
+            MCVector3D at{};
+            camera.InverseProject(
+                {dice.Between(0.0f, camera.HalfWidth * 2.0f), dice.Between(0.0f, camera.HalfHeight * 2.0f)}, at);
+            const float ground = GroundUnder(at.X, at.Y);
+
+            if (!IsWater(at.X, at.Y, ground, camera))
+            {
+                Smoke(state, at.X, at.Y, ground, ShakenDustSpread, ShakenDustPuffs, ShakenDustLook);
+            }
+        }
+    }
+
     /// <summary>A shaking burst's shake, as strong as its fire is big and as near the view's middle it is.</summary>
     void AddShake(State& state, const PendingBurst& at, const MCCamera& camera, float now)
     {
@@ -1333,6 +1393,33 @@ namespace
         }
 
         return shake;
+    }
+
+    MCParticles::MCShake operator+(const MCParticles::MCShake& one, const MCParticles::MCShake& other)
+    {
+        return {.X = one.X + other.X, .Y = one.Y + other.Y};
+    }
+
+    /// <summary>
+    /// How far an earthquake shaking <paramref name="hard"/> (0 to 1) moves the picture: a heavy roll with a rattle in
+    /// it, never the same twice as its waves don't line up.
+    /// </summary>
+    MCParticles::MCShake RumbleAt(float hard, float now)
+    {
+        const auto wave = [now](const RumbleWave& one) { return one.Share * std::sin(TwoPi * one.Rate * now); };
+        MCParticles::MCShake shake;
+
+        for (const RumbleWave& one : RumbleAcross)
+        {
+            shake.X += wave(one);
+        }
+
+        for (const RumbleWave& one : RumbleDown)
+        {
+            shake.Y += wave(one);
+        }
+
+        return {.X = shake.X * RumbleMost * hard, .Y = shake.Y * RumbleMost * hard};
     }
 
     /// <summary>A flame's embers and smoke for <paramref name="step"/> of its burning.</summary>
@@ -1865,6 +1952,14 @@ auto MCParticles::AddExplosionFrame(const MCVfxAppearance& appearance, const MCV
     state.Edges.push_back({position.X, position.Y, position.Z, found->first, LookOf(state, appearance).Ramp});
 }
 
+auto MCParticles::AddDust(const MCVector3D& position, float spread) -> void
+{
+    if (Wanted())
+    {
+        TheState().Dust.push_back({.At = position, .Spread = spread});
+    }
+}
+
 auto MCParticles::AddBurst(const MCVector3D& position, MCBurstSize size, bool shakes) -> void
 {
     if (Wanted())
@@ -2153,6 +2248,16 @@ auto MCParticles::Draw(const MCCamera& camera) -> void
                 Step(state, foot, camera);
             }
 
+            for (const PendingDust& dust : state.Dust)
+            {
+                Smoke(state, dust.At.X, dust.At.Y, dust.At.Z, dust.Spread, BuildingDustPuffs, ShakenDustLook);
+            }
+
+            if (const float hard = MCEarthquake::Shaking(); hard > 0.0f)
+            {
+                ShakeDust(state, hard, step, camera);
+            }
+
             for (const PendingEdge& edge : state.Edges)
             {
                 Break(state, edge, step);
@@ -2183,13 +2288,14 @@ auto MCParticles::Draw(const MCCamera& camera) -> void
     std::ranges::move(state.Made, std::back_inserter(state.Particles));
     state.Made.clear();
     state.Bursts.clear();
+    state.Dust.clear();
     state.Fires.clear();
     state.Movers.clear();
     state.Steps.clear();
     state.Edges.clear();
     std::erase_if(state.Shakes, [&](const Shake& shake) { return now - shake.Start > ShakeLasts; });
     state.ShownWindow = GlobalPane->Window;
-    state.Shown = GHdShake != 0 ? ShakeAt(state, now) : MCShake{};
+    state.Shown = GHdShake != 0 ? ShakeAt(state, now) + RumbleAt(MCEarthquake::Shaking(), now) : MCShake{};
 
     if (GHdParticles != 0)
     {
