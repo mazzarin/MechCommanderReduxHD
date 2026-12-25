@@ -3,6 +3,7 @@
 #include "DreditorDoc.h"
 #include "EditorMap.h"
 #include "EditorPalette.h"
+#include "EditorTheme.h"
 #include "EditorObject.h"
 #include "EditorTile.h"
 #include "BrushTool.h"
@@ -10,7 +11,7 @@
 #include "DamageTool.h"
 #include "HillTool.h"
 #include "LinkTool.h"
-#include "MapFeaturesBar.h"
+#include "MapFeaturesPane.h"
 #include "MapPickTool.h"
 #include "MoverObject.h"
 #include "ObjectivesTeamDialog.h"
@@ -22,7 +23,7 @@
 #include "SelectTool.h"
 #include "SetHeightDialog.h"
 #include "SprayTreesTool.h"
-#include "TacticalMapDialog.h"
+#include "TacticalMapPane.h"
 #include "TileLibrary.h"
 #include "ToolFactory.h"
 #include "UndoList.h"
@@ -36,7 +37,6 @@
 #include <mmsystem.h>
 
 float viewZoom = 0.5f;
-TacticalMapDialog* tacticalMap = nullptr;
 
 namespace
 {
@@ -60,12 +60,6 @@ namespace
     /// <summary>The tactical map's pixels back to map units across and down (0x004fc178, 0x004fc170).</summary>
     const double TACTICAL_X_SCALE = std::bit_cast<double>(0x3fde2b7dddfefca0ull);
     const double TACTICAL_Y_SCALE = std::bit_cast<double>(0x3fd5555555555555ull);
-    /// <summary>The tactical map window's offset below the view when no position is kept.</summary>
-    inline constexpr int32_t TACTICAL_MAP_OFFSET_Y = 0x28;
-    /// <summary>The tactical map is put back on the screen when its corner is within this of the screen's edge.</summary>
-    inline constexpr int32_t SCREEN_MARGIN = 0x1e;
-    /// <summary>RDW_INVALIDATE | RDW_ERASE | RDW_FRAME.</summary>
-    inline constexpr UINT REDRAW_FRAME_ERASE = 0x105;
 
     /// <summary>The select cursor's hot spot (the default cursor's).</summary>
     inline constexpr int32_t SELECT_CURSOR_HOT_X = 10;
@@ -252,11 +246,6 @@ DreditorView::DreditorView() : defaultCursor(IDB_SELECT_CURSOR, SELECT_CURSOR_HO
 {
     tool = new SelectTool(false);
 
-    if (tacticalMap == nullptr)
-    {
-        tacticalMap = new TacticalMapDialog(this);
-    }
-
     const CString lastGamma = AfxGetApp()->GetProfileString("Gamma", "LastGamma", "1.0");
     const double gamma = atof(lastGamma);
 
@@ -279,20 +268,12 @@ DreditorView::~DreditorView()
     delete memoryDC;
     // The original leaves the objectives dialog to the end of the process.
     delete objectivesDialog;
-    // Original behaviour: any view's end deletes the tactical map object.
-    delete tacticalMap;
-    tacticalMap = nullptr;
 }
 
 void DreditorView::OnDraw(CDC* pDC)
 {
     POINT cursor = {};
-
-    if (GetCursorPos(&cursor))
-    {
-        ::ScreenToClient(m_hWnd, &cursor);
-    }
-
+    cursorOnMap(cursor);
     bool moved = false;
 
     if (!dragging)
@@ -301,8 +282,7 @@ void DreditorView::OnDraw(CDC* pDC)
     }
     else
     {
-        CRect client;
-        GetClientRect(&client);
+        const CRect client = mapClient();
 
         if (cursor.x < SCROLL_STEP)
         {
@@ -392,19 +372,24 @@ void DreditorView::OnDraw(CDC* pDC)
         drawToolCursor();
     }
 
-    BitBlt(pDC->m_hDC, 0, 0, bitsWidth, bitsHeight, memoryDC->m_hDC, 0, 0, SRCCOPY);
+    const int scale = EditorTheme::get().mapScale();
+    pDC->SetStretchBltMode(COLORONCOLOR);
+    StretchBlt(pDC->m_hDC, 0, 0, bitsWidth * scale, bitsHeight * scale, memoryDC->m_hDC, 0, 0, bitsWidth, bitsHeight,
+               SRCCOPY);
     SelectObject(memoryDC->m_hDC, oldBitmap);
 
     if (moved)
     {
-        OnMouseMove(0, cursor);
+        OnMouseMove(0, CPoint(cursor.x * scale, cursor.y * scale));
     }
 }
 
 void DreditorView::OnInitialUpdate()
 {
     CView::OnInitialUpdate();
-    ModifyStyle(0, WS_HSCROLL | WS_VSCROLL, 0);
+    ModifyStyle(WS_BORDER, WS_HSCROLL | WS_VSCROLL, 0);
+    ModifyStyleEx(WS_EX_CLIENTEDGE, 0, SWP_FRAMECHANGED);
+    EditorTheme::get().themeScrollBars(m_hWnd);
     trackMouse.cbSize = sizeof(TRACKMOUSEEVENT);
     trackMouse.dwFlags = TME_LEAVE;
     trackMouse.hwndTrack = m_hWnd;
@@ -423,31 +408,12 @@ void DreditorView::OnInitialUpdate()
         SetScrollInfo(SB_HORZ, &info, TRUE);
         info.nMax = bottom - top + SCROLL_MARGIN;
         SetScrollInfo(SB_VERT, &info, TRUE);
-        CRect window;
-        GetWindowRect(&window);
-        scrollTo({(window.left - window.right - left + SCROLL_MARGIN + right) / 2,
-                  (window.top - window.bottom - top + SCROLL_MARGIN + bottom) / 2});
+        const CRect client = mapClient();
+        scrollTo({(right - left + SCROLL_MARGIN - client.Width()) / 2,
+                  (bottom - top + SCROLL_MARGIN - client.Height()) / 2});
     }
 
-    // The tactical map shows this document; its window is made the first time, where the settings keep it (by
-    // default 40 pixels below this window's top-left).
-    tacticalMap->document = static_cast<DreditorDoc*>(m_pDocument);
-
-    if (tacticalMap->m_hWnd == nullptr)
-    {
-        tacticalMap->Create(TacticalMapDialog::IDD, nullptr);
-        tacticalMap->setParentView(this);
-        tacticalMap->RedrawWindow(nullptr, nullptr, REDRAW_FRAME_ERASE);
-        CRect window;
-        GetWindowRect(&window);
-        const int x = AfxGetApp()->GetProfileInt("TacMapLoc", "XPos", window.left);
-        const int y = AfxGetApp()->GetProfileInt("TacMapLoc", "YPos", window.top + TACTICAL_MAP_OFFSET_Y);
-        tacticalMap->SetWindowPos(nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-    }
-    else
-    {
-        tacticalMap->RedrawWindow(nullptr, nullptr, REDRAW_FRAME_ERASE);
-    }
+    tacticalMap->setDocument(static_cast<DreditorDoc*>(m_pDocument));
 
     if (palette.m_hObject == nullptr)
     {
@@ -538,8 +504,7 @@ void DreditorView::scrollTo(const POINT& position)
     int32_t top;
     int32_t bottom;
     mapExtent(&left, &right, &top, &bottom);
-    CRect client;
-    GetClientRect(&client);
+    const CRect client = mapClient();
     const int32_t originX = left - tileWorldWidth * 2;
     const int32_t originY = top - tileWorldHeight * 2;
     const int32_t rangeX = right + (tileWorldWidth * 2 - client.right) + client.left - originX + SCROLL_MARGIN;
@@ -600,6 +565,44 @@ void DreditorView::resize(const CSize& size, [[maybe_unused]] float zoom)
 
     scrollTo(position);
     InvalidateRect(nullptr, TRUE);
+}
+
+CRect DreditorView::mapClient() const
+{
+    const int scale = EditorTheme::get().mapScale();
+    CRect client;
+    GetClientRect(&client);
+    // A part of a map's pixel at the edge counts as one.
+    return CRect(0, 0, (client.Width() + scale - 1) / scale, (client.Height() + scale - 1) / scale);
+}
+
+CPoint DreditorView::toMapPixels(CPoint point)
+{
+    const int scale = EditorTheme::get().mapScale();
+    return CPoint(point.x / scale, point.y / scale);
+}
+
+bool DreditorView::cursorOnMap(POINT& cursor) const
+{
+    POINT position;
+
+    if (!GetCursorPos(&position))
+    {
+        return false;
+    }
+
+    ::ScreenToClient(m_hWnd, &position);
+    cursor = toMapPixels(position);
+    return true;
+}
+
+void DreditorView::centreCursor()
+{
+    CRect client;
+    GetClientRect(&client);
+    CPoint centre = client.CenterPoint();
+    ClientToScreen(&centre);
+    SetCursorPos(centre.x, centre.y);
 }
 
 EditorMap* DreditorView::map() const
@@ -692,7 +695,7 @@ void DreditorView::raiseOrLower(int32_t step)
             undoList->push(action);
         }
 
-        ::InvalidateRect(tacticalMap->m_hWnd, nullptr, TRUE);
+        tacticalMap->refresh();
     }
 
     InvalidateRect(nullptr, TRUE);
@@ -701,8 +704,7 @@ void DreditorView::raiseOrLower(int32_t step)
 void DreditorView::zoomCommand(bool zoomIn)
 {
     playClickSound();
-    CRect client;
-    GetClientRect(&client);
+    const CRect client = mapClient();
     ZoomTool own(true, viewZoom);
     // The view's Zoom In tool zooms when it is the tool, so that it keeps count.
     EditorTool& zoomer = toolCommand == ID_TOOLS_ZOOM_IN ? *tool : own;
@@ -749,12 +751,11 @@ void DreditorView::drawToolCursor()
     EditorTool* cursorTool = tool != nullptr ? tool : &defaultCursor;
     POINT cursor;
 
-    if (!GetCursorPos(&cursor))
+    if (!cursorOnMap(cursor))
     {
         return;
     }
 
-    ::ScreenToClient(m_hWnd, &cursor);
     int32_t zoom = 2;
 
     if (static_cast<double>(viewZoom) > FULL_ZOOM)
@@ -847,7 +848,7 @@ LRESULT DreditorView::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 
             dragging = false;
             ReleaseCapture();
-            ::InvalidateRect(tacticalMap->m_hWnd, nullptr, FALSE);
+            tacticalMap->refresh();
             InvalidateRect(nullptr, TRUE);
             Default();
         }
@@ -909,8 +910,6 @@ ON_COMMAND(ID_MISSION_DROP_ZONES_TEAM_1, &DreditorView::OnMissionDropZonesTeam1)
 ON_UPDATE_COMMAND_UI(ID_MISSION_DROP_ZONES_TEAM_1, &DreditorView::OnUpdateMissionDropZonesTeam1)
 ON_WM_KEYDOWN()
 ON_COMMAND(ID_KEY_F10, &DreditorView::OnKeyF10)
-ON_COMMAND(ID_VIEW_TACTICAL_MAP, &DreditorView::OnViewTacticalMap)
-ON_UPDATE_COMMAND_UI(ID_VIEW_TACTICAL_MAP, &DreditorView::OnUpdateViewTacticalMap)
 ON_COMMAND(ID_TOOLS_LINK_BUILDINGS, &DreditorView::OnToolsLinkBuildings)
 ON_COMMAND(ID_TOOLS_UNLINK_BUILDINGS, &DreditorView::OnToolsUnlinkBuildings)
 ON_UPDATE_COMMAND_UI(ID_TOOLS_LINK_BUILDINGS, &DreditorView::OnUpdateToolsLinkBuildings)
@@ -981,6 +980,7 @@ END_MESSAGE_MAP()
 
 void DreditorView::OnLButtonDown(UINT nFlags, CPoint point)
 {
+    point = toMapPixels(point);
     EditorMap* editorMap = map();
     const int32_t viewX = point.x + origin.x;
     const int32_t viewY = point.y + origin.y;
@@ -1036,7 +1036,7 @@ void DreditorView::OnLButtonUp([[maybe_unused]] UINT nFlags, [[maybe_unused]] CP
 
         dragging = false;
         ReleaseCapture();
-        ::InvalidateRect(tacticalMap->m_hWnd, nullptr, FALSE);
+        tacticalMap->refresh();
         InvalidateRect(nullptr, TRUE);
     }
 
@@ -1045,6 +1045,7 @@ void DreditorView::OnLButtonUp([[maybe_unused]] UINT nFlags, [[maybe_unused]] CP
 
 void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
 {
+    point = toMapPixels(point);
     _TrackMouseEvent(&trackMouse);
     cursorInView = true;
 
@@ -1146,10 +1147,8 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
         // The select tool applies only when no later movement is waiting.
         POINT cursor;
 
-        if (GetCursorPos(&cursor))
+        if (cursorOnMap(cursor))
         {
-            ::ScreenToClient(m_hWnd, &cursor);
-
             if (cursor.x == point.x && cursor.y == point.y)
             {
                 if (tool != nullptr)
@@ -1177,7 +1176,8 @@ void DreditorView::OnWindowPosChanged(WINDOWPOS* lpwndpos)
 {
     if ((lpwndpos->flags & SWP_NOSIZE) == 0)
     {
-        resize(CSize(lpwndpos->cx, lpwndpos->cy), viewZoom);
+        const int scale = EditorTheme::get().mapScale();
+        resize(CSize((lpwndpos->cx + scale - 1) / scale, (lpwndpos->cy + scale - 1) / scale), viewZoom);
     }
 
     CView::OnWindowPosChanged(lpwndpos);
@@ -1200,7 +1200,7 @@ void DreditorView::OnUndo()
     }
 
     RedrawWindow(nullptr, nullptr, REDRAW_NOW);
-    ::InvalidateRect(tacticalMap->m_hWnd, nullptr, FALSE);
+    tacticalMap->refresh();
 }
 
 void DreditorView::OnUpdateUndo(CCmdUI* pCmdUI)
@@ -1245,7 +1245,7 @@ void DreditorView::OnRedo()
     }
 
     RedrawWindow(nullptr, nullptr, REDRAW_NOW);
-    ::InvalidateRect(tacticalMap->m_hWnd, nullptr, FALSE);
+    tacticalMap->refresh();
 }
 
 void DreditorView::OnUpdateRedo(CCmdUI* pCmdUI)
@@ -1432,12 +1432,9 @@ void DreditorView::OnZoomOut()
     if (static_cast<float>(SMALLEST_ZOOM) < viewZoom)
     {
         const POINT position = scrollPosition();
-        CRect client;
-        GetClientRect(&client);
+        const CRect client = mapClient();
         scrollTo({(position.x >> 1) - (client.Width() >> 2), (position.y >> 1) - (client.Height() >> 2)});
-        POINT centre = {client.Width() >> 1, client.Height() >> 1};
-        ClientToScreen(&centre);
-        SetCursorPos(centre.x, centre.y);
+        centreCursor();
         viewZoom = viewZoom * 0.5f;
     }
 }
@@ -1453,12 +1450,9 @@ void DreditorView::OnZoomIn()
     {
         viewZoom = viewZoom + viewZoom;
         const POINT position = scrollPosition();
-        CRect client;
-        GetClientRect(&client);
+        const CRect client = mapClient();
         scrollTo({position.x * 2 + (client.Width() >> 1), position.y * 2 + (client.Height() >> 1)});
-        POINT centre = {client.Width() >> 1, client.Height() >> 1};
-        ClientToScreen(&centre);
-        SetCursorPos(centre.x, centre.y);
+        centreCursor();
     }
 }
 
@@ -1497,20 +1491,22 @@ void DreditorView::OnUpdateSelectAll(CCmdUI* pCmdUI)
     pCmdUI->Enable(TRUE);
 }
 
-void DreditorView::OnRButtonUp(UINT nFlags, CPoint point)
+void DreditorView::OnRButtonUp([[maybe_unused]] UINT nFlags, CPoint point)
 {
     int32_t col = 0;
     int32_t row = 0;
+    const CPoint onMap = toMapPixels(point);
 
-    if (map()->viewToCell(origin.x + point.x, origin.y + point.y, &col, &row))
+    if (map()->viewToCell(origin.x + onMap.x, origin.y + onMap.y, &col, &row))
     {
         clickedObject = map()->objectAt(col, row);
         CMenu menu;
 
-        // EB-089: the menu is shown at the click's window position taken as a screen position.
+        // EB-089 fixed: the original shows the menu at the click's window position taken as a screen position.
         if (CMenu* popup = popupMenu(clickedObject, menu); popup != nullptr)
         {
-            popup->TrackPopupMenu(nFlags, point.x, point.y, this, nullptr);
+            ClientToScreen(&point);
+            popup->TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, point.x, point.y, this, nullptr);
         }
     }
 
@@ -1721,7 +1717,7 @@ void DreditorView::hillCommand(int32_t command, bool flatten)
             }
 
             InvalidateRect(nullptr, TRUE);
-            ::InvalidateRect(tacticalMap->m_hWnd, nullptr, TRUE);
+            tacticalMap->refresh();
         }
     }
 
@@ -1970,14 +1966,14 @@ void DreditorView::OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags)
     {
         // Ctrl+Tab turns the Map Features palette's page. EB-091: the original's test for Shift (the page before) is
         // always false, so Ctrl+Shift+Tab turns forward too.
-        if (GetKeyState(VK_CONTROL) < 0 && mapFeaturesBar != nullptr)
+        if (GetKeyState(VK_CONTROL) < 0 && mapFeatures != nullptr)
         {
-            mapFeaturesBar->cyclePage(1);
+            mapFeatures->cyclePage(1);
             Default();
             return;
         }
     }
-    else if ((nChar == VK_F7 || nChar == VK_F8) && mapFeaturesBar != nullptr)
+    else if ((nChar == VK_F7 || nChar == VK_F8) && mapFeatures != nullptr)
     {
         gammaIndex += nChar == VK_F7 ? -1 : 1;
 
@@ -1993,13 +1989,11 @@ void DreditorView::OnKeyDown(UINT nChar, UINT nRepCnt, UINT nFlags)
 
         editorPalette->setGamma(gammaIndex < static_cast<int32_t>(std::size(GAMMAS)) ? GAMMAS[gammaIndex]
                                                                                      : GAMMA_PAST_TABLE);
-        CRect client;
-        GetClientRect(&client);
-        resize(CSize(client.Width(), client.Height()), 1.0f);
+        resize(mapClient().Size(), 1.0f);
 
-        if (mapFeaturesBar != nullptr)
+        if (mapFeatures != nullptr)
         {
-            mapFeaturesBar->cyclePage(0);
+            mapFeatures->cyclePage(0);
         }
 
         RedrawWindow(nullptr, nullptr, REDRAW_NOW);
@@ -2012,38 +2006,6 @@ void DreditorView::OnKeyF10()
 {
     playClickSound();
     OnKeyDown(VK_F10, 1, 0);
-}
-
-void DreditorView::OnViewTacticalMap()
-{
-    playClickSound();
-    CRect window;
-    tacticalMap->GetWindowRect(&window);
-    CRect screen;
-    ::GetWindowRect(::GetDesktopWindow(), &screen);
-    screen.DeflateRect(SCREEN_MARGIN, SCREEN_MARGIN, SCREEN_MARGIN, SCREEN_MARGIN);
-
-    // A window off the screen comes back to its middle.
-    if (!screen.PtInRect(window.TopLeft()))
-    {
-        const int32_t x = (screen.left + screen.right) / 2;
-        const int32_t y = (screen.bottom + screen.top) / 2;
-        tacticalMap->MoveWindow(x, y, window.Width(), window.Height(), TRUE);
-    }
-
-    if ((tacticalMap->GetStyle() & WS_VISIBLE) != 0)
-    {
-        tacticalMap->ShowWindow(SW_HIDE);
-        return;
-    }
-
-    tacticalMap->ShowWindow(SW_SHOW);
-    ::InvalidateRect(tacticalMap->m_hWnd, nullptr, TRUE);
-}
-
-void DreditorView::OnUpdateViewTacticalMap(CCmdUI* pCmdUI)
-{
-    pCmdUI->SetCheck((tacticalMap->GetStyle() & WS_VISIBLE) != 0 ? 1 : 0);
 }
 
 void DreditorView::OnToolsLinkBuildings()
@@ -2084,6 +2046,7 @@ void DreditorView::OnUpdateToolsLinkBuildings(CCmdUI* pCmdUI)
 
 void DreditorView::OnLButtonDblClk([[maybe_unused]] UINT nFlags, CPoint point)
 {
+    point = toMapPixels(point);
     EditorMap& editorMap = *map();
     int32_t col = 0;
     int32_t row = 0;
@@ -2352,7 +2315,7 @@ void DreditorView::OnTerrainCommand(UINT nID)
         return;
     }
 
-    int32_t variant = mapFeaturesBar->checkedButtonData();
+    int32_t variant = mapFeatures->checkedButtonData();
 
     if (variant == -1)
     {
@@ -2403,7 +2366,7 @@ void DreditorView::applyToSelection(BrushTool& painter)
     }
 
     InvalidateRect(nullptr, TRUE);
-    ::InvalidateRect(tacticalMap->m_hWnd, nullptr, TRUE);
+    tacticalMap->refresh();
     refreshEnabling = true;
 }
 
@@ -2598,8 +2561,7 @@ LRESULT DreditorView::OnScrollView(WPARAM wParam, LPARAM lParam)
 
     if (wParam != 0)
     {
-        CRect client;
-        GetClientRect(&client);
+        const CRect client = mapClient();
         delta.x = -((client.Width() >> 1) - (point.x - origin.x));
         delta.y = -((client.Height() >> 1) - (point.y - origin.y));
     }
@@ -2690,7 +2652,7 @@ void DreditorView::OnOverlayLayoutCommand(UINT nID)
     }
 
     // The button's data is the overlay kind; its offset in the range is the layout.
-    const int32_t kind = mapFeaturesBar->buttonData(nID);
+    const int32_t kind = mapFeatures->buttonData(nID);
     const auto layout = static_cast<int32_t>(nID - OVERLAY_LAYOUT_COMMANDS);
 
     if (!selectMode || !map()->tilesSelected)
@@ -2768,7 +2730,7 @@ void DreditorView::OnToolsSprayTrees()
         }
 
         InvalidateRect(nullptr, TRUE);
-        ::InvalidateRect(tacticalMap->m_hWnd, nullptr, TRUE);
+        tacticalMap->refresh();
     }
     else if (!dragging)
     {
@@ -2956,7 +2918,7 @@ void DreditorView::showInPane(CCmdUI* pCmdUI, const CString& text)
 
     const int pane = statusBar->CommandToIndex(pCmdUI->m_nID);
     CClientDC dc(statusBar);
-    CFont* const oldFont = dc.SelectObject(statusBar->GetFont());
+    CFont* const oldFont = dc.SelectObject(&GetGlobalData()->fontRegular);
     const int width = dc.GetTextExtent(text).cx;
     dc.SelectObject(oldFont);
     UINT id = 0;

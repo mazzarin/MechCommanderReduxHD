@@ -4,7 +4,6 @@
 //
 
 // Resources
-#define IDR_TOOLBAR                  40
 #define IDR_MAINFRAME                128
 #define IDR_TEMPLATE                 144
 #define IDB_NOT_ALLOWED              147
@@ -19,8 +18,6 @@
 #define IDB_OBJECTIVE_MARKS          204
 #define IDI_MULTIPLAYER_MISSION      210
 #define IDI_SOLO_MISSION             211
-#define IDB_STANDARD_TOOLBAR         218
-#define IDB_MAIN_TOOLBAR             220
 #define IDR_TEAM_MISSION_POPUP       221
 #define IDR_MISSION_POPUP            222
 #define IDR_BUILDING_POPUP           223
@@ -66,7 +63,6 @@
 #define IDD_OPEN_DIALOG                       208
 #define IDD_SETTINGS_PLAYER_DIALOG            212
 #define IDD_ERROR_DIALOG                      248
-#define IDD_TACTICAL_MAP_DIALOG               2000
 #define IDD_YES_NO_DIALOG                     2001
 #define IDD_EDITOR_SETUP_DIALOG               2002
 #define IDD_THIRD_SIDE_DIALOG                 2100
@@ -493,6 +489,8 @@
 #define IDS_RECOVERY_NOT_OPENED 2210
 #define IDS_RECOVERY_NOT_KEPT   2211
 #define ID_THIRD_SIDE           32950
+#define ID_VIEW_DARK_THEME      32951
+#define IDS_TACTICAL_MAP        2212
 
 // Next default values for new objects
 //

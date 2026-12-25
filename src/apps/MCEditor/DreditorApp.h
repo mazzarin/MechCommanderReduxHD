@@ -6,7 +6,7 @@ class MCUpdateLock;
 extern HCURSOR g_hMechCursor;
 
 /// <summary>The editor application.</summary>
-class DreditorApp : public CWinApp
+class DreditorApp : public CWinAppEx
 {
 public:
     /// <summary>The two mission views the frame switches between.</summary>
@@ -25,6 +25,9 @@ public:
 
     /// <summary>Starts the editor, or brings the running one to the front.</summary>
     BOOL InitInstance() override;
+
+    /// <summary>Stops the theme.</summary>
+    int ExitInstance() override;
 
     /// <summary>Gives the splash screen the first look at every message.</summary>
     BOOL PreTranslateMessage(MSG* pMsg) override;

@@ -45,7 +45,6 @@ namespace
     /// <summary>The caption of the dialogs' message boxes ("MCEditor").</summary>
     inline constexpr UINT MESSAGE_CAPTION = 2;
 
-
     /// <summary>The Alignment choice of a unit of <paramref name="side"/>: the third side's only on a match map.</summary>
     int alignmentOf(int32_t side, bool match)
     {
@@ -351,8 +350,8 @@ void UnitSettingsDialog::OnAlliedRange(UINT nID)
         {
             const CString otherName = objectLibrary->moverName(other.id);
             CString message;
-            message.Format(IDS_THIS_S_IS_TARGETED, objectLibrary->moverName(mover.id),
-                           static_cast<LPCTSTR>(otherName), static_cast<LPCTSTR>(otherName));
+            message.Format(IDS_THIS_S_IS_TARGETED, objectLibrary->moverName(mover.id), static_cast<LPCTSTR>(otherName),
+                           static_cast<LPCTSTR>(otherName));
 
             if (askYesNo(*this, message))
             {

@@ -2,6 +2,7 @@
 #include "SingleView.h"
 #include "DreditorDoc.h"
 #include "EditorMap.h"
+#include "MainFrame.h"
 #include "ObjectivesTeamDialog.h"
 #include "DistributionFile.h"
 #include "MissionRecordSet.h"
@@ -72,9 +73,7 @@ void SingleView::OnMissionObjectivesTeam1()
     objectivesDialog = new ObjectivesTeamDialog(*map(), this, false, false);
 
     // The dialog is titled as the menu command, without its '&'.
-    CString title;
-    CMenu* menu = GetParent()->GetMenu();
-    menu->GetMenuString(ID_MISSION_OBJECTIVES_TEAM_1, title, MF_BYCOMMAND);
+    CString title = MainFrame::commandText(ID_MISSION_OBJECTIVES_TEAM_1);
     title.Remove('&');
     objectivesDialog->Create(ObjectivesTeamDialog::IDD, this);
     objectivesDialog->SetWindowText(title);
