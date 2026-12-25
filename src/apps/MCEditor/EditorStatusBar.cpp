@@ -57,14 +57,43 @@ void EditorStatusBar::showText(int pane, const CString& text)
     int width = 0;
     GetPaneInfo(pane, id, style, width);
 
+    static int lines = 0;
+    const auto say = [&](const char* step)
+    {
+        CRect at;
+        GetItemRect(pane, &at);
+        UINT id2 = 0;
+        UINT style2 = 0;
+        int width2 = 0;
+        GetPaneInfo(pane, id2, style2, width2);
+        CRect bar;
+        GetClientRect(&bar);
+        FILE* file = nullptr;
+
+        if (lines++ < 4000 && fopen_s(&file, "C:\\Users\\TestUser\\mctools\\panes.txt", "a") == 0)
+        {
+            fprintf(file, "%s pane %d '%s' needed %d width %d rect %ld-%ld bar %ld visible %d\n", step, pane,
+                    static_cast<LPCTSTR>(text), needed, width2, at.left, at.right, bar.right, IsWindowVisible());
+            fclose(file);
+        }
+    };
+
     if (needed > width)
     {
+        say("before");
         SetPaneInfo(pane, id, style, needed);
-        // MFC gives the panes their places only when the bar is sized.
+        say(" info");
+        RecalcLayout();
+        say(" recalc");
         CRect client;
         GetClientRect(&client);
         SendMessage(WM_SIZE, SIZE_RESTORED, MAKELPARAM(client.Width(), client.Height()));
+        say(" size");
         Invalidate();
+    }
+    else if (pane == 2)
+    {
+        say("same");
     }
 
     SetPaneText(pane, text);
