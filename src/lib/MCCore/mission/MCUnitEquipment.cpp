@@ -290,8 +290,9 @@ namespace
             std::ranges::for_each(_items.Others, add);
             std::ranges::for_each(_items.Weapons, add, &MCFittedWeapon::MasterID);
             std::ranges::for_each(_items.Ammo, add);
-            _mech.NameIndex =
-                _isMech ? static_cast<int32_t>(_fit.Number("General", "NameIndex").value_or(NoMechIndex)) : NoMechIndex;
+            const double index = _isMech ? _fit.Number("General", "NameIndex").value_or(NoMechIndex) : NoMechIndex;
+            // The file may be anyone's: a number past an int32_t is no 'Mech's.
+            _mech.NameIndex = index >= 0.0 && index <= INT32_MAX ? static_cast<int32_t>(index) : NoMechIndex;
             _mech.FreeTons = static_cast<double>(tonnage) - static_cast<double>(used);
         }
 
@@ -424,16 +425,16 @@ namespace
             }
 
             std::ranges::for_each(_items.Ammo, [&](uint8_t masterID) { add(masterID, "l Amount = -1\n"); });
-            _fit.Set(InventoryInfo, "NumOther", std::to_string(_items.Others.size()));
-            _fit.Set(InventoryInfo, "NumWeapons", std::to_string(_items.Weapons.size()));
-            _fit.Set(InventoryInfo, "NumAmmo", std::to_string(_items.Ammo.size()));
+            _fit.Set(InventoryInfo, "uc", "NumOther", std::to_string(_items.Others.size()));
+            _fit.Set(InventoryInfo, "uc", "NumWeapons", std::to_string(_items.Weapons.size()));
+            _fit.Set(InventoryInfo, "uc", "NumAmmo", std::to_string(_items.Ammo.size()));
 
             for (size_t location = 0; _isMech && location < slots.size(); location++)
             {
                 for (size_t slot = 0; slot < static_cast<size_t>(NumLocationCriticalSpaces[location]); slot++)
                 {
                     const MCRefitRules::MCItemSlot& entry = slots[location][slot];
-                    _fit.Set(MechLocationNames[location], std::format("Component:{}", slot),
+                    _fit.Set(MechLocationNames[location], "uc[2]", std::format("Component:{}", slot),
                              std::format("{},{}", entry.Row, entry.Column));
                 }
             }

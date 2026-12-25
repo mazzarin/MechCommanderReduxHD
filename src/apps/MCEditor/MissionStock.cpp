@@ -18,7 +18,7 @@ namespace
     constexpr std::string_view SHOP_FILES[] = {"teditor\\issolo.pur", "teditor\\clansolo.pur"};
 }
 
-MissionStock::MissionStock() : _files(EditorDataPath())
+MissionStock::MissionStock() : _files(EditorGamePath())
 {
 }
 
@@ -109,10 +109,10 @@ MCShopFile MissionStock::shop(MCShopStart start) const
 
 CString MissionStock::shopPath(MCShopStart start)
 {
-    return EditorDataPath() + "\\" + std::string(SHOP_FILES[static_cast<size_t>(start)]).c_str();
+    return EditorGamePath() + "\\" + std::string(SHOP_FILES[static_cast<size_t>(start)]).c_str();
 }
 
-std::vector<std::string> MissionStock::looseProfiles() const
+std::vector<std::string> MissionStock::looseProfiles()
 {
-    return _files.looseNames(PROFILES_FOLDER, PROFILE_EXTENSION);
+    return GameFiles(EditorDataPath()).looseNames(PROFILES_FOLDER, PROFILE_EXTENSION);
 }

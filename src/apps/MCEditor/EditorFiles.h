@@ -62,8 +62,17 @@ struct EditorSaveFile
 /// </summary>
 CString EditorDataPath();
 
-/// <summary>Makes <paramref name="folder"/> (-d/--data on the command line) the folder the editor works in.</summary>
-void SetEditorDataPath(const CString& folder);
+/// <summary>
+/// Port-only (Redux HD): the folder with the game's own files, as <see cref="EditorDataPath"/> gives it: that one, but
+/// while a recovery copy is written or opened in a folder of its own.
+/// </summary>
+CString EditorGamePath();
+
+/// <summary>
+/// Makes <paramref name="folder"/> (-d/--data on the command line) the folder the editor works in; the game's own files
+/// are in <paramref name="game"/>, or there when it's empty.
+/// </summary>
+void SetEditorDataPath(const CString& folder, const CString& game = CString());
 
 /// <summary>
 /// Port-only (Redux HD): the file a Quick Save keeps the units' orders in, for the mission whose script is

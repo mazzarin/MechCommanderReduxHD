@@ -29,9 +29,11 @@ public:
     /// <summary>The number that value starts with; none for another or without the entry.</summary>
     [[nodiscard]] std::optional<double> Number(std::string_view block, std::string_view name) const;
 
-    /// <summary>Writes <paramref name="value"/>, a text's with its quotes, as an entry it has.</summary>
-    /// <returns>Whether it has the entry.</returns>
-    bool Set(std::string_view block, std::string_view name, std::string_view value);
+    /// <summary>
+    /// Writes <paramref name="value"/>, a text's with its quotes, as the entry <paramref name="name"/>, which is added,
+    /// with the type <paramref name="type"/> ("l", a whole number), to a file without it.
+    /// </summary>
+    void Set(std::string_view block, std::string_view type, std::string_view name, std::string_view value);
     /// <summary>Takes out the blocks whose names <paramref name="goes"/> says, with their lines.</summary>
     void RemoveBlocks(const std::function<bool(std::string_view)>& goes);
     /// <summary>Adds the lines of <paramref name="lines"/>, blocks each ending in a blank line, as its last.</summary>

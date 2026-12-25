@@ -14,7 +14,7 @@
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-mission-files.md): what the game has to equip a unit with, or to give or sell
 /// a solo mission's player: its parts, its units' files, 1998's two shops and the pilots they have. Each is read, from the
-/// folder the editor works in, when it's first asked for.
+/// folder of the game's own files, when it's first asked for.
 /// </summary>
 class MissionStock
 {
@@ -46,8 +46,10 @@ public:
     /// <summary>The purchase file of a shop of 1998's: Teditor\issolo.pur or clansolo.pur.</summary>
     static CString shopPath(MCShopStart start);
 
-    /// <summary>The names, in lower case, of the units' files in the folder that aren't in an archive.</summary>
-    std::vector<std::string> looseProfiles() const;
+    /// <summary>
+    /// The names, in lower case, of the units' files in the folder the editor works in that aren't in an archive.
+    /// </summary>
+    static std::vector<std::string> looseProfiles();
 
 private:
     std::optional<std::string> read(std::string_view gamePath) const;

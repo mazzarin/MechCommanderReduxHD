@@ -228,6 +228,21 @@ TEST_CASE("Mission force: a solo mission's force, shop and units' equipment are 
     CHECK((MCEquipmentOf(files[std::format("profiles/{}.fit", parts[0])], stock.parts()) ==
            std::vector<MCNamedCount>{{"C ER PPC", 1}, {"C Sensor - Basic", 1}}));
 
+    // As a recovery copy is opened, in a folder with none of the game's files.
+    {
+        const MCMissionReading reading = MCReadMission(Raid);
+        const std::filesystem::path root = game.DataFolder().parent_path();
+        const std::filesystem::path recovery = root / "recovery";
+        std::filesystem::create_directory(recovery);
+        SetEditorDataPath(recovery.c_str(), root.c_str());
+        const std::string mistakes = LinesOf(mistakesOnMap(*document.map, reading));
+        const size_t loose = MissionStock::looseProfiles().size();
+        SetEditorDataPath(root.c_str());
+        CHECK_EQ(mistakes, "");
+        CHECK_EQ(loose, size_t{0});
+        CHECK_EQ(MissionStock::looseProfiles().size(), own.size());
+    }
+
     // The start file, its force in the order it's written, and the shop: Clan's with the lines that change it.
     auto& map = static_cast<SingleMap&>(*document.map);
     const std::string start =
@@ -241,6 +256,10 @@ TEST_CASE("Mission force: a solo mission's force, shop and units' equipment are 
     CHECK(std::ranges::contains(own, commando) && !std::ranges::contains(parts, commando));
     CHECK_EQ(fit.Value("Vehicle0", "NumAvailable").value_or(""), "3");
     CHECK_EQ(fit.Value("Components", "NumComponents").value_or(""), "2");
+    // A start file without the entries for a force gets them.
+    const MCFitText bare(map.startFilesOf(RaidMap, "FITini\r\nFITend\r\n").start);
+    CHECK_EQ(bare.Value("Mechs", "NumMechs").value_or(""), "2");
+    CHECK_EQ(bare.Value("Mech1", "Profile").value_or(""), commando);
     const std::string shopFile = std::format("{}.pur", RaidMap);
     REQUIRE(files.contains(shopFile));
     CHECK_EQ(Lower(static_cast<LPCTSTR>(written.shopPath)).ends_with(shopFile), true);
@@ -253,8 +272,19 @@ TEST_CASE("Mission force: a solo mission's force, shop and units' equipment are 
     CHECK_EQ((*madCat)[0].Count, 2);
     CHECK_EQ((*madCat)[1].Count, MCShopCount::None);
 
-    // Opened by its text it's the same mission, and with a unit's equipment and the shop gone so are their files.
+    // A purchase file made by hand isn't written over.
     document.nameDocument(game.MapPath(RaidMap));
+    const std::filesystem::path shopPath = game.DataFolder() / "Missions" / shopFile;
+    const std::string ours = Bytes(shopPath);
+    const std::string handMade = "FITini\r\n[Header]\r\nl NumMechs = 0\r\nFITend\r\n";
+    std::ofstream(shopPath, std::ios::binary) << handMade;
+    const std::string refused = Saved(document, game, RaidMap);
+    CHECK(refused.starts_with("not saved\n"));
+    CHECK(refused.contains("was made by hand."));
+    CHECK_EQ(Bytes(shopPath), handMade);
+    std::ofstream(shopPath, std::ios::binary) << ours;
+
+    // Opened by its text it's the same mission, and with a unit's equipment and the shop gone so are their files.
     MapDocument again;
     REQUIRE(again.openMissions() != nullptr);
     REQUIRE(again.openMission(CString(RaidMap), true));

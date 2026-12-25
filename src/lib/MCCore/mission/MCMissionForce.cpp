@@ -74,10 +74,10 @@ std::string MCStartWithForce(std::string_view start, const MCForceFile& force)
     const auto unit = [](const MCProfileCount& line)
     { return std::format("st {} = \"{}\"\nl {} = {}\n", Profile, line.Profile, NumAvailable, line.Count); };
 
-    fit.Set("Warriors", "NumWarriors", std::to_string(force.Pilots.size()));
-    fit.Set("Mechs", "NumMechs", std::to_string(force.Mechs.size()));
-    fit.Set("Vehicles", "NumVehicles", std::to_string(force.Vehicles.size()));
-    fit.Set("Components", "NumComponents", std::to_string(force.Parts.size()));
+    fit.Set("Warriors", "ul", "NumWarriors", std::to_string(force.Pilots.size()));
+    fit.Set("Mechs", "ul", "NumMechs", std::to_string(force.Mechs.size()));
+    fit.Set("Vehicles", "ul", "NumVehicles", std::to_string(force.Vehicles.size()));
+    fit.Set("Components", "ul", "NumComponents", std::to_string(force.Parts.size()));
     AddBlocks(blocks, "Warrior", std::span(force.Pilots),
               [](const std::string& pilot) { return std::format("st {} = \"{}\"\n", Profile, pilot); });
     AddBlocks(blocks, "Mech", std::span(force.Mechs), unit);

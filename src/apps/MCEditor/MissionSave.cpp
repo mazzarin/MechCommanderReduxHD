@@ -906,7 +906,7 @@ namespace
     }
 }
 
-bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, [[maybe_unused]] const CString& name)
+bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, const CString& name)
 {
     // Only what stops a save is asked for here: the units that can't move are said once it's written.
     const MCMapFacts map = mapFactsOf(*this, nullptr);
@@ -940,6 +940,11 @@ bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, [[maybe_unu
     // Port-only (Redux HD): what its units carry and its player starts with, which a change since the text was read may
     // have made impossible.
     if (const CString refusal = forceRefusal(*this); !refusal.IsEmpty())
+    {
+        return refuseMission(refusal);
+    }
+
+    if (const CString refusal = shopRefusal(*this, name); !refusal.IsEmpty())
     {
         return refuseMission(refusal);
     }

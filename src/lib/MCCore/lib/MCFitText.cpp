@@ -7,6 +7,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <format>
 #include <iterator>
 
 namespace
@@ -124,19 +125,24 @@ std::optional<double> MCFitText::Number(std::string_view block, std::string_view
     return end != value.c_str() && std::isfinite(number) ? std::optional(number) : std::nullopt;
 }
 
-bool MCFitText::Set(std::string_view block, std::string_view name, std::string_view value)
+void MCFitText::Set(std::string_view block, std::string_view type, std::string_view name, std::string_view value)
 {
-    const std::optional<size_t> line = Find(block, name);
-
-    if (line.has_value())
+    if (const std::optional<size_t> line = Find(block, name); line.has_value())
     {
         std::string& text = _Lines[*line];
         text.erase(text.find('=') + 1);
         text += ' ';
         text += value;
+        return;
     }
 
-    return line.has_value();
+    if (!HasBlock(block))
+    {
+        Add(std::format("[{}]\n\n", block));
+    }
+
+    const auto start = std::ranges::find_if(_Lines, [block](std::string_view line) { return BlockOf(line) == block; });
+    _Lines.insert(std::next(start), std::format("{} {} = {}", type, name, value));
 }
 
 void MCFitText::RemoveBlocks(const std::function<bool(std::string_view)>& goes)

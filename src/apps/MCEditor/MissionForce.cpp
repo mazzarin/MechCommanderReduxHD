@@ -89,6 +89,14 @@ namespace
         return EditorDataPath() + MISSIONS_FOLDER + name + SHOP_EXTENSION;
     }
 
+    /// <summary>Whether <paramref name="shop"/> isn't one of 1998's as it is: it has lines, or starts with nothing.</summary>
+    bool hasOwnShop(const MCMissionShop& shop)
+    {
+        const bool startsEmpty =
+            shop.Start.has_value() && static_cast<MCShopStart>(*shop.Start) == MCShopStart::Nothing;
+        return startsEmpty || MCMissionShop{.Start = shop.Start} != shop;
+    }
+
     /// <summary>The profiles of a mission's own as they're made: a text the same as another's is that one.</summary>
     class ProfileMaker
     {
@@ -404,6 +412,27 @@ std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission)
                : std::vector<ForceMistake>();
 }
 
+CString shopRefusal(const EditorMap& map, const CString& name)
+{
+    if (map.isMatchMap() || !hasOwnShop(static_cast<const SingleMap&>(map).shop))
+    {
+        return "";
+    }
+
+    const CString path = shopPathOf(name);
+    const std::string before = bytesOf(path);
+    CString message;
+
+    if (!before.empty() && !before.contains(MCOwnShopMark))
+    {
+        message.Format(
+            "%s was made by hand. This mission's own shop would be written over it: move it to another folder first.",
+            static_cast<LPCTSTR>(path));
+    }
+
+    return message;
+}
+
 CString forceRefusal(EditorMap& map)
 {
     const bool hasEquipment =
@@ -489,7 +518,7 @@ SoloStartFiles soloStartFilesOf(const MCMissionForce& force, const MCMissionShop
         files.files = maker.takeFiles();
     }
 
-    if (from != MCShopStart::Nothing && MCMissionShop{.Start = shop.Start} == shop)
+    if (!hasOwnShop(shop))
     {
         files.shopPath = MissionStock::shopPath(from);
         return files;
@@ -553,7 +582,7 @@ void deleteOwnFiles(const CString& name, const std::vector<OwnFile>& kept)
 
     const std::string mark = ownMarkOf(name);
 
-    for (const std::string& profile : MissionStock().looseProfiles())
+    for (const std::string& profile : MissionStock::looseProfiles())
     {
         const CString path = profilePathOf(profile);
 

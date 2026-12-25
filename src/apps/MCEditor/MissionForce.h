@@ -36,6 +36,12 @@ std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission);
 CString forceRefusal(EditorMap& map);
 
 /// <summary>
+/// What a save of <paramref name="map"/> as <paramref name="name"/> says when its own shop would go over a purchase file
+/// made by hand; empty when it wouldn't.
+/// </summary>
+CString shopRefusal(const EditorMap& map, const CString& name);
+
+/// <summary>
 /// A unit of <paramref name="type"/> ("Mad Cat A") with <paramref name="equipment"/>, as a box that asks for it checks it;
 /// none for a type there isn't.
 /// </summary>
