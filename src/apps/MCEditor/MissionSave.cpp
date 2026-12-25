@@ -940,7 +940,7 @@ bool EditorMap::checkWallTargets()
         CString format;
         format.LoadString(IDS_ORDERS_WALL_GONE);
         CString question;
-        question.Format(format, moverTypeName(mover->id), targetName(static_cast<uint32_t>(wall->objectId)));
+        question.Format(format, objectLibrary->moverName(mover->id), targetName(static_cast<uint32_t>(wall->objectId)));
         CString caption;
         caption.LoadString(IDS_MCEDITOR);
 

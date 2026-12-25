@@ -264,6 +264,8 @@ public:
     uint32_t findMoverFrame(int32_t profileSource, int32_t facing);
     /// <summary>The type of <paramref name="id"/> is "Capturable".</summary>
     bool isCapturable(uint32_t id);
+    /// <summary>The name of the mech or vehicle type of <paramref name="id"/>.</summary>
+    const char* moverName(uint32_t id) const;
     /// <summary>The type of <paramref name="id"/> shows on the tactical map.</summary>
     bool isShownOnTacMap(uint32_t id);
     /// <summary>The (non-mover) type of <paramref name="id"/> can be destroyed; false for a mover.</summary>
