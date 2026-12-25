@@ -404,7 +404,7 @@ const ScenarioMap* DreditorDoc::movementNow()
     return _movement.get();
 }
 
-std::vector<MCMapProblem> DreditorDoc::findProblems()
+MapProblems DreditorDoc::findProblems()
 {
     if (map == nullptr)
     {
@@ -414,7 +414,8 @@ std::vector<MCMapProblem> DreditorDoc::findProblems()
     const ScenarioMap* movement = movementNow();
     MCMapFacts facts = mapFactsOf(*map, movement);
     facts.MovementMissing = movement == nullptr;
-    return MCMapProblemsOf(facts);
+    const bool hasMission = MCHasMission(facts);
+    return {.list = MCProblemsToShow(MCMapProblemsOf(facts), hasMission), .hasMission = hasMission};
 }
 
 bool DreditorDoc::checkMission(const CString& name)

@@ -34,6 +34,14 @@ struct MapState
     bool operator==(const MapState&) const = default;
 };
 
+/// <summary>Port-only (Redux HD): what the Problems pane shows of a map.</summary>
+struct MapProblems
+{
+    std::vector<MCMapProblem> list;
+    /// <summary>The map has something of a mission (MCHasMission); without, what a mission needs isn't listed.</summary>
+    bool hasMission = false;
+};
+
 /// <summary>Frees a movement map with its tiles, which it doesn't itself.</summary>
 struct MovementMapDeleter
 {
@@ -242,9 +250,9 @@ public:
     /// </summary>
     const ScenarioMap* movementNow();
     /// <summary>
-    /// Port-only (Redux HD): the map's problems as it is now, in a save's order (network/MCMapProblems.h).
+    /// Port-only (Redux HD): the map's problems as it is now, as the Problems pane shows them (network/MCMapProblems.h).
     /// </summary>
-    std::vector<MCMapProblem> findProblems();
+    MapProblems findProblems();
     /// <summary>Port-only (Redux HD): the editor's tile table (Teditor\Tiles.csv).</summary>
     CString tileTablePath() const;
     /// <summary>

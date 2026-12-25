@@ -246,6 +246,7 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
 
     facts.BrokenOrders = brokenOrders(map);
     facts.UnlinkedControls = unlinkedControls(map);
+    facts.HasLinks = !map.controlLinks.empty();
 
     if (movement == nullptr)
     {

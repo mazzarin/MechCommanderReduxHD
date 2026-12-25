@@ -309,9 +309,9 @@ void MainFrame::checkProblems()
     }
 
     _problemsState = state;
-    std::vector<MCMapProblem> problems = MCProblemsToShow(document->findProblems());
-    _statusBar.setProblemCount(MCProblemCount(problems.size()).c_str());
-    _problems.setProblems(std::move(problems));
+    MapProblems problems = document->findProblems();
+    _statusBar.setProblemCount(MCProblemCount(problems.list.size()).c_str());
+    _problems.setProblems(std::move(problems.list), problems.hasMission ? IDS_NO_PROBLEMS : IDS_NO_MISSION);
 }
 
 CBasePane& MainFrame::paneOf(UINT command)

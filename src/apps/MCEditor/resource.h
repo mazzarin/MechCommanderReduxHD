@@ -501,6 +501,7 @@
 #define IDS_PROBLEMS            2221
 #define IDS_NO_PROBLEMS         2222
 #define ID_INDICATOR_PROBLEMS   2223
+#define IDS_NO_MISSION          2224
 #define ID_EDIT_SEARCH_FEATURES 32952
 #define ID_VIEW_PROBLEMS        32953
 

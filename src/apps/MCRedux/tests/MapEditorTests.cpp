@@ -1077,9 +1077,42 @@ TEST_CASE("map editor: a match map's problems are what a save refuses it for, in
     CHECK(MCMapProblemsOf(match)[0].Kind == MCMapProblemKind::TooManyObjects);
 
     // The list shows what stops the save first.
-    const std::vector<MCMapProblem> shown = MCProblemsToShow(problems);
+    const std::vector<MCMapProblem> shown = MCProblemsToShow(problems, true);
     CHECK(shown[0].Kind == MCMapProblemKind::TooManyPlayObjects);
     CHECK(shown[1].Kind == MCMapProblemKind::WallGone);
+}
+
+TEST_CASE("map editor: a map without a mission yet isn't told what a mission needs")
+{
+    // One of the game's own, opened without its mission: its controls' links are in that.
+    MCMapFacts map;
+    map.UnlinkedControls = {{{"Gate Control", 8, 9, 10}, "gate"}};
+    CHECK(!MCHasMission(map));
+    CHECK(MCMapProblemsOf(map).size() == 4);
+    CHECK(MCProblemsToShow(MCMapProblemsOf(map), false).empty());
+
+    // Any of these starts one.
+    MCMapFacts begun = map;
+    begun.Units = 1;
+    CHECK(MCHasMission(begun));
+    CHECK(MCProblemsToShow(MCMapProblemsOf(begun), true).size() == 3);
+    begun = map;
+    begun.DropZones = {0, 1};
+    CHECK(MCHasMission(begun));
+    begun = map;
+    begun.Objectives = {1, 0};
+    CHECK(MCHasMission(begun));
+    begun = map;
+    begun.HasLinks = true;
+    CHECK(MCHasMission(begun));
+
+    // A new match map has an objective already. What is wrong with the map itself shows all the same.
+    MCMapFacts match{.IsMatch = true, .Objectives = {0, 1}};
+    CHECK(!MCHasMission(match));
+    match.Weight.Objects = 1000000;
+    const std::vector<MCMapProblem> shown = MCProblemsToShow(MCMapProblemsOf(match), false);
+    REQUIRE(shown.size() == 1);
+    CHECK(shown[0].Kind == MCMapProblemKind::TooManyObjects);
 }
 
 TEST_CASE("map editor: a warning names its piece and doesn't stop the save")

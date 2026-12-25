@@ -98,6 +98,23 @@ namespace
         }
     }
 
+    /// <summary>Whether a problem of <paramref name="kind"/> is something a mission lacks, not the map under it.</summary>
+    bool IsOfMission(MCMapProblemKind kind)
+    {
+        switch (kind)
+        {
+            case MCMapProblemKind::NoObjectives:
+            case MCMapProblemKind::NoDropZones:
+            case MCMapProblemKind::NoUnits:
+            case MCMapProblemKind::TeamObjectives:
+            case MCMapProblemKind::TeamDropZones:
+            case MCMapProblemKind::UnlinkedControl:
+                return true;
+            default:
+                return false;
+        }
+    }
+
     /// <summary>What a single-player mission can't be saved without.</summary>
     void AddMissionProblems(std::vector<MCMapProblem>& problems, const MCMapFacts& map)
     {
@@ -217,8 +234,19 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
     return problems;
 }
 
-std::vector<MCMapProblem> MCProblemsToShow(std::vector<MCMapProblem> problems)
+bool MCHasMission(const MCMapFacts& map)
 {
+    return map.Units > 0 || map.HasLinks || map.DropZones[0] + map.DropZones[1] > 0 ||
+           (!map.IsMatch && map.Objectives[0] + map.Objectives[1] > 0);
+}
+
+std::vector<MCMapProblem> MCProblemsToShow(std::vector<MCMapProblem> problems, bool hasMission)
+{
+    if (!hasMission)
+    {
+        std::erase_if(problems, [](const MCMapProblem& problem) { return IsOfMission(problem.Kind); });
+    }
+
     std::ranges::stable_partition(problems, MCStopsSave, &MCMapProblem::Kind);
     return problems;
 }

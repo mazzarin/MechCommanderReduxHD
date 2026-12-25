@@ -17,8 +17,11 @@
 class ProblemsPane : public EditorPane
 {
 public:
-    /// <summary>Lists <paramref name="problems"/>; the line picked stays picked while its problem lasts.</summary>
-    void setProblems(std::vector<MCMapProblem> problems);
+    /// <summary>
+    /// Lists <paramref name="problems"/>; the line picked stays picked while its problem lasts. With none, the pane says
+    /// <paramref name="emptyText"/>, a string of the resources.
+    /// </summary>
+    void setProblems(std::vector<MCMapProblem> problems, UINT emptyText);
     /// <summary>The theme's colours changed.</summary>
     void themeChanged();
 
@@ -44,6 +47,8 @@ protected:
 
 private:
     std::vector<MCMapProblem> _problems;
+    /// <summary>What it says with nothing to list; 0 for nothing, before a map is open.</summary>
+    UINT _emptyText = 0;
     CListBox _list;
     /// <summary>The list's ground, in the theme's colour.</summary>
     CBrush _ground;
