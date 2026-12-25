@@ -1,6 +1,7 @@
 #pragma once
 
 #include <span>
+#include <vector>
 
 /// <summary>
 /// The editor's status bar. Its first pane counts the map's problems beside a warning triangle, and a click on it shows
@@ -30,4 +31,8 @@ protected:
     afx_msg void OnLButtonDown(UINT nFlags, CPoint point);
 
     DECLARE_MESSAGE_MAP()
+
+private:
+    /// <summary>The widest text each pane has shown, in pixels.</summary>
+    std::vector<int> _textWidths;
 };
