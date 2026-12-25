@@ -1,11 +1,13 @@
 #pragma once
 
 #include "DaoDatabase.h"
+#include "EditorHdPictures.h"
 #include "UndoList.h"
 #include "network/MCMapProblems.h"
 
 #include <expected>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -15,11 +17,6 @@ class ObjectCopy;
 class ScenarioMap;
 struct RecoveryCopy;
 enum class MissionSave; // EditorMap.h
-
-namespace MCMapPictures
-{
-    struct MCMapData; // terrain/MCMapPictures.h
-}
 
 /// <summary>
 /// Port-only (Redux HD): tells the map as it is from the map before or after a change, an undo or a redo, for what is
@@ -346,6 +343,8 @@ private:
     /// <returns>Whether the save goes on.</returns>
     bool checkMission(const CString& name);
 
+    /// <summary>The map's own HD pictures as a save last drew them.</summary>
+    std::optional<DrawnPictures> _ownPictures;
     /// <summary>The changes since the editor started, for <see cref="mapState"/>.</summary>
     int32_t _edits = 0;
     /// <summary>The last movement map made (<see cref="movementNow"/>), and the state it is of.</summary>
