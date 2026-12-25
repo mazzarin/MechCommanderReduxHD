@@ -47,6 +47,7 @@
 #include "lib/MCFilesAhead.h"
 #include "lib/MCFitIniFile.h"
 #include "logistics/MCDeploy.h"
+#include "logistics/MCDriverNotice.h"
 #include "logistics/MCDueArtNotice.h"
 #include "logistics/MCReadAtResults.h"
 #include "logistics/MCReportsNotice.h"
@@ -856,6 +857,8 @@ auto MCMission::Run() -> int32_t
             // the notice that the game shows the old HD art until the new art is in, at a mission's briefing or in a
             // match's room (logistics/MCDueArtNotice.h).
             ShowReportsNotice();
+            // Port-only (Redux HD): after it, no driver for the graphics card, said once (logistics/MCDriverNotice.h).
+            MCDriverNotice::Frame();
             AskGivenWayKeys();
             MCLobbyUpdate::Frame();
             MCIdleCheck::Frame();

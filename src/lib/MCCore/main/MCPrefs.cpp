@@ -23,6 +23,7 @@ bool Only45Pixel = false;
 bool Force32MB = false;
 bool Force16MB = false;
 bool TouchpadNoticeSeen = MCPrefsDefaults::TouchpadNoticeSeen;
+bool GraphicsDriverNoticeSeen = MCPrefsDefaults::GraphicsDriverNoticeSeen;
 
 namespace
 {
@@ -87,6 +88,8 @@ namespace
         WriteChanged(prefs, "VSync", GVSyncPreference, MCPrefsDefaults::VSync);
         WriteChanged(prefs, "ShowFps", GShowFpsPreference != 0, MCPrefsDefaults::ShowFps);
         WriteChanged(prefs, "TouchpadNoticeSeen", TouchpadNoticeSeen, MCPrefsDefaults::TouchpadNoticeSeen);
+        WriteChanged(prefs, "GraphicsDriverNoticeSeen", GraphicsDriverNoticeSeen,
+                     MCPrefsDefaults::GraphicsDriverNoticeSeen);
         // Port: never a debug console's art mode (MCArtModes.h), but the player's own.
         {
             const MCPlayersArtScope playersArt;

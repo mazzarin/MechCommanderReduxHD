@@ -19,6 +19,7 @@
 #include "lib/MCFatal.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
+#include "logistics/MCDriverNotice.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
@@ -29,6 +30,7 @@
 #include "main/MCGamePaths.h"
 #include "main/MCHdSettings.h"
 #include "main/MCLogistics.h"
+#include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCTelemetry.h"
 #include "mission/MCMission.h"
@@ -2373,6 +2375,40 @@ TEST_CASE_ISOLATED("game: the main menu shows the reports' notice once, and its 
     CHECK(MCTelemetry::Reporting());
     MCTestGame::RunFrame(1.0f / 15.0f);
     CHECK(MCMainMenuScreens::MainOnTop());
+}
+
+/// <summary>
+/// Port-only (Redux HD): a new install with no driver for its graphics card has both notices due: the reports' shows
+/// first, the driver's once it's answered (logistics/MCDriverNotice.h).
+/// </summary>
+TEST_CASE_ISOLATED("game: the graphics driver notice waits for the reports' notice to be answered")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr float FlowFrame = 1.0f / 60.0f;
+    const MCTestGame::KeepPrefs prefs;
+    MCFakeReports reports;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartLogistics());
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    reports.Reply(0, HttpOk, R"({"country":"US","ask":false})");
+    GraphicsDriverNoticeSeen = false;
+    MCDriverNotice::SetProbe([] { return true; });
+    MCTestGame::RunWhileChanging(FlowFrame);
+    MCTestGame::RunFrame(FlowFrame);
+    const std::shared_ptr<MCRmlScreen> notice = RemadeNotice();
+    REQUIRE(notice != nullptr);
+    CHECK(!MCRmlDialogs::Shown());
+
+    REQUIRE(MCRemadeTest::Press(*notice, "yes"));
+    MCTestGame::RunWhileChanging(FlowFrame);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK_EQ(MCTestGuest::DialogText(), std::string(MCDriverNotice::Text));
+    MCDriverNotice::SetProbe(nullptr);
 }
 
 /// <summary>

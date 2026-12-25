@@ -221,6 +221,7 @@
     <ClCompile Include="logistics\MCCoopStates.cpp" />
     <ClCompile Include="logistics\MCCoopUnsaved.cpp" />
     <ClCompile Include="logistics\MCDeploy.cpp" />
+    <ClCompile Include="logistics\MCDriverNotice.cpp" />
     <ClCompile Include="logistics\MCDueArtNotice.cpp" />
     <ClCompile Include="logistics\MCFanMaps.cpp" />
     <ClCompile Include="logistics\MCGamesScreen.cpp" />
@@ -914,6 +915,7 @@
     <ClInclude Include="logistics\MCCoopStates.h" />
     <ClInclude Include="logistics\MCCoopUnsaved.h" />
     <ClInclude Include="logistics\MCDeploy.h" />
+    <ClInclude Include="logistics\MCDriverNotice.h" />
     <ClInclude Include="logistics\MCDueArtNotice.h" />
     <ClInclude Include="logistics\MCFanMaps.h" />
     <ClInclude Include="logistics\MCGamesScreen.h" />

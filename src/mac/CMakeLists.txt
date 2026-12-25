@@ -318,6 +318,7 @@ set(MC_APP_NO_PCH ${MC_SRC}/apps/MCRedux/MCConsole.cpp ${MC_SRC}/apps/MCRedux/MC
                   ${MC_SRC}/apps/MCRedux/MCSetupRunWin.cpp ${MC_SRC}/apps/MCRedux/MCWebSocketWin.cpp
                   ${MC_SRC}/apps/MCRedux/MCMemorySystemWin.cpp ${MC_SRC}/apps/MCRedux/MCSystemTrustWin.cpp
                   ${MC_SRC}/apps/MCRedux/MCGameCopy.cpp ${MC_SRC}/apps/MCRedux/MCTouchpadWatchWin.cpp
+                  ${MC_SRC}/apps/MCRedux/MCDisplayDriverWin.cpp
                   ${MC_SRC}/apps/MCRedux/tests/IceChannelTests.cpp)
 set_source_files_properties(${MC_APP_NO_PCH} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 

@@ -16,12 +16,14 @@
 #include "gui/MCScreenFlow.h"
 #include "lib/MCFatal.h"
 #include "lib/MCFile.h"
+#include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "linkup/MCFidpSession.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCCampaignsMenu.h"
 #include "logistics/MCCoopHostWindow.h"
 #include "logistics/MCCoopSession.h"
+#include "logistics/MCDriverNotice.h"
 #include "logistics/MCMainMenuModel.h"
 #include "logistics/MCMainMenuScreen.h"
 #include "logistics/MCMenuScreens.h"
@@ -43,6 +45,7 @@
 #include "main/MCGamePaths.h"
 #include "main/MCGameStrings.h"
 #include "main/MCLogistics.h"
+#include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCUpdater.h"
 #include "update/MCUpdateWork.h"
@@ -3995,4 +3998,177 @@ TEST_CASE_ISOLATED("game: the co-op HOST GAME's DELETE asks, then deletes this g
     CHECK_EQ(window.Picked(), 0);
     SettleWindow();
     CHECK(deleteOff());
+}
+
+namespace
+{
+    /// <summary>
+    /// The graphics driver notice's question answered by the test (logistics/MCDriverNotice.h), and never seen before
+    /// (the worker's PREFS may hold an earlier test's); let go of with it.
+    /// </summary>
+    class DriverQuestion
+    {
+    public:
+        explicit DriverQuestion(bool missing) : _Missing(missing)
+        {
+            GraphicsDriverNoticeSeen = false;
+            Ask();
+        }
+
+        ~DriverQuestion() { MCDriverNotice::SetProbe(nullptr); }
+
+        DriverQuestion(const DriverQuestion&) = delete;
+        DriverQuestion& operator=(const DriverQuestion&) = delete;
+
+        /// <summary>The question put again, as the next run of the game does.</summary>
+        void Ask()
+        {
+            MCDriverNotice::SetProbe(
+                [this]
+                {
+                    Asked++;
+                    return _Missing;
+                });
+        }
+
+        int Asked = 0;
+
+    private:
+        bool _Missing;
+    };
+
+    /// <summary>
+    /// With no driver for the graphics card, the notice shows over the main menu in <paramref name="style"/>, laid out
+    /// at the frames' windows (saved with --shots); once OK is pressed no later run says it again.
+    /// </summary>
+    void CheckDriverNotice(MCInterfaceStyle style, std::string_view name)
+    {
+        const MCTestGame::KeepPrefs keptPrefs;
+        MCTestGame::BootOptions.MenusStyle = style;
+        GRenderer = static_cast<int>(MCRendererKind::Software);
+        REQUIRE(MCTestGame::StartLogistics());
+        const std::shared_ptr<MCDisplay> display = MCInput::Display();
+        REQUIRE(display != nullptr);
+        REQUIRE(display->RendererKind() == MCRendererKind::Software);
+        DriverQuestion driver(true);
+        RunWhileChanging();
+        SettleWindow();
+        REQUIRE_EQ(MCTestGuest::DialogText(), std::string(MCDriverNotice::Text));
+        CHECK_EQ(MCRmlDialogs::Dialog()->Said().Eyebrow, std::string(MCDriverNotice::Eyebrow));
+        CHECK_EQ(driver.Asked, 1);
+        CHECK(!GraphicsDriverNoticeSeen);
+
+        for (const MCMenusPictures::MCWindowSize& window : MCMenusPictures::FrameWindows)
+        {
+            REQUIRE(MCMenusPictures::SetWindowPixels(*display, window.Width, window.Height));
+            SettleWindow();
+            CHECK_EQ(MCMenusPictures::MenusProblems(), std::string());
+            MCScreenInput::SaveWindowShot(std::format("{}_{}x{}", name, window.Width, window.Height));
+        }
+
+        MCTestGuest::PressDialogOk();
+        CHECK(!MCRmlDialogs::Shown());
+        CHECK(OnMainMenu());
+        CHECK(GraphicsDriverNoticeSeen);
+
+        // The next run reads that it was seen.
+        FinishPrefsWrites();
+        MCFitIniFile prefs;
+        REQUIRE_EQ(prefs.Open(MCFileSystem::SettingsToWrite(PrefsFile)), 0);
+        REQUIRE_EQ(prefs.SeekBlock("MechCommander"), 0);
+        CHECK(prefs.Read<bool>("GraphicsDriverNoticeSeen").value_or(MCPrefsDefaults::GraphicsDriverNoticeSeen));
+        driver.Ask();
+        SettleWindow();
+        CHECK(!MCRmlDialogs::Shown());
+        CHECK_EQ(driver.Asked, 1);
+    }
+}
+
+TEST_CASE_ISOLATED("main menu: no driver for the graphics card is said once, never again")
+{
+    if (MCTestGame::Available())
+    {
+        CheckDriverNotice(MCInterfaceStyle::Modern, "driver_notice");
+    }
+}
+
+TEST_CASE_ISOLATED("main menu: no driver for the graphics card is said in CLASSIC too")
+{
+    if (MCTestGame::Available())
+    {
+        CheckDriverNotice(MCInterfaceStyle::Classic, "driver_notice_classic");
+    }
+}
+
+/// <summary>With the driver there nothing shows and nothing is kept, and Windows is asked once a run.</summary>
+TEST_CASE_ISOLATED("main menu: the graphics driver notice isn't shown when the card has its driver")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartLogistics());
+    DriverQuestion driver(false);
+    RunWhileChanging();
+    SettleWindow();
+    CHECK_EQ(driver.Asked, 1);
+    CHECK(!MCRmlDialogs::Shown());
+    CHECK(!GraphicsDriverNoticeSeen);
+    SettleWindow();
+    CHECK_EQ(driver.Asked, 1);
+}
+
+/// <summary>The notice waits for another dialog to be answered, and then shows.</summary>
+TEST_CASE_ISOLATED("main menu: the graphics driver notice waits for the dialog that shows")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view Other = "Another dialog.";
+    const MCTestGame::KeepPrefs keptPrefs;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    MCRmlDialogs::Show({.Text = std::string(Other)});
+    DriverQuestion driver(true);
+    SettleWindow();
+    CHECK_EQ(MCTestGuest::DialogText(), std::string(Other));
+    CHECK_EQ(driver.Asked, 0);
+    CHECK(!GraphicsDriverNoticeSeen);
+
+    MCTestGuest::PressDialogOk();
+    SettleWindow();
+    CHECK_EQ(MCTestGuest::DialogText(), std::string(MCDriverNotice::Text));
+}
+
+/// <summary>A game the GPU draws has its driver: Windows isn't asked.</summary>
+TEST_CASE_ISOLATED("main menu: the graphics driver notice isn't asked about while the GPU draws")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    GRenderer = static_cast<int>(MCRendererKind::Vulkan);
+    REQUIRE(MCTestGame::StartLogistics());
+    const std::shared_ptr<MCDisplay> display = MCInput::Display();
+    REQUIRE(display != nullptr);
+
+    // A computer with no GPU to test on.
+    if (display->RendererKind() != MCRendererKind::Vulkan)
+    {
+        return;
+    }
+
+    DriverQuestion driver(true);
+    RunWhileChanging();
+    SettleWindow();
+    CHECK_EQ(driver.Asked, 0);
+    CHECK(!MCRmlDialogs::Shown());
 }

@@ -2,6 +2,7 @@
 #include "MCConsole.h"
 #include "MCContentAtStart.h"
 #include "MCCrashTrace.h"
+#include "MCDisplayDriver.h"
 #include "MCGameFolder.h"
 #include "MCHttpGet.h"
 #include "MCIceTrial.h"
@@ -18,6 +19,7 @@
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiStartup.h"
 #include "logistics/MCCoopCampaign.h"
+#include "logistics/MCDriverNotice.h"
 #include "main/MCBenchmark.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCHdSettings.h"
@@ -1107,6 +1109,8 @@ int main(int argc, char** argv)
 #ifdef _WIN32
     // Port-only (Redux HD): a touchpad's dropped clicks watched for, said once in a battle (iface/MCTouchpadNotice.h).
     MCStartTouchpadWatch();
+    // Port-only (Redux HD): no driver for the graphics card, said once in the menus (logistics/MCDriverNotice.h).
+    MCDriverNotice::SetProbe(MCDisplayDriverMissing);
 #endif
     MCInternetGame::Setup({.Open = MCOpenWebSocket, .Get = MCMakeHttpGet, .Version = MC_VERSION_SHOWN});
     SetupMco(*options);
