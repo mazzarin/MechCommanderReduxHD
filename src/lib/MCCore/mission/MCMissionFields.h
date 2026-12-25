@@ -499,9 +499,9 @@ namespace MCMissionFields
 
         /// <summary>
         /// The one of <paramref name="words"/> that is a member here, as its place among them: what kind of thing this
-        /// is, the member its first value.
+        /// is, the member its first value. False for none of them, which is then its one mistake.
         /// </summary>
-        void Kind(MCWords words, int32_t& value)
+        bool Kind(MCWords words, int32_t& value)
         {
             std::vector<std::string_view> found;
 
@@ -532,13 +532,15 @@ namespace MCMissionFields
                         Mistake(item.KeyStart,
                                 std::format("{} isn't known here; did you mean {}?", Quoted(item.Key), Quoted(*near)));
                         AskAll();
-                        return;
+                        return false;
                     }
                 }
 
                 Mistake(_node.Start, std::format("this must have {}", Listed(words)));
                 AskAll();
             }
+
+            return !found.empty();
         }
 
         /// <summary>A time in minutes and seconds ("12:30"), from 0:00 where <paramref name="least"/> is 0.</summary>
@@ -1040,7 +1042,7 @@ namespace MCMissionFields
             Put(key, std::move(all), !values.empty());
         }
 
-        void Kind(MCWords, int32_t) {}
+        bool Kind(MCWords, int32_t) { return true; }
 
         void Clock(std::string_view key, int32_t value, int32_t)
         {

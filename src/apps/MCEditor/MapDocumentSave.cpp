@@ -591,6 +591,7 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
 
             writer.objectiveTargets = map->objectiveTargetIds();
             writer.events = eventsScriptOf(*map);
+            writer.capturable = partsToCapture(*map);
 
             if (!writer.WriteMissionFITFile(missionsFolder, teditorFolder, FITABL_DATABASE, missionId) ||
                 !writer.WriteMissionScript(missionsFolder, teditorFolder, FITABL_DATABASE, missionId))

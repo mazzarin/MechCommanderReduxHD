@@ -3,6 +3,7 @@
 #include "iface/MCTacticalInterface.h"
 #include "iface/MCBattleDeck.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCBattleNotice.h"
 #include "iface/MCTouchpadNotice.h"
 #include "camera/MCCamera.h"
 #include "camera/MCViewWindow.h"
@@ -38,6 +39,7 @@
 #include "object/MCObjectSystem.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCSmacker.h"
+#include "platform/MCWindows1252.h"
 #include "sound/MCRadioMessage.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTacticalMap.h"
@@ -794,6 +796,7 @@ auto MCTacticalInterface::ShowScriptLine(std::string_view text) -> void
 
     if (game == nullptr)
     {
+        MCBattleNotice::Tell(MCWindows1252::Utf8Of(text));
         return;
     }
 
@@ -969,7 +972,7 @@ auto MCTacticalInterface::UpdateInterface() const -> void
 
 auto MCTacticalInterface::CallStrike(int32_t strikeType, std::optional<MCVector3D> position,
                                      std::shared_ptr<MCGameObject> target, bool forCommander, bool forClans,
-                                     float delay) -> void
+                                     float delay, MCStrikeSight sight) -> void
 {
     const auto entry = std::ranges::find(StrikeTypes, strikeType, &MCStrikeTypeEntry::ObjectType);
 
@@ -1020,7 +1023,7 @@ auto MCTacticalInterface::CallStrike(int32_t strikeType, std::optional<MCVector3
     const int32_t artilleryType = entry->StrikeType[team->Id];
     const bool needsSight = artilleryType == 0 || artilleryType == 1 || artilleryType == 4 || artilleryType == 5;
 
-    if (needsSight && team->LineOfSight(location) == 0)
+    if (needsSight && sight == MCStrikeSight::Needed && team->LineOfSight(location) == 0)
     {
         SoundSystem()->PlayInterfaceSample(0x33);
         return;

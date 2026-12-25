@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "main/MCMapTrial.h"
+#include "abl/MCAblModule.h"
 #include "ai/MCMoveGeometry.h"
 #include "gui/MCGuiCallback.h"
 #include "gui/MCGuiGlobals.h"
@@ -25,6 +26,7 @@
 #include "main/MCPrefs.h"
 #include "main/MCPreviewMap.h"
 #include "main/MCSystemConfig.h"
+#include "mission/MCEventsScript.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "network/MCIntroNote.h"
@@ -91,6 +93,13 @@ namespace
         std::string_view State;
         MCVector3D At;
         float Went = 0.0f;
+    };
+
+    /// <summary>One of the mission's events as the trial last saw it: how often it had happened and been stopped.</summary>
+    struct MCSeenEvent
+    {
+        int32_t Times = 0;
+        int32_t Stops = 0;
     };
 
     /// <summary>A building as the trial last saw it.</summary>
@@ -414,6 +423,7 @@ namespace
             }
 
             LookAtObjectives();
+            LookAtEvents();
         }
 
         void PlayFrame()
@@ -428,6 +438,7 @@ namespace
             LookAtUnits(false);
             LookAtBuildings(false);
             LookAtObjectives();
+            LookAtEvents();
 
             if (isOver || Now() >= _Asked.Seconds)
             {
@@ -616,8 +627,66 @@ namespace
             unit.HandleTacticalOrder(order, 1, 0);
         }
 
+        /// <summary>A count the mission's script keeps of its event <paramref name="place"/>; none past its last event.</summary>
+        static std::optional<int32_t> CountOf(size_t place, std::string_view count)
+        {
+            const std::shared_ptr<MCAblModule>& script = Scenario()->ScenarioBrain;
+            return script == nullptr ? std::nullopt : script->StaticInteger(MCEventsScript::VariableOf(place, count));
+        }
+
+        void WriteEvent(size_t place, std::string_view state, std::optional<std::string_view> why)
+        {
+            const int32_t condition = why.has_value() ? CountOf(place, *why).value_or(0) : 0;
+            Write({.Event = MCTrialEvent::MissionEvent,
+                   .Number = static_cast<int32_t>(place),
+                   .State = std::string(state),
+                   .Condition = condition > 0 ? std::optional(condition) : std::nullopt});
+        }
+
+        /// <summary>The mission's own events (mission/MCEventsScript.h) that happened or were stopped since the last look.</summary>
+        void LookAtEvents()
+        {
+            for (size_t place = 0;; place++)
+            {
+                const std::optional<int32_t> times = CountOf(place, MCEventCount::Times);
+
+                if (!times.has_value())
+                {
+                    return;
+                }
+
+                if (place == _Events.size())
+                {
+                    _Events.emplace_back();
+                }
+
+                MCSeenEvent& seen = _Events[place];
+
+                if (std::exchange(seen.Times, *times) != *times)
+                {
+                    WriteEvent(place, MCTrialState::Happened, std::nullopt);
+                }
+
+                if (const int32_t stops = CountOf(place, MCEventCount::Stops).value_or(0);
+                    std::exchange(seen.Stops, stops) != stops)
+                {
+                    WriteEvent(place, MCTrialState::StoppedByOnlyIf, MCEventCount::Why);
+                }
+            }
+        }
+
         [[noreturn]] void End()
         {
+            for (size_t place = 0; place < _Events.size(); place++)
+            {
+                if (_Events[place].Times == 0)
+                {
+                    // One that was stopped had all of its "when".
+                    WriteEvent(place, MCTrialState::Never,
+                               _Events[place].Stops == 0 ? std::optional(MCEventCount::Unmet) : std::nullopt);
+                }
+            }
+
             for (const auto& [part, unit] : _Units)
             {
                 WriteUnit(MCTrialEvent::UnitAtEnd, part, unit);
@@ -664,6 +733,7 @@ namespace
         std::map<int32_t, MCSeenBuilding> _Buildings;
         /// <summary>The objectives' statuses, by their numbers.</summary>
         std::vector<uint32_t> _Objectives;
+        std::vector<MCSeenEvent> _Events;
     };
 
     std::unique_ptr<MCTrial>& current()

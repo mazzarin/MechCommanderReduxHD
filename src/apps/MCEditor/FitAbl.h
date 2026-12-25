@@ -85,6 +85,11 @@ public:
     /// </summary>
     std::optional<MCEventsScript> events;
     /// <summary>
+    /// Port-only (Redux HD): the part numbers of what the script lets be captured from the start, for an event or a
+    /// unit's orders that wait for it (partsToCapture).
+    /// </summary>
+    std::vector<int32_t> capturable;
+    /// <summary>
     /// Port-only (Redux HD): the part ids of the targets an objective's script counts, by the objective's number in the
     /// mission; empty for one whose rows say what it is about. The database has no room for them.
     /// </summary>

@@ -55,6 +55,8 @@ enum class MCObjectiveKind : int32_t
     KeepEnemies = 10,
     /// <summary>Lost once fewer of a whole force are left than must be.</summary>
     GuardForce = 11,
+    /// <summary>Won and lost by the mission's events alone; lost, undecided, once its time is up.</summary>
+    ByEvents = 12,
 };
 
 /// <summary>Whether an objective of the kind names units, buildings or either as its targets.</summary>
@@ -154,10 +156,10 @@ namespace MCMissionWords
     /// <summary>The side of a unit, from the way it faces, on round by its right (MCEscortDirection).</summary>
     inline constexpr std::array<std::string_view, 8> Directions = {"ahead",  "ahead right", "right", "behind right",
                                                                    "behind", "behind left", "left",  "ahead left"};
-    inline constexpr std::array<std::string_view, 12> Objectives = {
-        "destroy all enemies", "destroy units",   "destroy buildings",  "guard units",
-        "guard buildings",     "capture units",   "capture buildings",  "move to area",
-        "hold buildings",      "destroy enemies", "let no enemy leave", "guard force"};
+    inline constexpr std::array<std::string_view, 13> Objectives = {
+        "destroy all enemies", "destroy units",     "destroy buildings", "guard units",    "guard buildings",
+        "capture units",       "capture buildings", "move to area",      "hold buildings", "destroy enemies",
+        "let no enemy leave",  "guard force",       "decided by events"};
     /// <summary>The force an objective guards: the team's own, a solo mission's allies, or its enemies.</summary>
     inline constexpr std::array<std::string_view, 3> Forces = {"own", "allies", "enemies"};
     /// <summary>Who an objective brings to its area.</summary>

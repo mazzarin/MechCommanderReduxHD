@@ -196,6 +196,12 @@ protected:
     bool readCommon(std::istream& stream, int32_t warrior);
 };
 
+/// <summary>
+/// Port-only (Redux HD): the part number in play of what stands on <paramref name="target"/>'s cell, as the mission's own
+/// scripts have it; 0 for a target that isn't set or there no longer.
+/// </summary>
+int32_t targetPart(EditorMap& map, const TargetParameter& target);
+
 /// <summary>Attack: fights enemies in its engage radius (the default orders).</summary>
 /// <remarks>0x40 bytes, virtual table 0x004fe5d4; constructor 0x0043b1f0.</remarks>
 class AttackBrain : public UnitBrain

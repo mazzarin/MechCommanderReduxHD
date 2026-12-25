@@ -27,8 +27,8 @@ namespace
     inline constexpr DWORD HIDDEN_FIELD = WS_CHILD;
 
     /// <summary>Whether each kind can have a marker (0x00502248): those about a place on the map.</summary>
-    inline constexpr bool KIND_HAS_MARKER[OBJECTIVE_COUNT] = {false, true, true, true,  true,  true,
-                                                              true,  true, true, false, false, false};
+    inline constexpr bool KIND_HAS_MARKER[OBJECTIVE_COUNT] = {false, true, true,  true,  true,  true, true,
+                                                              true,  true, false, false, false, false};
 
     /// <summary>Whether an objective of <paramref name="type"/> can have a marker.</summary>
     bool canHaveMarker(int32_t type)

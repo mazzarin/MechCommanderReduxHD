@@ -12,6 +12,7 @@
 #include "lib/MCVector2D.h"
 #include "main/MCGameStrings.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCEventsScript.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
@@ -505,18 +506,19 @@ namespace
 {
     /// <summary>callstrike / callstrikeex: an artillery strike on an object, or on a point at ground level.</summary>
     auto CallStrike(int32_t strikeType, int32_t targetId, MCVector3D& position, int forClansOnPoint,
-                    int forClansOnTarget, float delay) -> void
+                    int forClansOnTarget, float delay, MCStrikeSight sight = MCStrikeSight::Needed) -> void
     {
         const auto target = std::static_pointer_cast<MCGameObject>(ScriptObject(targetId));
 
         if (!target)
         {
             position.Z = MCTerrain::GetTerrainElevation(position);
-            MCTacticalInterface::CallStrike(strikeType, position, nullptr, false, forClansOnPoint != 0, delay);
+            MCTacticalInterface::CallStrike(strikeType, position, nullptr, false, forClansOnPoint != 0, delay, sight);
         }
         else
         {
-            MCTacticalInterface::CallStrike(strikeType, std::nullopt, target, false, forClansOnTarget != 0, delay);
+            MCTacticalInterface::CallStrike(strikeType, std::nullopt, target, false, forClansOnTarget != 0, delay,
+                                            sight);
         }
     }
 }
@@ -567,7 +569,9 @@ auto ExecHbCallStrikeEx(MCAblRuntime& abl) -> void
     position.X = abl.NextReal();
     position.Y = abl.NextReal();
     position.Z = abl.NextReal();
-    int forClans = abl.NextInteger() == 1 ? 1 : 0;
+    const int32_t side = abl.NextInteger();
+    const bool isUnseen = side == MCStrikeUnseen;
+    int forClans = side == 1 || isUnseen ? 1 : 0;
     float delay = abl.NextReal();
 
     if (delay < 0.0f)
@@ -575,7 +579,8 @@ auto ExecHbCallStrikeEx(MCAblRuntime& abl) -> void
         delay = 0.0f;
     }
 
-    CallStrike(strikeType, targetId, position, forClans, forClans, delay);
+    CallStrike(strikeType, targetId, position, forClans, forClans, delay,
+               isUnseen ? MCStrikeSight::Not : MCStrikeSight::Needed);
     abl.GetCodeToken();
 }
 

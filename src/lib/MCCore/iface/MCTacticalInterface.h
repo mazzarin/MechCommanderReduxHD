@@ -31,6 +31,14 @@ struct MCHdMovieHold;
 struct MCJumpReach;
 struct MCSmackTag;
 
+/// <summary>Port-only (Redux HD): whether a strike's team must see where it falls.</summary>
+enum class MCStrikeSight : uint8_t
+{
+    Needed,
+    /// <summary>A mission's event (mission/MCEventsScript.h) has it fall where its map maker put it.</summary>
+    Not,
+};
+
 /// <summary>
 /// The player's command interface in a mission: the mech bar, the current selection of movers and lances, the mode,
 /// the key bindings and the mouse state over the map. The game has one (<see cref="TacticalInterface"/>), made at
@@ -185,7 +193,8 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): a mission script's printed <paramref name="text"/> in a match, kept and shown as the game's
-    /// own line (the original showed it as from "?") and announced as a message; no chat (single player), nothing.
+    /// own line (the original showed it as from "?") and announced as a message; in single player, which has no chat, over
+    /// the battlefield (<see cref="MCBattleNotice::Tell"/>; the original showed nothing).
     /// </summary>
     void ShowScriptLine(std::string_view text);
     /// <summary>
@@ -232,10 +241,11 @@ public:
     /// <summary>
     /// Calls an artillery strike of <paramref name="strikeType"/> at <paramref name="position"/> (or at
     /// <paramref name="target"/>'s): for the home commander's team when <paramref name="forCommander"/>, else for the
-    /// Inner Sphere (or the clans with <paramref name="forClans"/>); in multiplayer it goes over the network.
+    /// Inner Sphere (or the clans with <paramref name="forClans"/>); in multiplayer it goes over the network. One that
+    /// does damage is called only where that team sees, unless <paramref name="sight"/> says it needn't.
     /// </summary>
     static void CallStrike(int32_t strikeType, std::optional<MCVector3D> position, std::shared_ptr<MCGameObject> target,
-                           bool forCommander, bool forClans, float delay);
+                           bool forCommander, bool forClans, float delay, MCStrikeSight sight = MCStrikeSight::Needed);
     /// <summary>
     /// Port-only (Redux HD): an event for support <paramref name="commandId"/>, as 1998's button took it, whichever
     /// style shows the supports (SPEC-menus.md, "The same play in both styles"). A press takes the mouse and its

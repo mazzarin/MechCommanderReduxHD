@@ -186,8 +186,15 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
     }
 
     std::ranges::transform(map.BrokenOrders, std::back_inserter(problems), ProblemOf);
-    std::ranges::transform(map.EventMistakes, std::back_inserter(problems), [](const std::string& sentence)
-                           { return MCMapProblem{MCMapProblemKind::EventMistake, sentence, {}}; });
+
+    const auto addSentences = [&problems](const std::vector<std::string>& sentences, MCMapProblemKind kind)
+    {
+        std::ranges::transform(sentences, std::back_inserter(problems),
+                               [kind](const std::string& sentence) { return MCMapProblem{kind, sentence, {}}; });
+    };
+
+    addSentences(map.EventMistakes, MCMapProblemKind::EventMistake);
+    addSentences(map.EventWarnings, MCMapProblemKind::EventWarning);
 
     // Only a match map that needs nothing of Redux HD is held to 1998's budgets.
     const MCMapFit fit = map.IsMatch && MCMapNeedsOf(map.Contents) == 0 ? MCMapFitOf(map.Weight) : MCMapFit::Fits;

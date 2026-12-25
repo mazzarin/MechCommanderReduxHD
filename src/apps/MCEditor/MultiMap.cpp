@@ -145,6 +145,14 @@ MCMapContents MultiMap::contents() const
             keptObjects, [this](const KeptObject& kept)
             { return kept.id.has_value() && objectIdClass(*kept.id) == OBJECT_CLASS_TURRET && isStillThere(kept); }));
     map.ThirdSideBuildings = static_cast<int32_t>(std::ranges::count_if(objects, onThirdSide));
+
+    for (const MCMissionEvent& event : events)
+    {
+        map.ThirdSideBuildings += static_cast<int32_t>(
+            std::ranges::count_if(event.Do, [](const MCEventAction& act)
+                                  { return act.Act == MCEventAct::Side && act.Side == MCMapSide::Third; }));
+    }
+
     map.Units = static_cast<int32_t>(movers.size());
     map.ThirdSideUnits = static_cast<int32_t>(std::ranges::count_if(movers, onThirdSide));
     map.ThirdSideAlly = thirdSide.Ally;

@@ -357,6 +357,7 @@
 #define IDS_DESTROY_ENEMIES                                        2271
 #define IDS_LET_NO_ENEMY_LEAVE                                     2272
 #define IDS_GUARD_FORCE                                            2273
+#define IDS_DECIDED_BY_EVENTS                                      2274
 #define IDS_OBJECTIVES_D_TO_D                                      2274
 #define IDS_OBJECTIVE_TIME                                         2275
 #define IDS_THE_SPECIFIED_FILE_WAS                                 3000

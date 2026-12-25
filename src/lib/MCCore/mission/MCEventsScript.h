@@ -23,6 +23,11 @@
 
 /// <summary>Everyone, where a team is asked for.</summary>
 inline constexpr int32_t MCEveryTeam = -1;
+/// <summary>
+/// callStrikeEx's side for a strike of the enemy's that falls whether or not its units see the place: an event's. 1998's
+/// sides, 0 and 1, call none on a place out of sight (as in a game before this one, which takes any other for 0).
+/// </summary>
+inline constexpr int32_t MCStrikeUnseen = 2;
 /// <summary>Any side, where a condition may ask for one: the game's own numbers are 1, -1 and 3, and 0 for neutral.</summary>
 inline constexpr int32_t MCAnySide = -99;
 

@@ -592,6 +592,52 @@ namespace
 }
 
 /// <summary>
+/// A single-player mission's script's lines (its print, as an event's "say" writes it): over the battlefield, one after
+/// the other, where a match has them in its chat; a word of the game's own goes before them.
+/// </summary>
+TEST_CASE_ISOLATED("game: a solo mission's script tells its lines over the battlefield, each in its turn")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup cleanup;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    CHECK_EQ(NoticeWords(), "");
+
+    // In the game's letters; "<" and "&" are the line's own.
+    TacticalInterface()->ShowScriptLine("The caf\xe9 <is> under attack & needs help.");
+    TacticalInterface()->ShowScriptLine("Two.");
+    CHECK_EQ(NoticeWords(), "The caf\xc3\xa9 <is> under attack & needs help.");
+    REQUIRE(WaitFor([] { return NoticeWords() == "Two."; }));
+
+    // Each asks for time to be read, so a script that says more than there is time for loses the oldest that wait.
+    for (const std::string_view line : {"3", "4", "5", "6"})
+    {
+        TacticalInterface()->ShowScriptLine(line);
+    }
+
+    CHECK_EQ(NoticeWords(), "Two.");
+    MCBattleNotice::Say("Saved.");
+    CHECK_EQ(NoticeWords(), "Saved.");
+
+    for (const std::string_view line : {"4", "5", "6", ""})
+    {
+        const std::string before = NoticeWords();
+        REQUIRE(WaitFor([&before] { return NoticeWords() != before; }));
+        CHECK_EQ(NoticeWords(), std::string(line));
+    }
+
+    // One that takes more than a line.
+    TacticalInterface()->ShowScriptLine("Renegade reinforcements head for the tower. Hold it until the dropship lands, "
+                                        "and keep the gates to the north closed: nothing else stands in their way.");
+    REQUIRE(WaitFor([] { return !NoticeWords().empty(); }));
+    MCScreenInput::SaveWindowShot("mission_line");
+}
+
+/// <summary>
 /// QUICK SAVE and QUICK LOAD by their keys in a campaign's battle: the slot written with "Saved." on the battlefield,
 /// the battle playing on; QUICK LOAD back to the turn it was saved on, paused, and from RESUME the same battle; the
 /// same from the pause menu, again and again.

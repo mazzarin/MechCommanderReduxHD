@@ -316,25 +316,6 @@ namespace
         return MCOrderedJson(key).dump();
     }
 
-    std::string OnOneLine(const MCOrderedJson& value)
-    {
-        if (!value.is_structured() || value.empty())
-        {
-            return value.dump();
-        }
-
-        std::string text;
-
-        for (const auto& item : value.items())
-        {
-            text += text.empty() ? "" : ", ";
-            text += value.is_object() ? Quoted(item.key()) + ": " : "";
-            text += OnOneLine(item.value());
-        }
-
-        return value.is_object() ? std::format("{{ {} }}", text) : std::format("[{}]", text);
-    }
-
     /// <summary>Whether <paramref name="value"/> holds more than a place does: named values, or values of its own.</summary>
     bool IsThing(const MCOrderedJson& value)
     {
@@ -355,7 +336,7 @@ namespace
 
         if (!open)
         {
-            std::string line = OnOneLine(value);
+            std::string line = MCJsonText::OnOneLine(value);
 
             if (!value.is_structured() || value.empty() || column + line.size() < LineMost)
             {
@@ -808,6 +789,25 @@ MCTextPlace MCJsonText::PlaceOf(std::string_view text, size_t offset)
     const auto letters = std::ranges::count_if(line, [](char byte) { return !IsRestOfLetter(byte); });
     return {.Line = static_cast<int32_t>(std::ranges::count(before, '\n')) + 1,
             .Column = static_cast<int32_t>(letters) + 1};
+}
+
+std::string MCJsonText::OnOneLine(const MCOrderedJson& value)
+{
+    if (!value.is_structured() || value.empty())
+    {
+        return value.dump();
+    }
+
+    std::string text;
+
+    for (const auto& item : value.items())
+    {
+        text += text.empty() ? "" : ", ";
+        text += value.is_object() ? Quoted(item.key()) + ": " : "";
+        text += OnOneLine(item.value());
+    }
+
+    return value.is_object() ? std::format("{{ {} }}", text) : std::format("[{}]", text);
 }
 
 std::string MCJsonText::Written(const MCOrderedJson& value)

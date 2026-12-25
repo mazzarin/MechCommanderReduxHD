@@ -173,29 +173,6 @@ namespace
         return {static_cast<float>(x), static_cast<float>(y)};
     }
 
-    /// <summary>
-    /// The part number in play of what stands on <paramref name="target"/>'s cell, as the mission's own script has it; 0
-    /// for a target that isn't set or there no longer.
-    /// </summary>
-    int32_t partOn(EditorMap& map, const TargetParameter& target)
-    {
-        if (!target.isSet())
-        {
-            return 0;
-        }
-
-        if (target.structure)
-        {
-            const bool stands = target.isWall() ? target.wallStands(map)
-                                                : map.objectCoveringCell(target.cellCol, target.cellRow) != nullptr;
-            return stands ? static_cast<int32_t>(structureId(map, target)) : 0;
-        }
-
-        const auto* unit = static_cast<const MoverObject*>(map.moverAt(target.cellCol, target.cellRow));
-        // Of a unit in no force group, -1: it isn't in play.
-        return unit != nullptr ? (std::max)(map.unitPartId(*unit, unit->side), 0) : 0;
-    }
-
     /// <summary>One order as the mission's own script has it.</summary>
     MCScriptOrder scriptOrder(UnitBrain& brain, EditorMap& map)
     {
@@ -208,8 +185,8 @@ namespace
                             .UntilHit = brain.until.hit,
                             .UntilEnemyWithin = brain.until.enemyWithin,
                             .UntilDamagedTo = brain.until.damagedTo,
-                            .UntilDestroyed = partOn(map, brain.until.destroyed),
-                            .UntilCaptured = partOn(map, brain.until.captured)};
+                            .UntilDestroyed = targetPart(map, brain.until.destroyed),
+                            .UntilCaptured = targetPart(map, brain.until.captured)};
 
         if (const BoolParameter* moveAndFire = brain.moveAndFireValue(); moveAndFire != nullptr)
         {
@@ -231,7 +208,7 @@ namespace
 
         if (const TargetParameter* target = brain.target(); target != nullptr)
         {
-            order.Target = partOn(map, *target);
+            order.Target = targetPart(map, *target);
 
             if (brain.type == BRAIN_DESTROY)
             {
@@ -248,6 +225,25 @@ namespace
 
         return order;
     }
+}
+
+int32_t targetPart(EditorMap& map, const TargetParameter& target)
+{
+    if (!target.isSet())
+    {
+        return 0;
+    }
+
+    if (target.structure)
+    {
+        const bool stands = target.isWall() ? target.wallStands(map)
+                                            : map.objectCoveringCell(target.cellCol, target.cellRow) != nullptr;
+        return stands ? static_cast<int32_t>(structureId(map, target)) : 0;
+    }
+
+    const auto* unit = static_cast<const MoverObject*>(map.moverAt(target.cellCol, target.cellRow));
+    // Of a unit in no force group, -1: it isn't in play.
+    return unit != nullptr ? (std::max)(map.unitPartId(*unit, unit->side), 0) : 0;
 }
 
 bool AttackBrain::write(std::ostream& stream, [[maybe_unused]] EditorMap& map, int32_t warrior)

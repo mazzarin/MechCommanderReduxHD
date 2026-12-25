@@ -605,6 +605,15 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
     "leaver": { "type": "Bulldog", "at": [100, 205], "side": "team 1",
                 "orders": [{ "do": "none", "until": { "seconds": 5 } }, { "do": "withdraw" }] }
   },
+  "events": {
+    "plant down": { "when": { "destroyed": "plant" }, "do": { "say": "The plant is down.", "to": "team 1" } },
+    "too early": {
+      "when": { "time": "0:03" },
+      "only if": [{ "time": "0:01" }, { "destroyed": "plant" }],
+      "do": { "voice": "objective complete", "to": "team 1" }
+    },
+    "too late": { "when": [{ "time": "0:01" }, { "time": "30:00" }], "do": { "alarm": "on" } }
+  },
   "objectives": {
     "team 1": [{ "do": "destroy buildings", "targets": ["plant"], "description": "Destroy the plant" }],
     "team 2": [{ "do": "destroy all enemies" }]
@@ -636,6 +645,22 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
     CHECK(objective["team"] == "team 1");
     CHECK(objective["at"].get<double>() >= destroyed["at"].get<double>());
     CHECK(EventOf(json, "result")["at"].get<double>() >= objective["at"].get<double>());
+
+    // The mission's own events: the first two as they came, with what stopped the one, and by the end what never did.
+    std::string told;
+
+    for (const nlohmann::json& event : json["events"])
+    {
+        if (event["what"] == "event")
+        {
+            told += event["name"].get<std::string>() + ": " + event["state"].get<std::string>() +
+                    (event.contains("untrue") ? " " + event["untrue"].dump() : "") + "\n";
+        }
+    }
+
+    CHECK_EQ(told, "too early: stopped {\"destroyed\":\"plant\"}\nplant down: happened\n");
+    CHECK_EQ(json["never happened"].dump(),
+             R"([{"name":"too early","state":"never"},{"name":"too late","state":"never","untrue":{"time":"30:00"}}])");
 
     // Each unit as the minute ends: where its orders took it, the leaver on its way out.
     CHECK_EQ(json["units"].size(), 4U);
@@ -675,16 +700,29 @@ TEST_CASE("Map command: play drops a single-player mission's force, and sends it
   "units": {
     "guard": { "type": "Armored Car", "at": [185, 150], "side": "enemy", "orders": { "do": "sentry" } }
   },
+  "events": {
+    "soon": { "when": { "time": "0:10" }, "do": { "alarm": "on" } },
+    "unarmed": {
+      "when": { "time": "0:20" }, "only if": { "units left": "player", "at most": 0 }, "do": { "alarm": "off" }
+    },
+    "later": { "when": { "after": "unarmed" }, "do": { "alarm": "off" } }
+  },
   "objectives": [{ "do": "destroy all enemies", "description": "Destroy the guard" }]
 }
 )");
     REQUIRE_EQ(Run({"build", std::string(OwnMap)}).Code, Done);
 
-    // On its own the force stands where it lands, and the guard keeps its post: nothing happens.
+    // On its own the force stands where it lands, and the guard keeps its post: only the clock's events happen.
     const Ran stood = Run({"play", std::string(OwnMap), "--minutes", "1"});
     CHECK_EQ(stood.Code, Done);
     CHECK_EQ(stood.Text, "yard: played for 1:01 of the mission's time.\n"
-                         "   0:00  The mission began, with 2 units.\n\n"
+                         "   0:00  The mission began, with 2 units.\n"
+                         "   0:10  event \"soon\" happened\n"
+                         "   0:20  event \"unarmed\" was stopped by its \"only if\": "
+                         "{ \"units left\": \"player\" } wasn't so\n\n"
+                         "Events that never happened:\n"
+                         "  \"unarmed\": its \"only if\" stopped it each time\n"
+                         "  \"later\": still waiting for { \"after\": \"unarmed\" }\n\n"
                          "2 units never moved: the player's Mad Cat W (HAWK), \"guard\" (Armored Car, enemy).\n");
 
     // Sent at the enemy, it goes until it sees the guard, destroys it, and so wins before the time is up.
@@ -697,6 +735,44 @@ TEST_CASE("Map command: play drops a single-player mission's force, and sends it
     CHECK(EventOf(json, "objective")["state"] == "done");
     CHECK(!EventOf(json, "objective").contains("team"));
     CHECK_EQ(json["units"].size(), 2U);
+}
+
+/// <summary>A strike an event calls falls where it says, whether or not one of the enemy's units sees the place.</summary>
+TEST_CASE("Map command: play tells what a single-player mission's artillery strike destroys")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-play-strike");
+    game.TakeWholeGame();
+    setMapCommandGame(std::filesystem::absolute(MCTest::Program()));
+    REQUIRE_EQ(Run({"new", std::string(OwnMap), "--solo"}).Code, Done);
+    REQUIRE_EQ(Edit(game, R"([{ "place": "Farmhouse", "at": [185, 165] }])").Code, Done);
+    WriteBytes(game.TextPath(OwnMap), R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Struck",
+  "drop zones": [[150, 150]],
+  "settings": { "resource points": 100000, "drop weight": 200 },
+  "force": { "units": [{ "type": "Mad Cat W" }], "pilots": ["Hawk"] },
+  "buildings": { "farm": { "type": "Farmhouse", "at": [185, 165] } },
+  "units": {
+    "far": { "type": "Armored Car", "at": [100, 220], "side": "enemy", "orders": { "do": "none" } }
+  },
+  "events": { "barrage": { "when": { "time": "0:10" }, "do": { "strike": "farm", "with": "large artillery" } } },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)");
+    const Ran built = Run({"build", std::string(OwnMap)});
+    CHECK_EQ(built.Text.substr(0, built.Text.find('\n')), "yard: nothing wrong.");
+    REQUIRE_EQ(built.Code, Done);
+    const Ran ran = Run({"play", std::string(OwnMap), "--minutes", "1", "--json"});
+    REQUIRE_EQ(ran.Code, Done);
+    const nlohmann::json json = ran.Json();
+    CHECK(EventOf(json, "event")["name"] == "barrage");
+    CHECK(EventOf(json, "was destroyed")["name"] == "farm");
 }
 
 TEST_CASE("Map command: a damaged font isn't read past its end")

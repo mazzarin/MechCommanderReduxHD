@@ -125,6 +125,9 @@
     <ClCompile Include="tests\EarthquakeTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\EditorEventTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\EditorMapTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -760,6 +763,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTwoGames.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCWavesMap.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\RemadeScreens.h">

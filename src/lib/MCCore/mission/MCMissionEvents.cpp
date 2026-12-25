@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <format>
+#include <optional>
+#include <utility>
 
 using namespace MCMissionFields;
 
@@ -105,6 +107,15 @@ namespace
             }
         }
 
+        /// <summary>Notes a damage that isn't given; one that can't be is named already.</summary>
+        void Percent(std::string_view path, std::string_view key)
+        {
+            if (!_reading.Places.contains(std::format("{}/{}", path, ToKey)))
+            {
+                Note(path, std::format("{} needs {}, in percent", Quoted(key), Quoted(ToKey)));
+            }
+        }
+
         void Units(std::string_view path, std::string_view key, const std::vector<std::string>& names)
         {
             for (size_t i = 0; i < names.size(); i++)
@@ -165,12 +176,7 @@ namespace
                 case MCEventAsk::Damaged:
                 {
                     Buildings(path, key, ask.Things, Cells::May);
-
-                    if (ask.Number == 0)
-                    {
-                        Note(path, std::format("{} needs {}, in percent", Quoted(key), Quoted(ToKey)));
-                    }
-
+                    Percent(path, key);
                     break;
                 }
                 case MCEventAsk::Near:
@@ -256,18 +262,25 @@ namespace
                     break;
                 case MCEventAct::Damage:
                 {
-                    if (act.Number == 0)
-                    {
-                        Note(path, std::format("{} needs {}, in percent", Quoted(key), Quoted(ToKey)));
-                    }
-
+                    Percent(path, key);
                     [[fallthrough]];
                 }
                 case MCEventAct::Destroy:
                 case MCEventAct::Reveal:
-                case MCEventAct::Strike:
                     Buildings(path, key, act.Things, Cells::May);
                     break;
+                case MCEventAct::Strike:
+                {
+                    Buildings(path, key, act.Things, Cells::May);
+
+                    // A script's strike stops the game in a match (MCAblRoutineKey::CallStrike).
+                    if (_mission.Kind == MCMissionKind::Match)
+                    {
+                        Note(path, std::format("{} is a solo mission's", Quoted(key)));
+                    }
+
+                    break;
+                }
                 case MCEventAct::Side:
                 case MCEventAct::Capture:
                 case MCEventAct::Gate:
@@ -290,6 +303,103 @@ namespace
 
         std::string _event;
     };
+
+    /// <summary>Which of a mission's events can happen.</summary>
+    class MCEventReach
+    {
+    public:
+        explicit MCEventReach(const MCMissionSource& mission) : _mission(mission), _canHappen(mission.Events.size())
+        {
+            // None can till its conditions can be so, so events that wait for each other never do.
+            for (bool isNew = true; isNew;)
+            {
+                isNew = false;
+
+                for (size_t i = 0; i < _canHappen.size(); i++)
+                {
+                    if (!_canHappen[i] && !WhyNever(i).has_value())
+                    {
+                        _canHappen[i] = true;
+                        isNew = true;
+                    }
+                }
+            }
+        }
+
+        /// <summary>Why the event at <paramref name="place"/> can't happen; none for one that can.</summary>
+        std::optional<std::string> WhyNever(size_t place) const
+        {
+            const MCMissionEvent& event = _mission.Events[place];
+            const std::optional<std::string> why = WhyNotAll(event.When);
+            return why.has_value() ? why : WhyNotAll(event.OnlyIf);
+        }
+
+    private:
+        std::optional<std::string> WhyNotAll(const std::vector<MCEventCondition>& asks) const
+        {
+            for (const MCEventCondition& ask : asks)
+            {
+                if (std::optional<std::string> why = WhyNot(ask); why.has_value())
+                {
+                    return why;
+                }
+            }
+
+            return std::nullopt;
+        }
+
+        std::optional<std::string> WhyNot(const MCEventCondition& ask) const
+        {
+            switch (ask.Ask)
+            {
+                case MCEventAsk::Time:
+                {
+                    constexpr int32_t Minute = 60;
+                    return _mission.TimeLimit > 0 && ask.Seconds > _mission.TimeLimit
+                               ? std::optional(std::format("the mission ends at {}:{:02}", _mission.TimeLimit / Minute,
+                                                           _mission.TimeLimit % Minute))
+                               : std::nullopt;
+                }
+                case MCEventAsk::After:
+                {
+                    const auto found = std::ranges::find(_mission.Events, ask.Event, &MCMissionEvent::Name);
+                    return found == _mission.Events.end() || _canHappen[found - _mission.Events.begin()]
+                               ? std::nullopt
+                               : std::optional(std::format("{} can't", Quoted(ask.Event)));
+                }
+                case MCEventAsk::AnyOf:
+                {
+                    std::optional<std::string> why;
+
+                    for (const MCEventCondition& one : ask.Among)
+                    {
+                        why = WhyNot(one);
+
+                        if (!why.has_value())
+                        {
+                            break;
+                        }
+                    }
+
+                    return why;
+                }
+                default:
+                    return std::nullopt;
+            }
+        }
+
+        const MCMissionSource& _mission;
+        std::vector<bool> _canHappen;
+    };
+
+    /// <summary>Whether an event decides the objective <paramref name="number"/> (from 1) of <paramref name="team"/>.</summary>
+    bool IsDecided(const MCMissionSource& mission, int32_t team, int32_t number)
+    {
+        const auto decides = [team, number](const MCEventAction& act)
+        { return act.Act == MCEventAct::Objective && act.Number == number && act.Team.value_or(0) == team; };
+        return std::ranges::any_of(mission.Events, [&decides](const MCMissionEvent& event)
+                                   { return std::ranges::any_of(event.Do, decides); });
+    }
 }
 
 bool MCEventCondition::operator==(const MCEventCondition& other) const = default;
@@ -308,7 +418,47 @@ std::vector<std::string> MCBuildingsOfEvents(const std::vector<MCMissionEvent>& 
     return names;
 }
 
+MCOrderedJson MCConditionJson(const MCEventCondition& condition, MCMissionKind kind)
+{
+    MCFieldWriter writer;
+    DescribeCondition(writer, condition, kind);
+    return std::move(writer.Object);
+}
+
 void MCCheckEvents(MCMissionReading& reading)
 {
     MCEventChecks(reading).Run();
+}
+
+std::vector<std::string> MCEventWarnings(const MCMissionSource& mission)
+{
+    std::vector<std::string> warnings;
+    const MCEventReach reach(mission);
+
+    for (size_t i = 0; i < mission.Events.size(); i++)
+    {
+        if (const std::optional<std::string> why = reach.WhyNever(i); why.has_value())
+        {
+            warnings.push_back(std::format("{} can't happen: {}", Quoted(mission.Events[i].Name), *why));
+        }
+    }
+
+    for (size_t team = 0; team < mission.Objectives.size(); team++)
+    {
+        for (size_t i = 0; i < mission.Objectives[team].size(); i++)
+        {
+            const MCMissionObjective& objective = mission.Objectives[team][i];
+
+            if (const auto number = static_cast<int32_t>(i) + 1;
+                objective.Do == MCObjectiveKind::ByEvents && !IsDecided(mission, static_cast<int32_t>(team), number))
+            {
+                const std::string whose = mission.Kind == MCMissionKind::Match
+                                              ? std::format(" of {}", MCMissionWords::Teams[team])
+                                              : std::string();
+                warnings.push_back(std::format("No event decides objective {}{}", number, whose));
+            }
+        }
+    }
+
+    return warnings;
 }

@@ -10,6 +10,7 @@
 #include "MoverObject.h"
 #include "TileLibrary.h"
 #include "main/MCTrialReport.h"
+#include "mission/MCMissionEventFields.h"
 #include "network/MCMapUnits.h"
 #include "platform/MCGameCopy.h"
 
@@ -274,6 +275,9 @@ namespace
                 case MCTrialEvent::Objective:
                     tellObjective(line);
                     break;
+                case MCTrialEvent::MissionEvent:
+                    tellMissionEvent(line);
+                    break;
                 case MCTrialEvent::Result:
                     tellResult(line);
                     break;
@@ -350,6 +354,47 @@ namespace
             }
 
             addEvent(line, std::format("{}objective \"{}\": {}", whose, line.Name, line.State), json);
+        }
+
+        /// <summary>One of the mission's own events: that it happened, or what kept it from it.</summary>
+        void tellMissionEvent(const MCTrialLine& line)
+        {
+            const auto place = static_cast<size_t>(line.Number.value_or(0));
+
+            // The game plays the mission as it was built, and its text may have changed since.
+            if (place >= _mission.Events.size())
+            {
+                return;
+            }
+
+            const MCMissionEvent& event = _mission.Events[place];
+            const bool isNever = line.State == MCTrialState::Never;
+            const std::vector<MCEventCondition>& asks = isNever ? event.When : event.OnlyIf;
+            const auto asked = static_cast<size_t>(line.Condition.value_or(0));
+            MCOrderedJson json = {{"what", "event"}, {"name", event.Name}, {"state", line.State}};
+            std::string untrue;
+
+            if (asked > 0 && asked <= asks.size())
+            {
+                json["untrue"] = MCConditionJson(asks[asked - 1], _mission.Kind);
+                untrue = MCJsonText::OnOneLine(json["untrue"]);
+            }
+
+            if (isNever)
+            {
+                json.erase("what");
+                _report.json["never happened"].push_back(std::move(json));
+                _never += std::format("  \"{}\": {}\n", event.Name,
+                                      untrue.empty() ? "its \"only if\" stopped it each time"
+                                                     : "still waiting for " + untrue);
+                return;
+            }
+
+            addEvent(line,
+                     line.State == MCTrialState::Happened
+                         ? std::format("event \"{}\" happened", event.Name)
+                         : std::format("event \"{}\" was stopped by its \"only if\": {} wasn't so", event.Name, untrue),
+                     json);
         }
 
         void tellResult(const MCTrialLine& line)
@@ -447,6 +492,11 @@ namespace
                 _report.text += std::format("{} destroyed.\n", counted(_trees, "tree was", "trees were"));
             }
 
+            if (!_never.empty())
+            {
+                _report.text += "\nEvents that never happened:\n" + _never;
+            }
+
             if (!_ends.empty())
             {
                 _report.text += "\nAt the end:\n" + _ends;
@@ -479,8 +529,12 @@ namespace
         size_t _waiting = 0;
         size_t _events = 0;
         size_t _trees = 0;
-        /// <summary>The events' lines, the units' at the end, and those that never moved.</summary>
+        /// <summary>
+        /// The lines of what happened, of the mission's events that never did and of the units at the end; and those that
+        /// never moved.
+        /// </summary>
         std::string _lines;
+        std::string _never;
         std::string _ends;
         std::vector<std::string> _still;
         std::optional<double> _endedAt;

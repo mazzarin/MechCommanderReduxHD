@@ -5,12 +5,15 @@
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
 #include "TileLibrary.h"
+#include "UnitBrain.h"
 
 #include "mission/MCMissionEventFields.h"
 #include "platform/MCWindows1252.h"
 
 #include <algorithm>
 #include <format>
+#include <iterator>
+#include <memory>
 
 namespace
 {
@@ -36,6 +39,12 @@ namespace
         }
     }
 
+    /// <summary>What a check says, as a sentence in the letters Windows' boxes have.</summary>
+    std::string sentenceOf(const std::string& what)
+    {
+        return MCWindows1252::BytesOf(what).value_or(what) + ".";
+    }
+
     /// <summary>Makes a mission's events the script's: its names and cells become the numbers they have in the game.</summary>
     class EventNumbers
     {
@@ -54,6 +63,42 @@ namespace
             std::ranges::transform(source.Do, std::back_inserter(event.Do),
                                    [this](const MCEventAction& one) { return action(one); });
             return event;
+        }
+
+        /// <summary>The part numbers of what the events and the units' orders wait to see captured (partsToCapture).</summary>
+        std::vector<int32_t> toCapture() const
+        {
+            std::vector<int32_t> parts;
+            std::vector<int32_t> later;
+
+            for (const MCMissionEvent& event : _mission.Events)
+            {
+                addAwaited(event.When, parts);
+                addAwaited(event.OnlyIf, parts);
+
+                for (const MCEventAction& act : event.Do)
+                {
+                    if (act.Act == MCEventAct::Capture && act.IsFirst)
+                    {
+                        std::ranges::copy(partsOf(act.Things), std::back_inserter(later));
+                    }
+                }
+            }
+
+            for (const EditorObject* object : _map.movers)
+            {
+                const UnitBrain& first = *static_cast<const MoverObject&>(*object).brain;
+                parts.push_back(targetPart(_map, first.until.captured));
+                std::ranges::transform(first.then, std::back_inserter(parts),
+                                       [this](const std::unique_ptr<UnitBrain>& order)
+                                       { return targetPart(_map, order->until.captured); });
+            }
+
+            std::ranges::sort(parts);
+            const auto again = std::ranges::unique(parts);
+            parts.erase(again.begin(), again.end());
+            std::erase_if(parts, [&later](int32_t part) { return part == 0 || std::ranges::contains(later, part); });
+            return parts;
         }
 
         std::vector<MCScriptObjective> objectives() const
@@ -175,6 +220,19 @@ namespace
                     return _isMatch ? MCScriptUnits{.Parts = unitParts([](const MoverObject& unit)
                                                                        { return unit.side == MCMapSide::Third; })}
                                     : MCScriptUnits{.Force = MCScriptForces::Allied};
+            }
+        }
+
+        void addAwaited(const std::vector<MCEventCondition>& asks, std::vector<int32_t>& parts) const
+        {
+            for (const MCEventCondition& ask : asks)
+            {
+                if (ask.Ask == MCEventAsk::Captured)
+                {
+                    std::ranges::copy(partsOf(ask.Things), std::back_inserter(parts));
+                }
+
+                addAwaited(ask.Among, parts);
             }
         }
 
@@ -321,6 +379,7 @@ namespace
             Wall,
             Nothing,
             Gate,
+            Capturable,
         };
 
         void note(std::string_view path, std::string_view what)
@@ -357,20 +416,39 @@ namespace
                 {
                     gate(at, things[i].Name);
                 }
+                else if (needs == Needs::Capturable)
+                {
+                    capturable(at, things[i].Name);
+                }
             }
+        }
+
+        /// <summary>What stands where the building <paramref name="name"/> is; null for nothing.</summary>
+        const EditorObject* standingAs(const std::string& name) const
+        {
+            const MCOptionalRef<const MCMissionBuilding> building = _reading.Mission.FindBuilding(name);
+            return building.has_value() && _map.isCellInGrid(building->get().At.Col, building->get().At.Row)
+                       ? _map.objectCoveringCell(building->get().At.Col, building->get().At.Row)
+                       : nullptr;
         }
 
         void gate(std::string_view path, const std::string& name)
         {
-            const MCOptionalRef<const MCMissionBuilding> building = _reading.Mission.FindBuilding(name);
-            const EditorObject* object =
-                building.has_value() && _map.isCellInGrid(building->get().At.Col, building->get().At.Row)
-                    ? _map.objectCoveringCell(building->get().At.Col, building->get().At.Row)
-                    : nullptr;
+            const EditorObject* object = standingAs(name);
 
             if (object != nullptr && objectIdClass(object->id) != OBJECT_CLASS_GATE)
             {
                 note(path, std::format("{} is a \"{}\", not a gate", name, objectTypeName(object->id)));
+            }
+        }
+
+        void capturable(std::string_view path, const std::string& name)
+        {
+            const EditorObject* object = standingAs(name);
+
+            if (object != nullptr && !objectLibrary->isCapturable(object->id))
+            {
+                note(path, std::format("{}: a \"{}\" can't be captured", name, objectTypeName(object->id)));
             }
         }
 
@@ -381,7 +459,10 @@ namespace
                 const MCEventCondition& ask = asks[i];
                 const std::string at = std::format("{}/{}/{}", path, key, i + 1);
                 const std::string_view word = MCEventWords::Asks[static_cast<size_t>(ask.Ask)];
-                things(at, word, ask.Things, ask.Ask == MCEventAsk::Near ? Needs::Nothing : Needs::Wall);
+                things(at, word, ask.Things,
+                       ask.Ask == MCEventAsk::Near       ? Needs::Nothing
+                       : ask.Ask == MCEventAsk::Captured ? Needs::Capturable
+                                                         : Needs::Wall);
                 conditions(at, word, ask.Among);
             }
         }
@@ -390,9 +471,10 @@ namespace
         {
             const bool isPlace = act.Act == MCEventAct::Reveal || act.Act == MCEventAct::Strike;
             things(path, MCEventWords::Acts[static_cast<size_t>(act.Act)], act.Things,
-                   isPlace                       ? Needs::Nothing
-                   : act.Act == MCEventAct::Gate ? Needs::Gate
-                                                 : Needs::Wall);
+                   isPlace                          ? Needs::Nothing
+                   : act.Act == MCEventAct::Gate    ? Needs::Gate
+                   : act.Act == MCEventAct::Capture ? Needs::Capturable
+                                                    : Needs::Wall);
 
             if (act.At.has_value())
             {
@@ -421,11 +503,18 @@ std::vector<std::string> eventMistakes(EditorMap& map)
 
     for (const std::vector<MCTextMistake>& mistakes : {reading.Mistakes, eventMistakesOnMap(map, reading)})
     {
-        std::ranges::transform(mistakes, std::back_inserter(sentences), [](const MCTextMistake& mistake)
-                               { return MCWindows1252::BytesOf(mistake.What).value_or(mistake.What) + "."; });
+        std::ranges::transform(mistakes, std::back_inserter(sentences),
+                               [](const MCTextMistake& mistake) { return sentenceOf(mistake.What); });
     }
 
     return sentences;
+}
+
+std::vector<std::string> eventWarnings(EditorMap& map)
+{
+    std::vector<std::string> warnings = MCEventWarnings(missionOf(map));
+    std::ranges::transform(warnings, warnings.begin(), sentenceOf);
+    return warnings;
 }
 
 std::vector<MCTextMistake> eventMistakesOnMap(EditorMap& map, const MCMissionReading& reading)
@@ -446,4 +535,10 @@ std::optional<MCEventsScript> eventsScriptOf(EditorMap& map)
     std::ranges::transform(mission.Events, std::back_inserter(events),
                            [&numbers](const MCMissionEvent& event) { return numbers.event(event); });
     return MCEventsScript(std::move(events), numbers.objectives(), mission.Kind == MCMissionKind::Match);
+}
+
+std::vector<int32_t> partsToCapture(EditorMap& map)
+{
+    const MCMissionSource mission = missionOf(map);
+    return EventNumbers(map, mission).toCapture();
 }

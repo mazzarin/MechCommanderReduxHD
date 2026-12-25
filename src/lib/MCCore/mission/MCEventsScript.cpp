@@ -556,7 +556,7 @@ namespace
                         {
                             _text.Line(level, std::format("callStrikeEx({}, -1, {}.0, {}.0, 0.0, {}, {}.0);",
                                                           act.IsOn ? LargeStrike : SmallStrike, act.At.X, act.At.Y,
-                                                          ScriptFlag(act.Team != 0), StrikeWarning));
+                                                          MCStrikeUnseen, StrikeWarning));
                         });
                     break;
             }

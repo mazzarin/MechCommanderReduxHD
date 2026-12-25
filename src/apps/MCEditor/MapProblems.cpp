@@ -314,6 +314,7 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
     facts.UnlinkedControls = unlinkedControls(map);
     facts.HasLinks = !map.controlLinks.empty();
     facts.EventMistakes = eventMistakes(map);
+    facts.EventWarnings = eventWarnings(map);
 
     if (movement == nullptr)
     {

@@ -1,0 +1,393 @@
+// Port-only (Redux HD; the workspace's SPEC-mission-events.md): the events the map editor writes into a mission's script,
+// happening in a match map's preview (main/MCPreviewMap.h), where the script runs as its match's host runs it. Built as
+// MissionFileTests.cpp is.
+#ifndef _WIN32
+
+#include "EditorPlayedMap.h"
+#include "MCWavesMap.h"
+#include "../../MCEditor/MultiMap.h"
+
+#include "abl/MCAblModule.h"
+#include "ai/MCMoveGeometry.h"
+#include "engine/MCByteFlag.h"
+#include "logistics/MCChatView.h"
+#include "mission/MCEventsScript.h"
+#include "network/MCMapNeeds.h"
+#include "network/MCMultiPlayer.h"
+#include "object/MCGate.h"
+#include "terrain/MCTerrain.h"
+
+#include <array>
+#include <cmath>
+#include <format>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace
+{
+    using namespace MCEditorPlay;
+
+    /// <summary>
+    /// A match whose events are each of a kind: by the clock, a capture, damage, a loss, units near and units left, with
+    /// waits, one that can't happen and one that happens again.
+    /// </summary>
+    constexpr std::string_view Watched = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Events",
+  "description": "What happens on the map.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "plant": { "type": "Processing Plant", "at": [160, 250] },
+    "old": { "type": "Processing Plant", "at": [160, 230] },
+    "depot": { "type": "Processing Plant", "at": [160, 200] },
+    "hill": { "type": "Processing Plant", "at": [110, 200] },
+    "gate": { "type": "Large Gate", "at": [220, 180] }
+  },
+  "units": {
+    "taker": { "type": "Bulldog", "at": [150, 200], "side": "team 1", "orders": { "do": "none" } },
+    "sleeper": {
+      "type": "Bulldog", "at": [100, 165], "side": "team 1", "comes in at": "asleep",
+      "orders": { "do": "go to", "path": [[115, 165]], "speed": "run" }
+    },
+    "late": { "type": "Bulldog", "at": [100, 185], "side": "team 1", "comes in at": "never", "orders": { "do": "none" } },
+    "walker": {
+      "type": "Harasser", "at": [230, 100], "side": "team 2",
+      "orders": [
+        { "do": "go to", "path": [[230, 118]], "speed": "run", "until": { "seconds": 15 } },
+        { "do": "go to", "path": [[230, 100]], "speed": "run", "until": { "seconds": 15 } },
+        { "do": "start over" }
+      ]
+    },
+    "prey": { "type": "Sedan", "at": [250, 100], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "events": {
+    "first light": {
+      "when": { "time": "0:05" },
+      "do": [
+        { "wake": "sleeper" }, { "say": "They \"wake\".", "to": "team 1" }, { "wait": "0:05" }, { "bring in": "late" }
+      ]
+    },
+    "taken": {
+      "when": { "captured": "depot", "by": "team 1" },
+      "do": [
+        { "side": "hill", "is": "team 1" }, { "damage": "plant", "to": 40 }, { "objective": 2, "of": "team 1", "is": "done" }
+      ]
+    },
+    "hurt": {
+      "when": [{ "damaged": "plant", "to": 30 }, { "after": "taken", "seconds": 3 }],
+      "do": [{ "destroy": "old" }, { "marker": 1, "of": "team 1", "at": [180, 180] }]
+    },
+    "fell": {
+      "when": { "destroyed": ["old", "plant"], "at least": 1 },
+      "do": [{ "gate": "gate", "is": "closed" }, { "objective": 1, "of": "team 2", "is": "failed" }]
+    },
+    "stopped": {
+      "when": { "time": "0:03" },
+      "only if": { "captured": "depot" },
+      "do": { "destroy": "hill" }
+    },
+    "passes": {
+      "when": { "near": [230, 118], "within": 60, "who": ["walker"] },
+      "again": true,
+      "do": { "voice": "objective complete", "to": "team 1" }
+    },
+    "thinned": {
+      "when": { "units left": "team 2", "at most": 1 },
+      "do": { "alarm": "on" }
+    },
+    "either": {
+      "when": { "any of": [{ "time": "50:00" }, { "not": { "units left": ["prey"], "at most": 0 } }] },
+      "do": { "reveal": [120, 120], "within": 80 }
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }, { "do": "capture buildings", "targets": ["hill"], "primary": false }],
+    "team 2": [{ "do": "destroy all enemies", "primary": false }, { "do": "destroy units", "targets": ["taker"] }]
+  }
+}
+)";
+    /// <summary>
+    /// What the match above hasn't: the time left, how an objective stands, chance, a building that may be captured only
+    /// later, a gate opened and let go; and what a player is shown and told.
+    /// </summary>
+    constexpr std::string_view Shown = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Events shown",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "time limit": "5:00",
+  "buildings": {
+    "locked": { "type": "Processing Plant", "at": [160, 200] },
+    "gate": { "type": "Large Gate", "at": [220, 180] }
+  },
+  "units": {
+    "taker": { "type": "Bulldog", "at": [150, 200], "side": "team 1", "orders": { "do": "none" } },
+    "foe": { "type": "Harasser", "at": [230, 100], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "events": {
+    "opens": {
+      "when": { "time": "0:04" },
+      "do": [
+        { "say": "The gate is open." }, { "gate": "gate", "is": "open" }, { "capture": "locked", "is": "allowed" },
+        { "wait": "0:06" }, { "gate": "gate", "is": "free" }, { "capture": "locked", "is": "refused" }
+      ]
+    },
+    "seen": {
+      "when": { "time": "0:05" },
+      "do": [
+        { "reveal": [150, 100], "within": 80 }, { "marker": 2, "of": "team 1", "at": [230, 100] },
+        { "objective": 2, "of": "team 1", "is": "done" }
+      ]
+    },
+    "answer": { "when": { "objective": 2, "of": "team 1", "is": "done" }, "do": { "alarm": "on" } },
+    "wrong": { "when": { "objective": 2, "of": "team 1", "is": "failed" }, "do": { "alarm": "off" } },
+    "dice": {
+      "when": { "near": "locked", "within": 200, "who": ["taker"] },
+      "only if": { "chance": 99 },
+      "do": { "voice": "objective complete" }
+    },
+    "late": { "when": { "time left": "4:45" }, "do": { "alarm": "off" } }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }, { "do": "decided by events", "primary": false }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+    // The events' places in the mission.
+    constexpr size_t FirstLight = 0;
+    constexpr size_t Taken = 1;
+    constexpr size_t Hurt = 2;
+    constexpr size_t Fell = 3;
+    constexpr size_t Stopped = 4;
+    constexpr size_t Passes = 5;
+    constexpr size_t Thinned = 6;
+    constexpr size_t Either = 7;
+
+    /// <summary>What the mission's script counts of its event <paramref name="place"/>.</summary>
+    int32_t CountOf(size_t place, std::string_view count)
+    {
+        const std::optional<int32_t> value =
+            Scenario()->ScenarioBrain->StaticInteger(MCEventsScript::VariableOf(place, count));
+        REQUIRE(value.has_value());
+        return *value;
+    }
+
+    /// <summary>How many times each of the mission's events has happened, in its order.</summary>
+    std::string Happened(size_t events = Either + 1)
+    {
+        std::string times;
+
+        for (size_t place = 0; place < events; place++)
+        {
+            times += std::to_string(CountOf(place, MCEventCount::Times));
+        }
+
+        return times;
+    }
+}
+
+/// <summary>
+/// Each event happens the moment its "when" becomes true, once, in the order written, and does its things then or after
+/// their waits; one whose "only if" isn't so then doesn't, and says why.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission's events happen when they should and do what they say")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = Start(Watched);
+    // The game's own marks (MCAblRoutineKey::SetObjectActive, ObjectCreate).
+    const auto isAwake = [&played](std::string_view name) { return played.Unit(name)->GetAwake() != 0; };
+    const auto isThere = [&played](std::string_view name) { return played.Unit(name)->GetExists() != 0; };
+    CHECK_EQ(Happened(), "00000001");
+
+    // Back and forth, the walker comes near its turn now and then.
+    int32_t came = 0;
+    bool wasNear = false;
+    const auto play = [&](int32_t seconds)
+    {
+        constexpr float NearMeters = 60.0f;
+
+        for (int32_t frame = 0; frame < seconds * FramesPerSecond; frame++)
+        {
+            MCTestGame::RunFrame(1.0f / static_cast<float>(FramesPerSecond));
+            const Place at = played.At("walker");
+            const bool isNear = std::hypot(at.Col - 230.0f, at.Row - 118.0f) * MetersPerCell() <= NearMeters;
+            came += isNear && !wasNear ? 1 : 0;
+            wasNear = isNear;
+        }
+    };
+
+    CHECK(!isAwake("sleeper"));
+    CHECK(!isThere("late"));
+
+    play(3);
+    // Its time came with nothing captured: it doesn't happen, and the first of its "only if" is why.
+    CHECK_EQ(CountOf(Stopped, MCEventCount::Stops), 1);
+    CHECK_EQ(CountOf(Stopped, MCEventCount::Why), 1);
+
+    play(3);
+    CHECK_EQ(CountOf(FirstLight, MCEventCount::Times), 1);
+    CHECK(isAwake("sleeper"));
+    CHECK(!isThere("late"));
+    play(5);
+    CHECK(isThere("late"));
+
+    Capture(played, "taker", "depot");
+    play(20);
+    CHECK(played.Building("depot")->IsCaptured() != 0);
+    CHECK_EQ(CountOf(Taken, MCEventCount::Times), 1);
+    CHECK_EQ(played.Building("hill")->GetAlignment(), played.Unit("taker")->GetAlignment());
+    CHECK_EQ(CountOf(Hurt, MCEventCount::Times), 1);
+    CHECK(played.Building("old")->IsDestroyed() != 0);
+    CHECK(played.Building("plant")->IsDestroyed() == 0);
+    CHECK_EQ(CountOf(Fell, MCEventCount::Times), 1);
+    CHECK_EQ(Stand(), ".WL.");
+    CHECK(std::static_pointer_cast<MCGate>(played.Building("gate"))->LockedClosed);
+    CHECK(played.IsAt("sleeper", 115.0f, 165.0f));
+
+    // It stays true, and happens no more; nor does the one that was stopped, now that the depot is taken.
+    play(20);
+    CHECK_EQ(CountOf(FirstLight, MCEventCount::Times), 1);
+    CHECK_EQ(CountOf(Stopped, MCEventCount::Times), 0);
+    CHECK(played.Building("hill")->IsDestroyed() == 0);
+    // Back and forth: once each time it comes there.
+    CHECK(came > 1);
+    CHECK_EQ(CountOf(Passes, MCEventCount::Times), came);
+
+    CHECK_EQ(CountOf(Thinned, MCEventCount::Times), 0);
+    Destroy(played.Unit("prey"));
+    play(2);
+    CHECK_EQ(CountOf(Thinned, MCEventCount::Times), 1);
+}
+
+/// <summary>
+/// The conditions and actions the mission above hasn't: by the clock's other end and an objective, and what a player is
+/// told, shown and let do.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission's events tell, show and allow a player what they say")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr size_t Events = 6;
+    constexpr size_t Dice = 4;
+    const PlayedMission played = Start(Shown);
+    const std::shared_ptr<MCGameObject> locked = played.Building("locked");
+    const auto gate = std::static_pointer_cast<MCGate>(played.Building("gate"));
+    // The tile of cell [150, 100], which no unit of the preview's side sees.
+    const auto isRevealed = [] { return Terrain()->HomeVisibleBits().GetFlag(100 / 3, 150 / 3); };
+
+    CHECK(locked->IsCaptureable() == 0);
+    CHECK(!isRevealed());
+    CHECK_EQ(CountOf(Dice, MCEventCount::Times) + CountOf(Dice, MCEventCount::Stops), 1);
+
+    Play(5);
+    CHECK(gate->BlownOpen);
+    CHECK(locked->IsCaptureable() != 0);
+    CHECK_EQ(MCChatView::Read(MultiPlayer()->Chat).back().Text, "The gate is open.");
+    CHECK(isRevealed());
+    CHECK_EQ(Stand(), ".W.");
+    constexpr size_t Marked = 1;
+    const std::array<float, 3> marker = Scenario()->Objectives[Marked].Position;
+    const Place foe = played.At("foe");
+    CHECK(std::hypot((marker[0] + played.HalfSize) / CellSize - foe.Col,
+                     (played.HalfSize - marker[1]) / CellSize - foe.Row) < 2.0f);
+    CHECK_EQ(Happened(Events).substr(0, Dice), "1110");
+
+    Play(6);
+    CHECK(!gate->BlownOpen);
+    CHECK(!gate->LockedClosed);
+    CHECK(locked->IsCaptureable() == 0);
+    CHECK_EQ(Happened(Events).back(), '0');
+    Play(5);
+    CHECK_EQ(Happened(Events).back(), '1');
+}
+
+/// <summary>
+/// A building only an event gives to the third side makes a match map need what one placed there does: a game that has no
+/// third side mustn't play it.
+/// </summary>
+TEST_CASE_ISOLATED("a match map whose event gives a building to the third side needs a game that has one")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("editor-play");
+    const auto needs = [](std::string_view text)
+    {
+        const MCMissionReading reading = MCReadMission(text);
+        REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+        MapDocument document;
+        MakeMap(document, reading.Mission);
+        putMission(*document.map, reading.Mission);
+        return MCMapNeedsOf(static_cast<const MultiMap&>(*document.map).contents());
+    };
+
+    constexpr std::string_view Given = R"("side": "hill", "is": "team 1")";
+    CHECK_EQ(needs(Watched) & MCMatchFeature::RogueTurrets, 0U);
+    CHECK_EQ(needs(With(Watched, Given, R"("side": "hill", "is": "third side")")) & MCMatchFeature::RogueTurrets,
+             MCMatchFeature::RogueTurrets);
+}
+
+bool MCWavesMap::CanMake()
+{
+    return MCEditorTestGame::HasEditor();
+}
+
+MCWavesMap::MCGiven MCWavesMap::Give()
+{
+    // The depot beside team 1's drop zones; the second wave 12 seconds after the first.
+    const std::string mission = std::format(R"({{
+  "format": 1,
+  "kind": "match",
+  "title": "Waves",
+  "drop zones": {{ "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] }},
+  "buildings": {{ "depot": {{ "type": "Processing Plant", "at": [182, 80] }} }},
+  "units": {{
+    "first": {{
+      "type": "Bulldog", "at": [100, 165], "side": "team 2", "comes in at": "asleep", "orders": {{ "do": "none" }}
+    }},
+    "second": {{
+      "type": "Bulldog", "at": [100, 185], "side": "team 2", "comes in at": "asleep", "orders": {{ "do": "none" }}
+    }},
+    "walker": {{
+      "type": "Bulldog", "at": [100, 205], "side": "team 2", "orders": {{ "do": "go to", "path": [[100, 225]] }}
+    }}
+  }},
+  "events": {{
+    "waves": {{
+      "when": {{ "captured": "depot", "by": "team 1" }},
+      "do": [
+        {{ "wake": "first" }}, {{ "say": "{}" }}, {{ "wait": "0:12" }}, {{ "wake": "second" }}, {{ "say": "{}" }}
+      ]
+    }},
+    "held": {{
+      "when": [{{ "captured": "depot", "by": "team 1" }}, {{ "after": "waves", "seconds": 16 }}],
+      "do": {{ "objective": 1, "of": "team 1", "is": "done" }}
+    }}
+  }},
+  "objectives": {{
+    "team 1": [{{ "do": "decided by events" }}],
+    "team 2": [{{ "do": "destroy all enemies" }}]
+  }}
+}}
+)",
+                                            FirstLine, SecondLine);
+    PlayedMission played = GiveMap(mission);
+    return {.Files = std::shared_ptr<GivenFiles>(std::move(played.Files)),
+            .Depot = played.Parts.at("depot"),
+            .First = played.Parts.at("first"),
+            .Second = played.Parts.at("second")};
+}
+#endif

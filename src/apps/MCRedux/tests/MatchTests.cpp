@@ -4,10 +4,12 @@
 #include "MCScratchFolder.h"
 #include "MCTestGuest.h"
 #include "MCTwoGames.h"
+#include "MCWavesMap.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
 #include "fakes/MCFakeReports.h"
+#include "abl/MCAblModule.h"
 #include "ai/MCMoveSystem.h"
 #include "ai/MCScenarioMap.h"
 #include "ai/MCTacticalOrder.h"
@@ -43,6 +45,7 @@
 #include "main/MCMatchComputerUnits.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
+#include "mission/MCEventsScript.h"
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
@@ -3594,6 +3597,7 @@ namespace
     constexpr std::string_view BattleLeftPort = "29842";
     constexpr std::string_view EndHeardLatePort = "28760";
     constexpr std::string_view RoomKeptPort = "28786";
+    constexpr std::string_view WavesPort = "28796";
 
     /// <summary>BOB's word that ANN is in its room, for CAT to come after her: the next host is the first to join.</summary>
     constexpr std::string_view AnnInRoomSignal = "ann-in-room";
@@ -3700,7 +3704,8 @@ namespace
     /// (<paramref name="places"/>) and the match picked, with points of the host's own, and told (<see cref="PickedFile"/>).
     /// </summary>
     void OpenRoomForThree(const std::filesystem::path& folder, std::string_view port,
-                          std::span<const MCPlaceInRoom> places, const MCGameEnded& ended)
+                          std::span<const MCPlaceInRoom> places, const MCGameEnded& ended,
+                          std::string_view map = DefaultMap)
     {
         OpenRoom(folder, port, static_cast<int32_t>(ThreePlayers));
         WaitForGuest(GuestName, [&ended] { return ended(GuestName); });
@@ -3709,7 +3714,7 @@ namespace
         PutInPlaces(places);
         // Picked as MATCH OPTIONS picks it: this host's own, over which the map's come.
         MultiPlayer()->OwnOptions.Rules = MultiPlayer()->WantedRules() | ThreeRule;
-        GlobalLog()->Room.ChooseMission(DefaultMap);
+        GlobalLog()->Room.ChooseMission(std::string(map));
         WaitForDataCheck();
         MCRoomScreen::TypePoints(MCRoomModel::Team1, ThreePoints1);
         MCRoomScreen::TypePoints(MCRoomModel::Team2, ThreePoints2);
@@ -4308,6 +4313,95 @@ namespace
         }
     }
 
+#ifndef _WIN32
+    /// <summary>How many times the map's event <paramref name="place"/> has happened in this game.</summary>
+    int32_t TimesOf(size_t place)
+    {
+        const std::optional<int32_t> times =
+            Scenario()->ScenarioBrain->StaticInteger(MCEventsScript::VariableOf(place, MCEventCount::Times));
+        REQUIRE(times.has_value());
+        return *times;
+    }
+
+    bool IsAwake(int32_t part)
+    {
+        const std::shared_ptr<MCMover> unit = GetMoverFromPartId(part);
+        REQUIRE(unit != nullptr);
+        return unit->GetAwake() != 0;
+    }
+
+    /// <summary>
+    /// A guest's part of the waves' test: the first wave in BOB's battle, the second in ANN's, once in each game, and
+    /// team 1's win by the depot it took while BOB hosted.
+    /// </summary>
+    void SeeWavesAsGuest(const std::filesystem::path& folder, std::string_view name)
+    {
+        const MCWavesMap::MCGiven map = MCWavesMap::Give();
+        const bool hosts = name == GuestName;
+        GBetterPathfinding = HostsBetterPathfinding ? 1 : 0;
+        REQUIRE(MCTestGame::StartLogistics());
+        JoinRoomOfThree(folder, WavesPort, name);
+        IntoTheBattle();
+        CHECK(!IsAwake(map.First));
+        Say(WordOf(folder, InBattleWord, name), "1");
+        PlayTo("the first wave", [&map] { return IsAwake(map.First); });
+        CHECK_EQ(TimesOf(MCWavesMap::Waves), 1);
+        CHECK(!IsAwake(map.Second));
+        Say(WordOf(folder, HeardWord, name), "1");
+        PlayTo("BOB's game gone", [] { return MCTestGuest::PlayerNamed(HostName) == nullptr; });
+        CHECK(!IsAwake(map.Second));
+        PlayTo("the second wave", [&map] { return IsAwake(map.Second); });
+        CHECK_EQ(MultiPlayer()->IsServer != 0, hosts);
+        CHECK_EQ(TimesOf(MCWavesMap::Held), 0);
+        const std::string places = PlacesOf(ResultsUp());
+        CHECK_EQ(TimesOf(MCWavesMap::Waves), 1);
+        CHECK_EQ(TimesOf(MCWavesMap::Held), 1);
+        const std::vector<MCChatView::MCLine> lines = MCChatView::Read(MultiPlayer()->Chat);
+
+        for (const std::string_view line : {MCWavesMap::FirstLine, MCWavesMap::SecondLine})
+        {
+            CHECK_EQ(std::ranges::count(lines, line, &MCChatView::MCLine::Text), 1);
+        }
+
+        // 1998's Go To, which one of the map's units has, prints its path as it goes: its writer's notes, not the match's.
+        CHECK(std::ranges::none_of(lines, [](const MCChatView::MCLine& line)
+                                   { return line.Text.find("numPoints") != std::string::npos; }));
+        Say(WordOf(folder, PlacesWord, name), places);
+        CHECK_EQ(Heard(WaitForWord(folder, PlacesWord, hosts ? ThirdName : GuestName)), places);
+        Say(WordOf(folder, DoneWord, name), "1");
+    }
+
+    /// <summary>BOB's part of it: he takes the depot, and his game goes once the first wave is in every game.</summary>
+    void LeaveBetweenWavesAsHost(const std::filesystem::path& folder, const MCGameEnded& ended)
+    {
+        constexpr auto Places = std::to_array<MCPlaceInRoom>(
+            {{.Name = HostName}, {.Name = ThirdName, .Slot = 1}, {.Name = GuestName, .Team = MCRoomModel::Team2}});
+        const MCWavesMap::MCGiven map = MCWavesMap::Give();
+        REQUIRE(MCTestGame::StartLogistics());
+        OpenRoomForThree(folder, WavesPort, Places, ended, MCWavesMap::Name);
+        BeginPlanning();
+        IntoTheBattle();
+        WaitForWord(folder, InBattleWord, GuestName, ended);
+        WaitForWord(folder, InBattleWord, ThirdName, ended);
+
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Capture, 0);
+        order.Target = std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(map.Depot));
+        order.MoveParams.WayPath.Mode[0] = 1;
+        REQUIRE_EQ(CommandedBy(HostName).front()->HandleTacticalOrder(order, 1, 0), 0);
+        WaitForWord(folder, HeardWord, GuestName, ended);
+        WaitForWord(folder, HeardWord, ThirdName, ended);
+        CHECK(!IsAwake(map.Second));
+        DropLinks();
+        Say(folder / HostActedSignal, "1");
+
+        for (const std::string_view name : {GuestName, ThirdName})
+        {
+            CHECK(WordFromGone(WordOf(folder, DoneWord, name), [&] { return ended(name); }));
+        }
+    }
+#endif
+
     /// <summary>
     /// A test of three games: this one's BOB, who hosts (<paramref name="host"/>), or a guest of the name its options say
     /// (<paramref name="guest"/>), in a process of its own.
@@ -4387,6 +4481,21 @@ TEST_CASE_ISOLATED(
 {
     PlayThree(EndHeardLatePort, HearEndLateAsHost, HearEndLateAsGuest);
 }
+
+#ifndef _WIN32
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-mission-events.md): three games: BOB takes the depot, which brings the first
+/// of a map's two waves, and his game goes before the second. ANN's brings it, once in both games, at its time, and
+/// knows whose the depot is: team 1 wins by holding it.
+/// </summary>
+TEST_CASE_ISOLATED("game: three games' match goes on with its map's events when its host leaves between two waves")
+{
+    if (MCTestGame::Available() && MCWavesMap::CanMake())
+    {
+        PlayThree(WavesPort, LeaveBetweenWavesAsHost, SeeWavesAsGuest);
+    }
+}
+#endif
 
 /// <summary>
 /// Port-only (Redux HD): three games that keep their room play three matches in it, in one session: after each, everyone's

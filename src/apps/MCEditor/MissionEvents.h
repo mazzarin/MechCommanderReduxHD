@@ -18,9 +18,19 @@ class EditorMap;
 /// </summary>
 std::vector<std::string> eventMistakes(EditorMap& map);
 
+/// <summary>What of <paramref name="map"/>'s events will never come to anything (MCEventWarnings), in sentences.</summary>
+std::vector<std::string> eventWarnings(EditorMap& map);
+
 /// <summary>What <paramref name="reading"/>'s events say that isn't so on <paramref name="map"/> (mistakesOnMap).</summary>
 std::vector<MCTextMistake> eventMistakesOnMap(EditorMap& map, const MCMissionReading& reading);
 
 /// <summary>The pieces of <paramref name="map"/>'s script that play its events; none without events.</summary>
 /// <remarks>Once its units have their force groups: the numbers are those the mission's files give them.</remarks>
 std::optional<MCEventsScript> eventsScriptOf(EditorMap& map);
+
+/// <summary>
+/// The part numbers of what <paramref name="map"/>'s events and its units' orders wait to see captured, each once, but
+/// for what an event allows to be captured later: nothing can be in the game that the mission's script doesn't allow.
+/// </summary>
+/// <remarks>As <see cref="eventsScriptOf"/>.</remarks>
+std::vector<int32_t> partsToCapture(EditorMap& map);

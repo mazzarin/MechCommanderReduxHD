@@ -16,6 +16,15 @@
 /// </summary>
 void MCCheckEvents(MCMissionReading& reading);
 
+/// <summary>
+/// What of <paramref name="mission"/>'s events will never come to anything, a sentence each: an event that can't happen (a
+/// time past the mission's, one after another that can't happen) and an objective events decide that none does.
+/// </summary>
+std::vector<std::string> MCEventWarnings(const MCMissionSource& mission);
+
+/// <summary><paramref name="condition"/> as the text of a mission of <paramref name="kind"/> has it.</summary>
+MCOrderedJson MCConditionJson(const MCEventCondition& condition, MCMissionKind kind);
+
 namespace MCMissionFields
 {
     inline constexpr std::string_view EventsKey = "events";
@@ -37,18 +46,21 @@ namespace MCMissionFields
         return kind == MCMissionKind::Match ? MCWords(MCEventWords::MatchForces) : MCWords(MCEventWords::SoloForces);
     }
 
-    /// <summary>Which of <paramref name="words"/> this is, into <paramref name="value"/> on a reader's side.</summary>
+    /// <summary>
+    /// Which of <paramref name="words"/> this is, into <paramref name="value"/> on a reader's side; none for a text that
+    /// has none of them, which has nothing more to say.
+    /// </summary>
     template <typename TIo, typename TEnum> std::string_view DescribeWhich(TIo& io, TEnum& value, MCWords words)
     {
         auto number = static_cast<int32_t>(value);
-        io.Kind(words, number);
+        const bool isKnown = io.Kind(words, number);
 
         if constexpr (!std::is_const_v<TEnum>)
         {
             value = static_cast<TEnum>(number);
         }
 
-        return words[static_cast<size_t>(number)];
+        return isKnown ? words[static_cast<size_t>(number)] : std::string_view();
     }
 
     /// <summary>An objective by its number and, in a match, its team.</summary>
@@ -66,6 +78,12 @@ namespace MCMissionFields
     template <typename TIo, typename T> void DescribeCondition(TIo& io, T& ask, MCMissionKind kind)
     {
         const std::string_view key = DescribeWhich(io, ask.Ask, MCEventWords::Asks);
+
+        if (key.empty())
+        {
+            return;
+        }
+
         const MCWords forces = ForcesOf(kind);
         const auto inside = [kind](auto& deeper, auto& one) { DescribeCondition(deeper, one, kind); };
         constexpr bool IsReading = !std::is_const_v<T>;
@@ -140,6 +158,12 @@ namespace MCMissionFields
     template <typename TIo, typename T> void DescribeAction(TIo& io, T& act, MCMissionKind kind)
     {
         const std::string_view key = DescribeWhich(io, act.Act, MCEventWords::Acts);
+
+        if (key.empty())
+        {
+            return;
+        }
+
         const bool match = kind == MCMissionKind::Match;
         // A solo mission has one player to tell.
         const auto team = [&](std::string_view word)

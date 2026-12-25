@@ -742,6 +742,13 @@ bool FitAbl::writeScript(short missionId)
         }
     }
 
+    for (const int32_t part : capturable)
+    {
+        CString allow;
+        allow.Format("setCaptureable(%d,TRUE)", part);
+        addInitialization(allow, "");
+    }
+
     // The vehicles created or activated by the game when a unit comes close: their flags.
     COleVariant createdVehicles = Vb::Integer(0);
     assignments = std::make_unique<FitAblRecordset>(database);

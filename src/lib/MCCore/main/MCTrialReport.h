@@ -65,6 +65,11 @@ enum class MCTrialEvent : uint8_t
     Captured,
     /// <summary>An objective met or failed (<see cref="MCTrialLine::State"/>).</summary>
     Objective,
+    /// <summary>
+    /// One of the mission's own events (<see cref="MCTrialLine::Number"/>, from 0) happened or was stopped, or by the end
+    /// never had.
+    /// </summary>
+    MissionEvent,
     /// <summary>The mission's script ended it: <see cref="MCTrialLine::Number"/> its result.</summary>
     Result,
     /// <summary>A unit as the trial started.</summary>
@@ -90,6 +95,10 @@ namespace MCTrialState
     inline constexpr std::string_view Withdrew = "withdrew";
     inline constexpr std::string_view Done = "done";
     inline constexpr std::string_view Failed = "failed";
+    // Of one of the mission's events.
+    inline constexpr std::string_view Happened = "happened";
+    inline constexpr std::string_view StoppedByOnlyIf = "stopped";
+    inline constexpr std::string_view Never = "never";
 }
 
 /// <summary>A line of a trial's report. What an event doesn't have is left out of its line.</summary>
@@ -111,6 +120,8 @@ struct MCTrialLine
     /// <summary>An objective's place in the mission's list, from 0; a result's number.</summary>
     std::optional<int32_t> Number;
     std::string State;
+    /// <summary>What wasn't so for a mission's event, of its "only if" or its "when", from 1; none when all was.</summary>
+    std::optional<int32_t> Condition;
     /// <summary>How far a unit went, in cells.</summary>
     std::optional<int32_t> Went;
     std::string Why;
