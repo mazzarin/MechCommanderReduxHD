@@ -266,15 +266,6 @@ namespace
         return textBox != nullptr;
     }
 
-    /// <summary>Port-only (Redux HD): the name of <paramref name="command"/>, after its status bar text.</summary>
-    CString commandName(UINT command)
-    {
-        constexpr int NAME_PART = 1;
-        CString name;
-        AfxExtractSubString(name, CString(MAKEINTRESOURCE(command)), NAME_PART);
-        return name;
-    }
-
     /// <summary>A scroll bar's settings.</summary>
     SCROLLINFO getScrollInfo(CWnd& window, int bar)
     {

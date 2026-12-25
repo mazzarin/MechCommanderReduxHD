@@ -473,6 +473,8 @@ public:
     /// <returns>Whether the cell is on the cell grid.</returns>
     /// <remarks>0x004034a0, a free function of the tools; the place and move tools compute it inline.</remarks>
     bool viewToCell(int32_t viewX, int32_t viewY, int32_t* col, int32_t* row);
+    /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
+    bool isCellInGrid(int32_t col, int32_t row) const;
     /// <summary>
     /// Port-only (Redux HD): whether cell (<paramref name="col"/>, <paramref name="row"/>) is far enough inside the grid
     /// for an object to stand on, 4 cells.
@@ -801,8 +803,6 @@ private:
     /// no other flag for a flag. Another object's edge may cover it: the tools see to their own outlines.
     /// </summary>
     bool canPlace(const EditorObject& object);
-    /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
-    bool isCellInGrid(int32_t col, int32_t row) const;
     /// <summary>Where the cell grid has cell (<paramref name="col"/>, <paramref name="row"/>), on it or not.</summary>
     int64_t cellIndex(int32_t col, int32_t row) const;
     /// <summary>Whether <paramref name="object"/> stands on the cell the grid has at <paramref name="cell"/>.</summary>
