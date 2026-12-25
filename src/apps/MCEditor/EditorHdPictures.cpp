@@ -4,9 +4,11 @@
 #include "lib/packet.h"
 
 #include <array>
+#include <chrono>
 #include <expected>
 #include <format>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -28,6 +30,32 @@ namespace
     const char* const TILES_PALETTE = "palette";
     /// <summary>The terrain's metres a tile, as Teditor\Template.txt gives every map's .fit.</summary>
     inline constexpr float METERS_PER_VERTEX = 128.0f;
+
+    /// <summary>How often the windows are drawn while the pictures are, and the most windows each time.</summary>
+    inline constexpr std::chrono::milliseconds PAINT_INTERVAL{50};
+    inline constexpr int32_t PAINTS_AT_ONCE = 50;
+
+    /// <summary>
+    /// What <paramref name="work"/> gives, done on another thread while this one keeps the windows drawn. Their other
+    /// messages wait until it's done: the map stays as it was saved.
+    /// </summary>
+    template <typename Work> auto whileWindowsDraw(const Work& work)
+    {
+        auto result = std::async(std::launch::async, work);
+
+        while (result.wait_for(PAINT_INTERVAL) != std::future_status::ready)
+        {
+            MSG message;
+
+            for (int32_t i = 0; i < PAINTS_AT_ONCE && PeekMessageA(&message, nullptr, WM_PAINT, WM_PAINT, PM_REMOVE) != FALSE;
+                 i++)
+            {
+                DispatchMessageA(&message);
+            }
+        }
+
+        return result.get();
+    }
 
     /// <summary>The bytes of the file at <paramref name="path"/>, or none when it can't be read.</summary>
     std::optional<std::vector<uint8_t>> fileBytes(const std::string& path)
@@ -128,7 +156,9 @@ namespace
             return std::unexpected(read.error());
         }
 
-        return MCMapPictures::DrawOwnPictures(*read, tiles, briefingTga, tacticalTga, marks);
+        // Seconds of work on an old computer, by far the most of a save.
+        return whileWindowsDraw(
+            [&] { return MCMapPictures::DrawOwnPictures(*read, tiles, briefingTga, tacticalTga, marks); });
     }
 }
 

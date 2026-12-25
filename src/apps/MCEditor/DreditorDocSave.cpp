@@ -384,9 +384,15 @@ std::expected<MCMapPictures::MCMapData, std::string> DreditorDoc::mapNow()
 
     const DWORD t3 = GetTickCount();
     auto data = mapDataOf(files, objectTypesPath);
-    std::ofstream(dataPath + "mapnow.txt", std::ios::app)
-        << map->maxRow + 1 << " tiles, " << map->objects.size() << " objects: files " << t1 - t0 << ", movement "
-        << t2 - t1 << ", write " << t3 - t2 << ", read " << GetTickCount() - t3 << " ms\n";
+    CString line;
+    line.Format("%d tiles, %d objects: files %u, movement %u, write %u, read %u ms\r\n", map->maxRow + 1,
+                static_cast<int>(map->objects.size()), t1 - t0, t2 - t1, t3 - t2, GetTickCount() - t3);
+    CStdioFile log;
+    if (log.Open(dataPath + "mapnow.txt", CFile::modeCreate | CFile::modeNoTruncate | CFile::modeWrite))
+    {
+        log.SeekToEnd();
+        log.WriteString(line);
+    }
     return data;
 }
 
