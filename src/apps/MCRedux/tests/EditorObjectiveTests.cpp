@@ -128,6 +128,10 @@ namespace
   "kind": "solo",
   "title": "Objectives",
   "drop zones": [[176, 66], [182, 66], [188, 66]],
+  "buildings": {
+    "store": { "type": "Farmhouse", "at": [160, 200], "salvage": { "Laser": 4, "Machine Gun": 2 } },
+    "gun": { "type": "Laser Turret", "at": [160, 240], "side": "enemy" }
+  },
   "units": {
     "friend": { "type": "Bulldog", "at": [150, 200], "side": "allied" },
     "mech": { "type": "Mad Cat J", "at": [250, 100], "side": "enemy" },
@@ -150,17 +154,13 @@ namespace
         return {std::istreambuf_iterator<char>(file), {}};
     }
 
-    /// <summary>The mistakes of <paramref name="text"/> on a flat map without buildings.</summary>
+    /// <summary>The mistakes of <paramref name="text"/> on a flat map with its buildings.</summary>
     std::string MistakesOf(std::string_view text)
     {
         const MCEditorTestGame game("editor-play");
         const MCMissionReading reading = MCReadMission(text);
         MapDocument document;
-        REQUIRE(document.openMissions() != nullptr);
-        const std::optional<bool> made =
-            document.makeMap(reading.Mission.Kind == MCMissionKind::Match,
-                             NewMapSettings{.size = 0, .texture = 0, .water = 0, .forest = 0, .hill = 0});
-        REQUIRE(made.has_value() && *made);
+        MakeMap(document, reading.Mission);
         return LinesOf(reading.Mistakes) + LinesOf(mistakesOnMap(*document.map, reading));
     }
 
@@ -391,10 +391,39 @@ TEST_CASE_ISOLATED("Editor: a solo mission's objectives are about a type of unit
     CHECK(!script.contains("PLAYER_FORCE,aPoint"));
 
     CHECK_EQ(MistakesOf(With(SoloKinds, "\"type\": \"Mad Cat\"", "\"type\": \"Mad Cat J\"")),
-             "12: destroy enemies: there is no \"Mad Cat J\" here: every variant counts, so \"Mad Cat\"\n");
+             "16: destroy enemies: there is no \"Mad Cat J\" here: every variant counts, so \"Mad Cat\"\n");
     CHECK_EQ(MistakesOf(With(SoloKinds, "\"type\": \"Mad Cat\"", "\"type\": \"Mad Cta\"")),
-             "12: destroy enemies: there is no \"Mad Cta\"; did you mean \"Mad Cat\"?\n");
+             "16: destroy enemies: there is no \"Mad Cta\"; did you mean \"Mad Cat\"?\n");
     CHECK_EQ(MistakesOf(With(SoloKinds, "\"number\": 1", "\"number\": 2")),
-             "12: destroy enemies: the map has 1 enemy \"Mad Cat\"\n");
+             "16: destroy enemies: the map has 1 enemy \"Mad Cat\"\n");
+}
+
+/// <summary>
+/// Any building that can be captured gives the parts its text names, once each however often the mission is saved (EB-106:
+/// the writer stopped at the first).
+/// </summary>
+TEST_CASE_ISOLATED("Editor: a building's salvage is in its solo mission's script")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t Saves = 3;
+    GiveMap(SoloKinds, Saves);
+    const std::string script = Written("zzorders_INIT.ABI");
+    constexpr std::string_view Lasers = "setSalvage(Mech_Bay_020133000,143,4);";
+    const size_t lasers = script.find(Lasers);
+    REQUIRE(lasers != std::string::npos);
+    CHECK_EQ(script.find(Lasers, lasers + 1), std::string::npos);
+    CHECK(script.contains("setSalvage(Mech_Bay_020133000,105,2);"));
+    CHECK(script.contains("setCaptureable(Mech_Bay_020133000, TRUE);"));
+
+    CHECK_EQ(MistakesOf(With(SoloKinds, "\"side\": \"enemy\"", "\"salvage\": { \"Laser\": 1 }")),
+             "8: gun: a \"Laser Turret\" can't be captured, so it gives nothing\n");
+    CHECK_EQ(MistakesOf(With(SoloKinds, "\"Laser\": 4", "\"Lasre\": 4")),
+             "7: store: there is no weapon or sensor \"Lasre\"; did you mean \"Laser\"?\n");
+    CHECK_EQ(MistakesOf(With(SoloKinds, "\"Laser\": 4", "\"Laser\": 256")),
+             "7: buildings, store: \"Laser\" must be a whole number from 1 to 255\n");
 }
 #endif

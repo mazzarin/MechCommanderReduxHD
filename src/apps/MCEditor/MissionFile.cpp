@@ -301,7 +301,7 @@ namespace
             {
                 if (!isAreaFlag(object->id) &&
                     ((object->side != MCMapSide::Neutral && isMissionStructure(objectIdClass(object->id))) ||
-                     (!object->name.empty() && !isMadeName(*object))))
+                     (!object->name.empty() && !isMadeName(*object)) || !object->salvage.empty()))
                 {
                     addBuilding(object);
                 }
@@ -496,6 +496,12 @@ namespace
         MCMissionBuilding buildingSource(EditorObject& building)
         {
             MCMissionBuilding source{.Name = building.name, .Type = typeNameOf(building), .At = cellOf(building)};
+
+            if (_mission.Kind == MCMissionKind::Solo)
+            {
+                source.Salvage = building.salvage;
+            }
+
             const bool takesItsControls = std::ranges::any_of(
                 _controls, [&building](const Controlled& control)
                 { return givesItsSide(*control.control) && std::ranges::contains(control.controlled, &building); });
@@ -916,6 +922,11 @@ namespace
             {
                 note(path + "/side", std::format("{}: a \"{}\" can't have a side", building.Name, building.Type));
             }
+            else if (!building.Salvage.empty() && !objectLibrary->isCapturable(object->id))
+            {
+                note(path + "/salvage",
+                     std::format("{}: a \"{}\" can't be captured, so it gives nothing", building.Name, building.Type));
+            }
         }
 
         void checkControls(const MCMissionBuilding& building)
@@ -1024,6 +1035,18 @@ namespace
             }
         }
 
+        /// <summary>Notes a target to capture that the game can't: a turret, a gate, a rock.</summary>
+        void checkCapture(std::string_view path, std::string_view who, std::string_view name)
+        {
+            const MCOptionalRef<const MCMissionBuilding> building = _mission.FindBuilding(name);
+            const EditorObject* object = building.has_value() ? _names.findBuilding(building->get()) : nullptr;
+
+            if (object != nullptr && !objectLibrary->isCapturable(object->id))
+            {
+                note(path, std::format("{}: a \"{}\" can't be captured", who, objectTypeName(object->id)));
+            }
+        }
+
         void checkObjectives()
         {
             for (size_t team = 0; team < _mission.Objectives.size(); team++)
@@ -1045,7 +1068,14 @@ namespace
 
                     for (size_t target = 0; target < objective.Targets.size(); target++)
                     {
-                        checkTarget(std::format("{}/targets/{}", path, target), word, objective.Targets[target]);
+                        const std::string at = std::format("{}/targets/{}", path, target);
+                        checkTarget(at, word, objective.Targets[target]);
+
+                        if (objective.Do == MCObjectiveKind::CaptureBuildings ||
+                            objective.Do == MCObjectiveKind::HoldBuildings)
+                        {
+                            checkCapture(at, word, objective.Targets[target]);
+                        }
                     }
 
                     if (!objective.Type.empty())
@@ -1220,6 +1250,7 @@ namespace
                 {
                     object->name = building.Name;
                     object->side = building.Side.value_or(MCMapSide::Neutral);
+                    object->salvage = building.Salvage;
                     _named[building.Name] = object;
                 }
             }

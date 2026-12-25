@@ -11,6 +11,7 @@
 #include "MapProblems.h"
 #include "MissionForce.h"
 #include "MissionRecordSet.h"
+#include "MissionStock.h"
 #include "MoverObject.h"
 #include "MultiMap.h"
 #include "Objective.h"
@@ -19,6 +20,7 @@
 #include "ObjectLibrary.h"
 #include "Parameter.h"
 #include "QuietSave.h"
+#include "SalvageRecord.h"
 #include "StructureLink.h"
 #include "StructureRecord.h"
 #include "TileLibrary.h"
@@ -26,13 +28,17 @@
 #include "UnitRecord.h"
 #include "lib/packet.h"
 #include "mission/MCOrdersScript.h"
+#include "mission/MCUnitEquipment.h"
 #include "resource.h"
 #include "EditorFiles.h"
 #include "network/MCMapNeeds.h"
 #include "network/MCMapUnits.h"
 
 #include <algorithm>
+#include <expected>
+#include <set>
 #include <sstream>
+#include <string>
 
 // The mission's records and files (0x00458d50, 0x004598e0, 0x0045ab80, 0x0045b450, 0x00470a90, 0x00471990,
 // 0x0047de60): the NewMissions row, the units with the warrior FIT, the structures and their links, the objectives,
@@ -46,6 +52,8 @@ namespace
     const char* const MISSION_NAME_FILTER = "[MissionName] = '%s'";
     /// <summary>The filter of a structure's row.</summary>
     const char* const STRUCTURE_FILTER = "[MissionID] = %d AND [Block] = %d AND [Vertex] = %d AND [Number] = %d";
+    /// <summary>The building type a captureable structure's new Structure row gets.</summary>
+    const char* const CAPTURE_BUILDING_TYPE = "Mech Bay";
     /// <summary>A structure's identifier: its building type, block, vertex and number.</summary>
     const char* const STRUCTURE_IDENTIFIER = "%s_%03ld%03ld%03ld";
     /// <summary>The tile set string offset of the GTiles set (whose missions are on Garotte).</summary>
@@ -403,6 +411,7 @@ bool EditorMap::saveUnits(DaoDatabase& database, long missionId, MissionSave sav
     {
         CString filter;
         filter.Format(MISSION_ID_FILTER, missionId);
+        deleteSalvage(database, missionId);
         StructureRecord structures(&database);
         deleteRows(structures, filter);
         LookOutPtRecord lookouts(&database);
@@ -446,6 +455,7 @@ bool EditorMap::saveUnits(DaoDatabase& database, long missionId, MissionSave sav
             number++;
         }
 
+        writeSalvage(database, missionId);
         mainRows.Close();
         return written;
     }
@@ -788,6 +798,116 @@ bool EditorMap::writeStructureRow(StructureRecord& structures, long missionId, c
         objectClass != OBJECT_CLASS_POWER_STATION && objectClass != OBJECT_CLASS_PERIMETER_ALARM ? TRUE : FALSE;
     structures.Update();
     return true;
+}
+
+long EditorMap::makeCaptureable(DaoDatabase& database, long missionId, const EditorObject& object)
+{
+    int32_t block = 0;
+    int32_t vertex = 0;
+    int32_t number = 0;
+    structureIndex(object, &block, &vertex, &number);
+    StructureRecord structures(&database);
+    structures.Open(dbOpenDynaset, nullptr, 0);
+    CString filter;
+    filter.Format(STRUCTURE_FILTER, missionId, block, vertex, number);
+
+    if (structures.FindFirst(filter))
+    {
+        const long structureId = structures.m_StructureID;
+        structures.Edit();
+        structures.m_Captureable = TRUE;
+        structures.Update();
+        return structureId;
+    }
+
+    structures.AddNew();
+    structures.m_Block = block;
+    structures.m_Vertex = vertex;
+    structures.m_Number = number;
+    structures.m_MissionID = missionId;
+    structures.m_BuildingType = CAPTURE_BUILDING_TYPE;
+    CString identifier;
+    identifier.Format(STRUCTURE_IDENTIFIER, static_cast<LPCTSTR>(structures.m_BuildingType), static_cast<long>(block),
+                      static_cast<long>(vertex), static_cast<long>(number));
+    identifier.Replace(' ', '_');
+    structures.m_Identifier = identifier;
+    structures.m_Alignment = object.side;
+    structures.m_Captureable = TRUE;
+    structures.Update();
+    structures.MoveLast();
+    return structures.m_StructureID;
+}
+
+void EditorMap::writeSalvage(DaoDatabase& database, long missionId)
+{
+    if (std::ranges::all_of(objects, [](const EditorObject* object) { return object->salvage.empty(); }))
+    {
+        return;
+    }
+
+    MissionStock stock;
+    SalvageRecord rows(&database);
+    rows.Open(dbOpenDynaset, nullptr, 0);
+
+    for (const EditorObject* object : objects)
+    {
+        if (object->salvage.empty())
+        {
+            continue;
+        }
+
+        const long structureId = makeCaptureable(database, missionId, *object);
+        int32_t item = 0;
+
+        for (const MCNamedCount& part : object->salvage)
+        {
+            const std::expected<uint8_t, std::string> partId = MCPartNamed(stock.parts(), part.Name);
+
+            // (The text's checks take only a part there is.)
+            if (!partId.has_value())
+            {
+                SayOfSave(partId.error().c_str());
+                continue;
+            }
+
+            rows.AddNew();
+            rows.m_StructureID = structureId;
+            rows.m_SalvageItem = ++item;
+            rows.m_ItemID = *partId;
+            rows.m_Quantity = part.Count;
+            rows.Update();
+        }
+    }
+}
+
+void EditorMap::deleteSalvage(DaoDatabase& database, long missionId)
+{
+    SalvageRecord rows(&database);
+    rows.Open(dbOpenDynaset, nullptr, 0);
+
+    if (rows.IsEOF())
+    {
+        return;
+    }
+
+    std::set<long> structureIds;
+    StructureRecord structures(&database);
+    structures.Open(dbOpenDynaset, nullptr, 0);
+    CString filter;
+    filter.Format(MISSION_ID_FILTER, missionId);
+
+    for (BOOL found = structures.FindFirst(filter); found; found = structures.FindNext(filter))
+    {
+        structureIds.insert(structures.m_StructureID);
+    }
+
+    for (rows.MoveFirst(); !rows.IsEOF(); rows.MoveNext())
+    {
+        if (structureIds.contains(static_cast<long>(rows.m_StructureID)))
+        {
+            rows.Delete();
+        }
+    }
 }
 
 void EditorMap::addStructureLink(DaoDatabase& database, const EditorObject& structure, long controllerId)

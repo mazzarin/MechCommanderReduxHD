@@ -160,6 +160,8 @@ namespace MCMissionLimit
     inline constexpr size_t Description = 1000;
     inline constexpr size_t Briefing = 30000;
     inline constexpr size_t Objective = 40;
+    /// <summary>The most of a part a building's salvage gives: what the game's count holds.</summary>
+    inline constexpr int32_t Salvage = 255;
     /// <summary>A side's objectives, and a mission's: a match's two sides share the game's.</summary>
     inline constexpr size_t Objectives = 8;
     /// <summary>An objective's targets: what the script library's own list holds.</summary>
@@ -236,6 +238,8 @@ struct MCMissionBuilding
     std::optional<int32_t> Side;
     /// <summary>The names of the buildings it controls.</summary>
     std::vector<std::string> Controls;
+    /// <summary>A solo mission's: the parts its capture gives, and how many of each.</summary>
+    std::vector<MCNamedCount> Salvage;
 
     bool operator==(const MCMissionBuilding&) const = default;
 };

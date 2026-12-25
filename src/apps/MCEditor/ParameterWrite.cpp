@@ -21,8 +21,6 @@ namespace
     /// <summary>The lookout point a guard objective or an area makes: its radius and reveal radius.</summary>
     inline constexpr double LOOKOUT_RADIUS = 10000.0;
     inline constexpr double LOOKOUT_REVEAL_RADIUS = 75.0;
-    /// <summary>The building type a captureable structure's new Structure row gets.</summary>
-    const char* const CAPTURE_BUILDING_TYPE = "Mech Bay";
 
     /// <summary><paramref name="value"/> in decimal, as _itoa writes it.</summary>
     CString decimal(long value)
@@ -253,54 +251,15 @@ void TargetParameter::markForScript(DaoDatabase& database, const ObjectiveRecord
 
 void TargetParameter::markCaptureable(DaoDatabase& database, long missionId, EditorMap& map)
 {
-    const EditorObject* object = map.objectCoveringCell(cellCol, cellRow);
-
-    if (object == nullptr)
+    if (const EditorObject* object = map.objectCoveringCell(cellCol, cellRow); object != nullptr)
     {
-        return;
-    }
-
-    int32_t block = 0;
-    int32_t vertex = 0;
-    int32_t number = 0;
-    map.structureIndex(*object, &block, &vertex, &number);
-
-    // The structure's row, added if it has none.
-    try
-    {
-        StructureRecord structures(&database);
-        structures.Open(dbOpenDynaset, nullptr, 0);
-        CString filter;
-        filter.Format("[MissionID] = %d AND [Block] = %d AND [Vertex] = %d AND [Number] = %d", missionId, block, vertex,
-                      number);
-
-        if (structures.FindFirst(filter))
+        try
         {
-            structures.Edit();
-            structures.m_Captureable = TRUE;
-            structures.Update();
+            map.makeCaptureable(database, missionId, *object);
         }
-        else
+        catch (DaoException* e)
         {
-            structures.AddNew();
-            structures.m_Block = block;
-            structures.m_Vertex = vertex;
-            structures.m_Number = number;
-            structures.m_MissionID = missionId;
-            structures.m_BuildingType = CAPTURE_BUILDING_TYPE;
-            CString identifier;
-            identifier.Format("%s_%03ld%03ld%03ld", static_cast<LPCTSTR>(structures.m_BuildingType),
-                              static_cast<long>(block), static_cast<long>(vertex), static_cast<long>(number));
-            identifier.Replace(' ', '_');
-            structures.m_Identifier = identifier;
-            structures.m_Alignment = object->side;
-            structures.m_Captureable = TRUE;
-            structures.Update();
-            structures.Close();
+            reportObjectiveError(e);
         }
-    }
-    catch (DaoException* e)
-    {
-        reportObjectiveError(e);
     }
 }

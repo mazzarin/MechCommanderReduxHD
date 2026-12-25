@@ -32,6 +32,7 @@ namespace
     constexpr std::string_view ClearKey = "clear of enemies";
     constexpr std::string_view WithPrimariesKey = "lost once primaries are won";
     constexpr std::string_view ForceKey = "force";
+    constexpr std::string_view SalvageKey = "salvage";
     constexpr std::string_view TimeLimitKey = "time limit";
 
     /// <summary>The degrees between two of an escort's sides, and in a whole turn (MCEscortDirection).</summary>
@@ -946,6 +947,12 @@ namespace
         io.Word("side", building.Side, SidesOf(kind));
         // As many as there are buildings: only the map says which it can.
         io.Names(ControlsKey, building.Controls, SIZE_MAX);
+
+        // A match gives nothing for one, and shows none.
+        if (kind == MCMissionKind::Solo)
+        {
+            io.Counts(SalvageKey, building.Salvage, MCCountRange{.Least = 1, .Most = MCMissionLimit::Salvage});
+        }
     }
 
     /// <summary>What a kind of orders goes to or keeps to.</summary>

@@ -112,32 +112,45 @@ namespace MCEditorPlay
     }
 
     /// <summary>
-    /// Makes a flat map, a match's or a solo mission's as <paramref name="text"/> says, with the buildings its mission
-    /// names, puts the mission on it, saves both, and gives them to the game in the tests' user folder.
+    /// Makes <paramref name="document"/> a flat map, a match's or a solo mission's as <paramref name="mission"/> is, with
+    /// the buildings it names.
     /// </summary>
-    inline PlayedMission GiveMap(std::string_view text)
+    inline void MakeMap(MapDocument& document, const MCMissionSource& mission)
+    {
+        REQUIRE(document.openMissions() != nullptr);
+        const std::optional<bool> made =
+            document.makeMap(mission.Kind == MCMissionKind::Match,
+                             NewMapSettings{.size = 0, .texture = 0, .water = 0, .forest = 0, .hill = 0});
+        REQUIRE(made.has_value() && *made);
+
+        for (const MCMissionBuilding& building : mission.Buildings)
+        {
+            PutBuilding(*document.map, building.Type, building.At.Col, building.At.Row);
+        }
+    }
+
+    /// <summary>
+    /// Makes the map of <paramref name="text"/>'s mission (<see cref="MakeMap"/>), puts the mission on it, saves both, and
+    /// gives them to the game in the tests' user folder; saved <paramref name="saves"/> times, as a map worked on is.
+    /// </summary>
+    inline PlayedMission GiveMap(std::string_view text, int32_t saves = 1)
     {
         MCTestGame::OpenFastFiles();
         const MCEditorTestGame game("editor-play");
         const MCMissionReading reading = MCReadMission(text);
         REQUIRE_EQ(LinesOf(reading.Mistakes), "");
         MapDocument document;
-        REQUIRE(document.openMissions() != nullptr);
-        const std::optional<bool> made =
-            document.makeMap(reading.Mission.Kind == MCMissionKind::Match,
-                             NewMapSettings{.size = 0, .texture = 0, .water = 0, .forest = 0, .hill = 0});
-        REQUIRE(made.has_value() && *made);
-
-        for (const MCMissionBuilding& building : reading.Mission.Buildings)
-        {
-            PutBuilding(*document.map, building.Type, building.At.Col, building.At.Row);
-        }
-
+        MakeMap(document, reading.Mission);
         REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
         putMission(*document.map, reading.Mission);
-        const bool saved = document.saveAll(game.MapPath(PlayedMap), true);
-        CHECK_EQ(MCEditorTestGame::Said(), "");
-        REQUIRE(saved);
+
+        for (int32_t save = 0; save < saves; save++)
+        {
+            const bool saved = document.saveAll(game.MapPath(PlayedMap), true);
+            CHECK_EQ(MCEditorTestGame::Said(), "");
+            REQUIRE(saved);
+        }
+
         constexpr float TileSize = 128.0f;
         PlayedMission played{.HalfSize = static_cast<float>(document.map->maxRow + 1) * TileSize / 2.0f};
 

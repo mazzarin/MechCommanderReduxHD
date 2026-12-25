@@ -348,6 +348,22 @@ public:
     /// <remarks>Inline in 0x0045b450.</remarks>
     bool writeStructureRow(StructureRecord& structures, long missionId, const EditorObject& object,
                            int32_t objectClass);
+    /// <summary>
+    /// Marks the building <paramref name="object"/> captureable in its Structure row, added if it has none. A database error
+    /// goes up.
+    /// </summary>
+    /// <returns>The row's StructureID.</returns>
+    long makeCaptureable(DaoDatabase& database, long missionId, const EditorObject& object);
+    /// <summary>
+    /// Port-only (Redux HD): writes the StructureSalvage rows of the buildings that give something
+    /// (<see cref="EditorObject::salvage"/>), each captureable then. A database error goes up.
+    /// </summary>
+    void writeSalvage(DaoDatabase& database, long missionId);
+    /// <summary>
+    /// Port-only (Redux HD): deletes the StructureSalvage rows of the mission's structures, before their own go. A
+    /// database error goes up.
+    /// </summary>
+    static void deleteSalvage(DaoDatabase& database, long missionId);
     /// <summary>Adds a StructureLinks row linking <paramref name="structure"/> to the controller's row.</summary>
     /// <remarks>Inline in 0x0045b450.</remarks>
     void addStructureLink(DaoDatabase& database, const EditorObject& structure, long controllerId);

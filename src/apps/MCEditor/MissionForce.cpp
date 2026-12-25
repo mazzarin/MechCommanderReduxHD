@@ -155,6 +155,11 @@ namespace
                 }
             }
 
+            for (const MCMissionBuilding& building : _mission.Buildings)
+            {
+                checkParts(std::format("buildings/{}/salvage", building.Name), building.Name, building.Salvage);
+            }
+
             checkForce();
             checkShop();
             return std::move(_mistakes);
@@ -204,13 +209,14 @@ namespace
             }
         }
 
-        void checkParts(std::string_view who, const std::vector<MCNamedCount>& parts)
+        /// <summary>Checks the parts at <paramref name="path"/>; <paramref name="who"/> starts their mistakes.</summary>
+        void checkParts(std::string_view path, std::string_view who, const std::vector<MCNamedCount>& parts)
         {
             std::set<uint8_t> before;
 
             for (const MCNamedCount& part : parts)
             {
-                checkNamed(std::format("{}/parts/{}", who, part.Name), who, part.Name,
+                checkNamed(std::format("{}/{}", path, part.Name), who, part.Name,
                            MCPartNamed(_stock.parts(), part.Name), before);
             }
         }
@@ -247,7 +253,7 @@ namespace
                            _stock.pilotNamed(force.Pilots[i]), pilots);
             }
 
-            checkParts(FORCE, force.Parts);
+            checkParts(std::format("{}/parts", FORCE), FORCE, force.Parts);
         }
 
         void checkShop()
@@ -261,7 +267,7 @@ namespace
                 checkNamed(std::format("{}/units/{}", SHOP, unit.Name), SHOP, unit.Name, typeNamed(unit.Name), types);
             }
 
-            checkParts(SHOP, shop.Parts);
+            checkParts(std::format("{}/parts", SHOP), SHOP, shop.Parts);
 
             for (const MCNamedCount& pilot : shop.Pilots)
             {
@@ -406,8 +412,10 @@ std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission)
 {
     const bool hasEquipment =
         std::ranges::any_of(mission.Units, [](const MCMissionUnitSource& unit) { return unit.Equipment.has_value(); });
+    const bool hasSalvage = std::ranges::any_of(mission.Buildings, [](const MCMissionBuilding& building)
+                                                { return !building.Salvage.empty(); });
     // The game's files are only read for a mission that has any.
-    return hasEquipment || mission.Force != MCMissionForce{} || mission.Shop != MCMissionShop{}
+    return hasEquipment || hasSalvage || mission.Force != MCMissionForce{} || mission.Shop != MCMissionShop{}
                ? ForceChecks(mission).run()
                : std::vector<ForceMistake>();
 }
