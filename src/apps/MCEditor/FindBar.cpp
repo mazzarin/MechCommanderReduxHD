@@ -157,7 +157,7 @@ void FindBar::place()
     CRect client;
     _view->GetClientRect(&client);
     // In a view narrower than the bar, its box stays in sight.
-    const int left = (std::max)(0, client.right - scaled(MARGIN_RIGHT) - size.cx);
+    const int left = (std::max)(0, static_cast<int>(client.right - size.cx) - scaled(MARGIN_RIGHT));
     SetWindowPos(&wndTop, left, scaled(MARGIN_TOP), size.cx, size.cy, SWP_NOACTIVATE);
     // The window takes the region over.
     const int corner = scaled(CORNER_RADIUS) * 2;

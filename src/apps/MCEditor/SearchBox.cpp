@@ -160,6 +160,13 @@ BOOL SearchBox::PreTranslateMessage(MSG* pMsg)
         return TRUE;
     }
 
+    // Not every Windows' text field selects its text itself.
+    if (pMsg->message == WM_KEYDOWN && pMsg->wParam == 'A' && isDown(VK_CONTROL) && !isDown(VK_MENU))
+    {
+        _edit.SetSel(0, -1);
+        return TRUE;
+    }
+
     // The frame's shortcuts are plain letters, digits and arrows, so it isn't asked.
     TranslateMessage(pMsg);
     DispatchMessage(pMsg);
