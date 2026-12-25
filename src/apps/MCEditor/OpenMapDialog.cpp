@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "OpenMapDialog.h"
+#include "EditorFiles.h"
 #include "EditorIcons.h"
 #include "GameFiles.h"
 #include "MapDelete.h"
@@ -19,6 +20,7 @@ namespace
         OWNER_COLUMN,
         COLUMNS,
     };
+
     /// <summary>The missions' icons (makeMissionIcons).</summary>
     constexpr int SOLO_ICON = 0;
     constexpr int MATCH_ICON = 1;

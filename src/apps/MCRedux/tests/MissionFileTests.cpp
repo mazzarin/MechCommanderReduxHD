@@ -441,6 +441,7 @@ TEST_CASE("Mission file: a map of the game opens out of its archives, and a save
         CHECK(!document.changedOnDisk());
         return document.changedOnDisk();
     };
+
     putMission(*document.map, MCReadMission(Yard).Mission);
     CHECK_EQ(SavedAndSaid(document, game.MapPath(OwnMap)), "saved\n");
     document.nameDocument(game.MapPath(OwnMap));

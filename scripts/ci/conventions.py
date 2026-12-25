@@ -9,6 +9,9 @@
   one only a helper holds counts as its whole file's.
 - No header that many files include brings in one that changes often, nor a big file one that every commit changes
   (REFUSED_INCLUDES): each change of it would compile them all again.
+- No long in the game, nor atol and its like, which hand one back: a long is 4 bytes on Windows and in the 1998 files,
+  and 8 on a Mac, so one read, written or sent as bytes is right on one of them alone. The tests and LONG_ALLOWED may
+  have one. The map editor's own are its database's; its stand-ins for MFC's files (portable/PortableFile.h) refuse one.
 
 Usage:
     python scripts/ci/conventions.py                 # report every break; exit 1 if any
@@ -62,6 +65,11 @@ REFUSED_INCLUDES = [
     ("MCVersion.h", TESTS, os.path.join(TESTS, "VersionTests.cpp"),
      "every commit changes it: take the version from MCTestVersion.h"),
 ]
+# Where no long is, and the files there whose long is another's: Windows' flags and error codes, and RmlUi's interface.
+LONG_REFUSED = [os.path.join(REPO, "src", "lib", "MCCore"), os.path.join(REPO, "src", "apps", "MCRedux")]
+LONG_ALLOWED = re.compile(r"(?:Win\.cpp|/MCSetupRun\.h|/MCSdlDirect3D\.cpp|/MCRmlSystem\.(?:cpp|h))$")
+# long long is 8 bytes everywhere.
+LONG = re.compile(r"\b(?<!long )long\b(?! long)|\b(?:atol|strtou?l|wcstou?l|stou?l)\b(?=\s*\()")
 INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.MULTILINE)
 # Raw string literals (R"delim(...)delim", over lines, quotes inside), string and character literals and both kinds of
 # comment, in one left-to-right pass, so whichever starts first wins: a "/*" in a // comment or in a string
@@ -94,6 +102,18 @@ def refused_includes(path):
         text = blank_only_comments(f.read())
     return [(text.count("\n", 0, m.start(1)) + 1, header, why)
             for m in INCLUDE.finditer(text) for header, why in rules if m.group(1) == header]
+
+
+def longs(path):
+    """(line, text) for each long in the file, unless it may have them."""
+    if (not any(path.startswith(folder + os.sep) for folder in LONG_REFUSED) or path.startswith(TESTS + os.sep) or
+            LONG_ALLOWED.search(path.replace(os.sep, "/"))):
+        return []
+    with open(path, encoding="utf-8", errors="surrogateescape") as f:
+        text = blank_comments(f.read())
+    return [(text.count("\n", 0, m.start()) + 1,
+             f"{m.group(0)}: a long is 4 bytes on Windows and 8 on a Mac: take an int32_t or int64_t")
+            for m in LONG.finditer(text)]
 
 
 def ports_in(text):
@@ -152,6 +172,9 @@ def main():
     files = [f for f in ci_format.expand(args.paths) if not any(f.startswith(e + os.sep) for e in EXEMPT)]
     found = 0
     for path in files:
+        for line, text in longs(path):
+            found += 1
+            print(f"{os.path.relpath(path, REPO)}:{line}: {text}")
         for line, text in breaks(path):
             found += 1
             print(f"{os.path.relpath(path, REPO)}:{line}: a pointer parameter defaults to nullptr ({text}): take an "

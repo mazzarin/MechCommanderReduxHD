@@ -366,15 +366,15 @@ MapProblems MapDocument::findProblems()
     std::vector<MCMapProblem> problems = MCProblemsToShow(MCMapProblemsOf(facts), hasMission);
     // The text's mistakes come first: the map isn't what it says until they're mended.
     std::vector<MCMapProblem> mistakes;
-    std::ranges::transform(missionText.mistakes, std::back_inserter(mistakes),
-                           [this](const MCTextMistake& mistake)
-                           {
-                               return MCMapProblem{.Kind = MCMapProblemKind::TextMistake,
-                                                   .Sentence = std::format(
-                                                       "{}{}, line {}: {}", static_cast<LPCTSTR>(missionName()),
-                                                       MISSION_TEXT_SUFFIX, mistake.At.Line,
-                                                       MCWindows1252::BytesOf(mistake.What).value_or(mistake.What))};
-                           });
+    std::ranges::transform(
+        missionText.mistakes, std::back_inserter(mistakes),
+        [this](const MCTextMistake& mistake)
+        {
+            return MCMapProblem{.Kind = MCMapProblemKind::TextMistake,
+                                .Sentence = std::format("{}{}, line {}: {}", static_cast<LPCTSTR>(missionName()),
+                                                        MISSION_TEXT_SUFFIX, mistake.At.Line,
+                                                        MCWindows1252::BytesOf(mistake.What).value_or(mistake.What))};
+        });
     problems.insert(problems.begin(), mistakes.begin(), mistakes.end());
     return {.list = std::move(problems), .hasMission = hasMission || !mistakes.empty()};
 }

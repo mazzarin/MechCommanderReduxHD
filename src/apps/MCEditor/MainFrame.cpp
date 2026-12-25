@@ -3,6 +3,7 @@
 #include "DialogTheme.h"
 #include "DreditorDoc.h"
 #include "DreditorView.h"
+#include "EditorMap.h"
 #include "EditorTheme.h"
 #include "EditorVisualManager.h"
 #include "ViewTools.h"
@@ -19,9 +20,9 @@ namespace
     /// what it needs, blank on a single-player map.
     /// </summary>
     constexpr UINT INDICATORS[] = {
-        ID_INDICATOR_PROBLEMS, ID_SEPARATOR,        ID_INDICATOR_CELL, ID_INDICATOR_X,       ID_INDICATOR_Y,     ID_INDICATOR_Z,
-        ID_INDICATOR_BLOCK,    ID_INDICATOR_VERTEX, ID_INDICATOR_DELTA,   ID_INDICATOR_RANGE, ID_INDICATOR_AREA,
-        ID_INDICATOR_SETTING,  ID_INDICATOR_UNITS,  ID_INDICATOR_TURRETS, ID_INDICATOR_NEEDS,
+        ID_INDICATOR_PROBLEMS, ID_SEPARATOR,         ID_INDICATOR_CELL,   ID_INDICATOR_X,       ID_INDICATOR_Y,
+        ID_INDICATOR_Z,        ID_INDICATOR_BLOCK,   ID_INDICATOR_VERTEX, ID_INDICATOR_DELTA,   ID_INDICATOR_RANGE,
+        ID_INDICATOR_AREA,     ID_INDICATOR_SETTING, ID_INDICATOR_UNITS,  ID_INDICATOR_TURRETS, ID_INDICATOR_NEEDS,
     };
 
     /// <summary>The tool bars' control ids.</summary>

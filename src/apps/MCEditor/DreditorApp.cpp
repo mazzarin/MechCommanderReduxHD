@@ -7,6 +7,7 @@
 #include "DreditorView.h"
 #include "EditorFiles.h"
 #include "EditorHdArt.h"
+#include "EditorMap.h"
 #include "EditorSetupDialog.h"
 #include "EditorTheme.h"
 #include "MainFrame.h"

@@ -1,6 +1,5 @@
 #pragma once
 
-class CString;
 class DaoDatabase;
 
 /// <summary>

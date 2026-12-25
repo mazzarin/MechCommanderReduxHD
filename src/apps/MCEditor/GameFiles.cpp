@@ -164,7 +164,7 @@ std::optional<std::vector<uint8_t>> GameFiles::read(std::string_view gamePath) c
     std::vector<uint8_t> bytes(entry.unpacked);
     const int32_t unpacked = LZDecomp(std::span<uint8_t>(bytes), std::span<const uint8_t>(*stored));
     return unpacked >= 0 && static_cast<size_t>(unpacked) == entry.unpacked ? std::optional(std::move(bytes))
-                                                                             : std::nullopt;
+                                                                            : std::nullopt;
 }
 
 std::vector<std::string> GameFiles::looseNames(std::string_view folder, std::string_view extension) const
