@@ -1595,9 +1595,9 @@ The command also gives a number to the script that started it:
 | 1 | The map has a problem that stops a save. For `play`, the game stopped too early. |
 | 2 | The command did not do its work. The text gives the cause. |
 
-With `--json`, the result of `check` and `build` has `"stops a save"` and the list `"problems"`. Each problem has `"what"`,
-and it can have `"line"`, `"at"`, `"type"` and `"name"`. If the command did not do its work, the result is
-`{ "error": "..." }`.
+With `--json`, the result of `check` and `build` has `"stops a save"` and the list `"problems"`. Each problem has
+`"what"`, and it can have `"line"`, `"at"`, `"type"` and `"name"`. If the command did not do its work, the result has
+`"error"`.
 
 The editor can be open at the same time. If the command changes the map that is open, the editor [reads its files
 again](#change-the-file).
@@ -1702,8 +1702,8 @@ The list does not put units, drop zones or sides on the map. These are in the te
 `play` starts the game with no person at the controls. The game has no window and no sound, and it is faster than a
 usual battle. The map must have the files that `build` writes. After each change, use `build` again.
 
-- On a match map, only the units and the turrets of the map fight. The teams have no units of players. Because of this,
-  the result can show that a team won at the start. The battle then continues to the end of the time.
+- On a match map, only the units and the turrets of the map fight. The teams have no units of players. If a team wins,
+  the battle continues to the end of the time.
 - In a solo mission, the units of the [player](#the-force-and-the-shop) land and stay there. With `--attack`, they go to
   the nearest enemy and attack it.
 
