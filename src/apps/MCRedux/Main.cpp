@@ -22,6 +22,7 @@
 #include "main/MCBenchmark.h"
 #include "main/MCFanCampaign.h"
 #include "main/MCHdSettings.h"
+#include "main/MCMapTrial.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
 #include "main/MCUpdater.h"
@@ -165,9 +166,9 @@ namespace
         "  --mco-probe guest | sign-in | create [--name n] [--seconds n] [--user <folder>]\n"
         "                 - Signs in to MechCommander Online and lists its rooms\n"
 #if defined(__APPLE__)
-        "  --map check | build | show | picture | new | edit <map> [--json]\n"
-        "                 - Checks, builds, shows, pictures, makes or changes a map of the\n"
-        "                   --data folder's, with no window; --map alone says how\n"
+        "  --map check | build | show | picture | play | new | edit <map> [--json]\n"
+        "                 - Checks, builds, shows, pictures, plays, makes or changes a map of\n"
+        "                   the --data folder's, with no window; --map alone says how\n"
 #endif
         "  --user         - Where saves, prefs and temp files go (default: the SDL pref path)\n"
         "  --campaign <id> - Start in the fan campaign the install's Campaigns\\<id> holds,\n"
@@ -400,6 +401,7 @@ namespace
     {
         const MapCommandLine line = mapCommandLineOf(words);
         setMapCommandFolder(MapFolder(line.folder));
+        setMapCommandGame(MCProgramPath());
         return runMapCommand(line.arguments, std::cout);
     }
 #elif defined(_WIN32)
@@ -891,6 +893,12 @@ int main(int argc, char** argv)
     if (arguments.size() > 1 && arguments[1] == MCMcoProbe::Option)
     {
         return MCMcoProbe::Run(std::span(arguments).subspan(2));
+    }
+
+    // Port-only (Redux HD): the map command's play (MCEditor/MapCommandPlay.cpp) starts the game so.
+    if (arguments.size() > 1 && arguments[1] == MCTrialAsked::Option)
+    {
+        return MCMapTrial::Run(std::span(arguments).subspan(2));
     }
 
     auto options = ParseArguments(arguments);

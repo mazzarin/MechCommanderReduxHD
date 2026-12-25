@@ -6,6 +6,7 @@
 #include "EditorMessage.h"
 #include "EditorObject.h"
 #include "ObjectLibrary.h"
+#include "main/MCTrialReport.h"
 #include "platform/MCWindows1252.h"
 
 #include <charconv>
@@ -23,6 +24,9 @@ namespace
         "                   [--types] what can be painted, laid and placed on it\n"
         "  picture NAME     a picture from straight above; [--at c,r --size n] an area;\n"
         "                   [--out file.png], or NAME.png in this folder\n"
+        "  play NAME        the game plays the built map by itself, with no window, and what\n"
+        "                   happened is told; [--minutes n] of play, 5 without it\n"
+        "                   [--attack] a single-player mission's force goes for the enemy\n"
         "  new NAME         a new map, with an empty mission's text: --size 120, 180 or 240\n"
         "                   --ground grass, dirt, sand or ash (sand and ash are Cermak's)\n"
         "                   --water n --forest n --hills n (percent of the map) --seed n\n"
@@ -39,6 +43,7 @@ namespace
     constexpr int32_t AREA_SIZE = 60;
     constexpr int32_t SMALLEST_AREA = 3;
     constexpr int32_t SEED_MOST = 1'000'000;
+    constexpr int32_t SECONDS_PER_MINUTE = 60;
     constexpr size_t DROPPED_LINE_ENDS = 1;
 
     /// <summary>What a verb takes besides a map's name and --json: its options, and a list of changes.</summary>
@@ -60,6 +65,7 @@ namespace
             {.name = "new",
              .run = newCommand,
              .options = {"--size", "--ground", "--water", "--forest", "--hills", "--seed", "--solo", "--from"}},
+            {.name = "play", .run = playCommand, .options = {"--minutes", "--attack", "--solo"}},
             {.name = "edit", .run = editCommand, .options = {}, .takesList = true}};
         return ALL;
     }
@@ -181,6 +187,11 @@ namespace
             return setNumber(options.hills, 0, PERCENT_MOST);
         }
 
+        if (option == "--minutes")
+        {
+            return setNumber(options.minutes, 1, MCTrialAsked::MostSeconds / SECONDS_PER_MINUTE);
+        }
+
         if (option == "--seed")
         {
             return setNumber(options.seed, 1, SEED_MOST);
@@ -221,6 +232,10 @@ namespace
             else if (word == "--types")
             {
                 options.types = true;
+            }
+            else if (word == "--attack")
+            {
+                options.attack = true;
             }
             else if (i + 1 == arguments.size())
             {
@@ -473,6 +488,11 @@ std::string_view sideName(const EditorMap& map, int32_t side)
     }
 
     return place < MCMissionWords::SoloSides.size() ? MCMissionWords::SoloSides[place] : "neutral";
+}
+
+std::string teamName(const EditorMap& map, size_t team)
+{
+    return map.isMatchMap() ? std::string(MCMissionWords::Teams[team]) : std::string("player");
 }
 
 std::string didYouMean(std::string_view typed, const std::vector<std::string>& words)

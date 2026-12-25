@@ -35,6 +35,9 @@ MapCommandLine mapCommandLineOf(std::span<const std::string_view> words);
 /// <summary>Makes <paramref name="folder"/> the game's folder the command works in, from where it's run.</summary>
 void setMapCommandFolder(const std::filesystem::path& folder);
 
+/// <summary>Has play start the game by <paramref name="program"/>, which takes MCTrialAsked's words.</summary>
+void setMapCommandGame(const std::filesystem::path& program);
+
 /// <summary>
 /// Runs the command <paramref name="arguments"/> (a verb, a map's name and its options) and writes what it found to
 /// <paramref name="out"/>, in UTF-8: text, or with --json one JSON document.

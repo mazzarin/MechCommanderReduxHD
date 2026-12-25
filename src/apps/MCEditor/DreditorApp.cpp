@@ -227,6 +227,8 @@ std::optional<int> DreditorApp::runCommandLine()
             setMapCommandFolder(line.folder.empty() ? current : line.folder);
         }
 
+        setMapCommandGame(static_cast<LPCTSTR>(GameProgram()));
+
         if (HoldGameLock(EditorDataPath()))
         {
             return runMapCommand(line.arguments, std::cout);

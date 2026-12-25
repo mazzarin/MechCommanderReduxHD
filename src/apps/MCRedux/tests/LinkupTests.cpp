@@ -2,7 +2,7 @@
 #include "MCTest.h"
 #include "fakes/MCFakeReports.h"
 #include "fakes/MCLoopbackTransport.h"
-#include "fakes/MCManualClock.h"
+#include "platform/MCManualClock.h"
 #include "linkup/MCFidpGroup.h"
 #include "linkup/MCFidpMessage.h"
 #include "linkup/MCFidpNetworkProtocol.h"

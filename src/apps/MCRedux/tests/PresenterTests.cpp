@@ -6,7 +6,7 @@
 #include "camera/MCCamera.h"
 #include "camera/MCCameraList.h"
 #include "camera/MCViewWindow.h"
-#include "fakes/MCManualClock.h"
+#include "platform/MCManualClock.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiInput.h"
 #include "gui/MCGuiSystem.h"

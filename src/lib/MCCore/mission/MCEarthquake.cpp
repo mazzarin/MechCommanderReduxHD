@@ -229,6 +229,12 @@ void MCEarthquake::Set(const std::optional<MCQuake>& quake)
 {
     State& state = TheState();
     state.Quake = MultiPlayer() != nullptr ? std::nullopt : state.Forced.has_value() ? state.Forced : quake;
+    Resume();
+}
+
+void MCEarthquake::Resume()
+{
+    State& state = TheState();
     state.Last = ScenarioTime;
     state.Rumble.reset();
 }
@@ -246,7 +252,7 @@ const std::optional<MCQuake>& MCEarthquake::Planned()
 void MCEarthquake::Update()
 {
     State& state = TheState();
-    // A saved game loaded goes on from its own time, and a clock put back starts the shocks from there.
+    // A clock put back starts the shocks from there.
     const float last = std::exchange(state.Last, ScenarioTime);
 
     if (!state.Quake.has_value() || ScenarioTime < last)

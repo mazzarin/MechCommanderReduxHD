@@ -147,6 +147,7 @@
     <ClCompile Include="MapCommandEdit.cpp" />
     <ClCompile Include="MapCommandFiles.cpp" />
     <ClCompile Include="MapCommandPicture.cpp" />
+    <ClCompile Include="MapCommandPlay.cpp" />
     <ClCompile Include="MapCommandShow.cpp" />
     <ClCompile Include="MapDelete.cpp" />
     <ClCompile Include="MapDocument.cpp" />
@@ -496,6 +497,12 @@
        codes (network/MCMapNeeds.h, MCMapPacket.h, MCMatchFeatures.h, MCScriptEvents.h), shared from MCCore, which the
        editor doesn't link. Plain C++, without the precompiled header. -->
   <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\main\MCTrialReport.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\platform\MCGameCopy.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\network\MCMapNeeds.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -508,6 +515,8 @@
     <ClCompile Include="$(MCLibDir)MCCore\network\MCScriptEvents.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\main\MCTrialReport.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\platform\MCGameCopy.h" />
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapNeeds.h" />
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapPacket.h" />
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMatchFeatures.h" />

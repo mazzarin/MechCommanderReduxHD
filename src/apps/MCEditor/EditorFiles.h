@@ -57,6 +57,11 @@ struct EditorSaveFile
     EditorFileWrite how = EditorFileWrite::Alone;
 };
 
+#ifndef MC_EDITOR_PORTABLE
+/// <summary>Port-only (Redux HD): the game's program, beside the editor's (MCRedux.exe).</summary>
+CString GameProgram();
+#endif
+
 /// <summary>
 /// The game folder the editor works in, without a trailing backslash: the one <see cref="SetEditorDataPath"/> set, else
 /// the exe's own folder.

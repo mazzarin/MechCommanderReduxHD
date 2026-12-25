@@ -11,6 +11,7 @@
 #include "logistics/MCMatchMaps.h"
 #include "main/MCGamePaths.h"
 #include "main/MCGameSession.h"
+#include "main/MCMapTrial.h"
 #include "main/MCMatchComputerUnits.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
@@ -93,6 +94,7 @@ namespace
     [[noreturn]] void Stop(std::string_view name, std::string_view why)
     {
         SDL_Log("Preview of %s: %s; the game ends", std::string(name).c_str(), std::string(why).c_str());
+        MCMapTrial::Stopped(why);
         KillTheGame(CantStart);
     }
 
@@ -247,6 +249,13 @@ namespace
         }
 
         MCPreview& preview = *current();
+
+        // Nobody watches a map's trial (main/MCMapTrial.h): its units see what they'd see, and it plays on.
+        if (MCMapTrial::Running())
+        {
+            preview.Phase = MCPhase::Shown;
+            return;
+        }
 
         if (preview.Phase == MCPhase::Loading)
         {

@@ -50,6 +50,9 @@ namespace MCTest
         bool Isolated;
     };
 
+    /// <summary>This program, as it was started: a test may start it again.</summary>
+    std::string_view Program();
+
     /// <summary>Every test case, in registration order.</summary>
     std::vector<TestCase>& Registry();
 

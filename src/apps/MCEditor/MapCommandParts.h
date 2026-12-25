@@ -59,6 +59,9 @@ struct CellArea
 /// <summary>The most of a new map its water, forests or hills may cover.</summary>
 inline constexpr int32_t PERCENT_MOST = 100;
 
+/// <summary>The minutes play plays without --minutes.</summary>
+inline constexpr int32_t MINUTES_PLAYED = 5;
+
 /// <summary>What a command line asks for.</summary>
 struct CommandOptions
 {
@@ -69,6 +72,9 @@ struct CommandOptions
     bool json = false;
     bool solo = false;
     bool types = false;
+    bool attack = false;
+    /// <summary>How long play plays, in minutes of the mission's own time.</summary>
+    int32_t minutes = MINUTES_PLAYED;
     std::optional<MCMapCell> at;
     std::optional<int32_t> size;
     std::string out;
@@ -164,6 +170,8 @@ MCOrderedJson cellJson(int32_t col, int32_t row);
 std::string counted(size_t count, std::string_view one, std::string_view many);
 /// <summary>The map's sides' names, as the mission's text has them.</summary>
 std::string_view sideName(const EditorMap& map, int32_t side);
+/// <summary>The name of a team's zones and objectives; a single-player mission has the player's alone.</summary>
+std::string teamName(const EditorMap& map, size_t team);
 /// <summary>The nearest of <paramref name="words"/> to <paramref name="typed"/>, as a question to end a sentence with.</summary>
 std::string didYouMean(std::string_view typed, const std::vector<std::string>& words);
 /// <summary>Whether <paramref name="a"/> and <paramref name="b"/> are one word, in any case.</summary>
@@ -206,3 +214,4 @@ CommandReport newCommand(const CommandOptions& options);
 CommandReport showCommand(const CommandOptions& options);
 CommandReport pictureCommand(const CommandOptions& options);
 CommandReport editCommand(const CommandOptions& options);
+CommandReport playCommand(const CommandOptions& options);

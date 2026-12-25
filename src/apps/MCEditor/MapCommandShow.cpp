@@ -335,12 +335,6 @@ namespace
             _report.text += lines;
         }
 
-        /// <summary>The name of a team's zones and objectives; a single-player mission has the player's alone.</summary>
-        std::string teamName(size_t team) const
-        {
-            return _map.isMatchMap() ? std::string(MCMissionWords::Teams[team]) : std::string("player");
-        }
-
         void showZones()
         {
             _report.json["drop zones"] = MCOrderedJson::object();
@@ -355,13 +349,13 @@ namespace
                 {
                     if (_area.contains(zone.Col, zone.Row))
                     {
-                        _report.json["drop zones"][teamName(team)].push_back(cellJson(zone.Col, zone.Row));
+                        _report.json["drop zones"][teamName(_map, team)].push_back(cellJson(zone.Col, zone.Row));
                         cells += " " + cellText(zone.Col, zone.Row);
                         count++;
                     }
                 }
 
-                lines += cells.empty() ? "" : std::format("  {}:{}\n", teamName(team), cells);
+                lines += cells.empty() ? "" : std::format("  {}:{}\n", teamName(_map, team), cells);
             }
 
             heading(count, "drop zone", "drop zones");
@@ -380,7 +374,7 @@ namespace
                 {
                     const std::string_view what = MCMissionWords::Objectives[static_cast<size_t>(objective.Do)];
                     MCOrderedJson json = {{"do", what}, {"description", objective.Description}};
-                    lines += std::format("  {}: {}", teamName(team), what);
+                    lines += std::format("  {}: {}", teamName(_map, team), what);
 
                     if (!objective.Targets.empty())
                     {
@@ -402,7 +396,7 @@ namespace
 
                     lines += objective.Primary ? "\n" : ", secondary\n";
                     count++;
-                    _report.json["objectives"][teamName(team)].push_back(std::move(json));
+                    _report.json["objectives"][teamName(_map, team)].push_back(std::move(json));
                 }
             }
 
