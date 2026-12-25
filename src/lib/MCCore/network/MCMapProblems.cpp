@@ -60,13 +60,15 @@ namespace
         const std::string ordered =
             std::format("{} is ordered to {}", WithArticle(order.Unit.Name), VerbOf(order.Kind));
 
-        if (order.Target.empty())
+        if (order.Target.empty() && !order.IsWall)
         {
             return {MCMapProblemKind::NoTarget, ordered + ", but has no target.", order.Unit};
         }
 
         return {order.IsWall ? MCMapProblemKind::WallGone : MCMapProblemKind::TargetGone,
-                std::format("{} {} that is no longer on the map.", ordered, InSentence(order.Target)), order.Unit};
+                std::format("{} {} that is no longer on the map.", ordered,
+                            InSentence(order.Target.empty() ? "wall" : order.Target)),
+                order.Unit};
     }
 
     /// <summary>What a match map's teams and the match's limits find.</summary>

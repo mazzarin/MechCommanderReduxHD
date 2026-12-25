@@ -53,13 +53,6 @@ public:
     /// <summary>The orders, then both teams' dispatches and the save.</summary>
     std::vector<EditorSaveFile> missionFiles(DaoDatabase& database, const CString& name, MissionSave save) override;
     /// <summary>
-    /// Checks each team has an objective and three drop zones, then (Redux HD) the game's limits on a match map
-    /// (MCMapPastLimits), then the mission's size (<see cref="EditorMap::checkMissionSize"/>), 1998's budgets, for a map
-    /// that needs nothing of Redux HD.
-    /// </summary>
-    /// <remarks>0x00468de0.</remarks>
-    bool checkMission(DaoDatabase& database, const CString& name) override;
-    /// <summary>
     /// Reads mission <paramref name="name"/> onto the map: its NewMissions settings, both teams' dispatches, the time
     /// limit and the teams' resource points from its save (Data\Savegame\<paramref name="name"/>.mpk) and the
     /// description from the save's third packet, then its units, objectives, structure links and drop zones.

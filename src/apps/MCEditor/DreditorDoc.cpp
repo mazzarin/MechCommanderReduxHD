@@ -179,6 +179,10 @@ DreditorDoc::DreditorDoc()
 
 void DreditorDoc::letGoOfMap()
 {
+    // The next map may lie where this one did.
+    _edits++;
+    _movement.reset();
+
     if (tacticalMap != nullptr)
     {
         tacticalMap->dropMap();

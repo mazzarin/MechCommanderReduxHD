@@ -91,8 +91,10 @@
     <ClCompile Include="LookOutPtRecord.cpp" />
     <ClCompile Include="MainFrame.cpp" />
     <ClCompile Include="MapFeaturesPane.cpp" />
+    <ClCompile Include="MapFind.cpp" />
     <ClCompile Include="MapOverlay.cpp" />
     <ClCompile Include="MapPickTool.cpp" />
+    <ClCompile Include="MapProblems.cpp" />
     <ClCompile Include="MatchMapDialogs.cpp" />
     <ClCompile Include="MechRecord.cpp" />
     <ClCompile Include="MissionDescriptionDialog.cpp" />
@@ -117,6 +119,7 @@
     <ClCompile Include="Parameter.cpp" />
     <ClCompile Include="ParameterFields.cpp" />
     <ClCompile Include="ParameterWrite.cpp" />
+    <ClCompile Include="PieceCatalog.cpp" />
     <ClCompile Include="PilotRecord.cpp" />
     <ClCompile Include="PlaceMoverTool.cpp" />
     <ClCompile Include="PlaceObjectTool.cpp" />
@@ -237,9 +240,11 @@
     <ClInclude Include="LookOutPtRecord.h" />
     <ClInclude Include="MainFrame.h" />
     <ClInclude Include="MapFeaturesPane.h" />
+    <ClInclude Include="MapFind.h" />
     <ClInclude Include="MapMarker.h" />
     <ClInclude Include="MapOverlay.h" />
     <ClInclude Include="MapPickTool.h" />
+    <ClInclude Include="MapProblems.h" />
     <ClInclude Include="MatchMapDialogs.h" />
     <ClInclude Include="MechRecord.h" />
     <ClInclude Include="MissionDescriptionDialog.h" />
@@ -264,6 +269,7 @@
     <ClInclude Include="OverlayTools.h" />
     <ClInclude Include="Parameter.h" />
     <ClInclude Include="ParameterFields.h" />
+    <ClInclude Include="PieceCatalog.h" />
     <ClInclude Include="PilotRecord.h" />
     <ClInclude Include="PlaceMoverTool.h" />
     <ClInclude Include="PlaceObjectTool.h" />

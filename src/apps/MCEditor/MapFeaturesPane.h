@@ -1,7 +1,7 @@
 #pragma once
 
 #include "EditorPane.h"
-#include "Thumbnail.h"
+#include "PieceCatalog.h"
 
 /// <summary>
 /// The view message that a building was picked to be placed: wParam its object id, lParam its side; -1 and -1 when none
@@ -66,22 +66,18 @@ private:
     /// <summary>The pages, in the tabs' order.</summary>
     enum Page : int32_t
     {
-        TERRAINS_PAGE,
-        OVERLAYS_PAGE,
-        FORCE_PAGE,
-        BUILDINGS_PAGE,
-        UNITS_PAGE,
-        PAGE_COUNT,
+        TERRAINS_PAGE = static_cast<int32_t>(PiecePage::Terrains),
+        OVERLAYS_PAGE = static_cast<int32_t>(PiecePage::Overlays),
+        FORCE_PAGE = static_cast<int32_t>(PiecePage::Force),
+        BUILDINGS_PAGE = static_cast<int32_t>(PiecePage::Buildings),
+        UNITS_PAGE = static_cast<int32_t>(PiecePage::Units),
+        PAGE_COUNT = static_cast<int32_t>(PiecePage::Count),
     };
 
     /// <summary>A picture of the grid.</summary>
     struct Tile
     {
-        /// <summary>The command it sends, or that its tool goes by in the view.</summary>
-        UINT command = 0;
-        /// <summary>A terrain's variant, an overlay's kind; a building's or unit's type.</summary>
-        int32_t data = 0;
-        CString name;
+        Piece piece;
         Thumbnail picture;
         bool enabled = true;
         bool checked = false;
@@ -116,14 +112,8 @@ private:
     void showPage(int32_t page);
     /// <summary>Shows kind <paramref name="category"/> of the page.</summary>
     void showCategory(int32_t category);
-    /// <summary>The pages' pictures.</summary>
-    void addTerrains(HDC dc, BITMAPINFO* info);
-    void addOverlays(HDC dc, BITMAPINFO* info);
-    void addLayouts(HDC dc, BITMAPINFO* info);
-    void addBuildings(HDC dc, BITMAPINFO* info);
-    void addUnits(HDC dc, BITMAPINFO* info);
-    /// <summary>Adds a picture, unless there is none to show.</summary>
-    void addTile(UINT command, int32_t data, const CString& name, Thumbnail picture);
+    /// <summary>The side a kind of buildings starts on, and which choices kind <paramref name="category"/> takes.</summary>
+    void takeChoicesOf(int32_t category);
     /// <summary>Frees the shapes the last kind of building or unit's pictures were drawn from.</summary>
     void freeCategoryShapes();
 
@@ -159,8 +149,8 @@ private:
 
     bool _multiplayer = false;
     int32_t _page = -1;
-    /// <summary>The page's kinds, by name, and the value of each (an overlay's kind, a group of buildings or units).</summary>
-    std::vector<std::pair<CString, int32_t>> _categories;
+    /// <summary>The page's kinds.</summary>
+    std::vector<PieceKind> _categories;
     int32_t _category = 0;
     std::vector<Choice> _sides;
     std::vector<Choice> _variants;
