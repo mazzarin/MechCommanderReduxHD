@@ -74,6 +74,13 @@ namespace
     constexpr std::string_view FitPrefix = "fit";
     /// <summary>A FORCE card's MechWarrior's photo (its class): a drag from it carries them, not the 'Mech.</summary>
     constexpr const char* PhotoClass = "photo";
+    /// <summary>
+    /// A 'Mech's row in the MECH BAY: what a right-click sends it by (its name and MechWarrior, its rating, its picture),
+    /// its payload, and a payload's line's place among the 'Mech's parts (MCPayLine::Fit; a heading has none).
+    /// </summary>
+    constexpr std::array<const char*, 3> UnitClasses = {"u-id", "ce-up", "u-well"};
+    constexpr const char* PayloadClass = "u-payload";
+    constexpr const char* FittedAttribute = "data-fitted";
     /// <summary>The columns a drag is let go over (their elements' ids).</summary>
     constexpr std::string_view UnitsId = "units";
     constexpr std::string_view StoreId = "store";
@@ -1203,7 +1210,7 @@ void MCLogisticsTabs::FillPayload(MCCampaignScreen::MCUnitRow& row, const MCLogP
             {.Name = fitted.Item->Name,
              .Tons = std::format(TenthsFormat, MCMechBay::FittedTons(fitted.Item->MasterID)),
              .State = fitted.Copy->Hits != 0 ? std::string(DamagedWord) : std::string(),
-             .Fit = lab ? static_cast<int>(at) : -1,
+             .Fit = static_cast<int>(at),
              .Picked = lab && _Picked.has_value() && _Picked->Same(thing)});
     }
 }
@@ -2462,7 +2469,7 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
                 // dragged photo came off was the one moved as it was let go.
                 if (!_Hold.has_value())
                 {
-                    Send(card->first, card->second);
+                    RightClick(*event.GetTargetElement(), card->first, card->second);
                 }
             }
             else if (button == LeftButton)
@@ -2717,6 +2724,43 @@ void MCLogisticsTabs::Pick(MCPlace place, size_t index)
     }
 
     Refill();
+}
+
+void MCLogisticsTabs::RightClick(const Rml::Element& pressed, MCPlace place, size_t index)
+{
+    // The picked row's parts and a MechWarrior's photo are cards of their own; a vehicle goes by its whole row (1998's).
+    const std::shared_ptr<MCLogMech> mech = place == MCPlace::Force ? ForceMechAt(index) : nullptr;
+
+    if (mech == nullptr)
+    {
+        Send(place, index);
+        return;
+    }
+
+    for (const Rml::Element* at = &pressed; at != nullptr; at = at->GetParentNode())
+    {
+        if (const int fitted = at->GetAttribute<int>(FittedAttribute, -1); fitted >= 0)
+        {
+            WorkOn(mech);
+            _Picked.reset();
+            FillLab();
+            Send(MCPlace::Fitted, static_cast<size_t>(fitted));
+            return;
+        }
+
+        if (at->IsClassSet(PayloadClass))
+        {
+            // 1998's weapon list: a press on no weapon.
+            PlayLogSound(RefusedSound);
+            return;
+        }
+
+        if (std::ranges::any_of(UnitClasses, [at](const char* name) { return at->IsClassSet(name); }))
+        {
+            Send(place, index);
+            return;
+        }
+    }
 }
 
 void MCLogisticsTabs::Send(MCPlace place, size_t index)

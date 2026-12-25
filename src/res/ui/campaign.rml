@@ -285,8 +285,9 @@
                             <div class="scroller">
                                 <div class="rows">
                                     <div class="urow" data-for="r, i : rows" data-attr-id="'force' + i" data-class-picked="i &lt; rows.size ? r.picked : false" data-class-target="i &lt; rows.size ? r.target : false"
-                                         data-hint="Pick" data-hint-right="Into the inventory">
-                                        <div class="u-id">
+                                         data-hint="Pick" data-attr-data-hint-right="r.mech ? '' : 'Into the inventory'">
+                                        <!-- Port-only (Redux HD; the user's, 25 Dec): a right-click sends a 'Mech by its name and picture alone (MCLogisticsTabs::RightClick). -->
+                                        <div class="u-id" data-hint-right="Into the inventory">
                                             <div class="u-name" data-class-long="r.longName">{{r.name}}</div>
                                             <div class="u-what">{{r.what}}</div>
                                             <div class="u-pilot" data-if="r.mech">
@@ -295,8 +296,8 @@
                                             </div>
                                             <div class="u-skills" data-if="r.piloted"><div class="mb" data-for="s : r.skills"><div class="mb-label">{{s.label}}</div><div class="mb-rail"><div class="mb-fill" data-style-width="s.width"></div></div><div class="mb-value">{{s.value}}</div></div></div>
                                         </div>
-                                        <div class="ce-up" data-if="r.mech"><div class="ce-rail"><div class="ce-fill" data-style-height="r.rating"></div><div class="ce-pen" data-style-bottom="r.rating" data-style-height="r.penalty"></div></div><div class="ce-bolt"></div></div>
-                                        <div class="u-well"><div class="condition"><div data-attr-class="r.shade" data-style-width="r.condition + '%'"></div></div><div class="u-plan" data-class-mech="r.mech"><div class="u-diagram" data-style-decorator="r.diagram"></div><div class="u-height" data-if="r.mech" data-style-decorator="r.height"></div></div></div>
+                                        <div class="ce-up" data-if="r.mech" data-hint-right="Into the inventory"><div class="ce-rail"><div class="ce-fill" data-style-height="r.rating"></div><div class="ce-pen" data-style-bottom="r.rating" data-style-height="r.penalty"></div></div><div class="ce-bolt"></div></div>
+                                        <div class="u-well" data-hint-right="Into the inventory"><div class="condition"><div data-attr-class="r.shade" data-style-width="r.condition + '%'"></div></div><div class="u-plan" data-class-mech="r.mech"><div class="u-diagram" data-style-decorator="r.diagram"></div><div class="u-height" data-if="r.mech" data-style-decorator="r.height"></div></div></div>
                                         <div class="u-repairs" data-if="r.mech" data-class-mp="mp">
                                             <div class="u-buttons" data-if="r.buttons">
                                                 <div class="button priced refit" data-class-dark="!r.canRefit" data-class-unpriced="r.refitPrice == ''" data-hint="Refit all"><div>Refit all</div><div class="price" data-if="r.refitPrice != ''">{{r.refitPrice}}</div></div>
@@ -321,7 +322,7 @@
                                             <div class="phead"><div class="label grow">Payload</div><div><span class="cream">{{r.payNow}}</span><span class="of"> of {{r.payOf}}</span></div></div>
                                             <div class="meter"><div class="meter-fill" data-style-width="r.payShare"></div></div>
                                             <div class="plist"><div class="scroll-box"><div class="scroller lines">
-                                                <div data-for="p, k : r.groups" data-attr-class="k &lt; r.groups.size ? 'pgroup ' + p.range : 'pgroup'"><div class="pline sub"><div>{{p.name}}</div></div><div class="pline" data-for="l, n : p.lines" data-attr-id="n &lt; p.lines.size &amp;&amp; r.picked ? (l.fit &gt;= 0 ? 'fit' + l.fit : '') : ''" data-class-fit="n &lt; p.lines.size ? r.picked &amp;&amp; l.fit &gt;= 0 : false" data-class-picked="n &lt; p.lines.size ? l.picked : false" data-attr-data-hint="r.picked ? 'Pick' : ''" data-attr-data-hint-right="r.picked ? 'Take out' : ''"><div class="bul"></div><div class="grow name" data-class-damaged="l.state != ''">{{l.name}}</div><div class="t">{{l.tons}}</div></div></div>
+                                                <div data-for="p, k : r.groups" data-attr-class="k &lt; r.groups.size ? 'pgroup ' + p.range : 'pgroup'"><div class="pline sub"><div>{{p.name}}</div></div><div class="pline" data-for="l, n : p.lines" data-attr-id="n &lt; p.lines.size &amp;&amp; r.picked ? 'fit' + l.fit : ''" data-attr-data-fitted="n &lt; p.lines.size ? l.fit : ''" data-class-fit="n &lt; p.lines.size ? r.picked : false" data-class-picked="n &lt; p.lines.size ? l.picked : false" data-attr-data-hint="r.picked ? 'Pick' : ''" data-hint-right="Take out"><div class="bul"></div><div class="grow name" data-class-damaged="l.state != ''">{{l.name}}</div><div class="t">{{l.tons}}</div></div></div>
                                                 <div class="pgroup" data-if="r.free != ''"><div class="pline open" data-class-target="r.target"><div class="grow free">{{r.free}}</div></div></div>
                                             </div></div></div>
                                         </div>

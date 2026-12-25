@@ -574,6 +574,13 @@ private:
     void FitPart(const std::shared_ptr<MCLogInventoryItem>& spare);
     void TakeOutPart(size_t fitted);
     /// <summary>
+    /// Port-only (Redux HD; the user's, 25 Dec): a right-click on <paramref name="pressed"/>, in the card at
+    /// <paramref name="place"/> <paramref name="index"/>: the card's one move (<see cref="Send"/>), but in the MECH BAY a
+    /// 'Mech's row sends it by its name and picture alone, as 1998's row did. In its payload a component is taken out,
+    /// the 'Mech picked first if it wasn't, and beside them the press is refused.
+    /// </summary>
+    void RightClick(const Rml::Element& pressed, MCPlace place, size_t index);
+    /// <summary>
     /// <paramref name="warrior"/> (a spare) boards <paramref name="mech"/>, the MechWarrior aboard it to the INVENTORY
     /// first; a MechWarrior leaves <paramref name="mech"/> for the INVENTORY; one moves from a 'Mech into another.
     /// </summary>
