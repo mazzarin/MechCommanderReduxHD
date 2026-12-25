@@ -120,6 +120,9 @@ namespace
     /// <summary>The reports' record's path (<see cref="MCCrashTrace::SetRecordPath"/>), else empty.</summary>
     wchar_t RecordPath[MAX_PATH] = {};
 
+    /// <summary>Whether a crash writes its dump and its report beside the executable.</summary>
+    bool KeepsFiles = true;
+
     /// <summary>Frames print as the record has them: a module's name and offset, the function if known.</summary>
     bool PlainFrames = false;
 
@@ -390,7 +393,7 @@ namespace
     {
         MCWin32Handle& reportFile = State().ReportFile;
 
-        if (!MCConsole::HasOutput() && GetPathBesideExecutable(ReportPath, L".crash.txt"))
+        if (KeepsFiles && !MCConsole::HasOutput() && GetPathBesideExecutable(ReportPath, L".crash.txt"))
         {
             reportFile = MCWin32Handle(CreateFileW(ReportPath, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
                                                    nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
@@ -441,7 +444,7 @@ namespace
 
         __try
         {
-            dumped = WriteDump(dumpPath);
+            dumped = KeepsFiles && WriteDump(dumpPath);
         }
 
         __except (EXCEPTION_EXECUTE_HANDLER)
@@ -464,7 +467,7 @@ namespace
         {
             Print("Minidump: {}\n", Narrow(dumpPath));
         }
-        else
+        else if (KeepsFiles)
         {
             Print("Minidump: not written (error {})\n", GetLastError());
         }
@@ -660,6 +663,11 @@ void MCCrashTrace::SetBoxAsk(bool (*showsBox)())
     State().ShowsBox = showsBox;
 }
 
+void MCCrashTrace::KeepNoFiles()
+{
+    KeepsFiles = false;
+}
+
 void MCCrashTrace::SetRecordPath(const std::filesystem::path& path)
 {
     const std::wstring& text = path.native();
@@ -686,6 +694,10 @@ void MCCrashTrace::SetReporter(std::function<void()>)
 }
 
 void MCCrashTrace::SetBoxAsk(bool (*)())
+{
+}
+
+void MCCrashTrace::KeepNoFiles()
 {
 }
 

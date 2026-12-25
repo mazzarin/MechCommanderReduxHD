@@ -179,7 +179,8 @@ void OpenMapDialog::OnDelete()
     }
 
     deleteMap(_document.database, map->name);
-    // One the game has too is the game's again.
+    // One the game has too is the game's again. The lines are the maps' places, so the one picked would be another.
+    _list.pickNone();
     _maps = _document.listMaps();
     showMaps();
 }

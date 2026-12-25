@@ -4,15 +4,13 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
-// MCPort.h uses it.
-#include <mutex>
+#include <string>
 #include <system_error>
 
 #include "DaoDatabase.h"
 #include "EditorFiles.h"
 #include "EditorPath.h"
 #include "FitAbl.h"
-#include "MCPort.h"
 #include "MapDocumentFiles.h"
 #include "MissionRecordSet.h"
 #include "MissionScriptText.h"
@@ -43,7 +41,7 @@ namespace
     public:
         WriteFolder()
             : _gameFolder(EditorDataPath())
-            , _folder(_gameFolder + WRITE_FOLDER + std::to_string(MCPort::ProcessId()).c_str())
+            , _folder(_gameFolder + WRITE_FOLDER + std::to_string(GetCurrentProcessId()).c_str())
         {
             // One a crash left, of a program that had the same number.
             remove();

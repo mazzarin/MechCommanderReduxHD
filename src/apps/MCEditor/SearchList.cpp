@@ -11,7 +11,7 @@ BEGIN_MESSAGE_MAP(SearchList, CListCtrl)
 ON_WM_SIZE()
 END_MESSAGE_MAP()
 
-void SearchList::start(std::span<const Column> columns, CWnd* search)
+void SearchList::start(std::span<const Column> columns, MCOptionalRef<CWnd> search)
 {
     _search = search;
     SetExtendedStyle(LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
@@ -49,9 +49,9 @@ bool SearchList::isSearching() const
 {
     CString typed;
 
-    if (_search != nullptr)
+    if (_search.has_value())
     {
-        _search->GetWindowText(typed);
+        _search->get().GetWindowText(typed);
     }
 
     return !typed.Trim().IsEmpty();
@@ -67,7 +67,7 @@ std::vector<size_t> SearchList::found() const
     }
 
     CString typed;
-    _search->GetWindowText(typed);
+    _search->get().GetWindowText(typed);
     std::vector<MCSearchName> names;
     std::ranges::transform(
         _lines, std::back_inserter(names), [](const Line& line)
@@ -161,6 +161,12 @@ void SearchList::pick(size_t key)
     }
 }
 
+void SearchList::pickNone()
+{
+    constexpr int ALL = -1;
+    SetItemState(ALL, 0, LVIS_SELECTED | LVIS_FOCUSED);
+}
+
 void SearchList::pickLastIfNone()
 {
     if (const int last = GetItemCount() - 1; last >= 0 && !picked().has_value())
@@ -171,7 +177,7 @@ void SearchList::pickLastIfNone()
 
 bool SearchList::takesKey(const MSG& message)
 {
-    if (_search == nullptr || message.message != WM_KEYDOWN || message.hwnd != _search->m_hWnd ||
+    if (!_search.has_value() || message.message != WM_KEYDOWN || message.hwnd != _search->get().m_hWnd ||
         (message.wParam != VK_UP && message.wParam != VK_DOWN))
     {
         return false;
@@ -184,7 +190,7 @@ bool SearchList::takesKey(const MSG& message)
 bool SearchList::isEnter(const MSG& message) const
 {
     return message.message == WM_KEYDOWN && message.wParam == VK_RETURN &&
-           (message.hwnd == m_hWnd || (_search != nullptr && message.hwnd == _search->m_hWnd));
+           (message.hwnd == m_hWnd || (_search.has_value() && message.hwnd == _search->get().m_hWnd));
 }
 
 bool SearchList::isPickChanged(const NMHDR* notice)

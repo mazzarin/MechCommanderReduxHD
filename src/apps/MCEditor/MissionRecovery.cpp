@@ -7,8 +7,10 @@
 #include <algorithm>
 #include <direct.h>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -59,11 +61,19 @@ namespace
             return std::nullopt;
         }
 
+        std::vector<std::string> notes;
+
+        for (std::string note; std::getline(file, note);)
+        {
+            notes.push_back(note);
+        }
+
         return RecoveryCopy{.slot = slot,
                             .name = name.c_str(),
                             .path = map.c_str(),
                             .multiplayer = kind == MATCH_MAP,
-                            .written = attributes.ftLastWriteTime};
+                            .written = attributes.ftLastWriteTime,
+                            .notes = std::move(notes)};
     }
 
     /// <summary>Deletes the file that says the copy in the folder <paramref name="folder"/> is whole.</summary>
@@ -189,6 +199,7 @@ bool RecoveryFolder::complete(const RecoveryCopy& copy)
     file << static_cast<LPCTSTR>(copy.name) << '\n'
          << static_cast<LPCTSTR>(copy.path) << '\n'
          << (copy.multiplayer ? MATCH_MAP : SOLO_MAP) << '\n';
+    std::ranges::copy(copy.notes, std::ostream_iterator<std::string>(file, "\n"));
     file.close();
 
     if (!file)

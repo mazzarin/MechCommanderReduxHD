@@ -42,3 +42,10 @@ std::optional<int32_t> NumberField::typed()
 
     return number > 0 ? std::optional(number) : std::nullopt;
 }
+
+bool NumberField::lacksNumber() const
+{
+    CString text;
+    GetWindowText(text);
+    return IsWindowEnabled() != FALSE && std::atoi(text) <= 0;
+}

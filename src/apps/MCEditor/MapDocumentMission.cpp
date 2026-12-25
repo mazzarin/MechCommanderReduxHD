@@ -223,9 +223,11 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
 
         // EB-139 fixed: the original names the document before its map opens, so when the map's files were missing the
         // mission still open was saved over the one chosen.
-        SetTitle(mission);
+        // One on another map's ground has no files to save over yet: those of the ground's name are the other mission's.
+        const bool isAnothers = !room.empty() && mission.CompareNoCase(room.c_str()) != 0;
+        SetTitle(isAnothers ? CString(room.c_str()) : mission);
 
-        if (FileStamp::of(fitPath) != FileStamp{})
+        if (!isAnothers && FileStamp::of(fitPath) != FileStamp{})
         {
             nameDocument(fitPath);
         }

@@ -13,6 +13,7 @@
 #include <system_error>
 
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace
 {
@@ -290,6 +291,11 @@ BOOL CopyFileA(const char* from, const char* to, BOOL failIfExists)
         failIfExists != FALSE ? std::filesystem::copy_options::none : std::filesystem::copy_options::overwrite_existing;
     std::filesystem::copy_file(place(from), place(to), options, error);
     return answer(error);
+}
+
+DWORD GetCurrentProcessId()
+{
+    return static_cast<DWORD>(getpid());
 }
 
 BOOL CreateDirectoryA(const char* path, void*)

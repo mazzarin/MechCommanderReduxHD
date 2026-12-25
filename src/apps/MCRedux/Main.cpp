@@ -898,6 +898,7 @@ int main(int argc, char** argv)
     // Port-only (Redux HD): the map command's play (MCEditor/MapCommandPlay.cpp) starts the game so.
     if (arguments.size() > 1 && arguments[1] == MCTrialAsked::Option)
     {
+        MCCrashTrace::KeepNoFiles();
         return MCMapTrial::Run(std::span(arguments).subspan(2));
     }
 

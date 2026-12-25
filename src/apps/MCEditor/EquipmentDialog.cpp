@@ -27,7 +27,11 @@ namespace
 
 EquipmentDialog::EquipmentDialog(MissionStock& stock, const std::string& type,
                                  std::optional<std::vector<MCNamedCount>> equipment, size_t units, CWnd* pParent)
-    : CDialog(IDD, pParent), _edit(stock, type, std::move(equipment)), _type(type), _units(units)
+    : CDialog(IDD, pParent)
+    , _edit(stock, type, std::move(equipment))
+    , _before(_edit.equipment())
+    , _type(type)
+    , _units(units)
 {
 }
 
@@ -65,7 +69,7 @@ BOOL EquipmentDialog::OnInitDialog()
     SetWindowText(title);
     CWnd* search = GetDlgItem(IDC_PART_SEARCH);
     _has.start(UNIT_COLUMNS);
-    _parts.start(PART_COLUMNS, search);
+    _parts.start(PART_COLUMNS, *search);
     std::vector<SearchList::Line> lines;
 
     for (const EquipmentEdit::Part& part : _edit.offered())

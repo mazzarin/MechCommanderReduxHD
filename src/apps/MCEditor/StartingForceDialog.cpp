@@ -49,7 +49,7 @@ BOOL StartingForceDialog::OnInitDialog()
     CDialog::OnInitDialog();
     CWnd* search = GetDlgItem(IDC_THING_SEARCH);
     _lines.start(FORCE_COLUMNS);
-    _thingList.start(THING_COLUMNS, search);
+    _thingList.start(THING_COLUMNS, *search);
     std::vector<SearchList::Line> lines;
 
     for (const ForceThing& thing : _things)
@@ -62,6 +62,18 @@ BOOL StartingForceDialog::OnInitDialog()
     showForce();
     search->SetFocus();
     return FALSE;
+}
+
+void StartingForceDialog::OnOK()
+{
+    if (_number.lacksNumber())
+    {
+        OnNumberLeft();
+        GotoDlgCtrl(&_number);
+        return;
+    }
+
+    CDialog::OnOK();
 }
 
 BOOL StartingForceDialog::PreTranslateMessage(MSG* pMsg)

@@ -129,6 +129,13 @@ namespace
 UnitSettingsDialog::UnitSettingsDialog(EditorMap& map, MoverObject& mover, CDocument& document, CWnd* pParent)
     : CDialog(IDD, pParent), mover(mover), map(map), document(document), equipment(mover.equipment)
 {
+    for (EditorObject* object : map.movers)
+    {
+        if (object->selected)
+        {
+            selected.push_back(static_cast<MoverObject*>(object));
+        }
+    }
 }
 
 UnitSettingsDialog::~UnitSettingsDialog() = default;
@@ -443,18 +450,8 @@ std::string UnitSettingsDialog::typeName() const
     return unitTypeNameOf(mover, variant);
 }
 
-std::vector<MoverObject*> UnitSettingsDialog::unitsEquipped() const
+std::vector<MoverObject*> UnitSettingsDialog::unitsToEquip() const
 {
-    std::vector<MoverObject*> selected;
-
-    for (EditorObject* object : map.movers)
-    {
-        if (object->selected)
-        {
-            selected.push_back(static_cast<MoverObject*>(object));
-        }
-    }
-
     const bool areOneType = std::ranges::all_of(selected, [type = typeName()](const MoverObject* unit)
                                                 { return unitTypeNameOf(*unit) == type; });
     return areOneType && std::ranges::contains(selected, &mover) ? selected : std::vector<MoverObject*>{&mover};
@@ -471,12 +468,14 @@ void UnitSettingsDialog::OnEquipment()
 {
     UpdateData(TRUE);
     MissionStock stock;
-    EquipmentDialog dialog(stock, typeName(), equipment, unitsEquipped().size(), this);
+    const std::vector<MoverObject*> units = unitsToEquip();
+    EquipmentDialog dialog(stock, typeName(), equipment, units.size(), this);
 
-    if (dialog.DoModal() == IDOK)
+    // Left as it was, it's no one's new equipment: the others selected may have their own.
+    if (dialog.DoModal() == IDOK && dialog.isChanged())
     {
         equipment = dialog.equipment();
-        isEquipmentChosen = true;
+        equipped = units;
         showEquipment();
     }
 }
@@ -504,15 +503,13 @@ bool UnitSettingsDialog::checkEquipment()
 
 void UnitSettingsDialog::giveEquipment()
 {
-    const std::vector<MoverObject*> units = isEquipmentChosen ? unitsEquipped() : std::vector<MoverObject*>();
-
-    if (std::ranges::all_of(units, [this](const MoverObject* unit) { return unit->equipment == equipment; }))
+    if (std::ranges::all_of(equipped, [this](const MoverObject* unit) { return unit->equipment == equipment; }))
     {
         return;
     }
 
-    auto action = std::make_unique<EquipmentAction>(static_cast<LPCTSTR>(resourceText(IDS_EQUIPMENT)), map, units);
-    std::ranges::for_each(units, [this](MoverObject* unit) { unit->equipment = equipment; });
+    auto action = std::make_unique<EquipmentAction>(static_cast<LPCTSTR>(resourceText(IDS_EQUIPMENT)), map, equipped);
+    std::ranges::for_each(equipped, [this](MoverObject* unit) { unit->equipment = equipment; });
     undoList->push(action.release());
 }
 
@@ -567,7 +564,7 @@ void UnitSettingsDialog::OnOK()
         return;
     }
 
-    // Before the variant is taken: the others selected are of the type the box says.
+    // Before the variant is taken, so that undoing the equipment brings back the variant it was for.
     giveEquipment();
     std::unique_ptr<UnitBrain> first = std::move(orders.front());
     std::move(orders.begin() + 1, orders.end(), std::back_inserter(first->then));

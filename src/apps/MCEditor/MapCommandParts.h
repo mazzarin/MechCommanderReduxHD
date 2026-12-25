@@ -123,8 +123,13 @@ struct CommandMap
     CommandDocument document;
     /// <summary>Its name, in lower case: its files', or for a mission of the game's its room file's.</summary>
     std::string name;
-    /// <summary>Whether it's a map of the player's own, with files to write, and not one of the game's archives'.</summary>
+    /// <summary>
+    /// Whether it's a map of the player's own, with files to write: not one of the game's archives', nor a mission on
+    /// another map's ground.
+    /// </summary>
     bool own = false;
+    /// <summary>The map whose ground it's on, for a mission on another map's.</summary>
+    std::string ground;
     /// <summary>Whether its mission is a text's.</summary>
     bool hasText = false;
 
@@ -204,8 +209,8 @@ std::vector<bool> offLimitsOf(CommandMap& open);
 bool addProblems(CommandReport& report, CommandMap& open);
 /// <summary>What a save wrote, added to a report.</summary>
 void addWritten(CommandReport& report, const SavedFiles& saved);
-/// <summary>Why nothing is written to the game's own map <paramref name="name"/>.</summary>
-std::string gamesOwnMap(const std::string& name);
+/// <summary>Why nothing is written to <paramref name="open"/>, which isn't the map maker's own (CommandMap::own).</summary>
+std::string whyMapStays(const CommandMap& open);
 
 // The verbs.
 CommandReport checkCommand(const CommandOptions& options);

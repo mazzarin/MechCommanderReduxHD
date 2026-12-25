@@ -5,6 +5,8 @@
 #include <span>
 #include <vector>
 
+#include "lib/MCOptionalRef.h"
+
 /// <summary>
 /// Port-only (Redux HD): a dialog box's list of lines in columns that share its width, with the field over it, where it
 /// has one, that searches it (network/MCNameSearch.h).
@@ -31,8 +33,8 @@ public:
         int icon = I_IMAGENONE;
     };
 
-    /// <summary>Makes its columns; <paramref name="search"/> is the field that searches it, null for none.</summary>
-    void start(std::span<const Column> columns, CWnd* search = nullptr);
+    /// <summary>Makes its columns; <paramref name="search"/> is the field that searches it.</summary>
+    void start(std::span<const Column> columns, MCOptionalRef<CWnd> search = std::nullopt);
     /// <summary>Lists <paramref name="lines"/>, or those the search finds; what was picked stays so where it's there.</summary>
     void setLines(std::vector<Line> lines);
     /// <summary>Lists what the search finds, all when it's empty, and picks the first it found.</summary>
@@ -45,6 +47,7 @@ public:
     std::vector<size_t> allPicked() const;
     /// <summary>Picks the line <paramref name="key"/> alone and shows it.</summary>
     void pick(size_t key);
+    void pickNone();
     /// <summary>Picks the last line when none is: for a list whose last was taken from it.</summary>
     void pickLastIfNone();
 
@@ -80,5 +83,5 @@ private:
 
     std::vector<Line> _lines;
     std::vector<int> _shares;
-    CWnd* _search = nullptr;
+    MCOptionalRef<CWnd> _search;
 };
