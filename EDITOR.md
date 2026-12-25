@@ -1036,7 +1036,7 @@ A name must obey these rules:
 | **Save As...** | Saves them with a new name. |
 | **Save Map Only** | Saves the ground and the buildings, but not the mission. It does not examine the mission. |
 
-Each save also writes the mission as [text](#the-text-file-of-a-mission).
+**Save...** and **Save As...** also write the mission as [text](#the-text-file-of-a-mission).
 
 The status bar shows "Saved" and the name. The editor then makes the pictures of the map for the briefing. You can
 continue your work during this time.
@@ -1595,6 +1595,10 @@ The command also gives a number to the script that started it:
 | 1 | The map has a problem that stops a save. For `play`, the game stopped too early. |
 | 2 | The command did not do its work. The text gives the cause. |
 
+With `--json`, the result of `check` and `build` has `"stops a save"` and the list `"problems"`. Each problem has `"what"`,
+and it can have `"line"`, `"at"`, `"type"` and `"name"`. If the command did not do its work, the result is
+`{ "error": "..." }`.
+
 The editor can be open at the same time. If the command changes the map that is open, the editor [reads its files
 again](#change-the-file).
 
@@ -1632,6 +1636,8 @@ This procedure makes the map `cross` and the mission in [An Example](#an-example
    ```
    MCRedux.exe --map edit cross changes.json | more
    ```
+
+   The text shows two problems, because the map does not have its mission at this step.
 
 4. Put the text of [the example](#an-example) in `Data\Missions\cross.mission.json`.
 5. Find the mistakes:
@@ -1694,11 +1700,12 @@ The list does not put units, drop zones or sides on the map. These are in the te
 ### Play without a Player
 
 `play` starts the game with no person at the controls. The game has no window and no sound, and it is faster than a
-usual battle. The map must have the files that `build` writes.
+usual battle. The map must have the files that `build` writes. After each change, use `build` again.
 
-- On a match map, only the units and the turrets of the map fight. The teams have no units of players.
-- In a solo mission, the units of the [player](#the-force-and-the-shop) land and stay there. With `--attack`,
-  they go to the nearest enemy and attack it.
+- On a match map, only the units and the turrets of the map fight. The teams have no units of players. Because of this,
+  the result can show that a team won at the start. The battle then continues to the end of the time.
+- In a solo mission, the units of the [player](#the-force-and-the-shop) land and stay there. With `--attack`, they go to
+  the nearest enemy and attack it.
 
 `--minutes 10` sets the time in the battle, from 1 to 60 minutes. Without this option, the time is 5 minutes.
 
@@ -1774,7 +1781,10 @@ MCEditor.exe [-d|--data <game folder>]
 |---|---|
 | `-d`, `--data` | Gives the game folder. If `MCEditor.exe` is not in the game folder, use this option. |
 
-To use the option each time, make a shortcut:
+To make or examine a map without the window of the editor, use the option `--map`. Refer to [The Map
+Command](#the-map-command).
+
+To use `--data` each time, make a shortcut:
 
 1. Make a shortcut to `MCEditor.exe`.
 2. Open the **Properties** of the shortcut.
@@ -1798,13 +1808,25 @@ To use the option each time, make a shortcut:
 | "The...is placed in an invalid area..." | The unit cannot move from its position. Move it to different ground. |
 | A picture in **Map Features** is gray | Push Esc to cancel the selection. |
 | **Undo**, **Cut** and **Paste** do not operate | Close the settings of the unit or the **Objectives** box. |
+| The incorrect team wins a match | Open the map. Then save it again. This corrects a map on which the two teams have different numbers of primary objectives. |
 | "This map has no mission yet..." | Add a unit or a drop zone. The editor then examines the mission. |
+| "The...file is already used by MechCommander..." | Type a different name. The names of the maps of the game are not available. |
+| "This mission comes from the finished map's own files..." | You can continue. Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
+| "The editor doesn't know 3 of this mission's units..." | A save removes these units from the mission. To keep them, save the map with a different name. |
+| "Order 2, Attack, never ends..." | Set a condition that ends this order. As an alternative, remove the orders after it. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
+| "Another program changed..." | Refer to [Change the File](#change-the-file). |
+| "...has mistakes, so the map doesn't show what it says..." | Click **No**. Then correct the text. Refer to [Mistakes in the File](#mistakes-in-the-file). |
+| The text of the map command is not in the console | Write `\| more` after the command. Refer to [The Map Command](#the-map-command). |
 | **Help > Help Topics** does not open | Windows 10 and Windows 11 cannot open the 1998 help file. Use this guide. |
 
 ## What Is New
 
 These functions are not in the 1998 editor:
 
+- Maps of 180 and 240 tiles
+- A mission as a [text file](#the-text-file-of-a-mission), and [commands](#the-map-command) that make, examine and play
+  a map
+- The match maps of the game with their missions, and a search in **Open Map**
 - The commands to copy, to paste and to duplicate, with the ground or without it
 - Search in **Map Features**, and **Find...** on the map
 - The **Problems** pane
@@ -1813,18 +1835,24 @@ These functions are not in the 1998 editor:
 - A maximum of 232 units in a solo mission (45 before)
 - A third side, with its name and its ally
 - A time for a unit to come into the battle
-- Orders to destroy walls and bridges
+- A sequence of 16 orders for a unit, with the conditions that end them
+- Orders to destroy walls and bridges, to withdraw and to start again
+- The weapons and the sensors of each unit
+- 8 objectives, with more types, a number, a time limit and a reward
+- The units, pilots and parts that the player of a solo mission starts with and can buy
 - Time of day and weather
 - Match options, and a menu command for the time limit
-- A maximum of 65,536 turrets on a match map (64 before)
-- 20 more buildings and objects
+- A maximum of 65,536 turrets (64 on a match map and 200 in a solo mission before)
+- 20 more buildings and objects, and 24 more vehicles
 - A preview in the game
 - Briefing pictures for Redux HD
 - Panes that you can move, a dark theme, and clear text at all Windows scales
 
 ## What the Editor Writes for Scripts
 
-This section is for persons who change the mission files with a text editor. NAME is the name of the map.
+This section is for persons who change the files of the game with a text editor. NAME is the name of the map. Each save
+in the editor replaces these files. To keep your changes to a mission, make them in its [text
+file](#the-text-file-of-a-mission).
 
 **Time of day and weather** are in `Data\Missions\NAME.fit`:
 
@@ -1888,15 +1916,18 @@ A launcher can also set the values of a match. Refer to [Premade Matches](MANUAL
 | Drop weight | The maximum weight of the units that a team can bring |
 | Engage radius | The distance at which a unit starts to attack |
 | Host | The player who opens the room for a match |
+| JSON | A format for data as text. Many programs use it. |
 | Match map | A map for two teams of players |
 | Map | The ground and the things on it |
 | Mission | The data for one battle: units, drop zones, objectives and settings |
 | Neutral | A building that is on no side |
 | Overlay | A thing on a tile, such as a road, a wall or forest |
 | Primary objective | An objective that a team must complete to win |
+| Salvage | The parts that a player gets in a battle |
 | Script | The file of a mission that tells the game what occurs and when |
 | Side | Team 1, Team 2, the third side or neutral |
 | Solo mission | A mission for one player |
+| Text file | The file `NAME.mission.json`, which contains a mission as text |
 | Terrain set | The art for the ground and the buildings: Port Arthur or Cermak |
 | Tile | One square of the ground |
 | Unit | A 'Mech or a vehicle |
