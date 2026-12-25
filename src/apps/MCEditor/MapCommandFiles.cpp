@@ -456,8 +456,7 @@ CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& nam
     // The editor's window says so once a map is open.
     command.document.tellOfHiddenObjects();
     command.name = static_cast<LPCTSTR>(listing->name);
-    // A loose file by one of the game's names stands in for the game's map: the Save box refuses those names too.
-    command.own = listing->own && !isGameMapName(listing->name);
+    command.own = listing->own;
     command.hasText = !command.document.missionText.text.empty();
     return open;
 }

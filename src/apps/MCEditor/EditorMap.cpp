@@ -26,6 +26,7 @@
 #include "UnitRecord.h"
 #include "X87Extended.h"
 #include "lib/packet.h"
+#include "mission/MCOrdersScript.h"
 #include "network/MCMapNeeds.h"
 #include "network/MCMapUnits.h"
 #include "vfx/vfxtile.h"
@@ -95,6 +96,12 @@ namespace
                 X87Extended(viewY) * X87Extended(VIEW_MATRIX[1][column]) -
                 X87Extended(VIEW_MATRIX[2][column]) * X87Extended(VIEW_RAY_START))
             .toFloat();
+    }
+
+    /// <summary>Port-only (Redux HD): whether a unit's brain is its mission's own script (mission/MCOrdersScript.h).</summary>
+    bool isOrdersScript(const CString& brainFile)
+    {
+        return std::string_view(static_cast<LPCTSTR>(brainFile)).ends_with(MCOrdersScriptSuffix);
     }
 
     /// <summary>A neighbour's corner textures, water where its corner is at elevation 0.</summary>
@@ -1726,6 +1733,11 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             else
             {
                 delete brain;
+
+                if (mover != nullptr && isOrdersScript(unit.m_BrainFile))
+                {
+                    unreadOrders++;
+                }
             }
 
             warrior++;

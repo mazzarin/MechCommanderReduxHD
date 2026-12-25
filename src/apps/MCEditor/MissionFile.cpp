@@ -379,6 +379,14 @@ namespace
             return object != nullptr ? object->name : std::string();
         }
 
+        /// <summary>The cell of a target that is a wall or bridge still there; none for another.</summary>
+        std::optional<MCMapCell> wallCell(const TargetParameter& target) const
+        {
+            return target.isWall() && target.wallStands(_map)
+                       ? std::optional(MCMapCell{.Col = target.cellCol, .Row = target.cellRow})
+                       : std::nullopt;
+        }
+
         /// <summary>An objective's targets that are set; none for the kinds without.</summary>
         static std::vector<const TargetParameter*> targetsOf(const Objective& objective)
         {
@@ -558,7 +566,8 @@ namespace
                                              .EnemyWithin = brain.until.enemyWithin,
                                              .DamagedTo = brain.until.damagedTo,
                                              .Destroyed = targetName(brain.until.destroyed),
-                                             .Captured = targetName(brain.until.captured)}};
+                                             .Captured = targetName(brain.until.captured),
+                                             .WallDestroyed = wallCell(brain.until.destroyed)}};
 
             if (orders.Do == MCUnitOrder::None || brain.type >= BRAIN_COUNT)
             {
@@ -598,18 +607,8 @@ namespace
 
             if (const TargetParameter* target = brain.target(); target != nullptr)
             {
-                if (target->isWall())
-                {
-                    // One no longer there: the order has no target.
-                    if (target->wallStands(_map))
-                    {
-                        orders.Wall = MCMapCell{.Col = target->cellCol, .Row = target->cellRow};
-                    }
-                }
-                else
-                {
-                    orders.Target = targetName(*target);
-                }
+                orders.Wall = wallCell(*target);
+                orders.Target = targetName(*target);
             }
 
             if (orders.Do == MCUnitOrder::Escort)
@@ -961,12 +960,8 @@ namespace
                 checkCell(std::format("{}/path/{}", path, i), unit.Name, orders.Path[i]);
             }
 
-            if (const std::optional<MCMapCell>& wall = orders.Wall;
-                wall.has_value() && checkCell(path + "/wall", unit.Name, *wall) &&
-                _map.wallAtCell(wall->Col, wall->Row) == OVERLAY_NONE)
-            {
-                note(path + "/wall", std::format("{}: there is no wall at {}", unit.Name, cellText(*wall)));
-            }
+            checkWall(path + "/wall", unit.Name, orders.Wall);
+            checkWall(path + "/until/wall destroyed", unit.Name, orders.Until.WallDestroyed);
 
             if (orders.Do == MCUnitOrder::Guard || orders.Do == MCUnitOrder::DestroyStructure)
             {
@@ -975,6 +970,15 @@ namespace
 
             checkTarget(path + "/until/destroyed", unit.Name, orders.Until.Destroyed);
             checkTarget(path + "/until/captured", unit.Name, orders.Until.Captured);
+        }
+
+        void checkWall(const std::string& path, std::string_view who, const std::optional<MCMapCell>& wall)
+        {
+            if (wall.has_value() && checkCell(path, who, *wall) &&
+                _map.wallAtCell(wall->Col, wall->Row) == OVERLAY_NONE)
+            {
+                note(path, std::format("{}: there is no wall at {}", who, cellText(*wall)));
+            }
         }
 
         /// <summary>Notes a building that can't be a target: a mine, which nothing sees.</summary>
@@ -1239,6 +1243,12 @@ namespace
             brain->until.damagedTo = orders.Until.DamagedTo;
             aimAt(brain->until.destroyed, orders.Until.Destroyed);
             aimAt(brain->until.captured, orders.Until.Captured);
+
+            if (orders.Until.WallDestroyed.has_value())
+            {
+                aimAtWall(brain->until.destroyed, *orders.Until.WallDestroyed);
+            }
+
             brain->engageRadius.value = orders.Engage;
             brain->tactic.value = orders.Tactic;
             brain->run.value = orders.Run;
@@ -1265,12 +1275,7 @@ namespace
             {
                 if (orders.Wall.has_value())
                 {
-                    const auto middle = [](int32_t cell)
-                    { return cell / MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + MIDDLE_CELL; };
-                    target->cellCol = middle(orders.Wall->Col);
-                    target->cellRow = middle(orders.Wall->Row);
-                    target->objectId = static_cast<int32_t>(
-                        WALL_TARGET_ID | static_cast<uint32_t>(_map.wallAtCell(target->cellCol, target->cellRow)));
+                    aimAtWall(*target, *orders.Wall);
                 }
                 else
                 {
@@ -1284,6 +1289,16 @@ namespace
             }
 
             return brain;
+        }
+
+        void aimAtWall(TargetParameter& target, const MCMapCell& wall)
+        {
+            const auto middle = [](int32_t cell)
+            { return cell / MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + MIDDLE_CELL; };
+            target.cellCol = middle(wall.Col);
+            target.cellRow = middle(wall.Row);
+            target.objectId = static_cast<int32_t>(
+                WALL_TARGET_ID | static_cast<uint32_t>(_map.wallAtCell(target.cellCol, target.cellRow)));
         }
 
         void aimAt(TargetParameter& target, const std::string& name)

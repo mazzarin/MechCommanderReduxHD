@@ -244,6 +244,9 @@ public:
     /// </summary>
     /// <returns>Whether they were all written.</returns>
     bool writeMission(DaoDatabase& rows, CString& name, MissionSave save);
+    /// <summary>Port-only (Redux HD): writes the text of the mission <paramref name="name"/>.</summary>
+    /// <returns>Whether it was written; one that wasn't is said.</returns>
+    bool saveText(const CString& name);
     /// <summary>Port-only (Redux HD): the state the map is in; another after every change to the mission.</summary>
     MapState mapState() const;
     /// <summary>

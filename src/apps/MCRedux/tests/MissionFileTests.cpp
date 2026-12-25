@@ -17,6 +17,7 @@
 #include "../../MCEditor/Objective.h"
 #include "../../MCEditor/ObjectLibrary.h"
 #include "../../MCEditor/StaticObject.h"
+#include "../../MCEditor/TileLibrary.h"
 #include "../../MCEditor/UnitBrain.h"
 #include "../../MCEditor/UnitRecord.h"
 
@@ -29,6 +30,7 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -384,6 +386,67 @@ TEST_CASE("Mission file: a mission's text put on a stock map is saved and opened
     }
 }
 
+TEST_CASE("Mission file: orders that wait for a wall to fall are kept, and a lost text's orders are told of")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("mission-orders");
+    game.TakeStockMap(YardMap);
+    std::string text;
+
+    {
+        MapDocument document;
+        OpenYard(document, game);
+        std::optional<MCMapCell> wall;
+
+        for (int32_t cell = 0; !wall.has_value() && cell < document.map->maxRow * document.map->maxCol; cell++)
+        {
+            const MCMapCell at{.Col = cell % document.map->maxCol * MAP_CELLS_PER_TILE + 1,
+                               .Row = cell / document.map->maxCol * MAP_CELLS_PER_TILE + 1};
+            wall = document.map->wallAtCell(at.Col, at.Row) != OVERLAY_NONE ? std::optional(at) : std::nullopt;
+        }
+
+        REQUIRE(wall.has_value());
+        MCMissionReading reading = MCReadMission(Yard);
+        MCMissionUnitSource& walker = reading.Mission.Units[1];
+        MCMissionOrders patrol = walker.Orders;
+        walker.Orders = {.Do = MCUnitOrder::Sentry, .Until = {.WallDestroyed = wall}};
+        walker.Then = {std::move(patrol)};
+        text = MCMissionText(reading.Mission);
+        reading = MCReadMission(text);
+        REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+        REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
+        putMission(*document.map, reading.Mission);
+        text = MCMissionText(missionOf(*document.map));
+        CHECK_EQ(FirstDifference(MCMissionText(reading.Mission), text), "the same");
+        CHECK_EQ(SavedAndSaid(document, game.MapPath(YardMap)), "saved\n");
+    }
+
+    const auto open = [](MapDocument& document)
+    {
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.openMission(CString(YardMap), true));
+        static_cast<void>(MCEditorTestGame::Said());
+        document.tellOfHiddenObjects();
+    };
+
+    {
+        MapDocument document;
+        open(document);
+        CHECK_EQ(MCEditorTestGame::Said(), "");
+        CHECK_EQ(FirstDifference(text, MCMissionText(missionOf(*document.map))), "the same");
+    }
+
+    std::filesystem::remove(game.TextPath(YardMap));
+    MapDocument document;
+    open(document);
+    CHECK(MCEditorTestGame::Said().starts_with("1 of this mission's units have orders that only its text file has"));
+}
+
 namespace
 {
     /// <summary>The script a save wrote of the one mission in <paramref name="game"/>: every file of it.</summary>
@@ -495,6 +558,30 @@ TEST_CASE("Mission file: a map of the game opens out of its archives, and a save
              "saved\nmyyard.mission.json has mistakes, so the map doesn't show what it says.\n\nReplace it with the "
              "mission on the map?\n");
     CHECK(document.missionText.mistakes.empty());
+
+    // Kept over a text with a mistake, a save asks all the same.
+    REQUIRE(writeText(Replaced(commented, "\"guard\"", "\"gaurd\"")));
+    document.keepOverDisk();
+    CHECK(!document.changedOnDisk());
+    CHECK(SavedAndSaid(document, game.MapPath(OwnMap)).contains("has mistakes"));
+
+    // A save that stops part way (a folder is in its way here) isn't another program's change.
+    const std::filesystem::path objects = game.TerrainFolder() / std::format("{}.obj", OwnMap);
+    std::filesystem::remove(objects);
+    std::filesystem::create_directory(objects);
+    CHECK(!document.saveMap(game.MapPath(OwnMap), true, MissionSave::Full));
+    CHECK(!document.changedOnDisk());
+    CHECK(!document.changedOnDisk());
+    std::filesystem::remove(objects);
+    static_cast<void>(MCEditorTestGame::Said());
+
+    // A text written before its map is asked about by a save under its name.
+    constexpr const char* TextAlone = "alone";
+    WriteBytes(game.TextPath(TextAlone), commented);
+    CHECK(
+        SavedAndSaid(document, game.MapPath(TextAlone)).contains("alone.mission.json is there already, without a map"));
+    deleteMap(document.database, TextAlone);
+    document.nameDocument(game.MapPath(OwnMap));
 
     // Kept over what another program wrote, the map is what the next save writes, without a question.
     REQUIRE(writeText(commented));

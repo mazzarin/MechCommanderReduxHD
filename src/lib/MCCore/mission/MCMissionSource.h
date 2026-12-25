@@ -231,6 +231,8 @@ struct MCOrderEnd
     /// <summary>The name of a building or unit that is destroyed, and of one that is captured.</summary>
     std::string Destroyed;
     std::string Captured;
+    /// <summary>A wall or bridge that is destroyed, in place of a building or unit.</summary>
+    std::optional<MCMapCell> WallDestroyed;
 
     bool operator==(const MCOrderEnd&) const = default;
 };

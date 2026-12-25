@@ -58,6 +58,11 @@ namespace
     /// <summary>Port-only (Redux HD): and of its mission's units (EB-169).</summary>
     inline constexpr const char* UNLISTED_UNITS = "The editor doesn't know %d of this mission's units, so they aren't "
                                                   "shown. If you save the mission, they are removed from it.";
+    /// <summary>Port-only (Redux HD): and of units whose orders only the mission's text has.</summary>
+    inline constexpr const char* UNREAD_ORDERS =
+        "%d of this mission's units have orders that only its text file has, and "
+        "it is missing or has mistakes. If you save the mission, they attack "
+        "from where they stand instead.";
     /// <summary>The size of one tile's record in a .elv file.</summary>
     inline constexpr uint32_t ELV_RECORD_SIZE = 8;
     /// <summary>The size of one object record in a .obj file.</summary>
@@ -264,6 +269,13 @@ void MapDocument::tellOfHiddenObjects() const
     {
         CString message;
         message.Format(UNLISTED_UNITS, map->unlistedUnits);
+        AfxMessageBox(message, MB_OK | MB_ICONWARNING);
+    }
+
+    if (map != nullptr && map->unreadOrders > 0)
+    {
+        CString message;
+        message.Format(UNREAD_ORDERS, map->unreadOrders);
         AfxMessageBox(message, MB_OK | MB_ICONWARNING);
     }
 }

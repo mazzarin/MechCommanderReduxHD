@@ -9,6 +9,7 @@
 #include <fstream>
 #include <set>
 #include <span>
+#include <system_error>
 
 namespace fs = std::filesystem;
 
@@ -28,6 +29,22 @@ namespace
         std::ranges::transform(result, result.begin(),
                                [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
         return result;
+    }
+
+    /// <summary>
+    /// A file's name in the system's code page, which the editor's own strings are in; none for a name it can't spell,
+    /// which no map or archive of the game's has.
+    /// </summary>
+    std::optional<std::string> spelled(const fs::path& name)
+    {
+        try
+        {
+            return name.string();
+        }
+        catch (const std::system_error&)
+        {
+            return std::nullopt;
+        }
     }
 
     /// <summary>A path's name without <paramref name="extension"/>, or none when it hasn't that extension.</summary>
@@ -56,7 +73,8 @@ GameFiles::GameFiles(const CString& folder) : _folder(folder)
 
     for (fs::directory_iterator entry(filePath(_folder), error), end; !error && entry != end; entry.increment(error))
     {
-        if (lower(entry->path().extension().string()) == ARCHIVE_EXTENSION)
+        if (const std::optional<std::string> name = spelled(entry->path().filename());
+            name.has_value() && lower(*name).ends_with(ARCHIVE_EXTENSION))
         {
             archives.push_back(entry->path());
         }
@@ -175,7 +193,9 @@ std::vector<std::string> GameFiles::looseNames(std::string_view folder, std::str
     for (fs::directory_iterator entry(filePath(loosePath(folder)), error), end; !error && entry != end;
          entry.increment(error))
     {
-        if (std::optional<std::string> name = nameWithout(entry->path().filename().string(), extension);
+        const std::optional<std::string> file = spelled(entry->path().filename());
+
+        if (std::optional<std::string> name = file.has_value() ? nameWithout(*file, extension) : std::nullopt;
             name.has_value())
         {
             names.insert(std::move(*name));

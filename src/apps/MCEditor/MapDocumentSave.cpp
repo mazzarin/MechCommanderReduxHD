@@ -208,18 +208,15 @@ bool MapDocument::saveMap(const CString& path, bool withMission, MissionSave sav
         return false;
     }
 
-    if (!writeMap(base) || (withMission && !writeMission(database, name, save)))
-    {
-        return false;
-    }
+    const bool isSaved = writeMap(base) && (!withMission || (writeMission(database, name, save) && saveText(name)));
+    // What a save that failed part way wrote is no other program's change.
+    noteFiles();
+    return isSaved;
+}
 
-    if (!withMission)
-    {
-        noteFiles();
-        return true;
-    }
-
-    // Port-only (Redux HD): the mission's text, over the one it had, whose layout and comments stay.
+bool MapDocument::saveText(const CString& name)
+{
+    // Over the one it had, whose layout and comments stay.
     std::string text = MCMissionText(missionOf(*map), missionText.text);
 
     if (!writeMissionText(name, text))
@@ -229,7 +226,6 @@ bool MapDocument::saveMap(const CString& path, bool withMission, MissionSave sav
     }
 
     missionText = {.text = std::move(text)};
-    noteFiles();
     return true;
 }
 
