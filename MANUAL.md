@@ -276,7 +276,8 @@ file) into a new file, `FitAbl.db`, next to it, and uses that from then on. The 
 - **Panes.** The **Tactical Map** and **Map Features** (terrains, overlays, force, buildings and units) sit beside the
   map. Drag one by its title to move it, float it or put two together, drag its edge to resize it, and close it with
   its X. **View** shows it again. The layout is kept for the next start.
-- **Light or dark.** **View > Dark Theme** switches between them.
+- **Light or dark.** The editor starts as Windows is set. **View > Dark Theme** switches it until you close the
+  editor.
 - **Pictures.** The lists, the tactical map and the mission preview use the HD art of the game folder the editor works
   in, full or 2x. Without the HD art they use the original's.
 - **Recovery.** Every two minutes, a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
