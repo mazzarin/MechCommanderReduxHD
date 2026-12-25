@@ -132,9 +132,9 @@ EditorAction* SelectTool::end()
         result = moveTool->end();
         delete moveTool;
         moveTool = nullptr;
-        pressedObject = nullptr;
     }
 
+    pressedObject = nullptr;
     anchorY = MARK_ANYWHERE;
     anchorX = MARK_ANYWHERE;
     return result;
@@ -147,6 +147,12 @@ bool SelectTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
     if (moveTool != nullptr)
     {
         return !isDragged() || moveTool->apply(map, x, y, keys);
+    }
+
+    // The press has selected or deselected an object already; the drag does nothing more.
+    if (pressedObject != nullptr)
+    {
+        return true;
     }
 
     if (marker == nullptr)
@@ -162,19 +168,21 @@ bool SelectTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         map.deselectAll();
     }
 
-    if (anchorX == MARK_ANYWHERE || !area)
+    const bool pressed = anchorX == MARK_ANYWHERE;
+
+    if (pressed || !area)
     {
         anchorX = x;
         anchorY = y;
 
         if (!area)
         {
-            // Original behaviour: the pressed object is only set with the move tool, which the start delegates to,
-            // so the move tool is never applied here.
             int32_t col = 0;
             int32_t row = 0;
 
-            if (pressedObject == nullptr && map.viewToCell(x, y, &col, &row))
+            // EB-150 fixed: only the press takes an object. In the original a drag that began on the ground took the first
+            // one it crossed and moved it, and one with Ctrl or Shift held selected and deselected it by turns.
+            if (pressed && map.viewToCell(x, y, &col, &row))
             {
                 if (EditorObject* object = map.objectAt(col, row); object != nullptr)
                 {
@@ -195,6 +203,7 @@ bool SelectTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
                     }
 
                     object->selected = !object->selected;
+                    pressedObject = object;
                     return true;
                 }
             }
@@ -325,7 +334,8 @@ void SelectTool::selectAll()
         }
     }
 
-    for (const std::list<EditorObject*>* list : {&map->objects, &map->dropZones})
+    // EB-151 fixed: the original leaves the units out, so a copy of everything would be without them.
+    for (const std::list<EditorObject*>* list : {&map->objects, &map->dropZones, &map->movers})
     {
         for (EditorObject* object : *list)
         {

@@ -1205,6 +1205,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A turret control that is moved stays linked to its power station.
 - A click that only selects a building or unit leaves it where it is; it moves once it's dragged. The original put its
   middle on the spot clicked, and kept a step to undo for it.
+- A drag that begins on empty ground no longer picks up and moves the first building or unit it crosses.
+- **Edit > Select All** selects the units too.
+- Redo waits while a unit's settings are open, as Undo does. Redoing the unit's removal then crashed the editor.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from

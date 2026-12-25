@@ -1325,13 +1325,7 @@ void DreditorView::OnUndo()
 
 void DreditorView::OnUpdateUndo(CCmdUI* pCmdUI)
 {
-    if (!undoList->canUndo())
-    {
-        pCmdUI->Enable(FALSE);
-        return;
-    }
-
-    if (pausingDialog != nullptr && ::IsWindowVisible(pausingDialog->m_hWnd))
+    if (!undoList->canUndo() || toolsPaused())
     {
         pCmdUI->Enable(FALSE);
         return;
@@ -1370,13 +1364,14 @@ void DreditorView::OnRedo()
 
 void DreditorView::OnUpdateRedo(CCmdUI* pCmdUI)
 {
-    if (!undoList->canRedo())
+    // EB-152 fixed: Redo waits for the dialog as Undo does. In the original it stays on, and redoing a unit's removal
+    // with its settings open leaves them writing to a unit that is gone.
+    if (!undoList->canRedo() || toolsPaused())
     {
         pCmdUI->Enable(FALSE);
         return;
     }
 
-    // Original behaviour: unlike Undo, Redo stays on while the pausing dialog is shown.
     if (const std::string* name = undoList->redoName(); name != nullptr)
     {
         CString format;
