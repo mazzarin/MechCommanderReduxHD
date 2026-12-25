@@ -103,6 +103,7 @@
     <ClCompile Include="EditorPalette.cpp" />
     <ClCompile Include="EditorPane.cpp" />
     <ClCompile Include="EditorSetupDialog.cpp" />
+    <ClCompile Include="EditorStatusBar.cpp" />
     <ClCompile Include="EditorTacticalImages.cpp" />
     <ClCompile Include="EditorTacticalMap.cpp" />
     <ClCompile Include="EditorTheme.cpp" />
@@ -112,6 +113,7 @@
     <ClCompile Include="EditorUtil.cpp" />
     <ClCompile Include="EditorVisualManager.cpp" />
     <ClCompile Include="ErrorDialog.cpp" />
+    <ClCompile Include="FindBar.cpp" />
     <ClCompile Include="FitAbl.cpp" />
     <ClCompile Include="FitAblFit.cpp" />
     <ClCompile Include="FitAblObjectives.cpp" />
@@ -169,8 +171,10 @@
     <ClCompile Include="PlaceMoverTool.cpp" />
     <ClCompile Include="PlaceObjectTool.cpp" />
     <ClCompile Include="PlayerBriefingDialog.cpp" />
+    <ClCompile Include="ProblemsPane.cpp" />
     <ClCompile Include="RotateTool.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
+    <ClCompile Include="SearchBox.cpp" />
     <ClCompile Include="SelectMissionDialog.cpp" />
     <ClCompile Include="SelectTool.cpp" />
     <ClCompile Include="SetHeightDialog.cpp" />
@@ -229,6 +233,7 @@
     <ClInclude Include="EditorPalette.h" />
     <ClInclude Include="EditorPane.h" />
     <ClInclude Include="EditorSetupDialog.h" />
+    <ClInclude Include="EditorStatusBar.h" />
     <ClInclude Include="EditorTheme.h" />
     <ClInclude Include="EditorThirdSide.h" />
     <ClInclude Include="EditorTile.h" />
@@ -237,6 +242,7 @@
     <ClInclude Include="EditorUtil.h" />
     <ClInclude Include="EditorVisualManager.h" />
     <ClInclude Include="ErrorDialog.h" />
+    <ClInclude Include="FindBar.h" />
     <ClInclude Include="FitAbl.h" />
     <ClInclude Include="FitAblSchema.h" />
     <ClInclude Include="GroundTools.h" />
@@ -291,9 +297,11 @@
     <ClInclude Include="PlaceMoverTool.h" />
     <ClInclude Include="PlaceObjectTool.h" />
     <ClInclude Include="PlayerBriefingDialog.h" />
+    <ClInclude Include="ProblemsPane.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="RotateTool.h" />
     <ClInclude Include="SaveDialog.h" />
+    <ClInclude Include="SearchBox.h" />
     <ClInclude Include="SelectMissionDialog.h" />
     <ClInclude Include="SelectTool.h" />
     <ClInclude Include="SetHeightDialog.h" />

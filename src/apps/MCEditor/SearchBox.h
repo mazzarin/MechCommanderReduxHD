@@ -17,7 +17,7 @@ protected:
 };
 
 /// <summary>
-/// A box to search in: a magnifier, the text, and a cross that clears it once there is some. The keys typed in it are
+/// A box to search in: a magnifier, the text, and maybe a cross that clears it once there is some. The keys typed in it are
 /// its own, not the frame's shortcuts, but for those with Ctrl or Alt and the function keys.
 /// </summary>
 /// <remarks>Port-only (Redux HD).</remarks>
@@ -29,9 +29,10 @@ public:
 
     /// <summary>
     /// Makes the box in <paramref name="parent"/>, on ground of the theme's colour <paramref name="ground"/>, for
-    /// <paramref name="owner"/>. It shows string <paramref name="hint"/> while it is empty.
+    /// <paramref name="owner"/>. It shows string <paramref name="hint"/> while it is empty, and has the cross that clears
+    /// it if <paramref name="clears"/>.
     /// </summary>
-    BOOL create(CWnd& parent, UINT id, UINT hint, COLORREF ThemeColors::* ground, SearchBoxOwner& owner);
+    BOOL create(CWnd& parent, UINT id, UINT hint, COLORREF ThemeColors::* ground, SearchBoxOwner& owner, bool clears);
     CString text() const;
     /// <summary>Empties the box.</summary>
     void clear();
@@ -74,8 +75,10 @@ private:
         DECLARE_MESSAGE_MAP()
     };
 
-    /// <summary>Where the cross is.</summary>
+    /// <summary>Where the cross is, once there is text; no width in a box without one.</summary>
     CRect clearRect() const;
+    /// <summary>Whether <paramref name="point"/> is on the cross, and it shows.</summary>
+    bool isOnClear(CPoint point) const;
 
     SearchBoxOwner* _owner = nullptr;
     /// <summary>The colour the box lies on.</summary>
@@ -83,5 +86,9 @@ private:
     Field _edit;
     /// <summary>The ground of the text, in the theme's colour.</summary>
     CBrush _field;
+    /// <summary>The box has the cross, and the cursor is over it.</summary>
+    bool _clears = false;
     bool _clearHot = false;
+    /// <summary>There is no text: the hint shows, the cross doesn't.</summary>
+    bool _empty = true;
 };

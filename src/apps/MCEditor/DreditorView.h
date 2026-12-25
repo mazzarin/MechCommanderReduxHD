@@ -5,9 +5,12 @@
 class BrushTool;
 class EditorMap;
 class EditorObject;
+class FindBar;
 class MapFeaturesPane;
 class MoverObject;
 class ObjectivesTeamDialog;
+struct MCMapPiece;
+struct ViewPlace;
 
 /// <summary>
 /// The zoom the views draw at (0x00527524): above 0.99 the full-size tiles, above 0.49 the middle ones, else the
@@ -64,10 +67,22 @@ public:
     /// <summary>Port-only (Redux HD): whether the left button is down on the map, a tool in use.</summary>
     bool isDragging() const { return dragging; }
 
+    /// <summary>Port-only (Redux HD): what the view shows, for the Find bar.</summary>
+    ViewPlace viewPlace() const;
+    /// <summary>Port-only (Redux HD): scrolls <paramref name="position"/>, a view position, to the window's middle.</summary>
+    void centreOn(POINT position);
+    /// <summary>
+    /// Port-only (Redux HD): selects <paramref name="piece"/> and centres on it, if it's still on the map. A tool in use is
+    /// put down first, except while a unit's settings hold the tools off: then it's only centred on.
+    /// </summary>
+    void showPiece(const MCMapPiece& piece);
+
     /// <summary>The frame's status bar (+0x90), set by the frame.</summary>
     CMFCStatusBar* statusBar = nullptr;
     /// <summary>The frame's Map Features palette (+0x9c), set by the frame.</summary>
     MapFeaturesPane* mapFeatures = nullptr;
+    /// <summary>Port-only (Redux HD): the frame's Find bar, set by the frame.</summary>
+    FindBar* findBar = nullptr;
 
 protected:
     /// <summary>The cursor is over the window: the tool's cursor is drawn (+0x40).</summary>

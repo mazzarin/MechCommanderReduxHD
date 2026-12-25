@@ -70,6 +70,7 @@ void SearchBox::Field::OnPaint()
     }
 
     // Windows' own hint is a grey that a dark field hides.
+    HideCaret();
     CClientDC dc(this);
     CRect line;
     GetRect(&line);
@@ -78,6 +79,7 @@ void SearchBox::Field::OnPaint()
     dc.SetTextColor(EditorTheme::get().colors().dimText);
     dc.DrawText(hint, line, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     dc.SelectObject(old);
+    ShowCaret();
 }
 
 BEGIN_MESSAGE_MAP(SearchBox, CWnd)
@@ -94,9 +96,11 @@ ON_EN_SETFOCUS(FIELD_ID, &SearchBox::OnFocusChanged)
 ON_EN_KILLFOCUS(FIELD_ID, &SearchBox::OnFocusChanged)
 END_MESSAGE_MAP()
 
-BOOL SearchBox::create(CWnd& parent, UINT id, UINT hint, COLORREF ThemeColors::* ground, SearchBoxOwner& owner)
+BOOL SearchBox::create(CWnd& parent, UINT id, UINT hint, COLORREF ThemeColors::* ground, SearchBoxOwner& owner,
+                       bool clears)
 {
     _owner = &owner;
+    _clears = clears;
     _ground = ground;
     _edit.hint.LoadString(hint);
     _field.CreateSolidBrush(EditorTheme::get().colors().field);
@@ -166,8 +170,15 @@ CRect SearchBox::clearRect() const
 {
     CRect client;
     GetClientRect(&client);
-    const int size = scaled(CLEAR_SIZE);
-    return CRect(CPoint(client.right - scaled(CLEAR_MARGIN) - size, (client.Height() - size) / 2), CSize(size, size));
+    const int height = scaled(CLEAR_SIZE);
+    const int width = _clears ? height : 0;
+    return CRect(CPoint(client.right - scaled(CLEAR_MARGIN) - width, (client.Height() - height) / 2),
+                 CSize(width, height));
+}
+
+bool SearchBox::isOnClear(CPoint point) const
+{
+    return !_empty && clearRect().PtInRect(point) != FALSE;
 }
 
 void SearchBox::OnSize(UINT nType, int cx, int cy)
@@ -231,7 +242,7 @@ void SearchBox::OnPaint()
                      CSize(scaled(ICON_SIZE), scaled(ICON_SIZE)));
     drawIcon(dc, EditorIcon::Search, icon, scaled(ICON_SIZE), colors.text);
 
-    if (_edit.GetWindowTextLength() > 0)
+    if (_clears && !_empty)
     {
         const CRect clear = clearRect();
 
@@ -246,7 +257,7 @@ void SearchBox::OnPaint()
 
 void SearchBox::OnLButtonDown([[maybe_unused]] UINT nFlags, CPoint point)
 {
-    if (clearRect().PtInRect(point))
+    if (isOnClear(point))
     {
         clear();
     }
@@ -256,7 +267,7 @@ void SearchBox::OnLButtonDown([[maybe_unused]] UINT nFlags, CPoint point)
 
 void SearchBox::OnMouseMove(UINT nFlags, CPoint point)
 {
-    if (const bool hot = clearRect().PtInRect(point) != FALSE; hot != _clearHot)
+    if (const bool hot = isOnClear(point); hot != _clearHot)
     {
         _clearHot = hot;
         TRACKMOUSEEVENT track = {sizeof(TRACKMOUSEEVENT), TME_LEAVE, m_hWnd, 0};
@@ -281,7 +292,7 @@ BOOL SearchBox::OnSetCursor(CWnd* pWnd, UINT nHitTest, UINT message)
     ScreenToClient(&cursor);
 
     // The text's cursor over the whole field but the cross.
-    if (pWnd == this && !clearRect().PtInRect(cursor))
+    if (pWnd == this && !isOnClear(cursor))
     {
         ::SetCursor(::LoadCursor(nullptr, IDC_IBEAM));
         return TRUE;
@@ -292,7 +303,14 @@ BOOL SearchBox::OnSetCursor(CWnd* pWnd, UINT nHitTest, UINT message)
 
 void SearchBox::OnTextChanged()
 {
-    Invalidate(FALSE);
+    if (const bool empty = _edit.GetWindowTextLength() == 0; empty != _empty)
+    {
+        // The hint and the cross come or go.
+        _empty = empty;
+        _edit.Invalidate();
+        Invalidate(FALSE);
+    }
+
     _owner->searchChanged();
 }
 

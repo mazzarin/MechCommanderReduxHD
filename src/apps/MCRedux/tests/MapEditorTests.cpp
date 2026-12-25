@@ -1116,6 +1116,14 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     CHECK(problems[6].Piece == mission.BlockedDropZones[1].Zone);
     CHECK(problems[7].Piece == control);
 
+    // A wall that went without leaving its name is asked about at a save all the same.
+    mission = SoundMission();
+    mission.BrokenOrders = {{cat, MCMapOrderKind::Destroy, "", true}};
+    REQUIRE(MCMapProblemsOf(mission).size() == 1);
+    CHECK(MCMapProblemsOf(mission)[0].Kind == MCMapProblemKind::WallGone);
+    CHECK(MCMapProblemsOf(mission)[0].Sentence ==
+          "A Mad Cat is ordered to destroy a wall that is no longer on the map.");
+
     // A time limit ends the guarding, but not one the editor's own boxes refuse.
     mission = SoundMission();
     mission.HasGuardObjective = true;

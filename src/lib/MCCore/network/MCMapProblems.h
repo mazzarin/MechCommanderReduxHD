@@ -123,6 +123,8 @@ struct MCMapProblem
     std::string Sentence;
     /// <summary>The piece it is about, if there is one.</summary>
     std::optional<MCMapPiece> Piece;
+
+    bool operator==(const MCMapProblem&) const = default;
 };
 
 /// <summary>

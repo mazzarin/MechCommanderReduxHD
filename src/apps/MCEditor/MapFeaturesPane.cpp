@@ -16,6 +16,11 @@ namespace
     /// <summary>The ids of the pane's scroll bar and list.</summary>
     constexpr UINT SCROLL_BAR_ID = 1;
     constexpr UINT CATEGORY_LIST_ID = 2;
+    constexpr UINT SEARCH_BOX_ID = 3;
+    /// <summary>The pane's message to itself to look for the matches again.</summary>
+    constexpr UINT WM_SEARCH_AGAIN = WM_APP + 1;
+    /// <summary>What stands between a page's name and its kind's over the matches: a single right angle quote.</summary>
+    constexpr wchar_t HEADING_SEPARATOR[] = L" \x203a ";
     /// <summary>The largest a picture is shown, over its size at the screen's scale.</summary>
     constexpr float LARGEST_PICTURE = 1.1f;
 
@@ -39,6 +44,9 @@ namespace
     constexpr int TILE_GAP = 6;
     constexpr int PICTURE_MARGIN = 3;
     constexpr float PICKED_EDGE = 2.0f;
+    constexpr int HEADING_HEIGHT = 16;
+    constexpr int HEADING_TOP = 12;
+    constexpr int HEADING_BOTTOM = 7;
 
     /// <summary>A string resource's text.</summary>
     CString loadText(UINT id)
@@ -76,13 +84,15 @@ ON_WM_MOUSEWHEEL()
 ON_WM_VSCROLL()
 ON_CBN_SELCHANGE(CATEGORY_LIST_ID, &MapFeaturesPane::OnCategoryPicked)
 ON_CBN_CLOSEUP(CATEGORY_LIST_ID, &MapFeaturesPane::OnCategoriesClosed)
+ON_MESSAGE(WM_SEARCH_AGAIN, &MapFeaturesPane::OnSearchAgain)
 END_MESSAGE_MAP()
 
 int MapFeaturesPane::OnCreate(LPCREATESTRUCT lpCreateStruct)
 {
     if (EditorPane::OnCreate(lpCreateStruct) == -1 ||
         !_scrollBar.Create(WS_CHILD | SBS_VERT, CRect(0, 0, 0, 0), this, SCROLL_BAR_ID) ||
-        !_categoryList.Create(WS_CHILD | DROP_DOWN_STYLE, CRect(0, 0, 0, 0), this, CATEGORY_LIST_ID))
+        !_categoryList.Create(WS_CHILD | DROP_DOWN_STYLE, CRect(0, 0, 0, 0), this, CATEGORY_LIST_ID) ||
+        !_search.create(*this, SEARCH_BOX_ID, IDS_SEARCH, &ThemeColors::pane, *this, true))
     {
         return -1;
     }
@@ -99,19 +109,358 @@ void MapFeaturesPane::themeChanged()
     EditorTheme::get().themeScrollBars(_scrollBar.m_hWnd);
     themeDropDown(_categoryList.m_hWnd, scaled(FIELD_HEIGHT));
     _categoryList.Invalidate(FALSE);
+    _search.themeChanged();
 }
 
 void MapFeaturesPane::setMultiplayer(bool multiplayer)
 {
     _multiplayer = multiplayer;
+    // Another map's tiles and buildings may be others.
+    _search.clear();
     // The view starts with the select tool, so nothing has to be put back.
     _page = -1;
-    showPage(TERRAINS_PAGE);
+    showPage(TERRAINS_PAGE, 0);
 }
 
 void MapFeaturesPane::cyclePage(int32_t delta)
 {
-    showPage((_page + delta + PAGE_COUNT) % PAGE_COUNT);
+    if (delta != 0)
+    {
+        _search.clear();
+    }
+
+    // The matches' pictures are drawn again as they show.
+    std::ranges::fill(_pictures, nullptr);
+
+    for (Tile& tile : _found)
+    {
+        tile.picture.reset();
+    }
+
+    showPage((_page + delta + PAGE_COUNT) % PAGE_COUNT, delta == 0 ? _category : 0);
+}
+
+void MapFeaturesPane::fillCatalogue()
+{
+    _catalogue.clear();
+    _names.clear();
+
+    if (tileLibrary == nullptr || objectLibrary == nullptr)
+    {
+        return;
+    }
+
+    for (int32_t page = 0; page < PAGE_COUNT; page++)
+    {
+        std::vector<PieceKind> kinds = kindsOf(static_cast<PiecePage>(page));
+
+        // A page without kinds is one.
+        if (kinds.empty())
+        {
+            kinds.emplace_back();
+        }
+
+        for (size_t kind = 0; kind < kinds.size(); kind++)
+        {
+            for (Piece& piece : piecesOf(static_cast<PiecePage>(page), static_cast<int32_t>(kind)))
+            {
+                _names.push_back(
+                    {.Name = static_cast<LPCTSTR>(piece.name), .Kind = static_cast<LPCTSTR>(kinds[kind].name)});
+                _catalogue.push_back(std::move(piece));
+            }
+        }
+    }
+
+    _pictures.assign(_catalogue.size(), nullptr);
+}
+
+void MapFeaturesPane::searchChanged()
+{
+    CString typed = _search.text();
+    typed.Trim();
+    _marked.reset();
+    _found.clear();
+    _foundPieces.clear();
+    _groups.clear();
+    _scroll = 0;
+    _searching = !typed.IsEmpty();
+
+    if (!_searching)
+    {
+        _catalogue.clear();
+        _names.clear();
+        _pictures.clear();
+        layOut();
+        return;
+    }
+
+    if (_catalogue.empty())
+    {
+        fillCatalogue();
+    }
+
+    // Each page's and kind's matches go together, in the order of the first of each.
+    std::map<std::pair<PiecePage, int32_t>, size_t> places;
+    std::vector<std::vector<size_t>> groups;
+
+    for (const size_t match : MCSearchNames(_names, static_cast<LPCTSTR>(typed)))
+    {
+        const Piece& piece = _catalogue[match];
+        const auto [place, added] = places.try_emplace({piece.page, piece.kind}, groups.size());
+
+        if (added)
+        {
+            groups.emplace_back();
+        }
+
+        groups[place->second].push_back(match);
+    }
+
+    for (const std::vector<size_t>& group : groups)
+    {
+        const Piece& first = _catalogue[group.front()];
+        const std::string& kind = _names[group.front()].Kind;
+        CStringW heading(pageName(first.page));
+
+        if (!kind.empty())
+        {
+            heading += HEADING_SEPARATOR + CStringW(kind.c_str());
+        }
+
+        _groups.push_back({.heading = heading, .first = _found.size(), .count = group.size()});
+
+        for (const size_t match : group)
+        {
+            _found.push_back({.piece = _catalogue[match], .picture = _pictures[match]});
+            _foundPieces.push_back(match);
+        }
+    }
+
+    layOut();
+    OnUpdateCmdUI(nullptr, FALSE);
+}
+
+LRESULT MapFeaturesPane::OnSearchAgain([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
+{
+    if (_searching)
+    {
+        searchChanged();
+    }
+
+    return 0;
+}
+
+void MapFeaturesPane::drawPictureOf(size_t index)
+{
+    const size_t match = _foundPieces[index];
+    const Piece& piece = _catalogue[match];
+    std::vector<size_t> together = {match};
+
+    // An overlay's layouts share their scale.
+    if (piece.page == PiecePage::Force)
+    {
+        together.clear();
+
+        for (size_t i = 0; i < _catalogue.size(); i++)
+        {
+            if (_catalogue[i].page == piece.page && _catalogue[i].kind == piece.kind)
+            {
+                together.push_back(i);
+            }
+        }
+    }
+
+    std::vector<Thumbnail*> pictures;
+
+    for (const size_t i : together)
+    {
+        _pictures[i] = std::make_shared<Thumbnail>(pictureOf(_catalogue[i], PictureUse::NotCounted));
+        pictures.push_back(_pictures[i].get());
+
+        if (_pictures[i]->isEmpty())
+        {
+            // Its page doesn't show it either, as when its art can't be read: it no longer matches anything.
+            _names[i] = {};
+            PostMessage(WM_SEARCH_AGAIN);
+        }
+    }
+
+    if (piece.page == PiecePage::Force)
+    {
+        Thumbnail::shareScale(pictures);
+    }
+
+    for (size_t i = 0; i < _found.size(); i++)
+    {
+        _found[i].picture = _pictures[_foundPieces[i]];
+    }
+}
+
+void MapFeaturesPane::pickFound(size_t index)
+{
+    const Piece piece = _found[index].piece;
+    const auto page = static_cast<int32_t>(piece.page);
+
+    // As the map maker would go to it: its page, then its kind.
+    if (page != _page)
+    {
+        showPage(page, piece.kind);
+    }
+    else if (hasCategories() && piece.kind != _category)
+    {
+        turnToCategory(piece.kind);
+    }
+
+    // The page's pictures as the view has them now: usable or not, picked or not.
+    OnUpdateCmdUI(nullptr, FALSE);
+    const auto tile =
+        std::ranges::find_if(_tiles, [&piece](const Tile& entry) { return entry.piece.command == piece.command; });
+
+    if (tile != _tiles.end())
+    {
+        pickTile(static_cast<size_t>(tile - _tiles.begin()));
+    }
+}
+
+bool MapFeaturesPane::searchKey(UINT key, [[maybe_unused]] bool shift)
+{
+    switch (key)
+    {
+        case VK_RETURN:
+        {
+            if (!_found.empty())
+            {
+                // One already picked stays picked.
+                if (const size_t index = _marked.value_or(0); !_found[index].checked)
+                {
+                    pickFound(index);
+                }
+
+                focusMap();
+            }
+
+            return true;
+        }
+
+        case VK_ESCAPE:
+        {
+            _search.clear();
+            focusMap();
+            return true;
+        }
+
+        case VK_TAB:
+        {
+            focusMap();
+            return true;
+        }
+
+        case VK_UP:
+        case VK_DOWN:
+        {
+            markRow(key == VK_DOWN);
+            showMarked();
+            return true;
+        }
+
+        case VK_PRIOR:
+        case VK_NEXT:
+        {
+            for (int moved = lineHeight(); moved <= _grid.Height(); moved += lineHeight())
+            {
+                markRow(key == VK_NEXT);
+            }
+
+            showMarked();
+            return true;
+        }
+
+        case VK_LEFT:
+        case VK_RIGHT:
+        {
+            // The text's own until a match is marked.
+            if (!_marked.has_value())
+            {
+                return false;
+            }
+
+            _marked = key == VK_LEFT ? *_marked - (*_marked > 0 ? 1 : 0) : (std::min)(*_marked + 1, _found.size() - 1);
+            showMarked();
+            return true;
+        }
+
+        default:
+            return false;
+    }
+}
+
+void MapFeaturesPane::markRow(bool down)
+{
+    if (!_marked.has_value())
+    {
+        if (down && !_found.empty())
+        {
+            _marked = 0;
+        }
+
+        return;
+    }
+
+    // The nearest row that way, then the nearest picture in it.
+    const CRect from = tileRect(*_marked);
+    std::optional<size_t> best;
+    std::pair<int, int> bestDistance;
+
+    for (size_t i = 0; i < _found.size(); i++)
+    {
+        const CRect rect = tileRect(i);
+        const int rows = down ? rect.top - from.top : from.top - rect.top;
+        const std::pair<int, int> distance(rows, std::abs(rect.left - from.left));
+
+        if (rows > 0 && (!best.has_value() || distance < bestDistance))
+        {
+            best = i;
+            bestDistance = distance;
+        }
+    }
+
+    if (best.has_value() || !down)
+    {
+        _marked = best;
+    }
+}
+
+void MapFeaturesPane::showMarked()
+{
+    if (!_marked.has_value())
+    {
+        scrollTo(0);
+        Invalidate(FALSE);
+        return;
+    }
+
+    const CRect rect = tileRect(*_marked);
+
+    // A group's first row shows with its name.
+    const int above = *_marked - groupOf(*_marked).first < static_cast<size_t>(_columns)
+                          ? scaled(HEADING_TOP + HEADING_HEIGHT + HEADING_BOTTOM)
+                          : 0;
+
+    if (rect.top - above < _grid.top)
+    {
+        scrollTo(_scroll + rect.top - above - _grid.top);
+    }
+    else if (rect.bottom > _grid.bottom)
+    {
+        scrollTo(_scroll + rect.bottom - _grid.bottom);
+    }
+
+    Invalidate(FALSE);
+}
+
+bool MapFeaturesPane::showsChoices() const
+{
+    return !_sides.empty() && (!_searching || std::ranges::any_of(_tiles, &Tile::checked));
 }
 
 int32_t MapFeaturesPane::checkedButtonData() const
@@ -127,7 +476,7 @@ int32_t MapFeaturesPane::buttonData(UINT id) const
     return tile != _tiles.end() ? tile->piece.data : NO_PICK;
 }
 
-void MapFeaturesPane::showPage(int32_t page)
+void MapFeaturesPane::showPage(int32_t page, int32_t category)
 {
     // Another page than the first puts what was picked back, as does coming back to the first.
     if (page != TERRAINS_PAGE || (_page != -1 && _page != TERRAINS_PAGE))
@@ -136,7 +485,6 @@ void MapFeaturesPane::showPage(int32_t page)
     }
 
     freeCategoryShapes();
-    const int32_t category = page == _page ? _category : 0;
     _page = page;
     _categories.clear();
     _sides.clear();
@@ -192,14 +540,15 @@ void MapFeaturesPane::showCategory(int32_t category)
     _category = category;
     _categoryList.SetCurSel(category);
     _tiles.clear();
-    _scroll = 0;
+    // The matches of a search stay where they are.
+    _scroll = _searching ? _scroll : 0;
 
     for (Piece& piece : piecesOf(static_cast<PiecePage>(_page), category))
     {
         // One with no picture, as when its art can't be read, isn't shown.
         if (Thumbnail picture = pictureOf(piece, PictureUse::Counted); !picture.isEmpty())
         {
-            _tiles.push_back({.piece = std::move(piece), .picture = std::move(picture)});
+            _tiles.push_back({.piece = std::move(piece), .picture = std::make_shared<Thumbnail>(std::move(picture))});
         }
     }
 
@@ -209,7 +558,7 @@ void MapFeaturesPane::showCategory(int32_t category)
 
         for (Tile& tile : _tiles)
         {
-            pictures.push_back(&tile.picture);
+            pictures.push_back(tile.picture.get());
         }
 
         Thumbnail::shareScale(pictures);
@@ -366,14 +715,17 @@ void MapFeaturesPane::OnCategoryPicked()
 {
     const int chosen = _categoryList.GetCurSel();
 
-    if (chosen == CB_ERR || chosen == _category)
+    if (chosen != CB_ERR && chosen != _category)
     {
-        return;
+        turnToCategory(chosen);
     }
+}
 
+void MapFeaturesPane::turnToCategory(int32_t category)
+{
     unpick(_page == BUILDINGS_PAGE ? WM_EDITOR_SELECT_OBJECT : WM_EDITOR_SELECT_MOVER);
     freeCategoryShapes();
-    showCategory(chosen);
+    showCategory(category);
 }
 
 void MapFeaturesPane::OnCategoriesClosed()
@@ -413,16 +765,34 @@ void MapFeaturesPane::OnUpdateCmdUI([[maybe_unused]] CFrameWnd* pTarget, [[maybe
     }
 
     bool changed = false;
-
-    for (Tile& tile : _tiles)
+    const auto update = [&](Tile& tile)
     {
         TileState state;
         state.m_nID = tile.piece.command;
         state.m_nIndexMax = 1;
         state.DoUpdate(view, FALSE);
-        changed = changed || state.enabled != tile.enabled || state.checked != tile.checked;
+        // Two kinds' pictures may share a command: only the page's own is picked.
+        const bool checked = state.checked && static_cast<int32_t>(tile.piece.page) == _page &&
+                             tile.piece.kind == (hasCategories() ? _category : 0);
+        changed = changed || state.enabled != tile.enabled || checked != tile.checked;
         tile.enabled = state.enabled;
-        tile.checked = state.checked;
+        tile.checked = checked;
+    };
+
+    std::ranges::for_each(_tiles, update);
+
+    // Of the matches, those that show.
+    for (size_t i = 0; i < _found.size(); i++)
+    {
+        if (CRect visible; visible.IntersectRect(tileRect(i), _grid) != FALSE)
+        {
+            update(_found[i]);
+        }
+    }
+
+    if (_searching && showsChoices() != (_choicesLine > 0))
+    {
+        layOut();
     }
 
     if (changed)
@@ -463,74 +833,77 @@ void MapFeaturesPane::layOut()
     CRect client;
     GetClientRect(&client);
 
-    for (int i = 0; i < PAGE_COUNT; i++)
-    {
-        _tabRects[static_cast<size_t>(i)] =
-            CRect(client.Width() * i / PAGE_COUNT, 0, client.Width() * (i + 1) / PAGE_COUNT, scaled(TAB_HEIGHT));
-    }
-
     const int left = scaled(SIDE_MARGIN);
     const int right = client.right - scaled(SIDE_MARGIN);
-    int y = scaled(TAB_HEIGHT) + scaled(TOP_MARGIN);
+    int y = scaled(TOP_MARGIN);
+    _search.MoveWindow(left, y, (std::max)(0, right - left), scaled(SearchBox::HEIGHT));
+    y += scaled(SearchBox::HEIGHT);
+    _tabRects.fill(CRect(0, 0, 0, 0));
 
-    if (hasCategories())
+    // The matches take the place of the tabs and of the list of kinds.
+    if (!_searching)
+    {
+        y += scaled(TOP_MARGIN);
+
+        for (int i = 0; i < PAGE_COUNT; i++)
+        {
+            _tabRects[static_cast<size_t>(i)] = CRect(client.Width() * i / PAGE_COUNT, y,
+                                                      client.Width() * (i + 1) / PAGE_COUNT, y + scaled(TAB_HEIGHT));
+        }
+
+        y += scaled(TAB_HEIGHT) + scaled(TOP_MARGIN);
+    }
+
+    const bool showsKinds = hasCategories() && !_searching;
+
+    if (showsKinds)
     {
         _categoryList.MoveWindow(left, y, right - left, scaled(FIELD_HEIGHT));
         y += scaled(FIELD_HEIGHT) + scaled(ROW_GAP);
     }
 
-    _categoryList.ShowWindow(hasCategories() ? SW_SHOWNA : SW_HIDE);
+    _categoryList.ShowWindow(showsKinds ? SW_SHOWNA : SW_HIDE);
+    int bottom = client.bottom;
+    _choicesLine = 0;
+    CClientDC dc(this);
+    CFont* old = dc.SelectObject(&EditorTheme::get().font());
 
+    if (showsChoices())
     {
-        CClientDC dc(this);
-        CFont* old = dc.SelectObject(&EditorTheme::get().font());
-        y = layOutChoices(dc, _sides, left, right, y);
-        y = layOutChoices(dc, _variants, left, right, y);
-        dc.SelectObject(old);
-    }
+        const auto place = [&](int top)
+        { return layOutChoices(dc, _variants, left, right, layOutChoices(dc, _sides, left, right, top)); };
 
-    // The pictures fill the rows, with the scroll bar beside them when they don't all fit. Their names have two lines
-    // where one wouldn't fit them all.
-    int widestName = 0;
-
-    {
-        CClientDC dc(this);
-        CFont* old = dc.SelectObject(&EditorTheme::get().smallFont());
-
-        for (const Tile& tile : _tiles)
+        if (_searching)
         {
-            widestName = (std::max)(widestName, static_cast<int>(dc.GetTextExtent(tile.piece.name).cx));
+            // Under the matches, so that those don't move as one is picked.
+            _choicesLine = (std::max)(y, bottom - place(0) - scaled(ROW_GAP));
+            place(_choicesLine + scaled(ROW_GAP));
+            bottom = _choicesLine;
         }
-
-        dc.SelectObject(old);
+        else
+        {
+            y = place(y);
+        }
     }
 
+    if (!_searching)
+    {
+        _groups.assign(1, TileGroup{.count = _tiles.size()});
+    }
+
+    // The pictures fill the rows, with the scroll bar beside them when they don't all fit.
+    dc.SelectObject(&EditorTheme::get().smallFont());
     const int gap = scaled(TILE_GAP);
-    _grid = CRect(left, y, right, (std::max)(y, static_cast<int>(client.bottom)));
-    const auto place = [&](int width)
-    {
-        _columns = (std::max)(1, (width + gap) / (scaled(TILE_WIDTH) + gap));
-        _tileSize = CSize((width - gap * (_columns - 1)) / _columns, scaled(TILE_BOX_HEIGHT));
-        _twoLineNames = widestName > _tileSize.cx;
-
-        if (widestName > 0)
-        {
-            _tileSize.cy += scaled(TILE_NAME_HEIGHT) + (_twoLineNames ? scaled(TILE_NAME_SECOND_LINE) : 0);
-        }
-
-        const int rows = (static_cast<int>(_tiles.size()) + _columns - 1) / _columns;
-        return rows * (_tileSize.cy + gap);
-    };
-
+    _grid = CRect(left, y, right, (std::max)(y, bottom));
     const int barWidth = GetSystemMetrics(SM_CXVSCROLL);
-    int height = place(_grid.Width());
+    int height = placeGroups(dc, _grid.Width());
     const bool scrolls = height > _grid.Height() && _grid.Width() > barWidth;
 
     if (scrolls)
     {
         // The bar takes the margin first.
         _grid.right = client.right - barWidth - gap;
-        height = place(_grid.Width());
+        height = placeGroups(dc, _grid.Width());
         _scrollBar.MoveWindow(client.right - barWidth, _grid.top, barWidth, _grid.Height());
         SCROLLINFO info = {sizeof(SCROLLINFO), SIF_RANGE | SIF_PAGE};
         info.nMax = height;
@@ -538,6 +911,7 @@ void MapFeaturesPane::layOut()
         _scrollBar.SetScrollInfo(&info);
     }
 
+    dc.SelectObject(old);
     _scrollBar.ShowWindow(scrolls ? SW_SHOWNA : SW_HIDE);
     _scroll = scrolls ? (std::min)(_scroll, height - _grid.Height()) : 0;
     _scrollBar.SetScrollPos(_scroll);
@@ -545,13 +919,66 @@ void MapFeaturesPane::layOut()
     Invalidate(FALSE);
 }
 
+int MapFeaturesPane::placeGroups(CDC& dc, int width)
+{
+    const int gap = scaled(TILE_GAP);
+    _columns = (std::max)(1, (width + gap) / (scaled(TILE_WIDTH) + gap));
+    _tileWidth = (width - gap * (_columns - 1)) / _columns;
+    const std::vector<Tile>& tiles = shownTiles();
+    int y = 0;
+
+    for (TileGroup& group : _groups)
+    {
+        if (!group.heading.IsEmpty())
+        {
+            group.headingTop = y + scaled(HEADING_TOP);
+            y = group.headingTop + scaled(HEADING_HEIGHT) + scaled(HEADING_BOTTOM);
+        }
+
+        // The names have two lines where one wouldn't fit them all.
+        int widestName = 0;
+
+        for (size_t i = group.first; i < group.first + group.count; i++)
+        {
+            widestName = (std::max)(widestName, static_cast<int>(dc.GetTextExtent(tiles[i].piece.name).cx));
+        }
+
+        group.top = y;
+        group.twoLineNames = widestName > _tileWidth;
+        group.tileHeight = scaled(TILE_BOX_HEIGHT);
+
+        if (widestName > 0)
+        {
+            group.tileHeight += scaled(TILE_NAME_HEIGHT) + (group.twoLineNames ? scaled(TILE_NAME_SECOND_LINE) : 0);
+        }
+
+        const int rows = (static_cast<int>(group.count) + _columns - 1) / _columns;
+        y += rows * (group.tileHeight + gap);
+    }
+
+    return y;
+}
+
+const MapFeaturesPane::TileGroup& MapFeaturesPane::groupOf(size_t index) const
+{
+    return *std::prev(std::ranges::upper_bound(_groups, index, {}, &TileGroup::first));
+}
+
+int MapFeaturesPane::lineHeight() const
+{
+    return (_groups.empty() ? scaled(TILE_BOX_HEIGHT) : _groups.front().tileHeight) + scaled(TILE_GAP);
+}
+
 CRect MapFeaturesPane::tileRect(size_t index) const
 {
     const int gap = scaled(TILE_GAP);
-    const int column = static_cast<int>(index) % _columns;
-    const int row = static_cast<int>(index) / _columns;
-    return CRect(CPoint(_grid.left + column * (_tileSize.cx + gap), _grid.top + row * (_tileSize.cy + gap) - _scroll),
-                 _tileSize);
+    const TileGroup& group = groupOf(index);
+    const int place = static_cast<int>(index - group.first);
+    const int column = place % _columns;
+    const int row = place / _columns;
+    return CRect(CPoint(_grid.left + column * (_tileWidth + gap),
+                        _grid.top + group.top + row * (group.tileHeight + gap) - _scroll),
+                 CSize(_tileWidth, group.tileHeight));
 }
 
 MapFeaturesPane::Hit MapFeaturesPane::hitTest(CPoint point) const
@@ -564,7 +991,9 @@ MapFeaturesPane::Hit MapFeaturesPane::hitTest(CPoint point) const
         }
     }
 
-    for (size_t i = 0; _sidesEnabled && i < _sides.size(); i++)
+    const bool choices = showsChoices();
+
+    for (size_t i = 0; choices && _sidesEnabled && i < _sides.size(); i++)
     {
         if (_sides[i].rect.PtInRect(point))
         {
@@ -572,7 +1001,7 @@ MapFeaturesPane::Hit MapFeaturesPane::hitTest(CPoint point) const
         }
     }
 
-    for (size_t i = 0; _variantsEnabled && i < _variants.size(); i++)
+    for (size_t i = 0; choices && _variantsEnabled && i < _variants.size(); i++)
     {
         if (_variants[i].rect.PtInRect(point))
         {
@@ -580,7 +1009,7 @@ MapFeaturesPane::Hit MapFeaturesPane::hitTest(CPoint point) const
         }
     }
 
-    for (size_t i = 0; _grid.PtInRect(point) && i < _tiles.size(); i++)
+    for (size_t i = 0; _grid.PtInRect(point) && i < shownTiles().size(); i++)
     {
         if (tileRect(i).PtInRect(point))
         {
@@ -601,7 +1030,7 @@ void MapFeaturesPane::OnLButtonDown([[maybe_unused]] UINT nFlags, CPoint point)
         {
             if (static_cast<int32_t>(hit.index) != _page)
             {
-                showPage(static_cast<int32_t>(hit.index));
+                showPage(static_cast<int32_t>(hit.index), 0);
             }
 
             break;
@@ -623,7 +1052,17 @@ void MapFeaturesPane::OnLButtonDown([[maybe_unused]] UINT nFlags, CPoint point)
 
         case Part::Tile:
         {
-            pickTile(hit.index);
+            _marked.reset();
+
+            if (_searching)
+            {
+                pickFound(hit.index);
+            }
+            else
+            {
+                pickTile(hit.index);
+            }
+
             break;
         }
 
@@ -633,14 +1072,6 @@ void MapFeaturesPane::OnLButtonDown([[maybe_unused]] UINT nFlags, CPoint point)
 
     // The keys work on the map whatever is picked here.
     focusMap();
-}
-
-void MapFeaturesPane::focusMap()
-{
-    if (CView* view = activeView(); view != nullptr)
-    {
-        view->SetFocus();
-    }
 }
 
 void MapFeaturesPane::OnMouseMove(UINT nFlags, CPoint point)
@@ -667,13 +1098,13 @@ void MapFeaturesPane::OnMouseLeave()
 
 BOOL MapFeaturesPane::OnMouseWheel([[maybe_unused]] UINT nFlags, short zDelta, [[maybe_unused]] CPoint pt)
 {
-    scrollTo(_scroll - zDelta * (_tileSize.cy + scaled(TILE_GAP)) / WHEEL_DELTA);
+    scrollTo(_scroll - zDelta * lineHeight() / WHEEL_DELTA);
     return TRUE;
 }
 
 void MapFeaturesPane::OnVScroll(UINT nSBCode, [[maybe_unused]] UINT nPos, [[maybe_unused]] CScrollBar* pScrollBar)
 {
-    const int line = _tileSize.cy + scaled(TILE_GAP);
+    const int line = lineHeight();
 
     switch (nSBCode)
     {
@@ -733,7 +1164,7 @@ INT_PTR MapFeaturesPane::OnToolHitTest(CPoint point, TOOLINFO* pTI) const
 {
     const Hit hit = hitTest(point);
 
-    if (hit.part != Part::Tile || _tiles[hit.index].piece.name.IsEmpty())
+    if (hit.part != Part::Tile || shownTiles()[hit.index].piece.name.IsEmpty())
     {
         return -1;
     }
@@ -744,7 +1175,7 @@ INT_PTR MapFeaturesPane::OnToolHitTest(CPoint point, TOOLINFO* pTI) const
         pTI->uId = hit.index + 1;
         pTI->rect = tileRect(hit.index);
         // MFC frees the text.
-        pTI->lpszText = _strdup(_tiles[hit.index].piece.name);
+        pTI->lpszText = _strdup(shownTiles()[hit.index].piece.name);
     }
 
     return static_cast<INT_PTR>(hit.index + 1);
@@ -764,18 +1195,63 @@ void MapFeaturesPane::OnPaint()
     const BufferedPaint paint(paintDc.GetSafeHdc(), client);
     CDC& dc = *CDC::FromHandle(paint.dc());
     fillRect(paint.dc(), client, EditorTheme::get().colors().pane);
-    drawTabs(dc);
-    drawChoices(dc, _sides, _side, _sidesEnabled, Part::Side);
-    drawChoices(dc, _variants, _variant, _variantsEnabled, Part::Variant);
+
+    if (!_searching)
+    {
+        drawTabs(dc);
+    }
+
+    if (showsChoices())
+    {
+        drawChoices(dc, _sides, _side, _sidesEnabled, Part::Side);
+        drawChoices(dc, _variants, _variant, _variantsEnabled, Part::Variant);
+    }
+
+    if (_choicesLine > 0)
+    {
+        fillRect(paint.dc(), CRect(0, _choicesLine, client.right, _choicesLine + 1), EditorTheme::get().colors().line);
+    }
+
     const int saved = dc.SaveDC();
     dc.IntersectClipRect(_grid);
 
-    for (size_t i = 0; i < _tiles.size(); i++)
+    if (_searching)
+    {
+        drawHeadings(dc);
+    }
+
+    for (size_t i = 0; i < shownTiles().size(); i++)
     {
         drawTile(dc, i);
     }
 
     dc.RestoreDC(saved);
+}
+
+void MapFeaturesPane::drawHeadings(CDC& dc) const
+{
+    EditorTheme& theme = EditorTheme::get();
+    CRect line(_grid.left, _grid.top + scaled(HEADING_TOP), _grid.right, 0);
+    line.bottom = line.top + scaled(HEADING_HEIGHT);
+
+    if (_found.empty())
+    {
+        drawText(dc, theme.font(), loadText(IDS_NO_MATCHES), line, theme.colors().dimText, DT_LEFT);
+        return;
+    }
+
+    CFont* old = dc.SelectObject(&theme.font());
+    dc.SetBkMode(TRANSPARENT);
+    dc.SetTextColor(theme.colors().dimText);
+
+    for (const TileGroup& group : _groups)
+    {
+        line.MoveToY(_grid.top + group.headingTop - _scroll);
+        DrawTextW(dc.GetSafeHdc(), group.heading, -1, &line,
+                  DT_LEFT | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
+    }
+
+    dc.SelectObject(old);
 }
 
 void MapFeaturesPane::drawTabs(CDC& dc) const
@@ -821,7 +1297,7 @@ void MapFeaturesPane::drawChoices(CDC& dc, const std::vector<Choice>& choices, i
     }
 }
 
-void MapFeaturesPane::drawTile(CDC& dc, size_t index) const
+void MapFeaturesPane::drawTile(CDC& dc, size_t index)
 {
     const CRect rect = tileRect(index);
     CRect visible;
@@ -833,14 +1309,21 @@ void MapFeaturesPane::drawTile(CDC& dc, size_t index) const
 
     EditorTheme& theme = EditorTheme::get();
     const ThemeColors& colors = theme.colors();
-    const Tile& tile = _tiles[index];
+
+    if (shownTiles()[index].picture == nullptr)
+    {
+        drawPictureOf(index);
+    }
+
+    const Tile& tile = shownTiles()[index];
+    const bool marked = _searching && _marked == index;
     const bool hot = _hot == Hit{Part::Tile, index} && tile.enabled;
     CRect box = rect;
     box.bottom = rect.top + scaled(TILE_BOX_HEIGHT);
     const COLORREF ground = tile.checked ? colors.on : colors.tile;
     COLORREF edge = ground;
 
-    if (tile.checked)
+    if (tile.checked || marked)
     {
         edge = colors.accent;
     }
@@ -852,14 +1335,14 @@ void MapFeaturesPane::drawTile(CDC& dc, size_t index) const
     fillRounded(dc.GetSafeHdc(), box, scaled(CORNER_RADIUS), ground, edge, tile.checked ? PICKED_EDGE : 1.0f);
     CRect picture = box;
     picture.DeflateRect(scaled(PICTURE_MARGIN), scaled(PICTURE_MARGIN));
-    tile.picture.draw(dc.GetSafeHdc(), picture,
-                      LARGEST_PICTURE * static_cast<float>(scaled(USER_DEFAULT_SCREEN_DPI)) / USER_DEFAULT_SCREEN_DPI,
-                      tile.enabled);
+    tile.picture->draw(dc.GetSafeHdc(), picture,
+                       LARGEST_PICTURE * static_cast<float>(scaled(USER_DEFAULT_SCREEN_DPI)) / USER_DEFAULT_SCREEN_DPI,
+                       tile.enabled);
     CRect name = rect;
     name.top = box.bottom;
-    const COLORREF color = tile.checked || hot ? colors.text : colors.dimText;
+    const COLORREF color = tile.checked || marked || hot ? colors.text : colors.dimText;
 
-    if (!_twoLineNames)
+    if (!groupOf(index).twoLineNames)
     {
         drawText(dc, theme.smallFont(), tile.piece.name, name, color, DT_CENTER);
         return;
