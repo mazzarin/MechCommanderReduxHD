@@ -31,7 +31,10 @@
 class MCEditorTestGame
 {
 public:
-    /// <summary>Makes the folder, under the tests' scratch folder <paramref name="name"/>.</summary>
+    /// <summary>
+    /// Makes the folder, under the tests' scratch folder <paramref name="name"/>, once <see cref="HasEditor"/> has said
+    /// there is a game to make it from.
+    /// </summary>
     explicit MCEditorTestGame(std::string_view name) : _Folder("mc_editor", name)
     {
         const std::filesystem::path game = MCFileSystem::GameRoot();
