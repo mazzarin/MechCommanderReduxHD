@@ -144,6 +144,36 @@ namespace
         FrameRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
     }
 
+    /// <summary>
+    /// Whether the cursor is over the control and it can be used. Windows keeps this for its own buttons alone, and not in
+    /// high contrast.
+    /// </summary>
+    bool isHot(HWND control)
+    {
+        POINT cursor;
+        return IsWindowEnabled(control) && GetCursorPos(&cursor) && WindowFromPoint(cursor) == control;
+    }
+
+    /// <summary>Has <paramref name="control"/> painted again as the cursor comes over it and as it leaves.</summary>
+    void trackCursor(HWND control, UINT message)
+    {
+        // The control the cursor is over.
+        static HWND over = nullptr;
+
+        if (message == WM_MOUSEMOVE && over != control)
+        {
+            over = control;
+            TRACKMOUSEEVENT leave = {sizeof(leave), TME_LEAVE, control, 0};
+            TrackMouseEvent(&leave);
+            InvalidateRect(control, nullptr, FALSE);
+        }
+        else if ((message == WM_MOUSELEAVE || message == WM_NCDESTROY) && over == control)
+        {
+            over = nullptr;
+            InvalidateRect(control, nullptr, FALSE);
+        }
+    }
+
     /// <summary>The messages after which a button or drop-down list looks different.</summary>
     bool changesLook(UINT message)
     {
@@ -174,6 +204,8 @@ namespace
     LRESULT paintedProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, SUBCLASSPROC proc,
                         void (*paint)(HWND window))
     {
+        trackCursor(window, message);
+
         switch (message)
         {
             case WM_PAINT:
@@ -222,7 +254,7 @@ namespace
                          {
                              fill = colors.on;
                          }
-                         else if (enabled && (state & BST_HOT) != 0)
+                         else if (isHot(button))
                          {
                              fill = colors.hover;
                              edge = theme.hotEdge(edge);
@@ -258,10 +290,9 @@ namespace
                          const ThemeColors& colors = EditorTheme::get().colors();
                          const auto style = static_cast<DWORD>(GetWindowLongA(button, GWL_STYLE));
                          const DWORD type = style & BS_TYPEMASK;
-                         const LRESULT state = SendMessageA(button, BM_GETSTATE, 0, 0);
                          const bool enabled = IsWindowEnabled(button) != FALSE;
                          const bool chosen = SendMessageA(button, BM_GETCHECK, 0, 0) == BST_CHECKED;
-                         const bool hot = (state & BST_HOT) != 0;
+                         const bool hot = isHot(button);
                          const int size = (std::min)(scaled(MARK_SIZE), static_cast<int>(client.bottom));
                          const bool markRight = (style & BS_LEFTTEXT) != 0;
                          const int left = markRight ? client.right - size : 0;
@@ -334,10 +365,8 @@ namespace
                          const EditorTheme& theme = EditorTheme::get();
                          const ThemeColors& colors = theme.colors();
                          const bool enabled = IsWindowEnabled(list) != FALSE;
-                         POINT cursor;
-                         const bool hot = enabled && GetCursorPos(&cursor) && WindowFromPoint(cursor) == list;
                          const bool open = SendMessageA(list, CB_GETDROPPEDSTATE, 0, 0) != FALSE;
-                         const bool lit = hot || open;
+                         const bool lit = isHot(list) || open;
                          const COLORREF edge = lit ? theme.hotEdge(colors.edge) : colors.edge;
                          fillRounded(dc, client, scaled(CORNER_RADIUS), lit ? colors.hover : colors.field,
                                      GetFocus() == list ? colors.accent : edge);
