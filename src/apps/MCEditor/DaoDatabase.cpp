@@ -22,6 +22,17 @@ namespace
         return path + ".db";
     }
 
+    /// <summary>The name SQLite opens the file at <paramref name="path"/> by, in UTF-8.</summary>
+    std::string sqliteName(const CString& path)
+    {
+#ifdef MC_EDITOR_PORTABLE
+        const std::u8string name = portablePath(path).u8string();
+        return std::string(name.begin(), name.end());
+#else
+        return ToUtf8(path);
+#endif
+    }
+
     /// <summary>SQLite's message for the last error on <paramref name="db"/>.</summary>
     CString lastError(sqlite3* db)
     {
@@ -307,7 +318,7 @@ bool DaoDatabase::Import(const CString& mdbPath, const CString& dbPath, CString&
     DeleteFile(building);
     sqlite3* db = nullptr;
 
-    if (sqlite3_open_v2(ToUtf8(building).c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) !=
+    if (sqlite3_open_v2(sqliteName(building).c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) !=
         SQLITE_OK)
     {
         error.Format("%s can't be made: %s", (LPCTSTR)building, db != nullptr ? (LPCTSTR)lastError(db) : "");
@@ -377,7 +388,7 @@ void DaoDatabase::Open(LPCTSTR lpszName, BOOL bExclusive, BOOL bReadOnly, LPCTST
 
     const int flags = bReadOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE;
 
-    if (sqlite3_open_v2(ToUtf8(path).c_str(), &m_pConnection, flags, nullptr) != SQLITE_OK)
+    if (sqlite3_open_v2(sqliteName(path).c_str(), &m_pConnection, flags, nullptr) != SQLITE_OK)
     {
         const CString error = m_pConnection != nullptr ? lastError(m_pConnection) : CString("out of memory");
         const int code = m_pConnection != nullptr ? sqlite3_errcode(m_pConnection) : SQLITE_NOMEM;

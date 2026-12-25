@@ -19,6 +19,10 @@ bool isDialogOpen();
 /// </summary>
 /// <returns>The button chosen (IDOK, IDYES, ...).</returns>
 int showMessageBox(LPCSTR text, LPCSTR caption, UINT style);
+
+// The core's build without windows (stdafx.h) has the message boxes alone, answered by portable/PortableMessage.h.
+#ifndef MC_EDITOR_PORTABLE
+
 /// <summary>The style of every drop-down list: the theme draws its lines (<see cref="answerDropDown"/>).</summary>
 inline constexpr DWORD DROP_DOWN_STYLE = WS_VSCROLL | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS;
 /// <summary>Themes a drop-down list outside a dialog box, <paramref name="height"/> pixels high when closed.</summary>
@@ -39,3 +43,5 @@ bool isKeyForOpenDropDown(const MSG& message, HWND frame);
 /// in the window's font, cut with dots where it's too long.
 /// </summary>
 void drawPickedField(HWND window, HDC dc, const RECT& box, const CString& text);
+
+#endif

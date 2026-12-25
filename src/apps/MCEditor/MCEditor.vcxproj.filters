@@ -7,6 +7,9 @@
     <Filter Include="lib">
       <UniqueIdentifier>{cc5610f3-7716-5181-89e1-847d43e2fa3b}</UniqueIdentifier>
     </Filter>
+    <Filter Include="portable">
+      <UniqueIdentifier>{b7a4df3d-059b-5837-902e-a5c628ed6fc5}</UniqueIdentifier>
+    </Filter>
     <Filter Include="vfx">
       <UniqueIdentifier>{7e14d8b9-67da-5881-b9a7-9259eb8213b5}</UniqueIdentifier>
     </Filter>
@@ -129,6 +132,27 @@
     <ClCompile Include="PlaceMoverTool.cpp" />
     <ClCompile Include="PlaceObjectTool.cpp" />
     <ClCompile Include="PlayerBriefingDialog.cpp" />
+    <ClCompile Include="portable\PortableFile.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
+    <ClCompile Include="portable\PortableFormat.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
+    <ClCompile Include="portable\PortableMessage.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
+    <ClCompile Include="portable\PortableObject.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
+    <ClCompile Include="portable\PortableString.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
+    <ClCompile Include="portable\PortableTypes.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
+    <ClCompile Include="portable\PortableVariant.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
     <ClCompile Include="ProblemsPane.cpp" />
     <ClCompile Include="RotateTool.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
@@ -287,6 +311,30 @@
     <ClInclude Include="PlaceMoverTool.h" />
     <ClInclude Include="PlaceObjectTool.h" />
     <ClInclude Include="PlayerBriefingDialog.h" />
+    <ClInclude Include="portable\Portable.h">
+      <Filter>portable</Filter>
+    </ClInclude>
+    <ClInclude Include="portable\PortableFile.h">
+      <Filter>portable</Filter>
+    </ClInclude>
+    <ClInclude Include="portable\PortableFormat.h">
+      <Filter>portable</Filter>
+    </ClInclude>
+    <ClInclude Include="portable\PortableMessage.h">
+      <Filter>portable</Filter>
+    </ClInclude>
+    <ClInclude Include="portable\PortableObject.h">
+      <Filter>portable</Filter>
+    </ClInclude>
+    <ClInclude Include="portable\PortableString.h">
+      <Filter>portable</Filter>
+    </ClInclude>
+    <ClInclude Include="portable\PortableTypes.h">
+      <Filter>portable</Filter>
+    </ClInclude>
+    <ClInclude Include="portable\PortableVariant.h">
+      <Filter>portable</Filter>
+    </ClInclude>
     <ClInclude Include="ProblemsPane.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="RotateTool.h" />
