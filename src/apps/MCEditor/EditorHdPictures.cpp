@@ -258,13 +258,14 @@ std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char
     std::expected<PictureInputs, std::string> inputs = pictureInputs(path, tilesFile, gTiles, marks);
 
     if (inputs.has_value() && last.has_value() && last->base == path && last->inputs == *inputs &&
-        std::ranges::all_of(names, [](const std::string& name) { return fileBytes(name).has_value(); }))
+        std::ranges::equal(names, last->files, [](const std::string& name, const std::vector<uint8_t>& file)
+                           { return fileBytes(name) == file; }))
     {
         return last->leftOut;
     }
 
     last.reset();
-    const std::expected<MCMapPictures::MCOwnPictures, std::string> pictures =
+    std::expected<MCMapPictures::MCOwnPictures, std::string> pictures =
         inputs.has_value() ? drawnPictures(*inputs, objectFile, tilesFile) : std::unexpected(inputs.error());
     std::string problem;
 
@@ -282,6 +283,9 @@ std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char
         return std::unexpected(std::format("{}. {}", problem, withoutOldPictures(names)));
     }
 
-    last = DrawnPictures{.base = path, .inputs = std::move(*inputs), .leftOut = pictures->Notes};
+    last = DrawnPictures{.base = path,
+                         .inputs = std::move(*inputs),
+                         .files = {std::move(pictures->BriefingMap), std::move(pictures->Minimap)},
+                         .leftOut = pictures->Notes};
     return pictures->Notes;
 }

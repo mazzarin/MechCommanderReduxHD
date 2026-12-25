@@ -60,6 +60,7 @@
 #include "platform/MCInput.h"
 #include "platform/MCUtf8Path.h"
 #include "platform/MCRenderer.h"
+#include "sound/MCMenuSounds.h"
 #include "sound/MCSoundSystem.h"
 #include "sprite/MCHdArt.h"
 #include "ui/MCMenusStyle.h"
@@ -3350,6 +3351,49 @@ TEST_CASE_ISOLATED("game: a 'Mech sent to the spares in MODERN isn't the one CLA
         }
 
         CHECK_EQ(logistics.WarriorList->Warriors.size(), spares);
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD): a MechWarrior whose voice has no line for being picked up is picked up silently in CLASSIC's
+/// PURCHASING and 'MECH BAY. DSC Raid starts with such voices, which the base game's data has too (crewb's empty line).
+/// Red before: the empty line, taken for a sound, ended the game ("Unknown Sound File Format!").
+/// </summary>
+TEST_CASE_ISOLATED("game: a MechWarrior whose voice lacks the line is picked up silently in CLASSIC")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr std::string_view VoiceWithoutTheLine = "crewb";
+    const std::string pickedUp = std::format("sounds MechWarrior {}\n", MCMenuSounds::PilotPickedSpeech);
+    const MCTestGame::KeepPrefs kept;
+    std::optional<MCTestGame::PinnedSaves> saves;
+    StartSales(MCInterfaceStyle::Classic, saves);
+    static_cast<void>(StartingCompany());
+    SetUpMechBay();
+    // The 'MECH BAY's 'Mech with its seat free: a spare MechWarrior is gray there otherwise.
+    EmptyFirst();
+    const std::vector<std::shared_ptr<MCLogWarrior>>& spares = GlobalLog()->WarriorList->Warriors;
+    REQUIRE(!spares.empty());
+
+    for (const std::shared_ptr<MCLogWarrior>& spare : spares)
+    {
+        spare->PilotAudio = VoiceWithoutTheLine;
+    }
+
+    for (const MCPlanningTab page : {MCPlanningTab::Purchasing, MCPlanningTab::MechBay})
+    {
+        const MCTest::Scope scope(page == MCPlanningTab::MechBay ? "the 'MECH BAY" : "PURCHASING");
+        ShowPage(page);
+        SettleSales();
+        ShowInventory(MCClassicInventory::MCTab::Pilots);
+        MCTestGame::RunFrame(Frame);
+        MCSaid said;
+        Drag(SpareGood, Nowhere);
+        CHECK(said.Take().contains(pickedUp));
+        CHECK(!SoundSystem()->IsChannelPlaying(PILOT_SPEECH_CHANNEL));
     }
 }
 

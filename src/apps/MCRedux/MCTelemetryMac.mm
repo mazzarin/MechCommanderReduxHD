@@ -7,20 +7,28 @@
 #include <IOKit/ps/IOPSKeys.h>
 #include <IOKit/ps/IOPowerSources.h>
 #include <SDL3/SDL_log.h>
+#include <cxxabi.h>
+#include <dlfcn.h>
+#include <execinfo.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <format>
 #include <fstream>
+#include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -30,6 +38,8 @@ namespace
     NSString* const ServerKey = @"MCReportsURL";
     /// <summary>The black box's file in the user folder.</summary>
     constexpr std::string_view BlackBoxName = "blackbox.bin";
+    /// <summary>The calls looked at from an error box, at most: a report keeps 40 frames.</summary>
+    constexpr size_t MostStackCalls = 40;
     /// <summary>The system's crash reports, and the time zones' countries.</summary>
     NSString* const CrashFolder = @"Library/Logs/DiagnosticReports";
     NSString* const CrashExtension = @"ips";
@@ -165,7 +175,31 @@ namespace
         return {};
     }
 
-    /// <summary>A frame of a crash report: the image's name (no path), the offset in it, and its symbol if known.</summary>
+    /// <summary>
+    /// A frame as the reports have it: the image's name (no path), the offset in it, and its symbol if known.
+    /// </summary>
+    std::string FrameText(std::string_view image, uint64_t offset, std::string_view symbol, uint64_t symbolOffset)
+    {
+        std::string text = std::format("{} +0x{:x}", image, offset);
+
+        if (!symbol.empty())
+        {
+            text += std::format(" {} + {}", symbol, symbolOffset);
+        }
+
+        return text;
+    }
+
+    /// <summary>The C++ name <paramref name="symbol"/> stands for, or itself when it stands for none.</summary>
+    std::string Demangled(const char* symbol)
+    {
+        int status = 0;
+        const std::unique_ptr<char, decltype(&std::free)> name(
+            abi::__cxa_demangle(symbol, nullptr, nullptr, &status), &std::free);
+        return name != nullptr ? std::string(name.get()) : std::string(symbol);
+    }
+
+    /// <summary>A frame of a crash report (<see cref="FrameText"/>).</summary>
     std::string CrashFrame(NSDictionary* frame, NSArray* images)
     {
         NSNumber* imageIndex = [frame[@"imageIndex"] isKindOfClass:NSNumber.class] ? frame[@"imageIndex"] : nil;
@@ -181,16 +215,10 @@ namespace
             }
         }
 
-        std::string text = std::format("{} +0x{:x}", image, offset != nil ? offset.unsignedLongLongValue : 0);
-
-        if (NSString* symbol = frame[@"symbol"]; [symbol isKindOfClass:NSString.class])
-        {
-            NSNumber* at = [frame[@"symbolLocation"] isKindOfClass:NSNumber.class] ? frame[@"symbolLocation"]
-                                                                                          : nil;
-            text += std::format(" {} + {}", Utf8(symbol), at != nil ? at.unsignedLongLongValue : 0);
-        }
-
-        return text;
+        NSString* symbol = [frame[@"symbol"] isKindOfClass:NSString.class] ? frame[@"symbol"] : nil;
+        NSNumber* at = [frame[@"symbolLocation"] isKindOfClass:NSNumber.class] ? frame[@"symbolLocation"] : nil;
+        return FrameText(image, offset != nil ? offset.unsignedLongLongValue : 0,
+                         symbol != nil ? Utf8(symbol) : std::string(), at != nil ? at.unsignedLongLongValue : 0);
     }
 
     /// <summary>
@@ -454,6 +482,35 @@ namespace
             }
 
             return newest != nil ? ReadCrash(newest) : std::nullopt;
+        }
+
+        std::vector<std::string> Stack() override
+        {
+            std::array<void*, MostStackCalls> returns{};
+            const int count = backtrace(returns.data(), static_cast<int>(returns.size()));
+            std::vector<std::string> calls;
+
+            for (void* const after : std::span(returns).first(static_cast<size_t>(std::max(count, 0))))
+            {
+                // The call, not what follows it: one that never returns can be the last of its function.
+                const uintptr_t call = reinterpret_cast<uintptr_t>(after) - 1;
+                Dl_info found{};
+
+                if (dladdr(reinterpret_cast<const void*>(call), &found) == 0 || found.dli_fname == nullptr)
+                {
+                    calls.push_back(FrameText("?", 0, {}, 0));
+                    continue;
+                }
+
+                const std::string_view path = found.dli_fname;
+                const bool named = found.dli_sname != nullptr;
+                calls.push_back(FrameText(path.substr(path.rfind('/') + 1),
+                                          call - reinterpret_cast<uintptr_t>(found.dli_fbase),
+                                          named ? Demangled(found.dli_sname) : std::string(),
+                                          named ? call - reinterpret_cast<uintptr_t>(found.dli_saddr) : 0));
+            }
+
+            return calls;
         }
 
     private:

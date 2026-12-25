@@ -61,7 +61,8 @@ public:
     /// <remarks>0x0040be40, and inlined in the tool.</remarks>
     void record(const ControlLink& link, Change change);
     /// <summary>
-    /// Port-only (EB-086): keeps the side <paramref name="structure"/> has, which linking it is about to change.
+    /// Port-only (EB-086): keeps the side <paramref name="structure"/> has, which linking it is about to change, unless
+    /// its side is kept already (one drag can link it twice).
     /// </summary>
     void recordSide(const EditorObject& structure);
 

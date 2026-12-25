@@ -51,6 +51,12 @@ namespace MCMenuScreens
     /// <summary>The campaign's page shown while <see cref="Top"/> is the campaign.</summary>
     MCCampaignPage TopPage();
 
+    /// <summary>
+    /// Port-only (Redux HD): the name of the screen shown (the flow's: "internet", "preferences"), the campaign's by its
+    /// page ("briefing", "purchasing", "mech bay"), for a crash's report; empty with none. Good until the screen changes.
+    /// </summary>
+    std::string_view ShownName();
+
     /// <summary>Whether the top is the campaign, on <paramref name="page"/>.</summary>
     bool CampaignOn(MCCampaignPage page);
 

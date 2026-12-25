@@ -292,6 +292,33 @@ auto MCMenuScreens::TopPage() -> MCCampaignPage
     return TopOn;
 }
 
+auto MCMenuScreens::ShownName() -> std::string_view
+{
+    const MCScreenId shown = MCScreenFlow::Shown();
+
+    if (shown == MCScreenFlow::NoScreen)
+    {
+        return {};
+    }
+
+    if (const MCOptionalRef<MCCampaignScreen> screen = MCCampaignMenu::Screen();
+        shown == Campaign() && screen.has_value())
+    {
+        switch (screen->get().Tab())
+        {
+            case MCCampaignScreen::MCTab::Briefing:
+                return "briefing";
+            case MCCampaignScreen::MCTab::Purchasing:
+                return "purchasing";
+            case MCCampaignScreen::MCTab::MechBay:
+                return "mech bay";
+        }
+    }
+
+    const MCOptionalRef<const MCScreenKind> kind = MCScreenFlow::Kind(shown);
+    return kind.has_value() ? std::string_view(kind->get().Name) : std::string_view();
+}
+
 auto MCMenuScreens::CampaignOn(MCCampaignPage page) -> bool
 {
     return Top() == Campaign() && TopOn == page;

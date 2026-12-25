@@ -25,7 +25,7 @@ namespace
     void SayFatal(uint32_t code, const std::string& report, std::string_view title, const std::source_location& where)
     {
         SDL_LogCritical(SDL_LOG_CATEGORY_APPLICATION, "%s", report.c_str());
-        MCTelemetry::GameStopped(code, where);
+        MCTelemetry::GameStopped(code, where, report);
 
         if (MCFatalHook)
         {

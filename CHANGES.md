@@ -417,6 +417,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A right-click on the card of a unit the mission hasn't brought in yet no longer crashes the game. Only a mission
   started with `-mission` shows such a card, as the expansion's mission 3-1 does.
 - **Redux HD.** The game no longer crashes as it closes, or as you come back to it, with some overlay programs running.
+- **Redux HD.** Picking up a MechWarrior in CLASSIC's PURCHASING or 'MECH BAY no longer ends the game with "Unknown Sound
+  File Format!" when the MechWarrior's voice has no line for it, as in DSC Raid. The MechWarrior says nothing.
 
 ### Combat
 
@@ -1224,6 +1226,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   they show has changed.
 - Linking a turret, gate or turret control can be undone, one link at a time, and undoing it gives back its side. The
   original kept no undo step for it, so Undo took all of the control's links at once.
+- Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's
+  no longer changes its turret controls' side.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from

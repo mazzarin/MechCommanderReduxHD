@@ -1,11 +1,15 @@
 #include "stdafx.h"
 #include "main/MCTelemetry.h"
+#include "ai/MCMoveGeometry.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCRandomId.h"
+#include "logistics/MCMenuScreens.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCHdSettings.h"
+#include "main/MCLogistics.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameLog.h"
@@ -120,7 +124,9 @@ namespace
     /// next start sends it with the crash). Plain data in a fixed layout.
     /// </summary>
     constexpr uint32_t BlackBoxMagic = 0x4242434d;
-    constexpr uint32_t BlackBoxLayout = 2;
+    constexpr uint32_t BlackBoxLayout = 3;
+    /// <summary>The layout of 0.9.4 and 0.9.5, which ends with the error box's place: still read, as far as it goes.</summary>
+    constexpr uint32_t BlackBoxNoPlaceLayout = 2;
     /// <summary>The layout up to 0.9.3, the same but for the error box's fields: still read, without them.</summary>
     constexpr uint32_t BlackBoxNoStopLayout = 1;
     constexpr size_t BlackBoxEvents = 128;
@@ -198,6 +204,17 @@ namespace
         std::array<MCBlackBoxEvent, BlackBoxEvents> Events;
         /// <summary>Where in the game's code it came from, "MCMission:1358"; empty for a run that met none.</summary>
         std::array<char, 48> StopSite;
+        // Layout 3's, below.
+        /// <summary>
+        /// The campaign whose data plays: the game's own two (OriginalCampaign, ExpansionCampaign), or a package's id.
+        /// </summary>
+        std::array<char, 40> Campaign;
+        /// <summary>The menus' screen shown (MCMenuScreens::ShownName); none in a mission.</summary>
+        std::array<char, 24> Screen;
+        /// <summary>The graphics driver's error the error box had (MCTelemetry::DriverError); empty with none.</summary>
+        std::array<char, 80> StopDriver;
+        /// <summary>The calls that led to the error box (MCBackend::Stack), the innermost first, a line each.</summary>
+        std::array<char, 4096> StopStack;
     };
 
     static_assert(std::is_trivially_copyable_v<MCBlackBox>);
@@ -1103,11 +1120,62 @@ namespace
         }
     }
 
-    /// <summary>A frame of the game's: the replies come in, and the black box counts it.</summary>
+    /// <summary>The text in <paramref name="field"/> (up to its NUL, or all of it).</summary>
+    template <size_t Size> std::string_view FieldText(const std::array<char, Size>& field)
+    {
+        return {field.data(), static_cast<size_t>(std::ranges::find(field, '\0') - field.begin())};
+    }
+
+    /// <summary>Copies <paramref name="text"/> into <paramref name="field"/>, cut to leave a NUL.</summary>
+    template <size_t Size> void SetField(std::array<char, Size>& field, std::string_view text)
+    {
+        field.fill('\0');
+        std::ranges::copy(text.substr(0, field.size() - 1), field.begin());
+    }
+
+    /// <summary>The campaigns as a crash's report names them: the game's own two, and a package no release lists.</summary>
+    constexpr std::string_view OriginalCampaign = "original";
+    constexpr std::string_view ExpansionCampaign = "expansion";
+    constexpr std::string_view OtherCampaign = "another";
+
+    /// <summary>
+    /// Port-only (Redux HD): the black box says where the player is, the campaign whose data plays and the screen shown,
+    /// written only as either changes (each frame's, on the game's thread). A mission has no logistics, which it lets go
+    /// of as it starts: its campaign is the one it was started from.
+    /// </summary>
+    void NotePlace()
+    {
+        MCBlackBox& box = Box.get();
+        std::string_view campaign = InMenus(box.Phase) ? std::string_view() : FieldText(box.Campaign);
+
+        if (const std::optional<MCFanCampaign::MCPlayed>& played = MCFanCampaign::InPlay(); played.has_value())
+        {
+            campaign = played->Id;
+        }
+        else if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
+        {
+            campaign = logistics->CurrentMission == -1 ? std::string_view()
+                       : CurPlanet == 0                ? OriginalCampaign
+                                                       : ExpansionCampaign;
+        }
+
+        if (FieldText(box.Campaign) != campaign)
+        {
+            SetField(box.Campaign, campaign);
+        }
+
+        if (const std::string_view screen = MCMenuScreens::ShownName(); FieldText(box.Screen) != screen)
+        {
+            SetField(box.Screen, screen);
+        }
+    }
+
+    /// <summary>A frame of the game's: the replies come in, and the black box counts it and says where it is.</summary>
     void Tick()
     {
         Pump();
         Box.get().Frames++;
+        NotePlace();
     }
 
     /// <summary>
@@ -1710,19 +1778,6 @@ namespace
         return "unknown";
     }
 
-    /// <summary>The text in <paramref name="field"/> (up to its NUL, or all of it).</summary>
-    template <size_t Size> std::string_view FieldText(const std::array<char, Size>& field)
-    {
-        return {field.data(), static_cast<size_t>(std::ranges::find(field, '\0') - field.begin())};
-    }
-
-    /// <summary>Copies <paramref name="text"/> into <paramref name="field"/>, cut to leave a NUL.</summary>
-    template <size_t Size> void SetField(std::array<char, Size>& field, std::string_view text)
-    {
-        field.fill('\0');
-        std::ranges::copy(text.substr(0, field.size() - 1), field.begin());
-    }
-
     /// <summary>The black box's events, oldest first, as a report holds them.</summary>
     std::vector<std::string> EventLines(const MCBlackBox& box)
     {
@@ -1761,27 +1816,69 @@ namespace
         return lines;
     }
 
+    /// <summary>What parts the calls in the black box's stack.</summary>
+    constexpr char StackLineEnd = '\n';
+
+    /// <summary>
+    /// Port-only (Redux HD): the campaign the black box holds as a report says it: a package's id only when the release
+    /// lists it, as a folder the player made can be named for anything.
+    /// </summary>
+    std::string_view ReportedCampaign(const MCBlackBox& box)
+    {
+        const std::string_view campaign = FieldText(box.Campaign);
+
+        if (campaign.empty() || campaign == OriginalCampaign || campaign == ExpansionCampaign ||
+            (Content.has_value() && std::ranges::contains(Content->Campaigns, campaign)))
+        {
+            return campaign;
+        }
+
+        return OtherCampaign;
+    }
+
     /// <summary>The crash the last run ended in, with its black box.</summary>
     void SendCrash(const MCCrash& crash, const MCBlackBox& box)
     {
-        std::vector<std::string> frames(crash.Frames.begin(),
-                                        crash.Frames.begin() +
-                                            static_cast<ptrdiff_t>(std::min(crash.Frames.size(), MaxCrashFrames)));
-        const std::string state = MCJsonObject()
-                                      .Text("phase", PhaseName(box.Phase))
-                                      .Text("mission", FieldText(box.Mission))
-                                      .Integer("players", box.Players)
-                                      .Flag("server", box.Server != 0)
-                                      .Integer("playersLost", box.PlayersLost)
-                                      .Number("minutes", box.PlaySeconds / SecondsPerMinute)
-                                      .Integer("frames", box.Frames)
-                                      .Close();
-        const std::string report =
-            ReportStart("crash", FieldText(box.App))
-                .Raw("crash", MCJsonObject().Text("what", crash.What).Raw("frames", JsonArray(frames)).Close())
-                .Raw("state", state)
-                .Raw("events", JsonArray(EventLines(box)))
-                .Close();
+        const auto innermost = [](std::span<const std::string> frames)
+        { return JsonArray(frames.first(std::min(frames.size(), MaxCrashFrames))); };
+        MCJsonObject state;
+        state.Text("phase", PhaseName(box.Phase))
+            .Text("mission", FieldText(box.Mission))
+            .Integer("players", box.Players)
+            .Flag("server", box.Server != 0)
+            .Integer("playersLost", box.PlayersLost)
+            .Number("minutes", box.PlaySeconds / SecondsPerMinute)
+            .Integer("frames", box.Frames);
+
+        if (const std::string_view campaign = ReportedCampaign(box); !campaign.empty())
+        {
+            state.Text("campaign", campaign);
+        }
+
+        // A mission's loading can still hold the one it was started from.
+        if (const std::string_view screen = FieldText(box.Screen); !screen.empty() && InMenus(box.Phase))
+        {
+            state.Text("screen", screen);
+        }
+
+        MCJsonObject ended;
+        ended.Text("what", crash.What).Raw("frames", innermost(crash.Frames));
+
+        if (!crash.Calls.empty())
+        {
+            ended.Raw("calls", innermost(crash.Calls));
+        }
+
+        if (const std::string_view driver = FieldText(box.StopDriver); !driver.empty())
+        {
+            ended.Text("driver", driver);
+        }
+
+        const std::string report = ReportStart("crash", FieldText(box.App))
+                                       .Raw("crash", ended.Close())
+                                       .Raw("state", state.Close())
+                                       .Raw("events", JsonArray(EventLines(box)))
+                                       .Close();
         SDL_Log("Reports: the last run ended badly (%s): sending its report", crash.What.c_str());
         SendReport(report);
     }
@@ -1799,9 +1896,20 @@ namespace
             return Backend->Crash(box.Started);
         }
 
-        return MCCrash{.What = box.StopCode == 0 ? std::string("The game's own error box")
-                                                 : std::format("The game's own error box (code {:08X})", box.StopCode),
-                       .Frames = {std::string(site)}};
+        MCCrash crash{.What = box.StopCode == 0 ? std::string("The game's own error box")
+                                                : std::format("The game's own error box (code {:08X})", box.StopCode),
+                      .Frames = {std::string(site)},
+                      .Calls = {}};
+
+        for (const auto call : std::views::split(FieldText(box.StopStack), StackLineEnd))
+        {
+            if (!call.empty())
+            {
+                crash.Calls.emplace_back(std::string_view(call));
+            }
+        }
+
+        return crash;
     }
 
     /// <summary>Notes <paramref name="kind"/> in the black box (a repeat of a recent one adds to it).</summary>
@@ -1851,15 +1959,25 @@ namespace
             MCBlackBox previous;
             std::memcpy(&previous, mapped.data(), sizeof(MCBlackBox));
 
-            // An earlier version's, which may have written over a box of this one's: an error box's place isn't its own.
-            if (previous.Layout == BlackBoxNoStopLayout)
+            // An earlier version's, which may have written over a box of this one's: what its layout lacks isn't its own.
+            const bool noStop = previous.Layout == BlackBoxNoStopLayout;
+            const bool noPlace = noStop || previous.Layout == BlackBoxNoPlaceLayout;
+
+            if (noStop)
             {
                 previous.StopCode = 0;
                 previous.StopSite = {};
             }
 
-            if (previous.Magic == BlackBoxMagic &&
-                (previous.Layout == BlackBoxLayout || previous.Layout == BlackBoxNoStopLayout) &&
+            if (noPlace)
+            {
+                previous.Campaign = {};
+                previous.Screen = {};
+                previous.StopDriver = {};
+                previous.StopStack = {};
+            }
+
+            if (previous.Magic == BlackBoxMagic && (previous.Layout == BlackBoxLayout || noPlace) &&
                 (previous.Running != 0 || !FieldText(previous.StopSite).empty()))
             {
                 last = previous;
@@ -1987,12 +2105,14 @@ auto MCTelemetry::ContentOf(MCUpdateDisk& disk, const std::filesystem::path& gam
     }
 
     const std::optional<MCInstalled::MCDue> due = MCInstalled::DueFor(disk, gameFolder, record, runningBuild);
-    return MCContent{.Release = record.Release, .Due = due ? std::optional(due->Release) : std::nullopt};
+    MCContent content{.Release = record.Release, .Due = due ? std::optional(due->Release) : std::nullopt};
+    std::ranges::transform(record.Packages, std::back_inserter(content.Campaigns), &MCContentList::MCPackage::Id);
+    return content;
 }
 
 auto MCTelemetry::SetContent(std::optional<MCContent> content) -> void
 {
-    Content = content;
+    Content = std::move(content);
 }
 
 auto MCTelemetry::Available() -> bool
@@ -2065,7 +2185,40 @@ auto MCTelemetry::Quit() -> void
     Box.get().Running = 0;
 }
 
-auto MCTelemetry::GameStopped(uint32_t code, const std::source_location& where) -> void
+auto MCTelemetry::DriverError(std::string_view words) -> std::string
+{
+    constexpr std::string_view CallPrefix = "vk";
+    constexpr std::string_view ResultPrefix = " VK_";
+    constexpr std::string_view NameLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
+    // What SDL says of a picture or a buffer the driver has no memory for (SDL_gpu_vulkan.c), the driver's result not in it.
+    constexpr auto NoMemory =
+        std::to_array<std::string_view>({"Unable to bind memory for texture!", "Failed to bind memory for buffer!"});
+
+    if (const auto said =
+            std::ranges::find_if(NoMemory, [words](std::string_view sentence) { return words.contains(sentence); });
+        said != NoMemory.end())
+    {
+        return std::string(*said);
+    }
+
+    for (size_t gap = words.find(ResultPrefix); gap != std::string_view::npos; gap = words.find(ResultPrefix, gap + 1))
+    {
+        // "vkQueueSubmit VK_...", and the fences' "vkGetFenceStatus: VK_...".
+        std::string_view before = words.substr(0, gap);
+        before.remove_suffix(before.ends_with(':') ? 1 : 0);
+        const std::string_view call = before.substr(before.find_last_not_of(NameLetters) + 1);
+        const std::string_view after = words.substr(gap + 1);
+
+        if (call.starts_with(CallPrefix))
+        {
+            return std::format("{} {}", call, after.substr(0, after.find_first_not_of(NameLetters)));
+        }
+    }
+
+    return {};
+}
+
+auto MCTelemetry::GameStopped(uint32_t code, const std::source_location& where, std::string_view report) -> void
 {
     MCBlackBox& box = Box.get();
 
@@ -2079,6 +2232,25 @@ auto MCTelemetry::GameStopped(uint32_t code, const std::source_location& where) 
     file.remove_prefix(file.find_last_of("/\\") + 1);
     box.StopCode = code;
     SetField(box.StopSite, std::format("{}:{}", file.substr(0, file.find('.')), where.line()));
+    SetField(box.StopDriver, DriverError(report));
+    std::string stack;
+
+    // The innermost first, none cut by the box's end.
+    for (const std::string& call : Backend != nullptr ? Backend->Stack() : std::vector<std::string>())
+    {
+        // As much of it as a report sends (Quote): a long C++ name leaves room for the calls after it.
+        const std::string_view sent = std::string_view(call).substr(0, MaxTextLength);
+
+        if (stack.size() + sent.size() + 1 >= box.StopStack.size())
+        {
+            break;
+        }
+
+        stack += sent;
+        stack += StackLineEnd;
+    }
+
+    SetField(box.StopStack, stack);
 }
 
 auto MCTelemetry::Prompt() -> MCPrompt
