@@ -548,9 +548,10 @@ namespace
 
     /// <summary>
     /// Leaves an edit box's client area, <paramref name="area"/>, only its line's: in the middle, as far from the sides
-    /// as a drop-down list's text. (The system puts the line at the top.)
+    /// as a drop-down list's text. (The system puts the line at the top.) <paramref name="edge"/> is the width of the
+    /// edge the area is inside.
     /// </summary>
-    void insetLine(HWND edit, RECT& area)
+    void insetLine(HWND edit, RECT& area, int edge)
     {
         const HDC dc = GetDC(edit);
         const auto font = reinterpret_cast<HFONT>(SendMessageA(edit, WM_GETFONT, 0, 0));
@@ -561,7 +562,8 @@ namespace
         SelectObject(dc, oldFont);
         ReleaseDC(edit, dc);
         const int above = (std::max)(0L, (area.bottom - area.top - metrics.tmHeight) / 2);
-        const int beside = scaled(FIELD_PADDING) - GetSystemMetrics(SM_CXBORDER);
+        // An edit box keeps a border's width of its own beside its line.
+        const int beside = (std::max)(0, scaled(FIELD_PADDING) - edge - GetSystemMetrics(SM_CXBORDER));
 
         if (area.right - area.left > beside * 2)
         {
@@ -651,21 +653,20 @@ namespace
     LRESULT CALLBACK fieldProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, [[maybe_unused]] UINT_PTR id,
                                [[maybe_unused]] DWORD_PTR data)
     {
+        if (message == WM_NCCALCSIZE && isLineEdit(window))
+        {
+            RECT& area = wParam != FALSE ? reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam)->rgrc[0]
+                                         : *reinterpret_cast<RECT*>(lParam);
+            const int left = area.left;
+            const LRESULT answer = DefSubclassProc(window, message, wParam, lParam);
+            insetLine(window, area, area.left - left);
+            return answer;
+        }
+
         const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
 
         switch (message)
         {
-            case WM_NCCALCSIZE:
-            {
-                if (isLineEdit(window))
-                {
-                    insetLine(window, wParam != FALSE ? reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam)->rgrc[0]
-                                                      : *reinterpret_cast<RECT*>(lParam));
-                }
-
-                break;
-            }
-
             // The room round the line is the edit box's too.
             case WM_NCHITTEST:
                 return isLineEdit(window) && result != HTTRANSPARENT ? HTCLIENT : result;
