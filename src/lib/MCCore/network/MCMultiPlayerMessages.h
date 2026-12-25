@@ -350,6 +350,35 @@ struct MCMPPlayerCheckInMessage : public MCFIGuaranteedMessageHeader
 
 static_assert(sizeof(MCMPPlayerCheckInMessage) == 10);
 
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): who plays a co-op campaign's mission,
+/// as its host had them at the word to load.
+/// </summary>
+struct MCCoopRoster
+{
+    /// <summary>No seat: nobody has the commander.</summary>
+    static constexpr int8_t NoSeat = -1;
+
+    /// <summary>The commander the mission's scripts know as the player's: the host's.</summary>
+    int8_t Host = 0;
+    /// <summary>The campaign's seat each player's commander plays.</summary>
+    std::array<int8_t, MaxLinkupPlayers> Seats = {NoSeat, NoSeat, NoSeat, NoSeat, NoSeat, NoSeat};
+
+    bool operator==(const MCCoopRoster&) const = default;
+};
+
+/// <summary>
+/// Port-only (Redux HD): a co-op campaign's word to load (MCMPMessageType::PrepareScenario) with its roster, so every
+/// game's start file fields the same seats, whoever has left by then on one and not yet on another. An earlier build
+/// reads the header alone, as a match's is.
+/// </summary>
+struct MCMPPrepareCoopMessage : public MCFIGuaranteedMessageHeader
+{
+    MCCoopRoster Roster;
+};
+
+static_assert(sizeof(MCMPPrepareCoopMessage) == 15);
+
 /// <summary>Player setup (guaranteed): the server's group ids.</summary>
 /// <remarks>Fixed layout.</remarks>
 struct MCMPPlayerSetupMessage : public MCFIGuaranteedMessageHeader

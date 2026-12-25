@@ -140,7 +140,7 @@ auto ScriptGroups(int32_t groupId) -> std::vector<std::shared_ptr<MCMoverGroup>>
         return {CommanderById(commander)->GetGroup(group)};
     }
 
-    // Port-only (Redux HD): co-op's commanders, the player's every player's (the host's commander 0, the first).
+    // Port-only (Redux HD): co-op's commanders; the player's every player's, the host's first.
     if (commander != 0)
     {
         return {CommanderById(MCCoopIds::GameCommander(commander))->GetGroup(group)};
@@ -150,7 +150,7 @@ auto ScriptGroups(int32_t groupId) -> std::vector<std::shared_ptr<MCMoverGroup>>
 
     for (int32_t player = 0; player < std::min(NumCommanders(), MCForces::MaxPlayerCommanders); player++)
     {
-        groups.push_back(CommanderById(player)->GetGroup(group));
+        groups.push_back(CommanderById(MCCoopIds::HostSwapped(player))->GetGroup(group));
     }
 
     return groups;

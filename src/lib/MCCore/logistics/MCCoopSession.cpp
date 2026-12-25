@@ -3126,6 +3126,101 @@ std::vector<size_t> MCCoopSession::SeatsHere() const
     return here;
 }
 
+std::optional<int32_t> MCCoopSession::CommanderNow(size_t seat) const
+{
+    if (OwnSeatIn == seat)
+    {
+        return MultiPlayer()->CheckInId;
+    }
+
+    const MCCoopSeat& held = Campaign.Seats[seat];
+    const std::shared_ptr<MCFidpPlayer> player =
+        held.Present ? MultiPlayer()->SessionManager->GetPlayer(held.Player) : nullptr;
+    return player != nullptr ? std::optional(player->PlayerNumber) : std::nullopt;
+}
+
+std::optional<MCCoopRoster> MCCoopSession::RosterNow()
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (!current.has_value() || !Playing() || !game->PlayersLacking(MCMatchFeature::CoopRoster).empty())
+    {
+        return std::nullopt;
+    }
+
+    const MCCoopSession& session = *current;
+    MCCoopRoster roster{.Host = static_cast<int8_t>(game->CheckInId)};
+
+    for (const size_t seat : session.SeatsHere())
+    {
+        // One the host has taken out of the game is no player to wait for (AllPlayersCheckedIn), nor in its mission.
+        const std::shared_ptr<MCFidpPlayer> player =
+            game->SessionManager->GetPlayer(session.Campaign.Seats[seat].Player);
+        const std::optional<int32_t> commander = session.CommanderNow(seat);
+
+        if (!commander.has_value() || (player != nullptr && !player->HasPlayerNumber))
+        {
+            continue;
+        }
+
+        if (*commander < 0 || *commander >= MaxLinkupPlayers)
+        {
+            SDL_Log("Co-op: seat %zu's player is numbered %d: not in campaign %s's mission", seat, *commander,
+                    session.Campaign.Id.c_str());
+            continue;
+        }
+
+        roster.Seats[static_cast<size_t>(*commander)] = static_cast<int8_t>(seat);
+    }
+
+    return roster;
+}
+
+bool MCCoopSession::InRoster(uint32_t player)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+    const std::shared_ptr<MCMultiPlayer> game = MultiPlayer();
+
+    if (!current.has_value() || game == nullptr || !game->CoopRoster.has_value())
+    {
+        return false;
+    }
+
+    const MCCoopSession& session = *current;
+    const std::vector<MCCoopSeat>& seats = session.Campaign.Seats;
+    return std::ranges::any_of(
+        game->CoopRoster->Seats, [&seats, player](int8_t seat)
+        { return seat != MCCoopRoster::NoSeat && seats[static_cast<size_t>(seat)].Player == player; });
+}
+
+bool MCCoopSession::HasRoster(const MCCoopRoster& roster)
+{
+    const MCOptionalRef<MCCoopSession> current = Current();
+    const int32_t me = MultiPlayer() != nullptr ? MultiPlayer()->CheckInId : -1;
+
+    if (!current.has_value() || me < 0 || me >= MaxLinkupPlayers || roster.Host < 0 || roster.Host >= MaxLinkupPlayers)
+    {
+        return false;
+    }
+
+    const MCCoopSession& session = *current;
+    std::set<int8_t> seats;
+
+    for (const int8_t seat : roster.Seats)
+    {
+        if (seat != MCCoopRoster::NoSeat &&
+            (seat < 0 || std::cmp_greater_equal(seat, session.Campaign.Seats.size()) || !seats.insert(seat).second))
+        {
+            return false;
+        }
+    }
+
+    const int8_t own = roster.Seats[static_cast<size_t>(me)];
+    return own != MCCoopRoster::NoSeat && session.OwnSeatIn == static_cast<size_t>(own) &&
+           roster.Seats[static_cast<size_t>(roster.Host)] != MCCoopRoster::NoSeat;
+}
+
 void MCCoopSession::MissionEnded()
 {
     const MCOptionalRef<MCCoopSession> current = Current();

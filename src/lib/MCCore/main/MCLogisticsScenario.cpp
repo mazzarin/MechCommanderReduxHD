@@ -299,9 +299,23 @@ auto MCLogistics::WriteCoopBlocks(MCFitIniFile& mission, MCFitIniFile& out) cons
         }
     };
 
-    for (const std::shared_ptr<MCFidpPlayer>& player : MultiPlayer()->SessionManager->GetPlayers(nullptr))
+    // (Those in the mission, as its host's word to load had them: MCLogistics::CoopForceText.)
+    if (const std::optional<MCCoopRoster>& roster = MultiPlayer()->CoopRoster; roster.has_value())
     {
-        commander(static_cast<int32_t>(player->PlayerNumber), pool);
+        for (size_t player = 0; player < roster->Seats.size(); player++)
+        {
+            if (roster->Seats[player] != MCCoopRoster::NoSeat)
+            {
+                commander(static_cast<int32_t>(player), pool);
+            }
+        }
+    }
+    else
+    {
+        for (const std::shared_ptr<MCFidpPlayer>& player : MultiPlayer()->SessionManager->GetPlayers(nullptr))
+        {
+            commander(static_cast<int32_t>(player->PlayerNumber), pool);
+        }
     }
 
     // The mission's enemy's, as single player's (MCScenario::LoadForces), for its script's strikes.
@@ -313,7 +327,7 @@ auto MCLogistics::WriteCoopBlocks(MCFitIniFile& mission, MCFitIniFile& out) cons
 auto MCLogistics::WriteCoopHeldParts(MCFitIniFile& in, MCFitIniFile& out, int32_t warriors, int32_t parts,
                                      uint32_t controlType, int32_t group) -> MCHeldParts
 {
-    constexpr int32_t HostCommander = 0;
+    const int32_t host = MCCoopIds::HostCommander();
     const auto check = [](bool ok, std::string_view message) { MCScenarioCopier::Check(ok, message); };
 
     // A held part as the mission has it: its profile and object, its pilot's profile (a vehicle's crew's), its place.
@@ -405,7 +419,7 @@ auto MCLogistics::WriteCoopHeldParts(MCFitIniFile& in, MCFitIniFile& out, int32_
                   out.WriteIdULong("ControlDataType", mech ? 1 : 2) > 0 &&
                   out.WriteIdULong("ObjectNumber", part.ObjectNumber) > 0 &&
                   out.WriteIdString("ObjectProfile", part.Profile) > 0 && out.WriteIdChar("TeamId", 0) > 0 &&
-                  out.WriteIdChar("CommanderId", HostCommander) > 0 &&
+                  out.WriteIdChar("CommanderId", static_cast<char>(host)) > 0 &&
                   out.WriteIdULong("Pilot", static_cast<uint32_t>(warriors)) > 0 &&
                   out.WriteIdFloat("PositionX", place.X) > 0 && out.WriteIdFloat("PositionY", place.Y) > 0 &&
                   out.WriteIdFloat("PositionZ", -1.0f) > 0 && out.WriteIdFloat("Rotation", place.Rotation) > 0 &&
@@ -418,7 +432,7 @@ auto MCLogistics::WriteCoopHeldParts(MCFitIniFile& in, MCFitIniFile& out, int32_
 
     if (!held.empty())
     {
-        check(out.WriteBlock(std::format("Commander{}Group:{}", HostCommander, group)) > 0 &&
+        check(out.WriteBlock(std::format("Commander{}Group:{}", host, group)) > 0 &&
                   out.WriteIdLongArray("Mates", mates) > 0,
               " Could not write the host's held group ");
     }

@@ -238,6 +238,29 @@ public:
     static bool Playing();
 
     /// <summary>
+    /// The host's: who plays the campaign's mission as it's loaded, the players in the session now, for its word to load;
+    /// none out of a co-op campaign, nor beside an earlier build, each game then going by its own session.
+    /// </summary>
+    static std::optional<MCCoopRoster> RosterNow();
+
+    /// <summary>
+    /// The commander of seat <paramref name="seat"/>'s player, as the session has them now: this game's own, or another's by
+    /// its number; none for one who isn't in it.
+    /// </summary>
+    std::optional<int32_t> CommanderNow(size_t seat) const;
+
+    /// <summary>
+    /// Whether <paramref name="player"/>'s units are in the mission by its host's word to load, theirs gone since or not.
+    /// </summary>
+    static bool InRoster(uint32_t player);
+
+    /// <summary>
+    /// Whether <paramref name="roster"/>, a host's, is this campaign's: seats it has, each once, its host's among them and
+    /// this game's own under its own commander.
+    /// </summary>
+    static bool HasRoster(const MCCoopRoster& roster);
+
+    /// <summary>
     /// Port-only (the r16 review): whether this game, a guest in a co-op room, was told the room's campaign (its seat
     /// table) but doesn't hold the host's save of it (none came, or one was dropped: another campaign's, one that didn't
     /// read, a piece out of order), so it would plan and play with a company that isn't its seat's.

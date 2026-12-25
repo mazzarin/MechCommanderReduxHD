@@ -2135,10 +2135,11 @@ int32_t MCMultiPlayer::CoopOthersTons() const
 
     int32_t tons = 0;
 
-    // A player who left the team is no longer in it, nor its drop in the pool.
+    // A player who left the team is no longer in it, nor its drop in the pool; one gone since the host's word to load
+    // has units in the mission all the same (Redux HD).
     for (const auto& [player, dropped] : CoopDropTons)
     {
-        if (player != self->Id && IsMyTeammate(player))
+        if (player != self->Id && (IsMyTeammate(player) || MCCoopSession::InRoster(player)))
         {
             tons += dropped;
         }
@@ -2655,6 +2656,7 @@ void MCMultiPlayer::ClearMatch()
     HomeTeam = -1;
     PlayerCheckedIn.fill(0);
     PrepareWaits = false;
+    CoopRoster.reset();
     PlayerMoverRoster = {};
     InLogistics = false;
     InMission = false;

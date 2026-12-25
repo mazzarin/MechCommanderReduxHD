@@ -166,6 +166,12 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t CoopLances = 2097152;
     /// <summary>
+    /// No map's need, nor a co-op room's (Port-only; the workspace's SPEC-coop.md, "The mission's start file"): the build
+    /// takes a co-op mission's roster from its host's word to load (MCMPPrepareCoopMessage), the commander its scripts
+    /// know as the player's with it. Beside an earlier build the host says neither, and each game goes by its own session.
+    /// </summary>
+    inline constexpr uint32_t CoopRoster = 4194304;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
@@ -173,11 +179,12 @@ namespace MCMatchFeature
                                          MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders;
     /// <summary>
     /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, the MCO room's hand-over,
-    /// its menus' start, a match's critical hits and ejections in order, co-op's changes, its teams by their slots, and
-    /// co-op's lances.
+    /// its menus' start, a match's critical hits and ejections in order, co-op's changes, its teams by their slots,
+    /// co-op's lances, and its mission's roster.
     /// </summary>
     inline constexpr uint32_t Supported = MapNeeds | Coop | CoopNumbers | CoopStates | RematchAll | AllTech |
-                                          McoHandOn | FromMenus | HitsInOrder | CoopChanges | TeamsBySlots | CoopLances;
+                                          McoHandOn | FromMenus | HitsInOrder | CoopChanges | TeamsBySlots |
+                                          CoopLances | CoopRoster;
     /// <summary>
     /// No map's need, nor a build's but a game's own: its room stays open from one match to the next, once everyone who
     /// starts the match says so (network/MCRoomEnd.h's KeepsRoom). Left out by a launcher's game, which ends after its

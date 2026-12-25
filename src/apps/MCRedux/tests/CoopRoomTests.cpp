@@ -10,8 +10,10 @@
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
+#include "abl/MCAblRoutineList.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCScreenChange.h"
+#include "iface/MCTacticalInterface.h"
 #include "lib/MCFirstUse.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCRandomId.h"
@@ -60,6 +62,7 @@
 #include "main/MCWeaponBans.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCCoopMission.h"
+#include "mission/MCScenario.h"
 #include "network/MCGameDataHash.h"
 #include "network/MCInternetCopy.h"
 #include "network/MCCoopListing.h"
@@ -71,6 +74,9 @@
 #include "network/MCRoomEnd.h"
 #include "object/MCGroupMoves.h"
 #include "object/MCMasterComponent.h"
+#include "object/MCForces.h"
+#include "object/MCMover.h"
+#include "object/MCMoverGroup.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCInput.h"
@@ -234,6 +240,9 @@ namespace
     constexpr std::string_view SharedKeyPort = "29875";
     constexpr std::string_view RefusedNamePort = "29943";
     constexpr std::string_view RemovedPort = "29917";
+    constexpr std::string_view RosterPort = "29918";
+    constexpr std::string_view HostsRosterPort = "29112";
+    constexpr std::string_view EscortLeftPort = "29920";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
     constexpr int32_t GuestDropTons = 20;
     /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
@@ -8253,4 +8262,283 @@ TEST_CASE_ISOLATED("game: a co-op player who leaves the planning has their compa
     REQUIRE(shop.has_value());
     CHECK(
         (MCCoopWithShop(left, *shop) == std::expected<std::vector<uint8_t>, std::string>(images->Seats[IronsideSeat])));
+}
+
+namespace
+{
+    /// <summary>The first unit of <paramref name="player"/>'s commander's group <paramref name="group"/>.</summary>
+    constexpr int32_t FirstOf(int32_t player, int32_t group)
+    {
+        constexpr int32_t CommanderParts = 0x180;
+        return MCMover::FirstPartId + player * CommanderParts + group * static_cast<int32_t>(MCMoverGroup::MaxMovers);
+    }
+
+    /// <summary>
+    /// This game's planning in its room on <paramref name="port"/> with Ironside and Kestrel, a unit of its own and one
+    /// of Kestrel's in the drop.
+    /// </summary>
+    struct MCThreePlanning
+    {
+        std::unique_ptr<Guest> Ironside;
+        std::unique_ptr<Guest> Kestrel;
+    };
+
+    MCThreePlanning PlanWithTwo(std::string_view port)
+    {
+        HostKeptRoom(port, ThreeSeats);
+        MCThreePlanning with{.Ironside = JoinAndAsk(port, IronsideName, MCTestGuest::CoopSecretFor(IronsideSeat)),
+                             .Kestrel = JoinAndAsk(port, KestrelName, MCTestGuest::CoopSecretFor(KestrelSeat))};
+        REQUIRE_EQ(Session().Campaign.SeatOf(with.Kestrel->Id()), std::optional(KestrelSeat));
+        with.Ironside->Watch(MCMPMessageType::PrepareScenario);
+        MCRoomScreen& room = RoomShown();
+        REQUIRE(SettleUntil([&room] { return room.Coop().Seen().CanBegin; }));
+        room.PressBegin();
+        REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
+        DropOne();
+        // Kestrel's first piloted 'Mech, in the third lance's first place, as its game tells it.
+        Session().ReadSeats();
+        const std::vector<std::shared_ptr<MCLogMech>>& mechs = CompanyOf(KestrelSeat).ForceMechList->Mechs;
+        const auto piloted = std::ranges::find_if(mechs, [](const auto& mech) { return mech->PilotIndex >= 0; });
+        REQUIRE(piloted != mechs.end());
+        MCCoopSession::TakeDropPlaced(with.Kestrel->Id(), KestrelSeat, 0, true,
+                                      static_cast<uint32_t>((*piloted)->SeatNumber));
+        return with;
+    }
+
+    /// <summary>Kestrel gone from the session, as this game hears it; the planning goes on.</summary>
+    void KestrelLeaves(Guest& kestrel)
+    {
+        kestrel.Leave();
+        REQUIRE(SettleUntil([&kestrel] { return MultiPlayer()->SessionManager->GetPlayer(kestrel.Id()) == nullptr; }));
+        CHECK(MCCampaignMenu::Shown());
+    }
+
+    /// <summary>The players' commanders the start file written as <paramref name="name"/> has a group for.</summary>
+    std::vector<int32_t> CommandersFielded(std::string_view name)
+    {
+        MCFitIniFile start;
+        REQUIRE_EQ(start.Open(GamePath(SaveTempPath, name, ".fit")), NO_ERR);
+        std::vector<int32_t> fielded;
+
+        for (int32_t commander = 0; commander < MCForces::MaxPlayerCommanders; commander++)
+        {
+            if (start.SeekBlock(std::format("Commander{}Group:0", commander)) == 0)
+            {
+                fielded.push_back(commander);
+            }
+        }
+
+        return fielded;
+    }
+}
+
+/// <summary>
+/// Port fix (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op guest's mission has the units
+/// of every seat its host's word to load names, a player's this game has already seen leave too: the host's has them, its
+/// player still there as it said so. Red before: this game left them out, and the two played with different units.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op guest's mission has the units its host's has, a player's gone as it loads too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const MCThreePlanning with = PlanWithTwo(RosterPort);
+    MCMultiPlayer& game = *MultiPlayer();
+    const int32_t kestrel = game.SessionManager->GetPlayer(with.Kestrel->Id())->PlayerNumber;
+    const int32_t ironside = game.SessionManager->GetPlayer(with.Ironside->Id())->PlayerNumber;
+    KestrelLeaves(*with.Kestrel);
+    MakeGuestOf(*with.Ironside);
+
+    MCMPPrepareCoopMessage prepare{};
+    prepare.Header = PlainHeader(MCMPMessageType::PrepareScenario);
+    prepare.Roster.Host = static_cast<int8_t>(ironside);
+    prepare.Roster.Seats[static_cast<size_t>(game.CheckInId)] = 0;
+    prepare.Roster.Seats[static_cast<size_t>(ironside)] = static_cast<int8_t>(IronsideSeat);
+    prepare.Roster.Seats[static_cast<size_t>(kestrel)] = static_cast<int8_t>(KestrelSeat);
+
+    // The campaign's own only: a seat twice, one it hasn't, this game's under another's commander or no such host isn't.
+    const auto refused = [&prepare](const std::function<void(MCCoopRoster&)>& change)
+    {
+        MCCoopRoster changed = prepare.Roster;
+        change(changed);
+        return !MCCoopSession::HasRoster(changed);
+    };
+
+    const auto own = static_cast<size_t>(game.CheckInId);
+    CHECK(MCCoopSession::HasRoster(prepare.Roster));
+    CHECK(refused([kestrel](MCCoopRoster& roster) { roster.Seats[static_cast<size_t>(kestrel)] = IronsideSeat; }));
+    CHECK(refused([kestrel](MCCoopRoster& roster)
+                  { roster.Seats[static_cast<size_t>(kestrel)] = static_cast<int8_t>(ThreeSeats.size()); }));
+    CHECK(refused([kestrel](MCCoopRoster& roster) { roster.Seats[static_cast<size_t>(kestrel)] = -2; }));
+    CHECK(refused([own](MCCoopRoster& roster) { std::swap(roster.Seats[own], roster.Seats.back()); }));
+    CHECK(refused([](MCCoopRoster& roster) { roster.Host = -1; }));
+    CHECK(refused([](MCCoopRoster& roster) { roster.Host = MaxLinkupPlayers; }));
+    CHECK(refused([](MCCoopRoster& roster) { roster.Host = MaxLinkupPlayers - 1; }));
+
+    with.Ironside->SendTo(game.SessionManager->MyPlayerID, prepare);
+    REQUIRE(SettleUntil([] { return Scenario() != nullptr && GlobalLog() == nullptr; }));
+    CHECK(GetMoverFromPartId(FirstOf(game.CheckInId, 0)) != nullptr);
+    const std::shared_ptr<MCMover> left = GetMoverFromPartId(FirstOf(kestrel, 0));
+    REQUIRE(left != nullptr);
+    CHECK_EQ(left->GetCommanderId(), kestrel);
+    // In its player's roster, for the host's game to hand on.
+    CHECK(LockObject(game.PlayerMoverRoster[static_cast<size_t>(kestrel)][0]) == left);
+}
+
+/// <summary>
+/// Port fix (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): a co-op host's word to load names the
+/// seats in the mission, and its own start file, written again as the mission loads, has them still, one gone since too.
+/// Red before: the word named nobody, and the host's second file left the gone player's units out.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op host's word to load says who plays, and its own mission has them though one has gone")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    const MCThreePlanning with = PlanWithTwo(HostsRosterPort);
+    MCMultiPlayer& game = *MultiPlayer();
+    MCSessionManager& manager = *game.SessionManager;
+    const int32_t kestrel = manager.GetPlayer(with.Kestrel->Id())->PlayerNumber;
+    const int32_t ironside = manager.GetPlayer(with.Ironside->Id())->PlayerNumber;
+
+    // The host's commander is the mission's player's: a room left to a guest (commander 3 here). Beside an earlier build
+    // there's no roster.
+    constexpr int32_t LeftTo = 3;
+    const int32_t numbered = std::exchange(game.CheckInId, LeftTo);
+    CHECK_EQ(MCCoopSession::RosterNow().value_or(MCCoopRoster()).Host, LeftTo);
+    game.LearnFeatures(with.Ironside->Id(), MCMatchFeature::Supported & ~MCMatchFeature::CoopRoster, "the test");
+    CHECK(!MCCoopSession::RosterNow().has_value());
+    game.LearnFeatures(with.Ironside->Id(), MCMatchFeature::Supported, "the test");
+    game.CheckInId = numbered;
+    // Nor is one the host has taken out of the game in it.
+    const std::shared_ptr<MCFidpPlayer> removed = manager.GetPlayer(with.Kestrel->Id());
+    removed->HasPlayerNumber = false;
+    CHECK_EQ(MCCoopSession::RosterNow().value_or(MCCoopRoster()).Seats[static_cast<size_t>(kestrel)],
+             MCCoopRoster::NoSeat);
+    removed->HasPlayerNumber = true;
+
+    constexpr int32_t KestrelTons = 45;
+    game.CoopDropTons[with.Kestrel->Id()] = KestrelTons;
+    game.SendPrepareScenario();
+    REQUIRE(game.PrepareScenarioReceived);
+    // Kestrel out of the session before the load, its leave not handled yet.
+    REQUIRE_EQ(std::erase_if(manager.Players, [&](const auto& player) { return player->Id == with.Kestrel->Id(); }),
+               1u);
+    REQUIRE_EQ(GlobalLog()->PrepareScenario(GlobalLog()->MpMissionName, UnusedStartFile), 0);
+    CHECK((CommandersFielded(UnusedStartFile) == std::vector{game.CheckInId, kestrel}));
+    // Their weight is dropped with them: the bonus for tons left over is the mission's.
+    CHECK_EQ(game.CoopOthersTons(), KestrelTons);
+
+    for (const uint64_t until = SDL_GetTicks() + MostAskWaitMs;
+         with.Ironside->Watched(MCMPMessageType::PrepareScenario).empty() && SDL_GetTicks() < until;)
+    {
+        SDL_Delay(1);
+    }
+
+    const std::vector<std::vector<uint8_t>> heard = with.Ironside->Watched(MCMPMessageType::PrepareScenario);
+    REQUIRE_EQ(heard.size(), size_t{1});
+    REQUIRE_EQ(heard.front().size(), sizeof(MCMPPrepareCoopMessage));
+    MCCoopRoster expected;
+    expected.Seats[static_cast<size_t>(game.CheckInId)] = 0;
+    expected.Seats[static_cast<size_t>(ironside)] = static_cast<int8_t>(IronsideSeat);
+    expected.Seats[static_cast<size_t>(kestrel)] = static_cast<int8_t>(KestrelSeat);
+    CHECK((ReadLinkupMessage<MCMPPrepareCoopMessage>(heard.front()).Roster == expected));
+}
+
+/// <summary>
+/// Port fix (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a mission played in a room left to this game, its host
+/// commander 1, has the mission's held units in its host's second group, where the scripts look for them, and the
+/// scripts' names for the player's units are its host's. Red before: they went to commander 0's, nobody's now, past a
+/// first group it hadn't, and in none: 2-1 fails its escort at once so.
+/// </summary>
+TEST_CASE_ISOLATED("game: a co-op room left to a guest plays 2-1 with its held 'Mech, its new host's")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    if (const auto folder = MCTest::Option(FolderOption); folder.has_value())
+    {
+        HostUntilLeft(MCFileSystem::FromUtf8(*folder), EscortLeftPort, true);
+        return;
+    }
+
+    MCScratchFolder folder("mc_tests_coop_held", EscortLeftPort);
+    // Before this game opens its sockets, which the peer would hold too.
+    MCTestGuest::PeerProcess fox(HostName, {{std::string(FolderOption), MCFileSystem::ToUtf8(folder.Path())}});
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    static_cast<void>(JoinWithACopy(folder.Path(), fox, EscortLeftPort, true));
+    Settle();
+    MCTwoGames::Say(folder.Path() / SeenSignal, "1");
+    MCTwoGames::PlayTo("the room this game's", [] { return MultiPlayer()->IsHost != 0 && Session().Hosting; });
+    CHECK(fox.Passed());
+
+    // The campaign at 2-1, a unit of this game's in the drop.
+    constexpr std::string_view Escort = "mis0201";
+    const std::vector<std::string>& missions = Mission()->Scenarios;
+    const auto escort = std::ranges::find_if(missions, [Escort](const std::string& mission)
+                                             { return MCPort::StrICmp(mission, Escort) == 0; });
+    REQUIRE(escort != missions.end());
+    Session().Campaign.Mission = static_cast<int32_t>(escort - missions.begin());
+    Session().ChooseMission();
+    REQUIRE(SettleUntil(
+        [Escort]
+        {
+            return MCCoopRoom::MissionOf(GlobalLog()->Room.LoadedMission) == std::string(Escort) &&
+                   RoomShown().Coop().Seen().CanBegin;
+        }));
+    RoomShown().PressBegin();
+    REQUIRE(SettleUntil([] { return MCCampaignMenu::Shown() && !MCScreenChange::Running(); }));
+    DropOne();
+    PressBeginMission();
+    REQUIRE(SettleUntil([] { return Scenario() != nullptr && GlobalLog() == nullptr; }));
+
+    constexpr int32_t NextHost = 1;
+    constexpr int32_t PlayersSecondLance = 2;
+    REQUIRE_EQ(MultiPlayer()->CheckInId, NextHost);
+    const std::vector<std::shared_ptr<MCMover>> held = GetGroupMovers(PlayersSecondLance);
+    REQUIRE_EQ(held.size(), size_t{1});
+    CHECK_EQ(held.front()->PartId, FirstOf(NextHost, 1));
+    CHECK_EQ(held.front()->GetCommanderId(), NextHost);
+    // By the mission's own numbers: the held 'Mech, and the player's first unit.
+    CHECK(GetMoverFromPartId(MCCoopIds::FromScript(FirstOf(0, 1))) == held.front());
+    const std::shared_ptr<MCMover> own = GetMoverFromPartId(MCCoopIds::FromScript(FirstOf(0, 0)));
+    REQUIRE(own != nullptr);
+    CHECK_EQ(own->PartId, FirstOf(NextHost, 0));
+    CHECK_EQ(MCCoopIds::ToScript(own->PartId), FirstOf(0, 0));
+    // The script's lists of the players' units have the host's first.
+    constexpr int32_t PlayersFirstLance = 1;
+    CHECK(ScriptGroups(PlayersFirstLance).front() == CommanderById(NextHost)->GetGroup(0));
+
+    // The script, some seconds of it: no objective failed.
+    constexpr float Played = 5.0f;
+    MCTwoGames::PlayTo("the mission", [] { return MultiPlayer()->InMission && !Scenario()->StartingUp; });
+    const float started = ScenarioTime;
+    MCTwoGames::PlayTo("some seconds of it", [started] { return ScenarioTime > started + Played; });
+
+    for (int32_t objective = 0; Scenario()->Objectives.IsValid(objective); objective++)
+    {
+        MCTest::Scope which(std::format("objective {}", objective));
+        CHECK(Scenario()->Objectives.Status(objective) != MCScenarioObjective::Failed);
+    }
+
+    // A strike the script calls for the player is its host's.
+    constexpr int32_t SmallStrikeObject = 0xf9;
+    const std::shared_ptr<MCCommander> commander = CommanderById(NextHost);
+    commander->SetNumSmallStrikes(1);
+    MCTacticalInterface::CallStrike(SmallStrikeObject, own->GetPosition(), nullptr, false, false, 0);
+    CHECK_EQ(commander->NumSmallStrikes, 0);
 }

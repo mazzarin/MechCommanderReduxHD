@@ -5430,7 +5430,7 @@ TEST_CASE("network: the weather's play and the night lights are needs a game has
              MCMatchFeature::Supported &
                  ~(MCMatchFeature::RematchAll | MCMatchFeature::McoHandOn | MCMatchFeature::FromMenus |
                    MCMatchFeature::HitsInOrder | MCMatchFeature::CoopChanges | MCMatchFeature::TeamsBySlots |
-                   MCMatchFeature::CoopLances));
+                   MCMatchFeature::CoopLances | MCMatchFeature::CoopRoster));
     CHECK_EQ(MCNeedsWords(MCMatchFeature::WeatherPlay | (1u << 30)), std::string("WeatherPlay"));
     CHECK(MCNeedsWords(0).empty());
     CHECK((MCMatchNeedsOf("weatherplay NIGHTLIGHTS").Features == environment));

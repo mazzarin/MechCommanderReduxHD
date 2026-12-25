@@ -3469,7 +3469,8 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     // 0x61a1361abb8fe0ad and Cal's 0x72e3ba8ecb65f75e; with 0x9ffff, CoopChanges alone, Cal's 0xfe3d14a1e73355da; with
     // 0xdffff, before TeamsBySlots, Ann's 0xc0b040e676e1aafb and Cal's 0xbbf731624e3a4225; with 0x1dffff, before
     // KeepsRoom, Ann's 0x53c60a227a2f3c8e and Cal's 0x00936d46bbd96aa8; with 0x1fffff, before CoopLances, Ann's
-    // 0xe73436d6c996498c and Cal's 0x04248f93e3cdf362: the same messages but for those bits. Port fix (Redux HD): the
+    // 0xe73436d6c996498c and Cal's 0x04248f93e3cdf362; with 0x3fffff, before CoopRoster, Ann's 0xe652fdbf4d15fb0e and
+    // Cal's 0x0870de605ccce6dc: the same messages but for those bits. Port fix (Redux HD): the
     // players' numbers (2) go to Ann too as Cal joins, for a guest whose launcher started its game (before, Ann's
     // 0x4e29914d75c46e6f without them). Port-only (Redux HD): the players' rules (50) once more
     // just before START (40), for every game to start by the same (before, Ann's 0x2cc1dd15852e0f35 without them; with
@@ -3477,10 +3478,10 @@ TEST_CASE_ISOLATED("game: a LAN room's host sends its guests the same messages i
     constexpr std::array<uint16_t, 49> AnnTypes = {2,  3,  3,  3,  50, 16, 42, 49, 44, 44, 7, 7,  41,  7,  41, 43, 43,
                                                    37, 39, 43, 43, 43, 43, 49, 3,  2,  50, 7, 42, 49,  41, 41, 44, 44,
                                                    43, 43, 37, 39, 43, 43, 7,  41, 33, 33, 5, 13, 260, 50, 40};
-    constexpr uint64_t AnnDigest = 0xe652fdbf4d15fb0eull;
+    constexpr uint64_t AnnDigest = 0xe7b4c71017797432ull;
     constexpr std::array<uint16_t, 21> CalTypes = {2,  3,  3,  3,  50, 16, 7,  42, 49, 41, 41,
                                                    44, 44, 43, 43, 37, 39, 43, 43, 7,  41};
-    constexpr uint64_t CalDigest = 0x0870de605ccce6dcull;
+    constexpr uint64_t CalDigest = 0xf6cbfda577c35958ull;
     MCTestGuest::CheckRecorded(ann, ids, hostId, ann.Instance(), AnnTypes, AnnDigest);
     MCTestGuest::CheckRecorded(cal, ids, hostId, ann.Instance(), CalTypes, CalDigest);
 }
@@ -4672,12 +4673,12 @@ TEST_CASE_ISOLATED(
     // HitsInOrder, 0x8e1d619f432ff72f, and shown twice 0x34756412121016ba; with 0xdffff, before TeamsBySlots,
     // 0xac45b930bd5c8e58, and shown twice 0xbc34485fbfa4ac81; with 0x1dffff, before KeepsRoom, 0x13d58a7850ac06f5, and
     // shown twice 0x3e29f49f24f50054; with 0x1fffff, before CoopLances, 0x772221c664a56c4b, and shown twice
-    // 0x39ff1d159a85c3be).
+    // 0x39ff1d159a85c3be; with 0x3fffff, before CoopRoster, 0x7fc6367d75b43a8d, and shown twice 0x377356f129cecee8).
     Settle();
     const std::array ids = {MCTestGuest::MCNamedId{bobId, "BOB"}, MCTestGuest::MCNamedId{ann, "ANN"},
                             MCTestGuest::MCNamedId{cat.Id(), "CAT"}};
     constexpr std::array<uint16_t, 17> CatTypes = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 50, 40};
-    constexpr uint64_t CatDigest = 0x7fc6367d75b43a8dull;
+    constexpr uint64_t CatDigest = 0xacd41e5c17574bb1ull;
     // Or the room shown to CAT twice, the second the first's twelve messages again: when CAT's first ping to ANN's game
     // as the host comes after that game's first room tick as the host, the takeover's show finds CAT not yet heard, and
     // WatchRoom shows the room again once it is (its guest "shown the room before its game was up"). Which comes first
@@ -4685,7 +4686,7 @@ TEST_CASE_ISOLATED(
     // (Its digest worked out from the once-shown record's lines, the twelve repeated: LinesDigest's FNV-1a.)
     constexpr std::array<uint16_t, 29> CatTypesShownTwice = {13, 13, 42, 49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 42,
                                                              49, 41, 41, 44, 44, 43, 43, 37, 39, 43, 43, 41, 50, 40};
-    constexpr uint64_t CatDigestShownTwice = 0x377356f129cecee8ull;
+    constexpr uint64_t CatDigestShownTwice = 0x376f7f8ffd162a24ull;
 
     if (cat.Recorded().size() == CatTypesShownTwice.size())
     {

@@ -439,6 +439,31 @@ void HandleAppStartPlanning(uint32_t, std::span<const uint8_t>)
     game.PlayerCheckedIn.fill(0);
 }
 
+namespace
+{
+    /// <summary>
+    /// Port-only (Redux HD): the roster with a co-op host's word to load, <paramref name="msg"/>; none with an earlier
+    /// build's, a match's, or one that isn't the campaign's.
+    /// </summary>
+    std::optional<MCCoopRoster> CoopRosterIn(uint32_t fromID, std::span<const uint8_t> msg)
+    {
+        if (msg.size() < sizeof(MCMPPrepareCoopMessage) || !MCCoopSession::Playing())
+        {
+            return std::nullopt;
+        }
+
+        const MCCoopRoster roster = ReadLinkupMessage<MCMPPrepareCoopMessage>(msg).Roster;
+
+        if (!MCCoopSession::HasRoster(roster))
+        {
+            Dropped("a co-op mission's roster that isn't the campaign's", fromID);
+            return std::nullopt;
+        }
+
+        return roster;
+    }
+}
+
 void HandleAppReadyForBattle(uint32_t fromID, std::span<const uint8_t> msg)
 {
     const auto ready = ReadLinkupMessage<MCMPPlayerCheckInMessage>(msg);
@@ -2838,6 +2863,7 @@ void MultiPlayerApplicationCallback(MCFidpMessage& msg)
             }
 
             game.PlayerCheckedIn.fill(0);
+            game.CoopRoster = CoopRosterIn(fromID, bytes);
 
             // Port fix: refused with no match's mission loaded (MCLogistics::HandlePrepareScenarioMessage).
             if (GlobalLog() != nullptr && !GlobalLog()->HandlePrepareScenarioMessage())

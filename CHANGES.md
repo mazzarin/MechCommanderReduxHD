@@ -225,6 +225,12 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** Two co-op players share the third group of a mission with a third drop zone, two units each, the host's
   places first. It was closed to both. The mission's weight is as before, and the group stays closed while either
   player has an earlier version.
+- **Redux HD.** Of three co-op players, one who leaves as the mission loads leaves the other two with the same units: the
+  leaver's are in it on both, a teammate's. Before, one game could have them and the other not. As before while a
+  player in the room has an earlier version.
+- **Redux HD.** In a co-op room its host has left, the units a mission holds back for the players (1-2, 1-3, 2-1, 3-5, 4-1
+  and 5-5) are its next host's, and the mission finds them. Before, they were nobody's, and 2-1's escort failed at once.
+  As before while a player in the room has an earlier version.
 - **Redux HD.** A room whose co-op campaign was called off, as when a player's game doesn't have its mission, plays a
   match again once its host chooses a map. Before, everyone was put back on Team 1 and START never lit.
 - **Redux HD.** A multiplayer game's chat carries on: what's said in the room is there in the planning, in the battle and

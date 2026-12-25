@@ -994,7 +994,8 @@ auto MCTacticalInterface::CallStrike(int32_t strikeType, std::optional<MCVector3
         location = target->GetPosition();
     }
 
-    int32_t commanderId = 0;
+    // Port-only (Redux HD): in co-op the script's own strike is the host's commander's, not always 0.
+    int32_t commanderId = MCCoopIds::CommanderFromScript(0);
     std::shared_ptr<MCTeam> team = InnerSphereTeam();
 
     if (forCommander)

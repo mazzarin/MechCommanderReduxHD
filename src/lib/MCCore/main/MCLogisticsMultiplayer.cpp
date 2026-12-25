@@ -441,8 +441,7 @@ namespace
     /// <summary>How many groups the host's units take in <paramref name="groups"/>, at least the one its lance is.</summary>
     int32_t HostGroupsOf(const MCCoopGroups& groups)
     {
-        constexpr int32_t HostCommander = 0;
-        const auto host = groups.find(HostCommander);
+        const auto host = groups.find(MCCoopIds::HostCommander());
         return host != groups.end() ? static_cast<int32_t>(host->second.size()) : 1;
     }
 
@@ -520,15 +519,17 @@ namespace
     /// </summary>
     std::optional<int32_t> CoopCommanderOf(const MCCoopSession& session, size_t seat)
     {
-        if (session.OwnSeatIn == seat)
+        // Port fix (Redux HD): as the host's word to load had them, whoever has left since: another game may not have
+        // heard of it yet, and has their units.
+        if (const std::optional<MCCoopRoster>& roster = MultiPlayer()->CoopRoster; roster.has_value())
         {
-            return MultiPlayer()->CheckInId;
+            const auto commander = std::ranges::find(roster->Seats, static_cast<int8_t>(seat));
+            return commander != roster->Seats.end()
+                       ? std::optional(static_cast<int32_t>(commander - roster->Seats.begin()))
+                       : std::nullopt;
         }
 
-        const MCCoopSeat& held = session.Campaign.Seats[seat];
-        const std::shared_ptr<MCFidpPlayer> player =
-            held.Present ? MultiPlayer()->SessionManager->GetPlayer(held.Player) : nullptr;
-        return player != nullptr ? std::optional(player->PlayerNumber) : std::nullopt;
+        return session.CommanderNow(seat);
     }
 
     /// <summary>

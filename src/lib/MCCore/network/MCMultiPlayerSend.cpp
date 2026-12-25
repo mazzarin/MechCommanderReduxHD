@@ -519,8 +519,20 @@ int32_t MCMultiPlayer::SendReadyForBattle()
 
 int32_t MCMultiPlayer::SendPrepareScenario()
 {
-    StartGuaranteedMessage(MCMPMessageType::PrepareScenario);
-    SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCFIGuaranteedMessageHeader)));
+    CoopRoster = MCCoopSession::RosterNow();
+
+    if (CoopRoster.has_value())
+    {
+        auto prepare = StartGuaranteedMessage<MCMPPrepareCoopMessage>(MCMPMessageType::PrepareScenario);
+        prepare.Roster = *CoopRoster;
+        PutMessage(prepare);
+        SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCMPPrepareCoopMessage)));
+    }
+    else
+    {
+        StartGuaranteedMessage(MCMPMessageType::PrepareScenario);
+        SessionManager->SendMessageToGroup(0, Outgoing(sizeof(MCFIGuaranteedMessageHeader)));
+    }
 
     if (IsHost)
     {

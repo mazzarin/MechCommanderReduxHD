@@ -1474,6 +1474,24 @@ TEST_CASE("co-op: a mission's unit numbers name its units under co-op's commande
     CHECK_EQ(MCCoopIds::MissionCommander(1), 3);
     CHECK_EQ(MCCoopIds::MissionCommander(2), 4);
 
+    // In a room left to a guest, the mission's player is its new host's commander; the mission's others are as before.
+    for (int32_t host = 0; host < MCForces::MaxPlayerCommanders; host++)
+    {
+        MCTest::Scope hosting(std::format("commander {} the host's", host));
+        CHECK_EQ(MCCoopIds::GameCommander(0, host), host);
+        CHECK_EQ(MCCoopIds::GameCommander(1, host), MCCoopIds::GameCommander(1, 0));
+        CHECK_EQ(MCCoopIds::GameCommander(2, host), MCCoopIds::GameCommander(2, 0));
+
+        for (int32_t commander = 0; commander < MCCoopIds::Commanders; commander++)
+        {
+            CHECK_EQ(MCCoopIds::MissionCommander(MCCoopIds::GameCommander(commander, host), host), commander);
+        }
+    }
+
+    constexpr int32_t SecondCommandersFirst = 0x380;
+    CHECK_EQ(MCCoopIds::GamePart(MCMover::FirstPartId, 1), SecondCommandersFirst);
+    CHECK_EQ(MCCoopIds::MissionPart(SecondCommandersFirst, 1), MCMover::FirstPartId);
+
     // Outside co-op, a script's numbers are the game's.
     MCSetMatchFeaturesInForce(0);
     CHECK_EQ(MCCoopIds::FromScript(Uller), Uller);

@@ -1692,6 +1692,11 @@ public:
     /// </summary>
     bool PrepareScenarioReceived = false;
     /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "The mission's start file"): who plays the co-op campaign's
+    /// mission loading or played, as its host's word to load said; none beside an earlier build, nor for a match.
+    /// </summary>
+    std::optional<MCCoopRoster> CoopRoster;
+    /// <summary>
     /// Port-only (Redux HD): the session was lost while the mission loaded or started up, when the original only
     /// counted the word (DPSYS_SESSIONLOST), which the port's DirectPlay gives once: the scenario takes it as it waits
     /// for the host's start, or once its start-up turns have ended (TakeHeldSessionLoss). A co-op mission's host

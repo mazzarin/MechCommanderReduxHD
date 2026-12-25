@@ -7,7 +7,9 @@
 // the mission's enemy goes under the Clans' computer commander (7) and its allies under the Inner Sphere's (6), each
 // group keeping its number and each unit its place in it: a unit's number differs from the mission's by its commander
 // alone. The commanders are swapped both ways (a permutation), so a number the game hands a script and the script hands
-// back comes back to the same unit: the guests' commanders 1 and 2 are the mission's 3 and 4, which no mission has.
+// back comes back to the same unit: the guests' commanders 1 and 2 are the mission's 3 and 4, which no mission has. In a
+// room left to a guest the host is the commander it was as one, and the mission's player is that one, changed places
+// with 0 (HostCommander).
 #include <array>
 #include <cstdint>
 
@@ -35,20 +37,35 @@ namespace MCCoopIds
         return mission;
     }();
 
-    /// <summary>The commander a co-op mission's script (its commander <paramref name="commander"/>) has in the game.</summary>
-    int32_t GameCommander(int32_t commander);
+    /// <summary>
+    /// The host's commander in the co-op mission played, as its roster says (MCMultiPlayer::CoopRoster): 0, but in a room
+    /// left to a guest.
+    /// </summary>
+    int32_t HostCommander();
+
+    /// <summary>
+    /// The game's <paramref name="commander"/> with the host's, <paramref name="host"/>, and 0 changed places: the players'
+    /// commanders in turn, the host's first.
+    /// </summary>
+    int32_t HostSwapped(int32_t commander, int32_t host = HostCommander());
+
+    /// <summary>
+    /// The commander a co-op mission's script (its commander <paramref name="commander"/>) has in the game, the host's
+    /// <paramref name="host"/>.
+    /// </summary>
+    int32_t GameCommander(int32_t commander, int32_t host = HostCommander());
 
     /// <summary>The mission's number of the game's commander <paramref name="commander"/>.</summary>
-    int32_t MissionCommander(int32_t commander);
+    int32_t MissionCommander(int32_t commander, int32_t host = HostCommander());
 
     /// <summary>
     /// The game's number of the mission's unit <paramref name="partId"/> (its commander's moved); any other number (a
     /// building's, a group's, -1 for the script's own unit) as it is.
     /// </summary>
-    int32_t GamePart(int32_t partId);
+    int32_t GamePart(int32_t partId, int32_t host = HostCommander());
 
     /// <summary>The mission's number of the game's unit <paramref name="partId"/>; <see cref="GamePart"/> the other way.</summary>
-    int32_t MissionPart(int32_t partId);
+    int32_t MissionPart(int32_t partId, int32_t host = HostCommander());
 
     /// <summary>Whether the mission played is co-op's (MCMatchFeature::Coop in force): its scripts' numbers translated.</summary>
     bool InForce();
