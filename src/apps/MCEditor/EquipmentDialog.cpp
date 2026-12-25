@@ -178,6 +178,7 @@ void EquipmentDialog::OnTakeOff()
         const std::string part = _edit.has()[*picked].Name;
         _edit.takeOff(part);
         showUnit();
+        _has.pickLastIfNone();
     }
 }
 

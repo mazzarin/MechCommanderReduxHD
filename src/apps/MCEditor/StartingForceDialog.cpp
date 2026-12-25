@@ -187,6 +187,7 @@ void StartingForceDialog::OnRemove()
         _edit.remove(*line);
         // The one after it takes its place, picked.
         showForce();
+        _lines.pickLastIfNone();
     }
 }
 

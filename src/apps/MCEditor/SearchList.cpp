@@ -28,8 +28,6 @@ void SearchList::start(std::span<const Column> columns, CWnd* search)
         InsertColumn(static_cast<int>(_shares.size()) - 1, column.title != 0 ? resourceText(column.title) : CString(),
                      LVCFMT_LEFT, 0);
     }
-
-    sizeColumns();
 }
 
 void SearchList::setLines(std::vector<Line> lines)
@@ -81,6 +79,7 @@ void SearchList::list(const std::vector<size_t>& shown, const std::vector<size_t
 {
     SetRedraw(FALSE);
     DeleteAllItems();
+    sizeColumns(static_cast<int>(shown.size()));
 
     for (const size_t place : shown)
     {
@@ -160,6 +159,14 @@ void SearchList::pick(size_t key)
     }
 }
 
+void SearchList::pickLastIfNone()
+{
+    if (const int last = GetItemCount() - 1; last >= 0 && !picked().has_value())
+    {
+        pick(static_cast<size_t>(GetItemData(last)));
+    }
+}
+
 bool SearchList::takesKey(const MSG& message)
 {
     if (_search == nullptr || message.message != WM_KEYDOWN || message.hwnd != _search->m_hWnd ||
@@ -187,26 +194,30 @@ bool SearchList::isPickChanged(const NMHDR* notice)
 void SearchList::OnSize(UINT nType, int cx, int cy)
 {
     CListCtrl::OnSize(nType, cx, cy);
-    sizeColumns();
+    sizeColumns(GetItemCount());
 }
 
-void SearchList::sizeColumns()
+void SearchList::sizeColumns(int lines)
 {
     if (_shares.empty())
     {
         return;
     }
 
-    CRect client;
-    GetClientRect(&client);
-    // With room for the scroll bar, whether it shows or not.
     CRect window;
     GetWindowRect(&window);
-    const int width = (std::min)(client.Width(), window.Width() - GetSystemMetrics(SM_CXVSCROLL));
+    const int bar = GetSystemMetrics(SM_CXVSCROLL);
+    const int width = window.Width() - 2 * GetSystemMetrics(SM_CXBORDER);
     const int shares = std::accumulate(_shares.begin(), _shares.end(), 0);
+    // The last takes the rest: all of it, but for the scroll bar's place when the lines need one. Any wider, and they would
+    // get one across too.
+    int rest = lines > GetCountPerPage() ? width - bar : width;
 
     for (size_t column = 0; column < _shares.size(); column++)
     {
-        SetColumnWidth(static_cast<int>(column), width * _shares[column] / shares);
+        const bool isLast = column + 1 == _shares.size();
+        const int share = isLast ? rest : (width - bar) * _shares[column] / shares;
+        SetColumnWidth(static_cast<int>(column), share);
+        rest -= share;
     }
 }

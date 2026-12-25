@@ -406,8 +406,22 @@ TEST_CASE("Mission force: the box of a unit's equipment swaps its sensor, and sa
     // Only three 'Mechs have an ECM, and a vehicle can't have a 'Mech's parts.
     CHECK(!isOffered(madCat, "Guardian ECM"));
     CHECK(isOffered(EquipmentEdit(stock, "Raven A", std::nullopt), "Guardian ECM"));
+    CHECK(!isOffered(madCat, "Vehicle Sensor"));
+    CHECK(!isOffered(madCat, "Long Tom"));
     const EquipmentEdit harasser(stock, "Harasser", std::nullopt);
-    CHECK(harasser.offered().size() < madCat.offered().size());
+    CHECK(isOffered(harasser, "Vehicle Sensor"));
+    CHECK(!isOffered(harasser, "C Sensor - Basic"));
+
+    // Every type can have what it comes with.
+    for (const ForceThing& thing : forceThings(stock))
+    {
+        if (thing.kind == ForceKind::Mech || thing.kind == ForceKind::Vehicle)
+        {
+            const EquipmentEdit unit(stock, thing.name, std::nullopt);
+            const std::vector<MCEquipmentMistake>& mistakes = unit.checked().Mistakes;
+            CHECK_EQ(thing.name + ": " + (mistakes.empty() ? "" : mistakes.front().What), thing.name + ": ");
+        }
+    }
 
     // Another sensor takes its place, and with none its own is said to be gone.
     madCat.add("C Sensor - Adv");

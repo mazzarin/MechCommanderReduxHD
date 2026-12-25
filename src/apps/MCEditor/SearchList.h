@@ -45,6 +45,8 @@ public:
     std::vector<size_t> allPicked() const;
     /// <summary>Picks the line <paramref name="key"/> alone and shows it.</summary>
     void pick(size_t key);
+    /// <summary>Picks the last line when none is: for a list whose last was taken from it.</summary>
+    void pickLastIfNone();
 
     /// <summary>
     /// Takes <paramref name="message"/> when it's a key the list has while its search has the keys: the arrows. For the
@@ -68,8 +70,8 @@ private:
     /// <summary>The lines the search finds, by their places; all when nothing is typed.</summary>
     std::vector<size_t> found() const;
     bool isSearching() const;
-    /// <summary>Gives the columns their shares of the width.</summary>
-    void sizeColumns();
+    /// <summary>Gives the columns their shares of the width, with <paramref name="lines"/> lines in the list.</summary>
+    void sizeColumns(int lines);
 
     std::vector<Line> _lines;
     std::vector<int> _shares;
