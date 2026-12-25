@@ -34,8 +34,6 @@ namespace
     inline constexpr int32_t TEAM2_SIDE = 1;
     /// <summary>The tile set string offset of the GTiles set (whose missions are on Garotte).</summary>
     inline constexpr int32_t GTILES_OFFSET = 0x32;
-    /// <summary>The map side (in tiles, less one) from which a mission counts as large.</summary>
-    inline constexpr int32_t LARGE_MAP_ROWS = 0x78;
     /// <summary>The longest description read by its packet's offsets; a longer one is read to the end of the file.</summary>
     inline constexpr int32_t DESCRIPTION_LIMIT = 1000;
 
@@ -198,7 +196,7 @@ bool MultiMap::saveMission(DaoDatabase& database, CString& name, MissionSave sav
     mission.m_MissionFileName = name;
     mission.m_MissionName = name;
     mission.m_BriefingFileName = name + ".txt";
-    mission.m_MapSize = maxRow >= LARGE_MAP_ROWS ? 1 : 0;
+    mission.m_MapSize = sizeStep();
     mission.m_MissionDateTime = COleDateTime::GetCurrentTime();
     mission.m_Multiplayer = TRUE;
     mission.m_TerrainFileName = name;

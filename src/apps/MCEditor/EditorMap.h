@@ -130,6 +130,11 @@ public:
     /// <returns>Whether it loaded.</returns>
     /// <remarks>Virtual table slot 3 (pure in the base; the slots 1-6 are).</remarks>
     virtual bool loadMission(DaoDatabase& database, const CString& name) = 0;
+    /// <summary>
+    /// The map's size as New Map and the mission's record count it: 0 for 120 tiles a side, 1 for 180, 2 for 240. The
+    /// mission's collision grid follows it.
+    /// </summary>
+    uint8_t sizeStep() const;
     /// <summary>The most turrets the mission may have.</summary>
     /// <remarks>Virtual table slot 4.</remarks>
     virtual int32_t maxTurrets() = 0;

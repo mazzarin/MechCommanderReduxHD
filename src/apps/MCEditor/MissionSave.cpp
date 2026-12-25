@@ -48,8 +48,6 @@ namespace
     const char* const STRUCTURE_IDENTIFIER = "%s_%03ld%03ld%03ld";
     /// <summary>The tile set string offset of the GTiles set (whose missions are on Garotte).</summary>
     inline constexpr int32_t GTILES_OFFSET = 0x32;
-    /// <summary>The map side (in tiles, less one) from which a mission counts as large.</summary>
-    inline constexpr int32_t LARGE_MAP_ROWS = 0x78;
     /// <summary>What a mission's name takes for its script's (its warriors' orders file's).</summary>
     const char* const SCRIPT_FILE_SUFFIX = "Params";
     /// <summary>
@@ -992,7 +990,7 @@ bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave sa
     mission.m_MissionName = name;
     mission.m_ScriptFileName = name + SCRIPT_FILE_SUFFIX;
     mission.m_BriefingFileName = name + ".txt";
-    mission.m_MapSize = maxRow >= LARGE_MAP_ROWS ? 1 : 0;
+    mission.m_MapSize = sizeStep();
     mission.m_MissionDateTime = COleDateTime::GetCurrentTime();
     mission.m_Multiplayer = FALSE;
     mission.m_TerrainFileName = name;

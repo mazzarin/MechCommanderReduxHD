@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <list>
 #include <optional>
 #include <string>
@@ -196,5 +198,59 @@ TEST_CASE("Editor core: a new map's mission is saved and opened again")
     CheckSame("unit", movers, ObjectsOf(again.map->movers));
     CHECK_EQ(std::string(again.map->missionText.title.GetString()), std::string(Title));
     CHECK_EQ(MCEditorTestGame::Said(), std::string());
+}
+
+/// <summary>
+/// A new map of each size New Map offers, made, saved and opened again, with the collision grid the game's own maps of its
+/// size have (EB-168).
+/// </summary>
+TEST_CASE("Editor core: a new map of each size is saved with its own collision grid")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    struct Size
+    {
+        int32_t Step;
+        int32_t Tiles;
+        std::string_view Grid;
+    };
+
+    constexpr Size Sizes[] = {{0, 120, "ul XGridSize =24"}, {1, 180, "ul XGridSize =36"}, {2, 240, "ul XGridSize =48"}};
+    constexpr int32_t ZoneSide = 2;
+    constexpr int32_t EnemySide = 2;
+    constexpr int32_t EnemyAway = 30;
+    const MCEditorTestGame game("sizes");
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+
+    for (const Size& size : Sizes)
+    {
+        const std::optional<bool> made = document.makeMap(
+            false, NewMapSettings{.size = size.Step, .texture = 0, .water = 0, .forest = 0, .hill = 10});
+        REQUIRE(made.has_value() && *made);
+        CHECK_EQ(document.map->maxRow + 1, size.Tiles);
+        const std::string name = std::format("Size{}", size.Tiles);
+        document.map->missionText.title = name.c_str();
+        // One cell in three is a tile's: a zone in the map's middle, and an enemy past it.
+        REQUIRE(document.map->addObject(
+            new StaticObject(makeObjectId(0, 0, 0, OBJECT_CLASS_DROPZONE), size.Tiles, size.Tiles, ZoneSide)));
+        REQUIRE(document.map->addMover(new MechObject(makeObjectId(0, 0, 0, OBJECT_CLASS_MECH), size.Tiles + EnemyAway,
+                                                      size.Tiles, EnemySide, 0)));
+        const bool saved = document.saveAll(game.MapPath(name), true);
+        CHECK_EQ(MCEditorTestGame::Said(), std::string());
+        REQUIRE(saved);
+        std::ifstream file(game.DataFolder() / "Missions" / std::format("{}.fit", name));
+        const std::string mission(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>{});
+        CHECK_EQ(std::format("{}: {}", name, mission.contains(size.Grid)), std::format("{}: true", name));
+
+        MapDocument again;
+        REQUIRE(again.openMissions() != nullptr);
+        REQUIRE(again.openMission(CString(name.c_str()), false));
+        CHECK_EQ(again.map->maxRow, document.map->maxRow);
+        CheckSame(name, GroundOf(*document.map), GroundOf(*again.map));
+    }
 }
 #endif

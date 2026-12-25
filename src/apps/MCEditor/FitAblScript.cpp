@@ -1250,19 +1250,21 @@ bool FitAbl::writeScript(short missionId)
         script.Line(line);
         script.Line("                       ScenarioResult = INNER_SPHERE_VICTORY;");
         script.Line("                  else");
-        line = Vb::CStr(Vb::Cat(
-            Vb::Cat(Vb::Cat(Vb::Cat(literal("                       if ((ClanVictoryLevel >= "), innerSpherePrimaries),
-                            literal(") AND (VictoryLevel < ")),
-                    Vb::Integer(clanPrimaries)),
-            literal(")) then")));
+        // EB-167 (fixed): here and in the next test the original asked each team for the other's number of primary
+        // objectives, so with 3 for team 1 and 1 for team 2, team 2 reached all of its own and no one won.
+        line = Vb::CStr(Vb::Cat(Vb::Cat(Vb::Cat(Vb::Cat(literal("                       if ((ClanVictoryLevel >= "),
+                                                        Vb::Integer(clanPrimaries)),
+                                                literal(") AND (VictoryLevel < ")),
+                                        innerSpherePrimaries),
+                                literal(")) then")));
         script.Line(line);
         script.Line("                            ScenarioResult = CLAN_VICTORY;");
         script.Line("                       else");
         line =
             Vb::CStr(Vb::Cat(Vb::Cat(Vb::Cat(Vb::Cat(literal("                            if ((ClanVictoryLevel >= "),
-                                                     innerSpherePrimaries),
+                                                     Vb::Integer(clanPrimaries)),
                                              literal(") AND (VictoryLevel >= ")),
-                                     Vb::Integer(clanPrimaries)),
+                                     innerSpherePrimaries),
                              literal(")) then")));
         script.Line(line);
         script.Line("                                 ScenarioResult = JOINT_VICTORY;");
