@@ -633,6 +633,14 @@ TEST_CASE("Mission read back: a script changed by hand is told from what a save 
     const std::string start = YardFile("", "_init.abi");
     const std::string messages = YardFile("", "_mp.abi");
     constexpr std::string_view Breach = "PerimeterBreach = FALSE;\n\n";
+    constexpr int32_t Doubled = 60;
+    std::string doubles = "x = 1;\n";
+
+    for (int32_t i = 0; i < Doubled; i++)
+    {
+        doubles += "x = x + x;\n";
+    }
+
     constexpr std::string_view Count = "                       VictoryLevel = VictoryLevel + 1;\n";
     constexpr std::string_view Betty =
         "                       if (getHomeTeam == PLAYER_FORCE) then\n"
@@ -677,6 +685,35 @@ TEST_CASE("Mission read back: a script changed by hand is told from what a save 
           "is the map maker's own: \"for i = 0 to 3 do\""},
          {"places for the computer's mechs' repairs", start, "LOP0 = TRUE;",
           "LOP0 = TRUE;\nMechBays[0] = 34160;\nTotalMechBays = 1;", ""},
+         {"a line for every message", messages, "endcase;\n\n                 Case 8:",
+          "endcase;\nobjectCreate(676);\nCase 8:", "is the map maker's own: \"objectCreate(676)\""},
+         {"a second case of a message", messages,
+          "Case 9:", "Case 8:\nobjectCreate(676);\nendcase;\nCase 9:", "is the map maker's own: \"objectCreate(676)\""},
+         {"a lookout point that is off", start, "LOP0 = TRUE;", "LOP0 = FALSE;",
+          "is the map maker's own: \"LOP0 = FALSE\""},
+         {"a check of an objective that isn't read", script, std::string(Breach),
+          std::format("{}if (checkObjectiveStatus(1) == INCOMPLETE) then\nobjectCreate(676);\nendif;\n"
+                      "if (checkObjectiveStatus(1) == FAILED) then\nobjectCreate(677);\nendif;\n",
+                      Breach),
+          "is the map maker's own: \"objectCreate(677)\""},
+         {"a unit kept in the script's own variable", script, std::string(Breach),
+          std::format("{}x = objectCreate(676);\n", Breach), "is the map maker's own: \"x = objectCreate(676)\""},
+         {"a script that is all a comment", script, "//", "/*", "A save adds"},
+         {"a line in a comment", script, "if (ClanForceDead) then", "/* if (ClanForceDead) then */ if (FALSE) then",
+          "\"if (FALSE) then\", where a save writes \"if (ClanForceDead) then\""},
+         {"a comment over lines", script, std::string(Breach),
+          std::string(Breach) + "/* objectCreate(676);\nendif;\n */\n", ""},
+         {"a value that doubles", script, std::string(Breach), std::string(Breach) + doubles,
+          "The script does too much to be compared"},
+         {"a message's value that doubles", messages, "SetObjectiveStatus(0,FAILED)",
+          "sendMessage(8,MsgParams + MsgParams);\nhandleMessage", "The script does too much to be compared"},
+         {"an area's middle beside its cell's", script, "aPoint[0] = -2539;", "aPoint[0] = -2530;",
+          "where a save writes the same about another place"},
+         {"an area checked at a height", script, "aPoint[2] = 0.0;", "aPoint[2] = 50.0;",
+          "team 1's objective 2, \"Move to Area\", is left out"},
+         {"a side that changes again later", start, "Mech_Bay_009158000Alignment = NEUTRAL;",
+          "Mech_Bay_009158000Alignment = CLAN;\nif (gametime > 9.0) then\nMech_Bay_009158000Alignment = 3;\nendif;",
+          "is the map maker's own: \"Mech_Bay_009158000Alignment = 3\""},
          {"another order and look", start, "LOP0 = TRUE;\n     LOP1 = TRUE;",
           "// The lookout points.\nLOP1 = true;\n\nlop0=TRUE;", ""},
          {"a building's side set twice", start, "Mech_Bay_009158000 = 34160;",

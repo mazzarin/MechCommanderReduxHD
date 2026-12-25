@@ -5,6 +5,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -55,13 +56,7 @@ private:
         std::string value;
     };
 
-    struct Block
-    {
-        std::string name;
-        std::vector<Value> values;
-    };
-
-    std::vector<Block> _blocks;
+    std::unordered_map<std::string, std::vector<Value>> _blocks;
 };
 
 /// <summary>The number <paramref name="text"/> is, whole and within an int32_t; none for any other text.</summary>

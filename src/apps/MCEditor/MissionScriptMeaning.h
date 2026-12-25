@@ -5,12 +5,12 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "MissionScriptText.h"
-#include "mission/MCMissionSource.h"
 
 // Port-only (Redux HD): what a match's script does, said the same way whoever wrote it, so the script of a finished map
 // and the one a save writes of the mission read from it can be compared (MissionReadBack.cpp). What changes nothing isn't
@@ -48,10 +48,12 @@ struct ScriptNumbers
 {
     /// <summary>The number the game has for the building a script gives a number.</summary>
     std::function<int32_t(int32_t)> building;
-    /// <summary>The cell of a place in map units.</summary>
-    std::function<MCMapCell(int32_t x, int32_t y)> cell;
+    /// <summary>A place in map units as both scripts have it: the cell it is the middle of, or itself.</summary>
+    std::function<std::string(int32_t x, int32_t y)> place;
     /// <summary>By the script's number for it, an objective as both scripts have it, "1.2"; empty for one that isn't read.</summary>
     std::vector<std::string> objectives;
+    /// <summary>The checks of those that aren't read, by their line: what is in them is left out.</summary>
+    std::set<size_t> leftOut;
     /// <summary>How many primary objectives the script counts for team 1 and team 2.</summary>
     std::array<int32_t, 2> primaries = {};
 };
@@ -101,6 +103,7 @@ private:
     void readNames();
     void readSections();
     void readMessages(const Lines& lines);
+    size_t readCases(const Lines& lines, size_t at, const std::string& before);
     size_t readCase(const Lines& lines, size_t at, const std::string& before);
     Lines messageOf(const std::string& code, std::string& parameter) const;
 
@@ -111,10 +114,9 @@ private:
     void addSwitch(std::vector<ScriptDeed>& deeds, const Lines& lines, size_t& at, Values& values, int32_t depth);
     bool isNaming(const std::string& text) const;
     bool setValue(const std::string& text, Values& values);
-    bool addWhole(std::vector<ScriptDeed>& deeds, ScriptDeed deed);
+    void addWhole(std::vector<ScriptDeed>& deeds, ScriptDeed deed);
 
-    std::optional<std::vector<std::string>> conditionsOf(const std::string& text, const Values& values,
-                                                         bool& isPartial);
+    std::vector<std::string> conditionsOf(const std::string& text, const Values& values, bool& isPartial);
     std::string meaningOf(const Words& words, const Values& values, bool& isLeftOut);
     size_t addWord(std::string& said, const Words& words, size_t at, const Values& values, bool& isLeftOut);
     std::string buildingOf(int32_t number) const;
@@ -131,11 +133,14 @@ private:
     std::map<std::string, int32_t, std::less<>> _names;
     /// <summary>The flags that are set at the start and never cleared.</summary>
     std::map<std::string, bool, std::less<>> _always;
-    /// <summary>By objective, the numbers of its actions that aren't done from the start, in order.</summary>
-    std::map<std::string, std::vector<std::string>, std::less<>> _actions;
+    /// <summary>By objective, the places in order of its actions that aren't done from the start, by their numbers.</summary>
+    std::map<std::string, std::map<int32_t, size_t>, std::less<>> _actions;
+    /// <summary>What handleMessage does whatever the message is: its lines outside the cases.</summary>
+    std::vector<Lines> _everyMessage;
     /// <summary>What each message does, by its code, and by "240/3" for one of those that share a code.</summary>
     std::map<std::string, Lines, std::less<>> _messages;
     size_t _count = 0;
+    size_t _said = 0;
     bool _isWhole = true;
     bool _hasOldCounts = false;
 };

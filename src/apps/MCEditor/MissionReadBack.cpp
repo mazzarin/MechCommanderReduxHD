@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MissionReadBack.h"
 
+#include <charconv>
 #include <expected>
 #include <format>
 #include <set>
@@ -1138,7 +1139,8 @@ namespace
                          "control: "
                          "a save turns it off too.",
                          placeName(*station.object), placeName(*control.object));
-                    _noted.insert(std::format("setobjectactive(#{},false)", partIdOf(*control.object)));
+                    _noted.emplace(std::format("if isdead(#{})", partIdOf(*station.object)),
+                                   std::format("setobjectactive(#{},false)", partIdOf(*control.object)));
                     station.controlled.push_back(control.object);
                 }
 
@@ -1213,7 +1215,7 @@ namespace
                     note("The script puts the {} at {} on {}'s side and starts it as {}'s: it is read as {}'s.",
                          objectTypeName(object.id), placeName(object), sideName(object.side),
                          sideName(*building.alignment), sideName(object.side));
-                    _noted.insert(std::format("#{}.alignment", partIdOf(object)));
+                    _noted.emplace("function init", std::format("#{}.alignment", partIdOf(object)));
                 }
             }
 
@@ -1281,13 +1283,15 @@ namespace
             }
 
             _orders = FitText(*text);
-            std::istringstream orders(*text);
+            const std::map<int32_t, std::string> ordersOf = ordersByUnit(*text);
 
             for (size_t unit = 0; unit < units.size(); unit++)
             {
                 if (units[unit] != nullptr)
                 {
-                    readOrders(*units[unit], orders, static_cast<int32_t>(unit) + 1);
+                    const auto warrior = static_cast<int32_t>(unit) + 1;
+                    const auto own = ordersOf.find(warrior);
+                    readOrders(*units[unit], own != ordersOf.end() ? own->second : std::string(), warrior);
                 }
             }
 
@@ -1296,6 +1300,44 @@ namespace
                 note("The orders of {} are the map maker's own script, {}: they have none here.",
                      counted(given, "unit", "units"), inQuotes(brain));
             }
+        }
+
+        /// <summary>
+        /// The parts of the orders' file <paramref name="text"/> about each unit, "[Warrior3]" and "[Warrior3Cell0]", as files
+        /// of their own: the reading of one looks through all it is given for each value.
+        /// </summary>
+        static std::map<int32_t, std::string> ordersByUnit(const std::string& text)
+        {
+            constexpr std::string_view Header = "[Warrior";
+            std::map<int32_t, std::string> orders;
+            std::string* own = nullptr;
+            std::istringstream lines(text);
+
+            for (std::string line; std::getline(lines, line);)
+            {
+                if (const size_t at = line.find(Header); at != std::string::npos)
+                {
+                    int32_t warrior = 0;
+                    std::from_chars(line.data() + at + Header.size(), line.data() + line.size(), warrior);
+                    own = &orders.try_emplace(warrior, "FITini\n").first->second;
+                }
+                else if (line.starts_with('['))
+                {
+                    own = nullptr;
+                }
+
+                if (own != nullptr)
+                {
+                    own->append(line).append("\n");
+                }
+            }
+
+            for (std::string& unit : orders | std::views::values)
+            {
+                unit += "FITend\n\n";
+            }
+
+            return orders;
         }
 
         /// <summary>
@@ -1545,11 +1587,10 @@ namespace
             return isTimed ? entry->second : MCUnitEntry::OutOfPlay;
         }
 
-        void readOrders(MoverObject& unit, std::istream& orders, int32_t warrior)
+        void readOrders(MoverObject& unit, const std::string& text, int32_t warrior)
         {
             const std::string brain = _fit.find(std::format("Warrior{}", warrior), "Brain").value_or(std::string());
-            orders.clear();
-            orders.seekg(0);
+            std::istringstream orders(text);
             std::unique_ptr<UnitBrain> read(readBrain(brain.c_str(), orders, _map, warrior));
 
             if (read == nullptr)
@@ -1599,32 +1640,33 @@ namespace
         }
 
         /// <summary>Whether <paramref name="checks"/> only send a message: "sendMessage(3,0); handleMessage;".</summary>
-        bool onlySends(const std::vector<ScriptCheck>& checks) const
+        static bool onlySends(const MissionScript& script, const std::vector<ScriptCheck>& checks)
         {
             return std::ranges::all_of(checks,
-                                       [this](const ScriptCheck& check)
+                                       [&script](const ScriptCheck& check)
                                        {
-                                           const std::string& text = _script.lines[check.line].text;
+                                           const std::string& text = script.lines[check.line].text;
                                            return text == "handlemessage" ||
                                                   partsOf(text, "sendmessage(?,0)").has_value();
                                        });
         }
 
         /// <summary>The script's check of objective <paramref name="objective"/>, while it isn't decided.</summary>
-        const ScriptCheck* checkOf(const std::vector<ScriptCheck>& checks, int32_t objective) const
+        static const ScriptCheck* checkOf(const MissionScript& script, const std::vector<ScriptCheck>& checks,
+                                          int32_t objective)
         {
             const std::string text = std::format("if(checkobjectivestatus({})==incomplete)then", objective);
 
             for (const ScriptCheck& check : checks)
             {
-                if (_script.lines[check.line].text == text && !onlySends(check.then))
+                if (script.lines[check.line].text == text && !onlySends(script, check.then))
                 {
                     return &check;
                 }
 
                 for (const std::vector<ScriptCheck>* const inside : {&check.then, &check.otherwise})
                 {
-                    if (const ScriptCheck* found = checkOf(*inside, objective); found != nullptr)
+                    if (const ScriptCheck* found = checkOf(script, *inside, objective); found != nullptr)
                     {
                         return found;
                     }
@@ -1650,7 +1692,7 @@ namespace
                 const std::string name = _fit.find(block, "Name").value_or(std::string());
                 const bool isPrimary = _fit.whole(block, "Type") == 0;
                 _primaries[team] += isPrimary ? 1 : 0;
-                const ScriptCheck* const check = checkOf(checks, objective);
+                const ScriptCheck* const check = checkOf(_script, checks, objective);
                 const int32_t first = team == 0 ? 0 : team1Count;
                 std::unique_ptr<Objective> read =
                     check != nullptr ? readObjective(*check, team, objective, objective > first) : nullptr;
@@ -1719,7 +1761,7 @@ namespace
                 // All of its targets' flags: "if ((Obj_0_Action_1_Success) AND (Obj_0_Action_2_Success)) then".
                 if (text.starts_with(
                         std::format("if((obj_{}_action_1_success)and(obj_{}_action_2_success)", number, number)) &&
-                    onlySends(part.then) && part.otherwise.empty())
+                    onlySends(_script, part.then) && part.otherwise.empty())
                 {
                     continue;
                 }
@@ -1731,7 +1773,7 @@ namespace
                 const bool isSecond = !actions.empty() && action.has_value() &&
                                       (actions.front().kind != action->kind || action->target == nullptr);
 
-                if (!action.has_value() || isSecond)
+                if (!action.has_value() || isSecond || actions.size() == MCMissionLimit::Targets)
                 {
                     return isUnknown(part);
                 }
@@ -1739,7 +1781,7 @@ namespace
                 actions.push_back(*action);
             }
 
-            if (actions.empty() || actions.size() > MCMissionLimit::Targets)
+            if (actions.empty())
             {
                 return isUnknown(check);
             }
@@ -1795,8 +1837,8 @@ namespace
         std::optional<FoundAction> actionOf(const ScriptCheck& check, const ScriptValues& values, const TeamWords& team,
                                             std::optional<int32_t> previous)
         {
-            if (check.otherwise.size() != 1 || !check.otherwise.front().otherwise.empty() || !onlySends(check.then) ||
-                !onlySends(check.otherwise.front().then))
+            if (check.otherwise.size() != 1 || !check.otherwise.front().otherwise.empty() ||
+                !onlySends(_script, check.then) || !onlySends(_script, check.otherwise.front().then))
             {
                 return std::nullopt;
             }
@@ -1807,12 +1849,15 @@ namespace
 
             // "if ((Obj_1_Action_1_Success) AND (" ... ")) then" after the objective's marker, which the 1998 editor wrote
             // first and is done from the start: at any time, whatever "Complete Previous" was meant to do.
-            for (const std::string& done : _doneAtStart)
+            constexpr std::string_view Before = "if((";
+            constexpr std::string_view After = ")and";
+
+            for (size_t close = asks.find(After);
+                 asks.starts_with(Before) && close != std::string::npos &&
+                 _doneAtStart.contains(asks.substr(Before.size(), close - Before.size()));
+                 close = asks.find(After))
             {
-                if (const std::string after = std::format("if(({})and", done); asks.starts_with(after))
-                {
-                    asks = withoutParentheses(asks.substr(after.size()));
-                }
+                asks = withoutParentheses(asks.substr(close + After.size()));
             }
 
             // "if ((Objective_0_Decided) AND (" ... ")) then": once the one before is.
@@ -2046,7 +2091,21 @@ namespace
         /// </summary>
         std::expected<WrittenMission, std::string> writeWithObjectives(const std::array<bool, TEAMS>& isWithout)
         {
-            std::vector<Objective*> added;
+            // They go again whatever happens.
+            struct Added
+            {
+                explicit Added(EditorMap& ofMap) : map(ofMap) {}
+                ~Added()
+                {
+                    std::ranges::for_each(objectives, [this](Objective* objective) { map.removeObjective(objective); });
+                }
+
+                Added(const Added&) = delete;
+                Added& operator=(const Added&) = delete;
+
+                EditorMap& map;
+                std::vector<Objective*> objectives;
+            } added(_map);
 
             for (size_t team = 0; team < TEAMS; team++)
             {
@@ -2055,16 +2114,14 @@ namespace
                     auto objective = std::make_unique<Objective>(static_cast<int32_t>(MCObjectiveKind::DestroyAll));
                     objective->side = TEAM_WORDS[team].side;
                     objective->primary = true;
-                    added.push_back(objective.get());
+                    added.objectives.push_back(objective.get());
                     // They are numbered in the list's order, team 1's first.
                     _map.objectives.insert(team == 0 ? _map.objectives.begin() : _map.objectives.end(),
                                            objective.release());
                 }
             }
 
-            std::expected<WrittenMission, std::string> written = writeMissionBack(_map);
-            std::ranges::for_each(added, [this](Objective* objective) { _map.removeObjective(objective); });
-            return written;
+            return writeMissionBack(_map);
         }
 
         /// <summary>
@@ -2072,13 +2129,14 @@ namespace
         /// </summary>
         void compareScripts(const MissionScript& written, const std::array<bool, TEAMS>& isWithout)
         {
-            if (_script.lines.empty())
+            // One that isn't there has its note.
+            if (_script.files.empty())
             {
                 return;
             }
 
-            const ScriptMeaning own(_script, ownNumbers());
-            const ScriptMeaning saved(written, writtenNumbers(isWithout));
+            const ScriptMeaning own(_script, withLeftOut(ownNumbers(), _script));
+            const ScriptMeaning saved(written, withLeftOut(writtenNumbers(isWithout), written));
 
             if (!own.isWhole() || !saved.isWhole())
             {
@@ -2101,6 +2159,26 @@ namespace
             noteAdded(differences.onlySecond, written);
         }
 
+        /// <summary><paramref name="numbers"/> with <paramref name="script"/>'s checks of the objectives that aren't read.</summary>
+        static ScriptNumbers withLeftOut(ScriptNumbers numbers, const MissionScript& script)
+        {
+            const std::vector<ScriptCheck> checks = script.checks();
+
+            for (size_t objective = 0; objective < numbers.objectives.size(); objective++)
+            {
+                const ScriptCheck* const check = numbers.objectives[objective].empty()
+                                                     ? checkOf(script, checks, static_cast<int32_t>(objective))
+                                                     : nullptr;
+
+                if (check != nullptr)
+                {
+                    numbers.leftOut.insert(check->line);
+                }
+            }
+
+            return numbers;
+        }
+
         ScriptNumbers ownNumbers()
         {
             const auto building = [this](int32_t number)
@@ -2112,7 +2190,7 @@ namespace
             };
 
             return {.building = building,
-                    .cell = [this](int32_t x, int32_t y) { return placeOnGround(x, y); },
+                    .place = [this](int32_t x, int32_t y) { return placeOnGround(x, y); },
                     .objectives = _objectives,
                     .primaries = _primaries};
         }
@@ -2121,7 +2199,7 @@ namespace
         ScriptNumbers writtenNumbers(const std::array<bool, TEAMS>& isWithout) const
         {
             ScriptNumbers numbers{.building = [](int32_t number) { return number; },
-                                  .cell = [this](int32_t x, int32_t y) { return placeOnGround(x, y); },
+                                  .place = [this](int32_t x, int32_t y) { return placeOnGround(x, y); },
                                   .objectives = {},
                                   .primaries = {}};
 
@@ -2160,10 +2238,24 @@ namespace
             return MCStructurePartId(block, vertex, number);
         }
 
-        /// <summary>The cell of a place, or the place itself off the ground.</summary>
-        MCMapCell placeOnGround(int32_t x, int32_t y) const
+        /// <summary>The cell of a place, or the place itself when it isn't the one a save writes of its cell.</summary>
+        std::string placeOnGround(int32_t x, int32_t y) const
         {
-            return groundAt(x, y).value_or(MCMapCell{.Col = x, .Row = y});
+            if (const std::optional<MCMapCell> cell = groundAt(x, y); cell.has_value())
+            {
+                // What the 1998 editor and the port round otherwise.
+                constexpr int32_t Rounded = 1;
+                int32_t middleX = 0;
+                int32_t middleY = 0;
+                _map.cellToWorld(cell->Col, cell->Row, &middleX, &middleY);
+
+                if (std::abs(middleX - x) <= Rounded && std::abs(middleY - y) <= Rounded)
+                {
+                    return std::format("{},{}", cell->Col, cell->Row);
+                }
+            }
+
+            return std::format("{} {}", x, y);
         }
 
         /// <summary>What a line does in a map maker's words, ", which fails team 1's objective 2"; empty for one that says it.</summary>
@@ -2229,8 +2321,12 @@ namespace
                 addLines(*difference.deed, difference, own);
             }
 
-            std::erase_if(own, [this](const auto& line)
-                          { return isOfGone(line.second.first->text) || isNoted(line.second.first->text); });
+            std::erase_if(own,
+                          [this](const auto& line)
+                          {
+                              const auto& [deed, difference] = line.second;
+                              return isOfGone(deed->text) || (deed == difference->deed && isNoted(*difference));
+                          });
             size_t shown = own.size() <= LINES_QUOTED ? own.size() : 1;
 
             for (const auto& [index, found] : own)
@@ -2264,8 +2360,10 @@ namespace
             for (const ScriptChange& change : std::span(changed).first(shown))
             {
                 const ScriptLine& line = _script.lines[change.first->line];
-                note("{} is the map maker's own: {}, where a save writes {}.", _script.placeOf(line),
-                     inQuotes(line.said), inQuotes(written.lines[change.second->line].said));
+                const std::string own = inQuotes(line.said);
+                const std::string saved = inQuotes(written.lines[change.second->line].said);
+                note("{} is the map maker's own: {}, where a save writes {}.", _script.placeOf(line), own,
+                     own != saved ? saved : "the same about another place or number");
             }
 
             if (shown < changed.size())
@@ -2294,10 +2392,12 @@ namespace
             }
         }
 
-        /// <summary>Whether what <paramref name="deed"/> does is in a note of its own (<see cref="_noted"/>).</summary>
-        bool isNoted(const std::string& deed) const
+        /// <summary>Whether <paramref name="difference"/> is in a note of its own (<see cref="_noted"/>).</summary>
+        bool isNoted(const ScriptDifference& difference) const
         {
-            return _noted.contains(deed) || _noted.contains(std::string_view(deed).substr(0, deed.find('=')));
+            const std::string& deed = difference.deed->text;
+            const std::string in = difference.in != nullptr ? difference.in->text : std::string();
+            return _noted.contains({in, deed}) || _noted.contains({in, deed.substr(0, deed.find('='))});
         }
 
         /// <summary>Says what <paramref name="written"/>, a save's script, does that the map's doesn't.</summary>
@@ -2308,7 +2408,7 @@ namespace
                           [this](const ScriptDifference& difference)
                           {
                               const ScriptDeed& deed = *difference.deed;
-                              return deed.isPartial || isNoted(deed.text) || isOfUnnamed(deed);
+                              return deed.isPartial || isNoted(difference) || isOfUnnamed(deed);
                           });
             // The same line for several buildings is said for the first.
             struct Added
@@ -2525,7 +2625,7 @@ namespace
         /// <summary>The buildings on the ground the script says nothing of, by their numbers.</summary>
         std::set<int32_t> _unnamed;
         /// <summary>What lines of the scripts do that is in a note of its own, as their meaning says it, or what they set.</summary>
-        std::set<std::string, std::less<>> _noted;
+        std::set<std::pair<std::string, std::string>> _noted;
         /// <summary>Why the last objective wasn't read.</summary>
         std::string _notUnderstood;
         /// <summary>Each unit's group and place in it, and the time the script brings each in at, by its number.</summary>

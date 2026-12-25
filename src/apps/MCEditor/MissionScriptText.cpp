@@ -56,6 +56,36 @@ namespace
         return line;
     }
 
+    /// <summary>
+    /// <paramref name="text"/>, a script's, with blanks for its comments: from "//" to the line's end, and "/* ... */",
+    /// which may go on over lines, or on to the end. In quotes too, as the game reads them (MCAblScanner::NextChar).
+    /// </summary>
+    std::string withoutComments(std::string text)
+    {
+        constexpr std::string_view Line = "//";
+        constexpr std::string_view Start = "/*";
+        constexpr std::string_view End = "*/";
+
+        for (size_t at = text.find('/'); at != std::string::npos; at = text.find('/', at + 1))
+        {
+            const bool isLine = text.compare(at, Line.size(), Line) == 0;
+
+            if (!isLine && text.compare(at, Start.size(), Start) != 0)
+            {
+                continue;
+            }
+
+            const size_t close = isLine ? text.find('\n', at) : text.find(End, at + Start.size());
+            const size_t end = close == std::string::npos ? text.size() : isLine ? close : close + End.size();
+            std::replace_if(
+                text.begin() + static_cast<ptrdiff_t>(at), text.begin() + static_cast<ptrdiff_t>(end),
+                [](char letter) { return letter != '\n'; }, ' ');
+            at = end - 1;
+        }
+
+        return text;
+    }
+
     /// <summary>Calls <paramref name="use"/> with each line of <paramref name="text"/>, its comment and its blanks off.</summary>
     template <typename Use> void forEachLine(std::string_view text, Use&& use)
     {
@@ -140,20 +170,23 @@ std::optional<std::string> gameTextOf(const GameFileReader& read, std::string_vi
 
 FitText::FitText(std::string_view text)
 {
+    std::vector<Value>* values = nullptr;
     forEachLine(text.substr(0, MCFitTextEnd(text)),
-                [this](std::string_view line)
+                [this, &values](std::string_view line)
                 {
                     const size_t close = line.find(']');
 
                     if (line.starts_with('[') && close != std::string_view::npos)
                     {
-                        _blocks.push_back({.name = lowerOf(line.substr(1, close - 1)), .values = {}});
+                        // The game takes the first of two.
+                        const auto [block, isNew] = _blocks.try_emplace(lowerOf(line.substr(1, close - 1)));
+                        values = isNew ? &block->second : nullptr;
                         return;
                     }
 
                     const size_t equals = line.find('=');
 
-                    if (equals == std::string_view::npos || _blocks.empty())
+                    if (equals == std::string_view::npos || values == nullptr)
                     {
                         return;
                     }
@@ -167,23 +200,22 @@ FitText::FitText(std::string_view text)
                         value = value.substr(1, (std::min)(value.find('"', 1), value.size()) - 1);
                     }
 
-                    _blocks.back().values.push_back(
+                    values->push_back(
                         {.key = lowerOf(typed.substr(typed.find_last_of(" \t") + 1)), .value = std::string(value)});
                 });
 }
 
 std::optional<std::string> FitText::find(std::string_view block, std::string_view key) const
 {
-    // The game takes the first of two.
-    const auto found = std::ranges::find(_blocks, lowerOf(block), &Block::name);
+    const auto found = _blocks.find(lowerOf(block));
 
     if (found == _blocks.end())
     {
         return std::nullopt;
     }
 
-    const auto value = std::ranges::find(found->values, lowerOf(key), &Value::key);
-    return value != found->values.end() ? std::optional(value->value) : std::nullopt;
+    const auto value = std::ranges::find(found->second, lowerOf(key), &Value::key);
+    return value != found->second.end() ? std::optional(value->value) : std::nullopt;
 }
 
 std::optional<double> FitText::number(std::string_view block, std::string_view key) const
@@ -268,7 +300,7 @@ void MissionScript::addText(const std::string& text, size_t file)
         open = 0;
     };
 
-    forEachLine(text,
+    forEachLine(withoutComments(text),
                 [&](std::string_view line)
                 {
                     lineNumber++;

@@ -13,6 +13,9 @@ namespace
 {
     /// <summary>The most lines a script's checks and messages come to when each is said in its place.</summary>
     constexpr size_t MOST_DEEDS = 500'000;
+    /// <summary>The most letters they are said in, and the most of what a variable or a message carries.</summary>
+    constexpr size_t MOST_SAID = 64'000'000;
+    constexpr size_t MOST_CARRIED = 1000;
     /// <summary>The deepest a check is in another, or in a message that another sends.</summary>
     constexpr int32_t MOST_DEPTH = 64;
     /// <summary>A check of more words isn't taken apart.</summary>
@@ -359,7 +362,7 @@ namespace
         {
             const std::string_view what = setBy(deed.text);
 
-            // One that a line between them asks for counts.
+            // One that a line between them asks for counts, and each lookout point's flag, which all have one name.
             Touched touched;
             addTouched(deed, touched);
 
@@ -371,7 +374,7 @@ namespace
                 }
             }
 
-            if (what.empty() || set.emplace(what).second)
+            if (what.empty() || what == LOOKOUT || set.emplace(what).second)
             {
                 kept.push_back(std::move(deed));
             }
@@ -581,11 +584,13 @@ void ScriptMeaning::readNames()
 
     for (const auto& [objective, numbers] : actions)
     {
+        std::map<int32_t, size_t>& places = _actions[objective];
+
         for (const int32_t number : numbers)
         {
             if (!isAlways(std::format("obj_{}_action_{}_success", objective, number)))
             {
-                _actions[objective].push_back(std::to_string(number));
+                places.emplace(number, places.size() + 1);
             }
         }
     }
@@ -654,16 +659,11 @@ void ScriptMeaning::readSections()
         }
         else
         {
-            // What it does before it looks at the message; what each message does is said where it is sent.
-            Lines before = lines;
-            before.last = before.first;
-
-            while (before.last < lines.last && !textOf(before.last).starts_with(SWITCH))
+            // What each message does is said where it is sent.
+            for (const Lines& every : _everyMessage)
             {
-                before.last++;
+                std::ranges::move(deedsOf(every, values, 0), std::back_inserter(function.then));
             }
-
-            function.then = deedsOf(before, values, 0);
         }
 
         addWhole(_parts, std::move(function));
@@ -691,18 +691,33 @@ void ScriptMeaning::readMessages(const Lines& lines)
         at++;
     }
 
-    while (++at < lines.last && textAt() != SWITCH_END)
-    {
-        while (at < lines.last && textAt().starts_with(CASE))
-        {
-            at = readCase(lines, at, {});
-        }
+    _everyMessage.push_back({.list = lines.list, .first = lines.first, .last = at});
+    at = readCases(lines, at + 1, {});
+    _everyMessage.push_back({.list = lines.list, .first = (std::min)(at + 1, lines.last), .last = lines.last});
+}
 
-        if (at < lines.last && textAt() == SWITCH_END)
+/// <summary>
+/// Reads the cases from <paramref name="at"/> to the end of their switch, which is returned: each one's lines, and what is
+/// outside them.
+/// </summary>
+size_t ScriptMeaning::readCases(const Lines& lines, size_t at, const std::string& before)
+{
+    const auto textAt = [&]() -> const std::string& { return _script.lines[(*lines.list)[at].line].text; };
+
+    while (at < lines.last && textAt() != SWITCH_END)
+    {
+        if (textAt().starts_with(CASE))
         {
-            return;
+            at = readCase(lines, at, before);
+        }
+        else
+        {
+            _everyMessage.push_back({.list = lines.list, .first = at, .last = at + 1});
+            at++;
         }
     }
+
+    return at;
 }
 
 /// <summary>Reads the case at <paramref name="at"/>; returns the line after it.</summary>
@@ -738,18 +753,19 @@ size_t ScriptMeaning::readCase(const Lines& lines, size_t at, const std::string&
 
     if (!isShared)
     {
-        _messages.emplace(code, body);
+        // A second one of the same message.
+        if (!_messages.emplace(code, body).second)
+        {
+            _everyMessage.push_back(body);
+        }
+
         return next;
     }
 
     const std::string places = code + std::string(SHARED_MARK);
     _messages.emplace(places, Lines());
-
-    for (size_t place = body.first + SHARED.size(); place < body.last;)
-    {
-        place = textOf(place).starts_with(CASE) ? readCase(body, place, places) : place + 1;
-    }
-
+    const size_t end = readCases(body, body.first + SHARED.size(), places);
+    _everyMessage.push_back({.list = lines.list, .first = (std::min)(end + 1, body.last), .last = body.last});
     return next;
 }
 
@@ -785,11 +801,12 @@ ScriptMeaning::Lines ScriptMeaning::messageOf(const std::string& code, std::stri
     return found != _messages.end() ? found->second : Lines();
 }
 
-bool ScriptMeaning::addWhole(std::vector<ScriptDeed>& deeds, ScriptDeed deed)
+void ScriptMeaning::addWhole(std::vector<ScriptDeed>& deeds, ScriptDeed deed)
 {
+    _said += deed.text.size();
+    _isWhole = _isWhole && _said <= MOST_SAID;
     setKeys(deed);
     deeds.push_back(std::move(deed));
-    return true;
 }
 
 std::vector<ScriptDeed> ScriptMeaning::deedsOf(const Lines& lines, Values& values, int32_t depth)
@@ -882,6 +899,7 @@ bool ScriptMeaning::addMessage(std::vector<ScriptDeed>& deeds, const Lines& line
     }
 
     at += 2;
+    _isWhole = _isWhole && parameter.size() <= MOST_CARRIED;
     Values inside = values;
     inside.parameter = std::move(parameter);
     std::ranges::move(deedsOf(message, inside, depth + 1), std::back_inserter(deeds));
@@ -892,21 +910,19 @@ bool ScriptMeaning::addMessage(std::vector<ScriptDeed>& deeds, const Lines& line
 
 void ScriptMeaning::addCheck(std::vector<ScriptDeed>& deeds, const ScriptCheck& check, Values& values, int32_t depth)
 {
-    bool isPartial = false;
-    std::optional<std::vector<std::string>> conditions =
-        conditionsOf(_script.lines[check.line].text, values, isPartial);
-
-    if (!conditions.has_value())
+    if (_numbers.leftOut.contains(check.line))
     {
         return;
     }
 
+    bool isPartial = false;
+    std::vector<std::string> conditions = conditionsOf(_script.lines[check.line].text, values, isPartial);
     Values holds = values;
 
-    if (conditions->size() == 1 && partsOf(conditions->front(), "lop?").has_value())
+    if (conditions.size() == 1 && partsOf(conditions.front(), "lop?").has_value())
     {
-        holds.lookout = conditions->front();
-        conditions->front() = LOOKOUT;
+        holds.lookout = conditions.front();
+        conditions.front() = LOOKOUT;
     }
 
     Values fails = holds;
@@ -914,7 +930,7 @@ void ScriptMeaning::addCheck(std::vector<ScriptDeed>& deeds, const ScriptCheck& 
     deed.then = deedsOf({.list = &check.then, .first = 0, .last = check.then.size()}, holds, depth + 1);
 
     // One that always holds.
-    if (conditions->empty())
+    if (conditions.empty())
     {
         std::ranges::move(deed.then, std::back_inserter(deeds));
         values.x = holds.x;
@@ -939,9 +955,9 @@ void ScriptMeaning::addCheck(std::vector<ScriptDeed>& deeds, const ScriptCheck& 
         return;
     }
 
-    std::ranges::sort(*conditions);
+    std::ranges::sort(conditions);
 
-    for (const std::string& condition : *conditions)
+    for (const std::string& condition : conditions)
     {
         deed.text += (deed.text.empty() ? "if " : " & ") + condition;
     }
@@ -1009,7 +1025,9 @@ bool ScriptMeaning::setValue(const std::string& text, Values& values)
         values.x = number.value_or(0) >= MCFirstStructurePartId
                        ? buildingOf(*number)
                        : meaningOf(Words(words.begin() + 2, words.end()), values, isLeftOut);
-        return true;
+        _isWhole = _isWhole && values.x->size() <= MOST_CARRIED;
+        // "x = objectCreate(676);" does something too.
+        return words[2] == BUILDING_AT || !std::ranges::contains(words, "(");
     }
 
     constexpr size_t PointValueAt = 5;
@@ -1020,9 +1038,10 @@ bool ScriptMeaning::setValue(const std::string& text, Values& values)
 
         if (index.has_value() && *index >= 0 && static_cast<size_t>(*index) < values.point.size())
         {
-            values.point[static_cast<size_t>(*index)] =
-                meaningOf(Words(words.begin() + PointValueAt, words.end()), values, isLeftOut);
-            return true;
+            std::string value = meaningOf(Words(words.begin() + PointValueAt, words.end()), values, isLeftOut);
+            _isWhole = _isWhole && value.size() <= MOST_CARRIED;
+            values.point[static_cast<size_t>(*index)] = std::move(value);
+            return !std::ranges::contains(words, "(");
         }
     }
 
@@ -1033,6 +1052,7 @@ bool ScriptMeaning::setValue(const std::string& text, Values& values)
     {
         const std::string place =
             std::format("place({})", meaningOf(Words(words.begin() + 2, words.end() - 3), values, isLeftOut));
+        _isWhole = _isWhole && place.size() <= MOST_CARRIED;
         values.point = {place, place, place};
         return true;
     }
@@ -1041,11 +1061,10 @@ bool ScriptMeaning::setValue(const std::string& text, Values& values)
 }
 
 /// <summary>
-/// The conditions of a check that must all hold, without those that always do; none for a check of an objective that isn't
-/// read.
+/// The conditions of a check that must all hold, without those that always do. The match's end asks for each objective of a
+/// team, and is said without those that aren't read.
 /// </summary>
-std::optional<std::vector<std::string>> ScriptMeaning::conditionsOf(const std::string& text, const Values& values,
-                                                                    bool& isPartial)
+std::vector<std::string> ScriptMeaning::conditionsOf(const std::string& text, const Values& values, bool& isPartial)
 {
     const Words words = scriptWords(text);
     std::vector<Words> parts;
@@ -1076,6 +1095,9 @@ std::optional<std::vector<std::string>> ScriptMeaning::conditionsOf(const std::s
         _hasOldCounts = true;
     }
 
+    // "if ((NOT ExitTimerSet) AND (Objective_0_Decided) AND (Objective_1_Decided)) then".
+    const bool isEnd = std::ranges::contains(parts, Words{"not", "exittimerset"});
+
     for (const Words& part : parts)
     {
         if (part.size() == 1 && isAlways(part.front()))
@@ -1086,12 +1108,7 @@ std::optional<std::vector<std::string>> ScriptMeaning::conditionsOf(const std::s
         bool isLeftOut = false;
         std::string said = meaningOf(part, values, isLeftOut);
 
-        if (isLeftOut && part.size() > 1)
-        {
-            return std::nullopt;
-        }
-
-        if (isLeftOut)
+        if (isLeftOut && part.size() == 1 && isEnd)
         {
             isPartial = true;
             continue;
@@ -1110,8 +1127,15 @@ std::string ScriptMeaning::meaningOf(const Words& words, const Values& values, b
     for (size_t at = 0; at < words.size();)
     {
         at = addWord(said, words, at, values, isLeftOut);
+
+        if (_said + said.size() > MOST_SAID)
+        {
+            _isWhole = false;
+            break;
+        }
     }
 
+    _said += said.size();
     return said;
 }
 
@@ -1229,8 +1253,7 @@ size_t ScriptMeaning::addWord(std::string& said, const Words& words, size_t at, 
 
             if (y.has_value())
             {
-                const MCMapCell cell = _numbers.cell(*x, *y);
-                add(std::format("{}({},at[{},{}]", word, words[at + 2], cell.Col, cell.Row));
+                add(std::format("{}({},at[{}]", word, words[at + 2], _numbers.place(*x, *y)));
                 return next;
             }
         }
@@ -1298,21 +1321,17 @@ std::string ScriptMeaning::pointOf(const Values& values) const
         return {};
     }
 
-    if (x->starts_with("place("))
+    if (x->starts_with("place(") && x == y && x == height)
     {
         return *x;
     }
 
+    const std::string above = height == std::optional<std::string>("0") ? "" : "," + height.value_or("?");
     const std::optional<int32_t> column = wholeNumberOf(*x);
     const std::optional<int32_t> row = wholeNumberOf(*y);
 
-    if (!column.has_value() || !row.has_value())
-    {
-        return std::format("at({},{})", *x, *y);
-    }
-
-    const MCMapCell cell = _numbers.cell(*column, *row);
-    return std::format("at[{},{}{}]", cell.Col, cell.Row, height.value_or("0") != "0" ? "," + *height : "");
+    return column.has_value() && row.has_value() ? std::format("at[{}{}]", _numbers.place(*column, *row), above)
+                                                 : std::format("at({},{}{})", *x, *y, above);
 }
 
 /// <summary>A flag of an objective, or of an action of one, as both scripts have it; none for another word.</summary>
@@ -1336,12 +1355,11 @@ std::optional<std::string> ScriptMeaning::flagOf(const std::string& word, bool& 
     }
 
     const auto actions = _actions.find(action->front());
-    const std::string number = std::to_string(wholeNumberOf(action->back()).value_or(0));
-    const size_t rank =
-        actions != _actions.end()
-            ? static_cast<size_t>(std::ranges::find(actions->second, number) - actions->second.begin()) + 1
-            : 0;
-    return std::format("obj_{}_action_{}_success", objectiveOf(action->front(), isLeftOut), rank);
+    const auto place = actions != _actions.end() ? actions->second.find(wholeNumberOf(action->back()).value_or(0))
+                                                 : decltype(actions->second.cend())();
+    const bool isThere = actions != _actions.end() && place != actions->second.end();
+    return std::format("obj_{}_action_{}_success", objectiveOf(action->front(), isLeftOut),
+                       isThere ? place->second : 0);
 }
 
 ScriptDifferences scriptDifferences(const std::vector<ScriptDeed>& first, const std::vector<ScriptDeed>& second)
