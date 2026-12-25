@@ -118,6 +118,11 @@ namespace MCTelemetry
         std::string What;
         /// <summary>The failing thread's frames, innermost first: "MechCommander Redux +0x1a2b3c MCFoo::Bar + 52".</summary>
         std::vector<std::string> Frames;
+        /// <summary>
+        /// Port-only (Redux HD): the calls that led to an error box of the game's own (<see cref="MCBackend::Stack"/>), whose
+        /// place alone is its frames; none for a crash, whose frames are its calls.
+        /// </summary>
+        std::vector<std::string> Calls;
     };
 
     /// <summary>What the app gives the reports: the machine, the clock, the sending and the black box's file.</summary>
@@ -172,6 +177,13 @@ namespace MCTelemetry
 
         /// <summary>The crash the system recorded for the run that started at <paramref name="started"/>, if any.</summary>
         virtual std::optional<MCCrash> Crash(int64_t started) = 0;
+
+        /// <summary>
+        /// Port-only (Redux HD): the calling thread's stack as <see cref="Crash"/> gives a crash's frames (a module's name
+        /// and offset, no paths), the innermost first, for an error box, which leaves the system nothing; empty where the
+        /// system says none. Each is the call itself, as an error box's never returns.
+        /// </summary>
+        virtual std::vector<std::string> Stack() { return {}; }
     };
 
     /// <summary>What the main menu shows the player once: nothing, the notice, or the question.</summary>
@@ -344,6 +356,10 @@ namespace MCTelemetry
     {
         uint64_t Release = 0;
         std::optional<uint64_t> Due;
+        /// <summary>
+        /// The fan campaigns the release lists, by id, got or not: a crash in one says which (not sent by itself).
+        /// </summary>
+        std::vector<std::string> Campaigns;
     };
 
     /// <summary>
@@ -390,11 +406,18 @@ namespace MCTelemetry
 
     /// <summary>
     /// Port-only (Redux HD): the game ends on an error box of its own (lib/MCFatal.h), which leaves the system no crash to
-    /// record: the black box keeps the error's <paramref name="code"/> (0: none) and <paramref name="where"/>, its source
-    /// file's name and line, and the next start reports it as a crash, even after a <see cref="Quit"/>. The first of a
-    /// run is kept, as the cause.
+    /// record: the black box keeps the error's <paramref name="code"/> (0: none), <paramref name="where"/> (its source
+    /// file's name and line) and the calls that led there, and the next start reports it as a crash, even after a
+    /// <see cref="Quit"/>. Of its words, <paramref name="report"/>, which can name the player's files, only a graphics
+    /// driver's own error is kept (<see cref="DriverError"/>). The first of a run is kept, as the cause.
     /// </summary>
-    void GameStopped(uint32_t code, const std::source_location& where);
+    void GameStopped(uint32_t code, const std::source_location& where, std::string_view report);
+
+    /// <summary>
+    /// Port-only (Redux HD): the Vulkan error in <paramref name="words"/> as SDL says it, the call that failed and its
+    /// result ("vkAllocateMemory VK_ERROR_OUT_OF_DEVICE_MEMORY"), and nothing else of them; empty with none.
+    /// </summary>
+    std::string DriverError(std::string_view words);
 
     /// <summary>
     /// Port-only (Redux HD): the computer, as the backend reads it (for the benchmark's summary, main/MCBenchmark.h,

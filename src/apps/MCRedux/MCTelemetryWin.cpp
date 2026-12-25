@@ -20,6 +20,7 @@
 #include <cwchar>
 #include <format>
 #include <fstream>
+#include <span>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -38,6 +39,8 @@ namespace
     /// <summary>The black box's file, and MCCrashTrace's record of a crash, in the user folder.</summary>
     constexpr std::wstring_view BlackBoxName = L"blackbox.bin";
     constexpr std::wstring_view CrashRecordName = L"crash-record.txt";
+    /// <summary>The calls looked at from an error box, at most: a report keeps 40 frames.</summary>
+    constexpr size_t MostStackCalls = 40;
     /// <summary>A request waits this long for each step (resolve, connect, send, receive).</summary>
     constexpr int RequestMilliseconds = 20000;
     /// <summary>A reply's bytes kept, at most (the server's are a line).</summary>
@@ -459,6 +462,36 @@ namespace
             }
 
             return crash.What.empty() ? std::nullopt : std::optional(std::move(crash));
+        }
+
+        std::vector<std::string> Stack() override
+        {
+            std::array<void*, MostStackCalls> returns{};
+            const USHORT count = CaptureStackBackTrace(0, static_cast<DWORD>(returns.size()), returns.data(), nullptr);
+            std::vector<std::string> calls;
+
+            for (void* const after : std::span(returns).first(count))
+            {
+                // The call, not what follows it: one that never returns can be the last of its function.
+                const uintptr_t call = reinterpret_cast<uintptr_t>(after) - 1;
+                HMODULE module = nullptr;
+                std::array<wchar_t, MAX_PATH> path{};
+
+                if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                           GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                       reinterpret_cast<const wchar_t*>(call), &module) == FALSE ||
+                    GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size())) == 0)
+                {
+                    calls.push_back("?");
+                    continue;
+                }
+
+                // As MCCrashTrace's record names a module: its file's name, no folder and no extension.
+                calls.push_back(std::format("{} +0x{:x}", Narrow(std::filesystem::path(path.data()).stem().wstring()),
+                                            call - reinterpret_cast<uintptr_t>(module)));
+            }
+
+            return calls;
         }
 
     private:
