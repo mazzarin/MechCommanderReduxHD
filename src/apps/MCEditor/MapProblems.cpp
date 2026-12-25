@@ -25,26 +25,29 @@ namespace
         return {.Name = name, .Col = object.cellCol, .Row = object.cellRow, .Id = object.id};
     }
 
-    /// <summary>An order's target and what the order does to it.</summary>
-    struct OrderTarget
+    /// <summary>What an order does with the target <paramref name="value"/> is; none for a value that isn't one.</summary>
+    std::optional<MCMapOrderKind> orderOn(const OrderValue& value)
     {
-        const TargetParameter* target;
-        MCMapOrderKind kind;
-    };
+        if (value.value.type != PARAMETER_STRUCTURE && value.value.type != PARAMETER_UNIT)
+        {
+            return std::nullopt;
+        }
 
-    /// <summary>The target <paramref name="brain"/>'s orders need, if they need one.</summary>
-    std::optional<OrderTarget> orderTarget(const UnitBrain& brain)
-    {
-        switch (brain.type)
+        if (value.ends)
+        {
+            return MCMapOrderKind::WaitFor;
+        }
+
+        switch (value.order.type)
         {
             case BRAIN_GUARD:
-                return OrderTarget{&static_cast<const GuardBrain&>(brain).structure, MCMapOrderKind::Guard};
+                return MCMapOrderKind::Guard;
             case BRAIN_DESTROY:
-                return OrderTarget{&static_cast<const DestroyBrain&>(brain).structure, MCMapOrderKind::Destroy};
+                return MCMapOrderKind::Destroy;
             case BRAIN_KILL:
-                return OrderTarget{&static_cast<const KillBrain&>(brain).unit, MCMapOrderKind::Kill};
+                return MCMapOrderKind::Kill;
             case BRAIN_ESCORT:
-                return OrderTarget{&static_cast<const EscortBrain&>(brain).unit, MCMapOrderKind::Escort};
+                return MCMapOrderKind::Escort;
             default:
                 return std::nullopt;
         }
@@ -73,14 +76,24 @@ namespace
         for (const EditorObject* object : map.movers)
         {
             const auto* mover = static_cast<const MoverObject*>(object);
-            const std::optional<OrderTarget> order =
-                mover->brain != nullptr ? orderTarget(*mover->brain) : std::nullopt;
 
-            if (order.has_value() && isTargetGone(map, *order->target))
+            if (mover->brain == nullptr)
             {
-                const TargetParameter& target = *order->target;
+                continue;
+            }
+
+            for (const OrderValue& value : mover->brain->values())
+            {
+                const std::optional<MCMapOrderKind> kind = orderOn(value);
+
+                if (!kind.has_value() || !isTargetGone(map, static_cast<const TargetParameter&>(value.value)))
+                {
+                    continue;
+                }
+
+                const auto& target = static_cast<const TargetParameter&>(value.value);
                 broken.push_back({.Unit = pieceOf(*mover, objectLibrary->moverName(mover->id)),
-                                  .Kind = order->kind,
+                                  .Kind = *kind,
                                   .Target = target.isSet() ? targetName(static_cast<uint32_t>(target.objectId)) : "",
                                   .IsWall = target.isWall()});
             }

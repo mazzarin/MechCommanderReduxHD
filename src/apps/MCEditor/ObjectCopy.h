@@ -108,8 +108,8 @@ private:
     /// <summary>An order of a copied unit that aims at another copied object.</summary>
     struct Aim
     {
-        /// <summary>Which of the orders' values it is (UnitBrain::parameter).</summary>
-        int32_t parameter;
+        /// <summary>Which of the orders' values it is (UnitBrain::values).</summary>
+        size_t parameter;
         /// <summary>The object it aims at, by its place in <see cref="_objects"/>.</summary>
         size_t object;
     };
@@ -122,7 +122,7 @@ private:
         int32_t fitId;
         std::vector<Aim> aims;
         /// <summary>Which of the orders' values aim at a wall that was copied too.</summary>
-        std::vector<int32_t> wallAims;
+        std::vector<size_t> wallAims;
     };
 
     /// <summary>A copied control structure and the copied ones it controls, by their places in <see cref="_objects"/>.</summary>

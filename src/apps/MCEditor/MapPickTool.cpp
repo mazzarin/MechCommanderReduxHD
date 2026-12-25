@@ -44,6 +44,16 @@ int32_t MapPickTool::kind() const
     return mode & KIND_MASK;
 }
 
+int32_t MapPickTool::kindOn(EditorMap& map, int32_t col, int32_t row) const
+{
+    if (kind() != PICK_UNIT_OR_STRUCTURE)
+    {
+        return kind();
+    }
+
+    return map.moverAt(col, row) != nullptr ? PICK_UNIT : PICK_STRUCTURE;
+}
+
 bool MapPickTool::begin([[maybe_unused]] EditorMap& map)
 {
     picked = false;
@@ -113,7 +123,7 @@ bool MapPickTool::apply(EditorMap& map, int32_t viewX, int32_t viewY, [[maybe_un
         return false;
     }
 
-    switch (kind())
+    switch (kindOn(map, col, row))
     {
         case PICK_LOCATION:
         {
@@ -231,7 +241,7 @@ bool MapPickTool::canApply(EditorMap& map, int32_t viewX, int32_t viewY, ToolKey
         return false;
     }
 
-    switch (kind())
+    switch (kindOn(map, col, row))
     {
         case PICK_LOCATION:
         {

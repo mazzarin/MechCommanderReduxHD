@@ -4815,11 +4815,11 @@ bool MCVulkanRenderer::SharpScreenSurface(uint16_t surface) const
 
 bool MCVulkanRenderer::WholePixelScreen(uint16_t surface) const
 {
-    constexpr long LeastWhole = 2;
-    const long whole = std::lround(_ScreenScaleX);
+    constexpr int64_t LeastWhole = 2;
+    const int64_t whole = std::lround(_ScreenScaleX);
     // As PlaceSurfaces sizes it: every window pixel then takes exactly that many.
     const auto exact = [whole](int32_t extent, float scale)
-    { return std::lround(static_cast<float>(extent) * scale) == static_cast<long>(extent) * whole; };
+    { return std::lround(static_cast<float>(extent) * scale) == extent * whole; };
     return GSmoothFont == 0 && SharpScreenSurface(surface) && whole >= LeastWhole &&
            exact(_ScreenRight, _ScreenScaleX) && exact(_ScreenBottom, _ScreenScaleY);
 }

@@ -130,6 +130,11 @@ public:
     /// <returns>Whether it loaded.</returns>
     /// <remarks>Virtual table slot 3 (pure in the base; the slots 1-6 are).</remarks>
     virtual bool loadMission(DaoDatabase& database, const CString& name) = 0;
+    /// <summary>
+    /// The map's size as New Map and the mission's record count it: 0 for 120 tiles a side, 1 for 180, 2 for 240. The
+    /// mission's collision grid follows it.
+    /// </summary>
+    uint8_t sizeStep() const;
     /// <summary>The most turrets the mission may have.</summary>
     /// <remarks>Virtual table slot 4.</remarks>
     virtual int32_t maxTurrets() = 0;
@@ -841,7 +846,7 @@ protected:
     /// Port-only (Redux HD): asks whether <paramref name="mover"/>, a <see cref="moverWithoutWall"/>, is to be saved with
     /// its orders cleared.
     /// </summary>
-    static bool askOfGoneWall(const MoverObject& mover);
+    bool askOfGoneWall(const MoverObject& mover);
     /// <summary>The text of <paramref name="path"/> with a terminator after it.</summary>
     /// <remarks>
     /// Inline in the saves (0x00470a90, 0x00471990, 0x0046a0b0). EB-118 fixed: the original reads the file into a

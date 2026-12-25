@@ -39,6 +39,8 @@ namespace
                 return "guard";
             case MCMapOrderKind::Escort:
                 return "escort";
+            case MCMapOrderKind::WaitFor:
+                return "wait for";
             case MCMapOrderKind::Destroy:
             case MCMapOrderKind::Kill:
                 break;
@@ -144,6 +146,7 @@ bool MCStopsSave(MCMapProblemKind kind)
 {
     switch (kind)
     {
+        case MCMapProblemKind::TextMistake:
         case MCMapProblemKind::NoObjectives:
         case MCMapProblemKind::NoDropZones:
         case MCMapProblemKind::NoUnits:

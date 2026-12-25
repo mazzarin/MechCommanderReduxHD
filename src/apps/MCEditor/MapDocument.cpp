@@ -6,6 +6,8 @@
 #include "EditorPalette.h"
 #include "EditorPath.h"
 #include "EditorUtil.h"
+#include "GameFiles.h"
+#include "MapDocumentFiles.h"
 #include "MissionRecordSet.h"
 #include "MultiMap.h"
 #include "ObjectLibrary.h"
@@ -21,7 +23,11 @@
 #ifndef MC_EDITOR_PORTABLE
 #include <direct.h>
 #endif
+#include <array>
+#include <fstream>
+#include <iterator>
 #include <sstream>
+#include <utility>
 
 // A map or mission opened or made, and the libraries, the palette and the database it needs (0x004476b0-0x0044d3d0):
 // what of the document needs no window. DreditorDoc.cpp has the rest.
@@ -113,6 +119,26 @@ namespace
         return first;
     }
 
+    /// <summary>
+    /// Port-only (Redux HD): what the map's file <paramref name="path"/> holds: the loose file's, or else, for one in the
+    /// game folder of <paramref name="files"/>, the archived one's.
+    /// </summary>
+    std::optional<std::vector<uint8_t>> mapFile(const GameFiles& files, const CString& path)
+    {
+        // A recovery copy's folder is another than the game's.
+        std::ifstream loose(filePath(path), std::ios::binary);
+
+        if (loose.is_open())
+        {
+            return std::vector<uint8_t>(std::istreambuf_iterator<char>(loose), std::istreambuf_iterator<char>());
+        }
+
+        const CString& folder = files.folder();
+        return path.Left(folder.GetLength()).CompareNoCase(folder) == 0
+                   ? files.read(static_cast<LPCTSTR>(path.Mid(folder.GetLength())))
+                   : std::nullopt;
+    }
+
     /// <summary>Shows "Couldn't open the <paramref name="name"/> file." in a plain message box.</summary>
     void reportOpenFailure(const CString& name)
     {
@@ -158,6 +184,7 @@ void MapDocument::drawHdPictures([[maybe_unused]] const CString& base)
 void MapDocument::nameDocument(const CString& path)
 {
     SetPathName(path, FALSE);
+    noteFiles();
 }
 
 void MapDocument::SetModifiedFlag(BOOL bModified)
@@ -243,78 +270,6 @@ void MapDocument::tellOfHiddenObjects() const
         message.Format(UNLISTED_UNITS, map->unlistedUnits);
         AfxMessageBox(message, MB_OK | MB_ICONWARNING);
     }
-}
-
-bool MapDocument::loadMission(const CString& name)
-{
-    MissionRecordSet missions(&database);
-    missions.Open(dbOpenDynaset, nullptr, 0);
-    CString filter;
-    filter.Format("[MissionName] = \"%s\"", static_cast<const char*>(name));
-
-    if (missions.FindFirst(filter))
-    {
-        return loadMissionRecord(missions.m_MissionID, missions);
-    }
-
-    // The message is formatted twice: the second time with the first's text as the format.
-    CString format;
-    format.Format(IDS_COULDNT_OPEN_FILE, static_cast<const char*>(name));
-    CString message;
-    message.Format(format, static_cast<const char*>(name));
-    CString title;
-    title.LoadString(IDS_MCEDITOR);
-    showMessageBox(message, title, MB_OK);
-    return false;
-}
-
-bool MapDocument::loadMissionRecord(long missionId, MissionRecordSet& missions)
-{
-    bool result = false;
-
-    try
-    {
-        CString filter;
-        filter.Format("MissionID = %ld", missionId);
-
-        if (!missions.FindFirst(filter))
-        {
-            return false;
-        }
-
-        COleVariant multiplayerValue;
-        missions.GetFieldValue("MultiPlayer", multiplayerValue);
-        const COleVariant nameValue = missions.GetFieldValue("MissionName");
-        const CString name(nameValue.bstrVal);
-        const CString fitPath = dataPath + "Data\\Terrain\\" + name + ".fit";
-
-        // The variant's low byte, as the original tests it.
-        const bool multiplayer = multiplayerValue.bVal != 0;
-        result = openMap(fitPath, multiplayer);
-
-        if (result)
-        {
-            // EB-139 fixed: the original names the document before its map opens, so when the map's files were missing
-            // the mission still open was saved over the one chosen.
-            SetTitle(name);
-            nameDocument(fitPath);
-            forgetRecoveryCopies();
-            result = map->loadMission(database, name);
-            showEditor(multiplayer);
-        }
-    }
-    catch (DaoException* e)
-    {
-        CString message;
-        message.Format(IDS_THE_MISSION_LOAD_FAILED, static_cast<const char*>(e->m_strDescription));
-        CString title;
-        title.LoadString(IDS_MCEDITOR);
-        showMessageBox(message, title, MB_OK);
-        result = false;
-        e->Delete();
-    }
-
-    return result;
 }
 
 bool MapDocument::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int32_t forest, int32_t hill)
@@ -446,29 +401,27 @@ bool MapDocument::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int
 
 bool MapDocument::openMap(const char* path, bool multiplayer)
 {
-    if (!CDocument::OnOpenDocument(path))
-    {
-        return false;
-    }
-
-    CString name = path;
-
-    if (name.GetLength() >= 4 && name[name.GetLength() - 4] == '.')
-    {
-        name = name.Left(name.GetLength() - 4);
-    }
-
+    const CString name = withoutExtension(path);
     const CString elvName = name + ".elv";
     const CString objName = name + ".obj";
-    CFile elvFile;
+    // Port-only (Redux HD): a map of the game's own is in its archives; the original opened loose files alone, so an
+    // install had none of the game's maps to open.
+    const GameFiles files(dataPath);
+    const std::optional<std::vector<uint8_t>> fitBytes = mapFile(files, name + FIT_EXTENSION);
+    std::optional<std::vector<uint8_t>> elvBytes = mapFile(files, elvName);
+    std::optional<std::vector<uint8_t>> objBytes = mapFile(files, objName);
 
-    if (!elvFile.Open(elvName, CFile::modeRead))
+    if (!fitBytes.has_value() || !elvBytes.has_value() || !objBytes.has_value())
     {
-        reportOpenFailure(elvName);
+        reportOpenFailure(!fitBytes.has_value() ? CString(path) : !elvBytes.has_value() ? elvName : objName);
         return false;
     }
 
-    CArchive elvArchive(&elvFile, CArchive::load, MAP_ARCHIVE_BUFFER);
+    // With buffers of their own, as files on the disk are read.
+    std::array<std::vector<uint8_t>, 2> buffers = {std::vector<uint8_t>(MAP_ARCHIVE_BUFFER),
+                                                   std::vector<uint8_t>(MAP_ARCHIVE_BUFFER)};
+    CMemFile elvFile(elvBytes->data(), static_cast<UINT>(elvBytes->size()));
+    CArchive elvArchive(&elvFile, CArchive::load, MAP_ARCHIVE_BUFFER, buffers[0].data());
     const int32_t first = openPacketArchive(elvFile, elvArchive, elvName);
     const auto blocks = static_cast<int32_t>(std::sqrt(static_cast<double>(first / 4 - 2)));
 
@@ -482,15 +435,8 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
         return false;
     }
 
-    CFile objFile;
-
-    if (!objFile.Open(objName, CFile::modeRead))
-    {
-        reportOpenFailure(objName);
-        return false;
-    }
-
-    CArchive objArchive(&objFile, CArchive::load, MAP_ARCHIVE_BUFFER);
+    CMemFile objFile(objBytes->data(), static_cast<UINT>(objBytes->size()));
+    CArchive objArchive(&objFile, CArchive::load, MAP_ARCHIVE_BUFFER, buffers[1].data());
     const int32_t firstObject = openPacketArchive(objFile, objArchive, objName);
 
     if (firstObject < 0 || static_cast<ULONGLONG>(firstObject) > objFile.GetLength())
@@ -500,8 +446,10 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
     }
 
     // EB-139 fixed: the original keeps the name of the mission open before, so a map opened without its mission data was
-    // saved over that mission without asking. A mission's name comes once its map is open (loadMissionRecord).
+    // saved over that mission without asking. A mission's name comes once its map is open (openMission).
     m_strPathName.Empty();
+    missionText = {};
+    SetModifiedFlag(FALSE);
     letGoOfMap();
     delete map;
     map = nullptr;
@@ -510,7 +458,7 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
     // The terrain set the map's .fit names: the TerrainTileFile line, "GTiles" or not. The original loads it first (and
     // twice for a mission), so a map that then didn't open left the one before with another set's objects.
     {
-        FileIn fit(static_cast<const char*>(name + ".fit"));
+        std::istringstream fit(std::string(fitBytes->begin(), fitBytes->end()));
         const bool currentGTiles = tileSetStringOffset != 0;
         const bool loaded = tileLibrary->initialized;
         char line[FIT_LINE_SIZE];

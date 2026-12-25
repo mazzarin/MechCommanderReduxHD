@@ -102,8 +102,8 @@ int32_t MCSoundChannel::BufferVolume(float volume)
         return MCSoundBuffer::VolumeMax;
     }
 
-    const auto hundredthsDb = std::lround(VOLUME_TAPER_HUNDREDTHS_DB * std::log10(volume));
-    return static_cast<int32_t>(std::max<long>(hundredthsDb, MCSoundBuffer::VolumeMin));
+    const auto hundredthsDb = static_cast<int32_t>(std::lround(VOLUME_TAPER_HUNDREDTHS_DB * std::log10(volume)));
+    return std::max(hundredthsDb, MCSoundBuffer::VolumeMin);
 }
 
 MCSoundChannel::~MCSoundChannel() = default;

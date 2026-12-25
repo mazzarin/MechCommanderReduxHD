@@ -26,6 +26,10 @@ namespace
     constexpr std::string_view UnitsKey = "units";
     constexpr std::string_view ObjectivesKey = "objectives";
 
+    /// <summary>The degrees between two of an escort's sides, and in a whole turn (MCEscortDirection).</summary>
+    constexpr int32_t DegreesASide = 45;
+    constexpr int32_t WholeTurn = 360;
+
     /// <summary>Whether a value must be in the text, or has a starting value when it isn't.</summary>
     enum class MCNeed
     {
@@ -367,6 +371,28 @@ namespace
             }
         }
 
+        /// <summary>
+        /// One structure, or a list in [ ] of the <paramref name="first"/> and those that come <paramref name="then"/>.
+        /// </summary>
+        template <typename T, typename Describer>
+        void OneOrMore(std::string_view key, T& first, std::vector<T>& then, size_t most, Describer&& describe)
+        {
+            if (const MCNodeRef node = _node.Find(key); !node.has_value() || !node->get().Value.is_array())
+            {
+                Thing(key, first, describe);
+                return;
+            }
+
+            std::vector<T> all;
+            List(key, all, most, describe);
+
+            if (!all.empty())
+            {
+                first = std::move(all.front());
+                then.assign(std::make_move_iterator(all.begin() + 1), std::make_move_iterator(all.end()));
+            }
+        }
+
         template <typename T, typename Describer>
         void List(std::string_view key, std::vector<T>& values, size_t most, Describer&& describe)
         {
@@ -692,6 +718,21 @@ namespace
         }
 
         template <typename T, typename Describer>
+        void OneOrMore(std::string_view key, const T& first, const std::vector<T>& then, size_t most,
+                       Describer&& describe)
+        {
+            if (then.empty())
+            {
+                Thing(key, first, describe);
+                return;
+            }
+
+            std::vector<T> all{first};
+            all.insert(all.end(), then.begin(), then.end());
+            List(key, all, most, describe);
+        }
+
+        template <typename T, typename Describer>
         void List(std::string_view key, const std::vector<T>& values, size_t, Describer&& describe)
         {
             MCOrderedJson all = MCOrderedJson::array();
@@ -813,6 +854,17 @@ namespace
         return order == MCUnitOrder::Guard || order == MCUnitOrder::DestroyStructure;
     }
 
+    constexpr bool OrderIsPatrol(MCUnitOrder order)
+    {
+        return order == MCUnitOrder::PatrolLoop || order == MCUnitOrder::PatrolLinear;
+    }
+
+    /// <summary>Whether a kind of orders has the unit fight, and so an engage radius, a tactic and a speed.</summary>
+    constexpr bool OrderFights(MCUnitOrder order)
+    {
+        return order != MCUnitOrder::None && order != MCUnitOrder::Withdraw && order != MCUnitOrder::StartOver;
+    }
+
     /// <summary>
     /// An enum's value read or written as one of its <paramref name="words"/>: the enum's own type on a reader's
     /// side and const on a writer's.
@@ -829,13 +881,39 @@ namespace
         }
     }
 
+    constexpr std::string_view UntilKey = "until";
+    constexpr std::string_view DestroyedKey = "destroyed";
+    constexpr std::string_view CapturedKey = "captured";
+
+    constexpr auto DescribeOrderEnd = [](auto& io, auto& end)
+    {
+        io.Number("seconds", end.Seconds, 1, MCMissionLimit::DelaySeconds);
+        io.Flag("hit", end.Hit);
+        io.Number("enemy within", end.EnemyWithin, 1, MCMissionLimit::EngageMost);
+        io.Number("damaged to", end.DamagedTo, 1, MCMissionLimit::Percent);
+        io.Text(DestroyedKey, end.Destroyed, MCNeed::May, MCMissionLimit::Name);
+        io.Text(CapturedKey, end.Captured, MCNeed::May, MCMissionLimit::Name);
+    };
+
     constexpr auto DescribeOrders = [](auto& io, auto& orders)
     {
         DescribeKind(io, "do", orders.Do, MCMissionWords::Orders, MCNeed::Must);
 
-        if (orders.Do == MCUnitOrder::None)
+        if (orders.Do == MCUnitOrder::StartOver)
         {
             return;
+        }
+
+        io.Thing(UntilKey, orders.Until, DescribeOrderEnd);
+
+        if (!OrderFights(orders.Do))
+        {
+            return;
+        }
+
+        if (OrderIsPatrol(orders.Do))
+        {
+            io.Number("rounds", orders.Rounds, 0, MCMissionLimit::Rounds);
         }
 
         if (OrderHasPath(orders.Do))
@@ -891,19 +969,20 @@ namespace
         io.Word("color", unit.Color, MCMissionWords::Colors);
         io.Entry("comes in at", unit.Entry);
         // Attack from where it stands is what a unit without orders does, and what a new one has.
-        io.Thing(OrdersKey, unit.Orders,
-                 [](auto& inside, auto& orders)
-                 {
-                     if constexpr (std::is_const_v<std::remove_reference_t<decltype(orders)>>)
+        const bool isAlone = unit.Then.empty();
+        io.OneOrMore(OrdersKey, unit.Orders, unit.Then, MCMissionLimit::Orders,
+                     [isAlone](auto& inside, auto& orders)
                      {
-                         if (orders == MCMissionOrders{})
+                         if constexpr (std::is_const_v<std::remove_reference_t<decltype(orders)>>)
                          {
-                             return;
+                             if (isAlone && orders == MCMissionOrders{})
+                             {
+                                 return;
+                             }
                          }
-                     }
 
-                     DescribeOrders(inside, orders);
-                 });
+                         DescribeOrders(inside, orders);
+                     });
     }
 
     constexpr bool ObjectiveHasUnits(MCObjectiveKind kind)
@@ -1051,7 +1130,7 @@ namespace
 
             for (const MCMissionUnitSource& unit : _mission.Units)
             {
-                Orders(unit);
+                AllOrders(unit);
             }
 
             const bool match = _mission.Kind == MCMissionKind::Match;
@@ -1105,17 +1184,78 @@ namespace
 
         void Unit(std::string_view path, std::string_view name) { Known(path, name, _mission.Units, "unit"); }
 
-        void Orders(const MCMissionUnitSource& unit)
+        /// <summary>A building's or a unit's name.</summary>
+        void Thing(std::string_view path, std::string_view name)
         {
-            const MCMissionOrders& orders = unit.Orders;
+            if (name.empty() || _mission.FindBuilding(name).has_value() || _mission.FindUnit(name).has_value())
+            {
+                return;
+            }
+
+            std::vector<std::string_view> names;
+            std::ranges::transform(_mission.Buildings, std::back_inserter(names), &MCMissionBuilding::Name);
+            std::ranges::transform(_mission.Units, std::back_inserter(names), &MCMissionUnitSource::Name);
+            const std::optional<std::string_view> near = MCNearestWord(name, names);
+            Note(path, std::format("no building or unit is named {}{}", Quoted(name),
+                                   near.has_value() ? std::format("; did you mean {}?", Quoted(*near)) : ""));
+        }
+
+        void AllOrders(const MCMissionUnitSource& unit)
+        {
             const std::string path = std::format("{}/{}/{}", UnitsKey, unit.Name, OrdersKey);
-            const std::string target = std::format("{}/{}", path, TargetKey);
-            const std::string_view word = MCMissionWords::Orders[static_cast<size_t>(orders.Do)];
 
             if (unit.Side == MCMapSide::Neutral)
             {
                 Note(std::format("{}/{}/side", UnitsKey, unit.Name),
                      std::format("{}: a unit has a side, not \"neutral\"", unit.Name));
+            }
+
+            if (unit.Then.empty())
+            {
+                Orders(unit, unit.Orders, path, 0);
+                return;
+            }
+
+            const size_t last = unit.Then.size();
+
+            for (size_t i = 0; i <= last; i++)
+            {
+                const MCMissionOrders& orders = i == 0 ? unit.Orders : unit.Then[i - 1];
+                const std::string at = std::format("{}/{}", path, i + 1);
+                Orders(unit, orders, at, i);
+
+                if (i < last && !orders.Ends())
+                {
+                    Note(at, std::format("{}: {} never ends, so the orders after it are never done; give it an {}",
+                                         unit.Name, Quoted(MCMissionWords::Orders[static_cast<size_t>(orders.Do)]),
+                                         Quoted(UntilKey)));
+                }
+            }
+        }
+
+        void Orders(const MCMissionUnitSource& unit, const MCMissionOrders& orders, const std::string& path,
+                    size_t place)
+        {
+            const std::string target = std::format("{}/{}", path, TargetKey);
+            const std::string_view word = MCMissionWords::Orders[static_cast<size_t>(orders.Do)];
+
+            if (orders.Do == MCUnitOrder::StartOver && place == 0)
+            {
+                Note(path, std::format("{}: {} needs orders before it to start again", unit.Name, Quoted(word)));
+            }
+
+            const std::string until = std::format("{}/{}", path, UntilKey);
+            Thing(std::format("{}/{}", until, DestroyedKey), orders.Until.Destroyed);
+            Thing(std::format("{}/{}", until, CapturedKey), orders.Until.Captured);
+
+            if (orders.Until.Destroyed == unit.Name || orders.Until.Captured == unit.Name)
+            {
+                Note(until, std::format("{}: a unit's orders can't wait for its own end", unit.Name));
+            }
+
+            if (_reading.Places.contains(until) && orders.Until == MCOrderEnd{})
+            {
+                Note(until, std::format("{}: {} says nothing to wait for", unit.Name, Quoted(UntilKey)));
             }
 
             if (OrderHasPath(orders.Do) && orders.Path.empty())
@@ -1173,22 +1313,31 @@ namespace
         const MCMissionSource& _mission;
     };
 
-    /// <summary>The letters to change, add or take out to make <paramref name="b"/> of <paramref name="a"/>.</summary>
+    /// <summary>
+    /// The letters to change, add, take out or swap with the next to make <paramref name="b"/> of <paramref name="a"/>.
+    /// </summary>
     size_t Distance(std::string_view a, std::string_view b)
     {
+        // The rows for the letters of a up to the last, the one before it and this one.
+        std::vector<size_t> twoBack(b.size() + 1);
+        std::vector<size_t> oneBack(b.size() + 1);
         std::vector<size_t> row(b.size() + 1);
         std::iota(row.begin(), row.end(), size_t{0});
 
         for (size_t i = 0; i < a.size(); i++)
         {
-            size_t corner = row[0];
+            std::swap(twoBack, oneBack);
+            std::swap(oneBack, row);
             row[0] = i + 1;
 
             for (size_t j = 0; j < b.size(); j++)
             {
-                const size_t change = corner + (a[i] == b[j] ? 0 : 1);
-                corner = row[j + 1];
-                row[j + 1] = std::min({change, row[j] + 1, corner + 1});
+                row[j + 1] = std::min({oneBack[j] + (a[i] == b[j] ? 0 : 1), row[j] + 1, oneBack[j + 1] + 1});
+
+                if (i > 0 && j > 0 && a[i] == b[j - 1] && a[i - 1] == b[j])
+                {
+                    row[j + 1] = std::min(row[j + 1], twoBack[j - 1] + 1);
+                }
             }
         }
 
@@ -1203,6 +1352,48 @@ namespace
         DescribeMission(writer, mission);
         return std::move(writer.Object);
     }
+}
+
+int32_t MCEscortDirection::Of(int32_t degrees)
+{
+    // The game's degrees go on by the unit's left, the names by its right.
+    const int32_t byRight = (DegreesASide / 2 - degrees % WholeTurn + WholeTurn) % WholeTurn;
+    return byRight / DegreesASide;
+}
+
+int32_t MCEscortDirection::Degrees(int32_t direction)
+{
+    return (WholeTurn - direction * DegreesASide) % WholeTurn;
+}
+
+bool MCMissionOrders::Ends() const
+{
+    if (Until != MCOrderEnd{})
+    {
+        return true;
+    }
+
+    switch (Do)
+    {
+        case MCUnitOrder::PatrolLoop:
+        case MCUnitOrder::PatrolLinear:
+            return Rounds > 0;
+        case MCUnitOrder::Guard:
+        case MCUnitOrder::GoTo:
+        case MCUnitOrder::DestroyStructure:
+        case MCUnitOrder::DestroyUnit:
+        case MCUnitOrder::Ambush:
+        case MCUnitOrder::Escort:
+            return true;
+        case MCUnitOrder::Attack:
+        case MCUnitOrder::Sentry:
+        case MCUnitOrder::None:
+        case MCUnitOrder::Withdraw:
+        case MCUnitOrder::StartOver:
+            return false;
+    }
+
+    return false;
 }
 
 MCOptionalRef<const MCMissionBuilding> MCMissionSource::FindBuilding(std::string_view name) const

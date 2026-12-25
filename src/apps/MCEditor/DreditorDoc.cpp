@@ -9,8 +9,7 @@
 #include "MissionRecordSet.h"
 #include "MissionRecovery.h"
 #include "NewMapDialog.h"
-#include "OpenDialog.h"
-#include "SelectMissionDialog.h"
+#include "OpenMapDialog.h"
 #include "SplashDialog.h"
 #include "TacticalMapPane.h"
 #include "resource.h"
@@ -241,7 +240,7 @@ bool DreditorDoc::newOrOpen(bool multiplayer, bool startup)
         }
         else if (choice == IDC_EDIT_MISSION)
         {
-            if (openMission(multiplayer, true))
+            if (chooseMap(multiplayer, true))
             {
                 result = true;
                 done = true;
@@ -258,95 +257,50 @@ bool DreditorDoc::newOrOpen(bool multiplayer, bool startup)
         }
     }
 
-    static_cast<DreditorApp*>(AfxGetApp())->SwitchView(editorView(multiplayer));
+    // Port-only (Redux HD): the open map's own kind, as the Open box lists both.
+    showEditor(map != nullptr ? map->isMatchMap() : multiplayer);
     return result;
 }
 
-bool DreditorDoc::openMission(bool multiplayer, bool retry)
+bool DreditorDoc::chooseMap(bool multiplayer, bool retry)
 {
-    CString path;
-    SelectMissionDialog missionChooser(&database, multiplayer ? SelectMissionDialog::MULTIPLAYER_MISSIONS
-                                                              : SelectMissionDialog::SOLO_MISSIONS);
-    SelectMissionDialog mapChooser(&database, SelectMissionDialog::MAPS);
-    bool opened = false;
-    bool mapOpened = false;
-
     do
     {
-        OpenDialog openDialog;
-        const INT_PTR choice = openDialog.DoModal();
+        OpenMapDialog dialog(*this);
 
-        if (choice == IDC_LOAD_MAP_WITH_MISSION_DATA)
-        {
-            if (missionChooser.DoModal() == IDOK && SaveModified())
-            {
-                BeginWaitCursor();
-                playSteamSound();
-
-                if (!hasMainWindow())
-                {
-                    SplashDialog::ShowSplashScreen(nullptr);
-                }
-
-                opened = loadMission(missionChooser.selectedName);
-                SplashDialog::HideSplashScreen();
-                EndWaitCursor();
-            }
-        }
-        else if (choice == IDC_LOAD_MAP_ONLY)
-        {
-            if (mapChooser.DoModal() == IDOK && SaveModified())
-            {
-                BeginWaitCursor();
-                playSteamSound();
-
-                if (!hasMainWindow())
-                {
-                    SplashDialog::ShowSplashScreen(nullptr);
-                }
-
-                path = EditorDataPath();
-                path += "\\Data\\Terrain\\" + mapChooser.selectedName + ".fit";
-                opened = openMap(path, multiplayer);
-
-                if (opened)
-                {
-                    ForgetRecoveryCopies();
-                    // As for a mission: the lists show the terrain set of the map that opened.
-                    static_cast<DreditorApp*>(AfxGetApp())->SwitchView(editorView(multiplayer));
-                }
-
-                // A map that didn't open leaves the one before, which keeps its name.
-                if (m_strPathName.IsEmpty())
-                {
-                    CString title;
-                    title.LoadString(AFX_IDS_UNTITLED);
-                    SetTitle(title);
-                }
-
-                SplashDialog::HideSplashScreen();
-                EndWaitCursor();
-            }
-        }
-        else if (choice == IDCANCEL)
+        if (dialog.DoModal() != IDOK)
         {
             return false;
         }
 
-        mapOpened = opened;
-
-        if (!retry)
+        if (SaveModified() && openChosen(dialog.chosen.name, multiplayer, dialog.withMission))
         {
-            opened = true;
+            return true;
         }
-    } while (!opened);
+    } while (retry);
 
-    if (mapOpened)
+    return true;
+}
+
+bool DreditorDoc::openChosen(const CString& name, bool multiplayer, bool withMission)
+{
+    const CWaitCursor wait;
+    playSteamSound();
+
+    if (!hasMainWindow())
+    {
+        SplashDialog::ShowSplashScreen(nullptr);
+    }
+
+    const bool opened = withMission ? openMission(name, multiplayer) : openMapAlone(name, multiplayer);
+    SplashDialog::HideSplashScreen();
+
+    if (opened)
     {
         tellOfHiddenObjects();
     }
 
-    return true;
+    return opened;
 }
 
 void DreditorDoc::forgetRecoveryCopies()
@@ -357,12 +311,6 @@ void DreditorDoc::forgetRecoveryCopies()
 void DreditorDoc::showEditor(bool multiplayer)
 {
     static_cast<DreditorApp*>(AfxGetApp())->SwitchView(editorView(multiplayer));
-}
-
-bool DreditorDoc::loadMission(const CString& name)
-{
-    BeginWaitCursor();
-    return MapDocument::loadMission(name);
 }
 
 bool DreditorDoc::openMap(const char* path, bool multiplayer)
@@ -376,27 +324,4 @@ bool DreditorDoc::openMap(const char* path, bool multiplayer)
     }
 
     return MapDocument::openMap(path, multiplayer);
-}
-
-void DreditorDoc::openMissionByMap()
-{
-    MissionRecordSet missions(&database);
-    missions.Open(dbOpenDynaset, nullptr, 0);
-    SelectMissionDialog mapChooser(&database, SelectMissionDialog::MAPS);
-
-    if (mapChooser.DoModal() != IDOK || !SaveModified())
-    {
-        return;
-    }
-
-    CString filter;
-    filter.Format("[MissionName] = '%s'", static_cast<const char*>(mapChooser.selectedName));
-
-    if (missions.FindFirst(filter))
-    {
-        if (loadMissionRecord(missions.m_MissionID, missions))
-        {
-            tellOfHiddenObjects();
-        }
-    }
 }

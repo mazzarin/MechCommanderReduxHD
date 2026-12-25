@@ -31,7 +31,10 @@ enum class MCMissionKind : int32_t
     Solo = 1,
 };
 
-/// <summary>A unit's orders, in the order of the map editor's brains and its Orders list.</summary>
+/// <summary>
+/// A unit's orders, in the order of the map editor's brains and its Orders list; the last two are Redux HD's own, which
+/// no brain of 1998's has (mission/MCOrdersScript.h).
+/// </summary>
 enum class MCUnitOrder : int32_t
 {
     Attack = 0,
@@ -45,6 +48,9 @@ enum class MCUnitOrder : int32_t
     Ambush = 8,
     Escort = 9,
     None = 10,
+    Withdraw = 11,
+    /// <summary>From the first again.</summary>
+    StartOver = 12,
 };
 
 /// <summary>What a team is to do, in the order of the map editor's list.</summary>
@@ -80,22 +86,29 @@ namespace MCMissionWords
         "red/white", "white/red",  "gold/navy",    "orange/gold", "tan/gold",     "black/red", "black/white",
         "gray/blue", "gray/red",   "black/yellow", "copper/gray", "copper/black", "navy/red",  "navy/gold",
         "tan/gray",  "tan/copper", "red/gray",     "red/yellow",  "yellow/black"};
-    inline constexpr std::array<std::string_view, 11> Orders = {
+    inline constexpr std::array<std::string_view, 13> Orders = {
         "attack",       "sentry", "guard",  "go to", "patrol loop", "patrol linear", "destroy structure",
-        "destroy unit", "ambush", "escort", "none"};
+        "destroy unit", "ambush", "escort", "none",  "withdraw",    "start over"};
     inline constexpr std::array<std::string_view, 4> Engages = {"zero", "short", "medium", "long"};
     inline constexpr std::array<std::string_view, 2> Speeds = {"walk", "run"};
-    inline constexpr std::array<std::string_view, 10> Tactics = {
-        "default",        "joust",       "swarm",           "flank left",
-        "flank right",    "attack rear", "fire from short", "fire from medium",
-        "fire from long", "stop to fire"};
+    /// <summary>
+    /// By the game's own numbers (OConst.abi's TACTIC_ constants). EB-170 fixed: 1998's editor wrote a tactic's place in
+    /// a shorter list of its own, so its "Attack Rear" (5) was the game's death from above.
+    /// </summary>
+    inline constexpr std::array<std::string_view, 21> Tactics = {
+        "default",          "attack rear",  "joust",        "hit and run",    "swarm",
+        "death from above", "ram at times", "ram",          "fire from long", "fire from medium",
+        "fire from short",  "no pursuit",   "stop to fire", "run away",       "circle",
+        "flank left",       "flank right",  "call strike",  "close in",       "deploy elementals",
+        "hold and fire"};
     /// <summary>
     /// The way a unit faces on the screen, along the map's tiles, by the map editor's frames: a quarter turn each, from 45
     /// degrees.
     /// </summary>
     inline constexpr std::array<std::string_view, 4> Facings = {"southeast", "northeast", "northwest", "southwest"};
-    inline constexpr std::array<std::string_view, 8> Directions = {"north", "northeast", "east", "southeast",
-                                                                   "south", "southwest", "west", "northwest"};
+    /// <summary>The side of a unit, from the way it faces, on round by its right (MCEscortDirection).</summary>
+    inline constexpr std::array<std::string_view, 8> Directions = {"ahead",  "ahead right", "right", "behind right",
+                                                                   "behind", "behind left", "left",  "ahead left"};
     inline constexpr std::array<std::string_view, 8> Objectives = {
         "destroy all enemies", "destroy units", "destroy buildings", "guard units",
         "guard buildings",     "capture units", "capture buildings", "move to area"};
@@ -118,6 +131,10 @@ namespace MCMissionLimit
     inline constexpr size_t Objectives = 4;
     inline constexpr size_t Targets = 3;
     inline constexpr size_t Path = 16;
+    /// <summary>A unit's orders, one after the other.</summary>
+    inline constexpr size_t Orders = 16;
+    inline constexpr int32_t Rounds = 999;
+    inline constexpr int32_t Percent = 99;
     inline constexpr size_t DropZones = 3;
     inline constexpr size_t Markers = 100;
     inline constexpr int32_t Strikes = 5;
@@ -186,6 +203,37 @@ struct MCMissionBuilding
     bool operator==(const MCMissionBuilding&) const = default;
 };
 
+/// <summary>
+/// The side of the unit it follows that an escort keeps to, as its ready-made script takes it: in degrees from the way that
+/// unit faces, on by its left. EB-171 fixed: 1998's editor listed North to Northwest and wrote the place in the list, 0 to 7: whichever a
+/// map maker chose, the escort kept straight ahead. The number stays what the maps have, so they play as they did.
+/// </summary>
+namespace MCEscortDirection
+{
+    /// <summary>The side (MCMissionWords::Directions) nearest <paramref name="degrees"/>.</summary>
+    int32_t Of(int32_t degrees);
+    /// <summary>The degrees of <paramref name="direction"/>.</summary>
+    int32_t Degrees(int32_t direction);
+}
+
+/// <summary>What ends an order before it ends by itself: the first of these that happens. Zero and empty for none.</summary>
+struct MCOrderEnd
+{
+    /// <summary>The seconds since the order began.</summary>
+    int32_t Seconds = 0;
+    /// <summary>The unit is hit.</summary>
+    bool Hit = false;
+    /// <summary>An enemy is this near the unit, in metres.</summary>
+    int32_t EnemyWithin = 0;
+    /// <summary>The unit is damaged to this percentage of itself.</summary>
+    int32_t DamagedTo = 0;
+    /// <summary>The name of a building or unit that is destroyed, and of one that is captured.</summary>
+    std::string Destroyed;
+    std::string Captured;
+
+    bool operator==(const MCOrderEnd&) const = default;
+};
+
 /// <summary>What a unit is to do.</summary>
 struct MCMissionOrders
 {
@@ -194,7 +242,10 @@ struct MCMissionOrders
     int32_t Engage = MCMissionLimit::EngageRadii[1];
     int32_t Tactic = 0;
     bool Run = false;
-    /// <summary>For orders that move: whether it fires as it goes, and the seconds it waits first.</summary>
+    /// <summary>
+    /// For orders that move: whether it fires as it goes, and the seconds it waits first (from the mission's start, or
+    /// from the end of the order before).
+    /// </summary>
     bool MoveAndFire = false;
     int32_t Delay = 0;
     std::vector<MCMapCell> Path;
@@ -203,8 +254,14 @@ struct MCMissionOrders
     std::optional<MCMapCell> Wall;
     /// <summary>The side of the unit it escorts that it keeps to (MCMissionWords::Directions).</summary>
     int32_t Direction = 0;
+    /// <summary>How many times a patrol goes round, or there and back; 0 for without end.</summary>
+    int32_t Rounds = 0;
+    MCOrderEnd Until;
 
     bool operator==(const MCMissionOrders&) const = default;
+
+    /// <summary>Whether they end, so a unit goes on to those after them.</summary>
+    bool Ends() const;
 };
 
 /// <summary>A unit the computer controls.</summary>
@@ -223,6 +280,8 @@ struct MCMissionUnitSource
     /// <summary>When it comes in (MCUnitEntry).</summary>
     int32_t Entry = MCUnitEntry::InPlay;
     MCMissionOrders Orders;
+    /// <summary>What it does next, one after the other; after the last it attacks from where it stands.</summary>
+    std::vector<MCMissionOrders> Then;
 
     bool operator==(const MCMissionUnitSource&) const = default;
 };

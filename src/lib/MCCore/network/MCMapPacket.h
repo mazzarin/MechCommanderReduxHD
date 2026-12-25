@@ -140,4 +140,4 @@ std::string MCMapNeedsOfPacket(std::string_view packet);
 /// 300000</c>: a team's points, the time limit), whichever block it's in; none where it gives none. The map editor reads
 /// a map's back when it opens.
 /// </summary>
-std::optional<long> MCMapNumberOfPacket(std::string_view packet, std::string_view key);
+std::optional<int32_t> MCMapNumberOfPacket(std::string_view packet, std::string_view key);

@@ -8,6 +8,7 @@
 #include "EditorPalette.h"
 #include "FitAbl.h"
 #include "MapProblems.h"
+#include "MissionFile.h"
 #include "MissionRecordSet.h"
 #include "ObjectLibrary.h"
 #include "QuietSave.h"
@@ -15,11 +16,14 @@
 #include "MapOverlay.h"
 #include "vfx/vfxtile.h"
 #include "ai/move.h"
+#include "platform/MCWindows1252.h"
 #include "resource.h"
 
 #ifndef MC_EDITOR_PORTABLE
 #include <direct.h>
 #endif
+#include <format>
+#include <iterator>
 #include <optional>
 #include <span>
 
@@ -168,6 +172,7 @@ bool MapDocument::canWriteSave(const CString& path, bool withMission, MissionSav
         const CString name = mapNameOf(base);
         const std::vector<EditorSaveFile> missionFiles = map->missionFiles(database, name, save);
         files.insert(files.end(), missionFiles.begin(), missionFiles.end());
+        files.push_back({missionTextPath(name), EditorFileWrite::Replaced});
 
         // The mission's FIT and script, FitAbl's files.
         if (save == MissionSave::Full)
@@ -193,12 +198,34 @@ bool MapDocument::saveMap(const CString& path, bool withMission, MissionSave sav
     const CString base = withoutExtension(path);
     CString name = mapNameOf(base);
 
-    if ((withMission && !checkMission(name)) || !writeMap(base))
+    if (withMission && (!checkMission(name) || !mayReplaceText(name)))
     {
         return false;
     }
 
-    return !withMission || writeMission(database, name, save);
+    if (!writeMap(base) || (withMission && !writeMission(database, name, save)))
+    {
+        return false;
+    }
+
+    if (!withMission)
+    {
+        noteFiles();
+        return true;
+    }
+
+    // Port-only (Redux HD): the mission's text, over the one it had, whose layout and comments stay.
+    std::string text = MCMissionText(missionOf(*map), missionText.text);
+
+    if (!writeMissionText(name, text))
+    {
+        reportOpenFailure(FILE_WRITE_FAILED, missionTextPath(name));
+        return false;
+    }
+
+    missionText = {.text = std::move(text)};
+    noteFiles();
+    return true;
 }
 
 bool MapDocument::writeMission(DaoDatabase& rows, CString& name, MissionSave save)
@@ -336,7 +363,20 @@ MapProblems MapDocument::findProblems()
     MCMapFacts facts = mapFactsOf(*map, movement);
     facts.MovementMissing = movement == nullptr;
     const bool hasMission = MCHasMission(facts);
-    return {.list = MCProblemsToShow(MCMapProblemsOf(facts), hasMission), .hasMission = hasMission};
+    std::vector<MCMapProblem> problems = MCProblemsToShow(MCMapProblemsOf(facts), hasMission);
+    // The text's mistakes come first: the map isn't what it says until they're mended.
+    std::vector<MCMapProblem> mistakes;
+    std::ranges::transform(
+        missionText.mistakes, std::back_inserter(mistakes),
+        [this](const MCTextMistake& mistake)
+        {
+            return MCMapProblem{.Kind = MCMapProblemKind::TextMistake,
+                                .Sentence = std::format("{}{}, line {}: {}", static_cast<LPCTSTR>(missionName()),
+                                                        MISSION_TEXT_SUFFIX, mistake.At.Line,
+                                                        MCWindows1252::BytesOf(mistake.What).value_or(mistake.What))};
+        });
+    problems.insert(problems.begin(), mistakes.begin(), mistakes.end());
+    return {.list = std::move(problems), .hasMission = hasMission || !mistakes.empty()};
 }
 
 bool MapDocument::checkMission(const CString& name)

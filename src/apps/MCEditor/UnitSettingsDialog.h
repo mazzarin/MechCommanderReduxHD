@@ -1,5 +1,8 @@
 #pragma once
 
+#include <memory>
+#include <vector>
+
 class EditorMap;
 class MoverObject;
 class UnitBrain;
@@ -9,7 +12,7 @@ class UnitOrdersDialog;
 /// The IDD_UNIT_SETTINGS_DIALOG dialog: a mech's or vehicle's alignment, variant, paint scheme, pilot and orders, the
 /// orders' values in a <see cref="UnitOrdersDialog"/> inside it. Port-only (Redux HD): on a match map a third side, and
 /// on every map when the unit comes into play and its number there. The view shows it modeless (it holds the view's tools
-/// off while it is shown).
+/// off while it is shown). The unit's orders are a list (Redux HD): it does them one after the other.
 /// </summary>
 /// <remarks>0x1a8 bytes, virtual table 0x004fe3e0.</remarks>
 class UnitSettingsDialog : public CDialog
@@ -36,7 +39,7 @@ protected:
     void DoDataExchange(CDataExchange* pDX) override;
     /// <summary>
     /// Titles the dialog with the unit's type, fills the lists (a vehicle has its crew only and no variants) and
-    /// shows the orders.
+    /// shows the first of its orders.
     /// </summary>
     /// <remarks>0x004375d0.</remarks>
     BOOL OnInitDialog() override;
@@ -48,12 +51,41 @@ protected:
     /// <remarks>0x00437440.</remarks>
     void OnOK() override;
 
+    /// <summary>Gives the order shown's place to a new one of kind <paramref name="kind"/>, which ends when it did.</summary>
+    /// <remarks>0x004377e0, which handles the list of kinds, here in the orders dialog.</remarks>
+    void changeKind(int32_t kind);
+
+    // Port-only (Redux HD): the list of orders.
+
+    /// <summary>Shows order <paramref name="index"/>, what was typed for the one shown before taken.</summary>
+    void showOrder(size_t index);
+    /// <summary>Lists the orders, the one shown picked, and enables what can be done with it.</summary>
+    void listOrders();
+    /// <summary>Handles ON_NOTIFY(LVN_ITEMCHANGED, IDC_ORDER_LIST): shows the order picked.</summary>
+    afx_msg void OnOrderPicked(NMHDR* pNMHDR, LRESULT* pResult);
+    /// <summary>Handles ON_NOTIFY(NM_CLICK, IDC_ORDER_LIST): a click under the orders leaves the one shown picked.</summary>
+    afx_msg void OnOrderListClicked(NMHDR* pNMHDR, LRESULT* pResult);
+    /// <summary>Handles ON_NOTIFY(LVN_KEYDOWN, IDC_ORDER_LIST): the Delete key removes the order.</summary>
+    afx_msg void OnOrderListKey(NMHDR* pNMHDR, LRESULT* pResult);
+    /// <summary>Adds an order after the one shown.</summary>
+    afx_msg void OnAddOrder();
+    afx_msg void OnRemoveOrder();
+    afx_msg void OnOrderUp();
+    afx_msg void OnOrderDown();
+    /// <summary>Swaps the order shown with the one <paramref name="places"/> after it.</summary>
+    void moveOrder(int32_t places);
     /// <summary>
-    /// Handles ON_CBN_SELCHANGE(IDC_ORDERS): shows the order's description, and the first time makes the orders dialog
-    /// with a copy of the unit's orders, after that new orders of the kind chosen.
+    /// Whether the orders can be done: every value is set, none waits for the unit itself, and none that never ends has
+    /// one after it. Says of the first that can't, and shows it.
     /// </summary>
-    /// <remarks>0x004377e0.</remarks>
-    afx_msg void OnSelchangeOrders();
+    bool checkOrders();
+    /// <summary>
+    /// The unit's new side <paramref name="side"/>; with orders whose targets depend on it (guard, destroy, kill, escort)
+    /// asks first whether to reset them all.
+    /// </summary>
+    /// <returns>1 when nothing was asked, -1 when the orders are to be reset, 0 when the change was refused.</returns>
+    /// <remarks>0x00419670. Original behaviour: the side is taken even when the change is refused.</remarks>
+    int32_t changeSide(int32_t side);
 
     /// <summary>
     /// Handles ON_COMMAND_RANGE(IDC_ALLIED, IDC_ENEMY): changing sides, after asking, deletes the objective that
@@ -76,11 +108,12 @@ protected:
     /// <summary>Port-only (Redux HD): shows the unit's number in play on the side checked ("Unit 0x2a4").</summary>
     void showUnitNumber();
 
-    /// <summary>The Parameters group, the order's description and the lists (+0x5c, +0x98, +0xd4, +0x110, +0x14c).</summary>
+    /// <summary>
+    /// The Parameters group and the lists (+0x5c, +0xd4, +0x14c); the order's description and the kinds (+0x98, +0x110)
+    /// are the orders dialog's.
+    /// </summary>
     CStatic parametersGroup;
-    CStatic description;
     CComboBox pilotList;
-    CComboBox ordersList;
     CComboBox paintSchemeList;
     /// <summary>The Alignment buttons' choice: 0 Allied (Team 1), 1 Enemy (Team 2), 2 (Redux HD) the third side (+0x188).</summary>
     int alignment = 0;
@@ -90,10 +123,13 @@ protected:
     CString title;
     /// <summary>The unit (+0x194).</summary>
     MoverObject& mover;
-    /// <summary>The orders being edited (+0x198), given to the unit by OK.</summary>
-    UnitBrain* newBrain = nullptr;
+    /// <summary>The orders being edited (+0x198), given to the unit by OK; Redux HD: in the order it does them.</summary>
+    std::vector<std::unique_ptr<UnitBrain>> orders;
+    /// <summary>Port-only (Redux HD): the list of them, and which the orders dialog shows.</summary>
+    CListCtrl orderList;
+    size_t shownOrder = 0;
     /// <summary>The orders dialog (+0x19c).</summary>
-    UnitOrdersDialog* ordersDialog = nullptr;
+    std::unique_ptr<UnitOrdersDialog> ordersDialog;
     /// <summary>The map (+0x1a0).</summary>
     EditorMap& map;
     /// <summary>Port-only (Redux HD): the mission's document, marked changed when OK changes the unit.</summary>

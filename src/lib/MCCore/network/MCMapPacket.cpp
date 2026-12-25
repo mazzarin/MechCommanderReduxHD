@@ -301,9 +301,9 @@ std::string MCMapNeedsOfPacket(std::string_view packet)
     return needs;
 }
 
-std::optional<long> MCMapNumberOfPacket(std::string_view packet, std::string_view key)
+std::optional<int32_t> MCMapNumberOfPacket(std::string_view packet, std::string_view key)
 {
-    std::optional<long> number;
+    std::optional<int32_t> number;
     ForEachKeyLine(packet,
                    [&number, key](std::string_view /*block*/, std::string_view line)
                    {
@@ -313,7 +313,7 @@ std::optional<long> MCMapNumberOfPacket(std::string_view packet, std::string_vie
                        }
 
                        const std::string_view value = ValueOf(line);
-                       long read = 0;
+                       int32_t read = 0;
 
                        if (std::from_chars(value.data(), value.data() + value.size(), read).ec == std::errc())
                        {

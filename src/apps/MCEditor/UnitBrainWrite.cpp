@@ -3,7 +3,12 @@
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "MoverObject.h"
+#include "ObjectLibrary.h"
+#include "mission/MCMissionSource.h"
+#include "mission/MCOrdersScript.h"
 #include "network/MCMapUnits.h"
+
+#include <algorithm>
 
 // The orders' writers (virtual table slot 2, 0x0043b400-0x0043f640) and the warrior FIT helpers they share
 // (0x0043a7b0-0x0043aa60): each unit's warrior section in the mission's warrior FIT
@@ -167,6 +172,82 @@ namespace
         map.cellToWorld(target.cellCol, target.cellRow, &x, &y);
         return {static_cast<float>(x), static_cast<float>(y)};
     }
+
+    /// <summary>
+    /// The part number in play of what stands on <paramref name="target"/>'s cell, as the mission's own script has it; 0
+    /// for a target that isn't set or there no longer.
+    /// </summary>
+    int32_t partOn(EditorMap& map, const TargetParameter& target)
+    {
+        if (!target.isSet())
+        {
+            return 0;
+        }
+
+        if (target.structure)
+        {
+            const bool stands = target.isWall() ? target.wallStands(map)
+                                                : map.objectCoveringCell(target.cellCol, target.cellRow) != nullptr;
+            return stands ? static_cast<int32_t>(structureId(map, target)) : 0;
+        }
+
+        const auto* unit = static_cast<const MoverObject*>(map.moverAt(target.cellCol, target.cellRow));
+        // Of a unit in no force group, -1: it isn't in play.
+        return unit != nullptr ? (std::max)(map.unitPartId(*unit, unit->side), 0) : 0;
+    }
+
+    /// <summary>One order as the mission's own script has it.</summary>
+    MCScriptOrder scriptOrder(UnitBrain& brain, EditorMap& map)
+    {
+        MCScriptOrder order{.Do = static_cast<MCUnitOrder>(brain.type),
+                            .Engage = static_cast<int32_t>(brain.engageRadius.value),
+                            .Tactic = static_cast<int32_t>(brain.tactic.value),
+                            .Run = brain.run.value,
+                            .Rounds = brain.rounds,
+                            .UntilSeconds = brain.until.seconds,
+                            .UntilHit = brain.until.hit,
+                            .UntilEnemyWithin = brain.until.enemyWithin,
+                            .UntilDamagedTo = brain.until.damagedTo,
+                            .UntilDestroyed = partOn(map, brain.until.destroyed),
+                            .UntilCaptured = partOn(map, brain.until.captured)};
+
+        if (const BoolParameter* moveAndFire = brain.moveAndFireValue(); moveAndFire != nullptr)
+        {
+            order.MoveAndFire = moveAndFire->value;
+        }
+
+        if (const NumberParameter* delay = brain.delayValue(); delay != nullptr)
+        {
+            order.Delay = static_cast<int32_t>(delay->value);
+        }
+
+        if (const PathParameter* path = brain.path(); path != nullptr)
+        {
+            for (const LocationParameter& point : path->points)
+            {
+                order.Path.push_back({.X = point.x, .Y = point.y});
+            }
+        }
+
+        if (const TargetParameter* target = brain.target(); target != nullptr)
+        {
+            order.Target = partOn(map, *target);
+
+            if (brain.type == BRAIN_DESTROY)
+            {
+                MCScriptPlace& place = order.Path.emplace_back();
+                map.cellToWorld(target->cellCol, target->cellRow, &place.X, &place.Y);
+            }
+        }
+
+        if (brain.type == BRAIN_ESCORT)
+        {
+            order.Direction =
+                MCEscortDirection::Of(static_cast<int32_t>(static_cast<EscortBrain&>(brain).direction.value));
+        }
+
+        return order;
+    }
 }
 
 bool AttackBrain::write(std::ostream& stream, [[maybe_unused]] EditorMap& map, int32_t warrior)
@@ -249,4 +330,48 @@ bool NullBrain::write(std::ostream& stream, [[maybe_unused]] EditorMap& map, int
 {
     writeWarriorHeader(stream, warrior, 0, 0);
     return true;
+}
+
+bool ScriptOnlyBrain::write([[maybe_unused]] std::ostream& stream, [[maybe_unused]] EditorMap& map,
+                            [[maybe_unused]] int32_t warrior)
+{
+    // The mission's own script has it (scriptOrders).
+    return false;
+}
+
+void WriteScriptedWarrior(std::ostream& stream, int32_t warrior)
+{
+    writeWarriorHeader(stream, warrior, 0, 1);
+    writeLong(stream, warrior, 1, 0, warrior, MCOrdersScriptUnit.data());
+}
+
+MCScriptUnitOrders UnitBrain::scriptOrders(EditorMap& map, const MoverObject& unit, int32_t warrior)
+{
+    MCScriptUnitOrders script{.Number = warrior,
+                              .Name = unit.name.empty() ? objectLibrary->moverName(unit.id) : unit.name};
+
+    // On a match map no script can ask where the third side's units are: no force has them.
+    if (unit.side != MCMapSide::Team1)
+    {
+        script.Enemies.push_back(MCScriptForces::Player);
+
+        if (!map.isMatchMap())
+        {
+            script.Enemies.push_back(MCScriptForces::Allied);
+        }
+    }
+
+    if (unit.side != MCMapSide::Team2)
+    {
+        script.Enemies.push_back(MCScriptForces::Clan);
+    }
+
+    script.Orders.push_back(scriptOrder(*this, map));
+
+    for (const std::unique_ptr<UnitBrain>& next : then)
+    {
+        script.Orders.push_back(scriptOrder(*next, map));
+    }
+
+    return script;
 }

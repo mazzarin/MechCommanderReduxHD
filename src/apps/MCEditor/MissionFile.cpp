@@ -125,66 +125,6 @@ namespace
         return objectIdClass(control.id) != OBJECT_CLASS_POWER_STATION;
     }
 
-    /// <summary>What <paramref name="brain"/>'s orders are about: a building's or a unit's; none for the other orders.</summary>
-    TargetParameter* targetOf(UnitBrain& brain)
-    {
-        switch (brain.type)
-        {
-            case BRAIN_GUARD:
-                return &static_cast<GuardBrain&>(brain).structure;
-            case BRAIN_DESTROY:
-                return &static_cast<DestroyBrain&>(brain).structure;
-            case BRAIN_KILL:
-                return &static_cast<KillBrain&>(brain).unit;
-            case BRAIN_ESCORT:
-                return &static_cast<EscortBrain&>(brain).unit;
-            default:
-                return nullptr;
-        }
-    }
-
-    PathParameter* pathOf(UnitBrain& brain)
-    {
-        const bool hasPath = brain.type == BRAIN_GOTO || brain.type == BRAIN_CIRCLE || brain.type == BRAIN_PATROL;
-        return hasPath ? &static_cast<PathBrain&>(brain).path : nullptr;
-    }
-
-    BoolParameter* moveAndFireOf(UnitBrain& brain)
-    {
-        switch (brain.type)
-        {
-            case BRAIN_GOTO:
-            case BRAIN_CIRCLE:
-            case BRAIN_PATROL:
-                return &static_cast<PathBrain&>(brain).moveAndFire;
-            case BRAIN_DESTROY:
-                return &static_cast<DestroyBrain&>(brain).moveAndFire;
-            case BRAIN_KILL:
-                return &static_cast<KillBrain&>(brain).moveAndFire;
-            case BRAIN_ESCORT:
-                return &static_cast<EscortBrain&>(brain).moveAndFire;
-            default:
-                return nullptr;
-        }
-    }
-
-    NumberParameter* delayOf(UnitBrain& brain)
-    {
-        switch (brain.type)
-        {
-            case BRAIN_GOTO:
-            case BRAIN_CIRCLE:
-            case BRAIN_PATROL:
-                return &static_cast<PathBrain&>(brain).delay;
-            case BRAIN_DESTROY:
-                return &static_cast<DestroyBrain&>(brain).delay;
-            case BRAIN_KILL:
-                return &static_cast<KillBrain&>(brain).delay;
-            default:
-                return nullptr;
-        }
-    }
-
     bool isMech(const EditorObject& unit)
     {
         return objectIdClass(unit.id) == OBJECT_CLASS_MECH;
@@ -376,11 +316,17 @@ namespace
 
             for (EditorObject* unit : _map.movers)
             {
-                const TargetParameter* target = targetOf(*static_cast<MoverObject*>(unit)->brain);
-
-                if (target != nullptr && target->structure)
+                for (const OrderValue& value : static_cast<MoverObject*>(unit)->brain->values())
                 {
-                    addBuilding(targetBuilding(*target));
+                    if (value.value.type != PARAMETER_STRUCTURE)
+                    {
+                        continue;
+                    }
+
+                    if (const auto& target = static_cast<const TargetParameter&>(value.value); target.structure)
+                    {
+                        addBuilding(targetBuilding(target));
+                    }
                 }
             }
 
@@ -583,8 +529,13 @@ namespace
                 .Side = unit.side,
                 .Facing = facing,
                 .Entry = unit.entryTime,
-                .Orders = ordersOf(unit),
+                .Orders = ordersOf(unit, *unit.brain),
             };
+
+            for (const std::unique_ptr<UnitBrain>& next : unit.brain->then)
+            {
+                source.Then.push_back(ordersOf(unit, *next));
+            }
 
             if (unit.rank != fresh->rank)
             {
@@ -599,12 +550,18 @@ namespace
             return source;
         }
 
-        MCMissionOrders ordersOf(MoverObject& unit)
+        MCMissionOrders ordersOf(const MoverObject& unit, UnitBrain& brain)
         {
-            UnitBrain& brain = *unit.brain;
-            MCMissionOrders orders{.Do = static_cast<MCUnitOrder>(brain.type)};
+            MCMissionOrders orders{.Do = static_cast<MCUnitOrder>(brain.type),
+                                   .Rounds = brain.rounds,
+                                   .Until = {.Seconds = brain.until.seconds,
+                                             .Hit = brain.until.hit,
+                                             .EnemyWithin = brain.until.enemyWithin,
+                                             .DamagedTo = brain.until.damagedTo,
+                                             .Destroyed = targetName(brain.until.destroyed),
+                                             .Captured = targetName(brain.until.captured)}};
 
-            if (orders.Do == MCUnitOrder::None)
+            if (orders.Do == MCUnitOrder::None || brain.type >= BRAIN_COUNT)
             {
                 return orders;
             }
@@ -613,17 +570,17 @@ namespace
             orders.Tactic = within(brain.tactic.value, 0, static_cast<int32_t>(MCMissionWords::Tactics.size()) - 1);
             orders.Run = brain.run.value;
 
-            if (const BoolParameter* moveAndFire = moveAndFireOf(brain); moveAndFire != nullptr)
+            if (const BoolParameter* moveAndFire = brain.moveAndFireValue(); moveAndFire != nullptr)
             {
                 orders.MoveAndFire = moveAndFire->value;
             }
 
-            if (const NumberParameter* delay = delayOf(brain); delay != nullptr)
+            if (const NumberParameter* delay = brain.delayValue(); delay != nullptr)
             {
                 orders.Delay = within(delay->value, 0, MCMissionLimit::DelaySeconds);
             }
 
-            if (const PathParameter* path = pathOf(brain); path != nullptr)
+            if (const PathParameter* path = brain.path(); path != nullptr)
             {
                 for (const LocationParameter& point : path->points)
                 {
@@ -640,7 +597,7 @@ namespace
                 }
             }
 
-            if (const TargetParameter* target = targetOf(brain); target != nullptr)
+            if (const TargetParameter* target = brain.target(); target != nullptr)
             {
                 if (target->isWall())
                 {
@@ -658,8 +615,8 @@ namespace
 
             if (orders.Do == MCUnitOrder::Escort)
             {
-                const long direction = static_cast<EscortBrain&>(brain).direction.value;
-                orders.Direction = within(direction, 0, static_cast<int32_t>(MCMissionWords::Directions.size()) - 1);
+                orders.Direction =
+                    MCEscortDirection::Of(static_cast<int32_t>(static_cast<EscortBrain&>(brain).direction.value));
             }
 
             return orders;
@@ -815,8 +772,8 @@ namespace
     private:
         static std::string meantOf(std::string_view name, const std::vector<std::string>& names)
         {
-            const std::optional<std::string_view> near = MCNearestWord(name, {names.begin(), names.end()});
-            return near.has_value() ? std::format("; did you mean \"{}\"?", *near) : "";
+            const std::optional<std::string_view> meant = MCNearestWord(name, {names.begin(), names.end()});
+            return meant.has_value() ? std::format("; did you mean \"{}\"?", *meant) : "";
         }
 
         std::vector<UnitType> _types;
@@ -999,25 +956,35 @@ namespace
 
             takeCell(path + "/at", unit.Name, unit.At);
 
-            for (size_t i = 0; i < unit.Orders.Path.size(); i++)
+            checkOrders(unit, unit.Orders, unit.Then.empty() ? path + "/orders" : path + "/orders/1");
+
+            for (size_t i = 0; i < unit.Then.size(); i++)
             {
-                checkCell(std::format("{}/orders/path/{}", path, i), unit.Name, unit.Orders.Path[i]);
+                checkOrders(unit, unit.Then[i], std::format("{}/orders/{}", path, i + 2));
+            }
+        }
+
+        void checkOrders(const MCMissionUnitSource& unit, const MCMissionOrders& orders, const std::string& path)
+        {
+            for (size_t i = 0; i < orders.Path.size(); i++)
+            {
+                checkCell(std::format("{}/path/{}", path, i), unit.Name, orders.Path[i]);
             }
 
-            if (const std::optional<MCMapCell>& wall = unit.Orders.Wall;
-                wall.has_value() && checkCell(path + "/orders/wall", unit.Name, *wall) &&
+            if (const std::optional<MCMapCell>& wall = orders.Wall;
+                wall.has_value() && checkCell(path + "/wall", unit.Name, *wall) &&
                 _map.wallAtCell(wall->Col, wall->Row) == OVERLAY_NONE)
             {
-                note(path + "/orders/wall", std::format("{}: there is no wall at {}", unit.Name, cellText(*wall)));
+                note(path + "/wall", std::format("{}: there is no wall at {}", unit.Name, cellText(*wall)));
             }
 
-            const bool isAtBuilding =
-                unit.Orders.Do == MCUnitOrder::Guard || unit.Orders.Do == MCUnitOrder::DestroyStructure;
-
-            if (isAtBuilding)
+            if (orders.Do == MCUnitOrder::Guard || orders.Do == MCUnitOrder::DestroyStructure)
             {
-                checkTarget(path + "/orders/target", unit.Name, unit.Orders.Target);
+                checkTarget(path + "/target", unit.Name, orders.Target);
             }
+
+            checkTarget(path + "/until/destroyed", unit.Name, orders.Until.Destroyed);
+            checkTarget(path + "/until/captured", unit.Name, orders.Until.Captured);
         }
 
         /// <summary>Notes a building that can't be a target: a mine, which nothing sees.</summary>
@@ -1257,29 +1224,43 @@ namespace
             {
                 if (EditorObject* unit = named(source.Name); unit != nullptr)
                 {
-                    putOrders(static_cast<MoverObject&>(*unit), source.Orders);
+                    auto& mover = static_cast<MoverObject&>(*unit);
+                    delete mover.brain;
+                    mover.brain = brainOf(source.Orders).release();
+
+                    for (const MCMissionOrders& next : source.Then)
+                    {
+                        mover.brain->then.push_back(brainOf(next));
+                    }
                 }
             }
         }
 
-        void putOrders(MoverObject& unit, const MCMissionOrders& orders)
+        std::unique_ptr<UnitBrain> brainOf(const MCMissionOrders& orders)
         {
             std::unique_ptr<UnitBrain> brain(createBrain(static_cast<int32_t>(orders.Do)));
+            brain->rounds = orders.Rounds;
+            brain->until.seconds = orders.Until.Seconds;
+            brain->until.hit = orders.Until.Hit;
+            brain->until.enemyWithin = orders.Until.EnemyWithin;
+            brain->until.damagedTo = orders.Until.DamagedTo;
+            aimAt(brain->until.destroyed, orders.Until.Destroyed);
+            aimAt(brain->until.captured, orders.Until.Captured);
             brain->engageRadius.value = orders.Engage;
             brain->tactic.value = orders.Tactic;
             brain->run.value = orders.Run;
 
-            if (BoolParameter* moveAndFire = moveAndFireOf(*brain); moveAndFire != nullptr)
+            if (BoolParameter* moveAndFire = brain->moveAndFireValue(); moveAndFire != nullptr)
             {
                 moveAndFire->value = orders.MoveAndFire;
             }
 
-            if (NumberParameter* delay = delayOf(*brain); delay != nullptr)
+            if (NumberParameter* delay = brain->delayValue(); delay != nullptr)
             {
                 delay->value = orders.Delay;
             }
 
-            if (PathParameter* path = pathOf(*brain); path != nullptr)
+            if (PathParameter* path = brain->path(); path != nullptr)
             {
                 for (const MCMapCell& cell : orders.Path)
                 {
@@ -1287,7 +1268,7 @@ namespace
                 }
             }
 
-            if (TargetParameter* target = targetOf(*brain); target != nullptr)
+            if (TargetParameter* target = brain->target(); target != nullptr)
             {
                 if (orders.Wall.has_value())
                 {
@@ -1306,11 +1287,10 @@ namespace
 
             if (orders.Do == MCUnitOrder::Escort)
             {
-                static_cast<EscortBrain&>(*brain).direction.value = orders.Direction;
+                static_cast<EscortBrain&>(*brain).direction.value = MCEscortDirection::Degrees(orders.Direction);
             }
 
-            delete unit.brain;
-            unit.brain = brain.release();
+            return brain;
         }
 
         void aimAt(TargetParameter& target, const std::string& name)
@@ -1320,6 +1300,7 @@ namespace
                 target.cellCol = object->cellCol;
                 target.cellRow = object->cellRow;
                 target.objectId = static_cast<int32_t>(object->id);
+                target.structure = !isMoverClass(objectIdClass(object->id));
             }
         }
 

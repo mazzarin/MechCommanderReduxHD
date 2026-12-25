@@ -7,6 +7,7 @@
 
 #include "../../MCEditor/ControlLink.h"
 #include "../../MCEditor/EditorFiles.h"
+#include "../../MCEditor/MapDelete.h"
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionRecordSet.h"
@@ -19,6 +20,7 @@
 #include "../../MCEditor/UnitRecord.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -44,6 +46,21 @@ namespace
     {
         std::ifstream file(path, std::ios::binary);
         return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
+
+    void WriteBytes(const std::filesystem::path& path, std::string_view bytes)
+    {
+        std::ofstream file(path, std::ios::binary);
+        file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        REQUIRE(file.good());
+    }
+
+    /// <summary><paramref name="text"/> with the first <paramref name="from"/> in it, which is there, as <paramref name="to"/>.</summary>
+    std::string Replaced(std::string text, std::string_view from, std::string_view to)
+    {
+        const size_t at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        return text.replace(at, from.size(), to);
     }
 
     /// <summary>The files of <paramref name="folder"/> and the folders in it, by their paths there.</summary>
@@ -201,7 +218,7 @@ TEST_CASE("Mission file: an editor's missions are the same after their text (MC_
             MapDocument document;
             REQUIRE(document.openMissions() != nullptr);
 
-            if (!document.loadMission(CString(name.c_str())))
+            if (!document.openMission(CString(name.c_str()), false))
             {
                 FAIL_CHECK(std::format("{} doesn't open: {}", name, MCEditorTestGame::Said()));
                 continue;
@@ -351,10 +368,13 @@ TEST_CASE("Mission file: a mission's text put on a stock map is saved and opened
         text = MCMissionText(missionOf(*document.map));
     }
 
+    // Without its text, the mission is what the database keeps of it.
+    std::filesystem::remove(game.TextPath(YardMap));
+
     {
         MapDocument document;
         REQUIRE(document.openMissions() != nullptr);
-        REQUIRE(document.loadMission(CString(YardMap)));
+        REQUIRE(document.openMission(CString(YardMap), true));
         CHECK_EQ(FirstDifference(text, MCMissionText(missionOf(*document.map))), "the same");
         CHECK_EQ(document.map->unlistedUnits, 0);
     }
@@ -381,13 +401,147 @@ TEST_CASE("Mission file: a mission's text put on a stock map is saved and opened
 
         REQUIRE(isChanged);
         units.Close();
-        REQUIRE(document.loadMission(CString(YardMap)));
+        REQUIRE(document.openMission(CString(YardMap), true));
         CHECK_EQ(document.map->unlistedUnits, 1);
         CHECK_EQ(document.map->movers.size(), reading.Mission.Units.size() - 1);
         static_cast<void>(MCEditorTestGame::Said());
         document.tellOfHiddenObjects();
         CHECK(MCEditorTestGame::Said().contains("doesn't know 1 of this mission's units"));
     }
+}
+
+namespace
+{
+    /// <summary>The script a save wrote of the one mission in <paramref name="game"/>: every file of it.</summary>
+    std::string ScriptOf(const MCEditorTestGame& game)
+    {
+        std::string script;
+
+        for (const auto& [file, bytes] : FilesIn(game.DataFolder()))
+        {
+            std::string name = file;
+            std::ranges::transform(name, name.begin(),
+                                   [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+
+            if (name.ends_with(".abl") || name.ends_with(".abi"))
+            {
+                script += bytes;
+            }
+        }
+
+        return script;
+    }
+}
+
+/// <summary>
+/// A match with more primary objectives for team 1 than for team 2: each team wins by its own number of them (EB-167).
+/// </summary>
+TEST_CASE("Mission file: a match's results count each team's own primary objectives")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("match-results");
+    game.TakeStockMap(YardMap);
+    const MCMissionReading reading =
+        MCReadMission(Replaced(std::string(Yard), "\"primary\": false", "\"primary\": true"));
+    REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, reading.Mission);
+    CHECK_EQ(SavedAndSaid(document, game.MapPath(YardMap)), "saved\n");
+    const std::string script = ScriptOf(game);
+    CHECK(script.contains("if ((VictoryLevel >= 2) AND (ClanVictoryLevel < 1)) then"));
+    CHECK(script.contains("if ((ClanVictoryLevel >= 1) AND (VictoryLevel < 2)) then"));
+    CHECK(script.contains("if ((ClanVictoryLevel >= 1) AND (VictoryLevel >= 2)) then"));
+}
+
+TEST_CASE("Mission file: a map of the game opens out of its archives, and a saved one by its text")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("mission-text");
+    game.TakeMapArchive();
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const std::vector<MapListing> maps = document.listMaps();
+    const auto listed = std::ranges::find(maps, CString(YardMap), &MapListing::name);
+    REQUIRE(listed != maps.end());
+    CHECK(!listed->own);
+
+    // The game's own map has no name to be saved under.
+    REQUIRE(document.openMission(CString(YardMap), true));
+    CHECK(document.GetPathName().IsEmpty());
+    CHECK(!document.map->objects.empty());
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+
+    constexpr const char* OwnMap = "myyard";
+    const auto textOnDisk = [&game] { return Bytes(game.TextPath(OwnMap)); };
+    // As another program does: the editor takes the change once the file has stayed as it is.
+    const auto writeText = [&game, &document](std::string_view text)
+    {
+        WriteBytes(game.TextPath(OwnMap), text);
+        CHECK(!document.changedOnDisk());
+        return document.changedOnDisk();
+    };
+
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    CHECK_EQ(SavedAndSaid(document, game.MapPath(OwnMap)), "saved\n");
+    document.nameDocument(game.MapPath(OwnMap));
+    const std::string saved = textOnDisk();
+    CHECK_EQ(saved, MCMissionText(missionOf(*document.map)));
+    CHECK(!document.changedOnDisk());
+
+    // What a person writes in the file shows on the map, and their comment stays when the editor saves.
+    const std::string commented = "// Mine.\n" + Replaced(saved, "\"The Yard\"", "\"The Old Yard\"");
+    REQUIRE(writeText(commented));
+    REQUIRE(document.takeFromDisk());
+    CHECK(!document.changedOnDisk());
+    CHECK_EQ(missionOf(*document.map).Title, "The Old Yard");
+    CHECK_EQ(SavedAndSaid(document, game.MapPath(OwnMap)), "saved\n");
+    CHECK_EQ(textOnDisk(), commented);
+
+    // With a mistake the map stays as it was, the mistake is listed, and a save asks before it writes over the text.
+    REQUIRE(writeText(Replaced(commented, "\"guard\"", "\"gaurd\"")));
+    CHECK(!document.takeFromDisk());
+    CHECK(!document.changedOnDisk());
+    CHECK_EQ(document.map->movers.size(), size_t{3});
+    const MapProblems problems = document.findProblems();
+    REQUIRE(!problems.list.empty());
+    CHECK_EQ(problems.list.front().Sentence, "myyard.mission.json, line 35: units, warden, orders: \"do\" can't be "
+                                             "\"gaurd\"; did you mean \"guard\"?");
+    CHECK_EQ(SavedAndSaid(document, game.MapPath(OwnMap)),
+             "saved\nmyyard.mission.json has mistakes, so the map doesn't show what it says.\n\nReplace it with the "
+             "mission on the map?\n");
+    CHECK(document.missionText.mistakes.empty());
+
+    // Kept over what another program wrote, the map is what the next save writes, without a question.
+    REQUIRE(writeText(commented));
+    document.keepOverDisk();
+    CHECK(!document.changedOnDisk());
+    CHECK_EQ(SavedAndSaid(document, game.MapPath(OwnMap)), "saved\n");
+
+    // Deleted, nothing of the map or its mission is left, and the list has the game's own only.
+    const auto ownMaps = [&document] { return std::ranges::count(document.listMaps(), true, &MapListing::own); };
+    CHECK_EQ(ownMaps(), 1);
+    deleteMap(document.database, OwnMap);
+    CHECK_EQ(ownMaps(), 0);
+
+    for (const auto& [file, bytes] : FilesIn(game.DataFolder() / "Missions"))
+    {
+        CHECK_EQ(file, "nothing left");
+    }
+
+    MissionRecordSet missions(&document.database);
+    missions.Open(dbOpenDynaset, nullptr, 0);
+    CHECK(!missions.FindFirst("[MissionName] = 'myyard'"));
 }
 
 TEST_CASE("Mission file: what a text says that isn't on its map is named with its line")
@@ -405,11 +559,7 @@ TEST_CASE("Mission file: what a text says that isn't on its map is named with it
 
     const auto mistakesWith = [&document](std::string_view from, std::string_view to)
     {
-        std::string text(Yard);
-        const size_t at = text.find(from);
-        REQUIRE(at != std::string::npos);
-        text.replace(at, from.size(), to);
-        const MCMissionReading reading = MCReadMission(text);
+        const MCMissionReading reading = MCReadMission(Replaced(std::string(Yard), from, to));
         REQUIRE_EQ(LinesOf(reading.Mistakes), "");
         return LinesOf(mistakesOnMap(*document.map, reading));
     };

@@ -62,7 +62,6 @@ CMenu* SingleView::popupMenu(EditorObject* object, CMenu& menu)
 
 BEGIN_MESSAGE_MAP(SingleView, DreditorView)
 ON_COMMAND(ID_MISSION_OBJECTIVES_TEAM_1, &SingleView::OnMissionObjectivesTeam1)
-ON_COMMAND(ID_FILE_OPEN, &SingleView::OnFileOpen)
 ON_COMMAND(ID_MISSION_SETTINGS_TEAM_1, &SingleView::OnMissionSettingsTeam1)
 ON_COMMAND(ID_FILE_WRITE_DISTRIBUTION_FILE_DPK, &SingleView::OnFileWriteDistributionFileDpk)
 END_MESSAGE_MAP()
@@ -78,11 +77,6 @@ void SingleView::OnMissionObjectivesTeam1()
     objectivesDialog->Create(ObjectivesTeamDialog::IDD, this);
     objectivesDialog->SetWindowText(title);
     pickingForUnit = false;
-}
-
-void SingleView::OnFileOpen()
-{
-    static_cast<DreditorDoc*>(m_pDocument)->openMission(false, false);
 }
 
 void SingleView::OnMissionSettingsTeam1()
@@ -222,6 +216,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
     lines.Add("st BriefingFile = \"" + name);
     lines.Add("st MapFile = \"" + name + "\"");
     lines.Add("st BrainParameterFile = \"" + name + "Params");
+    const CString ordersScript = copyOrdersScript(name, guid, WARRIORS_FOLDER, map()->movers.size(), lines);
     rewriteMissionFile(name, guid, MISSIONS_FOLDER, ".FIT", lines);
     lines.SetSize(0);
     lines.Add("st Scenario0 = \"" + name + "\"");
@@ -249,6 +244,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
     }
 
     response.WriteString(hdPictures);
+    response.WriteString(ordersScript);
     response.WriteString(WARRIORS_FOLDER + guid + "Params.fit\n\n");
     response.Close();
     buildFastFile(RESPONSE_FILE, name + ".fst");

@@ -129,6 +129,11 @@ private:
     /// </summary>
     void checkPictures();
     /// <summary>
+    /// Opens the map again when another program wrote its files or its mission's text, after asking when it has changes
+    /// of its own.
+    /// </summary>
+    void checkFiles();
+    /// <summary>
     /// Lists the map's problems again once it has stayed as it is for one turn of the timer, if it changed since they were
     /// listed.
     /// </summary>

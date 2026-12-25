@@ -44,14 +44,15 @@ namespace
     }
 
     /// <summary>
-    /// Whether <paramref name="unit"/>'s orders could be given <paramref name="object"/> for <paramref name="target"/>: it
-    /// stands on the target's very cell, and the orders' picker takes it.
+    /// Whether the orders of a unit of <paramref name="side"/> could be given <paramref name="object"/> for
+    /// <paramref name="target"/>, a target of <paramref name="value"/>'s: it stands on the target's very cell, and the
+    /// orders' picker takes it. What an order waits for is of any side.
     /// </summary>
-    bool couldBePicked(const EditorObject& object, const TargetParameter& target, const MoverObject& unit)
+    bool couldBePicked(const EditorObject& object, const TargetParameter& target, const OrderValue& value, int32_t side)
     {
         return object.cellCol == target.cellCol && object.cellRow == target.cellRow &&
                MapPickTool::accepts(&object, target.structure ? PICK_STRUCTURE : PICK_UNIT,
-                                    ordersTargetFilter(unit.brain->type, unit.side));
+                                    value.ends ? 0 : ordersTargetFilter(value.order.type, side));
     }
 
     /// <summary>Whether a gate of <paramref name="group"/> goes on <paramref name="target"/>'s tile, whose walls it takes off.</summary>
@@ -170,11 +171,11 @@ ObjectCopy::ObjectCopy(EditorMap& map, const std::vector<EditorObject*>& chosen)
 
         if (isMoverClass(objectIdClass(object->id)))
         {
-            UnitBrain& orders = *static_cast<MoverObject*>(object)->brain;
+            const std::vector<OrderValue> values = static_cast<MoverObject*>(object)->brain->values();
 
-            for (int32_t i = 0; i < orders.parameterCount(); i++)
+            for (size_t i = 0; i < values.size(); i++)
             {
-                const TargetParameter* target = targetOf(*orders.parameter(i));
+                const TargetParameter* target = targetOf(values[i].value);
 
                 if (target == nullptr)
                 {
@@ -316,11 +317,11 @@ bool ObjectCopy::aimOrders(const CopiedObject& copied, EditorObject& unit, const
                            const POINT& offset, const Changes& changes) const
 {
     const auto& mover = static_cast<const MoverObject&>(unit);
-    UnitBrain& orders = *mover.brain;
+    const std::vector<OrderValue> values = mover.brain->values();
 
-    for (int32_t i = 0; i < orders.parameterCount(); i++)
+    for (size_t i = 0; i < values.size(); i++)
     {
-        Parameter& value = *orders.parameter(i);
+        Parameter& value = values[i].value;
 
         if (value.type == PARAMETER_PATH && !isOnMap(static_cast<const PathParameter&>(value), map))
         {
@@ -368,7 +369,7 @@ bool ObjectCopy::aimOrders(const CopiedObject& copied, EditorObject& unit, const
             return false;
         }
 
-        if (_mapSerial != map.serial && !couldBePicked(*there, *target, mover))
+        if (_mapSerial != map.serial && !couldBePicked(*there, *target, values[i], mover.side))
         {
             return false;
         }
