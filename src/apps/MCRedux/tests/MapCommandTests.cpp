@@ -5,6 +5,7 @@
 #include "EditorTestFiles.h"
 #include "EditorTestGame.h"
 
+#include "../../MCEditor/DaoDatabase.h"
 #include "../../MCEditor/MapCommand.h"
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MapEditList.h"
@@ -348,6 +349,83 @@ TEST_CASE("Map command: a new map, changed, given a mission and built, is the ma
     CHECK_EQ(Bytes(game.TextPath(name)), YardMission);
 }
 
+TEST_CASE("Map command: a save draws the HD pictures, and one that stops part way leaves all as it was")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-stops");
+    const std::string name(OwnMap);
+    REQUIRE_EQ(Run({"new", name, "--forest", "10"}).Code, Done);
+    const Ran changed = Edit(game, YardList);
+    REQUIRE_EQ(changed.Code, Done);
+    CHECK(!Has(changed.Text, "1998 pictures"));
+    WriteBytes(game.TextPath(name), YardMission);
+    REQUIRE_EQ(Run({"build", name}).Code, Done);
+    const std::string briefingMap = Bytes(game.TerrainFolder() / "yard.log.hd");
+    CHECK(!briefingMap.empty());
+    CHECK(!Bytes(game.TerrainFolder() / "yard.tga.hd").empty());
+
+    // A lake where the hangars were: the pictures follow the map.
+    const std::string_view lake = R"([{ "paint": "Water", "area": [133, 200, 155, 212] }])";
+    REQUIRE_EQ(Edit(game, lake).Code, Done);
+    CHECK(Bytes(game.TerrainFolder() / "yard.log.hd") != briefingMap);
+
+    // The mission's rows can't be written, once the map's files are.
+    {
+        DaoDatabase database;
+        database.Open(game.DatabasePath().string().c_str());
+        database.Execute("CREATE TRIGGER Stop BEFORE INSERT ON [Objectives] BEGIN SELECT RAISE(ABORT, 'Stopped'); END");
+        database.Close();
+    }
+
+    const std::string dirt = R"([{ "paint": "Dirt", "area": [133, 200, 155, 212] }])";
+    WriteBytes(game.DataFolder() / "list.json", dirt);
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    const Ran stopped = Edit(game, dirt);
+    CHECK_EQ(stopped.Code, NotRun);
+    CHECK(Has(stopped.Text, "Stopped"));
+    CHECK(Has(stopped.Text, " Its files are as they were.\n"));
+    CHECK(FilesIn(game.DataFolder()) == before);
+}
+
+TEST_CASE("Map command: a map's files made by hand are read whatever is in them, and the game's names aren't written")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-files");
+    const std::string name(OwnMap);
+    REQUIRE_EQ(Run({"new", name}).Code, Done);
+    const std::filesystem::path fit = game.TerrainFolder() / "yard.fit";
+    const std::string text = Bytes(fit);
+    REQUIRE(Has(text, "TerrainTileFile"));
+
+    // A line longer than 1998's buffer for one, and no tile set named.
+    WriteBytes(fit, "// " + std::string(1000, '-') + "\n" + text);
+    CHECK_EQ(Run({"show", name}).Code, Done);
+    WriteBytes(fit, "FITini\n");
+    CHECK_EQ(Run({"show", name}).Code, Done);
+    WriteBytes(fit, text);
+
+    for (const char* extension : {".fit", ".elv", ".obj"})
+    {
+        std::filesystem::copy_file(game.TerrainFolder() / (name + extension),
+                                   game.TerrainFolder() / (std::string(StockMap) + extension));
+    }
+
+    const std::map<std::string, std::string> before = FilesIn(game.TerrainFolder());
+    const std::string list = (game.DataFolder() / "list.json").string();
+    WriteBytes(list, R"([{ "paint": "Dirt", "area": [133, 200, 155, 212] }])");
+    CHECK(Has(Run({"edit", std::string(StockMap), list}).Text, "is a map of the game's own"));
+    CHECK(Has(Run({"build", std::string(StockMap)}).Text, "is a map of the game's own"));
+    CHECK(FilesIn(game.TerrainFolder()) == before);
+}
+
 TEST_CASE("Map command: new makes every size and ground, and a copy of a map of the game's own")
 {
     if (!MCEditorTestGame::HasEditor())
@@ -458,6 +536,15 @@ TEST_CASE("Map command: every mistake of a list of changes is named with its lin
     }
 
     CHECK_EQ(mistakesIn(many + "]"), "1: a list may have 1000 changes, and this has 1001\n");
+    // The first hundred mistakes are enough, however many there are.
+    std::string unknown = R"([{ "paint": "Grass", "area": [0, 0, 4, 4])";
+
+    for (int i = 0; i < 60'000; i++)
+    {
+        unknown += std::format(R"(, "n{}": 0)", i);
+    }
+
+    CHECK_EQ(readEditList(unknown + "}]", words, Cells).mistakes.size(), size_t{100});
     // Not JSON, cut short, or deeper than anything is.
     CHECK(!mistakesIn("[{ \"paint\": ").empty());
     CHECK(!mistakesIn(std::string(100'000, '[')).empty());

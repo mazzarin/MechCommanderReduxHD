@@ -1673,6 +1673,29 @@ uint64_t frameFootprint(const ObjectFrame& frame)
     return static_cast<uint64_t>(frame.footprintHigh) << 32 | frame.footprintLow;
 }
 
+std::vector<POINT> footprintCells(const ObjectFrame& frame, int32_t col, int32_t row)
+{
+    constexpr int32_t FOOTPRINT_SIDE = 8;
+    constexpr int32_t FOOTPRINT_CENTRE = 4;
+    const uint64_t footprint = frameFootprint(frame);
+    std::vector<POINT> cells = {{col, row}};
+
+    for (int32_t r = 0; r < FOOTPRINT_SIDE; r++)
+    {
+        for (int32_t c = 0; c < FOOTPRINT_SIDE; c++)
+        {
+            const bool centre = c == FOOTPRINT_CENTRE && r == FOOTPRINT_CENTRE;
+
+            if (!centre && (footprint >> (r * FOOTPRINT_SIDE + c) & 1) != 0)
+            {
+                cells.push_back({col + c - FOOTPRINT_CENTRE, row + r - FOOTPRINT_CENTRE});
+            }
+        }
+    }
+
+    return cells;
+}
+
 void useTileSet(bool gTiles)
 {
     tileLibrary->setGTiles(gTiles);

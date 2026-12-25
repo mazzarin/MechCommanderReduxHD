@@ -16,9 +16,6 @@
 
 namespace
 {
-    constexpr int32_t FOOTPRINT_SIDE = 8;
-    constexpr int32_t FOOTPRINT_CENTRE = 4;
-
     /// <summary>
     /// The most tiles one change goes over with a tool that looks through all of them, or all that stands on the map, for
     /// each.
@@ -411,19 +408,11 @@ CommandResult<std::string> MapEditor::remove(const MapEdit& edit)
 
 const EditorObject* MapEditor::inTheWay(const ObjectFrame& frame, const MCMapCell& at) const
 {
-    const uint64_t footprint = frameFootprint(frame);
-
-    for (int32_t bit = 0; bit < FOOTPRINT_SIDE * FOOTPRINT_SIDE; bit++)
+    for (const POINT& cell : footprintCells(frame, at.Col, at.Row))
     {
-        const int32_t col = bit % FOOTPRINT_SIDE - FOOTPRINT_CENTRE;
-        const int32_t row = bit / FOOTPRINT_SIDE - FOOTPRINT_CENTRE;
-
-        if ((footprint >> bit & 1) != 0 || (col == 0 && row == 0))
+        if (const EditorObject* object = _map.objectAt(cell.x, cell.y); object != nullptr)
         {
-            if (const EditorObject* object = _map.objectAt(at.Col + col, at.Row + row); object != nullptr)
-            {
-                return object;
-            }
+            return object;
         }
     }
 

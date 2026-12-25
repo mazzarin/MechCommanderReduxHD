@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "EditorHdPictures.h"
 #include "MapDocument.h"
 #include "mission/MCMissionSource.h"
 
@@ -54,6 +55,9 @@ struct CellArea
     bool operator==(const CellArea&) const = default;
 };
 
+/// <summary>The most of a new map its water, forests or hills may cover.</summary>
+inline constexpr int32_t PERCENT_MOST = 100;
+
 /// <summary>What a command line asks for.</summary>
 struct CommandOptions
 {
@@ -89,10 +93,27 @@ std::vector<SaidMessage> takeSaid();
 /// <summary>Adds <paramref name="said"/> to a report: nothing the editor says or asks passes unseen.</summary>
 void addSaid(CommandReport& report, const std::vector<SaidMessage>& said);
 
+/// <summary>
+/// The command's document: a save has Redux HD's own pictures of the map drawn, as the editor's, and here waits for them.
+/// </summary>
+class CommandDocument : public MapDocument
+{
+public:
+    /// <summary>Has the pictures the last save asked for drawn and written, or an earlier save's removed.</summary>
+    /// <returns>What there is to tell of them, in sentences.</returns>
+    std::vector<std::string> finishPictures();
+
+protected:
+    void drawHdPictures(const CString& base) override;
+
+private:
+    OwnPictures _pictures;
+};
+
 /// <summary>The map a command works on, open as Open Map opens it.</summary>
 struct CommandMap
 {
-    MapDocument document;
+    CommandDocument document;
     /// <summary>Its name, in lower case.</summary>
     std::string name;
     /// <summary>Whether it's a map of the player's own, with files to write, and not one of the game's archives'.</summary>
@@ -104,6 +125,8 @@ struct CommandMap
     /// <summary>What Problems shows of it; with a text, also what the text's mission lacks when it's empty yet.</summary>
     std::vector<MCMapProblem> problems();
     bool hasMission();
+    /// <summary>Why a save would lose part of its mission, a sentence; nothing when it wouldn't.</summary>
+    std::optional<std::string> whyMissionStays() const;
     /// <summary>What <see cref="name"/> is called in a sentence.</summary>
     std::string textName() const { return name + MISSION_TEXT_SUFFIX; }
 };
@@ -116,8 +139,18 @@ CommandResult<std::unique_ptr<CommandMap>> startEditor();
 /// </summary>
 CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& name, bool solo = false);
 
-/// <summary>Saves the map, with its mission or alone: the files written, by their paths in the game's folder.</summary>
-CommandResult<std::vector<std::string>> saveCommandMap(CommandMap& open, bool withMission);
+/// <summary>What a save wrote, by the files' paths in the game's folder, and what there is to tell of it.</summary>
+struct SavedFiles
+{
+    std::vector<std::string> written;
+    std::vector<std::string> notes;
+};
+
+/// <summary>
+/// Saves the map, with its mission or alone. A save that stops part way leaves the files as they were, but for the rows of
+/// the editor's database, which the mission's text goes before.
+/// </summary>
+CommandResult<SavedFiles> saveCommandMap(CommandMap& open, bool withMission);
 
 /// <summary>The cells of --at and --size on <paramref name="map"/>: all of it without them.</summary>
 CommandResult<CellArea> areaOf(const EditorMap& map, const CommandOptions& options);
@@ -160,8 +193,8 @@ std::vector<bool> offLimitsOf(CommandMap& open);
 /// <summary>The map's problems added to a report.</summary>
 /// <returns>Whether one of them stops a save.</returns>
 bool addProblems(CommandReport& report, CommandMap& open);
-/// <summary>The files a save wrote, added to a report.</summary>
-void addWritten(CommandReport& report, const std::vector<std::string>& files);
+/// <summary>What a save wrote, added to a report.</summary>
+void addWritten(CommandReport& report, const SavedFiles& saved);
 /// <summary>Why nothing is written to the game's own map <paramref name="name"/>.</summary>
 std::string gamesOwnMap(const std::string& name);
 

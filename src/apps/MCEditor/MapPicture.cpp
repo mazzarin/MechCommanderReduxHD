@@ -40,8 +40,6 @@ namespace
     /// <summary>What stands on the map with no part in the mission.</summary>
     constexpr MCRgb SCENERY_COLOR = {150, 142, 128};
 
-    constexpr int32_t FOOTPRINT_SIDE = 8;
-    constexpr int32_t FOOTPRINT_CENTRE = 4;
     /// <summary>The game's metres in a cell: 128 world units a tile's third, 5.01 a metre.</summary>
     constexpr double METRES_PER_CELL = 128.0 / 3.0 / 5.01;
     /// <summary>The sizes of the marks, in cells, and at least in pixels.</summary>
@@ -169,12 +167,12 @@ namespace
 
                 colors.push_back(isOfMission(*object) ? sideColor(object->side) : SCENERY_COLOR);
 
-                for (const MCMapCell& cell : cellsOf(*object))
+                for (const POINT& cell : cellsOf(*object))
                 {
-                    if (_area.contains(cell.Col, cell.Row))
+                    if (_area.contains(cell.x, cell.y))
                     {
-                        owners[static_cast<size_t>(cell.Row - _area.top) * static_cast<size_t>(_cols) +
-                               static_cast<size_t>(cell.Col - _area.left)] = static_cast<int32_t>(colors.size()) - 1;
+                        owners[static_cast<size_t>(cell.y - _area.top) * static_cast<size_t>(_cols) +
+                               static_cast<size_t>(cell.x - _area.left)] = static_cast<int32_t>(colors.size()) - 1;
                     }
                 }
             }
@@ -204,21 +202,9 @@ namespace
             }
         }
 
-        static std::vector<MCMapCell> cellsOf(const EditorObject& object)
+        static std::vector<POINT> cellsOf(const EditorObject& object)
         {
-            const uint64_t footprint = frameFootprint(objectFrame(object.id));
-            std::vector<MCMapCell> cells = {{.Col = object.cellCol, .Row = object.cellRow}};
-
-            for (int32_t bit = 0; bit < FOOTPRINT_SIDE * FOOTPRINT_SIDE; bit++)
-            {
-                if ((footprint >> bit & 1) != 0)
-                {
-                    cells.push_back({.Col = object.cellCol + bit % FOOTPRINT_SIDE - FOOTPRINT_CENTRE,
-                                     .Row = object.cellRow + bit / FOOTPRINT_SIDE - FOOTPRINT_CENTRE});
-                }
-            }
-
-            return cells;
+            return footprintCells(objectFrame(object.id), object.cellCol, object.cellRow);
         }
 
         bool isOfMission(const EditorObject& object) const
@@ -445,9 +431,9 @@ namespace
                 return;
             }
 
-            const std::vector<MCMapCell> cells = cellsOf(object);
-            const auto [left, right] = std::ranges::minmax(cells | std::views::transform(&MCMapCell::Col));
-            const auto [top, bottom] = std::ranges::minmax(cells | std::views::transform(&MCMapCell::Row));
+            const std::vector<POINT> cells = cellsOf(object);
+            const auto [left, right] = std::ranges::minmax(cells | std::views::transform(&POINT::x));
+            const auto [top, bottom] = std::ranges::minmax(cells | std::views::transform(&POINT::y));
             _names.add(name, {static_cast<int32_t>(x(left)), static_cast<int32_t>(y(top)),
                               static_cast<int32_t>(x(right + 1)), static_cast<int32_t>(y(bottom + 1))});
         }

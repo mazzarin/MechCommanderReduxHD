@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 
 namespace fs = std::filesystem;
 
@@ -353,6 +354,27 @@ std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files)
     }
 
     return std::nullopt;
+}
+
+std::optional<std::vector<uint8_t>> FileBytes(LPCTSTR path)
+{
+    std::ifstream file(filePath(path), std::ios::binary);
+
+    if (!file)
+    {
+        return std::nullopt;
+    }
+
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+}
+
+bool WriteFileBytes(LPCTSTR path, std::span<const uint8_t> bytes)
+{
+    std::ofstream file(filePath(path), std::ios::binary | std::ios::trunc);
+    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    // What's still buffered is written as it closes, which may be what doesn't fit on the disk.
+    file.close();
+    return file.good();
 }
 
 std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)

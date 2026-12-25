@@ -96,6 +96,9 @@ CommandReport editCommand(const CommandOptions& options)
 
     MapEditor editor(open, palette);
     CommandReport report;
+    // What opening it said: each change's tool then starts with nothing said.
+    const std::vector<SaidMessage> opening = takeSaid();
+    addSaid(report, opening);
     report.json["map"] = open.name;
 
     for (size_t i = 0; i < list.edits.size(); i++)
@@ -111,18 +114,21 @@ CommandReport editCommand(const CommandOptions& options)
                             editWord(edit.kind), edit.what.empty() ? "" : " " + edit.what, done.error()));
             refused.json["change"] = i + 1;
             refused.json["line"] = edit.place.Line;
+            addSaid(refused, opening);
             return refused;
         }
 
         report.json["changes"].push_back({{"line", edit.place.Line}, {"did", *done}});
         report.text += std::format("{}. {}: {}\n", i + 1, editWord(edit.kind), *done);
+        addSaid(report, takeSaid());
     }
 
     report.text += "\n";
     // An unfinished mission, or one whose text has mistakes, stays as it is while its map changes under it.
     const bool unfinished = addProblems(report, open);
-    const bool withMission = open.hasMission() && !unfinished;
-    const CommandResult<std::vector<std::string>> written = saveCommandMap(open, withMission);
+    const std::optional<std::string> stays = open.whyMissionStays();
+    const bool withMission = open.hasMission() && !unfinished && !stays.has_value();
+    const CommandResult<SavedFiles> written = saveCommandMap(open, withMission);
 
     if (!written)
     {
@@ -131,7 +137,12 @@ CommandReport editCommand(const CommandOptions& options)
 
     addWritten(report, *written);
 
-    if (open.hasMission() && unfinished)
+    if (stays.has_value())
+    {
+        report.json["notes"].push_back(*stays);
+        report.text += *stays + " The mission stays as it was.\n";
+    }
+    else if (open.hasMission() && unfinished)
     {
         report.text += "The mission's own files wait for it to be finished: build writes them.\n";
     }

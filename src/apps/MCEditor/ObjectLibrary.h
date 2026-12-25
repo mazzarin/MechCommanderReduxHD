@@ -414,6 +414,12 @@ bool isAreaFlag(uint32_t id);
 uint64_t frameFootprint(const ObjectFrame& frame);
 
 /// <summary>
+/// Port-only (Redux HD): the cells <paramref name="frame"/> covers with its object on cell (<paramref name="col"/>,
+/// <paramref name="row"/>), that one first.
+/// </summary>
+std::vector<POINT> footprintCells(const ObjectFrame& frame, int32_t col, int32_t row);
+
+/// <summary>
 /// Makes the next map made or opened one of Cermak's (<paramref name="gTiles"/>) or Port Arthur's: the tiles and objects
 /// loaded for it (MapDocument::loadLibraries).
 /// </summary>

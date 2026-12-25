@@ -85,17 +85,18 @@ namespace
                 std::ranges::for_each(root->Items, [this](const MCJsonNode& item) { readEdit(item); });
             }
 
-            if (_list.mistakes.size() > MISTAKES_MOST)
-            {
-                _list.mistakes.resize(MISTAKES_MOST);
-            }
-
             return std::move(_list);
         }
 
     private:
         void mistake(size_t at, std::string what)
         {
+            // Finding a place reads the text from its start.
+            if (_list.mistakes.size() >= MISTAKES_MOST)
+            {
+                return;
+            }
+
             _list.mistakes.push_back({.At = MCJsonText::PlaceOf(_text, at), .What = std::move(what)});
         }
 

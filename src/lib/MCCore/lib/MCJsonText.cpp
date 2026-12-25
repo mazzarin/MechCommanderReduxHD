@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <format>
 #include <optional>
+#include <unordered_set>
 #include <utility>
 
 namespace
@@ -203,6 +204,10 @@ namespace
         MCJsonNode Object(size_t at, int32_t depth)
         {
             MCJsonNode node{.Start = at, .Value = MCOrderedJson::object()};
+            // An ordered object looks for each name among all before it, so it's filled as the list it is, and the names
+            // given are kept apart.
+            auto& members = node.Value.get_ref<MCOrderedJson::object_t&>();
+            std::unordered_set<std::string> names;
             size_t next = PastTrivia(_text, at + 1);
 
             while (next < _text.size() && _text[next] != '}')
@@ -221,7 +226,7 @@ namespace
                     Stop(next, std::format("a : is missing after \"{}\"", key));
                 }
 
-                if (node.Find(key).has_value())
+                if (!names.insert(key).second)
                 {
                     Stop(keyStart, std::format("\"{}\" is given twice", key));
                 }
@@ -229,7 +234,7 @@ namespace
                 MCJsonNode value = Value(PastTrivia(_text, next + 1), depth + 1);
                 value.KeyStart = keyStart;
                 value.Key = std::move(key);
-                node.Value[value.Key] = value.Value;
+                members.push_back({value.Key, value.Value});
                 next = Separator(value.End, '}');
                 node.Items.push_back(std::move(value));
             }

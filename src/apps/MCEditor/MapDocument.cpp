@@ -54,8 +54,6 @@ namespace
     inline constexpr uint32_t PACKET_FILE_MAGIC = 0xfeedface;
     /// <summary>The archive buffer the map files are read through.</summary>
     inline constexpr UINT MAP_ARCHIVE_BUFFER = 0x1000;
-    /// <summary>A line of the map's .fit file.</summary>
-    inline constexpr int32_t FIT_LINE_SIZE = 0x100;
     /// <summary>Port-only (Redux HD): what a map maker is told of the objects the editor doesn't know.</summary>
     inline constexpr const char* HIDDEN_OBJECTS = "The editor doesn't know %d of this map's objects, so they aren't "
                                                   "shown. They stay in the map when you save it.";
@@ -457,33 +455,29 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
 
     // The terrain set the map's .fit names: the TerrainTileFile line, "GTiles" or not. The original loads it first (and
     // twice for a mission), so a map that then didn't open left the one before with another set's objects.
+    bool gTiles = tileSetStringOffset != 0;
+    std::istringstream fit(std::string(fitBytes->begin(), fitBytes->end()));
+
+    // The original reads into a buffer of 256, and loops for ever on a longer line.
+    for (std::string line; std::getline(fit, line);)
     {
-        std::istringstream fit(std::string(fitBytes->begin(), fitBytes->end()));
-        const bool currentGTiles = tileSetStringOffset != 0;
-        const bool loaded = tileLibrary->initialized;
-        char line[FIT_LINE_SIZE];
-
-        // Original behaviour: the loop stops at the end of the file or a bad stream only, so a line too long for the
-        // buffer (a failed read that is neither) would loop for ever.
-        while (!fit.bad() && !fit.eof())
+        if (line.contains("TerrainTileFile"))
         {
-            fit.getline(line, FIT_LINE_SIZE);
-
-            if (std::strstr(line, "TerrainTileFile") == nullptr)
-            {
-                continue;
-            }
-
-            const bool gTiles = std::strstr(line, "GTiles") != nullptr;
-
-            if (gTiles == currentGTiles && loaded)
-            {
-                break;
-            }
-
-            useTileSet(gTiles);
-            loadLibraries();
+            gTiles = line.contains("GTiles");
             break;
+        }
+    }
+
+    // The original goes on with nothing loaded when a file of the game's isn't there, or the .fit names no set and this is
+    // the first map opened. The libraries are every document's, but the object types' path is this one's.
+    if (gTiles != (tileSetStringOffset != 0) || !tileLibrary->initialized || editorPalette->bitmapInfo == nullptr ||
+        objectTypesPath.IsEmpty())
+    {
+        useTileSet(gTiles);
+
+        if (!loadLibraries())
+        {
+            return false;
         }
     }
 
@@ -537,15 +531,10 @@ bool MapDocument::loadLibraries()
         return false;
     }
 
-    // Original behaviour: Shapes.pak is Shapes90.pak's path cut at the first "90" in it, wherever that is.
+    // EB-172 (fixed): Shapes.pak was Shapes90.pak's path cut at the first "90" in it, so a game folder with one in its path
+    // had none.
     CString shapesPath = shapes90Path;
-#ifdef MC_EDITOR_PORTABLE
-    // The "90" of the file's own name: a game folder with one in its path has no Shapes.pak otherwise.
-    shapesPath = shapesPath.Left(shapesPath.GetLength() - static_cast<int>(std::strlen("90.pak")));
-#else
-    shapesPath = shapesPath.Left(shapesPath.Find("90"));
-#endif
-    shapesPath += ".pak";
+    shapesPath = shapesPath.Left(shapesPath.GetLength() - static_cast<int>(std::strlen("90.pak"))) + ".pak";
     CString tile90Path;
 
     if (!findDataFile(systemConfig, "tile90Path", objectLibrary->gTiles ? "GTiles90.pak" : "Tiles90.pak", tile90Path,

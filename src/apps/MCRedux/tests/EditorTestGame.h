@@ -76,6 +76,8 @@ public:
 
     std::filesystem::path DataFolder() const { return _Folder.Path() / "Data"; }
     std::filesystem::path TerrainFolder() const { return DataFolder() / "Terrain"; }
+    /// <summary>The editor's database of missions.</summary>
+    std::filesystem::path DatabasePath() const { return _Folder.Path() / EditorFolderName / DatabaseName; }
 
     /// <summary>The path a document opens map <paramref name="name"/> by, or saves it to.</summary>
     CString MapPath(std::string_view name) const

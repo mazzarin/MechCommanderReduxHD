@@ -41,7 +41,6 @@ namespace
     /// <summary>The size of the area --at shows without --size, and the smallest there is.</summary>
     constexpr int32_t AREA_SIZE = 60;
     constexpr int32_t SMALLEST_AREA = 3;
-    constexpr int32_t PERCENT_MOST = 100;
     constexpr int32_t SEED_MOST = 1'000'000;
     constexpr size_t DROPPED_LINE_ENDS = 1;
 

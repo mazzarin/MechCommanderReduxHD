@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "MapCommandParts.h"
+#include "MapDocumentFiles.h"
+#include "EditorFiles.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorPath.h"
@@ -21,7 +23,6 @@ namespace
     constexpr const char* MISSIONS_FOLDER = "Data\\Missions";
     /// <summary>The sizes a new map has, in tiles, by the New Map box's own numbers from 0.</summary>
     constexpr std::array<int32_t, 3> NEW_MAP_SIZES = {120, 180, 240};
-    constexpr int32_t PERCENT_MOST = 100;
 
     /// <summary>What the New Map box calls a ground, the tile set it's in, and the texture a map starts with.</summary>
     struct Ground
@@ -78,6 +79,55 @@ namespace
 
         return files;
     }
+
+    /// <summary>Redux HD's own pictures of the map at <paramref name="base"/>, which a save draws again.</summary>
+    std::vector<CString> ownPictureFiles(const CString& base)
+    {
+        std::vector<CString> files;
+
+        for (const char* picture : {".log.tga", ".tga"})
+        {
+            files.emplace_back(MCMapPictures::OwnPictureFile(static_cast<LPCTSTR>(base + picture)).c_str());
+        }
+
+        return files;
+    }
+
+    /// <summary>Files as they were before a save, to be put back when it stops part way.</summary>
+    class FilesBefore
+    {
+    public:
+        explicit FilesBefore(const std::vector<CString>& files)
+        {
+            for (const CString& file : files)
+            {
+                _files.emplace_back(file, FileBytes(file));
+            }
+        }
+
+        /// <returns>The files that couldn't be, by name.</returns>
+        std::vector<std::string> putBack() const
+        {
+            std::vector<std::string> left;
+
+            for (const auto& [file, bytes] : _files)
+            {
+                std::error_code error;
+                const bool isBack = bytes.has_value() ? FileBytes(file) == bytes || WriteFileBytes(file, *bytes)
+                                                      : std::filesystem::remove(filePath(file), error) || !error;
+
+                if (!isBack)
+                {
+                    left.push_back(utf8(file));
+                }
+            }
+
+            return left;
+        }
+
+    private:
+        std::vector<std::pair<CString, std::optional<std::vector<uint8_t>>>> _files;
+    };
 
     /// <summary>A map's problems in a line.</summary>
     std::string headline(const std::string& name, size_t problems, size_t stopping)
@@ -146,6 +196,11 @@ namespace
                 return std::unexpected(std::format("{} has {}, so its mission can't be copied: check {} lists them.",
                                                    (*copied)->textName(), counted(mistakes, "mistake", "mistakes"),
                                                    (*copied)->name));
+            }
+
+            if (const std::optional<std::string> why = (*copied)->whyMissionStays(); why.has_value())
+            {
+                return std::unexpected(*why);
             }
 
             if (options.solo && (*copied)->map().isMatchMap())
@@ -260,14 +315,20 @@ bool addProblems(CommandReport& report, CommandMap& open)
     return stopping > 0;
 }
 
-void addWritten(CommandReport& report, const std::vector<std::string>& files)
+void addWritten(CommandReport& report, const SavedFiles& saved)
 {
-    report.json["wrote"] = files;
-    report.text += std::format("Wrote {}:\n", counted(files.size(), "file", "files"));
+    report.json["wrote"] = saved.written;
+    report.text += std::format("Wrote {}:\n", counted(saved.written.size(), "file", "files"));
 
-    for (const std::string& file : files)
+    for (const std::string& file : saved.written)
     {
         report.text += std::format("  {}\n", file);
+    }
+
+    for (const std::string& note : saved.notes)
+    {
+        report.json["notes"].push_back(note);
+        report.text += note + "\n";
     }
 }
 
@@ -297,6 +358,45 @@ std::vector<MCMapProblem> CommandMap::problems()
 bool CommandMap::hasMission()
 {
     return hasText || document.findProblems().hasMission;
+}
+
+std::optional<std::string> CommandMap::whyMissionStays() const
+{
+    const int32_t unknown = map().unlistedUnits;
+
+    if (unknown == 0)
+    {
+        return std::nullopt;
+    }
+
+    return std::format("{}'s mission has {} the editor doesn't know, which a save would remove from it.", name,
+                       counted(static_cast<size_t>(unknown), "unit", "units"));
+}
+
+void CommandDocument::drawHdPictures(const CString& base)
+{
+    _pictures.draw(base, objectTypesPath, tileTablePath(), tileSetStringOffset == GTILES_OFFSET, map->briefingMarks);
+}
+
+std::vector<std::string> CommandDocument::finishPictures()
+{
+    _pictures.finish();
+    std::vector<std::string> notes;
+
+    for (const OwnPictures::News& news : _pictures.takeNews())
+    {
+        if (!news.failure.empty())
+        {
+            notes.push_back(utf8(news.failure.c_str()));
+        }
+
+        for (const std::string& mark : news.leftOut)
+        {
+            notes.push_back(std::format("The new briefing map leaves out {}", utf8(mark.c_str())));
+        }
+    }
+
+    return notes;
 }
 
 CommandResult<std::unique_ptr<CommandMap>> startEditor()
@@ -353,27 +453,46 @@ CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& nam
         return std::unexpected(whyFailed(std::format("{} couldn't be opened.", name)));
     }
 
+    // The editor's window says so once a map is open.
+    command.document.tellOfHiddenObjects();
     command.name = static_cast<LPCTSTR>(listing->name);
-    command.own = listing->own;
+    // A loose file by one of the game's names stands in for the game's map: the Save box refuses those names too.
+    command.own = listing->own && !isGameMapName(listing->name);
     command.hasText = !command.document.missionText.text.empty();
     return open;
 }
 
-CommandResult<std::vector<std::string>> saveCommandMap(CommandMap& open, bool withMission)
+CommandResult<SavedFiles> saveCommandMap(CommandMap& open, bool withMission)
 {
-    MapDocument& document = open.document;
+    CommandDocument& document = open.document;
     const auto before = savedFiles(document.dataPath);
     const CString path = document.dataPath + TERRAIN_FOLDER + open.name.c_str() + ".fit";
     // The first save makes the folder.
     std::error_code error;
     std::filesystem::create_directories(filePath(document.dataPath + TERRAIN_FOLDER), error);
 
-    if (!document.saveAll(path, withMission))
+    std::vector<CString> files = ownPictureFiles(document.dataPath + TERRAIN_FOLDER + open.name.c_str());
+    std::ranges::transform(document.filesOfSave(path, withMission, MissionSave::Full), std::back_inserter(files),
+                           &EditorSaveFile::path);
+    const FilesBefore untouched(files);
+    const bool saved = document.saveAll(path, withMission);
+    SavedFiles result{.notes = document.finishPictures()};
+
+    if (!saved)
     {
-        return std::unexpected(whyFailed(std::format("{} couldn't be saved.", open.name)));
+        std::string why = whyFailed(std::format("{} couldn't be saved.", open.name));
+        const std::vector<std::string> left = untouched.putBack();
+        why += left.empty() ? " Its files are as they were." : " Its files were put back, but for these:";
+
+        for (const std::string& file : left)
+        {
+            why += " " + file;
+        }
+
+        return std::unexpected(why);
     }
 
-    std::vector<std::string> written;
+    std::vector<std::string>& written = result.written;
 
     for (const auto& [file, stamp] : savedFiles(document.dataPath))
     {
@@ -386,7 +505,7 @@ CommandResult<std::vector<std::string>> saveCommandMap(CommandMap& open, bool wi
     }
 
     std::ranges::sort(written);
-    return written;
+    return result;
 }
 
 CommandReport checkCommand(const CommandOptions& options)
@@ -434,6 +553,11 @@ CommandReport buildCommand(const CommandOptions& options)
 
     CommandReport report;
 
+    if (const std::optional<std::string> why = map.whyMissionStays(); why.has_value())
+    {
+        return CommandReport::notRun(*why);
+    }
+
     if (addProblems(report, map))
     {
         report.end = CommandEnd::Mistakes;
@@ -442,7 +566,7 @@ CommandReport buildCommand(const CommandOptions& options)
         return report;
     }
 
-    const CommandResult<std::vector<std::string>> written = saveCommandMap(map, true);
+    const CommandResult<SavedFiles> written = saveCommandMap(map, true);
 
     if (!written)
     {
@@ -488,7 +612,7 @@ CommandReport newCommand(const CommandOptions& options)
     // A copy's mission comes with it, in its text's own words where it has one.
     const std::string text = MCMissionText(missionOf(open.map()), open.document.missionText.text);
     open.name = options.name;
-    CommandResult<std::vector<std::string>> written = saveCommandMap(open, false);
+    CommandResult<SavedFiles> written = saveCommandMap(open, false);
 
     if (!written)
     {
@@ -500,7 +624,7 @@ CommandReport newCommand(const CommandOptions& options)
         return CommandReport::notRun(std::format("Couldn't write {}.", utf8(missionTextPath(name))));
     }
 
-    written->push_back(std::format("Data/Missions/{}", open.textName()));
+    written->written.push_back(std::format("Data/Missions/{}", open.textName()));
     const EditorMap& map = open.map();
     CommandReport report;
     report.json["map"] = open.name;

@@ -8,6 +8,7 @@
 #include "terrain/MCMapPictures.h"
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -79,6 +80,14 @@ CString QuickOrdersPath(const CString& scriptName);
 /// write.
 /// </summary>
 std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files);
+
+/// <summary>Port-only (Redux HD): the bytes of the file at <paramref name="path"/>, or none when it can't be read.</summary>
+std::optional<std::vector<uint8_t>> FileBytes(LPCTSTR path);
+/// <summary>
+/// Port-only (Redux HD): writes <paramref name="bytes"/> to the file at <paramref name="path"/>, over what is there.
+/// </summary>
+/// <returns>Whether they were all written.</returns>
+bool WriteFileBytes(LPCTSTR path, std::span<const uint8_t> bytes);
 
 /// <summary>Packet <paramref name="packet"/> of <paramref name="file"/>, unpacked; empty for one it can't read.</summary>
 std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet);
