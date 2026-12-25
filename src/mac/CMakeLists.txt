@@ -322,25 +322,36 @@ target_link_options(MCCore PUBLIC ${MC_EXPERIMENTAL_LIBRARY})
 set(MC_EDITOR_DIR ${MC_SRC}/apps/MCEditor)
 set(MC_EDITOR_PORTABLE_SOURCES)
 
-foreach(name PortableFile PortableFormat PortableMessage PortableObject PortableString PortableTypes PortableVariant)
+foreach(name PortableBitmap PortableFile PortableFormat PortableHandle PortableMessage PortableObject PortableString
+             PortableText PortableTypes PortableVariant)
   list(APPEND MC_EDITOR_PORTABLE_SOURCES ${MC_EDITOR_DIR}/portable/${name}.cpp)
 endforeach()
 
 set(MC_EDITOR_SOURCES)
 
-foreach(name DaoDatabase DaoRecordset FitAbl FitAblFit FitAblObjectives FitAblSchema FitAblScript FitAblStructures
-             FitAblUnits JetDatabase VbRuntime)
+foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles
+             EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
+             EditorTile EditorTool EditorUtil FitAbl FitAblFit FitAblObjectives FitAblSchema
+             FitAblScript FitAblStructures FitAblUnits GroundTools GroupAction HillTool JetDatabase LookOutPtRecord
+             MapFind MapOverlay MapPickFilter MapProblems MechRecord MissionRecordSet MissionSave MissionText
+             MoverObject MultiMap ObjectCopy ObjectLibrary Objective
+             ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PieceCatalog PilotRecord
+             PlaceObjectTool QuietSave SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary TilePaste
+             UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool X87Extended ai/move lib/aerror
+             lib/fastfile lib/ffile lib/file lib/lzcomp lib/lzdecomp lib/packet lib/pqueue portable/PortableWindow
+             vfx/alphapalette vfx/vfxa_shape vfx/vfxnshape vfx/vfxtile)
   list(APPEND MC_EDITOR_SOURCES ${MC_EDITOR_DIR}/${name}.cpp)
 endforeach()
 
-# Its string table, from its resource script.
-set(MC_EDITOR_STRINGS ${MC_GENERATED_DIR}/editor/EditorStrings.inc)
-add_custom_command(OUTPUT ${MC_EDITOR_STRINGS}
+# Its string table and bitmaps, from its resource script.
+set(MC_EDITOR_RESOURCES ${MC_GENERATED_DIR}/editor/EditorStrings.inc ${MC_GENERATED_DIR}/editor/EditorBitmaps.inc)
+file(GLOB MC_EDITOR_BITMAPS ${MC_EDITOR_DIR}/res/bitmap_*.bmp)
+add_custom_command(OUTPUT ${MC_EDITOR_RESOURCES}
   COMMAND ${CMAKE_COMMAND} -E make_directory ${MC_GENERATED_DIR}/editor
-  COMMAND ${CMAKE_COMMAND} -DRC=${MC_EDITOR_DIR}/MCEditor.rc -DOUTPUT=${MC_EDITOR_STRINGS}
-          -P ${CMAKE_CURRENT_SOURCE_DIR}/editor_strings.cmake
-  DEPENDS ${MC_EDITOR_DIR}/MCEditor.rc ${CMAKE_CURRENT_SOURCE_DIR}/editor_strings.cmake
-  COMMENT "Getting the map editor's strings from MCEditor.rc"
+  COMMAND ${CMAKE_COMMAND} -DRC=${MC_EDITOR_DIR}/MCEditor.rc -DSTRINGS=${MC_GENERATED_DIR}/editor/EditorStrings.inc
+          -DBITMAPS=${MC_GENERATED_DIR}/editor/EditorBitmaps.inc -P ${CMAKE_CURRENT_SOURCE_DIR}/editor_resources.cmake
+  DEPENDS ${MC_EDITOR_DIR}/MCEditor.rc ${MC_EDITOR_BITMAPS} ${CMAKE_CURRENT_SOURCE_DIR}/editor_resources.cmake
+  COMMENT "Getting the map editor's strings and bitmaps from MCEditor.rc"
   VERBATIM)
 set_source_files_properties(${MC_EDITOR_PORTABLE_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 # SQLite, the mission database's engine, as MCEditor.vcxproj builds it.
@@ -348,7 +359,7 @@ add_library(mc_sqlite STATIC ${MC_SRC}/lib/sqlite-3.50.4/sqlite3.c)
 target_compile_definitions(mc_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION)
 target_compile_options(mc_sqlite PRIVATE -w)
 target_include_directories(mc_sqlite PUBLIC ${MC_SRC}/lib/sqlite-3.50.4)
-add_library(mc_editor STATIC ${MC_EDITOR_SOURCES} ${MC_EDITOR_PORTABLE_SOURCES} ${MC_EDITOR_STRINGS})
+add_library(mc_editor STATIC ${MC_EDITOR_SOURCES} ${MC_EDITOR_PORTABLE_SOURCES} ${MC_EDITOR_RESOURCES})
 target_compile_definitions(mc_editor PRIVATE MC_EDITOR_PORTABLE)
 target_include_directories(mc_editor PRIVATE ${MC_EDITOR_DIR} ${MC_GENERATED_DIR}/editor)
 target_precompile_headers(mc_editor PRIVATE ${MC_EDITOR_DIR}/stdafx.h)

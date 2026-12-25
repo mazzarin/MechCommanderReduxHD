@@ -13,6 +13,9 @@ class Parameter;
 /// <summary>Whether the save has warned of a guard objective without a time limit (0x008460bc).</summary>
 extern bool guardWarningShown;
 
+/// <summary>The objectives a side may have: the rows of its dialog box.</summary>
+inline constexpr size_t MAX_SIDE_OBJECTIVES = 4;
+
 /// <summary>The objective kinds (each objective's <c>type</c>).</summary>
 enum ObjectiveType : int32_t
 {

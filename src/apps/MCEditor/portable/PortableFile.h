@@ -15,6 +15,8 @@
 /// <see cref="setPortableFolder"/>'s folder.
 /// </summary>
 std::filesystem::path portablePath(const char* path);
+/// <summary>Opens <paramref name="path"/> with the C library.</summary>
+std::FILE* openStream(const std::filesystem::path& path, const char* mode);
 /// <summary>The folder relative paths are from (the original's current folder); empty for the process's own.</summary>
 void setPortableFolder(const char* path);
 /// <summary>That folder, as it was set.</summary>
@@ -87,6 +89,9 @@ protected:
 
     CString m_strFileName;
 
+    /// <summary>Whether it closes the file as it's destroyed.</summary>
+    bool m_bCloseOnDelete = true;
+
 private:
     /// <summary>Whether the last call wrote.</summary>
     bool wrote = false;
@@ -98,6 +103,8 @@ class CStdioFile : public CFile
 public:
     CStdioFile() = default;
     CStdioFile(LPCTSTR path, UINT flags);
+    /// <summary>Over <paramref name="stream"/>, open and binary, which stays its owner's to close.</summary>
+    explicit CStdioFile(std::FILE* stream);
 
     BOOL Open(LPCTSTR path, UINT flags, CFileException* error = nullptr) override;
     /// <summary>A line into <paramref name="line"/>, at most <paramref name="size"/> - 1 characters, its LF kept.</summary>

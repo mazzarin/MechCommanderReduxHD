@@ -628,11 +628,11 @@ bool DreditorDoc::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int
     // Each patch is a rectangle of vertices with ragged sides; the count adds every vertex selected, even twice.
     for (int32_t count = 0; count < target;)
     {
-        const int32_t cell = rand() % ((editorMap.maxCol + 1) * (editorMap.maxRow + 1));
+        const int32_t cell = nextRandom() % ((editorMap.maxCol + 1) * (editorMap.maxRow + 1));
         const int32_t top = cell / (editorMap.maxCol + 1);
         const int32_t left = cell % (editorMap.maxCol + 1);
-        const int32_t rows = rand() % PATCH_MAX_SIDE + 1;
-        const int32_t cols = rand() % PATCH_MAX_SIDE + 1;
+        const int32_t rows = nextRandom() % PATCH_MAX_SIDE + 1;
+        const int32_t cols = nextRandom() % PATCH_MAX_SIDE + 1;
 
         for (int32_t i = 0; i < rows; i++)
         {
@@ -646,7 +646,7 @@ bool DreditorDoc::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int
 
         for (int32_t col = left; col < left + cols; col++)
         {
-            const int32_t first = top - rand() % PATCH_TOP_RAGGEDNESS;
+            const int32_t first = top - nextRandom() % PATCH_TOP_RAGGEDNESS;
 
             for (int32_t row = first; row < top; row++)
             {
@@ -656,7 +656,7 @@ bool DreditorDoc::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int
 
             const int32_t bottom = top + rows - 1;
 
-            for (int32_t row = rand() % PATCH_BOTTOM_RAGGEDNESS + rows + top; row > bottom; row--)
+            for (int32_t row = nextRandom() % PATCH_BOTTOM_RAGGEDNESS + rows + top; row > bottom; row--)
             {
                 editorMap.setVertexSelected(col, row, true);
                 count++;
@@ -665,13 +665,13 @@ bool DreditorDoc::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int
 
         for (int32_t row = top; row < top + rows; row++)
         {
-            for (int32_t col = left - rand() % PATCH_SIDE_RAGGEDNESS; col < left; col++)
+            for (int32_t col = left - nextRandom() % PATCH_SIDE_RAGGEDNESS; col < left; col++)
             {
                 editorMap.setVertexSelected(col, row, true);
                 count++;
             }
 
-            const int32_t last = rand() % PATCH_SIDE_RAGGEDNESS + cols + left;
+            const int32_t last = nextRandom() % PATCH_SIDE_RAGGEDNESS + cols + left;
 
             for (int32_t col = cols + left; col < last; col++)
             {
@@ -691,7 +691,7 @@ bool DreditorDoc::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int
     {
         for (int32_t i = 0; i < bumps; i++)
         {
-            const int32_t cell = rand() % ((editorMap.maxCol + 1) * (editorMap.maxRow + 1));
+            const int32_t cell = nextRandom() % ((editorMap.maxCol + 1) * (editorMap.maxRow + 1));
             const int32_t row = cell / (editorMap.maxCol + 1);
             const int32_t col = cell % (editorMap.maxCol + 1);
 
@@ -715,8 +715,8 @@ bool DreditorDoc::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int
     {
         for (uint32_t drops = static_cast<uint32_t>(forestTiles + 1) >> 1; drops != 0; drops--)
         {
-            const int32_t left = rand() % editorMap.maxRow;
-            const int32_t top = rand() % editorMap.maxCol;
+            const int32_t left = nextRandom() % editorMap.maxRow;
+            const int32_t top = nextRandom() % editorMap.maxCol;
 
             for (int32_t row = top; row < top + (top & 1) + 1; row++)
             {

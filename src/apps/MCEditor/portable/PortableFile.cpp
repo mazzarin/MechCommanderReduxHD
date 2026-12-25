@@ -88,18 +88,17 @@ namespace
                 return CFileException::genericException;
         }
     }
+}
 
-    /// <summary>Opens <paramref name="path"/> with the C library.</summary>
-    std::FILE* openStream(const std::filesystem::path& path, const char* mode)
-    {
+std::FILE* openStream(const std::filesystem::path& path, const char* mode)
+{
 #ifdef _WIN32
-        const std::wstring wideMode(mode, mode + std::strlen(mode));
-        std::FILE* file = nullptr;
-        return _wfopen_s(&file, path.c_str(), wideMode.c_str()) == 0 ? file : nullptr;
+    const std::wstring wideMode(mode, mode + std::strlen(mode));
+    std::FILE* file = nullptr;
+    return _wfopen_s(&file, path.c_str(), wideMode.c_str()) == 0 ? file : nullptr;
 #else
-        return std::fopen(path.c_str(), mode);
+    return std::fopen(path.c_str(), mode);
 #endif
-    }
 }
 
 std::filesystem::path portablePath(const char* path)
@@ -161,7 +160,14 @@ CFile::CFile(LPCTSTR path, UINT flags)
 
 CFile::~CFile()
 {
-    CFile::Abort();
+    if (m_bCloseOnDelete)
+    {
+        CFile::Abort();
+    }
+    else if (m_hFile != hFileNull)
+    {
+        std::fflush(Stream());
+    }
 }
 
 BOOL CFile::Open(LPCTSTR path, UINT flags, CFileException* error)
@@ -306,6 +312,12 @@ void CFile::Remove(LPCTSTR path)
 
 CStdioFile::CStdioFile(LPCTSTR path, UINT flags) : CFile(path, flags), text((flags & typeBinary) == 0)
 {
+}
+
+CStdioFile::CStdioFile(std::FILE* stream) : text(false)
+{
+    m_hFile = stream;
+    m_bCloseOnDelete = false;
 }
 
 BOOL CStdioFile::Open(LPCTSTR path, UINT flags, CFileException* error)

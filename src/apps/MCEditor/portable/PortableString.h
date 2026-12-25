@@ -56,6 +56,7 @@ public:
     int Replace(char from, char to);
     int Remove(char character);
     int Insert(int index, const char* text);
+    int Insert(int index, char character) { return Insert(index, CString(character)); }
     int Delete(int index, int count = 1);
     CString& MakeUpper();
     CString& MakeLower();
@@ -178,3 +179,19 @@ namespace Checked
     /// <summary>Copies <paramref name="text"/> into <paramref name="buffer"/>, cut to fit.</summary>
     void tcsncpy_s(char* buffer, size_t size, const char* text, size_t count);
 }
+
+/// <summary>LoadStringA for the editor's strings: <paramref name="id"/>'s into <paramref name="text"/>, cut to fit.</summary>
+/// <returns>Its length, 0 when there is none.</returns>
+int portableLoadString(HINSTANCE module, UINT id, char* text, int size);
+#define LoadStringA portableLoadString
+
+#ifndef _WIN32
+
+/// <summary>wsprintfA, which writes 1024 characters at most.</summary>
+template <typename... Arguments> int wsprintfA(char* text, const char* format, const Arguments&... arguments)
+{
+    constexpr size_t LONGEST = 1024;
+    return std::snprintf(text, LONGEST, "%s", formatText(format, {FormatArgument(arguments)...}).c_str());
+}
+
+#endif

@@ -516,3 +516,19 @@ void drawShapeRemapped(uint8_t* buffer, int32_t width, int32_t height, const uin
                                      remap);
     }
 }
+
+int32_t nextRandom()
+{
+#ifdef MC_EDITOR_PORTABLE
+    // MSVC's, which starts from 1 where srand isn't called: the editor never calls it.
+    constexpr uint32_t MULTIPLIER = 214013;
+    constexpr uint32_t INCREMENT = 2531011;
+    constexpr uint32_t RANDOM_SHIFT = 16;
+    constexpr uint32_t RANDOM_MASK = 0x7fff;
+    static uint32_t state = 1;
+    state = state * MULTIPLIER + INCREMENT;
+    return static_cast<int32_t>(state >> RANDOM_SHIFT & RANDOM_MASK);
+#else
+    return std::rand();
+#endif
+}

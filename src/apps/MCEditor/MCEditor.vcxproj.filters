@@ -39,6 +39,7 @@
     <ClCompile Include="EditorHdPictures.cpp" />
     <ClCompile Include="EditorIcons.cpp" />
     <ClCompile Include="EditorMap.cpp" />
+    <ClCompile Include="EditorMapDraw.cpp" />
     <ClCompile Include="EditorMapEdit.cpp" />
     <ClCompile Include="EditorMapSave.cpp" />
     <ClCompile Include="EditorObject.cpp" />
@@ -54,6 +55,7 @@
     <ClCompile Include="EditorToolbar.cpp" />
     <ClCompile Include="EditorUtil.cpp" />
     <ClCompile Include="EditorVisualManager.cpp" />
+    <ClCompile Include="EditorWindow.cpp" />
     <ClCompile Include="ErrorDialog.cpp" />
     <ClCompile Include="FindBar.cpp" />
     <ClCompile Include="FitAbl.cpp" />
@@ -93,12 +95,15 @@
     <ClCompile Include="lib\pqueue.cpp">
       <Filter>lib</Filter>
     </ClCompile>
+    <ClCompile Include="LibraryThumbnails.cpp" />
     <ClCompile Include="LinkTool.cpp" />
     <ClCompile Include="LookOutPtRecord.cpp" />
     <ClCompile Include="MainFrame.cpp" />
     <ClCompile Include="MapFeaturesPane.cpp" />
     <ClCompile Include="MapFind.cpp" />
+    <ClCompile Include="MapFindDraw.cpp" />
     <ClCompile Include="MapOverlay.cpp" />
+    <ClCompile Include="MapPickFilter.cpp" />
     <ClCompile Include="MapPickTool.cpp" />
     <ClCompile Include="MapProblems.cpp" />
     <ClCompile Include="MatchMapDialogs.cpp" />
@@ -117,6 +122,7 @@
     <ClCompile Include="ObjectCopy.cpp" />
     <ClCompile Include="Objective.cpp" />
     <ClCompile Include="ObjectiveMainRecord.cpp" />
+    <ClCompile Include="ObjectiveMarks.cpp" />
     <ClCompile Include="ObjectiveRecord.cpp" />
     <ClCompile Include="ObjectiveRowDialog.cpp" />
     <ClCompile Include="ObjectivesTeamDialog.cpp" />
@@ -128,14 +134,21 @@
     <ClCompile Include="ParameterWrite.cpp" />
     <ClCompile Include="PasteTool.cpp" />
     <ClCompile Include="PieceCatalog.cpp" />
+    <ClCompile Include="PieceCatalogPictures.cpp" />
     <ClCompile Include="PilotRecord.cpp" />
     <ClCompile Include="PlaceMoverTool.cpp" />
     <ClCompile Include="PlaceObjectTool.cpp" />
     <ClCompile Include="PlayerBriefingDialog.cpp" />
+    <ClCompile Include="portable\PortableBitmap.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
     <ClCompile Include="portable\PortableFile.cpp">
       <Filter>portable</Filter>
     </ClCompile>
     <ClCompile Include="portable\PortableFormat.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
+    <ClCompile Include="portable\PortableHandle.cpp">
       <Filter>portable</Filter>
     </ClCompile>
     <ClCompile Include="portable\PortableMessage.cpp">
@@ -147,13 +160,20 @@
     <ClCompile Include="portable\PortableString.cpp">
       <Filter>portable</Filter>
     </ClCompile>
+    <ClCompile Include="portable\PortableText.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
     <ClCompile Include="portable\PortableTypes.cpp">
       <Filter>portable</Filter>
     </ClCompile>
     <ClCompile Include="portable\PortableVariant.cpp">
       <Filter>portable</Filter>
     </ClCompile>
+    <ClCompile Include="portable\PortableWindow.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
     <ClCompile Include="ProblemsPane.cpp" />
+    <ClCompile Include="QuietSave.cpp" />
     <ClCompile Include="RotateTool.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
     <ClCompile Include="SearchBox.cpp" />
@@ -225,6 +245,7 @@
     <ClInclude Include="EditorObject.h" />
     <ClInclude Include="EditorPalette.h" />
     <ClInclude Include="EditorPane.h" />
+    <ClInclude Include="EditorPath.h" />
     <ClInclude Include="EditorSetupDialog.h" />
     <ClInclude Include="EditorStatusBar.h" />
     <ClInclude Include="EditorTheme.h" />
@@ -234,6 +255,7 @@
     <ClInclude Include="EditorToolbar.h" />
     <ClInclude Include="EditorUtil.h" />
     <ClInclude Include="EditorVisualManager.h" />
+    <ClInclude Include="EditorWindow.h" />
     <ClInclude Include="ErrorDialog.h" />
     <ClInclude Include="FindBar.h" />
     <ClInclude Include="FitAbl.h" />
@@ -280,6 +302,7 @@
     <ClInclude Include="MapOverlay.h" />
     <ClInclude Include="MapPickTool.h" />
     <ClInclude Include="MapProblems.h" />
+    <ClInclude Include="MapState.h" />
     <ClInclude Include="MatchMapDialogs.h" />
     <ClInclude Include="MechRecord.h" />
     <ClInclude Include="MissionDescriptionDialog.h" />
@@ -314,19 +337,40 @@
     <ClInclude Include="portable\Portable.h">
       <Filter>portable</Filter>
     </ClInclude>
+    <ClInclude Include="portable\PortableApp.h">
+      <Filter>portable</Filter>
+    </ClInclude>
+    <ClInclude Include="portable\PortableBitmap.h">
+      <Filter>portable</Filter>
+    </ClInclude>
     <ClInclude Include="portable\PortableFile.h">
       <Filter>portable</Filter>
     </ClInclude>
     <ClInclude Include="portable\PortableFormat.h">
       <Filter>portable</Filter>
     </ClInclude>
+    <ClInclude Include="portable\PortableHandle.h">
+      <Filter>portable</Filter>
+    </ClInclude>
+    <ClInclude Include="portable\PortableIntrinsics.h">
+      <Filter>portable</Filter>
+    </ClInclude>
     <ClInclude Include="portable\PortableMessage.h">
+      <Filter>portable</Filter>
+    </ClInclude>
+    <ClInclude Include="portable\PortableNames.h">
       <Filter>portable</Filter>
     </ClInclude>
     <ClInclude Include="portable\PortableObject.h">
       <Filter>portable</Filter>
     </ClInclude>
+    <ClInclude Include="portable\PortableResource.h">
+      <Filter>portable</Filter>
+    </ClInclude>
     <ClInclude Include="portable\PortableString.h">
+      <Filter>portable</Filter>
+    </ClInclude>
+    <ClInclude Include="portable\PortableText.h">
       <Filter>portable</Filter>
     </ClInclude>
     <ClInclude Include="portable\PortableTypes.h">
@@ -336,6 +380,7 @@
       <Filter>portable</Filter>
     </ClInclude>
     <ClInclude Include="ProblemsPane.h" />
+    <ClInclude Include="QuietSave.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="RotateTool.h" />
     <ClInclude Include="SaveDialog.h" />

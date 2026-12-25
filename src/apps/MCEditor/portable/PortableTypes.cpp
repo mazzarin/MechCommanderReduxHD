@@ -3,12 +3,16 @@
 #ifndef _WIN32
 
 #include "PortableFile.h"
+#include "PortableHandle.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <filesystem>
 #include <string_view>
 #include <system_error>
+
+#include <sys/stat.h>
 
 namespace
 {
@@ -140,6 +144,44 @@ namespace
     {
         return portablePath(path);
     }
+
+    /// <summary>Whether a call worked, for its answer and GetLastError's.</summary>
+    BOOL answer(const std::error_code& error)
+    {
+        if (!error)
+        {
+            return TRUE;
+        }
+
+        setLastErrno(error.default_error_condition().value());
+        return FALSE;
+    }
+
+    /// <summary>funopen's write for a text file: what goes to <paramref name="file"/>, a CR before each LF.</summary>
+    int writeText(void* file, const char* text, int size)
+    {
+        auto* const out = static_cast<std::FILE*>(file);
+
+        for (const char character : std::string_view(text, static_cast<size_t>(size)))
+        {
+            if ((character == '\n' && std::fputc('\r', out) == EOF) || std::fputc(character, out) == EOF)
+            {
+                return -1;
+            }
+        }
+
+        return size;
+    }
+
+    /// <summary>funopen's close.</summary>
+    int closeText(void* file)
+    {
+        return std::fclose(static_cast<std::FILE*>(file));
+    }
+
+    /// <summary>Digits in every radix up to 36.</summary>
+    constexpr char DIGITS[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+    constexpr int DECIMAL = 10;
 }
 
 int MultiByteToWideChar(UINT codePage, DWORD, const char* text, int length, wchar_t* wide, int wideSize)
@@ -208,7 +250,22 @@ BOOL DeleteFileA(const char* path)
 {
     std::error_code error;
     const std::filesystem::path file = place(path);
-    return !std::filesystem::is_directory(file, error) && std::filesystem::remove(file, error) && !error ? TRUE : FALSE;
+
+    if (std::filesystem::is_directory(file, error))
+    {
+        SetLastError(ERROR_ACCESS_DENIED);
+        return FALSE;
+    }
+
+    const bool removed = std::filesystem::remove(file, error);
+
+    if (!removed && !error)
+    {
+        SetLastError(ERROR_FILE_NOT_FOUND);
+        return FALSE;
+    }
+
+    return answer(error);
 }
 
 BOOL MoveFileExA(const char* from, const char* to, DWORD flags)
@@ -218,11 +275,12 @@ BOOL MoveFileExA(const char* from, const char* to, DWORD flags)
 
     if ((flags & MOVEFILE_REPLACE_EXISTING) == 0 && std::filesystem::exists(target, error))
     {
+        SetLastError(ERROR_FILE_EXISTS);
         return FALSE;
     }
 
     std::filesystem::rename(place(from), target, error);
-    return error ? FALSE : TRUE;
+    return answer(error);
 }
 
 BOOL CopyFileA(const char* from, const char* to, BOOL failIfExists)
@@ -230,13 +288,61 @@ BOOL CopyFileA(const char* from, const char* to, BOOL failIfExists)
     std::error_code error;
     const auto options =
         failIfExists != FALSE ? std::filesystem::copy_options::none : std::filesystem::copy_options::overwrite_existing;
-    return std::filesystem::copy_file(place(from), place(to), options, error) && !error ? TRUE : FALSE;
+    std::filesystem::copy_file(place(from), place(to), options, error);
+    return answer(error);
 }
 
 BOOL CreateDirectoryA(const char* path, void*)
 {
     std::error_code error;
-    return std::filesystem::create_directory(place(path), error) && !error ? TRUE : FALSE;
+
+    if (!std::filesystem::create_directory(place(path), error) && !error)
+    {
+        SetLastError(ERROR_FILE_EXISTS);
+        return FALSE;
+    }
+
+    return answer(error);
+}
+
+DWORD GetModuleFileNameA(HMODULE, char* path, DWORD size)
+{
+    if (size != 0)
+    {
+        *path = '\0';
+    }
+
+    return 0;
+}
+
+char* lstrcpyA(char* to, const char* from)
+{
+    return std::strcpy(to, from);
+}
+
+char* _itoa(int value, char* text, int radix)
+{
+    char* out = text;
+    auto rest = static_cast<unsigned>(value);
+
+    // Only decimal numbers have a sign.
+    if (value < 0 && radix == DECIMAL)
+    {
+        *out++ = '-';
+        rest = 0u - rest;
+    }
+
+    char* const first = out;
+
+    do
+    {
+        *out++ = DIGITS[rest % static_cast<unsigned>(radix)];
+        rest /= static_cast<unsigned>(radix);
+    } while (rest != 0);
+
+    *out = '\0';
+    std::reverse(first, out);
+    return text;
 }
 
 int _stricmp(const char* a, const char* b)
@@ -265,10 +371,43 @@ int _strnicmp(const char* a, const char* b, size_t count)
     return 0;
 }
 
+int _fileno(std::FILE* file)
+{
+    return fileno(file);
+}
+
+LONG _filelength(int descriptor)
+{
+    struct stat status = {};
+    return fstat(descriptor, &status) == 0 ? static_cast<LONG>(status.st_size) : -1;
+}
+
 int fopen_s(std::FILE** file, const char* path, const char* mode)
 {
+    const std::string_view how = mode;
     *file = std::fopen(place(path).c_str(), mode);
-    return *file != nullptr ? 0 : errno;
+
+    if (*file == nullptr)
+    {
+        return errno;
+    }
+
+    if (how.starts_with('w') && how.find('b') == std::string_view::npos)
+    {
+        std::FILE* const text = funopen(*file, nullptr, writeText, nullptr, closeText);
+
+        if (text == nullptr)
+        {
+            const int error = errno;
+            std::fclose(*file);
+            *file = nullptr;
+            return error;
+        }
+
+        *file = text;
+    }
+
+    return 0;
 }
 
 #endif

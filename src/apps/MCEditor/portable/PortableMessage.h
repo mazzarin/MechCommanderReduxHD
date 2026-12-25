@@ -29,3 +29,10 @@ std::vector<EditorMessage> takeEditorMessages();
 /// <summary>Shows <paramref name="text"/> with the buttons and icon of <paramref name="style"/> (MB_*).</summary>
 /// <returns>The answer.</returns>
 int showMessageBox(LPCSTR text, LPCSTR caption, UINT style);
+
+/// <summary>MessageBoxA, which goes there too.</summary>
+inline int portableMessageBox(HWND, LPCSTR text, LPCSTR caption, UINT style)
+{
+    return showMessageBox(text, caption, style);
+}
+#define MessageBoxA portableMessageBox

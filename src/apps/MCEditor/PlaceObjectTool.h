@@ -7,7 +7,9 @@
 
 #include "EditorAction.h"
 #include "EditorTool.h"
+#ifndef MC_EDITOR_PORTABLE
 #include "ErrorDialog.h"
+#endif
 
 class EditorObject;
 class GroupAction;
@@ -264,8 +266,10 @@ protected:
     uint8_t image[IMAGE_WIDTH * IMAGE_HEIGHT];
     /// <summary>A use is going on (+0x25814).</summary>
     bool active = false;
+#ifndef MC_EDITOR_PORTABLE
     /// <summary>The box that says why an object can't be placed (+0x25818).</summary>
     ErrorDialog errorDialog;
+#endif
 };
 
 /// <summary>The select tool's helper that drags the object it was pressed on to other cells.</summary>

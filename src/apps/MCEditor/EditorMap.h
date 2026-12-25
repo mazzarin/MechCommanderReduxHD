@@ -870,8 +870,10 @@ private:
     /// around it to <paramref name="value"/> (null to clear them). A cell another object stands on stays that one's.
     /// </summary>
     void setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorObject* value);
+#ifndef MC_EDITOR_PORTABLE
     /// <summary>The view, for the questions the removals ask.</summary>
     static CView* activeView();
+#endif
     /// <summary>Asks <paramref name="question"/> in a message box over the view.</summary>
     /// <returns>Whether the answer was Yes.</returns>
     static bool ask(const CString& question);

@@ -6,14 +6,26 @@
 
 #include "PortableTypes.h"
 
+#include "PortableHandle.h"
+
 #include "PortableFormat.h"
 
 #include "PortableString.h"
 
 #include "PortableObject.h"
 
+#include "PortableApp.h"
+
+#include "PortableIntrinsics.h"
+
+#include "PortableResource.h"
+
 #include "PortableFile.h"
+
+#include "PortableBitmap.h"
 
 #include "PortableVariant.h"
 
 #include "PortableMessage.h"
+
+#include "PortableNames.h"

@@ -1,5 +1,7 @@
 #include "PortableString.h"
 
+#include "PortableResource.h"
+
 #include "../resource.h"
 
 #include <algorithm>
@@ -19,9 +21,12 @@ namespace
         const char* text;
     };
 
-    /// <summary>The string table (src/mac/editor_strings.cmake makes the list from MCEditor.rc).</summary>
+    /// <summary>The string table (src/mac/editor_resources.cmake makes the list from MCEditor.rc).</summary>
     const StringResource STRINGS[] = {
 #include "EditorStrings.inc"
+        // MFC's own that the core shows.
+        {AFX_IDS_UNTITLED, "Untitled"},
+        {AFX_IDP_FAILED_TO_SAVE_DOC, "Failed to save document."},
     };
 
     /// <summary><paramref name="character"/>, an ASCII letter in lower case.</summary>
@@ -53,6 +58,19 @@ const char* editorString(UINT id)
 {
     const auto found = std::ranges::find(STRINGS, id, &StringResource::id);
     return found != std::end(STRINGS) ? found->text : nullptr;
+}
+
+int portableLoadString(HINSTANCE, UINT id, char* text, int size)
+{
+    const char* const string = editorString(id);
+
+    if (string == nullptr || size <= 0)
+    {
+        return 0;
+    }
+
+    std::snprintf(text, static_cast<size_t>(size), "%s", string);
+    return static_cast<int>(std::strlen(text));
 }
 
 CString::CString(const char* text) : value(orEmpty(text))

@@ -1,4 +1,4 @@
-#include "PortableObject.h"
+#include "PortableApp.h"
 
 namespace
 {
@@ -86,4 +86,10 @@ BOOL CArchiveException::GetErrorMessage(LPTSTR text, UINT size, PUINT helpContex
                                         : "An unknown error occurred while accessing %s.",
                    m_strFileName.IsEmpty() ? CString("an unnamed file") : m_strFileName);
     return giveMessage(message, text, size, helpContext);
+}
+
+const CWinApp* AfxGetApp()
+{
+    static const CWinApp app;
+    return &app;
 }

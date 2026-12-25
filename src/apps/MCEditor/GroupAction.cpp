@@ -6,7 +6,6 @@
 #include "ObjectCopy.h"
 #include "ObjectLibrary.h"
 #include "Objective.h"
-#include "ObjectivesTeamDialog.h"
 #include "UnitBrain.h"
 #include "resource.h"
 
@@ -301,10 +300,10 @@ bool GroupAction::objectivesFit()
                                                                     { return other.objective->side == side; }));
 
         // A map can be opened with more than a side may have.
-        if (objectivesOf(*objectMap, side) + back > (std::max)(ObjectivesTeamDialog::MAX_OBJECTIVES, taken.ofSide))
+        if (objectivesOf(*objectMap, side) + back > (std::max)(MAX_SIDE_OBJECTIVES, taken.ofSide))
         {
             refusal.Format(IDS_OBJECTIVE_NO_ROOM, static_cast<LPCTSTR>(taken.objective->name),
-                           static_cast<int>(ObjectivesTeamDialog::MAX_OBJECTIVES));
+                           static_cast<int>(MAX_SIDE_OBJECTIVES));
             return false;
         }
     }

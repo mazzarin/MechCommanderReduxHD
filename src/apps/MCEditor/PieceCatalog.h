@@ -4,6 +4,8 @@
 
 #include <optional>
 
+struct ObjectGroup;
+
 // Port-only (Redux HD): what the Map Features palette can place, page by page, apart from its pictures: the palette's
 // pages show it, and its search looks through it (network/MCNameSearch.h).
 
@@ -67,6 +69,13 @@ std::vector<PieceKind> kindsOf(PiecePage page);
 /// to draw in the map's tiles.
 /// </summary>
 std::vector<Piece> piecesOf(PiecePage page, int32_t kind);
+
+/// <summary>The groups of the page of buildings or units.</summary>
+const std::vector<ObjectGroup>& groupsOf(PiecePage page);
+/// <summary>The corners <paramref name="art"/>'s layout is chosen by, or null.</summary>
+const int32_t* cornersOf(const PieceArt& art);
+/// <summary>The tile <paramref name="piece"/> is drawn from, NO_TILE for none; a terrain's or overlay's.</summary>
+int32_t tileOf(const Piece& piece);
 
 /// <summary>Whether drawing a picture counts as a use of its tile: a saved map lists the tiles in use.</summary>
 enum class PictureUse

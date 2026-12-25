@@ -2,6 +2,8 @@
 
 #include <array>
 
+#include "Objective.h"
+
 class EditorMap;
 class ObjectiveRowDialog;
 
@@ -20,7 +22,7 @@ public:
     };
 
     /// <summary>The objectives a side may have: the dialog's rows.</summary>
-    static constexpr size_t MAX_OBJECTIVES = 4;
+    static constexpr size_t MAX_OBJECTIVES = MAX_SIDE_OBJECTIVES;
 
     /// <summary>The objectives of side 1 on <paramref name="map"/> when <paramref name="otherSide"/>, else of side 2.</summary>
     /// <param name="noUnitObjectives">The rows leave out the kinds that target units.</param>

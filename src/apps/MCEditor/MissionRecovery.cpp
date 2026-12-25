@@ -31,8 +31,6 @@ namespace
     const char* const SAVE_TEMPLATES[] = {"\\Teditor\\sol.txt", "\\Teditor\\MPK.txt", "\\Teditor\\campaign.txt",
                                           "\\Teditor\\issolo.pur", "\\Teditor\\clansolo.pur"};
 
-    /// <summary>The saves that say nothing alive.</summary>
-    int32_t quietSaves = 0;
     /// <summary>Whether each folder's database was copied this session.</summary>
     std::array<bool, RECOVERY_SLOTS> databaseCopied = {};
 
@@ -200,26 +198,4 @@ bool RecoveryFolder::complete(const RecoveryCopy& copy)
     }
 
     return true;
-}
-
-void SayOfSave(const CString& text)
-{
-    if (quietSaves > 0)
-    {
-        return;
-    }
-
-    CString caption;
-    caption.LoadString(IDS_MCEDITOR);
-    showMessageBox(text, caption, MB_OK);
-}
-
-QuietSave::QuietSave()
-{
-    quietSaves++;
-}
-
-QuietSave::~QuietSave()
-{
-    quietSaves--;
 }

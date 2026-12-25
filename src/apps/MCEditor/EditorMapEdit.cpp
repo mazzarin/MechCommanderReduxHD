@@ -25,8 +25,6 @@ namespace
     inline constexpr UINT OBJECTIVE_QUESTION = 0xe011;
     /// <summary>The string of the question asked before a unit's orders' target is removed.</summary>
     inline constexpr UINT ORDERS_QUESTION = 0xe032;
-    /// <summary>The caption of the questions ("MCEditor").</summary>
-    inline constexpr UINT QUESTION_CAPTION = 2;
     /// <summary>How many cells in from the grid's edges an object must stand.</summary>
     inline constexpr int32_t PLACE_MARGIN = 4;
     /// <summary>The drop zones of a multiplayer mission, and how many of them a side may have.</summary>
@@ -107,12 +105,6 @@ bool EditorMap::isPlaceable(const EditorObject& object)
     }
 
     return true;
-}
-
-CView* EditorMap::activeView()
-{
-    // Original behaviour: no main window or view crashes here.
-    return static_cast<CFrameWnd*>(AfxGetThread()->GetMainWnd())->GetActiveView();
 }
 
 bool EditorMap::viewToTile(int32_t viewX, int32_t viewY, int32_t* col, int32_t* row)
@@ -450,14 +442,6 @@ std::optional<LostReferences> EditorMap::askToTakeOff(const std::vector<EditorOb
     }
 
     return lost;
-}
-
-bool EditorMap::ask(const CString& question)
-{
-    CString caption;
-    caption.LoadString(QUESTION_CAPTION);
-    activeView()->SendMessage(WM_MOUSELEAVE, 0, 0);
-    return activeView()->MessageBox(question, caption, MB_YESNO) == IDYES;
 }
 
 bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)

@@ -2,6 +2,7 @@
 #include "OverlayTools.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "EditorWindow.h"
 #include "MapOverlay.h"
 #include "PlaceObjectTool.h"
 #include "TileLibrary.h"
@@ -120,13 +121,7 @@ bool EraseTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] Too
         if (!objectsAction->takeOff({object}))
         {
             // The user kept it: the drag ends.
-            if (auto* frame = static_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
-            {
-                if (CView* view = frame->GetActiveView(); view != nullptr)
-                {
-                    ::SendMessage(view->m_hWnd, WM_LBUTTONUP, 0, 0);
-                }
-            }
+            endViewDrag();
         }
 
         return true;

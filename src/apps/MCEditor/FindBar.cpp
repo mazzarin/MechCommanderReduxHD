@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "FindBar.h"
+#include "DreditorDoc.h"
 #include "DreditorView.h"
 #include "EditorIcons.h"
 #include "EditorTheme.h"

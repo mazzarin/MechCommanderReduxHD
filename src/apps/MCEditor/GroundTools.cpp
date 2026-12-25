@@ -2,6 +2,7 @@
 #include "GroundTools.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "EditorWindow.h"
 #include "MapOverlay.h"
 #include "ObjectLibrary.h"
 #include "PlaceObjectTool.h"
@@ -82,17 +83,9 @@ void abandonUse(EditorTool& tool, bool release)
         delete action;
     }
 
-    if (!release)
+    if (release)
     {
-        return;
-    }
-
-    if (auto* frame = static_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
-    {
-        if (CView* view = frame->GetActiveView(); view != nullptr)
-        {
-            ::SendMessage(view->m_hWnd, WM_LBUTTONUP, 0, 0);
-        }
+        endViewDrag();
     }
 }
 
