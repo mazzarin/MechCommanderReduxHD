@@ -388,6 +388,8 @@ void MultiView::OnFileWriteDistributionFileDpk()
 
     // Port-only (Redux HD): the map's own pictures, packed with its terrain files; and its units' orders, which a map
     // with units has (every game of its match reads them: the match stops on a mission naming a file it lacks).
+    // The save's pictures may still be being drawn.
+    static_cast<DreditorDoc*>(m_pDocument)->finishHdPictures();
     const CString hdPictures = copyHdPictures(name, guid, TERRAIN_FOLDER);
     const CString ordersSuffix = CString(ORDERS_FILE_SUFFIX) + ORDERS_FILE_EXTENSION;
     const bool orders = copyMissionFile(name, guid, WARRIORS_FOLDER, ordersSuffix);

@@ -7,7 +7,6 @@
 
 #include <expected>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -289,11 +288,26 @@ public:
     /// <remarks>Part of 0x0044b560 (0x0044bb4d-0x0044bc63).</remarks>
     void warnStuckMovers();
     /// <summary>
-    /// Port-only (Redux HD): draws the map's own Redux HD briefing map and minimap beside its 1998 pictures, from the
-    /// files the save has just written beside <paramref name="base"/> (EditorHdPictures.h), saying so in the status bar;
-    /// a warning names what kept them from being drawn.
+    /// Port-only (Redux HD): has the map's own Redux HD briefing map and minimap drawn beside its 1998 pictures, from the
+    /// files the save has just written beside <paramref name="base"/> (<see cref="OwnPictures"/>), saying so in the status
+    /// bar. The save doesn't wait for them.
     /// </summary>
-    void writeHdPictures(const CString& base);
+    void drawHdPictures(const CString& base);
+    /// <summary>Port-only (Redux HD): writes the saved maps' pictures drawn by now.</summary>
+    void writeHdPictures();
+    /// <summary>
+    /// Port-only (Redux HD): waits for the saved maps' pictures, for what takes them from the disk, saying so in the status
+    /// bar.
+    /// </summary>
+    void finishHdPictures();
+    /// <summary>
+    /// Port-only (Redux HD): the editor closes: the saved maps' pictures are written first, and what went wrong told.
+    /// </summary>
+    void OnCloseDocument() override;
+    /// <summary>
+    /// Port-only (Redux HD): warns of what kept a saved map's pictures from being drawn, and of the marks they leave out.
+    /// </summary>
+    void tellHdPictures();
     /// <summary>
     /// Names the document <paramref name="path"/> (MFC's SetPathName), putting it on File's recent maps when its file
     /// is there.
@@ -343,8 +357,8 @@ private:
     /// <returns>Whether the save goes on.</returns>
     bool checkMission(const CString& name);
 
-    /// <summary>The map's own HD pictures as a save last drew them.</summary>
-    std::optional<DrawnPictures> _ownPictures;
+    /// <summary>Draws the saved maps' own HD pictures.</summary>
+    OwnPictures _ownPictures;
     /// <summary>The changes since the editor started, for <see cref="mapState"/>.</summary>
     int32_t _edits = 0;
     /// <summary>The last movement map made (<see cref="movementNow"/>), and the state it is of.</summary>
