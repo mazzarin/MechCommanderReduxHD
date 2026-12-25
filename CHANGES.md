@@ -394,6 +394,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A right-click on the card of a unit the mission hasn't brought in yet no longer crashes the game. Only a mission
   started with `-mission` shows such a card, as the expansion's mission 3-1 does.
 - **Redux HD.** The game no longer crashes as it closes, or as you come back to it, with some overlay programs running.
+- **Redux HD.** Picking up a MechWarrior in CLASSIC's PURCHASING or 'MECH BAY no longer ends the game with "Unknown Sound
+  File Format!" when the MechWarrior's voice has no line for it, as in DSC Raid. The MechWarrior says nothing.
 
 ### Combat
 
