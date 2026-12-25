@@ -12,8 +12,8 @@ class UnitBrain;
 struct CopiedGroup;
 
 /// <summary>
-/// Port-only (Redux HD): a group of objects cut from the map or pasted on it, with the control structures' links, and
-/// what referred to them. One step to undo: the group goes and comes back whole.
+/// Port-only (Redux HD): a group of objects taken off the map, as a cut's, or pasted on it, with the control structures'
+/// links, and what referred to them. One step to undo: the group goes and comes back whole.
 /// </summary>
 class GroupAction : public ObjectsAction
 {
@@ -39,6 +39,14 @@ public:
     /// <summary>Puts <paramref name="group"/> on the map, the only thing selected, and records it.</summary>
     /// <returns>Whether it is on the map; when a cell is taken, nothing is changed.</returns>
     bool putDown(const CopiedGroup& group);
+    /// <summary>
+    /// Puts the recorded objects on the map with their links and what referred to them: with <paramref name="select"/> the
+    /// only things selected, else selected as they were.
+    /// </summary>
+    /// <returns>
+    /// Whether they are on the map; when a cell is taken, or an objective has no room, nothing is changed.
+    /// </returns>
+    bool putBack(bool select);
 
 private:
     /// <summary>An objective that went with the group, its place among the map's, and how many its side had.</summary>
@@ -75,13 +83,6 @@ private:
         std::unique_ptr<UnitBrain> orders;
     };
 
-    /// <summary>
-    /// Puts the recorded objects on the map, the only things selected, with their links, and what referred to them.
-    /// </summary>
-    /// <returns>
-    /// Whether they are on the map; when a cell is taken, or an objective has no room, nothing is changed.
-    /// </returns>
-    bool putBack();
     /// <summary>Deletes the recorded objects.</summary>
     void forgetObjects();
     /// <summary>Whether each side has room for its objectives that went with the group; else the refusal says so.</summary>

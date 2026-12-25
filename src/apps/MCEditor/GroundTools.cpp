@@ -128,13 +128,6 @@ EditorAction* WaterTool::end()
     }
 
     action = nullptr;
-
-    if (height != nullptr && static_cast<TileAction*>(height)->records.empty())
-    {
-        delete height;
-        height = nullptr;
-    }
-
     return height;
 }
 
@@ -408,17 +401,6 @@ EditorAction* CliffTool::end()
         }
 
         mergeRecords(painted, height);
-    }
-
-    if (height == nullptr)
-    {
-        return nullptr;
-    }
-
-    if (static_cast<TileAction*>(height)->records.empty())
-    {
-        delete height;
-        return nullptr;
     }
 
     return height;
@@ -994,17 +976,6 @@ EditorAction* ConcreteTool::end()
         }
 
         mergeRecords(painted, height);
-    }
-
-    if (height == nullptr)
-    {
-        return nullptr;
-    }
-
-    if (static_cast<TileAction*>(height)->records.empty())
-    {
-        delete height;
-        return nullptr;
     }
 
     return height;

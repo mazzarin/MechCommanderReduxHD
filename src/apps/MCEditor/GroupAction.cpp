@@ -62,16 +62,17 @@ GroupAction::~GroupAction() = default;
 
 bool GroupAction::redo()
 {
-    return erase ? takeOff() : putBack();
+    return erase ? takeOff() : putBack(true);
 }
 
 bool GroupAction::undo()
 {
-    return erase ? putBack() : takeOff();
+    return erase ? putBack(true) : takeOff();
 }
 
 bool GroupAction::takeOff()
 {
+    refusal.Empty();
     std::vector<size_t> places;
     const std::vector<EditorObject*> group = findOnMap(places);
 
@@ -149,7 +150,7 @@ bool GroupAction::putDown(const CopiedGroup& group)
         _links.push_back({objectMap->controlLinks.size() + _links.size(), links});
     }
 
-    if (!putBack())
+    if (!putBack(true))
     {
         // Nothing to undo then.
         forgetObjects();
@@ -169,7 +170,7 @@ void GroupAction::forgetObjects()
     objects.clear();
 }
 
-bool GroupAction::putBack()
+bool GroupAction::putBack(bool select)
 {
     // All of it or nothing.
     if (!std::ranges::all_of(objects, [this](const EditorObject* object) { return objectMap->canPlace(*object); }) ||
@@ -179,13 +180,18 @@ bool GroupAction::putBack()
     }
 
     TileAction::redo();
-    objectMap->deselectAll();
+
+    if (select)
+    {
+        objectMap->deselectAll();
+    }
+
     size_t i = 0;
 
     for (EditorObject* recorded : objects)
     {
         std::unique_ptr<EditorObject> object(recorded->clone());
-        object->selected = true;
+        object->selected = select || object->selected;
 
         if (objectMap->placeAnyObject(object.get()))
         {

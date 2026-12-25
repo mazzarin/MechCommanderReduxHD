@@ -1,12 +1,15 @@
 #pragma once
 
 #include <list>
+#include <memory>
+#include <vector>
 
 #include "EditorAction.h"
 #include "EditorTool.h"
 #include "ErrorDialog.h"
 
 class EditorObject;
+class GroupAction;
 struct ShapeSlot;
 
 /// <summary>The drop zones a side may have, as the error box says.</summary>
@@ -38,6 +41,12 @@ public:
     /// <summary>Adds a copy of <paramref name="object"/> to <see cref="objects"/> unless one like it is there.</summary>
     /// <remarks>0x00403580.</remarks>
     void recordObject(EditorObject& object);
+    /// <summary>
+    /// Port-only (Redux HD): takes <paramref name="group"/>, objects on the map, off it, after asking about what refers to
+    /// them, and records them with it.
+    /// </summary>
+    /// <returns>Whether they are off the map; after a No nothing is changed.</returns>
+    bool takeOff(const std::vector<EditorObject*>& group);
     /// <summary>Whether <see cref="objects"/> has one like <paramref name="object"/> (same cell and id).</summary>
     bool isRecorded(const EditorObject& object) const;
 
@@ -61,8 +70,11 @@ protected:
     /// <returns>Whether every object was removed.</returns>
     /// <remarks>0x00403730.</remarks>
     bool removeRecorded();
-    /// <summary>Places a copy of each recorded object, or in <see cref="replace"/> mode swaps them in.</summary>
-    /// <returns>Whether every copy was placed.</returns>
+    /// <summary>
+    /// Puts the objects back that were taken off, with what referred to them, or in <see cref="replace"/> mode swaps them
+    /// in.
+    /// </summary>
+    /// <returns>Whether every object is back.</returns>
     /// <remarks>0x00403870.</remarks>
     bool placeRecorded();
     /// <summary>
@@ -70,6 +82,13 @@ protected:
     /// removed, the recorded one placed.
     /// </summary>
     void swapRecorded();
+
+private:
+    /// <summary>Takes <paramref name="group"/> off the map as <see cref="takeOff"/> does, without recording it.</summary>
+    bool takeFromMap(const std::vector<EditorObject*>& group);
+
+    /// <summary>The objects off the map now, as they were taken: each time's, the last one put back first.</summary>
+    std::vector<std::unique_ptr<GroupAction>> _taken;
 };
 
 /// <summary>Objects moved on the map: the copies as they were, and the cells they went to.</summary>

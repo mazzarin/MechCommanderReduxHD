@@ -117,9 +117,7 @@ bool EraseTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] Too
 
     if (EditorObject* object = objectUnderCell(map, cellCol, cellRow); object != nullptr)
     {
-        objectsAction->recordObject(*object);
-
-        if (!map.removeAnyObject(*object, true))
+        if (!objectsAction->takeOff({object}))
         {
             // The user kept it: the drag ends.
             if (auto* frame = static_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
@@ -204,6 +202,25 @@ bool EraseTool::hasTarget(EditorMap& map)
 
 bool EraseTool::applyToSelection(EditorMap& map, [[maybe_unused]] int32_t step)
 {
+    std::vector<EditorObject*> selected;
+
+    for (std::list<EditorObject*>* list : {&map.objects, &map.dropZones, &map.movers})
+    {
+        for (EditorObject* object : *list)
+        {
+            if (object->selected)
+            {
+                selected.push_back(object);
+            }
+        }
+    }
+
+    // EB-157 fixed: the objects first, so a No keeps everything. The original asks about each as it goes.
+    if (!objectsAction->takeOff(selected))
+    {
+        return true;
+    }
+
     for (int32_t col = 0; col < map.maxRow; col++)
     {
         for (int32_t row = 0; row < map.maxCol; row++)
@@ -217,25 +234,6 @@ bool EraseTool::applyToSelection(EditorMap& map, [[maybe_unused]] int32_t step)
                 tile->overlay = nullptr;
             }
         }
-    }
-
-    std::list<EditorObject*> selected;
-
-    for (std::list<EditorObject*>* list : {&map.objects, &map.dropZones, &map.movers})
-    {
-        for (EditorObject* object : *list)
-        {
-            if (object->selected)
-            {
-                selected.push_back(object);
-            }
-        }
-    }
-
-    for (EditorObject* object : selected)
-    {
-        objectsAction->recordObject(*object);
-        map.removeAnyObject(*object, true);
     }
 
     return true;
