@@ -314,9 +314,18 @@ bool Objective::writePortRows(DaoDatabase& database, ObjectiveRecord& record, Ed
     const bool player = side == PLAYER_SIDE;
     const char* const enemies = player ? "CLAN_FORCE" : "PLAYER_FORCE";
     const char* const own = player ? "PLAYER_FORCE" : "CLAN_FORCE";
-    record.m_ActionParm1 = count > 0 ? ScriptWords::ANY : ScriptWords::ALL;
+    int32_t number = count;
+
+    // 1998's box has a number of enemies in the kind for all of them.
+    if (type == OBJECTIVE_DESTROY_ALL)
+    {
+        const long value = static_cast<const NumberParameter&>(*parameters[0]).value;
+        number = value != PARAMETER_ALL ? static_cast<int32_t>(value) : 0;
+    }
+
+    record.m_ActionParm1 = number > 0 ? ScriptWords::ANY : ScriptWords::ALL;
     record.m_ActionParm2 = withdrawnCount ? ScriptWords::WITHDRAWN_LOST : ScriptWords::WITHDRAWN_KEPT;
-    record.m_ActionParm3 = countText(count);
+    record.m_ActionParm3 = countText(number);
     record.m_ActionParm4 = ScriptWords::ANYTIME;
     record.m_ActionParm5 = afterLast ? ScriptWords::AFTER_PREVIOUS : "";
 

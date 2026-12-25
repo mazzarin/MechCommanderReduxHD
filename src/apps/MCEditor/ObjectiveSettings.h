@@ -32,8 +32,8 @@ std::string objectiveTimeText(int32_t seconds);
 std::optional<int32_t> objectiveTimeOf(std::string_view typed);
 
 /// <summary>
-/// How many <paramref name="objective"/> is about, as the boxes show it: 0 for all; one that has none given and is lost
-/// with the last of a force, or as the first enemy leaves, is about 1.
+/// How many <paramref name="objective"/> is about, as the boxes show it: 0 for all, and 1 for one to let no enemy leave
+/// that has none given, which the first to leave loses.
 /// </summary>
 int32_t objectiveNumber(const Objective& objective);
 

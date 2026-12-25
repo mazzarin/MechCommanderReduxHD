@@ -461,6 +461,35 @@ TEST_CASE_ISOLATED("Editor: a solo mission's units to guard without a number are
     CHECK(firstUnits("\"do\": \"guard units\", \"targets\": [\"friend\"]").empty());
 }
 
+/// <summary>
+/// 1998's "Destroy All Enemies" of an old map may have a number: it stays with those that withdrew counted. A force to
+/// guard without a number is lost with its first unit, one with a number once fewer are left.
+/// </summary>
+TEST_CASE_ISOLATED("Editor: a number of all the enemies stays when those that withdrew count")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("editor-play");
+    const MCMissionReading reading = MCReadMission(With(
+        SoloKinds, "\"do\": \"guard force\", \"force\": \"allies\", \"type\": \"bulldog\"", "\"do\": \"guard force\""));
+    MapDocument document;
+    MakeMap(document, reading.Mission);
+    putMission(*document.map, reading.Mission);
+    auto* const all = new Objective(OBJECTIVE_DESTROY_ALL);
+    static_cast<NumberParameter&>(*all->parameters[0]).value = 2;
+    all->withdrawnCount = true;
+    REQUIRE(document.map->addObjective(all));
+    REQUIRE(document.saveAll(game.MapPath(PlayedMap), true));
+    std::ifstream file(game.DataFolder() / "Missions" / std::format("{}.ABL", PlayedMap), std::ios::binary);
+    REQUIRE(file.is_open());
+    const std::string script{std::istreambuf_iterator<char>(file), {}};
+    CHECK(script.contains("if (NumDead(CLAN_FORCE) + NumWithdrawn(CLAN_FORCE) >= 2) then"));
+    CHECK(script.contains("if (NumDead(PLAYER_FORCE) >= 1) then"));
+}
+
 /// <summary>A deleted mission's salvage goes with it: no other row's delete takes it.</summary>
 TEST_CASE_ISOLATED("Editor: a deleted solo mission leaves no salvage in the database")
 {
@@ -533,7 +562,8 @@ TEST_CASE("Editor: an objective's settings are one line in the text's words")
     CHECK_EQ(objectiveSettingsText(Objective(OBJECTIVE_DESTROY_ALL)), "");
 
     Objective force(OBJECTIVE_GUARD_FORCE);
-    CHECK_EQ(objectiveSettingsText(force), "Force: Own, Number: 1");
+    CHECK_EQ(objectiveSettingsText(force), "Force: Own");
+    CHECK_EQ(objectiveSettingsText(Objective(OBJECTIVE_KEEP_ENEMIES)), "Number: 1");
     force.force = MCObjectiveForce::Allies;
     force.count = 2;
     force.unitType = "Mad Cat";

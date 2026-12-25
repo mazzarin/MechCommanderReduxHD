@@ -120,6 +120,8 @@ protected:
     bool isMatch;
     /// <summary>Whether this is the first row (+0x1a5).</summary>
     bool first;
+    /// <summary>Whether its objective was made here, not on the map as the box opened: its kind was picked in this row.</summary>
+    bool isNew;
 
     DECLARE_MESSAGE_MAP()
 };

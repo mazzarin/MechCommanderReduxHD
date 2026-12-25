@@ -170,7 +170,7 @@ int32_t objectiveNumber(const Objective& objective)
 {
     const auto kind = static_cast<MCObjectiveKind>(objective.type);
 
-    if (kind == MCObjectiveKind::GuardForce || kind == MCObjectiveKind::KeepEnemies)
+    if (kind == MCObjectiveKind::KeepEnemies)
     {
         return (std::max)(objective.count, 1);
     }

@@ -717,7 +717,7 @@ namespace
                 }
 
                 // One may have gone from the map since.
-                source.Number = std::min(source.Number, static_cast<int32_t>(source.Targets.size()));
+                source.Number = (std::min)(source.Number, static_cast<int32_t>(source.Targets.size()));
             }
 
             objectives.push_back(std::move(source));

@@ -94,6 +94,7 @@ ObjectiveRowDialog::ObjectiveRowDialog(Objective* objective, bool otherSide, CWn
     , objective(objective != nullptr ? new Objective(*objective) : new Objective())
     , isMatch(isMatch)
     , first(first)
+    , isNew(objective == nullptr)
 {
     marker = this->objective->hasMarker ? 1 : 0;
     completePrevious = this->objective->afterLastAction;
@@ -209,6 +210,7 @@ void ObjectiveRowDialog::OnSelchangeObjectiveKind()
     deleteObjective();
     objective = new Objective(kind);
     objective->side = side;
+    isNew = true;
     description = objective->name;
     marker = objective->hasMarker ? 1 : 0;
     completePrevious = objective->afterLastAction;
@@ -383,7 +385,9 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
     objective->hasMarker = marker != 0;
     objective->name = description;
     objective->primary = primary != 0;
-    settleObjective(*objective, original == nullptr);
+    // Settled as it is kept, not here: a later row may be refused, and this one's targets changed before OK again.
+    Objective kept(*objective);
+    settleObjective(kept, isNew);
 
     if (original != nullptr)
     {
@@ -399,7 +403,7 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
         {
             // The edited copy takes the original's place; adding it first keeps the marks both refer to.
             Objective* old = original;
-            original = new Objective(*objective);
+            original = new Objective(kept);
             original->side = old->side;
             map.addObjective(original);
             map.removeObjective(old);
@@ -416,7 +420,7 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
         return 1;
     }
 
-    result = new Objective(*objective);
+    result = new Objective(kept);
     added = true;
     // EB-166 fixed: the row's from here on. In the original, OK pressed again after a later row was refused adds it twice.
     original = result;
