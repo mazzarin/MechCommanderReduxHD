@@ -938,6 +938,9 @@
     <ClCompile Include="tests\fakes\MCNullAudioDevice.cpp" />
     <ClCompile Include="tests\fakes\MCScriptedRandom.cpp" />
     <ClCompile Include="tests\FanCampaignTests.cpp" />
+    <ClCompile Include="tests\FinishedMapTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\FirstUseTests.cpp" />
     <ClCompile Include="tests\fixtures\MCRetailData.cpp" />
     <ClCompile Include="tests\fixtures\MCTerrainGeometryScope.cpp" />
@@ -1020,6 +1023,9 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="tests\MissionForceTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\MissionReadBackTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="tests\MissionSaveFieldTests.cpp" />

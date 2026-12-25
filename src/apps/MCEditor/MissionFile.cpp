@@ -262,6 +262,22 @@ namespace
         }
 
     private:
+        /// <summary>
+        /// Whether a save writes the side of <paramref name="building"/>: a control's or another structure's with a part of
+        /// its own, and that of any a team is to capture.
+        /// </summary>
+        bool canHaveSide(const EditorObject& building)
+        {
+            const auto captures = [&](const Objective* objective)
+            {
+                return objective->type == OBJECTIVE_CAPTURE_BUILDINGS &&
+                       std::ranges::any_of(targetsOf(*objective), [&](const TargetParameter* target)
+                                           { return targetBuilding(*target) == &building; });
+            };
+
+            return isMissionStructure(objectIdClass(building.id)) || std::ranges::any_of(_map.objectives, captures);
+        }
+
         void addBuilding(EditorObject* building)
         {
             if (building != nullptr && _hasPart.insert(building).second)
@@ -299,9 +315,8 @@ namespace
 
             for (EditorObject* object : _map.objects)
             {
-                if (!isAreaFlag(object->id) &&
-                    ((object->side != MCMapSide::Neutral && isMissionStructure(objectIdClass(object->id))) ||
-                     (!object->name.empty() && !isMadeName(*object))))
+                if (!isAreaFlag(object->id) && ((object->side != MCMapSide::Neutral && canHaveSide(*object)) ||
+                                                (!object->name.empty() && !isMadeName(*object))))
                 {
                     addBuilding(object);
                 }
@@ -508,8 +523,7 @@ namespace
                 _controls, [&building](const Controlled& control)
                 { return givesItsSide(*control.control) && std::ranges::contains(control.controlled, &building); });
 
-            if (building.side != MCMapSide::Neutral && !takesItsControls &&
-                isMissionStructure(objectIdClass(building.id)))
+            if (building.side != MCMapSide::Neutral && !takesItsControls && canHaveSide(building))
             {
                 source.Side = building.side;
             }
@@ -876,10 +890,26 @@ namespace
                      std::format("{} and {} are the same \"{}\"", first->second, building.Name, building.Type));
             }
             else if (building.Side.value_or(MCMapSide::Neutral) != MCMapSide::Neutral &&
-                     !isMissionStructure(objectIdClass(object->id)))
+                     !isMissionStructure(objectIdClass(object->id)) && !isCaptured(building))
             {
                 note(path + "/side", std::format("{}: a \"{}\" can't have a side", building.Name, building.Type));
             }
+        }
+
+        /// <summary>
+        /// Whether a team is to capture <paramref name="building"/>: its script then puts a building of any type on its side.
+        /// </summary>
+        bool isCaptured(const MCMissionBuilding& building) const
+        {
+            const auto captures = [&building](const MCMissionObjective& objective)
+            {
+                return objective.Do == MCObjectiveKind::CaptureBuildings &&
+                       std::ranges::contains(objective.Targets, building.Name);
+            };
+
+            return std::ranges::any_of(_mission.Objectives,
+                                       [&captures](const std::vector<MCMissionObjective>& objectives)
+                                       { return std::ranges::any_of(objectives, captures); });
         }
 
         void checkControls(const MCMissionBuilding& building)
@@ -1154,22 +1184,17 @@ namespace
                     continue;
                 }
 
-                auto link = std::make_unique<ControlLink>(*control);
+                std::vector<EditorObject*> controlled;
 
                 for (const std::string& name : building.Controls)
                 {
-                    if (EditorObject* controlled = named(name); controlled != nullptr)
+                    if (EditorObject* const one = named(name); one != nullptr)
                     {
-                        link->addLinked(*controlled);
-                        // The last of two controls' stands, as when the mission is opened.
-                        controlled->side = givesItsSide(*control) ? control->side : controlled->side;
+                        controlled.push_back(one);
                     }
                 }
 
-                if (_map.addControlLink(link.get()))
-                {
-                    static_cast<void>(link.release());
-                }
+                linkBuildings(_map, *control, controlled);
             }
         }
 
@@ -1363,6 +1388,23 @@ namespace
         const MCMissionSource& _mission;
         std::map<std::string, EditorObject*> _named;
     };
+}
+
+void linkBuildings(EditorMap& map, const EditorObject& control, const std::vector<EditorObject*>& controlled)
+{
+    auto link = std::make_unique<ControlLink>(control);
+
+    for (EditorObject* const one : controlled)
+    {
+        link->addLinked(*one);
+        // The last of two controls' stands, as when the mission is opened.
+        one->side = givesItsSide(control) ? control.side : one->side;
+    }
+
+    if (map.addControlLink(link.get()))
+    {
+        static_cast<void>(link.release());
+    }
 }
 
 MCMissionSource missionOf(EditorMap& map)

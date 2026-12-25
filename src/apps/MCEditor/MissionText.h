@@ -17,6 +17,11 @@ public:
     /// <remarks>0x00460220. The sections are added to, not replaced.</remarks>
     void read(const CString& path);
     /// <summary>
+    /// Port-only (Redux HD): the same from <paramref name="file"/>, open at its start: a finished map's dispatch is read
+    /// from memory (MissionReadBack.cpp).
+    /// </summary>
+    void read(CStdioFile& file);
+    /// <summary>
     /// Writes the dispatch to <paramref name="path"/> with its formatting codes: the CLASSIFIED head, the title, the
     /// body, FIRE SUPPORT with the artillery (<paramref name="artillerySmall"/>, <paramref name="artilleryLarge"/>),
     /// sensor probes and camera drones the mission gives, the fire support text, the TACTICAL WARNING and TACTICAL

@@ -273,7 +273,7 @@ bool DreditorDoc::chooseMap(bool multiplayer, bool retry)
             return false;
         }
 
-        if (SaveModified() && openChosen(dialog.chosen.name, multiplayer, dialog.withMission))
+        if (SaveModified() && openChosen(dialog.chosen, multiplayer, dialog.withMission))
         {
             return true;
         }
@@ -282,7 +282,7 @@ bool DreditorDoc::chooseMap(bool multiplayer, bool retry)
     return true;
 }
 
-bool DreditorDoc::openChosen(const CString& name, bool multiplayer, bool withMission)
+bool DreditorDoc::openChosen(const MapListing& chosen, bool multiplayer, bool withMission)
 {
     const CWaitCursor wait;
     playSteamSound();
@@ -292,7 +292,8 @@ bool DreditorDoc::openChosen(const CString& name, bool multiplayer, bool withMis
         SplashDialog::ShowSplashScreen(nullptr);
     }
 
-    const bool opened = withMission ? openMission(name, multiplayer) : openMapAlone(name, multiplayer);
+    const bool opened =
+        withMission ? openMission(chosen.name, multiplayer, chosen.room) : openMapAlone(chosen.name, multiplayer);
     SplashDialog::HideSplashScreen();
 
     if (opened)

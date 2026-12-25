@@ -4,6 +4,7 @@
 #include "DialogTheme.h"
 #include "EditorFiles.h"
 #include "EditorMap.h"
+#include "FinishedMaps.h"
 #include "GameFiles.h"
 #include "MapName.h"
 #include "MissionFile.h"
@@ -13,7 +14,9 @@
 
 #include <algorithm>
 #include <map>
+#include <ranges>
 #include <string>
+#include <tuple>
 #include <utility>
 
 // A map opened with its mission: from the mission's text (Port-only, Redux HD: MissionTextFile.h), or from the database
@@ -28,6 +31,8 @@ namespace
     /// <summary>The working files of the cell display (MapDocument::workingPath), which aren't maps.</summary>
     constexpr std::string_view WORKING_FILE = "working";
     constexpr char WORKING_MARK = '~';
+    /// <summary>After the name of a finished map's mission that isn't on the map, as its files don't read.</summary>
+    constexpr const char* READ_BACK_FAILED = "'s mission couldn't be read from its files. The map is open without it.";
     /// <summary>Asked before Save As writes over a mission's text that has no map yet.</summary>
     constexpr const char* TEXT_WITHOUT_MAP = "%s is there already, without a map.\n\nReplace it with this mission's?";
     /// <summary>
@@ -59,6 +64,30 @@ namespace
         return rows;
     }
 
+    /// <summary>
+    /// The files of the finished mission on the ground <paramref name="ground"/>: room file <paramref name="room"/>'s, or
+    /// with none named the one of the ground's own name; none when there is no such mission.
+    /// </summary>
+    std::optional<FinishedMap> finishedMission(const GameFiles& files, const CString& ground, const std::string& room)
+    {
+        const std::string file = room.empty() ? std::string(ground.GetString()) : room;
+        std::optional<FinishedMap> finished = finishedMapOf(roomFileOf(file), readerOf(files));
+        return finished.has_value() && ground.CompareNoCase(finished->Terrain.c_str()) == 0 ? finished : std::nullopt;
+    }
+
+    /// <summary>Adds to <paramref name="maps"/> the ground <paramref name="ground"/> with each of its finished missions.</summary>
+    void addFinished(std::vector<MapListing>& maps, const MapListing& ground, auto&& missions)
+    {
+        for (const FinishedListing& mission : missions)
+        {
+            MapListing listing = ground;
+            listing.title = mission.Title;
+            listing.room = mission.Room;
+            listing.match = true;
+            maps.push_back(std::move(listing));
+        }
+    }
+
     /// <summary>Says <paramref name="message"/> under the editor's name.</summary>
     /// <returns>The answer.</returns>
     int ask(const CString& message, UINT style)
@@ -73,6 +102,16 @@ std::vector<MapListing> MapDocument::listMaps()
 {
     const GameFiles files(dataPath);
     const std::map<CString, MissionRow> rows = missionRows(database);
+    // The finished missions of each ground.
+    std::multimap<std::string, FinishedListing> finished;
+
+    for (FinishedListing& map : finishedMaps(files))
+    {
+        CString ground = map.Files.Terrain.c_str();
+        ground.MakeLower();
+        finished.emplace(ground.GetString(), std::move(map));
+    }
+
     std::vector<MapListing> maps;
 
     for (const std::string& name : files.looseNames(TERRAIN_FOLDER, ELEVATIONS_EXTENSION))
@@ -93,22 +132,59 @@ std::vector<MapListing> MapDocument::listMaps()
         {
             listing.match = row->second.match;
         }
+        else if (const auto [first, last] = finished.equal_range(name); first != last)
+        {
+            addFinished(maps, listing, std::ranges::subrange(first, last) | std::views::values);
+            continue;
+        }
 
         maps.push_back(std::move(listing));
     }
 
     for (const std::string& name : files.archivedNames(TERRAIN_FOLDER, ELEVATIONS_EXTENSION))
     {
-        if (std::ranges::none_of(maps, [&name](const MapListing& map) { return map.name == name.c_str(); }))
+        if (std::ranges::contains(maps, CString(name.c_str()), &MapListing::name))
         {
-            maps.push_back({.name = name.c_str()});
+            continue;
+        }
+
+        const MapListing listing{.name = name.c_str()};
+
+        if (const auto [first, last] = finished.equal_range(name); first != last)
+        {
+            addFinished(maps, listing, std::ranges::subrange(first, last) | std::views::values);
+        }
+        else
+        {
+            maps.push_back(listing);
         }
     }
 
+    std::map<std::string, size_t> titles;
+
+    for (const MapListing& map : maps)
+    {
+        titles[map.title]++;
+    }
+
+    for (MapListing& map : maps)
+    {
+        map.sharesTitle = titles[map.title] > 1;
+    }
+
+    // The map maker's own first; each by the name it shows. As std::string: a tuple compares two CStrings by where they are.
+    const auto order = [](const MapListing& map)
+    {
+        CString shown = map.shown().c_str();
+        shown.MakeLower();
+        return std::tuple(!map.own, std::string(shown.GetString()), std::string(map.name.GetString()), map.room);
+    };
+
+    std::ranges::sort(maps, {}, order);
     return maps;
 }
 
-bool MapDocument::openMission(const CString& name, bool match)
+bool MapDocument::openMission(const CString& name, bool match, const std::string& room)
 {
     try
     {
@@ -116,10 +192,11 @@ bool MapDocument::openMission(const CString& name, bool match)
         key.MakeLower();
         const std::map<CString, MissionRow> rows = missionRows(database);
         const auto row = rows.find(key);
-        const bool hasRow = row != rows.end();
+        // One chosen by its room file is the finished map's, whatever else has its ground's name.
+        const bool hasRow = room.empty() && row != rows.end();
         // The name as it was saved.
         const CString mission = hasRow ? row->second.name : name;
-        const std::optional<std::string> text = readMissionText(mission);
+        const std::optional<std::string> text = room.empty() ? readMissionText(mission) : std::nullopt;
         const MCMissionReading reading = text.has_value() ? MCReadMission(*text) : MCMissionReading{};
         const bool read = text.has_value() && reading.Mistakes.empty();
 
@@ -132,6 +209,11 @@ bool MapDocument::openMission(const CString& name, bool match)
             match = row->second.match;
         }
 
+        // A finished map has its mission in the files the game plays.
+        const GameFiles files(dataPath);
+        const std::optional<FinishedMap> finished =
+            text.has_value() || hasRow ? std::nullopt : finishedMission(files, mission, room);
+        match = match || finished.has_value();
         const CString fitPath = dataPath + "Data\\Terrain\\" + mission + FIT_EXTENSION;
 
         if (!openMap(fitPath, match))
@@ -155,6 +237,19 @@ bool MapDocument::openMission(const CString& name, bool match)
         if (!text.has_value() || !putText(reading))
         {
             result = !hasRow || row->second.match != match || map->loadMission(database, mission);
+        }
+
+        if (finished.has_value())
+        {
+            if (std::optional<MissionReadBack> back = readMissionBack(*map, database, *finished, readerOf(files));
+                back.has_value())
+            {
+                readBackNotes = std::move(back->Notes);
+            }
+            else
+            {
+                ask(CString(finished->Mission.c_str()) + READ_BACK_FAILED, MB_OK | MB_ICONWARNING);
+            }
         }
 
         showEditor(match);

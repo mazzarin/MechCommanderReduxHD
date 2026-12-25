@@ -32,8 +32,10 @@ namespace
         "                   --water n --forest n --hills n (percent of the map) --seed n\n"
         "                   [--solo] a single-player mission's\n"
         "                   --from MAP: a copy of that map and its mission instead\n"
+        "  read NAME        the mission's text of a finished map of your own that has none\n"
         "  edit NAME <file> changes from a list, or - for the standard input: all or none\n"
         "\n"
+        "NAME is a map's files' name; one of the game's goes by what CHOOSE MAP calls it too.\n"
         "Places are map cells, column then row, 3 to a tile. --at is the middle of an area,\n"
         "--size its side in cells.\n"
         "The exit code is 0 when it's done, 1 when the map has mistakes that stop a save, and\n"
@@ -65,6 +67,7 @@ namespace
             {.name = "new",
              .run = newCommand,
              .options = {"--size", "--ground", "--water", "--forest", "--hills", "--seed", "--solo", "--from"}},
+            {.name = "read", .run = readCommand, .options = {}},
             {.name = "play", .run = playCommand, .options = {"--minutes", "--attack", "--solo"}},
             {.name = "edit", .run = editCommand, .options = {}, .takesList = true}};
         return ALL;

@@ -101,8 +101,7 @@ namespace
             else if (!_hasMission)
             {
                 line(_open.own ? std::format("It has no mission yet: {} would be its text.", _open.textName())
-                               : "Its mission isn't shown: the game's own maps have theirs in files the editor doesn't "
-                                 "read.");
+                               : "Its mission isn't shown: of the game's own, the editor reads the match maps' alone.");
             }
 
             if (_isArea)

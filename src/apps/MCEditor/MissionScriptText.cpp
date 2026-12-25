@@ -1,0 +1,510 @@
+#include "stdafx.h"
+#include "MissionScriptText.h"
+
+#include <cctype>
+#include <charconv>
+#include <format>
+#include <limits>
+
+#include "network/MCMapPacket.h"
+
+namespace
+{
+    /// <summary>The most a text file of a mission has: the longest the game ships has 200 KB.</summary>
+    constexpr size_t MOST_TEXT = 4 * 1024 * 1024;
+    /// <summary>The most files a script names and lines it has, all told, that are read.</summary>
+    constexpr size_t MOST_FILES = 32;
+    constexpr size_t MOST_LINES = 200'000;
+    /// <summary>The deepest one check is in another.</summary>
+    constexpr int32_t MOST_DEPTH = 32;
+    /// <summary>How a script's line that includes a file starts, up to the file's name.</summary>
+    constexpr std::string_view INCLUDE = "#include_ \"";
+    /// <summary>The game's own names, which every script includes.</summary>
+    constexpr std::string_view GAME_NAMES = "misconst.abi";
+    constexpr std::string_view CHECK_START = "if(";
+    constexpr std::string_view OTHERWISE = "else";
+    constexpr std::string_view CHECK_END = "endif";
+    /// <summary>The words that end a line without a semicolon.</summary>
+    constexpr std::array<std::string_view, 7> LAST_WORDS = {"then", "else", "do", "code", "var", "const", "type"};
+
+    bool isDigit(char letter)
+    {
+        return letter >= '0' && letter <= '9';
+    }
+
+    /// <summary>Whether a name of a script has <paramref name="letter"/> in it.</summary>
+    bool isNameLetter(char letter)
+    {
+        return isDigit(letter) || letter == '_' || (letter >= 'a' && letter <= 'z') || (letter >= 'A' && letter <= 'Z');
+    }
+
+    /// <summary><paramref name="line"/> up to its comment; two strokes in quotes are none.</summary>
+    std::string_view withoutComment(std::string_view line)
+    {
+        bool quoted = false;
+
+        for (size_t at = 0; at < line.size(); at++)
+        {
+            quoted = quoted != (line[at] == '"');
+
+            if (!quoted && line.substr(at).starts_with("//"))
+            {
+                return line.substr(0, at);
+            }
+        }
+
+        return line;
+    }
+
+    /// <summary>
+    /// <paramref name="text"/>, a script's, with blanks for its comments: from "//" to the line's end, and "/* ... */",
+    /// which may go on over lines, or on to the end. In quotes too, as the game reads them (MCAblScanner::NextChar).
+    /// </summary>
+    std::string withoutComments(std::string text)
+    {
+        constexpr std::string_view Line = "//";
+        constexpr std::string_view Start = "/*";
+        constexpr std::string_view End = "*/";
+
+        for (size_t at = text.find('/'); at != std::string::npos; at = text.find('/', at + 1))
+        {
+            const bool isLine = text.compare(at, Line.size(), Line) == 0;
+
+            if (!isLine && text.compare(at, Start.size(), Start) != 0)
+            {
+                continue;
+            }
+
+            const size_t close = isLine ? text.find('\n', at) : text.find(End, at + Start.size());
+            const size_t end = close == std::string::npos ? text.size() : isLine ? close : close + End.size();
+            std::replace_if(
+                text.begin() + static_cast<ptrdiff_t>(at), text.begin() + static_cast<ptrdiff_t>(end),
+                [](char letter) { return letter != '\n'; }, ' ');
+            at = end - 1;
+        }
+
+        return text;
+    }
+
+    /// <summary>Calls <paramref name="use"/> with each line of <paramref name="text"/>, its comment and its blanks off.</summary>
+    template <typename Use> void forEachLine(std::string_view text, Use&& use)
+    {
+        for (size_t at = 0; at < text.size();)
+        {
+            const size_t end = (std::min)(text.find('\n', at), text.size());
+            use(trimmed(withoutComment(text.substr(at, end - at))));
+            at = end + 1;
+        }
+    }
+
+    /// <summary>Where the word, number, quoted text or sign of a script that starts at <paramref name="at"/> ends.</summary>
+    size_t wordEnd(std::string_view line, size_t at)
+    {
+        const auto pastAll = [line](size_t from, auto&& isIn)
+        {
+            while (from < line.size() && isIn(line[from]))
+            {
+                from++;
+            }
+
+            return from;
+        };
+
+        if (line[at] == '"')
+        {
+            const size_t quote = line.find('"', at + 1);
+            return quote == std::string_view::npos ? line.size() : quote + 1;
+        }
+
+        if (isDigit(line[at]))
+        {
+            const size_t end = pastAll(at, isDigit);
+            const bool hasPart = end + 1 < line.size() && line[end] == '.' && isDigit(line[end + 1]);
+            return hasPart ? pastAll(end + 1, isDigit) : end;
+        }
+
+        return isNameLetter(line[at]) ? pastAll(at, isNameLetter) : at + 1;
+    }
+}
+
+std::string_view trimmed(std::string_view text)
+{
+    constexpr std::string_view Blank = " \t\f\v\r\n";
+    const size_t first = text.find_first_not_of(Blank);
+    return first == std::string_view::npos ? std::string_view()
+                                           : text.substr(first, text.find_last_not_of(Blank) - first + 1);
+}
+
+std::string lowerOf(std::string_view text)
+{
+    std::string lower(text);
+    std::ranges::transform(lower, lower.begin(),
+                           [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+    return lower;
+}
+
+bool isFileName(std::string_view name)
+{
+    return !name.empty() && name != "." && name != ".." && name.find_first_of("\\/:") == std::string_view::npos;
+}
+
+std::optional<std::string> gameTextOf(const GameFileReader& read, std::string_view folder, std::string_view name,
+                                      std::string_view extension)
+{
+    if (!isFileName(name))
+    {
+        return std::nullopt;
+    }
+
+    const std::optional<std::vector<uint8_t>> bytes = read(std::format("{}{}{}", folder, name, extension));
+
+    if (!bytes.has_value() || bytes->size() > MOST_TEXT)
+    {
+        return std::nullopt;
+    }
+
+    std::string text(bytes->begin(), bytes->end());
+    std::erase_if(text, [](char letter) { return letter == '\r' || letter == '\0'; });
+    return text;
+}
+
+FitText::FitText(std::string_view text)
+{
+    std::vector<Value>* values = nullptr;
+    forEachLine(text.substr(0, MCFitTextEnd(text)),
+                [this, &values](std::string_view line)
+                {
+                    const size_t close = line.find(']');
+
+                    if (line.starts_with('[') && close != std::string_view::npos)
+                    {
+                        // The game takes the first of two.
+                        const auto [block, isNew] = _blocks.try_emplace(lowerOf(line.substr(1, close - 1)));
+                        values = isNew ? &block->second : nullptr;
+                        return;
+                    }
+
+                    const size_t equals = line.find('=');
+
+                    if (equals == std::string_view::npos || values == nullptr)
+                    {
+                        return;
+                    }
+
+                    // "st Name = "x"", "l[12] Mates = 1, 2": the key is the last word before the sign.
+                    const std::string_view typed = trimmed(line.substr(0, equals));
+                    std::string_view value = trimmed(line.substr(equals + 1));
+
+                    if (value.starts_with('"'))
+                    {
+                        value = value.substr(1, (std::min)(value.find('"', 1), value.size()) - 1);
+                    }
+
+                    values->push_back(
+                        {.key = lowerOf(typed.substr(typed.find_last_of(" \t") + 1)), .value = std::string(value)});
+                });
+}
+
+std::optional<std::string> FitText::find(std::string_view block, std::string_view key) const
+{
+    const auto found = _blocks.find(lowerOf(block));
+
+    if (found == _blocks.end())
+    {
+        return std::nullopt;
+    }
+
+    const auto value = std::ranges::find(found->second, lowerOf(key), &Value::key);
+    return value != found->second.end() ? std::optional(value->value) : std::nullopt;
+}
+
+std::optional<double> FitText::number(std::string_view block, std::string_view key) const
+{
+    const std::optional<std::string> value = find(block, key);
+
+    if (!value.has_value())
+    {
+        return std::nullopt;
+    }
+
+    char* end = nullptr;
+    const double number = std::strtod(value->c_str(), &end);
+    return end != value->c_str() && std::isfinite(number) ? std::optional(number) : std::nullopt;
+}
+
+int32_t FitText::whole(std::string_view block, std::string_view key, int32_t otherwise) const
+{
+    const double value = number(block, key).value_or(otherwise);
+    const bool fits = value >= (std::numeric_limits<int32_t>::min)() && value <= (std::numeric_limits<int32_t>::max)();
+    return fits ? static_cast<int32_t>(value) : otherwise;
+}
+
+std::optional<int32_t> wholeNumberOf(std::string_view text)
+{
+    // "-5056.0" is whole too.
+    if (const size_t point = text.find('.'); point != std::string_view::npos)
+    {
+        if (text.find_first_not_of('0', point + 1) != std::string_view::npos)
+        {
+            return std::nullopt;
+        }
+
+        text = text.substr(0, point);
+    }
+
+    int32_t number = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+    return error == std::errc() && end == text.data() + text.size() ? std::optional(number) : std::nullopt;
+}
+
+MissionScript::MissionScript(const GameFileReader& read, const std::string& name) : _read(read)
+{
+    addFile(name, ".abl");
+}
+
+void MissionScript::addFile(const std::string& name, std::string_view extension)
+{
+    if (files.size() + missing.size() >= MOST_FILES)
+    {
+        hasMoreFiles = true;
+        return;
+    }
+
+    const std::string file = std::format("{}{}", name, extension);
+    const std::optional<std::string> text = gameTextOf(_read, MISSIONS_FOLDER, name, extension);
+
+    if (!text.has_value())
+    {
+        missing.push_back(file);
+        return;
+    }
+
+    files.push_back(file);
+    addText(*text, files.size() - 1);
+}
+
+void MissionScript::addText(const std::string& text, size_t file)
+{
+    ScriptLine current;
+    int32_t lineNumber = 0;
+    int32_t open = 0;
+
+    const auto end = [&]
+    {
+        if (!current.text.empty())
+        {
+            addLine(std::move(current));
+        }
+
+        current = ScriptLine();
+        open = 0;
+    };
+
+    forEachLine(withoutComments(text),
+                [&](std::string_view line)
+                {
+                    lineNumber++;
+
+                    for (size_t at = 0; at < line.size();)
+                    {
+                        if (line[at] == ' ' || line[at] == '\t')
+                        {
+                            at++;
+                            continue;
+                        }
+
+                        const std::string_view word = line.substr(at, wordEnd(line, at) - at);
+                        const bool spaced = at > 0 && (line[at - 1] == ' ' || line[at - 1] == '\t');
+                        at += word.size();
+
+                        if (word == ";")
+                        {
+                            end();
+                            continue;
+                        }
+
+                        if (current.text.empty())
+                        {
+                            current.file = file;
+                            current.line = lineNumber;
+                        }
+                        else
+                        {
+                            const auto isWord = [](char letter) { return isNameLetter(letter) || letter == '"'; };
+                            current.text += isWord(current.text.back()) && isWord(word.front()) ? " " : "";
+                            current.said += spaced || at == word.size() ? " " : "";
+                        }
+
+                        const std::string lower = lowerOf(word);
+                        current.text += lower;
+                        current.said += word;
+                        open += word == "(" ? 1 : word == ")" ? -1 : 0;
+
+                        if ((open <= 0 && std::ranges::contains(LAST_WORDS, lower)) ||
+                            (word == ":" && current.text.starts_with("case ")))
+                        {
+                            end();
+                        }
+                    }
+
+                    // A line ends without its semicolon too, but for a check, which may go on.
+                    if (open <= 0 && !current.text.starts_with(CHECK_START))
+                    {
+                        end();
+                    }
+                });
+
+    end();
+}
+
+void MissionScript::addLine(ScriptLine line)
+{
+    if (line.text.starts_with(INCLUDE) && line.text.ends_with('"') && line.text.size() > INCLUDE.size())
+    {
+        const std::string name = line.text.substr(INCLUDE.size(), line.text.size() - INCLUDE.size() - 1);
+
+        if (name != GAME_NAMES)
+        {
+            addFile(name, {});
+        }
+
+        return;
+    }
+
+    if (lines.size() >= MOST_LINES)
+    {
+        hasMoreLines = true;
+        return;
+    }
+
+    lines.push_back(std::move(line));
+}
+
+std::vector<ScriptCheck> MissionScript::checks() const
+{
+    std::vector<ScriptCheck> all;
+
+    for (size_t at = 0; at < lines.size(); at++)
+    {
+        // One "endif" too many ends nothing.
+        std::vector<ScriptCheck> next = checksFrom(at, 0);
+        std::ranges::move(next, std::back_inserter(all));
+    }
+
+    return all;
+}
+
+std::vector<ScriptCheck> MissionScript::checksFrom(size_t& at, int32_t depth) const
+{
+    std::vector<ScriptCheck> found;
+
+    while (at < lines.size() && lines[at].text != OTHERWISE && lines[at].text != CHECK_END)
+    {
+        ScriptCheck check{.line = at};
+        const bool isCheck = lines[at].text.starts_with(CHECK_START) && depth < MOST_DEPTH;
+        at++;
+
+        if (isCheck)
+        {
+            check.then = checksFrom(at, depth + 1);
+
+            if (at < lines.size() && lines[at].text == OTHERWISE)
+            {
+                at++;
+                check.otherwise = checksFrom(at, depth + 1);
+            }
+
+            if (at < lines.size() && lines[at].text == CHECK_END)
+            {
+                at++;
+            }
+        }
+
+        found.push_back(std::move(check));
+    }
+
+    return found;
+}
+
+std::string MissionScript::placeOf(const ScriptLine& line) const
+{
+    return std::format("{}, line {}", files[line.file], line.line);
+}
+
+std::vector<std::string> scriptWords(std::string_view text)
+{
+    std::vector<std::string> words;
+
+    for (size_t at = 0; at < text.size();)
+    {
+        const size_t end = wordEnd(text, at);
+
+        if (text[at] != ' ')
+        {
+            words.emplace_back(text.substr(at, end - at));
+        }
+
+        at = end;
+    }
+
+    return words;
+}
+
+std::optional<std::vector<std::string>> partsOf(std::string_view text, std::string_view form)
+{
+    constexpr char AnyNumber = '?';
+    constexpr char AnyName = '@';
+    std::vector<std::string> parts;
+    size_t at = 0;
+
+    for (size_t i = 0; i < form.size(); i++)
+    {
+        if (form[i] != AnyNumber && form[i] != AnyName)
+        {
+            if (at >= text.size() || text[at] != form[i])
+            {
+                return std::nullopt;
+            }
+
+            at++;
+            continue;
+        }
+
+        const size_t start = at;
+
+        if (form[i] == AnyNumber)
+        {
+            at += at < text.size() && text[at] == '-' ? 1 : 0;
+
+            if (at >= text.size() || !isDigit(text[at]))
+            {
+                return std::nullopt;
+            }
+
+            at = wordEnd(text, at);
+        }
+        else
+        {
+            if (at >= text.size() || !isNameLetter(text[at]) || isDigit(text[at]))
+            {
+                return std::nullopt;
+            }
+
+            at = wordEnd(text, at);
+            // What the form's name ends with ("@alignment") isn't of the part.
+            const std::string_view rest = form.substr(i + 1);
+            const size_t ending = std::ranges::find_if_not(rest, isNameLetter) - rest.begin();
+
+            if (at - start <= ending)
+            {
+                return std::nullopt;
+            }
+
+            at -= ending;
+        }
+
+        parts.emplace_back(text.substr(start, at - start));
+    }
+
+    return at == text.size() ? std::optional(std::move(parts)) : std::nullopt;
+}

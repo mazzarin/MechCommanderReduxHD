@@ -80,6 +80,9 @@ namespace
     const char* const WARRIORS_FOLDER = "\\WARRIORS";
     /// <summary>The size of the buffer an exception's message is read into.</summary>
     inline constexpr UINT ERROR_TEXT_SIZE = 0x100;
+    /// <summary>Port-only (Redux HD): what a text begins with whose mission was read from a finished map's files.</summary>
+    inline constexpr const char* READ_BACK_COMMENT =
+        "// Read from the finished map's files. What of them isn't as it was:\n";
     /// <summary>The files the save writes: made, written only, other writers kept out.</summary>
     inline constexpr UINT SAVE_OPEN_FLAGS = CFile::modeCreate | CFile::shareDenyWrite | CFile::modeWrite;
     inline constexpr UINT PATH_MAP_OPEN_FLAGS = CFile::modeCreate | CFile::modeWrite;
@@ -216,8 +219,7 @@ bool MapDocument::saveMap(const CString& path, bool withMission, MissionSave sav
 
 bool MapDocument::saveText(const CString& name)
 {
-    // Over the one it had, whose layout and comments stay.
-    std::string text = MCMissionText(missionOf(*map), missionText.text);
+    std::string text = writtenText();
 
     if (!writeMissionText(name, text))
     {
@@ -226,7 +228,25 @@ bool MapDocument::saveText(const CString& name)
     }
 
     missionText = {.text = std::move(text)};
+    readBackNotes.reset();
     return true;
+}
+
+std::string MapDocument::writtenText() const
+{
+    std::string comments;
+
+    if (missionText.text.empty() && readBackNotes.has_value() && !readBackNotes->empty())
+    {
+        comments = READ_BACK_COMMENT;
+
+        for (const std::string& note : *readBackNotes)
+        {
+            comments += "// " + MCWindows1252::Utf8Of(note) + "\n";
+        }
+    }
+
+    return comments + MCMissionText(missionOf(*map), missionText.text);
 }
 
 bool MapDocument::writeMission(DaoDatabase& rows, CString& name, MissionSave save)
@@ -377,6 +397,12 @@ MapProblems MapDocument::findProblems()
                                                         MCWindows1252::BytesOf(mistake.What).value_or(mistake.What))};
         });
     problems.insert(problems.begin(), mistakes.begin(), mistakes.end());
+
+    for (const std::string& note : readBackNotes.value_or(std::vector<std::string>()))
+    {
+        problems.push_back({.Kind = MCMapProblemKind::ReadBack, .Sentence = note, .Piece = {}});
+    }
+
     return {.list = std::move(problems), .hasMission = hasMission || !mistakes.empty()};
 }
 

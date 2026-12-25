@@ -122,6 +122,8 @@ enum class MCMapProblemKind
     BlockedDropZone,
     MovementNotChecked,
     UnlinkedControl,
+    // What a save changes of a mission read from a finished map's files.
+    ReadBack,
 };
 
 /// <summary>One problem of a map.</summary>

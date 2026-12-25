@@ -58,6 +58,11 @@ namespace
     /// <summary>Port-only (Redux HD): and of its mission's units (EB-169).</summary>
     inline constexpr const char* UNLISTED_UNITS = "The editor doesn't know %d of this mission's units, so they aren't "
                                                   "shown. If you save the mission, they are removed from it.";
+    /// <summary>Port-only (Redux HD): and of a mission read from a finished map's files that a save changes.</summary>
+    inline constexpr const char* READ_BACK_NOTES =
+        "This mission comes from the finished map's own files. Not everything in "
+        "them can be edited here, so a save changes some of it.\n\nThe "
+        "Problems pane says what.";
     /// <summary>Port-only (Redux HD): and of units whose orders only the mission's text has.</summary>
     inline constexpr const char* UNREAD_ORDERS =
         "%d of this mission's units have orders that only its text file has, and "
@@ -272,6 +277,12 @@ void MapDocument::tellOfHiddenObjects() const
         AfxMessageBox(message, MB_OK | MB_ICONWARNING);
     }
 
+    // The map command lists its problems itself.
+    if (readBackNotes.has_value() && !readBackNotes->empty() && !areEditorMessagesCollected())
+    {
+        AfxMessageBox(READ_BACK_NOTES, MB_OK | MB_ICONINFORMATION);
+    }
+
     if (map != nullptr && map->unreadOrders > 0)
     {
         CString message;
@@ -457,6 +468,7 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
     // saved over that mission without asking. A mission's name comes once its map is open (openMission).
     m_strPathName.Empty();
     missionText = {};
+    readBackNotes.reset();
     SetModifiedFlag(FALSE);
     letGoOfMap();
     delete map;

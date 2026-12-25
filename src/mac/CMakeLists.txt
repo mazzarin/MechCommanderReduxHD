@@ -341,12 +341,13 @@ set(MC_EDITOR_SOURCES)
 
 foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles EditorMessage
              EditorHdPictures EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
-             EditorTile EditorTool EditorUtil FitAbl FitAblFit FitAblObjectives FitAblSchema
+             EditorTile EditorTool EditorUtil FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase LookOutPtRecord
              MapCommand MapCommandEdit MapCommandFiles MapCommandPicture MapCommandPlay MapCommandShow MapDelete MapDocument
              MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFind MapName MapOverlay
-             MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionFile MissionForce
-             MissionRecordSet MissionSave MissionStock MissionText MissionTextFile
+             MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionFile MissionForce MissionReadBack
+             MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText MissionStock MissionText
+             MissionTextFile MissionWriteBack
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
              ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PictureCanvas PictureFont
              PieceCatalog PilotRecord PlaceObjectTool QuietSave SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary
@@ -488,9 +489,11 @@ target_precompile_headers(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorPlayTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/FinishedMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MapCommandTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/MissionForceTests.cpp PROPERTIES
+                            ${MC_SRC}/apps/MCRedux/tests/MissionForceTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/MissionReadBackTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
 target_link_libraries(mc_tests PRIVATE mc_editor MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
                       "-framework Metal" "-framework Security")

@@ -1,0 +1,988 @@
+// Port-only (Redux HD; the workspace's SPEC-mission-files.md): a finished map's mission read back from the files the game
+// plays (MCEditor/MissionReadBack.h), on the map editor's core without its windows (src/mac/CMakeLists.txt's mc_editor).
+// Built as EditorWriterTests.cpp is.
+#ifndef _WIN32
+
+#include "EditorTestGame.h"
+
+#include "../../MCEditor/MapDocument.h"
+#include "../../MCEditor/EditorObject.h"
+#include "../../MCEditor/MissionFile.h"
+#include "../../MCEditor/MissionReadBack.h"
+#include "../../MCEditor/MissionRecordSet.h"
+#include "../../MCEditor/MissionScriptText.h"
+#include "../../MCEditor/MultiMap.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <list>
+#include <memory>
+#include <optional>
+#include <set>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace
+{
+    /// <summary>
+    /// The environment variable that names a folder with finished maps' files, loose, as the game folder has them:
+    /// data/savegame, data/missions, data/terrain, in small letters. FinishedWanted: the room files to try, by name, all by
+    /// default. FinishedOut: a folder that gets each map's files as saved after the reading, and what the reading noted.
+    /// </summary>
+    constexpr const char* FinishedVariable = "MC_EDITOR_FINISHED";
+    constexpr const char* FinishedWanted = "MC_EDITOR_FINISHED_MAP";
+    constexpr const char* FinishedOut = "MC_EDITOR_FINISHED_OUT";
+
+    constexpr std::string_view RoomFolder = "data\\savegame\\";
+    constexpr std::string_view TerrainFolderName = "data\\terrain\\";
+
+    std::string TextOf(const std::vector<uint8_t>& bytes)
+    {
+        return std::string(bytes.begin(), bytes.end());
+    }
+
+    /// <summary>The same without carriage returns, so a line ends with one letter.</summary>
+    std::string LinesOf(const std::vector<uint8_t>& bytes)
+    {
+        std::string text = TextOf(bytes);
+        std::erase(text, '\r');
+        return text;
+    }
+
+    /// <summary>The bytes of <paramref name="path"/>; none when it isn't there.</summary>
+    std::optional<std::vector<uint8_t>> LooseBytes(const std::filesystem::path& path)
+    {
+        std::ifstream file(path, std::ios::binary);
+
+        if (!file.good())
+        {
+            return std::nullopt;
+        }
+
+        return std::vector<uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
+
+    /// <summary>Reads the test game's own files, from its archives too.</summary>
+    std::optional<std::vector<uint8_t>> GameBytes(std::string_view path)
+    {
+        MCFile file;
+
+        if (file.Open(std::string(path)) != 0)
+        {
+            return std::nullopt;
+        }
+
+        std::vector<uint8_t> bytes(file.FileSize());
+        return file.Read(bytes) == static_cast<int32_t>(bytes.size()) ? std::optional(std::move(bytes)) : std::nullopt;
+    }
+
+    /// <summary>Reads <paramref name="folder"/>'s files, all in small letters.</summary>
+    GameFileReader ReaderOf(const std::filesystem::path& folder)
+    {
+        return [folder](std::string_view path)
+        {
+            std::string name = lowerOf(path);
+            std::ranges::replace(name, '\\', '/');
+            return LooseBytes(folder / name);
+        };
+    }
+
+    /// <summary>Reads the files the map editor saved in <paramref name="game"/>, which are loose.</summary>
+    GameFileReader SavedReader(const MCEditorTestGame& game)
+    {
+        return [root = game.DataFolder().parent_path()](std::string_view path)
+        {
+            // The save's folders are "Data/Missions" and "Data/Savegame": APFS doesn't mind the letters' size.
+            std::string name(path);
+            std::ranges::replace(name, '\\', '/');
+            return LooseBytes(root / name);
+        };
+    }
+
+    FinishedMap SavedMap(const std::string& name)
+    {
+        return {.RoomFile = std::format("{}{}.mpk", RoomFolder, name), .Mission = name, .Terrain = name};
+    }
+
+    std::string LinesOf(const std::vector<std::string>& notes)
+    {
+        std::string lines;
+
+        for (const std::string& note : notes)
+        {
+            lines += note + "\n";
+        }
+
+        return lines;
+    }
+
+    std::string LinesOf(const std::vector<MCTextMistake>& mistakes)
+    {
+        std::string lines;
+
+        for (const MCTextMistake& mistake : mistakes)
+        {
+            lines += std::format("{}: {}\n", mistake.At.Line, mistake.What);
+        }
+
+        return lines;
+    }
+
+    /// <summary>A map read back, and saved from what was read.</summary>
+    struct ReadAndSaved
+    {
+        MissionReadBack Read;
+        /// <summary>What its text says that isn't so on the map, and what the save told.</summary>
+        std::string Mistakes;
+        std::string Said;
+        /// <summary>The saved files read back; none when the save was refused.</summary>
+        std::optional<MissionReadBack> Again;
+    };
+
+    /// <summary>
+    /// The mission script of <paramref name="mission"/> with all it includes, without its comments and spaces, one statement
+    /// a line.
+    /// </summary>
+    std::string ScriptOf(const GameFileReader& read, const std::string& mission)
+    {
+        std::string text;
+
+        for (const ScriptLine& line : MissionScript(read, mission).lines)
+        {
+            text += line.text + "\n";
+        }
+
+        return text;
+    }
+
+    /// <summary>
+    /// Opens the ground of <paramref name="finished"/> in <paramref name="game"/>, reads its mission back, writes its text,
+    /// puts that on the ground and saves it under the mission's name.
+    /// </summary>
+    ReadAndSaved ReadAndSave(const MCEditorTestGame& game, const FinishedMap& finished, const GameFileReader& read)
+    {
+        for (const std::string_view extension : {".fit", ".elv", ".obj"})
+        {
+            const auto bytes = read(std::format("{}{}{}", TerrainFolderName, finished.Terrain, extension));
+            REQUIRE(bytes.has_value());
+            std::ofstream out(game.TerrainFolder() / std::format("{}{}", finished.Mission, extension),
+                              std::ios::binary);
+            out << TextOf(*bytes);
+        }
+
+        ReadAndSaved result;
+        const CString path = game.MapPath(finished.Mission);
+        std::string text;
+
+        {
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMap(path, true));
+            std::optional<MissionReadBack> back = readMissionBack(*document.map, document.database, finished, read);
+            REQUIRE(back.has_value());
+            result.Read = std::move(*back);
+            text = MCMissionText(result.Read.Mission);
+        }
+
+        const MCMissionReading reading = MCReadMission(text);
+        result.Mistakes = LinesOf(reading.Mistakes);
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.openMap(path, true));
+        result.Mistakes += LinesOf(mistakesOnMap(*document.map, reading));
+        static_cast<void>(MCEditorTestGame::Said());
+        putMission(*document.map, reading.Mission);
+        const bool saved = document.saveAll(path, true);
+        result.Said = std::format("{}\n{}", saved ? "saved" : "not saved", MCEditorTestGame::Said());
+
+        if (saved)
+        {
+            result.Again =
+                readMissionBack(*document.map, document.database, SavedMap(finished.Mission), SavedReader(game));
+            REQUIRE(result.Again.has_value());
+        }
+
+        return result;
+    }
+}
+
+/// <summary>
+/// Maps the game ships, read back from its archives: nothing is noted of those the map editor wrote, and saved again from
+/// their text they read back the same.
+/// </summary>
+TEST_CASE("Mission read back: maps the editor wrote come back whole")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("readback");
+
+    constexpr std::string_view SameOrder = "urbana";
+
+    for (const std::string_view name : {std::string_view("bakwoods"), SameOrder})
+    {
+        const std::optional<FinishedMap> finished = finishedMapOf(std::format("{}{}.mpk", RoomFolder, name), GameBytes);
+        REQUIRE(finished.has_value());
+        const ReadAndSaved result = ReadAndSave(game, *finished, GameBytes);
+        CHECK_EQ(LinesOf(result.Read.Notes), "");
+        CHECK_EQ(result.Mistakes, "");
+        CHECK_EQ(result.Said, "saved\n");
+        REQUIRE(result.Again.has_value());
+        CHECK_EQ(LinesOf(result.Again->Notes), "");
+        CHECK_EQ(MCMissionText(result.Again->Mission), MCMissionText(result.Read.Mission));
+
+        // The 1998 editor listed Bakwoods' bays in the order its author placed them, which nothing keeps.
+        if (name == SameOrder)
+        {
+            const std::string script = ScriptOf(GameBytes, finished->Mission);
+            CHECK(!script.empty());
+            CHECK_EQ(ScriptOf(SavedReader(game), finished->Mission), script);
+        }
+    }
+}
+
+namespace
+{
+    /// <summary>A mission on Achilles, a stock match map, with what no map the game ships has: units and their orders.</summary>
+    constexpr std::string_view Yard = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "The Yard",
+  "description": "Take the plant.\nHold it.",
+  "time of day": "dusk",
+  "weather": "rain",
+  "time limit": 20,
+  "teams": {
+    "team 1": { "drop weight": 300, "sensor probes": 2, "briefing": { "dispatch": "Take it.", "tactical notice": "Rain." } },
+    "team 2": { "resource points": 50000, "drop weight": 300, "small artillery": 1 }
+  },
+  "third side": { "name": "Wardens", "fights": "alongside team 2" },
+  "drop zones": { "team 1": [[60, 60], [66, 60], [72, 60]], "team 2": [[300, 60], [306, 60], [312, 60]] },
+  "buildings": {
+    "yard turrets": {
+      "type": "Turret Control", "at": [235, 112], "side": "third side", "controls": ["left turret", "right turret"]
+    },
+    "left turret": { "type": "Missile Turret", "at": [238, 112] },
+    "right turret": { "type": "Missile Turret", "at": [244, 112] },
+    "plant": { "type": "Processing Plant", "at": [145, 103] }
+  },
+  "units": {
+    "warden": {
+      "type": "Mad Cat W", "at": [164, 118], "side": "third side", "facing": "northwest", "pilot": "elite",
+      "orders": { "do": "guard", "target": "plant", "engage": "long" }
+    },
+    "walker": {
+      "type": "Armored Car", "at": [164, 122], "side": "third side",
+      "orders": { "do": "patrol loop", "path": [[164, 122], [170, 126]] }
+    },
+    "scout": {
+      "type": "Mad Cat J", "at": [165, 124], "side": "team 2", "facing": "southwest", "comes in at": "never",
+      "orders": { "do": "destroy unit", "target": "walker" }
+    },
+    "shield": {
+      "type": "Mad Cat A", "at": [160, 118], "side": "third side",
+      "orders": { "do": "escort", "target": "warden", "direction": "right" }
+    },
+    "taxi": { "type": "Sedan", "at": [166, 126], "side": "team 2", "comes in at": "2:00" }
+  },
+  "objectives": {
+    "team 1": [
+      { "do": "destroy buildings", "description": "Destroy the plant", "targets": ["plant"], "marker": true },
+      { "do": "move to area", "at": [120, 120], "radius": 90, "complete previous": true, "primary": false },
+      { "do": "move to area", "at": [130, 120], "radius": 60, "enemies allowed": true, "marker": true }
+    ],
+    "team 2": [{ "do": "guard buildings", "targets": ["plant"] }, { "do": "destroy all enemies" }]
+  },
+  "markers": [[90, 90]]
+}
+)";
+    constexpr const char* YardMap = "achilles";
+
+    /// <summary>Puts the Yard on its map in <paramref name="document"/> and saves it in <paramref name="game"/>.</summary>
+    void SaveYard(const MCEditorTestGame& game, MapDocument& document)
+    {
+        game.TakeStockMap(YardMap);
+        const MCMissionReading reading = MCReadMission(Yard);
+        REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.openMap(game.MapPath(YardMap), true));
+        REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
+        static_cast<void>(MCEditorTestGame::Said());
+        putMission(*document.map, reading.Mission);
+        REQUIRE(document.saveAll(game.MapPath(YardMap), true));
+        REQUIRE_EQ(MCEditorTestGame::Said(), "");
+    }
+}
+
+/// <summary>A map maker's own map, with units: saved, its files read back the same, but for the names they don't have.</summary>
+TEST_CASE("Mission read back: a map maker's own with units comes back whole")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_units");
+    MapDocument document;
+    SaveYard(game, document);
+
+    for (const std::list<EditorObject*>* const list : {&document.map->objects, &document.map->movers})
+    {
+        std::ranges::for_each(*list, [](EditorObject* object) { object->name.clear(); });
+    }
+
+    const std::string saved = MCMissionText(missionOf(*document.map));
+    const std::optional<MissionReadBack> back =
+        readMissionBack(*document.map, document.database, SavedMap(YardMap), SavedReader(game));
+    REQUIRE(back.has_value());
+    CHECK_EQ(LinesOf(back->Notes), "");
+    CHECK_EQ(MCMissionText(back->Mission), saved);
+}
+
+namespace
+{
+    /// <summary>
+    /// A file's bytes with the first name in quotes after <paramref name="key"/> made <paramref name="name"/>; none when it
+    /// has no such key.
+    /// </summary>
+    std::optional<std::vector<uint8_t>> Renamed(const std::vector<uint8_t>& bytes, std::string_view key,
+                                                std::string_view name)
+    {
+        std::string text = TextOf(bytes);
+        const size_t found = text.find(key);
+        const size_t start = found == std::string::npos ? found : text.find('"', found + key.size());
+        const size_t end = start == std::string::npos ? start : text.find('"', start + 1);
+
+        if (end == std::string::npos)
+        {
+            return std::nullopt;
+        }
+
+        text.replace(start + 1, end - start - 1, name);
+        return std::vector<uint8_t>(text.begin(), text.end());
+    }
+
+    /// <summary>A reader of the files of <paramref name="read"/> that keeps what it is asked for, in small letters.</summary>
+    struct WatchedReader
+    {
+        GameFileReader Read;
+        /// <summary>The file with a name changed, the name's key and what it is changed to.</summary>
+        std::string File;
+        std::string_view Key;
+        std::string_view Name;
+        std::set<std::string> Asked;
+        bool IsRenamed = false;
+
+        GameFileReader Reader()
+        {
+            return [this](std::string_view path)
+            {
+                const std::string lower = lowerOf(path);
+                Asked.insert(lower);
+                std::optional<std::vector<uint8_t>> bytes = Read(path);
+
+                if (bytes.has_value() && lower == File)
+                {
+                    bytes = Renamed(*bytes, Key, Name);
+                    IsRenamed = bytes.has_value();
+                }
+
+                return bytes;
+            };
+        }
+    };
+}
+
+/// <summary>
+/// A stranger's map can name any file: one that isn't a name alone ("..\\secret") is never asked for, in no place that
+/// names one, and the rest of the mission is read.
+/// </summary>
+TEST_CASE("Mission read back: a name that leaves the game's folders is never asked for")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_names");
+    MapDocument document;
+    SaveYard(game, document);
+    const FinishedMap finished = SavedMap(YardMap);
+    const std::string fit = std::format("data\\missions\\{}.fit", YardMap);
+    const std::string script = std::format("data\\missions\\{}.abl", YardMap);
+
+    WatchedReader whole{.Read = SavedReader(game), .File = {}, .Key = {}, .Name = {}, .Asked = {}};
+    REQUIRE(readMissionBack(*document.map, document.database, finished, whole.Reader()).has_value());
+
+    // The script's first include is the game's, which isn't read: the one after it is the mission's.
+    constexpr std::string_view GameNames = "misconst.abi\"";
+    const std::vector<std::pair<std::string, std::string_view>> places = {{fit, "ISBriefingFile"},
+                                                                          {fit, "ClanBriefingFile"},
+                                                                          {fit, "BrainParameterFile"},
+                                                                          {fit, "ScenarioScript"},
+                                                                          {script, GameNames}};
+
+    for (const auto& [file, key] : places)
+    {
+        for (const std::string_view name : {"..\\secret", "../secret", "c:secret", "..", ".", ""})
+        {
+            WatchedReader watched{.Read = SavedReader(game), .File = file, .Key = key, .Name = name, .Asked = {}};
+            const std::optional<MissionReadBack> back =
+                readMissionBack(*document.map, document.database, finished, watched.Reader());
+            const std::string which = std::format("{} \"{}\"", key, name);
+            REQUIRE(watched.IsRenamed);
+            REQUIRE(back.has_value());
+
+            // Only what the whole mission has, and less than that.
+            std::string others;
+
+            for (const std::string& path : watched.Asked)
+            {
+                others += whole.Asked.contains(path) ? "" : path + "\n";
+            }
+
+            CHECK_EQ(std::format("{}: {}", which, others), std::format("{}: ", which));
+            CHECK(watched.Asked.size() < whole.Asked.size());
+            CHECK(!back->Notes.empty());
+            const MCMissionReading reading = MCReadMission(MCMissionText(back->Mission));
+            CHECK_EQ(std::format("{}: {}{}", which, LinesOf(reading.Mistakes),
+                                 LinesOf(mistakesOnMap(*document.map, reading))),
+                     std::format("{}: ", which));
+        }
+    }
+
+    // The room file's name for the mission, as long as the one it is in place of (the file counts its bytes), and the
+    // mission's for its ground, which the caller reads.
+    constexpr std::string_view Outside = "..\\evil1";
+    REQUIRE(finishedMapOf(finished.RoomFile, whole.Reader()).has_value());
+    WatchedReader room{.Read = SavedReader(game),
+                       .File = lowerOf(finished.RoomFile),
+                       .Key = "MissionName",
+                       .Name = Outside,
+                       .Asked = {}};
+    CHECK(!finishedMapOf(finished.RoomFile, room.Reader()).has_value());
+    CHECK(room.IsRenamed);
+    CHECK(room.Asked == std::set{lowerOf(finished.RoomFile)});
+    WatchedReader ground{
+        .Read = SavedReader(game), .File = fit, .Key = "TerrainFileName", .Name = Outside, .Asked = {}};
+    CHECK(!finishedMapOf(finished.RoomFile, ground.Reader()).has_value());
+    CHECK(ground.IsRenamed);
+}
+
+namespace
+{
+    /// <summary>One of a saved map's files with some of it changed, and what the reading says of that.</summary>
+    struct ChangedFile
+    {
+        std::string_view What;
+        std::string File;
+        std::string From;
+        std::string To;
+        /// <summary>A part of the note there is; empty when what changed does nothing, and the mission is read whole.</summary>
+        std::string_view Note;
+    };
+
+    /// <summary>
+    /// The files of <paramref name="read"/> with the first <see cref="ChangedFile::From"/> of <paramref name="change"/>'s file
+    /// made its <see cref="ChangedFile::To"/>.
+    /// </summary>
+    GameFileReader Changed(const GameFileReader& read, const ChangedFile& change)
+    {
+        return [&read, &change](std::string_view path)
+        {
+            std::optional<std::vector<uint8_t>> bytes = read(path);
+
+            if (bytes.has_value() && lowerOf(path) == change.File)
+            {
+                std::string text = LinesOf(*bytes);
+                const size_t found = text.find(change.From);
+                REQUIRE(found != std::string::npos);
+                text.replace(found, change.From.size(), change.To);
+                bytes->assign(text.begin(), text.end());
+            }
+
+            return bytes;
+        };
+    }
+
+    /// <summary>Reads the Yard with each of <paramref name="changes"/>, and checks what is noted and that its text is right.</summary>
+    void CheckChanges(const MCEditorTestGame& game, const std::vector<ChangedFile>& changes)
+    {
+        MapDocument document;
+        SaveYard(game, document);
+        const GameFileReader read = SavedReader(game);
+        const std::optional<MissionReadBack> whole =
+            readMissionBack(*document.map, document.database, SavedMap(YardMap), read);
+        REQUIRE(whole.has_value());
+        CHECK_EQ(LinesOf(whole->Notes), "");
+
+        for (const ChangedFile& change : changes)
+        {
+            const std::optional<MissionReadBack> back =
+                readMissionBack(*document.map, document.database, SavedMap(YardMap), Changed(read, change));
+            REQUIRE(back.has_value());
+            const std::string notes = LinesOf(back->Notes);
+            const bool isNoted = change.Note.empty() ? notes.empty() : notes.contains(change.Note);
+            CHECK_EQ(std::format("{}: {}", change.What, isNoted ? "noted" : notes),
+                     std::format("{}: noted", change.What));
+
+            if (change.Note.empty())
+            {
+                CHECK_EQ(MCMissionText(back->Mission), MCMissionText(whole->Mission));
+            }
+
+            const MCMissionReading reading = MCReadMission(MCMissionText(back->Mission));
+            CHECK_EQ(std::format("{}: {}{}", change.What, LinesOf(reading.Mistakes),
+                                 LinesOf(mistakesOnMap(*document.map, reading))),
+                     std::format("{}: ", change.What));
+        }
+    }
+
+    std::string YardFile(std::string_view folder, std::string_view ending)
+    {
+        return std::format("data\\missions\\{}{}{}", folder, YardMap, ending);
+    }
+}
+
+/// <summary>A stranger's numbers, names and lengths, none of which a save writes: each is noted, and none stops the reading.</summary>
+TEST_CASE("Mission read back: what no save writes is noted")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_bounds");
+    const std::string fit = YardFile("", ".fit");
+    const std::string orders = YardFile("warriors\\", "params.fit");
+    const std::string script = YardFile("", ".abl");
+    const std::string start = YardFile("", "_init.abi");
+    const std::string briefing = YardFile("is", ".txt");
+    constexpr std::string_view FirstLine = "Objective_0_Decided = FALSE;";
+    std::string includes;
+    std::string lines;
+
+    for (int32_t file = 0; file < 1000; file++)
+    {
+        includes += std::format("#include_ \"file{}.abi\"\n", file);
+    }
+
+    for (int32_t line = 0; line < 201'000; line++)
+    {
+        lines += "Flag1 = FALSE;\n";
+    }
+
+    const std::string longText(MCMissionLimit::Briefing + 1, 'a');
+    const std::string longName(MCMissionLimit::Objective + 1, 'a');
+    CheckChanges(
+        game,
+        {{"a path of two billion places", orders, "l NumValues = 4", "l NumValues = 2000000000",
+          "Unit 3's orders, \"DredCircle01\", don't read"},
+         {"a path to a place off every map", orders, "Values = \n", "Values = \n1e30,\n",
+          "Unit 3's orders, \"DredCircle01\", don't read"},
+         {"a mech's number for a vehicle", fit, "ObjectProfile = \"PM207400\"", "ObjectProfile = \"PV207400\"",
+          "Unit 2 is of a type the map editor doesn't have, \"PV207400\""},
+         {"a vehicle's number for a mech", fit, "ObjectProfile = \"PV31500\"", "ObjectProfile = \"PM31500\"",
+          "Unit 5 is of a type the map editor doesn't have, \"PM31500\""},
+         {"a guard of a building that isn't there", orders, "l Value = 32000", "l Value = 4100",
+          "Unit 2's orders, \"DredGuard01\", are about something that isn't there"},
+         {"an escort of a unit that isn't there", orders, "\"VehicleMember\"\nl Value = 1",
+          "\"VehicleMember\"\nl Value = 11", "Unit 1's orders, \"DredEscort01\", are about something that isn't there"},
+         {"the script's own variable", start, std::string(FirstLine), std::format("x = 43208;\n{}", FirstLine), ""},
+         {"a second area", script, "aPoint[2] = 0.0;",
+          "aPoint[2] = 0.0;\nif (distancetoposition(PLAYER_FORCE,aPoint) < 50) then sendMessage(1,0); handleMessage; "
+          "else if (gettimeleft == 0.0) then sendMessage(1,0); handleMessage; endif; endif;",
+          "team 1's objective 2, \"Move to Area\", is left out"},
+         {"an area off every map", script, "aPoint[0] = -2539;", "aPoint[0] = 2000000000;",
+          "team 1's objective 2, \"Move to Area\", is left out"},
+         {"a marker off every map", start, "setObjectivePos(0,",
+          "setObjectivePos(0,2000000000.0,0.0,0.0);\nsetObjectivePos(0,", "puts a marker off the ground"},
+         {"a long objective", fit, "\"Destroy the plant\"", std::format("\"{}\"", longName),
+          "The text of team 1's objective 1 has 41 letters, and a mission's text takes 40"},
+         {"a long briefing", briefing, "Take it.", longText, "team 1's briefing has 30001 letters"},
+         {"more files than are read", script, "function init;", includes + "function init;",
+          "The script has more files than are read"},
+         {"more lines than are read", start, std::string(FirstLine), lines + std::string(FirstLine),
+          "The script has more lines than are read"},
+         {"fewer than no objectives", fit, "NumInnerSphereObjectives = 3", "NumInnerSphereObjectives = -2147483648",
+          "The number of team 1's objectives is -2147483648"}});
+}
+
+/// <summary>
+/// A script changed by hand, each line of it one the map editor writes somewhere: what it does that a save doesn't, and what
+/// a save does that it doesn't, is noted, and what changes nothing isn't.
+/// </summary>
+TEST_CASE("Mission read back: a script changed by hand is told from what a save writes")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_script");
+    const std::string script = YardFile("", ".abl");
+    const std::string start = YardFile("", "_init.abi");
+    const std::string messages = YardFile("", "_mp.abi");
+    constexpr std::string_view Breach = "PerimeterBreach = FALSE;\n\n";
+    constexpr int32_t Doubled = 60;
+    std::string doubles = "x = 1;\n";
+
+    for (int32_t i = 0; i < Doubled; i++)
+    {
+        doubles += "x = x + x;\n";
+    }
+
+    constexpr std::string_view Count = "                       VictoryLevel = VictoryLevel + 1;\n";
+    constexpr std::string_view Betty =
+        "                       if (getHomeTeam == PLAYER_FORCE) then\n"
+        "                            playBetty(BETTY_OBJECTIVE_COMPLETE);\n"
+        "                            if ((VictoryLevel < 2) AND (ClanVictoryLevel < 2)) then\n"
+        "                                 PlayDigitalMusic(OBJECTIVE_SUCCESS_MUSIC);\n"
+        "                            endif;\n"
+        "                       endif;\n";
+    CheckChanges(
+        game,
+        {{"the messages of a success and a failure in each other's place", script, "sendMessage(7,0)",
+          "sendMessage(8,0)", "A save adds \"Obj_0_Action_1_Success = TRUE\", under \"if (isDead(x)) then\""},
+         {"an objective met for no reason", script, std::string(Breach),
+          std::format("{}if (gametime >= 60.0) then\nsetObjectiveStatus(3,SUCCESS);\nendif;\n", Breach),
+          "\"setObjectiveStatus(3,SUCCESS)\", which meets team 2's objective 1"},
+         {"a unit of the map maker's own", script, std::string(Breach), std::format("{}objectCreate(676);\n", Breach),
+          "\"objectCreate(676)\", which brings a unit in"},
+         {"no objective failed by a team's death", script, "if (ClanForceDead) then", "if (FALSE) then",
+          "\"if (FALSE) then\", where a save writes \"if (ClanForceDead) then\""},
+         {"a message that meets what it should fail", messages, "SetObjectiveStatus(0,FAILED)",
+          "setObjectiveStatus(0,SUCCESS)",
+          "A save adds \"SetObjectiveStatus(0,FAILED)\", which fails team 1's objective 1"},
+         {"a win by fewer objectives", script, "if ((VictoryLevel >= 2) AND", "if ((VictoryLevel >= 1) AND",
+          "\"if ((VictoryLevel >= 1) AND (ClanVictoryLevel < 2)) then\", where a save writes"},
+         {"units in sooner than they say", script, "(gametime >= 120.0)", "(gametime >= 60.0)",
+          "\"if ((NOT UnitsIn_120) AND (gametime >= 60.0)) then\", where a save writes"},
+         {"a count that goes up after it is asked for", messages, std::string(Count) + std::string(Betty),
+          std::string(Betty) + std::string(Count),
+          "\"VictoryLevel = VictoryLevel + 1\", comes after achilles_mp.abi, line 119, \"if (getHomeTeam == "
+          "PLAYER_FORCE) then\": a save has them the other way round"},
+         {"an action that is done only sometimes", start, "Obj_0_Action_2_Success = TRUE;",
+          "if (gametime > 9.0) then\nObj_0_Action_2_Success = TRUE;\nendif;",
+          "is the map maker's own: \"Obj_0_Action_2_Success = TRUE\""},
+         {"a name given to another building", start, "objectChangeSides(35768,3);",
+          "objectChangeSides(35768,3);\nTurret_Control_009358000 = 34160;",
+          "is the map maker's own: \"Turret_Control_009358000 = 34160\""},
+         {"a side asked for before it is changed", start, "Mech_Bay_009158000Alignment = NEUTRAL;",
+          "Mech_Bay_009158000Alignment = CLAN;\nAlarmed = Mech_Bay_009158000Alignment;\n"
+          "Mech_Bay_009158000Alignment = NEUTRAL;",
+          "is the map maker's own: \"Mech_Bay_009158000Alignment = CLAN\""},
+         {"two loops", start, "LOP0 = TRUE;", "LOP0 = TRUE;\nfor i = 0 to 3 do\nendfor;\nfor i = 0 to 5 do\nendfor;",
+          "is the map maker's own: \"for i = 0 to 3 do\""},
+         {"places for the computer's mechs' repairs", start, "LOP0 = TRUE;",
+          "LOP0 = TRUE;\nMechBays[0] = 34160;\nTotalMechBays = 1;", ""},
+         {"a line for every message", messages, "endcase;\n\n                 Case 8:",
+          "endcase;\nobjectCreate(676);\nCase 8:", "is the map maker's own: \"objectCreate(676)\""},
+         {"a second case of a message", messages,
+          "Case 9:", "Case 8:\nobjectCreate(676);\nendcase;\nCase 9:", "is the map maker's own: \"objectCreate(676)\""},
+         {"a lookout point that is off", start, "LOP0 = TRUE;", "LOP0 = FALSE;",
+          "is the map maker's own: \"LOP0 = FALSE\""},
+         {"a check of an objective that isn't read", script, std::string(Breach),
+          std::format("{}if (checkObjectiveStatus(1) == INCOMPLETE) then\nobjectCreate(676);\nendif;\n"
+                      "if (checkObjectiveStatus(1) == FAILED) then\nobjectCreate(677);\nendif;\n",
+                      Breach),
+          "is the map maker's own: \"objectCreate(677)\""},
+         {"a unit kept in the script's own variable", script, std::string(Breach),
+          std::format("{}x = objectCreate(676);\n", Breach), "is the map maker's own: \"x = objectCreate(676)\""},
+         {"a script that is all a comment", script, "//", "/*", "A save adds"},
+         {"a line in a comment", script, "if (ClanForceDead) then", "/* if (ClanForceDead) then */ if (FALSE) then",
+          "\"if (FALSE) then\", where a save writes \"if (ClanForceDead) then\""},
+         {"a comment over lines", script, std::string(Breach),
+          std::string(Breach) + "/* objectCreate(676);\nendif;\n */\n", ""},
+         {"a value that doubles", script, std::string(Breach), std::string(Breach) + doubles,
+          "The script does too much to be compared"},
+         {"a message's value that doubles", messages, "SetObjectiveStatus(0,FAILED)",
+          "sendMessage(8,MsgParams + MsgParams);\nhandleMessage", "The script does too much to be compared"},
+         {"an area's middle beside its cell's", script, "aPoint[0] = -2539;", "aPoint[0] = -2530;",
+          "where a save writes the same about another place"},
+         {"an area checked at a height", script, "aPoint[2] = 0.0;", "aPoint[2] = 50.0;",
+          "team 1's objective 2, \"Move to Area\", is left out"},
+         {"a side that changes again later", start, "Mech_Bay_009158000Alignment = NEUTRAL;",
+          "Mech_Bay_009158000Alignment = CLAN;\nif (gametime > 9.0) then\nMech_Bay_009158000Alignment = 3;\nendif;",
+          "is the map maker's own: \"Mech_Bay_009158000Alignment = 3\""},
+         {"another order and look", start, "LOP0 = TRUE;\n     LOP1 = TRUE;",
+          "// The lookout points.\nLOP1 = true;\n\nlop0=TRUE;", ""},
+         {"a building's side set twice", start, "Mech_Bay_009158000 = 34160;",
+          "Mech_Bay_009158000 = 34160;\nobjectChangeSides(Mech_Bay_009158000,CLAN);", ""},
+         {"a check that always holds", script, "if (isDead(x)) then",
+          "if ((Obj_0_Action_2_Success) AND (isDead(x))) then", ""},
+         {"a building by its place", start, "Mech_Bay_009158000 = 34160;",
+          "Mech_Bay_009158000 = getTerrainObjectPartId(9,158);", ""},
+         {"a message that nothing sends", messages, "PlayPASound = FALSE;",
+          "PlayPASound = FALSE;\nsendMessage(MSG_PERIMETER_ALARM_OFF,0);\nhandleMessage;", ""},
+         {"a message that sends itself", messages, "SetObjectiveStatus(0,FAILED)",
+          "sendMessage(8,0);\nhandleMessage;\nSetObjectiveStatus(0,FAILED)",
+          "The script does too much to be compared"}});
+}
+
+/// <summary>A briefing changed by hand keeps all its lines: in the dispatch when they aren't in the map editor's places.</summary>
+TEST_CASE("Mission read back: a briefing changed by hand loses no line")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_briefing");
+    MapDocument document;
+    SaveYard(game, document);
+    const GameFileReader read = SavedReader(game);
+    constexpr std::string_view Added = "Beware of the yard's dogs.";
+    const std::vector<std::pair<std::string, std::string>> places = {
+        {"%fs%fc5%c----------%n\n", "{0}{1}%n\n"},
+        {"%t12SENSOR PROBE:", "%fc2{1}%n\n{0}"},
+        {"%fc1%fm%c**TACTICAL WARNING**%n\n", "{0}{1}%n\n"},
+        {"%fc6<<<<END DISPATCH", "{0}\n{1}"},
+        {"%fc2Take it.", "{1} Take it."}};
+
+    for (const auto& [mark, with] : places)
+    {
+        const ChangedFile change{.What = mark,
+                                 .File = YardFile("is", ".txt"),
+                                 .From = mark,
+                                 .To = std::vformat(with, std::make_format_args(mark, Added)),
+                                 .Note = {}};
+        const std::optional<MissionReadBack> back =
+            readMissionBack(*document.map, document.database, SavedMap(YardMap), Changed(read, change));
+        REQUIRE(back.has_value());
+        const MCMissionBriefing& briefing = back->Mission.Teams[0].Briefing;
+        CHECK_EQ(std::format("{}: {}", mark,
+                             (briefing.Dispatch + briefing.FireSupport + briefing.TacticalNotice + briefing.Closing)
+                                 .contains(Added)),
+                 std::format("{}: true", mark));
+        CHECK(LinesOf(back->Notes).contains("isn't laid out as the map editor's"));
+    }
+}
+
+/// <summary>
+/// An escort's direction in 1998's maps is its place in a list, 0 to 7, which the game takes as degrees: the number stays, so
+/// a save writes the orders' file they have. Their tactics are the game's numbers.
+/// </summary>
+TEST_CASE("Mission read back: an escort's direction and tactic keep their numbers")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_escort");
+    MapDocument document;
+    SaveYard(game, document);
+    const GameFileReader read = SavedReader(game);
+    const std::string orders = YardFile("warriors\\", "params.fit");
+
+    for (int32_t place = 0; place < static_cast<int32_t>(MCMissionWords::Directions.size()); place++)
+    {
+        const int32_t tactic = place * 2 + 1;
+        const ChangedFile direction{.What = {},
+                                    .File = orders,
+                                    .From = "\"Direction\"\nl Value = 270",
+                                    .To = std::format("\"Direction\"\nl Value = {}", place),
+                                    .Note = {}};
+        const ChangedFile tactics{.What = {},
+                                  .File = orders,
+                                  .From = "l Cell = 28\nl MemType = 0\nl Value = 0",
+                                  .To = std::format("l Cell = 28\nl MemType = 0\nl Value = {}", tactic),
+                                  .Note = {}};
+        const GameFileReader old = Changed(read, direction);
+        const GameFileReader both = Changed(old, tactics);
+        const std::optional<std::vector<uint8_t>> before = both(orders);
+        REQUIRE(before.has_value());
+        const FinishedMap finished = SavedMap(YardMap);
+        const std::optional<MissionReadBack> back =
+            readMissionBack(*document.map, document.database, finished,
+                            [&](std::string_view path) { return lowerOf(path) == orders ? before : read(path); });
+        REQUIRE(back.has_value());
+        CHECK_EQ(LinesOf(back->Notes), "");
+        CHECK_EQ(MCMissionWords::Directions[static_cast<size_t>(back->Mission.Units.front().Orders.Direction)],
+                 "ahead");
+        CHECK_EQ(back->Mission.Units.front().Orders.Tactic, tactic);
+
+        REQUIRE(document.saveAll(game.MapPath(YardMap), true));
+        const std::optional<std::vector<uint8_t>> after = read(orders);
+        REQUIRE(after.has_value());
+        CHECK_EQ(LinesOf(*after), LinesOf(*before));
+
+        // For the next round's lines.
+        std::string text = LinesOf(*after);
+        text.replace(text.find(direction.To), direction.To.size(), direction.From);
+        text.replace(text.find(tactics.To), tactics.To.size(), tactics.From);
+        std::ofstream(game.DataFolder() / "Missions" / "WARRIORS" / std::format("{}Params.fit", YardMap),
+                      std::ios::binary)
+            << text;
+    }
+}
+
+namespace
+{
+    /// <summary>
+    /// Reads mission <paramref name="name"/> on <paramref name="document"/>'s map from files that <paramref name="read"/>
+    /// gives cut short, garbled or not at all: it ends, and what it gives is a mission without mistakes.
+    /// </summary>
+    void CheckDamaged(MapDocument& document, const std::string& name, const GameFileReader& read)
+    {
+        // Each round damages every file its own way, the same on every run.
+        constexpr uint32_t Rounds = 24;
+        constexpr uint32_t Step = 2654435761u;
+        uint32_t next = 1;
+        const auto below = [&next](size_t limit)
+        {
+            next = next * Step + 1;
+            return limit > 0 ? (next >> 8) % limit : 0;
+        };
+
+        for (uint32_t round = 0; round < Rounds; round++)
+        {
+            const GameFileReader damaged = [&](std::string_view path) -> std::optional<std::vector<uint8_t>>
+            {
+                std::optional<std::vector<uint8_t>> bytes = read(path);
+                const bool isMission = lowerOf(path).ends_with(std::format("{}.fit", name));
+
+                if (!bytes.has_value() || bytes->empty() || (!isMission && below(8) == 0))
+                {
+                    return std::nullopt;
+                }
+
+                if (round % 3 == 0)
+                {
+                    bytes->resize(below(bytes->size()));
+                    return bytes;
+                }
+
+                // Digits for the files' numbers, any byte for the rest.
+                for (size_t change = 0; change < 1 + bytes->size() / 200; change++)
+                {
+                    uint8_t& byte = (*bytes)[below(bytes->size())];
+                    byte = static_cast<uint8_t>(byte >= '0' && byte <= '9' ? '0' + below(10) : below(256));
+                }
+
+                return bytes;
+            };
+
+            const FinishedMap finished = SavedMap(name);
+            const std::optional<MissionReadBack> back =
+                readMissionBack(*document.map, document.database, finished, damaged);
+            static_cast<void>(finishedMapOf(finished.RoomFile, damaged));
+
+            if (back.has_value())
+            {
+                const MCMissionReading reading = MCReadMission(MCMissionText(back->Mission));
+                CHECK_EQ(std::format("{}, round {}: {}{}", name, round, LinesOf(reading.Mistakes),
+                                     LinesOf(mistakesOnMap(*document.map, reading))),
+                         std::format("{}, round {}: ", name, round));
+            }
+        }
+    }
+}
+
+/// <summary>Files cut short, garbled or missing, of a map the game ships and of one with units and their orders.</summary>
+TEST_CASE("Mission read back: damaged files give notes, never a mission with mistakes")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    constexpr const char* Name = "bakwoods";
+    const MCEditorTestGame game("readback_damaged");
+    game.TakeStockMap(Name);
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMap(game.MapPath(Name), true));
+    CheckDamaged(document, Name, GameBytes);
+
+    MapDocument yard;
+    SaveYard(game, yard);
+    CheckDamaged(yard, YardMap, SavedReader(game));
+}
+
+/// <summary>Every finished map of a folder, read back and saved: for what each one's reading notes.</summary>
+TEST_CASE("Mission read back: a folder's finished maps (MC_EDITOR_FINISHED)")
+{
+    const char* variable = std::getenv(FinishedVariable);
+
+    if (variable == nullptr || !MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const std::filesystem::path folder = variable;
+    const char* out = std::getenv(FinishedOut);
+    std::vector<std::string> names;
+
+    if (const char* wanted = std::getenv(FinishedWanted); wanted != nullptr)
+    {
+        std::istringstream list(wanted);
+        std::copy(std::istream_iterator<std::string>(list), {}, std::back_inserter(names));
+    }
+    else
+    {
+        for (const auto& entry : std::filesystem::directory_iterator(folder / "data" / "savegame"))
+        {
+            names.push_back(entry.path().stem().string());
+        }
+    }
+
+    MCTestGame::OpenFastFiles();
+    const GameFileReader read = ReaderOf(folder);
+
+    for (const std::string& name : names)
+    {
+        const std::optional<FinishedMap> finished = finishedMapOf(std::format("{}{}.mpk", RoomFolder, name), read);
+        CHECK_EQ(std::format("{}: {}", name, finished.has_value()), std::format("{}: true", name));
+
+        if (!finished.has_value())
+        {
+            continue;
+        }
+
+        const MCEditorTestGame game("finished");
+        const ReadAndSaved result = ReadAndSave(game, *finished, read);
+        CHECK_EQ(std::format("{}: {}", name, result.Mistakes), std::format("{}: ", name));
+        // A script of its author's own can have no objective the text has, and a match without any isn't saved.
+        const auto& objectives = result.Read.Mission.Objectives;
+        const bool canSave = std::ranges::none_of(objectives, [](const auto& ofTeam) { return ofTeam.empty(); });
+        CHECK_EQ(std::format("{}: {}", name, canSave && !result.Again.has_value() ? result.Said : ""),
+                 std::format("{}: ", name));
+
+        if (result.Again.has_value())
+        {
+            CHECK_EQ(std::format("{}: {}", name, LinesOf(result.Again->Notes)), std::format("{}: ", name));
+        }
+
+        if (out != nullptr)
+        {
+            const std::filesystem::path kept = std::filesystem::path(out) / name;
+            std::filesystem::create_directories(kept);
+
+            for (const std::string_view saved : {"Missions", "Savegame", "Terrain"})
+            {
+                std::filesystem::copy(game.DataFolder() / saved, kept / lowerOf(saved),
+                                      std::filesystem::copy_options::recursive |
+                                          std::filesystem::copy_options::overwrite_existing);
+            }
+
+            std::ofstream(kept / "notes.txt", std::ios::binary) << LinesOf(result.Read.Notes);
+            std::ofstream(kept / "said.txt", std::ios::binary) << result.Mistakes << result.Said;
+            std::ofstream(kept / "mission.json", std::ios::binary) << MCMissionText(result.Read.Mission);
+            std::ofstream(kept / "name.txt", std::ios::binary) << finished->Mission << "\n";
+        }
+    }
+}
+
+#endif

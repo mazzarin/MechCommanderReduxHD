@@ -97,6 +97,23 @@ public:
     /// <summary>Gives the folder the game's archive of its units' and pilots' files.</summary>
     void TakeUnitArchive() const { TakeArchive(UnitArchive); }
 
+    /// <summary>Gives the folder the room files of the game's match maps.</summary>
+    void TakeRoomFiles() const
+    {
+        constexpr std::string_view RoomExtension = ".MPK";
+        const std::filesystem::path rooms = DataFolder() / "savegame";
+        std::filesystem::create_directories(rooms);
+
+        for (const std::filesystem::directory_entry& entry :
+             std::filesystem::directory_iterator(MCFileSystem::GameRoot() / "data" / "savegame"))
+        {
+            if (entry.path().extension() == RoomExtension)
+            {
+                std::filesystem::copy_file(entry.path(), rooms / entry.path().filename());
+            }
+        }
+    }
+
     /// <summary>
     /// Gives the folder the rest of the game, so the game plays from it: its files linked, but for the folder of its
     /// saves, which the editor writes a single-player mission in.

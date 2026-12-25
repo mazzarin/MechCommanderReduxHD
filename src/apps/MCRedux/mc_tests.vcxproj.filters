@@ -161,6 +161,9 @@
     <ClCompile Include="tests\FanCampaignTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\FinishedMapTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\FirstUseTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -375,6 +378,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MissionForceTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\MissionReadBackTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MissionSaveFieldTests.cpp">

@@ -121,7 +121,7 @@ private:
 struct CommandMap
 {
     CommandDocument document;
-    /// <summary>Its name, in lower case.</summary>
+    /// <summary>Its name, in lower case: its files', or for a mission of the game's its room file's.</summary>
     std::string name;
     /// <summary>Whether it's a map of the player's own, with files to write, and not one of the game's archives'.</summary>
     bool own = false;
@@ -132,7 +132,7 @@ struct CommandMap
     /// <summary>What Problems shows of it; with a text, also what the text's mission lacks when it's empty yet.</summary>
     std::vector<MCMapProblem> problems();
     bool hasMission();
-    /// <summary>Why a save would lose part of its mission, a sentence; nothing when it wouldn't.</summary>
+    /// <summary>Why a save leaves its mission as it is, a sentence; nothing when it doesn't.</summary>
     std::optional<std::string> whyMissionStays() const;
     /// <summary>What <see cref="name"/> is called in a sentence.</summary>
     std::string textName() const { return name + MISSION_TEXT_SUFFIX; }
@@ -211,6 +211,7 @@ std::string gamesOwnMap(const std::string& name);
 CommandReport checkCommand(const CommandOptions& options);
 CommandReport buildCommand(const CommandOptions& options);
 CommandReport newCommand(const CommandOptions& options);
+CommandReport readCommand(const CommandOptions& options);
 CommandReport showCommand(const CommandOptions& options);
 CommandReport pictureCommand(const CommandOptions& options);
 CommandReport editCommand(const CommandOptions& options);
