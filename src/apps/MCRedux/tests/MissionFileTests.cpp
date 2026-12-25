@@ -21,6 +21,7 @@
 #include "../../MCEditor/UnitRecord.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -381,6 +382,55 @@ TEST_CASE("Mission file: a mission's text put on a stock map is saved and opened
         document.tellOfHiddenObjects();
         CHECK(MCEditorTestGame::Said().contains("doesn't know 1 of this mission's units"));
     }
+}
+
+namespace
+{
+    /// <summary>The script a save wrote of the one mission in <paramref name="game"/>: every file of it.</summary>
+    std::string ScriptOf(const MCEditorTestGame& game)
+    {
+        std::string script;
+
+        for (const auto& [file, bytes] : FilesIn(game.DataFolder()))
+        {
+            std::string name = file;
+            std::ranges::transform(name, name.begin(),
+                                   [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+
+            if (name.ends_with(".abl") || name.ends_with(".abi"))
+            {
+                script += bytes;
+            }
+        }
+
+        return script;
+    }
+}
+
+/// <summary>
+/// A match with more primary objectives for team 1 than for team 2: each team wins by its own number of them (EB-167).
+/// </summary>
+TEST_CASE("Mission file: a match's results count each team's own primary objectives")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("match-results");
+    game.TakeStockMap(YardMap);
+    const MCMissionReading reading =
+        MCReadMission(Replaced(std::string(Yard), "\"primary\": false", "\"primary\": true"));
+    REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, reading.Mission);
+    CHECK_EQ(SavedAndSaid(document, game.MapPath(YardMap)), "saved\n");
+    const std::string script = ScriptOf(game);
+    CHECK(script.contains("if ((VictoryLevel >= 2) AND (ClanVictoryLevel < 1)) then"));
+    CHECK(script.contains("if ((ClanVictoryLevel >= 1) AND (VictoryLevel < 2)) then"));
+    CHECK(script.contains("if ((ClanVictoryLevel >= 1) AND (VictoryLevel >= 2)) then"));
 }
 
 TEST_CASE("Mission file: a map of the game opens out of its archives, and a saved one by its text")

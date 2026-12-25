@@ -450,25 +450,29 @@ BEGIN
     CONTROL "&Apply", IDC_APPLY, "Button", BS_PUSHBUTTON | WS_TABSTOP, 140, 38, 60, 14
 END
 
-IDD_NEW_MAP_DIALOG DIALOG 0, 0, 148, 218
+IDD_NEW_MAP_DIALOG DIALOG 0, 0, 148, 252
 STYLE DS_MODALFRAME | WS_POPUP | WS_SYSMENU
 CAPTION "New Map"
 FONT 9, "Segoe UI"
 BEGIN
-    CONTROL "Locale", IDC_STATIC, "Button", BS_GROUPBOX | WS_GROUP, 12, 12, 124, 22
-    CONTROL "&Port Arthur", IDC_PORT_ARTHUR, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 24, 60, 10
-    CONTROL "&Cermak", IDC_CERMAK, "Button", BS_AUTORADIOBUTTON, 76, 24, 60, 10
-    CONTROL "Terrain", IDC_STATIC, "Button", BS_GROUPBOX | WS_GROUP, 12, 46, 124, 22
-    CONTROL "&Grass", IDC_GRASS, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 58, 60, 10
-    CONTROL "&Dirt", IDC_DIRT, "Button", BS_AUTORADIOBUTTON, 76, 58, 60, 10
-    CONTROL "&Water Coverage", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 80, 124, 8
-    CONTROL "Slider1", IDC_WATER_COVERAGE, "msctls_trackbar32", TBS_HORZ | TBS_BOTH | TBS_NOTICKS | TBS_ENABLESELRANGE | WS_TABSTOP, 12, 92, 124, 14
-    CONTROL "&Forest Coverage", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 118, 124, 8
-    CONTROL "Slider1", IDC_FOREST_COVERAGE, "msctls_trackbar32", TBS_HORZ | TBS_BOTH | TBS_NOTICKS | TBS_ENABLESELRANGE | WS_TABSTOP, 12, 130, 124, 14
-    CONTROL "&Hill Coverage", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 156, 124, 8
-    CONTROL "Slider1", IDC_HILL_COVERAGE, "msctls_trackbar32", TBS_HORZ | TBS_BOTH | TBS_NOTICKS | TBS_ENABLESELRANGE | WS_TABSTOP, 12, 168, 124, 14
-    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 12, 192, 60, 14
-    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 76, 192, 60, 14
+    CONTROL "Size in Tiles", IDC_STATIC, "Button", BS_GROUPBOX | WS_GROUP, 12, 12, 124, 22
+    CONTROL "&120", IDC_MAP_SIZE_120, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 24, 38, 10
+    CONTROL "1&80", IDC_MAP_SIZE_180, "Button", BS_AUTORADIOBUTTON, 54, 24, 38, 10
+    CONTROL "&240", IDC_MAP_SIZE_240, "Button", BS_AUTORADIOBUTTON, 96, 24, 38, 10
+    CONTROL "Locale", IDC_STATIC, "Button", BS_GROUPBOX | WS_GROUP, 12, 46, 124, 22
+    CONTROL "&Port Arthur", IDC_PORT_ARTHUR, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 58, 60, 10
+    CONTROL "&Cermak", IDC_CERMAK, "Button", BS_AUTORADIOBUTTON, 76, 58, 60, 10
+    CONTROL "Terrain", IDC_STATIC, "Button", BS_GROUPBOX | WS_GROUP, 12, 80, 124, 22
+    CONTROL "&Grass", IDC_GRASS, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 92, 60, 10
+    CONTROL "&Dirt", IDC_DIRT, "Button", BS_AUTORADIOBUTTON, 76, 92, 60, 10
+    CONTROL "&Water Coverage", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 114, 124, 8
+    CONTROL "Slider1", IDC_WATER_COVERAGE, "msctls_trackbar32", TBS_HORZ | TBS_BOTH | TBS_NOTICKS | TBS_ENABLESELRANGE | WS_TABSTOP, 12, 126, 124, 14
+    CONTROL "&Forest Coverage", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 152, 124, 8
+    CONTROL "Slider1", IDC_FOREST_COVERAGE, "msctls_trackbar32", TBS_HORZ | TBS_BOTH | TBS_NOTICKS | TBS_ENABLESELRANGE | WS_TABSTOP, 12, 164, 124, 14
+    CONTROL "&Hill Coverage", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 190, 124, 8
+    CONTROL "Slider1", IDC_HILL_COVERAGE, "msctls_trackbar32", TBS_HORZ | TBS_BOTH | TBS_NOTICKS | TBS_ENABLESELRANGE | WS_TABSTOP, 12, 202, 124, 14
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 12, 226, 60, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 76, 226, 60, 14
 END
 
 IDD_CHOOSE_EDITOR_DIALOG DIALOG 0, 0, 220, 158
@@ -999,14 +1003,14 @@ END
 
 STRINGTABLE
 BEGIN
-    IDS_NORTH                                "North"
-    IDS_NORTHEAST                            "Northeast"
-    IDS_EAST                                 "East"
-    IDS_SOUTHEAST                            "Southeast"
-    IDS_SOUTH                                "South"
-    IDS_SOUTHWEST                            "Southwest"
-    IDS_WEST                                 "West"
-    IDS_NORTHWEST                            "Northwest"
+    IDS_NORTH                                "Ahead"
+    IDS_NORTHEAST                            "Ahead right"
+    IDS_EAST                                 "Right"
+    IDS_SOUTHEAST                            "Behind right"
+    IDS_SOUTH                                "Behind"
+    IDS_SOUTHWEST                            "Behind left"
+    IDS_WEST                                 "Left"
+    IDS_NORTHWEST                            "Ahead left"
 END
 
 STRINGTABLE

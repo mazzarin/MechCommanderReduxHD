@@ -39,6 +39,8 @@ namespace
                 return "guard";
             case MCMapOrderKind::Escort:
                 return "escort";
+            case MCMapOrderKind::WaitFor:
+                return "wait for";
             case MCMapOrderKind::Destroy:
             case MCMapOrderKind::Kill:
                 break;

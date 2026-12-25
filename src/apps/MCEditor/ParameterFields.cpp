@@ -9,6 +9,7 @@
 #include "ObjectLibrary.h"
 #include "Parameter.h"
 #include "StaticObject.h"
+#include "mission/MCMissionSource.h"
 #include "resource.h"
 
 namespace
@@ -539,12 +540,19 @@ BOOL DirectionField::createField(DWORD style, const RECT& rect, CWnd* parent, UI
         SendMessage(CB_INSERTSTRING, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(static_cast<LPCTSTR>(name)));
     }
 
-    SendMessage(CB_SETCURSEL, static_cast<WPARAM>(direction.value), 0);
+    SendMessage(CB_SETCURSEL, static_cast<WPARAM>(MCEscortDirection::Of(static_cast<int32_t>(direction.value))), 0);
     return created;
 }
 
 bool DirectionField::save([[maybe_unused]] EditorMap& map)
 {
-    direction.value = static_cast<long>(SendMessage(CB_GETCURSEL, 0, 0));
+    const auto chosen = static_cast<int32_t>(SendMessage(CB_GETCURSEL, 0, 0));
+
+    // One left as it is keeps its number, 1998's a few degrees off straight ahead.
+    if (chosen != MCEscortDirection::Of(static_cast<int32_t>(direction.value)))
+    {
+        direction.value = MCEscortDirection::Degrees(chosen);
+    }
+
     return true;
 }

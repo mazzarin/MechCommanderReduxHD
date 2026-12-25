@@ -297,11 +297,11 @@ target_precompile_headers(MCCore PRIVATE ${MC_SRC}/lib/MCCore/stdafx.h)
 # problems (MCMapProblems.h), its walls (MCTileRuns.h), the search over names (MCNameSearch.h), pasted ground
 # (terrain/MCGroundStamp.h), the steps between a map's areas (ai/MCAreaSteps.h), the map pictures' drawing
 # (terrain/MCMapPictures.h) and the BC7 wrapper it packs with, a mission's text (lib/MCJsonText.h,
-# mission/MCMissionSource.h) and 1998's letters (platform/MCWindows1252.h): plain C++ the map editor builds too, so
+# mission/MCMissionSource.h), its units' script (mission/MCOrdersScript.h) and 1998's letters (platform/MCWindows1252.h): plain C++ the map editor builds too, so
 # without the precompiled header, as on Windows, and a missing include shows here.
 set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/ai/MCAreaSteps.cpp
                    ${MC_SRC}/lib/MCCore/lib/MCJsonText.cpp ${MC_SRC}/lib/MCCore/mission/MCMissionSource.cpp
-                   ${MC_SRC}/lib/MCCore/platform/MCWindows1252.cpp
+                   ${MC_SRC}/lib/MCCore/mission/MCOrdersScript.cpp ${MC_SRC}/lib/MCCore/platform/MCWindows1252.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapNeeds.cpp ${MC_SRC}/lib/MCCore/network/MCMapPacket.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapUnits.cpp ${MC_SRC}/lib/MCCore/network/MCMatchFeatures.cpp
                    ${MC_SRC}/lib/MCCore/network/MCScriptEvents.cpp ${MC_SRC}/lib/MCCore/network/MCMapProblems.cpp
@@ -479,6 +479,7 @@ target_include_directories(mc_tests PRIVATE ${MC_SRC}/lib/xxHash-0.8.4)
 target_precompile_headers(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 # The map editor's core's tests see its headers as the library builds them.
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorPlayTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MapCommandTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp PROPERTIES

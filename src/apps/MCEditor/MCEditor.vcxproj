@@ -811,11 +811,15 @@
     <ClCompile Include="$(MCLibDir)MCCore\mission\MCMissionSource.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\mission\MCOrdersScript.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\platform\MCWindows1252.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\lib\MCJsonText.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionSource.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\mission\MCOrdersScript.h" />
     <ClInclude Include="$(MCLibDir)MCCore\platform\MCWindows1252.h" />
   </ItemGroup>
   <!-- The search over names, the list of a map's problems, the walls and bridges as whole pieces, pasted ground fitted

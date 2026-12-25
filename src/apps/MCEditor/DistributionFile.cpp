@@ -3,6 +3,7 @@
 #include "DialogTheme.h"
 #include "lib/file.h"
 #include "lib/lzcomp.h"
+#include "mission/MCOrdersScript.h"
 #include "resource.h"
 
 #include <vector>
@@ -68,6 +69,25 @@ CString copyHdPictures(const CString& name, const CString& copyName, const char*
     }
 
     return lines;
+}
+
+CString copyOrdersScript(const CString& name, const CString& copyName, const char* folder, size_t units,
+                         CStringArray& lines)
+{
+    const CString suffix(MCOrdersScriptSuffix.data());
+    const CString file = suffix + ".abl";
+
+    if (!copyMissionFile(name, copyName, folder, file))
+    {
+        return CString();
+    }
+
+    for (size_t unit = 0; unit < units; unit++)
+    {
+        lines.Add("st Brain = \"" + name + suffix + "\"");
+    }
+
+    return CString(folder) + copyName + file + "\n";
 }
 
 bool rewriteMissionFile(CString& name, const CString& copyName, const char* folder, const char* extension,

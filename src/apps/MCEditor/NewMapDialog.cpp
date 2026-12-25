@@ -30,6 +30,7 @@ void NewMapDialog::DoDataExchange(CDataExchange* pDX)
     DDX_Control(pDX, IDC_HILL_COVERAGE, _hillSlider);
     DDX_Control(pDX, IDC_FOREST_COVERAGE, _forestSlider);
     DDX_Control(pDX, IDC_WATER_COVERAGE, _waterSlider);
+    DDX_Radio(pDX, IDC_MAP_SIZE_120, mapSize);
     DDX_Radio(pDX, IDC_PORT_ARTHUR, locale);
     DDX_Radio(pDX, IDC_GRASS, terrain);
 }

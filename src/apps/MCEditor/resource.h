@@ -145,6 +145,9 @@
 #define IDC_EDITOR_BROWSE              2005
 #define IDC_OPEN_SEARCH                2006
 #define IDC_OPEN_MISSION               2007
+#define IDC_MAP_SIZE_120               2008
+#define IDC_MAP_SIZE_180               2009
+#define IDC_MAP_SIZE_240               2010
 #define IDC_THIRD_SIDE_NAME            2101
 #define IDC_THIRD_SIDE_BOTH            2102
 #define IDC_THIRD_SIDE_TEAM_1          2103
@@ -534,7 +537,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE 26568
 #define _APS_NEXT_COMMAND_VALUE  32899
-#define _APS_NEXT_CONTROL_VALUE  2008
+#define _APS_NEXT_CONTROL_VALUE  2011
 #define _APS_NEXT_SYMED_VALUE    101
 #endif
 #endif
