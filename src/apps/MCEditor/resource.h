@@ -559,6 +559,9 @@
 #define IDS_END_WHEN_CAPTURED       2265
 #define IDS_ORDER_NEVER_ENDS        2266
 #define IDS_ORDER_STARTS_OVER_FIRST 2267
+#define IDS_MAP_GROUND_ONLY         2290
+#define IDS_MAP_TILES_DD            2291
+#define IDC_OPEN_SIZE               2292
 // Port-only (Redux HD): a unit's own equipment, and a solo mission's starting force and shop.
 #define IDC_EQUIPMENT                     2310
 #define IDC_UNIT_PARTS                    2311

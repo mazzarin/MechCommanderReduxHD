@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "FinishedMaps.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <format>
 #include <optional>
@@ -12,6 +14,7 @@
 
 #include "GameFiles.h"
 #include "MapName.h"
+#include "MissionScriptText.h"
 #include "platform/MCWindows1252.h"
 
 namespace
@@ -22,16 +25,36 @@ namespace
     constexpr std::string_view FAN_MAPS_TABLE = "data\\savegame\\fan_maps.json";
     constexpr std::string_view NAMES_TABLE = "ui\\missions.json";
     constexpr const char* MAPS_KEY = "maps";
+    constexpr const char* MISSIONS_KEY = "missions";
     constexpr const char* NAME_KEY = "name";
     constexpr const char* LISTED_KEY = "listed";
 
-    /// <summary>A table's maps; empty when it isn't there or doesn't read: the maps then have their own names.</summary>
-    nlohmann::json tableOf(const GameFiles& files, std::string_view path)
+    constexpr std::string_view MISSION_FOLDER = "data\\missions";
+    constexpr std::string_view MISSION_EXTENSION = ".fit";
+    /// <summary>How the mission files of the game's campaigns begin: 1998's, and its expansion's.</summary>
+    constexpr std::string_view CAMPAIGN_MISSIONS[] = {"mis", "mcx"};
+
+    /// <summary>What a campaign mission's number is after, by how its briefing's file begins; the longest first.</summary>
+    struct Campaign
+    {
+        std::string_view briefing;
+        std::string_view name;
+        bool isNumbered = true;
+    };
+
+    constexpr Campaign CAMPAIGNS[] = {{.briefing = "xsbrf", .name = "Expansion solo mission", .isNumbered = false},
+                                      {.briefing = "xbrf", .name = "Expansion"},
+                                      {.briefing = "brf", .name = "Campaign"}};
+
+    /// <summary>
+    /// A table's part <paramref name="key"/>; empty when it isn't there or doesn't read: the maps then have their own names.
+    /// </summary>
+    nlohmann::json tableOf(const GameFiles& files, std::string_view path, const char* key = MAPS_KEY)
     {
         const std::optional<std::vector<uint8_t>> bytes = files.read(path);
         const nlohmann::json table =
             bytes.has_value() ? nlohmann::json::parse(*bytes, nullptr, false) : nlohmann::json::object();
-        const auto maps = table.is_object() ? table.find(MAPS_KEY) : table.end();
+        const auto maps = table.is_object() ? table.find(key) : table.end();
         return maps != table.end() && maps->is_object() ? *maps : nlohmann::json::object();
     }
 
@@ -47,6 +70,43 @@ namespace
 
         // The editor's texts are the system's; a name it can't spell is left to the map's own.
         return MCWindows1252::BytesOf(found->get_ref<const std::string&>());
+    }
+
+    /// <summary>"Campaign 1-1: " for the briefing brf0101.txt; none for a name that isn't a campaign's.</summary>
+    std::optional<std::string> campaignOf(std::string_view briefing)
+    {
+        // Two digits of the operation, and two of the mission.
+        constexpr size_t DIGITS = 4;
+
+        for (const Campaign& campaign : CAMPAIGNS)
+        {
+            if (!briefing.starts_with(campaign.briefing))
+            {
+                continue;
+            }
+
+            const std::string_view number = briefing.substr(campaign.briefing.size(), DIGITS);
+
+            if (number.size() != DIGITS ||
+                !std::ranges::all_of(number, [](unsigned char letter) { return std::isdigit(letter) != 0; }))
+            {
+                return std::nullopt;
+            }
+
+            return campaign.isNumbered
+                       ? std::format("{} {}-{}: ", campaign.name, std::stoi(std::string(number.substr(0, 2))),
+                                     std::stoi(std::string(number.substr(2))))
+                       : std::format("{}: ", campaign.name);
+        }
+
+        return std::nullopt;
+    }
+
+    std::string lowered(std::string text)
+    {
+        std::ranges::transform(text, text.begin(),
+                               [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+        return text;
     }
 
     bool isArchivedAs(const GameFiles& files, std::string_view folder, const std::string& name)
@@ -84,6 +144,40 @@ std::vector<FinishedListing> finishedMaps(const GameFiles& files)
     }
 
     return maps;
+}
+
+std::map<std::string, std::string> campaignGrounds(const GameFiles& files)
+{
+    const nlohmann::json names = tableOf(files, NAMES_TABLE, MISSIONS_KEY);
+    std::map<std::string, std::string> grounds;
+
+    for (const std::string& mission : files.archivedNames(MISSION_FOLDER, MISSION_EXTENSION))
+    {
+        if (std::ranges::none_of(CAMPAIGN_MISSIONS, [&](std::string_view start) { return mission.starts_with(start); }))
+        {
+            continue;
+        }
+
+        const auto bytes = files.read(std::format("{}\\{}{}", MISSION_FOLDER, mission, MISSION_EXTENSION));
+
+        if (!bytes.has_value())
+        {
+            continue;
+        }
+
+        const FitText fit(std::string_view(reinterpret_cast<const char*>(bytes->data()), bytes->size()));
+        const std::string briefing = lowered(fit.find("Campaign", "BriefingFile").value_or(std::string()));
+        const std::string ground = lowered(fit.find("TerrainSystem", "TerrainFileName").value_or(std::string()));
+        const std::optional<std::string> campaign = campaignOf(briefing);
+        const std::optional<std::string> name = textIn(names, briefing);
+
+        if (campaign.has_value() && name.has_value())
+        {
+            grounds.try_emplace(ground, *campaign + *name);
+        }
+    }
+
+    return grounds;
 }
 
 bool isGamesMap(const GameFiles& files, const std::string& name)
