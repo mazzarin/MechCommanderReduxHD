@@ -14,7 +14,9 @@
 #include "../../MCEditor/MoverObject.h"
 #include "../../MCEditor/Objective.h"
 #include "../../MCEditor/ObjectLibrary.h"
+#include "../../MCEditor/StaticObject.h"
 #include "../../MCEditor/UnitBrain.h"
+#include "../../MCEditor/UnitRecord.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -23,8 +25,10 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -95,6 +99,48 @@ namespace
             }
         }
     }
+
+    /// <summary>Saves the map and its mission at <paramref name="path"/>: whether it did, and what it told.</summary>
+    std::string SavedAndSaid(MapDocument& document, const char* path)
+    {
+        const bool saved = document.saveAll(path, true);
+        return std::format("{}\n{}", saved ? "saved" : "not saved", MCEditorTestGame::Said());
+    }
+
+    /// <summary>
+    /// Mends in <paramref name="map"/>'s mission what its text can't say, as neither makes sense: a side's first objective
+    /// waiting for the one before it (the script then names an objective -1), and an area without its Extraction Marker.
+    /// </summary>
+    void MendMission(EditorMap& map)
+    {
+        std::map<int32_t, bool> hasFirst;
+
+        for (Objective* objective : map.objectives)
+        {
+            if (!std::exchange(hasFirst[objective->side], true))
+            {
+                objective->afterLastAction = 0;
+            }
+        }
+
+        for (const std::vector<MCMissionObjective>& objectives : missionOf(map).Objectives)
+        {
+            for (const MCMissionObjective& objective : objectives)
+            {
+                if (!objective.At.has_value())
+                {
+                    continue;
+                }
+
+                auto marker = std::make_unique<StaticObject>(flagObjectId(), objective.At->Col, objective.At->Row, 0);
+
+                if (map.addObject(marker.get()))
+                {
+                    static_cast<void>(marker.release());
+                }
+            }
+        }
+    }
 }
 
 /// <summary>
@@ -149,6 +195,7 @@ TEST_CASE("Mission file: an editor's missions are the same after their text (MC_
         MCMissionSource mission;
         std::string text;
         std::map<std::string, std::string> before;
+        std::string saved;
 
         {
             MapDocument document;
@@ -160,6 +207,8 @@ TEST_CASE("Mission file: an editor's missions are the same after their text (MC_
                 continue;
             }
 
+            MendMission(*document.map);
+
             mission = missionOf(*document.map);
             text = MCMissionText(mission);
 
@@ -168,7 +217,8 @@ TEST_CASE("Mission file: an editor's missions are the same after their text (MC_
                 std::ofstream(std::filesystem::path(out) / (name + std::string(MCMissionSourceSuffix))) << text;
             }
 
-            CHECK(document.saveAll(game.MapPath(name), true));
+            static_cast<void>(MCEditorTestGame::Said());
+            saved = SavedAndSaid(document, game.MapPath(name));
             before = FilesIn(game.DataFolder());
         }
 
@@ -183,11 +233,18 @@ TEST_CASE("Mission file: an editor's missions are the same after their text (MC_
                  std::format("{}: ", name));
         putMission(*document.map, reading.Mission);
         CHECK_EQ(FirstDifference(text, MCMissionText(missionOf(*document.map))), "the same");
-        CHECK(document.saveAll(game.MapPath(name), true));
+        static_cast<void>(MCEditorTestGame::Said());
+        CHECK_EQ(SavedAndSaid(document, game.MapPath(name)), saved);
         const std::map<std::string, std::string> after = FilesIn(game.DataFolder());
 
         for (const auto& [file, bytes] : before)
         {
+            // The tiles the tile library has in use, of every map opened since the program started.
+            if (file.ends_with(".pre"))
+            {
+                continue;
+            }
+
             const auto found = after.find(file);
             const std::string difference =
                 found == after.end() ? "isn't written" : FirstDifference(bytes, found->second);
@@ -197,5 +254,189 @@ TEST_CASE("Mission file: an editor's missions are the same after their text (MC_
         CHECK_EQ(after.size(), before.size());
         static_cast<void>(MCEditorTestGame::Said());
     }
+}
+
+namespace
+{
+    /// <summary>A mission on Achilles, a stock match map, with its own control, turrets and gates.</summary>
+    constexpr std::string_view Yard = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "The Yard",
+  "description": "Take the plant.",
+  "weather": "rain",
+  "time limit": 20,
+  "teams": { "team 1": { "drop weight": 300 }, "team 2": { "resource points": 50000 } },
+  "third side": { "name": "Wardens" },
+  "drop zones": { "team 1": [[60, 60], [66, 60], [72, 60]], "team 2": [[300, 60], [306, 60], [312, 60]] },
+  "buildings": {
+    "yard turrets": {
+      "type": "Turret Control", "at": [235, 112], "side": "third side", "controls": ["left turret", "right turret"]
+    },
+    "left turret": { "type": "Missile Turret", "at": [238, 112] },
+    "right turret": { "type": "Missile Turret", "at": [244, 112] },
+    "plant": { "type": "Processing Plant", "at": [145, 103] }
+  },
+  "units": {
+    "warden": {
+      "type": "Mad Cat W", "at": [164, 118], "side": "third side", "facing": "northwest",
+      "orders": { "do": "guard", "target": "plant", "engage": "long" }
+    },
+    "walker": {
+      "type": "Armored Car", "at": [164, 122], "side": "third side",
+      "orders": { "do": "patrol loop", "path": [[164, 122], [170, 126]] }
+    },
+    "taxi": { "type": "Sedan", "at": [166, 126], "side": "team 2", "comes in at": "2:00" }
+  },
+  "objectives": {
+    "team 1": [
+      { "do": "destroy buildings", "description": "Destroy the plant", "targets": ["plant"] },
+      { "do": "move to area", "at": [120, 120], "radius": 90, "primary": false }
+    ],
+    "team 2": [{ "do": "destroy all enemies" }]
+  },
+  "markers": [[90, 90]]
+}
+)";
+    constexpr const char* YardMap = "achilles";
+
+    /// <summary>Opens Achilles as it ships, without a mission.</summary>
+    void OpenYard(MapDocument& document, const MCEditorTestGame& game)
+    {
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.openMap(game.MapPath(YardMap), true));
+        static_cast<void>(MCEditorTestGame::Said());
+    }
+}
+
+TEST_CASE("Mission file: a mission's text put on a stock map is saved and opened as it says")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("mission-file");
+    game.TakeStockMap(YardMap);
+    const MCMissionReading reading = MCReadMission(Yard);
+    REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+    std::string text;
+
+    {
+        MapDocument document;
+        OpenYard(document, game);
+        REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
+        putMission(*document.map, reading.Mission);
+        text = MCMissionText(missionOf(*document.map));
+        CHECK_EQ(FirstDifference(MCMissionText(reading.Mission), text), "the same");
+        CHECK_EQ(document.map->controlLinks.size(), size_t{1});
+
+        // Put again, it takes the place of itself.
+        putMission(*document.map, reading.Mission);
+        CHECK_EQ(FirstDifference(text, MCMissionText(missionOf(*document.map))), "the same");
+        CHECK_EQ(SavedAndSaid(document, game.MapPath(YardMap)), "saved\n");
+
+        // The editor's database has no place for a match's names: a map opened from it has made ones.
+        for (EditorObject* object : document.map->objects)
+        {
+            object->name.clear();
+        }
+
+        for (EditorObject* unit : document.map->movers)
+        {
+            unit->name.clear();
+        }
+
+        text = MCMissionText(missionOf(*document.map));
+    }
+
+    {
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.loadMission(CString(YardMap)));
+        CHECK_EQ(FirstDifference(text, MCMissionText(missionOf(*document.map))), "the same");
+        CHECK_EQ(document.map->unlistedUnits, 0);
+    }
+
+    // EB-169: a unit of a type the editor doesn't know is left out, and the others and their orders are as they were.
+    {
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        UnitRecord units(&document.database);
+        units.Open(dbOpenDynaset, nullptr, 0);
+        bool isChanged = false;
+
+        for (; !units.IsEOF(); units.MoveNext())
+        {
+            if (!units.IsFieldNull(&units.m_VehicleID) && !isChanged)
+            {
+                constexpr long NoVehicle = 99900;
+                units.Edit();
+                units.m_VehicleID = NoVehicle;
+                units.Update();
+                isChanged = true;
+            }
+        }
+
+        REQUIRE(isChanged);
+        units.Close();
+        REQUIRE(document.loadMission(CString(YardMap)));
+        CHECK_EQ(document.map->unlistedUnits, 1);
+        CHECK_EQ(document.map->movers.size(), reading.Mission.Units.size() - 1);
+        static_cast<void>(MCEditorTestGame::Said());
+        document.tellOfHiddenObjects();
+        CHECK(MCEditorTestGame::Said().contains("doesn't know 1 of this mission's units"));
+    }
+}
+
+TEST_CASE("Mission file: what a text says that isn't on its map is named with its line")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("mission-file");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+
+    const auto mistakesWith = [&document](std::string_view from, std::string_view to)
+    {
+        std::string text(Yard);
+        const size_t at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+        const MCMissionReading reading = MCReadMission(text);
+        REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+        return LinesOf(mistakesOnMap(*document.map, reading));
+    };
+
+    CHECK_EQ(mistakesWith("\"Armored Car\"", "\"Armoured Car\""),
+             "25: walker: there is no \"Armoured Car\"; did you mean \"Armored Car\"?\n");
+    CHECK_EQ(mistakesWith("\"Mad Cat W\"", "\"Mad Cat\""),
+             "21: warden: there is no \"Mad Cat\": a 'Mech's has its variant, \"Mad Cat A\", \"Mad Cat W\" or "
+             "\"Mad Cat J\"\n");
+    CHECK_EQ(mistakesWith("[164, 122], \"side\"", "[164, 118], \"side\""),
+             "25: walker: warden is at [164, 118] already\n");
+    CHECK_EQ(mistakesWith("[166, 126]", "[166, 400]"),
+             "28: taxi: [166, 400] is off the map, which has 357 columns and 357 rows\n");
+    CHECK_EQ(mistakesWith("\"at\": [145, 103]", "\"at\": [145, 103], \"side\": \"team 1\""),
+             "17: plant: a \"Processing Plant\" can't have a side\n");
+    CHECK_EQ(mistakesWith("\"at\": [238, 112]", "\"at\": [238, 112], \"side\": \"team 1\""),
+             "15: left turret: its side is that of yard turrets, which controls it\n");
+    // Another of its type stands there: a mission can be about either.
+    CHECK_EQ(mistakesWith("\"at\": [145, 103]", "\"at\": [150, 103]"), "");
+    CHECK_EQ(mistakesWith("\"at\": [145, 103]", "\"at\": [146, 103]"),
+             "17: plant: no \"Processing Plant\" stands at [146, 103]; the nearest is at [145, 103]\n");
+    CHECK_EQ(mistakesWith("[\"left turret\", \"right turret\"]", "[\"left turret\", \"plant\"]"),
+             "13: yard turrets: a \"Turret Control\" can't control a \"Processing Plant\" (plant)\n");
+    CHECK_EQ(
+        mistakesWith("\"do\": \"guard\", \"target\": \"plant\"", "\"do\": \"destroy structure\", \"wall\": [1, 1]"),
+        "22: warden: there is no wall at [1, 1]\n");
+    CHECK_EQ(mistakesWith("[[90, 90]]", "[[90, 90], [90, 700]]"),
+             "37: a marker: [90, 700] is off the map, which has 357 columns and 357 rows\n");
 }
 #endif

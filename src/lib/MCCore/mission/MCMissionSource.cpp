@@ -1010,6 +1010,8 @@ namespace
         {
             io.List(ObjectivesKey, mission.Objectives[0], MCMissionLimit::Objectives, DescribeObjective);
         }
+
+        io.Cells("markers", mission.Markers, MCMissionLimit::Markers);
     };
 
     /// <summary>

@@ -1631,15 +1631,27 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             unitCell(&col, &row);
             // Port-only (Redux HD): "Third" is a match map's third side.
             const int32_t side = MCUnitSideOf(static_cast<LPCTSTR>(unit.m_Alignment));
+            const bool isMech = !unit.IsFieldNull(&unit.m_MechID);
+            const auto type = static_cast<int32_t>(isMech ? unit.m_MechID : unit.m_VehicleID);
+            const uint32_t frame = objectLibrary->findMoverFrame(type, static_cast<int32_t>(unit.m_Rotation));
+
+            // EB-169 fixed: the original makes a unit of a type the library doesn't have, or that faces a way its art
+            // doesn't, all the same, and stops working as it reads its art. The port leaves it out, and says so
+            // (MapDocument::loadMissionRecord).
+            if (frame == ObjectLibrary::NoFrame)
+            {
+                unlistedUnits++;
+                unit.MoveNext();
+                continue;
+            }
+
             MoverObject* mover;
 
-            if (!unit.IsFieldNull(&unit.m_MechID))
+            if (isMech)
             {
                 char digits[0x20];
-                _itoa(static_cast<int32_t>(unit.m_MechID), digits, 10);
+                _itoa(type, digits, 10);
                 const char variantDigit = digits[3];
-                const uint32_t frame = objectLibrary->findMoverFrame(static_cast<int32_t>(unit.m_MechID),
-                                                                     static_cast<int32_t>(unit.m_Rotation));
 
                 if (variantDigit == '1')
                 {
@@ -1658,8 +1670,6 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             }
             else
             {
-                const uint32_t frame = objectLibrary->findMoverFrame(static_cast<int32_t>(unit.m_VehicleID),
-                                                                     static_cast<int32_t>(unit.m_Rotation));
                 mover = new VehicleObject(frame, col, row, side);
             }
 

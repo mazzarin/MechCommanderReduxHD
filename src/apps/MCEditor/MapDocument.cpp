@@ -53,6 +53,9 @@ namespace
     /// <summary>Port-only (Redux HD): what a map maker is told of the objects the editor doesn't know.</summary>
     inline constexpr const char* HIDDEN_OBJECTS = "The editor doesn't know %d of this map's objects, so they aren't "
                                                   "shown. They stay in the map when you save it.";
+    /// <summary>Port-only (Redux HD): and of its mission's units (EB-169).</summary>
+    inline constexpr const char* UNLISTED_UNITS = "The editor doesn't know %d of this mission's units, so they aren't "
+                                                  "shown. If you save the mission, they are removed from it.";
     /// <summary>The size of one tile's record in a .elv file.</summary>
     inline constexpr uint32_t ELV_RECORD_SIZE = 8;
     /// <summary>The size of one object record in a .obj file.</summary>
@@ -232,6 +235,13 @@ void MapDocument::tellOfHiddenObjects() const
         CString message;
         message.Format(HIDDEN_OBJECTS, static_cast<int>(hidden));
         AfxMessageBox(message, MB_OK | MB_ICONINFORMATION);
+    }
+
+    if (map != nullptr && map->unlistedUnits > 0)
+    {
+        CString message;
+        message.Format(UNLISTED_UNITS, map->unlistedUnits);
+        AfxMessageBox(message, MB_OK | MB_ICONWARNING);
     }
 }
 
@@ -628,6 +638,12 @@ bool MapDocument::loadLibraries()
         return false;
     }
 
+    loadTemplate();
+    return true;
+}
+
+void MapDocument::loadTemplate()
+{
     // Original behaviour (EB-042): the editor opens "Teditor\Template.txt" in the current folder (the data path once
     // OnNewDocument has changed to it), ignores the result, and reads every later load into the first load's buffer.
     CFile templateFile;
@@ -644,7 +660,6 @@ bool MapDocument::loadLibraries()
 
     templateFile.Read(templateText, length);
     templateText[length] = '\0';
-    return true;
 }
 
 bool MapDocument::findDataFile(CFile& config, const char* key, const CString& fileName, CString& path, bool searchCD)

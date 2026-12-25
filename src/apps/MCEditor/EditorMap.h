@@ -761,6 +761,11 @@ public:
     /// </summary>
     std::vector<KeptObject> keptObjects;
     /// <summary>
+    /// Port-only (Redux HD): how many units of the mission aren't on the map, their types not in the library (EB-169). A save
+    /// of the mission leaves them out.
+    /// </summary>
+    int32_t unlistedUnits = 0;
+    /// <summary>
     /// Port-only: every vertex's view position (column by column, <see cref="maxCol"/> + 1 a column) while
     /// <see cref="readObjects"/> places the objects, which holds the map and its tile sizes still; empty otherwise.
     /// <see cref="findNearestVertex"/> reads them, where it projected every vertex for each object.

@@ -34,7 +34,7 @@ namespace
     /// <summary>The map side (in tiles, less one) from which a mission counts as large.</summary>
     inline constexpr int32_t LARGE_MAP_ROWS = 0x78;
     /// <summary>The longest description read by its packet's offsets; a longer one is read to the end of the file.</summary>
-    inline constexpr long DESCRIPTION_LIMIT = 1000;
+    inline constexpr int32_t DESCRIPTION_LIMIT = 1000;
 
     /// <summary>
     /// The save's packet file header: a signature (replaced by the checksum) and the offsets of its four packets
@@ -389,16 +389,16 @@ bool MultiMap::loadMission(DaoDatabase& database, const CString& name)
     if (packets.Open(savePath, CFile::modeRead))
     {
         packets.Seek(DESCRIPTION_OFFSET, CFile::begin);
-        long start = 0;
-        long end = 0;
+        int32_t start = 0;
+        int32_t end = 0;
         packets.Read(&start, sizeof(start));
         packets.Read(&end, sizeof(end));
         packets.Seek(start, CFile::begin);
-        long length = end - start;
+        int32_t length = end - start;
 
         if (length < 0 || length > DESCRIPTION_LIMIT)
         {
-            length = static_cast<long>(packets.GetLength()) - start;
+            length = static_cast<int32_t>(packets.GetLength()) - start;
         }
 
         if (length >= 0)

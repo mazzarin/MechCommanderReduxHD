@@ -254,6 +254,12 @@ bool MapDocument::writeMap(const CString& base)
     }
 
     // The terrain's settings: Template.txt with the block count, the elevations' range and the tile set.
+    // Port: a document opened when another had loaded the libraries (openMap) hasn't read it yet.
+    if (templateText == nullptr)
+    {
+        loadTemplate();
+    }
+
     FILE* fit = nullptr;
     fopen_s(&fit, fitName, "w+");
     int32_t highest = 0;

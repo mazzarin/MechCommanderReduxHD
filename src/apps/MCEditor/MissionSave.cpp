@@ -803,8 +803,7 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
         {
             const int32_t objectClass = objectIdClass(object->id);
 
-            if (objectClass < OBJECT_CLASS_TURRET_CONTROL ||
-                (objectClass > OBJECT_CLASS_ARTILLERY_CRATE && objectClass != OBJECT_CLASS_TURRET))
+            if (!isMissionStructure(objectClass))
             {
                 continue;
             }

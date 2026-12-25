@@ -77,7 +77,9 @@ public:
     /// </summary>
     /// <remarks>0x0044d3d0. It begins a wait cursor it doesn't end.</remarks>
     bool loadMission(const CString& name);
-    /// <summary>Tells the map maker how many of the open map's objects the editor doesn't know, if any.</summary>
+    /// <summary>
+    /// Tells the map maker how many of the open map's objects, and of its mission's units, the editor doesn't know, if any.
+    /// </summary>
     void tellOfHiddenObjects() const;
     /// <summary>
     /// Opens the mission <paramref name="missionId"/> of <paramref name="missions"/>: switches the libraries to the
@@ -121,6 +123,8 @@ public:
     /// </returns>
     /// <remarks>0x00449960.</remarks>
     bool loadLibraries();
+    /// <summary>Reads Teditor\Template.txt into <see cref="templateText"/>.</summary>
+    void loadTemplate();
     /// <summary>
     /// Finds <paramref name="fileName"/> in the folder System.cfg names for <paramref name="key"/> (relative to
     /// <see cref="dataPath"/> unless it has a drive). With <paramref name="searchCD"/>, a file missing there is looked

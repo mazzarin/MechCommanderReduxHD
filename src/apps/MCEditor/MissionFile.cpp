@@ -41,6 +41,13 @@ namespace
         return MCWindows1252::Utf8Of(bytes);
     }
 
+    /// <summary>One of a briefing's texts: a save writes an empty one as a space.</summary>
+    std::string briefingTextOf(const CString& text)
+    {
+        std::string said = missionTextOf(text);
+        return said.find_first_not_of(" \n") != std::string::npos ? std::move(said) : std::string();
+    }
+
     /// <summary>A mission's text as a box takes it. The reader has seen that the game has its letters.</summary>
     CString boxTextOf(std::string_view text)
     {
@@ -301,6 +308,8 @@ namespace
                 readObjective(*objective);
             }
 
+            readMarkers();
+
             return std::move(_mission);
         }
 
@@ -343,7 +352,8 @@ namespace
             for (EditorObject* object : _map.objects)
             {
                 if (!isAreaFlag(object->id) &&
-                    (object->side != MCMapSide::Neutral || (!object->name.empty() && !isMadeName(*object))))
+                    ((object->side != MCMapSide::Neutral && isMissionStructure(objectIdClass(object->id))) ||
+                     (!object->name.empty() && !isMadeName(*object))))
                 {
                     addBuilding(object);
                 }
@@ -450,10 +460,10 @@ namespace
         static MCMissionBriefing briefingOf(const MissionText& text)
         {
             return {.Title = std::nullopt,
-                    .Dispatch = missionTextOf(text.dispatch),
-                    .FireSupport = missionTextOf(text.fireSupport),
-                    .TacticalNotice = missionTextOf(text.tacticalNotice),
-                    .Closing = missionTextOf(text.closing)};
+                    .Dispatch = briefingTextOf(text.dispatch),
+                    .FireSupport = briefingTextOf(text.fireSupport),
+                    .TacticalNotice = briefingTextOf(text.tacticalNotice),
+                    .Closing = briefingTextOf(text.closing)};
         }
 
         void readSettings()
@@ -497,6 +507,22 @@ namespace
                                               MCMissionLimit::TimeLimitMinutes * SecondsAMinute);
         }
 
+        /// <summary>The Extraction Markers that aren't an objective's area's, once the objectives are read.</summary>
+        void readMarkers()
+        {
+            for (const EditorObject* object : _map.objects)
+            {
+                const auto hasArea = [at = cellOf(*object)](const std::vector<MCMissionObjective>& objectives)
+                { return std::ranges::contains(objectives, std::optional(at), &MCMissionObjective::At); };
+
+                if (isAreaFlag(object->id) && !std::ranges::any_of(_mission.Objectives, hasArea) &&
+                    _mission.Markers.size() < MCMissionLimit::Markers)
+                {
+                    _mission.Markers.push_back(cellOf(*object));
+                }
+            }
+        }
+
         void readDropZones()
         {
             for (const EditorObject* zone : _map.dropZones)
@@ -513,18 +539,12 @@ namespace
         MCMissionBuilding buildingSource(EditorObject& building)
         {
             MCMissionBuilding source{.Name = building.name, .Type = typeNameOf(building), .At = cellOf(building)};
-            // The sides its controls give it: said when it has another.
-            std::set<int32_t> given;
+            const bool takesItsControls = std::ranges::any_of(
+                _controls, [&building](const Controlled& control)
+                { return givesItsSide(*control.control) && std::ranges::contains(control.controlled, &building); });
 
-            for (const Controlled& control : _controls)
-            {
-                if (givesItsSide(*control.control) && std::ranges::contains(control.controlled, &building))
-                {
-                    given.insert(control.control->side);
-                }
-            }
-
-            if (given.empty() ? building.side != MCMapSide::Neutral : given != std::set{building.side})
+            if (building.side != MCMapSide::Neutral && !takesItsControls &&
+                isMissionStructure(objectIdClass(building.id)))
             {
                 source.Side = building.side;
             }
@@ -812,6 +832,7 @@ namespace
             checkDropZones();
             std::ranges::for_each(_mission.Units, [this](const auto& unit) { checkUnit(unit); });
             checkObjectives();
+            checkMarkers();
             return std::move(_mistakes);
         }
 
@@ -847,9 +868,10 @@ namespace
 
             if (there != nullptr || !isFree)
             {
-                note(path, std::format("{}: {} on {} already", who, cellText(at),
-                                       there != nullptr ? std::format("has a \"{}\"", objectTypeName(there->id))
-                                                        : std::format("has {}", taken->second)));
+                note(path,
+                     std::format("{}: {} is at {} already", who,
+                                 there != nullptr ? std::format("a \"{}\"", objectTypeName(there->id)) : taken->second,
+                                 cellText(at)));
             }
         }
 
@@ -877,6 +899,11 @@ namespace
                 note(path + "/at",
                      std::format("{} and {} are the same \"{}\"", first->second, building.Name, building.Type));
             }
+            else if (building.Side.value_or(MCMapSide::Neutral) != MCMapSide::Neutral &&
+                     !isMissionStructure(objectIdClass(object->id)))
+            {
+                note(path + "/side", std::format("{}: a \"{}\" can't have a side", building.Name, building.Type));
+            }
         }
 
         void checkControls(const MCMissionBuilding& building)
@@ -895,6 +922,13 @@ namespace
                          std::format("{}: a \"{}\" can't control a \"{}\" ({})", building.Name,
                                      objectTypeName(control->id), objectTypeName(controlled->id), target->get().Name));
                 }
+                else if (controlled != nullptr && givesItsSide(*control) && target->get().Side.has_value() &&
+                         target->get().Side != building.Side.value_or(MCMapSide::Neutral))
+                {
+                    note(std::format("buildings/{}/side", target->get().Name),
+                         std::format("{}: its side is that of {}, which controls it", target->get().Name,
+                                     building.Name));
+                }
             }
         }
 
@@ -912,6 +946,14 @@ namespace
                 {
                     takeCell(std::format("{}/{}", path, i), who, _mission.DropZones[team][i]);
                 }
+            }
+        }
+
+        void checkMarkers()
+        {
+            for (size_t i = 0; i < _mission.Markers.size(); i++)
+            {
+                checkCell(std::format("markers/{}", i), "a marker", _mission.Markers[i]);
             }
         }
 
@@ -1015,10 +1057,12 @@ namespace
                 std::ranges::for_each(_mission.Objectives[team], [&](const MCMissionObjective& objective)
                                       { putObjective(objective, sideOfTeam(team)); });
             }
+
+            std::ranges::for_each(_mission.Markers, [this](const MCMapCell& at) { putMarker(at); });
         }
 
     private:
-        /// <summary>Takes the map's own mission off it, an area's flag left by one that went before it too.</summary>
+        /// <summary>Takes the map's own mission off it, its Extraction Markers too: the text has all there are.</summary>
         void takeOff()
         {
             const auto takeAll = [this](const std::list<EditorObject*>& list, auto&& goes)
@@ -1095,11 +1139,9 @@ namespace
             map.setSettings(settings);
         }
 
-        /// <summary>Gives the buildings their names, sides and links: a side the text doesn't say is their controls'.</summary>
+        /// <summary>Gives the buildings their names, sides and links: what a control controls has its side.</summary>
         void putBuildings(const MapNames& names)
         {
-            std::map<const EditorObject*, std::set<int32_t>> given;
-
             for (const MCMissionBuilding& building : _mission.Buildings)
             {
                 if (EditorObject* object = names.findBuilding(building); object != nullptr)
@@ -1123,31 +1165,17 @@ namespace
 
                 for (const std::string& name : building.Controls)
                 {
-                    if (const EditorObject* controlled = named(name); controlled != nullptr)
+                    if (EditorObject* controlled = named(name); controlled != nullptr)
                     {
                         link->addLinked(*controlled);
-
-                        if (givesItsSide(*control))
-                        {
-                            given[controlled].insert(control->side);
-                        }
+                        // The last of two controls' stands, as when the mission is opened.
+                        controlled->side = givesItsSide(*control) ? control->side : controlled->side;
                     }
                 }
 
                 if (_map.addControlLink(link.get()))
                 {
                     static_cast<void>(link.release());
-                }
-            }
-
-            for (const MCMissionBuilding& building : _mission.Buildings)
-            {
-                EditorObject* object = named(building.Name);
-
-                if (const auto sides = given.find(object);
-                    !building.Side.has_value() && sides != given.end() && sides->second.size() == 1)
-                {
-                    object->side = *sides->second.begin();
                 }
             }
         }
@@ -1265,6 +1293,17 @@ namespace
             }
         }
 
+        void putMarker(const MCMapCell& at)
+        {
+            auto marker = std::make_unique<StaticObject>(flagObjectId(), at.Col, at.Row, 0);
+
+            // Another's on the cell does for both.
+            if (_map.addObject(marker.get()))
+            {
+                static_cast<void>(marker.release());
+            }
+        }
+
         void putObjective(const MCMissionObjective& source, int32_t side)
         {
             auto objective = std::make_unique<Objective>(static_cast<int32_t>(source.Do));
@@ -1289,13 +1328,7 @@ namespace
                 putAt(_map, area, *source.At);
                 area.radius = source.Radius;
                 area.extractionZone = source.EnemiesAllowed;
-                auto flag = std::make_unique<StaticObject>(flagObjectId(), source.At->Col, source.At->Row, 0);
-
-                // One other area's flag on the cell does for both.
-                if (_map.addObject(flag.get()))
-                {
-                    static_cast<void>(flag.release());
-                }
+                putMarker(*source.At);
             }
 
             _map.addObjective(objective.release());

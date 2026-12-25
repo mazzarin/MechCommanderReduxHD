@@ -180,6 +180,8 @@ namespace
             mission.Units.push_back(unit);
         }
 
+        mission.Markers.assign(static_cast<size_t>(pick(3)), cell());
+
         for (size_t team = 0; team < teams; team++)
         {
             mission.Teams[team].ResourcePoints = pick(3) * 50'000;

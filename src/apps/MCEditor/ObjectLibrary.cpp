@@ -19,7 +19,9 @@ namespace
     /// from a map it opened. Their names are the game's own where it has one. The mines have the listed ones' effect
     /// (their MineType), which the game reads from the movement map.
     /// Port-only (Redux HD): the rows after the mines are what the game's files hold and no shipped map uses, each with
-    /// art of its own in 1998's drawings and the HD pack's.
+    /// art of its own in 1998's drawings and the HD pack's. The vehicles are those the mission database knows and
+    /// TedIds.csv doesn't (EB-169), by its names; the cars, which it calls Car and Sports Car, by their bodies (a unit's
+    /// paint scheme changes their colours). The towed turret's art is broken, so it isn't among them.
     /// </summary>
     constexpr const char* UNLISTED_OBJECTS = R"(p,209,181,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
 p,210,182,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
@@ -105,7 +107,6 @@ p,313,327,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,314,328,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 b,419,389,Elemental Carrier,Vehicles: Small Tanks,NULL,0,2,l,Vehicle,20400,0,1,0
 b,404,374,Artillery Loader,Vehicles: Other,NULL,0,2,l,Vehicle,21200,1,1,0
-b,417,387,Towed Turret,Vehicles: Other,NULL,0,2,l,Vehicle,21500,1,1,0
 b,420,390,Aerospace Spotter,Vehicles: Other,NULL,0,2,l,Vehicle,21600,1,1,0
 b,477,439,Salvage Rig (Clan),Vehicles: Other,NULL,0,2,l,Vehicle,22400,1,1,0
 b,415,385,Light Transport,Vehicles: Other,NULL,0,2,l,Vehicle,22700,1,1,0
@@ -115,17 +116,17 @@ b,423,393,Flatbed,Vehicles: Other,NULL,0,2,l,Vehicle,30500,1,1,0
 b,423,393,Armed Flatbed,Vehicles: Other,NULL,0,2,l,Vehicle,30501,1,1,0
 b,411,381,Farm Truck,Vehicles: Other,NULL,0,2,l,Vehicle,30600,1,1,0
 b,411,381,Armed Farm Truck,Vehicles: Other,NULL,0,2,l,Vehicle,30601,1,1,0
-b,434,404,x30700,Vehicles: Other,NULL,0,2,l,Vehicle,30700,1,1,0
-b,435,405,x30800,Vehicles: Other,NULL,0,2,l,Vehicle,30800,1,1,0
-b,436,406,x30900,Vehicles: Other,NULL,0,2,l,Vehicle,30900,1,1,0
-b,437,407,x31000,Vehicles: Other,NULL,0,2,l,Vehicle,31000,1,1,0
-b,439,409,x31200,Vehicles: Other,NULL,0,2,l,Vehicle,31200,1,1,0
-b,440,410,x31300,Vehicles: Other,NULL,0,2,l,Vehicle,31300,1,1,0
-b,441,411,x31400,Vehicles: Other,NULL,0,2,l,Vehicle,31400,1,1,0
-b,442,412,x31500,Vehicles: Other,NULL,0,2,l,Vehicle,31500,1,1,0
-b,443,413,x31600,Vehicles: Other,NULL,0,2,l,Vehicle,31600,1,1,0
-b,444,414,x31700,Vehicles: Other,NULL,0,2,l,Vehicle,31700,1,1,0
-b,445,415,x31800,Vehicles: Other,NULL,0,2,l,Vehicle,31800,1,1,0
+b,434,404,Old Car,Vehicles: Other,NULL,0,2,l,Vehicle,30700,1,1,0
+b,435,405,Racing Car,Vehicles: Other,NULL,0,2,l,Vehicle,30800,1,1,0
+b,436,406,Coupe,Vehicles: Other,NULL,0,2,l,Vehicle,30900,1,1,0
+b,437,407,Twin-Nose Car,Vehicles: Other,NULL,0,2,l,Vehicle,31000,1,1,0
+b,439,409,Limo,Vehicles: Other,NULL,0,2,l,Vehicle,31200,1,1,0
+b,440,410,Hot Rod,Vehicles: Other,NULL,0,2,l,Vehicle,31300,1,1,0
+b,441,411,Compact Car,Vehicles: Other,NULL,0,2,l,Vehicle,31400,1,1,0
+b,442,412,Sedan,Vehicles: Other,NULL,0,2,l,Vehicle,31500,1,1,0
+b,443,413,Sports Coupe,Vehicles: Other,NULL,0,2,l,Vehicle,31600,1,1,0
+b,444,414,Pickup,Vehicles: Other,NULL,0,2,l,Vehicle,31700,1,1,0
+b,445,415,Van,Vehicles: Other,NULL,0,2,l,Vehicle,31800,1,1,0
 b,479,441,Refit Truck,Vehicles: Other,NULL,0,2,l,Vehicle,32300,1,1,0
 b,908,941,Ammo Truck,Vehicles: Other,NULL,0,2,l,Vehicle,33800,1,1,0
 )";
@@ -1526,7 +1527,7 @@ uint32_t ObjectLibrary::findMoverFrame(int32_t profileSource, int32_t facing)
                 // EB-027: the frame isn't checked against the type's frames.
                 if (frameIndex < 0 || static_cast<size_t>(frameIndex) >= type.frames.size())
                 {
-                    return 0xffffffff;
+                    return NoFrame;
                 }
 
                 return type.frames[frameIndex].slots[0].id;
@@ -1534,7 +1535,7 @@ uint32_t ObjectLibrary::findMoverFrame(int32_t profileSource, int32_t facing)
         }
     }
 
-    return 0xffffffff;
+    return NoFrame;
 }
 
 bool ObjectLibrary::isCapturable(uint32_t id)

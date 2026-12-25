@@ -119,6 +119,7 @@ namespace MCMissionLimit
     inline constexpr size_t Targets = 3;
     inline constexpr size_t Path = 16;
     inline constexpr size_t DropZones = 3;
+    inline constexpr size_t Markers = 100;
     inline constexpr int32_t Strikes = 5;
     inline constexpr int32_t ResourcePoints = 9'999'999;
     inline constexpr int32_t DropWeightLeast = 5;
@@ -269,6 +270,8 @@ struct MCMissionSource
     std::vector<MCMissionBuilding> Buildings;
     std::vector<MCMissionUnitSource> Units;
     std::array<std::vector<MCMissionObjective>, 2> Objectives;
+    /// <summary>Extraction Markers no objective's area has: an area's own stands at its place.</summary>
+    std::vector<MCMapCell> Markers;
 
     bool operator==(const MCMissionSource&) const = default;
 
