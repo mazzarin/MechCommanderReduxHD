@@ -1505,6 +1505,11 @@ bool ObjectLibrary::isCapturable(uint32_t id)
     return groups[objectIdGroup(id)].types[objectIdType(id)].capturable;
 }
 
+const char* ObjectLibrary::moverName(uint32_t id) const
+{
+    return moverGroups[objectIdGroup(id)].types[objectIdType(id)].name.c_str();
+}
+
 bool ObjectLibrary::isShownOnTacMap(uint32_t id)
 {
     std::vector<ObjectGroup>& groups = isMoverClass(objectIdClass(id)) ? moverGroups : objectGroups;

@@ -30,12 +30,6 @@ namespace
     /// <summary>The drop zones of a multiplayer mission, and how many of them a side may have.</summary>
     inline constexpr int32_t MULTIPLAYER_DROP_ZONES = 6;
     inline constexpr int32_t MULTIPLAYER_DROP_ZONES_PER_SIDE = 2;
-
-    /// <summary>The name of mover <paramref name="id"/>'s type.</summary>
-    const char* moverTypeName(uint32_t id)
-    {
-        return objectLibrary->moverGroups[objectIdGroup(id)].types[objectIdType(id)].name.c_str();
-    }
 }
 
 bool EditorMap::viewToCell(int32_t viewX, int32_t viewY, int32_t* col, int32_t* row)
@@ -376,7 +370,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
 
             CString format;
             format.LoadString(ORDERS_QUESTION);
-            const char* moverName = moverTypeName(mover->id);
+            const char* moverName = objectLibrary->moverName(mover->id);
             CString question;
             question.Format(format, objectTypeName(object.id), moverName, moverName);
             CString caption;
@@ -515,9 +509,9 @@ bool EditorMap::removeMover(const EditorObject& mover, bool checkReferences)
 
             CString format;
             format.LoadString(ORDERS_QUESTION);
-            const char* otherName = moverTypeName(other->id);
+            const char* otherName = objectLibrary->moverName(other->id);
             CString question;
-            question.Format(format, moverTypeName(mover.id), otherName, otherName);
+            question.Format(format, objectLibrary->moverName(mover.id), otherName, otherName);
             CString caption;
             caption.LoadString(QUESTION_CAPTION);
             activeView()->SendMessage(WM_MOUSELEAVE, 0, 0);
