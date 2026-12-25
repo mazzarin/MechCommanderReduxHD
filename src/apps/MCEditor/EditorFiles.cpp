@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 
 namespace fs = std::filesystem;
 
@@ -43,8 +44,9 @@ namespace
     inline constexpr const char* SOUND_FILES[] = {"button7.wav",  "cmpwin.wav", "plt24tnt.WAV",
                                                   "sfx_thor.wav", "steam.wav",  "wrongbt.WAV"};
 
-    /// <summary>The folder <see cref="SetEditorDataPath"/> set.</summary>
+    /// <summary>The folders <see cref="SetEditorDataPath"/> set.</summary>
     CString dataPathOverride;
+    CString gamePathOverride;
 
     /// <summary>
     /// The folder <paramref name="text"/> names, without a trailing backslash but for a drive's root ("E:" becomes
@@ -67,7 +69,6 @@ namespace
         return filePath(folder);
     }
 
-#ifndef MC_EDITOR_PORTABLE
     /// <summary>Whether <paramref name="path"/> is a file.</summary>
     bool isFile(const fs::path& path)
     {
@@ -75,6 +76,13 @@ namespace
         return fs::is_regular_file(path, error);
     }
 
+    /// <summary>Whether <paramref name="folder"/> has the file <paramref name="name"/>, in any case.</summary>
+    bool hasFile(const fs::path& folder, const char* name)
+    {
+        return isFile(filePath(CString(folder.string().c_str()) + "\\" + name));
+    }
+
+#ifndef MC_EDITOR_PORTABLE
     /// <summary>Whether <paramref name="folder"/> has every Teditor file.</summary>
     bool hasEditorFiles(const fs::path& folder)
     {
@@ -292,11 +300,23 @@ CString EditorDataPath()
     return CString(fs::path(exePath).parent_path().string().c_str());
 }
 
-void SetEditorDataPath(const CString& folder)
+CString EditorGamePath()
+{
+    return gamePathOverride.IsEmpty() ? EditorDataPath() : gamePathOverride;
+}
+
+void SetEditorDataPath(const CString& folder, const CString& game)
 {
     // Whole: a recovery copy is written from another current folder.
-    dataPathOverride = CString(fs::absolute(toPath(folder)).string().c_str());
-    dataPathOverride.TrimRight('\\');
+    const auto whole = [](const CString& path)
+    {
+        CString full(fs::absolute(toPath(path)).string().c_str());
+        full.TrimRight('\\');
+        return full;
+    };
+
+    gamePathOverride = game.IsEmpty() ? CString() : whole(game);
+    dataPathOverride = whole(folder);
 }
 
 CString QuickOrdersPath(const CString& scriptName)
@@ -349,6 +369,27 @@ std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files)
     return std::nullopt;
 }
 
+std::optional<std::vector<uint8_t>> FileBytes(LPCTSTR path)
+{
+    std::ifstream file(filePath(path), std::ios::binary);
+
+    if (!file)
+    {
+        return std::nullopt;
+    }
+
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+}
+
+bool WriteFileBytes(LPCTSTR path, std::span<const uint8_t> bytes)
+{
+    std::ofstream file(filePath(path), std::ios::binary | std::ios::trunc);
+    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    // What's still buffered is written as it closes, which may be what doesn't fit on the disk.
+    file.close();
+    return file.good();
+}
+
 std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)
 {
     if (file.seekPacket(packet) != NO_ERR || file.getPacketSize() <= 0)
@@ -360,12 +401,9 @@ std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)
     return file.readPacket(packet, bytes.data()) == static_cast<int32_t>(bytes.size()) ? bytes : std::vector<uint8_t>{};
 }
 
-// Installing the editor's files from its setup or the Gold CD is the editor's own, not its core's (mc_editor).
-#ifndef MC_EDITOR_PORTABLE
-
 bool IsGameFolder(const CString& folder)
 {
-    return isFile(toPath(folder) / SYSTEM_CONFIG);
+    return hasFile(toPath(folder), SYSTEM_CONFIG);
 }
 
 std::vector<CString> MissingEditorFiles(const CString& folder)
@@ -375,7 +413,7 @@ std::vector<CString> MissingEditorFiles(const CString& folder)
 
     for (const char* name : TEDITOR_FILES)
     {
-        if (!isFile(teditor / name))
+        if (!hasFile(teditor, name))
         {
             missing.emplace_back(name);
         }
@@ -383,6 +421,9 @@ std::vector<CString> MissingEditorFiles(const CString& folder)
 
     return missing;
 }
+
+// Installing the editor's files from its setup or the Gold CD is the editor's own, not its core's (mc_editor).
+#ifndef MC_EDITOR_PORTABLE
 
 std::expected<void, std::string> InstallEditorFiles(const CString& source, const CString& folder)
 {

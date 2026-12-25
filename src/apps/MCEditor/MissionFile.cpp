@@ -8,6 +8,7 @@
 
 #include "ControlLink.h"
 #include "EditorMap.h"
+#include "MissionForce.h"
 #include "MoverObject.h"
 #include "MultiMap.h"
 #include "Objective.h"
@@ -141,6 +142,13 @@ namespace
         {
             return variant.has_value() ? std::format("{} {}", type->name, VARIANTS[static_cast<size_t>(*variant)])
                                        : type->name;
+        }
+
+        /// <summary>The name of its file, or with <paramref name="other"/> of that variant's.</summary>
+        std::string profile(std::optional<int32_t> other = std::nullopt) const
+        {
+            return std::format("{}{}", variant.has_value() ? "PM" : "PV",
+                               unitFileNumber(*type, other.has_value() ? other : variant));
         }
 
         /// <summary>A new unit of it facing <paramref name="facing"/>, as the map editor places one.</summary>
@@ -455,7 +463,10 @@ namespace
             }
             else
             {
-                const MissionSettings settings = static_cast<const SingleMap&>(_map).settings();
+                const auto& map = static_cast<const SingleMap&>(_map);
+                const MissionSettings settings = map.settings();
+                _mission.Force = map.force;
+                _mission.Shop = map.shop;
                 _mission.Teams[0] = teamOf(settings);
                 _mission.Teams[0].Briefing = briefingOf(_map.missionText);
                 _mission.TechnologyBase = settings.noUller ? 0 : 1;
@@ -546,6 +557,8 @@ namespace
             {
                 source.Color = within(unit.paintScheme, 0, static_cast<int32_t>(MCMissionWords::Colors.size()) - 1);
             }
+
+            source.Equipment = unit.equipment;
 
             return source;
         }
@@ -685,6 +698,37 @@ namespace
         std::vector<Controlled> _controls;
     };
 
+    std::string meantOf(std::string_view name, const std::vector<std::string>& names)
+    {
+        const std::optional<std::string_view> meant = MCNearestWord(name, {names.begin(), names.end()});
+        return meant.has_value() ? std::format("; did you mean \"{}\"?", *meant) : "";
+    }
+
+    std::optional<UnitType> typeNamed(const std::vector<UnitType>& types, std::string_view name)
+    {
+        const auto found =
+            std::ranges::find_if(types, [&](const UnitType& type) { return isSameWord(type.name(), name); });
+        return found != types.end() ? std::optional(*found) : std::nullopt;
+    }
+
+    /// <summary>What to write for <paramref name="name"/>, which isn't one of <paramref name="types"/>: the end of its mistake.</summary>
+    std::string meantTypeOf(const std::vector<UnitType>& types, std::string_view name)
+    {
+        std::vector<std::string> names;
+        std::ranges::transform(types, std::back_inserter(names), &UnitType::name);
+
+        if (const auto mech =
+                std::ranges::find_if(types, [&](const UnitType& type)
+                                     { return type.variant.has_value() && isSameWord(type.type->name, name); });
+            mech != types.end())
+        {
+            const std::string& own = mech->type->name;
+            return std::format(": a 'Mech's has its variant, \"{} A\", \"{} W\" or \"{} J\"", own, own, own);
+        }
+
+        return meantOf(name, names);
+    }
+
     /// <summary>What a mission's text can name on a map: the types of unit there are, and what stands on it.</summary>
     class MapNames
     {
@@ -700,30 +744,10 @@ namespace
             }
         }
 
-        std::optional<UnitType> findType(std::string_view name) const
-        {
-            const auto found =
-                std::ranges::find_if(_types, [&](const UnitType& type) { return isSameWord(type.name(), name); });
-            return found != _types.end() ? std::optional(*found) : std::nullopt;
-        }
+        std::optional<UnitType> findType(std::string_view name) const { return typeNamed(_types, name); }
 
         /// <summary>What to write for <paramref name="name"/>, which isn't a type of unit: the end of its mistake.</summary>
-        std::string meantType(std::string_view name) const
-        {
-            std::vector<std::string> names;
-            std::ranges::transform(_types, std::back_inserter(names), &UnitType::name);
-
-            if (const auto mech =
-                    std::ranges::find_if(_types, [&](const UnitType& type)
-                                         { return type.variant.has_value() && isSameWord(type.type->name, name); });
-                mech != _types.end())
-            {
-                const std::string& own = mech->type->name;
-                return std::format(": a 'Mech's has its variant, \"{} A\", \"{} W\" or \"{} J\"", own, own, own);
-            }
-
-            return meantOf(name, names);
-        }
+        std::string meantType(std::string_view name) const { return meantTypeOf(_types, name); }
 
         /// <summary>The object whose own cell is <paramref name="at"/>, an area's flag aside.</summary>
         EditorObject* standingOn(const MCMapCell& at) const
@@ -770,12 +794,6 @@ namespace
         }
 
     private:
-        static std::string meantOf(std::string_view name, const std::vector<std::string>& names)
-        {
-            const std::optional<std::string_view> meant = MCNearestWord(name, {names.begin(), names.end()});
-            return meant.has_value() ? std::format("; did you mean \"{}\"?", *meant) : "";
-        }
-
         std::vector<UnitType> _types;
         std::map<std::pair<int32_t, int32_t>, EditorObject*> _standing;
     };
@@ -804,6 +822,8 @@ namespace
             std::ranges::for_each(_mission.Units, [this](const auto& unit) { checkUnit(unit); });
             checkObjectives();
             checkMarkers();
+            std::ranges::for_each(mistakesInForces(_mission),
+                                  [this](const ForceMistake& mistake) { note(mistake.path, mistake.what); });
             return std::move(_mistakes);
         }
 
@@ -1134,6 +1154,8 @@ namespace
             putTeam(settings, _mission.Teams[0], _mission.TimeLimit);
             settings.noUller = _mission.TechnologyBase == 0;
             map.setSettings(settings);
+            map.force = _mission.Force;
+            map.shop = _mission.Shop;
         }
 
         /// <summary>Gives the buildings their names, sides and links: what a control controls has its side.</summary>
@@ -1208,6 +1230,7 @@ namespace
                 unit->entryTime = source.Entry;
                 unit->rank = source.Pilot.value_or(unit->rank);
                 unit->paintScheme = source.Color.value_or(unit->paintScheme);
+                unit->equipment = source.Equipment;
 
                 if (_map.addMover(unit.get()))
                 {
@@ -1377,6 +1400,31 @@ MCMissionSource missionOf(EditorMap& map)
 std::vector<MCTextMistake> mistakesOnMap(EditorMap& map, const MCMissionReading& reading)
 {
     return MissionOnMapChecks(map, reading).run();
+}
+
+std::expected<UnitProfiles, std::string> unitProfilesNamed(std::string_view type)
+{
+    const std::vector<UnitType> types = unitTypes();
+    const std::optional<UnitType> found = typeNamed(types, type);
+
+    if (!found.has_value())
+    {
+        return std::unexpected(std::format("there is no \"{}\"{}", type, meantTypeOf(types, type)));
+    }
+
+    UnitProfiles profiles{.own = found->profile(), .variants = {}};
+
+    for (size_t variant = 0; found->variant.has_value() && variant < VARIANTS.size(); variant++)
+    {
+        profiles.variants.push_back(found->profile(static_cast<int32_t>(variant)));
+    }
+
+    return profiles;
+}
+
+std::string unitProfileOf(const MoverObject& unit)
+{
+    return typeOf(unit).profile();
 }
 
 void putMission(EditorMap& map, const MCMissionSource& mission)

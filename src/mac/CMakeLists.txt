@@ -297,11 +297,17 @@ target_precompile_headers(MCCore PRIVATE ${MC_SRC}/lib/MCCore/stdafx.h)
 # problems (MCMapProblems.h), its walls (MCTileRuns.h), the search over names (MCNameSearch.h), pasted ground
 # (terrain/MCGroundStamp.h), the steps between a map's areas (ai/MCAreaSteps.h), the map pictures' drawing
 # (terrain/MCMapPictures.h) and the BC7 wrapper it packs with, a mission's text (lib/MCJsonText.h,
-# mission/MCMissionSource.h), its units' script (mission/MCOrdersScript.h) and 1998's letters (platform/MCWindows1252.h): plain C++ the map editor builds too, so
-# without the precompiled header, as on Windows, and a missing include shows here.
+# mission/MCMissionSource.h), its units' script (mission/MCOrdersScript.h), 1998's letters (platform/MCWindows1252.h), a
+# FIT file's text (lib/MCFitText.h), the
+# refit's rules with the parts they're about (logistics/MCRefitRules.h, object/MCMasterComponent.h) and what a mission's
+# player starts with and its units carry (mission/MCMissionForce.h, mission/MCUnitEquipment.h): plain C++ the map editor
+# builds too, so without the precompiled header, as on Windows, and a missing include shows here.
 set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/ai/MCAreaSteps.cpp
-                   ${MC_SRC}/lib/MCCore/lib/MCJsonText.cpp ${MC_SRC}/lib/MCCore/mission/MCMissionSource.cpp
-                   ${MC_SRC}/lib/MCCore/mission/MCOrdersScript.cpp ${MC_SRC}/lib/MCCore/platform/MCWindows1252.cpp
+                   ${MC_SRC}/lib/MCCore/lib/MCFitText.cpp ${MC_SRC}/lib/MCCore/lib/MCJsonText.cpp
+                   ${MC_SRC}/lib/MCCore/logistics/MCRefitRules.cpp ${MC_SRC}/lib/MCCore/mission/MCMissionForce.cpp
+                   ${MC_SRC}/lib/MCCore/mission/MCMissionSource.cpp ${MC_SRC}/lib/MCCore/mission/MCUnitEquipment.cpp
+                   ${MC_SRC}/lib/MCCore/mission/MCOrdersScript.cpp ${MC_SRC}/lib/MCCore/object/MCMasterComponentRow.cpp
+                   ${MC_SRC}/lib/MCCore/platform/MCWindows1252.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapNeeds.cpp ${MC_SRC}/lib/MCCore/network/MCMapPacket.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapUnits.cpp ${MC_SRC}/lib/MCCore/network/MCMatchFeatures.cpp
                    ${MC_SRC}/lib/MCCore/network/MCScriptEvents.cpp ${MC_SRC}/lib/MCCore/network/MCMapProblems.cpp
@@ -325,24 +331,26 @@ target_link_options(MCCore PUBLIC ${MC_EXPERIMENTAL_LIBRARY})
 set(MC_EDITOR_DIR ${MC_SRC}/apps/MCEditor)
 set(MC_EDITOR_PORTABLE_SOURCES)
 
-foreach(name PortableApp PortableBitmap PortableFile PortableFormat PortableHandle PortableMessage PortableObject PortableString
+foreach(name PortableApp PortableBitmap PortableFile PortableFormat PortableHandle PortableObject PortableString
              PortableText PortableTypes PortableVariant)
   list(APPEND MC_EDITOR_PORTABLE_SOURCES ${MC_EDITOR_DIR}/portable/${name}.cpp)
 endforeach()
 
 set(MC_EDITOR_SOURCES)
 
-foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles
-             EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
+foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles EditorMessage
+             EditorHdPictures EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
              EditorTile EditorTool EditorUtil FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase LookOutPtRecord
-             MapDelete MapDocument MapDocumentMission MapDocumentSave MapFind MapOverlay MapPickFilter MapProblems MechRecord MissionFile
-             MissionReadBack MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText MissionText
+             MapCommand MapCommandEdit MapCommandFiles MapCommandPicture MapCommandShow MapDelete MapDocument
+             MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFind MapName MapOverlay
+             MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionFile MissionForce MissionReadBack
+             MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText MissionStock MissionText
              MissionTextFile MissionWriteBack
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
-             ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PieceCatalog PilotRecord
-             PlaceObjectTool QuietSave SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary TilePaste
-             UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool X87Extended ai/move lib/aerror
+             ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PictureCanvas PictureFont
+             PieceCatalog PilotRecord PlaceObjectTool QuietSave SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary
+             TilePaste ToolFactory UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool X87Extended ai/move lib/aerror
              lib/fastfile lib/ffile lib/file lib/lzcomp lib/lzdecomp lib/packet lib/pqueue portable/PortableWindow
              vfx/alphapalette vfx/vfxa_shape vfx/vfxnshape vfx/vfxtile)
   list(APPEND MC_EDITOR_SOURCES ${MC_EDITOR_DIR}/${name}.cpp)
@@ -422,7 +430,8 @@ set_target_properties(MCReduxApp PROPERTIES OUTPUT_NAME "MechCommander Redux")
 target_include_directories(MCReduxApp PRIVATE ${MC_SRC}/apps/MCRedux)
 target_precompile_headers(MCReduxApp PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 target_link_options(MCReduxApp PRIVATE -F${MC_SPARKLE} "-Wl,-rpath,@executable_path/../Frameworks")
-target_link_libraries(MCReduxApp PRIVATE MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
+# The map command (--map, apps/MCEditor/MapCommand.h) is the map editor's core.
+target_link_libraries(MCReduxApp PRIVATE mc_editor MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
                       "-framework Metal" "-framework Security" "-framework Sparkle")
 add_custom_target(MCRedux ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MC_GENERATED_DIR}/Info.plist
@@ -479,7 +488,9 @@ target_precompile_headers(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorPlayTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/MapCommandTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/MissionForceTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionReadBackTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
 target_link_libraries(mc_tests PRIVATE mc_editor MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"

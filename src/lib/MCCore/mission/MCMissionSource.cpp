@@ -25,6 +25,7 @@ namespace
     constexpr std::string_view BuildingsKey = "buildings";
     constexpr std::string_view UnitsKey = "units";
     constexpr std::string_view ObjectivesKey = "objectives";
+    constexpr std::string_view ForceKey = "force";
 
     /// <summary>The degrees between two of an escort's sides, and in a whole turn (MCEscortDirection).</summary>
     constexpr int32_t DegreesASide = 45;
@@ -35,6 +36,16 @@ namespace
     {
         Must,
         May,
+    };
+
+    /// <summary>The numbers a list of things by name may give, and the words that stand for others.</summary>
+    struct MCCountRange
+    {
+        /// <summary>No number at all when the least is more than the most.</summary>
+        int32_t Least = 0;
+        int32_t Most = 0;
+        MCWords Words;
+        std::span<const int32_t> Numbers;
     };
 
     std::string Quoted(std::string_view word)
@@ -330,6 +341,50 @@ namespace
             }
         }
 
+        /// <summary>How many of each thing, by its name: an object with a number or a word each.</summary>
+        void Counts(std::string_view key, std::vector<MCNamedCount>& counts, const MCCountRange& range)
+        {
+            const MCNodeRef node = Member(key, MCNeed::May);
+
+            if (!node.has_value())
+            {
+                return;
+            }
+
+            if (!node->get().Value.is_object())
+            {
+                Mistake(node->get().Start, std::format("{} must be {{ \"name\": number }}", Quoted(key)));
+                return;
+            }
+
+            for (const MCJsonNode& item : node->get().Items)
+            {
+                NotePlace(std::format("{}/{}", key, item.Key), item.KeyStart);
+
+                if (std::ranges::contains(counts, Lower(item.Key),
+                                          [](const MCNamedCount& count) { return Lower(count.Name); }))
+                {
+                    Mistake(item.KeyStart, std::format("{} is given twice", Quoted(item.Key)));
+                }
+
+                counts.push_back({.Name = item.Key, .Count = CountOf(item, range).value_or(range.Least)});
+            }
+        }
+
+        /// <summary>A list that is something else when it's empty than when it isn't there.</summary>
+        void Counts(std::string_view key, std::optional<std::vector<MCNamedCount>>& counts, const MCCountRange& range)
+        {
+            if (_node.Find(key).has_value())
+            {
+                Counts(key, counts.emplace(), range);
+            }
+            else
+            {
+                // Known here all the same.
+                static_cast<void>(Member(key, MCNeed::May));
+            }
+        }
+
         /// <summary>A structure of its own, its members described by <paramref name="describe"/>.</summary>
         template <typename T, typename Describer> void Thing(std::string_view key, T& value, Describer&& describe)
         {
@@ -577,6 +632,33 @@ namespace
             return node.Value.get<int32_t>();
         }
 
+        std::optional<int32_t> CountOf(const MCJsonNode& node, const MCCountRange& range) const
+        {
+            const std::string word = node.Value.is_string() ? Lower(node.Value.get<std::string>()) : "";
+
+            if (const auto found = std::ranges::find(range.Words, word); found != range.Words.end())
+            {
+                return range.Numbers[static_cast<size_t>(found - range.Words.begin())];
+            }
+
+            if (range.Words.empty())
+            {
+                return NumberOf(node, node.Key, range.Least, range.Most);
+            }
+
+            if (node.Value.is_number_integer() && node.Value.get<int64_t>() >= range.Least &&
+                node.Value.get<int64_t>() <= range.Most)
+            {
+                return node.Value.get<int32_t>();
+            }
+
+            const std::string orNumber = range.Least <= range.Most
+                                             ? std::format(", or a whole number from {} to {}", range.Least, range.Most)
+                                             : "";
+            Mistake(node.Start, std::format("{} must be {}{}", Quoted(node.Key), Listed(range.Words), orNumber));
+            return std::nullopt;
+        }
+
         std::optional<int32_t> WordOf(const MCJsonNode& node, std::string_view key, MCWords words) const
         {
             const std::string word = node.Value.is_string() ? Lower(node.Value.get<std::string>()) : "";
@@ -697,6 +779,17 @@ namespace
             Put(key, names, !names.empty());
         }
 
+        void Counts(std::string_view key, const std::vector<MCNamedCount>& counts, const MCCountRange& range)
+        {
+            Put(key, CountsJson(counts, range), !counts.empty());
+        }
+
+        void Counts(std::string_view key, const std::optional<std::vector<MCNamedCount>>& counts,
+                    const MCCountRange& range)
+        {
+            Put(key, CountsJson(counts.value_or(std::vector<MCNamedCount>()), range), counts.has_value());
+        }
+
         template <typename T, typename Describer> void Thing(std::string_view key, const T& value, Describer&& describe)
         {
             MCOrderedJson inside = Written(value, describe);
@@ -770,6 +863,22 @@ namespace
 
     private:
         static MCOrderedJson Json(const MCMapCell& cell) { return MCOrderedJson::array({cell.Col, cell.Row}); }
+
+        static MCOrderedJson CountsJson(const std::vector<MCNamedCount>& counts, const MCCountRange& range)
+        {
+            MCOrderedJson all = MCOrderedJson::object();
+
+            for (const MCNamedCount& count : counts)
+            {
+                const auto word = std::ranges::find(range.Numbers, count.Count);
+                all[count.Name] =
+                    word != range.Numbers.end()
+                        ? MCOrderedJson(WordAt(range.Words, static_cast<int32_t>(word - range.Numbers.begin())))
+                        : MCOrderedJson(count.Count);
+            }
+
+            return all;
+        }
 
         static std::string WordAt(MCWords words, int32_t place)
         {
@@ -959,6 +1068,44 @@ namespace
         }
     };
 
+    constexpr std::string_view EquipmentKey = "equipment";
+    constexpr std::string_view PartsKey = "parts";
+    constexpr std::string_view PilotsKey = "pilots";
+    /// <summary>How many of a weapon a unit has: 0 also takes its variant's sensor, ECM or probe off it.</summary>
+    constexpr MCCountRange EquipmentRange{.Most = MCForceLimit::Weapons};
+    constexpr MCCountRange ForceRange{.Least = 1, .Most = MCForceLimit::Copies};
+    constexpr std::array<std::string_view, 2> ShopWords = {"none", "no limit"};
+    constexpr std::array<int32_t, 2> ShopNumbers = {MCShopCount::None, MCShopCount::NoLimit};
+    constexpr MCCountRange ShopRange{
+        .Least = 1, .Most = MCForceLimit::Copies, .Words = ShopWords, .Numbers = ShopNumbers};
+    /// <summary>A shop has one of each pilot, or none.</summary>
+    constexpr std::array<std::string_view, 2> ShopPilotWords = {"for sale", "none"};
+    constexpr std::array<int32_t, 2> ShopPilotNumbers = {1, MCShopCount::None};
+    constexpr MCCountRange ShopPilotRange{.Least = 1, .Most = 0, .Words = ShopPilotWords, .Numbers = ShopPilotNumbers};
+
+    constexpr auto DescribeForceUnit = [](auto& io, auto& unit)
+    {
+        io.Text("type", unit.Type, MCNeed::Must, MCMissionLimit::Name);
+        io.Number("number", unit.Number, 1, MCForceLimit::Owned, 1);
+        io.Counts(EquipmentKey, unit.Equipment, EquipmentRange);
+    };
+
+    constexpr auto DescribeForce = [](auto& io, auto& force)
+    {
+        io.List(UnitsKey, force.Units, static_cast<size_t>(MCForceLimit::Owned), DescribeForceUnit);
+        // As many as there are: only the game's files say which.
+        io.Names(PilotsKey, force.Pilots, SIZE_MAX);
+        io.Counts(PartsKey, force.Parts, ForceRange);
+    };
+
+    constexpr auto DescribeShop = [](auto& io, auto& shop)
+    {
+        io.Word("starts with", shop.Start, MCShopStarts);
+        io.Counts(UnitsKey, shop.Units, ShopRange);
+        io.Counts(PartsKey, shop.Parts, ShopRange);
+        io.Counts(PilotsKey, shop.Pilots, ShopPilotRange);
+    };
+
     template <typename TIo, typename T> void DescribeUnit(TIo& io, T& unit, MCMissionKind kind)
     {
         io.Text("type", unit.Type, MCNeed::Must, MCMissionLimit::Name);
@@ -967,6 +1114,7 @@ namespace
         io.Word("facing", unit.Facing, MCMissionWords::Facings, MCNeed::May);
         io.Word("pilot", unit.Pilot, MCMissionWords::Pilots);
         io.Word("color", unit.Color, MCMissionWords::Colors);
+        io.Counts(EquipmentKey, unit.Equipment, EquipmentRange);
         io.Entry("comes in at", unit.Entry);
         // Attack from where it stands is what a unit without orders does, and what a new one has.
         const bool isAlone = unit.Then.empty();
@@ -1073,6 +1221,8 @@ namespace
         {
             io.Word("technology base", mission.TechnologyBase, MCMissionWords::TechnologyBases, MCNeed::May);
             io.Thing("settings", mission.Teams[0], team);
+            io.Thing(ForceKey, mission.Force, DescribeForce);
+            io.Thing("shop", mission.Shop, DescribeShop);
             io.Cells("drop zones", mission.DropZones[0], MCMissionLimit::DropZones);
         }
 
@@ -1143,6 +1293,16 @@ namespace
             if (match && MCThirdSideNameOf(_mission.ThirdSide) != _mission.ThirdSide)
             {
                 Note("third side/name", "third side: \"name\" can't be empty, or have a \" in it or a space at an end");
+            }
+
+            const int32_t owned =
+                std::accumulate(_mission.Force.Units.begin(), _mission.Force.Units.end(), 0,
+                                [](int32_t sum, const MCStartingUnit& unit) { return sum + unit.Number; });
+
+            if (owned > MCForceLimit::Owned)
+            {
+                Note(std::format("{}/{}", ForceKey, UnitsKey),
+                     std::format("force: it has {} units, and a player may own {}", owned, MCForceLimit::Owned));
             }
 
             for (size_t team = 0; team < _mission.Objectives.size(); team++)

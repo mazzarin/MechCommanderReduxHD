@@ -47,15 +47,11 @@ namespace
     inline constexpr size_t PALETTE_HEADER_SIZE = 4;
     /// <summary>The colours of a .pal file: 256 RGB triples, 6 bits per component.</summary>
     inline constexpr UINT PALETTE_DATA_SIZE = 0x300;
-    /// <summary>A file the CD-ROM check looks for on the drive.</summary>
-    inline constexpr const char* CD_PROBE_FILE = "\\data\\tiles\\gtiles90.pak";
 
     /// <summary>The first word of a packet file (.elv, .obj).</summary>
     inline constexpr uint32_t PACKET_FILE_MAGIC = 0xfeedface;
     /// <summary>The archive buffer the map files are read through.</summary>
     inline constexpr UINT MAP_ARCHIVE_BUFFER = 0x1000;
-    /// <summary>A line of the map's .fit file.</summary>
-    inline constexpr int32_t FIT_LINE_SIZE = 0x100;
     /// <summary>Port-only (Redux HD): what a map maker is told of the objects the editor doesn't know.</summary>
     inline constexpr const char* HIDDEN_OBJECTS = "The editor doesn't know %d of this map's objects, so they aren't "
                                                   "shown. They stay in the map when you save it.";
@@ -457,40 +453,29 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
 
     // The terrain set the map's .fit names: the TerrainTileFile line, "GTiles" or not. The original loads it first (and
     // twice for a mission), so a map that then didn't open left the one before with another set's objects.
+    bool gTiles = tileSetStringOffset != 0;
+    std::istringstream fit(std::string(fitBytes->begin(), fitBytes->end()));
+
+    // The original reads into a buffer of 256, and loops for ever on a longer line.
+    for (std::string line; std::getline(fit, line);)
     {
-        std::istringstream fit(std::string(fitBytes->begin(), fitBytes->end()));
-        const bool currentGTiles = tileSetStringOffset != 0;
-        const bool loaded = tileLibrary->initialized;
-        char line[FIT_LINE_SIZE];
-
-        // Original behaviour: the loop stops at the end of the file or a bad stream only, so a line too long for the
-        // buffer (a failed read that is neither) would loop for ever.
-        while (!fit.bad() && !fit.eof())
+        if (line.contains("TerrainTileFile"))
         {
-            fit.getline(line, FIT_LINE_SIZE);
-
-            if (std::strstr(line, "TerrainTileFile") == nullptr)
-            {
-                continue;
-            }
-
-            const bool gTiles = std::strstr(line, "GTiles") != nullptr;
-
-            if (gTiles == currentGTiles && loaded)
-            {
-                break;
-            }
-
-            tileLibrary->setGTiles(gTiles);
-
-            if (objectLibrary->gTiles != gTiles)
-            {
-                objectLibrary->reloadNeeded = true;
-            }
-
-            objectLibrary->gTiles = gTiles;
-            loadLibraries();
+            gTiles = line.contains("GTiles");
             break;
+        }
+    }
+
+    // The original goes on with nothing loaded when a file of the game's isn't there, or the .fit names no set and this is
+    // the first map opened. The libraries are every document's, but the object types' path is this one's.
+    if (gTiles != (tileSetStringOffset != 0) || !tileLibrary->initialized || editorPalette->bitmapInfo == nullptr ||
+        objectTypesPath.IsEmpty())
+    {
+        useTileSet(gTiles);
+
+        if (!loadLibraries())
+        {
+            return false;
         }
     }
 
@@ -530,47 +515,53 @@ bool MapDocument::loadLibraries()
         return false;
     }
 
+    const auto isFound = [&](const char* key, const char* fileName, CString& path, bool searchCD)
+    {
+        const bool found = findDataFile(systemConfig, key, fileName, path, searchCD);
+
+        if (!found && !path.IsEmpty())
+        {
+            reportOpenFailure(path);
+        }
+
+        return found;
+    };
+
     CString spritePath;
 
-    if (!findDataFile(systemConfig, "spritePath", "Sprites.pak", spritePath, true))
+    if (!isFound("spritePath", "Sprites.pak", spritePath, true))
     {
         return false;
     }
 
     CString shapes90Path;
 
-    if (!findDataFile(systemConfig, "spritePath", "Shapes90.pak", shapes90Path, true))
+    if (!isFound("spritePath", "Shapes90.pak", shapes90Path, true))
     {
         return false;
     }
 
-    // Original behaviour: Shapes.pak is Shapes90.pak's path cut at the first "90" in it, wherever that is.
+    // EB-172 (fixed): Shapes.pak was Shapes90.pak's path cut at the first "90" in it, so a game folder with one in its path
+    // had none.
     CString shapesPath = shapes90Path;
-#ifdef MC_EDITOR_PORTABLE
-    // The "90" of the file's own name: a game folder with one in its path has no Shapes.pak otherwise.
-    shapesPath = shapesPath.Left(shapesPath.GetLength() - static_cast<int>(std::strlen("90.pak")));
-#else
-    shapesPath = shapesPath.Left(shapesPath.Find("90"));
-#endif
-    shapesPath += ".pak";
+    shapesPath = shapesPath.Left(shapesPath.GetLength() - static_cast<int>(std::strlen("90.pak"))) + ".pak";
     CString tile90Path;
 
-    if (!findDataFile(systemConfig, "tile90Path", objectLibrary->gTiles ? "GTiles90.pak" : "Tiles90.pak", tile90Path,
-                      true))
+    if (!isFound("tile90Path", objectLibrary->gTiles ? "GTiles90.pak" : "Tiles90.pak", tile90Path, true))
     {
         return false;
     }
 
     CString tilePath;
 
-    if (!findDataFile(systemConfig, "tilePath", objectLibrary->gTiles ? "GTiles.pak" : "Tiles.pak", tilePath, true))
+    if (!isFound("tilePath", objectLibrary->gTiles ? "GTiles.pak" : "Tiles.pak", tilePath, true))
     {
         return false;
     }
 
     CString objectPath;
 
-    if (!findDataFile(systemConfig, "objectPath", "Object2.pak", objectPath, false))
+    if (!isFound("objectPath", "Object2.pak", objectPath, false))
     {
         return false;
     }
@@ -612,119 +603,33 @@ void MapDocument::loadTemplate()
 
 bool MapDocument::findDataFile(CFile& config, const char* key, const CString& fileName, CString& path, bool searchCD)
 {
-    if (!readConfigPath(config, key, path))
+    const auto isThere = [&](const CString& folder)
+    {
+        path = (folder.Find(':') == -1 ? dataPath + folder : folder) + fileName;
+        return GetFileAttributes(path) != INVALID_FILE_ATTRIBUTES;
+    };
+
+    CString folder;
+
+    if (!readConfigPath(config, key, folder))
     {
         return false;
     }
 
-    bool found = true;
-    path += fileName;
-    CString fullPath;
-    WIN32_FIND_DATA findData;
+    // EB-038 (fixed): a path with a drive was taken for the game's CD-ROM, whose disc the editor waited for, for ever
+    // where that drive was no CD-ROM.
+    CString discFolder;
 
-    if (path.Find(':') == -1)
+    if (isThere(folder) ||
+        (searchCD && readConfigPath(config, CString("CD") + key, discFolder, false) && isThere(discFolder)))
     {
-        fullPath = dataPath + path;
-    }
-    else
-    {
-#ifdef MC_EDITOR_PORTABLE
-        // No disc is asked for: the game's files are in its folder.
-        reportOpenFailure(path);
-        return false;
-#else
-        // A path with a drive is taken for the CD-ROM: wait for a disc with the game on that drive.
-        fullPath = path;
-        const char drive[3] = {fullPath[0], ':', '\0'};
-        bool ready = false;
-
-        while (!ready)
-        {
-            // Original behaviour (EB-038): a drive that isn't a CD-ROM is asked again for ever.
-            if (GetDriveType(drive) != DRIVE_CDROM)
-            {
-                continue;
-            }
-
-            const CString probe = CString(drive) + CD_PROBE_FILE;
-
-            // Original behaviour (EB-038): the probe's find handle is never closed.
-            if (FindFirstFile(probe, &findData) != INVALID_HANDLE_VALUE)
-            {
-                ready = true;
-            }
-            else if (AfxMessageBox(IDS_PLEASE_INSERT_THE_MECHCOMMANDER, MB_OKCANCEL) == IDCANCEL)
-            {
-                return false;
-            }
-        }
-#endif
+        return true;
     }
 
-    HANDLE find = FindFirstFile(fullPath, &findData);
-
-    if (find == INVALID_HANDLE_VALUE)
-    {
-        if (!searchCD)
-        {
-            found = false;
-        }
-        else if (!readConfigPath(config, CString("CD") + key, path))
-        {
-            found = false;
-        }
-        else
-        {
-            path += fileName;
-            fullPath = path;
-            find = FindFirstFile(fullPath, &findData);
-
-            if (find == INVALID_HANDLE_VALUE)
-            {
-#ifdef MC_EDITOR_PORTABLE
-                found = false;
-#else
-                fullPath = path;
-                const char drive[3] = {fullPath[0], ':', '\0'};
-
-                for (;;)
-                {
-                    // Original behaviour (EB-038): waits for ever when the CD path's drive isn't a CD-ROM.
-                    while (GetDriveType(drive) != DRIVE_CDROM)
-                    {
-                    }
-
-                    const CString probe = CString(drive) + CD_PROBE_FILE;
-                    const HANDLE disc = FindFirstFile(probe, &findData);
-
-                    if (disc != INVALID_HANDLE_VALUE)
-                    {
-                        // The file itself isn't looked for again: the CD path is taken as found.
-                        FindClose(disc);
-                        return true;
-                    }
-
-                    if (AfxMessageBox(IDS_PLEASE_INSERT_THE_MECHCOMMANDER, MB_OKCANCEL) == IDCANCEL)
-                    {
-                        return false;
-                    }
-                }
-#endif
-            }
-        }
-    }
-
-    // The original also passes the invalid handle when the file wasn't found.
-    if (find != INVALID_HANDLE_VALUE)
-    {
-        FindClose(find);
-    }
-
-    path = fullPath;
-    return found;
+    return isThere(folder);
 }
 
-bool MapDocument::readConfigPath(CFile& config, const char* key, CString& value)
+bool MapDocument::readConfigPath(CFile& config, const char* key, CString& value, bool saysMissing)
 {
     config.Seek(0, CFile::begin);
     const auto length = static_cast<UINT>(config.GetLength());
@@ -741,6 +646,11 @@ bool MapDocument::readConfigPath(CFile& config, const char* key, CString& value)
 
         if (_stricmp(word.c_str(), "fitend") == 0 || stream.fail() || stream.bad())
         {
+            if (!saysMissing)
+            {
+                return false;
+            }
+
             CString format;
             format.LoadString(IDS_COULDNT_FIND_S_IN);
             CString message;

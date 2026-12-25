@@ -1,11 +1,15 @@
 #pragma once
 
+#include <expected>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "mission/MCMissionSource.h"
 
 class EditorMap;
 class EditorObject;
+class MoverObject;
 
 // Port-only (Redux HD; the workspace's SPEC-mission-files.md): the mission of an open map as its text says it
 // (mission/MCMissionSource.h), and a mission's text put onto a map.
@@ -23,6 +27,23 @@ MCMissionSource missionOf(EditorMap& map);
 /// </summary>
 /// <remarks>The mission <paramref name="map"/> has now doesn't matter: its units and drop zones would go.</remarks>
 std::vector<MCTextMistake> mistakesOnMap(EditorMap& map, const MCMissionReading& reading);
+
+/// <summary>The profiles of a type of unit, by their files' names in the game.</summary>
+struct UnitProfiles
+{
+    /// <summary>Its own: "PM207100" for a "Mad Cat A".</summary>
+    std::string own;
+    /// <summary>A 'Mech's three variants', A, W and J; none for a vehicle.</summary>
+    std::vector<std::string> variants;
+};
+
+/// <summary>
+/// The profiles of the type of unit <paramref name="type"/> names, in any case; else what's wrong with the name, a
+/// sentence without its start.
+/// </summary>
+std::expected<UnitProfiles, std::string> unitProfilesNamed(std::string_view type);
+/// <summary>The profile of <paramref name="unit"/>'s variant, whatever its own equipment.</summary>
+std::string unitProfileOf(const MoverObject& unit);
 
 /// <summary>
 /// Puts <paramref name="mission"/>, a match's on a match map and a solo mission's on another, onto <paramref name="map"/>

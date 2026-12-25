@@ -8,9 +8,11 @@
 #include "EditorFiles.h"
 #include "EditorHdArt.h"
 #include "EditorMap.h"
+#include "EditorMessage.h"
 #include "EditorSetupDialog.h"
 #include "EditorTheme.h"
 #include "MainFrame.h"
+#include "MapCommand.h"
 #include "MultiView.h"
 #include "SingleView.h"
 #include "SplashDialog.h"
@@ -19,8 +21,16 @@
 #include "update/MCContentSwap.h"
 #include "update/MCUpdateLock.h"
 
+#include <algorithm>
+#include <cstdio>
 #include <filesystem>
+#include <iostream>
+#include <memory>
+#include <shellapi.h>
+#include <string>
+#include <string_view>
 #include <system_error>
+#include <vector>
 
 namespace
 {
@@ -57,6 +67,44 @@ namespace
         }
 
         return key;
+    }
+
+    /// <summary>The file at the root of every game folder.</summary>
+    constexpr char SYSTEM_CONFIG[] = "SYSTEM.CFG";
+
+    /// <summary>The command line's words after the program, in UTF-8.</summary>
+    std::vector<std::string> commandLineWords()
+    {
+        int count = 0;
+        const std::unique_ptr<LPWSTR, decltype(&LocalFree)> given(CommandLineToArgvW(GetCommandLineW(), &count),
+                                                                  &LocalFree);
+        std::vector<std::string> words;
+
+        for (int i = 1; given != nullptr && i < count; i++)
+        {
+            const std::u8string word = std::filesystem::path(given.get()[i]).u8string();
+            words.emplace_back(word.begin(), word.end());
+        }
+
+        return words;
+    }
+
+    /// <summary>Has standard output go to the console the editor was started from, unless it goes somewhere already.</summary>
+    void attachOutput()
+    {
+        const HANDLE output = GetStdHandle(STD_OUTPUT_HANDLE);
+
+        if (output != nullptr && output != INVALID_HANDLE_VALUE && GetFileType(output) != FILE_TYPE_UNKNOWN)
+        {
+            return;
+        }
+
+        FILE* stream = nullptr;
+
+        if (AttachConsole(ATTACH_PARENT_PROCESS) != FALSE && freopen_s(&stream, "CONOUT$", "w", stdout) == 0)
+        {
+            std::cout.clear();
+        }
     }
 
     /// <summary>The port's: MFC's command line, plus -d/--data &lt;folder&gt;, the game folder to work in.</summary>
@@ -124,6 +172,12 @@ BOOL DreditorApp::InitInstance()
     // The port's: a crash writes a stack and MCEditor.dmp beside the exe instead of a dialog.
     MCCrashTrace::Install();
 
+    // With an editor open too: the map open there is asked about when its files change.
+    if (_commandEnd = runCommandLine(); _commandEnd.has_value())
+    {
+        return FALSE;
+    }
+
     CWnd* running = CWnd::FromHandle(FindWindow(MAIN_WINDOW_CLASS, nullptr));
 
     if (running != nullptr)
@@ -138,7 +192,59 @@ BOOL DreditorApp::InitInstance()
 int DreditorApp::ExitInstance()
 {
     EditorTheme::get().stop();
-    return CWinAppEx::ExitInstance();
+    const int end = CWinAppEx::ExitInstance();
+    return _commandEnd.value_or(end);
+}
+
+int DreditorApp::DoMessageBox(LPCTSTR text, UINT style, UINT help)
+{
+    return areEditorMessagesCollected() ? collectEditorMessage(text, m_pszAppName, style)
+                                        : CWinAppEx::DoMessageBox(text, style, help);
+}
+
+std::optional<int> DreditorApp::runCommandLine()
+{
+    const std::vector<std::string> words = commandLineWords();
+
+    if (!std::ranges::contains(words, MAP_COMMAND_OPTION))
+    {
+        return std::nullopt;
+    }
+
+    attachOutput();
+    collectEditorMessages();
+    const std::vector<std::string_view> views(words.begin(), words.end());
+
+    try
+    {
+        const MapCommandLine line = mapCommandLineOf(views);
+        const std::filesystem::path current = std::filesystem::current_path();
+        const bool isInGame = std::filesystem::exists(current / SYSTEM_CONFIG);
+
+        // Without a folder named or the game's to stand in, the editor's own.
+        if (!line.folder.empty() || isInGame)
+        {
+            setMapCommandFolder(line.folder.empty() ? current : line.folder);
+        }
+
+        if (HoldGameLock(EditorDataPath()))
+        {
+            return runMapCommand(line.arguments, std::cout);
+        }
+
+        for (const EditorMessage& message : takeEditorMessages())
+        {
+            std::cout << static_cast<LPCTSTR>(message.text) << '\n';
+        }
+    }
+    catch (const std::system_error& error)
+    {
+        // A folder whose name isn't in the system's code page, which the editor's files are opened by.
+        std::cout << "The map command couldn't start: " << error.what() << '\n';
+    }
+
+    std::cout.flush();
+    return MAP_COMMAND_NOT_RUN;
 }
 
 BOOL DreditorApp::HoldGameLock(const CString& dataPath)

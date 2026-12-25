@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "DialogTheme.h"
+#include "EditorMessage.h"
 #include "DialogLayout.h"
 #include "EditorTheme.h"
 
@@ -1176,6 +1177,11 @@ bool isKeyForOpenDropDown(const MSG& message, HWND frame)
 
 int showMessageBox(LPCSTR text, LPCSTR caption, UINT style)
 {
+    if (areEditorMessagesCollected())
+    {
+        return collectEditorMessage(text, caption, style);
+    }
+
     // None before the editor's window is made.
     const CWnd* owner = CWnd::GetSafeOwner();
     return MessageBoxA(owner != nullptr ? owner->m_hWnd : nullptr, text, caption, style);

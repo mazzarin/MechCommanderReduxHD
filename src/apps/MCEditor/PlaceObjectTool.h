@@ -183,6 +183,12 @@ public:
     /// </summary>
     /// <remarks>0x004029a0.</remarks>
     bool canPlaceAt(EditorMap& map, int32_t col, int32_t row);
+    /// <summary>
+    /// Port-only (Redux HD): places the object on cell (<paramref name="col"/>, <paramref name="row"/>), a gate on its
+    /// tile's middle one in place of its walls. For a tool that isn't in erase mode, once it has begun.
+    /// </summary>
+    /// <returns>Whether the map took it.</returns>
+    bool placeAt(EditorMap& map, int32_t col, int32_t row);
     /// <summary>In erase mode, erases the selected objects; else nothing.</summary>
     /// <returns>true.</returns>
     /// <remarks>0x004039c0.</remarks>
@@ -249,6 +255,11 @@ protected:
     /// <paramref name="tiles"/> has recorded it.
     /// </summary>
     static void clearWalls(EditorMap& map, TileAction& tiles, int32_t col, int32_t row);
+    /// <summary>
+    /// Port-only (Redux HD): for a gate, takes the walls off its tile and moves the cell to the tile's middle; nothing for
+    /// another object.
+    /// </summary>
+    void makeWayForGate(EditorMap& map, int32_t& col, int32_t& row);
 
     /// <summary>The action of the current use (+4).</summary>
     ObjectsAction* action = nullptr;

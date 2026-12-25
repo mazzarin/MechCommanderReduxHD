@@ -1,12 +1,16 @@
 #pragma once
 
 #include <list>
+#include <optional>
+#include <vector>
 
 #include "EditorObject.h"
+#include "mission/MCMissionForce.h"
 #include "network/MCMapUnits.h"
 
 class DaoDatabase;
 class UnitBrain;
+struct ObjectType;
 
 // The module of the placed mechs and vehicles (0x00477950-0x00478cb0: the classes with the virtual tables 0x00502d18,
 // 0x00502d30 and 0x00502d48, and the tables they colour and size themselves by). Its source file name wasn't kept;
@@ -29,6 +33,12 @@ extern long PaintSchemes[PAINT_SCHEME_COUNT];
 /// <summary>Each mech's tonnage (Mechs' CurTonnage) by its id (Mechs' ID: the object type's profile + 100).</summary>
 /// <remarks>Filled once; a mech's weight class (1-4) comes from it.</remarks>
 extern std::list<std::pair<long, long>> MechTonnages;
+
+/// <summary>
+/// The number of the file of a unit of <paramref name="type"/>, its MechID or VehicleID: a mech's
+/// <paramref name="variant"/> (MechObject::variant) adds to its type's; none for a vehicle.
+/// </summary>
+long unitFileNumber(const ObjectType& type, std::optional<int32_t> variant);
 
 /// <summary>
 /// Reads <see cref="PaintSchemes"/> from the pilots and, the first time, <see cref="MechTonnages"/> from the mechs of
@@ -103,6 +113,11 @@ public:
     /// it comes in at); MissionAssignments' Exists and EntryTime.
     /// </summary>
     int32_t entryTime = MCUnitEntry::InPlay;
+    /// <summary>
+    /// Port-only (Redux HD): its own equipment, its weapons and sensors in place of its variant's
+    /// (mission/MCUnitEquipment.h); none for its variant's. In the mission's text alone: the database has no column for it.
+    /// </summary>
+    std::optional<std::vector<MCNamedCount>> equipment;
 
 protected:
     /// <summary>

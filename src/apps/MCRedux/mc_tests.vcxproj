@@ -989,6 +989,9 @@
     <ClCompile Include="tests\LogisticsTests.cpp" />
     <ClCompile Include="tests\LogisticsViewTests.cpp" />
     <ClCompile Include="tests\MainMenuTests.cpp" />
+    <ClCompile Include="tests\MapCommandTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\MapEditorTests.cpp" />
     <ClCompile Include="tests\MapPictureTests.cpp" />
     <ClCompile Include="tests\MapPreviewTests.cpp" />
@@ -1014,6 +1017,9 @@
     <ClCompile Include="tests\MenuUiTests.cpp" />
     <ClCompile Include="tests\MissionEndTests.cpp" />
     <ClCompile Include="tests\MissionFileTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\MissionForceTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="tests\MissionReadBackTests.cpp">
@@ -1068,6 +1074,7 @@
     <ClCompile Include="tests\TerrainTests.cpp" />
     <ClCompile Include="tests\TestGame.cpp" />
     <ClCompile Include="tests\TurretTests.cpp" />
+    <ClCompile Include="tests\UnitEquipmentTests.cpp" />
     <ClCompile Include="tests\UpdaterTests.cpp" />
     <ClCompile Include="tests\UpdateScreenTests.cpp" />
     <ClCompile Include="tests\UploadSlotsTests.cpp" />
@@ -1100,6 +1107,7 @@
     <ClInclude Include="tests\BusyBattle.h" />
     <ClInclude Include="tests\ClassicLooksLog.h" />
     <ClInclude Include="tests\ClassicStage.h" />
+    <ClInclude Include="tests\EditorTestFiles.h" />
     <ClInclude Include="tests\EditorTestGame.h" />
     <ClInclude Include="tests\fakes\MCFakeGamesService.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoHelper.h" />

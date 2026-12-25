@@ -1,0 +1,60 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "GameFiles.h"
+#include "logistics/MCRefitRules.h"
+#include "mission/MCMissionForce.h"
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-mission-files.md): what the game has to equip a unit with, or to give or sell
+/// a solo mission's player: its parts, its units' files, 1998's two shops and the pilots they have. Each is read, from the
+/// folder of the game's own files, when it's first asked for.
+/// </summary>
+class MissionStock
+{
+public:
+    /// <summary>A pilot by the callsign the game shows.</summary>
+    struct Pilot
+    {
+        std::string callsign;
+        std::string profile;
+    };
+
+    MissionStock();
+
+    /// <summary>The master component table; empty when it can't be read.</summary>
+    MCRefitRules::MCComponents parts();
+    /// <summary>The names of the weapons, sensors, ECM and probes a unit, a force or a shop can have.</summary>
+    std::vector<std::string> partNames();
+    /// <summary>The text of the unit's file <paramref name="name"/> ("PM207100"); none when there isn't one.</summary>
+    std::optional<std::string> profile(std::string_view name) const;
+    /// <summary>
+    /// The pilots 1998's shops sell. The game has other files of some of them, with other skills, and its enemies' pilots,
+    /// which have no names of their own.
+    /// </summary>
+    const std::vector<Pilot>& pilots();
+    /// <summary>The profile of the pilot <paramref name="callsign"/>, in any case; else what's wrong with the name.</summary>
+    std::expected<std::string, std::string> pilotNamed(std::string_view callsign);
+    /// <summary>The shop a mission's own starts from; an empty one for <see cref="MCShopStart::Nothing"/>.</summary>
+    MCShopFile shop(MCShopStart start) const;
+    /// <summary>The purchase file of a shop of 1998's: Teditor\issolo.pur or clansolo.pur.</summary>
+    static CString shopPath(MCShopStart start);
+
+    /// <summary>
+    /// The names, in lower case, of the units' files in the folder the editor works in that aren't in an archive.
+    /// </summary>
+    static std::vector<std::string> looseProfiles();
+
+private:
+    std::optional<std::string> read(std::string_view gamePath) const;
+
+    GameFiles _files;
+    std::optional<std::vector<MCMasterComponent>> _parts;
+    std::optional<std::vector<Pilot>> _pilots;
+};

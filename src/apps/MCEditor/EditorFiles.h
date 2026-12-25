@@ -8,6 +8,7 @@
 #include "terrain/MCMapPictures.h"
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -62,8 +63,17 @@ struct EditorSaveFile
 /// </summary>
 CString EditorDataPath();
 
-/// <summary>Makes <paramref name="folder"/> (-d/--data on the command line) the folder the editor works in.</summary>
-void SetEditorDataPath(const CString& folder);
+/// <summary>
+/// Port-only (Redux HD): the folder with the game's own files, as <see cref="EditorDataPath"/> gives it: that one, but
+/// while a recovery copy is written or opened in a folder of its own.
+/// </summary>
+CString EditorGamePath();
+
+/// <summary>
+/// Makes <paramref name="folder"/> (-d/--data on the command line) the folder the editor works in; the game's own files
+/// are in <paramref name="game"/>, or there when it's empty.
+/// </summary>
+void SetEditorDataPath(const CString& folder, const CString& game = CString());
 
 /// <summary>
 /// Port-only (Redux HD): the file a Quick Save keeps the units' orders in, for the mission whose script is
@@ -79,6 +89,14 @@ CString QuickOrdersPath(const CString& scriptName);
 /// write.
 /// </summary>
 std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files);
+
+/// <summary>Port-only (Redux HD): the bytes of the file at <paramref name="path"/>, or none when it can't be read.</summary>
+std::optional<std::vector<uint8_t>> FileBytes(LPCTSTR path);
+/// <summary>
+/// Port-only (Redux HD): writes <paramref name="bytes"/> to the file at <paramref name="path"/>, over what is there.
+/// </summary>
+/// <returns>Whether they were all written.</returns>
+bool WriteFileBytes(LPCTSTR path, std::span<const uint8_t> bytes);
 
 /// <summary>Packet <paramref name="packet"/> of <paramref name="file"/>, unpacked; empty for one it can't read.</summary>
 std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet);

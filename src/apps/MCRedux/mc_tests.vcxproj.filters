@@ -308,6 +308,9 @@
     <ClCompile Include="tests\MainMenuTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\MapCommandTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\MapEditorTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -369,6 +372,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MissionFileTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\MissionForceTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MissionReadBackTests.cpp">
@@ -521,6 +527,9 @@
     <ClCompile Include="tests\TurretTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\UnitEquipmentTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\UpdaterTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -589,6 +598,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\ClassicStage.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\EditorTestFiles.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\EditorTestGame.h">

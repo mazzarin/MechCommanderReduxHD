@@ -21,6 +21,7 @@
 #include "main/MCGameStrings.h"
 #include "main/MCTelemetry.h"
 #include "mission/MCMission.h"
+#include "mission/MCMissionForce.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCObjectTypeManager.h"
 #include "vfx/MCVfxFunctions.h"
@@ -186,10 +187,9 @@ namespace
     }
 
     /// <summary>
-    /// Port fix: the most copies a save's unit entry holds (NumAvailable), far more than a campaign could buy, and few
-    /// enough that making them stays quick (a save asking 2^31 hung the load making them).
+    /// Port fix: the most copies a save's unit entry holds (NumAvailable): a save asking 2^31 hung the load making them.
     /// </summary>
-    constexpr int32_t MostCopies = 1000;
+    constexpr int32_t MostCopies = MCForceLimit::Copies;
 
     /// <summary>Puts <paramref name="unit"/>, just read into <paramref name="list"/>, after those read before it.</summary>
     template <typename Unit> void PutLast(std::vector<std::shared_ptr<Unit>>& list, const std::shared_ptr<Unit>& unit)

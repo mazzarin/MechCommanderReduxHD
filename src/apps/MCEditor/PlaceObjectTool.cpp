@@ -400,26 +400,13 @@ bool PlaceObjectTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused
         return false;
     }
 
-    if (objectIdClass(id) == OBJECT_CLASS_GATE)
-    {
-        clearWalls(map, *action, col, row);
-        centreInTile(&col, &row);
-    }
-
     if (!erase)
     {
-        auto* object = new StaticObject(id, col, row, side);
-
-        if (!map.addObject(object))
-        {
-            delete object;
-            return true;
-        }
-
-        action->recordObject(*object);
+        static_cast<void>(placeAt(map, col, row));
         return true;
     }
 
+    makeWayForGate(map, col, row);
     EditorObject* object = map.objectAt(col, row);
 
     if (object == nullptr)
@@ -434,6 +421,29 @@ bool PlaceObjectTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused
     }
 
     return true;
+}
+
+bool PlaceObjectTool::placeAt(EditorMap& map, int32_t col, int32_t row)
+{
+    makeWayForGate(map, col, row);
+    auto object = std::make_unique<StaticObject>(id, col, row, side);
+
+    if (!map.addObject(object.get()))
+    {
+        return false;
+    }
+
+    action->recordObject(*object.release());
+    return true;
+}
+
+void PlaceObjectTool::makeWayForGate(EditorMap& map, int32_t& col, int32_t& row)
+{
+    if (objectIdClass(id) == OBJECT_CLASS_GATE)
+    {
+        clearWalls(map, *action, col, row);
+        centreInTile(&col, &row);
+    }
 }
 
 bool PlaceObjectTool::applyAgain(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)

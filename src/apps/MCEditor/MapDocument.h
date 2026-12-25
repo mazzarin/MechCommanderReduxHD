@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DaoDatabase.h"
+#include "EditorFiles.h"
 #include "MapState.h"
 #include "MissionTextFile.h"
 #include "UndoList.h"
@@ -169,12 +170,10 @@ public:
     /// <summary>
     /// Finds <paramref name="fileName"/> in the folder System.cfg names for <paramref name="key"/> (relative to
     /// <see cref="dataPath"/> unless it has a drive). With <paramref name="searchCD"/>, a file missing there is looked
-    /// for in the folder of "CD" + <paramref name="key"/> on the CD-ROM, asking for the disc until it is in.
+    /// for in the folder of "CD" + <paramref name="key"/>.
     /// </summary>
-    /// <param name="path">Gets the file's full path, also when it wasn't found.</param>
-    /// <returns>
-    /// Whether the file exists; false also when the key is missing (after a message) or the disc request is cancelled.
-    /// </returns>
+    /// <param name="path">Gets the file's full path, also when it isn't there; stays when the key is missing.</param>
+    /// <returns>Whether the file is there; a missing key is said.</returns>
     /// <remarks>0x00449f50.</remarks>
     bool findDataFile(CFile& config, const char* key, const CString& fileName, CString& path, bool searchCD);
     /// <summary>
@@ -183,7 +182,7 @@ public:
     /// </summary>
     /// <returns>False, after a message, when the key isn't before "FITend".</returns>
     /// <remarks>0x0044a2f0.</remarks>
-    bool readConfigPath(CFile& config, const char* key, CString& value);
+    bool readConfigPath(CFile& config, const char* key, CString& value, bool saysMissing = true);
     /// <summary>
     /// Loads the fade table and the palette (hb.pal; g-prefixed names for GTiles) from the PalettePath folder or
     /// misc.fst, fills the translucency table, sets up <c>editorPalette</c> and adds Teditor\logistic.pal.
@@ -204,6 +203,11 @@ public:
     /// halfway through them; one that can't is named in a message box. Their missing folders are made.
     /// </summary>
     bool canWriteSave(const CString& path, bool withMission, MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): the files a save of kind <paramref name="save"/> to <paramref name="path"/> writes, with
+    /// <paramref name="withMission"/> the mission's too, but for the database and Redux HD's own pictures.
+    /// </summary>
+    std::vector<EditorSaveFile> filesOfSave(const CString& path, bool withMission, MissionSave save);
     /// <summary>
     /// Saves the map to <paramref name="path"/> (any 3-letter extension dropped), making its folder: the terrain
     /// (.elv), the objects (.obj) and the terrain's settings from Template.txt (.fit); with
