@@ -71,6 +71,8 @@ namespace
     std::optional<std::deque<std::filesystem::path>> Unsent;
     /// <summary>The job packing the first of them, while it runs; whether it's on its way to the server.</summary>
     std::optional<uint64_t> Packing;
+    /// <summary>The reports' ID that log was made under.</summary>
+    std::string PackingId;
     bool Sending = false;
 
     Clock::time_point Now()
@@ -211,10 +213,18 @@ namespace
         {
             std::filesystem::path unsent = log;
             unsent.replace_extension(UnsentExtension);
-            std::ofstream(unsent, std::ios::binary) << id;
+            std::ofstream file(unsent, std::ios::binary);
+            file << id;
+            file.close();
+
+            if (!file)
+            {
+                SDL_Log("Frame log: %s can't be written, so the log won't be sent",
+                        MCFileSystem::ToUtf8(unsent).c_str());
+            }
 
             // Looked for already: this one after them.
-            if (Unsent.has_value())
+            else if (Unsent.has_value())
             {
                 Unsent->push_back(std::move(unsent));
             }
@@ -271,15 +281,22 @@ namespace
             return;
         }
 
+        const std::expected<std::string, std::string> madeUnder =
+            Packing.has_value() ? PackingId : ReadWhole(Unsent->front());
+
+        // Made under an ID the player let go of since (REPORTS off, before or while it was packed): never sent.
+        if (madeUnder != id)
+        {
+            SDL_Log("Frame log: one isn't sent: %s",
+                    madeUnder.has_value() ? "reports went off since" : madeUnder.error().c_str());
+            Packing.reset();
+            NextUnsent(false);
+            return;
+        }
+
         if (!Packing.has_value())
         {
-            // Made under an ID the player let go of since (REPORTS off): never sent.
-            if (ReadWhole(Unsent->front()) != id)
-            {
-                NextUnsent(false);
-                return;
-            }
-
+            PackingId = id;
             std::filesystem::path log = Unsent->front();
             log.replace_extension(LogExtension);
             Packing = Packer().Ask(
@@ -328,39 +345,6 @@ namespace
                                       NextUnsent(taken == MCTelemetry::MCTaken::NotNow);
                                   });
     }
-
-    /// <summary><paramref name="path"/> as a file URL, its bytes escaped but those a path's words are made of.</summary>
-    std::string UrlOf(const std::filesystem::path& path)
-    {
-        const std::string text = path.generic_string().empty() ? std::string() : MCFileSystem::ToUtf8(path);
-        std::string url = "file://";
-
-        // Windows' start with a drive.
-        if (!text.starts_with('/'))
-        {
-            url += '/';
-        }
-
-        for (const char letter : text)
-        {
-            const auto byte = static_cast<unsigned char>(letter);
-
-            if (letter == '\\')
-            {
-                url += '/';
-            }
-            else if ((byte < 0x80 && std::isalnum(byte) != 0) || std::string_view("/:-_.~").contains(letter))
-            {
-                url += letter;
-            }
-            else
-            {
-                url += std::format("%{:02X}", byte);
-            }
-        }
-
-        return url;
-    }
 }
 
 auto MCFrameRecording::Folder() -> std::filesystem::path
@@ -370,15 +354,10 @@ auto MCFrameRecording::Folder() -> std::filesystem::path
 
 auto MCFrameRecording::OpenFolder() -> void
 {
-    const std::filesystem::path folder = std::filesystem::absolute(Folder());
-    // A folder that can't be made is said as the one that doesn't open.
+    // A folder that can't be made is said as one that doesn't open.
     std::error_code error;
-    std::filesystem::create_directories(folder, error);
-
-    if (!SDL_OpenURL(UrlOf(folder).c_str()))
-    {
-        SDL_Log("Frame log: %s didn't open: %s", MCFileSystem::ToUtf8(folder).c_str(), SDL_GetError());
-    }
+    std::filesystem::create_directories(Folder(), error);
+    MCFileSystem::ShowFolder(Folder());
 }
 
 auto MCFrameRecording::KeyLabel() -> std::string

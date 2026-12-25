@@ -134,7 +134,10 @@ namespace
     }
 }
 
-/// <summary>A log is sent without the labels under the mouse, which can name a player, and packed small.</summary>
+/// <summary>
+/// A log is sent without the labels under the mouse, which can name a player, and packed small. --frame-log <file> packs that
+/// one too and prints how long it took: a player's log on a slow PC.
+/// </summary>
 TEST_CASE("frame log: what's sent leaves out the labels under the mouse, and unpacks to the rest")
 {
     const std::string log = std::format("game: 0.9.6\nframe 1 16.60 ms (usual 16.60)\n    present     2.00\n"
@@ -158,6 +161,20 @@ TEST_CASE("frame log: what's sent leaves out the labels under the mouse, and unp
     CHECK(packed->size() * 10 < repeated.size());
     CHECK(packed->starts_with('e'));
     CHECK(Unpacked(*packed, repeated.size()) == repeated);
+
+    if (const std::optional<std::string_view> file = MCTest::Option("frame-log"); file.has_value())
+    {
+        const std::string whole = TextOf(MCFileSystem::FromUtf8(*file));
+        const Clock::time_point start = Clock::now();
+        const std::string kept = MCFrameRecording::Sendable(whole);
+        const Clock::time_point left = Clock::now();
+        const std::expected<std::string, std::string> small = MCFrameRecording::Packed(kept);
+        const Clock::time_point end = Clock::now();
+        REQUIRE(small.has_value());
+        const auto ms = [](Clock::duration took) { return std::chrono::duration<double, std::milli>(took).count(); };
+        std::cout << std::format("  {} bytes, {} without the labels ({:.1f} ms), packed to {} ({:.1f} ms)\n",
+                                 whole.size(), kept.size(), ms(left - start), small->size(), ms(end - left));
+    }
 }
 
 /// <summary>
@@ -289,6 +306,20 @@ TEST_CASE_ISOLATED(
     std::ofstream(MCFrameRecording::Folder() / "2026-01-01 00-00-00.unsent") << "another";
     MCFrameRecording::StartAgainForTests();
     static_cast<void>(sent());
+    CHECK(LogFiles(".unsent").empty());
+
+    // Nor one whose ID goes as it's packed: REPORTS off and on again, under a new one.
+    std::ofstream(MCFrameRecording::Folder() / "2026-01-01 00-00-00.unsent") << MCTelemetry::ReportingId();
+    MCFrameRecording::StartAgainForTests();
+    static_cast<void>(sent());
+    CHECK_EQ(LogFiles(".unsent").size(), size_t{1});
+
+    for (const int32_t on : {0, 1})
+    {
+        GReports = on;
+        MCTelemetry::Chosen();
+    }
+
     static_cast<void>(sent());
     CHECK(LogFiles(".unsent").empty());
     CHECK_EQ(reports.Log->Requests.size(), size_t{1});

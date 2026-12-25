@@ -1087,6 +1087,30 @@ namespace MCFileSystem
         return Files().MakeDirectory(gamePath);
     }
 
+    void ShowFolder(const std::filesystem::path& folder)
+    {
+        std::error_code error;
+        const std::string path = ToUtf8(std::filesystem::absolute(folder, error));
+#if defined(_WIN32)
+        // The shell opens a folder by its own path, whatever its alphabet.
+        const std::string& address = path;
+#else
+        // A file URL: what isn't a URL's is escaped by the system, but for the letters that mean something in one.
+        std::string address = "file://";
+
+        for (const char letter : path)
+        {
+            address += std::string_view("%#?").contains(letter) ? std::format("%{:02X}", static_cast<int>(letter))
+                                                                : std::string(1, letter);
+        }
+#endif
+
+        if (!SDL_OpenURL(address.c_str()))
+        {
+            SDL_Log("The folder %s didn't open: %s", path.c_str(), SDL_GetError());
+        }
+    }
+
     bool RemoveDirectory(std::string_view gamePath)
     {
         return Files().RemoveDirectory(gamePath);
