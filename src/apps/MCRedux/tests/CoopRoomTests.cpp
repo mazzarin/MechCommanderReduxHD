@@ -8453,6 +8453,11 @@ TEST_CASE_ISOLATED("game: a co-op host's word to load says who plays, and its ow
     expected.Seats[static_cast<size_t>(ironside)] = static_cast<int8_t>(IronsideSeat);
     expected.Seats[static_cast<size_t>(kestrel)] = static_cast<int8_t>(KestrelSeat);
     CHECK((ReadLinkupMessage<MCMPPrepareCoopMessage>(heard.front()).Roster == expected));
+
+    // A seat the campaign hasn't, as after a table of fewer, is nobody's.
+    CHECK(MCCoopSession::InRoster(with.Kestrel->Id()));
+    game.CoopRoster->Seats[static_cast<size_t>(kestrel)] = static_cast<int8_t>(ThreeSeats.size());
+    CHECK(!MCCoopSession::InRoster(with.Kestrel->Id()));
 }
 
 /// <summary>

@@ -3187,11 +3187,18 @@ bool MCCoopSession::InRoster(uint32_t player)
         return false;
     }
 
-    const MCCoopSession& session = *current;
-    const std::vector<MCCoopSeat>& seats = session.Campaign.Seats;
-    return std::ranges::any_of(
-        game->CoopRoster->Seats, [&seats, player](int8_t seat)
-        { return seat != MCCoopRoster::NoSeat && seats[static_cast<size_t>(seat)].Player == player; });
+    // By the campaign's seats, not the roster's numbers: its table may have come again since they were checked.
+    const std::vector<MCCoopSeat>& seats = current->get().Campaign.Seats;
+
+    for (size_t seat = 0; seat < seats.size(); seat++)
+    {
+        if (seats[seat].Player == player && std::ranges::contains(game->CoopRoster->Seats, static_cast<int8_t>(seat)))
+        {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 bool MCCoopSession::HasRoster(const MCCoopRoster& roster)
