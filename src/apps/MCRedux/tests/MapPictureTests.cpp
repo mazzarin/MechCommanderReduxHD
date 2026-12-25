@@ -349,7 +349,7 @@ namespace
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
         started = std::chrono::steady_clock::now();
         std::expected<MCMapPictures::MCDrawn, std::string> minimap =
-            MCMapPictures::DrawMinimap(*map, *tiles, tacticalColours);
+            MCMapPictures::DrawMinimap(*map, *tiles, {drawn.Tactical.Width, drawn.Tactical.Height});
         drawn.MinimapTime =
             std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
 

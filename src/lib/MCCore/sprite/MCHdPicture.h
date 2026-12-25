@@ -1,5 +1,15 @@
 #pragma once
 
+// The map editor's precompiled header has none of these, which lib/MCZstd.h takes for granted.
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include "lib/MCZstd.h"
 
 /// <summary>
