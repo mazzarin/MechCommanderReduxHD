@@ -287,7 +287,8 @@ CString EditorDataPath()
 
 void SetEditorDataPath(const CString& folder)
 {
-    dataPathOverride = CString(toPath(folder).string().c_str());
+    // Whole: a recovery copy is written from another current folder.
+    dataPathOverride = CString(fs::absolute(toPath(folder)).string().c_str());
     dataPathOverride.TrimRight('\\');
 }
 

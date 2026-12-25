@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ViewTools.h"
 #include "EditorMap.h"
+#include "EditorTheme.h"
 #include "EditorTile.h"
 #include "resource.h"
 
@@ -61,7 +62,9 @@ bool DragViewTool::apply([[maybe_unused]] EditorMap& map, [[maybe_unused]] int32
 
     POINT cursor;
     GetCursorPos(&cursor);
-    POINT delta = {last.x - cursor.x, last.y - cursor.y};
+    // Port: the map's pixels, which each take several of a fine screen's.
+    const int scale = EditorTheme::get().mapScale();
+    POINT delta = {last.x / scale - cursor.x / scale, last.y / scale - cursor.y / scale};
 
     // Original behaviour: it tests the cursor's position, not the movement.
     if (cursor.x != 0 || cursor.y != 0)

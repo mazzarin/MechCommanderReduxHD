@@ -1,7 +1,10 @@
 #include "stdafx.h"
 #include "ParameterFields.h"
+#include "DialogLayout.h"
+#include "DialogTheme.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "EditorTheme.h"
 #include "MapPickTool.h"
 #include "ObjectLibrary.h"
 #include "Parameter.h"
@@ -10,30 +13,30 @@
 
 namespace
 {
-    /// <summary>The label's style: a centred-vertically static, and its id.</summary>
-    inline constexpr DWORD LABEL_STYLE = WS_CHILD | WS_VISIBLE | SS_CENTERIMAGE;
+    /// <summary>The label's style and id.</summary>
+    inline constexpr DWORD LABEL_STYLE = WS_CHILD | WS_VISIBLE;
     inline constexpr UINT LABEL_ID = 0xffff;
     /// <summary>A location's text and a number's.</summary>
     const char* const POINT_FORMAT = "(%ld, %ld)";
     const char* const NUMBER_FORMAT = "%ld";
     /// <summary>The number box: an edit box taking digits, or a list (disabled and hidden, as the original makes it).</summary>
-    inline constexpr DWORD NUMBER_EDIT_STYLE = WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_NUMBER;
-    inline constexpr DWORD NUMBER_LIST_STYLE = WS_DISABLED | WS_VSCROLL | WS_TABSTOP | CBS_DROPDOWNLIST;
+    inline constexpr DWORD NUMBER_EDIT_STYLE = WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER;
+    inline constexpr DWORD NUMBER_LIST_STYLE = WS_DISABLED | WS_TABSTOP | DROP_DOWN_STYLE;
     /// <summary>How much taller a list's rectangle is than its box, for its drop-down.</summary>
     inline constexpr int32_t LIST_DROP_HEIGHT = 0x32;
     /// <summary>The numbers a number list offers after All.</summary>
     inline constexpr int32_t FIRST_LIST_NUMBER = 1;
     inline constexpr int32_t LIST_NUMBER_END = 0x32;
     /// <summary>The target box's styles and the pick button's.</summary>
-    inline constexpr DWORD TARGET_EX_STYLE = WS_EX_CLIENTEDGE | WS_EX_NOPARENTNOTIFY;
-    inline constexpr DWORD TARGET_STYLE = 0x810880;
-    inline constexpr DWORD BUTTON_STYLE = WS_CHILD | WS_VISIBLE | BS_DEFPUSHBUTTON;
+    inline constexpr DWORD TARGET_EX_STYLE = WS_EX_NOPARENTNOTIFY;
+    inline constexpr DWORD TARGET_STYLE = WS_TABSTOP | WS_CLIPCHILDREN | SS_NOPREFIX;
+    inline constexpr DWORD BUTTON_STYLE = WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON;
     /// <summary>The target's pick button's id.</summary>
     inline constexpr UINT TARGET_BUTTON_ID = 0x75;
-    /// <summary>The check box: an auto check box with its text on the left.</summary>
-    inline constexpr DWORD CHECK_STYLE = WS_CHILD | WS_VISIBLE | BS_LEFTTEXT | BS_AUTOCHECKBOX;
+    /// <summary>The check box, under its label.</summary>
+    inline constexpr DWORD CHECK_STYLE = WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX;
     /// <summary>The direction list.</summary>
-    inline constexpr DWORD DIRECTION_STYLE = WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST;
+    inline constexpr DWORD DIRECTION_STYLE = WS_CHILD | WS_VISIBLE | DROP_DOWN_STYLE;
     inline constexpr int32_t DIRECTION_COUNT = 8;
 
     /// <summary>The window's font as a WPARAM, for WM_SETFONT.</summary>
@@ -41,28 +44,6 @@ namespace
     {
         CFont* font = CFont::FromHandle(reinterpret_cast<HFONT>(window.SendMessage(WM_GETFONT, 0, 0)));
         return font != nullptr ? reinterpret_cast<WPARAM>(font->m_hObject) : 0;
-    }
-
-    /// <summary>The object of the map's objects or drop zones whose footprint covers the cell, or null.</summary>
-    EditorObject* coveringObject(EditorMap& map, int32_t col, int32_t row)
-    {
-        if (map.objectAtCell(col, row) == nullptr)
-        {
-            return nullptr;
-        }
-
-        for (const std::list<EditorObject*>* list : {&map.objects, &map.dropZones})
-        {
-            for (EditorObject* object : *list)
-            {
-                if (object->coversCell(col, row))
-                {
-                    return object;
-                }
-            }
-        }
-
-        return nullptr;
     }
 }
 
@@ -84,8 +65,8 @@ BOOL ParameterField::SetOccDialogInfo([[maybe_unused]] _AFX_OCC_DIALOG_INFO* pOc
 BOOL ParameterField::createLabel(const RECT& rect, CWnd* parent)
 {
     CRect above = rect;
-    above.top = rect.top * 2 - rect.bottom;
-    above.bottom = rect.top;
+    above.bottom = rect.top - DialogLayout::down(*parent, DialogLayout::CLOSE_GAP);
+    above.top = above.bottom - DialogLayout::down(*parent, DialogLayout::TEXT_HEIGHT);
     label.Create(parameter.name, LABEL_STYLE, above, parent, LABEL_ID);
     label.SendMessage(WM_SETFONT, fontOf(*parent), TRUE);
     return TRUE;
@@ -147,15 +128,21 @@ bool AreaField::save(EditorMap& map)
 
     if (!area.isSet())
     {
-        // A new centre: the flag object goes on its cell.
+        // A new centre: the flag object goes on its cell, unless another area's is there.
         map.worldToCell(x, y, &col, &row);
-        map.addObject(new StaticObject(flagObjectId(), col, row, 0));
+        auto flag = std::make_unique<StaticObject>(flagObjectId(), col, row, 0);
+
+        if (map.addObject(flag.get()))
+        {
+            flag.release();
+        }
     }
     else
     {
         // The flag on the old centre's cell moves to the new one's.
         map.worldToCell(area.x, area.y, &col, &row);
-        EditorObject* flag = coveringObject(map, col, row);
+        // EB-147 fixed: the original moves whatever stands there, a building too.
+        EditorObject* flag = map.areaFlagAt(col, row);
         map.worldToCell(x, y, &col, &row);
 
         // EB-093: the original moves no object (null) as well.
@@ -207,8 +194,8 @@ BOOL NumberField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT 
 
     if (!list)
     {
-        Create("EDIT", nullptr, NUMBER_EDIT_STYLE, box, parent, id, nullptr);
-        ModifyStyleEx(0, WS_EX_CLIENTEDGE, SWP_NOMOVE);
+        // The edge of the dialogs' own edit boxes; WS_BORDER's is drawn by the box itself, inside the theme's.
+        CreateEx(WS_EX_CLIENTEDGE, "EDIT", nullptr, NUMBER_EDIT_STYLE, box, parent, id);
     }
     else
     {
@@ -270,12 +257,6 @@ bool NumberField::save([[maybe_unused]] EditorMap& map)
     return true;
 }
 
-BOOL NumberField::PreCreateWindow(CREATESTRUCT& cs)
-{
-    cs.dwExStyle |= WS_EX_CLIENTEDGE;
-    return CWnd::PreCreateWindow(cs);
-}
-
 BEGIN_MESSAGE_MAP(PathField, ParameterField)
 ON_COMMAND(IDC_BROWSE_FIELD_PICK, &PathField::OnPickButton)
 ON_MESSAGE(WM_EDITOR_PICKED, &PathField::OnPicked)
@@ -295,7 +276,15 @@ PathField::PathField(PathParameter& path) : ParameterField(path), path(path)
 BOOL PathField::createField([[maybe_unused]] DWORD style, const RECT& rect, CWnd* parent, [[maybe_unused]] UINT id)
 {
     CreateDlg(MAKEINTRESOURCE(IDD_BROWSE_FIELD_DIALOG), parent);
-    SetWindowPos(nullptr, rect.left, rect.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    CRect field(rect);
+    SetWindowPos(nullptr, field.left, field.top, field.Width(), field.Height(), SWP_NOZORDER);
+    // The box and its button fill the field's width.
+    field.OffsetRect(-field.TopLeft());
+    CRect pick = field;
+    pick.left = pick.right - DialogLayout::across(*this, DialogLayout::PICK_BUTTON_WIDTH);
+    field.right = pick.left - DialogLayout::across(*this, DialogLayout::CLOSE_GAP);
+    GetDlgItem(IDC_BROWSE_FIELD_TEXT)->MoveWindow(field);
+    GetDlgItem(IDC_BROWSE_FIELD_PICK)->MoveWindow(pick);
     ShowWindow(SW_SHOW);
     UpdateData(FALSE);
     return createLabel(rect, parent);
@@ -351,6 +340,9 @@ ON_WM_CREATE()
 ON_COMMAND(TARGET_BUTTON_ID, &TargetField::OnPickButton)
 ON_MESSAGE(WM_EDITOR_PICKED, &TargetField::OnPicked)
 ON_WM_RBUTTONDOWN()
+ON_WM_PAINT()
+ON_WM_ERASEBKGND()
+ON_MESSAGE(WM_SETTEXT, &TargetField::OnSetText)
 END_MESSAGE_MAP()
 
 TargetField::TargetField(TargetParameter& target, int32_t filter)
@@ -387,16 +379,13 @@ int TargetField::OnCreate([[maybe_unused]] LPCREATESTRUCT lpCreateStruct)
     ScreenToClient(&rect);
     CWnd* dialog = CWnd::FromHandle(::GetParent(CWnd::FromHandle(::GetParent(m_hWnd))->m_hWnd));
     SendMessage(WM_SETFONT, fontOf(*dialog), TRUE);
-    // The button takes the box's last quarter.
-    rect.left += rect.Width() * 3 / 4;
-    rect.top += 2;
-    rect.bottom -= 2;
+    rect.left = rect.right - DialogLayout::across(*dialog, DialogLayout::PICK_BUTTON_WIDTH);
     button.Create("...", BUTTON_STYLE, rect, this, TARGET_BUTTON_ID);
     button.SendMessage(WM_SETFONT, fontOf(*this), TRUE);
 
     if (target.objectId != -1)
     {
-        SetWindowText(objectTypeName(static_cast<uint32_t>(target.objectId)));
+        SetWindowText(targetName(static_cast<uint32_t>(target.objectId)));
     }
 
     ShowWindow(SW_SHOW);
@@ -404,6 +393,35 @@ int TargetField::OnCreate([[maybe_unused]] LPCREATESTRUCT lpCreateStruct)
     cellRow = target.cellRow;
     objectId = target.objectId;
     return 0;
+}
+
+void TargetField::OnPaint()
+{
+    CRect client;
+    GetClientRect(&client);
+    CPaintDC dc(this);
+    const BufferedPaint buffer(dc.m_hDC, client);
+    fillRect(buffer.dc(), client, EditorTheme::get().colors().bar);
+    CRect pick;
+    button.GetWindowRect(&pick);
+    ScreenToClient(&pick);
+    CWnd* dialog = CWnd::FromHandle(::GetParent(CWnd::FromHandle(::GetParent(m_hWnd))->m_hWnd));
+    client.right = pick.left - DialogLayout::across(*dialog, DialogLayout::CLOSE_GAP);
+    CString name;
+    GetWindowText(name);
+    drawPickedField(m_hWnd, buffer.dc(), client, name);
+}
+
+BOOL TargetField::OnEraseBkgnd([[maybe_unused]] CDC* pDC)
+{
+    return TRUE;
+}
+
+LRESULT TargetField::OnSetText(WPARAM wParam, LPARAM lParam)
+{
+    const LRESULT result = ::DefWindowProc(m_hWnd, WM_SETTEXT, wParam, lParam);
+    Invalidate(FALSE);
+    return result;
 }
 
 void TargetField::OnPickButton()
@@ -414,6 +432,14 @@ void TargetField::OnPickButton()
 
 bool TargetField::save(EditorMap& map)
 {
+    if (isWallTargetId(static_cast<uint32_t>(objectId)))
+    {
+        target.cellCol = cellCol;
+        target.cellRow = cellRow;
+        target.objectId = objectId;
+        return true;
+    }
+
     if (const EditorObject* object = map.objectAt(cellCol, cellRow); object != nullptr)
     {
         target.cellCol = object->cellCol;
@@ -444,7 +470,7 @@ LRESULT TargetField::OnPicked(WPARAM wParam, LPARAM lParam)
     else
     {
         const auto id = static_cast<uint32_t>(wParam);
-        SetWindowText(objectTypeName(id));
+        SetWindowText(targetName(id));
         objectId = static_cast<int32_t>(id);
         showOwnerDialog();
 
@@ -479,12 +505,10 @@ BoolField::BoolField(BoolParameter& value) : ParameterField(value), value(value)
 
 BOOL BoolField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT id)
 {
-    CRect half = rect;
-    half.right = (rect.right - rect.left) / 2 + rect.left;
     // The original passes the box's style to the label too, which doesn't use it.
     static_cast<void>(style);
     createLabel(rect, parent);
-    const BOOL created = Create("BUTTON", nullptr, CHECK_STYLE, half, parent, id, nullptr);
+    const BOOL created = Create("BUTTON", nullptr, CHECK_STYLE, rect, parent, id, nullptr);
     SendMessage(BM_SETCHECK, value.value ? BST_CHECKED : BST_UNCHECKED, 0);
     return created;
 }

@@ -1,0 +1,25 @@
+#pragma once
+
+/// <summary>
+/// A window docked in the editor's frame: it can be dragged to another side, floated, sized or closed, and the frame
+/// remembers where it was.
+/// </summary>
+class EditorPane : public CDockablePane
+{
+public:
+    /// <summary>
+    /// Makes the pane on <paramref name="frame"/>, called <paramref name="nameString"/>'s text and
+    /// <paramref name="size"/> pixels at the standard scale, ready to dock.
+    /// </summary>
+    BOOL create(CWnd& frame, UINT id, UINT nameString, const CSize& size);
+
+protected:
+    /// <summary>The main frame's view, or null.</summary>
+    static CView* activeView();
+    /// <summary>A caption as high as the theme's, or none where the pane has none.</summary>
+    int GetCaptionHeight() const override;
+    /// <summary>Handles ON_WM_ERASEBKGND(): nothing to erase; the paint covers the pane.</summary>
+    afx_msg BOOL OnEraseBkgnd(CDC* pDC);
+
+    DECLARE_MESSAGE_MAP()
+};

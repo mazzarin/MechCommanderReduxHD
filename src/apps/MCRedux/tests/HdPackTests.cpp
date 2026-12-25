@@ -33,6 +33,7 @@
 #include "object/MCMover.h"
 #include "sprite/MCBc7.h"
 #include "sprite/MCHdArt.h"
+#include "sprite/MCHdPicture.h"
 #include "sprite/MCHoldLists.h"
 #include "sprite/MCInBetween.h"
 #include "sprite/MCMechActor.h"
@@ -1259,6 +1260,207 @@ TEST_CASE("hd art: a pack's tiles packed against its dictionary are drawn, and f
     CHECK(drawn() == nullptr);
     GHdArt = previous;
     MCHdArt::SetPackFolder({});
+}
+
+/// <summary>
+/// The map editor's pictures (sprite/MCHdPicture.h): a shape's first frame is read from its archive with its see-through
+/// edges cut off, packed against the pack's dictionary or not; a shape or packet the pack lacks, a damaged archive and a
+/// frame with nothing drawn say so.
+/// </summary>
+TEST_CASE("hd art: a shape's picture for the map editor is its frame without its see-through edges")
+{
+    constexpr int32_t Scale = 4;
+    constexpr int32_t Side = 8;
+    constexpr int32_t Left = 4;
+    constexpr int32_t Top = 8;
+    constexpr int32_t DrawnWidth = 12;
+    constexpr int32_t DrawnHeight = 16;
+    constexpr size_t Channels = 4;
+    constexpr std::array<uint8_t, Channels> Colour = {200, 100, 50, 255};
+    constexpr int Near = 8;
+    const ScratchFolder scratch("editor-pictures");
+    std::filesystem::create_directories(scratch.Path() / "objects" / "shapes");
+    const auto frameFile = [&](bool drawn)
+    {
+        MCHdArt::Frame frame;
+        frame.Width = Side * Scale;
+        frame.Height = Side * Scale;
+        frame.Scale = Scale;
+        frame.Colors.assign(static_cast<size_t>(frame.Width) * frame.Height * Channels, 0);
+
+        for (int32_t y = Top; drawn && y < Top + DrawnHeight; ++y)
+        {
+            for (int32_t x = Left; x < Left + DrawnWidth; ++x)
+            {
+                std::ranges::copy(Colour, frame.Colors.begin() + (static_cast<ptrdiff_t>(y) * frame.Width + x) *
+                                                                     static_cast<ptrdiff_t>(Channels));
+            }
+        }
+
+        frame.Indices.assign(static_cast<size_t>(Side) * Side * MCHdArt::IndexBytes, MCHdArt::HasIndex);
+        return MCHdArt::EncodeHdf(frame);
+    };
+
+    const std::vector<ArchiveEntry> entries = {Raw("7\\0.hdf", frameFile(true)), Raw("9\\0.hdf", frameFile(false))};
+    WriteBytes(scratch.Path() / "objects" / "shapes" / "12.hda", BuildVersion2Archive(entries));
+    WriteBytes(scratch.Path() / "objects" / "shapes" / "13.hda",
+               BuildDictionaryArchive(entries, MCFastFile::StreamKind::Heads, 1, 1));
+    std::vector<uint8_t> damaged = BuildVersion2Archive(entries);
+    damaged.resize(damaged.size() / 2);
+    WriteBytes(scratch.Path() / "objects" / "shapes" / "14.hda", damaged);
+    CHECK(!MCHdPictureReader(scratch.Path()).Read("objects/shapes/13", 7).has_value());
+    WriteBytes(scratch.Path() / PackDictionariesName, DictionariesFile({{1, DictionaryOne}}));
+    const MCHdPictureReader reader(scratch.Path());
+
+    for (const char* archive : {"objects/shapes/12", "objects/shapes/13"})
+    {
+        const std::expected<MCHdPicture, std::string> picture = reader.Read(archive, 7);
+        REQUIRE(picture.has_value());
+        CHECK_EQ(picture->Width, DrawnWidth);
+        CHECK_EQ(picture->Height, DrawnHeight);
+        CHECK_EQ(picture->Scale, Scale);
+        CHECK_EQ(picture->Left, Left);
+        CHECK_EQ(picture->Top, Top);
+        REQUIRE(picture->Rgba.size() == static_cast<size_t>(DrawnWidth) * DrawnHeight * Channels);
+
+        for (size_t i = 0; i < Channels; ++i)
+        {
+            CHECK(std::abs(static_cast<int>(picture->Rgba[i]) - static_cast<int>(Colour[i])) <= Near);
+            CHECK(std::abs(static_cast<int>(picture->Rgba[picture->Rgba.size() - Channels + i]) -
+                           static_cast<int>(Colour[i])) <= Near);
+        }
+    }
+
+    CHECK(!reader.Read("objects/shapes/12", 8).has_value());
+    CHECK(!reader.Read("objects/shapes/12", 9).has_value());
+    CHECK(!reader.Read("objects/shapes/14", 7).has_value());
+    CHECK(!reader.Read("objects/shapes/15", 7).has_value());
+}
+
+/// <summary>
+/// The map editor's pictures of what the game draws in two shapes (a power station and its energy): the second is laid
+/// over the first where the original's corners put it, both cut to what they draw; one of another scale isn't.
+/// </summary>
+TEST_CASE("hd art: a shape's picture for the map editor is laid over another's where the game draws it")
+{
+    constexpr size_t Channels = 4;
+    using Pixel = std::array<uint8_t, Channels>;
+    constexpr Pixel None = {0, 0, 0, 0};
+    constexpr Pixel Station = {200, 100, 50, 255};
+    constexpr Pixel Energy = {0, 60, 90, 255};
+    constexpr Pixel Glass = {0, 0, 0, 128};
+    const auto pictureOf = [](int32_t width, int32_t scale, int32_t left, int32_t top, const std::vector<Pixel>& pixels)
+    {
+        MCHdPicture picture{.Width = width,
+                            .Height = static_cast<int32_t>(pixels.size()) / width,
+                            .Scale = scale,
+                            .Left = left,
+                            .Top = top,
+                            .Rgba = {}};
+
+        for (const Pixel& pixel : pixels)
+        {
+            picture.Rgba.insert(picture.Rgba.end(), pixel.begin(), pixel.end());
+        }
+
+        return picture;
+    };
+
+    const auto pixelAt = [](const MCHdPicture& picture, int32_t x, int32_t y)
+    {
+        Pixel pixel{};
+        std::copy_n(picture.Rgba.begin() +
+                        (static_cast<ptrdiff_t>(y) * picture.Width + x) * static_cast<ptrdiff_t>(Channels),
+                    Channels, pixel.begin());
+        return pixel;
+    };
+
+    // The station covers columns 4 to 6 of its frame's rows 2 and 3, with a gap at 5, 2.
+    const MCHdPicture station = pictureOf(3, 2, 4, 2, {Station, None, Station, Station, Station, Station});
+    // The energy's frame lies an original pixel right and one up (2 of its pixels): it covers columns 5 to 7 of row 2.
+    MCHdPicture both = station;
+    LayPictureOver(both, pictureOf(3, 2, 3, 4, {Energy, Glass, None}), 1, -1);
+    CHECK_EQ(both.Left, 4);
+    CHECK_EQ(both.Top, 2);
+    REQUIRE(both.Width == 4 && both.Height == 2);
+    REQUIRE(both.Rgba.size() == 4 * 2 * Channels);
+    CHECK(pixelAt(both, 0, 0) == Station);
+    CHECK(pixelAt(both, 1, 0) == Energy);
+    CHECK(pixelAt(both, 2, 0) == (Pixel{100, 50, 25, 255}));
+    CHECK(pixelAt(both, 3, 0) == None);
+    CHECK(pixelAt(both, 1, 1) == Station);
+    CHECK(pixelAt(both, 3, 1) == None);
+
+    // One up and left of the station's corner: the picture grows that way.
+    MCHdPicture grown = station;
+    LayPictureOver(grown, pictureOf(1, 2, 0, 0, {Energy}), 1, 0);
+    CHECK_EQ(grown.Left, 2);
+    CHECK_EQ(grown.Top, 0);
+    REQUIRE(grown.Width == 5 && grown.Height == 4);
+    CHECK(pixelAt(grown, 0, 0) == Energy);
+    CHECK(pixelAt(grown, 2, 2) == Station);
+    CHECK(pixelAt(grown, 3, 2) == None);
+
+    MCHdPicture other = station;
+    LayPictureOver(other, pictureOf(1, 3, 0, 0, {Energy}), 0, 0);
+    CHECK(other.Rgba == station.Rgba);
+}
+
+/// <summary>
+/// The map editor's pictures of the ground: a terrain tile's is the square within its diamond and an overlay's its whole
+/// frame, each found by the name the game gives it; art the pack lacks, and bytes that are neither, have none.
+/// </summary>
+TEST_CASE("hd art: the ground's pictures for the map editor are found by the game's names")
+{
+    constexpr int32_t Scale = 3;
+    constexpr int32_t Width = 24;
+    constexpr int32_t Height = 12;
+    constexpr int32_t Middle = 24;
+    constexpr size_t Channels = 4;
+    static_assert(Middle == Width * Scale * Height * Scale / ((Width + Height) * Scale));
+    const ScratchFolder scratch("editor-ground");
+    MCHdArt::Frame frame;
+    frame.Width = Width * Scale;
+    frame.Height = Height * Scale;
+    frame.Scale = Scale;
+    frame.Colors.assign(static_cast<size_t>(frame.Width) * frame.Height * Channels, UINT8_MAX);
+    frame.Indices.assign(static_cast<size_t>(Width) * Height * MCHdArt::IndexBytes, MCHdArt::HasIndex);
+    const std::vector<uint8_t> file = MCHdArt::EncodeHdf(frame);
+
+    // A terrain tile of one row of two pixels, then bytes that aren't its own; and an overlay of one pixel.
+    const std::vector<uint8_t> tile = {0, 0, 1, 2, 12, 0, 0, 0, 15, 0, 0, 0, 0, 7, 8, 99, 99};
+    const std::vector<uint8_t> overlay = {'D', 'N', 'A', 'H', 1, 0, 0, 0, 12, 0, 0,  0, 0, 0,
+                                          0,   0,   0,   0,   0, 0, 1, 0, 0,  0, 14, 0, 1, 5};
+    const std::span<const uint8_t> tileData = std::span(tile).first(15);
+    const std::span<const uint8_t> shapeData = std::span(overlay).subspan(12);
+    REQUIRE(MCGroundTileData(tile).size() == tileData.size());
+    REQUIRE(FastShapeSize(shapeData) == shapeData.size());
+    WriteBytes(scratch.Path() / "terrain.hda",
+               BuildVersion2Archive(std::vector<ArchiveEntry>{Raw(MCHdArt::TerrainTileName(tileData) + ".hdf", file)}));
+    WriteBytes(scratch.Path() / "overlays.hda", BuildVersion2Archive(std::vector<ArchiveEntry>{
+                                                    Raw(MCHdArt::TerrainTileName(shapeData) + ".hdf", file)}));
+    MCHdPictureReader reader(scratch.Path());
+
+    // Twice: the second from the archive's kept table.
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        const std::expected<MCHdPicture, std::string> ground = reader.ReadGround(tile);
+        REQUIRE(ground.has_value());
+        CHECK_EQ(ground->Width, Middle);
+        CHECK_EQ(ground->Height, Middle);
+        CHECK_EQ(ground->Rgba.size(), static_cast<size_t>(Middle) * Middle * Channels);
+        const std::expected<MCHdPicture, std::string> road = reader.ReadOverlay(overlay);
+        REQUIRE(road.has_value());
+        CHECK_EQ(road->Width, Width * Scale);
+        CHECK_EQ(road->Height, Height * Scale);
+    }
+
+    std::vector<uint8_t> other = tile;
+    other[13] = 9;
+    CHECK(!reader.ReadGround(other).has_value());
+    CHECK(!reader.ReadGround(overlay).has_value());
+    CHECK(!reader.ReadOverlay(tile).has_value());
+    CHECK(!reader.ReadGround({}).has_value());
 }
 
 /// <summary>

@@ -14,6 +14,66 @@ namespace
     inline constexpr uint32_t PACKET_OFFSET_MASK = 0x1fffffff;
     /// <summary>How much of a packet the editor reads as FIT text.</summary>
     inline constexpr size_t FIT_TEXT_SIZE = 0x1000;
+    /// <summary>
+    /// EB-145 fixed: rows as TedIds.csv's for the objects of the shipped maps it leaves out, which the original dropped
+    /// from a map it opened. Their names are the game's own where it has one. The mines have the listed ones' effect
+    /// (their MineType), which the game reads from the movement map.
+    /// </summary>
+    constexpr const char* UNLISTED_OBJECTS = R"(p,209,181,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,210,182,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,211,183,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,8,180,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,213,185,Large Tree B,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,214,186,Large Tree B,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,215,187,Large Tree B,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,217,189,Large Tree C,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,218,190,Large Tree C,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,219,191,Large Tree C,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,9,7,Large Tree C,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,221,193,Small Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,223,195,Small Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,225,197,Small Tree B,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,227,199,Small Tree B,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,235,207,Small Tree D,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,238,210,Tall Tree,Landscape,NULL,1,2,l,NULL,0,0,0,0
+p,236,208,Tall Tree,Landscape,NULL,1,2,l,NULL,0,0,0,0
+g,238,210,Tall Tree,Trees,NULL,1,2,l,NULL,0,0,0,0
+p,789,746,Dead Forest,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,789,746,Dead Forest,Trees,NULL,0,2,l,NULL,0,0,0,1
+p,783,740,Rock Field,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,783,740,Rock Field,Rocks,NULL,0,2,l,NULL,0,0,0,1
+p,32,40,Waste Processor,Urban,NULL,0,2,l,NULL,0,1,1,1
+p,125,110,Waste Processor,Urban,NULL,0,2,l,NULL,0,1,1,1
+p,68,53,Long Barn,Rural,NULL,0,2,l,NULL,0,1,1,1
+p,37,45,Silo,Rural,NULL,0,2,l,NULL,0,1,1,1
+p,139,124,Silo,Rural,NULL,0,2,l,NULL,0,1,1,1
+p,394,363,Two-Story Flat,Residential,NULL,0,2,l,NULL,0,1,1,1
+p,395,364,Two-Story Flat,Residential,NULL,0,2,l,NULL,0,1,1,1
+p,396,365,Two-Story Flat,Residential,NULL,0,2,l,NULL,0,1,1,1
+p,397,366,Two-Story Flat,Residential,NULL,0,2,l,NULL,0,1,1,1
+p,104,89,Underground Bunker,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,260,253,Covered Nest,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,261,254,Covered Nest,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,262,255,Covered Nest,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,263,256,Covered Nest,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,311,325,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,258,251,Camouflage Net,Military Buildings I,NULL,0,2,l,NULL,0,0,0,1
+p,492,453,Small Sensor Tower,BaseMaker,NULL,0,2,l,Sensor Tower,0,1,1,1
+p,401,371,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,NULL,0,1,1,1
+b,993,878,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,NULL,0,1,1,1
+p,483,445,Auxiliary Power (Off),BaseMaker,NULL,0,2,l,NULL,0,1,1,1
+b,638,594,Main Power (Off),BaseMaker,NULL,0,2,l,NULL,0,1,1,1
+g,763,720,Engine Drill,Mission Objectives,NULL,0,2,l,NULL,0,1,1,1
+b,498,459,Activation Marker,Incidental,NULL,0,2,l,NULL,0,0,0,1
+b,641,597,Runway Lights,Incidental,NULL,0,2,l,NULL,0,0,0,1
+b,642,598,Runway Lights,Incidental,NULL,0,2,l,NULL,0,0,0,1
+b,60,244,Team 2 (Enemy) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
+b,251,244,Team 2 (Enemy) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
+b,521,477,Team 2 (Enemy) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
+b,610,566,Team 1 (Allied) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
+b,612,568,Team 1 (Allied) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
+)";
+
     /// <summary>A line of TedIds.csv.</summary>
     inline constexpr int32_t CSV_LINE_SIZE = 0x400;
     /// <summary>A line of an object's FIT text.</summary>
@@ -338,11 +398,35 @@ bool ObjectLibrary::loadIds(const char* fileName)
     const UINT length = static_cast<UINT>(file.GetLength());
     std::string text(length, '\0');
     file.Read(text.data(), length);
-    std::istringstream stream(text);
-    char line[CSV_LINE_SIZE];
     // The first line holds the column names.
-    stream.getline(line, CSV_LINE_SIZE);
+    text.erase(0, text.find('\n') + 1);
+    readIds(text, IdRows::LISTED);
+    readIds(UNLISTED_OBJECTS, IdRows::ADDED);
+    // Many fan maps hold objects of both terrain sets, which the original dropped: a map's own set comes first.
+    readIds(text, IdRows::OTHER_SET);
+    readIds(UNLISTED_OBJECTS, IdRows::OTHER_SET);
+    return true;
+}
 
+bool ObjectLibrary::isListed(int32_t fitId) const
+{
+    return std::ranges::any_of(objectGroups,
+                               [fitId](const ObjectGroup& group)
+                               {
+                                   return std::ranges::any_of(
+                                       group.types, [fitId](const ObjectType& type)
+                                       { return std::ranges::contains(type.frames, fitId, &ObjectFrame::fitId); });
+                               });
+}
+
+void ObjectLibrary::readIds(const std::string& text, IdRows rows)
+{
+    std::istringstream stream(text);
+    const bool otherSet = rows == IdRows::OTHER_SET;
+    // The terrain set whose rows are read, and what its categories are marked with beside the map's own.
+    const char set = gTiles != otherSet ? 'g' : 'p';
+    const char* const mark = !otherSet ? "" : set == 'g' ? " (Cermak)" : " (Port Arthur)";
+    char line[CSV_LINE_SIZE];
     // One frame record is reused for every row: what a row doesn't set (its id, the footprint) carries over.
     ObjectFrame frame{};
 
@@ -368,21 +452,7 @@ bool ObjectLibrary::loadIds(const char* fileName)
         int32_t step = 2;
         getCsvField(line, ',', terrainSet, &step);
 
-        if (terrainSet[0] == 'p')
-        {
-            if (gTiles)
-            {
-                continue;
-            }
-        }
-        else if (terrainSet[0] == 'g')
-        {
-            if (!gTiles)
-            {
-                continue;
-            }
-        }
-        else if (terrainSet[0] != 'b')
+        if (terrainSet[0] != set && (terrainSet[0] != 'b' || otherSet))
         {
             continue;
         }
@@ -402,6 +472,12 @@ bool ObjectLibrary::loadIds(const char* fileName)
 
         next(field);
         frame.fitId = std::atoi(field);
+
+        if (rows != IdRows::LISTED && isListed(frame.fitId))
+        {
+            continue;
+        }
+
         next(field);
         frame.appearance = static_cast<uint32_t>(std::atoi(field));
         next(typeName);
@@ -492,7 +568,7 @@ bool ObjectLibrary::loadIds(const char* fileName)
             continue;
         }
 
-        const uint32_t groupIndex = findOrAddGroup(*groups, groupName);
+        const uint32_t groupIndex = findOrAddGroup(*groups, (std::string(groupName) + mark).c_str());
         std::vector<ObjectType>& types = (*groups)[groupIndex].types;
         const uint32_t typeIndex = findOrAddType(types, typeName);
         ObjectType& type = types[typeIndex];
@@ -511,11 +587,14 @@ bool ObjectLibrary::loadIds(const char* fileName)
         if (sprayCan == 1)
         {
             type.objectClass = OBJECT_CLASS_SPRAY_CAN;
-            sprayCanIds.push_back(frame.slots[0].id | OBJECT_CLASS_SPRAY_CAN << 1);
+
+            // The spray can plants 1998's trees of the map's own set.
+            if (rows == IdRows::LISTED)
+            {
+                sprayCanIds.push_back(frame.slots[0].id | OBJECT_CLASS_SPRAY_CAN << 1);
+            }
         }
     }
-
-    return true;
 }
 
 bool ObjectLibrary::loadFits(const char* fileName)
@@ -943,6 +1022,7 @@ bool ObjectLibrary::loadFrameShapes(ObjectFrame& frame, const uint8_t* shapeView
     frame.shapeSize[0] = packetSize(packets, basePacket, numPackets, start, end);
     frame.slots[0].id = id;
     frame.shapeOffset[0] = packetOffset(packets, basePacket) + start;
+    frame.packet = basePacket;
     frame.slots[0].delta = delta;
     frame.halfShapeSize[0] = packetSize(packets, basePacket + 1, numPackets, start, end);
     frame.halfShapeOffset[0] = packetOffset(packets, basePacket + 1) + start;
@@ -1007,6 +1087,7 @@ bool ObjectLibrary::loadVehicleFacings(ObjectType& type, ObjectFrame& frame, con
     const bool hasDestroyed = tableWords >= VEHICLE_DESTROYED_MIN_WORDS;
     frame.shapeSize[0] = packetSize(packets, packet, numPackets, start, end);
     frame.shapeOffset[0] = packetOffset(packets, packet) + start;
+    frame.packet = packet;
     frame.slots[0].delta = delta;
 
     if (!hasDestroyed)
@@ -1034,6 +1115,7 @@ bool ObjectLibrary::loadVehicleFacings(ObjectType& type, ObjectFrame& frame, con
         next.shapeSize[0] = packetSize(packets, packet, numPackets, start, end);
         next.slots[0].delta = delta;
         next.shapeOffset[0] = packetOffset(packets, packet) + start;
+        next.packet = packet;
 
         if (hasDestroyed)
         {
@@ -1256,6 +1338,22 @@ uint8_t* ObjectLibrary::getShape(uint32_t id)
     }
 
     return slot.shape;
+}
+
+std::optional<POINT> ObjectLibrary::overShapeCorner(uint32_t id)
+{
+    // Reading the shapes finds a slot out whose appearance speaks of a second shape there isn't (getShape).
+    const ShapeSlot& slot = getFrame(id).slots[objectIdSlot(id)];
+    const uint8_t* table = slot.delta ? getShape(id) : nullptr;
+
+    if (table == nullptr || !slot.delta)
+    {
+        return std::nullopt;
+    }
+
+    const uint8_t* first = table + read32(table + 0x08);
+    const uint8_t* over = table + read32(table + 0x10);
+    return POINT{read32(over + 0x08) - read32(first + 0x08), read32(over + 0x0c) - read32(first + 0x0c)};
 }
 
 uint8_t* ObjectLibrary::getHalfShape(uint32_t id)
@@ -1505,6 +1603,11 @@ bool ObjectLibrary::isCapturable(uint32_t id)
     return groups[objectIdGroup(id)].types[objectIdType(id)].capturable;
 }
 
+const char* ObjectLibrary::moverName(uint32_t id) const
+{
+    return moverGroups[objectIdGroup(id)].types[objectIdType(id)].name.c_str();
+}
+
 bool ObjectLibrary::isShownOnTacMap(uint32_t id)
 {
     std::vector<ObjectGroup>& groups = isMoverClass(objectIdClass(id)) ? moverGroups : objectGroups;
@@ -1610,6 +1713,12 @@ uint32_t flagObjectId()
     }
 
     return id;
+}
+
+bool isAreaFlag(uint32_t id)
+{
+    const int32_t objectClass = objectIdClass(id);
+    return !isMoverClass(objectClass) && objectClass != OBJECT_CLASS_DROPZONE && objectFrame(id).fitId == FLAG_FIT_ID;
 }
 
 uint64_t frameFootprint(const ObjectFrame& frame)

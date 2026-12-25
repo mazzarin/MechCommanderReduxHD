@@ -165,6 +165,15 @@ namespace
         return true;
     }
 
+    /// <summary>
+    /// What an undo or redo finds on cell (<paramref name="col"/>, <paramref name="row"/>) for
+    /// <paramref name="recorded"/>: an area's flag for a flag, as another object may stand there with it.
+    /// </summary>
+    EditorObject* findRecorded(EditorMap& map, const EditorObject& recorded, int32_t col, int32_t row)
+    {
+        return isAreaFlag(recorded.id) ? map.areaFlagAt(col, row) : map.objectAt(col, row);
+    }
+
     /// <summary>Moves a gate's cell to the middle cell of its tile.</summary>
     void centreInTile(int32_t* col, int32_t* row)
     {
@@ -307,7 +316,7 @@ void ObjectsAction::swapRecorded()
     for (EditorObject*& recorded : objects)
     {
         // Original behaviour: no object on the recorded cell is a crash; the port leaves the record.
-        EditorObject* current = objectMap->objectAt(recorded->cellCol, recorded->cellRow);
+        EditorObject* current = findRecorded(*objectMap, *recorded, recorded->cellCol, recorded->cellRow);
 
         if (current == nullptr)
         {
@@ -331,7 +340,7 @@ bool MoveObjectsAction::redo()
 
     for (EditorObject* recorded : objects)
     {
-        EditorObject* current = objectMap->objectAt(recorded->cellCol, recorded->cellRow);
+        EditorObject* current = findRecorded(*objectMap, *recorded, recorded->cellCol, recorded->cellRow);
 
         if (current == nullptr)
         {
@@ -355,7 +364,8 @@ bool MoveObjectsAction::undo()
 
     for (EditorObject* recorded : objects)
     {
-        if (EditorObject* current = objectMap->objectAt(destination->x, destination->y); current != nullptr)
+        if (EditorObject* current = findRecorded(*objectMap, *recorded, destination->x, destination->y);
+            current != nullptr)
         {
             objectMap->moveObject(*current, recorded->cellCol, recorded->cellRow);
         }
@@ -601,6 +611,12 @@ bool PlaceObjectTool::canPlaceAt(EditorMap& map, int32_t col, int32_t row)
     const int32_t objectClass = objectIdClass(id);
     // Original behaviour: the caller keeps the cell on the grid, so the tile exists.
     const EditorTile& tile = *map.getTile(tileCol, tileRow);
+
+    // Port: a gate is looked at where apply puts it. The original looked at the cell clicked.
+    if (objectClass == OBJECT_CLASS_GATE)
+    {
+        centreInTile(&col, &row);
+    }
 
     if (objectClass == OBJECT_CLASS_SPRAY_CAN && (tile.concIndex != -1 || tile.cropIndex != -1))
     {

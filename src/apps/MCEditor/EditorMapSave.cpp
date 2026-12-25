@@ -54,6 +54,36 @@ namespace
         const int32_t rowB = b->cellRow / BLOCK_CELLS;
         return rowA < rowB || (rowA == rowB && a->cellCol / BLOCK_CELLS < b->cellCol / BLOCK_CELLS);
     }
+
+    /// <summary>The objects' order on the map: by row, then column.</summary>
+    bool beforeByCell(const EditorObject* a, const EditorObject* b)
+    {
+        return a->cellRow < b->cellRow || (a->cellRow == b->cellRow && a->cellCol < b->cellCol);
+    }
+
+    /// <summary>The map's positions in the game's tile size while it lives, also when the file can't be written.</summary>
+    class GameTileSize
+    {
+    public:
+        GameTileSize() : _width(tileWorldWidth), _height(tileWorldHeight)
+        {
+            tileWorldWidth = GAME_TILE_SIZE;
+            tileWorldHeight = GAME_TILE_SIZE;
+        }
+
+        ~GameTileSize()
+        {
+            tileWorldWidth = _width;
+            tileWorldHeight = _height;
+        }
+
+        GameTileSize(const GameTileSize&) = delete;
+        GameTileSize& operator=(const GameTileSize&) = delete;
+
+    private:
+        int32_t _width;
+        int32_t _height;
+    };
 }
 
 bool EditorMap::writeElevations(CArchive& archive)
@@ -108,17 +138,13 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
 {
     using X = X87Extended;
 
-    // The objects go in map block order (a stable sort) and back in row and column order after.
-    if (objects.size() >= 2)
-    {
-        objects.sort(beforeByBlock);
-    }
-
-    // The positions are written in the game's tile size.
-    const int32_t savedWidth = tileWorldWidth;
-    const int32_t savedHeight = tileWorldHeight;
-    tileWorldWidth = GAME_TILE_SIZE;
-    tileWorldHeight = GAME_TILE_SIZE;
+    // The objects go in map block order (a stable sort). Port: from row and column order, so the file has the order their
+    // numbers are counted in (structureIndex), and a copy of the list, as the archive can throw. The original leaves an
+    // object that was moved in its old place in the list until its first save, and numbers it by the new.
+    objects.sort(beforeByCell);
+    std::list<EditorObject*> ordered = objects;
+    ordered.sort(beforeByBlock);
+    const GameTileSize gameSize;
     archive << MAP_FILE_SIGNATURE;
     const auto blocks = static_cast<uint32_t>(maxRow + 1) / MAP_BLOCK_TILES;
     archive << blocks * blocks * 4 + BLOCK_TABLE_START;
@@ -129,8 +155,25 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
     const X half = X(GAME_TILE_SIZE) / X(MAP_CELLS_PER_TILE * 2);
     const float halfCell = half.toFloat();
     const float cell = (half + half).toFloat();
-    auto next = objects.begin();
+    auto next = ordered.begin();
+    auto nextKept = keptObjects.begin();
     size_t slot = 0;
+    // Writes the kept objects of a block that come before one of its objects, or the rest of them for null.
+    const auto writeKept = [&](int32_t block, const EditorObject* object)
+    {
+        for (; nextKept != keptObjects.end() && nextKept->block == block &&
+               (object == nullptr || isBefore(*nextKept, *object));
+             ++nextKept)
+        {
+            if (isStillThere(*nextKept))
+            {
+                archive << nextKept->fitId << nextKept->offsetX << nextKept->offsetY;
+                archive << static_cast<int16_t>(nextKept->vertex) << static_cast<int16_t>(nextKept->block);
+                archive << nextKept->flags;
+            }
+        }
+    };
+
     // Original behaviour: an object whose tile's vertex isn't on the map keeps the last vertex position found.
     int32_t vertexViewX = 0;
     int32_t vertexViewY = 0;
@@ -142,7 +185,7 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
             archive.Flush();
             table[slot++] = static_cast<uint32_t>(file.GetPosition());
 
-            for (; next != objects.end(); ++next)
+            for (; next != ordered.end(); ++next)
             {
                 const EditorObject& object = **next;
                 const int32_t tileCol = object.cellCol / MAP_CELLS_PER_TILE;
@@ -169,6 +212,7 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
                     break;
                 }
 
+                writeKept(static_cast<int32_t>(slot) - 1, &object);
                 // The record: FIT id, offset from the vertex in the view, the tile in the block, the block, flags.
                 const ObjectFrame& frame = objectLibrary->objectGroups[objectIdGroup(object.id)]
                                                .types[objectIdType(object.id)]
@@ -182,23 +226,14 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
                 archive << static_cast<uint16_t>(blocks * objectBlockRow + objectBlockCol);
                 archive << static_cast<uint8_t>(objectIdSlot(object.id) | OBJECT_RECORD_FLAGS);
             }
+
+            writeKept(static_cast<int32_t>(slot) - 1, nullptr);
         }
-    }
-
-    // Back in row and column order.
-    std::list<EditorObject*> byBlock;
-    byBlock.splice(byBlock.end(), objects);
-
-    for (EditorObject* object : byBlock)
-    {
-        insertSorted(objects, object);
     }
 
     archive.Flush();
     file.Seek(OBJECT_TABLE_OFFSET, CFile::begin);
     archive.Write(table.data(), static_cast<UINT>(table.size() * sizeof(uint32_t)));
-    tileWorldWidth = savedWidth;
-    tileWorldHeight = savedHeight;
     return true;
 }
 
@@ -215,20 +250,9 @@ bool EditorMap::writeBuildings(CArchive& archive, CFile& file)
         {
             const MapOverlay* overlay = getTile(col, row)->overlay;
 
-            if (overlay == nullptr)
+            if (overlay == nullptr || !overlay->isBuilding())
             {
                 continue;
-            }
-
-            if (!overlay->damaged)
-            {
-                // An overlay that can't be damaged makes no building.
-                const uint8_t flat[4] = {};
-
-                if (tileLibrary->findOverlayTile(overlay->kinds, flat, true) == nullptr)
-                {
-                    continue;
-                }
             }
 
             archive << static_cast<int32_t>((row / MAP_BLOCK_TILES) * blocks + col / MAP_BLOCK_TILES);

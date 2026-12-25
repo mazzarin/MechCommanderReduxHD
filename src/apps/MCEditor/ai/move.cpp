@@ -2,6 +2,7 @@
 #include "ai/move.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "MissionRecovery.h"
 #include "ObjectLibrary.h"
 #include "lib/pqueue.h"
 
@@ -9,6 +10,7 @@
 #include <system_error>
 #include <fstream>
 #include <thread>
+#include <unordered_map>
 
 namespace
 {
@@ -1024,6 +1026,14 @@ namespace
         }
     }
 
+    /// <summary>What a lookup in template.fit found (<see cref="LookUpTemplate"/>).</summary>
+    struct TemplateEntry
+    {
+        bool found = false;
+        int32_t mask = -1;
+        int32_t scanIndex = 0;
+    };
+
     /// <summary>Rewinds template.fit, clearing the end-of-file and failure marks of the last lookup.</summary>
     void RewindTemplate(std::ifstream& stream)
     {
@@ -1079,18 +1089,23 @@ namespace
 
 int32_t ScenarioMap::buildFromTerrain(const char* elvName, EditorMap* editorMap, const char* dataPath, bool planet)
 {
-    CurPlanet = planet ? 1 : 0;
-
-    if (map != nullptr)
-    {
-        std::memset(map, 0, static_cast<size_t>(height * width) * sizeof(MapTile));
-    }
-
     CFile elvFile;
 
     if (!elvFile.Open(elvName, CFile::modeRead))
     {
         return 0;
+    }
+
+    return buildFromTerrain(elvFile, editorMap, dataPath, planet);
+}
+
+int32_t ScenarioMap::buildFromTerrain(CFile& elvFile, EditorMap* editorMap, const char* dataPath, bool planet)
+{
+    CurPlanet = planet ? 1 : 0;
+
+    if (map != nullptr)
+    {
+        std::memset(map, 0, static_cast<size_t>(height * width) * sizeof(MapTile));
     }
 
     // Two longs, the second the offset of the tile blocks.
@@ -1149,9 +1164,7 @@ int32_t ScenarioMap::buildFromTerrain(const char* elvName, EditorMap* editorMap,
         format.LoadString(AFX_IDS_APP_ID);
         CString text;
         text.Format(format, templateName);
-        CString caption;
-        caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, text, caption, MB_OK);
+        SayOfSave(text);
         return 0;
     }
 
@@ -1163,6 +1176,9 @@ int32_t ScenarioMap::buildFromTerrain(const char* elvName, EditorMap* editorMap,
     const auto inCache = [](int32_t index) { return index >= 0 && index < TEMPLATE_CACHE_SIZE; };
     // The words last read by each kind of lookup (kept between lookups).
     char textureWord[TEMPLATE_WORD_SIZE] = {};
+    // Port-only (Redux HD): what each texture's lookup found. As the cache above misses the texture looked up (EB-030),
+    // every tile of it would read the file again.
+    std::unordered_map<int32_t, TemplateEntry> textureEntries;
     char overlayWord[TEMPLATE_WORD_SIZE] = {};
     const auto elvTexture = [&tiles](int32_t i)
     {
@@ -1207,10 +1223,19 @@ int32_t ScenarioMap::buildFromTerrain(const char* elvName, EditorMap* editorMap,
             }
             else
             {
-                int32_t scanIndex = 0;
+                const auto [entry, isNew] = textureEntries.try_emplace(texture);
+                TemplateEntry& looked = entry->second;
 
-                if (LookUpTemplate(templateFile, textureWord, texture, &mask, &scanIndex))
+                if (isNew)
                 {
+                    looked.found = LookUpTemplate(templateFile, textureWord, texture, &looked.mask, &looked.scanIndex);
+                }
+
+                if (looked.found)
+                {
+                    mask = looked.mask;
+                    const int32_t scanIndex = looked.scanIndex;
+
                     // Original behaviour (EB-030): the mask is cached under the texture of the tile numbered by
                     // where the digit scan stopped, not under this tile's texture.
                     if (scanIndex >= 0 && inCache(elvTexture(scanIndex)))
@@ -1395,38 +1420,49 @@ int32_t ScenarioMap::buildFromTerrain(const char* elvName, EditorMap* editorMap,
         }
     }
 
-    // Stamp the placed objects' footprints (drop zones have none).
+    // Stamps an object's footprint (drop zones have none).
+    const auto place = [this](uint32_t id, int32_t cellCol, int32_t cellRow)
+    {
+        if (objectIdClass(id) == OBJECT_CLASS_DROPZONE)
+        {
+            return;
+        }
+
+        const uint32_t group = objectIdGroup(id);
+        const uint32_t typeIndex = objectIdType(id);
+        const uint32_t frameIndex = objectIdFrame(id);
+        std::vector<ObjectGroup>& footprintGroups =
+            isMoverClass(objectIdClass(id)) ? objectLibrary->moverGroups : objectLibrary->objectGroups;
+        const ObjectFrame& footprintFrame = footprintGroups[group].types[typeIndex].frames[frameIndex];
+        // Original behaviour (EB-028): the type's other data always come from the non-mover groups, read with a
+        // mover's indices too; the port skips a mover whose indices fall outside them.
+        std::vector<ObjectGroup>& groups = objectLibrary->objectGroups;
+
+        if (group >= groups.size() || typeIndex >= groups[group].types.size() ||
+            frameIndex >= groups[group].types[typeIndex].frames.size())
+        {
+            return;
+        }
+
+        const ObjectType& type = groups[group].types[typeIndex];
+        placeTerrainObject(type.objectTypeNum, footprintFrame.footprintLow, footprintFrame.footprintHigh, cellCol,
+                           cellRow, type.blocksLineOfFire, type.frames[frameIndex].fitId, type.mineType);
+    };
+
     for (const std::list<EditorObject*>* list : {&editorMap->objects, &editorMap->dropZones})
     {
         for (const EditorObject* object : *list)
         {
-            const uint32_t id = object->id;
+            place(object->id, object->cellCol, object->cellRow);
+        }
+    }
 
-            if (objectIdClass(id) == OBJECT_CLASS_DROPZONE)
-            {
-                continue;
-            }
-
-            const uint32_t group = objectIdGroup(id);
-            const uint32_t typeIndex = objectIdType(id);
-            const uint32_t frameIndex = objectIdFrame(id);
-            std::vector<ObjectGroup>& footprintGroups =
-                isMoverClass(objectIdClass(id)) ? objectLibrary->moverGroups : objectLibrary->objectGroups;
-            const ObjectFrame& footprintFrame = footprintGroups[group].types[typeIndex].frames[frameIndex];
-            // Original behaviour (EB-028): the type's other data always come from the non-mover groups, read with a
-            // mover's indices too; the port skips a mover whose indices fall outside them.
-            std::vector<ObjectGroup>& groups = objectLibrary->objectGroups;
-
-            if (group >= groups.size() || typeIndex >= groups[group].types.size() ||
-                frameIndex >= groups[group].types[typeIndex].frames.size())
-            {
-                continue;
-            }
-
-            const ObjectType& type = groups[group].types[typeIndex];
-            placeTerrainObject(type.objectTypeNum, footprintFrame.footprintLow, footprintFrame.footprintHigh,
-                               object->cellCol, object->cellRow, type.blocksLineOfFire, type.frames[frameIndex].fitId,
-                               type.mineType);
+    // EB-144: those the map's file has that the editor couldn't place.
+    for (const EditorMap::KeptObject& kept : editorMap->keptObjects)
+    {
+        if (kept.id.has_value() && editorMap->isStillThere(kept))
+        {
+            place(*kept.id, kept.cellCol, kept.cellRow);
         }
     }
 
@@ -1440,6 +1476,13 @@ void ScenarioMap::placeTerrainObject(int32_t objectTypeNum, uint32_t footprintLo
     // The footprint is 8x8 cells with the object's cell at (4, 4); find its top left tile and cell.
     const int32_t tileR = cellRow / MAPCELL_DIM;
     const int32_t tileC = cellCol / MAPCELL_DIM;
+
+    // Port: an object off the map, which a damaged file can hold, marked other memory in the original.
+    if (cellRow < 0 || cellCol < 0 || tileR >= height || tileC >= width)
+    {
+        return;
+    }
+
     int32_t startCellR = cellRow % MAPCELL_DIM - 4;
     int32_t startCellC = cellCol % MAPCELL_DIM - 4;
     int32_t startTileR = tileR;
@@ -1459,7 +1502,9 @@ void ScenarioMap::placeTerrainObject(int32_t objectTypeNum, uint32_t footprintLo
         startCellC += tilesBack * MAPCELL_DIM;
     }
 
-    // Original behaviour (EB-031): no bounds checks; an object near the map's edge stamps outside it.
+    // Original behaviour (EB-031): an object near the map's edge stamps past its row's end, on the next row. Partly fixed:
+    // past the map's first and last tiles the original wrote over other memory; the port leaves those cells out.
+    const int32_t tiles = width * height;
     const auto stamp = [&](bool stampSight)
     {
         int32_t cellR = startCellR;
@@ -1475,9 +1520,11 @@ void ScenarioMap::placeTerrainObject(int32_t objectTypeNum, uint32_t footprintLo
                 const int32_t bit = bitRow * 8 + bitCol;
                 const uint32_t word = bit < 32 ? footprintLow : footprintHigh;
 
-                if ((word & (1u << (bit & 31))) != 0)
+                const int32_t index = width * row + col;
+
+                if ((word & (1u << (bit & 31))) != 0 && index >= 0 && index < tiles)
                 {
-                    MapTile& tile = map[width * row + col];
+                    MapTile& tile = map[index];
                     SetCellPassable(tile, cellC + cellR * MAPCELL_DIM, false);
 
                     if (stampSight)

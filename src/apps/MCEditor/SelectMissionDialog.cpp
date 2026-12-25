@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "SelectMissionDialog.h"
 #include "DaoDatabase.h"
+#include "EditorIcons.h"
 #include "MissionRecordSet.h"
 #include "UnitRecord.h"
 #include "resource.h"
@@ -8,22 +9,6 @@
 
 namespace
 {
-    /// <summary>The size of the list's icons.</summary>
-    inline constexpr int ICON_WIDTH = 11;
-    inline constexpr int ICON_HEIGHT = 12;
-    /// <summary>How many icons the list's image list starts with, and grows by.</summary>
-    inline constexpr int ICON_COUNT = 2;
-
-    /// <summary>Loads icon <paramref name="id"/> at the list's size and adds it to <paramref name="images"/>.</summary>
-    void addIcon(CImageList& images, HINSTANCE instance, UINT id)
-    {
-        const auto icon = static_cast<HICON>(
-            LoadImage(instance, MAKEINTRESOURCE(id), IMAGE_ICON, ICON_WIDTH, ICON_HEIGHT, LR_CREATEDIBSECTION));
-        ImageList_ReplaceIcon(images.m_hImageList, -1, icon);
-        // Original behaviour (EB-055): the icon is freed with DeleteObject, which fails for an icon.
-        DeleteObject(icon);
-    }
-
     /// <summary>The game folder the editor works in (the original's Paths\DataPath), without a backslash.</summary>
     CString settingsDataPath()
     {
@@ -35,10 +20,7 @@ SelectMissionDialog::SelectMissionDialog(DaoDatabase* database, int mode, CWnd* 
     : CDialog(IDD, pParent), _database(database), _mode(mode)
 {
     selectedName = "";
-    _icons.Create(ICON_WIDTH, ICON_HEIGHT, ILC_COLOR8, ICON_COUNT, ICON_COUNT);
-    const HINSTANCE instance = GetModuleHandle(nullptr);
-    addIcon(_icons, instance, IDI_SOLO_MISSION);
-    addIcon(_icons, instance, IDI_MULTIPLAYER_MISSION);
+    makeMissionIcons(_icons);
 }
 
 BEGIN_MESSAGE_MAP(SelectMissionDialog, CDialog)

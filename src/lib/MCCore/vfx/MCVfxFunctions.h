@@ -1,5 +1,6 @@
 #pragma once
 
+#include "vfx/MCGroundArt.h"
 #include "vfx/MCVfx.h"
 
 // Every VFX routine MechCommander uses: Miles Design's VFX (hand-written assembly in MCX.EXE, vfxa.asm and
@@ -472,9 +473,6 @@ int VfxShapeScan(const MCPane& pane, uint8_t transparentColor, int hotX, int hot
 // vfx\fastshp.cpp (vfx/MCFastShape.cpp)
 // ---------------------------------------------------------------------------------------------------------------
 
-/// <summary>The tag at the start of a fast-shape table ("DNAH" read as a little-endian int).</summary>
-inline constexpr int32_t FastShapeTag = 'D' | ('N' << 8) | ('A' << 16) | ('H' << 24);
-
 /// <summary>
 /// Draws shape <paramref name="shapeNum"/> of a "fast shape" table (the terrain overlay tiles, tables tagged "DNAH";
 /// not the VFX format), its hot spot at (hotX, hotY), each colour mapped through
@@ -485,26 +483,6 @@ inline constexpr int32_t FastShapeTag = 'D' | ('N' << 8) | ('A' << 16) | ('H' <<
 /// <remarks>The original took a last argument it never read (the game passed 0).</remarks>
 int32_t FastShapeDraw(const MCPane& pane, std::span<const uint8_t> shapeTable, int32_t shapeNum, int32_t hotX,
                       int32_t hotY, std::optional<MCColorTable> xlat);
-
-/// <summary>
-/// Port-only: the bytes a fast-shape row's packets take to cover <paramref name="width"/> pixels, or none when they run
-/// past <paramref name="row"/>.
-/// </summary>
-std::optional<size_t> FastShapeRowBytes(std::span<const uint8_t> row, int32_t width);
-
-/// <summary>
-/// Port-only: the bytes fast shape <paramref name="shape"/> (its header) takes: its header and row offsets, then its
-/// rows, to the end of the row that starts last (a terrain overlay's data, as the HD art pack names it); none when a
-/// row runs past <paramref name="shape"/>.
-/// </summary>
-std::optional<size_t> FastShapeSize(std::span<const uint8_t> shape);
-
-/// <summary>
-/// Port-only: shape <paramref name="shapeNum"/> of fast-shape table <paramref name="shapeTable"/> (its header on: the
-/// bytes <see cref="FastShapeDraw"/> draws it from), or none for a table not tagged <see cref="FastShapeTag"/> or whose
-/// shape or header lie outside the data.
-/// </summary>
-std::optional<std::span<const uint8_t>> FastShapeAt(std::span<const uint8_t> shapeTable, int32_t shapeNum);
 
 /// <summary>
 /// Port-only: the pixel shape <paramref name="shapeNum"/> of fast-shape table <paramref name="shapeTable"/> covers
@@ -640,13 +618,6 @@ struct MCTileXlat
 /// <see cref="VfxTileFits"/> and nothing is drawn.
 /// </returns>
 int32_t VfxNTileDraw(const MCPane& pane, std::span<const uint8_t> tile, int32_t x, int32_t y, const MCTileXlat& xlat);
-
-/// <summary>
-/// Whether <paramref name="tile"/>'s row table lies in its data, its rows run forward through the data, and each
-/// row's span stays inside the tile's width: what every tile reader relies on to stay inside the tile and its rows.
-/// </summary>
-/// <remarks>Issue #25: tiles come from the tile set's files; the original drew whatever the table said.</remarks>
-bool VfxTileFits(std::span<const uint8_t> tile);
 
 /// <summary>
 /// Port: the columns a tile's spans reach (0 for a tile without pixels), one more than its stated width for the retail

@@ -135,10 +135,6 @@ public:
     bool save(EditorMap& map) override;
 
 protected:
-    /// <summary>Gives the box a sunken edge.</summary>
-    /// <remarks>0x0042c390.</remarks>
-    BOOL PreCreateWindow(CREATESTRUCT& cs) override;
-
     /// <summary>The number (+0x7c).</summary>
     NumberParameter& number;
     /// <summary>The box is a list (+0x80).</summary>
@@ -209,9 +205,7 @@ public:
 protected:
     /// <remarks>0x00431ca0.</remarks>
     BOOL PreCreateWindow(CREATESTRUCT& cs) override;
-    /// <summary>
-    /// Adds the button in the box's last quarter, shows the target's type name and takes the target's cell and id.
-    /// </summary>
+    /// <summary>Adds the button after the box, shows the target's type name and takes the target's cell and id.</summary>
     /// <remarks>0x00431ab0.</remarks>
     afx_msg int OnCreate(LPCREATESTRUCT lpCreateStruct);
     /// <summary>The button: picks a structure or unit.</summary>
@@ -225,6 +219,12 @@ protected:
     /// <summary>A right click clears the target.</summary>
     /// <remarks>0x00431f80.</remarks>
     afx_msg void OnRButtonDown(UINT nFlags, CPoint point);
+    /// <summary>Port-only (Redux HD): draws the box, as the other fields', with the type name.</summary>
+    afx_msg void OnPaint();
+    /// <summary>Port-only (Redux HD): nothing, as <see cref="OnPaint"/> draws all of it.</summary>
+    afx_msg BOOL OnEraseBkgnd(CDC* pDC);
+    /// <summary>Port-only (Redux HD): keeps the type name without the static's own drawing of it.</summary>
+    afx_msg LRESULT OnSetText(WPARAM wParam, LPARAM lParam);
 
     /// <summary>The pick button (+0x7c).</summary>
     CButton button;

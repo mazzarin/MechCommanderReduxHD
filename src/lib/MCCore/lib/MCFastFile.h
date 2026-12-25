@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lib/MCDiskFile.h"
+#include "lib/MCPackArchive.h"
 #include "lib/MCOptionalRef.h"
 #include "platform/MCMemoryLedger.h"
 
@@ -28,11 +29,6 @@ struct MCFileEntry
 };
 #pragma pack(pop)
 static_assert(sizeof(MCFileEntry) == 0x106);
-
-namespace MCZstd
-{
-    class Dictionaries;
-}
 
 /// <summary>
 /// A FastFile (<c>.FST</c>): an archive of game files, each stored raw or LZ-packed, that <c>MCFile::Open</c> falls
@@ -196,15 +192,7 @@ public:
     static uint64_t PathKey(std::string_view path);
 
     /// <summary>Port-only (version 2): what a stream holds (SPEC-pack-v2.md's streams).</summary>
-    enum class StreamKind : uint8_t
-    {
-        /// <summary>A packet's frames with their in-betweens and turn middles.</summary>
-        Packet = 0,
-        /// <summary>Every packet's first frames, together.</summary>
-        Heads = 1,
-        Tiles = 2,
-        Pictures = 3,
-    };
+    using StreamKind = MCPackArchive::StreamKind;
 
     /// <summary>Port-only (version 2): a stream's place in the file, its stored bytes and its kind.</summary>
     struct StreamFacts
@@ -410,30 +398,12 @@ private:
     /// <summary>Port-only: reads a version 2 archive's header and table (<see cref="IsVersion2"/>) into this one.</summary>
     std::expected<void, std::string> ReadVersion2(std::string_view fileName);
 
-    /// <summary>
-    /// Port-only (version 2): a stream's place, sizes, codec and kind, and the dictionary it was packed against (its
-    /// number in <see cref="_Dictionaries"/>; 0: none).
-    /// </summary>
-    struct Stream
-    {
-        uint64_t At = 0;
-        uint32_t Stored = 0;
-        uint32_t Unpacked = 0;
-        uint8_t Codec = 0;
-        StreamKind Kind = StreamKind::Packet;
-        uint16_t Dictionary = 0;
-    };
+    /// <summary>Port-only (version 2): the rows of its table.</summary>
+    using Stream = MCPackArchive::Stream;
+    using Placed = MCPackArchive::Placed;
 
     /// <summary>Port-only (version 2): the pack's dictionaries its streams name, as <see cref="Create"/> was given.</summary>
     std::shared_ptr<const MCZstd::Dictionaries> _Dictionaries;
-
-    /// <summary>Port-only (version 2): an entry's stream, and where it lies in the stream unpacked.</summary>
-    struct Placed
-    {
-        uint32_t Stream = 0;
-        uint32_t At = 0;
-        uint32_t Bytes = 0;
-    };
 
     bool _Version2 = false;
     /// <summary>Port-only (version 2): where its names start in the file (0: none), as its header says.</summary>

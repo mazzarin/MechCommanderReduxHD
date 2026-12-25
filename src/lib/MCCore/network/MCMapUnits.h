@@ -55,10 +55,11 @@ inline constexpr std::array<int32_t, 3> MCUnitSidePasses = {MCMapSide::Third, MC
 
 /// <summary>The most units a force group holds (MCMoverGroup::MaxMovers).</summary>
 inline constexpr int32_t MCUnitGroupSize = 12;
-/// <summary>The force groups a side's units go in on a single-player map (1998's editor's).</summary>
-inline constexpr int32_t MCUnitGroupsSingle = 12;
-/// <summary>The force groups a side's units go in on a match map (MCCommander::MaxGroups), for its 232 units.</summary>
-inline constexpr int32_t MCUnitGroupsMatch = 32;
+/// <summary>
+/// The force groups a side's units go in (MCCommander::MaxGroups), for a map's 232 units. 1998's editor had 12 a side:
+/// units that fit in those take the same groups.
+/// </summary>
+inline constexpr int32_t MCUnitGroups = 32;
 
 /// <summary>A unit the editor puts in a force group: its side and the objectives that name it.</summary>
 struct MCUnitToGroup
@@ -129,6 +130,43 @@ struct MCUnitSlot
 /// under the mission's commander, its group its force group (as 1998's writer wrote them). -1 for a unit in no group.
 /// </summary>
 std::vector<int32_t> MCUnitPartIds(const std::vector<MCUnitSlot>& units, bool match);
+
+/// <summary>The part ids of the first tile's structures, a tile's, and the tiles of a map block (MCObjectBlockManager::NextPartId).</summary>
+inline constexpr int32_t MCFirstStructurePartId = 0x1000;
+inline constexpr int32_t MCStructurePartIdsPerTile = 8;
+inline constexpr int32_t MCMapBlockTiles = 400;
+
+/// <summary>
+/// The part id in play of the structure numbered <paramref name="number"/> on tile <paramref name="vertex"/> of map
+/// block <paramref name="block"/>: the tile's placed objects count first, in the order the map lists them, then its wall
+/// or bridge. A tile has <see cref="MCStructurePartIdsPerTile"/>: every structure past them has the last one's.
+/// </summary>
+constexpr int32_t MCStructurePartId(int32_t block, int32_t vertex, int32_t number)
+{
+    const int32_t onTile = number < MCStructurePartIdsPerTile ? number : MCStructurePartIdsPerTile - 1;
+    return MCFirstStructurePartId + (block * MCMapBlockTiles + vertex) * MCStructurePartIdsPerTile + onTile;
+}
+
+/// <summary>
+/// Whether the game passes over the objects of type <paramref name="type"/> (its FIT id) in a map's file, the teams' mines
+/// among them: they take none of their tile's numbers.
+/// </summary>
+constexpr bool MCIsPassedOverOnMap(int32_t type)
+{
+    switch (type)
+    {
+        case 0x3c:
+        case 0xfb:
+        case 0x209:
+        case 0x20a:
+        case 0x262:
+        case 0x263:
+        case 0x264:
+            return true;
+        default:
+            return false;
+    }
+}
 
 /// <summary>What the editor shows of part id <paramref name="partId"/>: "Unit 0x2a4"; "Unit -" for none.</summary>
 std::string MCUnitNumberText(int32_t partId);

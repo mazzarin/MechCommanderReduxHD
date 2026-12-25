@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MissionDescriptionDialog.h"
+#include "EditorTheme.h"
 #include "resource.h"
 
 namespace
@@ -28,6 +29,13 @@ BOOL MissionDescriptionDialog::OnInitDialog()
     CDialog::OnInitDialog();
     UpdateData(FALSE);
     edit.SendMessage(EM_LIMITTEXT, MAX_TYPED, 0);
+
+    // The box's font is 1998's for its text's sake alone (MCEditor.rc).
+    for (const int button : {IDOK, IDCANCEL})
+    {
+        GetDlgItem(button)->SetFont(&EditorTheme::get().font());
+    }
+
     return TRUE;
 }
 

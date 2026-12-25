@@ -8,6 +8,8 @@
 #include "Objective.h"
 #include "ObjectiveMainRecord.h"
 #include "ObjectiveRecord.h"
+#include "ObjectLibrary.h"
+#include "TileLibrary.h"
 #include "UnitRecord.h"
 #include "X87Extended.h"
 
@@ -15,8 +17,6 @@ namespace
 {
     /// <summary>The objective side value of the second player (ObjectiveMainRecord's Alignment).</summary>
     inline constexpr long SIDE_OTHER = 2;
-    /// <summary>Tiles per side of a map block, as the structure ids count them.</summary>
-    inline constexpr int32_t BLOCK_TILES = 20;
     /// <summary>The path flag bitmap's side in pixels.</summary>
     inline constexpr int32_t FLAG_SIDE = 0x20;
     /// <summary>Half of <see cref="FLAG_SIDE"/>: the flag is centred on its point.</summary>
@@ -154,7 +154,8 @@ bool AreaParameter::referencesObject(const EditorObject& object, EditorMap& map)
     int32_t col;
     int32_t row;
     map.worldToCell(x, y, &col, &row);
-    return object.cellCol == col && object.cellRow == row;
+    // EB-147 fixed: the original's area goes with whatever stands there too, and leaves its flag behind.
+    return isAreaFlag(object.id) && object.cellCol == col && object.cellRow == row;
 }
 
 bool AreaParameter::release(EditorMap& map)
@@ -162,7 +163,8 @@ bool AreaParameter::release(EditorMap& map)
     int32_t col;
     int32_t row;
     map.worldToCell(x, y, &col, &row);
-    EditorObject* marker = map.objectAt(col, row);
+    // EB-147 fixed: the original removes whatever stands there, a building too.
+    EditorObject* marker = map.areaFlagAt(col, row);
 
     // Original behaviour: with no object on the cell, the objectives are asked about a null object (a crash once one
     // has a value that looks at it); the port asks nothing.
@@ -322,6 +324,18 @@ bool LongParameter::isSet() const
     return true;
 }
 
+const char* targetName(uint32_t id)
+{
+    if (!isWallTargetId(id))
+    {
+        return objectTypeName(id);
+    }
+
+    const auto kind = static_cast<int32_t>(id - WALL_TARGET_ID);
+    const char* name = kind < OVERLAY_KINDS ? tileLibrary->overlayName(kind) : nullptr;
+    return name != nullptr ? name : "";
+}
+
 TargetParameter::TargetParameter(int32_t type, bool structure) : Parameter(type), structure(structure)
 {
 }
@@ -361,32 +375,18 @@ bool TargetParameter::load(ObjectiveRecord& record, EditorMap& map, DaoDatabase&
         const long block = std::atol(record.m_ActionParm1);
         const long vertex = std::atol(record.m_ActionParm2);
         const long number = std::atol(record.m_ActionParm4);
-        const auto blocksPerRow = static_cast<int32_t>(static_cast<uint32_t>(map.maxRow + 1) / BLOCK_TILES);
-        const int32_t tileCol = BLOCK_TILES * (block % blocksPerRow) + vertex % BLOCK_TILES;
-        const int32_t tileRow = BLOCK_TILES * (block / blocksPerRow) + vertex / BLOCK_TILES;
-        long count = 0;
+        // Found by the number it's written with (EB-142): the original counts the mines and the drop zones too.
+        const EditorObject* object = map.structureAt(block, vertex, number);
 
-        // The original walks the placed objects, then the drop zones.
-        for (const std::list<EditorObject*>* list : {&map.objects, &map.dropZones})
+        if (object == nullptr)
         {
-            for (const EditorObject* object : *list)
-            {
-                if (object->cellCol / MAP_CELLS_PER_TILE == tileCol && object->cellRow / MAP_CELLS_PER_TILE == tileRow)
-                {
-                    if (count == number)
-                    {
-                        cellCol = object->cellCol;
-                        cellRow = object->cellRow;
-                        objectId = static_cast<int32_t>(object->id);
-                        return true;
-                    }
-
-                    count++;
-                }
-            }
+            return false;
         }
 
-        return false;
+        cellCol = object->cellCol;
+        cellRow = object->cellRow;
+        objectId = static_cast<int32_t>(object->id);
+        return true;
     }
 
     // A unit: the objective's side picks the alignment (a guard objective's units are on the objective's side).
@@ -456,8 +456,25 @@ void TargetParameter::reset()
     objectId = -1;
 }
 
+bool TargetParameter::isWall() const
+{
+    return isWallTargetId(static_cast<uint32_t>(objectId));
+}
+
+bool TargetParameter::wallStands(EditorMap& map) const
+{
+    const int32_t kind = map.wallAtCell(cellCol, cellRow);
+    return kind != OVERLAY_NONE && (WALL_TARGET_ID | static_cast<uint32_t>(kind)) == static_cast<uint32_t>(objectId);
+}
+
 bool TargetParameter::referencesObject(const EditorObject& object, EditorMap& map)
 {
+    // An object placed over a wall since isn't the target.
+    if (isWall())
+    {
+        return false;
+    }
+
     const EditorObject* target = map.objectAt(cellCol, cellRow);
     return target != nullptr && cellCol == object.cellCol && cellRow == object.cellRow && target->isSameAs(object);
 }
@@ -473,7 +490,14 @@ bool TargetParameter::moveReference([[maybe_unused]] const EditorObject& object,
 bool TargetParameter::drawMarks(EditorMap& map, const POINT& origin, HDC dc, [[maybe_unused]] int32_t width,
                                 [[maybe_unused]] int32_t height, int32_t zoom)
 {
-    if (const EditorObject* target = map.objectAt(cellCol, cellRow); target != nullptr)
+    if (isWall())
+    {
+        if (wallStands(map))
+        {
+            map.drawTileBox(origin, dc, cellCol, cellRow, zoom, TARGET_BOX_COLOR, TARGET_BOX_SIZE, TARGET_BOX_MARGIN);
+        }
+    }
+    else if (const EditorObject* target = map.objectAt(cellCol, cellRow); target != nullptr)
     {
         map.drawObjectBox(origin, dc, *target, zoom, TARGET_BOX_COLOR, TARGET_BOX_SIZE, TARGET_BOX_MARGIN);
     }

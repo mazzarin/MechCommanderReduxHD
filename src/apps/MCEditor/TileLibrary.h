@@ -1,6 +1,7 @@
 #pragma once
 
 #include <istream>
+#include <span>
 
 // The editor's terrain tile library (0x004733b0-0x00477210): which tile of the tile file shows which textures, corner
 // heights and overlay, read from Teditor\Tiles.csv, and the tiles' art, mapped from the tile files and unpacked on
@@ -252,6 +253,16 @@ public:
     const int32_t* findOverlayTile(const int32_t* kinds, const uint8_t* heights, bool damaged);
 
     /// <summary>
+    /// The art of tile <paramref name="tileId"/>, as <see cref="getTileData"/>'s but without counting a use; empty for
+    /// none.
+    /// </summary>
+    std::span<const uint8_t> tileArt(int32_t tileId);
+    /// <summary>The tile that stands for a texture in <see cref="drawTextureThumbnail"/>; NO_TILE for none.</summary>
+    int32_t textureTile(uint8_t texture, int32_t variant) const;
+    /// <summary>The tile that stands for an overlay in <see cref="drawOverlayThumbnail"/>; NO_TILE for none.</summary>
+    int32_t overlayTile(int32_t kind, const int32_t* corners) const;
+
+    /// <summary>
     /// Draws a flat tile of <paramref name="texture"/> (variant <paramref name="variant"/> of its pure set's flat
     /// tiles; for cliff, which has no pure set, the first cliff-to-grass tile of corners 2, 2, 0, 0 and transition 1)
     /// into a new <paramref name="info"/>-shaped DIB section on <paramref name="dc"/>, centred down by half its height.
@@ -261,12 +272,15 @@ public:
     HBITMAP drawTextureThumbnail(HDC dc, uint8_t texture, BITMAPINFO* info, int32_t variant);
     /// <summary>
     /// Draws the first overlay of kind <paramref name="kind"/> with the layout of <paramref name="corners"/> (when
-    /// null: four corners for forest and rough, else layout 10) on flat ground at 128 x 128, shrunk into a new
-    /// <paramref name="info"/>-shaped DIB section on <paramref name="dc"/>.
+    /// null: four corners for forest and rough, else layout 10) on flat ground, whole, in a new DIB section of its size
+    /// with <paramref name="info"/>'s colours on <paramref name="dc"/>.
     /// </summary>
     /// <returns>The bitmap, or null when the kind has no such overlay.</returns>
     /// <remarks>0x00473ea0.</remarks>
     HBITMAP drawOverlayThumbnail(HDC dc, int32_t kind, BITMAPINFO* info, const int32_t* corners);
+
+    /// <summary>The name of overlay kind <paramref name="kind"/>, null when the tile set has none.</summary>
+    const char* overlayName(int32_t kind) const;
 
     /// <summary>Which overlay kinds tile <paramref name="tileId"/> puts on its corners.</summary>
     /// <returns>Whether the tile is an overlay.</returns>

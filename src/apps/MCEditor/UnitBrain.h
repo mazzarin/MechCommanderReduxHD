@@ -81,6 +81,8 @@ public:
     /// <summary>A new copy of the orders.</summary>
     /// <remarks>Virtual table slot 6.</remarks>
     virtual UnitBrain* clone() const = 0;
+    /// <summary>Port-only (Redux HD): the wall or bridge the orders are to destroy, null for others.</summary>
+    virtual const TargetParameter* wallTarget() const { return nullptr; }
 
     /// <summary>
     /// Draws each value's marks (a path's flags) into <paramref name="buffer"/>, the view from
@@ -263,6 +265,9 @@ public:
     int32_t parameterCount() const override;
     /// <inheritdoc/>
     UnitBrain* clone() const override;
+
+    /// <inheritdoc/>
+    const TargetParameter* wallTarget() const override;
 
     /// <summary>Whether the unit keeps firing while it moves (brain cell 31).</summary>
     BoolParameter moveAndFire;

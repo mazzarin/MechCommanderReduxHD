@@ -36,20 +36,11 @@ namespace
     inline constexpr int COMES_IN_CHOICE = 1;
     inline constexpr int OUT_OF_PLAY_CHOICE = 2;
     inline constexpr UINT ENTRY_TIME_CHARS = 5;
-    /// <summary>Where the orders dialog sits in the Parameters group.</summary>
-    inline constexpr int32_t ORDERS_OFFSET_X = 2;
-    inline constexpr int32_t ORDERS_OFFSET_Y = 0xc;
     /// <summary>The answers of <see cref="UnitOrdersDialog::setSide"/>.</summary>
     inline constexpr int32_t RESET_ORDERS = -1;
     inline constexpr int32_t REFUSED = 0;
     /// <summary>The caption of the dialogs' message boxes ("MCEditor").</summary>
     inline constexpr UINT MESSAGE_CAPTION = 2;
-
-    /// <summary>The type name of the mech or vehicle <paramref name="id"/>.</summary>
-    CString moverTypeName(uint32_t id)
-    {
-        return objectLibrary->moverGroups[objectIdGroup(id)].types[objectIdType(id)].name.c_str();
-    }
 
     /// <summary>The Alignment choice of a unit of <paramref name="side"/>: the third side's only on a match map.</summary>
     int alignmentOf(int32_t side, bool match)
@@ -138,7 +129,7 @@ void UnitSettingsDialog::DoDataExchange(CDataExchange* pDX)
 BOOL UnitSettingsDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
-    title = moverTypeName(mover.id);
+    title = objectLibrary->moverName(mover.id);
     SetWindowText(title);
     const bool match = map.isMatchMap();
     alignment = alignmentOf(mover.side, match);
@@ -230,7 +221,7 @@ void UnitSettingsDialog::OnSelchangeOrders()
             CRect group;
             parametersGroup.GetWindowRect(&group);
             ScreenToClient(&group);
-            ordersDialog->SetWindowPos(nullptr, group.left + ORDERS_OFFSET_X, group.top + ORDERS_OFFSET_Y, 0, 0,
+            ordersDialog->SetWindowPos(nullptr, group.left, group.top, 0, 0,
                                        SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW);
         }
     }
@@ -354,10 +345,10 @@ void UnitSettingsDialog::OnAlliedRange(UINT nID)
 
         if (other.brain->referencesObject(mover, map))
         {
-            const CString otherName = moverTypeName(other.id);
+            const CString otherName = objectLibrary->moverName(other.id);
             CString message;
-            message.Format(IDS_THIS_S_IS_TARGETED, static_cast<LPCTSTR>(moverTypeName(mover.id)),
-                           static_cast<LPCTSTR>(otherName), static_cast<LPCTSTR>(otherName));
+            message.Format(IDS_THIS_S_IS_TARGETED, objectLibrary->moverName(mover.id), static_cast<LPCTSTR>(otherName),
+                           static_cast<LPCTSTR>(otherName));
 
             if (askYesNo(*this, message))
             {

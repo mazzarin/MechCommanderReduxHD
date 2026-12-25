@@ -5,18 +5,15 @@
 class BrushTool;
 class EditorMap;
 class EditorObject;
-class MapFeaturesBar;
+class MapFeaturesPane;
 class MoverObject;
 class ObjectivesTeamDialog;
-class TacticalMapDialog;
 
 /// <summary>
 /// The zoom the views draw at (0x00527524): above 0.99 the full-size tiles, above 0.49 the middle ones, else the
 /// smallest.
 /// </summary>
 extern float viewZoom;
-/// <summary>The tactical map window the views keep up to date (0x006c237c), made by the first view.</summary>
-extern TacticalMapDialog* tacticalMap;
 
 /// <summary>A view of the mission map.</summary>
 /// <remarks>0x8d0 bytes in the original; only the members the translated code uses are here yet.</remarks>
@@ -24,14 +21,13 @@ class DreditorView : public CView
 {
 protected:
     /// <summary>
-    /// Creates the object from serialization or a document template: gridlines on, the gamma setting's index, and
-    /// the tactical map object if there is none yet.
+    /// Creates the object from serialization or a document template: gridlines on and the gamma setting's index.
     /// </summary>
     DreditorView();
     DECLARE_DYNCREATE(DreditorView)
 
 public:
-    /// <summary>Frees the bitmap, the memory DC and (any view's end) the tactical map object.</summary>
+    /// <summary>Frees the bitmap and the memory DC.</summary>
     /// <remarks>The tool is deleted by <see cref="OnDestroy"/>.</remarks>
     ~DreditorView() override;
 
@@ -41,6 +37,10 @@ public:
     /// when the gridlines are on, and copies it to the window.
     /// </summary>
     void OnDraw(CDC* pDC) override;
+    /// <summary>Port-only: closes the dialog boxes left open on the map's units and objectives, and what they were picking.</summary>
+    void closeMapDialogs();
+    /// <summary>Makes the view without the border MFC gives it.</summary>
+    BOOL PreCreateWindow(CREATESTRUCT& cs) override;
     /// <summary>
     /// Adds the scroll bars, sets their ranges to the map's extent in the view, scrolls to the map's centre and makes
     /// the palette.
@@ -61,11 +61,13 @@ public:
     /// </summary>
     /// <remarks>0x0041c300; <paramref name="zoom"/> isn't used.</remarks>
     void resize(const CSize& size, float zoom);
+    /// <summary>Port-only (Redux HD): whether the left button is down on the map, a tool in use.</summary>
+    bool isDragging() const { return dragging; }
 
     /// <summary>The frame's status bar (+0x90), set by the frame.</summary>
-    CStatusBar* statusBar = nullptr;
+    CMFCStatusBar* statusBar = nullptr;
     /// <summary>The frame's Map Features palette (+0x9c), set by the frame.</summary>
-    MapFeaturesBar* mapFeaturesBar = nullptr;
+    MapFeaturesPane* mapFeatures = nullptr;
 
 protected:
     /// <summary>The cursor is over the window: the tool's cursor is drawn (+0x40).</summary>
@@ -116,8 +118,6 @@ protected:
     CWnd* pausingDialog = nullptr;
     /// <summary>The last pick was asked for by the unit settings dialog, not the objectives one (+0xa0).</summary>
     bool pickingForUnit = false;
-    /// <summary>The view's timer (+0xa4).</summary>
-    UINT_PTR timer = 0;
     /// <summary>The object the last right click was on (+0xa8), for its popup menu.</summary>
     EditorObject* clickedObject = nullptr;
     /// <summary>The cursor drawn when there is no tool (+0xac).</summary>
@@ -137,6 +137,15 @@ protected:
     /// </summary>
     /// <remarks>Virtual table slot 40 (0x00423960).</remarks>
     LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override;
+    /// <summary>
+    /// Port-only (Redux HD): the window's size, a point in it and the cursor's place in it, in the map's pixels, of
+    /// which each takes several of a fine screen's (EditorTheme::mapScale). No cursor gives false.
+    /// </summary>
+    CRect mapClient() const;
+    static CPoint toMapPixels(CPoint point);
+    bool cursorOnMap(POINT& cursor) const;
+    /// <summary>Port-only (Redux HD): moves the cursor to the window's middle.</summary>
+    void centreCursor();
     /// <summary>
     /// Draws the tool's cursor image (or its "not allowed" one, or the default cursor's) centred on the cursor into
     /// the bitmap, its 0xff pixels transparent.
@@ -372,9 +381,6 @@ protected:
     /// <summary>Handles ON_COMMAND(ID_NEXT_FRAME), the Right key: the place tool's object turns on a frame.</summary>
     afx_msg void OnNextFrame();
 
-    /// <summary>Handles ON_WM_TIMER().</summary>
-    afx_msg void OnTimer(UINT_PTR nIDEvent);
-
     /// <summary>Handles ON_COMMAND(ID_TOOLS_FLATTEN).</summary>
     afx_msg void OnToolsFlatten();
 
@@ -416,12 +422,6 @@ protected:
 
     /// <summary>Handles ON_COMMAND(ID_KEY_F10), the F10 key: a click, then F10 to <see cref="OnKeyDown"/>.</summary>
     afx_msg void OnKeyF10();
-
-    /// <summary>Handles ON_COMMAND(ID_VIEW_TACTICAL_MAP).</summary>
-    afx_msg void OnViewTacticalMap();
-
-    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_VIEW_TACTICAL_MAP).</summary>
-    afx_msg void OnUpdateViewTacticalMap(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_COMMAND(ID_TOOLS_LINK_BUILDINGS).</summary>
     afx_msg void OnToolsLinkBuildings();

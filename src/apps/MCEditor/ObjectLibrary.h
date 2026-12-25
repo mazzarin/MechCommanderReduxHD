@@ -2,6 +2,7 @@
 
 #include <istream>
 #include <list>
+#include <optional>
 
 /// <summary>What the editor does with an object type: its "Type" column in TedIds.csv.</summary>
 /// <remarks>Stored in bits 1-7 of an <see cref="ObjectFrame"/> id. The names are the port's, after the column's text.</remarks>
@@ -98,7 +99,7 @@ struct ShapeSlot
 /// One TedIds.csv row: an object of a type, as placed (a gate's direction, a mover's facing), with where its FIT text
 /// and shapes are and the footprint its FIT gives.
 /// </summary>
-/// <remarks>0x70 bytes, copied by value. The names are the port's, after the CSV columns and FIT keys.</remarks>
+/// <remarks>Copied by value. The names are the port's, after the CSV columns and FIT keys.</remarks>
 struct ObjectFrame
 {
     /// <summary>The intact (0) and destroyed (1) looks.</summary>
@@ -127,6 +128,11 @@ struct ObjectFrame
     bool airTerrain;
     /// <summary>The appearance has its half-size shapes ("Scaled = 1").</summary>
     bool scaled;
+    /// <summary>
+    /// Port-only (Redux HD): the packet, among its appearance's shapes, of the intact look's: what the HD art pack has
+    /// it by (EditorHdArt.h).
+    /// </summary>
+    int32_t packet;
 };
 
 /// <summary>An object type: one TedIds.csv "Name" in a category, with a frame per row of it.</summary>
@@ -202,6 +208,21 @@ public:
     /// </summary>
     /// <returns>false when the file doesn't open.</returns>
     bool loadIds(const char* fileName);
+    /// <summary>Port-only (Redux HD): which rows <see cref="readIds"/> reads.</summary>
+    enum class IdRows
+    {
+        /// <summary>The map's terrain set's and both sets', all of them.</summary>
+        LISTED,
+        /// <summary>The same sets', but for the objects there already.</summary>
+        ADDED,
+        /// <summary>The other terrain set's, but for the objects there already, in categories of their own.</summary>
+        OTHER_SET
+    };
+
+    /// <summary>Port-only (Redux HD): adds the objects of <paramref name="text"/>'s rows, as TedIds.csv has them.</summary>
+    void readIds(const std::string& text, IdRows rows);
+    /// <summary>Port-only (Redux HD): whether a type has a frame of <paramref name="fitId"/>.</summary>
+    bool isListed(int32_t fitId) const;
     /// <summary>Reads each frame's FIT text (its type number, appearance and footprint) from the object FIT file.</summary>
     bool loadFits(const char* fileName);
     /// <summary>
@@ -221,6 +242,11 @@ public:
     /// <summary>Renders <paramref name="slot"/>'s full-size shape, as <see cref="drawTypeThumbnail"/>.</summary>
     HBITMAP drawSlotThumbnail(HDC dc, ShapeSlot* slot, BITMAPINFO* info, uint32_t id);
 
+    /// <summary>
+    /// Port-only (Redux HD): where the shape drawn over <paramref name="id"/>'s first (its slot's "Delta": a power
+    /// station's energy) has its corner, from the first's; none where there is no such shape.
+    /// </summary>
+    std::optional<POINT> overShapeCorner(uint32_t id);
     /// <summary>The full-size shape table of <paramref name="id"/>, unpacked from its shape file on first use.</summary>
     /// <returns>Null when it can't be read.</returns>
     uint8_t* getShape(uint32_t id);
@@ -264,6 +290,8 @@ public:
     uint32_t findMoverFrame(int32_t profileSource, int32_t facing);
     /// <summary>The type of <paramref name="id"/> is "Capturable".</summary>
     bool isCapturable(uint32_t id);
+    /// <summary>The name of the mech or vehicle type of <paramref name="id"/>.</summary>
+    const char* moverName(uint32_t id) const;
     /// <summary>The type of <paramref name="id"/> shows on the tactical map.</summary>
     bool isShownOnTacMap(uint32_t id);
     /// <summary>The (non-mover) type of <paramref name="id"/> can be destroyed; false for a mover.</summary>
@@ -343,6 +371,9 @@ inline constexpr int32_t FLAG_FIT_ID = 0x28e;
 /// </summary>
 /// <remarks>The editor searches inline in 0x00418560 and 0x00470130.</remarks>
 uint32_t flagObjectId();
+
+/// <summary>Port-only (Redux HD): whether object id <paramref name="id"/> is the flag that marks an area's centre.</summary>
+bool isAreaFlag(uint32_t id);
 
 /// <summary>The 8 x 8 footprint of <paramref name="frame"/>, bit row * 8 + column, its object's cell at (4, 4).</summary>
 uint64_t frameFootprint(const ObjectFrame& frame);

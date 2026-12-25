@@ -7,6 +7,7 @@
 #include "EditorPalette.h"
 #include "FitAbl.h"
 #include "MissionRecordSet.h"
+#include "MissionRecovery.h"
 #include "ObjectLibrary.h"
 #include "SaveDialog.h"
 #include "TileLibrary.h"
@@ -34,6 +35,8 @@ namespace
     const char* const WORKING_NAME = "\\Working";
     /// <summary>Added to the document's name for its working files.</summary>
     const char* const WORKING_SUFFIX = "~1";
+    /// <summary>Port-only (Redux HD): what the recovery copy of a mission never saved is called.</summary>
+    const char* const UNTITLED_MISSION = "Untitled";
     /// <summary>The map files' extensions.</summary>
     const char* const ELV_EXTENSION = ".elv";
     const char* const OBJ_EXTENSION = ".obj";
@@ -87,6 +90,8 @@ namespace
     inline constexpr UINT PATH_MAP_OPEN_FLAGS = CFile::modeCreate | CFile::modeWrite;
     /// <summary>The archive buffer the save uses.</summary>
     inline constexpr int ARCHIVE_BUFFER = 0x1000;
+    /// <summary>Port-only (Redux HD): how much a map file kept in memory grows by.</summary>
+    inline constexpr UINT MEMORY_FILE_GROWTH = 0x40000;
     /// <summary>Port-only (Redux HD): the editor's tile table under Teditor, and what the status bar and a message
     /// say of the save's Redux HD pictures.</summary>
     const char* const TILES_TABLE = "\\Tiles.csv";
@@ -111,6 +116,61 @@ namespace
         return base.Right(base.GetLength() - base.ReverseFind('\\') - 1);
     }
 
+    /// <summary>What <paramref name="file"/> holds.</summary>
+    std::vector<uint8_t> bytesOf(CMemFile& file)
+    {
+        std::vector<uint8_t> bytes(static_cast<size_t>(file.GetLength()));
+        file.SeekToBegin();
+        bytes.resize(file.Read(bytes.data(), static_cast<UINT>(bytes.size())));
+        return bytes;
+    }
+
+    /// <summary>What <paramref name="write"/>, one of the map's writers, puts in its file.</summary>
+    template <typename Write> std::vector<uint8_t> bytesWritten(const Write& write)
+    {
+        CMemFile file(MEMORY_FILE_GROWTH);
+        // With no buffer of its own the archive would write straight into the file's memory, and go on at its end after
+        // the writer has moved back to the file's table.
+        std::vector<uint8_t> buffer(ARCHIVE_BUFFER);
+        CArchive archive(&file, CArchive::store, ARCHIVE_BUFFER, buffer.data());
+        write(archive, file);
+        archive.Close();
+        return bytesOf(file);
+    }
+
+    /// <summary>The packets of a packet file that holds them as they are, from the file's bytes.</summary>
+    std::vector<std::vector<uint8_t>> packetsOf(std::span<const uint8_t> bytes)
+    {
+        // The magic and the table's end, then where each packet begins.
+        constexpr size_t TABLE_START = 8;
+        const auto offsetAt = [&](size_t at)
+        {
+            uint32_t offset = 0;
+            std::memcpy(&offset, &bytes[at], sizeof(offset));
+            return static_cast<size_t>(offset);
+        };
+
+        std::vector<std::vector<uint8_t>> packets;
+
+        if (bytes.size() < TABLE_START)
+        {
+            return packets;
+        }
+
+        const size_t tableEnd = (std::min)(offsetAt(sizeof(uint32_t)), bytes.size());
+
+        for (size_t at = TABLE_START; at + sizeof(uint32_t) <= tableEnd; at += sizeof(uint32_t))
+        {
+            const size_t next = at + sizeof(uint32_t);
+            const size_t end = next < tableEnd ? (std::min)(offsetAt(next), bytes.size()) : bytes.size();
+            const size_t begin = (std::min)(offsetAt(at), end);
+            packets.emplace_back(bytes.begin() + static_cast<ptrdiff_t>(begin),
+                                 bytes.begin() + static_cast<ptrdiff_t>(end));
+        }
+
+        return packets;
+    }
+
     /// <summary>
     /// Tells that <paramref name="fileName"/> didn't open or wasn't written, by the format string
     /// <paramref name="format"/>.
@@ -123,9 +183,7 @@ namespace
     {
         CString message;
         message.Format(format, static_cast<LPCTSTR>(fileName));
-        CString caption;
-        caption.LoadString(MESSAGE_CAPTION);
-        MessageBoxA(nullptr, message, caption, MB_OK);
+        SayOfSave(message);
     }
 }
 
@@ -201,12 +259,32 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave sav
     const CString base = withoutExtension(path);
     CString name = mapNameOf(base);
 
-    if (withMission && !map->checkMission(database, name))
+    if ((withMission && !map->checkMission(database, name)) || !writeMap(base))
     {
         return false;
     }
 
-    CreateDirectoryA(path.Left(path.ReverseFind('\\')), nullptr);
+    return !withMission || writeMission(database, name, save);
+}
+
+bool DreditorDoc::writeMission(DaoDatabase& rows, CString& name, MissionSave save)
+{
+    // Port: the mission's rows in one transaction (DaoTransaction).
+    DaoTransaction transaction(rows);
+
+    if (!map->saveMission(rows, name, save))
+    {
+        return false;
+    }
+
+    transaction.Commit();
+    map->keepOrders(save);
+    return true;
+}
+
+bool DreditorDoc::writeMap(const CString& base)
+{
+    CreateDirectoryA(base.Left(base.ReverseFind('\\')), nullptr);
     const CString elvName = base + ELV_EXTENSION;
     const CString objName = base + OBJ_EXTENSION;
     const CString fitName = base + FIT_EXTENSION;
@@ -270,21 +348,42 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave sav
         return false;
     }
 
-    if (withMission)
+    return true;
+}
+
+std::expected<MCMapPictures::MCMapData, std::string> DreditorDoc::mapNow()
+{
+    // What's said of a missing template.fit is for a save.
+    const QuietSave quiet;
+    MapFileBytes files;
+    files.gTiles = tileSetStringOffset == GTILES_OFFSET;
+    files.elv = bytesWritten([this](CArchive& archive, CFile&) { return map->writeElevations(archive); });
+    files.objectBlocks =
+        packetsOf(bytesWritten([this](CArchive& archive, CFile& file) { return map->writeObjects(archive, file); }));
+    CMemFile elvFile(files.elv.data(), static_cast<UINT>(files.elv.size()));
+    ScenarioMap scenario;
+    const bool built = scenario.buildFromTerrain(elvFile, map, dataPath, files.gTiles) != 0;
+
+    if (built)
     {
-        // Port: the mission's rows in one transaction (DaoTransaction).
-        DaoTransaction rows(database);
-
-        if (!map->saveMission(database, name, save))
-        {
-            return false;
-        }
-
-        rows.Commit();
-        map->keepOrders(save);
+        CMemFile datFile(MEMORY_FILE_GROWTH);
+        scenario.write(&datFile);
+        files.dat = bytesOf(datFile);
     }
 
-    return true;
+    scenario.destroy();
+
+    if (!built)
+    {
+        return std::unexpected(std::string("the map's movement map can't be made"));
+    }
+
+    return mapDataOf(files, objectTypesPath);
+}
+
+CString DreditorDoc::tileTablePath() const
+{
+    return dataPath + TEDITOR_FOLDER + TILES_TABLE;
 }
 
 void DreditorDoc::buildPathMaps()
@@ -335,9 +434,148 @@ void DreditorDoc::buildPathMaps()
     }
 }
 
-void DreditorDoc::autoSave()
+bool DreditorDoc::changedSinceRecoveryCopy() const
 {
-    saveMap(workingPath(), false, MissionSave::Full);
+    return map != nullptr && _changes != 0 && (_changes != _changesInCopy || undoActions.current != _actionInCopy);
+}
+
+bool DreditorDoc::keepRecoveryCopy()
+{
+    RecoveryCopy copy;
+    copy.slot = NextRecoverySlot();
+    copy.name = m_strPathName.IsEmpty() ? CString(UNTITLED_MISSION) : mapNameOf(withoutExtension(m_strPathName));
+    copy.path = m_strPathName;
+    copy.multiplayer = map->isMatchMap();
+    const QuietSave quiet;
+    RecoveryFolder folder(copy.slot);
+
+    try
+    {
+        if (!folder.prepare())
+        {
+            return false;
+        }
+
+        // The mission as it is, without a full save's checks: one half made is what a crash would lose.
+        DaoDatabase rows;
+        rows.Open(EditorDataPath() + "\\" + TEDITOR_FOLDER + "\\" + FITABL_DATABASE);
+
+        if (!writeMap(EditorDataPath() + "\\Data\\Terrain\\" + copy.name) ||
+            !writeMission(rows, copy.name, MissionSave::Quick) || !folder.complete(copy))
+        {
+            return false;
+        }
+    }
+    catch (CException* exception)
+    {
+        // Said in the status bar by the main window, which tries again.
+        exception->Delete();
+        return false;
+    }
+
+    _changesInCopy = _changes;
+    _actionInCopy = undoActions.current;
+    _copyKept = true;
+    return true;
+}
+
+bool DreditorDoc::offerRecoveryCopy()
+{
+    std::vector<int32_t> notOpened;
+
+    for (const RecoveryCopy& copy : RecoveryCopies())
+    {
+        CString question;
+        question.Format(IDS_RECOVERY_OFFER, static_cast<LPCTSTR>(copy.name), static_cast<LPCTSTR>(RecoveryTime(copy)));
+
+        if (AfxMessageBox(question, MB_YESNO | MB_ICONQUESTION) != IDYES)
+        {
+            if (notOpened.empty())
+            {
+                ForgetRecoveryCopies();
+            }
+
+            return false;
+        }
+
+        if (openRecoveryCopy(copy))
+        {
+            // The next copy goes in the place of the one that didn't open, not over this one.
+            std::ranges::for_each(notOpened, ForgetRecoveryCopy);
+            return true;
+        }
+
+        // The copy stays until another mission opens: what kept it from opening may be gone at the next start. The one
+        // before it is offered now.
+        notOpened.push_back(copy.slot);
+        CString message;
+        message.Format(IDS_RECOVERY_NOT_OPENED, static_cast<LPCTSTR>(copy.name));
+        AfxMessageBox(message, MB_OK | MB_ICONEXCLAMATION);
+    }
+
+    return false;
+}
+
+bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
+{
+    const CWaitCursor wait;
+
+    {
+        const RecoveryFolder folder(copy.slot);
+
+        try
+        {
+            DaoDatabase rows;
+            rows.Open(EditorDataPath() + "\\" + TEDITOR_FOLDER + "\\" + FITABL_DATABASE);
+
+            if (!openMap(EditorDataPath() + "\\Data\\Terrain\\" + copy.name + FIT_EXTENSION, copy.multiplayer) ||
+                !map->loadMission(rows, copy.name))
+            {
+                return false;
+            }
+        }
+        catch (CException* exception)
+        {
+            // Said by the caller, as a copy that didn't open.
+            exception->Delete();
+            return false;
+        }
+    }
+
+    // Under the name it was open by, with its changes not saved yet.
+    if (copy.path.IsEmpty())
+    {
+        CString title;
+        title.LoadString(AFX_IDS_UNTITLED);
+        SetTitle(title);
+    }
+    else
+    {
+        SetTitle(copy.name);
+
+        // A copy of a game folder has its recovery copies too, whose missions are the first folder's: a save asks where.
+        if (const CString game = EditorDataPath() + "\\"; copy.path.Left(game.GetLength()).CompareNoCase(game) == 0)
+        {
+            nameDocument(copy.path);
+        }
+    }
+
+    SetModifiedFlag(TRUE);
+    _copyKept = true;
+    return true;
+}
+
+void DreditorDoc::SetModifiedFlag(BOOL bModified)
+{
+    CDocument::SetModifiedFlag(bModified);
+    _changes = bModified != FALSE ? _changes + 1 : 0;
+
+    // The count starts again, so the last copy's says nothing of it.
+    if (bModified == FALSE)
+    {
+        _changesInCopy = 0;
+        _actionInCopy = -1;
+    }
 }
 
 bool DreditorDoc::saveAll(const CString& path, bool withMission)
@@ -479,9 +717,10 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
     if (withMission)
     {
         undoActions.reset();
+        ForgetRecoveryCopies();
     }
 
-    AfxMessageBox(IDS_MISSION_SUCCESSFULLY_SAVED, MB_OK, 0);
+    AfxMessageBox(IDS_MISSION_SUCCESSFULLY_SAVED, MB_OK | MB_ICONINFORMATION, 0);
     EndWaitCursor();
     return true;
 }
@@ -494,9 +733,8 @@ void DreditorDoc::writeHdPictures(const CString& base)
         frame->SetMessageText(HD_PICTURES_DRAWING);
     }
 
-    const std::expected<std::vector<std::string>, std::string> leftOut =
-        writeOwnPictures(base, objectTypesPath, dataPath + TEDITOR_FOLDER + TILES_TABLE,
-                         tileSetStringOffset == GTILES_OFFSET, map->briefingMarks);
+    const std::expected<std::vector<std::string>, std::string> leftOut = writeOwnPictures(
+        base, objectTypesPath, tileTablePath(), tileSetStringOffset == GTILES_OFFSET, map->briefingMarks);
 
     if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
     {
@@ -669,6 +907,7 @@ void DreditorDoc::OnQuickSave()
         nameDocument(path);
         // EB-138 fixed: the original does this after a refused or failed save too (saveAll).
         undoActions.reset();
+        ForgetRecoveryCopies();
     }
 }
 

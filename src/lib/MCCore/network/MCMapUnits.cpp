@@ -350,10 +350,10 @@ MCMissionUnitsText MCMatchUnitsText(const std::vector<MCMissionUnit>& units, std
     {
         places.push_back(unit.Slot);
 
-        if (unit.Slot.Group < 0 || unit.Slot.Group >= MCUnitGroupsMatch)
+        if (unit.Slot.Group < 0 || unit.Slot.Group >= MCUnitGroups)
         {
             written.Error =
-                std::format("{} has more than {} groups of units.", SideWords(unit.Slot.Side), MCUnitGroupsMatch);
+                std::format("{} has more than {} groups of units.", SideWords(unit.Slot.Side), MCUnitGroups);
             return written;
         }
     }

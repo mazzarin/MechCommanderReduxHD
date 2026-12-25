@@ -1,7 +1,10 @@
 #include "stdafx.h"
 #include "EditorMap.h"
+#include <algorithm>
+#include <climits>
 #include <fstream>
 #include <sstream>
+#include <tuple>
 #include "ControlLink.h"
 #include "DaoDatabase.h"
 #include "DropZoneRecord.h"
@@ -23,6 +26,7 @@
 #include "UnitRecord.h"
 #include "X87Extended.h"
 #include "lib/packet.h"
+#include "network/MCMapUnits.h"
 #include "vfx/vfxtile.h"
 #include "EditorFiles.h"
 
@@ -52,9 +56,6 @@ namespace
     inline constexpr double CORNER_HALF_TILE = 64.0;
     /// <summary>The tile width while objects are placed (the game's tile width).</summary>
     inline constexpr int32_t OBJECT_TILE_WIDTH = 0x9e;
-    /// <summary>A footprint is 8 x 8 cells with its object's cell at (4, 4).</summary>
-    inline constexpr int32_t FOOTPRINT_SIDE = 8;
-    inline constexpr int32_t FOOTPRINT_CENTRE = 4;
     /// <summary>The overlay number of no overlay in a .elv file.</summary>
     inline constexpr int16_t ELV_NO_OVERLAY = 0x29;
     /// <summary>The cell display's colours: blocked cells red, cells that block sight cyan, doors yellow.</summary>
@@ -213,6 +214,41 @@ namespace
         const X down = X(row) * halfCell;
         *x = static_cast<int32_t>(X((across + across + halfCell).toFloat()).truncate());
         *y = static_cast<int32_t>((down + down + halfCell).truncate());
+    }
+
+    /// <summary>Draws the corners of <paramref name="box"/>, each two arms <paramref name="arm"/> long.</summary>
+    void drawBoxCorners(HDC dc, const RECT& box, int32_t arm, COLORREF color)
+    {
+        const POINT topLeft[3] = {{box.left + arm, box.top}, {box.left, box.top}, {box.left, box.top + arm}};
+        const POINT bottomLeft[3] = {
+            {box.left, box.bottom - arm}, {box.left, box.bottom}, {box.left + arm, box.bottom}};
+        const POINT topRight[3] = {{box.right - arm, box.top}, {box.right, box.top}, {box.right, box.top + arm}};
+        const POINT bottomRight[3] = {
+            {box.right, box.bottom - arm}, {box.right, box.bottom}, {box.right - arm, box.bottom}};
+        HPEN pen = CreatePen(PS_SOLID, 1, color);
+        HGDIOBJ oldPen = SelectObject(dc, pen);
+        Polyline(dc, topLeft, 3);
+        Polyline(dc, bottomLeft, 3);
+        Polyline(dc, topRight, 3);
+        Polyline(dc, bottomRight, 3);
+        SelectObject(dc, oldPen);
+        DeleteObject(pen);
+    }
+
+    /// <summary>The object takes one of its tile's numbers in play (<see cref="MCStructurePartId"/>).</summary>
+    bool takesNumber(const EditorObject& object)
+    {
+        return !MCIsPassedOverOnMap(objectLibrary->objectGroups[objectIdGroup(object.id)]
+                                        .types[objectIdType(object.id)]
+                                        .frames[objectIdFrame(object.id)]
+                                        .fitId);
+    }
+
+    /// <summary>Whether <paramref name="object"/> is one of the map's file, not a unit or a drop zone.</summary>
+    bool isTerrainObject(const EditorObject& object)
+    {
+        const int32_t objectClass = objectIdClass(object.id);
+        return !isMoverClass(objectClass) && objectClass != OBJECT_CLASS_DROPZONE;
     }
 }
 
@@ -1075,23 +1111,36 @@ bool EditorMap::drawObjectBox(const POINT& origin, HDC dc, const EditorObject& o
     int32_t viewX;
     int32_t viewY;
     mapToView(x, y, terrainHeight(x, y), &viewX, &viewY);
-    const int32_t left = bounds[0] + viewX - origin.x;
-    const int32_t top = bounds[1] + viewY - origin.y;
-    const int32_t right = bounds[2] + viewX - origin.x;
-    const int32_t bottom = bounds[3] + viewY - origin.y;
-    const POINT topLeft[3] = {{left + arm, top}, {left, top}, {left, top + arm}};
-    const POINT bottomLeft[3] = {{left, bottom - arm}, {left, bottom}, {left + arm, bottom}};
-    const POINT topRight[3] = {{right - arm, top}, {right, top}, {right, top + arm}};
-    const POINT bottomRight[3] = {{right, bottom - arm}, {right, bottom}, {right - arm, bottom}};
-    HPEN pen = CreatePen(PS_SOLID, 1, color);
-    HGDIOBJ oldPen = SelectObject(dc, pen);
-    Polyline(dc, topLeft, 3);
-    Polyline(dc, bottomLeft, 3);
-    Polyline(dc, topRight, 3);
-    Polyline(dc, bottomRight, 3);
-    SelectObject(dc, oldPen);
-    DeleteObject(pen);
+    drawBoxCorners(dc,
+                   {bounds[0] + viewX - origin.x, bounds[1] + viewY - origin.y, bounds[2] + viewX - origin.x,
+                    bounds[3] + viewY - origin.y},
+                   arm, color);
     return true;
+}
+
+void EditorMap::drawTileBox(const POINT& origin, HDC dc, int32_t col, int32_t row, int32_t zoom, COLORREF color,
+                            int32_t size, int32_t margin)
+{
+    const int32_t left = col / MAP_CELLS_PER_TILE * tileWorldWidth;
+    const int32_t top = row / MAP_CELLS_PER_TILE * tileWorldHeight;
+    const int32_t height = terrainHeight(left + tileWorldWidth / 2, top + tileWorldHeight / 2);
+    RECT box = {LONG_MAX, LONG_MAX, LONG_MIN, LONG_MIN};
+
+    for (const POINT corner : {POINT{left, top}, POINT{left + tileWorldWidth, top}, POINT{left, top + tileWorldHeight},
+                               POINT{left + tileWorldWidth, top + tileWorldHeight}})
+    {
+        int32_t viewX = 0;
+        int32_t viewY = 0;
+        mapToView(corner.x, corner.y, height, &viewX, &viewY);
+        box.left = (std::min)(box.left, viewX - origin.x);
+        box.top = (std::min)(box.top, viewY - origin.y);
+        box.right = (std::max)(box.right, viewX - origin.x);
+        box.bottom = (std::max)(box.bottom, viewY - origin.y);
+    }
+
+    const int32_t out = margin >> zoom;
+    InflateRect(&box, out, out);
+    drawBoxCorners(dc, box, size >> zoom, color);
 }
 
 bool EditorMap::drawSelectionBox(const POINT& origin, HDC dc, const EditorObject& object, int32_t zoom)
@@ -1183,13 +1232,20 @@ bool EditorMap::canPlace(const EditorObject& object)
         return true;
     }
 
-    if (objectAtCell(col, row) != nullptr)
+    // EB-146 fixed: the original refuses a cell another object's edge covers as well, though the game has any number of
+    // objects there: a map opened lost what stood on one (a turret or unit by a turned gate control), and an area's flag
+    // wasn't placed.
+    // Port: the original also refuses a cell with a mech or vehicle one down-right. The tools keep off that cell
+    // themselves (footprintFree); here it would only lose what is turned, or brought back by an undo.
+    // EB-147 fixed: an area's flag shares its cell with what stands there. In the original the area had no flag, or kept
+    // the building there from being placed again once turned.
+    if (isAreaFlag(object.id))
     {
-        return false;
+        return areaFlagAt(col, row) == nullptr;
     }
 
-    const EditorObject* below = objectAtCell(col + 1, row + 1);
-    return below == nullptr || !isMoverClass(objectIdClass(below->id));
+    const EditorObject* there = objectAtCell(col, row);
+    return there == nullptr || there->cellCol != col || there->cellRow != row || isAreaFlag(there->id);
 }
 
 bool EditorMap::isCellInGrid(int32_t col, int32_t row) const
@@ -1197,56 +1253,30 @@ bool EditorMap::isCellInGrid(int32_t col, int32_t row) const
     return col >= 0 && col < maxRow * MAP_CELLS_PER_TILE && row >= 0 && row < maxCol * MAP_CELLS_PER_TILE;
 }
 
-void EditorMap::markCells(EditorObject* object)
+void EditorMap::insertSorted(std::list<EditorObject*>& list, EditorObject* object, bool inOrder)
 {
-    const int32_t cellsPerRow = maxRow * MAP_CELLS_PER_TILE;
-    const int32_t col = object->cellCol;
-    const int32_t row = object->cellRow;
-    const uint64_t footprint = frameFootprint(objectFrame(object->id));
-
-    // Original behaviour (EB-037): an object outside the grid is not refused, and neither its cell nor its footprint
-    // is clipped, so it writes outside the grid.
-    if (isCellInGrid(col, row))
+    const auto isAfter = [object](const EditorObject* other)
     {
-        cellGrid[static_cast<size_t>(cellsPerRow * row + col)] = object;
-    }
+        return object->cellRow < other->cellRow ||
+               (other->cellRow == object->cellRow && object->cellCol < other->cellCol);
+    };
 
-    for (int32_t r = 0; r < FOOTPRINT_SIDE; r++)
+    // Port: in a list in order, the same place is found from the end: a map's objects are read in nearly that order, and
+    // from the start each was compared with every one before it.
+    if (inOrder)
     {
-        for (int32_t c = 0; c < FOOTPRINT_SIDE; c++)
+        auto place = list.end();
+
+        while (place != list.begin() && isAfter(*std::prev(place)))
         {
-            if ((footprint >> (r * FOOTPRINT_SIDE + c) & 1) != 0 || (c == FOOTPRINT_CENTRE && r == FOOTPRINT_CENTRE))
-            {
-                const int32_t cellCol = col - FOOTPRINT_CENTRE + c;
-                const int32_t cellRow = row - FOOTPRINT_CENTRE + r;
-                const auto index = static_cast<int64_t>(cellRow) * cellsPerRow + cellCol;
-
-                if (index >= 0 && index < static_cast<int64_t>(cellGrid.size()))
-                {
-                    cellGrid[static_cast<size_t>(index)] = object;
-                }
-            }
+            --place;
         }
-    }
-}
 
-void EditorMap::insertSorted(std::list<EditorObject*>& list, EditorObject* object)
-{
-    const int32_t col = object->cellCol;
-    const int32_t row = object->cellRow;
-    auto place = list.begin();
-
-    for (; place != list.end(); ++place)
-    {
-        const EditorObject* other = *place;
-
-        if (row < other->cellRow || (other->cellRow == row && col < other->cellCol))
-        {
-            break;
-        }
+        list.insert(place, object);
+        return;
     }
 
-    list.insert(place, object);
+    list.insert(std::find_if(list.begin(), list.end(), isAfter), object);
 }
 
 bool EditorMap::addMover(MoverObject* mover)
@@ -1256,12 +1286,12 @@ bool EditorMap::addMover(MoverObject* mover)
         return false;
     }
 
-    markCells(mover);
+    setFootprintCells(mover->id, mover->cellCol, mover->cellRow, mover);
     insertSorted(movers, mover);
     return true;
 }
 
-bool EditorMap::addObject(EditorObject* object)
+bool EditorMap::addObject(EditorObject* object, bool reading)
 {
     if (!canPlace(*object))
     {
@@ -1269,7 +1299,7 @@ bool EditorMap::addObject(EditorObject* object)
     }
 
     const uint32_t id = object->id;
-    markCells(object);
+    setFootprintCells(id, object->cellCol, object->cellRow, object);
 
     if (objectIdClass(id) == OBJECT_CLASS_DROPZONE)
     {
@@ -1277,7 +1307,7 @@ bool EditorMap::addObject(EditorObject* object)
     }
     else
     {
-        insertSorted(objects, object);
+        insertSorted(objects, object, reading);
     }
 
     if (objectIdClass(id) == OBJECT_CLASS_TURRET)
@@ -1551,12 +1581,6 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
             }
         }
 
-        if (id == 0xffffffff)
-        {
-            result = false;
-            continue;
-        }
-
         const int32_t vertexCol = vertex % MAP_BLOCK_TILES + block % blocksPerRow * MAP_BLOCK_TILES;
         const int32_t vertexRow = vertex / MAP_BLOCK_TILES + block / blocksPerRow * MAP_BLOCK_TILES;
         int32_t x;
@@ -1571,13 +1595,50 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
         viewToMap(vertexViewX + offsetX, vertexViewY + offsetY, &x, &y, &z);
         const auto cellCol = static_cast<int32_t>((X87Extended(x) / X87Extended(cellSize)).truncate());
         const auto cellRow = static_cast<int32_t>((X87Extended(y) / X87Extended(cellSize)).truncate());
-        auto* object = new StaticObject((damage & 0xf) | id, cellCol, cellRow, 0);
+        const bool unknown = id == 0xffffffff;
+        // One off the map, which a damaged file can hold, stopped the save at its block: the objects after it were lost.
+        const bool onMap = cellCol >= 0 && cellCol < (maxRow + 1) * MAP_CELLS_PER_TILE && cellRow >= 0 &&
+                           cellRow < (maxCol + 1) * MAP_CELLS_PER_TILE;
 
-        // The original leaves an object that can't be placed allocated; the port frees it.
-        if (!addObject(object))
+        if (!unknown && onMap)
         {
-            delete object;
+            // The original leaves an object that can't be placed allocated; the port frees it.
+            auto object = std::make_unique<StaticObject>((damage & 0xf) | id, cellCol, cellRow, 0);
+
+            if (addObject(object.get(), true))
+            {
+                object.release();
+                continue;
+            }
         }
+
+        // EB-144 fixed: the original drops both kinds without a word, so a map saved again lost them (108 of the 1946
+        // objects of the match map Starbase).
+        result = result && !unknown;
+
+        if (block >= 0 && block < blocksPerRow * blocksPerRow && vertex >= 0 &&
+            vertex < MAP_BLOCK_TILES * MAP_BLOCK_TILES)
+        {
+            keptObjects.push_back({.fitId = objectNum,
+                                   .offsetX = offsetX,
+                                   .offsetY = offsetY,
+                                   .block = block,
+                                   .vertex = vertex,
+                                   .flags = damage,
+                                   .id = unknown ? std::nullopt : std::optional(id),
+                                   .cellCol = cellCol,
+                                   .cellRow = cellRow,
+                                   .over = std::nullopt,
+                                   .first = objectStandingAt(cellCol, cellRow) == nullptr});
+        }
+    }
+
+    std::ranges::stable_sort(keptObjects, {},
+                             [](const KeptObject& kept) { return std::tuple(kept.block, kept.cellRow, kept.cellCol); });
+
+    for (KeptObject& kept : keptObjects)
+    {
+        kept.over = coverAt(kept.cellCol, kept.cellRow);
     }
 
     tileWorldHeight = savedHeight;
@@ -1622,7 +1683,7 @@ void SingleMap::setSettings(const MissionSettings& settings)
     noUller = settings.noUller;
 }
 
-EditorObject* EditorMap::objectAtCell(int32_t col, int32_t row)
+EditorObject* EditorMap::objectAtCell(int32_t col, int32_t row) const
 {
     if (!isCellInGrid(col, row))
     {
@@ -1630,6 +1691,83 @@ EditorObject* EditorMap::objectAtCell(int32_t col, int32_t row)
     }
 
     return cellGrid[static_cast<size_t>(maxRow * MAP_CELLS_PER_TILE * row + col)];
+}
+
+EditorObject* EditorMap::objectStandingAt(int32_t col, int32_t row) const
+{
+    const auto standsThere = [&](const EditorObject* object)
+    { return object->cellCol == col && object->cellRow == row && isTerrainObject(*object); };
+
+    // An object's own cell is its own in the grid (setFootprintCells). One off the grid is only in the list.
+    if (isCellInGrid(col, row))
+    {
+        EditorObject* object = objectAtCell(col, row);
+        return object != nullptr && standsThere(object) ? object : nullptr;
+    }
+
+    const auto found = std::ranges::find_if(objects, standsThere);
+    return found != objects.end() ? *found : nullptr;
+}
+
+EditorObject* EditorMap::areaFlagAt(int32_t col, int32_t row) const
+{
+    const auto found =
+        std::ranges::find_if(objects, [&](const EditorObject* object)
+                             { return object->cellCol == col && object->cellRow == row && isAreaFlag(object->id); });
+    return found != objects.end() ? *found : nullptr;
+}
+
+std::optional<EditorMap::Cover> EditorMap::coverAt(int32_t col, int32_t row) const
+{
+    const EditorObject* object = objectStandingAt(col, row);
+
+    if (object == nullptr)
+    {
+        object = objectAtCell(col, row);
+    }
+
+    if (object == nullptr || !isTerrainObject(*object))
+    {
+        return std::nullopt;
+    }
+
+    return Cover{.group = objectIdGroup(object->id),
+                 .type = objectIdType(object->id),
+                 .cellCol = object->cellCol,
+                 .cellRow = object->cellRow};
+}
+
+bool EditorMap::isStillThere(const KeptObject& kept) const
+{
+    if (!kept.over.has_value())
+    {
+        return !coverAt(kept.cellCol, kept.cellRow).has_value();
+    }
+
+    // The grid can't say: a cell two footprints cover is the last one's, and nobody's once either goes.
+    const EditorObject* over = objectStandingAt(kept.over->cellCol, kept.over->cellRow);
+    const EditorObject* own = objectStandingAt(kept.cellCol, kept.cellRow);
+    return over != nullptr && objectIdGroup(over->id) == kept.over->group &&
+           objectIdType(over->id) == kept.over->type && (own == nullptr || own == over);
+}
+
+int32_t EditorMap::keptNumbers(int32_t block, int32_t vertex, const EditorObject* object) const
+{
+    return static_cast<int32_t>(std::ranges::count_if(keptObjects,
+                                                      [&](const KeptObject& kept)
+                                                      {
+                                                          return kept.block == block && kept.vertex == vertex &&
+                                                                 !MCIsPassedOverOnMap(kept.fitId) &&
+                                                                 (object == nullptr || isBefore(kept, *object)) &&
+                                                                 isStillThere(kept);
+                                                      }));
+}
+
+bool EditorMap::isBefore(const KeptObject& kept, const EditorObject& object)
+{
+    const std::pair cell(kept.cellRow, kept.cellCol);
+    const std::pair objectCell(object.cellRow, object.cellCol);
+    return cell < objectCell || (cell == objectCell && kept.first);
 }
 
 EditorObject* EditorMap::objectAt(int32_t col, int32_t row)
@@ -1656,8 +1794,65 @@ EditorObject* EditorMap::moverAt(int32_t col, int32_t row)
 
 void EditorMap::blockVertex(const EditorObject& object, int32_t* block, int32_t* vertex) const
 {
-    const int32_t tileCol = object.cellCol / MAP_CELLS_PER_TILE;
-    const int32_t tileRow = object.cellRow / MAP_CELLS_PER_TILE;
+    tileBlockVertex(object.cellCol / MAP_CELLS_PER_TILE, object.cellRow / MAP_CELLS_PER_TILE, block, vertex);
+}
+
+int32_t EditorMap::wallAtCell(int32_t col, int32_t row)
+{
+    if (!isCellInGrid(col, row))
+    {
+        return OVERLAY_NONE;
+    }
+
+    const EditorTile* tile = getTile(col / MAP_CELLS_PER_TILE, row / MAP_CELLS_PER_TILE);
+    const MapOverlay* overlay = tile != nullptr ? tile->overlay : nullptr;
+
+    if (overlay == nullptr || overlay->damaged || !overlay->isBuilding())
+    {
+        return OVERLAY_NONE;
+    }
+
+    // The game makes the building its first corner's kind (EditorMap::writeBuildings).
+    const auto* const kind =
+        std::ranges::find_if(overlay->kinds, [](int32_t corner) { return corner != OVERLAY_NONE; });
+
+    if (kind == std::end(overlay->kinds))
+    {
+        return OVERLAY_NONE;
+    }
+
+    switch (*kind)
+    {
+        case OVERLAY_WALL:
+        case OVERLAY_LIGHT_WALL:
+        case OVERLAY_HEAVY_WALL:
+        case OVERLAY_BRIDGE:
+        case OVERLAY_RAIL_BRIDGE:
+            return *kind;
+        default:
+            return OVERLAY_NONE;
+    }
+}
+
+int32_t EditorMap::wallPartId(int32_t col, int32_t row) const
+{
+    const int32_t tileCol = col / MAP_CELLS_PER_TILE;
+    const int32_t tileRow = row / MAP_CELLS_PER_TILE;
+    int32_t block = 0;
+    int32_t vertex = 0;
+    tileBlockVertex(tileCol, tileRow, &block, &vertex);
+    const auto onTile = std::ranges::count_if(objects,
+                                              [&](const EditorObject* object)
+                                              {
+                                                  return object->cellCol / MAP_CELLS_PER_TILE == tileCol &&
+                                                         object->cellRow / MAP_CELLS_PER_TILE == tileRow &&
+                                                         takesNumber(*object);
+                                              });
+    return MCStructurePartId(block, vertex, static_cast<int32_t>(onTile) + keptNumbers(block, vertex, nullptr));
+}
+
+void EditorMap::tileBlockVertex(int32_t tileCol, int32_t tileRow, int32_t* block, int32_t* vertex) const
+{
     const int32_t blockCol = tileCol / MAP_BLOCK_TILES;
     const int32_t blockRow = tileRow / MAP_BLOCK_TILES;
     const auto blocksPerRow = static_cast<int32_t>(static_cast<uint32_t>(maxRow + 1) / MAP_BLOCK_TILES);
@@ -1668,7 +1863,7 @@ void EditorMap::blockVertex(const EditorObject& object, int32_t* block, int32_t*
 void EditorMap::structureIndex(const EditorObject& object, int32_t* block, int32_t* vertex, int32_t* number) const
 {
     blockVertex(object, block, vertex);
-    *number = 0;
+    *number = keptNumbers(*block, *vertex, &object);
 
     for (const EditorObject* other : objects)
     {
@@ -1680,10 +1875,13 @@ void EditorMap::structureIndex(const EditorObject& object, int32_t* block, int32
         {
             if (other == &object)
             {
+                *number = (std::min)(*number, MCStructurePartIdsPerTile - 1);
                 return;
             }
 
-            (*number)++;
+            // EB-142 fixed: the original counts the mines too, which the game passes over, so an order on a building
+            // with a mine before it on its tile went to another number.
+            *number += takesNumber(*other) ? 1 : 0;
         }
     }
 }
@@ -1698,9 +1896,9 @@ EditorObject* EditorMap::structureAt(long block, long vertex, long number) const
         int32_t objectVertex;
         blockVertex(*object, &objectBlock, &objectVertex);
 
-        if (objectBlock == block && objectVertex == vertex)
+        if (objectBlock == block && objectVertex == vertex && takesNumber(*object))
         {
-            if (count == number)
+            if (count + keptNumbers(objectBlock, objectVertex, object) == number)
             {
                 return object;
             }

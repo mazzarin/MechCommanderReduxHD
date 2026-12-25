@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "UnitOrdersDialog.h"
+#include "DialogLayout.h"
 #include "MapPickTool.h"
 #include "Parameter.h"
 #include "ParameterFields.h"
@@ -12,8 +13,6 @@ namespace
     inline constexpr int32_t FIRST_OWN_VALUE = 3;
     /// <summary>The engage radii the list offers, in its order.</summary>
     inline constexpr long ENGAGE_RADII[] = {0, 0x96, 0x15e, 0x28a};
-    /// <summary>The gap below the engage radius list to the fields' row.</summary>
-    inline constexpr int32_t ROW_GAP = 6;
     /// <summary>The fields' window style.</summary>
     inline constexpr DWORD FIELD_STYLE = WS_CHILD | WS_VISIBLE;
     /// <summary>The player's side, and (Redux HD) a match map's third side.</summary>
@@ -116,22 +115,25 @@ int32_t UnitOrdersDialog::targetFilter() const
         case BRAIN_DESTROY:
         case BRAIN_KILL:
         {
-            // Something of another side that can be destroyed.
+            // Something of another side that can be destroyed. Port-only (Redux HD): to destroy, a wall or bridge too,
+            // on no side.
+            const int32_t destroyable = PICK_DESTROYABLE | (brain->type == BRAIN_DESTROY ? PICK_WALLS : 0);
+
             switch (side)
             {
                 case PLAYER_SIDE:
                 {
-                    return PICK_NOT_PLAYERS | PICK_DESTROYABLE;
+                    return PICK_NOT_PLAYERS | destroyable;
                 }
 
                 case THIRD_SIDE:
                 {
-                    return PICK_NOT_THIRD | PICK_DESTROYABLE;
+                    return PICK_NOT_THIRD | destroyable;
                 }
 
                 default:
                 {
-                    return PICK_NOT_ENEMYS | PICK_DESTROYABLE;
+                    return PICK_NOT_ENEMYS | destroyable;
                 }
             }
         }
@@ -173,13 +175,13 @@ void UnitOrdersDialog::setBrain(UnitBrain* newBrain)
     engageRadiusList.GetWindowRect(&engage);
     CRect tactic;
     tacticList.GetWindowRect(&tactic);
-    // The fields are as wide as the engage radius list and as far apart as it is from the tactic list.
+    // The fields are as wide as the engage radius list and as far apart as it is from the tactic list, in the next row.
     const int32_t width = engage.Width();
     const int32_t gap = tactic.left - engage.right;
-    engage.bottom = engage.top + ROW_GAP + static_cast<int32_t>(engageRadiusList.SendMessage(CB_GETITEMHEIGHT, 0, 0));
     ScreenToClient(&engage);
-    row.top = engage.Height() + ROW_GAP + engage.bottom;
-    row.bottom = row.top + engage.Height();
+    row.top = engage.top + DialogLayout::down(*this, DialogLayout::FIELD_HEIGHT + DialogLayout::APART_GAP +
+                                                         DialogLayout::TEXT_HEIGHT + DialogLayout::CLOSE_GAP);
+    row.bottom = row.top + DialogLayout::down(*this, DialogLayout::FIELD_HEIGHT);
     row.left = engage.left;
     row.right = row.left + width;
 

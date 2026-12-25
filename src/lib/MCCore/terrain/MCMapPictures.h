@@ -53,6 +53,13 @@ namespace MCMapPictures
         std::vector<uint8_t> Rgb;
     };
 
+    /// <summary>A picture's size, in pixels.</summary>
+    struct MCPictureSize
+    {
+        int32_t Width = 0;
+        int32_t Height = 0;
+    };
+
     /// <summary>A 1998 picture as its TGA holds it: a palette index a pixel, row by row, and its own palette.</summary>
     struct MCIndexedPicture
     {
@@ -197,10 +204,11 @@ namespace MCMapPictures
 
     /// <summary>
     /// The map's minimap in Redux HD's look (the briefing map's drawing without its marks or vignette, its forests' dots
-    /// fainter), at Scale times its 1998 tactical picture <paramref name="tactical"/>.
+    /// fainter), at Scale times a tactical picture of size <paramref name="tactical"/>: the map's middle, a cell a pixel
+    /// across and down the picture, as its 1998 tactical picture shows it.
     /// </summary>
     std::expected<MCDrawn, std::string> DrawMinimap(const MCMapData& map, const MCTileTable& tiles,
-                                                    const MCRgbPicture& tactical);
+                                                    const MCPictureSize& tactical);
 
     /// <summary>
     /// The file a drawn picture is kept in (<c>NAME.log.hd</c>, <c>NAME.tga.hd</c>): <paramref name="drawn"/> (Scale times

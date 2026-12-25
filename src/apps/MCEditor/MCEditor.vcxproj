@@ -60,9 +60,16 @@
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <!-- winmm: the views' click sound (PlaySound); rpcrt4: the distribution file's GUID (UuidCreate). -->
-      <AdditionalDependencies>winmm.lib;rpcrt4.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <!-- winmm: the views' click sound (PlaySound); rpcrt4: the distribution file's GUID (UuidCreate); the others: the
+           theme's title bars, controls and drawing. -->
+      <AdditionalDependencies>winmm.lib;rpcrt4.lib;dwmapi.lib;uxtheme.lib;comctl32.lib;gdiplus.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <!-- The current common controls, whose lists open as long as they need and whose controls can be themed. -->
+      <AdditionalManifestDependencies>type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*';%(AdditionalManifestDependencies)</AdditionalManifestDependencies>
     </Link>
+    <Manifest>
+      <!-- Sharp text at the screen's scale: Windows doesn't stretch the editor's windows. -->
+      <EnableDpiAwareness>true</EnableDpiAwareness>
+    </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ResourceCompile Include="MCEditor.rc" />
@@ -77,6 +84,7 @@
     <ClCompile Include="DamageTool.cpp" />
     <ClCompile Include="DaoDatabase.cpp" />
     <ClCompile Include="DaoRecordset.cpp" />
+    <ClCompile Include="DialogTheme.cpp" />
     <ClCompile Include="DistributionFile.cpp" />
     <ClCompile Include="DreditorApp.cpp" />
     <ClCompile Include="DreditorDoc.cpp" />
@@ -85,18 +93,24 @@
     <ClCompile Include="DropZoneRecord.cpp" />
     <ClCompile Include="EditorAction.cpp" />
     <ClCompile Include="EditorFiles.cpp" />
+    <ClCompile Include="EditorHdArt.cpp" />
     <ClCompile Include="EditorHdPictures.cpp" />
+    <ClCompile Include="EditorIcons.cpp" />
     <ClCompile Include="EditorMap.cpp" />
     <ClCompile Include="EditorMapEdit.cpp" />
     <ClCompile Include="EditorMapSave.cpp" />
     <ClCompile Include="EditorObject.cpp" />
     <ClCompile Include="EditorPalette.cpp" />
+    <ClCompile Include="EditorPane.cpp" />
     <ClCompile Include="EditorSetupDialog.cpp" />
     <ClCompile Include="EditorTacticalImages.cpp" />
     <ClCompile Include="EditorTacticalMap.cpp" />
+    <ClCompile Include="EditorTheme.cpp" />
     <ClCompile Include="EditorTile.cpp" />
     <ClCompile Include="EditorTool.cpp" />
+    <ClCompile Include="EditorToolbar.cpp" />
     <ClCompile Include="EditorUtil.cpp" />
+    <ClCompile Include="EditorVisualManager.cpp" />
     <ClCompile Include="ErrorDialog.cpp" />
     <ClCompile Include="FitAbl.cpp" />
     <ClCompile Include="FitAblFit.cpp" />
@@ -106,6 +120,7 @@
     <ClCompile Include="FitAblStructures.cpp" />
     <ClCompile Include="FitAblUnits.cpp" />
     <ClCompile Include="GroundTools.cpp" />
+    <ClCompile Include="HdMapDrawer.cpp" />
     <ClCompile Include="HillTool.cpp" />
     <ClCompile Include="InstallShieldCabinet.cpp" />
     <ClCompile Include="JetDatabase.cpp" />
@@ -120,7 +135,7 @@
     <ClCompile Include="LinkTool.cpp" />
     <ClCompile Include="LookOutPtRecord.cpp" />
     <ClCompile Include="MainFrame.cpp" />
-    <ClCompile Include="MapFeaturesBar.cpp" />
+    <ClCompile Include="MapFeaturesPane.cpp" />
     <ClCompile Include="MapOverlay.cpp" />
     <ClCompile Include="MapPickTool.cpp" />
     <ClCompile Include="MatchMapDialogs.cpp" />
@@ -129,6 +144,7 @@
     <ClCompile Include="MissionEditorDialog.cpp" />
     <ClCompile Include="MissionPreview.cpp" />
     <ClCompile Include="MissionRecordSet.cpp" />
+    <ClCompile Include="MissionRecovery.cpp" />
     <ClCompile Include="MissionSave.cpp" />
     <ClCompile Include="MissionText.cpp" />
     <ClCompile Include="MoverObject.cpp" />
@@ -143,7 +159,6 @@
     <ClCompile Include="ObjectLibrary.cpp" />
     <ClCompile Include="OpenDialog.cpp" />
     <ClCompile Include="OverlayTools.cpp" />
-    <ClCompile Include="PaletteBar.cpp" />
     <ClCompile Include="Parameter.cpp" />
     <ClCompile Include="ParameterFields.cpp" />
     <ClCompile Include="ParameterWrite.cpp" />
@@ -166,9 +181,9 @@
     </ClCompile>
     <ClCompile Include="StructureLink.cpp" />
     <ClCompile Include="StructureRecord.cpp" />
-    <ClCompile Include="TacticalMapDialog.cpp" />
+    <ClCompile Include="TacticalMapPane.cpp" />
+    <ClCompile Include="Thumbnail.cpp" />
     <ClCompile Include="TileLibrary.cpp" />
-    <ClCompile Include="ToolButtonBar.cpp" />
     <ClCompile Include="ToolFactory.cpp" />
     <ClCompile Include="UndoList.cpp" />
     <ClCompile Include="UnitBrain.cpp" />
@@ -194,6 +209,8 @@
     <ClInclude Include="DamageTool.h" />
     <ClInclude Include="DaoDatabase.h" />
     <ClInclude Include="DaoRecordset.h" />
+    <ClInclude Include="DialogLayout.h" />
+    <ClInclude Include="DialogTheme.h" />
     <ClInclude Include="DistributionFile.h" />
     <ClInclude Include="DreditorApp.h" />
     <ClInclude Include="DreditorDoc.h" />
@@ -201,19 +218,26 @@
     <ClInclude Include="DropZoneRecord.h" />
     <ClInclude Include="EditorAction.h" />
     <ClInclude Include="EditorFiles.h" />
+    <ClInclude Include="EditorHdArt.h" />
     <ClInclude Include="EditorHdPictures.h" />
+    <ClInclude Include="EditorIcons.h" />
     <ClInclude Include="EditorMap.h" />
     <ClInclude Include="EditorObject.h" />
     <ClInclude Include="EditorPalette.h" />
+    <ClInclude Include="EditorPane.h" />
     <ClInclude Include="EditorSetupDialog.h" />
+    <ClInclude Include="EditorTheme.h" />
     <ClInclude Include="EditorThirdSide.h" />
     <ClInclude Include="EditorTile.h" />
     <ClInclude Include="EditorTool.h" />
+    <ClInclude Include="EditorToolbar.h" />
     <ClInclude Include="EditorUtil.h" />
+    <ClInclude Include="EditorVisualManager.h" />
     <ClInclude Include="ErrorDialog.h" />
     <ClInclude Include="FitAbl.h" />
     <ClInclude Include="FitAblSchema.h" />
     <ClInclude Include="GroundTools.h" />
+    <ClInclude Include="HdMapDrawer.h" />
     <ClInclude Include="HillTool.h" />
     <ClInclude Include="InstallShieldCabinet.h" />
     <ClInclude Include="JetDatabase.h" />
@@ -229,7 +253,7 @@
     <ClInclude Include="LinkTool.h" />
     <ClInclude Include="LookOutPtRecord.h" />
     <ClInclude Include="MainFrame.h" />
-    <ClInclude Include="MapFeaturesBar.h" />
+    <ClInclude Include="MapFeaturesPane.h" />
     <ClInclude Include="MapMarker.h" />
     <ClInclude Include="MapOverlay.h" />
     <ClInclude Include="MapPickTool.h" />
@@ -239,6 +263,7 @@
     <ClInclude Include="MissionEditorDialog.h" />
     <ClInclude Include="MissionPreview.h" />
     <ClInclude Include="MissionRecordSet.h" />
+    <ClInclude Include="MissionRecovery.h" />
     <ClInclude Include="MissionText.h" />
     <ClInclude Include="MissionTimeOfDay.h" />
     <ClInclude Include="MissionWeather.h" />
@@ -254,7 +279,6 @@
     <ClInclude Include="ObjectLibrary.h" />
     <ClInclude Include="OpenDialog.h" />
     <ClInclude Include="OverlayTools.h" />
-    <ClInclude Include="PaletteBar.h" />
     <ClInclude Include="Parameter.h" />
     <ClInclude Include="ParameterFields.h" />
     <ClInclude Include="PilotRecord.h" />
@@ -275,9 +299,9 @@
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="StructureLink.h" />
     <ClInclude Include="StructureRecord.h" />
-    <ClInclude Include="TacticalMapDialog.h" />
+    <ClInclude Include="TacticalMapPane.h" />
+    <ClInclude Include="Thumbnail.h" />
     <ClInclude Include="TileLibrary.h" />
-    <ClInclude Include="ToolButtonBar.h" />
     <ClInclude Include="ToolFactory.h" />
     <ClInclude Include="UndoList.h" />
     <ClInclude Include="UnitBrain.h" />
@@ -552,6 +576,88 @@
     <ClInclude Include="$(MCLibDir)MCCore\terrain\MCMapPictures.h" />
     <ClInclude Include="$(MCLibDir)MCCore\sprite\MCBc7.h" />
     <ClInclude Include="$(MCLibDir)MCCore\sprite\MCHdfFile.h" />
+  </ItemGroup>
+  <!-- The HD art pack's pictures (sprite/MCHdPicture.h: the palette's lists), shared from MCCore, which
+       the editor doesn't link, with what unpacks them: zstd's decompressor (its common files are above) and
+       libdeflate's. The MCCore files include MCCore's own stdafx.h. -->
+  <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\lib\MCFirstUse.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\lib\MCPackArchive.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\lib\MCInflate.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\lib\MCZstd.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\sprite\MCHdPicture.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\vfx\MCGroundArt.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\decompress\huf_decompress.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\decompress\zstd_ddict.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\decompress\zstd_decompress.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\decompress\zstd_decompress_block.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)zstd\</ObjectFileName>
+      <PreprocessorDefinitions>ZSTD_DISABLE_ASM;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libdeflate-1.26\lib\deflate_decompress.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libdeflate-1.26\lib\utils.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libdeflate-1.26\lib\x86\cpu_features.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+    </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\lib\MCFirstUse.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\lib\MCPackArchive.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\lib\MCInflate.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\lib\MCZstd.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\sprite\MCHdPicture.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\vfx\MCGroundArt.h" />
   </ItemGroup>
   <!-- A map's units (network/MCMapUnits.h: their sides, force groups, numbers in play and a match map's mission
        blocks), shared from MCCore, which the editor doesn't link. Plain C++, without the precompiled header. -->

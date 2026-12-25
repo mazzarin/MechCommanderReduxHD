@@ -18,7 +18,6 @@ BOOL MissionEditorDialog::OnInitDialog()
     CString title;
     title.LoadString(IDS_EDITOR_NAME);
     SetWindowText(title);
-    ModifyStyle(WS_CAPTION, 0, 0);
     return TRUE;
 }
 

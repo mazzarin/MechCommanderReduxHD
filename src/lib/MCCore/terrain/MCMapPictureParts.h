@@ -18,6 +18,7 @@ namespace MCMapPictureParts
     using MCMapPictureRaster::MCPlane;
     using MCMapPictureRaster::MCPoint;
     using MCMapPictures::MCMapData;
+    using MCMapPictures::MCPictureSize;
     using MCMapPictures::MCRgbPicture;
     using MCMapPictures::MCTileTable;
 
@@ -62,9 +63,12 @@ namespace MCMapPictureParts
 
     /// <summary>
     /// <paramref name="map"/> at <see cref="MCMapPictures::Scale"/> times <paramref name="picture"/> (the 1998 briefing
-    /// picture, or the tactical picture itself for the minimap), registered against its tactical picture.
+    /// picture), registered against its tactical picture.
     /// </summary>
     MCFrame Framed(const MCMapData& map, const MCRgbPicture& picture, const MCRgbPicture& tactical);
+
+    /// <summary>The same for the minimap: at Scale times its tactical picture of size <paramref name="tactical"/>.</summary>
+    MCFrame Framed(const MCMapData& map, const MCPictureSize& tactical);
 
     /// <summary>The map drawn in a palette's colours without marks or vignette (render.combined_land).</summary>
     MCImage Land(const MCMapData& map, const MCTileTable& tiles, const MCFrame& frame,

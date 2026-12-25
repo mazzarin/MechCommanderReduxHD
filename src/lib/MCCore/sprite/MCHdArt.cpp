@@ -1209,30 +1209,14 @@ void MCHdArt::LetGoKeptForMission()
     state.ForMission.clear();
 }
 
-namespace
-{
-    /// <summary>The 64-bit FNV-1a hash of a terrain tile's data, which names it in the pack (TerrainTileName).</summary>
-    uint64_t TerrainTileHash(std::span<const uint8_t> tile)
-    {
-        uint64_t hash = FnvOffset;
-
-        for (const uint8_t byte : tile)
-        {
-            hash = (hash ^ byte) * FnvPrime;
-        }
-
-        return hash;
-    }
-}
-
 std::string MCHdArt::TerrainTileName(std::span<const uint8_t> tile)
 {
-    return HashName(TerrainTileHash(tile));
+    return HashName(MCGroundArtKey(tile));
 }
 
 uint64_t MCHdArt::TerrainTileKey(std::span<const uint8_t> tile)
 {
-    return TerrainTileHash(tile);
+    return MCGroundArtKey(tile);
 }
 
 namespace
@@ -1240,12 +1224,12 @@ namespace
     /// <summary>A ground tile's or overlay's key: the one it carries, else its bytes' hash.</summary>
     uint64_t GroundKeyOf(const MCHdArt::GroundAhead& tile)
     {
-        return tile.Key.has_value() ? *tile.Key : TerrainTileHash(tile.Tile);
+        return tile.Key.has_value() ? *tile.Key : MCGroundArtKey(tile.Tile);
     }
 
     /// <summary>
     /// The frame of <paramref name="folder"/> (TerrainFolder, ReliefFolder or OverlayFolder: State::KeyedFolders keeps
-    /// its index) named <paramref name="key"/> (a terrain tile's, an overlay's: TerrainTileHash of its data), its bounds
+    /// its index) named <paramref name="key"/> (a terrain tile's, an overlay's: MCGroundArtKey of its data), its bounds
     /// <paramref name="width"/> x <paramref name="height"/>; null with HD art off.
     /// </summary>
     std::shared_ptr<const MCHdArt::Frame> FindKeyed(std::string_view folder, uint64_t key, int32_t width,
@@ -1271,7 +1255,7 @@ namespace
     std::shared_ptr<const MCHdArt::Frame> FindHashed(std::string_view folder, std::span<const uint8_t> data,
                                                      int32_t width, int32_t height)
     {
-        return MCHdArt::Active() ? FindKeyed(folder, TerrainTileHash(data), width, height) : nullptr;
+        return MCHdArt::Active() ? FindKeyed(folder, MCGroundArtKey(data), width, height) : nullptr;
     }
 }
 
@@ -1383,7 +1367,7 @@ std::shared_ptr<const MCHdArt::Frame> MCHdArt::FindOverlayByKey(uint64_t key, in
 
 uint64_t MCHdArt::ShapeTableHash(std::span<const uint8_t> table)
 {
-    return TerrainTileHash(table);
+    return MCGroundArtKey(table);
 }
 
 std::filesystem::path MCHdArt::ShapeTableFolder(uint64_t hash)

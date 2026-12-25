@@ -33,6 +33,12 @@ struct MapOverlay
     /// <remarks>0x00452060.</remarks>
     void draw(uint8_t* buffer, int32_t width, int32_t height, int32_t x, int32_t y, const uint8_t* xlat, int32_t zoom);
 
+    /// <summary>
+    /// Whether the game makes a building of it, which can be destroyed: it is damaged or has a damaged look (walls,
+    /// bridges and forests; no road or runway).
+    /// </summary>
+    bool isBuilding() const;
+
     /// <summary>Whether the map's tint applies to the overlay; never set but by copying.</summary>
     uint8_t tinted = 0;
     /// <summary>The overlay tile.</summary>

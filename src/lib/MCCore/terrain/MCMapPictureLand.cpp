@@ -1372,47 +1372,66 @@ namespace MCMapPictureParts
         return out;
     }
 
+    namespace
+    {
+        /// <summary>
+        /// <paramref name="map"/> at the pixels of a drawing of <paramref name="size"/>, which lies on its tactical
+        /// picture of <paramref name="tactical"/> as <paramref name="registration"/> says.
+        /// </summary>
+        MCFrame FrameOf(const MCMapData& map, const MCPictureSize& size, const MCPictureSize& tactical,
+                        const MCRegistration& registration)
+        {
+            MCFrame frame;
+            frame.Registration = registration;
+            frame.Width = size.Width * Scale;
+            frame.Height = size.Height * Scale;
+            frame.Tiles = map.Tiles;
+            frame.TacticalWidth = tactical.Width;
+            frame.TacticalHeight = tactical.Height;
+            const std::array<double, 2>& s = frame.Registration.Scale;
+            const std::array<double, 2>& d = frame.Registration.Offset;
+            frame.TilePixels = Scale * CellsPerTile * std::numbers::sqrt2 / ((s[0] + s[1]) / 2.0);
+            frame.U = MCPlane(frame.Width, frame.Height);
+            frame.V = MCPlane(frame.Width, frame.Height);
+            const double span = static_cast<double>(map.Tiles) * CellsPerTile;
+
+            ForRows(frame.Height,
+                    [&](int32_t from, int32_t to)
+                    {
+                        for (int32_t y = from; y < to; ++y)
+                        {
+                            for (int32_t x = 0; x < frame.Width; ++x)
+                            {
+                                // grid.from_tactical at each pixel's point on the tactical picture.
+                                const double tx = (x + 0.5) / Scale * s[0] + d[0];
+                                const double ty = (y + 0.5) / Scale * s[1] + d[1];
+                                const double a = (tx - span + (2.0 * span - tactical.Width) / 2.0) / CellsPerTile;
+                                const double b = (ty + (2.0 * span - tactical.Height) / 2.0) / CellsPerTile;
+                                const size_t i = frame.U.Index(x, y);
+                                frame.U.Values[i] = (a + b) / 2.0;
+                                frame.V.Values[i] = (b - a) / 2.0;
+                            }
+                        }
+                    });
+
+            const MCPlane corners = Corners(map);
+            frame.Heights = Blurred(AtPixels(frame, corners), HeightSoftness * frame.TilePixels);
+            const auto [low, high] = std::ranges::minmax(map.Heights);
+            frame.Low = low;
+            frame.High = high;
+            return frame;
+        }
+    }
+
     MCFrame Framed(const MCMapData& map, const MCRgbPicture& picture, const MCRgbPicture& tactical)
     {
-        MCFrame frame;
-        frame.Registration = Registered(picture, tactical);
-        frame.Width = picture.Width * Scale;
-        frame.Height = picture.Height * Scale;
-        frame.Tiles = map.Tiles;
-        frame.TacticalWidth = tactical.Width;
-        frame.TacticalHeight = tactical.Height;
-        const std::array<double, 2>& s = frame.Registration.Scale;
-        const std::array<double, 2>& d = frame.Registration.Offset;
-        frame.TilePixels = Scale * CellsPerTile * std::numbers::sqrt2 / ((s[0] + s[1]) / 2.0);
-        frame.U = MCPlane(frame.Width, frame.Height);
-        frame.V = MCPlane(frame.Width, frame.Height);
-        const double span = static_cast<double>(map.Tiles) * CellsPerTile;
+        return FrameOf(map, {picture.Width, picture.Height}, {tactical.Width, tactical.Height},
+                       Registered(picture, tactical));
+    }
 
-        ForRows(frame.Height,
-                [&](int32_t from, int32_t to)
-                {
-                    for (int32_t y = from; y < to; ++y)
-                    {
-                        for (int32_t x = 0; x < frame.Width; ++x)
-                        {
-                            // grid.from_tactical at each pixel's point on the tactical picture.
-                            const double tx = (x + 0.5) / Scale * s[0] + d[0];
-                            const double ty = (y + 0.5) / Scale * s[1] + d[1];
-                            const double a = (tx - span + (2.0 * span - tactical.Width) / 2.0) / CellsPerTile;
-                            const double b = (ty + (2.0 * span - tactical.Height) / 2.0) / CellsPerTile;
-                            const size_t i = frame.U.Index(x, y);
-                            frame.U.Values[i] = (a + b) / 2.0;
-                            frame.V.Values[i] = (b - a) / 2.0;
-                        }
-                    }
-                });
-
-        const MCPlane corners = Corners(map);
-        frame.Heights = Blurred(AtPixels(frame, corners), HeightSoftness * frame.TilePixels);
-        const auto [low, high] = std::ranges::minmax(map.Heights);
-        frame.Low = low;
-        frame.High = high;
-        return frame;
+    MCFrame Framed(const MCMapData& map, const MCPictureSize& tactical)
+    {
+        return FrameOf(map, tactical, tactical, {.Scale = {1.0, 1.0}});
     }
 
     MCImage Land(const MCMapData& map, const MCTileTable& tiles, const MCFrame& frame, const MCPalette& palette)

@@ -1,16 +1,16 @@
 #include "stdafx.h"
 #include "MissionPreview.h"
+#include "EditorTheme.h"
+#include "sprite/MCHdPicture.h"
+#include "terrain/MCMapPictures.h"
+
+#include <array>
+#include <limits>
 
 namespace
 {
-    /// <summary>The colours of the picture's palette.</summary>
+    /// <summary>The colours of a minimap's palette.</summary>
     inline constexpr int32_t PREVIEW_COLORS = 256;
-    /// <summary>Bytes allocated for the DIB header and its colours.</summary>
-    inline constexpr size_t PREVIEW_BITMAP_INFO_SIZE = sizeof(BITMAPINFOHEADER) + PREVIEW_COLORS * sizeof(RGBQUAD);
-    /// <summary>Bytes allocated for the LOGPALETTE (four more than 256 entries need).</summary>
-    inline constexpr size_t PREVIEW_LOG_PALETTE_SIZE = 0x408;
-    /// <summary>A LOGPALETTE's version.</summary>
-    inline constexpr WORD LOG_PALETTE_VERSION = 0x300;
 
     /// <summary>The size of a TGA file's header.</summary>
     inline constexpr UINT TGA_HEADER_SIZE = 0x12;
@@ -24,45 +24,95 @@ namespace
     inline constexpr size_t TGA_HEIGHT = 14;
     /// <summary>The colour map the picture takes: 256 blue, green, red triples.</summary>
     inline constexpr UINT TGA_COLOR_MAP_SIZE = PREVIEW_COLORS * 3;
+    /// <summary>No colour of a minimap is see-through.</summary>
+    inline constexpr int32_t NO_BACKGROUND = -1;
 
     /// <summary>The 16-bit value at <paramref name="offset"/> of <paramref name="bytes"/>.</summary>
     uint16_t readWord(const uint8_t* bytes, size_t offset)
     {
         return static_cast<uint16_t>(bytes[offset] | bytes[offset + 1] << 8);
     }
-}
 
-MissionPreview::MissionPreview()
-{
-    _bitmapInfo = reinterpret_cast<BITMAPINFO*>(new uint8_t[PREVIEW_BITMAP_INFO_SIZE]());
-    _bitmapInfo->bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    _bitmapInfo->bmiHeader.biPlanes = 1;
-    _bitmapInfo->bmiHeader.biBitCount = 8;
-    _bitmapInfo->bmiHeader.biCompression = BI_RGB;
-    _logPalette = reinterpret_cast<LOGPALETTE*>(new uint8_t[PREVIEW_LOG_PALETTE_SIZE]());
-    _logPalette->palVersion = LOG_PALETTE_VERSION;
-    _logPalette->palNumEntries = PREVIEW_COLORS;
-}
-
-MissionPreview::~MissionPreview()
-{
-    delete[] reinterpret_cast<uint8_t*>(_bitmapInfo);
-
-    if (_dib != nullptr)
+    /// <summary>The 1998 minimap at <paramref name="path"/> as a DIB section, or null when it can't be read.</summary>
+    /// <remarks>
+    /// EB-054 fixed: the original kept the last picture's size for an image of another kind, then copied its pixels from a
+    /// null pointer.
+    /// </remarks>
+    HBITMAP bitmapOfTga(const CString& path)
     {
-        DeleteObject(_dib);
+        CFile file;
+
+        if (!file.Open(path, CFile::modeRead | CFile::shareDenyNone))
+        {
+            return nullptr;
+        }
+
+        std::array<uint8_t, TGA_HEADER_SIZE> header{};
+        std::array<uint8_t, TGA_COLOR_MAP_SIZE> colorMap{};
+
+        if (file.Read(header.data(), TGA_HEADER_SIZE) != TGA_HEADER_SIZE ||
+            header[TGA_IMAGE_TYPE] != TGA_COLOR_MAPPED ||
+            readWord(header.data(), TGA_COLOR_MAP_LENGTH) != PREVIEW_COLORS ||
+            file.Read(colorMap.data(), TGA_COLOR_MAP_SIZE) != TGA_COLOR_MAP_SIZE)
+        {
+            return nullptr;
+        }
+
+        const auto width = static_cast<int16_t>(readWord(header.data(), TGA_WIDTH));
+        const auto height = static_cast<int16_t>(readWord(header.data(), TGA_HEIGHT));
+
+        if (width <= 0 || height <= 0)
+        {
+            return nullptr;
+        }
+
+        const size_t size = static_cast<size_t>(width) * static_cast<size_t>(height);
+
+        if (file.GetLength() - file.GetPosition() < size)
+        {
+            return nullptr;
+        }
+
+        std::vector<uint8_t> pixels(size);
+
+        if (file.Read(pixels.data(), static_cast<UINT>(pixels.size())) != pixels.size())
+        {
+            return nullptr;
+        }
+
+        std::vector<uint8_t> room(sizeof(BITMAPINFOHEADER) + PREVIEW_COLORS * sizeof(RGBQUAD));
+        auto* info = reinterpret_cast<BITMAPINFO*>(room.data());
+        info->bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        info->bmiHeader.biWidth = width;
+        info->bmiHeader.biHeight = -height;
+        info->bmiHeader.biPlanes = 1;
+        info->bmiHeader.biBitCount = 8;
+
+        for (size_t i = 0; i < PREVIEW_COLORS; i++)
+        {
+            info->bmiColors[i] = {
+                .rgbBlue = colorMap[i * 3], .rgbGreen = colorMap[i * 3 + 1], .rgbRed = colorMap[i * 3 + 2]};
+        }
+
+        void* bits = nullptr;
+        const HBITMAP bitmap = CreateDIBSection(nullptr, info, DIB_RGB_COLORS, &bits, nullptr, 0);
+
+        if (bitmap == nullptr)
+        {
+            return nullptr;
+        }
+
+        // A DIB's rows take whole groups of four bytes, the file's only their own.
+        const size_t rowBytes = (static_cast<size_t>(width) + 3) / 4 * 4;
+
+        for (size_t row = 0; row < static_cast<size_t>(height); row++)
+        {
+            std::memcpy(static_cast<uint8_t*>(bits) + row * rowBytes, &pixels[row * static_cast<size_t>(width)],
+                        static_cast<size_t>(width));
+        }
+
+        return bitmap;
     }
-
-    delete _palette;
-
-    if (_pixels != nullptr)
-    {
-        delete[] _pixels;
-        _pixels = nullptr;
-    }
-
-    delete _memoryDC;
-    delete[] reinterpret_cast<uint8_t*>(_logPalette);
 }
 
 BEGIN_MESSAGE_MAP(MissionPreview, CStatic)
@@ -71,126 +121,27 @@ END_MESSAGE_MAP()
 
 void MissionPreview::load(const CString& path)
 {
-    _path = path;
-    _dirty = true;
-
-    if (_pixels != nullptr)
+    try
     {
-        delete[] _pixels;
-        _pixels = nullptr;
+        const std::expected<MCHdPicture, std::string> own =
+            ReadHdPictureFile(MCMapPictures::OwnPictureFile(static_cast<LPCTSTR>(path)));
+        _picture = own.has_value() ? Thumbnail(*own) : Thumbnail(bitmapOfTga(path), NO_BACKGROUND);
     }
-
-    CFile file;
-
-    if (!file.Open(path, CFile::modeRead | CFile::shareDenyNone))
+    catch (CFileException* exception)
     {
-        _bitmapInfo->bmiHeader.biHeight = 0;
-        _bitmapInfo->bmiHeader.biWidth = 0;
-        return;
+        // A read that fails half way: the mission can still be opened, or say why it can't.
+        TRACE("The minimap %s can't be read (%d)\n", static_cast<LPCTSTR>(path), exception->m_cause);
+        exception->Delete();
+        _picture = {};
     }
-
-    if (_dib != nullptr)
-    {
-        DeleteObject(_dib);
-        _dib = nullptr;
-    }
-
-    if (_palette != nullptr)
-    {
-        delete _palette;
-        _palette = nullptr;
-    }
-
-    uint8_t header[TGA_HEADER_SIZE];
-    file.Read(header, TGA_HEADER_SIZE);
-
-    // Original behaviour (EB-054): any other image keeps the last one's size and no pixels.
-    if (header[TGA_IMAGE_TYPE] != TGA_COLOR_MAPPED || readWord(header, TGA_COLOR_MAP_LENGTH) != PREVIEW_COLORS)
-    {
-        return;
-    }
-
-    uint8_t colorMap[TGA_COLOR_MAP_SIZE];
-    file.Read(colorMap, TGA_COLOR_MAP_SIZE);
-    const auto width = static_cast<int16_t>(readWord(header, TGA_WIDTH));
-    const auto height = static_cast<int16_t>(readWord(header, TGA_HEIGHT));
-    _pixels = new uint8_t[static_cast<size_t>(width * height)];
-    file.Read(_pixels, static_cast<UINT>(width * height));
-
-    for (int32_t i = 0; i < PREVIEW_COLORS; i++)
-    {
-        RGBQUAD& color = _bitmapInfo->bmiColors[i];
-        color.rgbBlue = colorMap[i * 3];
-        color.rgbGreen = colorMap[i * 3 + 1];
-        color.rgbRed = colorMap[i * 3 + 2];
-        PALETTEENTRY& entry = _logPalette->palPalEntry[i];
-        entry.peRed = color.rgbRed;
-        entry.peBlue = color.rgbBlue;
-        entry.peGreen = color.rgbGreen;
-        entry.peFlags = 0;
-    }
-
-    _bitmapInfo->bmiHeader.biHeight = -height;
-    _bitmapInfo->bmiHeader.biWidth = width;
 }
 
 void MissionPreview::OnPaint()
 {
     CPaintDC dc(this);
-
-    if (_dirty)
-    {
-        if (_memoryDC == nullptr)
-        {
-            _memoryDC = new CDC;
-            _memoryDC->Attach(CreateCompatibleDC(dc.GetSafeHdc()));
-        }
-
-        if (_dib == nullptr)
-        {
-            _dib = CreateDIBSection(dc.m_hDC, _bitmapInfo, DIB_RGB_COLORS, &_dibBits, nullptr, 0);
-        }
-
-        // Original behaviour (EB-054): the copy reads from a null pointer after an image without 256 colours.
-        if (_pixels != nullptr)
-        {
-            std::memcpy(_dibBits, _pixels,
-                        static_cast<size_t>(-_bitmapInfo->bmiHeader.biHeight * _bitmapInfo->bmiHeader.biWidth));
-        }
-
-        _dirty = false;
-    }
-
-    if (_palette == nullptr)
-    {
-        _palette = new CPalette;
-        _palette->Attach(CreatePalette(_logPalette));
-    }
-
-    dc.SelectPalette(_palette, TRUE);
-    RealizePalette(dc.m_hDC);
-
-    if (_memoryDC == nullptr)
-    {
-        return;
-    }
-
-    HGDIOBJ oldBitmap = nullptr;
-
-    if (_dib != nullptr)
-    {
-        oldBitmap = SelectObject(_memoryDC->m_hDC, _dib);
-    }
-
-    // The window's rectangle, not the client's: the static has no border, so they are the same size.
-    RECT rect;
-    ::GetWindowRect(m_hWnd, &rect);
-    dc.SetStretchBltMode(COLORONCOLOR);
-    StretchBlt(dc.m_hDC, 0, 0, rect.right - rect.left, rect.bottom - rect.top, _memoryDC->m_hDC, 0, 0,
-               _bitmapInfo->bmiHeader.biWidth, -_bitmapInfo->bmiHeader.biHeight, SRCCOPY);
-
-    if (oldBitmap != nullptr)
-    {
-        SelectObject(_memoryDC->m_hDC, oldBitmap);
-    }
+    CRect client;
+    GetClientRect(&client);
+    const BufferedPaint paint(dc.GetSafeHdc(), client);
+    fillRect(paint.dc(), client, EditorTheme::get().colors().field);
+    _picture.draw(paint.dc(), client, (std::numeric_limits<float>::max)(), true);
 }

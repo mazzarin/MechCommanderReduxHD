@@ -526,19 +526,19 @@ namespace MCMapPictures
     }
 
     std::expected<MCDrawn, std::string> DrawMinimap(const MCMapData& map, const MCTileTable& tiles,
-                                                    const MCRgbPicture& tactical)
+                                                    const MCPictureSize& tactical)
     {
         if (const std::optional<std::string> unfit = Unfit(map); unfit.has_value())
         {
             return std::unexpected(*unfit);
         }
 
-        if (Empty(tactical))
+        if (tactical.Width <= 0 || tactical.Height <= 0)
         {
             return std::unexpected(std::format("a {}x{} tactical picture", tactical.Width, tactical.Height));
         }
 
-        const MCMapPictureParts::MCFrame frame = MCMapPictureParts::Framed(map, tactical, tactical);
+        const MCMapPictureParts::MCFrame frame = MCMapPictureParts::Framed(map, tactical);
         MCDrawn drawn;
         drawn.Picture = MCMapPictureParts::Rounded(MCMapPictureParts::Land(map, tiles, frame, PaletteOf(map)));
         return drawn;
@@ -648,7 +648,11 @@ namespace MCMapPictures
 
         std::future<std::expected<MCDrawnFile, std::string>> minimapDrawing =
             std::async(std::launch::async,
-                       [&] { return drawnAndPacked(DrawMinimap(map, tiles, tacticalColours), *tactical, "minimap"); });
+                       [&]
+                       {
+                           return drawnAndPacked(DrawMinimap(map, tiles, {tactical->Width, tactical->Height}),
+                                                 *tactical, "minimap");
+                       });
         std::expected<MCDrawnFile, std::string> briefingFile = drawnAndPacked(
             DrawBriefingMap(map, tiles, ColoursOf(*briefing), tacticalColours, stamped), *briefing, "briefing map");
         std::expected<MCDrawnFile, std::string> minimapFile = minimapDrawing.get();

@@ -126,6 +126,11 @@ jobs:
         if: success() || failure()
         run: python scripts/ci/conventions.py
 
+      # Port-only: the map editor's dialog boxes on one layout (margins, gaps, heights and columns).
+      - name: Dialog layout
+        if: success() || failure()
+        run: python scripts/ci/dialog_layout.py
+
   build:
     # The release build's image and configuration (release.yml, checks.yml). Every run but one signing the shared
     # installer.

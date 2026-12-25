@@ -180,6 +180,7 @@
     <ClCompile Include="lib\MCInflate.cpp" />
     <ClCompile Include="lib\MCLzCompress.cpp" />
     <ClCompile Include="lib\MCLzDecompress.cpp" />
+    <ClCompile Include="lib\MCPackArchive.cpp" />
     <ClCompile Include="lib\MCPacketFile.cpp" />
     <ClCompile Include="lib\MCPriorityQueue.cpp" />
     <ClCompile Include="lib\MCReleaseData.cpp" />
@@ -608,6 +609,7 @@
     <ClCompile Include="sprite\MCHdArtPictures.cpp" />
     <ClCompile Include="sprite\MCHdArtReadAhead.cpp" />
     <ClCompile Include="sprite\MCHdMovie.cpp" />
+    <ClCompile Include="sprite\MCHdPicture.cpp" />
     <ClCompile Include="sprite\MCMechActor.cpp" />
     <ClCompile Include="sprite\MCMechStops.cpp" />
     <ClCompile Include="sprite\MCPackRecords.cpp" />
@@ -726,6 +728,7 @@
     <ClCompile Include="vfx\MCAgStatusBar.cpp" />
     <ClCompile Include="vfx\MCAlphaPalette.cpp" />
     <ClCompile Include="vfx\MCFastShape.cpp" />
+    <ClCompile Include="vfx\MCGroundArt.cpp" />
     <ClCompile Include="vfx\MCVfxFont.cpp" />
     <ClCompile Include="vfx\MCVfxImage.cpp" />
     <ClCompile Include="vfx\MCVfxMath.cpp" />
@@ -864,6 +867,7 @@
     <ClInclude Include="lib\MCMsvcSort.h" />
     <ClInclude Include="lib\MCNewestJob.h" />
     <ClInclude Include="lib\MCOptionalRef.h" />
+    <ClInclude Include="lib\MCPackArchive.h" />
     <ClInclude Include="lib\MCPacketFile.h" />
     <ClInclude Include="lib\MCPriorityQueue.h" />
     <ClInclude Include="lib\MCRandomId.h" />
@@ -1248,6 +1252,7 @@
     <ClInclude Include="sprite\MCHdArtParts.h" />
     <ClInclude Include="sprite\MCHdfFile.h" />
     <ClInclude Include="sprite\MCHdMovie.h" />
+    <ClInclude Include="sprite\MCHdPicture.h" />
     <ClInclude Include="sprite\MCHoldLists.h" />
     <ClInclude Include="sprite\MCInBetween.h" />
     <ClInclude Include="sprite\MCMechActor.h" />
@@ -1343,6 +1348,7 @@
     <ClInclude Include="update\MCUpdatePlace.h" />
     <ClInclude Include="update\MCUpdateWork.h" />
     <ClInclude Include="vfx\MCAgShape.h" />
+    <ClInclude Include="vfx\MCGroundArt.h" />
     <ClInclude Include="vfx\MCVfx.h" />
     <ClInclude Include="vfx\MCVfxClip.h" />
     <ClInclude Include="vfx\MCVfxFunctions.h" />

@@ -100,6 +100,7 @@ BOOL SettingsPlayerDialog::OnInitDialog()
         GetDlgItem(IDC_TECHNOLOGY_BASE)->ShowWindow(SW_HIDE);
         GetDlgItem(IDC_CAMERA_DRONES_LABEL)->ShowWindow(SW_HIDE);
         GetDlgItem(IDC_CAMERA_DRONES)->ShowWindow(SW_HIDE);
+        closeLastRow();
     }
     else
     {
@@ -127,6 +128,27 @@ BOOL SettingsPlayerDialog::OnInitDialog()
     return TRUE;
 }
 
+void SettingsPlayerDialog::closeLastRow()
+{
+    CRect last;
+    cameraDronesBox.GetWindowRect(&last);
+    CRect before;
+    timeLimitBox.GetWindowRect(&before);
+    const int row = last.top - before.top;
+
+    for (const int button : {IDC_PLAYER_BRIEFING, IDOK, IDCANCEL})
+    {
+        CRect rect;
+        GetDlgItem(button)->GetWindowRect(&rect);
+        ScreenToClient(&rect);
+        GetDlgItem(button)->SetWindowPos(nullptr, rect.left, rect.top - row, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    }
+
+    CRect window;
+    GetWindowRect(&window);
+    SetWindowPos(nullptr, 0, 0, window.Width(), window.Height() - row, SWP_NOMOVE | SWP_NOZORDER);
+}
+
 void SettingsPlayerDialog::OnOK()
 {
     if (UpdateData(TRUE))
@@ -145,7 +167,9 @@ void SettingsPlayerDialog::OnOK()
 
 void SettingsPlayerDialog::OnPlayerBriefing()
 {
-    PlayerBriefingDialog dialog(text, GetParent());
+    // EB-141 fixed: the original gives the briefing this dialog's owner, which is let go when it closes: the main window
+    // could then be closed under the settings still open, and the editor crashed.
+    PlayerBriefingDialog dialog(text, this);
 
     if (dialog.DoModal() == IDOK)
     {

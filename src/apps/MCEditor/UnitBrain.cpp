@@ -3,6 +3,8 @@
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "MoverObject.h"
+#include "TileLibrary.h"
+#include "network/MCMapUnits.h"
 
 const char* const BRAIN_NAMES[BRAIN_COUNT] = {"DredAttack01", "DredSentry01", "DredGuard01",   "DredGoto01",
                                               "DredCircle01", "DredPatrol01", "Dreddestroy01", "DredKill01",
@@ -17,12 +19,8 @@ namespace
     /// is skipped (harmless: it starts "FITini").
     /// </summary>
     inline constexpr std::streamoff REWIND_POSITION = 1;
-    /// <summary>The first structure id (0x1000); an id counts up by 8 per tile and 1 per object on the tile.</summary>
-    inline constexpr long STRUCTURE_ID_BASE = 0x1000;
     /// <summary>Structure ids per map block: 400 tiles of 8 objects.</summary>
-    inline constexpr long STRUCTURE_IDS_PER_BLOCK = 0xc80;
-    /// <summary>Structure ids per tile.</summary>
-    inline constexpr long STRUCTURE_IDS_PER_TILE = 8;
+    inline constexpr long STRUCTURE_IDS_PER_BLOCK = MCMapBlockTiles * MCStructurePartIdsPerTile;
 
     /// <summary>
     /// Seeks to <see cref="REWIND_POSITION"/> as the editor's library did: not after a failed read, and an end-of-file
@@ -406,10 +404,10 @@ bool GuardBrain::read(std::istream& stream, EditorMap& map, int32_t warrior)
         return false;
     }
 
-    const long index = id - STRUCTURE_ID_BASE;
+    const long index = id - MCFirstStructurePartId;
     const long tile = index % STRUCTURE_IDS_PER_BLOCK;
-    const EditorObject* object =
-        map.structureAt(index / STRUCTURE_IDS_PER_BLOCK, tile / STRUCTURE_IDS_PER_TILE, tile % STRUCTURE_IDS_PER_TILE);
+    const EditorObject* object = map.structureAt(index / STRUCTURE_IDS_PER_BLOCK, tile / MCStructurePartIdsPerTile,
+                                                 tile % MCStructurePartIdsPerTile);
 
     // EB-063 fixed: the original reads through a null object when the id names no structure; the port leaves the
     // target unset.
@@ -521,37 +519,27 @@ bool DestroyBrain::read(std::istream& stream, EditorMap& map, int32_t warrior)
     found = listFound && found;
     structure.cellCol = col;
     structure.cellRow = row;
-    const EditorObject* target = nullptr;
+    const EditorObject* target = map.objectCoveringCell(col, row);
 
-    if (map.objectAtCell(col, row) != nullptr)
+    // Static 2, the structure id. Port-only (Redux HD): read before the target is settled, as it tells a wall or bridge
+    // from an object standing on its tile (the original doesn't use it).
+    long structureId = 0;
+    found = readLong(stream, &structureId, warrior, 2, true) && found;
+    const int32_t wall = map.wallAtCell(col, row);
+
+    if (wall != OVERLAY_NONE && (target == nullptr || structureId == map.wallPartId(col, row)))
     {
-        for (const std::list<EditorObject*>* list : {&map.objects, &map.dropZones})
-        {
-            for (const EditorObject* object : *list)
-            {
-                if (object->coversCell(col, row))
-                {
-                    target = object;
-                    break;
-                }
-            }
-
-            if (target != nullptr)
-            {
-                break;
-            }
-        }
+        structure.objectId = static_cast<int32_t>(WALL_TARGET_ID | static_cast<uint32_t>(wall));
     }
-
-    if (target == nullptr)
+    else if (target != nullptr)
+    {
+        structure.objectId = static_cast<int32_t>(target->id);
+    }
+    else
     {
         return false;
     }
 
-    structure.objectId = static_cast<int32_t>(target->id);
-    // Static 2 (the structure id) is read but not used.
-    long structureId;
-    found = readLong(stream, &structureId, warrior, 2, true) && found;
     long startTime;
 
     if (!readLong(stream, &startTime, warrior, 3, true))
@@ -561,6 +549,11 @@ bool DestroyBrain::read(std::istream& stream, EditorMap& map, int32_t warrior)
 
     delay.value = startTime;
     return found;
+}
+
+const TargetParameter* DestroyBrain::wallTarget() const
+{
+    return structure.isWall() ? &structure : nullptr;
 }
 
 int32_t DestroyBrain::parameterCount() const

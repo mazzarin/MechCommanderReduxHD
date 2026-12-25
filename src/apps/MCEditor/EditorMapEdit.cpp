@@ -30,12 +30,6 @@ namespace
     /// <summary>The drop zones of a multiplayer mission, and how many of them a side may have.</summary>
     inline constexpr int32_t MULTIPLAYER_DROP_ZONES = 6;
     inline constexpr int32_t MULTIPLAYER_DROP_ZONES_PER_SIDE = 2;
-
-    /// <summary>The name of mover <paramref name="id"/>'s type.</summary>
-    const char* moverTypeName(uint32_t id)
-    {
-        return objectLibrary->moverGroups[objectIdGroup(id)].types[objectIdType(id)].name.c_str();
-    }
 }
 
 bool EditorMap::viewToCell(int32_t viewX, int32_t viewY, int32_t* col, int32_t* row)
@@ -258,6 +252,12 @@ EditorObject* EditorMap::objectCoveringCell(int32_t col, int32_t row)
         return nullptr;
     }
 
+    // Port: the original takes the first that covers it, so an order on a building another's edge covers went to that one.
+    if (EditorObject* object = objectStandingAt(col, row); object != nullptr)
+    {
+        return object;
+    }
+
     for (EditorObject* object : objects)
     {
         if (object->coversCell(col, row))
@@ -277,31 +277,86 @@ EditorObject* EditorMap::objectCoveringCell(int32_t col, int32_t row)
     return nullptr;
 }
 
-void EditorMap::setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorObject* value)
+int64_t EditorMap::cellIndex(int32_t col, int32_t row) const
 {
-    const int32_t cellsPerRow = maxRow * MAP_CELLS_PER_TILE;
-    const uint64_t footprint = frameFootprint(objectFrame(id));
+    return static_cast<int64_t>(maxRow) * MAP_CELLS_PER_TILE * row + col;
+}
 
-    // Original behaviour (EB-037): neither the cell nor the footprint is clipped to the grid; the port clips.
-    if (isCellInGrid(col, row))
-    {
-        cellGrid[static_cast<size_t>(cellsPerRow * row + col)] = value;
-    }
+bool EditorMap::isOwnCell(const EditorObject& object, size_t cell) const
+{
+    return cellIndex(object.cellCol, object.cellRow) == static_cast<int64_t>(cell);
+}
 
+std::vector<size_t> EditorMap::footprintCells(uint32_t id, int32_t col, int32_t row) const
+{
     constexpr int32_t SIDE = 8;
     constexpr int32_t CENTRE = 4;
+    const uint64_t footprint = frameFootprint(objectFrame(id));
+    std::vector<size_t> cells;
 
     for (int32_t r = 0; r < SIDE; r++)
     {
         for (int32_t c = 0; c < SIDE; c++)
         {
-            if ((footprint >> (r * SIDE + c) & 1) != 0 || (c == CENTRE && r == CENTRE))
+            if ((footprint >> (r * SIDE + c) & 1) == 0 && (c != CENTRE || r != CENTRE))
             {
-                const auto index = static_cast<int64_t>(row - CENTRE + r) * cellsPerRow + (col - CENTRE + c);
+                continue;
+            }
 
-                if (index >= 0 && index < static_cast<int64_t>(cellGrid.size()))
+            // Original behaviour (EB-037): an object off the grid is not refused, and neither its cell nor its footprint
+            // is clipped, so it writes outside the grid; the port leaves out what isn't in it.
+            const int64_t index = cellIndex(col - CENTRE + c, row - CENTRE + r);
+
+            if (index >= 0 && index < static_cast<int64_t>(cellGrid.size()))
+            {
+                cells.push_back(static_cast<size_t>(index));
+            }
+        }
+    }
+
+    return cells;
+}
+
+void EditorMap::setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorObject* value)
+{
+    const int64_t own = cellIndex(col, row);
+
+    for (const size_t cell : footprintCells(id, col, row))
+    {
+        // EB-146: the original's last outline takes every cell, so a click on an object under it, and an undo of one,
+        // got the other object. An area's flag leaves its own cell too to what stands there.
+        if (const EditorObject* there = cellGrid[cell];
+            there != nullptr && isOwnCell(*there, cell) &&
+            (static_cast<int64_t>(cell) != own || (isAreaFlag(id) && !isAreaFlag(there->id))))
+        {
+            continue;
+        }
+
+        cellGrid[cell] = value;
+    }
+}
+
+void EditorMap::refillCells(int32_t col, int32_t row)
+{
+    // Two footprints meet only this near.
+    constexpr int32_t REACH = 8;
+
+    for (const std::list<EditorObject*>* list : {&objects, &movers, &dropZones})
+    {
+        for (EditorObject* object : *list)
+        {
+            if (std::abs(object->cellCol - col) >= REACH || std::abs(object->cellRow - row) >= REACH)
+            {
+                continue;
+            }
+
+            for (const size_t cell : footprintCells(object->id, object->cellCol, object->cellRow))
+            {
+                EditorObject*& there = cellGrid[cell];
+
+                if (there == nullptr || (isOwnCell(*object, cell) && !isOwnCell(*there, cell)))
                 {
-                    cellGrid[static_cast<size_t>(index)] = value;
+                    there = object;
                 }
             }
         }
@@ -376,7 +431,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
 
             CString format;
             format.LoadString(ORDERS_QUESTION);
-            const char* moverName = moverTypeName(mover->id);
+            const char* moverName = objectLibrary->moverName(mover->id);
             CString question;
             question.Format(format, objectTypeName(object.id), moverName, moverName);
             CString caption;
@@ -444,6 +499,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
         {
             delete *it;
             objects.erase(it);
+            refillCells(col, row);
             return true;
         }
     }
@@ -454,6 +510,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
         {
             delete *it;
             dropZones.erase(it);
+            refillCells(col, row);
             return true;
         }
     }
@@ -515,9 +572,9 @@ bool EditorMap::removeMover(const EditorObject& mover, bool checkReferences)
 
             CString format;
             format.LoadString(ORDERS_QUESTION);
-            const char* otherName = moverTypeName(other->id);
+            const char* otherName = objectLibrary->moverName(other->id);
             CString question;
-            question.Format(format, moverTypeName(mover.id), otherName, otherName);
+            question.Format(format, objectLibrary->moverName(mover.id), otherName, otherName);
             CString caption;
             caption.LoadString(QUESTION_CAPTION);
             activeView()->SendMessage(WM_MOUSELEAVE, 0, 0);
@@ -539,6 +596,7 @@ bool EditorMap::removeMover(const EditorObject& mover, bool checkReferences)
         {
             delete *it;
             movers.erase(it);
+            refillCells(col, row);
             return true;
         }
     }
@@ -698,7 +756,9 @@ bool EditorMap::moveObject(EditorObject& object, int32_t col, int32_t row)
 
     // A control structure's links follow it; a linked structure is linked again on its new cell.
     ControlLink* relink = nullptr;
-    EditorObject* structure = objectCoveringCell(oldCol, oldRow);
+    const int32_t objectClass = objectIdClass(object.id);
+    // Port: not what covers its old cell, as in the original: a building's links went with a unit beside it.
+    EditorObject* structure = isMoverClass(objectClass) || objectClass == OBJECT_CLASS_DROPZONE ? nullptr : &object;
 
     if (structure != nullptr)
     {
@@ -713,22 +773,22 @@ bool EditorMap::moveObject(EditorObject& object, int32_t col, int32_t row)
             }
         }
 
+        // EB-148 fixed: the original looks for a controller only when it has no links of its own, so a turret control
+        // moved left its power station's links.
+        for (ControlLink* link : controlLinks)
+        {
+            if (link != own && link->isLinked(*structure))
+            {
+                relink = link;
+                link->removeLinked(*structure);
+                break;
+            }
+        }
+
         if (own != nullptr)
         {
             own->cellCol = col;
             own->cellRow = row;
-        }
-        else
-        {
-            for (ControlLink* link : controlLinks)
-            {
-                if (link->isFor(*structure) || link->isLinked(*structure))
-                {
-                    relink = link;
-                    link->removeLinked(*structure);
-                    break;
-                }
-            }
         }
     }
 
@@ -736,6 +796,7 @@ bool EditorMap::moveObject(EditorObject& object, int32_t col, int32_t row)
     setFootprintCells(object.id, col, row, &object);
     object.cellCol = col;
     object.cellRow = row;
+    refillCells(oldCol, oldRow);
 
     if (relink != nullptr)
     {

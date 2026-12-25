@@ -7,8 +7,10 @@
 #include "EditorUtil.h"
 #include "LinkTool.h"
 #include "ObjectLibrary.h"
+#include "Parameter.h"
 #include "TileLibrary.h"
 #include "X87Extended.h"
+#include "network/MCMapUnits.h"
 #include "resource.h"
 
 namespace
@@ -35,20 +37,6 @@ namespace
     inline constexpr int32_t THIRD_SIDE = 3;
     /// <summary>No object id.</summary>
     inline constexpr uint32_t NO_ID = 0xffffffff;
-
-    /// <summary>The object of <paramref name="list"/> whose footprint covers cell (<paramref name="col"/>, <paramref name="row"/>), or null.</summary>
-    EditorObject* coveringObject(const std::list<EditorObject*>& list, int32_t col, int32_t row)
-    {
-        for (EditorObject* object : list)
-        {
-            if (object->coversCell(col, row))
-            {
-                return object;
-            }
-        }
-
-        return nullptr;
-    }
 }
 
 MapPickTool::MapPickTool(int32_t mode, CWnd* window)
@@ -142,17 +130,18 @@ bool MapPickTool::apply(EditorMap& map, int32_t viewX, int32_t viewY, [[maybe_un
 
         case PICK_STRUCTURE:
         {
-            EditorObject* object = nullptr;
-
-            if (map.objectAtCell(col, row) != nullptr)
+            if (const int32_t wall = pickableWall(map, col, row); wall != OVERLAY_NONE)
             {
-                object = coveringObject(map.objects, col, row);
-
-                if (object == nullptr)
-                {
-                    object = coveringObject(map.dropZones, col, row);
-                }
+                // The middle cell of its tile, whichever was clicked.
+                constexpr int32_t MIDDLE = MAP_CELLS_PER_TILE / 2;
+                x = col / MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + MIDDLE;
+                y = row / MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + MIDDLE;
+                pickedId = WALL_TARGET_ID | static_cast<uint32_t>(wall);
+                picked = true;
+                return true;
             }
+
+            const EditorObject* object = map.objectCoveringCell(col, row);
 
             if (object != nullptr)
             {
@@ -256,19 +245,14 @@ bool MapPickTool::canApply(EditorMap& map, int32_t viewX, int32_t viewY, ToolKey
 
         case PICK_STRUCTURE:
         {
-            if (map.objectAtCell(col, row) == nullptr)
+            if (pickableWall(map, col, row) != OVERLAY_NONE)
             {
-                return false;
+                return true;
             }
 
-            EditorObject* object = coveringObject(map.objects, col, row);
-
-            if (object == nullptr)
-            {
-                object = coveringObject(map.dropZones, col, row);
-            }
-
-            return object != nullptr && passesFilter(object);
+            // A mine has no number in play for the target to be written by.
+            const EditorObject* object = map.objectCoveringCell(col, row);
+            return object != nullptr && !MCIsPassedOverOnMap(objectFrame(object->id).fitId) && passesFilter(object);
         }
 
         case PICK_UNIT:
@@ -296,6 +280,12 @@ bool MapPickTool::canApply(EditorMap& map, int32_t viewX, int32_t viewY, ToolKey
             return false;
         }
     }
+}
+
+int32_t MapPickTool::pickableWall(EditorMap& map, int32_t col, int32_t row) const
+{
+    return (mode >> FILTER_SHIFT & PICK_WALLS) != 0 && map.objectAtCell(col, row) == nullptr ? map.wallAtCell(col, row)
+                                                                                             : OVERLAY_NONE;
 }
 
 bool MapPickTool::passesFilter(const EditorObject* object) const

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "FitAbl.h"
+#include "network/MCMapUnits.h"
 
 // FitAbl's ABL script writer (0x11026c80-0x11027ef0, 0x11038e50-0x11039c20, 0x11052a40-0x110593d0): the mission's
 // .ABL module, the include files' helpers, and the objectives' success and failure code.
@@ -344,9 +345,7 @@ void FitAbl::closeVariableIncludes()
 
 long FitAbl::objectId(short block, short vertex, short index)
 {
-    // VB's Integer and Long arithmetic, which raises Overflow rather than wrapping.
-    const long id = (static_cast<long>(block) * 400 * 8) + static_cast<long>(vertex) * 8 + 0x1000 + index;
-    return id;
+    return MCStructurePartId(block, vertex, index);
 }
 
 void FitAbl::writeObjectiveSuccess(short objective, short action, short level)
