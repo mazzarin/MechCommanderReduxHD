@@ -219,7 +219,14 @@ public:
     /// <summary>The same with the screen at <paramref name="refreshHz"/>, at <paramref name="nowNs"/> (the tests').</summary>
     void Shown(double imageWaitMs, bool vsync, double refreshHz, uint64_t nowNs);
 
-    /// <summary>How long (ms) the game's loop holds each frame now: 0 while the screen holds them.</summary>
+    /// <summary>
+    /// Port-only (Redux HD): frames shown without vsync by the player's choice (<paramref name="limited"/>) are each held to
+    /// <see cref="UnheldShare"/> of a refresh, a few more than the screen shows, so a light screen (the menus) doesn't
+    /// take the whole processor.
+    /// </summary>
+    void Limit(bool limited) { _Limited = limited; }
+
+    /// <summary>How long (ms) the game's loop holds each frame now: 0 while the screen holds them, or nothing does.</summary>
     double HoldMs() const;
 
     /// <summary>The screen's refresh as last seen (Hz; 0 when not known).</summary>
@@ -245,6 +252,7 @@ private:
     bool _Hidden = false;
     bool _Reached = true;
     bool _Unheld = false;
+    bool _Limited = false;
     int _SoonShown = 0;
     uint64_t _LastShownNs = 0;
     double _RefreshHz = 0.0;
@@ -417,6 +425,9 @@ public:
 
     /// <summary>Turns waiting for the display's refresh on or off.</summary>
     virtual void SetVSync(bool on) = 0;
+
+    /// <summary>Port-only (Redux HD): whether the frames are limited while nothing holds them (MCScreenPacing::Limit).</summary>
+    void LimitFrames(bool limited) { _Pacing.Limit(limited); }
 
     /// <summary>Shows a frame (waiting for the display's refresh when vsync is on).</summary>
     virtual std::expected<void, std::string> Present(const MCFrame& frame) = 0;

@@ -40,6 +40,8 @@ namespace
     constexpr std::string_view RegionPath = "region";
     constexpr std::string_view ReportPath = "report";
     constexpr int32_t HttpOk = 200;
+    constexpr int32_t HttpBadRequest = 400;
+    constexpr int32_t HttpTooLarge = 413;
 
     /// <summary>The frame times' histogram: half-millisecond buckets to 250 ms, the last holding the longer frames.</summary>
     constexpr double BucketMilliseconds = 0.5;
@@ -1234,6 +1236,7 @@ namespace
             .Number("scale", pointWidth > 0 ? static_cast<double>(pixelWidth) / pointWidth : 1.0)
             .Flag("fullScreen", (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0)
             .Number("refresh", mode != nullptr ? mode->refresh_rate : 0.0)
+            .Flag("vsync", GVSync)
             .Text("renderer", display->RendererName())
             // The GPU was asked for but couldn't start: the CPU draws (MCDisplay's fallback).
             .Flag("gpuFailed", GpuFellBack())
@@ -2291,6 +2294,39 @@ auto MCTelemetry::Reporting() -> bool
     // internet game's link ending behind the screen, or a player kept out over the game's data, was reported there and
     // then, under no ID, and CANCEL couldn't take it back.
     return Backend != nullptr && Started && GReports != 0 && Decided() && !State.Id.empty();
+}
+
+auto MCTelemetry::ReportingId() -> std::string
+{
+    return Reporting() ? State.Id : std::string();
+}
+
+auto MCTelemetry::SendFrameLog(std::string_view log, std::function<void(MCTaken)> done) -> void
+{
+    if (!Reporting())
+    {
+        done(MCTaken::NotNow);
+        return;
+    }
+
+    Request(ReportPath,
+            ReportStart("frames", Machine.AppVersion)
+                .Raw("display", DisplayJson())
+                .Raw("settings", SettingsJson())
+                // Base64 needs no escaping, and Text cuts what's long.
+                .Raw("log", std::format("\"{}\"", log))
+                .Close(),
+            [done = std::move(done)](int32_t status, const std::string&)
+            {
+                if (status != HttpOk)
+                {
+                    SDL_Log("Reports: the server didn't take a frame log (status %d)", status);
+                }
+
+                done(status == HttpOk                                     ? MCTaken::Taken
+                     : status == HttpBadRequest || status == HttpTooLarge ? MCTaken::Refused
+                                                                          : MCTaken::NotNow);
+            });
 }
 
 auto MCTelemetry::MCProcessorTimes::Since(const MCProcessorTimes& start) const -> MCProcessorTimes

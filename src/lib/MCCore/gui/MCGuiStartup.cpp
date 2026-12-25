@@ -957,6 +957,7 @@ auto ParseCommandLine(std::string_view commandLine) -> void
         {
             // Port: "-novsync" shows frames as soon as they are drawn instead of at the display's refresh.
             GVSync = false;
+            GUnlimitedFrames = true;
         }
         else if (MCIEquals(word, "-gpudump"))
         {

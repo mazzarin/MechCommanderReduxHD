@@ -13,6 +13,7 @@
 #include "linkup/MCSessionManager.h"
 #include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCUpdateDisplay.h"
+#include "main/MCFrameRecording.h"
 #include "ui/MCRmlFlow.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFatal.h"
@@ -75,7 +76,11 @@ namespace
         SDL_GetWindowSizeInPixels(window, &width, &height);
         const bool fullScreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
         return std::format("{}x{} pixels at {:.2f} Hz, {}, vsync {}, {}", width, height, RefreshOf(display),
-                           fullScreen ? "full screen" : "in a window", GVSync ? "on" : "off", display.RendererName());
+                           fullScreen ? "full screen" : "in a window",
+                           GVSync             ? "on"
+                           : GUnlimitedFrames ? "off"
+                                              : "off, limited",
+                           display.RendererName());
     }
 
     /// <summary>
@@ -636,6 +641,8 @@ auto MCGuiSystem::RunFrameCallbacks(bool includeAdded) -> void
     MCPlanningActions::Tend();
     // Port-only (Redux HD; the workspace's SPEC-mission-save.md): a quick save written, said on the battlefield.
     MCQuickSave::Tend();
+    // Port-only (Redux HD): the player's frame log: its time shown, its end, and one that waits to be sent.
+    MCFrameRecording::Tend(InBattle());
     // Port-only (SPEC-menus.md, the remade screens): the screens shown, their lists kept up and their jobs moved along.
     MCRmlFlow::Tend();
     // Port-only (SPEC-menus.md, "In the room"): a host's goodbye to its room, which goes on after its game has gone (a
@@ -827,6 +834,7 @@ auto MCGuiSystem::Run() -> void
     // Port-only: a quick save asked for while another was being written begins at a frame's start, of which there are no
     // more: both are written before the game closes.
     MCQuickSave::Finish();
+    MCFrameRecording::Stop();
 }
 
 auto MCGuiSystem::SetDrawingRaised(bool raised) -> void

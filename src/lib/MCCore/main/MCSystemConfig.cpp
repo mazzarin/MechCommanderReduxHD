@@ -198,6 +198,9 @@ void ReadPreferences(MCFitIniFile& file)
     const bool showFps = file.Read<bool>("ShowFps").value_or(MCPrefsDefaults::ShowFps);
     GShowFpsPreference = showFps ? 1 : 0;
     GShowFps = showFps ? 1 : GShowFps;
+    // Port-only (Redux HD): the command line's -novsync wins for the run.
+    GVSyncPreference = file.Read<bool>("VSync").value_or(MCPrefsDefaults::VSync);
+    GVSync = GVSyncPreference && !GUnlimitedFrames;
     TouchpadNoticeSeen = file.Read<bool>("TouchpadNoticeSeen").value_or(MCPrefsDefaults::TouchpadNoticeSeen);
     // Port-only: the HD settings, from HDArt to RangeRings (main/MCHdSettings.h).
     MCHdSettings::Read(file);

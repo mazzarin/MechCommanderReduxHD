@@ -11,6 +11,7 @@
 #include "iface/MCCommandParser.h"
 #include "iface/MCMechBar.h"
 #include "iface/MCRangeRings.h"
+#include "main/MCFrameRecording.h"
 #include "main/MCPrefs.h"
 #include "mission/MCCoopMission.h"
 #include "mission/MCNightLights.h"
@@ -257,6 +258,12 @@ auto MCTacticalInterface::HandleKeyDown(MCGuiEvent& event) -> void
         {
             RangeRingsOn = !RangeRingsOn;
         }
+    }
+
+    // Port-only (Redux HD): once a press, not at a held key's repeats.
+    if (is(MCKeyCommand::FrameLog) && !heldAgain)
+    {
+        MCFrameRecording::Press();
     }
 
     if (Scenario() != nullptr)

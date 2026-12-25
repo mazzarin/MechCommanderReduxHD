@@ -198,10 +198,11 @@ starts (or, where the law requires it, asks you first); REPORTS, in Preferences,
 - **What:** the computer (its model, processor, graphics, memory and system version), the window and settings, how
   smoothly missions, matches and the menus ran, when in the clock's minute they froze and how busy the computer was
   meanwhile (never with what), and crashes with what led up to them. When a player can't join your match because
-  their game data differs from yours, also which of the game's files differ.
+  their game data differs from yours, also which of the game's files differ. A frame log you make with ALT+L goes too,
+  without the names under the mouse.
 - **When:** each time the game starts; after each mission or multiplayer match of two minutes or more; when an
-  internet game's connection ends, a save won't load or a player's game data differs; and at the next start after a
-  crash.
+  internet game's connection ends, a save won't load or a player's game data differs; once a battle is over, for a frame
+  log; and at the next start after a crash.
 - **Anonymous:** under a random ID your copy of the game makes, with no players' names, folders on your computer, saves,
   chat or addresses. The server keeps the country a report came from, never the IP address.
 

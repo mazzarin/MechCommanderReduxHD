@@ -891,6 +891,54 @@ TEST_CASE_ISOLATED("game: ORCHESTRAL without orchestral music shows as ON and st
 }
 
 /// <summary>
+/// Port-only (Redux HD): VSync, chosen in Preferences, takes the window at once, CANCEL puts it back, and OK keeps it in
+/// PREFS; frames without it are limited, but not those of a run the command line's -novsync started, which keeps
+/// running without vsync whatever's chosen.
+/// </summary>
+TEST_CASE_ISOLATED("game: VSync chosen in Preferences takes effect at once, is put back by CANCEL and kept by OK")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    GVSync = GVSyncPreference = true;
+    GUnlimitedFrames = false;
+    const MCOptionalRef<const MCSettingsModel::MCSetting> vsync = MCSettingsModel::Find("vsync");
+    REQUIRE(vsync.has_value());
+
+    for (const std::string leaving : {"cancel", "accept"})
+    {
+        const std::shared_ptr<MCPrefsScreen> prefs = OpenPreferences();
+        vsync->get().Set(0);
+        RunFrames(SettleFrames);
+        CHECK(!GVSync);
+        CHECK_EQ(vsync->get().Get(), 0);
+        ClickOn(Find(*prefs, leaving));
+        CheckOnMainMenu();
+        CHECK_EQ(GVSync, leaving == "cancel");
+        CHECK_EQ(GVSyncPreference, GVSync);
+    }
+
+    FinishPrefsWrites();
+    MCFitIniFile kept;
+    REQUIRE_EQ(kept.Open(MCFileSystem::ToUtf8(MCTestGame::PrefsPath())), 0);
+    REQUIRE_EQ(kept.SeekBlock("MechCommander"), 0);
+    CHECK_EQ(kept.Read<bool>("VSync"), MCFitResult<bool>(false));
+
+    // A run started with -novsync.
+    GUnlimitedFrames = true;
+    vsync->get().Set(1);
+    CHECK(!GVSync);
+    CHECK_EQ(vsync->get().Get(), 1);
+    GUnlimitedFrames = false;
+}
+
+/// <summary>
 /// Escape in a single player mission opens the pause over the battlefield (its interface size; nothing spilling, every
 /// text readable at the recorded windows), the mission waiting behind it; Escape and RESUME go back to the battle. ALL
 /// PREFERENCES opens Preferences over the battlefield with the rows a mission can't take held, saying why, and Escape

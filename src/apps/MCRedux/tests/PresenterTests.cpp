@@ -3205,6 +3205,13 @@ TEST_CASE("presenter: frames shown at once with vsync on are held to most of a r
     }
 
     CHECK_EQ(pacing.HoldMs(), 0.0);
+
+    // By the player's choice of no vsync, not a benchmark's, they're limited to a few more than the screen shows.
+    constexpr bool Limited = true;
+    pacing.Limit(Limited);
+    CHECK(NearMs(pacing.HoldMs(), 1000.0 / RefreshHz * MCScreenPacing::UnheldShare));
+    pacing.Limit(!Limited);
+    CHECK_EQ(pacing.HoldMs(), 0.0);
 }
 
 /// <summary>

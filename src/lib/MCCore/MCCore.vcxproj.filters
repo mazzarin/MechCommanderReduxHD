@@ -762,6 +762,9 @@
     <ClCompile Include="main\MCForceMessages.cpp">
       <Filter>main</Filter>
     </ClCompile>
+    <ClCompile Include="main\MCFrameRecording.cpp">
+      <Filter>main</Filter>
+    </ClCompile>
     <ClCompile Include="main\MCGameContext.cpp">
       <Filter>main</Filter>
     </ClCompile>
@@ -2627,6 +2630,9 @@
       <Filter>main</Filter>
     </ClInclude>
     <ClInclude Include="main\MCForceMessages.h">
+      <Filter>main</Filter>
+    </ClInclude>
+    <ClInclude Include="main\MCFrameRecording.h">
       <Filter>main</Filter>
     </ClInclude>
     <ClInclude Include="main\MCGameContext.h">

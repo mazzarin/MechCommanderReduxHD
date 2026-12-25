@@ -333,10 +333,12 @@ enum class MCKeyCommand : int32_t
     /// </summary>
     QuickSave = 84,
     QuickLoad = 85,
+    /// <summary>Port-only (Redux HD), alt+L: a log of the frames started, or stopped (main/MCFrameRecording.h).</summary>
+    FrameLog = 86,
 };
 
 /// <summary>How many key binding slots there are: the original's 77, then the port's.</summary>
-inline constexpr size_t NumKeyCommands = 86;
+inline constexpr size_t NumKeyCommands = 87;
 
 /// <summary>The modifier bits of a key binding: the key code is in bits 0-15.</summary>
 inline constexpr uint32_t KeyShift = 0x10000;

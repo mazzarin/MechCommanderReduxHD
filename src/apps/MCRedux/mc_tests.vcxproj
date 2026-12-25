@@ -698,6 +698,12 @@
     <CopyFileToFolders Include="..\..\res\ui\battle_notice.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\frame_log.rml">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\frame_log.rcss">
+      <DestinationFolders>$(OutDir)ui</DestinationFolders>
+    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\coop_banner.rml">
       <DestinationFolders>$(OutDir)ui</DestinationFolders>
     </CopyFileToFolders>
@@ -934,6 +940,7 @@
     <ClCompile Include="tests\fixtures\MCTerrainGeometryScope.cpp" />
     <ClCompile Include="tests\fixtures\MCTinyMap.cpp" />
     <ClCompile Include="tests\FrameHashTests.cpp" />
+    <ClCompile Include="tests\FrameRecordingTests.cpp" />
     <ClCompile Include="tests\GameFolderTests.cpp" />
     <ClCompile Include="tests\GameSessionTests.cpp" />
     <ClCompile Include="tests\GateTests.cpp" />

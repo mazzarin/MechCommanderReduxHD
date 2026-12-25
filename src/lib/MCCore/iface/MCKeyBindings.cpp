@@ -114,6 +114,8 @@ namespace
         // Port-only (Redux HD): quick save and quick load, F6 and F8 (free in the original's keys).
         {MCKeyCommand::QuickSave, 0x40, 0},
         {MCKeyCommand::QuickLoad, 0x42, 0},
+        // Port-only (Redux HD): the frame log, alt+L (free in the original's keys and the LAPTOP set).
+        {MCKeyCommand::FrameLog, 0x26, KeyAlt},
     };
 
     /// <summary>
@@ -258,6 +260,8 @@ namespace
         {"MULTIPLAYER"},
         {"CHAT", MCKeyCommand::Chat},
         {"MARK ON MAP", MCKeyCommand::Mark},
+        {"FRAME LOG"},
+        {"START OR STOP", MCKeyCommand::FrameLog},
     };
 
     /// <summary>The name PREFS keeps each command a player can bind under (the command's own).</summary>
@@ -349,6 +353,7 @@ namespace
         {MCKeyCommand::Mark, "Mark"},
         {MCKeyCommand::QuickSave, "QuickSave"},
         {MCKeyCommand::QuickLoad, "QuickLoad"},
+        {MCKeyCommand::FrameLog, "FrameLog"},
     };
 
     /// <summary>A key's name (as PREFS keeps it), and the Mac keyboard's label for it when that differs.</summary>
