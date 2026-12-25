@@ -46,6 +46,7 @@ namespace
     inline constexpr int IN_PLAY_CHOICE = 0;
     inline constexpr int COMES_IN_CHOICE = 1;
     inline constexpr int OUT_OF_PLAY_CHOICE = 2;
+    inline constexpr int ASLEEP_CHOICE = 3;
     inline constexpr UINT ENTRY_TIME_CHARS = 5;
     /// <summary>The answers of <see cref="UnitSettingsDialog::changeSide"/>.</summary>
     inline constexpr int32_t RESET_ORDERS = -1;
@@ -96,12 +97,17 @@ namespace
     /// <summary>Port-only (Redux HD): the entry choice of a unit of entry <paramref name="entry"/> (MCUnitEntry).</summary>
     int entryChoiceOf(int32_t entry)
     {
-        if (entry == MCUnitEntry::InPlay)
+        switch (entry)
         {
-            return IN_PLAY_CHOICE;
+            case MCUnitEntry::InPlay:
+                return IN_PLAY_CHOICE;
+            case MCUnitEntry::OutOfPlay:
+                return OUT_OF_PLAY_CHOICE;
+            case MCUnitEntry::Asleep:
+                return ASLEEP_CHOICE;
+            default:
+                return COMES_IN_CHOICE;
         }
-
-        return entry < 0 ? OUT_OF_PLAY_CHOICE : COMES_IN_CHOICE;
     }
 
     /// <summary>Shows <paramref name="message"/> in a box with <paramref name="buttons"/>.</summary>
@@ -152,6 +158,7 @@ ON_BN_CLICKED(IDC_EQUIPMENT, &UnitSettingsDialog::OnEquipment)
 ON_COMMAND_RANGE(IDC_ALLIED, IDC_ENEMY, &UnitSettingsDialog::OnAlliedRange)
 ON_COMMAND_RANGE(IDC_THIRD_SIDE, IDC_THIRD_SIDE, &UnitSettingsDialog::OnAlliedRange)
 ON_COMMAND_RANGE(IDC_IN_PLAY, IDC_OUT_OF_PLAY, &UnitSettingsDialog::OnEntryRange)
+ON_COMMAND_RANGE(IDC_ASLEEP, IDC_ASLEEP, &UnitSettingsDialog::OnEntryRange)
 END_MESSAGE_MAP()
 
 void UnitSettingsDialog::DoDataExchange(CDataExchange* pDX)
@@ -555,6 +562,10 @@ void UnitSettingsDialog::OnOK()
     else if (entryChoice == OUT_OF_PLAY_CHOICE)
     {
         entry = MCUnitEntry::OutOfPlay;
+    }
+    else if (entryChoice == ASLEEP_CHOICE)
+    {
+        entry = MCUnitEntry::Asleep;
     }
 
     ordersDialog->take(map);

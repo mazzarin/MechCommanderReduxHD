@@ -118,8 +118,11 @@
     <ClCompile Include="EquipmentDialog.cpp" />
     <ClCompile Include="ErrorDialog.cpp" />
     <ClCompile Include="EventFindings.cpp" />
+    <ClCompile Include="EventPartDialog.cpp" />
     <ClCompile Include="EventPartEdit.cpp" />
+    <ClCompile Include="EventsDialog.cpp" />
     <ClCompile Include="FindBar.cpp" />
+    <ClCompile Include="FindingText.cpp" />
     <ClCompile Include="FinishedMaps.cpp" />
     <ClCompile Include="FitAbl.cpp" />
     <ClCompile Include="FitAblFit.cpp" />
@@ -346,8 +349,11 @@
     <ClInclude Include="EquipmentDialog.h" />
     <ClInclude Include="ErrorDialog.h" />
     <ClInclude Include="EventFindings.h" />
+    <ClInclude Include="EventPartDialog.h" />
     <ClInclude Include="EventPartEdit.h" />
+    <ClInclude Include="EventsDialog.h" />
     <ClInclude Include="FindBar.h" />
+    <ClInclude Include="FindingText.h" />
     <ClInclude Include="FinishedMaps.h" />
     <ClInclude Include="FitAbl.h" />
     <ClInclude Include="FitAblSchema.h" />

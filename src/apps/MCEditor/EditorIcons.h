@@ -26,3 +26,7 @@ void drawIcon(HDC dc, EditorIcon icon, const RECT& rect, int size, COLORREF colo
 
 /// <summary>Makes <paramref name="images"/> the icons of the lists of missions: a solo mission's, then a match map's.</summary>
 void makeMissionIcons(CImageList& images);
+/// <summary>Makes <paramref name="images"/> the signs of a list's lines: a mistake's, then a warning's.</summary>
+void makeFindingIcons(CImageList& images);
+/// <summary>Makes <paramref name="images"/> the check boxes of a list's lines (LVSIL_STATE): empty, then ticked.</summary>
+void makeCheckBoxes(CImageList& images);

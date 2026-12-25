@@ -93,6 +93,8 @@ struct EventName
     std::string type;
     std::string side;
     bool isTicked = false;
+
+    bool operator==(const EventName&) const = default;
 };
 
 /// <summary>A setting of a part, with its value now.</summary>
@@ -112,6 +114,8 @@ struct EventSetting
     EventPick pick = EventPick::None;
     /// <summary>What a list with nothing to choose says in its place.</summary>
     std::string nothing;
+
+    bool operator==(const EventSetting&) const = default;
 };
 
 /// <summary>A condition or an action while a box changes it.</summary>
@@ -140,6 +144,9 @@ public:
     /// </summary>
     static bool canEdit(const EventPart& part, MCMissionKind kind, const Where& where);
 
+    /// <summary>The list of the event it's in.</summary>
+    EventList list() const { return _where.list; }
+
     /// <summary>The kinds to choose, most used first, and which it is.</summary>
     std::vector<std::string_view> kinds() const;
     size_t kind() const;
@@ -167,6 +174,7 @@ public:
 
     /// <summary>"Any of these": its conditions' sentences, and changes to them.</summary>
     std::vector<std::string> among() const;
+    bool canAddAmong() const;
     bool canEditAmong(size_t line) const;
     /// <summary>The edit of its condition <paramref name="line"/>, or of a new one.</summary>
     EventPartEdit editAmong(std::optional<size_t> line) const;
@@ -176,6 +184,8 @@ public:
     /// <summary>What's still wrong, a sentence; empty for nothing.</summary>
     std::string mistake() const;
     EventPart part() const;
+    /// <summary>What it is now, in a sentence without its full stop.</summary>
+    std::string sentence() const { return eventPartSentence(part(), _mission); }
 
 private:
     MCEventCondition& ask() { return std::get<MCEventCondition>(_part); }

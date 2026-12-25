@@ -128,6 +128,7 @@ BEGIN
     BEGIN
         MENUITEM "Objectives - Team &1", ID_MISSION_OBJECTIVES_TEAM_1
         MENUITEM "Objectives - Team &2", ID_MISSION_OBJECTIVES_TEAM_2, HELP
+        MENUITEM "&Events...", ID_MISSION_EVENTS
         MENUITEM SEPARATOR
         MENUITEM "Descriptio&n", ID_MISSION_DESCRIPTION
         MENUITEM SEPARATOR
@@ -272,6 +273,7 @@ END
 IDR_SOLO_MISSION_MENU MENU
 BEGIN
     MENUITEM "&Objectives", ID_MISSION_OBJECTIVES_TEAM_1
+    MENUITEM "&Events...", ID_MISSION_EVENTS
     MENUITEM "&Settings", ID_MISSION_SETTINGS_TEAM_1
     MENUITEM "&Drop Zones", ID_MISSION_DROP_ZONES_TEAM_1
     MENUITEM SEPARATOR
@@ -299,6 +301,7 @@ IDR_MULTIPLAYER_MISSION_MENU MENU
 BEGIN
     MENUITEM "Objectives - Team &1", ID_MISSION_OBJECTIVES_TEAM_1
     MENUITEM "Objectives - Team &2", ID_MISSION_OBJECTIVES_TEAM_2, HELP
+    MENUITEM "&Events...", ID_MISSION_EVENTS
     MENUITEM SEPARATOR
     MENUITEM "Descriptio&n", ID_MISSION_DESCRIPTION
     MENUITEM SEPARATOR
@@ -613,7 +616,8 @@ BEGIN
     CONTROL "In play from the &start", IDC_IN_PLAY, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 48, 88, 10
     CONTROL "&Comes in at", IDC_COMES_IN, "Button", BS_AUTORADIOBUTTON, 104, 48, 56, 10
     CONTROL "", IDC_ENTRY_TIME, "Edit", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 168, 46, 28, 14
-    CONTROL "&Out of play", IDC_OUT_OF_PLAY, "Button", BS_AUTORADIOBUTTON, 204, 48, 90, 10
+    CONTROL "&Out of play", IDC_OUT_OF_PLAY, "Button", BS_AUTORADIOBUTTON, 204, 48, 60, 10
+    CONTROL "As&leep until woken", IDC_ASLEEP, "Button", BS_AUTORADIOBUTTON, 276, 48, 88, 10
     CONTROL "Orders", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 72, 136, 8
     CONTROL "Orders", IDC_ORDER_LIST, "SysListView32", LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 12, 84, 136, 118
     CONTROL "A&dd", IDC_ORDER_ADD, "Button", BS_PUSHBUTTON | WS_TABSTOP, 12, 206, 31, 14
@@ -881,6 +885,54 @@ BEGIN
     CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 328, 220, 60, 14
 END
 
+IDD_EVENTS_DIALOG DIALOGEX 0, 0, 560, 256
+STYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN
+EXSTYLE WS_EX_DLGMODALFRAME
+CAPTION "Events"
+FONT 9, "Segoe UI", 0, 0, 0x1
+BEGIN
+    CONTROL "&Events", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 12, 206, 8
+    CONTROL "List1", IDC_EVENT_LIST, "SysListView32", LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 12, 24, 206, 156
+    CONTROL "&Add", IDC_EVENT_ADD, "Button", BS_PUSHBUTTON | WS_TABSTOP, 12, 184, 38, 14
+    CONTROL "&Copy", IDC_EVENT_COPY, "Button", BS_PUSHBUTTON | WS_TABSTOP, 54, 184, 38, 14
+    CONTROL "&Delete", IDC_EVENT_DELETE, "Button", BS_PUSHBUTTON | WS_TABSTOP, 96, 184, 38, 14
+    CONTROL "&Up", IDC_EVENT_UP, "Button", BS_PUSHBUTTON | WS_TABSTOP, 138, 184, 38, 14
+    CONTROL "Do&wn", IDC_EVENT_DOWN, "Button", BS_PUSHBUTTON | WS_TABSTOP, 180, 184, 38, 14
+    CONTROL "Na&me", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 226, 15, 42, 8
+    CONTROL "", IDC_EVENT_NAME, "Edit", ES_LEFT | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 276, 12, 140, 14
+    CONTROL "It can happen a&gain", IDC_EVENT_AGAIN, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 424, 14, 124, 10
+    CONTROL "W&hen", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 226, 38, 42, 8
+    CONTROL "List2", IDC_EVENT_WHEN_LIST, "SysListView32", LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 276, 38, 272, 38
+    CONTROL "Add...", IDC_EVENT_WHEN_ADD, "Button", BS_PUSHBUTTON | WS_TABSTOP, 226, 50, 42, 14
+    CONTROL "Only &if", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 226, 84, 42, 8
+    CONTROL "List3", IDC_EVENT_ONLY_IF_LIST, "SysListView32", LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 276, 84, 272, 28
+    CONTROL "Add...", IDC_EVENT_ONLY_IF_ADD, "Button", BS_PUSHBUTTON | WS_TABSTOP, 226, 96, 42, 14
+    CONTROL "D&o", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 226, 120, 42, 8
+    CONTROL "List4", IDC_EVENT_DO_LIST, "SysListView32", LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 276, 120, 272, 60
+    CONTROL "Add...", IDC_EVENT_DO_ADD, "Button", BS_PUSHBUTTON | WS_TABSTOP, 226, 132, 42, 14
+    CONTROL "Edi&t...", IDC_EVENT_LINE_EDIT, "Button", BS_PUSHBUTTON | WS_TABSTOP, 276, 184, 60, 14
+    CONTROL "&Remove", IDC_EVENT_LINE_REMOVE, "Button", BS_PUSHBUTTON | WS_TABSTOP, 340, 184, 60, 14
+    CONTROL "U&p", IDC_EVENT_LINE_UP, "Button", BS_PUSHBUTTON | WS_TABSTOP, 404, 184, 60, 14
+    CONTROL "Dow&n", IDC_EVENT_LINE_DOWN, "Button", BS_PUSHBUTTON | WS_TABSTOP, 468, 184, 60, 14
+    CONTROL "", IDC_EVENT_FINDING, "Static", SS_LEFT | SS_NOPREFIX | WS_GROUP, 12, 210, 536, 8
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 424, 230, 60, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 488, 230, 60, 14
+END
+
+// One condition or action: the program places its kind's settings and what's under them (EventPartDialog).
+IDD_EVENT_PART_DIALOG DIALOGEX 0, 0, 400, 150
+STYLE DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+FONT 9, "Segoe UI", 0, 0, 0x1
+BEGIN
+    CONTROL "", IDC_EVENT_KIND_LABEL, "Static", SS_LEFT | WS_GROUP, 12, 12, 280, 8
+    CONTROL "", IDC_EVENT_KIND, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 12, 24, 280, 146
+    CONTROL "&Not", IDC_EVENT_NOT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 300, 26, 88, 10
+    CONTROL "", IDC_EVENT_SETTINGS, "Static", SS_LEFT | WS_GROUP | NOT WS_VISIBLE, 12, 50, 376, 26
+    CONTROL "", IDC_EVENT_FINDING, "Static", SS_LEFT | SS_NOPREFIX | WS_GROUP, 12, 88, 376, 16
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 264, 124, 60, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 328, 124, 60, 14
+END
+
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
@@ -968,6 +1020,37 @@ BEGIN
     0, 100, 0, 0,
     0, 100, 0, 0,
     0, 100, 0, 0,
+    100, 100, 0, 0,
+    100, 100, 0, 0
+END
+
+IDD_EVENTS_DIALOG AFX_DIALOG_LAYOUT
+BEGIN
+    0,
+    0, 0, 40, 0,
+    0, 0, 40, 100,
+    0, 100, 0, 0,
+    0, 100, 0, 0,
+    0, 100, 0, 0,
+    0, 100, 0, 0,
+    0, 100, 0, 0,
+    40, 0, 0, 0,
+    40, 0, 60, 0,
+    100, 0, 0, 0,
+    40, 0, 0, 0,
+    40, 0, 60, 30,
+    40, 0, 0, 0,
+    40, 30, 0, 0,
+    40, 30, 60, 20,
+    40, 30, 0, 0,
+    40, 50, 0, 0,
+    40, 50, 60, 50,
+    40, 50, 0, 0,
+    40, 100, 0, 0,
+    40, 100, 0, 0,
+    40, 100, 0, 0,
+    40, 100, 0, 0,
+    0, 100, 100, 0,
     100, 100, 0, 0,
     100, 100, 0, 0
 END
@@ -1222,6 +1305,7 @@ BEGIN
     ID_MISSION_MATCH_OPTIONS                 "Set the values the room's match options start at.\nMatch Options"
     ID_MISSION_STARTING_FORCE                "Choose the units, pilots and parts the player starts with.\nStarting Force"
     ID_MISSION_SHOP                          "Choose what the player can buy.\nShop"
+    ID_MISSION_EVENTS                        "Choose what happens in the mission, and when.\nEvents"
     ID_MISSION_PREVIEW                       "Save the map and open it in Redux HD, paused, with the whole map shown.\nPreview in Redux HD"
 END
 
@@ -1253,6 +1337,28 @@ BEGIN
     IDS_KIND_VEHICLE                         "Vehicle"
     IDS_KIND_PILOT                           "Pilot"
     IDS_KIND_PART                            "Part"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_EVENTS                               "Events"
+    IDS_EVENTS_NONE                          "This mission has no events yet."
+    IDS_EVENTS_LEAVE                         "Close without keeping the changes to the events?"
+    IDS_EVENT_WHEN                           "When"
+    IDS_EVENT_ONLY_IF                        "Only If"
+    IDS_EVENT_DO                             "Do"
+    IDS_EVENT_ANY_OF                         "Any of These"
+    IDS_EVENT_WHEN_NONE                      "Nothing yet"
+    IDS_EVENT_ONLY_IF_NONE                   "Always"
+    IDS_EVENT_DO_NONE                        "Nothing yet"
+    IDS_EVENT_WHEN_KIND                      "What sets it &off"
+    IDS_EVENT_ONLY_IF_KIND                   "What must be s&o"
+    IDS_EVENT_DO_KIND                        "What to d&o"
+    IDS_EVENT_IN_TEXT                        "Edit it in the mission's text."
+    IDS_PICK_ON_MAP                          "Pick on Map..."
+    IDS_LIST_ADD                             "Add..."
+    IDS_LIST_EDIT                            "Edit..."
+    IDS_LIST_REMOVE                          "Remove"
 END
 
 STRINGTABLE
