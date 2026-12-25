@@ -468,6 +468,9 @@
     <ClCompile Include="lib\MCFitIniFile.cpp">
       <Filter>lib</Filter>
     </ClCompile>
+    <ClCompile Include="lib\MCFitText.cpp">
+      <Filter>lib</Filter>
+    </ClCompile>
     <ClCompile Include="lib\MCInflate.cpp">
       <Filter>lib</Filter>
     </ClCompile>
@@ -699,6 +702,9 @@
     <ClCompile Include="logistics\MCReadAtResults.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCRefitRules.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCRegistrySettings.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -877,6 +883,9 @@
     <ClCompile Include="mission\MCMissionEnding.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="mission\MCMissionForce.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCMissionResults.cpp">
       <Filter>mission</Filter>
     </ClCompile>
@@ -908,6 +917,9 @@
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCTrailerMission.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCUnitEquipment.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCWeatherPlay.cpp">
@@ -1220,6 +1232,9 @@
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCMasterComponent.cpp">
+      <Filter>object</Filter>
+    </ClCompile>
+    <ClCompile Include="object\MCMasterComponentRow.cpp">
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCMechDynamics.cpp">
@@ -2329,6 +2344,9 @@
     <ClInclude Include="lib\MCFitIniFile.h">
       <Filter>lib</Filter>
     </ClInclude>
+    <ClInclude Include="lib\MCFitText.h">
+      <Filter>lib</Filter>
+    </ClInclude>
     <ClInclude Include="lib\MCFnvHash.h">
       <Filter>lib</Filter>
     </ClInclude>
@@ -2590,6 +2608,9 @@
     <ClInclude Include="logistics\MCReadAtResults.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCRefitRules.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCRegistrySettings.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2760,6 +2781,9 @@
     <ClInclude Include="mission\MCMissionEnding.h">
       <Filter>mission</Filter>
     </ClInclude>
+    <ClInclude Include="mission\MCMissionForce.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCMissionResults.h">
       <Filter>mission</Filter>
     </ClInclude>
@@ -2791,6 +2815,9 @@
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCTrailerMission.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCUnitEquipment.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCWeatherPlay.h">
@@ -3103,6 +3130,9 @@
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCMechGameSystem.h">
+      <Filter>object</Filter>
+    </ClInclude>
+    <ClInclude Include="object\MCMechLocations.h">
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCMechWarrior.h">

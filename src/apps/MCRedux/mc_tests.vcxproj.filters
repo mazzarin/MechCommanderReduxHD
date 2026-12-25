@@ -515,6 +515,9 @@
     <ClCompile Include="tests\TurretTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\UnitEquipmentTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\UpdaterTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

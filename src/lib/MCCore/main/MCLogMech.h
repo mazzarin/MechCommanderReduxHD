@@ -2,6 +2,7 @@
 
 // Original source: mcx\logistics.cpp (LogMech).
 
+#include "logistics/MCRefitRules.h"
 #include "main/MCLogPart.h"
 
 class MCLogWarrior;
@@ -16,14 +17,9 @@ public:
     /// <summary>The body locations (the armor locations without the rear torsos).</summary>
     static constexpr size_t NumBodyLocations = 8;
     /// <summary>The most critical slots a body location has (<c>NumLocationCriticalSpaces</c>).</summary>
-    static constexpr size_t MaxCriticalSlots = 12;
+    static constexpr size_t MaxCriticalSlots = MCRefitRules::MaxCriticalSlots;
     /// <summary>The critical slot of an empty <see cref="ItemSlot"/>.</summary>
-    static constexpr uint8_t EmptySlot = 0xff;
-    /// <summary>
-    /// The first weapon's master id: <see cref="PlaceItem"/> places the components below it by form. Desperate
-    /// Measures' Rail Gun (98) and Light Gauss Rifle (99) come before the original game's first weapon (100).
-    /// </summary>
-    static constexpr uint8_t FirstWeaponID = 98;
+    static constexpr uint8_t EmptySlot = MCRefitRules::EmptySlot;
 
     /// <summary>Armor points of a body location: the maximum and the current.</summary>
     struct ArmorPoints
@@ -32,16 +28,8 @@ public:
         uint8_t CurArmor = 0;
     };
 
-    /// <summary>
-    /// A critical slot's occupant, as a profile's <c>Component:n</c> pair: <see cref="Row"/> is the copy's item number
-    /// (0xff = empty), <see cref="Column"/> its damage, then the component.
-    /// </summary>
-    struct ItemSlot
-    {
-        uint8_t Row = 0;
-        uint8_t Column = 0;
-        uint8_t MasterID = 0;
-    };
+    /// <summary>A critical slot's occupant.</summary>
+    using ItemSlot = MCRefitRules::MCItemSlot;
 
     /// <summary>
     /// The mech's damage when it entered the lists (<see cref="TakeArrivalState"/>): the repair sliders can't go
@@ -101,7 +89,7 @@ public:
 
     /// <summary>
     /// Puts copy <paramref name="itemNum"/> (damage <paramref name="hits"/>) of component <paramref name="masterID"/>
-    /// in the first free critical slot of the location its form goes to.
+    /// in the first free critical slot of the location its form goes to (<see cref="MCRefitRules::PlaceItem"/>).
     /// </summary>
     void PlaceItem(uint8_t masterID, int32_t itemNum, int32_t hits);
 
@@ -163,7 +151,7 @@ public:
     /// <summary>Internal structure of the eight body locations: the chassis maximum and the current.</summary>
     std::array<ArmorPoints, NumBodyLocations> Internals{};
     /// <summary>The critical slot grid of the eight body locations (0xff = empty).</summary>
-    std::array<std::array<ItemSlot, MaxCriticalSlots>, NumBodyLocations> ItemSlots{};
+    MCRefitRules::MCItemSlots ItemSlots{};
     /// <summary>The hot spot of each body location on the damage diagram.</summary>
     std::array<uint8_t, NumBodyLocations> HotSpotNumber{};
     /// <summary>The chassis battle rating.</summary>

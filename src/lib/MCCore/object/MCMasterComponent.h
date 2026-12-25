@@ -1,5 +1,11 @@
 #pragma once
 
+#include <array>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
 /// <summary>A component's kind: the "type" column of compbas.csv, an index into <see cref="ComponentFormString"/>.</summary>
 enum class MCComponentForm : int32_t
 {
@@ -113,6 +119,11 @@ public:
 /// </summary>
 int32_t InitMasterComponentListExcel(std::string_view fileName, int32_t numComponents, float weaponRangeFactor,
                                      float sensorRangeFactor);
+/// <summary>
+/// Port-only (Redux HD): the components of <paramref name="table"/>, the text of data\objects\compbas.csv, by id, with
+/// their ranges as the table has them: <see cref="MasterComponentList"/> without a game (the map editor's).
+/// </summary>
+std::vector<MCMasterComponent> MCMasterComponentsOf(std::string_view table);
 /// <summary>Rows in <see cref="MasterComponentList"/>.</summary>
 inline int32_t NumMasterComponents();
 

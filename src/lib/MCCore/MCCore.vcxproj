@@ -181,6 +181,10 @@
     <ClCompile Include="lib\MCFilesAhead.cpp" />
     <ClCompile Include="lib\MCFirstUse.cpp" />
     <ClCompile Include="lib\MCFitIniFile.cpp" />
+    <ClCompile Include="lib\MCFitText.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="lib\MCInflate.cpp" />
     <ClCompile Include="lib\MCJsonText.cpp" />
     <ClCompile Include="lib\MCLzCompress.cpp" />
@@ -258,6 +262,10 @@
     <ClCompile Include="logistics\MCPurVehicleList.cpp" />
     <ClCompile Include="logistics\MCQuestionWindow.cpp" />
     <ClCompile Include="logistics\MCReadAtResults.cpp" />
+    <ClCompile Include="logistics\MCRefitRules.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="logistics\MCRegistrySettings.cpp" />
     <ClCompile Include="logistics\MCRemovable.cpp" />
     <ClCompile Include="logistics\MCReportsNotice.cpp" />
@@ -318,6 +326,10 @@
     <ClCompile Include="mission\MCMission.cpp" />
     <ClCompile Include="mission\MCMissionEnd.cpp" />
     <ClCompile Include="mission\MCMissionEnding.cpp" />
+    <ClCompile Include="mission\MCMissionForce.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCMissionResults.cpp" />
     <ClCompile Include="mission\MCMissionSource.cpp" />
     <ClCompile Include="mission\MCNightLights.cpp" />
@@ -329,6 +341,10 @@
     <ClCompile Include="mission\MCScenarioPart.cpp" />
     <ClCompile Include="mission\MCStagedBattle.cpp" />
     <ClCompile Include="mission\MCTrailerMission.cpp" />
+    <ClCompile Include="mission\MCUnitEquipment.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCWeatherPlay.cpp" />
     <ClCompile Include="network\MCCoopDrift.cpp" />
     <ClCompile Include="network\MCCoopListing.cpp" />
@@ -457,6 +473,10 @@
     <ClCompile Include="object\MCLight.cpp" />
     <ClCompile Include="object\MCLightType.cpp" />
     <ClCompile Include="object\MCMasterComponent.cpp" />
+    <ClCompile Include="object\MCMasterComponentRow.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="object\MCMechDynamics.cpp" />
     <ClCompile Include="object\MCMechGameSystem.cpp" />
     <ClCompile Include="object\MCMechWarrior.cpp" />
@@ -883,6 +903,7 @@
     <ClInclude Include="lib\MCFilesAhead.h" />
     <ClInclude Include="lib\MCFirstUse.h" />
     <ClInclude Include="lib\MCFitIniFile.h" />
+    <ClInclude Include="lib\MCFitText.h" />
     <ClInclude Include="lib\MCFnvHash.h" />
     <ClInclude Include="lib\MCFrameOfRef.h" />
     <ClInclude Include="lib\MCIDString.h" />
@@ -970,6 +991,7 @@
     <ClInclude Include="logistics\MCPurVehicleList.h" />
     <ClInclude Include="logistics\MCQuestionWindow.h" />
     <ClInclude Include="logistics\MCReadAtResults.h" />
+    <ClInclude Include="logistics\MCRefitRules.h" />
     <ClInclude Include="logistics\MCRegistrySettings.h" />
     <ClInclude Include="logistics\MCRemovable.h" />
     <ClInclude Include="logistics\MCReportsNotice.h" />
@@ -1028,6 +1050,7 @@
     <ClInclude Include="mission\MCMission.h" />
     <ClInclude Include="mission\MCMissionEnd.h" />
     <ClInclude Include="mission\MCMissionEnding.h" />
+    <ClInclude Include="mission\MCMissionForce.h" />
     <ClInclude Include="mission\MCMissionResults.h" />
     <ClInclude Include="mission\MCMissionSource.h" />
     <ClInclude Include="mission\MCNightLights.h" />
@@ -1039,6 +1062,7 @@
     <ClInclude Include="mission\MCScenarioReading.h" />
     <ClInclude Include="mission\MCStagedBattle.h" />
     <ClInclude Include="mission\MCTrailerMission.h" />
+    <ClInclude Include="mission\MCUnitEquipment.h" />
     <ClInclude Include="mission\MCWeatherPlay.h" />
     <ClInclude Include="network\MCCoopDrift.h" />
     <ClInclude Include="network\MCCoopListing.h" />
@@ -1143,6 +1167,7 @@
     <ClInclude Include="object\MCMechControlData.h" />
     <ClInclude Include="object\MCMechDynamics.h" />
     <ClInclude Include="object\MCMechGameSystem.h" />
+    <ClInclude Include="object\MCMechLocations.h" />
     <ClInclude Include="object\MCMechWarrior.h" />
     <ClInclude Include="object\MCMiscTerrainObject.h" />
     <ClInclude Include="object\MCMiscTerrainObjectType.h" />
