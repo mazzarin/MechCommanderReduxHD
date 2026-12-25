@@ -478,6 +478,13 @@ public:
     /// no other flag for a flag. Another object's edge may cover it: the tools see to their own outlines.
     /// </summary>
     bool canPlace(const EditorObject& object);
+    /// <summary>Port-only (Redux HD): the list the map keeps <paramref name="object"/> in.</summary>
+    std::list<EditorObject*>& listOf(const EditorObject& object);
+    /// <summary>
+    /// Port-only (Redux HD): the map's object of <paramref name="object"/>'s type on its cell, or null; not one that only
+    /// covers the cell.
+    /// </summary>
+    EditorObject* findLike(const EditorObject& object);
     /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
     bool isCellInGrid(int32_t col, int32_t row) const;
     /// <summary>
@@ -733,6 +740,10 @@ public:
     std::list<ControlLink*> controlLinks;
     /// <summary>The placed mechs and vehicles, sorted by cell row, then column (+0x70e0).</summary>
     std::list<EditorObject*> movers;
+    /// <summary>Port-only (Redux HD): the next map's <see cref="serial"/>.</summary>
+    static inline uint32_t nextSerial = 0;
+    /// <summary>Port-only (Redux HD): tells this map from the others opened since the editor started.</summary>
+    uint32_t serial = nextSerial++;
     /// <summary>The mission's dispatch text (+0x70ec).</summary>
     MissionText missionText;
     /// <summary>The number of turrets placed.</summary>

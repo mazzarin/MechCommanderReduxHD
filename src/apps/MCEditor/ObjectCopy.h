@@ -48,7 +48,7 @@ public:
     /// <summary>
     /// The copy's objects made for <paramref name="map"/>, <paramref name="offset"/> cells from where they were copied.
     /// An order aimed at one of them aims at the new one; an order aimed at something else keeps it, or is cleared when
-    /// it isn't on the map.
+    /// it isn't on the map. On another map than the copied one it is kept only for what the orders could be given there.
     /// </summary>
     /// <returns>None when the map's object library lacks one of them.</returns>
     std::optional<CopiedGroup> groupFor(EditorMap& map, const POINT& offset) const;
@@ -92,6 +92,8 @@ private:
 
     std::vector<CopiedObject> _objects;
     std::vector<CopiedLink> _links;
+    /// <summary>The map they were copied from (EditorMap::serial).</summary>
+    uint32_t _mapSerial;
     /// <summary>The terrain set whose library the objects' ids are of (ObjectLibrary::gTiles).</summary>
     bool _gTiles;
 };

@@ -15,9 +15,6 @@
 
 namespace
 {
-    /// <summary>The zoom level of the palette icons, which have no second shape.</summary>
-    inline constexpr int32_t ICON_ZOOM = 2;
-
     bool isDropZone(const EditorObject& object)
     {
         return objectIdClass(object.id) == OBJECT_CLASS_DROPZONE;
@@ -197,20 +194,8 @@ bool PasteTool::drawOnMap(EditorMap& map, const POINT& position, const ToolCanva
             continue;
         }
 
-        const uint8_t* shape = objectLibrary->slotShape(*piece.shapeSlot, canvas.zoom);
-
-        if (shape == nullptr)
-        {
-            continue;
-        }
-
-        const uint8_t* tint = refusals[i] == Refusal::None ? editorPalette->greenTint : editorPalette->redTint;
-        drawShapeRemapped(canvas.bits, canvas.width, canvas.height, shape, 0, x, y, tint);
-
-        if (piece.shapeSlot->delta && canvas.zoom != ICON_ZOOM)
-        {
-            drawShapeRemapped(canvas.bits, canvas.width, canvas.height, shape, 1, x, y, tint);
-        }
+        drawSlot(canvas, *piece.shapeSlot, x, y,
+                 refusals[i] == Refusal::None ? editorPalette->greenTint : editorPalette->redTint);
     }
 
     return true;
@@ -323,10 +308,8 @@ PasteTool::Refusal PasteTool::mapRefusal(EditorMap& map, const EditorObject& pie
     if (isDropZone(piece))
     {
         const auto onSide = [&piece](const EditorObject& zone) { return isDropZone(zone) && zone.side == piece.side; };
-        const auto there =
-            std::ranges::count_if(map.dropZones, [&onSide](const EditorObject* zone) { return onSide(*zone); });
-        return static_cast<int32_t>(there) + countPieces(onSide) > DROP_ZONES_PER_SIDE ? Refusal::DropZones
-                                                                                       : Refusal::None;
+        return dropZonesOf(map, piece.side) + countPieces(onSide) > DROP_ZONES_PER_SIDE ? Refusal::DropZones
+                                                                                        : Refusal::None;
     }
 
     return Refusal::None;

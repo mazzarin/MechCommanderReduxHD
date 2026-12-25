@@ -27,10 +27,10 @@ public:
     /// <remarks>0x00403610.</remarks>
     ~ObjectsAction() override;
 
-    /// <summary>Swaps the tiles back, then erases the objects again (or places them again).</summary>
+    /// <summary>Erases the objects again (or places them again), then swaps the tiles back.</summary>
     /// <remarks>0x00403520.</remarks>
     bool redo() override;
-    /// <summary>Swaps the tiles back, then places the objects again (or erases them again).</summary>
+    /// <summary>Places the objects again (or erases them again), then swaps the tiles back.</summary>
     /// <remarks>0x00403550.</remarks>
     bool undo() override;
 
@@ -202,6 +202,13 @@ protected:
     /// <paramref name="ignored"/> not counting.
     /// </summary>
     static int32_t objectsOnTile(EditorMap& map, int32_t tileCol, int32_t tileRow, const EditorObject* ignored);
+    /// <summary>How many drop zones <paramref name="side"/> has on <paramref name="map"/>.</summary>
+    static int32_t dropZonesOf(const EditorMap& map, int32_t side);
+    /// <summary>
+    /// Draws <paramref name="slot"/>'s shape on <paramref name="canvas"/>, its hot spot at (<paramref name="x"/>,
+    /// <paramref name="y"/>), its colours looked up in <paramref name="tint"/> unless that is null.
+    /// </summary>
+    static void drawSlot(const ToolCanvas& canvas, ShapeSlot& slot, int32_t x, int32_t y, const uint8_t* tint);
     /// <summary>The view position of cell (<paramref name="col"/>, <paramref name="row"/>)'s centre on the terrain.</summary>
     static POINT cellCentreView(EditorMap& map, int32_t col, int32_t row);
     /// <summary>

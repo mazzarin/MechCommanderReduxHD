@@ -353,14 +353,16 @@ adds are in the [README](README.md#what-redux-hd-adds).
   A computer unit's escort or kill order on a match map guards or hunts the unit it names, as on a single-player map.
 - **Redux HD.** A new look: a toolbar, menus and docked panes that can be moved, resized and closed (**View** brings
   them back), dialog boxes laid out alike, sharp text at any Windows scale, and a dark or light theme
-  (**View > Dark Theme**). The tactical map stays open beside the map, and terrains, overlays, buildings and units are
-  picked from lists of pictures.
+  that starts as Windows is set (**View > Dark Theme** switches it). The tactical map stays open beside the map, and
+  terrains, overlays, buildings and units are picked from lists of pictures.
 - **Redux HD.** The lists, the tactical map and the mission preview show the HD art where it's installed, in full or 2x,
   and 1998's where it isn't. The map being edited still shows 1998's.
 - **Redux HD.** A unit's Destroy Structure order can name a wall, light wall, heavy wall, bridge or rail bridge.
 - **Redux HD.** Solo maps hold up to 232 computer units (45 before), and 1998's limits on a solo map's objects (1,000,000
   bytes, 400 in play) are gone: Redux HD plays maps past them. A match map any game can play keeps to what 1998's game
   holds.
+- **Redux HD.** 20 more objects can be placed, which the game's files held and the editor never offered: large rocks, more
+  dead forest, a seismic sensor, and versions of listed buildings that were missing.
 - **Redux HD.** Cut, copy, paste and duplicate buildings, units and Drop Zones (**Edit**, or right-click them): Ctrl+X, C,
   V and D. What you paste follows the pointer, green where it fits, until you click. Units keep their settings and
   orders, control buildings their links to what was copied with them, and a copy can be pasted into another map.
@@ -1203,6 +1205,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A turret control that is moved stays linked to its power station.
 - A click that only selects a building or unit leaves it where it is; it moves once it's dragged. The original put its
   middle on the spot clicked, and kept a step to undo for it.
+- A drag that begins on empty ground no longer picks up and moves the first building or unit it crosses.
+- **Edit > Select All** selects the units too.
+- Redo waits while a unit's settings are open, as Undo does. Redoing the unit's removal then crashed the editor. Both
+  wait while the objectives are open too, and while a target or path is picked on the map.
+- Answering No to a question Undo or Redo asks keeps that step, to undo or redo it later. The original went on past it.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from

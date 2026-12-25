@@ -80,7 +80,7 @@ protected:
     /// <summary>Handles ON_COMMAND(ID_FILE_OPEN).</summary>
     afx_msg void OnFileOpen();
 
-    /// <summary>Handles ON_WM_SETTINGCHANGE(): the system's high contrast may have been turned on or off.</summary>
+    /// <summary>Handles ON_WM_SETTINGCHANGE(): Windows' high contrast, or its apps' dark or light, may have changed.</summary>
     afx_msg void OnSettingChange(UINT uFlags, LPCTSTR lpszSection);
 
     /// <summary>Handles ON_MESSAGE(WM_EDITOR_SELECT_OBJECT): passes it to the view, lays the bars out and activates the frame.</summary>
