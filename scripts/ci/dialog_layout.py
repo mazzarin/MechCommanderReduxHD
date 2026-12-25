@@ -12,6 +12,7 @@ The layout, in dialog units (a quarter of the font's average letter across, an e
 - A banner (a picture as wide as the box) fills its top; the margin starts under it.
 - Every drop-down list opens in the theme's look: its lines are drawn by DialogTheme.cpp (THEMED_LIST).
 - A caption has no colon.
+- No box is taller than TALLEST: at Windows' 150% it still fits a screen 900 pixels tall, above the task bar.
 - No frames: a group box is its caption alone (DialogTheme.cpp), round the choices it names.
 
 A resizable box (AFX_DIALOG_LAYOUT) is checked at its smallest. A dialog that is a part of another (WS_CHILD) has no
@@ -37,6 +38,7 @@ BUTTON_WIDTH = 60
 FIELD_HEIGHT = 14
 CHOICE_HEIGHT = 10
 TEXT_HEIGHT = 8
+TALLEST = 256
 CLOSING = ("IDOK", "IDCANCEL", "IDC_YES", "IDC_APPLY")
 EXEMPT = ("IDD_SPLASH_DIALOG",)
 
@@ -112,6 +114,9 @@ def breaks_of(name, width, height, style, body):
 
     if not controls:
         return found + ["it holds no control"]
+
+    if height > TALLEST:
+        found.append(f"it is {height} tall, more than {TALLEST}")
 
     # The margins: what the box holds reaches each one, and nothing passes it.
     margin = 0 if "WS_CHILD" in style else MARGIN

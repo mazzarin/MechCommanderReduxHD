@@ -75,10 +75,16 @@ BOOL UnitOrdersDialog::OnInitDialog()
 
 void UnitOrdersDialog::OnOK()
 {
+    // EB-156 fixed: the original does nothing, so Enter was dead once a box in here had the keys. The box this is a part of
+    // takes it. Posted: it deletes this one.
+    GetParent()->PostMessage(WM_COMMAND, IDOK);
 }
 
 void UnitOrdersDialog::OnCancel()
 {
+    // EB-156 fixed: the original does nothing, so Esc was dead once a box in here had the keys. The box this is a part of
+    // takes it. Posted: it deletes this one.
+    GetParent()->PostMessage(WM_COMMAND, IDCANCEL);
 }
 
 void UnitOrdersDialog::OnClose()

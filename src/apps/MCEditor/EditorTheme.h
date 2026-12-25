@@ -65,6 +65,11 @@ public:
 
     /// <summary>The colours.</summary>
     const ThemeColors& colors() const { return _colors; }
+    /// <summary>
+    /// The outline of something the cursor is over whose outline is otherwise <paramref name="edge"/>. In high contrast
+    /// the ground under it stays as it is, so that its text can be read, and only this shows it.
+    /// </summary>
+    COLORREF hotEdge(COLORREF edge) const { return _highContrast ? GetSysColor(COLOR_HOTLIGHT) : edge; }
     /// <summary><paramref name="size"/>, in pixels at the standard scale (96 to the inch), at the screen's.</summary>
     int scaled(int size) const { return MulDiv(size, _dpi, USER_DEFAULT_SCREEN_DPI); }
     /// <summary>How many screen pixels a pixel of the map takes: whole numbers only, so that its art stays sharp.</summary>
@@ -89,6 +94,8 @@ private:
     bool _dark = false;
     /// <summary>The map maker chose the colours in this run: Windows' setting no longer changes them.</summary>
     bool _chosen = false;
+    /// <summary>The colours are the system's own, for its high contrast.</summary>
+    bool _highContrast = false;
     int _dpi = USER_DEFAULT_SCREEN_DPI;
     ThemeColors _colors = {};
     CFont _font;

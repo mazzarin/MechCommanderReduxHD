@@ -207,9 +207,8 @@ void MultiView::OnUpdateIndicatorStatus(CCmdUI* pCmdUI)
 void MultiView::openObjectives(bool team2)
 {
     delete objectivesDialog;
-    objectivesDialog = new ObjectivesTeamDialog(*map(), this, team2, true);
+    objectivesDialog = new ObjectivesTeamDialog(*map(), *m_pDocument, this, team2, true);
     objectivesDialog->Create(ObjectivesTeamDialog::IDD, this);
-    m_pDocument->SetModifiedFlag(TRUE);
     pickingForUnit = false;
 }
 
@@ -250,9 +249,16 @@ void MultiView::OnMissionSettingsTeam1()
     // Redux HD: the mission's time limit is Mission > Time Limit's.
     SettingsPlayerDialog dialog(match.missionText, settings, true, IDS_SETTINGS_TEAM_1, this, false);
 
-    if (dialog.DoModal() == IDOK)
+    const bool accepted = dialog.DoModal() == IDOK;
+
+    if (accepted)
     {
         match.setTeam1Settings(settings);
+    }
+
+    // The briefing's own OK keeps it, also when the settings are cancelled.
+    if (accepted || dialog.isBriefingChanged())
+    {
         m_pDocument->SetModifiedFlag(TRUE);
     }
 }
@@ -264,9 +270,16 @@ void MultiView::OnMissionSettingsTeam2()
     MissionSettings settings = match.team2Settings();
     SettingsPlayerDialog dialog(match.clanText, settings, true, IDS_SETTINGS_TEAM_2, this, false);
 
-    if (dialog.DoModal() == IDOK)
+    const bool accepted = dialog.DoModal() == IDOK;
+
+    if (accepted)
     {
         match.setTeam2Settings(settings);
+    }
+
+    // The briefing's own OK keeps it, also when the settings are cancelled.
+    if (accepted || dialog.isBriefingChanged())
+    {
         m_pDocument->SetModifiedFlag(TRUE);
     }
 }

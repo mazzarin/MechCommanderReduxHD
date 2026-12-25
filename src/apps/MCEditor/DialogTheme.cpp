@@ -210,11 +210,13 @@ namespace
         paintControl(button,
                      [button](HDC dc, const RECT& client)
                      {
-                         const ThemeColors& colors = EditorTheme::get().colors();
+                         const EditorTheme& theme = EditorTheme::get();
+                         const ThemeColors& colors = theme.colors();
                          const LRESULT state = SendMessageA(button, BM_GETSTATE, 0, 0);
                          const bool enabled = IsWindowEnabled(button) != FALSE;
                          const bool isDefault = (GetWindowLongA(button, GWL_STYLE) & BS_TYPEMASK) == BS_DEFPUSHBUTTON;
                          COLORREF fill = colors.field;
+                         COLORREF edge = colors.edge;
 
                          if ((state & BST_PUSHED) != 0)
                          {
@@ -223,10 +225,11 @@ namespace
                          else if (enabled && (state & BST_HOT) != 0)
                          {
                              fill = colors.hover;
+                             edge = theme.hotEdge(edge);
                          }
 
                          const bool accented = isDefault && enabled;
-                         fillRounded(dc, client, scaled(CORNER_RADIUS), fill, accented ? colors.accent : colors.edge,
+                         fillRounded(dc, client, scaled(CORNER_RADIUS), fill, accented ? colors.accent : edge,
                                      accented ? DEFAULT_EDGE : 1.0f);
                          SetTextColor(dc, enabled ? colors.text : colors.disabledText);
                          RECT text = client;
@@ -328,13 +331,16 @@ namespace
         paintControl(list,
                      [list](HDC dc, const RECT& client)
                      {
-                         const ThemeColors& colors = EditorTheme::get().colors();
+                         const EditorTheme& theme = EditorTheme::get();
+                         const ThemeColors& colors = theme.colors();
                          const bool enabled = IsWindowEnabled(list) != FALSE;
                          POINT cursor;
                          const bool hot = enabled && GetCursorPos(&cursor) && WindowFromPoint(cursor) == list;
                          const bool open = SendMessageA(list, CB_GETDROPPEDSTATE, 0, 0) != FALSE;
-                         fillRounded(dc, client, scaled(CORNER_RADIUS), hot || open ? colors.hover : colors.field,
-                                     GetFocus() == list ? colors.accent : colors.edge);
+                         const bool lit = hot || open;
+                         const COLORREF edge = lit ? theme.hotEdge(colors.edge) : colors.edge;
+                         fillRounded(dc, client, scaled(CORNER_RADIUS), lit ? colors.hover : colors.field,
+                                     GetFocus() == list ? colors.accent : edge);
                          RECT chevron = client;
                          chevron.left = client.right - scaled(CHEVRON_WIDTH);
                          drawChevron(dc, chevron, enabled ? colors.dimText : colors.disabledText);

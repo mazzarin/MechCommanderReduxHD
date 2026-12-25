@@ -62,10 +62,10 @@ protected:
     /// <summary>Shows the orders it was made with.</summary>
     /// <remarks>0x00418e40.</remarks>
     BOOL OnInitDialog() override;
-    /// <summary>Enter does nothing in the child dialog.</summary>
+    /// <summary>Enter in here is the whole dialog's OK.</summary>
     /// <remarks>0x004195e0.</remarks>
     void OnOK() override;
-    /// <summary>Escape does nothing in the child dialog.</summary>
+    /// <summary>Escape in here is the whole dialog's Cancel.</summary>
     /// <remarks>0x004195f0.</remarks>
     void OnCancel() override;
 

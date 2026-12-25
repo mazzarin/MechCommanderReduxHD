@@ -42,6 +42,11 @@ public:
     SettingsPlayerDialog(MissionText& text, MissionSettings& settings, bool multiplayer, UINT titleId, CWnd* pParent,
                          bool hasTimeLimit);
 
+    /// <summary>
+    /// Port-only (Redux HD): whether the briefing was changed: its own OK keeps it, also when this dialog is cancelled.
+    /// </summary>
+    bool isBriefingChanged() const { return briefingChanged; }
+
 protected:
     /// <summary>
     /// Exchanges the values with their ranges; a time limit of 1 or 2 minutes is refused (also when the dialog
@@ -94,6 +99,8 @@ protected:
     UINT titleId;
     /// <summary>Whether the time limit is shown (+0x26c).</summary>
     bool hasTimeLimit;
+    /// <summary>The briefing's dialog was left with OK; not in the original's layout.</summary>
+    bool briefingChanged = false;
 
     DECLARE_MESSAGE_MAP()
 };

@@ -5,6 +5,7 @@
 class BrushTool;
 class EditorMap;
 class EditorObject;
+class EditorStatusBar;
 class FindBar;
 class MapFeaturesPane;
 class MoverObject;
@@ -88,7 +89,7 @@ public:
     void showPiece(const MCMapPiece& piece);
 
     /// <summary>The frame's status bar (+0x90), set by the frame.</summary>
-    CMFCStatusBar* statusBar = nullptr;
+    EditorStatusBar* statusBar = nullptr;
     /// <summary>The frame's Map Features palette (+0x9c), set by the frame.</summary>
     MapFeaturesPane* mapFeatures = nullptr;
     /// <summary>Port-only (Redux HD): the frame's Find bar, set by the frame.</summary>

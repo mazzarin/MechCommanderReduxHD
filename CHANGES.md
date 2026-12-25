@@ -1239,6 +1239,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   original kept no undo step for it, so Undo took all of the control's links at once.
 - Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's
   no longer changes its turret controls' side.
+- Opening a side's objectives, or cancelling its settings, no longer marks the mission as changed.
+- Esc and Enter work wherever you are in the objectives and in a unit's settings. In a row's boxes or among the orders'
+  values, they did nothing.
+- The player briefing and a unit's settings fit a small screen at Windows' 150% scale. OK and Cancel were off its foot.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from

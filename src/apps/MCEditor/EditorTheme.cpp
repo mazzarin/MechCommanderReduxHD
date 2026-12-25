@@ -159,8 +159,15 @@ namespace
 
     MarkColors emptyMarkColors(bool enabled, bool hot)
     {
-        const ThemeColors& colors = EditorTheme::get().colors();
-        return {hot && enabled ? colors.hover : colors.field, enabled ? colors.underEdge : colors.edge};
+        const EditorTheme& theme = EditorTheme::get();
+        const ThemeColors& colors = theme.colors();
+
+        if (hot && enabled)
+        {
+            return {colors.hover, theme.hotEdge(colors.underEdge)};
+        }
+
+        return {colors.field, enabled ? colors.underEdge : colors.edge};
     }
 
     /// <summary>A mark's outline sits this far inside its rectangle, on the pixels' middles.</summary>
@@ -231,7 +238,9 @@ void EditorTheme::refresh()
         _dark = isWindowsDark();
     }
 
-    if (isHighContrast())
+    _highContrast = isHighContrast();
+
+    if (_highContrast)
     {
         _colors = systemColors();
     }

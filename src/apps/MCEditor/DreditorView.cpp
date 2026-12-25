@@ -3,6 +3,7 @@
 #include "DreditorDoc.h"
 #include "EditorMap.h"
 #include "EditorPalette.h"
+#include "EditorStatusBar.h"
 #include "EditorTheme.h"
 #include "EditorObject.h"
 #include "EditorTile.h"
@@ -1197,7 +1198,7 @@ void DreditorView::OnLButtonDown(UINT nFlags, CPoint point)
             X87Extended(deltaX) * X87Extended(deltaX) + X87Extended(deltaY) * X87Extended(deltaY);
         CString text;
         text.Format(statusFormat(IDS_INDICATOR_DELTA_FORMAT), std::sqrt(squares.toDouble()));
-        statusBar->SetPaneText(PANE_DELTA, text);
+        statusBar->showText(PANE_DELTA, text);
         measurePoint = {gameX, gameY};
     }
 
@@ -1263,16 +1264,16 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
         text.Format(
             statusFormat(IDS_INDICATOR_X_FORMAT),
             (X(gameX) * X(METRES_PER_TILE) / X(GAME_TILE_SIZE) - X(halfAcross) * X(METRES_PER_TILE)).toDouble());
-        statusBar->SetPaneText(PANE_X, text);
+        statusBar->showText(PANE_X, text);
         const int32_t halfDown = (editorMap->maxCol + 1) >> 1;
         text.Format(statusFormat(IDS_INDICATOR_Y_FORMAT),
                     -(X(gameY) * X(METRES_PER_TILE) / X(GAME_TILE_SIZE) - X(halfDown) * X(METRES_PER_TILE)).toDouble());
-        statusBar->SetPaneText(PANE_Y, text);
+        statusBar->showText(PANE_Y, text);
         text.Format(statusFormat(IDS_INDICATOR_Z_FORMAT), (X(gameZ) * X(METRES_PER_ELEVATION)).toDouble());
-        statusBar->SetPaneText(PANE_Z, text);
+        statusBar->showText(PANE_Z, text);
         CString area;
         area.Format("Area = %ld", editorMap->areaAt(cellCol, cellRow));
-        statusBar->SetPaneText(PANE_AREA, area);
+        statusBar->showText(PANE_AREA, area);
         const EditorObject* object = editorMap->objectCoveringCell(cellCol, cellRow);
 
         if (object != nullptr)
@@ -1283,22 +1284,22 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
             const int32_t blockCol = tileCol / MAP_BLOCK_TILES;
             const int32_t blockRow = tileRow / MAP_BLOCK_TILES;
             text.Format(statusFormat(IDS_INDICATOR_BLOCK_FORMAT), blockRow * blocksPerRow + blockCol);
-            statusBar->SetPaneText(PANE_BLOCK, text);
+            statusBar->showText(PANE_BLOCK, text);
             text.Format(statusFormat(IDS_INDICATOR_VERTEX_FORMAT),
                         MAP_BLOCK_TILES * (tileRow - MAP_BLOCK_TILES * blockRow) +
                             (tileCol - MAP_BLOCK_TILES * blockCol));
-            statusBar->SetPaneText(PANE_VERTEX, text);
+            statusBar->showText(PANE_VERTEX, text);
         }
         else
         {
-            statusBar->SetPaneText(PANE_BLOCK, "");
-            statusBar->SetPaneText(PANE_VERTEX, "");
+            statusBar->showText(PANE_BLOCK, "");
+            statusBar->showText(PANE_VERTEX, "");
         }
 
         // Port-only: the sight in the mission's time of day (the original's is the day's).
         text.Format(statusFormat(IDS_INDICATOR_RANGE_FORMAT),
                     MissionVisualRange(gameZ / elevationScale, map()->timeOfDay));
-        statusBar->SetPaneText(PANE_RANGE, text);
+        statusBar->showText(PANE_RANGE, text);
     }
 
     if (!dragging)
@@ -3272,26 +3273,10 @@ void DreditorView::OnUpdateIndicatorMatchOnly(CCmdUI* pCmdUI)
 void DreditorView::showInPane(CCmdUI* pCmdUI, const CString& text)
 {
     pCmdUI->Enable(TRUE);
-    pCmdUI->SetText(text);
 
-    if (statusBar == nullptr || statusBar->m_hWnd == nullptr)
+    if (statusBar != nullptr && statusBar->m_hWnd != nullptr)
     {
-        return;
-    }
-
-    const int pane = statusBar->CommandToIndex(pCmdUI->m_nID);
-    CClientDC dc(statusBar);
-    CFont* const oldFont = dc.SelectObject(&GetGlobalData()->fontRegular);
-    const int width = dc.GetTextExtent(text).cx;
-    dc.SelectObject(oldFont);
-    UINT id = 0;
-    UINT style = 0;
-    int paneWidth = 0;
-    statusBar->GetPaneInfo(pane, id, style, paneWidth);
-
-    if (width > paneWidth)
-    {
-        statusBar->SetPaneInfo(pane, id, style, width);
+        statusBar->showText(statusBar->CommandToIndex(pCmdUI->m_nID), text);
     }
 }
 

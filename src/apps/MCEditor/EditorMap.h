@@ -2,6 +2,7 @@
 
 #include <list>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -827,11 +828,15 @@ public:
 
 protected:
     /// <summary>
-    /// Port-only (Redux HD): asks about <paramref name="unit"/>, ordered to destroy a wall or bridge that's gone from the
-    /// map; yes clears its orders.
+    /// Port-only (Redux HD): the unit at <paramref name="piece"/> that's ordered to destroy a wall or bridge gone from the
+    /// map, none of <paramref name="asked"/>; null without one.
     /// </summary>
-    /// <returns>false on a no.</returns>
-    bool askOfGoneWall(const MCMapPiece& unit);
+    MoverObject* moverWithoutWall(const MCMapPiece& piece, std::span<MoverObject* const> asked);
+    /// <summary>
+    /// Port-only (Redux HD): asks whether <paramref name="mover"/>, a <see cref="moverWithoutWall"/>, is to be saved with
+    /// its orders cleared.
+    /// </summary>
+    static bool askOfGoneWall(const MoverObject& mover);
     /// <summary>The text of <paramref name="path"/> with a terminator after it.</summary>
     /// <remarks>
     /// Inline in the saves (0x00470a90, 0x00471990, 0x0046a0b0). EB-118 fixed: the original reads the file into a
