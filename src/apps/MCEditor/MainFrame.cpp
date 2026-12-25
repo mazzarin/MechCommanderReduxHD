@@ -278,6 +278,7 @@ void MainFrame::applyTheme()
         theme.themeScrollBars(view->m_hWnd);
     }
 
+    _mapFeatures.themeChanged();
     refreshDialogTheme();
     CMFCVisualManager::RedrawAll();
     RedrawWindow(nullptr, nullptr, REDRAW_ALL);

@@ -32,6 +32,9 @@ public:
     /// <summary>The data of command <paramref name="id"/>'s picture, or -1 when the page has none.</summary>
     int32_t buttonData(UINT id) const;
 
+    /// <summary>Gives the scroll bar the theme's colours: the rest takes them as it's drawn.</summary>
+    void themeChanged();
+
     /// <summary>Takes each picture's state, usable and picked, from the view.</summary>
     void OnUpdateCmdUI(CFrameWnd* pTarget, BOOL bDisableIfNoHndlr) override;
 

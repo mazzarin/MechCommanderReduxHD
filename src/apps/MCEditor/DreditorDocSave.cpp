@@ -355,14 +355,18 @@ std::expected<MCMapPictures::MCMapData, std::string> DreditorDoc::mapNow()
 {
     // What's said of a missing template.fit is for a save.
     const QuietSave quiet;
+    const DWORD t0 = GetTickCount();
     MapFileBytes files;
     files.gTiles = tileSetStringOffset == GTILES_OFFSET;
     files.elv = bytesWritten([this](CArchive& archive, CFile&) { return map->writeElevations(archive); });
     files.objectBlocks =
         packetsOf(bytesWritten([this](CArchive& archive, CFile& file) { return map->writeObjects(archive, file); }));
+    const DWORD t1 = GetTickCount();
     CMemFile elvFile(files.elv.data(), static_cast<UINT>(files.elv.size()));
     ScenarioMap scenario;
     const bool built = scenario.buildFromTerrain(elvFile, map, dataPath, files.gTiles) != 0;
+
+    const DWORD t2 = GetTickCount();
 
     if (built)
     {
@@ -378,7 +382,12 @@ std::expected<MCMapPictures::MCMapData, std::string> DreditorDoc::mapNow()
         return std::unexpected(std::string("the map's movement map can't be made"));
     }
 
-    return mapDataOf(files, objectTypesPath);
+    const DWORD t3 = GetTickCount();
+    auto data = mapDataOf(files, objectTypesPath);
+    std::ofstream(dataPath + "mapnow.txt", std::ios::app)
+        << map->maxRow + 1 << " tiles, " << map->objects.size() << " objects: files " << t1 - t0 << ", movement "
+        << t2 - t1 << ", write " << t3 - t2 << ", read " << GetTickCount() - t3 << " ms\n";
+    return data;
 }
 
 CString DreditorDoc::tileTablePath() const
@@ -693,7 +702,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         ForgetRecoveryCopies();
     }
 
-    AfxMessageBox(IDS_MISSION_SUCCESSFULLY_SAVED, MB_OK, 0);
+    AfxMessageBox(IDS_MISSION_SUCCESSFULLY_SAVED, MB_OK | MB_ICONINFORMATION, 0);
     EndWaitCursor();
     return true;
 }

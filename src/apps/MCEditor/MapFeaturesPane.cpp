@@ -148,6 +148,11 @@ int MapFeaturesPane::OnCreate(LPCREATESTRUCT lpCreateStruct)
     return 0;
 }
 
+void MapFeaturesPane::themeChanged()
+{
+    EditorTheme::get().themeScrollBars(_scrollBar.m_hWnd);
+}
+
 void MapFeaturesPane::setMultiplayer(bool multiplayer)
 {
     _multiplayer = multiplayer;
@@ -758,7 +763,6 @@ void MapFeaturesPane::layOut()
         info.nMax = height;
         info.nPage = static_cast<UINT>(_grid.Height());
         _scrollBar.SetScrollInfo(&info);
-        EditorTheme::get().themeScrollBars(_scrollBar.m_hWnd);
     }
 
     _scrollBar.ShowWindow(scrolls ? SW_SHOWNA : SW_HIDE);

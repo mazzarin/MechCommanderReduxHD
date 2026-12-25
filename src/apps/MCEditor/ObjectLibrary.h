@@ -98,7 +98,7 @@ struct ShapeSlot
 /// One TedIds.csv row: an object of a type, as placed (a gate's direction, a mover's facing), with where its FIT text
 /// and shapes are and the footprint its FIT gives.
 /// </summary>
-/// <remarks>0x70 bytes, copied by value. The names are the port's, after the CSV columns and FIT keys.</remarks>
+/// <remarks>Copied by value. The names are the port's, after the CSV columns and FIT keys.</remarks>
 struct ObjectFrame
 {
     /// <summary>The intact (0) and destroyed (1) looks.</summary>

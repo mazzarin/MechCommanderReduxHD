@@ -10,6 +10,7 @@
 #include <system_error>
 #include <fstream>
 #include <thread>
+#include <unordered_map>
 
 namespace
 {
@@ -1025,6 +1026,14 @@ namespace
         }
     }
 
+    /// <summary>What a lookup in template.fit found (<see cref="LookUpTemplate"/>).</summary>
+    struct TemplateEntry
+    {
+        bool found = false;
+        int32_t mask = -1;
+        int32_t scanIndex = 0;
+    };
+
     /// <summary>Rewinds template.fit, clearing the end-of-file and failure marks of the last lookup.</summary>
     void RewindTemplate(std::ifstream& stream)
     {
@@ -1167,6 +1176,9 @@ int32_t ScenarioMap::buildFromTerrain(CFile& elvFile, EditorMap* editorMap, cons
     const auto inCache = [](int32_t index) { return index >= 0 && index < TEMPLATE_CACHE_SIZE; };
     // The words last read by each kind of lookup (kept between lookups).
     char textureWord[TEMPLATE_WORD_SIZE] = {};
+    // Port-only (Redux HD): what each texture's lookup found. As the cache above misses the texture looked up (EB-030),
+    // every tile of it would read the file again.
+    std::unordered_map<int32_t, TemplateEntry> textureEntries;
     char overlayWord[TEMPLATE_WORD_SIZE] = {};
     const auto elvTexture = [&tiles](int32_t i)
     {
@@ -1211,10 +1223,19 @@ int32_t ScenarioMap::buildFromTerrain(CFile& elvFile, EditorMap* editorMap, cons
             }
             else
             {
-                int32_t scanIndex = 0;
+                const auto [entry, isNew] = textureEntries.try_emplace(texture);
+                TemplateEntry& looked = entry->second;
 
-                if (LookUpTemplate(templateFile, textureWord, texture, &mask, &scanIndex))
+                if (isNew)
                 {
+                    looked.found = LookUpTemplate(templateFile, textureWord, texture, &looked.mask, &looked.scanIndex);
+                }
+
+                if (looked.found)
+                {
+                    mask = looked.mask;
+                    const int32_t scanIndex = looked.scanIndex;
+
                     // Original behaviour (EB-030): the mask is cached under the texture of the tile numbered by
                     // where the digit scan stopped, not under this tile's texture.
                     if (scanIndex >= 0 && inCache(elvTexture(scanIndex)))

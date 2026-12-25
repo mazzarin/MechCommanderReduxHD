@@ -1335,40 +1335,6 @@ TEST_CASE("hd art: a shape's picture for the map editor is its frame without its
     CHECK(!reader.Read("objects/shapes/15", 7).has_value());
 }
 
-#ifdef MC_EDITOR_PICTURES_PROBE
-TEST_CASE("probe: editor pictures")
-{
-    const std::filesystem::path pack = std::getenv("MC_PACK");
-    const std::filesystem::path out = std::getenv("MC_OUT");
-    std::ifstream list(out / "list.txt");
-    std::string archive;
-    int32_t packet = 0;
-    const MCHdPictureReader reader(pack);
-    std::ofstream log(out / "log.txt");
-    int number = 0;
-
-    while (list >> archive >> packet)
-    {
-        const auto start = std::chrono::steady_clock::now();
-        const auto picture = reader.Read(archive, packet);
-        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-
-        if (picture)
-        {
-            WriteBytes(out / std::format("{}.rgba", number), picture->Rgba);
-            log << number << " " << archive << " " << packet << " " << picture->Width << " " << picture->Height << " "
-                << picture->Scale << " " << ms << "\n";
-        }
-        else
-        {
-            log << number << " " << archive << " " << packet << " failed: " << picture.error() << "\n";
-        }
-
-        ++number;
-    }
-}
-#endif
-
 /// <summary>
 /// An archive (<c>terrain.hda</c>, the HD art pack's FastFile) stands for its folder: a terrain tile's frame loads from
 /// its entry, packed (DEFLATE) or not, a duplicate entry sharing another's bytes loads the same, and a tile without an
