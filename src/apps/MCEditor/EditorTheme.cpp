@@ -8,9 +8,9 @@
 
 namespace
 {
-    /// <summary>The setting that keeps the choice of colours.</summary>
-    constexpr char SETTINGS_SECTION[] = "Look";
-    constexpr char DARK_SETTING[] = "Dark";
+    /// <summary>Windows' own setting of its apps' colours, under HKEY_CURRENT_USER: 0 is dark, 1 light.</summary>
+    constexpr char WINDOWS_THEME_KEY[] = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+    constexpr char LIGHT_APPS_VALUE[] = "AppsUseLightTheme";
 
     constexpr ThemeColors DARK_COLORS = {
         .title = RGB(0x20, 0x20, 0x20),
@@ -108,6 +108,16 @@ namespace
                (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
     }
 
+    /// <summary>Windows' apps are set to dark colours; an older Windows has no such setting, and light apps.</summary>
+    bool isWindowsDark()
+    {
+        DWORD light = 0;
+        DWORD size = sizeof(light);
+        return RegGetValueA(HKEY_CURRENT_USER, WINDOWS_THEME_KEY, LIGHT_APPS_VALUE, RRF_RT_REG_DWORD, nullptr, &light,
+                            &size) == ERROR_SUCCESS &&
+               light == 0;
+    }
+
     /// <summary>A GDI colour as GDI+ takes it.</summary>
     Gdiplus::Color toGdiplus(COLORREF color)
     {
@@ -167,8 +177,6 @@ void EditorTheme::start()
         _gdiplus = 0;
     }
 
-    _dark = AfxGetApp()->GetProfileInt(SETTINGS_SECTION, DARK_SETTING, TRUE) != 0;
-
     if (const HDC screen = ::GetDC(nullptr); screen != nullptr)
     {
         _dpi = GetDeviceCaps(screen, LOGPIXELSY);
@@ -206,12 +214,17 @@ void EditorTheme::stop()
 void EditorTheme::setDark(bool dark)
 {
     _dark = dark;
-    AfxGetApp()->WriteProfileInt(SETTINGS_SECTION, DARK_SETTING, dark ? TRUE : FALSE);
+    _chosen = true;
     refresh();
 }
 
 void EditorTheme::refresh()
 {
+    if (!_chosen)
+    {
+        _dark = isWindowsDark();
+    }
+
     if (isHighContrast())
     {
         _colors = systemColors();

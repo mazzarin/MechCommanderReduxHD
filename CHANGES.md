@@ -353,8 +353,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   A computer unit's escort or kill order on a match map guards or hunts the unit it names, as on a single-player map.
 - **Redux HD.** A new look: a toolbar, menus and docked panes that can be moved, resized and closed (**View** brings
   them back), dialog boxes laid out alike, sharp text at any Windows scale, and a dark or light theme
-  (**View > Dark Theme**). The tactical map stays open beside the map, and terrains, overlays, buildings and units are
-  picked from lists of pictures.
+  that starts as Windows is set (**View > Dark Theme** switches it). The tactical map stays open beside the map, and
+  terrains, overlays, buildings and units are picked from lists of pictures.
 - **Redux HD.** The lists, the tactical map and the mission preview show the HD art where it's installed, in full or 2x,
   and 1998's where it isn't. The map being edited still shows 1998's.
 - **Redux HD.** A unit's Destroy Structure order can name a wall, light wall, heavy wall, bridge or rail bridge.
