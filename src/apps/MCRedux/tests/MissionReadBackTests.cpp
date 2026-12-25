@@ -597,7 +597,7 @@ TEST_CASE("Mission read back: what no save writes is noted")
           "Unit 2's orders, \"DredGuard01\", are about something that isn't there"},
          {"an escort of a unit that isn't there", orders, "\"VehicleMember\"\nl Value = 1",
           "\"VehicleMember\"\nl Value = 11", "Unit 1's orders, \"DredEscort01\", are about something that isn't there"},
-         {"the script's own variable", start, std::string(FirstLine), std::format("x = 32000;\n{}", FirstLine), ""},
+         {"the script's own variable", start, std::string(FirstLine), std::format("x = 43208;\n{}", FirstLine), ""},
          {"a second area", script, "aPoint[2] = 0.0;",
           "aPoint[2] = 0.0;\nif (distancetoposition(PLAYER_FORCE,aPoint) < 50) then sendMessage(1,0); handleMessage; "
           "else if (gettimeleft == 0.0) then sendMessage(1,0); handleMessage; endif; endif;",
