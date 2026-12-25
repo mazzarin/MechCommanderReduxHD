@@ -1,4 +1,7 @@
 #include "stdafx.h"
+#include <chrono>
+#include <iostream>
+#include <numeric>
 #include "MCTest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
@@ -40,6 +43,7 @@
 #include "platform/MCUiDraws.h"
 #include "terrain/MCTerrain.h"
 #include "ui/MCMenusStyle.h"
+#include "platform/MCPresenter.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlLayer.h"
@@ -1318,4 +1322,68 @@ TEST_CASE_ISOLATED("game: the results at INTERFACE SIZE 175% keep the battle's s
 TEST_CASE_ISOLATED("game: the results at INTERFACE SIZE 200% keep the battle's size, nothing spilling")
 {
     CheckAtInterfaceSize(InterfaceSizes[4]);
+}
+
+namespace MCTestGame
+{
+    extern bool ProbeNoChecks;
+}
+
+TEST_CASE_ISOLATED("game: PROBE the results' cost")
+{
+    using Clock = std::chrono::steady_clock;
+    REQUIRE(MCTestGame::Available());
+    const bool classic = MCTest::Option("probe-classic").has_value();
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    GUnlimitedFrames = true;
+    MCTestGame::BootOptions.WindowWidth = 1600;
+    MCTestGame::BootOptions.WindowHeight = 900;
+    MCTestGame::BootOptions.MenusStyle = classic ? MCInterfaceStyle::Classic : MCInterfaceStyle::Modern;
+    REQUIRE(MCTestGame::StartLogistics());
+    REQUIRE(MCTestGame::StartCampaignMission());
+    MCInput::Display()->SetVSync(false);
+    MCTestGame::ProbeNoChecks = true;
+    const auto timed = [](const auto& work)
+    {
+        const auto start = Clock::now();
+        work();
+        return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+    };
+    const auto say = [&](std::string_view what, std::vector<double> times)
+    {
+        const double sum = std::accumulate(times.begin(), times.end(), 0.0);
+        std::ranges::sort(times);
+        std::cout << std::format("PROBE {:7} {:9} {:4} frames: median {:7.3f}, mean {:7.3f}, p95 {:7.3f}, most {:7.3f} ms\n",
+                                 classic ? "CLASSIC" : "MODERN", what, times.size(), times[times.size() / 2],
+                                 sum / static_cast<double>(times.size()), times[times.size() * 95 / 100], times.back());
+    };
+    const auto frame = [&] { return timed([] { MCTestGame::RunFrame(FrameSeconds); }); };
+    std::vector<double> times;
+    for (int i = 0; i < 120; i++) { times.push_back(frame()); }
+    say("battle", times);
+    SalvageEverything(30);
+    SucceedEverywhere();
+    ScenarioResult = Won;
+    Mission()->EndScenarioRequested = 0;
+    times.clear();
+    while (Mission()->State != MCMissionState::Results) { times.push_back(frame()); REQUIRE(times.size() < 200); }
+    for (int i = 0; i < 3; i++) { times.push_back(frame()); }
+    say("open", times);
+    times.clear();
+    while (!Mission()->ResultsFinished()) { MouseTicks += TicksPerFrame; times.push_back(frame()); REQUIRE(times.size() < 3000); }
+    say("count", times);
+    RunFrames(20);
+    times.clear();
+    for (int i = 0; i < 300; i++) { times.push_back(frame()); }
+    say("standing", times);
+    times.clear();
+    for (int i = 0; i < 30; i++) { times.push_back(timed([i] { MCScreenInput::RealKey(i / 15 % 2 == 0 ? SDL_SCANCODE_DOWN : SDL_SCANCODE_UP); MCTestGame::RunFrame(FrameSeconds); })); }
+    say("keys", times);
+    times.clear();
+    for (int i = 0; i < 6; i++)
+    {
+        times.push_back(timed([] { MCScreenInput::RealKey(SDL_SCANCODE_F7); MCTestGame::RunFrame(FrameSeconds); }));
+        RunFrames(10);
+    }
+    say("F7", times);
 }

@@ -1289,6 +1289,9 @@ namespace MCTestGame
         return left;
     }
 
+    extern bool ProbeNoChecks;
+    bool ProbeNoChecks = false;
+
     void RunFrame(float seconds)
     {
         FollowBattleStyle();
@@ -1318,7 +1321,7 @@ namespace MCTestGame
         }
 
         // Port-only: every frame a CLASSIC screen shows, its words whole, in the window and clear.
-        CheckClassicFrame();
+        if (!ProbeNoChecks) { CheckClassicFrame(); }
 
         // --frames <file>: each frame's movers, to find where two runs part.
         static std::ofstream frameLog = []
