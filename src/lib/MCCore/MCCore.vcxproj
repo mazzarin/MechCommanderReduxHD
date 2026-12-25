@@ -647,6 +647,10 @@
     <ClCompile Include="terrain\MCArtilleryButton.cpp" />
     <ClCompile Include="terrain\MCGroundMesh.cpp" />
     <ClCompile Include="terrain\MCGroundNames.cpp" />
+    <ClCompile Include="terrain\MCGroundStamp.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="terrain\MCKeptGround.cpp" />
     <ClCompile Include="terrain\MCMapBlockManager.cpp" />
     <ClCompile Include="terrain\MCMapPictureData.cpp">
@@ -1300,6 +1304,7 @@
     <ClInclude Include="terrain\MCGroundMesh.h" />
     <ClInclude Include="terrain\MCGroundNames.h" />
     <ClInclude Include="terrain\MCGroundNamesKnown.h" />
+    <ClInclude Include="terrain\MCGroundStamp.h" />
     <ClInclude Include="terrain\MCKeptGround.h" />
     <ClInclude Include="terrain\MCMapBlockManager.h" />
     <ClInclude Include="terrain\MCMapPictureData.h" />

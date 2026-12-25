@@ -463,7 +463,11 @@ bool TargetParameter::isWall() const
 
 bool TargetParameter::wallStands(EditorMap& map) const
 {
-    const int32_t kind = map.wallAtCell(cellCol, cellRow);
+    return isWallOf(map.wallAtCell(cellCol, cellRow));
+}
+
+bool TargetParameter::isWallOf(int32_t kind) const
+{
     return kind != OVERLAY_NONE && (WALL_TARGET_ID | static_cast<uint32_t>(kind)) == static_cast<uint32_t>(objectId);
 }
 

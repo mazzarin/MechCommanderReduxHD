@@ -3,6 +3,7 @@
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorTile.h"
+#include "MapOverlay.h"
 #include "MapPickTool.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
@@ -15,6 +16,13 @@ namespace
     bool isTaken(const EditorObject* object)
     {
         return object->selected && !isAreaFlag(object->id);
+    }
+
+    /// <summary>Whether a building, unit or drop zone of <paramref name="map"/> is taken.</summary>
+    bool anyObjectTaken(const EditorMap& map)
+    {
+        return std::ranges::any_of(map.objects, isTaken) || std::ranges::any_of(map.dropZones, isTaken) ||
+               std::ranges::any_of(map.movers, isTaken);
     }
 
     /// <summary>The target <paramref name="parameter"/> is; null when it is another kind of value or isn't set.</summary>
@@ -60,6 +68,40 @@ namespace
             });
     }
 
+    /// <summary>The tile <paramref name="target"/>'s cell is on.</summary>
+    POINT tileOf(const TargetParameter& target)
+    {
+        return {target.cellCol / MAP_CELLS_PER_TILE, target.cellRow / MAP_CELLS_PER_TILE};
+    }
+
+    /// <summary>A copy of tile (<paramref name="col"/>, <paramref name="row"/>), <paramref name="tile"/>.</summary>
+    CopiedTile copyOf(const EditorTile& tile, int32_t col, int32_t row)
+    {
+        CopiedTile copied;
+        copied.at = {col, row};
+        std::ranges::copy(tile.textures, copied.ground.Textures.begin());
+        std::ranges::copy(tile.elevations, copied.ground.Elevations.begin());
+        copied.ground.Whole = tile.concIndex != -1 || tile.cropIndex != -1;
+        copied.tileId = tile.tileId;
+        copied.concIndex = tile.concIndex;
+        copied.cropIndex = tile.cropIndex;
+
+        if (tile.overlay != nullptr)
+        {
+            std::ranges::copy(tile.overlay->kinds, copied.overlayKinds.begin());
+            copied.overlayTileId = tile.overlay->tileId;
+            copied.overlayDamaged = tile.overlay->damaged;
+        }
+
+        return copied;
+    }
+
+    /// <summary>The place of a tile in a map's, by row and then column.</summary>
+    std::pair<int32_t, int32_t> placeOf(const POINT& at)
+    {
+        return {at.y, at.x};
+    }
+
     /// <summary>Whether every point of <paramref name="path"/> is on <paramref name="map"/>.</summary>
     bool isOnMap(const PathParameter& path, const EditorMap& map)
     {
@@ -88,16 +130,44 @@ std::vector<EditorObject*> ObjectCopy::selectedOn(const EditorMap& map)
 
 bool ObjectCopy::anySelectedOn(const EditorMap& map)
 {
-    return std::ranges::any_of(map.objects, isTaken) || std::ranges::any_of(map.dropZones, isTaken) ||
-           std::ranges::any_of(map.movers, isTaken);
+    return anyObjectTaken(map) || std::ranges::any_of(map.tiles, &EditorTile::selected);
+}
+
+bool ObjectCopy::anyToCutOn(const EditorMap& map)
+{
+    return anyObjectTaken(map) || std::ranges::any_of(map.tiles, [](const EditorTile& tile)
+                                                      { return tile.selected && tile.overlay != nullptr; });
+}
+
+bool ObjectCopy::hasMoreThanGround() const
+{
+    return !_objects.empty() || std::ranges::any_of(_tiles, &CopiedTile::hasOverlay);
+}
+
+const CopiedTile* ObjectCopy::tileAt(const POINT& at) const
+{
+    const auto placed = [](const CopiedTile& tile) { return placeOf(tile.at); };
+    const auto tile = std::ranges::lower_bound(_tiles, placeOf(at), {}, placed);
+    return tile != _tiles.end() && placed(*tile) == placeOf(at) ? &*tile : nullptr;
 }
 
 ObjectCopy::ObjectCopy(EditorMap& map, const std::vector<EditorObject*>& chosen)
     : _mapSerial(map.serial), _gTiles(objectLibrary->gTiles)
 {
+    for (int32_t row = 0; row < map.maxCol; row++)
+    {
+        for (int32_t col = 0; col < map.maxRow; col++)
+        {
+            if (const EditorTile& tile = *map.getTile(col, row); tile.selected)
+            {
+                _tiles.push_back(copyOf(tile, col, row));
+            }
+        }
+    }
+
     for (EditorObject* object : chosen)
     {
-        CopiedObject copied{std::unique_ptr<EditorObject>(object->clone()), objectFrame(object->id).fitId, {}};
+        CopiedObject copied{std::unique_ptr<EditorObject>(object->clone()), objectFrame(object->id).fitId, {}, {}};
 
         if (isMoverClass(objectIdClass(object->id)))
         {
@@ -109,6 +179,16 @@ ObjectCopy::ObjectCopy(EditorMap& map, const std::vector<EditorObject*>& chosen)
 
                 if (target == nullptr)
                 {
+                    continue;
+                }
+
+                if (target->isWall())
+                {
+                    if (tileAt(tileOf(*target)) != nullptr && target->wallStands(map))
+                    {
+                        copied.wallAims.push_back(i);
+                    }
+
                     continue;
                 }
 
@@ -168,7 +248,7 @@ uint32_t ObjectCopy::idNow(const CopiedObject& copied) const
     return now != NO_OBJECT_ID ? now | objectIdSlot(id) : NO_OBJECT_ID;
 }
 
-std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& offset) const
+std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& offset, const TilePlace& tiles) const
 {
     CopiedGroup group;
 
@@ -194,7 +274,7 @@ std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& off
     {
         EditorObject& object = *group.objects[i];
 
-        if (isMoverClass(objectIdClass(object.id)) && !aimOrders(_objects[i], object, group, map))
+        if (isMoverClass(objectIdClass(object.id)) && !aimOrders(_objects[i], object, group, map, offset, tiles))
         {
             static_cast<MoverObject&>(object).resetBrain();
             group.unitsWithoutOrders.push_back(object.id);
@@ -216,8 +296,22 @@ std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& off
     return group;
 }
 
-bool ObjectCopy::aimOrders(const CopiedObject& copied, EditorObject& unit, const CopiedGroup& group,
-                           EditorMap& map) const
+bool ObjectCopy::wallWillStand(const TargetParameter& target, EditorMap& map, const TilePlace& tiles) const
+{
+    const POINT at = tileOf(target);
+    const CopiedTile* over = tileAt({at.x - tiles.offset.x, at.y - tiles.offset.y});
+
+    if (over == nullptr || (!tiles.withGround && !over->hasOverlay()))
+    {
+        return target.wallStands(map);
+    }
+
+    return over->hasOverlay() && target.isWallOf(EditorMap::standingWallKind(
+                                     MapOverlay(over->overlayKinds.data(), over->overlayTileId, over->overlayDamaged)));
+}
+
+bool ObjectCopy::aimOrders(const CopiedObject& copied, EditorObject& unit, const CopiedGroup& group, EditorMap& map,
+                           const POINT& offset, const TilePlace& tiles) const
 {
     const auto& mover = static_cast<const MoverObject&>(unit);
     UnitBrain& orders = *mover.brain;
@@ -247,9 +341,15 @@ bool ObjectCopy::aimOrders(const CopiedObject& copied, EditorObject& unit, const
             continue;
         }
 
+        if (std::ranges::contains(copied.wallAims, i))
+        {
+            target->cellCol += offset.x;
+            target->cellRow += offset.y;
+        }
+
         if (target->isWall())
         {
-            if (!target->wallStands(map) || isClearedByGate(*target, group))
+            if (!wallWillStand(*target, map, tiles) || isClearedByGate(*target, group))
             {
                 return false;
             }

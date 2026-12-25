@@ -610,29 +610,24 @@ void PlaceObjectTool::clearWalls(EditorMap& map, TileAction& tiles, int32_t col,
     }
 }
 
+bool PlaceObjectTool::overlayBlocks(int32_t kind)
+{
+    return kind == OVERLAY_FOREST || kind == OVERLAY_BRIDGE || isWallKind(kind) ||
+           (kind == OVERLAY_DIRT_ROAD && tileSetStringOffset == ROADLESS_TILE_SET);
+}
+
+bool PlaceObjectTool::terrainTakes(const EditorTile& tile, uint32_t id)
+{
+    const bool paved = tile.concIndex != -1 || tile.cropIndex != -1;
+    return !(objectIdClass(id) == OBJECT_CLASS_SPRAY_CAN && paved) && terrainAllows(tile, objectFrame(id));
+}
+
 bool PlaceObjectTool::groundTakes(const EditorTile& tile, uint32_t id)
 {
-    const int32_t objectClass = objectIdClass(id);
-
-    if (objectClass == OBJECT_CLASS_SPRAY_CAN && (tile.concIndex != -1 || tile.cropIndex != -1))
-    {
-        return false;
-    }
-
-    if (!terrainAllows(tile, objectFrame(id)))
-    {
-        return false;
-    }
-
     // A gate goes into a wall.
-    const auto blocks = [objectClass](int32_t kind)
-    {
-        return kind == OVERLAY_FOREST || kind == OVERLAY_BRIDGE ||
-               (kind == OVERLAY_DIRT_ROAD && tileSetStringOffset == ROADLESS_TILE_SET) ||
-               (objectClass != OBJECT_CLASS_GATE && isWallKind(kind));
-    };
-
-    return tile.overlay == nullptr || std::ranges::none_of(tile.overlay->kinds, blocks);
+    const bool gate = objectIdClass(id) == OBJECT_CLASS_GATE;
+    const auto blocks = [gate](int32_t kind) { return overlayBlocks(kind) && !(gate && isWallKind(kind)); };
+    return terrainTakes(tile, id) && (tile.overlay == nullptr || std::ranges::none_of(tile.overlay->kinds, blocks));
 }
 
 bool PlaceObjectTool::canPlaceAt(EditorMap& map, int32_t col, int32_t row)
@@ -757,7 +752,7 @@ bool PlaceObjectTool::stepFrame(int32_t delta)
     return true;
 }
 
-POINT PlaceObjectTool::cellCentreView(EditorMap& map, int32_t col, int32_t row)
+POINT PlaceObjectTool::cellCentreView(EditorMap& map, int32_t col, int32_t row, std::optional<int32_t> height)
 {
     // The cells' half size, kept as a float.
     const float halfCell =
@@ -769,7 +764,7 @@ POINT PlaceObjectTool::cellCentreView(EditorMap& map, int32_t col, int32_t row)
         static_cast<int32_t>(((X87Extended(row * 2) + X87Extended(1.0f)) * X87Extended(halfCell)).truncate());
     int32_t viewX = 0;
     int32_t viewY = 0;
-    map.mapToView(centreX, centreY, map.terrainHeight(centreX, centreY), &viewX, &viewY);
+    map.mapToView(centreX, centreY, height ? *height : map.terrainHeight(centreX, centreY), &viewX, &viewY);
     return {viewX, viewY};
 }
 

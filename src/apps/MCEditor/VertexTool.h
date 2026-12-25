@@ -123,6 +123,12 @@ public:
     /// <remarks>0x00416020.</remarks>
     int32_t removeStrandedObjects(EditorMap& map);
 
+    /// <summary>
+    /// Whether object <paramref name="id"/> can't stay on <paramref name="tile"/>: on water (unless its type allows it), on
+    /// cliff, or, but for a mech or vehicle, on corners steeper than its type's slope.
+    /// </summary>
+    static bool isStranded(uint32_t id, const EditorTile& tile);
+
     /// <summary>How far a vertex may be from the cursor to be picked (0x00527dec, doubled where used).</summary>
     static constexpr int32_t VERTEX_REACH = 48;
 

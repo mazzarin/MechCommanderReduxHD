@@ -464,6 +464,8 @@ public:
     /// OVERLAY_NONE for another overlay.
     /// </summary>
     static int32_t wallKind(const MapOverlay& overlay);
+    /// <summary><see cref="wallKind"/>, <c>OVERLAY_NONE</c> also for one that is damaged already.</summary>
+    static int32_t standingWallKind(const MapOverlay& overlay);
     /// <summary>
     /// Port-only (Redux HD): the number in play (its part id, MCStructurePartId) of the wall or bridge on cell
     /// (<paramref name="col"/>, <paramref name="row"/>)'s tile: after the tile's placed objects.
@@ -540,6 +542,11 @@ public:
     /// <summary>Unselects everything: the vertices, the objects, movers and drop zones, and the tiles.</summary>
     /// <remarks>0x0045d3d0.</remarks>
     void deselectAll();
+    /// <summary>
+    /// Port-only (Redux HD): selects the tiles <paramref name="chosen"/> with their vertices, after
+    /// <see cref="deselectAll"/>.
+    /// </summary>
+    void selectTiles(const std::vector<POINT>& chosen);
     /// <summary>Takes every tile's hover highlight off.</summary>
     /// <remarks>0x0045d490.</remarks>
     void clearHighlight();

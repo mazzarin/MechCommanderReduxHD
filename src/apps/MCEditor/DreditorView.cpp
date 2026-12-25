@@ -705,6 +705,17 @@ bool DreditorView::canPasteObjects() const
     return canEditObjects() && static_cast<const DreditorDoc*>(m_pDocument)->copiedObjects != nullptr;
 }
 
+bool DreditorView::canPasteWithoutGround() const
+{
+    if (!canPasteObjects())
+    {
+        return false;
+    }
+
+    const ObjectCopy& copy = *static_cast<const DreditorDoc*>(m_pDocument)->copiedObjects;
+    return !copy.tiles().empty() && copy.hasMoreThanGround();
+}
+
 void DreditorView::enableEditItems(CMenu& popup) const
 {
     const auto enable = [&popup](UINT command, bool enabled)
@@ -721,7 +732,7 @@ void DreditorView::startPaste(std::shared_ptr<const ObjectCopy> copy, UINT comma
 {
     playClickSound();
     delete tool;
-    tool = new PasteTool(*map(), std::move(copy), commandName(command));
+    tool = new PasteTool(*map(), std::move(copy), commandName(command), command != ID_EDIT_PASTE_NO_GROUND);
     selectMode = false;
     toolCommand = ID_EDIT_PASTE;
     refreshEnabling = true;
@@ -1040,11 +1051,13 @@ ON_WM_DESTROY()
 ON_COMMAND(ID_SELECT_ALL, &DreditorView::OnSelectAll)
 ON_UPDATE_COMMAND_UI(ID_SELECT_ALL, &DreditorView::OnUpdateSelectAll)
 ON_COMMAND(ID_EDIT_CUT, &DreditorView::OnEditCut)
-ON_UPDATE_COMMAND_UI(ID_EDIT_CUT, &DreditorView::OnUpdateEditCopy)
+ON_UPDATE_COMMAND_UI(ID_EDIT_CUT, &DreditorView::OnUpdateEditCut)
 ON_COMMAND(ID_EDIT_COPY, &DreditorView::OnEditCopy)
 ON_UPDATE_COMMAND_UI(ID_EDIT_COPY, &DreditorView::OnUpdateEditCopy)
 ON_COMMAND(ID_EDIT_PASTE, &DreditorView::OnEditPaste)
 ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE, &DreditorView::OnUpdateEditPaste)
+ON_COMMAND(ID_EDIT_PASTE_NO_GROUND, &DreditorView::OnEditPasteWithoutGround)
+ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE_NO_GROUND, &DreditorView::OnUpdateEditPasteWithoutGround)
 ON_COMMAND(ID_EDIT_DUPLICATE, &DreditorView::OnEditDuplicate)
 ON_UPDATE_COMMAND_UI(ID_EDIT_DUPLICATE, &DreditorView::OnUpdateEditDuplicate)
 ON_WM_RBUTTONUP()
@@ -1676,6 +1689,25 @@ void DreditorView::OnEditCut()
         cut->recordObject(*object);
     }
 
+    // What is painted on the tiles goes too; their ground stays.
+    std::vector<TileAction::TileRecord> bare;
+    std::vector<POINT> tiles;
+
+    for (const CopiedTile& copied : copy->tiles())
+    {
+        tiles.push_back(copied.at);
+
+        if (copied.hasOverlay())
+        {
+            EditorTile& tile =
+                bare.emplace_back(copied.at.x, copied.at.y, *editorMap.getTile(copied.at.x, copied.at.y)).tile;
+            delete tile.overlay;
+            tile.overlay = nullptr;
+        }
+    }
+
+    cut->setTiles(bare, std::move(tiles));
+
     if (cut->takeOff())
     {
         static_cast<DreditorDoc*>(m_pDocument)->copiedObjects = std::move(copy);
@@ -1686,6 +1718,11 @@ void DreditorView::OnEditCut()
     }
 
     InvalidateRect(nullptr, TRUE);
+}
+
+void DreditorView::OnUpdateEditCut(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(focusedTextBox() != nullptr || (canEditObjects() && ObjectCopy::anyToCutOn(*map())));
 }
 
 void DreditorView::OnEditCopy()
@@ -1717,6 +1754,20 @@ void DreditorView::OnEditPaste()
 void DreditorView::OnUpdateEditPaste(CCmdUI* pCmdUI)
 {
     pCmdUI->Enable(focusedTextBox() != nullptr || canPasteObjects());
+}
+
+void DreditorView::OnEditPasteWithoutGround()
+{
+    // The accelerator comes here whatever the menu shows.
+    if (focusedTextBox() == nullptr && canPasteWithoutGround())
+    {
+        startPaste(static_cast<DreditorDoc*>(m_pDocument)->copiedObjects, ID_EDIT_PASTE_NO_GROUND);
+    }
+}
+
+void DreditorView::OnUpdateEditPasteWithoutGround(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(focusedTextBox() == nullptr && canPasteWithoutGround());
 }
 
 void DreditorView::OnEditDuplicate()

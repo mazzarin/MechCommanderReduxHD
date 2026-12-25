@@ -147,6 +147,7 @@
     <ClCompile Include="TacticalMapPane.cpp" />
     <ClCompile Include="Thumbnail.cpp" />
     <ClCompile Include="TileLibrary.cpp" />
+    <ClCompile Include="TilePaste.cpp" />
     <ClCompile Include="ToolFactory.cpp" />
     <ClCompile Include="UndoList.cpp" />
     <ClCompile Include="UnitBrain.cpp" />
@@ -305,6 +306,7 @@
     <ClInclude Include="TacticalMapPane.h" />
     <ClInclude Include="Thumbnail.h" />
     <ClInclude Include="TileLibrary.h" />
+    <ClInclude Include="TilePaste.h" />
     <ClInclude Include="ToolFactory.h" />
     <ClInclude Include="UndoList.h" />
     <ClInclude Include="UnitBrain.h" />

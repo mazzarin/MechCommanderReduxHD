@@ -217,17 +217,19 @@ protected:
     /// <paramref name="failed"/> when the step can't tell.
     /// </summary>
     void showStepFailed(int32_t step, UINT failed);
-    /// <summary>Whether that is so and an object is selected that can be copied.</summary>
+    /// <summary>Whether that is so and something is selected that can be copied.</summary>
     bool canCopyObjects() const;
     /// <summary>Whether that is so and there is a copy.</summary>
     bool canPasteObjects() const;
+    /// <summary>Whether that is so and the copy has ground, and more than ground.</summary>
+    bool canPasteWithoutGround() const;
     /// <summary>
     /// Greys the Cut, Copy, Paste and Duplicate items of <paramref name="popup"/>, the menu of
     /// <see cref="clickedObject"/>, that can't act.
     /// </summary>
     void enableEditItems(CMenu& popup) const;
     /// <summary>Makes the paste tool, with <paramref name="copy"/>, the tool.</summary>
-    /// <param name="command">Paste or Duplicate, whose name its step to undo gets.</param>
+    /// <param name="command">Paste, Paste Without Ground or Duplicate, whose name its step to undo gets.</param>
     void startPaste(std::shared_ptr<const ObjectCopy> copy, UINT command);
     /// <summary>
     /// Makes the arrow tool the tool, what was pasted still selected, and shows <paramref name="message"/> unless it is
@@ -439,10 +441,13 @@ protected:
     /// <summary>Handles ON_COMMAND(ID_EDIT_CUT).</summary>
     afx_msg void OnEditCut();
 
+    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_CUT).</summary>
+    afx_msg void OnUpdateEditCut(CCmdUI* pCmdUI);
+
     /// <summary>Handles ON_COMMAND(ID_EDIT_COPY).</summary>
     afx_msg void OnEditCopy();
 
-    /// <summary>Handles ON_UPDATE_COMMAND_UI() of ID_EDIT_CUT and ID_EDIT_COPY.</summary>
+    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_COPY).</summary>
     afx_msg void OnUpdateEditCopy(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_COMMAND(ID_EDIT_PASTE).</summary>
@@ -450,6 +455,12 @@ protected:
 
     /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE).</summary>
     afx_msg void OnUpdateEditPaste(CCmdUI* pCmdUI);
+
+    /// <summary>Handles ON_COMMAND(ID_EDIT_PASTE_NO_GROUND).</summary>
+    afx_msg void OnEditPasteWithoutGround();
+
+    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE_NO_GROUND).</summary>
+    afx_msg void OnUpdateEditPasteWithoutGround(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_COMMAND(ID_EDIT_DUPLICATE).</summary>
     afx_msg void OnEditDuplicate();

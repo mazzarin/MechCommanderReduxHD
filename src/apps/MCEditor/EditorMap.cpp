@@ -1795,7 +1795,12 @@ int32_t EditorMap::wallAtCell(int32_t col, int32_t row)
 
     const EditorTile* tile = getTile(col / MAP_CELLS_PER_TILE, row / MAP_CELLS_PER_TILE);
     const MapOverlay* overlay = tile != nullptr ? tile->overlay : nullptr;
-    return overlay == nullptr || overlay->damaged ? OVERLAY_NONE : wallKind(*overlay);
+    return overlay == nullptr ? OVERLAY_NONE : standingWallKind(*overlay);
+}
+
+int32_t EditorMap::standingWallKind(const MapOverlay& overlay)
+{
+    return overlay.damaged ? OVERLAY_NONE : wallKind(overlay);
 }
 
 int32_t EditorMap::wallKind(const MapOverlay& overlay)

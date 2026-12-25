@@ -1727,6 +1727,9 @@
     <ClCompile Include="terrain\MCGroundNames.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
+    <ClCompile Include="terrain\MCGroundStamp.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
     <ClCompile Include="terrain\MCKeptGround.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
@@ -3588,6 +3591,9 @@
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCGroundNamesKnown.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCGroundStamp.h">
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCKeptGround.h">

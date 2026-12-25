@@ -100,6 +100,7 @@ BEGIN
         MENUITEM "Cu&t\tCtrl+X", ID_EDIT_CUT
         MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
         MENUITEM "&Paste\tCtrl+V", ID_EDIT_PASTE
+        MENUITEM "Paste &Without Ground\tCtrl+Shift+V", ID_EDIT_PASTE_NO_GROUND
         MENUITEM "&Duplicate\tCtrl+D", ID_EDIT_DUPLICATE
         MENUITEM SEPARATOR
         MENUITEM "Select &All\tCtrl+A", ID_SELECT_ALL
@@ -374,6 +375,7 @@ BEGIN
     "T",           ID_TOOLS_SPRAY_TREES,            VIRTKEY, NOINVERT
     "U",           ID_TOOLS_UNLINK_BUILDINGS,       VIRTKEY, NOINVERT
     "V",           ID_EDIT_PASTE,                   VIRTKEY, NOINVERT, CONTROL
+    "V",           ID_EDIT_PASTE_NO_GROUND,         VIRTKEY, NOINVERT, CONTROL, SHIFT
     VK_ADD,        ID_VIEW_ZOOM_IN,                 VIRTKEY, NOINVERT
     VK_BACK,       ID_TOOLS_ERASE,                  VIRTKEY, NOINVERT
     VK_BACK,       ID_UNDO,                         VIRTKEY, NOINVERT, ALT
@@ -1284,10 +1286,11 @@ END
 // Port-only (Redux HD): Cut, Copy, Paste and Duplicate.
 STRINGTABLE
 BEGIN
-    ID_EDIT_CUT                              "Cut the selected buildings, units and Drop Zones.\nCut"
-    ID_EDIT_COPY                             "Copy the selected buildings, units and Drop Zones.\nCopy"
+    ID_EDIT_CUT                              "Cut the selected buildings, units, walls and roads. The ground stays.\nCut"
+    ID_EDIT_COPY                             "Copy what is selected, with its ground.\nCopy"
     ID_EDIT_PASTE                            "Paste what was cut or copied. Click to put it down.\nPaste"
-    ID_EDIT_DUPLICATE                        "Duplicate the selected buildings, units and Drop Zones. Click to put them down.\nDuplicate"
+    ID_EDIT_PASTE_NO_GROUND                  "Paste the buildings, units, walls and roads on the ground that's there.\nPaste Without Ground"
+    ID_EDIT_DUPLICATE                        "Duplicate what is selected, with its ground. Click to put it down.\nDuplicate"
     IDS_DROP_ZONE                            "Drop Zone"
     IDS_PASTE_OFF_MAP                        "Part of the copy would be off the map or too near its edge."
     IDS_PASTE_GROUND                         "The %s can't go on that ground."

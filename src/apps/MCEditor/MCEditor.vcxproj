@@ -194,6 +194,7 @@
     <ClCompile Include="TacticalMapPane.cpp" />
     <ClCompile Include="Thumbnail.cpp" />
     <ClCompile Include="TileLibrary.cpp" />
+    <ClCompile Include="TilePaste.cpp" />
     <ClCompile Include="ToolFactory.cpp" />
     <ClCompile Include="UndoList.cpp" />
     <ClCompile Include="UnitBrain.cpp" />
@@ -322,6 +323,7 @@
     <ClInclude Include="TacticalMapPane.h" />
     <ClInclude Include="Thumbnail.h" />
     <ClInclude Include="TileLibrary.h" />
+    <ClInclude Include="TilePaste.h" />
     <ClInclude Include="ToolFactory.h" />
     <ClInclude Include="UndoList.h" />
     <ClInclude Include="UnitBrain.h" />
@@ -687,9 +689,9 @@
     </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapUnits.h" />
   </ItemGroup>
-  <!-- The search over names, the list of a map's problems and the walls and bridges as whole pieces
-       (network/MCNameSearch.h, MCMapProblems.h, MCTileRuns.h), shared from MCCore, which the editor doesn't link. Plain
-       C++, without the precompiled header. -->
+  <!-- The search over names, the list of a map's problems, the walls and bridges as whole pieces and pasted ground fitted
+       into a map (network/MCNameSearch.h, MCMapProblems.h, MCTileRuns.h, terrain/MCGroundStamp.h), shared from MCCore,
+       which the editor doesn't link. Plain C++, without the precompiled header. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)MCCore\network\MCMapProblems.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -700,9 +702,13 @@
     <ClCompile Include="$(MCLibDir)MCCore\network\MCTileRuns.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\terrain\MCGroundStamp.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapProblems.h" />
     <ClInclude Include="$(MCLibDir)MCCore\network\MCNameSearch.h" />
     <ClInclude Include="$(MCLibDir)MCCore\network\MCTileRuns.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\terrain\MCGroundStamp.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />
