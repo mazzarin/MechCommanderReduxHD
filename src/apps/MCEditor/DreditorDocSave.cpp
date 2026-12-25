@@ -7,6 +7,7 @@
 #include "EditorPalette.h"
 #include "FitAbl.h"
 #include "MissionRecordSet.h"
+#include "MissionRecovery.h"
 #include "ObjectLibrary.h"
 #include "SaveDialog.h"
 #include "TileLibrary.h"
@@ -34,6 +35,8 @@ namespace
     const char* const WORKING_NAME = "\\Working";
     /// <summary>Added to the document's name for its working files.</summary>
     const char* const WORKING_SUFFIX = "~1";
+    /// <summary>Port-only (Redux HD): what the recovery copy of a mission never saved is called.</summary>
+    const char* const UNTITLED_MISSION = "Untitled";
     /// <summary>The map files' extensions.</summary>
     const char* const ELV_EXTENSION = ".elv";
     const char* const OBJ_EXTENSION = ".obj";
@@ -123,9 +126,7 @@ namespace
     {
         CString message;
         message.Format(format, static_cast<LPCTSTR>(fileName));
-        CString caption;
-        caption.LoadString(MESSAGE_CAPTION);
-        MessageBoxA(nullptr, message, caption, MB_OK);
+        SayOfSave(message);
     }
 }
 
@@ -201,12 +202,32 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave sav
     const CString base = withoutExtension(path);
     CString name = mapNameOf(base);
 
-    if (withMission && !map->checkMission(database, name))
+    if ((withMission && !map->checkMission(database, name)) || !writeMap(base))
     {
         return false;
     }
 
-    CreateDirectoryA(path.Left(path.ReverseFind('\\')), nullptr);
+    return !withMission || writeMission(database, name, save);
+}
+
+bool DreditorDoc::writeMission(DaoDatabase& rows, CString& name, MissionSave save)
+{
+    // Port: the mission's rows in one transaction (DaoTransaction).
+    DaoTransaction transaction(rows);
+
+    if (!map->saveMission(rows, name, save))
+    {
+        return false;
+    }
+
+    transaction.Commit();
+    map->keepOrders(save);
+    return true;
+}
+
+bool DreditorDoc::writeMap(const CString& base)
+{
+    CreateDirectoryA(base.Left(base.ReverseFind('\\')), nullptr);
     const CString elvName = base + ELV_EXTENSION;
     const CString objName = base + OBJ_EXTENSION;
     const CString fitName = base + FIT_EXTENSION;
@@ -270,20 +291,6 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave sav
         return false;
     }
 
-    if (withMission)
-    {
-        // Port: the mission's rows in one transaction (DaoTransaction).
-        DaoTransaction rows(database);
-
-        if (!map->saveMission(database, name, save))
-        {
-            return false;
-        }
-
-        rows.Commit();
-        map->keepOrders(save);
-    }
-
     return true;
 }
 
@@ -335,9 +342,121 @@ void DreditorDoc::buildPathMaps()
     }
 }
 
-void DreditorDoc::autoSave()
+bool DreditorDoc::changedSinceRecoveryCopy() const
 {
-    saveMap(workingPath(), false, MissionSave::Full);
+    return map != nullptr && _changes != 0 && (_changes != _changesInCopy || undoActions.current != _actionInCopy);
+}
+
+bool DreditorDoc::keepRecoveryCopy()
+{
+    RecoveryCopy copy;
+    copy.slot = NextRecoverySlot();
+    copy.name = m_strPathName.IsEmpty() ? CString(UNTITLED_MISSION) : mapNameOf(withoutExtension(m_strPathName));
+    copy.path = m_strPathName;
+    copy.multiplayer = map->isMatchMap();
+    const QuietSave quiet;
+    RecoveryFolder folder(copy.slot);
+
+    try
+    {
+        if (!folder.prepare())
+        {
+            return false;
+        }
+
+        // The mission as it is, without a full save's checks: one half made is what a crash would lose.
+        DaoDatabase rows;
+        rows.Open(EditorDataPath() + "\\" + TEDITOR_FOLDER + "\\" + FITABL_DATABASE);
+
+        if (!writeMap(EditorDataPath() + "\\Data\\Terrain\\" + copy.name) ||
+            !writeMission(rows, copy.name, MissionSave::Quick) || !folder.complete(copy))
+        {
+            return false;
+        }
+    }
+    catch (CException* exception)
+    {
+        // Said in the status bar by the main window, which tries again.
+        exception->Delete();
+        return false;
+    }
+
+    _changesInCopy = _changes;
+    _actionInCopy = undoActions.current;
+    _copyKept = true;
+    return true;
+}
+
+bool DreditorDoc::offerRecoveryCopy()
+{
+    std::optional<RecoveryCopy> copy = NewestRecoveryCopy();
+
+    if (!copy.has_value())
+    {
+        return false;
+    }
+
+    CString question;
+    question.Format(IDS_RECOVERY_OFFER, static_cast<LPCTSTR>(copy->name), static_cast<LPCTSTR>(RecoveryTime(*copy)));
+
+    if (AfxMessageBox(question, MB_YESNO | MB_ICONQUESTION) != IDYES)
+    {
+        ForgetRecoveryCopies();
+        return false;
+    }
+
+    CWaitCursor wait;
+    bool opened = false;
+
+    {
+        const RecoveryFolder folder(copy->slot);
+
+        try
+        {
+            DaoDatabase rows;
+            rows.Open(EditorDataPath() + "\\" + TEDITOR_FOLDER + "\\" + FITABL_DATABASE);
+            opened = openMap(EditorDataPath() + "\\Data\\Terrain\\" + copy->name + FIT_EXTENSION, copy->multiplayer) &&
+                     map->loadMission(rows, copy->name);
+        }
+        catch (CException* exception)
+        {
+            // Said below, as a copy that didn't open.
+            exception->Delete();
+            opened = false;
+        }
+    }
+
+    if (!opened)
+    {
+        // The copy stays until another mission opens: what kept it from opening may be gone at the next start.
+        CString message;
+        message.Format(IDS_RECOVERY_NOT_OPENED, static_cast<LPCTSTR>(copy->name));
+        AfxMessageBox(message, MB_OK | MB_ICONEXCLAMATION);
+        return false;
+    }
+
+    // Under the name it was open by, with its changes not saved yet.
+    if (copy->path.IsEmpty())
+    {
+        CString title;
+        title.LoadString(AFX_IDS_UNTITLED);
+        SetTitle(title);
+    }
+    else
+    {
+        SetTitle(copy->name);
+        nameDocument(copy->path);
+    }
+
+    SetModifiedFlag(TRUE);
+    _copyKept = true;
+    return true;
+}
+
+void DreditorDoc::SetModifiedFlag(BOOL bModified)
+{
+    CDocument::SetModifiedFlag(bModified);
+    _changes = bModified != FALSE ? _changes + 1 : 0;
 }
 
 bool DreditorDoc::saveAll(const CString& path, bool withMission)
@@ -479,6 +598,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
     if (withMission)
     {
         undoActions.reset();
+        ForgetRecoveryCopies();
     }
 
     AfxMessageBox(IDS_MISSION_SUCCESSFULLY_SAVED, MB_OK, 0);
@@ -669,6 +789,7 @@ void DreditorDoc::OnQuickSave()
         nameDocument(path);
         // EB-138 fixed: the original does this after a refused or failed save too (saveAll).
         undoActions.reset();
+        ForgetRecoveryCopies();
     }
 }
 

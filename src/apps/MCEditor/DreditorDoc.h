@@ -21,6 +21,10 @@ protected:
 
 public:
     /// <summary>
+    /// Port-only (Redux HD): the mission was closed, saved or not as the map maker chose, so its recovery copy goes.
+    /// </summary>
+    ~DreditorDoc() override;
+    /// <summary>
     /// Starts a document: after the splash screen (at startup) or with the select tool, opens the mission database and
     /// asks for the solo or the multiplayer editor, then for a new or an existing mission, until one is made or
     /// opened or the choice is cancelled.
@@ -144,7 +148,7 @@ public:
     CString workingName;
 
     /// <summary>
-    /// The path of the working files the cell display and the autosave write: the document's path without its
+    /// The path of the working files the cell display writes: the document's path without its
     /// extension and "~1" added; with no path, the current folder's data\terrain\Working (making data\terrain).
     /// </summary>
     /// <remarks>0x0044a880.</remarks>
@@ -173,9 +177,36 @@ public:
     /// </summary>
     /// <remarks>0x0044b180.</remarks>
     void buildPathMaps();
-    /// <summary>Saves the map to the working files.</summary>
-    /// <remarks>0x0044aa60, the view's timer's work (the view never starts the timer).</remarks>
-    void autoSave();
+    /// <summary>
+    /// Port-only (Redux HD): writes the map's own files beside <paramref name="base"/> (its path without an extension),
+    /// making its folder: <see cref="saveMap"/>'s, without the mission.
+    /// </summary>
+    /// <returns>Whether they were all written; one that wasn't is said.</returns>
+    bool writeMap(const CString& base);
+    /// <summary>
+    /// Port-only (Redux HD): writes the mission <paramref name="name"/>'s rows into <paramref name="rows"/> and its files,
+    /// for a save of kind <paramref name="save"/>.
+    /// </summary>
+    /// <returns>Whether they were all written.</returns>
+    bool writeMission(DaoDatabase& rows, CString& name, MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): whether the mission has changes neither saved nor in the last recovery copy.
+    /// </summary>
+    bool changedSinceRecoveryCopy() const;
+    /// <summary>
+    /// Port-only (Redux HD): keeps a copy of the mission to open after a crash (MissionRecovery.h), in place of the
+    /// original's autosave (0x0044aa60), which nothing started and which wrote the terrain alone.
+    /// </summary>
+    /// <returns>Whether it was kept; nothing is said of one that wasn't.</returns>
+    bool keepRecoveryCopy();
+    /// <summary>
+    /// Port-only (Redux HD): at the start, asks whether to open the copy of a mission the editor closed on before it was
+    /// saved, and opens it.
+    /// </summary>
+    /// <returns>Whether one was opened.</returns>
+    bool offerRecoveryCopy();
+    /// <summary>Port-only (Redux HD): counts the changes too, for <see cref="changedSinceRecoveryCopy"/>.</summary>
+    void SetModifiedFlag(BOOL bModified = TRUE) override;
     /// <summary>
     /// The full save: makes Data\Missions and its WARRIORS folder, checks its files can be written
     /// (<see cref="canWriteSave"/>), saves the map (<see cref="saveMap"/>), then writes beside it the buildings (.bdg),
@@ -237,6 +268,15 @@ public:
     /// when the first mission is chosen and kept open.
     /// </summary>
     DaoDatabase database;
+
+private:
+    /// <summary>The changes since the mission was opened or saved, and those the last recovery copy has.</summary>
+    int32_t _changes = 0;
+    int32_t _changesInCopy = 0;
+    /// <summary>The undo list's current action when that copy was kept: an undo or redo is a change too.</summary>
+    int32_t _actionInCopy = -1;
+    /// <summary>This mission has a recovery copy, which goes when the mission closes.</summary>
+    bool _copyKept = false;
 
 protected:
     /// <summary>Handles ON_COMMAND(ID_QUICK_SAVE).</summary>

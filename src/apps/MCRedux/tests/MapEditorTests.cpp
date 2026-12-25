@@ -19,8 +19,10 @@
 #include "object/MCBrainParameters.h"
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
+#include "object/MCMiscTerrainObject.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
+#include "object/MCObjectSystem.h"
 #include "platform/MCFileSystem.h"
 
 #include <algorithm>
@@ -29,6 +31,7 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <unordered_map>
 
 // Port-only (Redux HD; the workspace's SPEC-editor.md): the map editor's plain C++ (network/MCMapNeeds.h,
 // network/MCMapPacket.h's MCRoomPacketWithKeys), which the editor builds on Windows, tested here on every platform: what
@@ -201,6 +204,73 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
                                    .ClearWeather = false,
                                    .Night = true};
     CHECK_EQ(MCMapNeedsOf(everything), MCMatchFeature::MapNeeds & ~MCMatchFeature::UnitOrders);
+}
+
+/// <summary>
+/// Port-only (Redux HD): 1998's budgets, which a match map any game can play is held to: the object heap every mission
+/// asks for, which mission 2-3 of the game itself passes (its 1,432 objects, 59 units and drop zones and 6,017 tiles
+/// of wall, bridge and forest), and 400 game play objects.
+/// </summary>
+TEST_CASE("map editor: a match map any game can play fits 1998's object heap")
+{
+    CHECK(MCMapFitOf({}) == MCMapFit::Fits);
+    // What 1998's editor stopped at, a million bytes: 2,631 objects and no more.
+    CHECK(MCMapFitOf({.Objects = 2632}) == MCMapFit::Fits);
+    CHECK(MCMapFitOf({.Objects = 4042}) == MCMapFit::Fits);
+    CHECK(MCMapFitOf({.Objects = 4043}) == MCMapFit::TooManyObjects);
+    CHECK(MCMapFitOf({.Objects = 1432, .Units = 59, .Overlays = 6017}) == MCMapFit::TooManyObjects);
+    CHECK(MCMapFitOf({.PlayObjects = 400}) == MCMapFit::Fits);
+    CHECK(MCMapFitOf({.PlayObjects = 401}) == MCMapFit::TooManyPlayObjects);
+}
+
+/// <summary>
+/// Port-only (Redux HD): a wall's or bridge's number in play, which the editor writes in the orders of a unit sent to
+/// destroy it (EditorMap::wallPartId): its tile's next after the objects placed there, as the game numbers it.
+/// </summary>
+TEST_CASE_ISOLATED("map editor: a wall's number in play comes after its tile's objects")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartMission(1));
+    std::unordered_map<int32_t, int32_t> objectsOnTile;
+    std::vector<std::shared_ptr<MCMiscTerrainObject>> overlays;
+
+    for (const std::shared_ptr<MCObjectList>& list : ObjectList()->Lists())
+    {
+        for (const std::shared_ptr<MCBaseObject> base : *list)
+        {
+            auto object = std::static_pointer_cast<MCGameObject>(base);
+
+            if (object->ObjectClass == MCObjectClass::MiscTerrainObject)
+            {
+                overlays.push_back(std::static_pointer_cast<MCMiscTerrainObject>(object));
+            }
+            else if (object->PartId >= MCFirstStructurePartId)
+            {
+                objectsOnTile[(object->PartId - MCFirstStructurePartId) / MCStructurePartIdsPerTile]++;
+            }
+        }
+    }
+
+    REQUIRE(!overlays.empty());
+    int32_t wrong = 0;
+    int32_t shared = 0;
+
+    for (const std::shared_ptr<MCMiscTerrainObject>& overlay : overlays)
+    {
+        const int32_t tile = overlay->BlockNumber * MCMapBlockTiles + overlay->VertexNumber;
+        const auto found = objectsOnTile.find(tile);
+        const int32_t before = found != objectsOnTile.end() ? found->second : 0;
+        shared += before > 0 ? 1 : 0;
+        wrong += overlay->PartId == MCStructurePartId(overlay->BlockNumber, overlay->VertexNumber, before) ? 0 : 1;
+    }
+
+    std::printf("  %zu walls, bridges and forests, %d on a tile with objects\n", overlays.size(), shared);
+    CHECK_EQ(wrong, 0);
+    CHECK(shared > 0);
 }
 
 /// <summary>
@@ -484,10 +554,9 @@ TEST_CASE("map editor: the third side's name and ally read back from the mission
 // Port-only (Redux HD; SPEC-editor.md's "What the map maker sees" 2): a map's units (network/MCMapUnits.h) group as the
 // game holds them.
 static_assert(MCUnitGroupSize == MCMoverGroup::MaxMovers);
-static_assert(MCUnitGroupsMatch == MCCommander::MaxGroups);
+static_assert(MCUnitGroups == MCCommander::MaxGroups);
 static_assert(MCFirstUnitPartId == MCMover::FirstPartId);
-static_assert(MCUnitPartId(MCForces::RenegadesCommander, MCUnitGroupsMatch - 1, MCUnitGroupSize - 1) <
-              MCMover::EndPartId);
+static_assert(MCUnitPartId(MCForces::RenegadesCommander, MCUnitGroups - 1, MCUnitGroupSize - 1) < MCMover::EndPartId);
 
 /// <summary>
 /// Port-only (Redux HD; SPEC-editor.md's "What the map maker sees" 2): a unit's side as its row names it, the order the
@@ -536,6 +605,7 @@ TEST_CASE("map editor: a unit's side, its row's word and the order the sides are
 /// </summary>
 TEST_CASE("map editor: units go in force groups as 1998's editor put them")
 {
+    constexpr int32_t Groups1998 = 12;
     const std::vector<MCUnitToGroup> units = {
         {.Side = MCMapSide::Team2, .Objectives = {0}},    {.Side = MCMapSide::Team2},
         {.Side = MCMapSide::Team2, .Objectives = {0}},    {.Side = MCMapSide::Team1},
@@ -543,10 +613,28 @@ TEST_CASE("map editor: units go in force groups as 1998's editor put them")
     };
 
     const std::vector<MCUnitPlace> expected = {{0, 0}, {1, 0}, {0, 1}, {0, 0}, {2, 0}, {0, 3}};
-    CHECK(MCGroupUnits(units, MCUnitGroupsSingle) == expected);
+    CHECK(MCGroupUnits(units, MCUnitGroups) == expected);
+
+    // Those the 12 groups of 1998's editor held keep them; the units past them had none.
+    CHECK(MCGroupUnits(units, Groups1998) == expected);
+    std::vector<MCUnitToGroup> objectives;
+
+    for (int32_t objective = 0; objective <= Groups1998; objective++)
+    {
+        objectives.push_back({.Objectives = {objective}});
+    }
+
+    CHECK_EQ(MCGroupUnits(objectives, Groups1998).back().Group, -1);
+    CHECK_EQ(MCGroupUnits(objectives, MCUnitGroups).back().Group, Groups1998);
+
+    // A map's 232 units on one side, no objective naming any: every one in a group of its own twelve.
+    const std::vector<MCUnitPlace> most =
+        MCGroupUnits(std::vector<MCUnitToGroup>(static_cast<size_t>(MCMapLimit::ComputerUnits)), MCUnitGroups);
+    CHECK((most.back() == MCUnitPlace{(MCMapLimit::ComputerUnits - 1) / MCUnitGroupSize,
+                                      (MCMapLimit::ComputerUnits - 1) % MCUnitGroupSize}));
 
     // Thirteen units no objective names: twelve in the first group, the last in the next.
-    const std::vector<MCUnitPlace> loose = MCGroupUnits(std::vector<MCUnitToGroup>(13), MCUnitGroupsMatch);
+    const std::vector<MCUnitPlace> loose = MCGroupUnits(std::vector<MCUnitToGroup>(13), MCUnitGroups);
     CHECK((loose[11] == MCUnitPlace{0, 11}));
     CHECK((loose[12] == MCUnitPlace{1, 0}));
 
@@ -724,7 +812,7 @@ TEST_CASE("map editor: a match map's computer units read back and numbered as th
     }
 
     CHECK(!MCMatchUnitsText(crowded, "").Error.empty());
-    CHECK(!MCMatchUnitsText({unit(MCMapSide::Team1, MCUnitGroupsMatch, 0, 41, 0)}, "").Error.empty());
+    CHECK(!MCMatchUnitsText({unit(MCMapSide::Team1, MCUnitGroups, 0, 41, 0)}, "").Error.empty());
 }
 
 /// <summary>

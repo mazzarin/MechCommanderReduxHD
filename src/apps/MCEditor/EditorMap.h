@@ -283,13 +283,8 @@ public:
     /// <summary>Port-only (Redux HD): whether this is a match (multiplayer) map.</summary>
     bool isMatchMap() const;
     /// <summary>
-    /// Port-only (Redux HD): the most units the map may hold: 1998's 45 on a single-player map, the game's 232 computer
-    /// units on a match map (MCMapLimit::ComputerUnits).
-    /// </summary>
-    int32_t maxUnits() const;
-    /// <summary>
-    /// Puts each side's units in force groups by the objectives that refer to them (MCGroupUnits): 12 a side, 32 on a
-    /// match map. A unit no group takes keeps the group and role it had.
+    /// Puts each side's units in force groups by the objectives that refer to them (MCGroupUnits): 32 a side
+    /// (1998's editor had 12). A unit no group takes keeps the group and role it had.
     /// </summary>
     /// <remarks>Part of 0x004598e0.</remarks>
     void assignForceGroups();
@@ -371,6 +366,12 @@ public:
     bool drawObjectBox(const POINT& origin, HDC dc, const EditorObject& object, int32_t zoom, COLORREF color,
                        int32_t size, int32_t margin);
     /// <summary>
+    /// Port-only (Redux HD): the corners of a box round cell (<paramref name="col"/>, <paramref name="row"/>)'s tile, as
+    /// <see cref="drawObjectBox"/>'s, for a wall or bridge.
+    /// </summary>
+    void drawTileBox(const POINT& origin, HDC dc, int32_t col, int32_t row, int32_t zoom, COLORREF color, int32_t size,
+                     int32_t margin);
+    /// <summary>
     /// Marks <paramref name="object"/> as selected: a yellow box, and a tick in the middle of its left and right
     /// sides.
     /// </summary>
@@ -428,6 +429,18 @@ public:
     /// </summary>
     /// <remarks>0x0045c080.</remarks>
     void blockVertex(const EditorObject& object, int32_t* block, int32_t* vertex) const;
+    /// <summary>The map block and the vertex in it of tile (<paramref name="tileCol"/>, <paramref name="tileRow"/>).</summary>
+    void tileBlockVertex(int32_t tileCol, int32_t tileRow, int32_t* block, int32_t* vertex) const;
+    /// <summary>
+    /// Port-only (Redux HD): the kind (OverlayKind) of the wall or bridge standing on cell (<paramref name="col"/>,
+    /// <paramref name="row"/>)'s tile, which a unit can be sent to destroy; OVERLAY_NONE without one.
+    /// </summary>
+    int32_t wallAtCell(int32_t col, int32_t row);
+    /// <summary>
+    /// Port-only (Redux HD): the number in play (its part id, MCStructurePartId) of the wall or bridge on cell
+    /// (<paramref name="col"/>, <paramref name="row"/>)'s tile: after the tile's placed objects.
+    /// </summary>
+    int32_t wallPartId(int32_t col, int32_t row) const;
     /// <summary>
     /// <see cref="blockVertex"/> of <paramref name="object"/>, and its place among the placed objects on that vertex.
     /// </summary>
@@ -687,6 +700,12 @@ protected:
     /// <returns>Whether the mission is within both.</returns>
     /// <remarks>Inline in 0x00470650 and 0x00468de0.</remarks>
     bool checkMissionSize();
+    /// <summary>
+    /// Port-only (Redux HD): asks about each unit ordered to destroy a wall or bridge that's gone from the map; yes
+    /// clears its orders.
+    /// </summary>
+    /// <returns>false at the first no.</returns>
+    bool checkWallTargets();
     /// <summary>The text of <paramref name="path"/> with a terminator after it.</summary>
     /// <remarks>
     /// Inline in the saves (0x00470a90, 0x00471990, 0x0046a0b0). EB-118 fixed: the original reads the file into a

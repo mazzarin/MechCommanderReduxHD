@@ -76,3 +76,9 @@ bool MapOverlay::setCorner(int32_t corner, int32_t kind, const uint8_t* heights)
     std::fill(std::begin(zoomArt), std::end(zoomArt), nullptr);
     return true;
 }
+
+bool MapOverlay::isBuilding() const
+{
+    const uint8_t flat[4] = {};
+    return damaged || tileLibrary->findOverlayTile(kinds, flat, true) != nullptr;
+}

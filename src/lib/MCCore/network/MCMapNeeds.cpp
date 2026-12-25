@@ -61,6 +61,23 @@ uint32_t MCMapNeedsOf(const MCMapContents& map)
     return needs | MCEnvironmentNeeds(map.ClearWeather, map.Night);
 }
 
+MCMapFit MCMapFitOf(const MCMapWeight& map)
+{
+    // The bytes 1998's game keeps an object, a unit or drop zone and an overlay in, and a mission's object heap.
+    constexpr int64_t ObjectBytes = 0x17c;
+    constexpr int64_t UnitBytes = 0x1868;
+    constexpr int64_t OverlayBytes = 0x6c;
+    constexpr int64_t HeapBytes = 1535999;
+    constexpr int32_t MostPlayObjects = 400;
+
+    if (map.Objects * ObjectBytes + map.Units * UnitBytes + map.Overlays * OverlayBytes > HeapBytes)
+    {
+        return MCMapFit::TooManyObjects;
+    }
+
+    return map.PlayObjects > MostPlayObjects ? MCMapFit::TooManyPlayObjects : MCMapFit::Fits;
+}
+
 std::vector<std::string> MCMapPastLimits(const MCMapContents& map)
 {
     std::vector<std::string> past;

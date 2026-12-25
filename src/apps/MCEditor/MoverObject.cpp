@@ -4,6 +4,7 @@
 #include "EditorPalette.h"
 #include "EditorUtil.h"
 #include "MechRecord.h"
+#include "MissionRecovery.h"
 #include "ObjectLibrary.h"
 #include "PilotRecord.h"
 #include "UnitBrain.h"
@@ -225,9 +226,7 @@ long MoverObject::findPilotId(DaoDatabase& database)
     CString message;
     message.Format(IDS_THE_S_COULD_NOT, type.name.c_str(), static_cast<LPCTSTR>(schemeName),
                    static_cast<LPCTSTR>(rankName));
-    CString caption;
-    caption.LoadString(IDS_MCEDITOR);
-    MessageBoxA(nullptr, message, caption, MB_OK);
+    SayOfSave(message);
     return 0;
 }
 

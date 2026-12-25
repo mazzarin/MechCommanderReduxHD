@@ -195,7 +195,7 @@ bool MultiMap::checkMission([[maybe_unused]] DaoDatabase& database, [[maybe_unus
         return false;
     }
 
-    return MCMapNeedsOf(map) != 0 || checkMissionSize();
+    return checkWallTargets() && (MCMapNeedsOf(map) != 0 || checkMissionSize());
 }
 
 MCMapContents MultiMap::contents() const

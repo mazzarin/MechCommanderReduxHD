@@ -44,6 +44,13 @@ namespace
     constexpr int DESKTOP_MARGIN = 10;
     /// <summary>The registry section the bars' layout is kept under.</summary>
     constexpr char BAR_STATE_SECTION[] = "NewToolBars";
+    /// <summary>
+    /// Port-only (Redux HD): the timer that keeps a recovery copy, how often one is kept while the mission changes, and
+    /// how soon it's tried again when the map maker is in the middle of something, in milliseconds.
+    /// </summary>
+    constexpr UINT_PTR RECOVERY_TIMER = 1;
+    constexpr UINT RECOVERY_INTERVAL = 2 * 60 * 1000;
+    constexpr UINT RECOVERY_RETRY = 5 * 1000;
     /// <summary>The window title is string 0.</summary>
     constexpr UINT TITLE_STRING = 0;
 }
@@ -173,6 +180,7 @@ ON_UPDATE_COMMAND_UI(ID_VIEW_STANDARD_TOOLBAR, &MainFrame::OnUpdateViewStandardT
 ON_COMMAND(ID_VIEW_MAIN_TOOLBAR, &MainFrame::OnViewMainToolbar)
 ON_UPDATE_COMMAND_UI(ID_VIEW_MAIN_TOOLBAR, &MainFrame::OnUpdateViewMainToolbar)
 ON_WM_SETTINGCHANGE()
+ON_WM_TIMER()
 ON_MESSAGE(WM_EDITOR_SELECT_OBJECT, &MainFrame::OnSelectObject)
 ON_MESSAGE(WM_IDLEUPDATECMDUI, &MainFrame::OnIdleupdatecmdui)
 ON_MESSAGE(WM_EDITOR_SCROLL_VIEW, &MainFrame::OnScrollView)
@@ -197,7 +205,33 @@ int MainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
     }
 
     EnableDocking(CBRS_ALIGN_ANY | CBRS_FLOAT_MULTI);
+    SetTimer(RECOVERY_TIMER, RECOVERY_INTERVAL, nullptr);
     return 0;
+}
+
+void MainFrame::OnTimer(UINT_PTR nIDEvent)
+{
+    if (nIDEvent != RECOVERY_TIMER)
+    {
+        CFrameWnd::OnTimer(nIDEvent);
+        return;
+    }
+
+    const auto* view = dynamic_cast<const DreditorView*>(GetActiveView());
+    const bool busy = view == nullptr || view->isDragging() || !IsWindowEnabled() || ::GetCapture() != nullptr;
+    SetTimer(RECOVERY_TIMER, busy ? RECOVERY_RETRY : RECOVERY_INTERVAL, nullptr);
+
+    if (busy)
+    {
+        return;
+    }
+
+    auto* document = static_cast<DreditorDoc*>(view->GetDocument());
+
+    if (document->changedSinceRecoveryCopy() && !document->keepRecoveryCopy())
+    {
+        SetMessageText(IDS_RECOVERY_NOT_KEPT);
+    }
 }
 
 void MainFrame::toggleBar(PaletteBar& bar)

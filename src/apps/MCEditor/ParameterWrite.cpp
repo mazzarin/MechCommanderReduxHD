@@ -4,6 +4,7 @@
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "LookOutPtRecord.h"
+#include "MissionRecovery.h"
 #include "MoverObject.h"
 #include "ObjectiveRecord.h"
 #include "StructureRecord.h"
@@ -70,9 +71,7 @@ namespace
         format.LoadString(IDS_COULDNT_ADD_AN_OBJECTIVE);
         CString text;
         text.Format(format, static_cast<LPCTSTR>(e->m_strDescription));
-        CString caption;
-        caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, text, caption, MB_OK);
+        SayOfSave(text);
         e->Delete();
     }
 }

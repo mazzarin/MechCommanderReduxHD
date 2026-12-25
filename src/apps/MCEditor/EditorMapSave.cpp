@@ -215,20 +215,9 @@ bool EditorMap::writeBuildings(CArchive& archive, CFile& file)
         {
             const MapOverlay* overlay = getTile(col, row)->overlay;
 
-            if (overlay == nullptr)
+            if (overlay == nullptr || !overlay->isBuilding())
             {
                 continue;
-            }
-
-            if (!overlay->damaged)
-            {
-                // An overlay that can't be damaged makes no building.
-                const uint8_t flat[4] = {};
-
-                if (tileLibrary->findOverlayTile(overlay->kinds, flat, true) == nullptr)
-                {
-                    continue;
-                }
             }
 
             archive << static_cast<int32_t>((row / MAP_BLOCK_TILES) * blocks + col / MAP_BLOCK_TILES);

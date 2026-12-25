@@ -61,6 +61,8 @@ public:
     /// </summary>
     /// <remarks>0x0041c300; <paramref name="zoom"/> isn't used.</remarks>
     void resize(const CSize& size, float zoom);
+    /// <summary>Port-only (Redux HD): whether the left button is down on the map, a tool in use.</summary>
+    bool isDragging() const { return dragging; }
 
     /// <summary>The frame's status bar (+0x90), set by the frame.</summary>
     CStatusBar* statusBar = nullptr;
@@ -116,8 +118,6 @@ protected:
     CWnd* pausingDialog = nullptr;
     /// <summary>The last pick was asked for by the unit settings dialog, not the objectives one (+0xa0).</summary>
     bool pickingForUnit = false;
-    /// <summary>The view's timer (+0xa4).</summary>
-    UINT_PTR timer = 0;
     /// <summary>The object the last right click was on (+0xa8), for its popup menu.</summary>
     EditorObject* clickedObject = nullptr;
     /// <summary>The cursor drawn when there is no tool (+0xac).</summary>
@@ -371,9 +371,6 @@ protected:
 
     /// <summary>Handles ON_COMMAND(ID_NEXT_FRAME), the Right key: the place tool's object turns on a frame.</summary>
     afx_msg void OnNextFrame();
-
-    /// <summary>Handles ON_WM_TIMER().</summary>
-    afx_msg void OnTimer(UINT_PTR nIDEvent);
 
     /// <summary>Handles ON_COMMAND(ID_TOOLS_FLATTEN).</summary>
     afx_msg void OnToolsFlatten();

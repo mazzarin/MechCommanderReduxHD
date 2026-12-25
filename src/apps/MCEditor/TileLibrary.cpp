@@ -900,6 +900,12 @@ HBITMAP TileLibrary::drawOverlayThumbnail(HDC dc, int32_t kind, BITMAPINFO* info
     return thumbnail;
 }
 
+const char* TileLibrary::overlayName(int32_t kind) const
+{
+    const OverlaySet* set = overlays[kind][0];
+    return set != nullptr ? set->name : nullptr;
+}
+
 bool TileLibrary::findOverlay(int32_t tileId, int32_t* kinds, bool* damaged)
 {
     for (int32_t kind = 0; kind < OVERLAY_KINDS; kind++)

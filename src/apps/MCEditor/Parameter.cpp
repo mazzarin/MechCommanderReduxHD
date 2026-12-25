@@ -8,6 +8,8 @@
 #include "Objective.h"
 #include "ObjectiveMainRecord.h"
 #include "ObjectiveRecord.h"
+#include "ObjectLibrary.h"
+#include "TileLibrary.h"
 #include "UnitRecord.h"
 #include "X87Extended.h"
 
@@ -322,6 +324,18 @@ bool LongParameter::isSet() const
     return true;
 }
 
+const char* targetName(uint32_t id)
+{
+    if (!isWallTargetId(id))
+    {
+        return objectTypeName(id);
+    }
+
+    const auto kind = static_cast<int32_t>(id - WALL_TARGET_ID);
+    const char* name = kind < OVERLAY_KINDS ? tileLibrary->overlayName(kind) : nullptr;
+    return name != nullptr ? name : "";
+}
+
 TargetParameter::TargetParameter(int32_t type, bool structure) : Parameter(type), structure(structure)
 {
 }
@@ -456,8 +470,25 @@ void TargetParameter::reset()
     objectId = -1;
 }
 
+bool TargetParameter::isWall() const
+{
+    return isWallTargetId(static_cast<uint32_t>(objectId));
+}
+
+bool TargetParameter::wallStands(EditorMap& map) const
+{
+    const int32_t kind = map.wallAtCell(cellCol, cellRow);
+    return kind != OVERLAY_NONE && (WALL_TARGET_ID | static_cast<uint32_t>(kind)) == static_cast<uint32_t>(objectId);
+}
+
 bool TargetParameter::referencesObject(const EditorObject& object, EditorMap& map)
 {
+    // An object placed over a wall since isn't the target.
+    if (isWall())
+    {
+        return false;
+    }
+
     const EditorObject* target = map.objectAt(cellCol, cellRow);
     return target != nullptr && cellCol == object.cellCol && cellRow == object.cellRow && target->isSameAs(object);
 }
@@ -473,7 +504,14 @@ bool TargetParameter::moveReference([[maybe_unused]] const EditorObject& object,
 bool TargetParameter::drawMarks(EditorMap& map, const POINT& origin, HDC dc, [[maybe_unused]] int32_t width,
                                 [[maybe_unused]] int32_t height, int32_t zoom)
 {
-    if (const EditorObject* target = map.objectAt(cellCol, cellRow); target != nullptr)
+    if (isWall())
+    {
+        if (wallStands(map))
+        {
+            map.drawTileBox(origin, dc, cellCol, cellRow, zoom, TARGET_BOX_COLOR, TARGET_BOX_SIZE, TARGET_BOX_MARGIN);
+        }
+    }
+    else if (const EditorObject* target = map.objectAt(cellCol, cellRow); target != nullptr)
     {
         map.drawObjectBox(origin, dc, *target, zoom, TARGET_BOX_COLOR, TARGET_BOX_SIZE, TARGET_BOX_MARGIN);
     }

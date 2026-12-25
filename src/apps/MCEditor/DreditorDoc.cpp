@@ -7,6 +7,7 @@
 #include "EditorUtil.h"
 #include "MissionEditorDialog.h"
 #include "MissionRecordSet.h"
+#include "MissionRecovery.h"
 #include "MultiMap.h"
 #include "NewMapDialog.h"
 #include "ObjectLibrary.h"
@@ -159,6 +160,14 @@ DreditorDoc::DreditorDoc()
     // Dropped (EB-002): EnableAutomation and AfxOleLockApp.
 }
 
+DreditorDoc::~DreditorDoc()
+{
+    if (_copyKept)
+    {
+        ForgetRecoveryCopies();
+    }
+}
+
 BEGIN_MESSAGE_MAP(DreditorDoc, CDocument)
 ON_COMMAND(ID_QUICK_SAVE, &DreditorDoc::OnQuickSave)
 ON_COMMAND(ID_FILE_SAVE, &DreditorDoc::OnFileSave)
@@ -232,6 +241,16 @@ BOOL DreditorDoc::OnNewDocument()
         MessageBoxA(nullptr, message, title, MB_OK);
         e->Delete();
         return FALSE;
+    }
+
+    // Port-only (Redux HD): at the start, a mission the editor closed on before it was saved comes first.
+    if (mainWindow == nullptr && offerRecoveryCopy())
+    {
+        missions->Close();
+        delete missions;
+        static_cast<DreditorApp*>(AfxGetApp())->SwitchView(editorView(map->isMatchMap()));
+        EndWaitCursor();
+        return TRUE;
     }
 
     ChooseEditorDialog chooser(missions);
@@ -324,6 +343,7 @@ bool DreditorDoc::newOrOpen(bool multiplayer, bool startup)
                         map = new SingleMap(size, size);
                     }
 
+                    ForgetRecoveryCopies();
                     result = map != nullptr &&
                              generateMap(size, size, newMap.waterCoverage, newMap.forestCoverage, newMap.hillCoverage);
                     done = true;
@@ -405,6 +425,11 @@ bool DreditorDoc::openMission(bool multiplayer, bool retry)
                 path = EditorDataPath();
                 path += "\\Data\\Terrain\\" + mapChooser.selectedName + ".fit";
                 opened = openMap(path, multiplayer);
+
+                if (opened)
+                {
+                    ForgetRecoveryCopies();
+                }
 
                 // A map that didn't open leaves the one before, which keeps its name.
                 if (m_strPathName.IsEmpty())
@@ -514,6 +539,7 @@ bool DreditorDoc::loadMissionRecord(long missionId, MissionRecordSet& missions)
             // the mission still open was saved over the one chosen.
             SetTitle(name);
             nameDocument(fitPath);
+            ForgetRecoveryCopies();
             result = map->loadMission(database, name);
             static_cast<DreditorApp*>(AfxGetApp())->SwitchView(editorView(multiplayer));
         }

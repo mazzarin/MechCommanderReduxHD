@@ -91,6 +91,7 @@
     <ClCompile Include="MissionEditorDialog.cpp" />
     <ClCompile Include="MissionPreview.cpp" />
     <ClCompile Include="MissionRecordSet.cpp" />
+    <ClCompile Include="MissionRecovery.cpp" />
     <ClCompile Include="MissionSave.cpp" />
     <ClCompile Include="MissionText.cpp" />
     <ClCompile Include="MoverObject.cpp" />
@@ -229,6 +230,7 @@
     <ClInclude Include="MissionEditorDialog.h" />
     <ClInclude Include="MissionPreview.h" />
     <ClInclude Include="MissionRecordSet.h" />
+    <ClInclude Include="MissionRecovery.h" />
     <ClInclude Include="MissionText.h" />
     <ClInclude Include="MissionTimeOfDay.h" />
     <ClInclude Include="MissionWeather.h" />

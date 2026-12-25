@@ -3,6 +3,7 @@
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "MoverObject.h"
+#include "network/MCMapUnits.h"
 
 // The orders' writers (virtual table slot 2, 0x0043b400-0x0043f640) and the warrior FIT helpers they share
 // (0x0043a7b0-0x0043aa60): each unit's warrior section in the mission's warrior FIT
@@ -10,11 +11,6 @@
 
 namespace
 {
-    /// <summary>The first structure id (0x1000); an id counts up by 8 per tile and 1 per object on the tile.</summary>
-    inline constexpr long STRUCTURE_ID_BASE = 0x1000;
-    /// <summary>Structure ids per tile, and tiles per map block.</summary>
-    inline constexpr long STRUCTURE_IDS_PER_TILE = 8;
-    inline constexpr long BLOCK_VERTICES = 400;
     /// <summary>The kinds of static variable: a long, a float, a list of floats.</summary>
     inline constexpr int32_t STATIC_LONG = 0;
     inline constexpr int32_t STATIC_FLOATS = 3;
@@ -119,7 +115,8 @@ namespace
 
     /// <summary>
     /// The structure id of the structure on <paramref name="target"/>'s cell: the object covering the cell (among the
-    /// objects, then the drop zones), numbered by its block, vertex and place on the vertex.
+    /// objects, then the drop zones), numbered by its block, vertex and place on the vertex. Port-only (Redux HD): a
+    /// wall's or bridge's is after its tile's objects.
     /// </summary>
     /// <remarks>
     /// EB-114 fixed: the original numbers a null object (reading through it) when there is no structure on the cell,
@@ -127,18 +124,23 @@ namespace
     /// </remarks>
     long structureId(EditorMap& map, const TargetParameter& target)
     {
+        if (target.isWall())
+        {
+            return map.wallPartId(target.cellCol, target.cellRow);
+        }
+
         const EditorObject* object = map.objectCoveringCell(target.cellCol, target.cellRow);
 
         if (object == nullptr)
         {
-            return STRUCTURE_ID_BASE;
+            return MCFirstStructurePartId;
         }
 
         int32_t block = 0;
         int32_t vertex = 0;
         int32_t number = 0;
         map.structureIndex(*object, &block, &vertex, &number);
-        return number + STRUCTURE_ID_BASE + (block * BLOCK_VERTICES + vertex) * STRUCTURE_IDS_PER_TILE;
+        return MCStructurePartId(block, vertex, number);
     }
 
     /// <summary>

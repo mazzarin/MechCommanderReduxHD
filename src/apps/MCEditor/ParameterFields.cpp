@@ -396,7 +396,7 @@ int TargetField::OnCreate([[maybe_unused]] LPCREATESTRUCT lpCreateStruct)
 
     if (target.objectId != -1)
     {
-        SetWindowText(objectTypeName(static_cast<uint32_t>(target.objectId)));
+        SetWindowText(targetName(static_cast<uint32_t>(target.objectId)));
     }
 
     ShowWindow(SW_SHOW);
@@ -414,6 +414,14 @@ void TargetField::OnPickButton()
 
 bool TargetField::save(EditorMap& map)
 {
+    if (isWallTargetId(static_cast<uint32_t>(objectId)))
+    {
+        target.cellCol = cellCol;
+        target.cellRow = cellRow;
+        target.objectId = objectId;
+        return true;
+    }
+
     if (const EditorObject* object = map.objectAt(cellCol, cellRow); object != nullptr)
     {
         target.cellCol = object->cellCol;
@@ -444,7 +452,7 @@ LRESULT TargetField::OnPicked(WPARAM wParam, LPARAM lParam)
     else
     {
         const auto id = static_cast<uint32_t>(wParam);
-        SetWindowText(objectTypeName(id));
+        SetWindowText(targetName(id));
         objectId = static_cast<int32_t>(id);
         showOwnerDialog();
 

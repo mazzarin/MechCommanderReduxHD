@@ -49,6 +49,11 @@ enum MapPickFilter : int32_t
     PICK_NOT_ENEMYS = 0x20,
     /// <summary>Port-only (Redux HD): it isn't a match map's third side's.</summary>
     PICK_NOT_THIRD = 0x40,
+    /// <summary>
+    /// Port-only (Redux HD): for a structure, a wall or bridge is one too, where no object covers it (its id then
+    /// <c>WALL_TARGET_ID</c> and its kind).
+    /// </summary>
+    PICK_WALLS = 0x80,
 };
 
 /// <summary>
@@ -115,6 +120,11 @@ public:
 private:
     /// <summary>The low word of <see cref="mode"/>.</summary>
     int32_t kind() const;
+    /// <summary>
+    /// Port-only (Redux HD): the kind of the wall or bridge on cell (<paramref name="col"/>, <paramref name="row"/>)'s
+    /// tile when the filter takes them (<see cref="PICK_WALLS"/>) and no object covers the cell; else OVERLAY_NONE.
+    /// </summary>
+    int32_t pickableWall(EditorMap& map, int32_t col, int32_t row) const;
     /// <summary>Whether <paramref name="object"/> meets the filter.</summary>
     /// <remarks>0x00470070.</remarks>
     bool passesFilter(const EditorObject* object) const;

@@ -896,7 +896,6 @@ ON_COMMAND(ID_TOOLS_MAKE_HILLY, &DreditorView::OnToolsMakeHilly)
 ON_UPDATE_COMMAND_UI(ID_TOOLS_MAKE_HILLY, &DreditorView::OnUpdateToolsMakeHilly)
 ON_COMMAND(ID_PREVIOUS_FRAME, &DreditorView::OnPreviousFrame)
 ON_COMMAND(ID_NEXT_FRAME, &DreditorView::OnNextFrame)
-ON_WM_TIMER()
 ON_COMMAND(ID_TOOLS_FLATTEN, &DreditorView::OnToolsFlatten)
 ON_COMMAND(ID_KEY_ESCAPE, &DreditorView::OnKeyEscape)
 ON_WM_HSCROLL()
@@ -1758,17 +1757,6 @@ void DreditorView::frameCommand(int32_t delta, int32_t lastObjectCommand)
     }
 
     InvalidateRect(nullptr, TRUE);
-}
-
-void DreditorView::OnTimer(UINT_PTR nIDEvent)
-{
-    // Original behaviour: nothing starts the timer, so the autosave never runs.
-    if (nIDEvent == timer)
-    {
-        static_cast<DreditorDoc*>(m_pDocument)->autoSave();
-    }
-
-    Default();
 }
 
 void DreditorView::OnToolsFlatten()

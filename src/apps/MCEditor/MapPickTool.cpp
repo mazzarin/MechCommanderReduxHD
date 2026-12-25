@@ -7,6 +7,7 @@
 #include "EditorUtil.h"
 #include "LinkTool.h"
 #include "ObjectLibrary.h"
+#include "Parameter.h"
 #include "TileLibrary.h"
 #include "X87Extended.h"
 #include "resource.h"
@@ -142,6 +143,17 @@ bool MapPickTool::apply(EditorMap& map, int32_t viewX, int32_t viewY, [[maybe_un
 
         case PICK_STRUCTURE:
         {
+            if (const int32_t wall = pickableWall(map, col, row); wall != OVERLAY_NONE)
+            {
+                // The middle cell of its tile, whichever was clicked.
+                constexpr int32_t MIDDLE = MAP_CELLS_PER_TILE / 2;
+                x = col / MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + MIDDLE;
+                y = row / MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + MIDDLE;
+                pickedId = WALL_TARGET_ID | static_cast<uint32_t>(wall);
+                picked = true;
+                return true;
+            }
+
             EditorObject* object = nullptr;
 
             if (map.objectAtCell(col, row) != nullptr)
@@ -256,6 +268,11 @@ bool MapPickTool::canApply(EditorMap& map, int32_t viewX, int32_t viewY, ToolKey
 
         case PICK_STRUCTURE:
         {
+            if (pickableWall(map, col, row) != OVERLAY_NONE)
+            {
+                return true;
+            }
+
             if (map.objectAtCell(col, row) == nullptr)
             {
                 return false;
@@ -296,6 +313,12 @@ bool MapPickTool::canApply(EditorMap& map, int32_t viewX, int32_t viewY, ToolKey
             return false;
         }
     }
+}
+
+int32_t MapPickTool::pickableWall(EditorMap& map, int32_t col, int32_t row) const
+{
+    return (mode >> FILTER_SHIFT & PICK_WALLS) != 0 && map.objectAtCell(col, row) == nullptr ? map.wallAtCell(col, row)
+                                                                                             : OVERLAY_NONE;
 }
 
 bool MapPickTool::passesFilter(const EditorObject* object) const

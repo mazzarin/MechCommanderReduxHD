@@ -79,8 +79,12 @@ namespace
     inline constexpr int PAGE_OVERLAY_KINDS = 11;
     /// <summary>The overlay corner layouts the Force page shows (each corner on or off).</summary>
     inline constexpr int OVERLAY_CORNER_SETS = 16;
-    /// <summary>The height of a page's drop-down list.</summary>
-    inline constexpr int DROP_DOWN_HEIGHT = 0x8c;
+    /// <summary>
+    /// The height of a page's drop-down list, more than its longest takes: the list opens as tall as its lines. Port-only
+    /// (Redux HD): 1998's was 140 (the Force page's from the page's top), three to eight lines and a scroll bar, which
+    /// hid Paved Road.
+    /// </summary>
+    inline constexpr int DROP_DOWN_HEIGHT = 600;
     /// <summary>The combo boxes' style: a sorted one for the overlay kinds.</summary>
     inline constexpr DWORD GROUP_LIST_STYLE = WS_VISIBLE | WS_VSCROLL | WS_TABSTOP | CBS_DROPDOWNLIST;
     inline constexpr DWORD SORTED_LIST_STYLE = GROUP_LIST_STYLE | CBS_SORT;
@@ -143,13 +147,6 @@ namespace
         }
 
         return kinds;
-    }
-
-    /// <summary>The name of overlay kind <paramref name="kind"/>, null when the library has none.</summary>
-    const char* overlayName(int32_t kind)
-    {
-        const OverlaySet* set = tileLibrary->overlays[kind][0];
-        return set != nullptr ? set->name : nullptr;
     }
 
     /// <summary>The side radio button <paramref name="id"/> picks (MCMapSide).</summary>
@@ -372,7 +369,7 @@ const char* MapFeaturesBar::getButtonText(UINT id)
 
         const auto kind = static_cast<int32_t>(kindButton - FIRST_OVERLAY_BUTTON);
         // Original behaviour: a kind past the library's (an id the page doesn't make) reads outside its table.
-        const char* name = kind < OVERLAY_KINDS ? overlayName(kind) : nullptr;
+        const char* name = kind < OVERLAY_KINDS ? tileLibrary->overlayName(kind) : nullptr;
         strcpy_s(tipText, name != nullptr ? name : "");
 
         if (kind == OVERLAY_BRIDGE)
@@ -943,8 +940,7 @@ void MapFeaturesBar::buildForcePage()
     pageControls[0] = list;
     CRect rect;
     SendMessage(TB_GETITEMRECT, 5, reinterpret_cast<LPARAM>(&rect));
-    // Original behaviour: the list's bottom is set to 140, not 140 below its top.
-    rect.bottom = DROP_DOWN_HEIGHT;
+    rect.bottom = rect.top + DROP_DOWN_HEIGHT;
     list->Create(SORTED_LIST_STYLE, rect, this, ID_OVERLAY_KINDS);
     const std::vector<int32_t> kinds = pageOverlayKinds();
     CFont* font = CFont::FromHandle(reinterpret_cast<HFONT>(SendMessage(WM_GETFONT, 0, 0)));
@@ -954,7 +950,8 @@ void MapFeaturesBar::buildForcePage()
     {
         if (kind != OVERLAY_RAIL_BRIDGE && kind != OVERLAY_RAILROAD)
         {
-            const LRESULT item = list->SendMessage(CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(overlayName(kind)));
+            const LRESULT item =
+                list->SendMessage(CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(tileLibrary->overlayName(kind)));
             list->SendMessage(CB_SETITEMDATA, static_cast<WPARAM>(item), kind);
         }
     }

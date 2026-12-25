@@ -268,6 +268,9 @@ public:
     /// <remarks>0x00473ea0.</remarks>
     HBITMAP drawOverlayThumbnail(HDC dc, int32_t kind, BITMAPINFO* info, const int32_t* corners);
 
+    /// <summary>The name of overlay kind <paramref name="kind"/>, null when the tile set has none.</summary>
+    const char* overlayName(int32_t kind) const;
+
     /// <summary>Which overlay kinds tile <paramref name="tileId"/> puts on its corners.</summary>
     /// <returns>Whether the tile is an overlay.</returns>
     bool findOverlay(int32_t tileId, int32_t* kinds, bool* damaged);

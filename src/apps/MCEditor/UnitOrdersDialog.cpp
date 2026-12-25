@@ -116,22 +116,25 @@ int32_t UnitOrdersDialog::targetFilter() const
         case BRAIN_DESTROY:
         case BRAIN_KILL:
         {
-            // Something of another side that can be destroyed.
+            // Something of another side that can be destroyed. Port-only (Redux HD): to destroy, a wall or bridge too,
+            // on no side.
+            const int32_t destroyable = PICK_DESTROYABLE | (brain->type == BRAIN_DESTROY ? PICK_WALLS : 0);
+
             switch (side)
             {
                 case PLAYER_SIDE:
                 {
-                    return PICK_NOT_PLAYERS | PICK_DESTROYABLE;
+                    return PICK_NOT_PLAYERS | destroyable;
                 }
 
                 case THIRD_SIDE:
                 {
-                    return PICK_NOT_THIRD | PICK_DESTROYABLE;
+                    return PICK_NOT_THIRD | destroyable;
                 }
 
                 default:
                 {
-                    return PICK_NOT_ENEMYS | PICK_DESTROYABLE;
+                    return PICK_NOT_ENEMYS | destroyable;
                 }
             }
         }

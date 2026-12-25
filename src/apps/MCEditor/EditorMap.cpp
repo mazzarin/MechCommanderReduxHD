@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "EditorMap.h"
+#include <algorithm>
+#include <climits>
 #include <fstream>
 #include <sstream>
 #include "ControlLink.h"
@@ -23,6 +25,7 @@
 #include "UnitRecord.h"
 #include "X87Extended.h"
 #include "lib/packet.h"
+#include "network/MCMapUnits.h"
 #include "vfx/vfxtile.h"
 #include "EditorFiles.h"
 
@@ -213,6 +216,25 @@ namespace
         const X down = X(row) * halfCell;
         *x = static_cast<int32_t>(X((across + across + halfCell).toFloat()).truncate());
         *y = static_cast<int32_t>((down + down + halfCell).truncate());
+    }
+
+    /// <summary>Draws the corners of <paramref name="box"/>, each two arms <paramref name="arm"/> long.</summary>
+    void drawBoxCorners(HDC dc, const RECT& box, int32_t arm, COLORREF color)
+    {
+        const POINT topLeft[3] = {{box.left + arm, box.top}, {box.left, box.top}, {box.left, box.top + arm}};
+        const POINT bottomLeft[3] = {
+            {box.left, box.bottom - arm}, {box.left, box.bottom}, {box.left + arm, box.bottom}};
+        const POINT topRight[3] = {{box.right - arm, box.top}, {box.right, box.top}, {box.right, box.top + arm}};
+        const POINT bottomRight[3] = {
+            {box.right, box.bottom - arm}, {box.right, box.bottom}, {box.right - arm, box.bottom}};
+        HPEN pen = CreatePen(PS_SOLID, 1, color);
+        HGDIOBJ oldPen = SelectObject(dc, pen);
+        Polyline(dc, topLeft, 3);
+        Polyline(dc, bottomLeft, 3);
+        Polyline(dc, topRight, 3);
+        Polyline(dc, bottomRight, 3);
+        SelectObject(dc, oldPen);
+        DeleteObject(pen);
     }
 }
 
@@ -1075,23 +1097,36 @@ bool EditorMap::drawObjectBox(const POINT& origin, HDC dc, const EditorObject& o
     int32_t viewX;
     int32_t viewY;
     mapToView(x, y, terrainHeight(x, y), &viewX, &viewY);
-    const int32_t left = bounds[0] + viewX - origin.x;
-    const int32_t top = bounds[1] + viewY - origin.y;
-    const int32_t right = bounds[2] + viewX - origin.x;
-    const int32_t bottom = bounds[3] + viewY - origin.y;
-    const POINT topLeft[3] = {{left + arm, top}, {left, top}, {left, top + arm}};
-    const POINT bottomLeft[3] = {{left, bottom - arm}, {left, bottom}, {left + arm, bottom}};
-    const POINT topRight[3] = {{right - arm, top}, {right, top}, {right, top + arm}};
-    const POINT bottomRight[3] = {{right, bottom - arm}, {right, bottom}, {right - arm, bottom}};
-    HPEN pen = CreatePen(PS_SOLID, 1, color);
-    HGDIOBJ oldPen = SelectObject(dc, pen);
-    Polyline(dc, topLeft, 3);
-    Polyline(dc, bottomLeft, 3);
-    Polyline(dc, topRight, 3);
-    Polyline(dc, bottomRight, 3);
-    SelectObject(dc, oldPen);
-    DeleteObject(pen);
+    drawBoxCorners(dc,
+                   {bounds[0] + viewX - origin.x, bounds[1] + viewY - origin.y, bounds[2] + viewX - origin.x,
+                    bounds[3] + viewY - origin.y},
+                   arm, color);
     return true;
+}
+
+void EditorMap::drawTileBox(const POINT& origin, HDC dc, int32_t col, int32_t row, int32_t zoom, COLORREF color,
+                            int32_t size, int32_t margin)
+{
+    const int32_t left = col / MAP_CELLS_PER_TILE * tileWorldWidth;
+    const int32_t top = row / MAP_CELLS_PER_TILE * tileWorldHeight;
+    const int32_t height = terrainHeight(left + tileWorldWidth / 2, top + tileWorldHeight / 2);
+    RECT box = {LONG_MAX, LONG_MAX, LONG_MIN, LONG_MIN};
+
+    for (const POINT corner : {POINT{left, top}, POINT{left + tileWorldWidth, top}, POINT{left, top + tileWorldHeight},
+                               POINT{left + tileWorldWidth, top + tileWorldHeight}})
+    {
+        int32_t viewX = 0;
+        int32_t viewY = 0;
+        mapToView(corner.x, corner.y, height, &viewX, &viewY);
+        box.left = (std::min)(box.left, viewX - origin.x);
+        box.top = (std::min)(box.top, viewY - origin.y);
+        box.right = (std::max)(box.right, viewX - origin.x);
+        box.bottom = (std::max)(box.bottom, viewY - origin.y);
+    }
+
+    const int32_t out = margin >> zoom;
+    InflateRect(&box, out, out);
+    drawBoxCorners(dc, box, size >> zoom, color);
 }
 
 bool EditorMap::drawSelectionBox(const POINT& origin, HDC dc, const EditorObject& object, int32_t zoom)
@@ -1656,8 +1691,61 @@ EditorObject* EditorMap::moverAt(int32_t col, int32_t row)
 
 void EditorMap::blockVertex(const EditorObject& object, int32_t* block, int32_t* vertex) const
 {
-    const int32_t tileCol = object.cellCol / MAP_CELLS_PER_TILE;
-    const int32_t tileRow = object.cellRow / MAP_CELLS_PER_TILE;
+    tileBlockVertex(object.cellCol / MAP_CELLS_PER_TILE, object.cellRow / MAP_CELLS_PER_TILE, block, vertex);
+}
+
+int32_t EditorMap::wallAtCell(int32_t col, int32_t row)
+{
+    if (!isCellInGrid(col, row))
+    {
+        return OVERLAY_NONE;
+    }
+
+    const EditorTile* tile = getTile(col / MAP_CELLS_PER_TILE, row / MAP_CELLS_PER_TILE);
+    const MapOverlay* overlay = tile != nullptr ? tile->overlay : nullptr;
+
+    if (overlay == nullptr || overlay->damaged || !overlay->isBuilding())
+    {
+        return OVERLAY_NONE;
+    }
+
+    // The game makes the building its first corner's kind (EditorMap::writeBuildings).
+    const auto* const kind =
+        std::ranges::find_if(overlay->kinds, [](int32_t corner) { return corner != OVERLAY_NONE; });
+
+    if (kind == std::end(overlay->kinds))
+    {
+        return OVERLAY_NONE;
+    }
+
+    switch (*kind)
+    {
+        case OVERLAY_WALL:
+        case OVERLAY_LIGHT_WALL:
+        case OVERLAY_HEAVY_WALL:
+        case OVERLAY_BRIDGE:
+        case OVERLAY_RAIL_BRIDGE:
+            return *kind;
+        default:
+            return OVERLAY_NONE;
+    }
+}
+
+int32_t EditorMap::wallPartId(int32_t col, int32_t row) const
+{
+    const int32_t tileCol = col / MAP_CELLS_PER_TILE;
+    const int32_t tileRow = row / MAP_CELLS_PER_TILE;
+    int32_t block = 0;
+    int32_t vertex = 0;
+    tileBlockVertex(tileCol, tileRow, &block, &vertex);
+    const auto onTile = std::ranges::count_if(
+        objects, [&](const EditorObject* object)
+        { return object->cellCol / MAP_CELLS_PER_TILE == tileCol && object->cellRow / MAP_CELLS_PER_TILE == tileRow; });
+    return MCStructurePartId(block, vertex, static_cast<int32_t>(onTile));
+}
+
+void EditorMap::tileBlockVertex(int32_t tileCol, int32_t tileRow, int32_t* block, int32_t* vertex) const
+{
     const int32_t blockCol = tileCol / MAP_BLOCK_TILES;
     const int32_t blockRow = tileRow / MAP_BLOCK_TILES;
     const auto blocksPerRow = static_cast<int32_t>(static_cast<uint32_t>(maxRow + 1) / MAP_BLOCK_TILES);

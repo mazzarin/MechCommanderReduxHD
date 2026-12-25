@@ -1228,6 +1228,10 @@ STRINGTABLE
 BEGIN
     IDS_SIDE_THIRD                           "Third side"
     IDS_ENTRY_TIME_WRONG                     "Comes in at takes a time such as 3:00."
+    IDS_ORDERS_WALL_GONE                     "A %s is ordered to destroy a %s that is no longer on the map. Clear its orders and save?"
+    IDS_RECOVERY_OFFER   "The editor closed before %s was saved.\n\nOpen the copy it kept at %s?"
+    IDS_RECOVERY_NOT_OPENED "The copy of %s couldn't be opened."
+    IDS_RECOVERY_NOT_KEPT "Couldn't keep a copy of this mission. Save it to keep your changes."
 END
 
 STRINGTABLE

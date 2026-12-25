@@ -95,6 +95,12 @@ protected:
     /// <summary>Handles ON_MESSAGE(WM_IDLEUPDATECMDUI): passes it to every child window first.</summary>
     afx_msg LRESULT OnIdleupdatecmdui(WPARAM wParam, LPARAM lParam);
 
+    /// <summary>
+    /// Handles ON_WM_TIMER(). Port-only (Redux HD): keeps a recovery copy of a mission with new changes
+    /// (DreditorDoc::keepRecoveryCopy), not while a dialog is open or a tool is dragged.
+    /// </summary>
+    afx_msg void OnTimer(UINT_PTR nIDEvent);
+
     /// <summary>Handles ON_MESSAGE(WM_EDITOR_SCROLL_VIEW): passes it to the view.</summary>
     afx_msg LRESULT OnScrollView(WPARAM wParam, LPARAM lParam);
 

@@ -2,6 +2,7 @@
 #include "Objective.h"
 #include "DaoDatabase.h"
 #include "MissionRecordSet.h"
+#include "MissionRecovery.h"
 #include "ObjectiveRecord.h"
 #include "EditorMap.h"
 #include "Parameter.h"
@@ -206,9 +207,7 @@ bool Objective::writeScripting(DaoDatabase& database, long missionId, long objec
             {
                 CString text;
                 text.LoadString(IDS_WARNING_THIS_MISSION_CONTAINS);
-                CString caption;
-                caption.LoadString(IDS_MCEDITOR);
-                MessageBoxA(nullptr, text, caption, MB_OK);
+                SayOfSave(text);
                 guardWarningShown = true;
             }
 

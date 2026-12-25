@@ -78,6 +78,42 @@ uint32_t MCMapNeedsOf(const MCMapContents& map);
 /// </summary>
 std::vector<std::string> MCMapPastLimits(const MCMapContents& map);
 
+/// <summary>What a map holds that 1998's game keeps in its mission's object heap and lists.</summary>
+struct MCMapWeight
+{
+    /// <summary>Its placed objects: buildings, turrets, trees and scenery.</summary>
+    int32_t Objects = 0;
+    /// <summary>Its units and drop zones.</summary>
+    int32_t Units = 0;
+    /// <summary>Its tiles of wall, bridge and forest: those the game can knock down.</summary>
+    int32_t Overlays = 0;
+    /// <summary>
+    /// Its game play objects: the objects and drop zones but scenery, power stations, gates and sensor towers; five a
+    /// unit; four an objective.
+    /// </summary>
+    int32_t PlayObjects = 0;
+};
+
+/// <summary>Whether 1998's game holds a map (<see cref="MCMapFitOf"/>), and what there is too much of when it doesn't.</summary>
+enum class MCMapFit
+{
+    Fits,
+    /// <summary>More bytes than a mission's object heap.</summary>
+    TooManyObjects,
+    TooManyPlayObjects
+};
+
+/// <summary>
+/// Whether 1998's game holds <paramref name="map"/>: its objects within the object heap every mission asks for, its game
+/// play objects within 400. Only a match map any game can play is held to it: Redux HD has neither limit, and a
+/// single-player mission or a map that needs Redux HD (<see cref="MCMapNeedsOf"/>) plays there.
+/// </summary>
+/// <remarks>
+/// 1998's editor stopped at 1,000,000 bytes, though its missions asked for 1,535,999 (ObjectHeapSize) and six of the
+/// game's own hold more than it let a map maker place, up to 1.56 million by its count (mis0203).
+/// </remarks>
+MCMapFit MCMapFitOf(const MCMapWeight& map);
+
 /// <summary>
 /// What the map editor's status bar shows of <paramref name="map"/>: its counts ("UNITS 29", "TURRETS 370") and what it
 /// needs, in the words a room shows a player whose game lacks them ("REDUX HD: TURRETS, UNITS, WEATHER"), or

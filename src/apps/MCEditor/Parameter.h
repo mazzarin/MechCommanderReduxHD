@@ -21,6 +21,21 @@ inline constexpr COLORREF TARGET_BOX_COLOR = RGB(0xfe, 0x9a, 0x23);
 inline constexpr int32_t TARGET_BOX_SIZE = 0x1e;
 inline constexpr int32_t TARGET_BOX_MARGIN = 10;
 
+/// <summary>
+/// Port-only (Redux HD): the object id of a target that is a wall or bridge (EditorMap::wallAtCell): this and its
+/// OverlayKind. No object has such an id (its top byte is its group's place in the library), and it isn't an unset
+/// target's (-1).
+/// </summary>
+inline constexpr uint32_t WALL_TARGET_ID = 0xffffff00;
+/// <summary>Whether <paramref name="id"/> is a wall's or bridge's (<see cref="WALL_TARGET_ID"/>).</summary>
+constexpr bool isWallTargetId(uint32_t id)
+{
+    return id >= WALL_TARGET_ID && id != 0xffffffff;
+}
+
+/// <summary>The name of the target <paramref name="id"/>: an object type's, or a wall's or bridge's.</summary>
+const char* targetName(uint32_t id);
+
 /// <summary>The number value meaning "All" (0x00502244), and an unset number.</summary>
 inline constexpr long PARAMETER_ALL = 0x7fffffff;
 
@@ -335,6 +350,11 @@ public:
     /// <summary>Draws a box around the object on the target's cell, if there is one.</summary>
     /// <remarks>0x0046da90.</remarks>
     bool drawMarks(EditorMap& map, const POINT& origin, HDC dc, int32_t width, int32_t height, int32_t zoom) override;
+
+    /// <summary>Port-only (Redux HD): whether the target is a wall or bridge (<see cref="WALL_TARGET_ID"/>).</summary>
+    bool isWall() const;
+    /// <summary>Port-only (Redux HD): whether the wall or bridge the target is still stands on the map.</summary>
+    bool wallStands(EditorMap& map) const;
 
     /// <summary>The cell column of the target.</summary>
     int32_t cellCol = -1;

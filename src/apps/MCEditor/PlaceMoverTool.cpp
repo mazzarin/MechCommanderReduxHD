@@ -4,6 +4,7 @@
 #include "EditorTile.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
+#include "network/MCMapNeeds.h"
 #include "resource.h"
 
 PlaceMoverTool::PlaceMoverTool(uint32_t id, int32_t side, int32_t variant)
@@ -91,10 +92,8 @@ bool PlaceMoverTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys key
 
     highlightedTile = tile;
 
-    // Port-only (Redux HD): a match map holds the game's 232 computer units (EditorMap::maxUnits).
-    const int32_t most = map.maxUnits();
-
-    if (static_cast<int32_t>(map.movers.size()) < most)
+    // Port-only (Redux HD): a map holds the game's 232 computer units; 1998's editor stopped at 45.
+    if (static_cast<int32_t>(map.movers.size()) < MCMapLimit::ComputerUnits)
     {
         return PlaceObjectTool::canApply(map, x, y, keys);
     }
@@ -102,7 +101,7 @@ bool PlaceMoverTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys key
     if (active)
     {
         CString text;
-        text.Format(IDS_A_MAP_MAY_ONLY, most);
+        text.Format(IDS_A_MAP_MAY_ONLY, MCMapLimit::ComputerUnits);
         showError(text);
     }
 
