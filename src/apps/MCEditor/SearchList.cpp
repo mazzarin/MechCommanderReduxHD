@@ -160,6 +160,14 @@ void SearchList::pick(size_t key)
     }
 }
 
+void SearchList::pickLastIfNone()
+{
+    if (const int last = GetItemCount() - 1; last >= 0 && !picked().has_value())
+    {
+        pick(static_cast<size_t>(GetItemData(last)));
+    }
+}
+
 bool SearchList::takesKey(const MSG& message)
 {
     if (_search == nullptr || message.message != WM_KEYDOWN || message.hwnd != _search->m_hWnd ||
