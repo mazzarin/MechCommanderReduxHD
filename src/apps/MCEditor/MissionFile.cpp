@@ -151,6 +151,18 @@ namespace
                                unitFileNumber(*type, other.has_value() ? other : variant));
         }
 
+        UnitProfiles profiles() const
+        {
+            UnitProfiles named{.own = profile(), .variants = {}};
+
+            for (size_t other = 0; variant.has_value() && other < VARIANTS.size(); other++)
+            {
+                named.variants.push_back(profile(static_cast<int32_t>(other)));
+            }
+
+            return named;
+        }
+
         /// <summary>A new unit of it facing <paramref name="facing"/>, as the map editor places one.</summary>
         std::unique_ptr<MoverObject> make(const MCMapCell& at, int32_t facing, int32_t side) const
         {
@@ -1427,14 +1439,27 @@ std::expected<UnitProfiles, std::string> unitProfilesNamed(std::string_view type
         return std::unexpected(std::format("there is no \"{}\"{}", type, meantTypeOf(types, type)));
     }
 
-    UnitProfiles profiles{.own = found->profile(), .variants = {}};
+    return found->profiles();
+}
 
-    for (size_t variant = 0; found->variant.has_value() && variant < VARIANTS.size(); variant++)
+std::vector<NamedUnitType> namedUnitTypes()
+{
+    std::vector<NamedUnitType> named;
+    std::ranges::transform(unitTypes(), std::back_inserter(named), [](const UnitType& type)
+                           { return NamedUnitType{.name = type.name(), .profiles = type.profiles()}; });
+    return named;
+}
+
+std::string unitTypeNameOf(const MoverObject& unit, std::optional<int32_t> variant)
+{
+    UnitType type = typeOf(unit);
+
+    if (type.variant.has_value() && variant.has_value())
     {
-        profiles.variants.push_back(found->profile(static_cast<int32_t>(variant)));
+        type.variant = within(*variant, 0, static_cast<int32_t>(VARIANTS.size()) - 1);
     }
 
-    return profiles;
+    return type.name();
 }
 
 std::string unitProfileOf(const MoverObject& unit)

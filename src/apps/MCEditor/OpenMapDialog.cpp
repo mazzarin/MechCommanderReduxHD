@@ -2,45 +2,31 @@
 #include "OpenMapDialog.h"
 #include "EditorFiles.h"
 #include "EditorIcons.h"
+#include "EditorText.h"
 #include "GameFiles.h"
 #include "MapDelete.h"
-#include "network/MCNameSearch.h"
 #include "resource.h"
 
 #include <algorithm>
-#include <numeric>
 
 namespace
 {
-    /// <summary>The list's columns: the map, its mission's kind, and whose it is.</summary>
-    enum Column
-    {
-        MAP_COLUMN,
-        KIND_COLUMN,
-        OWNER_COLUMN,
-        COLUMNS,
-    };
+    /// <summary>The list's columns: the map, the widest for a file's longest name, its mission's kind, and whose it is.</summary>
+    constexpr SearchList::Column COLUMNS[] = {{.share = 2}, {.share = 1}, {.share = 1}};
 
     /// <summary>The missions' icons (makeMissionIcons).</summary>
     constexpr int SOLO_ICON = 0;
     constexpr int MATCH_ICON = 1;
 
-    CString stringOf(UINT id)
-    {
-        CString text;
-        text.LoadString(id);
-        return text;
-    }
-
     /// <summary>What the list says of <paramref name="map"/>'s mission: nothing when it has none.</summary>
     CString kindOf(const MapListing& map)
     {
-        return map.match.has_value() ? stringOf(*map.match ? IDS_MAP_OF_MATCH : IDS_MAP_OF_SOLO) : CString();
+        return map.match.has_value() ? resourceText(*map.match ? IDS_MAP_OF_MATCH : IDS_MAP_OF_SOLO) : CString();
     }
 
     CString ownerOf(const MapListing& map)
     {
-        return stringOf(map.own ? IDS_MAP_YOURS : IDS_MAP_OF_GAME);
+        return resourceText(map.own ? IDS_MAP_YOURS : IDS_MAP_OF_GAME);
     }
 }
 
@@ -56,7 +42,6 @@ ON_NOTIFY(LVN_ITEMCHANGED, IDC_MISSION_LIST, &OpenMapDialog::OnMapPicked)
 ON_NOTIFY(NM_DBLCLK, IDC_MISSION_LIST, &OpenMapDialog::OnMapDoubleClicked)
 ON_NOTIFY(LVN_KEYDOWN, IDC_MISSION_LIST, &OpenMapDialog::OnListKey)
 ON_BN_CLICKED(IDC_DELETE, &OpenMapDialog::OnDelete)
-ON_WM_SIZE()
 END_MESSAGE_MAP()
 
 void OpenMapDialog::DoDataExchange(CDataExchange* pDX)
@@ -68,15 +53,8 @@ void OpenMapDialog::DoDataExchange(CDataExchange* pDX)
 BOOL OpenMapDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
-    _list.SetExtendedStyle(LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
     _list.SetImageList(&_icons, LVSIL_SMALL);
-
-    for (int column = 0; column < COLUMNS; column++)
-    {
-        _list.InsertColumn(column, "", LVCFMT_LEFT, 0);
-    }
-
-    sizeColumns();
+    _list.start(COLUMNS, GetDlgItem(IDC_OPEN_SEARCH));
     CheckDlgButton(IDC_OPEN_MISSION, BST_CHECKED);
     showMaps();
     return TRUE;
@@ -84,71 +62,33 @@ BOOL OpenMapDialog::OnInitDialog()
 
 BOOL OpenMapDialog::PreTranslateMessage(MSG* pMsg)
 {
-    const CWnd* search = GetDlgItem(IDC_OPEN_SEARCH);
-
-    if (pMsg->message == WM_KEYDOWN && (pMsg->wParam == VK_UP || pMsg->wParam == VK_DOWN) && search != nullptr &&
-        pMsg->hwnd == search->m_hWnd)
-    {
-        _list.SendMessage(WM_KEYDOWN, pMsg->wParam, pMsg->lParam);
-        return TRUE;
-    }
-
-    return CDialog::PreTranslateMessage(pMsg);
+    return _list.takesKey(*pMsg) ? TRUE : CDialog::PreTranslateMessage(pMsg);
 }
 
 void OpenMapDialog::showMaps()
 {
-    CString typed;
-    GetDlgItemText(IDC_OPEN_SEARCH, typed);
-    typed.Trim();
-    std::vector<size_t> shown;
+    std::vector<SearchList::Line> lines;
 
-    if (typed.IsEmpty())
+    for (const MapListing& map : _maps)
     {
-        shown.resize(_maps.size());
-        std::iota(shown.begin(), shown.end(), size_t{0});
-    }
-    else
-    {
-        std::vector<MCSearchName> names;
-        std::ranges::transform(_maps, std::back_inserter(names),
-                               [](const MapListing& map)
-                               {
-                                   // Its files' name finds one the game calls something else.
-                                   const CString kind = kindOf(map) + " " + ownerOf(map) + " " + map.name;
-                                   return MCSearchName{.Name = map.shown(), .Kind = kind.GetString()};
-                               });
-        shown = MCSearchNames(names, typed.GetString());
-    }
-
-    _list.SetRedraw(FALSE);
-    _list.DeleteAllItems();
-
-    for (const size_t index : shown)
-    {
-        const MapListing& map = _maps[index];
+        const CString kind = kindOf(map);
+        const CString owner = ownerOf(map);
         const int icon = !map.match.has_value() ? I_IMAGENONE : *map.match ? MATCH_ICON : SOLO_ICON;
-        const int item = _list.InsertItem(_list.GetItemCount(), map.shown().c_str(), icon);
-        _list.SetItemText(item, KIND_COLUMN, kindOf(map));
-        _list.SetItemText(item, OWNER_COLUMN, ownerOf(map));
-        _list.SetItemData(item, index);
+        // Its files' name finds one the game calls something else.
+        lines.push_back({.key = lines.size(),
+                         .texts = {map.shown().c_str(), kind, owner},
+                         .kind = kind + " " + owner + " " + map.name,
+                         .icon = icon});
     }
 
-    // What was typed finds a map to open with Enter.
-    if (!typed.IsEmpty() && !shown.empty())
-    {
-        _list.SetItemState(0, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
-    }
-
-    _list.SetRedraw(TRUE);
-    _list.Invalidate();
+    _list.setLines(std::move(lines));
     showPicked();
 }
 
 std::vector<MapListing>::iterator OpenMapDialog::picked()
 {
-    const int item = _list.GetNextItem(-1, LVNI_SELECTED);
-    return item < 0 ? _maps.end() : _maps.begin() + static_cast<ptrdiff_t>(_list.GetItemData(item));
+    const std::optional<size_t> map = _list.picked();
+    return map.has_value() ? _maps.begin() + static_cast<ptrdiff_t>(*map) : _maps.end();
 }
 
 void OpenMapDialog::showPicked()
@@ -174,24 +114,6 @@ void OpenMapDialog::showPicked()
     GetDlgItem(IDC_DELETE)->EnableWindow(any && map->own);
 }
 
-void OpenMapDialog::sizeColumns()
-{
-    // The name's column is the widest, for a file's longest.
-    constexpr int NAME_SHARE = 2;
-    constexpr int SHARES = NAME_SHARE + COLUMNS - 1;
-    CRect client;
-    _list.GetClientRect(&client);
-    // With room for the scroll bar, whether it shows or not.
-    CRect window;
-    _list.GetWindowRect(&window);
-    const int width = (std::min)(client.Width(), window.Width() - GetSystemMetrics(SM_CXVSCROLL)) / SHARES;
-
-    for (int column = 0; column < COLUMNS; column++)
-    {
-        _list.SetColumnWidth(column, column == MAP_COLUMN ? width * NAME_SHARE : width);
-    }
-}
-
 void OpenMapDialog::OnOK()
 {
     const auto map = picked();
@@ -208,14 +130,14 @@ void OpenMapDialog::OnOK()
 
 void OpenMapDialog::OnSearchChanged()
 {
-    showMaps();
+    _list.search();
+    showPicked();
 }
 
 void OpenMapDialog::OnMapPicked(NMHDR* pNMHDR, LRESULT* pResult)
 {
     // Told of every change of an item: the one it's picked by is enough.
-    if (const auto* change = reinterpret_cast<NMLISTVIEW*>(pNMHDR);
-        ((change->uNewState ^ change->uOldState) & LVIS_SELECTED) != 0)
+    if (SearchList::isPickChanged(pNMHDR))
     {
         showPicked();
     }
@@ -251,7 +173,7 @@ void OpenMapDialog::OnDelete()
     CString question;
     question.Format(IDS_DELETE_MISSION_S, static_cast<LPCTSTR>(map->name));
 
-    if (MessageBox(question, stringOf(IDS_MCEDITOR), MB_YESNO) != IDYES)
+    if (MessageBox(question, resourceText(IDS_MCEDITOR), MB_YESNO) != IDYES)
     {
         return;
     }
@@ -260,14 +182,4 @@ void OpenMapDialog::OnDelete()
     // One the game has too is the game's again.
     _maps = _document.listMaps();
     showMaps();
-}
-
-void OpenMapDialog::OnSize(UINT nType, int cx, int cy)
-{
-    CDialog::OnSize(nType, cx, cy);
-
-    if (_list.m_hWnd != nullptr)
-    {
-        sizeColumns();
-    }
 }

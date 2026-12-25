@@ -34,6 +34,7 @@ public:
     std::vector<std::string> partNames();
     /// <summary>The text of the unit's file <paramref name="name"/> ("PM207100"); none when there isn't one.</summary>
     std::optional<std::string> profile(std::string_view name) const;
+    bool hasProfile(std::string_view name) const;
     /// <summary>
     /// The pilots 1998's shops sell. The game has other files of some of them, with other skills, and its enemies' pilots,
     /// which have no names of their own.

@@ -302,9 +302,14 @@ void EditorTheme::themeTitleBar(HWND window) const
     }
 }
 
+bool EditorTheme::usesDarkControls() const
+{
+    return _dark && !isHighContrast();
+}
+
 void EditorTheme::themeScrollBars(HWND window) const
 {
-    SetWindowTheme(window, _dark && !isHighContrast() ? L"DarkMode_Explorer" : L"Explorer", nullptr);
+    SetWindowTheme(window, usesDarkControls() ? L"DarkMode_Explorer" : L"Explorer", nullptr);
 }
 
 void fillRect(HDC dc, const RECT& rect, COLORREF color)

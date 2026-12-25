@@ -68,6 +68,11 @@ struct MCMissionForce
     bool operator==(const MCMissionForce&) const = default;
 };
 
+/// <summary>The units <paramref name="force"/> has in all.</summary>
+int32_t MCUnitsIn(const MCMissionForce& force);
+/// <summary>What's wrong with a force of more units than a player may own; none when it hasn't.</summary>
+std::optional<std::string> MCTooManyUnits(const MCMissionForce& force);
+
 /// <summary>The shops a mission's own starts from, by <see cref="MCShopStarts"/>.</summary>
 enum class MCShopStart : int32_t
 {

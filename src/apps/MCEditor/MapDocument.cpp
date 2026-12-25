@@ -3,6 +3,7 @@
 #include "DialogTheme.h"
 #include "EditorFiles.h"
 #include "EditorMap.h"
+#include "EditorMessage.h"
 #include "EditorPalette.h"
 #include "EditorPath.h"
 #include "EditorUtil.h"
