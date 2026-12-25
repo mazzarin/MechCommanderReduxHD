@@ -17,7 +17,8 @@ without it.
 - [The Ground](#the-ground): [Terrain](#terrain), [Height](#height), [Water](#water), [Roads and
   Walls](#roads-and-walls), [Bridges](#bridges), [Forest, Trees and Rocks](#forest-trees-and-rocks)
 - [Buildings](#buildings): [Turrets](#turrets), [Gates](#gates), [Links](#links)
-- [Units](#units): [Unit Settings](#unit-settings), [Orders](#orders), [When a Unit Comes into the
+- [Units](#units): [Unit Settings](#unit-settings), [Orders](#orders), [A Sequence of
+  Orders](#a-sequence-of-orders), [Equipment](#equipment), [When a Unit Comes into the
   Battle](#when-a-unit-comes-into-the-battle), [The Third Side](#the-third-side)
 - [Drop Zones](#drop-zones)
 
@@ -26,6 +27,7 @@ without it.
 - [Objectives](#objectives)
 - [Mission Settings](#mission-settings): [Time of Day](#time-of-day), [Weather](#weather), [Time Limit](#time-limit),
   [Match Options](#match-options)
+- [The Force and the Shop](#the-force-and-the-shop)
 
 **Work with the map**
 
@@ -37,6 +39,14 @@ without it.
 - [Give a Map to Other Players](#give-a-map-to-other-players)
 - [Limits and Compatibility](#limits-and-compatibility)
 - [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game)
+
+**Maps as text**
+
+- [The Text File of a Mission](#the-text-file-of-a-mission): [The Parts of the File](#the-parts-of-the-file),
+  [Buildings](#buildings-in-the-file), [Units](#units-in-the-file), [Orders](#orders-in-the-file),
+  [Objectives](#objectives-in-the-file), [Solo Missions](#solo-missions-in-the-file), [Names](#names-in-the-file)
+- [The Map Command](#the-map-command): [An Example](#an-example), [The List of
+  Changes](#the-list-of-changes), [Play a Map without a Player](#play-a-map-without-a-player)
 
 **Reference**
 
@@ -56,6 +66,9 @@ without it.
 
 A *map* is the ground and the things on it. A *mission* is the data for one battle: the units, the drop zones, the
 objectives and the settings. The editor usually saves the two together. The [glossary](#glossary) gives the other terms.
+
+You can also write a mission as [text](#the-text-file-of-a-mission), and make a map with [commands](#the-map-command).
+An AI assistant can use the two to make a map for you.
 
 This guide uses these conventions:
 
@@ -209,6 +222,7 @@ variant.
 | Value | What it shows |
 |---|---|
 | "3 problems" | The number of problems. Click it to open the **Problems** pane. |
+| Cell | The column and the row of the cell below the pointer. The [text file](#places-on-the-map) of a mission uses these numbers. |
 | x, y | The position of the pointer, in meters from the center of the map |
 | z | The height of the ground below the pointer, in meters |
 | Block, Vertex | The position numbers of the building or unit below the pointer |
@@ -264,6 +278,7 @@ Enemies**.
 
 | Option | Function |
 |---|---|
+| **Size in Tiles** | Sets the size: **120**, **180** or **240** tiles on each side. |
 | **Locale** | Selects the terrain set: **Port Arthur** or **Cermak**. The set gives the art of the ground and the buildings. |
 | **Terrain** | Selects the first surface: **Grass** or **Dirt** (Port Arthur), **Sand** or **Ash** (Cermak). |
 | **Water Coverage** | Sets the quantity of water, from 0 to 100. |
@@ -273,7 +288,7 @@ Enemies**.
 Water and forest together cannot be more than 100. Water and hills together cannot be more than 100. If you increase one
 of them, the editor decreases the other. To start with flat and empty ground, set the three sliders to 0.
 
-A new map has 120 × 120 tiles. You cannot change the size.
+> **CAUTION:** Select the correct size before you click **OK**. You cannot change the size of a map after that.
 
 ## Make a Solo Mission
 
@@ -289,8 +304,9 @@ A new map has 120 × 120 tiles. You cannot change the size.
 10. Set 1 to 8 [objectives](#objectives).
 11. Set the [supplies of the player](#mission-settings).
 12. In the same box, click **Player Briefing...**. Then type the texts of the briefing.
-13. Repair each problem that the [Problems pane](#the-problems-pane) shows.
-14. [Save](#save) the mission.
+13. Set the [units, pilots and parts](#the-force-and-the-shop) of the player.
+14. Repair each problem that the [Problems pane](#the-problems-pane) shows.
+15. [Save](#save) the mission.
 
 The game then shows the mission in SOLO MISSIONS, below "Your missions".
 
@@ -503,15 +519,23 @@ To open the settings, double-click the unit. The title of the box is the name of
 | **Variant** | The weapon variant. Only 'Mechs have it. |
 | **Color** | The paint colors |
 | **Pilot** | The skill of the pilot: **Green**, **Regular**, **Veteran** or **Elite**. A vehicle has a **Vehicle Crew**. |
-| **Orders** | What the unit does. Refer to [Orders](#orders). |
-| **Engage Radius** | How near an enemy must be before the unit attacks: **Zero**, **Short**, **Medium** or **Long** |
-| **Tactic** | How the unit attacks: **Default**, **Joust**, **Swarm**, **Flank Left**, **Flank Right**, **Attack Rear**, **Fire from Short**, **Fire from Medium**, **Fire from Long** or **Stop to Fire** |
-| **Move Speed** | **Walk** or **Run** |
+| **Equipment** | The weapons and the sensors of the unit. Refer to [Equipment](#equipment). |
 | **In play from the start**, **Comes in at**, **Out of play** | [When the unit comes into the battle](#when-a-unit-comes-into-the-battle) |
+| **Orders** | The list of the orders of the unit. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
 | "Unit 0x382" | The number of the unit in the mission. A script uses this number. |
 
+The other fields show the order that you select in the list:
+
+| Field | Function |
+|---|---|
+| **Order** | What the unit does. Refer to [Orders](#orders). |
+| **Engage Radius** | How near an enemy must be before the unit attacks: **Zero**, **Short** (150 m), **Medium** (350 m) or **Long** (650 m) |
+| **Tactic** | How the unit attacks, such as **Attack rear**, **Fire from long** or **Flank left**. |
+| **Move Speed** | **Walk** or **Run** |
+
 If the unit is a target of an objective, a new alignment removes that objective. If the unit is the target of a
-different unit, that unit gets the order **Attack**. The editor asks you first.
+different unit, that unit gets the order **Attack**. If its orders are not correct for the new side, **Attack** replaces
+them. The editor asks you first.
 
 ### Orders
 
@@ -521,13 +545,15 @@ different unit, that unit gets the order **Attack**. The editor asks you first.
 | **Sentry** | It attacks enemies near its start position. Then it goes to that position again. |
 | **Guard** | It attacks enemies near a structure. |
 | **Go To** | It moves along a path and stays at the end. It stops to attack enemies. |
-| **Patrol (loop)** | It moves along a path, goes to its start position, and does this again. |
-| **Patrol (linear)** | It moves from one end of a path to the other, again and again. |
+| **Patrol (loop)** | It moves along a path. From the last point it goes to the first point, and does this again. |
+| **Patrol (linear)** | It moves to the end of a path and to its start, again and again. |
 | **Destroy Structure** | It moves to a structure and attacks it. |
 | **Destroy Unit** | It moves to a unit and attacks it. |
 | **Ambush** | Sensors do not find it until the fight starts. |
 | **Escort** | It moves with a unit of its side. |
 | **None** | It does not move and it does not attack. |
+| **Withdraw** | It leaves the battle and the map. |
+| **Start Over** | It does its orders again, from the first. |
 
 Some orders have more fields:
 
@@ -538,7 +564,8 @@ Some orders have more fields:
 | **Path (Enter to Finish)** | The points that the unit moves through |
 | **Structure** | The building, wall or bridge |
 | **Units** | The unit to attack or to escort |
-| **Relative Direction** | The side of the unit where the escort stays, such as **North** |
+| **Relative Direction** | The side of the unit where the escort stays, such as **Ahead** or **Behind left**. It turns with the unit. |
+| **Rounds (0 for no end)** | How many times the unit does its patrol |
 
 To give a target:
 
@@ -560,6 +587,79 @@ To give a path:
 5. Push Enter.
 
 A point cannot be on water, on a cliff or on a building.
+
+### A Sequence of Orders
+
+A unit can have a maximum of 16 orders. It does them one after the other. The list **Orders** shows them with their
+numbers.
+
+1. In the list **Orders**, select the order before the new order.
+2. Click **Add**. The new order is **Go To**.
+3. Select the **Order**.
+4. Set the fields of the order.
+5. In the list, select the order before it again.
+6. Set the condition that ends that order.
+
+To change the sequence, use **Up** and **Down**. To remove an order from the list, click **Remove**.
+
+An order ends when one of these conditions occurs:
+
+| Field | The condition |
+|---|---|
+| **End After (sec)** | The unit did the order for this number of seconds. |
+| **End When Hit** | A weapon hits the unit. |
+| **End at Enemy Within (m)** | An enemy is nearer than this distance. On a match map, a unit of the third side does not count. |
+| **End at Health (%)** | The damage decreases the health of the unit to this value. |
+| **End When Destroyed** | Weapons destroy the unit, building, wall or bridge in this field. A unit that withdraws also counts. |
+| **End When Captured** | A team captures the building in this field. |
+
+These orders also end without a condition:
+
+| Order | When it ends |
+|---|---|
+| **Go To** | The unit is at the end of its path. |
+| **Patrol (loop)**, **Patrol (linear)** | The unit did all its **Rounds**. In one round of **Patrol (linear)**, the unit goes to the end of the path and to its start again. |
+| **Destroy Structure**, **Destroy Unit** | Weapons destroy the target. |
+| **Guard**, **Escort** | Weapons destroy the structure or the unit. |
+| **Ambush** | A weapon hits the unit, or an enemy is nearer than 125 m. |
+
+**Attack**, **Sentry**, **None** and a patrol with 0 **Rounds** continue until a condition occurs. If one of them has an
+order after it, you must set a condition.
+
+- After its last order, the unit attacks enemies from its position. To give it all its orders again, make **Start Over**
+  the last order.
+- The **Delay (sec)** of the first order starts with the mission. For the other orders, it starts when the order
+  before it ends.
+
+For example, a unit has these three orders:
+
+1. **Go To**, with a path to a gate
+2. **Sentry**, with 60 in **End After (sec)**
+3. **Destroy Structure**, with a building
+
+The unit goes to the gate and stays there for one minute. Then it goes to the building and attacks it.
+
+### Equipment
+
+The button below **Equipment** shows **Stock...** if the unit has the parts of its variant. It shows **Custom...** if
+you changed them.
+
+1. In the settings of the unit, click the button below **Equipment**.
+2. To add a part, select it in the list at the right. Then click **Add**.
+3. To remove a part, select it below **Unit carries**. Then click **Take One Off**.
+4. To use the parts of the variant again, click **Stock**.
+5. Click **OK**.
+
+To find a part, type a part of its name in **Search**. The top of the box shows how many tons are free.
+
+You can change the weapons, the sensor, the ECM and the probe. A weapon always has its ammunition. You cannot
+change the armor, the engine, the heat sinks and the jump jets of the variant.
+
+The rules are the same as for a refit in the game. A unit can have one sensor, one ECM, one probe and 32 weapons. If
+the unit cannot have the parts, the box shows the cause and **OK** is gray.
+
+To change many units in one step, first select them all. They must have the same type and the same variant. Then
+double-click one of them.
 
 ### When a Unit Comes into the Battle
 
@@ -601,15 +701,12 @@ An objective tells a team what to do to win. A solo mission can have 8 objective
 
 ![The Objectives box. Three of its four rows have an objective.](docs/editor/objectives.png)
 
-> **CAUTION:** Give the two teams the same number of primary objectives. If the numbers are different, the match can
-> give the incorrect result.
-
 1. Click **Mission > Objectives - Team 1**. In a solo mission, click **Mission > Objectives**.
 2. Select the objective in the first list.
 3. Type a **Description** of 40 characters or less. The player reads this text in the game.
 4. If the objective has a target, click the **...** button. Then click the target on the map.
 5. Set the options of the objective.
-6. If you want a number, a time limit or a reward, click **More...**. The line below the objective shows these settings.
+6. To set a number, a time limit or a reward, click **More...**. The line below the objective shows these settings.
 7. To see objectives 5 to 8, click **Objectives 5 to 8**.
 8. Click **OK**.
 9. For a match map, do this procedure again for Team 2.
@@ -624,7 +721,7 @@ An objective tells a team what to do to win. A solo mission can have 8 objective
 | **Capture Units** | Capture 1 to 3 units. |
 | **Capture Buildings** | Capture 1 to 3 buildings. |
 | **Move to Area** | Move to a location. The map shows a flag there. |
-| **Hold Buildings** | Have 1 to 3 buildings when the time limit ends, or when all enemies are destroyed. |
+| **Hold Buildings** | Have 1 to 3 buildings when the time limit ends, or when the team destroys all enemies. |
 | **Destroy Enemies** | Destroy a number of enemy units, or all enemy units of one type. |
 | **Let No Enemy Leave** | Do not let enemy units withdraw. |
 | **Guard Force** | Keep a number of units of one force safe. |
@@ -639,7 +736,7 @@ An objective tells a team what to do to win. A solo mission can have 8 objective
 
 | Setting | Function |
 |---|---|
-| **Number** | How many of the units or buildings are necessary. If it is blank, all are necessary. **Guard Force** fails when fewer units are left. **Let No Enemy Leave** fails when this number of units withdraws. |
+| **Number** | How many of the units or buildings are necessary. If it is blank, all are necessary. **Guard Force** fails when the force has fewer units. **Let No Enemy Leave** fails when this number of units withdraws. |
 | **Unit Type** | The type of the units. This setting is only for a solo mission. |
 | **Force** | The force to guard: **Own**, **Allies** or **Enemies**. A match map has no allies. |
 | **Who Must Be There** | The units that must be in the area: **One Unit**, **All Units** or **All Allies**. |
@@ -648,7 +745,7 @@ An objective tells a team what to do to win. A solo mission can have 8 objective
 | **Reward** | The resource points that the player gets for this objective. This setting is only for a solo mission. |
 | **Withdrawn Count** | A unit that withdraws is the same as a destroyed unit. |
 | **Clear of Enemies** | The team cannot complete **Move to Area** when enemies are near. |
-| **Lost Once Primaries Are Won** | This secondary objective fails if the team completes all its primary objectives first. |
+| **Lost Once Primaries Are Won** | This secondary objective fails if the primary objectives are all complete before it. |
 
 To remove an objective, select **None**. The first objective cannot be **None**.
 
@@ -751,6 +848,39 @@ change each value.
 
 If you select **HOST'S CHOICE**, the map sets no value for that option.
 
+## The Force and the Shop
+
+In a solo mission, you can give the player units, pilots and parts. You can also set what the player can buy. A match
+map does not have these functions.
+
+If you give the player no units, the player must buy them before the battle.
+
+To set the force of the player:
+
+1. Click **Mission > Starting Force...**.
+2. In **Search**, type a part of a name.
+3. Select a line below it. Then click **Add**.
+4. Below **Player starts with**, select the new line.
+5. Type the **Number**.
+6. To change the weapons of a unit, click **Equipment...**. Refer to [Equipment](#equipment).
+7. Click **OK**.
+
+A force can have a maximum of 50 units, and 1,000 parts of one type. There are 30 pilots, and a force can have each of
+them one time.
+
+To set the shop:
+
+1. Click **Mission > Shop...**.
+2. In **Starts with**, select **Inner Sphere**, **Clan** or **Nothing**.
+3. Select the lines to change.
+4. Below the list, select **None**, **No limit** or **Number**.
+5. For **Number**, type how many the player can buy.
+6. Click **OK**.
+
+A new mission starts with the shop of its **Technology Base**. The column **Changed from** shows the value of the usual
+shop. To see only the lines that you changed, select **Only changed**. The shop does not sell a pilot that the player
+has.
+
 ## Selection, Copies and Undo
 
 ### Select
@@ -849,7 +979,7 @@ Click a problem to select its cause on the map.
 | "This map has...objectives; a match holds 8." | Remove objectives until the two teams have 8 together. |
 | "This mission has a guard objective but no time limit. It may never end." | Set a [time limit](#time-limit). |
 | "The time limit of...is longer than the mission's." | Decrease the time limit of the [objective](#objectives). |
-| "...guards only the first of its units. Give it a number." | Click **More...** and type the **Number** of units to guard. |
+| "...guards only the first of its units. Give it a number." | Click **More...**. Then type the **Number** of units to guard. |
 | "...is about 3 units, and the map has 2." | Decrease the number of the objective. As an alternative, add units. |
 
 If a map has no units and no drop zones, the pane shows that the map has no mission. You can then use **Save Map Only**.
