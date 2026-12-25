@@ -343,15 +343,11 @@ namespace
             }
 
             GlobalLog()->SetUpBriefingScreen();
+            MCMechBay::CrewSpares();
 
             if (DeployReady() == 0)
             {
-                MCMechBay::CrewSpares();
-
-                if (DeployReady() == 0)
-                {
-                    DeployStandIn();
-                }
+                DeployStandIn();
             }
 
             if (const MCDeploy::MCBegin begun = MCDeploy::Begin(); begun != MCDeploy::MCBegin::Ready)

@@ -10,10 +10,9 @@
 #include "abl/MCAblModule.h"
 #include "ai/MCMoveGeometry.h"
 #include "engine/MCByteFlag.h"
-#include "logistics/MCChatView.h"
+#include "iface/MCBattleNotice.h"
 #include "mission/MCEventsScript.h"
 #include "network/MCMapNeeds.h"
-#include "network/MCMultiPlayer.h"
 #include "object/MCGate.h"
 #include "terrain/MCTerrain.h"
 
@@ -287,13 +286,17 @@ TEST_CASE_ISOLATED("game: a mission's events tell, show and allow a player what 
     const auto isRevealed = [] { return Terrain()->HomeVisibleBits().GetFlag(100 / 3, 150 / 3); };
 
     CHECK(locked->IsCaptureable() == 0);
+    // A preview shows all of its map as it starts, and hides none of it again.
+    Terrain()->HomeVisibleBits().ResetAll(false);
     CHECK(!isRevealed());
     CHECK_EQ(CountOf(Dice, MCEventCount::Times) + CountOf(Dice, MCEventCount::Stops), 1);
 
     Play(5);
     CHECK(gate->BlownOpen);
     CHECK(locked->IsCaptureable() != 0);
-    CHECK_EQ(MCChatView::Read(MultiPlayer()->Chat).back().Text, "The gate is open.");
+    // A preview is played alone: its lines are over the battlefield.
+    REQUIRE(MCBattleNotice::Made() != nullptr);
+    CHECK_EQ(MCBattleNotice::Made()->Words(), "The gate is open.");
     CHECK(isRevealed());
     CHECK_EQ(Stand(), ".W.");
     constexpr size_t Marked = 1;

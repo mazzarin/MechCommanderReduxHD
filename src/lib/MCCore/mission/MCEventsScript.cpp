@@ -554,9 +554,10 @@ namespace
                     OnHost(
                         [&](int32_t level)
                         {
-                            _text.Line(level, std::format("callStrikeEx({}, -1, {}.0, {}.0, 0.0, {}, {}.0);",
-                                                          act.IsOn ? LargeStrike : SmallStrike, act.At.X, act.At.Y,
-                                                          MCStrikeUnseen, StrikeWarning));
+                            _text.Line(level,
+                                       std::format("callStrikeEx({}, {}, {}.0, {}.0, 0.0, {}, {}.0);",
+                                                   act.IsOn ? LargeStrike : SmallStrike, MCStrikeUnseen, act.At.X,
+                                                   act.At.Y, ScriptFlag(act.Team != 0), StrikeWarning));
                         });
                     break;
             }

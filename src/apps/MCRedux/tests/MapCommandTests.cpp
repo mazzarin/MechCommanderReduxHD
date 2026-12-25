@@ -769,6 +769,7 @@ TEST_CASE("Map command: play tells what a single-player mission's artillery stri
     CHECK_EQ(built.Text.substr(0, built.Text.find('\n')), "yard: nothing wrong.");
     REQUIRE_EQ(built.Code, Done);
     const Ran ran = Run({"play", std::string(OwnMap), "--minutes", "1", "--json"});
+    CHECK_EQ(ran.Code == Done ? "" : ran.Text, "");
     REQUIRE_EQ(ran.Code, Done);
     const nlohmann::json json = ran.Json();
     CHECK(EventOf(json, "event")["name"] == "barrage");

@@ -569,9 +569,7 @@ auto ExecHbCallStrikeEx(MCAblRuntime& abl) -> void
     position.X = abl.NextReal();
     position.Y = abl.NextReal();
     position.Z = abl.NextReal();
-    const int32_t side = abl.NextInteger();
-    const bool isUnseen = side == MCStrikeUnseen;
-    int forClans = side == 1 || isUnseen ? 1 : 0;
+    int forClans = abl.NextInteger() == 1 ? 1 : 0;
     float delay = abl.NextReal();
 
     if (delay < 0.0f)
@@ -580,7 +578,7 @@ auto ExecHbCallStrikeEx(MCAblRuntime& abl) -> void
     }
 
     CallStrike(strikeType, targetId, position, forClans, forClans, delay,
-               isUnseen ? MCStrikeSight::Not : MCStrikeSight::Needed);
+               targetId == MCStrikeUnseen ? MCStrikeSight::Not : MCStrikeSight::Needed);
     abl.GetCodeToken();
 }
 

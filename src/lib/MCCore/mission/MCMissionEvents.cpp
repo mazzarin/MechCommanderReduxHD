@@ -107,10 +107,10 @@ namespace
             }
         }
 
-        /// <summary>Notes a damage that isn't given; one that can't be is named already.</summary>
-        void Percent(std::string_view path, std::string_view key)
+        /// <summary>Notes a damage that isn't given; one a text gives that can't be is named already.</summary>
+        void Percent(std::string_view path, std::string_view key, int32_t percent)
         {
-            if (!_reading.Places.contains(std::format("{}/{}", path, ToKey)))
+            if (percent == 0 && !_reading.Places.contains(std::format("{}/{}", path, ToKey)))
             {
                 Note(path, std::format("{} needs {}, in percent", Quoted(key), Quoted(ToKey)));
             }
@@ -176,7 +176,7 @@ namespace
                 case MCEventAsk::Damaged:
                 {
                     Buildings(path, key, ask.Things, Cells::May);
-                    Percent(path, key);
+                    Percent(path, key, ask.Number);
                     break;
                 }
                 case MCEventAsk::Near:
@@ -262,7 +262,7 @@ namespace
                     break;
                 case MCEventAct::Damage:
                 {
-                    Percent(path, key);
+                    Percent(path, key, act.Number);
                     [[fallthrough]];
                 }
                 case MCEventAct::Destroy:
