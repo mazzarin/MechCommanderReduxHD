@@ -234,7 +234,6 @@ int32_t MCAreaSteps::StepsTo(int32_t start, int32_t goal)
     _Search++;
     _GoalArea = goal;
     _QueueSize = 0;
-    _QueueMixed = false;
 
     for (const Link& link : _AreaLinks[static_cast<size_t>(start)])
     {
@@ -310,7 +309,7 @@ void MCAreaSteps::Follow(int32_t door, int32_t cost, const Link& link)
         if (next.Queued)
         {
             next.Cost = nextCost;
-            ChangeKey(SlotOf(link.Door), nextCost + next.Left);
+            ChangeKey(next.Slot, nextCost + next.Left);
         }
         else
         {
@@ -332,9 +331,9 @@ void MCAreaSteps::PassOn(int32_t door, int32_t linkCost, int32_t from, int32_t c
 
     if (reached.Queued)
     {
-        // Original behaviour (EB-011): the door's number where the queue wants its slot.
-        ChangeKey(static_cast<size_t>(door), reached.Cost + reached.Left);
-        _QueueMixed = true;
+        // EB-011 (fixed): the original gave the queue the door's number for its slot. That moved another door, or one an
+        // earlier search had left there, and the search went on from that, or never ended.
+        ChangeKey(reached.Slot, reached.Cost + reached.Left);
         return;
     }
 
@@ -440,18 +439,4 @@ void MCAreaSteps::ChangeKey(size_t slot, int32_t key)
     {
         MoveUp(slot);
     }
-}
-
-size_t MCAreaSteps::SlotOf(int32_t door) const
-{
-    if (!_QueueMixed)
-    {
-        return _Reached[static_cast<size_t>(door)].Slot;
-    }
-
-    const auto last = _Queue.begin() + static_cast<std::ptrdiff_t>(_QueueSize) + 1;
-    const auto found =
-        std::find_if(_Queue.begin() + 1, last, [door](const Queued& queued) { return queued.Door == door; });
-    // Original behaviour (EB-010): slot 0 for one that isn't there.
-    return found != last ? static_cast<size_t>(found - _Queue.begin()) : 0;
 }

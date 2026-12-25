@@ -39,7 +39,8 @@ struct MCAreaDoors
 
 /// <summary>
 /// The search for the way from an area to another with the fewest steps' cost: GlobalMap::calcPath's (the map editor's
-/// ai\move.cpp), step for step, its ties and its faults with it, so the table is byte for byte the one it makes.
+/// ai\move.cpp), step for step, its ties with it, so the table is byte for byte the one it makes. Only where its guesses pass a
+/// link's cost, which they do on none of the game's maps, is it another: the original's then loses its place (EB-011).
 /// </summary>
 /// <remarks>
 /// That search goes from one area to one other, and which way it takes of two that cost the same hangs on the order it
@@ -147,7 +148,6 @@ private:
     void MoveDown(size_t slot);
     Queued TakeFirst();
     void ChangeKey(size_t slot, int32_t key);
-    size_t SlotOf(int32_t door) const;
 
     /// <summary>The doors, then the search's own two: the start, and the goal, each a door of its area to itself.</summary>
     int32_t _Start;
@@ -172,6 +172,4 @@ private:
     /// <summary>A heap, its first in slot 1.</summary>
     std::vector<Queued> _Queue;
     size_t _QueueSize = 0;
-    /// <summary>EB-011 has changed the queue in this search, so a door may be in it twice.</summary>
-    bool _QueueMixed = false;
 };

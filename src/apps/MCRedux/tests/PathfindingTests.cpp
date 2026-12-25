@@ -782,3 +782,90 @@ TEST_CASE("map editor: the steps between a map's areas are the game's files', on
 
     CHECK(starts > 0);
 }
+
+/// <summary>
+/// The map editor's search takes the ways the game's own does where many cost the same, and past closed doors. Where links
+/// cost next to nothing, so that its guesses mislead it, the game's loses its place (OB-025): there the editor's still
+/// finds a way wherever the doors lead.
+/// </summary>
+TEST_CASE("map editor: the steps between areas hold whatever the links cost")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const auto openList =
+        std::make_shared<MCPriorityQueue>(MCMoveSystem::OpenListItems, MCMoveSystem::OpenListKeyMinimum);
+    std::mt19937 random(20261225);
+    MCFile file;
+    REQUIRE_EQ(file.Open("data\\terrain\\m0101.gmm"), 0);
+    const std::expected<std::unique_ptr<MCGlobalMap>, std::string> read = MCGlobalMap::Read(file, openList);
+    REQUIRE(read.has_value());
+    MCGlobalMap& map = **read;
+
+    for (int32_t i = 0; i < map.NumDoors; i += 25)
+    {
+        map.Doors[static_cast<size_t>(i)].Open = 0;
+    }
+
+    std::vector<uint8_t> steps(static_cast<size_t>(map.NumAreas));
+    std::vector<MCGlobalPathStep> path(static_cast<size_t>(map.NumDoors) + 2);
+
+    // Doors two areas apart are at most two sectors apart, so links of 2 and more never pass a guess.
+    for (const uint32_t kinds : {1u, 2u, 5u, 40u})
+    {
+        MCTest::Scope scope(std::format("links of {} costs", kinds));
+        std::ranges::for_each(map.DoorLinks,
+                              [&](MCDoorLink& link) { link.Cost = 2 + static_cast<int32_t>(random() % kinds); });
+        MCAreaSteps search(AreaDoorsOf(map));
+        int32_t others = 0;
+
+        for (int32_t start = 0; start < map.NumAreas; start++)
+        {
+            search.From(start, steps);
+
+            for (int32_t goal = 0; goal < map.NumAreas; goal++)
+            {
+                const int32_t games = start != goal ? map.CalcPath(start, goal, path) : 0;
+                others += steps[static_cast<size_t>(goal)] != std::min(games, MCAreaSteps::Most) ? 1 : 0;
+            }
+        }
+
+        CHECK_EQ(others, 0);
+    }
+
+    // Which areas can be reached doesn't hang on the costs.
+    std::vector<uint8_t> reachable;
+    MCAreaSteps steady(AreaDoorsOf(map));
+
+    for (int32_t start = 0; start < map.NumAreas; start++)
+    {
+        steady.From(start, steps);
+        std::ranges::transform(steps, std::back_inserter(reachable),
+                               [](uint8_t count) { return static_cast<uint8_t>(count != 0); });
+    }
+
+    for (const uint32_t kinds : {1u, 2u, 5u})
+    {
+        MCTest::Scope scope(std::format("links from nothing, of {} costs", kinds));
+        std::ranges::for_each(map.DoorLinks,
+                              [&](MCDoorLink& link) { link.Cost = static_cast<int32_t>(random() % kinds); });
+        MCAreaSteps search(AreaDoorsOf(map));
+        int32_t lost = 0;
+
+        for (int32_t start = 0; start < map.NumAreas; start++)
+        {
+            search.From(start, steps);
+
+            for (int32_t goal = 0; goal < map.NumAreas; goal++)
+            {
+                const bool found = steps[static_cast<size_t>(goal)] != 0;
+                lost += found != (reachable[static_cast<size_t>(start * map.NumAreas + goal)] != 0) ? 1 : 0;
+            }
+        }
+
+        CHECK_EQ(lost, 0);
+    }
+}
