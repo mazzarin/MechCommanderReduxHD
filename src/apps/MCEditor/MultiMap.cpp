@@ -14,6 +14,7 @@
 #include "network/MCMapUnits.h"
 
 #include <algorithm>
+#include <io.h>
 #include <iterator>
 #include <string>
 
