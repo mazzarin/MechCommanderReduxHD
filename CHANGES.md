@@ -1221,6 +1221,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   wait while the objectives are open too, and while a target or path is picked on the map.
 - Answering No to a question Undo or Redo asks leaves the map as it was and keeps that step, to undo or redo it later. The
   original took some of the step's objects away and went on past it.
+- Undoing an erase brings back everything that went with it: a control's links, the objectives, and the orders of units that
+  aimed at it. So does undoing water, a cliff or a change of height that took a building away. The original brought back the
+  building alone, or after water on level ground, nothing.
+- Erasing a selection asks its questions first, and a No keeps all of it.
+- Undoing a turn no longer undoes the building's links, nor asks about its objectives.
 - Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
 - A save no longer waits for the map's Redux HD briefing map and minimap: they are drawn while you go on, several times
   faster, and left as they are when nothing they show has changed.
