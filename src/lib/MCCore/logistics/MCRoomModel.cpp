@@ -193,7 +193,7 @@ namespace
     /// <summary>The number in a resource point box's text, as the original's <c>atol</c> read it.</summary>
     int32_t ReadPoints(const std::string& text)
     {
-        return std::atol(text.c_str());
+        return std::atoi(text.c_str());
     }
 
     /// <summary>

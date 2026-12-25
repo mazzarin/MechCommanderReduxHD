@@ -174,7 +174,7 @@ namespace
             return *this;
         }
 
-        MCTextStream& operator<<(unsigned long value)
+        MCTextStream& operator<<(uint32_t value)
         {
             _Text += std::to_string(value);
             return *this;
@@ -294,7 +294,7 @@ namespace
     {
         const int32_t partNumber = facts.PartNumber;
         out << "[Part" << partNumber << "]" << '\n';
-        out << "ul ObjectNumber         = " << static_cast<unsigned long>(part.Chassis) << '\n';
+        out << "ul ObjectNumber         = " << static_cast<uint32_t>(part.Chassis) << '\n';
         out << "ul ControlType          = " << facts.ControlType << '\n';
         out << "b PlayerPart            = " << (facts.PlayerPart ? "True" : "False") << '\n';
         out << "ul ControlDataType      = " << part.PartType << '\n';
@@ -1709,7 +1709,7 @@ auto MCLogistics::FindMPMechList(uint32_t playerID, bool teammate) -> MCOptional
         MCTextStream log;
         log << "Deploying mech - isTeammate = " << (teammate ? 1 : 0) << '\n';
         log << "Player is " << MultiPlayer()->SessionManager->GetPlayer(playerID)->Name
-            << "with id: " << static_cast<unsigned long>(playerID) << '\n';
+            << "with id: " << static_cast<uint32_t>(playerID) << '\n';
 
         for (size_t i = 0; i < SidePlayers; i++)
         {

@@ -80,6 +80,14 @@ public:
     virtual void Abort();
     virtual UINT Read(void* data, UINT count);
     virtual void Write(const void* data, UINT count);
+    /// <summary>
+    /// A long is 4 bytes in the original's files, as on Windows, and 8 here (as are size_t and time_t, which are longs):
+    /// what a file holds is read and written as an int32_t.
+    /// </summary>
+    UINT Read(long* data, UINT count) = delete;
+    UINT Read(unsigned long* data, UINT count) = delete;
+    void Write(const long* data, UINT count) = delete;
+    void Write(const unsigned long* data, UINT count) = delete;
     virtual void Flush();
     virtual ULONGLONG Seek(LONGLONG offset, UINT from);
     virtual ULONGLONG GetPosition() const;
@@ -145,6 +153,8 @@ public:
     BOOL Open(LPCTSTR path, UINT flags, CFileException* error = nullptr) override;
     void Close() override;
     void Abort() override;
+    using CFile::Read;
+    using CFile::Write;
     UINT Read(void* data, UINT count) override;
     void Write(const void* data, UINT count) override;
     void Flush() override {}
@@ -178,6 +188,14 @@ public:
     CFile* GetFile() const { return file; }
     UINT Read(void* data, UINT count);
     void Write(const void* data, UINT count);
+    /// <summary>
+    /// A long is 4 bytes in the original's files, as on Windows, and 8 here (as are size_t and time_t, which are longs):
+    /// what a file holds is read and written as an int32_t.
+    /// </summary>
+    UINT Read(long* data, UINT count) = delete;
+    UINT Read(unsigned long* data, UINT count) = delete;
+    void Write(const long* data, UINT count) = delete;
+    void Write(const unsigned long* data, UINT count) = delete;
     void Flush();
     void Close();
     void Abort();
