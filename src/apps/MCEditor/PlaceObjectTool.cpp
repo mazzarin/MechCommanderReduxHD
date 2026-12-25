@@ -850,7 +850,15 @@ EditorAction* MoveObjectsTool::end()
 
     if (object != nullptr)
     {
-        static_cast<MoveObjectsAction*>(action)->destinations.push_back({object->cellCol, object->cellRow});
+        if (action->isRecorded(*object))
+        {
+            delete action;
+            action = nullptr;
+        }
+        else
+        {
+            static_cast<MoveObjectsAction*>(action)->destinations.push_back({object->cellCol, object->cellRow});
+        }
     }
 
     object = nullptr;

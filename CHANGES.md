@@ -1197,6 +1197,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Moving an objective's area, or deleting the objective, no longer moves or deletes a building at the area's centre. The
   original took whatever stood there for the area's flag.
 - A turret control that is moved stays linked to its power station.
+- A click that only selects a building or unit leaves it where it is; it moves once it's dragged. The original put its
+  middle on the spot clicked, and kept a step to undo for it.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from

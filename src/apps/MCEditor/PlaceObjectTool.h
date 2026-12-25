@@ -214,7 +214,10 @@ public:
     /// <returns>true.</returns>
     /// <remarks>0x00403f80.</remarks>
     bool begin(EditorMap& map) override;
-    /// <summary>Records the cell the object ended on, then ends the action as the place tool does.</summary>
+    /// <summary>
+    /// Records the cell the object ended on, then ends the action as the place tool does. Port: none when the object is
+    /// where it was, so a click that only selects it is no step to undo.
+    /// </summary>
     /// <remarks>0x00404270.</remarks>
     EditorAction* end() override;
     /// <summary>Moves the object to the cell under (<paramref name="x"/>, <paramref name="y"/>).</summary>
