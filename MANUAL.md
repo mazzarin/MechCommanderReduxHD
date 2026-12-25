@@ -276,6 +276,14 @@ file) into a new file, `FitAbl.db`, next to it, and uses that from then on. The 
 - **Panes.** The **Tactical Map** and **Map Features** (terrains, overlays, force, buildings and units) sit beside the
   map. Drag one by its title to move it, float it or put two together, drag its edge to resize it, and close it with
   its X. **View** shows it again. The layout is kept for the next start.
+- **Search.** Type in the box at the top of Map Features (**Ctrl+Shift+F**) to see every terrain, overlay, building and
+  unit whose name or kind matches. Click one to pick it, or choose it with the arrows and press **Enter**. **Esc** clears
+  the box.
+- **Find.** **Edit > Find** (**Ctrl+F**) marks the buildings, units, drop zones, walls and bridges on the map whose name
+  or kind matches. **Enter** goes to the next, **Shift+Enter** to the previous, and **Esc** closes the bar.
+- **Problems.** **View > Problems** lists what is wrong with the map as you work on it: a red cross stops a save, a
+  yellow triangle is a warning. Click one to select what it's about. The status bar shows how many there are; click it
+  to open the list.
 - **Light or dark.** The editor starts as Windows is set. **View > Dark Theme** switches it until you close the
   editor.
 - **Pictures.** The lists, the tactical map and the mission preview use the HD art of the game folder the editor works

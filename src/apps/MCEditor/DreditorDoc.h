@@ -2,14 +2,17 @@
 
 #include "DaoDatabase.h"
 #include "UndoList.h"
+#include "network/MCMapProblems.h"
 
 #include <expected>
 #include <memory>
 #include <string>
+#include <vector>
 
 class EditorMap;
 class MissionRecordSet;
 class ObjectCopy;
+class ScenarioMap;
 struct RecoveryCopy;
 enum class MissionSave; // EditorMap.h
 
@@ -17,6 +20,25 @@ namespace MCMapPictures
 {
     struct MCMapData; // terrain/MCMapPictures.h
 }
+
+/// <summary>
+/// Port-only (Redux HD): tells the map as it is from the map before or after a change, an undo or a redo, for what is
+/// worked out from it.
+/// </summary>
+struct MapState
+{
+    const EditorMap* map = nullptr;
+    int32_t changes = 0;
+    int32_t action = -1;
+
+    bool operator==(const MapState&) const = default;
+};
+
+/// <summary>Frees a movement map with its tiles, which it doesn't itself.</summary>
+struct MovementMapDeleter
+{
+    void operator()(ScenarioMap* movement) const;
+};
 
 /// <summary>The mission being edited.</summary>
 class DreditorDoc : public CDocument
@@ -212,6 +234,17 @@ public:
     /// kept in memory; what went wrong otherwise.
     /// </summary>
     std::expected<MCMapPictures::MCMapData, std::string> mapNow();
+    /// <summary>Port-only (Redux HD): the state the map is in; another after every change to the mission.</summary>
+    MapState mapState() const;
+    /// <summary>
+    /// Port-only (Redux HD): the movement map (the .dat a save writes) of the map as it is now, made once for each
+    /// <see cref="mapState"/>; null when it can't be made. It is the document's: use it before the next change.
+    /// </summary>
+    const ScenarioMap* movementNow();
+    /// <summary>
+    /// Port-only (Redux HD): the map's problems as it is now, in a save's order (network/MCMapProblems.h).
+    /// </summary>
+    std::vector<MCMapProblem> findProblems();
     /// <summary>Port-only (Redux HD): the editor's tile table (Teditor\Tiles.csv).</summary>
     CString tileTablePath() const;
     /// <summary>
@@ -301,6 +334,15 @@ private:
     /// <returns>Whether it opened; the caller says so when it didn't.</returns>
     bool openRecoveryCopy(const RecoveryCopy& copy);
 
+    /// <summary>What a save asks and refuses of the mission (EditorMap::checkMission).</summary>
+    /// <returns>Whether the save goes on.</returns>
+    bool checkMission(const CString& name);
+
+    /// <summary>The changes since the editor started, for <see cref="mapState"/>.</summary>
+    int32_t _edits = 0;
+    /// <summary>The last movement map made (<see cref="movementNow"/>), and the state it is of.</summary>
+    std::unique_ptr<ScenarioMap, MovementMapDeleter> _movement;
+    MapState _movementState;
     /// <summary>The changes since the mission was opened or saved, and those the last recovery copy has.</summary>
     int32_t _changes = 0;
     int32_t _changesInCopy = 0;

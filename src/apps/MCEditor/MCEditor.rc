@@ -101,12 +101,16 @@ BEGIN
         MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
         MENUITEM "&Paste\tCtrl+V", ID_EDIT_PASTE
         MENUITEM "&Duplicate\tCtrl+D", ID_EDIT_DUPLICATE
+        MENUITEM SEPARATOR
+        MENUITEM "&Find...\tCtrl+F", ID_EDIT_FIND
+        MENUITEM "&Search Map Features\tCtrl+Shift+F", ID_EDIT_SEARCH_FEATURES
     END
     POPUP "&View"
     BEGIN
         MENUITEM "&Tactical Map", ID_VIEW_TACTICAL_MAP
         MENUITEM SEPARATOR
         MENUITEM "Map Features &Palette", ID_VIEW_MAP_FEATURES_PALETTE
+        MENUITEM "Pro&blems", ID_VIEW_PROBLEMS
         MENUITEM "&Main Toolbar", ID_VIEW_MAIN_TOOLBAR
         MENUITEM "&Standard Toolbar", ID_VIEW_STANDARD_TOOLBAR
         MENUITEM SEPARATOR
@@ -354,6 +358,8 @@ BEGIN
     "D",           ID_EDIT_DUPLICATE,               VIRTKEY, NOINVERT, CONTROL
     "E",           ID_TOOLS_ERASE,                  VIRTKEY, NOINVERT
     "F",           ID_TOOLS_FLATTEN,                VIRTKEY, NOINVERT
+    "F",           ID_EDIT_FIND,                    VIRTKEY, NOINVERT, CONTROL
+    "F",           ID_EDIT_SEARCH_FEATURES,         VIRTKEY, NOINVERT, CONTROL, SHIFT
     "G",           ID_VIEW_GRIDLINES,               VIRTKEY, NOINVERT
     "H",           ID_TOOLS_MAKE_HILLY,             VIRTKEY, NOINVERT
     "L",           ID_TOOLS_LINK_BUILDINGS,         VIRTKEY, NOINVERT
@@ -1288,6 +1294,24 @@ BEGIN
     IDS_PASTED_UNIT_ORDERS                   "The pasted %s now has attack orders: its old orders were for something that isn't on this map."
     IDS_PASTED_UNITS_ORDERS                  "%ld pasted units now have attack orders: their old orders were for things that aren't on this map."
     IDS_COPY_NOT_IN_LIBRARY                  "Some of the copied buildings aren't in this map's terrain set."
+END
+
+// Port-only (Redux HD): the palette's search, Find on the map and the Problems pane.
+STRINGTABLE
+BEGIN
+    IDS_FOUND_COUNT                          "%d of %d"
+    IDS_NO_MATCHES                           "No matches"
+    IDS_SEARCH                               "Search"
+    IDS_FIND                                 "Find on the map"
+    IDS_FIND_PREVIOUS                        "Previous (Shift+Enter)"
+    IDS_FIND_NEXT                            "Next (Enter)"
+    IDS_FIND_CLOSE                           "Close (Esc)"
+    IDS_PROBLEMS                             "Problems"
+    IDS_NO_PROBLEMS                          "No problems."
+    ID_INDICATOR_PROBLEMS                    "00 problems"
+    ID_EDIT_FIND                             "Find a building, unit, drop zone or wall on the map.\nFind"
+    ID_EDIT_SEARCH_FEATURES                  "Search the Map Features palette.\nSearch"
+    ID_VIEW_PROBLEMS                         "Show or hide the Problems pane.\nProblems"
 END
 
 STRINGTABLE

@@ -16,6 +16,7 @@ class DaoDatabase;
 class EditorObject;
 class GlobalMap;
 class ScenarioMap;
+struct MCMapPiece; // network/MCMapProblems.h
 class MapMarker;
 class MoverObject;
 class Objective;
@@ -105,9 +106,16 @@ public:
     /// <returns>Whether it was written.</returns>
     /// <remarks>Virtual table slot 1. Port-only (Redux HD): the save's kind.</remarks>
     virtual bool saveMission(DaoDatabase& database, CString& name, MissionSave save) = 0;
-    /// <summary>Checks that the mission can be saved, saying why not in a message.</summary>
-    /// <remarks>Virtual table slot 2; the arguments aren't used.</remarks>
-    virtual bool checkMission(DaoDatabase& database, const CString& name) = 0;
+    /// <summary>
+    /// Checks that the mission can be saved, saying why not in a message: the first of the map's problems that stops a
+    /// save (network/MCMapProblems.h, whose list the Problems pane shows), and a question of each order whose wall is gone.
+    /// </summary>
+    /// <remarks>
+    /// Virtual table slot 2 (0x00470650 on a single-player map, 0x00468de0 on a match map); the arguments aren't used.
+    /// Port-only (Redux HD): both maps' checks are one list. A single-player mission has no budget of objects: 1998's
+    /// were its game's memory, and it plays in Redux HD, which has no such limit.
+    /// </remarks>
+    bool checkMission(DaoDatabase& database, const CString& name);
     /// <summary>Reads the mission <paramref name="name"/>'s data from <paramref name="database"/> onto the map.</summary>
     /// <returns>Whether it loaded.</returns>
     /// <remarks>Virtual table slot 3 (pure in the base; the slots 1-6 are).</remarks>
@@ -372,6 +380,10 @@ public:
     /// </summary>
     void drawTileBox(const POINT& origin, HDC dc, int32_t col, int32_t row, int32_t zoom, COLORREF color, int32_t size,
                      int32_t margin);
+    /// <summary>Port-only (Redux HD): the view positions of <see cref="drawObjectBox"/>'s box.</summary>
+    RECT objectBox(const EditorObject& object, int32_t zoom, int32_t margin);
+    /// <summary>Port-only (Redux HD): the view positions of <see cref="drawTileBox"/>'s box.</summary>
+    RECT tileBox(int32_t col, int32_t row, int32_t zoom, int32_t margin);
     /// <summary>
     /// Marks <paramref name="object"/> as selected: a yellow box, and a tick in the middle of its left and right
     /// sides.
@@ -438,6 +450,11 @@ public:
     /// <paramref name="row"/>)'s tile, which a unit can be sent to destroy; OVERLAY_NONE without one.
     /// </summary>
     int32_t wallAtCell(int32_t col, int32_t row);
+    /// <summary>
+    /// Port-only (Redux HD): the kind (OverlayKind) of the wall or bridge <paramref name="overlay"/> is, damaged or not;
+    /// OVERLAY_NONE for another overlay.
+    /// </summary>
+    static int32_t wallKind(const MapOverlay& overlay);
     /// <summary>
     /// Port-only (Redux HD): the number in play (its part id, MCStructurePartId) of the wall or bridge on cell
     /// (<paramref name="col"/>, <paramref name="row"/>)'s tile: after the tile's placed objects.
@@ -777,18 +794,11 @@ public:
 
 protected:
     /// <summary>
-    /// The mission size checks both maps' <see cref="checkMission"/> end with: the bytes the game needs for the
-    /// objects, units, drop zones and buildings, then the game play objects; each refusal said in a message.
+    /// Port-only (Redux HD): asks about <paramref name="unit"/>, ordered to destroy a wall or bridge that's gone from the
+    /// map; yes clears its orders.
     /// </summary>
-    /// <returns>Whether the mission is within both.</returns>
-    /// <remarks>Inline in 0x00470650 and 0x00468de0.</remarks>
-    bool checkMissionSize();
-    /// <summary>
-    /// Port-only (Redux HD): asks about each unit ordered to destroy a wall or bridge that's gone from the map; yes
-    /// clears its orders.
-    /// </summary>
-    /// <returns>false at the first no.</returns>
-    bool checkWallTargets();
+    /// <returns>false on a no.</returns>
+    bool askOfGoneWall(const MCMapPiece& unit);
     /// <summary>The text of <paramref name="path"/> with a terminator after it.</summary>
     /// <remarks>
     /// Inline in the saves (0x00470a90, 0x00471990, 0x0046a0b0). EB-118 fixed: the original reads the file into a
@@ -831,6 +841,12 @@ private:
     /// <param name="inOrder">Port-only: the list is in order (a move leaves an object where it was in it).</param>
     static void insertSorted(std::list<EditorObject*>& list, EditorObject* object, bool inOrder = false);
 };
+
+/// <summary>
+/// Draws the corners of <paramref name="box"/>, each two arms <paramref name="arm"/> long, <paramref name="width"/>
+/// pixels wide.
+/// </summary>
+void drawBoxCorners(HDC dc, const RECT& box, int32_t arm, COLORREF color, int32_t width = 1);
 
 /// <summary>A single-player mission's settings, as the Settings dialog edits them.</summary>
 /// <remarks>0x20 bytes, laid out as the map's settings from +0x7114.</remarks>
@@ -899,12 +915,6 @@ public:
     bool saveMission(DaoDatabase& database, CString& name, MissionSave save) override;
     /// <summary>The orders, then the dispatch text, the campaign file and the save with its working files.</summary>
     std::vector<EditorSaveFile> missionFiles(DaoDatabase& database, const CString& name, MissionSave save) override;
-    /// <summary>
-    /// Checks the mission has an objective, a drop zone and a unit, isn't too big (objects, units, drop zones and
-    /// overlays) and hasn't too many game play objects.
-    /// </summary>
-    /// <remarks>0x00470650.</remarks>
-    bool checkMission(DaoDatabase& database, const CString& name) override;
     /// <summary>
     /// Writes the save game Data\Savegame\&lt;<paramref name="saveName"/> or <paramref name="name"/>&gt;.sol: Teditor\sol.txt
     /// filled with the save name, whether the map is on Garotte and the resource points, packed with the player's

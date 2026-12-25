@@ -355,6 +355,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   them back), dialog boxes laid out alike, sharp text at any Windows scale, and a dark or light theme
   that starts as Windows is set (**View > Dark Theme** switches it). The tactical map stays open beside the map, and
   terrains, overlays, buildings and units are picked from lists of pictures.
+- **Redux HD.** Map Features has a search box, which shows what matches from every page at once.
+- **Redux HD.** **Edit > Find** (Ctrl+F) finds buildings, units, drop zones, walls and bridges on the map and marks them.
+- **Redux HD.** **View > Problems** lists what is wrong with a map while it's being made, with the status bar showing how
+  many: what stops a save, orders whose target is gone, units and drop zones where nothing can move, and gate and turret
+  controls that aren't linked. A click selects the piece.
 - **Redux HD.** The lists, the tactical map and the mission preview show the HD art where it's installed, in full or 2x,
   and 1998's where it isn't. The map being edited still shows 1998's.
 - **Redux HD.** A unit's Destroy Structure order can name a wall, light wall, heavy wall, bridge or rail bridge.

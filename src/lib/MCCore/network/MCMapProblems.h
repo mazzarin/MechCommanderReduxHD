@@ -1,0 +1,157 @@
+#pragma once
+
+// Port-only (Redux HD; the workspace's SPEC-editor.md): what is wrong with a map in the editor, for its list of problems
+// and for its save, which refuses or asks by the same findings: what a mission needs to be saved, 1998's budgets, and
+// what the game would play other than the map maker meant. Only the standard library and network/MCMapNeeds.h: the map
+// editor builds it (MCEditor.vcxproj), and mc_tests tests it on every platform.
+
+#include "network/MCMapNeeds.h"
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+/// <summary>
+/// A placed piece a problem is about, by what finds it again (its cell and its object id, never a pointer): the map may
+/// have changed since.
+/// </summary>
+struct MCMapPiece
+{
+    /// <summary>Its type's name ("Mad Cat").</summary>
+    std::string Name;
+    int32_t Col = 0;
+    int32_t Row = 0;
+    uint32_t Id = 0;
+
+    bool operator==(const MCMapPiece&) const = default;
+};
+
+/// <summary>The orders that have a target.</summary>
+enum class MCMapOrderKind
+{
+    Destroy,
+    Kill,
+    Guard,
+    Escort,
+};
+
+/// <summary>A unit's order whose target isn't on the map.</summary>
+struct MCBrokenOrder
+{
+    MCMapPiece Unit;
+    MCMapOrderKind Kind = MCMapOrderKind::Destroy;
+    /// <summary>The name of the target it had; empty when it never had one.</summary>
+    std::string Target;
+    /// <summary>The target was a wall or bridge, which the save asks about.</summary>
+    bool IsWall = false;
+};
+
+/// <summary>A control building with nothing linked to it.</summary>
+struct MCUnlinkedControl
+{
+    MCMapPiece Control;
+    /// <summary>What it would control ("gate", "turret").</summary>
+    std::string Controls;
+};
+
+/// <summary>A drop zone on ground its units can't walk on.</summary>
+struct MCBlockedDropZone
+{
+    MCMapPiece Zone;
+    /// <summary>Whose it is on a match map, 1 or 2; 0 on a single-player map.</summary>
+    int32_t Team = 0;
+};
+
+/// <summary>What a map's problems are worked out from (<see cref="MCMapProblemsOf"/>).</summary>
+struct MCMapFacts
+{
+    /// <summary>It is a match map; else a single-player mission.</summary>
+    bool IsMatch = false;
+    /// <summary>Its objectives and drop zones, each team's on a match map (Team 1's first).</summary>
+    std::array<int32_t, 2> Objectives{};
+    std::array<int32_t, 2> DropZones{};
+    int32_t Units = 0;
+    /// <summary>What a match map's needs and limits are worked out from.</summary>
+    MCMapContents Contents;
+    /// <summary>What 1998's budgets count, for a match map any game can play.</summary>
+    MCMapWeight Weight;
+    /// <summary>An objective is to guard something.</summary>
+    bool HasGuardObjective = false;
+    /// <summary>The mission's time limit in seconds; none for 0 or less.</summary>
+    int32_t TimeLimit = 0;
+    std::vector<MCBrokenOrder> BrokenOrders;
+    std::vector<MCUnlinkedControl> UnlinkedControls;
+    /// <summary>The units and drop zones on cells the movement map blocks.</summary>
+    std::vector<MCMapPiece> StuckUnits;
+    std::vector<MCBlockedDropZone> BlockedDropZones;
+    /// <summary>The movement map couldn't be made, so nothing is known of those.</summary>
+    bool MovementMissing = false;
+};
+
+/// <summary>What a problem is.</summary>
+enum class MCMapProblemKind
+{
+    // A single-player mission has none of these.
+    NoObjectives,
+    NoDropZones,
+    NoUnits,
+    // A match map's teams lack an objective or a drop zone, or the map holds more than a match does.
+    TeamObjectives,
+    TeamDropZones,
+    PastLimit,
+    // An order's target is gone, or it never had one.
+    WallGone,
+    TargetGone,
+    NoTarget,
+    // Past 1998's budgets.
+    TooManyObjects,
+    TooManyPlayObjects,
+    // The time limit.
+    NeverEnds,
+    ShortTimeLimit,
+    // Pieces that do nothing where they are.
+    StuckUnit,
+    BlockedDropZone,
+    MovementNotChecked,
+    UnlinkedControl,
+};
+
+/// <summary>One problem of a map.</summary>
+struct MCMapProblem
+{
+    MCMapProblemKind Kind = MCMapProblemKind::NoObjectives;
+    /// <summary>What is wrong, in a sentence.</summary>
+    std::string Sentence;
+    /// <summary>The piece it is about, if there is one.</summary>
+    std::optional<MCMapPiece> Piece;
+
+    bool operator==(const MCMapProblem&) const = default;
+};
+
+/// <summary>
+/// Whether a mission with a guard objective may never end: with no time limit (<paramref name="timeLimit"/> 0, 1998's
+/// test) nothing stops the guarding.
+/// </summary>
+bool MCMayNeverEnd(bool hasGuardObjective, int32_t timeLimit);
+
+/// <summary>
+/// Whether a problem of <paramref name="kind"/> stops the save. The rest are warnings; a save asks about a wall that's
+/// gone and goes on.
+/// </summary>
+bool MCStopsSave(MCMapProblemKind kind);
+
+/// <summary>
+/// The problems of a map holding <paramref name="map"/>, in the order a save comes to them: it stops at the first that
+/// <see cref="MCStopsSave"/>.
+/// </summary>
+std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map);
+
+/// <summary>
+/// <paramref name="problems"/> in the order the list shows them: those that stop the save first, else as they are.
+/// </summary>
+std::vector<MCMapProblem> MCProblemsToShow(std::vector<MCMapProblem> problems);
+
+/// <summary>The status bar's count of them: "3 problems", "1 problem", or nothing for none.</summary>
+std::string MCProblemCount(size_t problems);
