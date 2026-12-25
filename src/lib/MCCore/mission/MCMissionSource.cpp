@@ -1,5 +1,8 @@
 #include "mission/MCMissionSource.h"
 
+#include "network/MCMapNeeds.h"
+#include "platform/MCWindows1252.h"
+
 #include <algorithm>
 #include <format>
 #include <numeric>
@@ -103,11 +106,17 @@ namespace
             }
 
             const auto text = node->get().Value.get<std::string>();
+            const std::optional<std::string> letters = MCWindows1252::BytesOf(text);
 
-            if (text.size() > most)
+            if (!letters.has_value())
             {
                 Mistake(node->get().Start,
-                        std::format("{} has {} characters, and may have {}", Quoted(key), text.size(), most));
+                        std::format("{} has a letter the game can't show: {}", Quoted(key), Quoted(OddLetterOf(text))));
+            }
+            else if (letters->size() > most)
+            {
+                Mistake(node->get().Start,
+                        std::format("{} has {} characters, and may have {}", Quoted(key), letters->size(), most));
             }
             else if (text.empty() && need == MCNeed::Must)
             {
@@ -115,6 +124,20 @@ namespace
             }
 
             value = text;
+        }
+
+        /// <summary>A text that is something else when it's empty than when it isn't there.</summary>
+        void Text(std::string_view key, std::optional<std::string>& value, size_t most)
+        {
+            if (_node.Find(key).has_value())
+            {
+                Text(key, value.emplace(), MCNeed::May, most);
+            }
+            else
+            {
+                // Known here all the same.
+                static_cast<void>(Member(key, MCNeed::May));
+            }
         }
 
         void Number(std::string_view key, int32_t& value, int32_t least, int32_t most, int32_t = 0)
@@ -268,10 +291,9 @@ namespace
 
             for (const MCJsonNode& item : node->get().Items)
             {
-                if (const std::optional<MCMapCell> cell = CellOf(item, key); cell.has_value())
-                {
-                    cells.push_back(*cell);
-                }
+                NotePlace(std::format("{}/{}", key, cells.size()), item.Start);
+                // One that isn't a place keeps its number, and its mistake is noted.
+                cells.push_back(CellOf(item, key).value_or(MCMapCell{}));
             }
         }
 
@@ -406,6 +428,32 @@ namespace
         }
 
     private:
+        /// <summary>The first character of <paramref name="text"/> the game's fonts don't have.</summary>
+        static std::string OddLetterOf(std::string_view text)
+        {
+            constexpr uint8_t FollowMask = 0xc0;
+            constexpr uint8_t Follow = 0x80;
+
+            while (!text.empty())
+            {
+                size_t length = 1;
+
+                while (length < text.size() && (static_cast<uint8_t>(text[length]) & FollowMask) == Follow)
+                {
+                    length++;
+                }
+
+                if (!MCWindows1252::BytesOf(text.substr(0, length)).has_value())
+                {
+                    return std::string(text.substr(0, length));
+                }
+
+                text.remove_prefix(length);
+            }
+
+            return {};
+        }
+
         static std::string Spaced(std::string_view path)
         {
             std::string text;
@@ -557,6 +605,11 @@ namespace
         void Text(std::string_view key, const std::string& value, MCNeed need, size_t, std::string_view start = "")
         {
             Put(key, value, need == MCNeed::Must || value != start);
+        }
+
+        void Text(std::string_view key, const std::optional<std::string>& value, size_t)
+        {
+            Put(key, value.value_or(""), value.has_value());
         }
 
         void Number(std::string_view key, int32_t value, int32_t, int32_t, int32_t start = 0)
@@ -724,7 +777,7 @@ namespace
         io.Thing(BriefingKey, team.Briefing,
                  [](auto& inside, auto& briefing)
                  {
-                     inside.Text("title", briefing.Title, MCNeed::May, MCMissionLimit::Title);
+                     inside.Text("title", briefing.Title, MCMissionLimit::Title);
                      DescribeBriefing(inside, briefing);
                  });
     }
@@ -929,7 +982,7 @@ namespace
             io.Thing("third side", mission,
                      [](auto& inside, auto& value)
                      {
-                         inside.Text("name", value.ThirdSide, MCNeed::May, MCMissionLimit::Name,
+                         inside.Text("name", value.ThirdSide, MCNeed::May, MCThirdSideNameMost,
                                      MCMissionSource{}.ThirdSide);
                          inside.Word("fights", value.ThirdSideFights, MCMissionWords::ThirdSideFights, MCNeed::May);
                      });
@@ -1001,6 +1054,16 @@ namespace
 
             const bool match = _mission.Kind == MCMissionKind::Match;
 
+            if (match && _mission.Teams[0].Briefing.Title.has_value())
+            {
+                Note("teams/team 1/briefing/title", "team 1's title is the mission's own \"title\"");
+            }
+
+            if (match && MCThirdSideNameOf(_mission.ThirdSide) != _mission.ThirdSide)
+            {
+                Note("third side/name", "third side: \"name\" can't be empty, or have a \" in it or a space at an end");
+            }
+
             for (size_t team = 0; team < _mission.Objectives.size(); team++)
             {
                 for (size_t i = 0; i < _mission.Objectives[team].size(); i++)
@@ -1046,6 +1109,12 @@ namespace
             const std::string path = std::format("{}/{}/{}", UnitsKey, unit.Name, OrdersKey);
             const std::string target = std::format("{}/{}", path, TargetKey);
             const std::string_view word = MCMissionWords::Orders[static_cast<size_t>(orders.Do)];
+
+            if (unit.Side == MCMapSide::Neutral)
+            {
+                Note(std::format("{}/{}/side", UnitsKey, unit.Name),
+                     std::format("{}: a unit has a side, not \"neutral\"", unit.Name));
+            }
 
             if (OrderHasPath(orders.Do) && orders.Path.empty())
             {

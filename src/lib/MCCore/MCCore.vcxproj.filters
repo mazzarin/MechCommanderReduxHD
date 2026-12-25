@@ -1555,6 +1555,9 @@
     <ClCompile Include="platform\MCVulkanShaders.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCWindows1252.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCWindowShade.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -3436,6 +3439,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCWin32Defs.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCWindows1252.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCWindowShade.h">

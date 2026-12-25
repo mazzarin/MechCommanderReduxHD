@@ -75,7 +75,7 @@ namespace MCMissionWords
                                                                         "alongside team 2"};
     inline constexpr std::array<std::string_view, 2> TechnologyBases = {"is", "clan"};
     inline constexpr std::array<std::string_view, 5> Pilots = {"vehicle crew", "green", "regular", "veteran", "elite"};
-    /// <summary>By the map editor's paint schemes; tan/gold is there twice, and the first is written.</summary>
+    /// <summary>By the map editor's paint schemes (PaintSchemeNames).</summary>
     inline constexpr std::array<std::string_view, 19> Colors = {
         "red/white", "white/red",  "gold/navy",    "orange/gold", "tan/gold",     "black/red", "black/white",
         "gray/blue", "gray/red",   "black/yellow", "copper/gray", "copper/black", "navy/red",  "navy/gold",
@@ -89,8 +89,11 @@ namespace MCMissionWords
         "default",        "joust",       "swarm",           "flank left",
         "flank right",    "attack rear", "fire from short", "fire from medium",
         "fire from long", "stop to fire"};
-    /// <summary>The way a unit faces, by the map editor's frames, a quarter turn each: as the screen shows it.</summary>
-    inline constexpr std::array<std::string_view, 4> Facings = {"east", "south", "west", "north"};
+    /// <summary>
+    /// The way a unit faces on the screen, along the map's tiles, by the map editor's frames: a quarter turn each, from 45
+    /// degrees.
+    /// </summary>
+    inline constexpr std::array<std::string_view, 4> Facings = {"southeast", "northeast", "northwest", "southwest"};
     inline constexpr std::array<std::string_view, 8> Directions = {"north", "northeast", "east", "southeast",
                                                                    "south", "southwest", "west", "northwest"};
     inline constexpr std::array<std::string_view, 8> Objectives = {
@@ -108,9 +111,9 @@ namespace MCMissionLimit
     inline constexpr int32_t EngageMost = 10000;
     inline constexpr size_t Name = 40;
     inline constexpr size_t Title = 128;
-    /// <summary>A match map's description, and one of a briefing's texts.</summary>
+    /// <summary>A match map's description, and one of a briefing's texts, in characters.</summary>
     inline constexpr size_t Description = 1000;
-    inline constexpr size_t Briefing = 4000;
+    inline constexpr size_t Briefing = 30000;
     inline constexpr size_t Objective = 40;
     inline constexpr size_t Objectives = 4;
     inline constexpr size_t Targets = 3;
@@ -143,8 +146,8 @@ struct MCMapCell
 /// <summary>What the player reads before the mission.</summary>
 struct MCMissionBriefing
 {
-    /// <summary>A match's team's own title; empty for the mission's.</summary>
-    std::string Title;
+    /// <summary>A match's team's own title; none for the mission's.</summary>
+    std::optional<std::string> Title;
     std::string Dispatch;
     std::string FireSupport;
     std::string TacticalNotice;

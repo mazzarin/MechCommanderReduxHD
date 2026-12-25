@@ -34,7 +34,7 @@ namespace
   },
   "units": {
     "guard 1": {
-      "type": "Mad Cat A", "at": [203, 300], "side": "third side", "facing": "west", "pilot": "elite", "color": "gray/blue",
+      "type": "Mad Cat A", "at": [203, 300], "side": "third side", "facing": "northwest", "pilot": "elite", "color": "gray/blue",
       "orders": { "do": "patrol loop", "path": [[203, 300], [210, 296]], "engage": "long", "speed": "run" }
     },
     "breacher": { "type": "Masakari W", "at": [30, 340], "side": "team 2", "comes in at": "3:00",
@@ -186,6 +186,12 @@ namespace
             mission.Teams[team].DropWeight = 5 + pick(900);
             mission.Teams[team].LargeArtillery = pick(6);
             mission.Teams[team].Briefing.Closing = text("Out");
+
+            if (team == 1)
+            {
+                mission.Teams[team].Briefing.Title = pick(2) == 0 ? std::nullopt : std::optional(text("Ours"));
+            }
+
             mission.DropZones[team].assign(static_cast<size_t>(pick(4)), cell());
 
             for (int32_t i = pick(5); i > 0; i--)
@@ -264,10 +270,10 @@ TEST_CASE("each mistake in a mission's text is named with its line")
 {
     CHECK_EQ(MistakesWith("\"night\"", "\"nigt\""), "7: \"time of day\" can't be \"nigt\"; did you mean \"night\"?");
     CHECK_EQ(MistakesWith("\"night\"", "\"noon time\""), "7: \"time of day\" must be \"day\", \"dusk\" or \"night\"");
-    CHECK_EQ(MistakesWith("\"facing\": \"west\"", "\"fcing\": \"west\""),
+    CHECK_EQ(MistakesWith("\"facing\": \"northwest\"", "\"fcing\": \"northwest\""),
              "26: units, guard 1: \"fcing\" isn't known here; did you mean \"facing\"?");
-    CHECK_EQ(MistakesWith("\"facing\": \"west\"", "\"facing\": 90"),
-             "26: units, guard 1: \"facing\" must be \"east\", \"south\", \"west\" or \"north\"");
+    CHECK_EQ(MistakesWith("\"facing\": \"northwest\"", "\"facing\": 90"),
+             "26: units, guard 1: \"facing\" must be \"southeast\", \"northeast\", \"northwest\" or \"southwest\"");
     CHECK_EQ(MistakesWith("\"type\": \"Mad Cat A\", ", ""), "25: units, guard 1: \"type\" is missing");
     CHECK_EQ(MistakesWith("[\"south gate\"]", "[\"suoth gate\"]"),
              "21: no building is named \"suoth gate\"; did you mean \"south gate\"?");
@@ -282,6 +288,15 @@ TEST_CASE("each mistake in a mission's text is named with its line")
              "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
     CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": 2"),
              "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
+    CHECK_EQ(MistakesWith("[31, 341], \"side\": \"team 2\"", "[31, 341], \"side\": \"neutral\""),
+             "31: shadow: a unit has a side, not \"neutral\"");
+    CHECK_EQ(MistakesWith("\"title\": \"Pad\"", "\"title\": \"Pad \u732b 2\""),
+             "5: \"title\" has a letter the game can't show: \"\u732b\"");
+    CHECK_EQ(MistakesWith("\"title\": \"Pad\"", "\"title\": \"D\u00e9p\u00f4t \u2122\""), "");
+    CHECK_EQ(MistakesWith("\"small artillery\": 2", "\"briefing\": { \"title\": \"Ours\" }"),
+             "11: team 1's title is the mission's own \"title\"");
+    CHECK_EQ(MistakesWith("\"name\": \"Garrison\"", "\"name\": \" Garrison\""),
+             "13: third side: \"name\" can't be empty, or have a \" in it or a space at an end");
     CHECK_EQ(MistakesWith("\"sensors\": \"off\"", "\"sensor\": \"off\""),
              "14: \"sensor\" isn't known here; did you mean \"sensors\"?");
     CHECK_EQ(MistakesWith("\"format\": 1", "\"format\": 2"),
