@@ -474,6 +474,7 @@ TEST_CASE("reports: a stretch says how long a frame log was being written, a mis
             MCTelemetry::Frame();
         }
     };
+
     const auto mission = [&play](bool logged)
     {
         MCTelemetry::PlayLoading("mis0101", false);
