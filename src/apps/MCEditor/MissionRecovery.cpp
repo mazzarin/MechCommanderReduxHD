@@ -103,9 +103,14 @@ void ForgetRecoveryCopies()
 {
     for (int32_t slot = 0; slot < RECOVERY_SLOTS; slot++)
     {
-        // One that can't be deleted is offered at the next start, where the map maker can say no.
-        forgetCopy(slotFolder(EditorDataPath(), slot));
+        ForgetRecoveryCopy(slot);
     }
+}
+
+void ForgetRecoveryCopy(int32_t slot)
+{
+    // One that can't be deleted is offered at the next start, where the map maker can say no.
+    forgetCopy(slotFolder(EditorDataPath(), slot));
 }
 
 CString RecoveryTime(const RecoveryCopy& copy)

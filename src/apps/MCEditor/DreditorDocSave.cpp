@@ -481,6 +481,8 @@ bool DreditorDoc::keepRecoveryCopy()
 
 bool DreditorDoc::offerRecoveryCopy()
 {
+    std::vector<int32_t> notOpened;
+
     for (const RecoveryCopy& copy : RecoveryCopies())
     {
         CString question;
@@ -488,17 +490,24 @@ bool DreditorDoc::offerRecoveryCopy()
 
         if (AfxMessageBox(question, MB_YESNO | MB_ICONQUESTION) != IDYES)
         {
-            ForgetRecoveryCopies();
+            if (notOpened.empty())
+            {
+                ForgetRecoveryCopies();
+            }
+
             return false;
         }
 
         if (openRecoveryCopy(copy))
         {
+            // The next copy goes in the place of the one that didn't open, not over this one.
+            std::ranges::for_each(notOpened, ForgetRecoveryCopy);
             return true;
         }
 
         // The copy stays until another mission opens: what kept it from opening may be gone at the next start. The one
         // before it is offered now.
+        notOpened.push_back(copy.slot);
         CString message;
         message.Format(IDS_RECOVERY_NOT_OPENED, static_cast<LPCTSTR>(copy.name));
         AfxMessageBox(message, MB_OK | MB_ICONEXCLAMATION);

@@ -64,6 +64,8 @@ public:
     /// </summary>
     /// <remarks>0x0044d3d0. It begins a wait cursor it doesn't end.</remarks>
     bool loadMission(const CString& name);
+    /// <summary>Tells the map maker how many of the open map's objects the editor doesn't know, if any.</summary>
+    void tellOfHiddenObjects() const;
     /// <summary>
     /// Opens the mission <paramref name="missionId"/> of <paramref name="missions"/>: switches the libraries to the
     /// terrain set its map's .fit names, opens the map, names the document after it, reads the mission data onto it and
@@ -288,8 +290,6 @@ public:
 private:
     /// <summary>The map is about to be replaced: the tactical map and the views' open dialog boxes let go of it.</summary>
     void letGoOfMap();
-    /// <summary>Tells the map maker how many of the open map's objects the editor doesn't know, if any.</summary>
-    void tellOfHiddenObjects() const;
     /// <summary>Opens <paramref name="copy"/>, its changes not saved yet.</summary>
     /// <returns>Whether it opened; the caller says so when it didn't.</returns>
     bool openRecoveryCopy(const RecoveryCopy& copy);

@@ -30,6 +30,8 @@ std::vector<RecoveryCopy> RecoveryCopies();
 int32_t NextRecoverySlot();
 /// <summary>Forgets the copies: the mission was saved, or closed without saving.</summary>
 void ForgetRecoveryCopies();
+/// <summary>Forgets the copy of one folder.</summary>
+void ForgetRecoveryCopy(int32_t slot);
 /// <summary>When <paramref name="copy"/> was written, as this computer shows a date and time.</summary>
 CString RecoveryTime(const RecoveryCopy& copy);
 

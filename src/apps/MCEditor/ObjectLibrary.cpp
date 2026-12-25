@@ -16,8 +16,8 @@ namespace
     inline constexpr size_t FIT_TEXT_SIZE = 0x1000;
     /// <summary>
     /// EB-145 fixed: rows as TedIds.csv's for the objects of the shipped maps it leaves out, which the original dropped
-    /// from a map it opened. Their names are the game's own where it has one. The mines it leaves out as well (60, 521)
-    /// aren't here: the game passes over them (MCIsPassedOverOnMap).
+    /// from a map it opened. Their names are the game's own where it has one. The mines have the listed ones' effect
+    /// (their MineType), which the game reads from the movement map.
     /// </summary>
     constexpr const char* UNLISTED_OBJECTS = R"(p,209,181,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
 p,210,182,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
@@ -58,7 +58,7 @@ p,262,255,Covered Nest,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,263,256,Covered Nest,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,311,325,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,258,251,Camouflage Net,Military Buildings I,NULL,0,2,l,NULL,0,0,0,1
-p,492,453,Small Sensor Tower,BaseMaker,NULL,0,2,l,NULL,0,1,1,1
+p,492,453,Small Sensor Tower,BaseMaker,NULL,0,2,l,Sensor Tower,0,1,1,1
 p,401,371,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,NULL,0,1,1,1
 b,993,878,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,NULL,0,1,1,1
 p,483,445,Auxiliary Power (Off),BaseMaker,NULL,0,2,l,NULL,0,1,1,1
@@ -67,6 +67,11 @@ g,763,720,Engine Drill,Mission Objectives,NULL,0,2,l,NULL,0,1,1,1
 b,498,459,Activation Marker,Incidental,NULL,0,2,l,NULL,0,0,0,1
 b,641,597,Runway Lights,Incidental,NULL,0,2,l,NULL,0,0,0,1
 b,642,598,Runway Lights,Incidental,NULL,0,2,l,NULL,0,0,0,1
+b,60,244,Team 2 (Enemy) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
+b,251,244,Team 2 (Enemy) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
+b,521,477,Team 2 (Enemy) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
+b,610,566,Team 1 (Allied) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
+b,612,568,Team 1 (Allied) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
 )";
 
     /// <summary>A line of TedIds.csv.</summary>

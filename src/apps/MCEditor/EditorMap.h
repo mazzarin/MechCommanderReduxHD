@@ -633,6 +633,17 @@ public:
         bool valid = false;
     };
 
+    /// <summary>An object that covers a cell: its library group and type, and the cell it stands on itself.</summary>
+    struct Cover
+    {
+        uint32_t group = 0;
+        uint32_t type = 0;
+        int32_t cellCol = 0;
+        int32_t cellRow = 0;
+
+        bool operator==(const Cover&) const = default;
+    };
+
     /// <summary>
     /// Port-only (Redux HD): an object of the map's file the editor can't place: its type isn't known (TedIds.csv
     /// and the rows ObjectLibrary adds), or another has its cell, which holds one in the editor and any number in the game.
@@ -646,24 +657,26 @@ public:
         int32_t block = 0;
         int32_t vertex = 0;
         uint8_t flags = 0;
+        /// <summary>Its id in the object library, or none for a type the editor doesn't know.</summary>
+        std::optional<uint32_t> id;
         /// <summary>The cell it stands on.</summary>
         int32_t cellCol = 0;
         int32_t cellRow = 0;
-        /// <summary>What the editor had on that cell once the map was read (an object id without its slot), if anything.</summary>
-        std::optional<uint32_t> over;
+        /// <summary>The object the editor had there once the map was read, if any (<see cref="coverAt"/>).</summary>
+        std::optional<Cover> over;
         /// <summary>The file has it before the object on its own cell.</summary>
         bool first = false;
-        /// <summary>Its type isn't known, though the game has it on the map.</summary>
-        bool hidden = false;
     };
 
     /// <summary>
     /// Whether <paramref name="kept"/> is still on the map: it goes with what the editor shows on its cell, when that is
-    /// removed, moved or replaced, or something is placed there.
+    /// removed, moved or replaced, or another object is placed there. Units and drop zones don't count.
     /// </summary>
     bool isStillThere(const KeptObject& kept) const;
-    /// <summary>The id, without its slot, of the object on a cell (<see cref="objectAtCell"/>), if any.</summary>
-    std::optional<uint32_t> typeAtCell(int32_t col, int32_t row) const;
+    /// <summary>The object that stands on a cell (one of <see cref="objects"/>), or null.</summary>
+    const EditorObject* objectStandingAt(int32_t col, int32_t row) const;
+    /// <summary>The object of <see cref="objects"/> that covers a cell: the one that stands on it before another's edge.</summary>
+    std::optional<Cover> coverAt(int32_t col, int32_t row) const;
     /// <summary>Whether the file has <paramref name="kept"/> before <paramref name="object"/> of its block.</summary>
     static bool isBefore(const KeptObject& kept, const EditorObject& object);
     /// <summary>

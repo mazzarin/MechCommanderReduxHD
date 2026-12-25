@@ -246,6 +246,13 @@ namespace
                                         .frames[objectIdFrame(object.id)]
                                         .fitId);
     }
+
+    /// <summary>Whether <paramref name="object"/> is one of the map's file, not a unit or a drop zone.</summary>
+    bool isTerrainObject(const EditorObject& object)
+    {
+        const int32_t objectClass = objectIdClass(object.id);
+        return !isMoverClass(objectClass) && objectClass != OBJECT_CLASS_DROPZONE;
+    }
 }
 
 int32_t gridLineColor = 0xff;
@@ -1618,8 +1625,11 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
         const auto cellCol = static_cast<int32_t>((X87Extended(x) / X87Extended(cellSize)).truncate());
         const auto cellRow = static_cast<int32_t>((X87Extended(y) / X87Extended(cellSize)).truncate());
         const bool unknown = id == 0xffffffff;
+        // One off the map, which a damaged file can hold, stopped the save at its block: the objects after it were lost.
+        const bool onMap = cellCol >= 0 && cellCol < (maxRow + 1) * MAP_CELLS_PER_TILE && cellRow >= 0 &&
+                           cellRow < (maxCol + 1) * MAP_CELLS_PER_TILE;
 
-        if (!unknown)
+        if (!unknown && onMap)
         {
             // The original leaves an object that can't be placed allocated; the port frees it.
             auto object = std::make_unique<StaticObject>((damage & 0xf) | id, cellCol, cellRow, 0);
@@ -1644,11 +1654,11 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
                                    .block = block,
                                    .vertex = vertex,
                                    .flags = damage,
+                                   .id = unknown ? std::nullopt : std::optional(id),
                                    .cellCol = cellCol,
                                    .cellRow = cellRow,
                                    .over = std::nullopt,
-                                   .first = !typeAtCell(cellCol, cellRow).has_value(),
-                                   .hidden = unknown && !MCIsPassedOverOnMap(objectNum)});
+                                   .first = !coverAt(cellCol, cellRow).has_value()});
         }
     }
 
@@ -1657,7 +1667,7 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
 
     for (KeptObject& kept : keptObjects)
     {
-        kept.over = typeAtCell(kept.cellCol, kept.cellRow);
+        kept.over = coverAt(kept.cellCol, kept.cellRow);
     }
 
     tileWorldHeight = savedHeight;
@@ -1712,15 +1722,53 @@ EditorObject* EditorMap::objectAtCell(int32_t col, int32_t row) const
     return cellGrid[static_cast<size_t>(maxRow * MAP_CELLS_PER_TILE * row + col)];
 }
 
-std::optional<uint32_t> EditorMap::typeAtCell(int32_t col, int32_t row) const
+const EditorObject* EditorMap::objectStandingAt(int32_t col, int32_t row) const
 {
-    const EditorObject* object = objectAtCell(col, row);
-    return object != nullptr ? std::optional(object->id - objectIdSlot(object->id)) : std::nullopt;
+    const auto standsThere = [&](const EditorObject* object)
+    { return object->cellCol == col && object->cellRow == row && isTerrainObject(*object); };
+
+    // The grid has it, unless another object's footprint was marked over its cell.
+    if (const EditorObject* object = objectAtCell(col, row); object != nullptr && standsThere(object))
+    {
+        return object;
+    }
+
+    const auto found = std::ranges::find_if(objects, standsThere);
+    return found != objects.end() ? *found : nullptr;
+}
+
+std::optional<EditorMap::Cover> EditorMap::coverAt(int32_t col, int32_t row) const
+{
+    const EditorObject* object = objectStandingAt(col, row);
+
+    if (object == nullptr)
+    {
+        object = objectAtCell(col, row);
+    }
+
+    if (object == nullptr || !isTerrainObject(*object))
+    {
+        return std::nullopt;
+    }
+
+    return Cover{.group = objectIdGroup(object->id),
+                 .type = objectIdType(object->id),
+                 .cellCol = object->cellCol,
+                 .cellRow = object->cellRow};
 }
 
 bool EditorMap::isStillThere(const KeptObject& kept) const
 {
-    return typeAtCell(kept.cellCol, kept.cellRow) == kept.over;
+    if (!kept.over.has_value())
+    {
+        return !coverAt(kept.cellCol, kept.cellRow).has_value();
+    }
+
+    // The grid can't say: a cell two footprints cover is the last one's, and nobody's once either goes.
+    const EditorObject* over = objectStandingAt(kept.over->cellCol, kept.over->cellRow);
+    const EditorObject* own = objectStandingAt(kept.cellCol, kept.cellRow);
+    return over != nullptr && objectIdGroup(over->id) == kept.over->group &&
+           objectIdType(over->id) == kept.over->type && (own == nullptr || own == over);
 }
 
 int32_t EditorMap::keptNumbers(int32_t block, int32_t vertex, const EditorObject* object) const
@@ -1847,6 +1895,7 @@ void EditorMap::structureIndex(const EditorObject& object, int32_t* block, int32
         {
             if (other == &object)
             {
+                *number = (std::min)(*number, MCStructurePartIdsPerTile - 1);
                 return;
             }
 

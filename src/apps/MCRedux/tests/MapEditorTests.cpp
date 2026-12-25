@@ -271,6 +271,9 @@ TEST_CASE_ISOLATED("map editor: a wall's number in play comes after its tile's o
     std::printf("  %zu walls, bridges and forests, %d on a tile with objects\n", overlays.size(), shared);
     CHECK_EQ(wrong, 0);
     CHECK(shared > 0);
+    // A crowded tile's last number is every later structure's, not the next tile's first.
+    CHECK_EQ(MCStructurePartId(2, 3, MCStructurePartIdsPerTile),
+             MCStructurePartId(2, 3, MCStructurePartIdsPerTile - 1));
 }
 
 /// <summary>

@@ -367,5 +367,8 @@ void DreditorApp::OnFileMruFirstRange(UINT nID)
     if (!document.loadMission(name))
     {
         m_pRecentFileList->Remove(index);
+        return;
     }
+
+    document.tellOfHiddenObjects();
 }

@@ -273,6 +273,7 @@ BOOL DreditorDoc::OnNewDocument()
         delete missions;
         static_cast<DreditorApp*>(AfxGetApp())->SwitchView(editorView(map->isMatchMap()));
         EndWaitCursor();
+        tellOfHiddenObjects();
         return TRUE;
     }
 
@@ -411,6 +412,7 @@ bool DreditorDoc::openMission(bool multiplayer, bool retry)
                                                               : SelectMissionDialog::SOLO_MISSIONS);
     SelectMissionDialog mapChooser(&database, SelectMissionDialog::MAPS);
     bool opened = false;
+    bool mapOpened = false;
 
     do
     {
@@ -474,20 +476,27 @@ bool DreditorDoc::openMission(bool multiplayer, bool retry)
             return false;
         }
 
+        mapOpened = opened;
+
         if (!retry)
         {
             opened = true;
         }
     } while (!opened);
 
-    tellOfHiddenObjects();
+    if (mapOpened)
+    {
+        tellOfHiddenObjects();
+    }
+
     return true;
 }
 
 void DreditorDoc::tellOfHiddenObjects() const
 {
-    const auto hidden =
-        map != nullptr ? std::ranges::count_if(map->keptObjects, &EditorMap::KeptObject::hidden) : ptrdiff_t{0};
+    const auto hidden = map != nullptr ? std::ranges::count_if(map->keptObjects, [](const EditorMap::KeptObject& kept)
+                                                               { return !kept.id.has_value(); })
+                                       : ptrdiff_t{0};
 
     if (hidden > 0)
     {
@@ -541,34 +550,6 @@ bool DreditorDoc::loadMissionRecord(long missionId, MissionRecordSet& missions)
         const CString name(nameValue.bstrVal);
         const CString fitPath = dataPath + "Data\\Terrain\\" + name + ".fit";
 
-        // The terrain set the map's .fit names, loaded whether it changed or not.
-        {
-            std::ifstream fit(static_cast<const char*>(fitPath));
-            char line[FIT_LINE_SIZE];
-
-            while (!fit.bad() && !fit.eof() && !fit.fail())
-            {
-                fit.getline(line, FIT_LINE_SIZE);
-
-                if (std::strstr(line, "TerrainTileFile") == nullptr)
-                {
-                    continue;
-                }
-
-                const bool gTiles = std::strstr(line, "GTiles") != nullptr;
-                tileLibrary->setGTiles(gTiles);
-
-                if (objectLibrary->gTiles != gTiles)
-                {
-                    objectLibrary->reloadNeeded = true;
-                }
-
-                objectLibrary->gTiles = gTiles;
-                loadLibraries();
-                break;
-            }
-        }
-
         // The variant's low byte, as the original tests it.
         const bool multiplayer = multiplayerValue.bVal != 0;
         result = openMap(fitPath, multiplayer);
@@ -614,8 +595,10 @@ void DreditorDoc::openMissionByMap()
 
     if (missions.FindFirst(filter))
     {
-        loadMissionRecord(missions.m_MissionID, missions);
-        tellOfHiddenObjects();
+        if (loadMissionRecord(missions.m_MissionID, missions))
+        {
+            tellOfHiddenObjects();
+        }
     }
 }
 
@@ -768,7 +751,37 @@ bool DreditorDoc::openMap(const char* path, bool multiplayer)
         name = name.Left(name.GetLength() - 4);
     }
 
-    // The terrain set the map's .fit names: the TerrainTileFile line, "GTiles" or not.
+    const CString elvName = name + ".elv";
+    const CString objName = name + ".obj";
+    CFile elvFile;
+
+    if (!elvFile.Open(elvName, CFile::modeRead))
+    {
+        reportOpenFailure(elvName);
+        return false;
+    }
+
+    CArchive elvArchive(&elvFile, CArchive::load, MAP_ARCHIVE_BUFFER);
+    const int32_t first = openPacketArchive(elvFile, elvArchive, elvName);
+    const auto blocks = static_cast<int32_t>(std::sqrt(static_cast<double>(first / 4 - 2)));
+
+    // Port: the movement map has room for no more, and the tactical map draws from it as soon as a map opens.
+    if (blocks < 1 || blocks * MAP_BLOCK_TILES > MAX_MAP_TILE_WIDTH)
+    {
+        reportOpenFailure(elvName);
+        return false;
+    }
+
+    // EB-139 fixed: the original keeps the name of the mission open before, so a map opened without its mission data was
+    // saved over that mission without asking. A mission's name comes once its map is open (loadMissionRecord).
+    m_strPathName.Empty();
+    letGoOfMap();
+    delete map;
+    map = nullptr;
+    undoList->reset();
+
+    // The terrain set the map's .fit names: the TerrainTileFile line, "GTiles" or not. The original loads it first (and
+    // twice for a mission), so a map that then didn't open left the one before with another set's objects.
     {
         std::ifstream fit(static_cast<const char*>(name + ".fit"));
         const bool currentGTiles = tileSetStringOffset != 0;
@@ -805,35 +818,6 @@ bool DreditorDoc::openMap(const char* path, bool multiplayer)
             break;
         }
     }
-
-    const CString elvName = name + ".elv";
-    const CString objName = name + ".obj";
-    CFile elvFile;
-
-    if (!elvFile.Open(elvName, CFile::modeRead))
-    {
-        reportOpenFailure(elvName);
-        return false;
-    }
-
-    CArchive elvArchive(&elvFile, CArchive::load, MAP_ARCHIVE_BUFFER);
-    const int32_t first = openPacketArchive(elvFile, elvArchive, elvName);
-    const auto blocks = static_cast<int32_t>(std::sqrt(static_cast<double>(first / 4 - 2)));
-
-    // Port: the movement map has room for no more, and the tactical map draws from it as soon as a map opens.
-    if (blocks < 1 || blocks * MAP_BLOCK_TILES > MAX_MAP_TILE_WIDTH)
-    {
-        reportOpenFailure(elvName);
-        return false;
-    }
-
-    // EB-139 fixed: the original keeps the name of the mission open before, so a map opened without its mission data was
-    // saved over that mission without asking. A mission's name comes once its map is open (loadMissionRecord).
-    m_strPathName.Empty();
-    letGoOfMap();
-    delete map;
-    map = nullptr;
-    undoList->reset();
 
     const int32_t tiles = MAP_BLOCK_TILES * blocks - 1;
 
