@@ -5,6 +5,9 @@
 #include "lib/MCFilesAhead.h"
 #include "lib/MCFirstUse.h"
 #include "lib/MCKeptReads.h"
+#include "gui/MCGuiGlobals.h"
+#include "gui/MCGuiSystem.h"
+#include "lib/MCPacketFile.h"
 #include "logistics/MCLogPort.h"
 #include "main/MCLogMech.h"
 #include "main/MCLogVehicle.h"
@@ -358,6 +361,86 @@ namespace
         return picture;
     }
 
+    /// <summary>Port-only (CLASSIC's results): whether <paramref name="source"/> is one of the art file's pictures.</summary>
+    bool IsPacket(std::string_view source)
+    {
+        return source.starts_with(MCRmlArt::PacketScheme);
+    }
+
+    /// <summary>
+    /// Port-only (CLASSIC's results): the art file's picture <paramref name="source"/> names, as the battle's cards read
+    /// it (MCGuiPort::Init), from the packets the interface holds: no file read. The game's thread.
+    /// </summary>
+    std::expected<MCArtPicture, std::string> ReadPacketArt(std::string_view source)
+    {
+        /// <summary>The entry its pictures leave clear, and the key colour it is given.</summary>
+        constexpr size_t ClearEntry = ColorCount - 1;
+        constexpr SDL_Color ClearColor{255, 0, 255, Opaque};
+        /// <summary>A GIF's size's halves (VfxGifResolution), and its colours' six bits made eight.</summary>
+        constexpr uint32_t WidthShift = 16;
+        constexpr uint32_t HeightMask = 0xffff;
+        constexpr uint32_t SixToEight = 2;
+
+        const std::string_view number = source.substr(MCRmlArt::PacketScheme.size());
+        int32_t packet = -1;
+
+        if (const auto [end, error] = std::from_chars(number.data(), number.data() + number.size(), packet);
+            error != std::errc() || end != number.data() + number.size() || packet < 0)
+        {
+            return std::unexpected(std::format("'{}' isn't the number of a picture in the art file", number));
+        }
+
+        if (!HasGuiSystem() || GuiSystem().ArtFile == nullptr || GuiSystem().ArtFile->SeekPacket(packet) != 0)
+        {
+            return std::unexpected(std::format("the art file has no packet {}", packet));
+        }
+
+        MCPacketFile& file = *GuiSystem().ArtFile;
+        std::vector<uint8_t> gif(static_cast<size_t>(std::max(file.GetPacketSize(), 0)));
+
+        if (gif.empty() || MCShapeFile::ReadPacket(file, packet, gif) != static_cast<int32_t>(gif.size()))
+        {
+            return std::unexpected(std::format("the art file's packet {} can't be read", packet));
+        }
+
+        std::array<MCVfxRgb, ColorCount> palette{};
+
+        if (const std::expected<void, std::string> read = VfxGifPalette(gif, palette); !read)
+        {
+            return std::unexpected(std::format("the art file's packet {}: {}", packet, read.error()));
+        }
+
+        const std::expected<int32_t, std::string> size = VfxGifResolution(gif);
+
+        if (!size)
+        {
+            return std::unexpected(std::format("the art file's packet {}: {}", packet, size.error()));
+        }
+
+        MCArtPicture picture{.Width = static_cast<int32_t>(static_cast<uint32_t>(*size) >> WidthShift),
+                             .Height = static_cast<int32_t>(static_cast<uint32_t>(*size) & HeightMask)};
+        const std::shared_ptr<MCWindow> window = MCWindow::Make(picture.Width, picture.Height);
+
+        if (const std::expected<int32_t, std::string> drawn = VfxGifDraw(MCPane::Over(window), gif); !drawn)
+        {
+            return std::unexpected(std::format("the art file's packet {}: {}", packet, drawn.error()));
+        }
+
+        picture.Pixels.assign(window->Bytes().begin(), window->Bytes().end());
+
+        for (size_t entry = 0; entry < ColorCount; ++entry)
+        {
+            const MCVfxRgb& color = palette[entry];
+            picture.Colors[entry] = entry == ClearEntry
+                                        ? ClearColor
+                                        : SDL_Color{static_cast<uint8_t>(color.R << SixToEight),
+                                                    static_cast<uint8_t>(color.G << SixToEight),
+                                                    static_cast<uint8_t>(color.B << SixToEight), Opaque};
+        }
+
+        return picture;
+    }
+
     /// <summary>Whether <paramref name="source"/> is one of a map's pictures (<c>map:</c>'s, <c>terrain:</c>'s).</summary>
     bool IsMapPicture(std::string_view source)
     {
@@ -371,19 +454,20 @@ namespace
     /// </summary>
     bool Is1998Picture(std::string_view source)
     {
-        return source.starts_with(MCRmlArt::Scheme) || source.starts_with(MCRmlArt::ClassicTabsScheme) ||
-               source.starts_with(MCRmlArt::ClassicDiagramScheme) ||
+        return source.starts_with(MCRmlArt::Scheme) || IsPacket(source) ||
+               source.starts_with(MCRmlArt::ClassicTabsScheme) || source.starts_with(MCRmlArt::ClassicDiagramScheme) ||
                source.starts_with(MCRmlArt::ClassicShapesScheme) || source.starts_with(MCRmlArt::WideScheme);
     }
 
     /// <summary>
-    /// Port-only (CLASSIC): whether the app's picture <paramref name="source"/> is one of its room's two buttons 1998 had
-    /// no picture of (ALL, CAMPAIGN), made from 1998's and beside them: drawn as they are, from their pixels or HD.
+    /// Port-only (CLASSIC): whether the app's picture <paramref name="source"/> is one 1998 had none of, made from 1998's
+    /// and beside them (the room's ALL and CAMPAIGN; the results' DONE, REMATCH, RETRY SAME FORCE and CHANGE FORCE, and
+    /// their players' tabs): drawn as they are, from their pixels or HD.
     /// </summary>
-    bool IsRoomButton(std::string_view source)
+    bool IsMadeFrom1998(std::string_view source)
     {
-        constexpr std::string_view RoomButtons = "art/room_";
-        return source.starts_with(RoomButtons);
+        constexpr std::array<std::string_view, 2> Made = {"art/room_", "art/results_"};
+        return std::ranges::any_of(Made, [source](std::string_view start) { return source.starts_with(start); });
     }
 
     /// <summary>
@@ -404,6 +488,11 @@ namespace
     /// </summary>
     std::expected<MCArtPicture, std::string> ReadArt(std::string_view source)
     {
+        if (IsPacket(source))
+        {
+            return ReadPacketArt(source);
+        }
+
         const std::expected<std::string, std::string> path = GameFile(source);
 
         if (!path)
@@ -1246,7 +1335,7 @@ namespace
             }
         }
 
-        auto texture = DecodePng(*bytes, path, !IsRoomButton(path));
+        auto texture = DecodePng(*bytes, path, !IsMadeFrom1998(path));
 
         if (!texture)
         {
@@ -1773,13 +1862,18 @@ namespace
         std::string_view states = rest.substr(indexEnd + 1);
         // Port-only (CLASSIC): where release 12's tile drew it, not centred; in 1998's pixels where it drew it in a
         // picture of its own.
-        const bool as1998Pixels = states.ends_with(MCRmlArt::AsReleasedPixels);
-        const bool asReleased = as1998Pixels || states.ends_with(MCRmlArt::AsReleased);
+        const std::string_view ending = states.substr(std::min(states.find('/'), states.size()));
+        const bool as1998Pixels = ending == MCRmlArt::AsReleasedPixels;
+        const bool asBattleCard = ending == MCRmlArt::AsBattleCard;
+        const bool asReleased = as1998Pixels || asBattleCard || ending == MCRmlArt::AsReleased;
+        std::string marks(states.substr(0, states.size() - (asReleased ? ending.size() : 0)));
 
-        if (asReleased)
+        if (asBattleCard)
         {
-            states.remove_suffix(as1998Pixels ? MCRmlArt::AsReleasedPixels.size() : MCRmlArt::AsReleased.size());
+            std::ranges::replace(marks, StateMark(MCLogistics::GoneState), StateMark(MCLogistics::CardGoneState));
         }
+
+        states = marks;
 
         size_t index = 0;
         const auto [end, error] = std::from_chars(number.data(), number.data() + number.size(), index);
@@ -2890,7 +2984,7 @@ namespace
 
     bool IsGameArt(std::string_view source)
     {
-        return source.starts_with(MCRmlArt::Scheme) || IsMapPicture(source) ||
+        return source.starts_with(MCRmlArt::Scheme) || IsMapPicture(source) || IsPacket(source) ||
                source.starts_with(MCRmlArt::CampaignScheme) || source.starts_with(MCRmlArt::WideScheme);
     }
 
@@ -3254,6 +3348,12 @@ namespace
         if (here)
         {
             // MCShapeFile tells the guard of its own reads; a first use, one of the menus' pictures.
+            if (IsPacket(part->Source))
+            {
+                Parsed(*part, ReadPacketArt(part->Source));
+                return Advance(part, finishing);
+            }
+
             MCFirstUseScope use(
                 MCFirstUseKind::Read, [&part] { return std::format("a menus' picture: {}", part->Source); }, 0);
             const std::expected<std::vector<uint8_t>, std::string> bytes = ReadGameBytes(part->GamePath);
@@ -3480,7 +3580,7 @@ namespace
 bool MCRmlArt::MCHd::For(std::string_view source) const
 {
     // With no pack the pictures beside it are 1998's: so is it.
-    return IsRoomButton(source) ? Pictures && MCHdArt::Active() : Is1998Picture(source) ? Pictures : On;
+    return IsMadeFrom1998(source) ? Pictures && MCHdArt::Active() : Is1998Picture(source) ? Pictures : On;
 }
 
 MCRmlArt::MCPicturesAhead::MCPicturesAhead(std::vector<std::shared_ptr<MCPart>> parts) : _Parts(std::move(parts))
@@ -3756,6 +3856,13 @@ namespace MCRmlArt
                 part->Kind = MCPart::MCKind::Diagram;
                 NoteSharpArchive();
                 Gather(*part, DiagramFile(source), context);
+            }
+            else if (IsPacket(source))
+            {
+                // Port-only (CLASSIC's results): from the packets held, on the game's thread.
+                part->Kind = MCPart::MCKind::Game;
+                part->ReadHere = true;
+                part->Step = MCPart::MCStep::Read;
             }
             else if (IsGameArt(source))
             {

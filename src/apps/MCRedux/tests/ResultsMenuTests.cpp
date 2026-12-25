@@ -13,6 +13,7 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCClassicTokens.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMenuScreens.h"
 #include "main/MCGameContext.h"
@@ -21,6 +22,7 @@
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
 #include "mission/MCMissionEnd.h"
+#include "mission/MCResultsClassic.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCResultsReads.h"
 #include "mission/MCScenario.h"
@@ -35,7 +37,9 @@
 #include "object/MCObjectSystem.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
+#include "platform/MCUiDraws.h"
 #include "terrain/MCTerrain.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlLayer.h"
@@ -78,6 +82,7 @@ namespace
     constexpr const char* RetryId = "retry";
     constexpr const char* FiguresId = "figures";
     constexpr const char* SalvageId = "salvage";
+    constexpr const char* ObjectivesId = "objectives";
     /// <summary>How far the panel's middle may be from the window's (a pixel's rounding).</summary>
     constexpr float MiddleSlack = 1.0f;
 
@@ -311,6 +316,118 @@ namespace
         CHECK(std::fabs(left + width / 2.0f - window / 2.0f) <= MiddleSlack);
     }
 
+    /// <summary>Every 'Mech on the mission's map salvaged, with <paramref name="parts"/> parts; how many 'Mechs.</summary>
+    size_t SalvageEverything(size_t parts)
+    {
+        REQUIRE(TacticalInterface() != nullptr);
+
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+                mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech)
+            {
+                TacticalInterface()->AddSalvage(mover);
+            }
+        }
+
+        const std::vector<std::shared_ptr<MCGameObject>> mechs = MCResultsReads::Salvage();
+        REQUIRE(!mechs.empty());
+        size_t given = 0;
+
+        for (int32_t id = 1; id < NumMasterComponents() && given < parts; id++)
+        {
+            if (!MasterComponentList[id].Name.empty())
+            {
+                mechs.front()->AddSalvage(static_cast<uint8_t>(id), 1);
+                given++;
+            }
+        }
+
+        REQUIRE_EQ(given, parts);
+        return mechs.size();
+    }
+
+    void SucceedEverywhere()
+    {
+        for (int32_t i = 0; i < Scenario()->Objectives.Count(); i++)
+        {
+            Scenario()->Objectives[i].Status = MCScenarioObjective::Succeeded;
+        }
+    }
+
+    /// <summary>
+    /// The campaign's first mission, the menus in CLASSIC (a menus' boot is MODERN's otherwise). Every frame of it then
+    /// checks what CLASSIC draws (MCRmlChecks::ClassicProblems): nothing cut, spilling or over another.
+    /// </summary>
+    void StartClassicMission()
+    {
+        MCTestGame::BootOptions.MenusStyle = MCInterfaceStyle::Classic;
+        REQUIRE(MCTestGame::StartLogistics());
+        REQUIRE(MCTestGame::StartCampaignMission());
+    }
+
+    /// <summary>The results' CLASSIC skin (they're in CLASSIC).</summary>
+    MCResultsClassic& ClassicOf(const MCResultsScreen& results)
+    {
+        const MCOptionalRef<MCResultsClassic> classic = results.Classic();
+        REQUIRE(classic.has_value());
+        return classic->get();
+    }
+
+    /// <summary>Whether CLASSIC writes <paramref name="words"/> as a line of its own.</summary>
+    bool Writes(const MCResultsScreen& results, std::string_view words)
+    {
+        return std::ranges::contains(ClassicOf(results).Seen().Words, words);
+    }
+
+    /// <summary>Whether CLASSIC draws a picture whose source ends in <paramref name="name"/>.</summary>
+    bool Draws(const MCResultsScreen& results, std::string_view name)
+    {
+        return std::ranges::any_of(ClassicOf(results).Seen().Pictures,
+                                   [name](const std::string& source) { return source.ends_with(name); });
+    }
+
+    /// <summary>CLASSIC's results at the frames' windows and a 21:9 one, each frame's checks theirs (with <c>--shots</c> saved).</summary>
+    void ShowInWindows(std::string_view name)
+    {
+        std::vector<MCWindowSize> windows(FrameWindows.begin(), FrameWindows.end());
+        windows.push_back({3440, 1440});
+
+        for (const MCWindowSize& window : windows)
+        {
+            REQUIRE(SetWindowPixels(window.Width, window.Height));
+            RunFrames(SettleFrames);
+            MCScreenInput::SaveWindowShot(std::format("{}_{}x{}", name, window.Width, window.Height));
+        }
+
+        REQUIRE(SetWindowPixels(FrameWindows[0].Width, FrameWindows[0].Height));
+        RunFrames(SettleFrames);
+    }
+
+    /// <summary>
+    /// CLASSIC's results with nothing happening (two seconds): nothing painted, no view told, and the very frame shown
+    /// before, not drawn again.
+    /// </summary>
+    void CheckDrawnOnce(const MCResultsScreen& results)
+    {
+        constexpr int32_t IdleFrames = 30;
+        RunFrames(SettleFrames);
+        const MCResultsClassic::MCSeen before = ClassicOf(results).Seen();
+        const std::shared_ptr<const MCUiDraws> frame = Menus().Frame();
+        RunFrames(IdleFrames);
+        const MCResultsClassic::MCSeen after = ClassicOf(results).Seen();
+        CHECK_EQ(after.Painted, before.Painted);
+        CHECK_EQ(after.Told, before.Told);
+        CHECK(Menus().Frame() == frame);
+    }
+
+    /// <summary>F7 where the results stand: the other style's.</summary>
+    void SwitchStyle()
+    {
+        MCScreenInput::RealKey(SDL_SCANCODE_F7);
+        RunFrames(SettleFrames);
+    }
+
     /// <summary>The player's first pilot's 'Mech in the mission, as the results list it.</summary>
     std::shared_ptr<MCBattleMech> FirstMech()
     {
@@ -415,10 +532,7 @@ TEST_CASE_ISOLATED(
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::StartCampaignMission());
 
-    for (int32_t i = 0; i < Scenario()->Objectives.Count(); i++)
-    {
-        Scenario()->Objectives[i].Status = MCScenarioObjective::Succeeded;
-    }
+    SucceedEverywhere();
 
     // The 'Mech hurt: its left arm gone, a third of its right arm's armour left.
     {
@@ -601,44 +715,15 @@ TEST_CASE_ISOLATED("game: a long salvage scrolls inside the results' panel, ever
     const MCTestGame::SaveGameCleanup saves;
     REQUIRE(MCTestGame::StartLogistics());
     REQUIRE(MCTestGame::StartCampaignMission());
-    REQUIRE(TacticalInterface() != nullptr);
-
-    for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
-    {
-        if (const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
-            mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech)
-        {
-            TacticalInterface()->AddSalvage(mover);
-        }
-    }
-
-    const std::vector<std::shared_ptr<MCGameObject>> mechs = MCResultsReads::Salvage();
-    REQUIRE(!mechs.empty());
-    size_t parts = 0;
-
-    for (int32_t id = 1; id < NumMasterComponents() && parts < Parts; id++)
-    {
-        if (!MasterComponentList[id].Name.empty())
-        {
-            mechs.front()->AddSalvage(static_cast<uint8_t>(id), 1);
-            parts++;
-        }
-    }
-
-    REQUIRE_EQ(parts, Parts);
-
-    for (int32_t i = 0; i < Scenario()->Objectives.Count(); i++)
-    {
-        Scenario()->Objectives[i].Status = MCScenarioObjective::Succeeded;
-    }
-
+    const size_t mechs = SalvageEverything(Parts);
+    SucceedEverywhere();
     EndMission(Won, false);
     std::shared_ptr<MCResultsScreen> results = TheResults();
     REQUIRE(results != nullptr);
     MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
     RunFrames(SettleFrames);
     REQUIRE(results->Finished());
-    REQUIRE_EQ(results->Salvage().size(), mechs.size() + Parts);
+    REQUIRE_EQ(results->Salvage().size(), mechs + Parts);
 
     Rml::Element* list = MCRemadeTest::Find(*results, SalvageId);
     Rml::Element* moveOn = MCRemadeTest::Find(*results, MoveOnId);
@@ -689,7 +774,7 @@ TEST_CASE_ISOLATED("game: a long salvage scrolls inside the results' panel, ever
     list->QuerySelectorAll(rows, ".salvage-row");
     // (RmlUi keeps the rows' pattern among them, never shown.)
     std::erase_if(rows, [](Rml::Element* row) { return !row->IsVisible(true); });
-    REQUIRE_EQ(rows.size(), mechs.size() + Parts);
+    REQUIRE_EQ(rows.size(), mechs + Parts);
     CHECK(bottom(*rows.back()) <= top(*list) + list->GetClientHeight() + Slack);
 
     for (int32_t key = 0; key < MostKeys && context.GetFocusElement() == list; key++)
@@ -737,7 +822,9 @@ TEST_CASE_ISOLATED("game: a match's results show each side's pilots' cards, and 
     CHECK(!results->RetryShown());
     CHECK(!MCRemadeTest::Visible(*results, RetryId));
     CHECK_EQ(results->MatchTime().size(), 5u);
-    CHECK(results->Objectives().empty());
+    // Its team's objectives, which CLASSIC alone lists.
+    CHECK(!results->Objectives().empty());
+    CHECK(!MCRemadeTest::Visible(*results, ObjectivesId));
     // The pilots by side, as 1998's FRIENDLY UNIT STATISTICS and ENEMY UNIT STATISTICS: the player's first.
     REQUIRE_EQ(results->Pages().size(), 2u);
     CHECK(!results->Pages()[0].Name.empty());
@@ -900,6 +987,248 @@ TEST_CASE_ISOLATED("game: a match's results show the choices of two players of o
 
     CHECK_EQ(shown, colours);
     MCRematch::Forget();
+}
+
+/// <summary>
+/// CLASSIC's results of a mission won (SPEC-menus.md's INTERFACE STYLE; players missed 1998's): release 12's panel over
+/// the same rows as MODERN's, counted up part by part, each part painted only as it changes and nothing drawn again once
+/// the count is done; F7 to MODERN and back where they stand, the same results in both; the expansion's planet with its
+/// own pictures; Enter the next briefing.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission won in CLASSIC: 1998's results count up, then draw nothing until something changes")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    StartClassicMission();
+    SucceedEverywhere();
+    EndMission(Won, false);
+    const std::shared_ptr<MCResultsScreen> results = TheResults();
+    REQUIRE(results != nullptr);
+    CHECK(Draws(*results, "mr_bkgd"));
+    CHECK(Draws(*results, "mr_ms00"));
+    CHECK(MCRemadeTest::Visible(*results, MoveOnId));
+    CHECK(!MCRemadeTest::Visible(*results, RematchId));
+    CHECK(!MCRemadeTest::Visible(*results, RetryId));
+    // Nothing counted: no pilot, no objective, no number.
+    CHECK(ClassicOf(*results).Seen().Words.empty());
+
+    CountToTheEnd();
+    REQUIRE(results->EarnedPoints().has_value());
+    CHECK(Writes(*results, std::to_string(*results->EarnedPoints())));
+    REQUIRE(!results->Pilots().empty());
+    CHECK(std::ranges::all_of(results->Pilots(), [&results](const MCResultsScreen::MCPilotCard& card)
+                              { return Writes(*results, card.Name) && Writes(*results, card.Kills); }));
+    CHECK(std::ranges::all_of(results->Figures(), [&results](const MCResultsScreen::MCFigure& figure)
+                              { return Writes(*results, figure.Number); }));
+    CheckDrawnOnce(*results);
+    ShowInWindows("results_classic_won");
+
+    // The same results in MODERN, then CLASSIC's as they were.
+    const std::vector<std::string> words = ClassicOf(*results).Seen().Words;
+    const std::string earned = results->Earned();
+    SwitchStyle();
+    CHECK(!results->Classic().has_value());
+    REQUIRE(TheResults() == results);
+    CHECK(MCRemadeTest::Words(*results, PanelId).contains(earned));
+    CHECK_EQ(Problems(Menus().Mission()), std::string());
+    SwitchStyle();
+    CHECK(ClassicOf(*results).Seen().Words == words);
+    CheckDrawnOnce(*results);
+
+    // The expansion's planet: its own copies of the pictures.
+    CurPlanet = 1;
+    SwitchStyle();
+    SwitchStyle();
+    CHECK(Draws(*results, "x_mr_bkgd"));
+    CHECK(Draws(*results, "x_mr_ms00"));
+    CurPlanet = 0;
+
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    RunWhileChanging();
+    CheckOnBriefing(1);
+}
+
+/// <summary>
+/// CLASSIC's results of a mission lost: MISSION FAILED's bar, no RP, RETRY SAME FORCE beside CHANGE FORCE; the last count
+/// skipped by Escape; a click on CHANGE FORCE the same mission's briefing.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission lost in CLASSIC: MISSION FAILED, RETRY SAME FORCE and CHANGE FORCE on its bar")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    StartClassicMission();
+    EndMission(Lost, true);
+    const std::shared_ptr<MCResultsScreen> results = TheResults();
+    REQUIRE(results != nullptr);
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    RunFrames(SettleFrames);
+    REQUIRE(results->Finished());
+    CHECK(Draws(*results, "mr_mf00"));
+    CHECK(!Draws(*results, "mr_ms00"));
+    CHECK(!results->EarnedPoints().has_value());
+    CHECK(MCRemadeTest::Visible(*results, RetryId));
+    CHECK(MCRemadeTest::Visible(*results, MoveOnId));
+    CheckDrawnOnce(*results);
+    ShowInWindows("results_classic_lost");
+    ClickOn(*results, MoveOnId);
+    RunWhileChanging();
+    CheckOnBriefing(0);
+}
+
+/// <summary>
+/// CLASSIC's salvage past its box: it scrolls by the wheel, the keys and a press of its column's arrow, only its own
+/// parts painted, to its last row and no further; kept where it was through MODERN and back.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's long salvage scrolls by the wheel, the keys and its arrows, painting nothing else")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using namespace MCClassicTokens::Results;
+    constexpr size_t Parts = 30;
+    // The parts a scroll paints: the salvage's rows and its column.
+    constexpr uint64_t PartsOfScroll = 2;
+    const MCTestGame::SaveGameCleanup saves;
+    StartClassicMission();
+    const size_t mechs = SalvageEverything(Parts);
+    SucceedEverywhere();
+    EndMission(Won, false);
+    const std::shared_ptr<MCResultsScreen> results = TheResults();
+    REQUIRE(results != nullptr);
+    MCScreenInput::RealKey(SDL_SCANCODE_ESCAPE);
+    RunFrames(SettleFrames);
+    REQUIRE(results->Finished());
+    const auto seen = [&results] { return ClassicOf(*results).Seen(); };
+    REQUIRE(seen().SalvageScrolls);
+    CHECK_EQ(seen().SalvageOffset, 0);
+    ShowInWindows("results_classic_salvage");
+    const uint64_t painted = seen().Painted;
+    const uint64_t told = seen().Told;
+
+    MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
+    RunFrames(SettleFrames);
+    // (A row's top at the box's, or a rounding short of it, as release 12's scrolled.)
+    CHECK(seen().SalvageOffset >= SalvageStep - 1);
+    CHECK(seen().SalvageOffset <= SalvageStep);
+    CHECK_EQ(seen().Painted, painted);
+    CHECK_EQ(seen().Told, told + PartsOfScroll);
+
+    // The wheel over the list.
+    const auto hover = [&results](const char* id)
+    {
+        Rml::Element* element = MCRemadeTest::Find(*results, id);
+        REQUIRE(element != nullptr);
+        const Rml::Vector2f middle =
+            element->GetAbsoluteOffset(Rml::BoxArea::Border) + element->GetBox().GetSize(Rml::BoxArea::Border) / 2.0f;
+        SendMouse(SDL_EVENT_MOUSE_MOTION, middle.x, middle.y);
+    };
+
+    hover(SalvageId);
+    MCScreenInput::RealWheel(-1);
+    RunFrames(SettleFrames);
+    CHECK(seen().SalvageOffset > SalvageStep);
+
+    // Its end: the last row whole, no further; its column's arrow up from there.
+    MCScreenInput::RealKey(SDL_SCANCODE_END);
+    RunFrames(SettleFrames);
+    const int end = seen().SalvageOffset;
+    const int furthest = static_cast<int>(mechs + Parts) * SalvageStep - SalvageHeight;
+    CHECK(end >= furthest - 1);
+    CHECK(end <= furthest);
+    CHECK(Writes(*results, results->Salvage().back().Name));
+    MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
+    RunFrames(SettleFrames);
+    CHECK_EQ(seen().SalvageOffset, end);
+
+    Rml::Element* column = MCRemadeTest::Find(*results, "salvage-column");
+    REQUIRE(column != nullptr);
+    const Rml::Vector2f at = column->GetAbsoluteOffset(Rml::BoxArea::Border);
+    const float unit = static_cast<float>(FrameWindows[0].Height) / static_cast<float>(MCRmlMenus::ScreenHeight);
+    SendMouse(SDL_EVENT_MOUSE_MOTION, at.x + 4.0f * unit, at.y + 4.0f * unit);
+    SendMouse(SDL_EVENT_MOUSE_BUTTON_DOWN, at.x + 4.0f * unit, at.y + 4.0f * unit);
+    SendMouse(SDL_EVENT_MOUSE_BUTTON_UP, at.x + 4.0f * unit, at.y + 4.0f * unit);
+    RunFrames(SettleFrames);
+    const int up = seen().SalvageOffset;
+    CHECK(up < end);
+
+    // Everything else as it was painted; MODERN and back keep its place.
+    CHECK_EQ(seen().Painted, painted);
+    CheckDrawnOnce(*results);
+    SwitchStyle();
+    CHECK(!results->Classic().has_value());
+    SwitchStyle();
+    CHECK_EQ(seen().SalvageOffset, up);
+}
+
+/// <summary>
+/// CLASSIC's results of a match: 1998's match panel and its two sides' switch, by C and by a click; its team's
+/// objectives; the commanders by their kills; Enter leaves the match.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's results in CLASSIC: 1998's panel, each side's pilots by its switch, and DONE")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup saves;
+    StartClassicMission();
+    const std::shared_ptr<MCMultiPlayer> game = MakeMatch();
+    REQUIRE(HomeCommander() != nullptr);
+    const int32_t home = HomeCommander()->GetId();
+    const int32_t enemy = WakeFirstEnemy();
+    REQUIRE(enemy >= 0);
+    REQUIRE(enemy != home);
+    AddPlayer(*game->SessionManager, 1, "BOB", home);
+    AddPlayer(*game->SessionManager, 2, "ANN", enemy);
+    EndMission(Won, false);
+    const std::shared_ptr<MCResultsScreen> results = TheResults();
+    REQUIRE(results != nullptr);
+    CHECK(Draws(*results, "mrm_bkgd"));
+    CHECK(Draws(*results, "mrm_ms00"));
+    CHECK(Writes(*results, "BOB"));
+    CHECK(Writes(*results, "ANN"));
+    CHECK(Writes(*results, results->MatchTime()));
+    CHECK(!results->Objectives().empty());
+    ShowInWindows("results_classic_match");
+    CheckDrawnOnce(*results);
+
+    const auto shows = [&results](size_t page, std::string_view tabs)
+    {
+        CHECK_EQ(results->PageShown(), page);
+        CHECK(Draws(*results, tabs));
+    };
+
+    shows(0, "mrm_bkgd00");
+    MCScreenInput::RealKey(SDL_SCANCODE_C);
+    RunFrames(SettleFrames);
+    shows(1, "mrm_bkgd01");
+    Rml::Element* tabs = MCRemadeTest::Find(*results, "pages");
+    REQUIRE(tabs != nullptr);
+    const Rml::Vector2f at = tabs->GetAbsoluteOffset(Rml::BoxArea::Border);
+    const Rml::Vector2f size = tabs->GetBox().GetSize(Rml::BoxArea::Border);
+    const Rml::Vector2f first = at + Rml::Vector2f(size.x / 4.0f, size.y / 2.0f);
+
+    for (const SDL_EventType type : {SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP})
+    {
+        SendMouse(type, first.x, first.y);
+    }
+
+    RunFrames(SettleFrames);
+    shows(0, "mrm_bkgd00");
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    RunWhileChanging();
+    CHECK(Mission()->State == MCMissionState::Logistics);
 }
 
 /// <summary>

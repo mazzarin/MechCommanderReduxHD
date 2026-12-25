@@ -35,6 +35,11 @@ namespace MCRmlArt
     /// <c>art:</c>'s pictures are, with the pack's HD copy (found by its pixels, as the briefing finds it) on HD.
     /// </summary>
     inline constexpr std::string_view MapScheme = "map:";
+    /// <summary>
+    /// Port-only (CLASSIC's results): a picture of the game's art file (<c>art.pak</c>, the battle's cards'), by its
+    /// packet, <c>packet:10</c>, in its own colours, its last palette entry clear.
+    /// </summary>
+    inline constexpr std::string_view PacketScheme = "packet:";
 
     /// <summary>
     /// Port-only (SPEC-campaigns.md, CAMPAIGNS' pages): the <c>map:</c> source of mission <paramref name="scenario"/>'s
@@ -273,6 +278,11 @@ namespace MCRmlArt
     /// release 12 drew in a picture of its own first (a dialog's, a carried icon's), which its HD outlines never reached.
     /// </summary>
     inline constexpr std::string_view AsReleasedPixels = "/r12px";
+    /// <summary>
+    /// Port-only (CLASSIC's results): what ends a <c>unit:</c> source drawn as release 12's battle drew it on a unit's
+    /// card: as <see cref="AsReleased"/>'s, a location gone in the card's greys.
+    /// </summary>
+    inline constexpr std::string_view AsBattleCard = "/r12card";
     /// <summary>The AlphaPal.ini colour release 12's logistics darkening is (its LogisticFadetable: AlphaTable's row).</summary>
     inline constexpr int32_t LogisticsFadeColor = 0x100;
 

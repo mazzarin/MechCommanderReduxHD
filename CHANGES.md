@@ -589,6 +589,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   narrow strip of them was repeated across, or bands of them stopped short.
 - **Redux HD.** CLASSIC's slide between BRIEFING, PURCHASING and the 'MECH BAY draws each page once and moves it. On a PC
   drawing without its graphics card, it drew both again every frame.
+- **Redux HD.** CLASSIC has the original's mission results again: its panel, its pilots' boxes and its salvage list,
+  which now scrolls from the keys too. F7 or the button under the panel switches to MODERN's and back; both show the same
+  results. After a co-op mission each player's MechWarriors have a tab.
+- **Redux HD.** After a co-op mission NEXT MISSION is at the right, where a campaign's is, and Enter presses it. DONE is
+  beside it.
 - **Redux HD.** CLASSIC's lists scroll by pressing the mouse wheel and moving the mouse, and by a finger on a touch
   screen, as MODERN's do: BRIEFING's orders, chat, READY AREA and weapons, PURCHASING's, the 'MECH BAY's, the room's
   chat and MATCH OPTIONS, and LOAD MAP's. The wheel scrolled them only as it turned, and a finger only by the scroll

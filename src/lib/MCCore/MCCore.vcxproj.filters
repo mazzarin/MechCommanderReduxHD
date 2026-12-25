@@ -877,6 +877,9 @@
     <ClCompile Include="mission\MCNightLights.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="mission\MCResultsClassic.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCResultsMenu.cpp">
       <Filter>mission</Filter>
     </ClCompile>
@@ -2734,6 +2737,9 @@
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCNightLights.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCResultsClassic.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCResultsMenu.h">

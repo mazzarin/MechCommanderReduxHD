@@ -1445,6 +1445,198 @@ namespace MCClassicTokens
     }
 
     /// <summary>
+    /// The mission's results (release 12's MCMissionResultsScreen; mission/MCResultsClassic): its panel on the screen, and
+    /// the rest in the panel's pixels. Port-only: what 0.7.3 never had, in its look (a second button, the players' tabs,
+    /// the line of the others' choices, the switch to MODERN).
+    /// </summary>
+    namespace Results
+    {
+        inline constexpr int PanelLeft = 0x28;
+        inline constexpr int PanelTop = 0xf;
+        inline constexpr int PanelWidth = 0x230;
+        inline constexpr int PanelHeight = 0x1bc;
+        /// <summary>The bar that says how the mission went, and in it (in its own pixels) RP EARNED's words and box.</summary>
+        inline constexpr int TitleLeft = 4;
+        inline constexpr int TitleTop = 4;
+        inline constexpr int TitleWidth = 552;
+        inline constexpr int TitleHeight = 22;
+        inline constexpr int EarnedFrom = 252;
+        inline constexpr int EarnedTo = 390;
+        /// <summary>
+        /// Port-only: RP EARNED moved this far left where a second button (co-op's NEXT MISSION) takes its place: it and
+        /// the bare metal before it change places, so nothing of the bar shows twice.
+        /// </summary>
+        inline constexpr int EarnedMoves = 64;
+        inline constexpr int PointsLeft = 0x149;
+        inline constexpr int PointsTop = 9;
+        inline constexpr int PointsWidth = 0x185 - PointsLeft + 1;
+        inline constexpr int PointsHeight = 0x14 - PointsTop + 1;
+        inline constexpr int PointsInset = 1;
+
+        /// <summary>The ways on, at the bar's right end; Port-only, the second left of the first.</summary>
+        inline constexpr int ButtonTop = 6;
+        inline constexpr int ButtonWidth = 0x6b;
+        inline constexpr int ButtonHeight = 0x12;
+        inline constexpr int ButtonGap = 6;
+        inline constexpr int MoveOnLeft = 0x1bc;
+        inline constexpr int RematchLeft = MoveOnLeft - ButtonGap - ButtonWidth;
+        inline constexpr int RetryWidth = 126;
+        inline constexpr int RetryLeft = MoveOnLeft - ButtonGap - RetryWidth;
+
+        /// <summary>The battle's five numbers: a campaign's and a match's.</summary>
+        inline constexpr int NumbersLeft = 0xcc;
+        inline constexpr std::array<int, 5> NumbersTop = {0x33, 0x40, 0x4d, 0x5a, 0x67};
+        inline constexpr std::array<int, 5> MatchNumbersTop = {0x64, 0x70, 0x7c, 0x88, 0x94};
+
+        /// <summary>The objectives: the first's top (a match's in its own box), a mark, a name, its RP, the headings.</summary>
+        inline constexpr int ObjectivesTop = 0x92;
+        inline constexpr int MatchObjectivesTop = 0x11d;
+        inline constexpr int MarkLeft = 0xb;
+        inline constexpr int MarkSize = 7;
+        inline constexpr int MarkUp = 1;
+        inline constexpr int NameLeft = 0x17;
+        inline constexpr int WorthLeft = 0x1d;
+        inline constexpr int HeadLeft = 0xf;
+        inline constexpr int LineStep = 10;
+        inline constexpr int BareStep = 0xd;
+        inline constexpr int SecondaryStep = 0xe;
+        inline constexpr int BonusStep = 0xb;
+        /// <summary>Port-only: a name wider than its box goes on under itself (0.7.3 wrote it past the box).</summary>
+        inline constexpr int NameWidth = 190;
+        inline constexpr int WrappedStep = 9;
+
+        /// <summary>The salvage's text box, its lines, and its scroll column: the arrows held, the slider.</summary>
+        inline constexpr int SalvageLeft = 10;
+        inline constexpr int SalvageTop = 0x15b;
+        inline constexpr int SalvageWidth = 0xc4;
+        inline constexpr int SalvageHeight = 0x59;
+        inline constexpr int SalvageInset = 2;
+        inline constexpr int SalvageStep = Letters::LettersHeight8 + 2;
+        inline constexpr int SalvageNoteGap = 6;
+        inline constexpr int ColumnLeft = 0xcf;
+        inline constexpr int ColumnWidth = 0xb;
+        inline constexpr int DownArrowTop = 0x1a7;
+        inline constexpr int ArrowPicture = 13;
+        inline constexpr int SliderLeft = SalvageLeft + SalvageWidth + 2;
+        inline constexpr int SliderWidth = 9;
+        inline constexpr uint8_t SliderFace = 0x1a;
+        inline constexpr uint8_t SliderLit = 0x1f;
+        inline constexpr uint8_t SliderShaded = 0x16;
+
+        /// <summary>The twelve pilots' boxes: two columns of six; in one, its line, its skills' bars and its card.</summary>
+        inline constexpr int BoxCount = 12;
+        inline constexpr int BoxesDown = 6;
+        inline constexpr std::array<int, 2> BoxLeft = {0xe8, 0x18a};
+        inline constexpr int BoxTop = 0x2c;
+        inline constexpr int BoxStep = 0x42;
+        inline constexpr int StatusLeft = 3;
+        inline constexpr int StatusTop = 3;
+        inline constexpr int OwnerTop = 2;
+        inline constexpr int RankLeft = 0x39;
+        inline constexpr int KillsLeft = 0x8c;
+        /// <summary>A match's box's commander's name: up to KILLS's word in the box's art.</summary>
+        inline constexpr int OwnerWidth = 0x6b;
+        inline constexpr int SkillsLeft = 0x62;
+        inline constexpr int SkillsTop = 0x16;
+        inline constexpr int SkillStep = 9;
+        inline constexpr int SkillRows = 4;
+        inline constexpr int SkillPixels = 55;
+        /// <summary>A skill's gain: its lit edge, its body, its shaded edge and end.</summary>
+        inline constexpr uint8_t GainLight = 0xa3;
+        inline constexpr uint8_t GainMid = 0xf2;
+        inline constexpr uint8_t GainDark = 0xf1;
+
+        /// <summary>
+        /// A unit's card: the battle's (iface/MCFriendlyMechIcon), its frame left out: in the card's pixels, its name's
+        /// plate, its condition's bar (a 'Mech's and a vehicle's), its diagram, its pilot.
+        /// </summary>
+        inline constexpr int CardLeft = 4;
+        inline constexpr int CardTop = 0x10;
+        inline constexpr int CardFrame = 2;
+        inline constexpr int PlateWidth = 0x30;
+        inline constexpr int PlateHeight = 8;
+        inline constexpr int PlateTextLeft = 5;
+        inline constexpr int PlateTextTop = 3;
+        inline constexpr int BarTop = 0xb;
+        inline constexpr int BarRows = 2;
+        inline constexpr int MechBarWell = 0x1a;
+        inline constexpr int VehicleBarWell = 0x2d;
+        inline constexpr int MechBarLeft = 2;
+        inline constexpr int VehicleBarLeft = 0xd;
+        inline constexpr float BarPixels = 25.0f;
+        inline constexpr int BarLeast = 3;
+        inline constexpr float BarSeen = 0.001f;
+        inline constexpr float GoodFrom = 0.5f;
+        inline constexpr float FairPast = 0.2f;
+        inline constexpr uint8_t GoodBar = 0x0e;
+        inline constexpr uint8_t FairBar = 0xf2;
+        inline constexpr uint8_t PoorBar = 0xef;
+        inline constexpr int MechDiagramLeft = 2;
+        inline constexpr int VehicleDiagramLeft = 0xe;
+        inline constexpr int DiagramTop = 0xe;
+        inline constexpr int HealthRight = 0x30;
+        inline constexpr float HealthFrom = 47.0f;
+        inline constexpr float HealthAWound = 3.0f;
+        inline constexpr int HealthRows = 3;
+        inline constexpr int FaceLeft = 0x1c;
+        inline constexpr int FaceTop = 0xe;
+        inline constexpr int FaceWidth = 22;
+        inline constexpr int FaceHeight = 30;
+        /// <summary>Port-only: the plate of a unit in no lance here (another player's).</summary>
+        inline constexpr uint8_t NoLancePlate = 0x12;
+
+        /// <summary>A match's: its best pilot, its time, its commanders by kills.</summary>
+        inline constexpr int BestCardLeft = 0xb;
+        inline constexpr int BestCardTop = 0x2f;
+        inline constexpr int BestLeft = 0x70;
+        inline constexpr int BestNameTop = 0x40;
+        inline constexpr int BestSideTop = 0x4d;
+        inline constexpr int BestKillsLeft = 0xca;
+        inline constexpr int NameCut = 0x68;
+        inline constexpr int TimeLeft = 0xb8;
+        inline constexpr int TimeTop = 0xa0;
+        inline constexpr int PlacesTop = 0xbe;
+        inline constexpr int PlacesStep = 0xc;
+        inline constexpr int PlacesRoom = 6;
+        /// <summary>Port-only: with more commanders than fit, smaller letters closer together, and how many fit then.</summary>
+        inline constexpr int PlacesSmallStep = 9;
+        inline constexpr int PlacesSmallRoom = 8;
+        /// <summary>Port-only: the art's stripes under the commanders, covered where the closer rows would run across them.</summary>
+        inline constexpr int PlacesGroundLeft = 0x8;
+        inline constexpr int PlacesGroundTop = 0xbc;
+        inline constexpr int PlacesGroundWidth = 0xd4;
+        inline constexpr int PlacesGroundHeight = 0x3c;
+        inline constexpr int PlaceLeft = 0x1a;
+        inline constexpr int PlaceNameLeft = 0x28;
+        inline constexpr int PlaceKillsLeft = 0xcc;
+
+        /// <summary>
+        /// The switch over the pilots' boxes: a match's sides (1998's picture); Port-only, any other pages' tabs, a share
+        /// of it each, their picture's right end where a narrower one ends.
+        /// </summary>
+        inline constexpr int TabsLeft = 0xe4;
+        inline constexpr int TabsTop = 0x1e;
+        inline constexpr int TabsWidth = 0x148;
+        inline constexpr int TabsHeight = 0xb;
+        inline constexpr int TabWidth = TabsWidth / 2;
+        inline constexpr int TabEnd = 16;
+        inline constexpr int TabTextTop = 2;
+        inline constexpr int TabInset = 6;
+
+        /// <summary>Port-only: under the panel: the others' choices, and the switch to MODERN at its right end.</summary>
+        inline constexpr int FootTop = PanelTop + PanelHeight + 3;
+        inline constexpr int SwitchRight = Screen::ScreenWidth - PanelLeft - PanelWidth;
+        inline constexpr int ChoicesWidth = PanelWidth - StyleSwitch::Width - ButtonGap;
+        inline constexpr int ChoicesHeight = StyleSwitch::Height;
+        inline constexpr int ChoicesInset = 6;
+        inline constexpr int ChoicesTextTop = (ChoicesHeight - Letters::LettersHeight8) / 2;
+        inline constexpr int ChoiceGap = 4;
+        inline constexpr int ChoicesGap = 14;
+        /// <summary>The least room a name is written in (three letters or so).</summary>
+        inline constexpr int ChoiceNameLeast = 20;
+    }
+
+    /// <summary>
     /// Release 12's LOAD MAP screen (its data/art/loadscreen.fit and MCFileScrollPane), which CLASSIC's CHOOSE MAP and
     /// CHOOSE CAMPAIGN wear (MCChooserClassic).
     /// </summary>
@@ -1725,6 +1917,26 @@ namespace MCClassicTokens
         MCCssToken{"--k-switch-top", StyleSwitch::Top},
         MCCssToken{"--k-switch-width", StyleSwitch::Width},
         MCCssToken{"--k-switch-height", StyleSwitch::Height},
+        // The mission's results (results.rcss): the ways on, the tabs, the salvage's list and column, the foot.
+        MCCssToken{"--k-results-button-top", Results::PanelTop + Results::ButtonTop},
+        MCCssToken{"--k-results-button-width", Results::ButtonWidth},
+        MCCssToken{"--k-results-button-height", Results::ButtonHeight},
+        MCCssToken{"--k-results-move-on-left", Results::PanelLeft + Results::MoveOnLeft},
+        MCCssToken{"--k-results-rematch-left", Results::PanelLeft + Results::RematchLeft},
+        MCCssToken{"--k-results-retry-left", Results::PanelLeft + Results::RetryLeft},
+        MCCssToken{"--k-results-retry-width", Results::RetryWidth},
+        MCCssToken{"--k-results-tabs-left", Results::PanelLeft + Results::TabsLeft},
+        MCCssToken{"--k-results-tabs-top", Results::PanelTop + Results::TabsTop},
+        MCCssToken{"--k-results-tabs-width", Results::TabsWidth},
+        MCCssToken{"--k-results-tabs-height", Results::TabsHeight},
+        MCCssToken{"--k-results-salvage-left", Results::PanelLeft + Results::SalvageLeft},
+        MCCssToken{"--k-results-salvage-top", Results::PanelTop + Results::SalvageTop},
+        MCCssToken{"--k-results-salvage-width", Results::SalvageWidth},
+        MCCssToken{"--k-results-salvage-height", Results::SalvageHeight},
+        MCCssToken{"--k-results-column-left", Results::PanelLeft + Results::ColumnLeft},
+        MCCssToken{"--k-results-column-width", Results::ColumnWidth},
+        MCCssToken{"--k-results-switch-right", Results::SwitchRight},
+        MCCssToken{"--k-results-foot-top", Results::FootTop},
         MCCssToken{"--k-add-plate-light", 0, "#c8c8c8", 0x1c},
         MCCssToken{"--k-add-plate-held", 0, "#303030", 0x13},
         // The carets: the chat's height, the width both share and their colour.

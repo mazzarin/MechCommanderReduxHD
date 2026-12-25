@@ -8,8 +8,11 @@
 
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlLettering.h"
+#include "vfx/MCVfx.h"
 
+#include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -113,6 +116,11 @@ public:
 
     /// <summary>A box <paramref name="width"/> x <paramref name="height"/> filled in palette entry <paramref name="colour"/>.</summary>
     void Fill(int x, int y, int width, int height, uint8_t colour);
+    /// <summary>
+    /// Port-only: a box filled in <paramref name="colour"/> ("#rrggbb"), one the logistics palette hasn't: the battle's
+    /// (MCRmlGameFonts::PaletteNow).
+    /// </summary>
+    void Fill(int x, int y, int width, int height, std::string colour);
     /// <summary>A line from one end to the other, both drawn, as VfxLineDraw drew it (slanted too).</summary>
     void Line(int x0, int y0, int x1, int y1, uint8_t colour);
     void Pixel(int x, int y, uint8_t colour);
@@ -243,6 +251,11 @@ public:
     /// translucent colour over the box, the table's fit over the palette (FitColorTable's): "#rrggbbaa".
     /// </summary>
     static const std::string& FadeOverColour();
+    /// <summary>
+    /// Port-only: <paramref name="table"/> (a palette entry each entry becomes) over the palette
+    /// <paramref name="colourOf"/> gives (each entry's red, green and blue) as one translucent colour, "#rrggbbaa".
+    /// </summary>
+    static std::string OverColour(const std::function<std::array<uint8_t, 3>(int32_t)>& colourOf, MCColorTable table);
 
     /// <summary>A list of <see cref="MCDrawn"/> bound as <paramref name="name"/> (its fields named for the documents).</summary>
     static void Bind(MCRmlModel& model, const std::string& name, std::vector<MCDrawn>& drawn);
@@ -267,6 +280,11 @@ public:
     /// as it was, when it draws just what that one shows.
     /// </summary>
     static bool Finish(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& shown);
+    /// <summary>
+    /// <paramref name="now"/> (as painted) put in the place of <paramref name="shown"/>, the list bound as
+    /// <paramref name="name"/>, its views told, when it draws anything else (<see cref="Finish"/>); whether it did.
+    /// </summary>
+    static bool Keep(MCRmlModel& model, const std::string& name, std::vector<MCDrawn>& shown, std::vector<MCDrawn> now);
 
 private:
     /// <summary>A box on the screen: its left, top, and the first column and row past it.</summary>

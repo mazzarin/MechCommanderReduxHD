@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "mission/MCResultsMenu.h"
+#include "iface/MCBattleModel.h"
+#include "iface/MCFriendlyMechIcon.h"
 #include "iface/MCMechIcon.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCChatView.h"
@@ -10,6 +12,7 @@
 #include "main/MCLogistics.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
+#include "mission/MCResultsClassic.h"
 #include "mission/MCResultsReads.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
@@ -22,6 +25,8 @@
 #include "object/MCMechWarrior.h"
 #include "object/MCMover.h"
 #include "object/MCObjectSystem.h"
+#include "object/MCTeam.h"
+#include "ui/MCMenusStyle.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlDialog.h"
 #include "ui/MCRmlFlow.h"
@@ -39,6 +44,8 @@ namespace
     /// <summary>The document's buttons (ui/results.rml).</summary>
     constexpr const char* MoveOnId = "move-on";
     constexpr const char* RematchId = "rematch";
+    constexpr std::string_view EnterKey = "Enter";
+    constexpr const char* ButtonClass = "button";
     /// <summary>Port-only (SPEC-rematch.md): the choices line's word classes, and a name's colour not among the places.</summary>
     constexpr std::string_view ChoiceWordClass = "state";
     constexpr std::string_view ChoiceRematchClass = "state cream";
@@ -80,6 +87,15 @@ namespace
     constexpr std::string_view DoneState = "done";
     constexpr std::string_view FailedState = "failed";
     constexpr std::string_view OpenState = "open";
+
+    /// <summary>
+    /// Port-only (SPEC-menus.md's INTERFACE STYLE): the results' document: release 12's (MCResultsClassic) under CLASSIC,
+    /// the remade one under MODERN.
+    /// </summary>
+    const char* DocumentNow()
+    {
+        return MCMenusStyle::Classic() ? MCResultsClassic::Document : ScreenDocument;
+    }
 
     MCGuiHandle<MCResultsScreen>& TheScreen()
     {
@@ -171,8 +187,8 @@ namespace
     }
 
     /// <summary>
-    /// A unit's outline as the battle left it, a 'Mech's or a vehicle's, each location in its damage's colour as the
-    /// battle's own diagram had it (none for another mover).
+    /// The picture of a unit's outline as the battle left it, a 'Mech's or a vehicle's, each location in its damage's
+    /// colour as the battle's own diagram had it (none for another mover).
     /// </summary>
     std::string BattleOutline(const MCMover& mover)
     {
@@ -180,7 +196,7 @@ namespace
 
         if (!mech && mover.ObjectClass != MCObjectClass::GroundVehicle)
         {
-            return std::string(MCCampaignScreen::NoPicture);
+            return {};
         }
 
         std::vector<std::optional<int32_t>> states(
@@ -200,7 +216,7 @@ namespace
 
         const int32_t nameIndex = mech ? static_cast<const MCBattleMech&>(mover).NameIndex
                                        : static_cast<const MCGroundVehicle&>(mover).NameIndex;
-        return MCCampaignMenu::Pictured(MCRmlArt::UnitSource(mech, nameIndex, states));
+        return MCRmlArt::UnitSource(mech, nameIndex, states);
     }
 
     /// <summary>A pilot's health in pips.</summary>
@@ -221,11 +237,6 @@ namespace
         return condition > 0.0f ? std::min(condition, 1.0f) : 0.0f;
     }
 
-    std::string Face(const MCMechWarrior& warrior)
-    {
-        return MCCampaignMenu::Pictured(MCCampaignMenu::PilotSource(warrior.Picture));
-    }
-
     /// <summary>
     /// <paramref name="warrior"/>'s card: with <paramref name="before"/>, as the mission found them (a campaign's or solo
     /// mission's: each skill's gain and a promotion), else as they stand (a match's, which changes no pilot).
@@ -239,9 +250,12 @@ namespace
         const bool wounded = warrior.Wounds > WoundedPast;
         const float condition = mover != nullptr ? Condition(*mover) : 0.0f;
         const bool vehicle = mover != nullptr && mover->ObjectClass == MCObjectClass::GroundVehicle;
+        const std::string outline = mover != nullptr ? BattleOutline(*mover) : std::string();
+        const std::string face = MCCampaignMenu::PilotSource(warrior.Picture);
+        const std::shared_ptr<MCFriendlyMechIcon> icon = MCResultsReads::Card(warrior);
         MCResultsScreen::MCPilotCard card{
-            .Outline = mover != nullptr ? BattleOutline(*mover) : std::string(MCCampaignScreen::NoPicture),
-            .Face = Face(warrior),
+            .Outline = MCCampaignMenu::Pictured(outline),
+            .Face = MCCampaignMenu::Pictured(face),
             .Condition = static_cast<int>(std::lround(condition * WholePercent)),
             .Shade = MCCampaignMenu::ConditionShade(condition),
             .Health = dead ? 0 : Health(warrior),
@@ -260,7 +274,15 @@ namespace
             .Rank =
                 rank >= 0 && rank <= HighestRank ? GameWord(RankStrings + static_cast<uint32_t>(rank)) : std::string(),
             .Promoted = before.has_value() && before->get().OldRank < rank,
-            .Gone = dead};
+            .Gone = dead,
+            .OutlineSource = outline,
+            .FaceSource = face,
+            .Effect = condition,
+            .Wounds = warrior.Wounds,
+            .State = dead      ? MCResultsScreen::MCPilotState::Killed
+                     : wounded ? MCResultsScreen::MCPilotState::Wounded
+                               : MCResultsScreen::MCPilotState::Active,
+            .Lance = icon != nullptr ? std::optional(icon->Unit->Lance) : std::nullopt};
 
         for (size_t at = 0; at < ResultsSkillOrder.size(); ++at)
         {
@@ -272,7 +294,9 @@ namespace
                                          .Value = std::to_string(now),
                                          .Gain = now > was ? std::format("+{}", now - was) : std::string(),
                                          .Fill = SkillPercent(was),
-                                         .Gained = std::max(SkillPercent(now) - SkillPercent(was), 0.0f)});
+                                         .Gained = std::max(SkillPercent(now) - SkillPercent(was), 0.0f),
+                                         .Was = was,
+                                         .Now = now});
         }
 
         return card;
@@ -281,7 +305,7 @@ namespace
 
 MCResultsScreen::MCResultsScreen()
 {
-    SetDocument(ScreenDocument);
+    SetDocument(DocumentNow());
     // Escape skips the count, as 1998's did (Enter and Space too: OnKey); the results' only ways on are their buttons.
     Back = [this] { Skip(); };
     // A match's best pilot's pictures, bound in single player too (an empty decorator is no picture's syntax error).
@@ -304,6 +328,7 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
     model.Value("earned", _Earned);
     model.Value("moveOn", _MoveOn);
     model.Value("rematch", _RematchShown);
+    model.Value("rematchLeads", _RematchLeads);
     model.Value("rematchWord", _RematchWord);
     model.Value("rematchChosen", _RematchChosen);
     model.Value("choicesShown", _ChoicesShown);
@@ -354,6 +379,111 @@ void MCResultsScreen::MakeModels(Rml::Context& context)
     model.Value("bestSide", _BestSide);
     model.Value("bestCommander", _BestCommander);
     model.Value("bestColour", _BestColour);
+
+    if (DocumentPath() == MCResultsClassic::Document)
+    {
+        _Classic = _ParkedClassic != nullptr ? std::move(_ParkedClassic) : std::make_unique<MCResultsClassic>(*this);
+        _Classic->Bind(model);
+    }
+}
+
+std::string MCResultsScreen::StyleDocument() const
+{
+    return DocumentNow();
+}
+
+void MCResultsScreen::OnStyleLeft()
+{
+    if (_Classic != nullptr)
+    {
+        _Classic->Unbind();
+        _ParkedClassic = std::move(_Classic);
+    }
+
+    _Model.reset();
+}
+
+void MCResultsScreen::OnStyleTaken(bool shown)
+{
+    if (!shown)
+    {
+        Tell();
+    }
+}
+
+MCOptionalRef<Rml::Element> MCResultsScreen::FirstFocus(Rml::ElementDocument& document)
+{
+    // Port-only (CLASSIC): release 12's results lit no button before the mouse; Enter still presses the main way on (OnKey).
+    if (_Classic != nullptr)
+    {
+        return std::nullopt;
+    }
+
+    return _RematchLeads ? ElementById(RematchId) : MCRmlScreen::FirstFocus(document);
+}
+
+void MCResultsScreen::ShowRematch(bool shown)
+{
+    _RematchShown = shown;
+    const bool led = std::exchange(_RematchLeads, shown && _Coop);
+    const auto enter = std::ranges::find(Keys, EnterKey, &MCRmlKeyHint::Key);
+
+    if (enter != Keys.end())
+    {
+        enter->Does = _RematchLeads ? _RematchWord : _MoveOn;
+    }
+
+    if (!led || _RematchLeads || !Shown())
+    {
+        return;
+    }
+
+    // It led and is gone (a guest's host left): Enter is DONE's now, and the keys' focus with it.
+    ShowKeys();
+    const MCOptionalRef<Rml::Element> rematch = ElementById(RematchId);
+    const MCOptionalRef<Rml::Element> moveOn = ElementById(MoveOnId);
+
+    if (rematch.has_value() && moveOn.has_value() && Layer().Context().GetFocusElement() == &rematch->get())
+    {
+        moveOn->get().Focus(true);
+    }
+}
+
+std::optional<MCRmlScreen::MCDrawnList> MCResultsScreen::DrawnListAt(Rml::Vector2i point)
+{
+    return _Classic != nullptr ? _Classic->ListAt(point) : std::nullopt;
+}
+
+bool MCResultsScreen::ScrollDrawnList(int /*which*/, float pixels)
+{
+    return _Classic != nullptr && _Classic->ScrollList(pixels);
+}
+
+void MCResultsScreen::Tell()
+{
+    if (_Model == nullptr)
+    {
+        return;
+    }
+
+    if (_Classic != nullptr)
+    {
+        _Classic->Show();
+    }
+    else
+    {
+        _Model->Changed();
+    }
+}
+
+auto MCResultsScreen::Best() const -> MCOptionalRef<const MCBestPilot>
+{
+    return _BestPilot.has_value() ? MCOptionalRef<const MCBestPilot>(*_BestPilot) : std::nullopt;
+}
+
+MCOptionalRef<MCResultsClassic> MCResultsScreen::Classic() const
+{
+    return MCOptionalOf(_Classic.get());
 }
 
 void MCResultsScreen::OnLoaded(Rml::ElementDocument& /*document*/)
@@ -373,6 +503,8 @@ void MCResultsScreen::OnDestroy()
         MCMissionEnd::End();
     }
 
+    _Classic.reset();
+    _ParkedClassic.reset();
     _Model.reset();
     MCRmlScreen::OnDestroy();
 }
@@ -385,8 +517,8 @@ void MCResultsScreen::SetUp(MCMissionResults results)
     _Begun = true;
     _Count.Start();
     _Results = std::move(results);
-    const bool lost = MCMissionEnd::Lost();
-    _Title = lost ? MCResultsMenu::LostTitle : MCResultsMenu::WonTitle;
+    _Lost = MCMissionEnd::Lost();
+    _Title = _Lost ? MCResultsMenu::LostTitle : MCResultsMenu::WonTitle;
     _Eyebrow = MissionEyebrow();
     // Port-only (SPEC-menus.md's RETRY): beside the way back to the briefing, a loss's quick way back into the same
     // mission; the two named by what they do with the force (Redux HD 0.9.1).
@@ -394,12 +526,12 @@ void MCResultsScreen::SetUp(MCMissionResults results)
     _RetryWord = MCResultsMenu::RetryWord;
     _MoveOn = _Match        ? MCResultsMenu::DoneWord
               : _RetryShown ? MCResultsMenu::ChangeForceWord
-              : lost        ? MCResultsMenu::ReplayMissionWord
+              : _Lost       ? MCResultsMenu::ReplayMissionWord
                             : MCResultsMenu::NextMissionWord;
     _RematchWord = !MCRoomEnd::PlayedCoop() ? MCResultsMenu::RematchWord
-                   : lost                   ? MCResultsMenu::ReplayMissionWord
+                   : _Lost                  ? MCResultsMenu::ReplayMissionWord
                                             : MCResultsMenu::NextMissionWord;
-    Keys = {{"Enter", _MoveOn}};
+    Keys = {{std::string(EnterKey), _MoveOn}};
     _Figures.clear();
 
     const std::array<int32_t, MCResultsMenu::FigureNames.size()> values = _Results.Statistics.Values();
@@ -430,8 +562,7 @@ void MCResultsScreen::SetUp(MCMissionResults results)
             MCRmlKeyHint{.Key = std::string(PagesKeys), .Does = std::string(_Coop ? PlayerPagesKeysDo : PagesKeysDo)});
     }
 
-    _RematchShown =
-        _Match && (MCRoomEnd::OffersRematchAll() || MCRoomEnd::OffersRematch() || MCRoomEnd::WaitsForHost());
+    ShowRematch(_Match && (MCRoomEnd::OffersRematchAll() || MCRoomEnd::OffersRematch() || MCRoomEnd::WaitsForHost()));
     _RematchChosen = false;
     _ChoicesSeen.reset();
     ShowChoices();
@@ -439,16 +570,55 @@ void MCResultsScreen::SetUp(MCMissionResults results)
                     ? std::optional<double>(RmlNow() + static_cast<double>(MCMissionEnd::MatchTimeout) / MsASecond)
                     : std::nullopt;
     ShowCounted();
+    Tell();
+}
 
-    if (_Model != nullptr)
+namespace
+{
+    /// <summary>
+    /// <paramref name="objective"/>'s row; none for one neither done, failed nor open, which isn't listed.
+    /// </summary>
+    std::optional<MCResultsScreen::MCObjectiveRow> ObjectiveRow(const MCScenarioObjective& objective)
     {
-        _Model->Changed();
+        using MCState = MCResultsScreen::MCObjectiveState;
+
+        struct MCMark
+        {
+            std::string_view State;
+            MCState Reached = MCState::Open;
+        };
+
+        std::optional<MCMark> mark;
+
+        switch (objective.Status)
+        {
+            case MCScenarioObjective::Succeeded:
+                mark = MCMark{DoneState, MCState::Done};
+                break;
+            case MCScenarioObjective::Failed:
+                mark = MCMark{FailedState, MCState::Failed};
+                break;
+            case MCScenarioObjective::Pending:
+                mark = MCMark{OpenState, MCState::Open};
+                break;
+            default:
+                return std::nullopt;
+        }
+
+        return MCResultsScreen::MCObjectiveRow{.Name = objective.Name,
+                                               .Points =
+                                                   objective.Points != 0 ? Points(objective.Points) : std::string(),
+                                               .State = std::string(mark->State),
+                                               .Reached = mark->Reached,
+                                               .Worth = objective.Points};
     }
 }
 
 void MCResultsScreen::FillSinglePlayer()
 {
     _Earned = MCMissionEnd::CountsResourcePoints() ? MCGroupedPoints(0) : std::string();
+    _EarnedPoints.reset();
+    _BestPilot.reset();
     const MCObjectiveList& objectives = Scenario()->Objectives;
     _Objectives.clear();
     _ObjectiveSteps.clear();
@@ -463,25 +633,19 @@ void MCResultsScreen::FillSinglePlayer()
 
         for (int32_t index = 0; index <= objectives.Count(); index++)
         {
-            const MCScenarioObjective& objective = objectives[index];
-            const std::string_view state = objective.Status == MCScenarioObjective::Succeeded ? DoneState
-                                           : objective.Status == MCScenarioObjective::Failed  ? FailedState
-                                           : objective.Status == MCScenarioObjective::Pending ? OpenState
-                                                                                              : std::string_view();
+            std::optional<MCObjectiveRow> row =
+                objectives[index].Type == wantedType ? ObjectiveRow(objectives[index]) : std::nullopt;
 
-            if (objective.Type == wantedType && !state.empty())
+            if (row.has_value())
             {
-                MCObjectiveRow row{.Name = objective.Name,
-                                   .Points = objective.Points != 0 ? Points(objective.Points) : std::string(),
-                                   .State = std::string(state)};
-
                 if (wantedType == MCScenarioObjective::Secondary && !secondaryHead)
                 {
-                    row.Head = MCResultsMenu::SecondaryHead;
+                    row->Head = MCResultsMenu::SecondaryHead;
+                    row->Group = MCObjectiveGroup::Secondary;
                     secondaryHead = true;
                 }
 
-                _Objectives.push_back(std::move(row));
+                _Objectives.push_back(std::move(*row));
                 _ObjectiveSteps.emplace_back(step, index);
             }
 
@@ -492,7 +656,10 @@ void MCResultsScreen::FillSinglePlayer()
                 _Objectives.push_back(MCObjectiveRow{.Name = bonus.Name,
                                                      .Points = Points(bonus.Points),
                                                      .State = std::string(DoneState),
-                                                     .Head = std::string(MCResultsMenu::BonusHead)});
+                                                     .Head = std::string(MCResultsMenu::BonusHead),
+                                                     .Reached = MCObjectiveState::Done,
+                                                     .Group = MCObjectiveGroup::Bonus,
+                                                     .Worth = bonus.Points});
                 _ObjectiveSteps.emplace_back(step, index);
             }
         }
@@ -548,8 +715,10 @@ namespace
     /// <summary>A 'Mech salvaged, as the salvage list shows it.</summary>
     MCResultsScreen::MCSalvageRow SalvagedMech(MCMover& mech)
     {
-        return {
-            .Picture = WholeOutline(mech), .Name = std::string(mech.GetIfaceName()), .Note = Tons(mech.TonnageClass)};
+        return {.Picture = WholeOutline(mech),
+                .Name = std::string(mech.GetIfaceName()),
+                .Note = Tons(mech.TonnageClass),
+                .Mech = true};
     }
 
     /// <summary>How many of component <paramref name="id"/> were salvaged.</summary>
@@ -635,11 +804,35 @@ void MCResultsScreen::FillCoopSalvage()
 void MCResultsScreen::FillMatch()
 {
     _Earned.clear();
+    _EarnedPoints.reset();
     _Objectives.clear();
     _ObjectiveSteps.clear();
     _Salvage.clear();
     _MatchTime = MCMissionEnd::MatchTime();
     const std::shared_ptr<MCTeam> home = HomeTeam();
+
+    // The player's team's primary objectives, as release 12's results listed them, without RP.
+    if (home != nullptr)
+    {
+        const MCObjectiveList& objectives = Scenario()->Objectives;
+        const int32_t end =
+            std::min(home->FirstObjective + static_cast<int32_t>(home->NumObjectives), objectives.Count());
+
+        for (int32_t index = std::max(home->FirstObjective, 0); index < end; index++)
+        {
+            if (std::optional<MCObjectiveRow> row = objectives[index].Type == MCScenarioObjective::Primary
+                                                        ? ObjectiveRow(objectives[index])
+                                                        : std::nullopt;
+                row.has_value())
+            {
+                row->Points.clear();
+                row->Worth = 0;
+                row->Shown = true;
+                _Objectives.push_back(std::move(*row));
+            }
+        }
+    }
+
     const std::vector<MCCommanderLine>& commanders = _Results.CommanderLines;
     const auto commander = [&commanders](int32_t number) -> MCOptionalRef<const MCCommanderLine>
     {
@@ -667,21 +860,25 @@ void MCResultsScreen::FillMatch()
         _Results.Pilots.empty() ? nullptr : _Results.Pilots.front().Warrior.lock();
     const std::shared_ptr<MCMover> mover = warrior != nullptr ? MoverOf(*warrior) : nullptr;
     _Best = mover != nullptr;
+    _BestPilot.reset();
 
     if (_Best)
     {
         const MCOptionalRef<const MCCommanderLine> who = commander(mover->GetCommanderId());
         const int32_t kills = _Results.Pilots.front().OldRank;
+        MCPilotCard card = PilotCard(*warrior);
         _BestWho = warrior->Callsign;
         _BestWhat = mover->GetIfaceName();
         _BestTons = Tons(mover->TonnageClass);
-        _BestMech = BattleOutline(*mover);
-        _BestFace = Face(*warrior);
+        _BestMech = card.Outline;
+        _BestFace = card.Face;
         _BestHealth = Health(*warrior);
         _BestKills = kills == 1 ? std::string(MCResultsMenu::OneKill) : std::format(MCResultsMenu::KillsFormat, kills);
         _BestSide = GameWord(home != nullptr && warrior->Alignment == home->Alignment ? FriendlyString : EnemyString);
         _BestCommander = who.has_value() ? who->get().Name : std::string();
         _BestColour = who.has_value() ? MCChatView::ColourOf(who->get().Number) : std::string();
+        _BestPilot =
+            MCBestPilot{.Card = std::move(card), .Commander = _BestCommander, .Side = _BestSide, .Kills = kills};
     }
 
     // The pilots by side (1998's FRIENDLY UNIT STATISTICS and ENEMY UNIT STATISTICS), each by kills, the results'
@@ -702,6 +899,7 @@ void MCResultsScreen::FillMatch()
                 if (const MCOptionalRef<const MCCommanderLine> who = commander(unit->GetCommanderId()); who.has_value())
                 {
                     card.NameColour = MCChatView::ColourOf(who->get().Number);
+                    card.Commander = who->get().Name;
                 }
             }
 
@@ -758,11 +956,7 @@ void MCResultsScreen::ShowPage(size_t at)
     }
 
     _PageShown = static_cast<int>(at);
-
-    if (_Model != nullptr)
-    {
-        _Model->Changed();
-    }
+    Tell();
 }
 
 bool MCResultsScreen::ShowCounted()
@@ -784,7 +978,9 @@ bool MCResultsScreen::ShowCounted()
 
     if (MCMissionEnd::CountsResourcePoints())
     {
-        set(_Earned, MCGroupedPoints(std::max(_Count.ShownResourcePoints(), 0)));
+        const int32_t points = _Count.ShownResourcePoints();
+        set(_Earned, MCGroupedPoints(std::max(points, 0)));
+        set(_EarnedPoints, points >= 0 ? std::optional(points) : std::nullopt);
     }
 
     const int32_t statistics = _Count.StatisticsShown();
@@ -832,7 +1028,11 @@ void MCResultsScreen::OnFrame()
         return;
     }
 
-    if (_Model != nullptr)
+    if (_Classic != nullptr)
+    {
+        _Classic->OnFrame();
+    }
+    else if (_Model != nullptr)
     {
         _Pips.Take(*_Model, Layer().Unit());
     }
@@ -852,9 +1052,9 @@ void MCResultsScreen::OnFrame()
         FillCoopSalvage();
     }
 
-    if ((ShowCounted() || choices || salvage) && _Model != nullptr)
+    if (ShowCounted() || choices || salvage)
     {
-        _Model->Changed();
+        Tell();
     }
 
     if (_MoveOnBy.has_value())
@@ -928,7 +1128,8 @@ auto MCResultsScreen::ShowChoices() -> bool
                                        .Word = std::string(word),
                                        .WordClass = player.Choice == MCRematch::MCChoice::Rematch
                                                         ? std::string(ChoiceRematchClass)
-                                                        : std::string(ChoiceWordClass)});
+                                                        : std::string(ChoiceWordClass),
+                                       .Rematch = player.Choice == MCRematch::MCChoice::Rematch});
     }
 
     // Hidden until someone has chosen, or the line says why REMATCH went.
@@ -938,7 +1139,7 @@ auto MCResultsScreen::ShowChoices() -> bool
     // MISSION with its host.
     if (_RematchShown && !offered && !MCRoomEnd::OffersRematch())
     {
-        _RematchShown = false;
+        ShowRematch(false);
         _RematchChosen = false;
     }
 
@@ -955,6 +1156,11 @@ bool MCResultsScreen::OnKey(int key, int /*modifiers*/)
     const bool presses =
         key == Rml::Input::KI_RETURN || key == Rml::Input::KI_NUMPADENTER || key == Rml::Input::KI_SPACE;
 
+    if (_Classic != nullptr && (presses ? Finished() && PressMainWay() : _Classic->OnKey(key)))
+    {
+        return true;
+    }
+
     if (!presses || Finished())
     {
         return false;
@@ -962,6 +1168,24 @@ bool MCResultsScreen::OnKey(int key, int /*modifiers*/)
 
     Skip();
     return true;
+}
+
+bool MCResultsScreen::PressMainWay()
+{
+    if (const Rml::Element* focus = Layer().Context().GetFocusElement();
+        focus != nullptr && focus->IsClassSet(ButtonClass))
+    {
+        return false;
+    }
+
+    const MCOptionalRef<Rml::Element> main = ElementById(_RematchLeads ? RematchId : MoveOnId);
+
+    if (main.has_value())
+    {
+        main->get().Click();
+    }
+
+    return main.has_value();
 }
 
 void MCResultsScreen::MoveOn()
@@ -1009,11 +1233,8 @@ void MCResultsScreen::Rematch()
         _RematchChosen = true;
         SDL_Log("Results: NEXT MISSION, waiting for the host's");
 
-        if (ShowChoices() && _Model != nullptr)
-        {
-            _Model->Changed();
-        }
-
+        ShowChoices();
+        Tell();
         return;
     }
 
@@ -1022,22 +1243,12 @@ void MCResultsScreen::Rematch()
     {
         _RematchChosen = true;
         MCRoomEnd::Rematch();
-
-        if (_Model != nullptr)
-        {
-            _Model->Changed("rematchChosen");
-        }
-
+        Tell();
         return;
     }
 
-    _RematchShown = false;
-
-    if (_Model != nullptr)
-    {
-        _Model->Changed("rematch");
-    }
-
+    ShowRematch(false);
+    Tell();
     MCRoomEnd::Rematch();
 }
 
@@ -1102,7 +1313,9 @@ void MCResultsMenu::ReadPicturesAhead()
 
     // As the results list them: a campaign's or solo mission's the player's pilots, a match's every pilot.
     const bool match = MultiPlayer() != nullptr;
-    std::vector<std::string> sources(OwnPictures.begin(), OwnPictures.end());
+    const bool classic = MCMenusStyle::Classic();
+    std::vector<std::string> sources = classic ? MCResultsClassic::Pictures(!MCMissionEnd::CampaignResults())
+                                               : std::vector<std::string>(OwnPictures.begin(), OwnPictures.end());
 
     for (uint32_t number = 1; number <= scenario->NumWarriors(); number++)
     {
@@ -1115,10 +1328,12 @@ void MCResultsMenu::ReadPicturesAhead()
 
         sources.push_back(MCCampaignMenu::PilotSource(warrior->Picture));
 
-        if (const std::shared_ptr<MCMover> mover = MoverOf(*warrior);
-            mover != nullptr && mover->ObjectClass == MCObjectClass::BattleMech)
+        if (const std::shared_ptr<MCMover> mover = MoverOf(*warrior); mover != nullptr)
         {
-            sources.push_back(MCRmlArt::WholeUnitSource(true, static_cast<const MCBattleMech&>(*mover).NameIndex));
+            if (const std::string outline = BattleOutline(*mover); !outline.empty())
+            {
+                sources.push_back(classic ? outline + std::string(MCRmlArt::AsBattleCard) : outline);
+            }
         }
     }
 
