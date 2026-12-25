@@ -332,7 +332,10 @@ void UnitSettingsDialog::OnAlliedRange(UINT nID)
 
         if (proceed)
         {
+            // EB-153 fixed: Cancel doesn't bring back the objective, nor the orders below. The original doesn't mark the
+            // mission changed for them, so closing it lost them without the question to save.
             map.removeObjective(objective);
+            document.SetModifiedFlag(TRUE);
         }
 
         answer = proceed ? 1 : 0;
@@ -353,6 +356,7 @@ void UnitSettingsDialog::OnAlliedRange(UINT nID)
             if (askYesNo(*this, message))
             {
                 other.resetBrain();
+                document.SetModifiedFlag(TRUE);
             }
             else
             {
