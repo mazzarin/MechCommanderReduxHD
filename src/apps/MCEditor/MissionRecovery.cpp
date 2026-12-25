@@ -3,8 +3,10 @@
 #include "EditorFiles.h"
 #include "resource.h"
 
+#include <algorithm>
 #include <direct.h>
 #include <fstream>
+#include <optional>
 #include <string>
 
 namespace
@@ -74,27 +76,27 @@ namespace
     }
 }
 
-std::optional<RecoveryCopy> NewestRecoveryCopy()
+std::vector<RecoveryCopy> RecoveryCopies()
 {
-    std::optional<RecoveryCopy> newest;
+    std::vector<RecoveryCopy> copies;
 
     for (int32_t slot = 0; slot < RECOVERY_SLOTS; slot++)
     {
-        const std::optional<RecoveryCopy> copy = readCopy(slot);
-
-        if (copy.has_value() && (!newest.has_value() || CompareFileTime(&copy->written, &newest->written) > 0))
+        if (const std::optional<RecoveryCopy> copy = readCopy(slot); copy.has_value())
         {
-            newest = copy;
+            copies.push_back(*copy);
         }
     }
 
-    return newest;
+    std::ranges::sort(copies, [](const RecoveryCopy& left, const RecoveryCopy& right)
+                      { return CompareFileTime(&left.written, &right.written) > 0; });
+    return copies;
 }
 
 int32_t NextRecoverySlot()
 {
-    const std::optional<RecoveryCopy> newest = NewestRecoveryCopy();
-    return newest.has_value() ? (newest->slot + 1) % RECOVERY_SLOTS : 0;
+    const std::vector<RecoveryCopy> copies = RecoveryCopies();
+    return copies.empty() ? 0 : (copies.front().slot + 1) % RECOVERY_SLOTS;
 }
 
 void ForgetRecoveryCopies()

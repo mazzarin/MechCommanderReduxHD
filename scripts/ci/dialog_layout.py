@@ -39,6 +39,8 @@ TEXT_HEIGHT = 8
 CLOSING = ("IDOK", "IDCANCEL", "IDC_YES", "IDC_APPLY")
 EXEMPT = ("IDD_SPLASH_DIALOG",)
 
+# Every dialog's first line, also one DIALOG can't read.
+DECLARED = re.compile(r"^(IDD_\w+) DIALOG", re.MULTILINE)
 DIALOG = re.compile(r"^(IDD_\w+) DIALOG(?:EX)? 0, 0, (\d+), (\d+)\n(.*?)^BEGIN\n(.*?)^END", re.DOTALL | re.MULTILINE)
 CONTROL = re.compile(r'^    CONTROL ("(?:[^"]|"")*"|\w+), ([\w +]+), "(\w+)", ([^,]*(?:\|[^,]*)*), '
                      r"(\d+), (\d+), (\d+), (\d+)", re.MULTILINE)
@@ -165,7 +167,9 @@ def breaks_of(name, width, height, style, body):
 
     # The buttons that close it.
     closing = sorted((c for c in controls if c.id in CLOSING), key=lambda c: c.x)
-    if len({c.y for c in closing}) == 1:
+    if len({c.y for c in closing}) > 1 and len({c.x for c in closing}) > 1:
+        found.append(f"{closing[0]} and {closing[-1]} are on different rows")
+    elif len({c.y for c in closing}) == 1:
         if closing[-1].right != width - margin or closing[-1].bottom != height - margin:
             found.append(f"{closing[-1]} isn't at its foot's right end")
 
@@ -181,9 +185,15 @@ def breaks_of(name, width, height, style, body):
 
 def main(path):
     with open(path, encoding="latin-1") as file:
-        dialogs = DIALOG.findall(file.read())
+        text = file.read()
 
+    dialogs = DIALOG.findall(text)
     count = 0
+
+    for name in sorted(set(DECLARED.findall(text)) - {found[0] for found in dialogs}):
+        print(f"{name}: its first lines can't be read")
+        count += 1
+
     for name, width, height, style, body in dialogs:
         if name in EXEMPT:
             continue

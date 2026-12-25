@@ -60,6 +60,30 @@ namespace
     {
         return a->cellRow < b->cellRow || (a->cellRow == b->cellRow && a->cellCol < b->cellCol);
     }
+
+    /// <summary>The map's positions in the game's tile size while it lives, also when the file can't be written.</summary>
+    class GameTileSize
+    {
+    public:
+        GameTileSize() : _width(tileWorldWidth), _height(tileWorldHeight)
+        {
+            tileWorldWidth = GAME_TILE_SIZE;
+            tileWorldHeight = GAME_TILE_SIZE;
+        }
+
+        ~GameTileSize()
+        {
+            tileWorldWidth = _width;
+            tileWorldHeight = _height;
+        }
+
+        GameTileSize(const GameTileSize&) = delete;
+        GameTileSize& operator=(const GameTileSize&) = delete;
+
+    private:
+        int32_t _width;
+        int32_t _height;
+    };
 }
 
 bool EditorMap::writeElevations(CArchive& archive)
@@ -114,17 +138,13 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
 {
     using X = X87Extended;
 
-    // The objects go in map block order (a stable sort) and back in row and column order after.
-    if (objects.size() >= 2)
-    {
-        objects.sort(beforeByBlock);
-    }
-
-    // The positions are written in the game's tile size.
-    const int32_t savedWidth = tileWorldWidth;
-    const int32_t savedHeight = tileWorldHeight;
-    tileWorldWidth = GAME_TILE_SIZE;
-    tileWorldHeight = GAME_TILE_SIZE;
+    // The objects go in map block order (a stable sort). Port: from row and column order, so the file has the order their
+    // numbers are counted in (structureIndex), and a copy of the list, as the archive can throw. The original leaves an
+    // object that was moved in its old place in the list until its first save, and numbers it by the new.
+    objects.sort(beforeByCell);
+    std::list<EditorObject*> ordered = objects;
+    ordered.sort(beforeByBlock);
+    const GameTileSize gameSize;
     archive << MAP_FILE_SIGNATURE;
     const auto blocks = static_cast<uint32_t>(maxRow + 1) / MAP_BLOCK_TILES;
     archive << blocks * blocks * 4 + BLOCK_TABLE_START;
@@ -135,7 +155,7 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
     const X half = X(GAME_TILE_SIZE) / X(MAP_CELLS_PER_TILE * 2);
     const float halfCell = half.toFloat();
     const float cell = (half + half).toFloat();
-    auto next = objects.begin();
+    auto next = ordered.begin();
     size_t slot = 0;
     // Original behaviour: an object whose tile's vertex isn't on the map keeps the last vertex position found.
     int32_t vertexViewX = 0;
@@ -148,7 +168,7 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
             archive.Flush();
             table[slot++] = static_cast<uint32_t>(file.GetPosition());
 
-            for (; next != objects.end(); ++next)
+            for (; next != ordered.end(); ++next)
             {
                 const EditorObject& object = **next;
                 const int32_t tileCol = object.cellCol / MAP_CELLS_PER_TILE;
@@ -191,15 +211,9 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
         }
     }
 
-    // Back in row and column order. Port: sorted, which keeps two on one cell in their order, where the original put each
-    // back in its place in turn.
-    objects.sort(beforeByCell);
-
     archive.Flush();
     file.Seek(OBJECT_TABLE_OFFSET, CFile::begin);
     archive.Write(table.data(), static_cast<UINT>(table.size() * sizeof(uint32_t)));
-    tileWorldWidth = savedWidth;
-    tileWorldHeight = savedHeight;
     return true;
 }
 

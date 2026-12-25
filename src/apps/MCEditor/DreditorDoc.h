@@ -8,6 +8,7 @@
 
 class EditorMap;
 class MissionRecordSet;
+struct RecoveryCopy;
 enum class MissionSave; // EditorMap.h
 
 namespace MCMapPictures
@@ -216,7 +217,7 @@ public:
     bool keepRecoveryCopy();
     /// <summary>
     /// Port-only (Redux HD): at the start, asks whether to open the copy of a mission the editor closed on before it was
-    /// saved, and opens it.
+    /// saved, and opens it; where it doesn't open, the one before it.
     /// </summary>
     /// <returns>Whether one was opened.</returns>
     bool offerRecoveryCopy();
@@ -285,6 +286,12 @@ public:
     DaoDatabase database;
 
 private:
+    /// <summary>The map is about to be replaced: the tactical map and the views' open dialog boxes let go of it.</summary>
+    void letGoOfMap();
+    /// <summary>Opens <paramref name="copy"/>, its changes not saved yet.</summary>
+    /// <returns>Whether it opened; the caller says so when it didn't.</returns>
+    bool openRecoveryCopy(const RecoveryCopy& copy);
+
     /// <summary>The changes since the mission was opened or saved, and those the last recovery copy has.</summary>
     int32_t _changes = 0;
     int32_t _changesInCopy = 0;

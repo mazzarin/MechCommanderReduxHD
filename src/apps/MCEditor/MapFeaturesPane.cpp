@@ -113,6 +113,15 @@ namespace
         return picture;
     }
 
+    /// <summary>
+    /// Counts one more use of tile <paramref name="tileId"/>: 1998's palette drew each picture again for its greyed
+    /// button, and a saved map lists the tiles in use.
+    /// </summary>
+    void countGreyedPicture(int32_t tileId)
+    {
+        tileLibrary->getTileData(tileId);
+    }
+
     /// <summary>The picture of TileLibrary::drawOverlayThumbnail, the HD art pack's where it has one.</summary>
     Thumbnail overlayPicture(HDC dc, int32_t kind, BITMAPINFO* info, const int32_t* corners)
     {
@@ -123,6 +132,7 @@ namespace
             picture = Thumbnail(tileLibrary->drawOverlayThumbnail(dc, kind, info, corners), PICTURE_BACKGROUND);
         }
 
+        countGreyedPicture(tileLibrary->overlayTile(kind, corners));
         return picture;
     }
 
@@ -403,6 +413,7 @@ void MapFeaturesPane::addTerrains(HDC dc, BITMAPINFO* info)
                 picture = Thumbnail(tileLibrary->drawTextureThumbnail(dc, texture, info, variant), NO_BACKGROUND);
             }
 
+            countGreyedPicture(tileLibrary->textureTile(texture, variant));
             addTile(command, look, tileName, std::move(picture));
         }
     }

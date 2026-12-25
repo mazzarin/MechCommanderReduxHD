@@ -2,6 +2,8 @@
 #include "DreditorDoc.h"
 #include "ChooseEditorDialog.h"
 #include "DreditorApp.h"
+#include "DreditorView.h"
+#include "ai/move.h"
 #include "EditorMap.h"
 #include "EditorPalette.h"
 #include "EditorUtil.h"
@@ -113,15 +115,6 @@ namespace
         return editorWindow() != nullptr;
     }
 
-    /// <summary>The map is about to be replaced: the tactical map leaves what it drew of it.</summary>
-    void dropTacticalMap()
-    {
-        if (tacticalMap != nullptr)
-        {
-            tacticalMap->dropMap();
-        }
-    }
-
     /// <summary>The view type <c>DreditorApp::SwitchView</c> takes for the solo or the multiplayer editor.</summary>
     int editorView(bool multiplayer)
     {
@@ -177,6 +170,19 @@ DreditorDoc::DreditorDoc()
     }
 
     // Dropped (EB-002): EnableAutomation and AfxOleLockApp.
+}
+
+void DreditorDoc::letGoOfMap()
+{
+    if (tacticalMap != nullptr)
+    {
+        tacticalMap->dropMap();
+    }
+
+    for (POSITION place = GetFirstViewPosition(); place != nullptr;)
+    {
+        static_cast<DreditorView*>(GetNextView(place))->closeMapDialogs();
+    }
 }
 
 DreditorDoc::~DreditorDoc()
@@ -342,7 +348,7 @@ bool DreditorDoc::newOrOpen(bool multiplayer, bool startup)
                     newMap.waterCoverage <= NEW_MAP_LOW_WATER ? NEW_MAP_DRY_ELEVATION : NEW_MAP_WET_ELEVATION;
                 defaultTexture = newMap.terrain == 0;
                 const int32_t size = MAP_BLOCK_TILES * (newMap.mapSize * NEW_MAP_BLOCK_STEP + NEW_MAP_MIN_BLOCKS) - 1;
-                dropTacticalMap();
+                letGoOfMap();
                 // Original behaviour (EB-056): the old map is deleted but kept in map until a new one is made.
                 delete map;
                 map = nullptr;
@@ -444,6 +450,8 @@ bool DreditorDoc::openMission(bool multiplayer, bool retry)
                 if (opened)
                 {
                     ForgetRecoveryCopies();
+                    // As for a mission: the lists show the terrain set of the map that opened.
+                    static_cast<DreditorApp*>(AfxGetApp())->SwitchView(editorView(multiplayer));
                 }
 
                 // A map that didn't open leaves the one before, which keeps its name.
@@ -790,15 +798,23 @@ bool DreditorDoc::openMap(const char* path, bool multiplayer)
         return false;
     }
 
-    // EB-139 fixed: the original keeps the name of the mission open before, so a map opened without its mission data was
-    // saved over that mission without asking. A mission's name comes once its map is open (loadMissionRecord).
-    m_strPathName.Empty();
-    dropTacticalMap();
-    delete map;
-    map = nullptr;
     CArchive elvArchive(&elvFile, CArchive::load, MAP_ARCHIVE_BUFFER);
     const int32_t first = openPacketArchive(elvFile, elvArchive, elvName);
     const auto blocks = static_cast<int32_t>(std::sqrt(static_cast<double>(first / 4 - 2)));
+
+    // Port: the movement map has room for no more, and the tactical map draws from it as soon as a map opens.
+    if (blocks < 1 || blocks * MAP_BLOCK_TILES > MAX_MAP_TILE_WIDTH)
+    {
+        reportOpenFailure(elvName);
+        return false;
+    }
+
+    // EB-139 fixed: the original keeps the name of the mission open before, so a map opened without its mission data was
+    // saved over that mission without asking. A mission's name comes once its map is open (loadMissionRecord).
+    m_strPathName.Empty();
+    letGoOfMap();
+    delete map;
+    map = nullptr;
     undoList->reset();
 
     const int32_t tiles = MAP_BLOCK_TILES * blocks - 1;

@@ -1465,6 +1465,13 @@ void ScenarioMap::placeTerrainObject(int32_t objectTypeNum, uint32_t footprintLo
     // The footprint is 8x8 cells with the object's cell at (4, 4); find its top left tile and cell.
     const int32_t tileR = cellRow / MAPCELL_DIM;
     const int32_t tileC = cellCol / MAPCELL_DIM;
+
+    // Port: an object off the map, which a damaged file can hold, marked other memory in the original.
+    if (cellRow < 0 || cellCol < 0 || tileR >= height || tileC >= width)
+    {
+        return;
+    }
+
     int32_t startCellR = cellRow % MAPCELL_DIM - 4;
     int32_t startCellC = cellCol % MAPCELL_DIM - 4;
     int32_t startTileR = tileR;

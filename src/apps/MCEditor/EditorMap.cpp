@@ -236,6 +236,15 @@ namespace
         SelectObject(dc, oldPen);
         DeleteObject(pen);
     }
+
+    /// <summary>The object takes one of its tile's numbers in play (<see cref="MCStructurePartId"/>).</summary>
+    bool takesNumber(const EditorObject& object)
+    {
+        return !MCIsPassedOverOnMap(objectLibrary->objectGroups[objectIdGroup(object.id)]
+                                        .types[objectIdType(object.id)]
+                                        .frames[objectIdFrame(object.id)]
+                                        .fitId);
+    }
 }
 
 int32_t gridLineColor = 0xff;
@@ -1745,9 +1754,13 @@ int32_t EditorMap::wallPartId(int32_t col, int32_t row) const
     int32_t block = 0;
     int32_t vertex = 0;
     tileBlockVertex(tileCol, tileRow, &block, &vertex);
-    const auto onTile = std::ranges::count_if(
-        objects, [&](const EditorObject* object)
-        { return object->cellCol / MAP_CELLS_PER_TILE == tileCol && object->cellRow / MAP_CELLS_PER_TILE == tileRow; });
+    const auto onTile = std::ranges::count_if(objects,
+                                              [&](const EditorObject* object)
+                                              {
+                                                  return object->cellCol / MAP_CELLS_PER_TILE == tileCol &&
+                                                         object->cellRow / MAP_CELLS_PER_TILE == tileRow &&
+                                                         takesNumber(*object);
+                                              });
     return MCStructurePartId(block, vertex, static_cast<int32_t>(onTile));
 }
 
@@ -1778,7 +1791,9 @@ void EditorMap::structureIndex(const EditorObject& object, int32_t* block, int32
                 return;
             }
 
-            (*number)++;
+            // EB-142 fixed: the original counts the mines too, which the game passes over, so an order on a building
+            // with a mine before it on its tile went to another number.
+            *number += takesNumber(*other) ? 1 : 0;
         }
     }
 }
@@ -1793,7 +1808,7 @@ EditorObject* EditorMap::structureAt(long block, long vertex, long number) const
         int32_t objectVertex;
         blockVertex(*object, &objectBlock, &objectVertex);
 
-        if (objectBlock == block && objectVertex == vertex)
+        if (objectBlock == block && objectVertex == vertex && takesNumber(*object))
         {
             if (count == number)
             {

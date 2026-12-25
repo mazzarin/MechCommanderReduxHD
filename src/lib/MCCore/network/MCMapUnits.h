@@ -146,6 +146,27 @@ constexpr int32_t MCStructurePartId(int32_t block, int32_t vertex, int32_t numbe
     return MCFirstStructurePartId + (block * MCMapBlockTiles + vertex) * MCStructurePartIdsPerTile + number;
 }
 
+/// <summary>
+/// Whether the game passes over the objects of type <paramref name="type"/> (its FIT id) in a map's file, the teams' mines
+/// among them: they take none of their tile's numbers.
+/// </summary>
+constexpr bool MCIsPassedOverOnMap(int32_t type)
+{
+    switch (type)
+    {
+        case 0x3c:
+        case 0xfb:
+        case 0x209:
+        case 0x20a:
+        case 0x262:
+        case 0x263:
+        case 0x264:
+            return true;
+        default:
+            return false;
+    }
+}
+
 /// <summary>What the editor shows of part id <paramref name="partId"/>: "Unit 0x2a4"; "Unit -" for none.</summary>
 std::string MCUnitNumberText(int32_t partId);
 

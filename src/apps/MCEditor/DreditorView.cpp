@@ -681,6 +681,7 @@ void DreditorView::moveSelectedVertices(int32_t step)
     {
         undoList->push(action);
         InvalidateRect(nullptr, TRUE);
+        tacticalMap->refresh();
     }
 }
 
@@ -2096,6 +2097,26 @@ void DreditorView::OnLButtonDblClk([[maybe_unused]] UINT nFlags, CPoint point)
     Default();
 }
 
+void DreditorView::closeMapDialogs()
+{
+    if (objectivesDialog == nullptr && pausingDialog == nullptr)
+    {
+        return;
+    }
+
+    delete objectivesDialog;
+    objectivesDialog = nullptr;
+
+    if (pausingDialog != nullptr)
+    {
+        pausingDialog->DestroyWindow();
+        delete pausingDialog;
+        pausingDialog = nullptr;
+    }
+
+    selectTool(false, ID_TOOLS_SELECT);
+}
+
 void DreditorView::openUnitSettings(MoverObject& mover)
 {
     if (pausingDialog != nullptr)
@@ -2456,6 +2477,13 @@ void DreditorView::OnOverlayCommand(UINT nID)
 
 LRESULT DreditorView::OnSelectObject(WPARAM wParam, LPARAM lParam)
 {
+    // EB-085: the original deletes the tool during a drag too (Ctrl+Tab turns the palette's page), and the drag's end
+    // then asks it for its action.
+    if (dragging)
+    {
+        return 0;
+    }
+
     const auto id = static_cast<int32_t>(wParam);
     const auto side = static_cast<int32_t>(lParam);
     // The command of the object's type.
@@ -2499,6 +2527,12 @@ LRESULT DreditorView::OnSelectObject(WPARAM wParam, LPARAM lParam)
 
 LRESULT DreditorView::OnSelectMover(WPARAM wParam, LPARAM lParam)
 {
+    // EB-085: as for a building.
+    if (dragging)
+    {
+        return 0;
+    }
+
     const auto id = static_cast<int32_t>(wParam);
     const auto sideAndVariant = static_cast<int32_t>(lParam);
     playClickSound();
@@ -2517,22 +2551,19 @@ LRESULT DreditorView::OnSelectMover(WPARAM wParam, LPARAM lParam)
         tool = nullptr;
     }
 
-    if (!dragging)
+    if (id == NO_PICK || sideAndVariant == NO_PICK)
     {
-        if (id == NO_PICK || sideAndVariant == NO_PICK)
+        if (!selectMode)
         {
-            if (!selectMode)
-            {
-                selectTool(false, ID_TOOLS_SELECT);
-                return 0;
-            }
+            selectTool(false, ID_TOOLS_SELECT);
+            return 0;
         }
-        else
-        {
-            tool = new PlaceMoverTool(static_cast<uint32_t>(id), sideAndVariant & 0xffff, sideAndVariant >> 16);
-            toolCommand = command;
-            selectMode = false;
-        }
+    }
+    else
+    {
+        tool = new PlaceMoverTool(static_cast<uint32_t>(id), sideAndVariant & 0xffff, sideAndVariant >> 16);
+        toolCommand = command;
+        selectMode = false;
     }
 
     InvalidateRect(nullptr, TRUE);
@@ -2770,6 +2801,7 @@ void DreditorView::OnIdsAssignASpecificHeight()
     VertexTool mover(RAISE_STEP, TEXTURE_NONE, true, 0);
     SetHeightDialog dialog(*map(), mover, this);
     dialog.DoModal();
+    tacticalMap->refresh();
 }
 
 void DreditorView::OnUpdateIdsAssignASpecificHeight(CCmdUI* pCmdUI)
