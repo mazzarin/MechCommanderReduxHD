@@ -308,10 +308,10 @@ private:
     /// <summary>REMATCH's button shown or gone, and which way on is the main one then.</summary>
     void ShowRematch(bool shown);
     /// <summary>
-    /// Port-only (CLASSIC, which lights no button before the arrows do): the main way on pressed by a key; false with the
-    /// keys on a button, which takes the press itself.
+    /// Port-only (CLASSIC, which lights no button until the arrows do): a press of Enter or Space does the main way on
+    /// (<paramref name="press"/>), an arrow or Tab lights it; false with the keys on a button, which takes them itself.
     /// </summary>
-    bool PressMainWay();
+    bool TakeMainWay(bool press);
 
     std::unique_ptr<MCRmlModel> _Model;
     std::unique_ptr<MCResultsClassic> _Classic;

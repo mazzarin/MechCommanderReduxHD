@@ -12,6 +12,10 @@ body.over-battle { background-color: transparent; }
 .way:active img.held { display: block; }
 .way:active img.plain { display: none; }
 .way.off { opacity: 0.5; }
+/* From the keys: the lit one in the labels' light blue along its edge. */
+.way { tab-index: auto; nav: auto; focus: auto; }
+.way .lit { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%; box-sizing: border-box; border: 1px var(--k-switch-ink); pointer-events: none; }
+.way:focus-visible .lit { display: block; }
 .way.off:active img.held { display: none; }
 .way.off:active img.plain { display: block; }
 #move-on { left: var(--k-results-move-on-left)px; }

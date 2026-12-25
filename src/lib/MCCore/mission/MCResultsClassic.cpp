@@ -525,6 +525,12 @@ namespace
         }
     }
 
+    /// <summary>A choice's word: *Rematch* in yellow, *Done* in grey.</summary>
+    const MCGuiFont& ChoiceFont(const MCResultsScreen::MCChoiceRow& row)
+    {
+        return row.Rematch ? *YellowFont : *GreyFont;
+    }
+
     /// <summary>
     /// The line of the others' choices under the panel (SPEC-rematch.md): each player's name and *Rematch* or *Done*
     /// once chosen, and at its end why REMATCH went or whom it waits for.
@@ -544,25 +550,53 @@ namespace
         const std::string said = MCFontGlyphs::TextOf(screen.ChoicesSaid());
         const int right = ChoicesWidth - ChoicesInset - MCRmlGameFonts::WidthShown(*WhiteFont, said);
         painter.Text(right, ChoicesTextTop, *WhiteFont, said);
-        int left = ChoicesInset;
 
+        /// Each player's name: its words, the least room it takes, and its choice's beside it.
+        struct MCChoice
+        {
+            const MCResultsScreen::MCChoiceRow& Row;
+            std::string Name;
+            int Natural;
+            int Least;
+            int Word;
+        };
+
+        std::vector<MCChoice> shown;
+        int room = right - ChoicesInset;
+        int least = 0;
+
+        // A match of eight with long names: those there's room for, the match's first.
         for (const MCResultsScreen::MCChoiceRow& row : screen.Choices())
         {
-            const MCGuiFont& font = row.Rematch ? *YellowFont : *GreyFont;
-            const int word = row.Word.empty() ? 0 : ChoiceGap + MCRmlGameFonts::WidthShown(font, row.Word);
-            const int room = right - ChoicesGap - left - word;
+            std::string name = MCFontGlyphs::TextOf(row.Name);
+            const int natural = MCRmlGameFonts::WidthShown(*WhiteFont, name);
+            const int word = row.Word.empty() ? 0 : ChoiceGap + MCRmlGameFonts::WidthShown(ChoiceFont(row), row.Word);
+            const int leastName = std::min(natural, ChoiceNameLeast);
 
-            // A match of eight with long names: those there's room for, the match's first.
-            if (room < ChoiceNameLeast)
+            if (least + leastName > room - word - ChoicesGap)
             {
-                return;
+                break;
             }
 
-            const std::string name = Fitted(*WhiteFont, MCFontGlyphs::TextOf(row.Name), room);
+            room -= word + ChoicesGap;
+            least += leastName;
+            shown.push_back({row, std::move(name), natural, leastName, word});
+        }
+
+        // The room shared between them, what a short name leaves going to the rest.
+        int left = ChoicesInset;
+        int sharing = static_cast<int>(shown.size());
+
+        for (const MCChoice& choice : shown)
+        {
+            least -= choice.Least;
+            const int share = std::min(std::max(choice.Least, room / sharing--), room - least);
+            const std::string name = Fitted(*WhiteFont, choice.Name, share);
+            const int width = MCRmlGameFonts::WidthShown(*WhiteFont, name);
             painter.Text(left, ChoicesTextTop, *WhiteFont, name);
-            left += MCRmlGameFonts::WidthShown(*WhiteFont, name);
-            painter.Text(left + ChoiceGap, ChoicesTextTop, font, row.Word);
-            left += word + ChoicesGap;
+            painter.Text(left + width + ChoiceGap, ChoicesTextTop, ChoiceFont(choice.Row), choice.Row.Word);
+            left += width + choice.Word + ChoicesGap;
+            room -= width;
         }
     }
 

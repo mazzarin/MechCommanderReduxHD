@@ -1156,7 +1156,11 @@ bool MCResultsScreen::OnKey(int key, int /*modifiers*/)
     const bool presses =
         key == Rml::Input::KI_RETURN || key == Rml::Input::KI_NUMPADENTER || key == Rml::Input::KI_SPACE;
 
-    if (_Classic != nullptr && (presses ? Finished() && PressMainWay() : _Classic->OnKey(key)))
+    const bool along = key == Rml::Input::KI_LEFT || key == Rml::Input::KI_RIGHT || key == Rml::Input::KI_TAB;
+
+    if (_Classic != nullptr && (presses ? Finished() && TakeMainWay(true)
+                                : along ? TakeMainWay(false)
+                                        : _Classic->OnKey(key)))
     {
         return true;
     }
@@ -1170,7 +1174,7 @@ bool MCResultsScreen::OnKey(int key, int /*modifiers*/)
     return true;
 }
 
-bool MCResultsScreen::PressMainWay()
+bool MCResultsScreen::TakeMainWay(bool press)
 {
     if (const Rml::Element* focus = Layer().Context().GetFocusElement();
         focus != nullptr && focus->IsClassSet(ButtonClass))
@@ -1180,12 +1184,21 @@ bool MCResultsScreen::PressMainWay()
 
     const MCOptionalRef<Rml::Element> main = ElementById(_RematchLeads ? RematchId : MoveOnId);
 
-    if (main.has_value())
+    if (!main.has_value())
+    {
+        return false;
+    }
+
+    if (press)
     {
         main->get().Click();
     }
+    else
+    {
+        main->get().Focus(true);
+    }
 
-    return main.has_value();
+    return true;
 }
 
 void MCResultsScreen::MoveOn()

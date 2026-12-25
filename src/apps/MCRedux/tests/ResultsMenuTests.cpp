@@ -1054,7 +1054,7 @@ TEST_CASE_ISOLATED("game: a mission won in CLASSIC: 1998's results count up, the
 
 /// <summary>
 /// CLASSIC's results of a mission lost: MISSION FAILED's bar, no RP, RETRY SAME FORCE beside CHANGE FORCE; the last count
-/// skipped by Escape; a click on CHANGE FORCE the same mission's briefing.
+/// skipped by Escape; from the keys, CHANGE FORCE the same mission's briefing.
 /// </summary>
 TEST_CASE_ISOLATED("game: a mission lost in CLASSIC: MISSION FAILED, RETRY SAME FORCE and CHANGE FORCE on its bar")
 {
@@ -1078,7 +1078,21 @@ TEST_CASE_ISOLATED("game: a mission lost in CLASSIC: MISSION FAILED, RETRY SAME 
     CHECK(MCRemadeTest::Visible(*results, MoveOnId));
     CheckDrawnOnce(*results);
     ShowInWindows("results_classic_lost");
-    ClickOn(*results, MoveOnId);
+
+    // From the keys: the first arrow lights the main button, the next goes to the one beside it, and back.
+    const auto lit = [&results](SDL_Scancode key)
+    {
+        MCScreenInput::RealKey(key);
+        RunFrames(SettleFrames);
+        const Rml::Element* focus = Menus().Mission().Context().GetFocusElement();
+        return focus != nullptr ? focus->GetId() : std::string();
+    };
+
+    CHECK_EQ(lit(SDL_SCANCODE_LEFT), std::string(MoveOnId));
+    CHECK_EQ(lit(SDL_SCANCODE_LEFT), std::string(RetryId));
+    MCScreenInput::SaveWindowShot("results_classic_lost_lit");
+    CHECK_EQ(lit(SDL_SCANCODE_RIGHT), std::string(MoveOnId));
+    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
     RunWhileChanging();
     CheckOnBriefing(0);
 }
@@ -1172,7 +1186,7 @@ TEST_CASE_ISOLATED("game: CLASSIC's long salvage scrolls by the wheel, the keys 
 
 /// <summary>
 /// CLASSIC's results of a match: 1998's match panel and its two sides' switch, by C and by a click; its team's
-/// objectives; the commanders by their kills; Enter leaves the match.
+/// objectives; the commanders by their kills; a click on DONE leaves the match.
 /// </summary>
 TEST_CASE_ISOLATED("game: a match's results in CLASSIC: 1998's panel, each side's pilots by its switch, and DONE")
 {
@@ -1226,7 +1240,7 @@ TEST_CASE_ISOLATED("game: a match's results in CLASSIC: 1998's panel, each side'
 
     RunFrames(SettleFrames);
     shows(0, "mrm_bkgd00");
-    MCScreenInput::RealKey(SDL_SCANCODE_RETURN);
+    ClickOn(*results, MoveOnId);
     RunWhileChanging();
     CHECK(Mission()->State == MCMissionState::Logistics);
 }
