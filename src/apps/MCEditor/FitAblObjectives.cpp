@@ -1,5 +1,10 @@
 #include "stdafx.h"
 #include "FitAbl.h"
+#include "ScriptWords.h"
+
+#include <string>
+#include <string_view>
+#include <vector>
 
 // FitAbl's objective actions (0x1103a4b0-0x11052a40): each ObjectiveScripting row of an objective becomes ABL code
 // that checks the action's condition and sets the objective's (or the action's) success or failure.
@@ -23,6 +28,10 @@ namespace
     const char* const NO_TIME_LIMIT_CHECK = "if (gettimeleft == 0.0) then";
     const char* const NO_TIME_LIMIT_CHECK_COMMENTED =
         "if (gettimeleft == 0.0) then  // supposedly will not happen unless time limit is set";
+
+    /// <summary>What an action's condition starts and ends with, around the test in brackets.</summary>
+    constexpr std::string_view CHECK_START = "if ";
+    constexpr std::string_view CHECK_END = " then";
 
     /// <summary>The parts of a concatenation: literal text or a field's value.</summary>
     class Part
@@ -61,6 +70,32 @@ namespace
     CString integer(int value)
     {
         return Vb::CStr(static_cast<short>(value));
+    }
+}
+
+void FitAbl::writeTargetCounts(const std::vector<int32_t>& targets, const CString& condition, const CString& lost)
+{
+    VbFile& script = files[SCRIPT_FILE];
+
+    const auto count = [&](const char* counter, const CString& of)
+    {
+        script.Tab(CHECK_COLUMN).Line(CString(counter) + " = 0;");
+
+        for (const int32_t target : targets)
+        {
+            CString id;
+            id.Format("%d", target);
+            CString test = of;
+            test.Replace("%", id);
+            script.Tab(CHECK_COLUMN).Line("if (" + test + ") then " + counter + " = " + counter + " + 1; endif;");
+        }
+    };
+
+    count("x", condition);
+
+    if (!lost.IsEmpty())
+    {
+        count("y", lost);
     }
 }
 
@@ -109,7 +144,9 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
         const bool innerSphere = Vb::Eq((*objectives)["Alignment"], Vb::Integer(INNER_SPHERE_ALIGNMENT));
         const COleVariant timeLeft = (*objectives)["TimeLeft"];
         const bool timed = Vb::Ne(timeLeft, Vb::Integer(NO_TIME_LIMIT));
-        const bool afterLastAction = Vb::Eq(p4, Vb::String("After Last Action"));
+        const bool afterLastAction = Vb::Eq(p4, Vb::String(ScriptWords::AFTER_LAST_ACTION));
+        // EB-174 fixed: 1998's writer waits for the objective before in a few kinds' rows only.
+        const bool afterPrevious = Vb::Eq(p5, Vb::String(ScriptWords::AFTER_PREVIOUS));
         const CString objectiveText = integer(objective);
         const CString actionText = integer(action);
         const CString lastAction = integer(action - 1);
@@ -122,6 +159,29 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
             const bool zero = Vb::Val(Vb::CStr(value)) == 0;
             return zero || Vb::IsNull(value);
         };
+
+        // A condition that waits for the objective before, when the row says so.
+        auto waiting = [&](const CString& condition)
+        {
+            if (!afterPrevious)
+            {
+                return condition;
+            }
+
+            const std::string_view whole = condition.GetString();
+            const std::string test(
+                whole.substr(CHECK_START.size(), whole.size() - CHECK_START.size() - CHECK_END.size()));
+            return "if ((Objective_" + lastObjective + "_Decided) AND " + test.c_str() + ") then";
+        };
+
+        // Port-only (Redux HD): the targets to count, and how many of them it takes.
+        const auto objectiveNumber = static_cast<size_t>(Vb::CLng((*objectives)["Objective"]));
+        const std::vector<int32_t> targets =
+            objectiveNumber < objectiveTargets.size() ? objectiveTargets[objectiveNumber] : std::vector<int32_t>();
+        const int targetCount = static_cast<int>(targets.size());
+        const auto targetsNeeded = [&]
+        { return is(p3, ScriptWords::ALL) ? targetCount : static_cast<int>(Vb::Val(Vb::CStr(p3))); };
+        const auto targetsToSpare = [&] { return targetCount - targetsNeeded(); };
 
         // The checks after the action's condition and its "else".
         enum class Tail
@@ -137,7 +197,7 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
         // Condition, success, else, time-out check, failure (the Destroy actions).
         auto destroyCheck = [&](const CString& condition, bool commented)
         {
-            script.Tab(CHECK_COLUMN).Line(condition);
+            script.Tab(CHECK_COLUMN).Line(waiting(condition));
             writeObjectiveSuccess(objective, action, 0);
             script.Tab(CHECK_COLUMN).Line("else");
             line = timed ? cat({"if (gametime > ", timeLeft, ") then"})
@@ -163,6 +223,34 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
                               : "if ((gettimeleft == 0.0) OR (Objective_" + lastObjective + "_Decided)) then";
         };
 
+        // The end of a guard once the objective before is decided.
+        auto afterPreviousCheck = [&]
+        {
+            return cat({"if ((", timed ? cat({"gametime > ", timeLeft}) : CString("gettimeleft == 0.0"),
+                        ") OR (Objective_" + lastObjective + "_Decided)) then"});
+        };
+
+        // A destroyed or captured target's condition: enough of them, or when it's lost, too few left to be enough.
+        auto countCheck = [&](const CString& condition, const CString& lost)
+        {
+            writeTargetCounts(targets, condition, lost);
+            script.Tab(CHECK_COLUMN).Line(waiting("if (x >= " + integer(targetsNeeded()) + ") then"));
+            writeObjectiveSuccess(objective, action, 0);
+            script.Tab(CHECK_COLUMN).Line("else");
+            const CString timeOver = timed ? cat({"(gametime > ", timeLeft, ")"}) : CString("(gettimeleft == 0.0)");
+            script.Tab(INNER_COLUMN)
+                .Line(lost.IsEmpty() ? "if " + timeOver + " then"
+                                     : "if (" + timeOver + " OR (y > " + integer(targetsToSpare()) + ")) then");
+            writeObjectiveFailure(objective, action, 2);
+            tail = Tail::EndIfs;
+        };
+
+        // A target of this side's, taken from the other: buildings change sides, and back.
+        const CString held = "(IsCaptured(%) == 1) AND (objectSide(%) == " + enemySide + ")";
+
+        // Port-only (Redux HD): whether a Prevent action is won once the other side has none left.
+        bool untilNoneLeft = false;
+
         // Condition (a failure), failure, else, time-out check, success (the Prevent actions).
         auto preventCheck = [&](const CString& condition)
         {
@@ -173,6 +261,15 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
             if (afterLastAction && action > 1)
             {
                 line = afterLastActionCheck();
+            }
+            else if (afterPrevious)
+            {
+                line = afterPreviousCheck();
+            }
+            else if (untilNoneLeft)
+            {
+                line = cat({"if ((", timed ? cat({"gametime > ", timeLeft}) : CString("gettimeleft == 0.0"),
+                            innerSphere ? ") OR (ClanForceDead)) then" : ") OR (PlayerForceDead)) then"});
             }
             else
             {
@@ -198,7 +295,7 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
         };
 
         // Condition (a failure), failure, else, time-out check, success (the Guard actions).
-        auto guardCheck = [&](const CString& condition, GuardTimeout kind)
+        auto guardCheck = [&](const CString& condition, GuardTimeout timeout)
         {
             script.Tab(CHECK_COLUMN).Line(condition);
             writeObjectiveFailure(objective, action, 0);
@@ -208,17 +305,22 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
             {
                 line = afterLastActionCheck();
             }
+            else if (afterPrevious)
+            {
+                line = afterPreviousCheck();
+            }
             else if (timed)
             {
-                line = kind == GuardTimeout::Both
+                line = timeout == GuardTimeout::Both
                            ? cat({"if ((gametime > ", timeLeft,
                                   innerSphere ? ") OR (ClanForceDead)) then" : ") OR (PlayerForceDead)) then"})
                            : cat({"if (gametime > ", timeLeft, ") then"});
             }
             else
             {
-                const bool clan = kind == GuardTimeout::Clan ||
-                                  ((kind == GuardTimeout::Alignment || kind == GuardTimeout::Both) && innerSphere);
+                const bool clan =
+                    timeout == GuardTimeout::Clan ||
+                    ((timeout == GuardTimeout::Alignment || timeout == GuardTimeout::Both) && innerSphere);
                 line = clan ? "if ((gettimeleft == 0.0) OR (ClanForceDead)) then  // supposedly will not happen "
                               "unless time limit is set"
                             : "if ((gettimeleft == 0.0) OR (PlayerForceDead)) then  // supposedly will not happen "
@@ -244,6 +346,8 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
             const long id = objectId(Vb::CInt(p1), Vb::CInt(p2), Vb::CInt(indexParameter));
             return "x = " + Vb::CStr(Vb::Long(id)) + ";";
         };
+
+        const bool guardsForce = is(kind, "Guard Ally") || is(kind, "Guard Player") || is(kind, "Guard Clanner");
 
         if (is(kind, "Destroy Enemy"))
         {
@@ -400,6 +504,7 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
                 }
                 else
                 {
+                    untilNoneLeft = is(p2, ScriptWords::UNTIL_NONE_LEFT);
                     preventCheck(cat(
                         {innerSphere ? "if (NumWithdrawn(CLAN_FORCE) >= " : "if (NumWithdrawn(PLAYER_FORCE) >= ", p3,
                          ") then"}));
@@ -416,17 +521,44 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
 
             destroyCheck(cat({"if (isDead(", p1, ")) then"}), false);
         }
+        else if (is(kind, "Destroy Num Objects") && !targets.empty())
+        {
+            countCheck("isDead(%)", "");
+        }
         else if (is(kind, "Destroy Num Objects"))
         {
             destroyCheck(is(p3, "ALL") ? CString("if (NumObjectListDead >= ObjectListSize) then")
                                        : cat({"if (NumObjectListDead >= ", p3, ") then"}),
                          false);
         }
+        else if (is(kind, "Guard Num Objects") && !targets.empty())
+        {
+            writeTargetCounts(targets, "isDead(%)", "");
+            guardCheck("if (x > " + integer(targetsToSpare()) + ") then", GuardTimeout::Both);
+        }
         else if (is(kind, "Guard Num Objects"))
         {
             guardCheck(is(p3, "ALL") ? CString("if (NumObjectListAlive < ObjectListSize) then")
                                      : cat({"if (NumObjectListAlive < ", p3, ") then"}),
                        GuardTimeout::Both);
+        }
+        else if (is(kind, "Capture Num Objects") && !targets.empty())
+        {
+            if (is(p2, ScriptWords::LISTED_UNITS))
+            {
+                for (const int32_t target : targets)
+                {
+                    CString id;
+                    id.Format("%d", target);
+                    addInitialization("setCaptureable(" + id + ",TRUE)", "");
+                }
+
+                countCheck("IsCaptured(%) == 1", "(IsCaptured(%) <> 1) AND (isDead(%))");
+            }
+            else
+            {
+                countCheck(held, "isDead(%)");
+            }
         }
         else if (is(kind, "Capture Num Objects"))
         {
@@ -496,6 +628,18 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
             }
 
             guardCheck("if (isDead(x)) then", GuardTimeout::Alignment);
+        }
+        else if (guardsForce && (is(p2, ScriptWords::WITHDRAWN_LOST) || is(p2, ScriptWords::WITHDRAWN_KEPT)))
+        {
+            const bool withdrawnLost = is(p2, ScriptWords::WITHDRAWN_LOST);
+            const CString force = is(kind, "Guard Ally")     ? "(ALLIED_FORCE)"
+                                  : is(kind, "Guard Player") ? "(PLAYER_FORCE)"
+                                                             : "(CLAN_FORCE)";
+            const CString left = "NumAlive" + force + (withdrawnLost ? CString() : " + NumWithdrawn" + force);
+            guardCheck(is(p1, ScriptWords::ALL)
+                           ? CString(withdrawnLost ? "if (NumDeadorFled" : "if (NumDead") + force + " >= 1) then"
+                           : cat({"if (" + left + " < ", p3, ") then"}),
+                       is(kind, "Guard Clanner") ? GuardTimeout::Player : GuardTimeout::Clan);
         }
         else if (is(kind, "Guard Ally"))
         {
@@ -604,9 +748,10 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
             }
             else if (afterLastAction)
             {
-                // Original behaviour (EB-104): the allied action checks the player's force or lance after another action.
-                const char* force = allied || innerSphere ? "PLAYER_FORCE" : "CLAN_FORCE";
-                const char* lance = allied || innerSphere ? "PLAYER_LANCE" : "CLAN_STAR";
+                // EB-104 fixed: after another action the original's allied one checks the player's force or lance. No mission
+                // had one: 1998's editor didn't offer it.
+                const char* force = allied ? "ALLIED_FORCE" : innerSphere ? "PLAYER_FORCE" : "CLAN_FORCE";
+                const char* lance = allied ? "ALLIED_LANCE" : innerSphere ? "PLAYER_LANCE" : "CLAN_STAR";
                 const CString start = action > 1 ? "if ((Obj_" + objectiveText + "_Action_" + lastAction + "_Success"
                                                  : "if ((Objective_" + lastObjective + "_Decided";
                 line = all ? cat({start + ") AND (isWithinArea(" + force + ",aPoint,", p3, "))) then"})
@@ -695,6 +840,22 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
                            GuardTimeout::Player);
             }
         }
+        else if (is(kind, "King Of Hill") && !targets.empty())
+        {
+            // EB-177 fixed: the original's lines for this kind don't compile (no "then", and AND binds before the
+            // comparisons around it). Won by who holds them when the time is up or the other side is gone.
+            writeTargetCounts(targets, held + " AND (NOT isDead(%))", "isDead(%)");
+            const CString enough = "(x >= " + integer(targetsNeeded()) + ")";
+            const CString forceDead = innerSphere ? "(ClanForceDead)" : "(PlayerForceDead)";
+            const CString timeOver = timed ? cat({"(gametime > ", timeLeft, ")"}) : CString("(gettimeleft == 0.0)");
+            script.Tab(CHECK_COLUMN)
+                .Line(waiting("if (" + enough + " AND (" + timeOver + " OR " + forceDead + ")) then"));
+            writeObjectiveSuccess(objective, action, 0);
+            script.Tab(CHECK_COLUMN).Line("else");
+            script.Tab(INNER_COLUMN).Line("if (" + timeOver + " OR (y > " + integer(targetsToSpare()) + ")) then");
+            writeObjectiveFailure(objective, action, 2);
+            tail = Tail::EndIfs;
+        }
         else if (is(kind, "Capture Structure") || is(kind, "King Of Hill"))
         {
             line = objectLine(p4);
@@ -716,7 +877,7 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
             if (is(kind, "Capture Structure"))
             {
                 script.Tab(CHECK_COLUMN)
-                    .Line("if ((IsCaptured(x) == 1) AND ( objectSide(x) ==  " + enemySide + "))  then");
+                    .Line(waiting("if ((IsCaptured(x) == 1) AND ( objectSide(x) ==  " + enemySide + "))  then"));
             }
             else
             {
@@ -798,7 +959,7 @@ bool FitAbl::writeObjectiveActions(long objectiveId, short objective, short alig
                 // Original behaviour (EB-103): another ActionParm1 writes no condition, but its success and failure.
                 if (written)
                 {
-                    script.Tab(CHECK_COLUMN).Line(line);
+                    script.Tab(CHECK_COLUMN).Line(waiting(line));
                 }
 
                 writeObjectiveSuccess(objective, action, 0);

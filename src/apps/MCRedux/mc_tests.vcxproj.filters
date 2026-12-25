@@ -128,6 +128,9 @@
     <ClCompile Include="tests\EditorMapTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\EditorObjectiveTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\EditorPlayTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -601,6 +604,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\ClassicStage.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\EditorPlayedMap.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\EditorTestFiles.h">

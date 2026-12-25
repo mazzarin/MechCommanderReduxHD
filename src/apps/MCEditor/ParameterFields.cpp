@@ -97,8 +97,7 @@ ON_COMMAND(IDC_OBJECTIVE_AREA_PICK, &AreaField::OnPickButton)
 ON_MESSAGE(WM_EDITOR_PICKED, &AreaField::OnPicked)
 END_MESSAGE_MAP()
 
-AreaField::AreaField(AreaParameter& area)
-    : ParameterField(area), enemiesAllowed(area.extractionZone), area(area), x(area.x), y(area.y)
+AreaField::AreaField(AreaParameter& area) : ParameterField(area), area(area), x(area.x), y(area.y)
 {
     if (area.x != -1)
     {
@@ -153,7 +152,6 @@ bool AreaField::save(EditorMap& map)
         }
     }
 
-    area.extractionZone = enemiesAllowed != FALSE;
     area.x = x;
     area.y = y;
     return true;
@@ -161,7 +159,6 @@ bool AreaField::save(EditorMap& map)
 
 void AreaField::DoDataExchange(CDataExchange* pDX)
 {
-    DDX_Check(pDX, IDC_ENEMIES_ALLOWED_IN_AREA, enemiesAllowed);
     DDX_Text(pDX, IDC_OBJECTIVE_AREA_TEXT, text);
 }
 

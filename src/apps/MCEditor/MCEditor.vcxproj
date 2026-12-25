@@ -196,8 +196,10 @@
     <ClCompile Include="Objective.cpp" />
     <ClCompile Include="ObjectiveMainRecord.cpp" />
     <ClCompile Include="ObjectiveMarks.cpp" />
+    <ClCompile Include="ObjectiveMoreDialog.cpp" />
     <ClCompile Include="ObjectiveRecord.cpp" />
     <ClCompile Include="ObjectiveRowDialog.cpp" />
+    <ClCompile Include="ObjectiveSettings.cpp" />
     <ClCompile Include="ObjectivesTeamDialog.cpp" />
     <ClCompile Include="ObjectLibrary.cpp" />
     <ClCompile Include="OpenMapDialog.cpp" />
@@ -261,6 +263,7 @@
     <ClCompile Include="ProblemsPane.cpp" />
     <ClCompile Include="QuietSave.cpp" />
     <ClCompile Include="RotateTool.cpp" />
+    <ClCompile Include="SalvageRecord.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
     <ClCompile Include="SearchBox.cpp" />
     <ClCompile Include="SearchList.cpp" />
@@ -407,8 +410,10 @@
     <ClInclude Include="ObjectCopy.h" />
     <ClInclude Include="Objective.h" />
     <ClInclude Include="ObjectiveMainRecord.h" />
+    <ClInclude Include="ObjectiveMoreDialog.h" />
     <ClInclude Include="ObjectiveRecord.h" />
     <ClInclude Include="ObjectiveRowDialog.h" />
+    <ClInclude Include="ObjectiveSettings.h" />
     <ClInclude Include="ObjectivesTeamDialog.h" />
     <ClInclude Include="ObjectLibrary.h" />
     <ClInclude Include="OpenMapDialog.h" />
@@ -442,7 +447,9 @@
     <ClInclude Include="QuietSave.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="RotateTool.h" />
+    <ClInclude Include="SalvageRecord.h" />
     <ClInclude Include="SaveDialog.h" />
+    <ClInclude Include="ScriptWords.h" />
     <ClInclude Include="SearchBox.h" />
     <ClInclude Include="SearchList.h" />
     <ClInclude Include="SelectTool.h" />

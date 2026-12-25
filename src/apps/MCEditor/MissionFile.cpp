@@ -12,6 +12,7 @@
 #include "MoverObject.h"
 #include "MultiMap.h"
 #include "Objective.h"
+#include "ObjectiveSettings.h"
 #include "ObjectLibrary.h"
 #include "StaticObject.h"
 #include "TileLibrary.h"
@@ -268,6 +269,17 @@ namespace
                 readObjective(*objective);
             }
 
+            // One can be lost with the primaries' winning only beside one.
+            for (std::vector<MCMissionObjective>& objectives : _mission.Objectives)
+            {
+                const bool hasPrimary = std::ranges::any_of(objectives, &MCMissionObjective::Primary);
+
+                for (MCMissionObjective& objective : objectives)
+                {
+                    objective.EndsWithPrimaries = objective.EndsWithPrimaries && hasPrimary && !objective.Primary;
+                }
+            }
+
             readMarkers();
 
             return std::move(_mission);
@@ -327,8 +339,9 @@ namespace
 
             for (EditorObject* object : _map.objects)
             {
-                if (!isAreaFlag(object->id) && ((object->side != MCMapSide::Neutral && canHaveSide(*object)) ||
-                                                (!object->name.empty() && !isMadeName(*object))))
+                if (!isAreaFlag(object->id) &&
+                    ((object->side != MCMapSide::Neutral && canHaveSide(*object)) ||
+                     (!object->name.empty() && !isMadeName(*object)) || !object->salvage.empty()))
                 {
                     addBuilding(object);
                 }
@@ -455,9 +468,10 @@ namespace
                     .Closing = briefingTextOf(text.closing)};
         }
 
+        static constexpr int32_t SecondsAMinute = 60;
+
         void readSettings()
         {
-            constexpr int32_t SecondsAMinute = 60;
             _mission.Title = missionTextOf(_map.missionText.title);
             _mission.TimeOfDay = static_cast<int32_t>(_map.timeOfDay);
             _mission.Weather = static_cast<int32_t>(MissionWeatherOf(_map.weather).value);
@@ -531,6 +545,12 @@ namespace
         MCMissionBuilding buildingSource(EditorObject& building)
         {
             MCMissionBuilding source{.Name = building.name, .Type = typeNameOf(building), .At = cellOf(building)};
+
+            if (_mission.Kind == MCMissionKind::Solo)
+            {
+                source.Salvage = building.salvage;
+            }
+
             const bool takesItsControls = std::ranges::any_of(
                 _controls, [&building](const Controlled& control)
                 { return givesItsSide(*control.control) && std::ranges::contains(control.controlled, &building); });
@@ -661,8 +681,31 @@ namespace
                                       .Primary = objective.primary,
                                       .Marker = objective.hasMarker,
                                       .AfterPrevious = objective.afterLastAction != 0 && !objectives.empty()};
+            source.Number = within(objective.count, 0, MCMissionLimit::ForceUnits);
+            source.Type = missionTextOf(objective.unitType);
+            source.Force = objective.force;
+            source.WithdrawnCount = objective.withdrawnCount && source.Type.empty();
+            source.TimeLimit = objective.timeLimit <= 0
+                                   ? 0
+                                   : within(objective.timeLimit, MCMissionLimit::ObjectiveMinutesLeast * SecondsAMinute,
+                                            MCMissionLimit::TimeLimitMinutes * SecondsAMinute);
+            // A match has no use for a reward.
+            source.Reward =
+                _mission.Kind == MCMissionKind::Match ? 0 : within(objective.reward, 0, MCMissionLimit::ResourcePoints);
+            source.EndsWithPrimaries = objective.endsWithPrimaries;
 
-            if (objective.name != Objective(objective.type).name)
+            // 1998's box has a number of enemies in the kind for all of them.
+            if (objective.type == OBJECTIVE_DESTROY_ALL)
+            {
+                if (const auto& all = static_cast<const NumberParameter&>(*objective.parameters[0]);
+                    all.value != PARAMETER_ALL)
+                {
+                    source.Do = MCObjectiveKind::DestroyEnemies;
+                    source.Number = within(static_cast<int32_t>(all.value), 1, MCMissionLimit::ForceUnits);
+                }
+            }
+
+            if (objective.name != objectiveKindName(objective.type))
             {
                 source.Description = missionTextOf(objective.name);
             }
@@ -679,9 +722,10 @@ namespace
 
                 source.At = cellAt(_map, area);
                 source.Radius = within(area.radius, 1, MCMissionLimit::AreaRadius);
-                source.EnemiesAllowed = area.extractionZone;
+                source.Who = area.who;
+                source.ClearOfEnemies = area.clearOfEnemies && area.who != MCObjectiveMover::OneUnit;
             }
-            else if (objective.type != OBJECTIVE_DESTROY_ALL)
+            else if (objectiveTargetsUnits(objective.type) || objectiveTargetsBuildings(objective.type))
             {
                 for (const TargetParameter* target : targetsOf(objective))
                 {
@@ -697,6 +741,9 @@ namespace
                 {
                     return;
                 }
+
+                // One may have gone from the map since.
+                source.Number = (std::min)(source.Number, static_cast<int32_t>(source.Targets.size()));
             }
 
             objectives.push_back(std::move(source));
@@ -906,6 +953,11 @@ namespace
             {
                 note(path + "/side", std::format("{}: a \"{}\" can't have a side", building.Name, building.Type));
             }
+            else if (!building.Salvage.empty() && !objectLibrary->isCapturable(object->id))
+            {
+                note(path + "/salvage",
+                     std::format("{}: a \"{}\" can't be captured, so it gives nothing", building.Name, building.Type));
+            }
         }
 
         /// <summary>
@@ -1035,6 +1087,18 @@ namespace
             }
         }
 
+        /// <summary>Notes a target to capture that the game can't: a turret, a gate, a rock.</summary>
+        void checkCapture(std::string_view path, std::string_view who, std::string_view name)
+        {
+            const MCOptionalRef<const MCMissionBuilding> building = _mission.FindBuilding(name);
+            const EditorObject* object = building.has_value() ? _names.findBuilding(building->get()) : nullptr;
+
+            if (object != nullptr && !objectLibrary->isCapturable(object->id))
+            {
+                note(path, std::format("{}: a \"{}\" can't be captured", who, objectTypeName(object->id)));
+            }
+        }
+
         void checkObjectives()
         {
             for (size_t team = 0; team < _mission.Objectives.size(); team++)
@@ -1056,9 +1120,36 @@ namespace
 
                     for (size_t target = 0; target < objective.Targets.size(); target++)
                     {
-                        checkTarget(std::format("{}/targets/{}", path, target), word, objective.Targets[target]);
+                        const std::string at = std::format("{}/targets/{}", path, target);
+                        checkTarget(at, word, objective.Targets[target]);
+
+                        if (objective.Do == MCObjectiveKind::CaptureBuildings ||
+                            objective.Do == MCObjectiveKind::HoldBuildings)
+                        {
+                            checkCapture(at, word, objective.Targets[target]);
+                        }
+                    }
+
+                    if (!objective.Type.empty())
+                    {
+                        checkObjectiveType(path + "/type", word, objective);
                     }
                 }
+            }
+        }
+
+        /// <summary>Notes a type of unit there isn't. The game counts a mech's variants as one.</summary>
+        void checkObjectiveType(std::string_view path, std::string_view word, const MCMissionObjective& objective)
+        {
+            const std::vector<std::string> names = unitTypeNames();
+
+            if (std::ranges::none_of(names, [&](const std::string& name) { return isSameWord(name, objective.Type); }))
+            {
+                const std::optional<UnitType> variant = _names.findType(objective.Type);
+                note(path, std::format("{}: there is no \"{}\"{}", word, objective.Type,
+                                       variant.has_value()
+                                           ? std::format(" here: every variant counts, so \"{}\"", variant->type->name)
+                                           : meantOf(objective.Type, names)));
             }
         }
 
@@ -1183,6 +1274,7 @@ namespace
                 {
                     object->name = building.Name;
                     object->side = building.Side.value_or(MCMapSide::Neutral);
+                    object->salvage = building.Salvage;
                     _named[building.Name] = object;
                 }
             }
@@ -1367,6 +1459,13 @@ namespace
             objective->primary = source.Primary;
             objective->hasMarker = source.Marker;
             objective->afterLastAction = source.AfterPrevious ? 1 : 0;
+            objective->count = source.Number;
+            objective->unitType = boxTextOf(source.Type);
+            objective->force = source.Force;
+            objective->withdrawnCount = source.WithdrawnCount;
+            objective->timeLimit = source.TimeLimit;
+            objective->reward = source.Reward;
+            objective->endsWithPrimaries = source.EndsWithPrimaries;
 
             if (!source.Description.empty())
             {
@@ -1383,7 +1482,8 @@ namespace
                 auto& area = static_cast<AreaParameter&>(*objective->parameters[0]);
                 putAt(_map, area, *source.At);
                 area.radius = source.Radius;
-                area.extractionZone = source.EnemiesAllowed;
+                area.who = source.Who;
+                area.clearOfEnemies = source.ClearOfEnemies;
                 putMarker(*source.At);
             }
 

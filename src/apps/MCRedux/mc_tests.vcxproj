@@ -923,6 +923,9 @@
     <ClCompile Include="tests\EditorMapTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="tests\EditorObjectiveTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\EditorPlayTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -1110,6 +1113,7 @@
     <ClInclude Include="tests\BusyBattle.h" />
     <ClInclude Include="tests\ClassicLooksLog.h" />
     <ClInclude Include="tests\ClassicStage.h" />
+    <ClInclude Include="tests\EditorPlayedMap.h" />
     <ClInclude Include="tests\EditorTestFiles.h" />
     <ClInclude Include="tests\EditorTestGame.h" />
     <ClInclude Include="tests\fakes\MCFakeGamesService.h" />

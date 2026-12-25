@@ -286,7 +286,7 @@ A new map has 120 × 120 tiles. You cannot change the size.
 7. Add enemy [units](#units).
 8. Give [orders](#orders) to the units.
 9. Put 1 to 3 [drop zones](#drop-zones) on the map.
-10. Set 1 to 4 [objectives](#objectives).
+10. Set 1 to 8 [objectives](#objectives).
 11. Set the [supplies of the player](#mission-settings).
 12. In the same box, click **Player Briefing...**. Then type the texts of the briefing.
 13. Repair each problem that the [Problems pane](#the-problems-pane) shows.
@@ -596,7 +596,8 @@ zones, its command is gray.
 
 ## Objectives
 
-An objective tells a team what to do to win. Each team can have 4 objectives.
+An objective tells a team what to do to win. A solo mission can have 8 objectives. The two teams of a match map can have
+8 together.
 
 ![The Objectives box. Three of its four rows have an objective.](docs/editor/objectives.png)
 
@@ -608,30 +609,50 @@ An objective tells a team what to do to win. Each team can have 4 objectives.
 3. Type a **Description** of 40 characters or less. The player reads this text in the game.
 4. If the objective has a target, click the **...** button. Then click the target on the map.
 5. Set the options of the objective.
-6. Click **OK**.
-7. For a match map, do this procedure again for Team 2.
+6. If you want a number, a time limit or a reward, click **More...**. The line below the objective shows these settings.
+7. To see objectives 5 to 8, click **Objectives 5 to 8**.
+8. Click **OK**.
+9. For a match map, do this procedure again for Team 2.
 
-| Objective | What the team must do | Match map | Solo mission |
-|---|---|---|---|
-| **Destroy All Enemies** | Destroy all enemy units. | Yes | Yes |
-| **Destroy Units** | Destroy 1 to 3 units. | No | Yes |
-| **Destroy Buildings** | Destroy 1 to 3 buildings. | Yes | Yes |
-| **Guard Units** | Keep 1 to 3 units safe. | No | Yes |
-| **Guard Buildings** | Keep 1 to 3 buildings safe. | Yes | Yes |
-| **Capture Units** | Capture 1 to 3 units. | No | Yes |
-| **Capture Buildings** | Capture 1 to 3 buildings. | Yes | Yes |
-| **Move to Area** | Move to a location. The map shows a flag there. | Yes | Yes |
+| Objective | What the team must do |
+|---|---|
+| **Destroy All Enemies** | Destroy all enemy units. |
+| **Destroy Units** | Destroy 1 to 3 units. |
+| **Destroy Buildings** | Destroy 1 to 3 buildings. |
+| **Guard Units** | Keep 1 to 3 units safe. |
+| **Guard Buildings** | Keep 1 to 3 buildings safe. |
+| **Capture Units** | Capture 1 to 3 units. |
+| **Capture Buildings** | Capture 1 to 3 buildings. |
+| **Move to Area** | Move to a location. The map shows a flag there. |
+| **Hold Buildings** | Have 1 to 3 buildings when the time limit ends, or when all enemies are destroyed. |
+| **Destroy Enemies** | Destroy a number of enemy units, or all enemy units of one type. |
+| **Let No Enemy Leave** | Do not let enemy units withdraw. |
+| **Guard Force** | Keep a number of units of one force safe. |
 
 | Option | Function |
 |---|---|
 | **Primary** | The team must complete this objective to win. If you clear the option, the objective is secondary. |
 | **Marker** | The game shows the position of the objective. |
 | **Complete Previous** | The team must first complete the objective above this one. |
-| **Enemies Allowed in Area** | The team can complete **Move to Area** when enemies are there. |
+
+**More...** has these settings. A setting that the objective cannot use is gray.
+
+| Setting | Function |
+|---|---|
+| **Number** | How many of the units or buildings are necessary. If it is blank, all are necessary. **Guard Force** fails when fewer units are left. **Let No Enemy Leave** fails when this number of units withdraws. |
+| **Unit Type** | The type of the units. This setting is only for a solo mission. |
+| **Force** | The force to guard: **Own**, **Allies** or **Enemies**. A match map has no allies. |
+| **Who Must Be There** | The units that must be in the area: **One Unit**, **All Units** or **All Allies**. |
+| **Radius** | The radius of the area, in meters. |
+| **Time Limit** | The time for this objective, in minutes. At the end of the time, the guard objectives and **Let No Enemy Leave** are complete. **Hold Buildings** is complete if the team has the buildings. All other objectives fail. |
+| **Reward** | The resource points that the player gets for this objective. This setting is only for a solo mission. |
+| **Withdrawn Count** | A unit that withdraws is the same as a destroyed unit. |
+| **Clear of Enemies** | The team cannot complete **Move to Area** when enemies are near. |
+| **Lost Once Primaries Are Won** | This secondary objective fails if the team completes all its primary objectives first. |
 
 To remove an objective, select **None**. The first objective cannot be **None**.
 
-A guard objective continues until the time limit. If the mission has a guard objective, set a time limit.
+A guard or hold objective continues until a time limit. Set a time limit for the objective or for the mission.
 
 ## Mission Settings
 
@@ -825,7 +846,11 @@ Click a problem to select its cause on the map.
 | "...is no longer on the map." | Give the unit a new [target](#orders). |
 | "...has no target." | Give the unit a target. As an alternative, change its order. |
 | "...is where it can't move." | Move the unit to a position from which it can move. |
+| "This map has...objectives; a match holds 8." | Remove objectives until the two teams have 8 together. |
 | "This mission has a guard objective but no time limit. It may never end." | Set a [time limit](#time-limit). |
+| "The time limit of...is longer than the mission's." | Decrease the time limit of the [objective](#objectives). |
+| "...guards only the first of its units. Give it a number." | Click **More...** and type the **Number** of units to guard. |
+| "...is about 3 units, and the map has 2." | Decrease the number of the objective. As an alternative, add units. |
 
 If a map has no units and no drop zones, the pane shows that the map has no mission. You can then use **Save Map Only**.
 
@@ -923,7 +948,7 @@ are the files, and they must go to the same folders:
 | Computer units | 232 | 232 |
 | Turrets | 65,536 | 200 |
 | Drop zones | 3 for each team | 3 |
-| Objectives | 4 for each team | 4 |
+| Objectives | 8 for the two teams together | 8 |
 
 A match can have 256 units. The 24 units of the players are part of this number.
 
