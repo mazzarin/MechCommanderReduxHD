@@ -886,6 +886,9 @@
     <ClCompile Include="mission\MCResultsReads.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="mission\MCSalvageLines.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCScenario.cpp">
       <Filter>mission</Filter>
     </ClCompile>
@@ -2746,6 +2749,9 @@
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCResultsReads.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCSalvageLines.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCScenario.h">

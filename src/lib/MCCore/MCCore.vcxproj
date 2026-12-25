@@ -318,6 +318,7 @@
     <ClCompile Include="mission\MCResultsClassic.cpp" />
     <ClCompile Include="mission\MCResultsMenu.cpp" />
     <ClCompile Include="mission\MCResultsReads.cpp" />
+    <ClCompile Include="mission\MCSalvageLines.cpp" />
     <ClCompile Include="mission\MCScenario.cpp" />
     <ClCompile Include="mission\MCScenarioLoad.cpp" />
     <ClCompile Include="mission\MCScenarioObjectives.cpp" />
@@ -1009,6 +1010,7 @@
     <ClInclude Include="mission\MCResultsClassic.h" />
     <ClInclude Include="mission\MCResultsMenu.h" />
     <ClInclude Include="mission\MCResultsReads.h" />
+    <ClInclude Include="mission\MCSalvageLines.h" />
     <ClInclude Include="mission\MCScenario.h" />
     <ClInclude Include="mission\MCScenarioObjectives.h" />
     <ClInclude Include="mission\MCScenarioPart.h" />

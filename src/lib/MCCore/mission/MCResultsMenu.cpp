@@ -668,6 +668,7 @@ void MCResultsScreen::FillSinglePlayer()
 
     _NoSalvageText = MCRmlDialogs::SentenceCase(GameWord(NoSalvageString)) + ".";
     _Salvage.clear();
+    _Wrecks.clear();
 
     if (_Coop)
     {
@@ -738,6 +739,8 @@ void MCResultsScreen::FillSalvage()
 
     for (const std::shared_ptr<MCGameObject>& object : MCResultsReads::Salvage())
     {
+        _Wrecks.append_range(MCSalvageLines::Of(*object));
+
         if (object->ObjectClass == MCObjectClass::BattleMech)
         {
             _Salvage.push_back(SalvagedMech(static_cast<MCMover&>(*object)));
@@ -774,6 +777,7 @@ void MCResultsScreen::FillCoopSalvage()
     for (const MCCoopSpoilsOf& player : spoils.value_or(std::vector<MCCoopSpoilsOf>()))
     {
         const size_t first = _Salvage.size();
+        const size_t firstLine = _Wrecks.size();
 
         // The 'Mechs first, as single player's list has them.
         for (const MCCoopSpoil& thing : player.Things)
@@ -784,20 +788,31 @@ void MCResultsScreen::FillCoopSalvage()
                 mech != nullptr)
             {
                 _Salvage.push_back(SalvagedMech(*mech));
+                _Wrecks.append_range(MCSalvageLines::Of(*mech));
             }
         }
+
+        // In 1998's list the loose parts come first, under the player's name: dealt one by one, they are no wreck's.
+        std::vector<MCSalvageLines::MCLine> loose{{.Kind = MCSalvageLines::MCKind::Player, .Text = player.Name}};
 
         for (const MCCoopSpoil& thing : player.Things)
         {
             if (thing.Unit == 0)
             {
                 _Salvage.push_back(SalvagedPart(thing.MasterId, thing.Count));
+                loose.push_back(MCSalvageLines::Part(thing.MasterId, thing.Count));
             }
+        }
+
+        if (loose.size() > 1)
+        {
+            loose.push_back({});
         }
 
         if (first < _Salvage.size())
         {
             _Salvage[first].Head = player.Name;
+            _Wrecks.insert_range(_Wrecks.begin() + static_cast<std::ptrdiff_t>(firstLine), std::move(loose));
         }
     }
 }
@@ -809,6 +824,7 @@ void MCResultsScreen::FillMatch()
     _Objectives.clear();
     _ObjectiveSteps.clear();
     _Salvage.clear();
+    _Wrecks.clear();
     _MatchTime = MCMissionEnd::MatchTime();
     const std::shared_ptr<MCTeam> home = HomeTeam();
 

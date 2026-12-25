@@ -1512,7 +1512,6 @@ namespace MCClassicTokens
         inline constexpr int SalvageHeight = 0x59;
         inline constexpr int SalvageInset = 2;
         inline constexpr int SalvageStep = Letters::LettersHeight8 + 2;
-        inline constexpr int SalvageNoteGap = 6;
         inline constexpr int ColumnLeft = 0xcf;
         inline constexpr int ColumnWidth = 0xb;
         inline constexpr int DownArrowTop = 0x1a7;

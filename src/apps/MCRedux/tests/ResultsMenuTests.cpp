@@ -1135,6 +1135,13 @@ TEST_CASE_ISOLATED("game: CLASSIC's long salvage scrolls by the wheel, the keys 
     RunFrames(SettleFrames);
     REQUIRE(results->Finished());
     const auto seen = [&results] { return ClassicOf(*results).Seen(); };
+    // 1998's list: a wreck a time, by its name, what came off it under it.
+    CHECK_EQ(static_cast<size_t>(
+                 std::ranges::count(results->Wrecks(), MCSalvageLines::MCKind::Wreck, &MCSalvageLines::MCLine::Kind)),
+             mechs);
+    CHECK(std::ranges::contains(results->Wrecks(), MCSalvageLines::MCKind::Weapon, &MCSalvageLines::MCLine::Kind));
+    CHECK(Writes(*results, results->Wrecks().front().Text));
+    CHECK(Writes(*results, results->Wrecks()[1].Text));
     REQUIRE(seen().SalvageScrolls);
     CHECK_EQ(seen().SalvageOffset, 0);
     ShowInWindows("results_classic_salvage");
@@ -1168,10 +1175,13 @@ TEST_CASE_ISOLATED("game: CLASSIC's long salvage scrolls by the wheel, the keys 
     MCScreenInput::RealKey(SDL_SCANCODE_END);
     RunFrames(SettleFrames);
     const int end = seen().SalvageOffset;
-    const int furthest = static_cast<int>(mechs + Parts) * SalvageStep - SalvageHeight;
+    const std::vector<MCSalvageLines::MCLine>& lines = results->Wrecks();
+    const int furthest = static_cast<int>(lines.size()) * SalvageStep - SalvageHeight;
     CHECK(end >= furthest - 1);
     CHECK(end <= furthest);
-    CHECK(Writes(*results, results->Salvage().back().Name));
+    // (An empty line after each wreck's, the last's too, as 1998's.)
+    REQUIRE(lines.back().Kind == MCSalvageLines::MCKind::Blank);
+    CHECK(Writes(*results, lines[lines.size() - 2].Text));
     MCScreenInput::RealKey(SDL_SCANCODE_DOWN);
     RunFrames(SettleFrames);
     CHECK_EQ(seen().SalvageOffset, end);

@@ -3622,6 +3622,19 @@ namespace
             lines.push_back(std::format("{}: {}, {}\n", whose, row.Name, row.Note));
         }
 
+        // CLASSIC's, wreck by wreck: what's whole aboard one is the same on every game.
+        for (const MCSalvageLines::MCLine& line : results->get().Wrecks())
+        {
+            if (line.Kind == MCSalvageLines::MCKind::Player)
+            {
+                whose = line.Text;
+            }
+            else if (line.Kind != MCSalvageLines::MCKind::Blank)
+            {
+                lines.push_back(std::format("{}: {}\n", whose, line.Text));
+            }
+        }
+
         std::ranges::sort(lines);
         std::string text;
 

@@ -15,6 +15,7 @@
 // (mission/MCResultsClassic, ui/classic/results.rml); F7 or the switch turns one into the other where they stand.
 
 #include "mission/MCMissionEnd.h"
+#include "mission/MCSalvageLines.h"
 #include "ui/MCRmlPips.h"
 #include "ui/MCRmlScreen.h"
 
@@ -249,6 +250,8 @@ public:
     /// </summary>
     const std::vector<MCObjectiveRow>& Objectives() const { return _Objectives; }
     const std::vector<MCSalvageRow>& Salvage() const { return _Salvage; }
+    /// <summary>The same salvage as 1998 listed it, wreck by wreck (CLASSIC's).</summary>
+    const std::vector<MCSalvageLines::MCLine>& Wrecks() const { return _Wrecks; }
     /// <summary>The shown page's cards (<see cref="Pages"/>).</summary>
     const std::vector<MCPilotCard>& Pilots() const;
     const std::vector<MCPlaceRow>& Places() const { return _Places; }
@@ -362,6 +365,7 @@ private:
     /// <summary>Each objective row's place in the count (its step and index), as the 1998 screen lists them.</summary>
     std::vector<std::pair<MCResultsStep, int32_t>> _ObjectiveSteps;
     std::vector<MCSalvageRow> _Salvage;
+    std::vector<MCSalvageLines::MCLine> _Wrecks;
     /// <summary>The salvage shown (with the debriefing, the count's last step), and the words for none.</summary>
     bool _SalvageShown = false;
     /// <summary>What was salvaged is known: a co-op guest's once its host has said (MCCoopSession::Spoils).</summary>

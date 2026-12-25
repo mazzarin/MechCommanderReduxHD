@@ -635,30 +635,18 @@ namespace
         }
     }
 
-    /// <summary>A line of the salvage's box: its words, their font, and what's at its right.</summary>
-    struct MCSalvageLine
+    /// <summary>1998's letters for a salvage line: a wreck green, a weapon blue, the rest white.</summary>
+    const MCGuiFont& SalvageFont(MCSalvageLines::MCKind kind)
     {
-        std::string Text;
-        std::reference_wrapper<const MCGuiFont> Font;
-        std::string Note;
-    };
-
-    /// <summary>The salvage's lines: a player's name over theirs (co-op), a 'Mech, a part.</summary>
-    std::vector<MCSalvageLine> SalvageLines(const MCResultsScreen& screen)
-    {
-        std::vector<MCSalvageLine> lines;
-
-        for (const MCResultsScreen::MCSalvageRow& row : screen.Salvage())
+        switch (kind)
         {
-            if (!row.Head.empty())
-            {
-                lines.push_back({.Text = MCFontGlyphs::TextOf(row.Head), .Font = *WhiteFont});
-            }
-
-            lines.push_back({.Text = row.Name, .Font = row.Mech ? *GreenFont : *BlueFont, .Note = row.Note});
+            case MCSalvageLines::MCKind::Wreck:
+                return *GreenFont;
+            case MCSalvageLines::MCKind::Weapon:
+                return *BlueFont;
+            default:
+                return *WhiteFont;
         }
-
-        return lines;
     }
 }
 
@@ -783,8 +771,8 @@ void MCResultsClassic::ShowSalvage()
         return;
     }
 
-    const std::vector<MCSalvageLine> lines =
-        _Screen.SalvageShown() ? SalvageLines(_Screen) : std::vector<MCSalvageLine>();
+    const std::span<const MCSalvageLines::MCLine> lines =
+        _Screen.SalvageShown() ? std::span(_Screen.Wrecks()) : std::span<const MCSalvageLines::MCLine>();
 
     if (const int height = static_cast<int>(lines.size()) * SalvageStep; height != _Scroll.ContentHeight())
     {
@@ -796,7 +784,7 @@ void MCResultsClassic::ShowSalvage()
          {
              MCPainter painter = panel.At(SalvageLeft, SalvageTop).Clipped(0, 0, SalvageWidth, SalvageHeight);
 
-             if (_Screen.NoSalvage())
+             if (_Screen.NoSalvage() && lines.empty())
              {
                  painter.Text(SalvageInset, SalvageInset, *MedWhiteFont, GameWord(NoSalvageString));
              }
@@ -806,7 +794,8 @@ void MCResultsClassic::ShowSalvage()
 
              for (size_t at = static_cast<size_t>(offset / SalvageStep); at < lines.size(); ++at)
              {
-                 const MCSalvageLine& line = lines[at];
+                 const MCSalvageLines::MCLine& line = lines[at];
+                 const MCGuiFont& font = SalvageFont(line.Kind);
                  const int y = static_cast<int>(at) * SalvageStep + SalvageInset - offset;
 
                  if (y >= SalvageHeight)
@@ -814,10 +803,10 @@ void MCResultsClassic::ShowSalvage()
                      break;
                  }
 
-                 const int note = SalvageWidth - SalvageInset - MCRmlGameFonts::WidthShown(line.Font.get(), line.Note);
-                 painter.Text(SalvageInset, y, line.Font.get(),
-                              Fitted(line.Font.get(), line.Text, note - SalvageNoteGap - SalvageInset));
-                 painter.Text(note, y, line.Font.get(), line.Note);
+                 // (A player's name is UTF-8, the game's own words its letters already.)
+                 const std::string words =
+                     line.Kind == MCSalvageLines::MCKind::Player ? MCFontGlyphs::TextOf(line.Text) : line.Text;
+                 painter.Text(SalvageInset, y, font, Fitted(font, words, SalvageWidth - 2 * SalvageInset));
              }
          });
     Keep(Column,
