@@ -1340,6 +1340,12 @@ TEST_CASE_ISOLATED("game: CLASSIC's results' tabs: the names' letters shrink bef
         CHECK(across(three) <= TabsWidth);
         CHECK(names == longer);
 
+        // Two full teams of three, 36 pilots a side: the later pages by their places.
+        const std::vector<std::string> teams{"FRIENDLY 1-12", "13-24", "25-36", "ENEMY 1-12", "13-24", "25-36"};
+        names = teams;
+        CHECK(across(MCResultsClassic::FitTabs(names, pixels)) <= TabsWidth);
+        CHECK(names == teams);
+
         constexpr std::string_view Letters = "ANNABELLE";
         constexpr std::string_view LongName = "ANNABELLE™™™™™™™™™™™™";
         names.assign(6, std::string(LongName));

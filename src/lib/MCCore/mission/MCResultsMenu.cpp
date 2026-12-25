@@ -65,7 +65,8 @@ namespace
     /// <summary>The pilots' boxes, two columns of six (1998's): a page's cards.</summary>
     constexpr size_t PilotBoxes = 12;
     /// <summary>A side's page past its first twelve pilots: the side and the pilots' places ("Friendly 13-24").</summary>
-    constexpr std::string_view PageFormat = "{} {}-{}";
+    constexpr std::string_view PageFormat = "{} {}";
+    constexpr std::string_view PlacesFormat = "{}-{}";
 
     /// <summary>The game's words: buffer, the warriors' ranks, an empty salvage, the best pilot's side.</summary>
     constexpr int StringBuffer = 0xfe;
@@ -935,8 +936,10 @@ void MCResultsScreen::AddPages(const std::string& side, std::vector<MCPilotCard>
     {
         const size_t first = page * PilotBoxes;
         const size_t last = std::min(first + PilotBoxes, cards.size());
+        const std::string places = std::format(PlacesFormat, first + 1, last);
         _Pages.push_back(MCPilotPage{
-            .Name = pages == 1 ? side : std::format(PageFormat, side, first + 1, last),
+            .Name = pages == 1 ? side : std::format(PageFormat, side, places),
+            .Places = page == 0 ? std::string() : places,
             .Cards = std::vector<MCPilotCard>(cards.begin() + static_cast<std::ptrdiff_t>(std::min(first, last)),
                                               cards.begin() + static_cast<std::ptrdiff_t>(last))});
     }

@@ -186,6 +186,8 @@ public:
     struct MCPilotPage
     {
         std::string Name;
+        /// <summary>A side's page past its first: its pilots' places alone ("13-24"), for tabs with no room for more.</summary>
+        std::string Places{};
         std::vector<MCPilotCard> Cards;
     };
 

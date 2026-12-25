@@ -546,15 +546,18 @@ namespace
         return face != 0 ? fonts->GetStringWidth(face, text, Rml::TextShapingContext{language}) : 0;
     }
 
-    /// <summary>The tabs of <paramref name="names"/> at <paramref name="size"/> window pixels.</summary>
-    MCResultsClassic::MCTabsSet TabsAt(const std::vector<std::string>& names, int size, double pixels)
+    /// <summary>
+    /// The tabs of <paramref name="names"/> at <paramref name="size"/> window pixels, each <paramref name="least"/> wide or
+    /// more.
+    /// </summary>
+    MCResultsClassic::MCTabsSet TabsAt(const std::vector<std::string>& names, int size, double pixels, int least = 0)
     {
         MCResultsClassic::MCTabsSet set{.Size = size};
         std::ranges::transform(names, std::back_inserter(set.Widths),
-                               [size, pixels](const std::string& name)
+                               [size, pixels, least](const std::string& name)
                                {
                                    const auto words = static_cast<int>(std::ceil(WordsWidth(name, size) / pixels));
-                                   return std::max(words + 2 * TabInset, TabLeast);
+                                   return std::max(words + 2 * TabInset, least);
                                });
         return set;
     }
@@ -847,7 +850,7 @@ auto MCResultsClassic::FitTabs(std::vector<std::string>& names, double pixels) -
     const auto across = [](const MCTabsSet& set) { return std::accumulate(set.Widths.begin(), set.Widths.end(), 0); };
     const int full = std::max(static_cast<int>(TabLetters * pixels), 1);
     const int least = std::max(static_cast<int>(TabLettersLeast * pixels), 1);
-    MCTabsSet set = TabsAt(names, full, pixels);
+    MCTabsSet set = TabsAt(names, full, pixels, TabLeast);
 
     if (across(set) <= TabsWidth)
     {
@@ -911,17 +914,28 @@ void MCResultsClassic::ShowTabs()
              }
 
              std::vector<std::string> names;
+             std::vector<std::string> shorter;
 
              for (size_t at = 0; at < pages.size(); ++at)
              {
                  names.push_back(sides                  ? std::string(SideWords[at])
                                  : _Screen.MatchBoxes() ? Rml::StringUtilities::ToUpper(pages[at].Name)
                                                         : pages[at].Name);
+                 shorter.push_back(pages[at].Places.empty() ? names.back() : pages[at].Places);
              }
 
              const double pixels =
                  MCRmlClassic::PixelsAStagePixel(_Screen.Layer().Context().GetDimensions(), MCRmlClassic::ScreenWidth);
-             const MCTabsSet set = FitTabs(names, pixels);
+             const std::vector<std::string> whole = names;
+             MCTabsSet set = FitTabs(names, pixels);
+
+             // Six tabs, two full teams' (36 a side): a side's later pages by their places alone, not cut before them.
+             if (names != whole)
+             {
+                 names = std::move(shorter);
+                 set = FitTabs(names, pixels);
+             }
+
              PaintTabs(strip, set.Widths);
              int left = 0;
 
