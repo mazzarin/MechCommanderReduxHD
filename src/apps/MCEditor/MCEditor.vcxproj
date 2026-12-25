@@ -667,6 +667,23 @@
     </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapUnits.h" />
   </ItemGroup>
+  <!-- The search over names, the list of a map's problems and the walls and bridges as whole pieces
+       (network/MCNameSearch.h, MCMapProblems.h, MCTileRuns.h), shared from MCCore, which the editor doesn't link. Plain
+       C++, without the precompiled header. -->
+  <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\network\MCMapProblems.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\network\MCNameSearch.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\network\MCTileRuns.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\network\MCMapProblems.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\network\MCNameSearch.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\network\MCTileRuns.h" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />
 </Project>

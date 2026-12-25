@@ -12,10 +12,13 @@
 #include "main/MCWeaponBans.h"
 #include "network/MCMapNeeds.h"
 #include "network/MCMapPacket.h"
+#include "network/MCMapProblems.h"
 #include "network/MCMapSettings.h"
 #include "network/MCMapUnits.h"
-#include "network/MCScriptEvents.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCNameSearch.h"
+#include "network/MCScriptEvents.h"
+#include "network/MCTileRuns.h"
 #include "object/MCBrainParameters.h"
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
@@ -913,4 +916,216 @@ TEST_CASE("map editor: handleMessage's cases, an event's own code or its place i
     CHECK_EQ(cases.LeftOut(), 1);
     CHECK_EQ(cases.Events(), MaxEvents);
     CHECK(cases.Close() == sharedEnd);
+}
+
+namespace
+{
+    /// <summary>What <paramref name="typed"/> finds in <paramref name="names"/>, as "name" or "kind: " for one without.</summary>
+    std::vector<std::string> Found(const std::vector<MCSearchName>& names, std::string_view typed)
+    {
+        std::vector<std::string> found;
+
+        for (const size_t index : MCSearchNames(names, typed))
+        {
+            found.push_back(names[index].Name.empty() ? names[index].Kind + ":" : names[index].Name);
+        }
+
+        return found;
+    }
+
+    /// <summary>A mission with nothing wrong with it: an objective, a drop zone and a unit.</summary>
+    MCMapFacts SoundMission()
+    {
+        return {.Objectives = {1, 0}, .DropZones = {1, 0}, .Units = 1};
+    }
+
+    /// <summary>A match map with nothing wrong with it: an objective and three drop zones a team.</summary>
+    MCMapFacts SoundMatch()
+    {
+        MCMapFacts map{.IsMatch = true, .Objectives = {1, 1}, .DropZones = {3, 3}};
+        map.Contents.DropZones = map.DropZones;
+        return map;
+    }
+
+    /// <summary>The problems' sentences, those that stop the save marked with a "!".</summary>
+    std::vector<std::string> Sentences(const std::vector<MCMapProblem>& problems)
+    {
+        std::vector<std::string> sentences;
+
+        for (const MCMapProblem& problem : problems)
+        {
+            sentences.push_back((MCStopsSave(problem.Kind) ? "! " : "") + problem.Sentence);
+        }
+
+        return sentences;
+    }
+}
+
+TEST_CASE("map editor: a search shows names that start with what's typed, then words, then the rest")
+{
+    // The lists' own order: the gates as BaseMaker has them, then others.
+    const std::vector<MCSearchName> names = {
+        {"Large Gate Control", "BaseMaker"},
+        {"Gate Control", "BaseMaker"},
+        {"Large Gate", "BaseMaker"},
+        {"Gate", "BaseMaker"},
+        {"Floodgate", "Industrial"},
+        {"Turret Control", "BaseMaker"},
+        {"LRM Turret", "Turrets"},
+        {"Bunker", "Turrets (Port Arthur)"},
+        {"Mech Repair Bay", "Military Buildings I"},
+        {"", "Regular Wall"},
+    };
+
+    CHECK((Found(names, "gate") ==
+           std::vector<std::string>{"Gate Control", "Gate", "Large Gate Control", "Large Gate", "Floodgate"}));
+    // Any case, blanks round it, and the words in any order.
+    CHECK((Found(names, "  GATE   control ") == std::vector<std::string>{"Gate Control", "Large Gate Control"}));
+    CHECK((Found(names, "control gate") == std::vector<std::string>{"Large Gate Control", "Gate Control"}));
+    // Every word has to match, a part of one too.
+    CHECK((Found(names, "rep bay") == std::vector<std::string>{"Mech Repair Bay"}));
+    CHECK((Found(names, "air") == std::vector<std::string>{"Mech Repair Bay"}));
+    CHECK(Found(names, "repair gate").empty());
+    // A kind finds its pieces, after those named so; a word may be in the name and another in the kind.
+    CHECK((Found(names, "turret") == std::vector<std::string>{"Turret Control", "LRM Turret", "Bunker"}));
+    CHECK((Found(names, "bunker (port") == std::vector<std::string>{"Bunker"}));
+    CHECK((Found(names, "wall") == std::vector<std::string>{"Regular Wall:"}));
+    // Nothing typed finds nothing.
+    CHECK(Found(names, "").empty());
+    CHECK(Found(names, " \t ").empty());
+    CHECK(MCSearchNames({}, "gate").empty());
+}
+
+TEST_CASE("map editor: a wall that joins up is one piece, whichever way it turns")
+{
+    constexpr int32_t None = -1;
+    constexpr int32_t Wall = 1;
+    constexpr int32_t Bridge = 7;
+    // clang-format off
+    const std::vector<int32_t> kinds = {
+        Wall, Wall, None, None,   None,
+        None, None, Wall, None,   Bridge,
+        None, None, Wall, Bridge, None,
+        Wall, None, None, None,   None,
+    };
+
+    // clang-format on
+    const std::vector<MCTileRun> runs = MCTileRunsOf(kinds, 5, None);
+    REQUIRE(runs.size() == 3);
+    // Joined at a corner; its middle is on it, not where the turn leaves nothing.
+    CHECK(runs[0].Kind == Wall);
+    CHECK((runs[0].Tiles == std::vector<size_t>{0, 1, 7, 12}));
+    CHECK(runs[0].Middle == 1);
+    CHECK(runs[1].Kind == Bridge);
+    CHECK((runs[1].Tiles == std::vector<size_t>{9, 13}));
+    CHECK((runs[2].Tiles == std::vector<size_t>{15}));
+    CHECK(runs[2].Middle == 15);
+    CHECK(MCTileRunsOf({}, 5, None).empty());
+    CHECK(MCTileRunsOf(kinds, 0, None).empty());
+}
+
+TEST_CASE("map editor: a mission's problems are what a save refuses it for, in the save's order")
+{
+    CHECK(MCMapProblemsOf(SoundMission()).empty());
+    CHECK((Sentences(MCMapProblemsOf({})) == std::vector<std::string>{"! This mission needs at least one objective.",
+                                                                      "! This mission needs at least one drop zone.",
+                                                                      "! This mission needs at least one unit."}));
+
+    // Either side's objective or drop zone will do on a single-player map, and it has no budget of objects.
+    MCMapFacts mission = SoundMission();
+    mission.Objectives = {0, 1};
+    mission.DropZones = {0, 1};
+    mission.Weight.PlayObjects = 100000;
+    CHECK(MCMapProblemsOf(mission).empty());
+}
+
+TEST_CASE("map editor: a match map's problems are what a save refuses it for, in the save's order")
+{
+    CHECK(MCMapProblemsOf(SoundMatch()).empty());
+
+    MCMapFacts match = SoundMatch();
+    match.Objectives = {1, 0};
+    match.DropZones = {3, 2};
+    CHECK((Sentences(MCMapProblemsOf(match)) ==
+           std::vector<std::string>{"! Team 2 has no objective.",
+                                    "! Each team needs 3 drop zones: Team 1 has 3 and Team 2 has 2."}));
+    match = SoundMatch();
+    match.Objectives = {};
+    CHECK((Sentences(MCMapProblemsOf(match)) == std::vector<std::string>{"! Neither team has an objective."}));
+
+    // Past the match's limits, a line each, as MCMapPastLimits words them.
+    match = SoundMatch();
+    match.Contents.Units = MCMapLimit::ComputerUnits + 1;
+    match.Contents.DropZones = {4, 3};
+    CHECK((Sentences(MCMapProblemsOf(match)) ==
+           std::vector<std::string>{"! This map has 233 computer units; a match holds 232.",
+                                    "! Team 1 has 4 drop zones; a team has 3."}));
+
+    // 1998's budgets come after the walls the save asks about, and only for a map any game can play.
+    match = SoundMatch();
+    match.Weight.PlayObjects = 100000;
+    match.BrokenOrders = {{.Unit = {"Mad Cat", 4, 5, 6}, .Target = "Regular Wall", .IsWall = true}};
+    const std::vector<MCMapProblem> problems = MCMapProblemsOf(match);
+    REQUIRE(problems.size() == 2);
+    CHECK(problems[0].Kind == MCMapProblemKind::WallGone);
+    CHECK(problems[1].Kind == MCMapProblemKind::TooManyPlayObjects);
+    match.Contents.Units = 1;
+    CHECK(MCMapProblemsOf(match).size() == 1);
+    match = SoundMatch();
+    match.Weight.Objects = 1000000;
+    REQUIRE(MCMapProblemsOf(match).size() == 1);
+    CHECK(MCMapProblemsOf(match)[0].Kind == MCMapProblemKind::TooManyObjects);
+
+    // The list shows what stops the save first.
+    const std::vector<MCMapProblem> shown = MCProblemsToShow(problems);
+    CHECK(shown[0].Kind == MCMapProblemKind::TooManyPlayObjects);
+    CHECK(shown[1].Kind == MCMapProblemKind::WallGone);
+}
+
+TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
+{
+    const MCMapPiece cat{"Mad Cat", 30, 40, 0x1234};
+    const MCMapPiece carrier{"LRM Carrier", 1, 2, 3};
+    const MCMapPiece atlas{"Atlas", 5, 6, 7};
+    const MCMapPiece control{"Gate Control", 8, 9, 10};
+    MCMapFacts mission = SoundMission();
+    mission.HasGuardObjective = true;
+    mission.BrokenOrders = {
+        {cat, MCMapOrderKind::Destroy, "Regular Wall", true},
+        {atlas, MCMapOrderKind::Guard, "Oil Derrick", false},
+        {carrier, MCMapOrderKind::Escort, "", false},
+    };
+
+    mission.StuckUnits = {carrier};
+    mission.BlockedDropZones = {{{"", 11, 12, 13}, 0}, {{"", 14, 15, 16}, 2}};
+    mission.UnlinkedControls = {{control, "gate"}};
+    const std::vector<MCMapProblem> problems = MCMapProblemsOf(mission);
+    CHECK((Sentences(problems) == std::vector<std::string>{
+                                      "A Mad Cat is ordered to destroy a Regular Wall that is no longer on the map.",
+                                      "An Atlas is ordered to guard an Oil Derrick that is no longer on the map.",
+                                      "An LRM Carrier is ordered to escort, but has no target.",
+                                      "This mission has a guard objective but no time limit. It may never end.",
+                                      "An LRM Carrier is where it can't move.",
+                                      "A drop zone is where its units can't move.",
+                                      "A Team 2 drop zone is where its units can't move.",
+                                      "A Gate Control isn't linked to a gate.",
+                                  }));
+    CHECK(problems[0].Piece == cat);
+    CHECK(problems[1].Piece == atlas);
+    CHECK(!problems[3].Piece.has_value());
+    CHECK(problems[6].Piece == mission.BlockedDropZones[1].Zone);
+    CHECK(problems[7].Piece == control);
+
+    // A time limit ends the guarding, but not one the editor's own boxes refuse.
+    mission = SoundMission();
+    mission.HasGuardObjective = true;
+    mission.TimeLimit = 179;
+    CHECK((Sentences(MCMapProblemsOf(mission)) ==
+           std::vector<std::string>{"The time limit must be more than 2 minutes."}));
+    mission.TimeLimit = 180;
+    CHECK(MCMapProblemsOf(mission).empty());
+
+    CHECK(MCProblemCount(0).empty());
+    CHECK(MCProblemCount(1) == "1 problem");
+    CHECK(MCProblemCount(12) == "12 problems");
 }

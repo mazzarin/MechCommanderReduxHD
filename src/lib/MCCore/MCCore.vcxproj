@@ -343,6 +343,10 @@
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="network\MCMapProblems.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="network\MCMapSettings.cpp" />
     <ClCompile Include="network\MCMapUnits.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
@@ -367,6 +371,10 @@
     <ClCompile Include="network\MCMultiPlayerHandlers.cpp" />
     <ClCompile Include="network\MCMultiPlayerSend.cpp" />
     <ClCompile Include="network\MCNameFilter.cpp" />
+    <ClCompile Include="network\MCNameSearch.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="network\MCNameWords.cpp" />
     <ClCompile Include="network\MCOrderTimes.cpp" />
     <ClCompile Include="network\MCRejoinNote.cpp" />
@@ -374,6 +382,10 @@
     <ClCompile Include="network\MCRemove.cpp" />
     <ClCompile Include="network\MCRoomEnd.cpp" />
     <ClCompile Include="network\MCScriptEvents.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="network\MCTileRuns.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -1027,6 +1039,7 @@
     <ClInclude Include="network\MCLobbyUpdate.h" />
     <ClInclude Include="network\MCMapNeeds.h" />
     <ClInclude Include="network\MCMapPacket.h" />
+    <ClInclude Include="network\MCMapProblems.h" />
     <ClInclude Include="network\MCMapSettings.h" />
     <ClInclude Include="network\MCMapUnits.h" />
     <ClInclude Include="network\MCMatchFeatures.h" />
@@ -1045,6 +1058,7 @@
     <ClInclude Include="network\MCMultiPlayerHandlers.h" />
     <ClInclude Include="network\MCMultiPlayerMessages.h" />
     <ClInclude Include="network\MCNameFilter.h" />
+    <ClInclude Include="network\MCNameSearch.h" />
     <ClInclude Include="network\MCNameWords.h" />
     <ClInclude Include="network\MCOrderTimes.h" />
     <ClInclude Include="network\MCRejoinNote.h" />
@@ -1052,6 +1066,7 @@
     <ClInclude Include="network\MCRemove.h" />
     <ClInclude Include="network\MCRoomEnd.h" />
     <ClInclude Include="network\MCScriptEvents.h" />
+    <ClInclude Include="network\MCTileRuns.h" />
     <ClInclude Include="network\MCWideMoverMessages.h" />
     <ClInclude Include="network\MCWideTurretMessages.h" />
     <ClInclude Include="network\MCWorldStateChunk.h" />
