@@ -43,18 +43,21 @@ public:
     static EditorTheme& get();
 
     /// <summary>
-    /// Starts GDI+, takes the theme from the settings, makes the fonts and themes every dialog from then on. Before the
-    /// first window, once the settings can be read.
+    /// Starts GDI+, takes the dark or light colours Windows' apps are set to, makes the fonts and themes every dialog
+    /// from then on. Before the first window.
     /// </summary>
     void start();
     /// <summary>Stops GDI+ and frees the fonts, after the last window.</summary>
     void stop();
 
-    /// <summary>Whether the dark colours are chosen.</summary>
+    /// <summary>Whether the colours are the dark ones.</summary>
     bool isDark() const { return _dark; }
-    /// <summary>Chooses the dark or light colours and keeps the choice in the settings; the frame redraws itself.</summary>
+    /// <summary>Chooses the dark or light colours until the editor closes; the frame redraws itself.</summary>
     void setDark(bool dark);
-    /// <summary>Takes the colours again: the system's own while its high contrast is on.</summary>
+    /// <summary>
+    /// Takes the colours again: the system's own while its high contrast is on, else dark or light as Windows' apps are
+    /// set, until <see cref="setDark"/> has chosen.
+    /// </summary>
     void refresh();
 
     /// <summary>The colours.</summary>
@@ -80,7 +83,9 @@ private:
     /// <summary>Asks Windows for dark or light native menus and scroll bars, where it can.</summary>
     void applyAppMode() const;
 
-    bool _dark = true;
+    bool _dark = false;
+    /// <summary>The map maker chose the colours in this run: Windows' setting no longer changes them.</summary>
+    bool _chosen = false;
     int _dpi = USER_DEFAULT_SCREEN_DPI;
     ThemeColors _colors = {};
     CFont _font;
