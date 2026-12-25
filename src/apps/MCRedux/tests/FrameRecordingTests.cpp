@@ -10,7 +10,11 @@
 #include "main/MCFrameRecording.h"
 #include "main/MCTelemetry.h"
 #include "platform/MCFileSystem.h"
+#include "../MCTelemetryBackend.h"
+#include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCInput.h"
+#include "gui/MCGuiGlobals.h"
 #include "update/MCUpdateJson.h"
 
 #include <miniz.h>
@@ -323,4 +327,53 @@ TEST_CASE_ISOLATED(
     static_cast<void>(sent());
     CHECK(LogFiles(".unsent").empty());
     CHECK_EQ(reports.Log->Requests.size(), size_t{1});
+}
+
+TEST_CASE_ISOLATED("game: PROBE a frame log's cost")
+{
+    REQUIRE(MCTestGame::Available());
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    GUnlimitedFrames = true;
+    MCTestGame::BootOptions.WindowWidth = 1600;
+    MCTestGame::BootOptions.WindowHeight = 900;
+    REQUIRE(MCTestGame::StartMission(1));
+    MCInput::Display()->SetVSync(false);
+    constexpr int32_t Modes = 3;
+    constexpr const char* Names[Modes] = {"no log", "log", "log, every frame written"};
+    const std::unique_ptr<MCTelemetry::MCBackend> backend = MCMakeTelemetryBackend(std::filesystem::temp_directory_path(), "https://reports.invalid"); double cpu[Modes] = {}; int32_t rounds[Modes] = {};
+    const std::filesystem::path file = std::filesystem::temp_directory_path() / "probe-frames.log";
+    std::vector<double> all[Modes];
+    for (int32_t round = 0; round < 12; round++)
+    {
+        const int32_t mode = (round + round / Modes) % Modes;
+        if (mode != 0) { REQUIRE(MCFrameLog::Open(file)); }
+        constexpr int32_t Warm = 10;
+        constexpr int32_t Frames = 150;
+        std::vector<double> times;
+        MCTelemetry::MCProcessorTimes used;
+        for (int32_t i = 0; i < Warm + Frames; i++)
+        {
+            if (i == Warm) { used = backend->ProcessorTimes(); }
+            const auto start = Clock::now();
+            if (mode == 2) { MCFrameLog::Note("probe"); }
+            MCTestGame::RunFrame(FrameSeconds);
+            MCFrameLog::NextFrame(60.0, false);
+            if (i >= Warm) { times.push_back(std::chrono::duration<double, std::milli>(Clock::now() - start).count()); }
+        }
+        const double thread = std::chrono::duration<double, std::milli>(backend->ProcessorTimes().Since(used).Thread.value_or(std::chrono::nanoseconds{})).count() / Frames;
+        cpu[mode] += thread; rounds[mode]++;
+        MCFrameLog::WaitForWrites();
+        MCFrameLog::Close();
+        all[mode].insert(all[mode].end(), times.begin(), times.end());
+        std::ranges::sort(times);
+        std::cout << std::format("PROBE round {:2} {:24} median {:.3f} ms, the thread's own {:.3f}\n", round, Names[mode], times[times.size() / 2], thread);
+    }
+    for (int32_t mode = 0; mode < Modes; mode++)
+    {
+        double sum = 0.0;
+        for (const double ms : all[mode]) { sum += ms; }
+        std::ranges::sort(all[mode]);
+        std::cout << std::format("PROBE all {:24} mean {:.3f}, median {:.3f}, p95 {:.3f} ms, the thread's own mean {:.3f}\n", Names[mode], sum / all[mode].size(), all[mode][all[mode].size() / 2], all[mode][all[mode].size() * 95 / 100], cpu[mode] / rounds[mode]);
+    }
+    std::cout << std::format("PROBE last log {} bytes for 160 frames\n", std::filesystem::file_size(file));
 }
