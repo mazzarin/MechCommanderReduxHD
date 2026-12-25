@@ -322,7 +322,7 @@ target_link_options(MCCore PUBLIC ${MC_EXPERIMENTAL_LIBRARY})
 set(MC_EDITOR_DIR ${MC_SRC}/apps/MCEditor)
 set(MC_EDITOR_PORTABLE_SOURCES)
 
-foreach(name PortableBitmap PortableFile PortableFormat PortableHandle PortableMessage PortableObject PortableString
+foreach(name PortableApp PortableBitmap PortableFile PortableFormat PortableHandle PortableMessage PortableObject PortableString
              PortableText PortableTypes PortableVariant)
   list(APPEND MC_EDITOR_PORTABLE_SOURCES ${MC_EDITOR_DIR}/portable/${name}.cpp)
 endforeach()
@@ -333,7 +333,7 @@ foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile Dro
              EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
              EditorTile EditorTool EditorUtil FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GroundTools GroupAction HillTool JetDatabase LookOutPtRecord
-             MapFind MapOverlay MapPickFilter MapProblems MechRecord MissionRecordSet MissionSave MissionText
+             MapDocument MapDocumentSave MapFind MapOverlay MapPickFilter MapProblems MechRecord MissionRecordSet MissionSave MissionText
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
              ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PieceCatalog PilotRecord
              PlaceObjectTool QuietSave SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary TilePaste
@@ -471,7 +471,8 @@ target_include_directories(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux)
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/lib/xxHash-0.8.4)
 target_precompile_headers(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 # The map editor's core's tests see its headers as the library builds them.
-set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp PROPERTIES
+set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
 target_link_libraries(mc_tests PRIVATE mc_editor MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
                       "-framework Metal" "-framework Security")

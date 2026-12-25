@@ -148,6 +148,41 @@ const char* portableFolder()
     return currentFolder.c_str();
 }
 
+int portableChdir(const char* path)
+{
+    std::error_code error;
+
+    if (!std::filesystem::is_directory(portablePath(path), error))
+    {
+        errno = ENOENT;
+        return -1;
+    }
+
+    setPortableFolder(path);
+    return 0;
+}
+
+char* portableGetcwd(char* path, int size)
+{
+    std::error_code error;
+    const std::u8string own = std::filesystem::current_path(error).u8string();
+    const std::string folder = currentFolder.empty() ? std::string(own.begin(), own.end()) : currentFolder;
+
+    if (folder.empty() || folder.size() >= static_cast<size_t>(size))
+    {
+        errno = ERANGE;
+        return nullptr;
+    }
+
+    std::memcpy(path, folder.c_str(), folder.size() + 1);
+    return path;
+}
+
+int portableMkdir(const char* path)
+{
+    return CreateDirectoryA(path, nullptr) != FALSE ? 0 : -1;
+}
+
 CFile::CFile(LPCTSTR path, UINT flags)
 {
     CFileException error;

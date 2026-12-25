@@ -99,6 +99,8 @@
     <ClCompile Include="LinkTool.cpp" />
     <ClCompile Include="LookOutPtRecord.cpp" />
     <ClCompile Include="MainFrame.cpp" />
+    <ClCompile Include="MapDocument.cpp" />
+    <ClCompile Include="MapDocumentSave.cpp" />
     <ClCompile Include="MapFeaturesPane.cpp" />
     <ClCompile Include="MapFind.cpp" />
     <ClCompile Include="MapFindDraw.cpp" />
@@ -139,6 +141,9 @@
     <ClCompile Include="PlaceMoverTool.cpp" />
     <ClCompile Include="PlaceObjectTool.cpp" />
     <ClCompile Include="PlayerBriefingDialog.cpp" />
+    <ClCompile Include="portable\PortableApp.cpp">
+      <Filter>portable</Filter>
+    </ClCompile>
     <ClCompile Include="portable\PortableBitmap.cpp">
       <Filter>portable</Filter>
     </ClCompile>
@@ -296,6 +301,8 @@
     <ClInclude Include="LinkTool.h" />
     <ClInclude Include="LookOutPtRecord.h" />
     <ClInclude Include="MainFrame.h" />
+    <ClInclude Include="MapDocument.h" />
+    <ClInclude Include="MapDocumentFiles.h" />
     <ClInclude Include="MapFeaturesPane.h" />
     <ClInclude Include="MapFind.h" />
     <ClInclude Include="MapMarker.h" />

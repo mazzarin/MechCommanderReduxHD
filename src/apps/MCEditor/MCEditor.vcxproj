@@ -141,6 +141,8 @@
     <ClCompile Include="LinkTool.cpp" />
     <ClCompile Include="LookOutPtRecord.cpp" />
     <ClCompile Include="MainFrame.cpp" />
+    <ClCompile Include="MapDocument.cpp" />
+    <ClCompile Include="MapDocumentSave.cpp" />
     <ClCompile Include="MapFeaturesPane.cpp" />
     <ClCompile Include="MapFind.cpp" />
     <ClCompile Include="MapFindDraw.cpp" />
@@ -181,6 +183,10 @@
     <ClCompile Include="PlaceMoverTool.cpp" />
     <ClCompile Include="PlaceObjectTool.cpp" />
     <ClCompile Include="PlayerBriefingDialog.cpp" />
+    <ClCompile Include="portable\PortableApp.cpp">
+      <!-- The stand-ins for MFC, which only a build without it has (stdafx.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="portable\PortableBitmap.cpp">
       <!-- The stand-ins for MFC, which only a build without it has (stdafx.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
@@ -321,6 +327,8 @@
     <ClInclude Include="LinkTool.h" />
     <ClInclude Include="LookOutPtRecord.h" />
     <ClInclude Include="MainFrame.h" />
+    <ClInclude Include="MapDocument.h" />
+    <ClInclude Include="MapDocumentFiles.h" />
     <ClInclude Include="MapFeaturesPane.h" />
     <ClInclude Include="MapFind.h" />
     <ClInclude Include="MapMarker.h" />

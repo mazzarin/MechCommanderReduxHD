@@ -9,6 +9,10 @@
 #include <filesystem>
 #include <vector>
 
+#ifdef _WIN32
+#include <direct.h>
+#endif
+
 /// <summary>
 /// The file <paramref name="path"/> (UTF-8, either slash) names: as it is spelled when that's there, else each part of it
 /// matched without regard to case; a part that isn't there yet is kept as written. A relative path is from
@@ -21,6 +25,14 @@ std::FILE* openStream(const std::filesystem::path& path, const char* mode);
 void setPortableFolder(const char* path);
 /// <summary>That folder, as it was set.</summary>
 const char* portableFolder();
+
+/// <summary>The current folder's calls (direct.h), on that folder: the program's own stays where it is.</summary>
+int portableChdir(const char* path);
+char* portableGetcwd(char* path, int size);
+int portableMkdir(const char* path);
+#define _chdir  portableChdir
+#define _getcwd portableGetcwd
+#define _mkdir  portableMkdir
 
 /// <summary>A binary file.</summary>
 class CFile : public CObject
