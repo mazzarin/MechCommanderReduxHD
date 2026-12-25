@@ -19,6 +19,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
 #include "main/MCBenchmark.h"
+#include "main/MCMapTrial.h"
 #include "main/MCPreviewMap.h"
 #include "main/MCGamePaths.h"
 #include "logistics/MCMissionLogisticsBridge.h"
@@ -774,7 +775,8 @@ auto MCGuiSystem::Run() -> void
         // behind a game that keeps running, a screen that stopped taking the frames shown) is held here, to its share
         // of a refresh from the frame's start, so the game neither spins nor waits on the screen; the frame presented
         // ahead is shown first, as before the 15 fps lock's sleep.
-        if (ApplicationActive && !quit && _Display != nullptr)
+        // A map's trial (main/MCMapTrial.h) has no screen to share: it's never held.
+        if (ApplicationActive && !quit && _Display != nullptr && !MCMapTrial::Running())
         {
             HoldUnheldFrame(*_Display);
         }

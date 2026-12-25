@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 class EditorMap;
@@ -35,8 +36,22 @@ struct MapListing
     /// <summary>Whether its mission is a match's; none when there is no mission to open with it.</summary>
     std::optional<bool> match;
 
-    /// <summary>The name to show it by.</summary>
-    std::string shown() const { return title.empty() ? std::string(name.GetString()) : title; }
+    /// <summary>The game calls another of its maps the same.</summary>
+    bool sharesTitle = false;
+
+    /// <summary>
+    /// The name to show it by: its files', as its map maker chose it, or what the game calls it, with its room file's where
+    /// another is called that.
+    /// </summary>
+    std::string shown() const
+    {
+        if (own || title.empty())
+        {
+            return name.GetString();
+        }
+
+        return sharesTitle ? title + " (" + room + ")" : title;
+    }
 };
 
 /// <summary>Port-only (Redux HD): what the Problems pane shows of a map.</summary>
@@ -255,6 +270,14 @@ public:
     /// </summary>
     /// <returns>Whether they were all written.</returns>
     bool writeMission(DaoDatabase& rows, CString& name, MissionSave save);
+    /// <summary>Port-only (Redux HD): writes the text of the mission <paramref name="name"/>.</summary>
+    /// <returns>Whether it was written; one that wasn't is said.</returns>
+    bool saveText(const CString& name);
+    /// <summary>
+    /// Port-only (Redux HD): the open mission's text, over the one it had, whose layout and comments stay. The first text
+    /// of one read from a finished map's files begins with what is changed of it, in comments.
+    /// </summary>
+    std::string writtenText() const;
     /// <summary>Port-only (Redux HD): the state the map is in; another after every change to the mission.</summary>
     MapState mapState() const;
     /// <summary>
@@ -320,10 +343,10 @@ public:
     /// <summary>Port-only (Redux HD): the open mission's text, as last read or written.</summary>
     OpenMissionText missionText;
     /// <summary>
-    /// Port-only (Redux HD): what a save changes of the open mission, which was read from the game's files
-    /// (MissionReadBack::Notes); empty for another, and once it's saved.
+    /// Port-only (Redux HD): what a save changes of the open mission when it was read from a finished map's files
+    /// (MissionReadBack::Notes), as Problems lists it; none for another mission, and once it's saved.
     /// </summary>
-    std::vector<std::string> readBackNotes;
+    std::optional<std::vector<std::string>> readBackNotes;
 
 protected:
     /// <summary>

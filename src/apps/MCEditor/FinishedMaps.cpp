@@ -77,7 +77,8 @@ std::vector<FinishedListing> finishedMaps(const GameFiles& files)
 
         if (std::optional<FinishedMap> finished = finishedMapOf(roomFileOf(room), read); finished.has_value())
         {
-            std::string title = textIn(fanMap, NAME_KEY).or_else([&] { return textIn(names, key); }).value_or(finished->Title);
+            std::string title =
+                textIn(fanMap, NAME_KEY).or_else([&] { return textIn(names, key); }).value_or(finished->Title);
             maps.push_back({.Files = *std::move(finished), .Room = room, .Title = std::move(title)});
         }
     }

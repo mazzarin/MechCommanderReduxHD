@@ -8,19 +8,21 @@
 #include <string>
 
 // Port-only (Redux HD): a copy of the game started from this program and watched until it quits, as MechCommander
-// Online's launcher starts and watches its own (the MCO probe's matches, MCMcoProbe.h): the same program with the
-// arguments given, its output to a log file of its own, nothing else of this program's (its sockets, its terminal)
-// handed to it. It goes with its match: stopped when its owner lets it go, as the launcher's job object ends its game.
+// Online's launcher starts and watches its own (the MCO probe's matches, MCMcoProbe.h; a map's trial, the map editor's
+// MapCommandPlay.cpp): the game's program with the arguments given, its output to a log file of its own, nothing else of
+// this program's (its sockets, its terminal) handed to it. It goes with its owner: stopped when that lets it go, as the
+// launcher's job object ends its game. Only the standard library and the system: the map editor builds it.
 
 /// <summary>A copy of the game this program started.</summary>
 class MCGameCopy
 {
 public:
     /// <summary>
-    /// Starts the game with <paramref name="arguments"/> (after the program's name), its standard output and errors
-    /// written to <paramref name="log"/>.
+    /// Starts the game's <paramref name="program"/> with <paramref name="arguments"/> (after the program's name, in
+    /// UTF-8), its standard output and errors written to <paramref name="log"/>.
     /// </summary>
-    static std::expected<std::unique_ptr<MCGameCopy>, std::string> Start(std::span<const std::string> arguments,
+    static std::expected<std::unique_ptr<MCGameCopy>, std::string> Start(const std::filesystem::path& program,
+                                                                         std::span<const std::string> arguments,
                                                                          const std::filesystem::path& log);
 
     /// <summary>Stops it (<see cref="Stop"/>) if it still runs.</summary>

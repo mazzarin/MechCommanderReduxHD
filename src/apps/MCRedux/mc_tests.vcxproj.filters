@@ -149,9 +149,6 @@
     <ClCompile Include="tests\fakes\MCLoopbackTransport.cpp">
       <Filter>tests\fakes</Filter>
     </ClCompile>
-    <ClCompile Include="tests\fakes\MCManualClock.cpp">
-      <Filter>tests\fakes</Filter>
-    </ClCompile>
     <ClCompile Include="tests\fakes\MCMemoryFileSource.cpp">
       <Filter>tests\fakes</Filter>
     </ClCompile>
@@ -162,6 +159,9 @@
       <Filter>tests\fakes</Filter>
     </ClCompile>
     <ClCompile Include="tests\FanCampaignTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\FinishedMapTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\FirstUseTests.cpp">
@@ -318,6 +318,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MapPreviewTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\MapTrialTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MatchTests.cpp">
@@ -631,9 +634,6 @@
       <Filter>tests\fakes</Filter>
     </ClInclude>
     <ClInclude Include="tests\fakes\MCLoopbackTransport.h">
-      <Filter>tests\fakes</Filter>
-    </ClInclude>
-    <ClInclude Include="tests\fakes\MCManualClock.h">
       <Filter>tests\fakes</Filter>
     </ClInclude>
     <ClInclude Include="tests\fakes\MCMemoryFileSource.h">

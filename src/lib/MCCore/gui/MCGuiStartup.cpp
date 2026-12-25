@@ -20,6 +20,7 @@
 #include "logistics/MCInternetMenu.h"
 #include "main/MCGameContext.h"
 #include "main/MCGameSession.h"
+#include "main/MCMapTrial.h"
 #include "main/MCPreviewMap.h"
 #include "mission/MCEarthquake.h"
 #include "mission/MCMission.h"
@@ -1008,6 +1009,12 @@ auto ParseCommandLine(std::string_view commandLine) -> void
 
             i++;
         }
+    }
+
+    // Port-only (Redux HD): a map tried by itself (main/MCMapTrial.h) has no words of its own here.
+    if (MCMapTrial::Running())
+    {
+        MCMapTrial::Arm();
     }
 
     // Port-only (Redux HD): a map's preview is one game, nobody's match: a lobby's or a configured match's words go.

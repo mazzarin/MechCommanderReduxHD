@@ -6,6 +6,7 @@
 #include "EditorMap.h"
 #include "FinishedMaps.h"
 #include "GameFiles.h"
+#include "MapName.h"
 #include "MissionFile.h"
 #include "MissionRecordSet.h"
 #include "platform/MCWindows1252.h"
@@ -30,6 +31,10 @@ namespace
     /// <summary>The working files of the cell display (MapDocument::workingPath), which aren't maps.</summary>
     constexpr std::string_view WORKING_FILE = "working";
     constexpr char WORKING_MARK = '~';
+    /// <summary>After the name of a finished map's mission that isn't on the map, as its files don't read.</summary>
+    constexpr const char* READ_BACK_FAILED = "'s mission couldn't be read from its files. The map is open without it.";
+    /// <summary>Asked before Save As writes over a mission's text that has no map yet.</summary>
+    constexpr const char* TEXT_WITHOUT_MAP = "%s is there already, without a map.\n\nReplace it with this mission's?";
     /// <summary>
     /// "Couldn't open the %s file." (0xe006; the resource extractor named it after MFC's id of the same value).
     /// </summary>
@@ -116,7 +121,8 @@ std::vector<MapListing> MapDocument::listMaps()
             continue;
         }
 
-        MapListing listing{.name = name.c_str(), .own = true};
+        // A loose file by one of the game's names stands in for the game's map: the Save box refuses those names too.
+        MapListing listing{.name = name.c_str(), .own = !isGameMapName(name.c_str())};
 
         if (const std::optional<std::string> text = readMissionText(listing.name); text.has_value())
         {
@@ -154,13 +160,26 @@ std::vector<MapListing> MapDocument::listMaps()
         }
     }
 
-    // The map maker's own first; each by the name it shows.
+    std::map<std::string, size_t> titles;
+
+    for (const MapListing& map : maps)
+    {
+        titles[map.title]++;
+    }
+
+    for (MapListing& map : maps)
+    {
+        map.sharesTitle = titles[map.title] > 1;
+    }
+
+    // The map maker's own first; each by the name it shows. As std::string: a tuple compares two CStrings by where they are.
     const auto order = [](const MapListing& map)
     {
         CString shown = map.shown().c_str();
         shown.MakeLower();
-        return std::tuple(!map.own, shown, map.name);
+        return std::tuple(!map.own, std::string(shown.GetString()), std::string(map.name.GetString()), map.room);
     };
+
     std::ranges::sort(maps, {}, order);
     return maps;
 }
@@ -173,10 +192,11 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
         key.MakeLower();
         const std::map<CString, MissionRow> rows = missionRows(database);
         const auto row = rows.find(key);
-        const bool hasRow = row != rows.end();
+        // One chosen by its room file is the finished map's, whatever else has its ground's name.
+        const bool hasRow = room.empty() && row != rows.end();
         // The name as it was saved.
         const CString mission = hasRow ? row->second.name : name;
-        const std::optional<std::string> text = readMissionText(mission);
+        const std::optional<std::string> text = room.empty() ? readMissionText(mission) : std::nullopt;
         const MCMissionReading reading = text.has_value() ? MCReadMission(*text) : MCMissionReading{};
         const bool read = text.has_value() && reading.Mistakes.empty();
 
@@ -225,6 +245,10 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
                 back.has_value())
             {
                 readBackNotes = std::move(back->Notes);
+            }
+            else
+            {
+                ask(CString(finished->Mission.c_str()) + READ_BACK_FAILED, MB_OK | MB_ICONWARNING);
             }
         }
 
@@ -276,13 +300,18 @@ CString MapDocument::missionName() const
 
 bool MapDocument::mayReplaceText(const CString& name)
 {
-    // Under another name, the question about that name's files was asked with it.
+    const std::optional<std::string> onDisk = readMissionText(name);
+
+    // Under another name, the Save box asked about that name's map: a text written before its map is asked about here.
     if (missionName().CompareNoCase(name) != 0)
     {
-        return true;
+        const CString fit = dataPath + "Data\\Terrain\\" + name + FIT_EXTENSION;
+        CString question;
+        question.Format(TEXT_WITHOUT_MAP, static_cast<LPCTSTR>(name + MISSION_TEXT_SUFFIX));
+        return !onDisk.has_value() || FileStamp::of(fit) != FileStamp{} ||
+               ask(question, MB_YESNO | MB_ICONQUESTION) == IDYES;
     }
 
-    const std::optional<std::string> onDisk = readMissionText(name);
     const bool changed = onDisk.has_value() && *onDisk != missionText.text;
 
     if (!changed && missionText.mistakes.empty())
@@ -389,5 +418,13 @@ bool MapDocument::takeFromDisk()
 void MapDocument::keepOverDisk()
 {
     missionText = {.text = readMissionText(missionName()).value_or(std::string())};
+
+    // One with mistakes is asked about before a save writes over it, as when the map opened with it.
+    if (!missionText.text.empty())
+    {
+        missionText.mistakes = MCReadMission(missionText.text).Mistakes;
+        _edits++;
+    }
+
     noteFiles();
 }

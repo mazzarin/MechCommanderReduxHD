@@ -288,6 +288,17 @@ namespace
 #endif
 }
 
+namespace
+{
+    /// <summary>The folder of the program the editor's code runs in.</summary>
+    fs::path programFolder()
+    {
+        char exePath[MAX_PATH] = {};
+        GetModuleFileNameA(nullptr, exePath, MAX_PATH);
+        return fs::path(exePath).parent_path();
+    }
+}
+
 CString EditorDataPath()
 {
     if (!dataPathOverride.IsEmpty())
@@ -295,10 +306,15 @@ CString EditorDataPath()
         return dataPathOverride;
     }
 
-    char exePath[MAX_PATH] = {};
-    GetModuleFileNameA(nullptr, exePath, MAX_PATH);
-    return CString(fs::path(exePath).parent_path().string().c_str());
+    return CString(programFolder().string().c_str());
 }
+
+#ifndef MC_EDITOR_PORTABLE
+CString GameProgram()
+{
+    return CString((programFolder() / "MCRedux.exe").string().c_str());
+}
+#endif
 
 CString EditorGamePath()
 {

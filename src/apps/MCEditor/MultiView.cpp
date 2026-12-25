@@ -50,8 +50,7 @@ namespace
     const char* const MISSION_EXTENSIONS[] = {"_VAR.ABI", "_STR.ABI", "_MP.ABI", "_INIT.ABI", "_LOP.ABI"};
     const char* const TERRAIN_EXTENSIONS[] = {".BDG", ".DAT", ".ELV", ".FIT",    ".GMM",
                                               ".OBJ", ".PRE", ".TGA", ".LOG.TGA"};
-    /// <summary>Port-only (Redux HD): the game beside the editor, and how the preview starts it.</summary>
-    const char* const GAME_PROGRAM = "MCRedux.exe";
+    /// <summary>Port-only (Redux HD): how the preview starts the game beside the editor.</summary>
     const char* const PREVIEW_COMMAND = "\"%s\" --data \"%s\" --preview-map \"%s\"";
 }
 
@@ -158,11 +157,8 @@ void MultiView::OnMissionPreview()
         name = name.Left(dot);
     }
 
-    char editorPath[MAX_PATH] = {};
-    GetModuleFileNameA(nullptr, editorPath, MAX_PATH);
-    CString folder = editorPath;
-    folder = folder.Left(folder.ReverseFind('\\') + 1);
-    const CString game = folder + GAME_PROGRAM;
+    const CString game = GameProgram();
+    const CString folder = game.Left(game.ReverseFind('\\') + 1);
     CString command;
     command.Format(PREVIEW_COMMAND, static_cast<LPCTSTR>(game), static_cast<LPCTSTR>(EditorDataPath()),
                    static_cast<LPCTSTR>(name));

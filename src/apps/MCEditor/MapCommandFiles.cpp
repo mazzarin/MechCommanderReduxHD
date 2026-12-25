@@ -6,6 +6,8 @@
 #include "EditorObject.h"
 #include "EditorPath.h"
 #include "EditorUtil.h"
+#include "FinishedMaps.h"
+#include "GameFiles.h"
 #include "MapName.h"
 #include "MapProblems.h"
 #include "MissionFile.h"
@@ -144,6 +146,64 @@ namespace
                                       : std::format("{}: {}, {} of which {} a save.\n", name, count, stopping, stop);
     }
 
+    /// <summary>
+    /// The map of <paramref name="maps"/> that <paramref name="name"/> is: one of the map maker's own, or by its room
+    /// file's name, its ground's or what the game calls it, in that order; or why there is none.
+    /// </summary>
+    CommandResult<MapListing> listed(const std::vector<MapListing>& maps, const std::string& name)
+    {
+        const auto named = [&](auto&& nameOf)
+        {
+            std::vector<MapListing> found;
+            std::ranges::copy_if(maps, std::back_inserter(found),
+                                 [&](const MapListing& map) { return isSameName(nameOf(map), name); });
+            return found;
+        };
+
+        const auto fileOf = [](const MapListing& map) { return std::string_view(map.name.GetString()); };
+        const auto roomOf = [](const MapListing& map) { return std::string_view(map.room); };
+        const auto titleOf = [](const MapListing& map) { return std::string_view(map.title); };
+        std::vector<MapListing> found = named(fileOf);
+
+        if (found.size() != 1 || !found.front().own)
+        {
+            std::vector<MapListing> rooms = named(roomOf);
+            found = !rooms.empty() ? std::move(rooms) : !found.empty() ? std::move(found) : named(titleOf);
+        }
+
+        if (found.size() > 1)
+        {
+            std::string rooms;
+
+            for (const MapListing& map : found)
+            {
+                rooms += std::format("{}{} ({})", rooms.empty() ? "" : ", ", map.room, utf8(map.title.c_str()));
+            }
+
+            return std::unexpected(std::format("{} has {} missions: {}. Name one of them.", name, found.size(), rooms));
+        }
+
+        if (found.empty())
+        {
+            std::vector<std::string> names;
+
+            for (const MapListing& map : maps)
+            {
+                for (const std::string_view known : {fileOf(map), roomOf(map), titleOf(map)})
+                {
+                    if (!known.empty())
+                    {
+                        names.push_back(utf8(CString(std::string(known).c_str())));
+                    }
+                }
+            }
+
+            return std::unexpected(std::format("There is no map called {}{}", name, didYouMean(name, names)));
+        }
+
+        return found.front();
+    }
+
     /// <summary>Why a new map can't be called <paramref name="name"/>, or nothing.</summary>
     std::optional<std::string> whyNotName(const std::string& name, const std::vector<MapListing>& maps)
     {
@@ -161,7 +221,7 @@ namespace
         const auto known = std::ranges::find_if(maps, [&name](const MapListing& map)
                                                 { return isSameName(static_cast<LPCTSTR>(map.name), name); });
 
-        if (isGameMapName(name.c_str()) || (known != maps.end() && !known->own))
+        if (isGamesMap(GameFiles(EditorDataPath() + "\\"), name) || (known != maps.end() && !known->own))
         {
             return std::format("{} is a map of the game's own. Choose another name.", name);
         }
@@ -362,6 +422,15 @@ bool CommandMap::hasMission()
 
 std::optional<std::string> CommandMap::whyMissionStays() const
 {
+    // The map maker's own finished files stay whole until they ask for the text.
+    if (own && document.readBackNotes.has_value())
+    {
+        return std::format(
+            "{}'s mission is only in its finished files. --map read {} writes its text, which can then be "
+            "changed.",
+            name, name);
+    }
+
     const int32_t unknown = map().unlistedUnits;
 
     if (unknown == 0)
@@ -437,27 +506,23 @@ CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& nam
 
     CommandMap& command = **open;
     const std::vector<MapListing> maps = command.document.listMaps();
-    const auto listing = std::ranges::find_if(maps, [&name](const MapListing& map)
-                                              { return isSameName(static_cast<LPCTSTR>(map.name), name); });
+    const CommandResult<MapListing> listing = listed(maps, name);
 
-    if (listing == maps.end())
+    if (!listing)
     {
-        std::vector<std::string> names;
-        std::ranges::transform(maps, std::back_inserter(names),
-                               [](const MapListing& map) { return std::string(static_cast<LPCTSTR>(map.name)); });
-        return std::unexpected(std::format("There is no map called {}{}", name, didYouMean(name, names)));
+        return std::unexpected(listing.error());
     }
 
-    if (!command.document.openMission(listing->name, listing->match.value_or(!solo)))
+    if (!command.document.openMission(listing->name, listing->match.value_or(!solo), listing->room))
     {
         return std::unexpected(whyFailed(std::format("{} couldn't be opened.", name)));
     }
 
     // The editor's window says so once a map is open.
     command.document.tellOfHiddenObjects();
-    command.name = static_cast<LPCTSTR>(listing->name);
-    // A loose file by one of the game's names stands in for the game's map: the Save box refuses those names too.
-    command.own = listing->own && !isGameMapName(listing->name);
+    // The game's go by their room files: a ground may have several missions, and is often called something else.
+    command.name = listing->own || listing->room.empty() ? std::string(listing->name.GetString()) : listing->room;
+    command.own = listing->own;
     command.hasText = !command.document.missionText.text.empty();
     return open;
 }
@@ -577,6 +642,43 @@ CommandReport buildCommand(const CommandOptions& options)
     return report;
 }
 
+CommandReport readCommand(const CommandOptions& options)
+{
+    const CommandResult<std::unique_ptr<CommandMap>> opened = openCommandMap(options.name);
+
+    if (!opened)
+    {
+        return CommandReport::notRun(opened.error());
+    }
+
+    CommandMap& open = **opened;
+
+    if (!open.own)
+    {
+        return CommandReport::notRun(gamesOwnMap(open.name));
+    }
+
+    const CString name(open.name.c_str());
+
+    if (open.hasText || !open.hasMission())
+    {
+        return CommandReport::notRun(open.hasText ? std::format("{}'s mission has its text already: Data/Missions/{}.",
+                                                                open.name, open.textName())
+                                                  : std::format("{} has no mission to read.", open.name));
+    }
+
+    CommandReport report;
+    static_cast<void>(addProblems(report, open));
+
+    if (!writeMissionText(name, open.document.writtenText()))
+    {
+        return CommandReport::notRun(std::format("Couldn't write {}.", utf8(missionTextPath(name))));
+    }
+
+    addWritten(report, {.written = {std::format("Data/Missions/{}", open.textName())}, .notes = {}});
+    return report;
+}
+
 CommandReport newCommand(const CommandOptions& options)
 {
     const CommandResult<std::unique_ptr<CommandMap>> editor = startEditor();
@@ -610,7 +712,7 @@ CommandReport newCommand(const CommandOptions& options)
 
     CommandMap& open = **made;
     // A copy's mission comes with it, in its text's own words where it has one.
-    const std::string text = MCMissionText(missionOf(open.map()), open.document.missionText.text);
+    const std::string text = open.document.writtenText();
     open.name = options.name;
     CommandResult<SavedFiles> written = saveCommandMap(open, false);
 

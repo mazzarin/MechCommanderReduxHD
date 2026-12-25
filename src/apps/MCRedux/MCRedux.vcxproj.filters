@@ -6,7 +6,6 @@
     <ClCompile Include="MCContentAtStart.cpp" />
     <ClCompile Include="MCCrashTrace.cpp" />
     <ClCompile Include="MCFirstStart.cpp" />
-    <ClCompile Include="MCGameCopy.cpp" />
     <ClCompile Include="MCGameFolder.cpp" />
     <ClCompile Include="MCHttpGetWin.cpp" />
     <ClCompile Include="MCIceTrial.cpp" />
@@ -27,7 +26,6 @@
     <ClInclude Include="MCContentAtStart.h" />
     <ClInclude Include="MCCrashTrace.h" />
     <ClInclude Include="MCFirstStart.h" />
-    <ClInclude Include="MCGameCopy.h" />
     <ClInclude Include="MCGameFolder.h" />
     <ClInclude Include="MCHttpGet.h" />
     <ClInclude Include="MCIceTrial.h" />

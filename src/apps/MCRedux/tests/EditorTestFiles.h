@@ -20,8 +20,10 @@ namespace MCEditorTestFiles
         return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
     }
 
+    /// <summary>Writes a file, in a folder made for it where there is none.</summary>
     inline void WriteBytes(const std::filesystem::path& path, std::string_view bytes)
     {
+        std::filesystem::create_directories(path.parent_path());
         std::ofstream file(path, std::ios::binary);
         file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
         REQUIRE(file.good());

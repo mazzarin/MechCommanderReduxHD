@@ -139,9 +139,9 @@ private:
     void forgetRecoveryCopies() override;
     void showEditor(bool multiplayer) override;
     /// <summary>
-    /// Opens the map <paramref name="name"/> under a wait cursor and, before the main window, the splash screen.
+    /// Opens <paramref name="chosen"/> under a wait cursor and, before the main window, the splash screen.
     /// </summary>
-    bool openChosen(const CString& name, bool multiplayer, bool withMission);
+    bool openChosen(const MapListing& chosen, bool multiplayer, bool withMission);
     /// <summary>
     /// Port-only (Redux HD): has the map's own Redux HD briefing map and minimap drawn beside its 1998 pictures, from the
     /// files the save has just written beside <paramref name="base"/> (<see cref="OwnPictures"/>). The save doesn't wait

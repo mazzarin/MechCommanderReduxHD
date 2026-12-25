@@ -11,7 +11,7 @@
 #include "ai/MCMoveGeometry.h"
 #include "fakes/MCFakeMemorySystem.h"
 #include "fakes/MCFakeReports.h"
-#include "fakes/MCManualClock.h"
+#include "platform/MCManualClock.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"

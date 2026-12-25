@@ -117,6 +117,7 @@
     <ClCompile Include="EditorWindow.cpp" />
     <ClCompile Include="ErrorDialog.cpp" />
     <ClCompile Include="FindBar.cpp" />
+    <ClCompile Include="FinishedMaps.cpp" />
     <ClCompile Include="FitAbl.cpp" />
     <ClCompile Include="FitAblFit.cpp" />
     <ClCompile Include="FitAblObjectives.cpp" />
@@ -147,6 +148,7 @@
     <ClCompile Include="MapCommandEdit.cpp" />
     <ClCompile Include="MapCommandFiles.cpp" />
     <ClCompile Include="MapCommandPicture.cpp" />
+    <ClCompile Include="MapCommandPlay.cpp" />
     <ClCompile Include="MapCommandShow.cpp" />
     <ClCompile Include="MapDelete.cpp" />
     <ClCompile Include="MapDocument.cpp" />
@@ -328,6 +330,7 @@
     <ClInclude Include="EditorWindow.h" />
     <ClInclude Include="ErrorDialog.h" />
     <ClInclude Include="FindBar.h" />
+    <ClInclude Include="FinishedMaps.h" />
     <ClInclude Include="FitAbl.h" />
     <ClInclude Include="FitAblSchema.h" />
     <ClInclude Include="GameFiles.h" />
@@ -504,6 +507,12 @@
        codes (network/MCMapNeeds.h, MCMapPacket.h, MCMatchFeatures.h, MCScriptEvents.h), shared from MCCore, which the
        editor doesn't link. Plain C++, without the precompiled header. -->
   <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\main\MCTrialReport.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\platform\MCGameCopy.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="$(MCLibDir)MCCore\network\MCMapNeeds.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -516,6 +525,8 @@
     <ClCompile Include="$(MCLibDir)MCCore\network\MCScriptEvents.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\main\MCTrialReport.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\platform\MCGameCopy.h" />
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapNeeds.h" />
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapPacket.h" />
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMatchFeatures.h" />

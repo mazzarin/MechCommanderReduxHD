@@ -3,7 +3,7 @@
 #include "MCMock.h"
 #include "fakes/MCFakeReports.h"
 #include "fakes/MCLoopbackTransport.h"
-#include "fakes/MCManualClock.h"
+#include "platform/MCManualClock.h"
 #include "fixtures/MCTinyMap.h"
 #include "TestGame.h"
 #include "BusyBattle.h"

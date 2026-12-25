@@ -834,6 +834,9 @@
     <ClCompile Include="main\MCLogWarriorList.cpp">
       <Filter>main</Filter>
     </ClCompile>
+    <ClCompile Include="main\MCMapTrial.cpp">
+      <Filter>main</Filter>
+    </ClCompile>
     <ClCompile Include="main\MCMatchComputerUnits.cpp">
       <Filter>main</Filter>
     </ClCompile>
@@ -853,6 +856,9 @@
       <Filter>main</Filter>
     </ClCompile>
     <ClCompile Include="main\MCTelemetry.cpp">
+      <Filter>main</Filter>
+    </ClCompile>
+    <ClCompile Include="main\MCTrialReport.cpp">
       <Filter>main</Filter>
     </ClCompile>
     <ClCompile Include="main\MCUpdater.cpp">
@@ -1444,6 +1450,9 @@
     <ClCompile Include="platform\MCFrameLog.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCGameCopy.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCGpuCounted.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -1463,6 +1472,9 @@
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCKeptWorld.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\MCManualClock.cpp">
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCMemoryLedger.cpp">
@@ -2731,6 +2743,9 @@
     <ClInclude Include="main\MCLogWarriorList.h">
       <Filter>main</Filter>
     </ClInclude>
+    <ClInclude Include="main\MCMapTrial.h">
+      <Filter>main</Filter>
+    </ClInclude>
     <ClInclude Include="main\MCMatchComputerUnits.h">
       <Filter>main</Filter>
     </ClInclude>
@@ -2753,6 +2768,9 @@
       <Filter>main</Filter>
     </ClInclude>
     <ClInclude Include="main\MCTelemetry.h">
+      <Filter>main</Filter>
+    </ClInclude>
+    <ClInclude Include="main\MCTrialReport.h">
       <Filter>main</Filter>
     </ClInclude>
     <ClInclude Include="main\MCUpdater.h">
@@ -3339,6 +3357,9 @@
     <ClInclude Include="platform\MCFrameLog.h">
       <Filter>platform</Filter>
     </ClInclude>
+    <ClInclude Include="platform\MCGameCopy.h">
+      <Filter>platform</Filter>
+    </ClInclude>
     <ClInclude Include="platform\MCGpuCounted.h">
       <Filter>platform</Filter>
     </ClInclude>
@@ -3358,6 +3379,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCKeptWorld.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCManualClock.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCMemoryLedger.h">

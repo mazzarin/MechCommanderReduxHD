@@ -1251,6 +1251,50 @@ bool MCMechBay::JoinForce(MCLogMech& mech)
     return true;
 }
 
+size_t MCMechBay::CrewSpares()
+{
+    MCLogistics& logistics = *GlobalLog();
+
+    // Copies of the lists: a mech joining leaves the spares, a MechWarrior boarding leaves them too.
+    for (const std::shared_ptr<MCLogMech>& mech : std::vector(logistics.MechList->Mechs))
+    {
+        if (!JoinForce(*mech))
+        {
+            break;
+        }
+    }
+
+    logistics.NumberMechs();
+    size_t boarded = 0;
+
+    for (const std::shared_ptr<MCLogMech>& mech : std::vector(logistics.ForceMechList->Mechs))
+    {
+        if (mech->PilotIndex >= 0 || !CanBoard(*mech))
+        {
+            continue;
+        }
+
+        const std::vector<std::shared_ptr<MCLogWarrior>>& spares = logistics.WarriorList->Warriors;
+        const auto fit = std::ranges::find_if(
+            spares, [](const std::shared_ptr<MCLogWarrior>& warrior)
+            { return warrior->WarriorStatus != MCLogWarrior::StatusKilled && warrior->Health > 0; });
+
+        if (fit == spares.end())
+        {
+            break;
+        }
+
+        // The 'MECH BAY's boarding (MCLogisticsTabs::BoardPilot): assigned, then aboard.
+        const std::shared_ptr<MCLogWarrior> warrior = *fit;
+        Assign(*warrior);
+        Board(*warrior, *mech, mech->SlotIndex);
+        logistics.NumberPilots();
+        boarded += mech->PilotIndex >= 0 ? 1 : 0;
+    }
+
+    return boarded;
+}
+
 bool MCMechBay::JoinForce(MCLogVehicle& vehicle)
 {
     vehicle.Assigned = true;

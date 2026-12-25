@@ -13,6 +13,7 @@
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/PictureFont.h"
 
+#include <filesystem>
 #include <format>
 #include <sstream>
 #include <string>
@@ -25,6 +26,24 @@ namespace
     constexpr int Done = 0;
     constexpr int HasMistakes = 1;
     constexpr int NotRun = 2;
+
+    /// <summary>The first event of a trial that says <paramref name="what"/>, or an empty one.</summary>
+    const nlohmann::json& EventOf(const nlohmann::json& trial, std::string_view what)
+    {
+        static const nlohmann::json None = nlohmann::json::object({{"at", 0.0}});
+        const auto found = std::ranges::find_if(trial["events"], [what](const nlohmann::json& event)
+                                                { return event.contains("what") && event["what"] == what; });
+        return found == trial["events"].end() ? None : *found;
+    }
+
+    /// <summary>The unit named <paramref name="name"/> as a trial ended.</summary>
+    const nlohmann::json& UnitOf(const nlohmann::json& trial, std::string_view name)
+    {
+        const auto found = std::ranges::find_if(trial["units"], [name](const nlohmann::json& unit)
+                                                { return unit.contains("name") && unit["name"] == name; });
+        REQUIRE(found != trial["units"].end());
+        return *found;
+    }
 
     /// <summary>A map of the game's own, in its archive, and the one the tests make.</summary>
     constexpr std::string_view StockMap = "achilles";
@@ -549,6 +568,135 @@ TEST_CASE("Map command: every mistake of a list of changes is named with its lin
     CHECK(!mistakesIn("[{ \"paint\": ").empty());
     CHECK(!mistakesIn(std::string(100'000, '[')).empty());
     CHECK(!mistakesIn("\xff\xfe\x00").empty());
+}
+
+/// <summary>
+/// The built map played by the game itself, started again by this program with no window: what its units did, by the names
+/// the mission's text gives them.
+/// </summary>
+TEST_CASE("Map command: play has the game play the built map, and tells what happened")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-play");
+    game.TakeWholeGame();
+    setMapCommandGame(std::filesystem::absolute(MCTest::Program()));
+    REQUIRE_EQ(Run({"new", std::string(OwnMap)}).Code, Done);
+    REQUIRE_EQ(
+        Edit(game,
+             R"([{ "place": "Processing Plant", "at": [160, 200] }, { "place": "Large Tree A", "at": [200, 200] }])")
+            .Code,
+        Done);
+    WriteBytes(game.TextPath(OwnMap), R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Played",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": { "plant": { "type": "Processing Plant", "at": [160, 200] } },
+  "units": {
+    "walker": { "type": "Bulldog", "at": [140, 110], "side": "team 1",
+                "orders": { "do": "go to", "path": [[155, 110]], "speed": "run" } },
+    "wrecker": { "type": "Mad Cat W", "at": [140, 200], "side": "team 1",
+                 "orders": { "do": "destroy structure", "target": "plant" } },
+    "guard": { "type": "Bulldog", "at": [100, 165], "side": "team 2", "orders": { "do": "none" } },
+    "leaver": { "type": "Bulldog", "at": [100, 205], "side": "team 1",
+                "orders": [{ "do": "none", "until": { "seconds": 5 } }, { "do": "withdraw" }] }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy buildings", "targets": ["plant"], "description": "Destroy the plant" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)");
+    const Ran early = Run({"play", std::string(OwnMap)});
+    CHECK_EQ(early.Code, NotRun);
+    CHECK(Has(early.Text, "yard hasn't been built yet: --map build yard writes the files the game plays."));
+    const Ran built = Run({"build", std::string(OwnMap)});
+    CHECK_EQ(built.Text.substr(0, built.Text.find('\n')), "yard: nothing wrong.");
+    REQUIRE_EQ(built.Code, Done);
+    CHECK_EQ(Run({"play", std::string(OwnMap), "--attack"}).Code, NotRun);
+
+    const Ran ran = Run({"play", std::string(OwnMap), "--minutes", "1", "--json"});
+    REQUIRE_EQ(ran.Code, Done);
+    const nlohmann::json json = ran.Json();
+    CHECK(json["ended"] == true);
+    CHECK(json["result"] == "team 1 won");
+    CHECK(!json.contains("stopped"));
+
+    // The plant falls first; its objective is met by it, and the match ends by that.
+    const nlohmann::json& destroyed = EventOf(json, "was destroyed");
+    CHECK(destroyed["name"] == "plant");
+    CHECK(destroyed["type"] == "Processing Plant");
+    const nlohmann::json& objective = EventOf(json, "objective");
+    CHECK(objective["description"] == "Destroy the plant");
+    CHECK(objective["state"] == "done");
+    CHECK(objective["team"] == "team 1");
+    CHECK(objective["at"].get<double>() >= destroyed["at"].get<double>());
+    CHECK(EventOf(json, "result")["at"].get<double>() >= objective["at"].get<double>());
+
+    // Each unit as the minute ends: where its orders took it, the leaver on its way out.
+    CHECK_EQ(json["units"].size(), 4U);
+    CHECK(UnitOf(json, "walker")["cell"] == nlohmann::json({155, 110}));
+    CHECK(UnitOf(json, "walker")["side"] == "team 1");
+    CHECK(UnitOf(json, "wrecker")["went"].get<int32_t>() > 0);
+    CHECK(UnitOf(json, "leaver")["went"].get<int32_t>() > 0);
+    CHECK_EQ(UnitOf(json, "guard")["went"].get<int32_t>(), 0);
+
+    // The text changed after the build: what the game would play isn't it.
+    std::filesystem::last_write_time(game.TextPath(OwnMap),
+                                     std::filesystem::file_time_type::clock::now() + std::chrono::minutes(1));
+    const Ran changed = Run({"play", std::string(OwnMap)});
+    CHECK_EQ(changed.Code, NotRun);
+    CHECK(Has(changed.Text, "yard.mission.json has changed since the map was built: --map build yard first."));
+}
+
+/// <summary>A solo mission's own force dropped, crewed and sent at the enemy, to its end or the time given.</summary>
+TEST_CASE("Map command: play drops a single-player mission's force, and sends it at the enemy when asked")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-play-solo");
+    game.TakeWholeGame();
+    setMapCommandGame(std::filesystem::absolute(MCTest::Program()));
+    REQUIRE_EQ(Run({"new", std::string(OwnMap), "--solo"}).Code, Done);
+    WriteBytes(game.TextPath(OwnMap), R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Played alone",
+  "drop zones": [[150, 150]],
+  "settings": { "resource points": 100000, "drop weight": 200 },
+  "force": { "units": [{ "type": "Mad Cat W" }], "pilots": ["Hawk"] },
+  "units": {
+    "guard": { "type": "Armored Car", "at": [185, 150], "side": "enemy", "orders": { "do": "sentry" } }
+  },
+  "objectives": [{ "do": "destroy all enemies", "description": "Destroy the guard" }]
+}
+)");
+    REQUIRE_EQ(Run({"build", std::string(OwnMap)}).Code, Done);
+
+    // On its own the force stands where it lands, and the guard keeps its post: nothing happens.
+    const Ran stood = Run({"play", std::string(OwnMap), "--minutes", "1"});
+    CHECK_EQ(stood.Code, Done);
+    CHECK_EQ(stood.Text, "yard: played for 1:01 of the mission's time.\n"
+                         "   0:00  The mission began, with 2 units.\n\n"
+                         "2 units never moved: the player's Mad Cat W (HAWK), \"guard\" (Armored Car, enemy).\n");
+
+    // Sent at the enemy, it goes until it sees the guard, destroys it, and so wins before the time is up.
+    const Ran ran = Run({"play", std::string(OwnMap), "--minutes", "3", "--attack", "--json"});
+    REQUIRE_EQ(ran.Code, Done);
+    const nlohmann::json json = ran.Json();
+    CHECK(json["ended"] == true);
+    CHECK(json["result"] == "the mission was won");
+    CHECK(EventOf(json, "was destroyed")["name"] == "guard");
+    CHECK(EventOf(json, "objective")["state"] == "done");
+    CHECK(!EventOf(json, "objective").contains("team"));
+    CHECK_EQ(json["units"].size(), 2U);
 }
 
 TEST_CASE("Map command: a damaged font isn't read past its end")

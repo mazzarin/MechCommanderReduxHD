@@ -4,11 +4,13 @@
 #include "abl/MCAblRoutineList.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCEarthquake.h"
+#include "mission/MCMission.h"
 #include "object/MCBattleMech.h"
 #include "object/MCMiscTerrainObject.h"
 #include "object/MCObjectList.h"
 #include "object/MCObjectQueue.h"
 #include "object/MCObjectSystem.h"
+#include "save/MCBattleSave.h"
 
 #include <algorithm>
 #include <cmath>
@@ -125,4 +127,16 @@ TEST_CASE_ISOLATED("an earthquake warns, then damages buildings, trips mechs and
     CHECK_EQ(MCEarthquake::Shaking(), 0.0f);
     std::cout << std::format("  {} of {} buildings hurt, {} down; {} of {} bridge spans down\n", after.Hurt,
                              after.Structures, after.Down, after.SpansDown, after.Spans);
+
+    // Saved after it and loaded in a game just started, whose clock is at 0: nothing of it happens again
+    // (a mech its last shock tripped is still to check its footing).
+    const std::string saved = MCBattleSave::Write();
+    ScenarioTime = 0.0f;
+    const std::string mission = Mission()->Scenarios[static_cast<size_t>(Mission()->CurrentScenario)];
+    REQUIRE(Mission()->RestoreBattle(mission, saved).has_value());
+    constexpr float LoadedSeconds = 2.0f;
+    CHECK_EQ(runTo(ScenarioTime + LoadedSeconds), after.Falling);
+    CHECK_EQ(Count().Hurt, after.Hurt);
+    CHECK_EQ(Count().Down, after.Down);
+    CHECK_EQ(Count().SpansDown, after.SpansDown);
 }
