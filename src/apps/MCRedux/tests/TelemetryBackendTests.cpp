@@ -44,6 +44,26 @@ namespace
     constexpr std::string_view NotAReport = R"({"v":0,"kind":"backend test"})";
     constexpr std::string_view RefusedReply = "Not a report this server reads";
 
+    /// <summary>
+    /// An error box's calls, <paramref name="calls"/>, taken here: each a module's name and an offset in it, no folder,
+    /// this program's first.
+    /// </summary>
+    void CheckStack(const std::vector<std::string>& calls)
+    {
+        constexpr std::string_view OffsetMark = " +0x";
+        constexpr std::string_view ThisProgram = "mc_tests";
+        REQUIRE(calls.size() > size_t{1});
+        CHECK(calls.front().starts_with(ThisProgram));
+
+        for (const std::string& call : calls)
+        {
+            const MCTest::Scope scope(call);
+            const size_t offset = call.find(OffsetMark);
+            REQUIRE(offset != std::string::npos);
+            CHECK(call.substr(0, offset).find_first_of("/\\") == std::string::npos);
+        }
+    }
+
     /// <summary>A folder of the test's own under the temporary folder, emptied before and after.</summary>
     class MCScratchFolder
     {
@@ -168,6 +188,7 @@ TEST_CASE("reports' backend: this computer's model, processor, cores, memory, sy
         CheckProcessorTimes(*backend);
         // Nothing crashed since this run began.
         CHECK(!backend->Crash(backend->Now()).has_value());
+        CheckStack(backend->Stack());
 
         const std::span<std::byte> box = backend->MapBlackBox(BoxBytes);
         REQUIRE(box.size() == BoxBytes);

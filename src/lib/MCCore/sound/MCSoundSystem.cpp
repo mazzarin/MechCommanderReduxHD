@@ -1642,9 +1642,20 @@ int32_t MCSoundSystem::PlayPilotSpeech(std::string_view fileName, int32_t speech
         return result;
     }
 
-    PilotLogisticsSpeech.assign(static_cast<size_t>(speechFile.GetPacketSize()), 0);
+    std::vector<uint8_t> speech(static_cast<size_t>(speechFile.GetPacketSize()), 0);
+    speechFile.ReadPacket(speechId, speech);
+
+    // Port fix (Redux HD): a voice with no such line says nothing, as Betty's and the effects' do. The voices of the
+    // MechWarriors DSC Raid starts with (crewa to crewe, epilot) keep an empty packet for the line of one picked up,
+    // and an empty sound ended the game ("Unknown Sound File Format!").
+    if (!IsWaveImage(speech))
+    {
+        SDL_Log("MCSoundSystem: %s has no line %d", std::string(speechFile.GetFilename()).c_str(), speechId);
+        return 0;
+    }
+
     FreeChannelResource(PILOT_SPEECH_CHANNEL);
-    speechFile.ReadPacket(speechId, PilotLogisticsSpeech);
+    PilotLogisticsSpeech = std::move(speech);
     _ChannelResource[PILOT_SPEECH_CHANNEL] = _Renderer.CreateResource(PilotLogisticsSpeech);
     SampleChannels[PILOT_SPEECH_CHANNEL].FadeDown = false;
     _Renderer.SetChannelPanning(PILOT_SPEECH_CHANNEL, 0.0f);

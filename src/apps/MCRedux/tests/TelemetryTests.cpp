@@ -8,6 +8,7 @@
 #include "ScreenInput.h"
 #include "MCTestGuest.h"
 #include "TestGame.h"
+#include "ai/MCMoveGeometry.h"
 #include "fakes/MCFakeMemorySystem.h"
 #include "fakes/MCFakeReports.h"
 #include "fakes/MCManualClock.h"
@@ -24,6 +25,7 @@
 #include "logistics/MCReportsNotice.h"
 #include "logistics/MCMenuDialog.h"
 #include "logistics/MCRoomScreen.h"
+#include "main/MCFanCampaign.h"
 #include "main/MCGamePaths.h"
 #include "main/MCHdSettings.h"
 #include "main/MCLogistics.h"
@@ -1153,6 +1155,198 @@ TEST_CASE(
         CHECK(Holds(reports.Log->Requests[0].second,
                     std::format(R"("what":"The game's own error box","frames":["TelemetryTests:{}"])", at)));
         CHECK(!Holds(reports.Log->Requests[0].second, "Jane"));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): an error box's report has the calls that led to it after its place, the innermost first, and the
+/// graphics driver's own error out of its words, nothing else of them.
+/// </summary>
+TEST_CASE("reports: an error box is sent with the calls that led to it and the graphics driver's own error")
+{
+    constexpr std::string_view words =
+        R"(a movie frame of C:\Users\Jane Doe\intro.smk can't be uploaded: vkAllocateMemory VK_ERROR_OUT_OF_DEVICE_MEMORY)";
+    MCFakeReports reports;
+    StartReporting(reports);
+    reports.Log->Stack = {"MCRedux +0x1a2b", "MCRedux +0x3c4d"};
+    const int line = __LINE__ + 1;
+    StopsOn([&] { FatalMsg(words); });
+    reports.Restart();
+    MCTelemetry::Start();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    const std::string report = reports.Log->Requests[0].second;
+    CHECK(Holds(report,
+                std::format(R"("frames":["TelemetryTests:{}"],"calls":["MCRedux +0x1a2b","MCRedux +0x3c4d"],"driver":)"
+                            R"("vkAllocateMemory VK_ERROR_OUT_OF_DEVICE_MEMORY"}})",
+                            line)));
+    CHECK(!Holds(report, "Jane"));
+    CHECK(!Holds(report, "movie"));
+
+    // More calls than fit, each named longer than a report sends: twenty of them, whole as sent.
+    constexpr size_t CallLength = 900;
+    constexpr size_t SentLength = 200;
+    constexpr size_t CallsKept = 20;
+    constexpr size_t MostFrames = 40;
+    const std::string sentCall(SentLength, 'x');
+    reports.Log->Stack.assign(MostFrames, std::string(CallLength, 'x'));
+    StopsOn([&] { FatalMsg(words); });
+    reports.Restart();
+    MCTelemetry::Start();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    std::string calls;
+
+    for (size_t at = 0; at < CallsKept; ++at)
+    {
+        calls += std::format(R"({}"{}")", at == 0 ? "" : ",", sentCall);
+    }
+
+    CHECK(Holds(reports.Log->Requests[0].second, std::format(R"("calls":[{}],"driver")", calls)));
+
+    // A crash of the system's own has no error box's calls.
+    reports.Log->Stack.clear();
+    reports.Restart();
+    reports.Log->Crash = MCTelemetry::MCCrash{.What = "EXC_BAD_ACCESS SIGSEGV", .Frames = {"MCRedux +0x5e6f"}};
+    MCTelemetry::Start();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("frames":["MCRedux +0x5e6f"]})"));
+}
+
+/// <summary>
+/// Port-only (Redux HD): a Vulkan error is the call and its result as SDL words them, or SDL's sentence for no memory
+/// left, found anywhere in the words; a result without its call, or a call without its result, is none.
+/// </summary>
+TEST_CASE("reports: the graphics driver's error is its call and result alone, out of any words")
+{
+    CHECK_EQ(MCTelemetry::DriverError("no ground: vkQueueSubmit VK_ERROR_DEVICE_LOST"),
+             std::string("vkQueueSubmit VK_ERROR_DEVICE_LOST"));
+    CHECK_EQ(MCTelemetry::DriverError("(vkCreateImage VK_ERROR_OUT_OF_HOST_MEMORY), says the driver"),
+             std::string("vkCreateImage VK_ERROR_OUT_OF_HOST_MEMORY"));
+    CHECK_EQ(MCTelemetry::DriverError(R"(C:\My VK_FILES\a: vkMapMemory VK_ERROR_MEMORY_MAP_FAILED)"),
+             std::string("vkMapMemory VK_ERROR_MEMORY_MAP_FAILED"));
+    CHECK_EQ(MCTelemetry::DriverError("vkGetFenceStatus: VK_ERROR_DEVICE_LOST"),
+             std::string("vkGetFenceStatus VK_ERROR_DEVICE_LOST"));
+    CHECK_EQ(MCTelemetry::DriverError("Jane's ground: Unable to bind memory for texture! (4096 x 16384)"),
+             std::string("Unable to bind memory for texture!"));
+
+    for (const std::string_view none : {"", "vkQueueSubmit", "VK_ERROR_DEVICE_LOST", " VK_ERROR_DEVICE_LOST",
+                                        "my VK_ERROR_DEVICE_LOST", "can't read C:\\save.sav"})
+    {
+        const MCTest::Scope scope(none);
+        CHECK_EQ(MCTelemetry::DriverError(none), std::string());
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): a crash's report says the campaign whose data plays, a package by its id only when the release
+/// lists it (a folder the player made can be named for anything), and in the menus the screen shown.
+/// </summary>
+TEST_CASE("reports: a crash says its campaign, a package only by an id the release lists, and the menus' screen")
+{
+    constexpr size_t layoutAt = 4;
+    constexpr uint32_t errorBoxLayout = 2;
+    constexpr std::string_view listed = "xray-dsc";
+    constexpr std::string_view screenName = "a test's screen";
+    MCFakeReports reports;
+
+    struct MCPlaceKept
+    {
+        ~MCPlaceKept()
+        {
+            MCFanCampaign::Play(std::nullopt);
+            MCTelemetry::SetContent(std::nullopt);
+            MCScreenFlow::Clear();
+        }
+    };
+
+    const MCPlaceKept kept;
+    MCScreenFlow::Clear();
+    StartReporting(reports);
+    reports.Log->Crash = MCTelemetry::MCCrash{.What = "EXC_BAD_ACCESS SIGSEGV", .Frames = {}};
+    MCTelemetry::SetContent(MCTelemetry::MCContent{.Release = 23, .Campaigns = {std::string(listed)}});
+    // The game's next start after a crash in the frame just played: the report it sends.
+    const auto crash = [&reports]
+    {
+        MCTelemetry::Frame(0.0);
+        reports.Restart();
+        MCTelemetry::Start();
+        REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+        return reports.Log->Requests[0].second;
+    };
+
+    const MCScratchFolder folder("reports-campaign", "its saves");
+    const auto play = [&folder](std::string_view id)
+    {
+        MCFanCampaign::MCPlayed played;
+        played.Id = id;
+        played.Writes = folder.Path();
+        MCFanCampaign::Play(std::move(played));
+    };
+
+    {
+        const MCTest::Scope scope("no campaign and no screen");
+        const std::string report = crash();
+        CHECK(!Holds(report, "campaign"));
+        CHECK(!Holds(report, "screen"));
+    }
+
+    MCScreenFlow::NoteShown(MCScreenFlow::Register({.Name = std::string(screenName)}));
+
+    {
+        const MCTest::Scope scope("the release's");
+        play(listed);
+        CHECK(Holds(crash(), std::format(R"(,"campaign":"{}","screen":"{}"}})", listed, screenName)));
+    }
+
+    {
+        const MCTest::Scope scope("the player's own");
+        play("janes-own");
+        const std::string report = crash();
+        CHECK(Holds(report, R"("campaign":"another")"));
+        CHECK(!Holds(report, "janes"));
+    }
+
+    {
+        const MCTest::Scope scope("in a mission");
+        MCTelemetry::PlayLoading("mc2mp_03", false);
+        const std::string report = crash();
+        CHECK(Holds(report, R"("phase":"loading")"));
+        CHECK(Holds(report, R"("campaign":"another"})"));
+    }
+
+    {
+        const MCTest::Scope scope("the game's own, in a mission, which lets logistics go");
+        MCTestContextScope context;
+        const int32_t planet = std::exchange(CurPlanet, 1);
+        MCFanCampaign::Play(std::nullopt);
+        const auto logistics = std::make_shared<MCLogistics>();
+        logistics->CurrentMission = 1;
+        SetGlobalLog(logistics);
+        MCTelemetry::Frame(0.0);
+        SetGlobalLog({});
+        MCTelemetry::PlayLoading("mc2mp_03", false);
+        CHECK(Holds(crash(), R"("campaign":"expansion"})"));
+        CurPlanet = 0;
+        SetGlobalLog(logistics);
+        CHECK(Holds(crash(), R"("campaign":"original")"));
+        // The main menu again: no campaign loaded, then no logistics either.
+        logistics->CurrentMission = -1;
+        CHECK(!Holds(crash(), R"("campaign")"));
+        logistics->CurrentMission = 1;
+        MCTelemetry::Frame(0.0);
+        SetGlobalLog({});
+        CHECK(!Holds(crash(), R"("campaign")"));
+        CurPlanet = planet;
+        play(listed);
+    }
+
+    {
+        const MCTest::Scope scope("0.9.5's black box, over one of this version's");
+        MCTelemetry::Frame(0.0);
+        std::memcpy(reports.Log->BlackBox->data() + layoutAt, &errorBoxLayout, sizeof(errorBoxLayout));
+        reports.Restart();
+        MCTelemetry::Start();
+        REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+        CHECK(!Holds(reports.Log->Requests[0].second, "campaign"));
     }
 }
 

@@ -30,6 +30,8 @@ namespace MCReportsTest
         /// <summary>The game's version: a later one after a restart is the game updated.</summary>
         std::string AppVersion = "0.2.1 (468)";
         std::optional<MCTelemetry::MCCrash> Crash;
+        /// <summary>The calls an error box finds (none: a system that says none).</summary>
+        std::vector<std::string> Stack;
         /// <summary>The computer as this platform's backend reads it (none: the stand-in MacBook Air below).</summary>
         std::optional<MCTelemetry::MCMachine> Machine;
         /// <summary>The black box's file: it outlives a backend, as a file does a run.</summary>
@@ -113,6 +115,8 @@ namespace MCReportsTest
         }
 
         std::optional<MCTelemetry::MCCrash> Crash(int64_t) override { return _Log->Crash; }
+
+        std::vector<std::string> Stack() override { return _Log->Stack; }
 
     private:
         std::shared_ptr<MCBackendLog> _Log;
