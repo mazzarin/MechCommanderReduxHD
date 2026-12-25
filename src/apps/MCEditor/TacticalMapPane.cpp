@@ -16,7 +16,7 @@ namespace
     /// <summary>The bitmap's rows are a multiple of this many pixels.</summary>
     constexpr int32_t ROW_MULTIPLE = 4;
     /// <summary>A click centres the outline, a little off (the original's adjustment).</summary>
-    constexpr CPoint CLICK_OFFSET(6, 8);
+    const CPoint CLICK_OFFSET(6, 8);
     /// <summary>The space around the map, in pixels at the standard scale.</summary>
     constexpr int MARGIN = 10;
 

@@ -57,8 +57,8 @@ namespace
     };
 
     /// <summary>The panes' first sizes, in pixels at the standard scale.</summary>
-    constexpr CSize TACTICAL_MAP_SIZE(320, 250);
-    constexpr CSize MAP_FEATURES_SIZE(320, 560);
+    const CSize TACTICAL_MAP_SIZE(320, 250);
+    const CSize MAP_FEATURES_SIZE(320, 560);
 
     /// <summary>The Mission menu's position in the menu bar.</summary>
     constexpr UINT MISSION_MENU_POSITION = 3;
