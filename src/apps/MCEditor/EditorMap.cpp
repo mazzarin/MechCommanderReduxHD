@@ -1140,10 +1140,11 @@ RECT EditorMap::tileBox(int32_t col, int32_t row, int32_t zoom, int32_t margin)
         int32_t viewX = 0;
         int32_t viewY = 0;
         mapToView(corner.x, corner.y, height, &viewX, &viewY);
-        box.left = (std::min)(box.left, viewX);
-        box.top = (std::min)(box.top, viewY);
-        box.right = (std::max)(box.right, viewX);
-        box.bottom = (std::max)(box.bottom, viewY);
+        const POINT view = {viewX, viewY};
+        box.left = (std::min)(box.left, view.x);
+        box.top = (std::min)(box.top, view.y);
+        box.right = (std::max)(box.right, view.x);
+        box.bottom = (std::max)(box.bottom, view.y);
     }
 
     const int32_t out = margin >> zoom;
