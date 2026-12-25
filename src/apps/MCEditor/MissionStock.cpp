@@ -92,9 +92,9 @@ std::expected<std::string, std::string> MissionStock::pilotNamed(std::string_vie
         names.push_back(pilot.callsign);
     }
 
-    const std::optional<std::string_view> near = MCNearestWord(callsign, names);
+    const std::optional<std::string_view> nearest = MCNearestWord(callsign, names);
     return std::unexpected(std::format("there is no pilot \"{}\"{}", callsign,
-                                       near.has_value() ? std::format("; did you mean \"{}\"?", *near) : ""));
+                                       nearest.has_value() ? std::format("; did you mean \"{}\"?", *nearest) : ""));
 }
 
 MCShopFile MissionStock::shop(MCShopStart start) const

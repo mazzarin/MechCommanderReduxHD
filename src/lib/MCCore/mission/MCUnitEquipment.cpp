@@ -492,9 +492,9 @@ std::expected<uint8_t, std::string> MCPartNamed(MCComponents components, std::st
     }
 
     const std::vector<std::string> names = MCPartNames(components);
-    const std::optional<std::string_view> near = MCNearestWord(name, {names.begin(), names.end()});
+    const std::optional<std::string_view> nearest = MCNearestWord(name, {names.begin(), names.end()});
     return std::unexpected(std::format("there is no weapon or sensor \"{}\"{}", name,
-                                       near.has_value() ? std::format("; did you mean \"{}\"?", *near) : ""));
+                                       nearest.has_value() ? std::format("; did you mean \"{}\"?", *nearest) : ""));
 }
 
 std::vector<std::string> MCPartNames(MCComponents components)
