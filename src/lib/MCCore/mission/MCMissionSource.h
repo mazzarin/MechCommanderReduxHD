@@ -1,0 +1,294 @@
+#pragma once
+
+// Port-only (Redux HD; the workspace's SPEC-mission-files.md): a mission as its map maker writes it, by hand, with an
+// assistant or in the map editor: data\missions\NAME.mission.json, the text the mission's files are built from. Here it is
+// as plain values, read from its text with every mistake and its line, and written over the text it came from. What
+// it says of the map (a building of that type stands there) is the map editor's to check. Only the standard library
+// and JSON for Modern C++: the map editor builds it (MCEditor.vcxproj), and mc_tests tests it on every platform.
+
+#include "lib/MCJsonText.h"
+#include "lib/MCOptionalRef.h"
+#include "network/MCMapPacket.h"
+#include "network/MCMapUnits.h"
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// <summary>What a mission's file is called after its map: NAME.mission.json.</summary>
+inline constexpr std::string_view MCMissionSourceSuffix = ".mission.json";
+/// <summary>The format this build writes, and the latest it reads.</summary>
+inline constexpr int32_t MCMissionFormat = 1;
+
+/// <summary>The kinds of mission, by <see cref="MCMissionWords::Kinds"/>.</summary>
+enum class MCMissionKind : int32_t
+{
+    Match = 0,
+    Solo = 1,
+};
+
+/// <summary>A unit's orders, in the order of the map editor's brains and its Orders list.</summary>
+enum class MCUnitOrder : int32_t
+{
+    Attack = 0,
+    Sentry = 1,
+    Guard = 2,
+    GoTo = 3,
+    PatrolLoop = 4,
+    PatrolLinear = 5,
+    DestroyStructure = 6,
+    DestroyUnit = 7,
+    Ambush = 8,
+    Escort = 9,
+    None = 10,
+};
+
+/// <summary>What a team is to do, in the order of the map editor's list.</summary>
+enum class MCObjectiveKind : int32_t
+{
+    DestroyAll = 0,
+    DestroyUnits = 1,
+    DestroyBuildings = 2,
+    GuardUnits = 3,
+    GuardBuildings = 4,
+    CaptureUnits = 5,
+    CaptureBuildings = 6,
+    MoveToArea = 7,
+};
+
+/// <summary>The words a mission's text says its choices in: the map editor's own, in lower case, by their values.</summary>
+namespace MCMissionWords
+{
+    inline constexpr std::array<std::string_view, 2> Kinds = {"match", "solo"};
+    inline constexpr std::array<std::string_view, 3> TimesOfDay = {"day", "dusk", "night"};
+    inline constexpr std::array<std::string_view, 6> Weathers = {"clear",      "rain", "downpour",
+                                                                 "light snow", "snow", "blizzard"};
+    /// <summary>By MCMapSide.</summary>
+    inline constexpr std::array<std::string_view, 4> MatchSides = {"neutral", "team 2", "team 1", "third side"};
+    inline constexpr std::array<std::string_view, 3> SoloSides = {"neutral", "enemy", "allied"};
+    inline constexpr std::array<std::string_view, 2> Teams = {"team 1", "team 2"};
+    inline constexpr std::array<std::string_view, 3> ThirdSideFights = {"both teams", "alongside team 1",
+                                                                        "alongside team 2"};
+    inline constexpr std::array<std::string_view, 2> TechnologyBases = {"is", "clan"};
+    inline constexpr std::array<std::string_view, 5> Pilots = {"vehicle crew", "green", "regular", "veteran", "elite"};
+    /// <summary>By the map editor's paint schemes; tan/gold is there twice, and the first is written.</summary>
+    inline constexpr std::array<std::string_view, 19> Colors = {
+        "red/white", "white/red",  "gold/navy",    "orange/gold", "tan/gold",     "black/red", "black/white",
+        "gray/blue", "gray/red",   "black/yellow", "copper/gray", "copper/black", "navy/red",  "navy/gold",
+        "tan/gray",  "tan/copper", "red/gray",     "red/yellow",  "yellow/black"};
+    inline constexpr std::array<std::string_view, 11> Orders = {
+        "attack",       "sentry", "guard",  "go to", "patrol loop", "patrol linear", "destroy structure",
+        "destroy unit", "ambush", "escort", "none"};
+    inline constexpr std::array<std::string_view, 4> Engages = {"zero", "short", "medium", "long"};
+    inline constexpr std::array<std::string_view, 2> Speeds = {"walk", "run"};
+    inline constexpr std::array<std::string_view, 10> Tactics = {
+        "default",        "joust",       "swarm",           "flank left",
+        "flank right",    "attack rear", "fire from short", "fire from medium",
+        "fire from long", "stop to fire"};
+    inline constexpr std::array<std::string_view, 8> Directions = {"north", "northeast", "east", "southeast",
+                                                                   "south", "southwest", "west", "northwest"};
+    inline constexpr std::array<std::string_view, 8> Objectives = {
+        "destroy all enemies", "destroy units", "destroy buildings", "guard units",
+        "guard buildings",     "capture units", "capture buildings", "move to area"};
+    /// <summary>When a unit that only a script brings in comes in.</summary>
+    inline constexpr std::string_view Never = "never";
+}
+
+/// <summary>What a mission's text may hold.</summary>
+namespace MCMissionLimit
+{
+    /// <summary>The engage radius of each of <see cref="MCMissionWords::Engages"/>, and the most a number gives.</summary>
+    inline constexpr std::array<int32_t, 4> EngageRadii = {0, 150, 350, 650};
+    inline constexpr int32_t EngageMost = 10000;
+    inline constexpr size_t Name = 40;
+    inline constexpr size_t Title = 50;
+    /// <summary>A match map's description, and one of a solo mission's texts.</summary>
+    inline constexpr size_t Description = 360;
+    inline constexpr size_t Briefing = 4000;
+    inline constexpr size_t Objective = 40;
+    inline constexpr size_t Objectives = 4;
+    inline constexpr size_t Targets = 3;
+    inline constexpr size_t Path = 16;
+    inline constexpr size_t DropZones = 3;
+    inline constexpr int32_t Strikes = 5;
+    inline constexpr int32_t ResourcePoints = 9'999'999;
+    inline constexpr int32_t DropWeightLeast = 5;
+    inline constexpr int32_t DropWeightMatch = 990;
+    inline constexpr int32_t DropWeightSolo = 1200;
+    inline constexpr int32_t TimeLimitMinutes = 999;
+    inline constexpr int32_t DelaySeconds = 9999;
+    /// <summary>The largest map's cells a side (240 tiles of 3).</summary>
+    inline constexpr int32_t Cells = 720;
+    /// <summary>The largest area to move to, in metres.</summary>
+    inline constexpr int32_t AreaRadius = 5000;
+}
+
+/// <summary>A map cell: its column and row, from 0, three to a tile.</summary>
+struct MCMapCell
+{
+    int32_t Col = 0;
+    int32_t Row = 0;
+
+    bool operator==(const MCMapCell&) const = default;
+};
+
+/// <summary>A team's supplies, or a solo mission's player's.</summary>
+struct MCMissionTeam
+{
+    int32_t ResourcePoints = 100'000;
+    int32_t DropWeight = 990;
+    int32_t SmallArtillery = 0;
+    int32_t LargeArtillery = 0;
+    int32_t SensorProbes = 0;
+    /// <summary>A solo mission's alone.</summary>
+    int32_t CameraDrones = 0;
+
+    bool operator==(const MCMissionTeam&) const = default;
+};
+
+/// <summary>A solo mission's briefing.</summary>
+struct MCMissionBriefing
+{
+    std::string Dispatch;
+    std::string FireSupport;
+    std::string TacticalNotice;
+    std::string Closing;
+
+    bool operator==(const MCMissionBriefing&) const = default;
+};
+
+/// <summary>A building with a part in the mission: a side, buildings it controls, or someone's target.</summary>
+struct MCMissionBuilding
+{
+    std::string Name;
+    std::string Type;
+    MCMapCell At;
+    int32_t Side = MCMapSide::Neutral;
+    /// <summary>The names of the buildings it controls.</summary>
+    std::vector<std::string> Controls;
+
+    bool operator==(const MCMissionBuilding&) const = default;
+};
+
+/// <summary>What a unit is to do.</summary>
+struct MCMissionOrders
+{
+    MCUnitOrder Do = MCUnitOrder::Attack;
+    /// <summary>How near an enemy draws it, in metres, and how it goes about it (MCMissionWords::Tactics).</summary>
+    int32_t Engage = MCMissionLimit::EngageRadii[1];
+    int32_t Tactic = 0;
+    bool Run = false;
+    /// <summary>For orders that move: whether it fires as it goes, and the seconds it waits first.</summary>
+    bool MoveAndFire = false;
+    int32_t Delay = 0;
+    std::vector<MCMapCell> Path;
+    /// <summary>The name of the building or unit the orders are about, or the wall or bridge.</summary>
+    std::string Target;
+    std::optional<MCMapCell> Wall;
+    /// <summary>The side of the unit it escorts that it keeps to (MCMissionWords::Directions).</summary>
+    int32_t Direction = 0;
+
+    bool operator==(const MCMissionOrders&) const = default;
+};
+
+/// <summary>A unit the computer controls.</summary>
+struct MCMissionUnitSource
+{
+    std::string Name;
+    /// <summary>Its type, a 'Mech's with its variant: "Mad Cat A".</summary>
+    std::string Type;
+    MCMapCell At;
+    int32_t Side = MCMapSide::Team2;
+    /// <summary>The way it faces, one of <see cref="Facings"/>, in degrees.</summary>
+    int32_t Facing = 45;
+    /// <summary>Its pilot's skill (MCMissionWords::Pilots) and its colors; none for the map editor's choice.</summary>
+    std::optional<int32_t> Pilot;
+    std::optional<int32_t> Color;
+    /// <summary>When it comes in (MCUnitEntry).</summary>
+    int32_t Entry = MCUnitEntry::InPlay;
+    MCMissionOrders Orders;
+
+    static constexpr std::array<int32_t, 4> Facings = {45, 135, 225, 315};
+
+    bool operator==(const MCMissionUnitSource&) const = default;
+};
+
+/// <summary>What a team is to do to win.</summary>
+struct MCMissionObjective
+{
+    MCObjectiveKind Do = MCObjectiveKind::DestroyAll;
+    std::string Description;
+    /// <summary>The names of the units or buildings it's about.</summary>
+    std::vector<std::string> Targets;
+    /// <summary>The area to move to, its radius in metres, and whether enemies may be in it.</summary>
+    std::optional<MCMapCell> At;
+    int32_t Radius = 75;
+    bool EnemiesAllowed = false;
+    bool Primary = true;
+    bool Marker = false;
+    /// <summary>Whether the one above it must be done first.</summary>
+    bool AfterPrevious = false;
+
+    bool operator==(const MCMissionObjective&) const = default;
+};
+
+/// <summary>A mission as its text says it. A solo mission has one team: the first of each two.</summary>
+struct MCMissionSource
+{
+    MCMissionKind Kind = MCMissionKind::Match;
+    std::string Title;
+    /// <summary>A match map's text for its players, or a solo mission's briefing.</summary>
+    std::string Description;
+    MCMissionBriefing Briefing;
+    /// <summary>By their words' places (MCMissionWords).</summary>
+    int32_t TimeOfDay = 0;
+    int32_t Weather = 0;
+    /// <summary>In minutes; 0 for none.</summary>
+    int32_t TimeLimit = 0;
+    /// <summary>A solo mission's (MCMissionWords::TechnologyBases).</summary>
+    int32_t TechnologyBase = 0;
+    std::array<MCMissionTeam, 2> Teams;
+    /// <summary>A match map's third side: its name, and what it fights (MCMissionWords::ThirdSideFights).</summary>
+    std::string ThirdSide = "Renegades";
+    int32_t ThirdSideFights = 0;
+    std::vector<MCMapOptionValue> MatchOptions;
+    std::array<std::vector<MCMapCell>, 2> DropZones;
+    std::vector<MCMissionBuilding> Buildings;
+    std::vector<MCMissionUnitSource> Units;
+    std::array<std::vector<MCMissionObjective>, 2> Objectives;
+
+    bool operator==(const MCMissionSource&) const = default;
+
+    MCOptionalRef<const MCMissionBuilding> FindBuilding(std::string_view name) const;
+    MCOptionalRef<const MCMissionUnitSource> FindUnit(std::string_view name) const;
+};
+
+/// <summary>A mission's text, read.</summary>
+struct MCMissionReading
+{
+    /// <summary>What it says; with a mistake, only what was read before and around it.</summary>
+    MCMissionSource Mission;
+    /// <summary>Every mistake, from the top down; none when the text is right.</summary>
+    std::vector<MCTextMistake> Mistakes;
+    /// <summary>Where each value stands, by its names down from the top: "units/guard 1/orders/target".</summary>
+    std::map<std::string, MCTextPlace, std::less<>> Places;
+
+    /// <summary>The place of <paramref name="path"/>, or of the nearest thing it's in that the text has.</summary>
+    MCTextPlace PlaceOf(std::string_view path) const;
+};
+
+/// <summary>Reads a mission's <paramref name="text"/>.</summary>
+MCMissionReading MCReadMission(std::string_view text);
+
+/// <summary>
+/// <paramref name="mission"/>'s text, written over <paramref name="old"/>, the text it had: only what changed is
+/// changed. A new text without one, or over one with mistakes.
+/// </summary>
+std::string MCMissionText(const MCMissionSource& mission, std::string_view old = {});
+
+/// <summary>The one of <paramref name="words"/> nearest to <paramref name="typed"/>, if one is near enough to be meant.</summary>
+std::optional<std::string_view> MCNearestWord(std::string_view typed, const std::vector<std::string_view>& words);

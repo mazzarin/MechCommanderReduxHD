@@ -1,0 +1,377 @@
+#include "stdafx.h"
+#include "MCTest.h"
+
+#include "mission/MCMissionSource.h"
+
+#include <format>
+#include <random>
+#include <string>
+
+namespace
+{
+    constexpr std::string_view Hold = R"({
+  // Hold the pad: the first map written by hand.
+  "format": 1,
+  "kind": "match",
+  "title": "Pad",
+  "description": "Take the tower and keep it.",
+  "time of day": "night",
+  "weather": "light snow",
+  "time limit": 20,
+  "teams": {
+    "team 1": { "resource points": 180000, "drop weight": 600, "small artillery": 2 }
+  },
+  "third side": { "name": "Garrison", "fights": "alongside team 2" },
+  "match options": { "sensors": "off", "most skilled pilot": "veteran" },
+  "drop zones": {
+    "team 1": [[40, 52], [46, 52], [52, 52]],
+    "team 2": [[340, 52], [346, 52], [352, 52]]
+  },
+  "buildings": {
+    "tower": { "type": "Air Control Tower", "at": [207, 305], "side": "third side" },
+    "pad gates": { "type": "Gate Control", "at": [198, 311], "controls": ["south gate"] }, // by the ramp
+    "south gate": { "type": "Gate", "at": [201, 318] }
+  },
+  "units": {
+    "guard 1": {
+      "type": "Mad Cat A", "at": [203, 300], "side": "third side", "facing": 225, "pilot": "elite", "color": "gray/blue",
+      "orders": { "do": "patrol loop", "path": [[203, 300], [210, 296]], "engage": "long", "speed": "run" }
+    },
+    "breacher": { "type": "Masakari W", "at": [30, 340], "side": "team 2", "comes in at": "3:00",
+                  "orders": { "do": "destroy structure", "wall": [102, 69], "delay": 10 } },
+    "shadow": { "type": "Bulldog", "at": [31, 341], "side": "team 2", "orders": { "do": "escort", "target": "breacher", "direction": "west" } }
+  },
+  "objectives": {
+    "team 1": [
+      { "do": "capture buildings", "description": "Capture the tower", "targets": ["tower"], "marker": true },
+      { "do": "move to area", "at": [100, 100], "radius": 120, "primary": false, "complete previous": true }
+    ],
+    "team 2": [{ "do": "destroy all enemies", "description": "Destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>The mistakes of <see cref="Hold"/> with <paramref name="from"/> made <paramref name="to"/>, a line each.</summary>
+    std::string MistakesWith(std::string_view from, std::string_view to)
+    {
+        std::string text(Hold);
+        const size_t at = text.find(from);
+        REQUIRE(at != std::string::npos);
+        text.replace(at, from.size(), to);
+        std::string mistakes;
+
+        for (const MCTextMistake& mistake : MCReadMission(text).Mistakes)
+        {
+            mistakes += std::format("{}{}: {}", mistakes.empty() ? "" : "\n", mistake.At.Line, mistake.What);
+        }
+
+        return mistakes;
+    }
+
+    /// <summary>A mission of anything its text can hold, from <paramref name="random"/>.</summary>
+    MCMissionSource AnyMission(std::mt19937& random)
+    {
+        const auto pick = [&random](size_t most) { return static_cast<int32_t>(random() % most); };
+        const auto cell = [&pick]
+        { return MCMapCell{.Col = pick(MCMissionLimit::Cells), .Row = pick(MCMissionLimit::Cells)}; };
+        const auto text = [&pick](std::string_view of)
+        { return pick(3) == 0 ? "" : std::format("{} {} \"q\" \\ // \n", of, pick(99)); };
+        MCMissionSource mission;
+        mission.Kind = static_cast<MCMissionKind>(pick(2));
+        const bool match = mission.Kind == MCMissionKind::Match;
+        mission.Title = std::format("Map {}", pick(100));
+        mission.TimeOfDay = pick(MCMissionWords::TimesOfDay.size());
+        mission.Weather = pick(MCMissionWords::Weathers.size());
+        mission.TimeLimit = pick(40);
+        const size_t teams = match ? 2 : 1;
+
+        if (match)
+        {
+            mission.Description = text("Take it");
+            mission.ThirdSide = pick(2) == 0 ? "Renegades" : "Garrison";
+            mission.ThirdSideFights = pick(MCMissionWords::ThirdSideFights.size());
+
+            for (const MCMapOptionKey& option : MCMapOptionKeys)
+            {
+                if (pick(3) == 0)
+                {
+                    mission.MatchOptions.push_back(
+                        {.Key = std::string(option.Key),
+                         .Value = std::string(option.Values[static_cast<size_t>(pick(option.Values.size()))])});
+                }
+            }
+        }
+        else
+        {
+            mission.Briefing = {
+                .Dispatch = text("Go"), .FireSupport = text("Fire"), .TacticalNotice = "", .Closing = text("Out")};
+            mission.TechnologyBase = pick(MCMissionWords::TechnologyBases.size());
+            mission.Teams[0].CameraDrones = pick(6);
+        }
+
+        const size_t buildings = static_cast<size_t>(pick(5));
+        const size_t units = static_cast<size_t>(pick(6));
+
+        for (size_t i = 0; i < buildings; i++)
+        {
+            MCMissionBuilding building{
+                .Name = std::format("house {}", i), .Type = "House", .At = cell(), .Side = pick(match ? 4 : 3)};
+
+            if (i > 0 && pick(2) == 0)
+            {
+                building.Controls = {"house 0"};
+            }
+
+            mission.Buildings.push_back(building);
+        }
+
+        for (size_t i = 0; i < units; i++)
+        {
+            MCMissionUnitSource unit{
+                .Name = std::format("unit {}", i), .Type = "Vulture J", .At = cell(), .Side = 1 + pick(match ? 3 : 2)};
+            unit.Facing = MCMissionUnitSource::Facings[static_cast<size_t>(pick(4))];
+            unit.Pilot = pick(2) == 0 ? std::nullopt : std::optional(pick(MCMissionWords::Pilots.size()));
+            unit.Color = pick(2) == 0 ? std::nullopt : std::optional(pick(MCMissionWords::Colors.size()));
+            unit.Entry = pick(3) == 0 ? MCUnitEntry::OutOfPlay : pick(500);
+            MCMissionOrders& orders = unit.Orders;
+            orders.Do = static_cast<MCUnitOrder>(pick(MCMissionWords::Orders.size()));
+
+            // Only what those orders have; a second house or unit to be about.
+            switch (orders.Do)
+            {
+                case MCUnitOrder::GoTo:
+                case MCUnitOrder::PatrolLoop:
+                case MCUnitOrder::PatrolLinear:
+                {
+                    orders.Path.assign(static_cast<size_t>(pick(MCMissionLimit::Path)) + 1, cell());
+                    orders.Delay = pick(60);
+                    orders.MoveAndFire = pick(2) == 0;
+                    break;
+                }
+                case MCUnitOrder::DestroyStructure:
+                {
+                    if (pick(2) == 0)
+                    {
+                        orders.Wall = cell();
+                    }
+                    break;
+                }
+                case MCUnitOrder::Guard:
+                    orders.Target = buildings > 0 ? "house 0" : "";
+                    break;
+                case MCUnitOrder::DestroyUnit:
+                case MCUnitOrder::Escort:
+                {
+                    orders.Target = i > 0 ? "unit 0" : "";
+                    orders.Direction = orders.Do == MCUnitOrder::Escort ? pick(8) : 0;
+                    break;
+                }
+                default:
+                    break;
+            }
+
+            if (orders.Do != MCUnitOrder::None)
+            {
+                orders.Engage = pick(2) == 0 ? pick(700) : MCMissionLimit::EngageRadii[static_cast<size_t>(pick(4))];
+                orders.Tactic = pick(MCMissionWords::Tactics.size());
+                orders.Run = pick(2) == 0;
+            }
+
+            mission.Units.push_back(unit);
+        }
+
+        for (size_t team = 0; team < teams; team++)
+        {
+            mission.Teams[team].ResourcePoints = pick(3) * 50'000;
+            mission.Teams[team].DropWeight = 5 + pick(900);
+            mission.Teams[team].LargeArtillery = pick(6);
+            mission.DropZones[team].assign(static_cast<size_t>(pick(4)), cell());
+
+            for (int32_t i = pick(5); i > 0; i--)
+            {
+                MCMissionObjective objective{.Do = static_cast<MCObjectiveKind>(pick(8)), .Description = "Do it"};
+                const bool ofUnits = objective.Do == MCObjectiveKind::DestroyUnits ||
+                                     objective.Do == MCObjectiveKind::GuardUnits ||
+                                     objective.Do == MCObjectiveKind::CaptureUnits;
+
+                if (objective.Do == MCObjectiveKind::MoveToArea)
+                {
+                    objective.At = cell();
+                    objective.Radius = 1 + pick(300);
+                    objective.EnemiesAllowed = pick(2) == 0;
+                }
+                else if (objective.Do != MCObjectiveKind::DestroyAll)
+                {
+                    if ((ofUnits ? units : buildings) == 0)
+                    {
+                        continue;
+                    }
+
+                    objective.Targets = {ofUnits ? "unit 0" : "house 0"};
+                }
+
+                objective.Primary = pick(2) == 0;
+                objective.Marker = pick(2) == 0;
+                objective.AfterPrevious = !mission.Objectives[team].empty() && pick(2) == 0;
+                mission.Objectives[team].push_back(objective);
+            }
+        }
+
+        return mission;
+    }
+}
+
+TEST_CASE("a mission written by hand reads as what it says")
+{
+    const MCMissionReading reading = MCReadMission(Hold);
+    CHECK_EQ(MistakesWith("Hold the pad", "Hold the pad"), "");
+    const MCMissionSource& mission = reading.Mission;
+    CHECK(mission.Kind == MCMissionKind::Match);
+    CHECK_EQ(mission.TimeOfDay, 2);
+    CHECK_EQ(mission.Weather, 3);
+    CHECK_EQ(mission.Teams[0].ResourcePoints, 180000);
+    CHECK_EQ(mission.Teams[1].ResourcePoints, 100000);
+    CHECK_EQ(mission.ThirdSideFights, 2);
+    CHECK((mission.MatchOptions == std::vector<MCMapOptionValue>{{"Sensors", "off"}, {"Pilot", "veteran"}}));
+    CHECK((mission.DropZones[1][2] == MCMapCell{.Col = 352, .Row = 52}));
+    CHECK((mission.FindBuilding("pad gates")->get().Controls == std::vector<std::string>{"south gate"}));
+    CHECK_EQ(mission.FindBuilding("tower")->get().Side, MCMapSide::Third);
+    const auto guard = mission.FindUnit("guard 1");
+    REQUIRE(guard.has_value());
+    CHECK_EQ(guard->get().Facing, 225);
+    CHECK_EQ(*guard->get().Pilot, 4);
+    CHECK(guard->get().Orders.Do == MCUnitOrder::PatrolLoop);
+    CHECK_EQ(guard->get().Orders.Engage, 650);
+    CHECK(guard->get().Orders.Run);
+    const auto breacher = mission.FindUnit("breacher");
+    REQUIRE(breacher.has_value());
+    CHECK_EQ(breacher->get().Entry, 180);
+    CHECK((breacher->get().Orders.Wall == MCMapCell{.Col = 102, .Row = 69}));
+    CHECK(!breacher->get().Pilot.has_value());
+    CHECK_EQ(mission.FindUnit("shadow")->get().Orders.Direction, 6);
+    REQUIRE_EQ(mission.Objectives[0].size(), size_t{2});
+    CHECK(mission.Objectives[0][0].Marker);
+    CHECK(!mission.Objectives[0][1].Primary);
+    CHECK((reading.PlaceOf("units/shadow/orders/target") == MCTextPlace{.Line = 31, .Column = 99}));
+    // What isn't in the text is where what it's in is.
+    CHECK_EQ(reading.PlaceOf("units/shadow/pilot").Line, 31);
+}
+
+TEST_CASE("each mistake in a mission's text is named with its line")
+{
+    CHECK_EQ(MistakesWith("\"night\"", "\"nigt\""), "7: \"time of day\" can't be \"nigt\"; did you mean \"night\"?");
+    CHECK_EQ(MistakesWith("\"night\"", "\"noon time\""), "7: \"time of day\" must be \"day\", \"dusk\" or \"night\"");
+    CHECK_EQ(MistakesWith("\"facing\": 225", "\"fcing\": 225"),
+             "26: units, guard 1: \"fcing\" isn't known here; did you mean \"facing\"?");
+    CHECK_EQ(MistakesWith("\"facing\": 225", "\"facing\": 90"),
+             "26: units, guard 1: \"facing\" must be one of 45, 135, 225, 315");
+    CHECK_EQ(MistakesWith("\"type\": \"Mad Cat A\", ", ""), "25: units, guard 1: \"type\" is missing");
+    CHECK_EQ(MistakesWith("[\"south gate\"]", "[\"suoth gate\"]"),
+             "21: no building is named \"suoth gate\"; did you mean \"south gate\"?");
+    CHECK_EQ(MistakesWith("\"target\": \"breacher\"", "\"target\": \"tower\""), "31: no unit is named \"tower\"");
+    CHECK_EQ(MistakesWith("\"targets\": [\"tower\"], ", ""), "35: \"capture buildings\" needs \"targets\"");
+    CHECK_EQ(MistakesWith("\"wall\": [102, 69]", "\"wall\": [102, 720]"),
+             "30: units, breacher, orders: a place in \"wall\" must be [column, row], each from 0 to 719");
+    CHECK_EQ(MistakesWith("\"3:00\"", "\"late\""),
+             "29: units, breacher: \"comes in at\" must be minutes and seconds, as "
+             "\"3:00\", up to \"99:59\", or \"never\"");
+    CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": \"20\""),
+             "9: \"time limit\" must be a whole number from 0 to 999");
+    CHECK_EQ(MistakesWith("\"sensors\": \"off\"", "\"sensor\": \"off\""),
+             "14: \"sensor\" isn't known here; did you mean \"sensors\"?");
+    CHECK_EQ(MistakesWith("\"format\": 1", "\"format\": 2"),
+             "3: this mission is from a later Redux HD: update to open it");
+    CHECK_EQ(MistakesWith("\"tower\": {", "\"shadow\": {"),
+             "20: a building and a unit are both named \"shadow\"\n35: no building is named \"tower\"");
+    CHECK_EQ(MistakesWith("\"path\": [[203, 300], [210, 296]], ", ""), "27: guard 1: \"patrol loop\" needs a \"path\"");
+    CHECK_EQ(MistakesWith("\"title\": \"Pad\",", "\"title\": \"Pad\""), "5: a comma or a } is missing before '\"'");
+
+    // Every one of them, from the top down, in one reading.
+    std::string text(Hold);
+    text.replace(text.find("\"night\""), 7, "\"nigt\"");
+    text.replace(text.find("\"elite\""), 7, "\"best\"");
+    text.replace(text.find("\"radius\": 120"), 13, "\"radius\": 0");
+    CHECK_EQ(MCReadMission(text).Mistakes.size(), size_t{3});
+}
+
+TEST_CASE("a mission's text written again changes only what changed")
+{
+    MCMissionSource mission = MCReadMission(Hold).Mission;
+    CHECK_EQ(MCMissionText(mission, Hold), std::string(Hold));
+    mission.Units[0].At.Row = 301;
+    mission.Units[1].Orders.Delay = 0;
+    mission.Teams[1].DropWeight = 700;
+    std::string wanted(Hold);
+    wanted.replace(wanted.find("[203, 300], \"side\""), 10, "[203, 301]");
+    wanted.erase(wanted.find(", \"delay\": 10"), 13);
+    wanted.insert(wanted.find("\n  },\n  \"third side\""), ",\n    \"team 2\": { \"drop weight\": 700 }");
+    CHECK_EQ(MCMissionText(mission, Hold), wanted);
+}
+
+TEST_CASE("any mission's text reads back as the mission, new or written over another's")
+{
+    std::mt19937 random(20261225);
+    constexpr int32_t Rounds = 2000;
+    std::string text;
+
+    for (int32_t round = 0; round < Rounds; round++)
+    {
+        const MCMissionSource mission = AnyMission(random);
+
+        for (const std::string& written : {MCMissionText(mission), MCMissionText(mission, text)})
+        {
+            const MCMissionReading reading = MCReadMission(written);
+
+            if (!reading.Mistakes.empty() || !(reading.Mission == mission))
+            {
+                FAIL(std::format("round {}: {}\n{}", round,
+                                 reading.Mistakes.empty() ? "another mission" : reading.Mistakes.front().What,
+                                 written));
+            }
+
+            text = written;
+        }
+    }
+}
+
+TEST_CASE("a damaged mission's text is refused with its mistakes, whatever is in it")
+{
+    std::mt19937 random(20261225);
+    constexpr std::string_view Bytes = "{}[]\",:/*\\0-9eE.\n\r\t \xC3\xFF";
+    constexpr int32_t Rounds = 20000;
+    int32_t refused = 0;
+
+    for (int32_t round = 0; round < Rounds; round++)
+    {
+        std::string text(Hold);
+
+        for (uint32_t change = random() % 4; change < 4; change++)
+        {
+            const size_t at = random() % text.size();
+
+            switch (random() % 3)
+            {
+                case 0:
+                    text[at] = Bytes[random() % Bytes.size()];
+                    break;
+                case 1:
+                    text.erase(at, random() % 40);
+                    break;
+                default:
+                    text.insert(at, text.substr(random() % text.size(), random() % 40));
+                    break;
+            }
+        }
+
+        const MCMissionReading reading = MCReadMission(text);
+        refused += reading.Mistakes.empty() ? 0 : 1;
+
+        // One that still reads is written again as itself.
+        if (reading.Mistakes.empty() && MCMissionText(reading.Mission, text) != text)
+        {
+            FAIL(std::format("round {}: written again, it isn't the same text\n{}", round, text));
+        }
+    }
+
+    CHECK(refused > Rounds / 2);
+}

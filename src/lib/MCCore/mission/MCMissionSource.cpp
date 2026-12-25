@@ -1,0 +1,1221 @@
+#include "mission/MCMissionSource.h"
+
+#include <algorithm>
+#include <format>
+#include <numeric>
+#include <set>
+#include <span>
+#include <utility>
+
+namespace
+{
+    using MCWords = std::span<const std::string_view>;
+    using MCNodeRef = MCOptionalRef<const MCJsonNode>;
+
+    constexpr std::string_view FormatKey = "format";
+    constexpr std::string_view KindKey = "kind";
+    constexpr std::string_view OrdersKey = "orders";
+    constexpr std::string_view TargetKey = "target";
+    constexpr std::string_view ControlsKey = "controls";
+    constexpr std::string_view TargetsKey = "targets";
+    constexpr std::string_view BuildingsKey = "buildings";
+    constexpr std::string_view UnitsKey = "units";
+    constexpr std::string_view ObjectivesKey = "objectives";
+
+    /// <summary>Whether a value must be in the text, or has a starting value when it isn't.</summary>
+    enum class MCNeed
+    {
+        Must,
+        May,
+    };
+
+    std::string Quoted(std::string_view word)
+    {
+        return std::format("\"{}\"", word);
+    }
+
+    /// <summary>"a, b or c" of <paramref name="words"/>.</summary>
+    std::string Listed(MCWords words)
+    {
+        std::string text;
+
+        for (size_t i = 0; i < words.size(); i++)
+        {
+            text += i == 0 ? "" : (i + 1 == words.size() ? " or " : ", ");
+            text += Quoted(words[i]);
+        }
+
+        return text;
+    }
+
+    /// <summary>Lower-case letters of the alphabet: the words are plain ones.</summary>
+    std::string Lower(std::string_view word)
+    {
+        std::string lower(word);
+        std::ranges::transform(
+            lower, lower.begin(), [](char letter)
+            { return letter >= 'A' && letter <= 'Z' ? static_cast<char>(letter + ('a' - 'A')) : letter; });
+        return lower;
+    }
+
+    /// <summary>The words of a mission's sides.</summary>
+    MCWords SidesOf(MCMissionKind kind)
+    {
+        return kind == MCMissionKind::Match ? MCWords(MCMissionWords::MatchSides) : MCWords(MCMissionWords::SoloSides);
+    }
+
+    /// <summary>
+    /// Reads the members of one object of a mission's text into a structure's values, noting every mistake. Its
+    /// functions have <see cref="MCFieldWriter"/>'s names and values, so one description (<see cref="Describe"/>) of
+    /// each structure both reads and writes it.
+    /// </summary>
+    class MCFieldReader
+    {
+    public:
+        MCFieldReader(std::string_view text, const MCJsonNode& node, std::string path, MCMissionReading& reading)
+            : _text(text), _node(node), _path(std::move(path)), _reading(reading)
+        {
+        }
+
+        /// <summary>The words down to here, for a mistake: "units, guard 1".</summary>
+        void Mistake(size_t at, std::string_view what) const
+        {
+            std::string where = _path;
+            std::ranges::replace(where, '/', ',');
+            const std::string named = where.empty() ? std::string(what) : std::format("{}: {}", Spaced(where), what);
+            _reading.Mistakes.push_back({.At = MCJsonText::PlaceOf(_text, at), .What = named});
+        }
+
+        void Text(std::string_view key, std::string& value, MCNeed need, size_t most, std::string_view = "")
+        {
+            const MCNodeRef node = Member(key, need);
+
+            if (!node.has_value())
+            {
+                return;
+            }
+
+            if (!node->get().Value.is_string())
+            {
+                Mistake(node->get().Start, std::format("{} must be a text in \"", Quoted(key)));
+                return;
+            }
+
+            const auto text = node->get().Value.get<std::string>();
+
+            if (text.size() > most)
+            {
+                Mistake(node->get().Start,
+                        std::format("{} has {} characters, and may have {}", Quoted(key), text.size(), most));
+            }
+            else if (text.empty() && need == MCNeed::Must)
+            {
+                Mistake(node->get().Start, std::format("{} is empty", Quoted(key)));
+            }
+
+            value = text;
+        }
+
+        void Number(std::string_view key, int32_t& value, int32_t least, int32_t most, int32_t = 0)
+        {
+            if (const MCNodeRef node = Member(key, MCNeed::May); node.has_value())
+            {
+                value = NumberOf(node->get(), key, least, most).value_or(value);
+            }
+        }
+
+        /// <summary>One of a few numbers.</summary>
+        void NumberIn(std::string_view key, int32_t& value, std::span<const int32_t> numbers, int32_t = 0)
+        {
+            const MCNodeRef node = Member(key, MCNeed::May);
+
+            if (!node.has_value())
+            {
+                return;
+            }
+
+            if (!node->get().Value.is_number_integer() ||
+                !std::ranges::contains(numbers, node->get().Value.get<int64_t>()))
+            {
+                std::string known;
+
+                for (const int32_t number : numbers)
+                {
+                    known += (known.empty() ? "" : ", ") + std::to_string(number);
+                }
+
+                Mistake(node->get().Start, std::format("{} must be one of {}", Quoted(key), known));
+                return;
+            }
+
+            value = node->get().Value.get<int32_t>();
+        }
+
+        void Flag(std::string_view key, bool& value, bool = false)
+        {
+            const MCNodeRef node = Member(key, MCNeed::May);
+
+            if (!node.has_value())
+            {
+                return;
+            }
+
+            if (!node->get().Value.is_boolean())
+            {
+                Mistake(node->get().Start, std::format("{} must be true or false", Quoted(key)));
+                return;
+            }
+
+            value = node->get().Value.get<bool>();
+        }
+
+        /// <summary>One of <paramref name="words"/>, kept as its place among them.</summary>
+        void Word(std::string_view key, int32_t& value, MCWords words, MCNeed need, int32_t = 0)
+        {
+            if (const MCNodeRef node = Member(key, need); node.has_value())
+            {
+                value = WordOf(node->get(), key, words).value_or(value);
+            }
+        }
+
+        void Word(std::string_view key, std::optional<int32_t>& value, MCWords words)
+        {
+            if (const MCNodeRef node = Member(key, MCNeed::May); node.has_value())
+            {
+                value = WordOf(node->get(), key, words);
+            }
+        }
+
+        /// <summary>A word that stands for one of <paramref name="numbers"/>, or a number.</summary>
+        void WordOrNumber(std::string_view key, int32_t& value, MCWords words, std::span<const int32_t> numbers,
+                          int32_t most, int32_t = 0)
+        {
+            const MCNodeRef node = Member(key, MCNeed::May);
+
+            if (!node.has_value())
+            {
+                return;
+            }
+
+            if (node->get().Value.is_string())
+            {
+                const std::optional<int32_t> word = WordOf(node->get(), key, words);
+                value = word.has_value() ? numbers[static_cast<size_t>(*word)] : value;
+            }
+            else
+            {
+                value = NumberOf(node->get(), key, 0, most).value_or(value);
+            }
+        }
+
+        /// <summary>When a unit comes in: "3:00", or "never".</summary>
+        void Entry(std::string_view key, int32_t& value)
+        {
+            const MCNodeRef node = Member(key, MCNeed::May);
+
+            if (!node.has_value())
+            {
+                return;
+            }
+
+            const std::string text = node->get().Value.is_string() ? node->get().Value.get<std::string>() : "";
+            const std::optional<int32_t> time = MCUnitEntryTimeOf(text);
+
+            if (Lower(text) == MCMissionWords::Never)
+            {
+                value = MCUnitEntry::OutOfPlay;
+            }
+            else if (time.has_value())
+            {
+                value = *time;
+            }
+            else
+            {
+                Mistake(node->get().Start,
+                        std::format("{} must be minutes and seconds, as \"3:00\", up to {}, or \"never\"", Quoted(key),
+                                    Quoted(MCUnitEntryTimeText(MCUnitEntry::Latest))));
+            }
+        }
+
+        void Cell(std::string_view key, MCMapCell& value)
+        {
+            if (const MCNodeRef node = Member(key, MCNeed::Must); node.has_value())
+            {
+                value = CellOf(node->get(), key).value_or(value);
+            }
+        }
+
+        void Cell(std::string_view key, std::optional<MCMapCell>& value)
+        {
+            if (const MCNodeRef node = Member(key, MCNeed::May); node.has_value())
+            {
+                value = CellOf(node->get(), key);
+            }
+        }
+
+        void Cells(std::string_view key, std::vector<MCMapCell>& cells, size_t most)
+        {
+            const MCNodeRef node = ListMember(key, most, "places");
+
+            if (!node.has_value())
+            {
+                return;
+            }
+
+            for (const MCJsonNode& item : node->get().Items)
+            {
+                if (const std::optional<MCMapCell> cell = CellOf(item, key); cell.has_value())
+                {
+                    cells.push_back(*cell);
+                }
+            }
+        }
+
+        /// <summary>Names of other things, each once, checked once the whole text is read.</summary>
+        void Names(std::string_view key, std::vector<std::string>& names, size_t most)
+        {
+            const MCNodeRef node = ListMember(key, most, "names");
+            size_t index = 0;
+
+            if (!node.has_value())
+            {
+                return;
+            }
+
+            for (const MCJsonNode& item : node->get().Items)
+            {
+                NotePlace(std::format("{}/{}", key, index++), item.Start);
+                const std::string name = item.Value.is_string() ? item.Value.get<std::string>() : "";
+
+                if (name.empty())
+                {
+                    Mistake(item.Start, std::format("{} must hold names in \"", Quoted(key)));
+                }
+                else if (std::ranges::contains(names, name))
+                {
+                    Mistake(item.Start, std::format("{} names {} twice", Quoted(key), Quoted(name)));
+                }
+
+                names.push_back(name);
+            }
+        }
+
+        /// <summary>A structure of its own, its members described by <paramref name="describe"/>.</summary>
+        template <typename T, typename Describer> void Thing(std::string_view key, T& value, Describer&& describe)
+        {
+            if (const MCNodeRef node = Member(key, MCNeed::May); node.has_value())
+            {
+                Inside(node->get(), key, value, describe);
+            }
+        }
+
+        /// <summary>Things by name, an object with a member each.</summary>
+        template <typename T, typename Describer>
+        void Named(std::string_view key, std::vector<T>& values, Describer&& describe)
+        {
+            const MCNodeRef node = Member(key, MCNeed::May);
+
+            if (!node.has_value())
+            {
+                return;
+            }
+
+            if (!node->get().Value.is_object())
+            {
+                Mistake(node->get().Start, std::format("{} must be {{ \"name\": {{ ... }} }}", Quoted(key)));
+                return;
+            }
+
+            for (const MCJsonNode& item : node->get().Items)
+            {
+                if (item.Key.empty() || item.Key.size() > MCMissionLimit::Name)
+                {
+                    Mistake(item.KeyStart,
+                            std::format("a name in {} has 1 to {} characters", Quoted(key), MCMissionLimit::Name));
+                }
+
+                T value;
+                value.Name = item.Key;
+                Inside(item, std::format("{}/{}", key, item.Key), value, describe);
+                values.push_back(std::move(value));
+            }
+        }
+
+        template <typename T, typename Describer>
+        void List(std::string_view key, std::vector<T>& values, size_t most, Describer&& describe)
+        {
+            const MCNodeRef node = ListMember(key, most, "of them");
+
+            for (size_t i = 0; node.has_value() && i < node->get().Items.size(); i++)
+            {
+                T value;
+                Inside(node->get().Items[i], std::format("{}/{}", key, i + 1), value, describe);
+                values.push_back(std::move(value));
+            }
+        }
+
+        /// <summary>A match map's options: a member each, in the launcher's words.</summary>
+        void Options(std::string_view key, std::vector<MCMapOptionValue>& options)
+        {
+            const MCNodeRef node = Member(key, MCNeed::May);
+
+            if (!node.has_value())
+            {
+                return;
+            }
+
+            std::vector<std::string> keys;
+            std::ranges::transform(MCMapOptionKeys, std::back_inserter(keys),
+                                   [](const MCMapOptionKey& option) { return Lower(option.Label); });
+            const std::vector<std::string_view> known(keys.begin(), keys.end());
+
+            for (const MCJsonNode& item : node->get().Items)
+            {
+                const auto found = std::ranges::find(keys, Lower(item.Key));
+
+                if (!node->get().Value.is_object() || found == keys.end())
+                {
+                    Unknown(item, known);
+                    continue;
+                }
+
+                const MCMapOptionKey& option = MCMapOptionKeys[static_cast<size_t>(found - keys.begin())];
+
+                if (const std::optional<int32_t> word = WordOf(item, item.Key, option.Values); word.has_value())
+                {
+                    options.push_back({.Key = std::string(option.Key),
+                                       .Value = std::string(option.Values[static_cast<size_t>(*word)])});
+                }
+            }
+        }
+
+        /// <summary>Notes the members nothing asked for: the last call.</summary>
+        void Done() const
+        {
+            for (const MCJsonNode& item : _node.Items)
+            {
+                if (!std::ranges::contains(_asked, item.Key))
+                {
+                    Unknown(item, _asked);
+                }
+            }
+        }
+
+    private:
+        static std::string Spaced(std::string_view path)
+        {
+            std::string text;
+
+            for (const char letter : path)
+            {
+                text += letter == ',' ? ", " : std::string(1, letter);
+            }
+
+            return text;
+        }
+
+        void Unknown(const MCJsonNode& item, const std::vector<std::string_view>& known) const
+        {
+            const std::optional<std::string_view> near = MCNearestWord(item.Key, known);
+            Mistake(item.KeyStart,
+                    near.has_value()
+                        ? std::format("{} isn't known here; did you mean {}?", Quoted(item.Key), Quoted(*near))
+                        : std::format("{} isn't known here; it may have {}", Quoted(item.Key), Listed(known)));
+        }
+
+        void NotePlace(std::string_view key, size_t at) const
+        {
+            _reading.Places.emplace(_path.empty() ? std::string(key) : std::format("{}/{}", _path, key),
+                                    MCJsonText::PlaceOf(_text, at));
+        }
+
+        MCNodeRef Member(std::string_view key, MCNeed need)
+        {
+            _asked.push_back(key);
+            const MCNodeRef node = _node.Find(key);
+
+            if (node.has_value())
+            {
+                NotePlace(key, node->get().KeyStart);
+            }
+            else if (need == MCNeed::Must)
+            {
+                Mistake(_node.Start, std::format("{} is missing", Quoted(key)));
+            }
+
+            return node;
+        }
+
+        MCNodeRef ListMember(std::string_view key, size_t most, std::string_view what)
+        {
+            const MCNodeRef node = Member(key, MCNeed::May);
+
+            if (!node.has_value())
+            {
+                return std::nullopt;
+            }
+
+            if (!node->get().Value.is_array())
+            {
+                Mistake(node->get().Start, std::format("{} must be a list in [ ]", Quoted(key)));
+                return std::nullopt;
+            }
+
+            if (node->get().Items.size() > most)
+            {
+                Mistake(node->get().Items[most].Start, std::format("{} has {} {}, and may have {}", Quoted(key),
+                                                                   node->get().Items.size(), what, most));
+            }
+
+            return node;
+        }
+
+        template <typename T, typename Describer>
+        void Inside(const MCJsonNode& node, std::string_view key, T& value, Describer&& describe) const
+        {
+            MCFieldReader inside(_text, node, _path.empty() ? std::string(key) : std::format("{}/{}", _path, key),
+                                 _reading);
+            NotePlace(key, node.KeyStart != 0 ? node.KeyStart : node.Start);
+
+            if (!node.Value.is_object())
+            {
+                inside.Mistake(node.Start, "this must be { ... }");
+                return;
+            }
+
+            describe(inside, value);
+            inside.Done();
+        }
+
+        std::optional<int32_t> NumberOf(const MCJsonNode& node, std::string_view key, int32_t least, int32_t most) const
+        {
+            if (!node.Value.is_number_integer() || node.Value.get<int64_t>() < least ||
+                node.Value.get<int64_t>() > most)
+            {
+                Mistake(node.Start, std::format("{} must be a whole number from {} to {}", Quoted(key), least, most));
+                return std::nullopt;
+            }
+
+            return node.Value.get<int32_t>();
+        }
+
+        std::optional<int32_t> WordOf(const MCJsonNode& node, std::string_view key, MCWords words) const
+        {
+            const std::string word = node.Value.is_string() ? Lower(node.Value.get<std::string>()) : "";
+            const auto found = std::ranges::find(words, word);
+
+            if (found != words.end())
+            {
+                return static_cast<int32_t>(found - words.begin());
+            }
+
+            const std::optional<std::string_view> near = MCNearestWord(word, {words.begin(), words.end()});
+            Mistake(node.Start, near.has_value() ? std::format("{} can't be {}; did you mean {}?", Quoted(key),
+                                                               node.Value.dump(), Quoted(*near))
+                                                 : std::format("{} must be {}", Quoted(key), Listed(words)));
+            return std::nullopt;
+        }
+
+        std::optional<MCMapCell> CellOf(const MCJsonNode& node, std::string_view key) const
+        {
+            const auto fits = [](const MCOrderedJson& value)
+            {
+                return value.is_number_integer() && value.get<int64_t>() >= 0 &&
+                       value.get<int64_t>() < MCMissionLimit::Cells;
+            };
+
+            if (!node.Value.is_array() || node.Value.size() != 2 || !std::ranges::all_of(node.Value, fits))
+            {
+                Mistake(node.Start, std::format("a place in {} must be [column, row], each from 0 to {}", Quoted(key),
+                                                MCMissionLimit::Cells - 1));
+                return std::nullopt;
+            }
+
+            return MCMapCell{.Col = node.Value[0].get<int32_t>(), .Row = node.Value[1].get<int32_t>()};
+        }
+
+        std::string_view _text;
+        const MCJsonNode& _node;
+        std::string _path;
+        MCMissionReading& _reading;
+        std::vector<std::string_view> _asked;
+    };
+
+    /// <summary>
+    /// Writes a structure's values as the members of an object, leaving out those at their starting value:
+    /// <see cref="MCFieldReader"/>'s other half.
+    /// </summary>
+    class MCFieldWriter
+    {
+    public:
+        MCOrderedJson Object = MCOrderedJson::object();
+
+        void Text(std::string_view key, const std::string& value, MCNeed need, size_t, std::string_view start = "")
+        {
+            Put(key, value, need == MCNeed::Must || value != start);
+        }
+
+        void Number(std::string_view key, int32_t value, int32_t, int32_t, int32_t start = 0)
+        {
+            Put(key, value, value != start);
+        }
+
+        void NumberIn(std::string_view key, int32_t value, std::span<const int32_t>, int32_t start = 0)
+        {
+            Put(key, value, value != start);
+        }
+
+        void Flag(std::string_view key, bool value, bool start = false) { Put(key, value, value != start); }
+
+        void Word(std::string_view key, int32_t value, MCWords words, MCNeed need, int32_t start = 0)
+        {
+            Put(key, WordAt(words, value), need == MCNeed::Must || value != start);
+        }
+
+        void Word(std::string_view key, const std::optional<int32_t>& value, MCWords words)
+        {
+            Put(key, WordAt(words, value.value_or(0)), value.has_value());
+        }
+
+        void WordOrNumber(std::string_view key, int32_t value, MCWords words, std::span<const int32_t> numbers, int32_t,
+                          int32_t start = 0)
+        {
+            const auto found = std::ranges::find(numbers, value);
+            Put(key,
+                found != numbers.end() ? MCOrderedJson(WordAt(words, static_cast<int32_t>(found - numbers.begin())))
+                                       : MCOrderedJson(value),
+                value != start);
+        }
+
+        void Entry(std::string_view key, int32_t value)
+        {
+            Put(key, value == MCUnitEntry::OutOfPlay ? std::string(MCMissionWords::Never) : MCUnitEntryTimeText(value),
+                value != MCUnitEntry::InPlay);
+        }
+
+        void Cell(std::string_view key, const MCMapCell& value) { Put(key, Json(value), true); }
+
+        void Cell(std::string_view key, const std::optional<MCMapCell>& value)
+        {
+            Put(key, Json(value.value_or(MCMapCell{})), value.has_value());
+        }
+
+        void Cells(std::string_view key, const std::vector<MCMapCell>& cells, size_t)
+        {
+            MCOrderedJson list = MCOrderedJson::array();
+            std::ranges::transform(cells, std::back_inserter(list), Json);
+            Put(key, std::move(list), !cells.empty());
+        }
+
+        void Names(std::string_view key, const std::vector<std::string>& names, size_t)
+        {
+            Put(key, names, !names.empty());
+        }
+
+        template <typename T, typename Describer> void Thing(std::string_view key, const T& value, Describer&& describe)
+        {
+            MCOrderedJson inside = Written(value, describe);
+            const bool isSaid = !inside.empty();
+            Put(key, std::move(inside), isSaid);
+        }
+
+        template <typename T, typename Describer>
+        void Named(std::string_view key, const std::vector<T>& values, Describer&& describe)
+        {
+            MCOrderedJson all = MCOrderedJson::object();
+
+            for (const T& value : values)
+            {
+                all[value.Name] = Written(value, describe);
+            }
+
+            Put(key, std::move(all), !values.empty());
+        }
+
+        template <typename T, typename Describer>
+        void List(std::string_view key, const std::vector<T>& values, size_t, Describer&& describe)
+        {
+            MCOrderedJson all = MCOrderedJson::array();
+
+            for (const T& value : values)
+            {
+                all.push_back(Written(value, describe));
+            }
+
+            Put(key, std::move(all), !values.empty());
+        }
+
+        void Options(std::string_view key, const std::vector<MCMapOptionValue>& options)
+        {
+            MCOrderedJson all = MCOrderedJson::object();
+
+            for (const MCMapOptionValue& option : options)
+            {
+                if (const std::optional<MCMapOptionKey> known = MCMapOptionKeyNamed(option.Key); known.has_value())
+                {
+                    all[Lower(known->Label)] = option.Value;
+                }
+            }
+
+            Put(key, std::move(all), !options.empty());
+        }
+
+        /// <summary>The object of <paramref name="value"/>, described by <paramref name="describe"/>.</summary>
+        template <typename T, typename Describer> static MCOrderedJson Written(const T& value, Describer&& describe)
+        {
+            MCFieldWriter inside;
+            describe(inside, value);
+            return std::move(inside.Object);
+        }
+
+    private:
+        static MCOrderedJson Json(const MCMapCell& cell) { return MCOrderedJson::array({cell.Col, cell.Row}); }
+
+        static std::string WordAt(MCWords words, int32_t place)
+        {
+            return std::string(words[static_cast<size_t>(place)]);
+        }
+
+        void Put(std::string_view key, MCOrderedJson value, bool isSaid)
+        {
+            if (isSaid)
+            {
+                Object[std::string(key)] = std::move(value);
+            }
+        }
+    };
+
+    // The description of each structure, read and written alike: TIo is a reader with the structure to fill, or a
+    // writer with the one to write.
+
+    template <typename TIo, typename T> void DescribeTeam(TIo& io, T& team, MCMissionKind kind)
+    {
+        const bool solo = kind == MCMissionKind::Solo;
+        constexpr MCMissionTeam Start;
+        io.Number("resource points", team.ResourcePoints, 0, MCMissionLimit::ResourcePoints, Start.ResourcePoints);
+        io.Number("drop weight", team.DropWeight, MCMissionLimit::DropWeightLeast,
+                  solo ? MCMissionLimit::DropWeightSolo : MCMissionLimit::DropWeightMatch, Start.DropWeight);
+        io.Number("small artillery", team.SmallArtillery, 0, MCMissionLimit::Strikes);
+        io.Number("large artillery", team.LargeArtillery, 0, MCMissionLimit::Strikes);
+        io.Number("sensor probes", team.SensorProbes, 0, MCMissionLimit::Strikes);
+
+        if (solo)
+        {
+            io.Number("camera drones", team.CameraDrones, 0, MCMissionLimit::Strikes);
+        }
+    }
+
+    constexpr auto DescribeBriefing = [](auto& io, auto& briefing)
+    {
+        io.Text("dispatch", briefing.Dispatch, MCNeed::May, MCMissionLimit::Briefing);
+        io.Text("fire support", briefing.FireSupport, MCNeed::May, MCMissionLimit::Briefing);
+        io.Text("tactical notice", briefing.TacticalNotice, MCNeed::May, MCMissionLimit::Briefing);
+        io.Text("closing", briefing.Closing, MCNeed::May, MCMissionLimit::Briefing);
+    };
+
+    template <typename TIo, typename T> void DescribeBuilding(TIo& io, T& building, MCMissionKind kind)
+    {
+        io.Text("type", building.Type, MCNeed::Must, MCMissionLimit::Name);
+        io.Cell("at", building.At);
+        io.Word("side", building.Side, SidesOf(kind), MCNeed::May, MCMapSide::Neutral);
+        // As many as there are buildings: only the map says which it can.
+        io.Names(ControlsKey, building.Controls, SIZE_MAX);
+    }
+
+    /// <summary>What a kind of orders goes to or keeps to.</summary>
+    constexpr bool OrderMoves(MCUnitOrder order)
+    {
+        return order == MCUnitOrder::GoTo || order == MCUnitOrder::PatrolLoop || order == MCUnitOrder::PatrolLinear ||
+               order == MCUnitOrder::DestroyStructure || order == MCUnitOrder::DestroyUnit;
+    }
+
+    constexpr bool OrderHasPath(MCUnitOrder order)
+    {
+        return order == MCUnitOrder::GoTo || order == MCUnitOrder::PatrolLoop || order == MCUnitOrder::PatrolLinear;
+    }
+
+    constexpr bool OrderHasUnit(MCUnitOrder order)
+    {
+        return order == MCUnitOrder::DestroyUnit || order == MCUnitOrder::Escort;
+    }
+
+    constexpr bool OrderHasBuilding(MCUnitOrder order)
+    {
+        return order == MCUnitOrder::Guard || order == MCUnitOrder::DestroyStructure;
+    }
+
+    /// <summary>
+    /// An enum's value read or written as one of its <paramref name="words"/>: the enum's own type on a reader's
+    /// side and const on a writer's.
+    /// </summary>
+    template <typename TIo, typename TEnum>
+    void DescribeKind(TIo& io, std::string_view key, TEnum& value, MCWords words, MCNeed need)
+    {
+        auto number = static_cast<int32_t>(value);
+        io.Word(key, number, words, need);
+
+        if constexpr (!std::is_const_v<TEnum>)
+        {
+            value = static_cast<TEnum>(number);
+        }
+    }
+
+    constexpr auto DescribeOrders = [](auto& io, auto& orders)
+    {
+        DescribeKind(io, "do", orders.Do, MCMissionWords::Orders, MCNeed::Must);
+
+        if (orders.Do == MCUnitOrder::None)
+        {
+            return;
+        }
+
+        if (OrderHasPath(orders.Do))
+        {
+            io.Cells("path", orders.Path, MCMissionLimit::Path);
+        }
+
+        if (OrderHasUnit(orders.Do) || OrderHasBuilding(orders.Do))
+        {
+            io.Text(TargetKey, orders.Target, MCNeed::May, MCMissionLimit::Name);
+        }
+
+        if (orders.Do == MCUnitOrder::DestroyStructure)
+        {
+            io.Cell("wall", orders.Wall);
+        }
+
+        if (orders.Do == MCUnitOrder::Escort)
+        {
+            io.Word("direction", orders.Direction, MCMissionWords::Directions, MCNeed::May);
+        }
+
+        constexpr int32_t EngageStart = MCMissionLimit::EngageRadii[1];
+        io.WordOrNumber("engage", orders.Engage, MCMissionWords::Engages, MCMissionLimit::EngageRadii,
+                        MCMissionLimit::EngageMost, EngageStart);
+        io.Word("tactic", orders.Tactic, MCMissionWords::Tactics, MCNeed::May);
+        int32_t speed = orders.Run ? 1 : 0;
+        io.Word("speed", speed, MCMissionWords::Speeds, MCNeed::May);
+
+        if constexpr (!std::is_const_v<std::remove_reference_t<decltype(orders)>>)
+        {
+            orders.Run = speed != 0;
+        }
+
+        if (OrderMoves(orders.Do) || orders.Do == MCUnitOrder::Escort)
+        {
+            io.Flag("move and fire", orders.MoveAndFire);
+        }
+
+        if (OrderMoves(orders.Do))
+        {
+            io.Number("delay", orders.Delay, 0, MCMissionLimit::DelaySeconds);
+        }
+    };
+
+    template <typename TIo, typename T> void DescribeUnit(TIo& io, T& unit, MCMissionKind kind)
+    {
+        io.Text("type", unit.Type, MCNeed::Must, MCMissionLimit::Name);
+        io.Cell("at", unit.At);
+        io.Word("side", unit.Side, SidesOf(kind), MCNeed::Must);
+        io.NumberIn("facing", unit.Facing, MCMissionUnitSource::Facings, MCMissionUnitSource{}.Facing);
+        io.Word("pilot", unit.Pilot, MCMissionWords::Pilots);
+        io.Word("color", unit.Color, MCMissionWords::Colors);
+        io.Entry("comes in at", unit.Entry);
+        // Attack from where it stands is what a unit without orders does, and what a new one has.
+        io.Thing(OrdersKey, unit.Orders,
+                 [](auto& inside, auto& orders)
+                 {
+                     if constexpr (std::is_const_v<std::remove_reference_t<decltype(orders)>>)
+                     {
+                         if (orders == MCMissionOrders{})
+                         {
+                             return;
+                         }
+                     }
+
+                     DescribeOrders(inside, orders);
+                 });
+    }
+
+    constexpr bool ObjectiveHasUnits(MCObjectiveKind kind)
+    {
+        return kind == MCObjectiveKind::DestroyUnits || kind == MCObjectiveKind::GuardUnits ||
+               kind == MCObjectiveKind::CaptureUnits;
+    }
+
+    constexpr bool ObjectiveHasBuildings(MCObjectiveKind kind)
+    {
+        return kind == MCObjectiveKind::DestroyBuildings || kind == MCObjectiveKind::GuardBuildings ||
+               kind == MCObjectiveKind::CaptureBuildings;
+    }
+
+    constexpr auto DescribeObjective = [](auto& io, auto& objective)
+    {
+        constexpr int32_t RadiusStart = 75;
+        DescribeKind(io, "do", objective.Do, MCMissionWords::Objectives, MCNeed::Must);
+        io.Text("description", objective.Description, MCNeed::May, MCMissionLimit::Objective);
+
+        if (ObjectiveHasUnits(objective.Do) || ObjectiveHasBuildings(objective.Do))
+        {
+            io.Names(TargetsKey, objective.Targets, MCMissionLimit::Targets);
+        }
+
+        if (objective.Do == MCObjectiveKind::MoveToArea)
+        {
+            io.Cell("at", objective.At);
+            io.Number("radius", objective.Radius, 1, MCMissionLimit::AreaRadius, RadiusStart);
+            io.Flag("enemies allowed", objective.EnemiesAllowed);
+        }
+
+        io.Flag("primary", objective.Primary, true);
+        io.Flag("marker", objective.Marker);
+        io.Flag("complete previous", objective.AfterPrevious);
+    };
+
+    constexpr auto DescribeMission = [](auto& io, auto& mission)
+    {
+        const MCMissionKind kind = mission.Kind;
+        const bool match = kind == MCMissionKind::Match;
+        const auto team = [kind](auto& inside, auto& value) { DescribeTeam(inside, value, kind); };
+        io.Text("title", mission.Title, MCNeed::Must, MCMissionLimit::Title);
+
+        if (match)
+        {
+            io.Text("description", mission.Description, MCNeed::May, MCMissionLimit::Description);
+        }
+        else
+        {
+            io.Thing("briefing", mission.Briefing, DescribeBriefing);
+        }
+
+        io.Word("time of day", mission.TimeOfDay, MCMissionWords::TimesOfDay, MCNeed::May);
+        io.Word("weather", mission.Weather, MCMissionWords::Weathers, MCNeed::May);
+        io.Number("time limit", mission.TimeLimit, 0, MCMissionLimit::TimeLimitMinutes);
+
+        // A match's two teams, a member each; a solo mission's player alone.
+        const auto teams = [&](std::string_view key, auto& values, auto&& describe)
+        {
+            io.Thing(key, values,
+                     [&](auto& inside, auto& both)
+                     {
+                         for (size_t i = 0; i < both.size(); i++)
+                         {
+                             describe(inside, MCMissionWords::Teams[i], both[i]);
+                         }
+                     });
+        };
+
+        if (match)
+        {
+            teams("teams", mission.Teams,
+                  [&](auto& inside, std::string_view key, auto& value) { inside.Thing(key, value, team); });
+            io.Thing("third side", mission,
+                     [](auto& inside, auto& value)
+                     {
+                         inside.Text("name", value.ThirdSide, MCNeed::May, MCMissionLimit::Name,
+                                     MCMissionSource{}.ThirdSide);
+                         inside.Word("fights", value.ThirdSideFights, MCMissionWords::ThirdSideFights, MCNeed::May);
+                     });
+            io.Options("match options", mission.MatchOptions);
+            teams("drop zones", mission.DropZones, [](auto& inside, std::string_view key, auto& value)
+                  { inside.Cells(key, value, MCMissionLimit::DropZones); });
+        }
+        else
+        {
+            io.Word("technology base", mission.TechnologyBase, MCMissionWords::TechnologyBases, MCNeed::May);
+            io.Thing("settings", mission.Teams[0], team);
+            io.Cells("drop zones", mission.DropZones[0], MCMissionLimit::DropZones);
+        }
+
+        io.Named(BuildingsKey, mission.Buildings,
+                 [kind](auto& inside, auto& value) { DescribeBuilding(inside, value, kind); });
+        io.Named(UnitsKey, mission.Units, [kind](auto& inside, auto& value) { DescribeUnit(inside, value, kind); });
+
+        if (match)
+        {
+            teams(ObjectivesKey, mission.Objectives, [](auto& inside, std::string_view key, auto& value)
+                  { inside.List(key, value, MCMissionLimit::Objectives, DescribeObjective); });
+        }
+        else
+        {
+            io.List(ObjectivesKey, mission.Objectives[0], MCMissionLimit::Objectives, DescribeObjective);
+        }
+    };
+
+    /// <summary>
+    /// The checks between a text's things, once all are read: a name is one thing's, a name used is something's, and
+    /// orders and objectives have what they're about.
+    /// </summary>
+    class MCMissionChecks
+    {
+    public:
+        explicit MCMissionChecks(MCMissionReading& reading) : _reading(reading), _mission(reading.Mission) {}
+
+        void Run()
+        {
+            for (const MCMissionBuilding& building : _mission.Buildings)
+            {
+                const std::string path = std::format("{}/{}", BuildingsKey, building.Name);
+
+                if (_mission.FindUnit(building.Name).has_value())
+                {
+                    Note(path, std::format("a building and a unit are both named {}", Quoted(building.Name)));
+                }
+
+                for (size_t i = 0; i < building.Controls.size(); i++)
+                {
+                    const std::string at = std::format("{}/{}/{}", path, ControlsKey, i);
+
+                    if (building.Controls[i] == building.Name)
+                    {
+                        Note(at, std::format("{} can't control itself", Quoted(building.Name)));
+                    }
+                    else
+                    {
+                        Building(at, building.Controls[i]);
+                    }
+                }
+            }
+
+            for (const MCMissionUnitSource& unit : _mission.Units)
+            {
+                Orders(unit);
+            }
+
+            const bool match = _mission.Kind == MCMissionKind::Match;
+
+            for (size_t team = 0; team < _mission.Objectives.size(); team++)
+            {
+                for (size_t i = 0; i < _mission.Objectives[team].size(); i++)
+                {
+                    const std::string inTeam = match ? std::format("/{}", MCMissionWords::Teams[team]) : "";
+                    Objective(std::format("{}{}/{}", ObjectivesKey, inTeam, i + 1), _mission.Objectives[team][i], i);
+                }
+            }
+        }
+
+    private:
+        void Note(std::string_view path, std::string what)
+        {
+            _reading.Mistakes.push_back({.At = _reading.PlaceOf(path), .What = std::move(what)});
+        }
+
+        /// <summary>Notes a <paramref name="name"/> at <paramref name="path"/> that is no <paramref name="kind"/>.</summary>
+        template <typename T>
+        void Known(std::string_view path, std::string_view name, const std::vector<T>& things, std::string_view kind)
+        {
+            if (name.empty() || std::ranges::contains(things, name, &T::Name))
+            {
+                return;
+            }
+
+            std::vector<std::string_view> names;
+            std::ranges::transform(things, std::back_inserter(names), &T::Name);
+            const std::optional<std::string_view> near = MCNearestWord(name, names);
+            Note(path, std::format("no {} is named {}{}", kind, Quoted(name),
+                                   near.has_value() ? std::format("; did you mean {}?", Quoted(*near)) : ""));
+        }
+
+        void Building(std::string_view path, std::string_view name)
+        {
+            Known(path, name, _mission.Buildings, "building");
+        }
+
+        void Unit(std::string_view path, std::string_view name) { Known(path, name, _mission.Units, "unit"); }
+
+        void Orders(const MCMissionUnitSource& unit)
+        {
+            const MCMissionOrders& orders = unit.Orders;
+            const std::string path = std::format("{}/{}/{}", UnitsKey, unit.Name, OrdersKey);
+            const std::string target = std::format("{}/{}", path, TargetKey);
+            const std::string_view word = MCMissionWords::Orders[static_cast<size_t>(orders.Do)];
+
+            if (OrderHasPath(orders.Do) && orders.Path.empty())
+            {
+                Note(path, std::format("{}: {} needs a \"path\"", unit.Name, Quoted(word)));
+            }
+
+            if (orders.Target == unit.Name)
+            {
+                Note(target, std::format("{}: a unit can't be its own target", unit.Name));
+            }
+            else if (OrderHasUnit(orders.Do))
+            {
+                Unit(target, orders.Target);
+            }
+            else if (OrderHasBuilding(orders.Do))
+            {
+                Building(target, orders.Target);
+            }
+
+            if (orders.Wall.has_value() && !orders.Target.empty())
+            {
+                Note(path, std::format("{}: a \"target\" and a \"wall\" can't both be given", unit.Name));
+            }
+        }
+
+        void Objective(const std::string& path, const MCMissionObjective& objective, size_t place)
+        {
+            const std::string_view word = MCMissionWords::Objectives[static_cast<size_t>(objective.Do)];
+            const bool units = ObjectiveHasUnits(objective.Do);
+
+            if ((units || ObjectiveHasBuildings(objective.Do)) && objective.Targets.empty())
+            {
+                Note(path, std::format("{} needs {}", Quoted(word), Quoted(TargetsKey)));
+            }
+
+            for (size_t i = 0; i < objective.Targets.size(); i++)
+            {
+                const std::string at = std::format("{}/{}/{}", path, TargetsKey, i);
+                units ? Unit(at, objective.Targets[i]) : Building(at, objective.Targets[i]);
+            }
+
+            if (objective.Do == MCObjectiveKind::MoveToArea && !objective.At.has_value())
+            {
+                Note(path, std::format("{} needs \"at\"", Quoted(word)));
+            }
+
+            if (objective.AfterPrevious && place == 0)
+            {
+                Note(path, "the first objective has none before it to complete");
+            }
+        }
+
+        MCMissionReading& _reading;
+        const MCMissionSource& _mission;
+    };
+
+    /// <summary>The letters to change, add or take out to make <paramref name="b"/> of <paramref name="a"/>.</summary>
+    size_t Distance(std::string_view a, std::string_view b)
+    {
+        std::vector<size_t> row(b.size() + 1);
+        std::iota(row.begin(), row.end(), size_t{0});
+
+        for (size_t i = 0; i < a.size(); i++)
+        {
+            size_t corner = row[0];
+            row[0] = i + 1;
+
+            for (size_t j = 0; j < b.size(); j++)
+            {
+                const size_t change = corner + (a[i] == b[j] ? 0 : 1);
+                corner = row[j + 1];
+                row[j + 1] = std::min({change, row[j] + 1, corner + 1});
+            }
+        }
+
+        return row.back();
+    }
+
+    MCOrderedJson JsonOf(const MCMissionSource& mission)
+    {
+        MCFieldWriter writer;
+        writer.Object[std::string(FormatKey)] = MCMissionFormat;
+        writer.Object[std::string(KindKey)] = MCMissionWords::Kinds[static_cast<size_t>(mission.Kind)];
+        DescribeMission(writer, mission);
+        return std::move(writer.Object);
+    }
+}
+
+MCOptionalRef<const MCMissionBuilding> MCMissionSource::FindBuilding(std::string_view name) const
+{
+    const auto found = std::ranges::find(Buildings, name, &MCMissionBuilding::Name);
+    return found != Buildings.end() ? MCOptionalRef<const MCMissionBuilding>(*found) : std::nullopt;
+}
+
+MCOptionalRef<const MCMissionUnitSource> MCMissionSource::FindUnit(std::string_view name) const
+{
+    const auto found = std::ranges::find(Units, name, &MCMissionUnitSource::Name);
+    return found != Units.end() ? MCOptionalRef<const MCMissionUnitSource>(*found) : std::nullopt;
+}
+
+MCTextPlace MCMissionReading::PlaceOf(std::string_view path) const
+{
+    while (!path.empty())
+    {
+        if (const auto found = Places.find(path); found != Places.end())
+        {
+            return found->second;
+        }
+
+        const size_t up = path.rfind('/');
+        path = path.substr(0, up == std::string_view::npos ? 0 : up);
+    }
+
+    return {};
+}
+
+MCMissionReading MCReadMission(std::string_view text)
+{
+    MCMissionReading reading;
+    const std::expected<MCJsonNode, MCTextMistake> read = MCJsonText::Read(text);
+
+    if (!read.has_value())
+    {
+        reading.Mistakes.push_back(read.error());
+        return reading;
+    }
+
+    MCFieldReader reader(text, *read, "", reading);
+
+    if (!read->Value.is_object())
+    {
+        reader.Mistake(read->Start, "a mission must be { ... }");
+        return reading;
+    }
+
+    int32_t format = 0;
+    reader.Number(FormatKey, format, 1, INT32_MAX);
+
+    if (format > MCMissionFormat)
+    {
+        reader.Mistake(read->Find(FormatKey)->get().Start, "this mission is from a later Redux HD: update to open it");
+        return reading;
+    }
+
+    if (!read->Find(FormatKey).has_value())
+    {
+        reader.Mistake(read->Start, std::format("{} is missing: write {}: {}", Quoted(FormatKey), Quoted(FormatKey),
+                                                MCMissionFormat));
+    }
+
+    DescribeKind(reader, KindKey, reading.Mission.Kind, MCMissionWords::Kinds, MCNeed::Must);
+    DescribeMission(reader, reading.Mission);
+    reader.Done();
+    MCMissionChecks(reading).Run();
+    std::ranges::stable_sort(reading.Mistakes, {}, [](const MCTextMistake& mistake)
+                             { return std::pair(mistake.At.Line, mistake.At.Column); });
+    return reading;
+}
+
+std::string MCMissionText(const MCMissionSource& mission, std::string_view old)
+{
+    const MCOrderedJson after = JsonOf(mission);
+
+    if (const MCMissionReading before = MCReadMission(old); before.Mistakes.empty())
+    {
+        return MCJsonText::Changed(old, JsonOf(before.Mission), after);
+    }
+
+    return MCJsonText::Written(after);
+}
+
+std::optional<std::string_view> MCNearestWord(std::string_view typed, const std::vector<std::string_view>& words)
+{
+    // A third of its letters may be wrong: "sentyr" is sentry, "hold" is nothing.
+    constexpr size_t LettersAWrong = 3;
+    const std::string lower = Lower(typed);
+    std::optional<std::string_view> nearest;
+    size_t least = std::max<size_t>(typed.size() / LettersAWrong, 1) + 1;
+
+    for (const std::string_view word : words)
+    {
+        if (const size_t distance = Distance(lower, Lower(word)); distance < least)
+        {
+            least = distance;
+            nearest = word;
+        }
+    }
+
+    return nearest;
+}

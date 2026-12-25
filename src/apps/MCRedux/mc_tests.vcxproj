@@ -965,6 +965,7 @@
     <ClCompile Include="tests\InternetGameTests.cpp" />
     <ClCompile Include="tests\InternetLobbyTests.cpp" />
     <ClCompile Include="tests\InternetScreenTests.cpp" />
+    <ClCompile Include="tests\JsonTextTests.cpp" />
     <ClCompile Include="tests\KeptGroundTests.cpp" />
     <ClCompile Include="tests\KeptScreenTests.cpp" />
     <ClCompile Include="tests\KeptWorldTests.cpp" />
@@ -1006,6 +1007,7 @@
     <ClCompile Include="tests\MissionSaveFieldTests.cpp" />
     <ClCompile Include="tests\MissionSaveFileTests.cpp" />
     <ClCompile Include="tests\MissionSaveTests.cpp" />
+    <ClCompile Include="tests\MissionSourceTests.cpp" />
     <ClCompile Include="tests\MissionTests.cpp" />
     <ClCompile Include="tests\MoverTests.cpp" />
     <ClCompile Include="tests\MultiPlayerTests.cpp" />

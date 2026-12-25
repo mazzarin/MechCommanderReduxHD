@@ -1,0 +1,87 @@
+#pragma once
+
+// Port-only (Redux HD; the workspace's SPEC-mission-files.md): a JSON text people write by hand, with // and /* */
+// comments and commas after a last value allowed: where each of its values stands, for a mistake's line, and the text
+// with some of its values changed, everything else (comments, layout, order) as it was. The values are JSON for Modern
+// C++'s, whose own writer drops comments and layout. Only the standard library and that: the map editor builds it
+// (MCEditor.vcxproj), and mc_tests tests it on every platform.
+
+#include "lib/MCOptionalRef.h"
+
+#include <nlohmann/json.hpp>
+
+#include <cstddef>
+#include <cstdint>
+#include <expected>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// <summary>A JSON value that keeps its members' order.</summary>
+using MCOrderedJson = nlohmann::ordered_json;
+
+/// <summary>A place in a text, both from 1.</summary>
+struct MCTextPlace
+{
+    int32_t Line = 1;
+    int32_t Column = 1;
+
+    bool operator==(const MCTextPlace&) const = default;
+};
+
+/// <summary>What is wrong with a text, and where.</summary>
+struct MCTextMistake
+{
+    MCTextPlace At;
+    std::string What;
+
+    bool operator==(const MCTextMistake&) const = default;
+};
+
+/// <summary>A value of a JSON text and where it stands.</summary>
+struct MCJsonNode
+{
+    /// <summary>The value's bytes in the text: the first, and the one after its last.</summary>
+    size_t Start = 0;
+    size_t End = 0;
+    /// <summary>Its name's first byte, and its name, as a member of an object.</summary>
+    size_t KeyStart = 0;
+    std::string Key;
+    /// <summary>The whole value.</summary>
+    MCOrderedJson Value;
+    /// <summary>An object's members or an array's values, in the text's order.</summary>
+    std::vector<MCJsonNode> Items;
+
+    /// <summary>The member <paramref name="key"/>, or null.</summary>
+    MCOptionalRef<const MCJsonNode> Find(std::string_view key) const;
+};
+
+namespace MCJsonText
+{
+    /// <summary>The deepest a text's values go.</summary>
+    inline constexpr int32_t DepthMost = 32;
+
+    /// <summary>
+    /// Reads <paramref name="text"/>, or its first mistake. A name given twice in one object is a mistake: which of the
+    /// two counts would be a guess.
+    /// </summary>
+    std::expected<MCJsonNode, MCTextMistake> Read(std::string_view text);
+
+    /// <summary>The place of byte <paramref name="offset"/> of <paramref name="text"/>.</summary>
+    MCTextPlace PlaceOf(std::string_view text, size_t offset);
+
+    /// <summary>
+    /// <paramref name="value"/> as a new text: the outermost object's members a line each, a list of things a line a
+    /// thing, and what is inside one on its line as long as it fits.
+    /// </summary>
+    std::string Written(const MCOrderedJson& value);
+
+    /// <summary>
+    /// <paramref name="text"/> changed to say <paramref name="after"/> where it said <paramref name="before"/>: a value
+    /// that is the same in both keeps its bytes, and so does a member that is in neither (one the text spells out though
+    /// it needn't). A member taken away goes with the comments above it and on its line; a new one follows the member
+    /// it follows in <paramref name="after"/>, laid out as its neighbours are. Without a text that reads, or one of
+    /// another kind of value, <see cref="Written"/>.
+    /// </summary>
+    std::string Changed(std::string_view text, const MCOrderedJson& before, const MCOrderedJson& after);
+}

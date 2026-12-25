@@ -254,6 +254,9 @@
     <ClCompile Include="tests\InternetScreenTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\JsonTextTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\KeptGroundTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -363,6 +366,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MissionSaveTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\MissionSourceTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MissionTests.cpp">

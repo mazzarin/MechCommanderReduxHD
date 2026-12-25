@@ -471,6 +471,9 @@
     <ClCompile Include="lib\MCInflate.cpp">
       <Filter>lib</Filter>
     </ClCompile>
+    <ClCompile Include="lib\MCJsonText.cpp">
+      <Filter>lib</Filter>
+    </ClCompile>
     <ClCompile Include="lib\MCLzCompress.cpp">
       <Filter>lib</Filter>
     </ClCompile>
@@ -875,6 +878,9 @@
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCMissionResults.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCMissionSource.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCNightLights.cpp">
@@ -2332,6 +2338,9 @@
     <ClInclude Include="lib\MCInflate.h">
       <Filter>lib</Filter>
     </ClInclude>
+    <ClInclude Include="lib\MCJsonText.h">
+      <Filter>lib</Filter>
+    </ClInclude>
     <ClInclude Include="lib\MCKeptReads.h">
       <Filter>lib</Filter>
     </ClInclude>
@@ -2749,6 +2758,9 @@
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCMissionResults.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionSource.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCNightLights.h">
