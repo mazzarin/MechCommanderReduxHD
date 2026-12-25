@@ -286,7 +286,7 @@
                                 <div class="rows">
                                     <div class="urow" data-for="r, i : rows" data-attr-id="'force' + i" data-class-picked="i &lt; rows.size ? r.picked : false" data-class-target="i &lt; rows.size ? r.target : false"
                                          data-hint="Pick" data-attr-data-hint-right="r.mech ? '' : 'Into the inventory'">
-                                        <!-- Port-only (Redux HD; the user's, 25 Dec): a right-click sends a 'Mech by its name and picture alone (MCLogisticsTabs::RightClick). -->
+                                        <!-- Port-only (Redux HD; the user's, 25 Dec): a 'Mech moves by its name, rating and picture alone (MCLogisticsTabs::MovedBy). -->
                                         <div class="u-id" data-hint-right="Into the inventory">
                                             <div class="u-name" data-class-long="r.longName">{{r.name}}</div>
                                             <div class="u-what">{{r.what}}</div>

@@ -441,14 +441,15 @@ private:
     };
 
     /// <summary>
-    /// A card held by the mouse: where from, which and what it was as pressed, and whether it moved far enough to be a
-    /// drag.
+    /// A card held by the mouse: where from, which and what it was as pressed, what a drag of it lifts (<see
+    /// cref="MovedBy"/>), and whether it moved far enough to be a drag.
     /// </summary>
     struct MCHold
     {
         MCPlace From = MCPlace::Force;
         size_t Index = 0;
         std::optional<MCThing> Thing;
+        std::optional<std::pair<MCPlace, size_t>> Lifts;
         float StartX = 0;
         float StartY = 0;
         bool Dragging = false;
@@ -574,12 +575,22 @@ private:
     void FitPart(const std::shared_ptr<MCLogInventoryItem>& spare);
     void TakeOutPart(size_t fitted);
     /// <summary>
-    /// Port-only (Redux HD; the user's, 25 Dec): a right-click on <paramref name="pressed"/>, in the card at
-    /// <paramref name="place"/> <paramref name="index"/>: the card's one move (<see cref="Send"/>), but in the MECH BAY a
-    /// 'Mech's row sends it by its name and picture alone, as 1998's row did. In its payload a component is taken out,
-    /// the 'Mech picked first if it wasn't, and beside them the press is refused.
+    /// Port-only (Redux HD; the user's, 25 Dec): what a press on <paramref name="pressed"/>, in the card at
+    /// <paramref name="place"/> <paramref name="index"/>, moves: the card, but on a 'Mech's row in the MECH BAY the 'Mech
+    /// by its name, rating and picture alone, as 1998's row did; in its payload the component there (Fitted, its place among that
+    /// 'Mech's parts); elsewhere on the row nothing.
+    /// </summary>
+    std::optional<std::pair<MCPlace, size_t>> MovedBy(const Rml::Element& pressed, MCPlace place, size_t index) const;
+    /// <summary>
+    /// Port-only (Redux HD): a right-click there: what it moves sent (<see cref="Send"/>), a component's 'Mech picked
+    /// first if it wasn't. Beside a payload's components it is refused.
     /// </summary>
     void RightClick(const Rml::Element& pressed, MCPlace place, size_t index);
+    /// <summary>
+    /// Port-only (Redux HD): a held component of a 'Mech not picked: its 'Mech picked and the component held in its place,
+    /// or the hold let go of when the lists changed since the press.
+    /// </summary>
+    void HoldPart();
     /// <summary>
     /// <paramref name="warrior"/> (a spare) boards <paramref name="mech"/>, the MechWarrior aboard it to the INVENTORY
     /// first; a MechWarrior leaves <paramref name="mech"/> for the INVENTORY; one moves from a 'Mech into another.

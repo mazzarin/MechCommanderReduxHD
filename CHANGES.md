@@ -599,8 +599,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   else, and with a vehicle too. The right button's first press still only picks.
 - **Redux HD.** In MODERN's 'MECH BAY a right-click in a 'Mech's payload never sends the 'Mech to the INVENTORY. On a
   component it takes that one out, even if you hadn't picked the 'Mech; beside the components it does nothing. Before, a
-  click on a heading or on another 'Mech's component sent the whole 'Mech, and so did one around the repair bars. Its name
-  and its picture send it, as in CLASSIC.
+  click on a heading or on another 'Mech's component sent the whole 'Mech, and so did one around the repair bars. A drag
+  does the same: from a component it takes the component, never the 'Mech. The 'Mech moves by its name and its picture, as
+  in CLASSIC.
 - **Redux HD.** In MODERN's BRIEFING a press on a teammate's 'Mech or vehicle shows its loadout along the foot, as
   CLASSIC's does, in a match and in co-op. Before, it did nothing. The payload's weight and COMBAT EFFECTIVENESS there are
   the 'Mech's as its player outfitted it, in CLASSIC too: they were its variant's as sold.
