@@ -233,7 +233,7 @@ namespace
     /// <summary>Starts the mission of <paramref name="text"/>, its objectives all pending.</summary>
     PlayedMission Start(std::string_view text)
     {
-        const PlayedMission played = GiveMap(text);
+        PlayedMission played = GiveMap(text);
         REQUIRE(MCTestGame::StartPreview(PlayedMap));
         GamePaused = false;
         Play(1);
