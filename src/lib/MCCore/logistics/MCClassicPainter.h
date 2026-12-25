@@ -44,6 +44,11 @@ struct MCDrawn
     std::string Colour;
     /// <summary>A picture's source (<c>art:logart/lsbdf07</c>).</summary>
     std::string Source;
+    /// <summary>
+    /// Port-only: a picture's tint ("#rrggbb"), its colours times it, in a document whose list draws it (results.rml's
+    /// tabs, <c>data-style-image-color</c>); white: as it is.
+    /// </summary>
+    std::string Tint{"#ffffff"};
     /// <summary>Words' font family (<c>mc-green</c>) and the words.</summary>
     std::string Family;
     std::string Text;
@@ -134,6 +139,8 @@ public:
     /// <paramref name="cutHeight"/> from its top left (none: its size).
     /// </summary>
     void Picture(int x, int y, int width, int height, std::string_view source, int cutWidth = 0, int cutHeight = 0);
+    /// <summary>Port-only: a picture at its size, tinted (<see cref="MCDrawn::Tint"/>).</summary>
+    void PictureTinted(int x, int y, int width, int height, std::string_view source, std::string tint);
 
     /// <summary>
     /// Port-only: a band of a picture's rows for a stage wider than 640 (a page's left column taking the extra width): its

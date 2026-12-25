@@ -280,6 +280,17 @@ void MCPainter::Picture(int x, int y, int width, int height, std::string_view so
         x, y, cutWidth > 0 ? cutWidth : width, cutHeight > 0 ? cutHeight : height, width, height);
 }
 
+void MCPainter::PictureTinted(int x, int y, int width, int height, std::string_view source, std::string tint)
+{
+    Add(MCDrawn{.Kind = PictureKind,
+                .Width = width,
+                .Height = height,
+                .Colour = std::string(NoColour),
+                .Source = std::string(source),
+                .Tint = std::move(tint)},
+        x, y, width, height, width, height);
+}
+
 void MCPainter::PictureWidened(int x, int y, int width, int height, std::string_view source, int extra,
                                const MCBand& band, MCRmlArt::MCRetailPage retail) const
 {
@@ -476,8 +487,9 @@ bool MCPainter::Shows(const std::vector<MCDrawn>& shown, const std::vector<MCDra
         return false;
     }
 
-    return std::ranges::equal(drawn, std::span(shown).first(drawn.size()), [](const MCDrawn& a, const MCDrawn& b)
-                              { return StyledAlike(a, b) && a.Source == b.Source && a.Text == b.Text; });
+    return std::ranges::equal(
+        drawn, std::span(shown).first(drawn.size()), [](const MCDrawn& a, const MCDrawn& b)
+        { return StyledAlike(a, b) && a.Source == b.Source && a.Tint == b.Tint && a.Text == b.Text; });
 }
 
 void MCPainter::Style(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& shown)
@@ -550,5 +562,5 @@ void MCPainter::Bind(MCRmlModel& model, const std::string& name, std::vector<MCD
 {
     model.List(name, drawn, std::pair{"box", &MCDrawn::BoxStyle}, std::pair{"picture", &MCDrawn::PictureStyle},
                std::pair{"words", &MCDrawn::TextStyle}, std::pair{"source", &MCDrawn::Source},
-               std::pair{"text", &MCDrawn::Text});
+               std::pair{"text", &MCDrawn::Text}, std::pair{"tint", &MCDrawn::Tint});
 }

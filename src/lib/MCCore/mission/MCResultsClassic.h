@@ -7,6 +7,7 @@
 // boxes, the salvage under each player's name, the line of the others' choices under the panel.
 
 #include "logistics/MCClassicParts.h"
+#include "ui/MCRmlArt.h"
 #include "ui/MCRmlScreen.h"
 
 #include <array>
@@ -55,6 +56,19 @@ public:
     /// </summary>
     static std::vector<std::string> Pictures(bool match);
 
+    /// <summary>Tabs' words set at a size (in window pixels), and each tab's width on the 1998 screen.</summary>
+    struct MCTabsSet
+    {
+        int Size = 0;
+        std::vector<int> Widths;
+    };
+
+    /// <summary>
+    /// Tabs for <paramref name="names"/> in the room over the pilots' boxes, <paramref name="pixels"/> window pixels a
+    /// 1998 pixel: at 1998's size, else smaller together; past the least size, the longest names cut.
+    /// </summary>
+    static MCTabsSet FitTabs(std::vector<std::string>& names, double pixels);
+
     /// <summary>For the tests: how the skin stands.</summary>
     struct MCSeen
     {
@@ -72,6 +86,18 @@ public:
     MCSeen Seen() const;
 
 private:
+    /// <summary>What the painting depends on besides the results: the window, the letters' size, and whose art is HD.</summary>
+    struct MCPaintedFor
+    {
+        Rml::Vector2i Window;
+        MCRmlGameFonts::MCLettering Lettering;
+        MCRmlArt::MCHd Hd;
+
+        bool operator==(const MCPaintedFor&) const = default;
+    };
+
+    MCPaintedFor PaintsFor() const;
+
     /// <summary>The panel's pilots' boxes.</summary>
     static constexpr size_t Boxes = MCClassicTokens::Results::BoxCount;
 
@@ -100,11 +126,35 @@ private:
     /// <summary>Part <paramref name="part"/> as <paramref name="paint"/> paints it on the screen, told if it changed.</summary>
     template <typename Paint> void Keep(size_t part, const Paint& paint);
     void ShowSalvage();
+    void ShowTabs();
+    /// <summary>The tabs <paramref name="widths"/> wide drawn along <paramref name="strip"/>, in the panel's steel.</summary>
+    void PaintTabs(MCPainter strip, const std::vector<int>& widths);
     void ShowWays();
 
     MCResultsScreen& _Screen;
     MCOptionalRef<MCRmlModel> _Model;
     std::array<MCPart, PartCount> _Parts;
+    /// <summary>Port-only: a tab's words, its place in the switch over the boxes, and their size (inline styles).</summary>
+    struct MCTabWords
+    {
+        std::string Text;
+        std::string Box;
+        std::string Words;
+
+        bool operator==(const MCTabWords&) const = default;
+    };
+
+    std::vector<MCTabWords> _TabWords;
+
+    /// <summary>The steel's colours in the panel last read, a campaign's own or 1998's.</summary>
+    struct MCSteel
+    {
+        std::string Panel;
+        SDL_Color Plain{};
+        SDL_Color Lit{};
+    };
+
+    MCSteel _Steel;
     std::string _Haze;
     std::string _MoveOn;
     std::string _MoveOnHeld;
@@ -127,7 +177,7 @@ private:
 
     std::optional<MCShared> _Shared;
     /// <summary>The window and the letters it was painted for.</summary>
-    std::optional<std::pair<Rml::Vector2i, MCRmlGameFonts::MCLettering>> _PaintedFor;
+    std::optional<MCPaintedFor> _PaintedFor;
     uint64_t _Painted = 0;
     uint64_t _Told = 0;
 };

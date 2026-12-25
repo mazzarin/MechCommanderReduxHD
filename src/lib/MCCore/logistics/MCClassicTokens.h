@@ -1610,18 +1610,44 @@ namespace MCClassicTokens
         inline constexpr int PlaceNameLeft = 0x28;
         inline constexpr int PlaceKillsLeft = 0xcc;
 
-        /// <summary>
-        /// The switch over the pilots' boxes: a match's sides (1998's picture); Port-only, any other pages' tabs, a share
-        /// of it each, their picture's right end where a narrower one ends.
-        /// </summary>
+        /// <summary>The switch over the pilots' boxes: a match's sides (1998's picture).</summary>
         inline constexpr int TabsLeft = 0xe4;
         inline constexpr int TabsTop = 0x1e;
         inline constexpr int TabsWidth = 0x148;
         inline constexpr int TabsHeight = 0xb;
-        inline constexpr int TabWidth = TabsWidth / 2;
-        inline constexpr int TabEnd = 16;
-        inline constexpr int TabTextTop = 2;
-        inline constexpr int TabInset = 6;
+        /// <summary>
+        /// Port-only: any other pages' tabs (and a match's sides' in HD), 1998's drawn again, each as wide as its words
+        /// between its insets. The lit one is steel of the panel's own colour (a bar's between the pilots' boxes, under
+        /// its lit row) down over the panel's first plain row, which its HD art lights; the rest are plain dark. Each
+        /// ends in 1998's corner, from this far before its black edge to past it, the next one showing past its tip.
+        /// </summary>
+        inline constexpr int TabInset = 7;
+        inline constexpr int TabLeast = 60;
+        inline constexpr int TabDarkHeight = TabsHeight - 2;
+        inline constexpr int TabFoot = TabsHeight + 1;
+        inline constexpr int TabEdge = 5;
+        inline constexpr int TabTip = 2;
+        inline constexpr int TabEndWidth = TabEdge + 2;
+        inline constexpr int TabNotch = 3;
+        inline constexpr int SteelLitRow = 0x6a;
+        inline constexpr int SteelRow = SteelLitRow + 1;
+        inline constexpr int SteelHeight = 2;
+        inline constexpr int SteelLeft = TabsLeft + TabInset;
+        inline constexpr int SteelWidth = 0x90;
+        /// <summary>The steel picture's mean level, which its tint takes to the panel's; the dark's shares of the steel.</summary>
+        inline constexpr int SteelLevel = 160;
+        inline constexpr std::array<double, 3> TabDark = {0.46, 0.4, 0.4};
+        /// <summary>
+        /// Their words, 1998's height and strokes (its capitals 8 tall, their uprights 1.5 wide), smaller together where
+        /// they don't fit; the line each is in the middle of (the lit one's a row lower), and 1998's teal for the ones
+        /// behind.
+        /// </summary>
+        inline constexpr int TabWeight = 600;
+        inline constexpr double TabLetters = 11.5;
+        inline constexpr double TabLettersLeast = 8.5;
+        inline constexpr int TabLine = TabsHeight - 1;
+        inline constexpr int TabLitLine = TabsHeight + 1;
+        inline constexpr uint8_t TabInk = 0xe8;
 
         /// <summary>Port-only: under the panel: the others' choices, and the switch to MODERN at its right end.</summary>
         inline constexpr int FootTop = PanelTop + PanelHeight + 3;
@@ -1932,6 +1958,9 @@ namespace MCClassicTokens
         MCCssToken{"--k-results-tabs-top", Results::PanelTop + Results::TabsTop},
         MCCssToken{"--k-results-tabs-width", Results::TabsWidth},
         MCCssToken{"--k-results-tabs-height", Results::TabsHeight},
+        MCCssToken{"--k-results-tab-inset", Results::TabInset},
+        MCCssToken{"--k-results-tab-weight", Results::TabWeight},
+        MCCssToken{"--k-results-tab-ink", 0, "#007c6c", Results::TabInk},
         MCCssToken{"--k-results-salvage-left", Results::PanelLeft + Results::SalvageLeft},
         MCCssToken{"--k-results-salvage-top", Results::PanelTop + Results::SalvageTop},
         MCCssToken{"--k-results-salvage-width", Results::SalvageWidth},

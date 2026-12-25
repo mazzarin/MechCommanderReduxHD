@@ -18,10 +18,15 @@
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlGameFonts.h"
 #include "ui/MCRmlLayer.h"
+#include "ui/MCRmlMenus.h"
 #include "ui/MCRmlModel.h"
 
 #include <RmlUi/Core/Context.h>
+#include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/Element.h>
+#include <RmlUi/Core/FontEngineInterface.h>
+#include <RmlUi/Core/StringUtilities.h>
+#include <RmlUi/Core/TextShapingContext.h>
 
 namespace
 {
@@ -50,8 +55,14 @@ namespace
     constexpr std::string_view LostUnitArt = "packet:10";
     /// <summary>The app's own, made from 1998's (the workspace's tools/upscale/results_buttons.py), from the document's folder.</summary>
     constexpr std::string_view FromDocument = "../";
-    constexpr std::string_view TabArt = "../art/results_tab.png";
-    constexpr std::string_view TabBehindArt = "../art/results_tab_behind.png";
+    constexpr std::string_view SteelArt = "../art/results_steel.png";
+    constexpr std::string_view TabEndArt = "../art/results_tab_end.png";
+    constexpr std::string_view TabDarkEndArt = "../art/results_tab_dark_end.png";
+    /// <summary>A match's two sides, as 1998's picture words them.</summary>
+    constexpr std::array<std::string_view, 2> SideWords = {"FRIENDLY UNIT STATISTICS", "ENEMY UNIT STATISTICS"};
+    /// <summary>1998's steel and its lit row, where a panel can't be read.</summary>
+    constexpr SDL_Color RetailSteel{0x3c, 0x3c, 0x3d, SDL_ALPHA_OPAQUE};
+    constexpr SDL_Color RetailSteelLit{0x5c, 0x64, 0x6c, SDL_ALPHA_OPAQUE};
 
     /// <summary>A way on's word (MCResultsMenu's), and its picture up and held: the game's art's name, or the app's file.</summary>
     struct MCWay
@@ -485,44 +496,67 @@ namespace
         }
     }
 
-    /// <summary>
-    /// The switch over the boxes: a match's two sides as 1998's picture has them; any other pages (a co-op mission's
-    /// players, a side of more than twelve) a tab each, the shown one's in front, its name in it.
-    /// </summary>
-    void PaintTabs(MCPainter painter, const MCResultsScreen& screen)
+    /// <summary>The menus' file's name for the document's picture <paramref name="name"/>, as RmlUi joins it to its folder.</summary>
+    std::string FromFiles(std::string_view name)
     {
-        const std::vector<MCResultsScreen::MCPilotPage>& pages = screen.Pages();
-        const auto count = static_cast<int>(pages.size());
+        return std::string(name.starts_with(FromDocument) ? name.substr(FromDocument.size()) : name);
+    }
 
-        if (count < 2)
+    /// <summary>"#rrggbb".</summary>
+    std::string Hex(const SDL_Color& colour)
+    {
+        return std::format("#{:02x}{:02x}{:02x}", colour.r, colour.g, colour.b);
+    }
+
+    /// <summary>The panel of the mission's end.</summary>
+    std::string PanelOf(const MCResultsScreen& screen)
+    {
+        return Art(screen.MatchBoxes() ? MatchPanelArt : PanelArt);
+    }
+
+    /// <summary>
+    /// <paramref name="room"/> shared between what wants <paramref name="wanted"/> each: all it wants where that's no
+    /// more than its share, what the short ones leave going to the long.
+    /// </summary>
+    std::vector<int> Shared(const std::vector<int>& wanted, int room)
+    {
+        std::vector<size_t> shortest(wanted.size());
+        std::iota(shortest.begin(), shortest.end(), size_t{0});
+        std::ranges::stable_sort(shortest, {}, [&wanted](size_t at) { return wanted[at]; });
+        std::vector<int> shares(wanted.size());
+        auto sharing = static_cast<int>(wanted.size());
+
+        for (const size_t at : shortest)
         {
-            return;
+            shares[at] = std::min(wanted[at], room / sharing--);
+            room -= shares[at];
         }
 
-        if (screen.MatchBoxes() && count == 2)
-        {
-            painter.Picture(TabsLeft, TabsTop, TabsWidth, TabsHeight,
-                            Art(screen.PageShown() == 0 ? FriendlyTabArt : EnemyTabArt));
-            return;
-        }
+        return shares;
+    }
 
-        for (int at = 0; at < count; ++at)
-        {
-            const bool front = static_cast<size_t>(at) == screen.PageShown();
-            const std::string_view art = front ? TabArt : TabBehindArt;
-            const int left = TabsLeft + TabsWidth * at / count;
-            const int width = TabsLeft + TabsWidth * (at + 1) / count - left;
-            const int end = std::min(TabEnd, width / 2);
-            // Its picture cut in the middle to the tab's width: its left, then its right end.
-            painter.Clipped(left, TabsTop, width - end, TabsHeight).Picture(left, TabsTop, TabWidth, TabsHeight, art);
-            painter.Clipped(left + width - end, TabsTop, end, TabsHeight)
-                .Picture(left + width - TabWidth, TabsTop, TabWidth, TabsHeight, art);
-            // The colours of 1998's own two: light blue in front, green behind.
-            const MCGuiFont& font = front ? *BlueFont : *GreenFont;
-            const std::string name =
-                Fitted(font, MCFontGlyphs::TextOf(pages[static_cast<size_t>(at)].Name), width - 2 * TabInset);
-            painter.Text(left + (width - MCRmlGameFonts::WidthShown(font, name)) / 2, TabsTop + TabTextTop, font, name);
-        }
+    /// <summary>The tabs' face <paramref name="size"/> window pixels tall, and how wide <paramref name="text"/> is in it.</summary>
+    int WordsWidth(const std::string& text, int size)
+    {
+        Rml::FontEngineInterface* const fonts = Rml::GetFontEngineInterface();
+        const Rml::FontFaceHandle face =
+            fonts->GetFontFaceHandle(Rml::StringUtilities::ToLower(std::string(MCRmlMenus::FaceFamily)),
+                                     Rml::Style::FontStyle::Normal, Rml::Style::FontWeight(TabWeight), size);
+        const Rml::String language;
+        return face != 0 ? fonts->GetStringWidth(face, text, Rml::TextShapingContext{language}) : 0;
+    }
+
+    /// <summary>The tabs of <paramref name="names"/> at <paramref name="size"/> window pixels.</summary>
+    MCResultsClassic::MCTabsSet TabsAt(const std::vector<std::string>& names, int size, double pixels)
+    {
+        MCResultsClassic::MCTabsSet set{.Size = size};
+        std::ranges::transform(names, std::back_inserter(set.Widths),
+                               [size, pixels](const std::string& name)
+                               {
+                                   const auto words = static_cast<int>(std::ceil(WordsWidth(name, size) / pixels));
+                                   return std::max(words + 2 * TabInset, TabLeast);
+                               });
+        return set;
     }
 
     /// <summary>A choice's word: *Rematch* in yellow, *Done* in grey.</summary>
@@ -556,7 +590,7 @@ namespace
         {
             const MCResultsScreen::MCChoiceRow& Row;
             std::string Name;
-            int Least;
+            int Natural;
             int Word;
         };
 
@@ -569,7 +603,8 @@ namespace
         {
             std::string name = MCFontGlyphs::TextOf(row.Name);
             const int word = row.Word.empty() ? 0 : ChoiceGap + MCRmlGameFonts::WidthShown(ChoiceFont(row), row.Word);
-            const int leastName = std::min(MCRmlGameFonts::WidthShown(*WhiteFont, name), ChoiceNameLeast);
+            const int natural = MCRmlGameFonts::WidthShown(*WhiteFont, name);
+            const int leastName = std::min(natural, ChoiceNameLeast);
 
             if (least + leastName > room - word - ChoicesGap)
             {
@@ -578,23 +613,22 @@ namespace
 
             room -= word + ChoicesGap;
             least += leastName;
-            shown.push_back({row, std::move(name), leastName, word});
+            shown.push_back({row, std::move(name), natural, word});
         }
 
-        // The room shared between them, what a short name leaves going to the rest.
+        std::vector<int> wanted;
+        std::ranges::transform(shown, std::back_inserter(wanted), &MCChoice::Natural);
+        const std::vector<int> shares = Shared(wanted, room);
         int left = ChoicesInset;
-        int sharing = static_cast<int>(shown.size());
 
-        for (const MCChoice& choice : shown)
+        for (size_t at = 0; at < shown.size(); ++at)
         {
-            least -= choice.Least;
-            const int share = std::min(std::max(choice.Least, room / sharing--), room - least);
-            const std::string name = Fitted(*WhiteFont, choice.Name, share);
+            const MCChoice& choice = shown[at];
+            const std::string name = Fitted(*WhiteFont, choice.Name, shares[at]);
             const int width = MCRmlGameFonts::WidthShown(*WhiteFont, name);
             painter.Text(left, ChoicesTextTop, *WhiteFont, name);
             painter.Text(left + width + ChoiceGap, ChoicesTextTop, ChoiceFont(choice.Row), choice.Row.Word);
             left += width + choice.Word + ChoicesGap;
-            room -= width;
         }
     }
 
@@ -654,6 +688,8 @@ void MCResultsClassic::Bind(MCRmlModel& model)
         MCPainter::Bind(model, part.Name, part.Drawn);
     }
 
+    model.List("c_tab_words", _TabWords, std::pair{"text", &MCTabWords::Text}, std::pair{"box", &MCTabWords::Box},
+               std::pair{"words", &MCTabWords::Words});
     model.Value("c_haze", _Haze);
     model.Value("c_move_on", _MoveOn);
     model.Value("c_move_on_held", _MoveOnHeld);
@@ -682,6 +718,14 @@ template <typename Paint> void MCResultsClassic::Keep(size_t part, const Paint& 
     }
 }
 
+auto MCResultsClassic::PaintsFor() const -> MCPaintedFor
+{
+    const MCOptionalRef<MCRmlMenus> menus = MCRmlMenus::Running();
+    return {.Window = _Screen.Layer().Context().GetDimensions(),
+            .Lettering = MCRmlGameFonts::Lettering(),
+            .Hd = menus.has_value() ? menus->get().Hd() : MCRmlArt::MCHd()};
+}
+
 void MCResultsClassic::Show()
 {
     if (!_Model.has_value())
@@ -690,7 +734,7 @@ void MCResultsClassic::Show()
     }
 
     ++_Painted;
-    _PaintedFor = {_Screen.Layer().Context().GetDimensions(), MCRmlGameFonts::Lettering()};
+    _PaintedFor = PaintsFor();
     // RP EARNED's place, on a won campaign mission's bar, is the second button's: a co-op mission's has both.
     const bool second = _Screen.RematchShown() && !_Screen.Lost() && !_Screen.MatchBoxes();
     Keep(Panel, [this, second](const MCPainter& painter) { PaintPanel(painter, _Screen, second); });
@@ -724,7 +768,7 @@ void MCResultsClassic::Show()
     }
 
     ShowSalvage();
-    Keep(Tabs, [this](const MCPainter& painter) { PaintTabs(painter, _Screen); });
+    ShowTabs();
     Keep(Choices, [this](const MCPainter& painter) { PaintChoices(painter.At(0, FootTop - PanelTop), _Screen); });
     ShowWays();
 }
@@ -798,6 +842,187 @@ void MCResultsClassic::ShowSalvage()
          });
 }
 
+auto MCResultsClassic::FitTabs(std::vector<std::string>& names, double pixels) -> MCTabsSet
+{
+    const auto across = [](const MCTabsSet& set) { return std::accumulate(set.Widths.begin(), set.Widths.end(), 0); };
+    const int full = std::max(static_cast<int>(TabLetters * pixels), 1);
+    const int least = std::max(static_cast<int>(TabLettersLeast * pixels), 1);
+    MCTabsSet set = TabsAt(names, full, pixels);
+
+    if (across(set) <= TabsWidth)
+    {
+        return set;
+    }
+
+    // The size the room gives, then down a pixel at a time: letters are placed on whole pixels.
+    const int insets = static_cast<int>(names.size()) * 2 * TabInset;
+    set = TabsAt(names, std::clamp(full * (TabsWidth - insets) / (across(set) - insets), least, full), pixels);
+
+    while (across(set) > TabsWidth && set.Size > least)
+    {
+        set = TabsAt(names, set.Size - 1, pixels);
+    }
+
+    set.Widths = Shared(set.Widths, TabsWidth);
+
+    for (size_t at = 0; at < names.size(); ++at)
+    {
+        std::string& name = names[at];
+
+        while (!name.empty() && WordsWidth(name, set.Size) > (set.Widths[at] - 2 * TabInset) * pixels)
+        {
+            const char* const last = Rml::StringUtilities::SeekBackwardUTF8(name.data() + name.size() - 1, name.data());
+            name.erase(static_cast<size_t>(last - name.data()));
+        }
+    }
+
+    return set;
+}
+
+void MCResultsClassic::ShowTabs()
+{
+    const std::vector<MCResultsScreen::MCPilotPage>& pages = _Screen.Pages();
+    const size_t shown = _Screen.PageShown();
+    std::vector<MCTabWords> words;
+    Keep(Tabs,
+         [&](const MCPainter& panel)
+         {
+             if (pages.size() < 2)
+             {
+                 return;
+             }
+
+             MCPainter strip = panel.At(TabsLeft, TabsTop).Clipped(0, 0, TabsWidth, TabFoot);
+             const bool sides = _Screen.MatchBoxes() && pages.size() == SideWords.size();
+             const auto box = [](int left, int width) { return std::format("left:{}px;width:{}px", left, width); };
+
+             // 1998's own picture wherever the panel is its pixels; its letters are too worn for an HD copy.
+             if (sides && !PaintsFor().Hd.For(FromFiles(SteelArt)))
+             {
+                 strip.Picture(0, 0, TabsWidth, TabsHeight, Art(shown == 0 ? FriendlyTabArt : EnemyTabArt));
+
+                 for (int side = 0; side < static_cast<int>(SideWords.size()); ++side)
+                 {
+                     constexpr int Half = TabsWidth / static_cast<int>(SideWords.size());
+                     words.push_back({.Box = box(side * Half, Half)});
+                 }
+
+                 return;
+             }
+
+             std::vector<std::string> names;
+
+             for (size_t at = 0; at < pages.size(); ++at)
+             {
+                 names.push_back(sides                  ? std::string(SideWords[at])
+                                 : _Screen.MatchBoxes() ? Rml::StringUtilities::ToUpper(pages[at].Name)
+                                                        : pages[at].Name);
+             }
+
+             const double pixels =
+                 MCRmlClassic::PixelsAStagePixel(_Screen.Layer().Context().GetDimensions(), MCRmlClassic::ScreenWidth);
+             const MCTabsSet set = FitTabs(names, pixels);
+             PaintTabs(strip, set.Widths);
+             int left = 0;
+
+             for (size_t at = 0; at < names.size(); ++at)
+             {
+                 words.push_back(
+                     {.Text = names[at],
+                      .Box = box(left, set.Widths[at]),
+                      .Words = std::format("font-size:{}px;line-height:{:.2f}px;transform:scale({:.5f})", set.Size,
+                                           (at == shown ? TabLitLine : TabLine) * pixels, 1.0 / pixels)});
+                 left += set.Widths[at];
+             }
+         });
+    _Model->get().Keep("c_tab_words", _TabWords, std::move(words));
+}
+
+void MCResultsClassic::PaintTabs(MCPainter strip, const std::vector<int>& widths)
+{
+    const std::string panel = PanelOf(_Screen);
+
+    if (_Steel.Panel != panel)
+    {
+        const auto mean = [&panel](int row, int rows, const SDL_Color& retail)
+        {
+            return MCRmlArt::MeanColour(panel, {.Left = SteelLeft, .Top = row, .Width = SteelWidth, .Height = rows})
+                .value_or(retail);
+        };
+
+        _Steel = {.Panel = panel,
+                  .Plain = mean(SteelRow, SteelHeight, RetailSteel),
+                  .Lit = mean(SteelLitRow, 1, RetailSteelLit)};
+    }
+
+    const auto times = [](uint8_t channel, double by)
+    { return static_cast<uint8_t>(std::min(std::lround(channel * by), long{SDL_ALPHA_OPAQUE})); };
+    const auto shade = [&](double red, double green, double blue)
+    {
+        return Hex(
+            {times(_Steel.Plain.r, red), times(_Steel.Plain.g, green), times(_Steel.Plain.b, blue), SDL_ALPHA_OPAQUE});
+    };
+
+    constexpr double ToSteel = static_cast<double>(SDL_ALPHA_OPAQUE) / SteelLevel;
+    const std::string dark = shade(TabDark[0], TabDark[1], TabDark[2]);
+    const std::string black = MCPainter::ColourOf(Black);
+    // A row of the panel's own lit steel, along the strip's row.
+    const auto litRow = [&](int row, int left, int right)
+    {
+        strip.Clipped(left, row, right - left, 1).Picture(-TabsLeft, row - SteelLitRow, PanelWidth, PanelHeight, panel);
+    };
+
+    const size_t shown = _Screen.PageShown();
+    strip.Fill(0, 0, TabsWidth, TabsHeight - 1, Black);
+    litRow(TabsHeight - 1, 0, TabsWidth);
+
+    // The tabs, each to its black edge's column: the ones behind dark from the last one's edge (its corner shows them),
+    // the lit one steel down into the panel's, its top and left lit.
+    int left = 0;
+
+    for (size_t at = 0; at < widths.size(); ++at)
+    {
+        const int edge = left + widths[at] - 1;
+
+        if (at == shown)
+        {
+            strip.Clipped(left, 0, edge - left, TabFoot)
+                .PictureTinted(0, 0, TabsWidth, TabFoot, SteelArt, shade(ToSteel, ToSteel, ToSteel));
+            litRow(0, left, edge);
+            strip.Fill(left, 0, 1, TabsHeight - 1, Hex(_Steel.Lit));
+        }
+        else
+        {
+            const int from = std::max(left - 1, 0);
+            strip.Fill(from, 0, edge - from, TabDarkHeight, dark);
+        }
+
+        // Past its tip, the next one, or nothing.
+        strip.Fill(edge - 1, 0, 1, TabTip, at + 1 < widths.size() ? dark : black);
+        left = edge + 1;
+    }
+
+    // Their ends over them: 1998's corner; before the lit one, its notch.
+    left = 0;
+
+    for (size_t at = 0; at < widths.size(); ++at)
+    {
+        const int edge = left + widths[at] - 1;
+
+        if (at + 1 == shown)
+        {
+            strip.Fill(edge, 0, 1, TabsHeight - 1, Black);
+            strip.Fill(edge + 1 - TabNotch, 0, TabNotch, 1, Black);
+        }
+        else
+        {
+            strip.Picture(edge - TabEdge, 0, TabEndWidth, TabsHeight, at == shown ? TabEndArt : TabDarkEndArt);
+        }
+
+        left = edge + 1;
+    }
+}
+
 void MCResultsClassic::ShowWays()
 {
     MCRmlModel& model = _Model->get();
@@ -840,8 +1065,7 @@ void MCResultsClassic::OnFrame()
         ShowSalvage();
     }
 
-    if (_PaintedFor.has_value() &&
-        _PaintedFor != std::pair{_Screen.Layer().Context().GetDimensions(), MCRmlGameFonts::Lettering()})
+    if (_PaintedFor.has_value() && _PaintedFor != PaintsFor())
     {
         Show();
     }
@@ -921,17 +1145,13 @@ std::vector<std::string> MCResultsClassic::Pictures(bool match)
         add({PanelArt, WonArt, UpHeldArt, DownHeldArt});
     }
 
-    // The menus' files' names, as RmlUi joins the document's to its folder.
-    const auto fromFiles = [](std::string_view name)
-    { return std::string(name.starts_with(FromDocument) ? name.substr(FromDocument.size()) : name); };
-    pictures.push_back(fromFiles(TabArt));
-    pictures.push_back(fromFiles(TabBehindArt));
+    std::ranges::transform(std::array{SteelArt, TabEndArt, TabDarkEndArt}, std::back_inserter(pictures), FromFiles);
     pictures.insert(pictures.end(), RetryArt.begin(), RetryArt.end());
 
     for (const MCWay& way : Ways)
     {
-        pictures.push_back(fromFiles(WayArt(way.Up)));
-        pictures.push_back(fromFiles(WayArt(way.Held)));
+        pictures.push_back(FromFiles(WayArt(way.Up)));
+        pictures.push_back(FromFiles(WayArt(way.Held)));
     }
 
     return pictures;
@@ -955,6 +1175,14 @@ auto MCResultsClassic::Seen() const -> MCSeen
             {
                 seen.Pictures.push_back(drawn.Source);
             }
+        }
+    }
+
+    for (const MCTabWords& tab : _TabWords)
+    {
+        if (!tab.Text.empty())
+        {
+            seen.Words.push_back(tab.Text);
         }
     }
 

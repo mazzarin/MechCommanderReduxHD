@@ -147,6 +147,11 @@ namespace MCRmlArt
     /// </summary>
     std::optional<SDL_Color> LetteringColour(std::string_view source, MCZone zone);
     /// <summary>
+    /// Port-only (CLASSIC's results' tabs): the mean colour of <paramref name="zone"/> of 1998 picture
+    /// <paramref name="source"/>, as a campaign has it; none for a picture that can't be read. The game's thread.
+    /// </summary>
+    std::optional<SDL_Color> MeanColour(std::string_view source, MCZone zone);
+    /// <summary>
     /// Port-only (stage 8): a unit's outline as 1998's READY AREA tile draws it, each location coloured for its damage:
     /// <c>unit:mech/&lt;name index&gt;/&lt;states&gt;</c> or <c>unit:vehicle/...</c>, a state a location (0 to 3 its damage's
     /// fade, <c>-</c> unhurt, <c>x</c> none), from the logistics' icon shapes in the logistics' colours

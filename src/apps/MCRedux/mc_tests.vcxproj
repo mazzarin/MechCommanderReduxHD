@@ -881,12 +881,6 @@
     <CopyFileToFolders Include="..\..\res\ui\art\hd\results_retry_held.png">
       <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\hd\results_tab.png">
-      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\hd\results_tab_behind.png">
-      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
-    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\art\results_change.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
@@ -911,17 +905,29 @@
     <CopyFileToFolders Include="..\..\res\ui\art\results_retry_held.png">
       <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\results_tab.png">
-      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
-    </CopyFileToFolders>
-    <CopyFileToFolders Include="..\..\res\ui\art\results_tab_behind.png">
-      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
-    </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\classic\results.rcss">
       <DestinationFolders>$(OutDir)ui\classic</DestinationFolders>
     </CopyFileToFolders>
     <CopyFileToFolders Include="..\..\res\ui\classic\results.rml">
       <DestinationFolders>$(OutDir)ui\classic</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\results_steel.png">
+      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\results_tab_dark_end.png">
+      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\hd\results_tab_end.png">
+      <DestinationFolders>$(OutDir)ui\art\hd</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\results_steel.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\results_tab_dark_end.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
+    </CopyFileToFolders>
+    <CopyFileToFolders Include="..\..\res\ui\art\results_tab_end.png">
+      <DestinationFolders>$(OutDir)ui\art</DestinationFolders>
     </CopyFileToFolders>
   </ItemGroup>
   <ItemGroup>

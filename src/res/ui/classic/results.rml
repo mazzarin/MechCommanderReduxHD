@@ -31,12 +31,12 @@
         <div class="at" data-for="d : c_box11" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
         <div class="at" data-for="d : c_salvage" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
         <div class="at" data-for="d : c_column" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
-        <div class="at" data-for="d : c_tabs" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
+        <div class="at" data-for="d : c_tabs" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture" data-style-image-color="d.tint"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
         <div class="at" data-for="d : c_choices" data-attr-style="d.box"><img class="at" data-attr-src="d.source" data-attr-style="d.picture"/><div class="text" data-attr-style="d.words">{{d.text}}</div></div>
 
         <div class="at" id="salvage" data-event-mousescroll="c_salvage_wheel(ev.wheel_delta_y)"></div>
         <div class="at" id="salvage-column" data-event-mousescroll="c_salvage_wheel(ev.wheel_delta_y)" data-event-mousedown="c_salvage_press(ev.mouse_y, ev.button)" data-event-mousemove="c_salvage_drag(ev.mouse_y)" data-event-drag="c_salvage_drag(ev.mouse_y)" data-event-dragend="c_salvage_release" data-event-mouseup="c_salvage_release"></div>
-        <div class="switch subtabs" id="pages" data-if="pagesSwitched"><div data-for="g, i : pages" data-class-on="i == pageShown"></div></div>
+        <div class="switch subtabs" id="pages" data-if="pagesSwitched"><div data-for="t, i : c_tab_words" data-class-on="i == pageShown" data-attr-style="t.box"><div class="words" data-attr-style="t.words">{{t.text}}</div></div></div>
 
         <div class="at button way" id="rematch" data-if="rematch" data-class-main="rematchLeads" data-class-leads="rematchLeads" data-class-off="rematchChosen"><img class="plain" data-attr-src="c_rematch"/><img class="held" data-attr-src="c_rematch_held"/><div class="lit"></div></div>
         <div class="at button way" id="retry" data-if="retry"><img class="plain" src="../art/results_retry.png"/><img class="held" src="../art/results_retry_held.png"/><div class="lit"></div></div>

@@ -25,9 +25,12 @@ body.over-battle { background-color: transparent; }
 #move-on.leads { left: var(--k-results-rematch-left)px; }
 #retry { left: var(--k-results-retry-left)px; width: var(--k-results-retry-width)px; }
 
-/* The switch over the pilots' boxes: each page's share of it, over its painted tab. */
-#pages { position: absolute; display: flex; flex-direction: row; left: var(--k-results-tabs-left)px; top: var(--k-results-tabs-top)px; width: var(--k-results-tabs-width)px; height: var(--k-results-tabs-height)px; }
-#pages div { flex: 1; height: 100%; }
+/* The switch over the pilots' boxes: each page's words over its painted tab, in 1998's two colours. */
+#pages { position: absolute; left: var(--k-results-tabs-left)px; top: var(--k-results-tabs-top)px; width: var(--k-results-tabs-width)px; height: var(--k-results-tabs-height)px; }
+#pages > div { position: absolute; top: 0; height: 100%; }
+/* (Set at the window's own size and scaled back into the stage: sharp whatever the window.) */
+#pages .words { position: absolute; left: var(--k-results-tab-inset)px; top: 0; transform-origin: 0 0; white-space: nowrap; font-family: Saira; font-weight: var(--k-results-tab-weight); color: var(--k-results-tab-ink); pointer-events: none; }
+#pages .on .words { color: var(--k-switch-ink); }
 
 /* The salvage's list and its scroll column. */
 #salvage { left: var(--k-results-salvage-left)px; top: var(--k-results-salvage-top)px; width: var(--k-results-salvage-width)px; height: var(--k-results-salvage-height)px; }

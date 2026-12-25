@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "MCScratchFolder.h"
 #include "MCTest.h"
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
@@ -38,16 +39,21 @@
 #include "platform/MCDisplay.h"
 #include "platform/MCInput.h"
 #include "platform/MCUiDraws.h"
+#include "sprite/MCHdArt.h"
 #include "terrain/MCTerrain.h"
 #include "ui/MCMenusStyle.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlChecks.h"
+#include "ui/MCRmlClassic.h"
+#include "ui/MCRmlFlow.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
 
 #include <RmlUi/Core/Box.h>
 #include <RmlUi/Core/Context.h>
 #include <RmlUi/Core/Element.h>
+
+#include <numeric>
 
 // Port-only (SPEC-menus.md's stage 9, step 1): the results remade over the battlefield (mission/MCResultsMenu): a
 // campaign mission won and lost, a match's, each counted as 1998's and laid out at the frames' windows and every
@@ -178,17 +184,23 @@ namespace
         MCTestGame::RunFrame(FrameSeconds);
     }
 
+    /// <summary>A player's click at the window's pixel <paramref name="at"/>.</summary>
+    void ClickAt(Rml::Vector2f at)
+    {
+        for (const SDL_EventType type :
+             {SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP})
+        {
+            SendMouse(type, at.x, at.y);
+        }
+    }
+
     /// <summary>A player's click in the middle of the results' element <paramref name="id"/>.</summary>
     void ClickOn(const MCRmlScreen& screen, const std::string& id)
     {
         Rml::Element* element = MCRemadeTest::Find(screen, id);
         REQUIRE(element != nullptr);
         REQUIRE(element->IsVisible(true));
-        const Rml::Vector2f middle =
-            element->GetAbsoluteOffset(Rml::BoxArea::Border) + element->GetBox().GetSize(Rml::BoxArea::Border) / 2.0f;
-        SendMouse(SDL_EVENT_MOUSE_MOTION, middle.x, middle.y);
-        SendMouse(SDL_EVENT_MOUSE_BUTTON_DOWN, middle.x, middle.y);
-        SendMouse(SDL_EVENT_MOUSE_BUTTON_UP, middle.x, middle.y);
+        ClickAt(MCRemadeTest::Middle(*element));
     }
 
     std::shared_ptr<MCResultsScreen> TheResults()
@@ -1231,18 +1243,117 @@ TEST_CASE_ISOLATED("game: a match's results in CLASSIC: 1998's panel, each side'
     REQUIRE(tabs != nullptr);
     const Rml::Vector2f at = tabs->GetAbsoluteOffset(Rml::BoxArea::Border);
     const Rml::Vector2f size = tabs->GetBox().GetSize(Rml::BoxArea::Border);
-    const Rml::Vector2f first = at + Rml::Vector2f(size.x / 4.0f, size.y / 2.0f);
-
-    for (const SDL_EventType type : {SDL_EVENT_MOUSE_MOTION, SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP})
-    {
-        SendMouse(type, first.x, first.y);
-    }
-
+    ClickAt(at + Rml::Vector2f(size.x / 4.0f, size.y / 2.0f));
     RunFrames(SettleFrames);
     shows(0, "mrm_bkgd00");
     ClickOn(*results, MoveOnId);
     RunWhileChanging();
     CHECK(Mission()->State == MCMissionState::Logistics);
+}
+
+/// <summary>
+/// Port-only (the user's, 25 Dec: 1998's tabs have no HD copy, their letters too worn): with HD art, past 0.7.3's window,
+/// a match's sides are on tabs drawn again, in 1998's words, each as wide as its words; at its window, 1998's own.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's results in CLASSIC with HD art: its sides' tabs drawn again, words and all")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    // An HD pack without a picture: HD ART on, each picture 1998's where it has no other.
+    const MCScratchFolder pack("mc_results_tests", "tabs");
+    constexpr std::string_view FriendlyTab = "FRIENDLY UNIT STATISTICS";
+    constexpr std::string_view EnemyTab = "ENEMY UNIT STATISTICS";
+    constexpr MCWindowSize SharpWindow{1920, 1080};
+    const MCTestGame::SaveGameCleanup saves;
+    StartClassicMission();
+    const std::shared_ptr<MCMultiPlayer> game = MakeMatch();
+    REQUIRE(HomeCommander() != nullptr);
+    const int32_t enemy = WakeFirstEnemy();
+    REQUIRE(enemy >= 0);
+    AddPlayer(*game->SessionManager, 1, "BOB", HomeCommander()->GetId());
+    AddPlayer(*game->SessionManager, 2, "ANN", enemy);
+    GHdArt = 1;
+    MCHdArt::SetPackFolder(pack.Path());
+    REQUIRE(MCHdArt::Active());
+    EndMission(Won, false);
+    const std::shared_ptr<MCResultsScreen> results = TheResults();
+    REQUIRE(results != nullptr);
+    CHECK(Draws(*results, "mrm_bkgd00"));
+    CHECK(!Writes(*results, FriendlyTab));
+
+    REQUIRE(SetWindowPixels(SharpWindow.Width, SharpWindow.Height));
+    RunFrames(SettleFrames);
+    // The menus' art is chosen for HD ART and the window here, as whenever they come up.
+    MCRmlFlow::Menus();
+    RunFrames(SettleFrames);
+    CHECK(!Draws(*results, "mrm_bkgd00"));
+    CHECK(Writes(*results, FriendlyTab));
+    CHECK(Writes(*results, EnemyTab));
+    Rml::Element* tabs = MCRemadeTest::Find(*results, "pages");
+    REQUIRE(tabs != nullptr);
+    MCScreenInput::SaveWindowShot("results_classic_match_hd");
+    // CLASSIC's screen is laid out at 640x480 and shown larger, in the window's middle.
+    const MCRmlClassic::MCView view = MCRmlClassic::ViewOf(SharpWindow.Width, SharpWindow.Height);
+    const float shown = static_cast<float>(view.Height) / MCRmlClassic::ScreenHeight;
+    ClickAt(Rml::Vector2f(static_cast<float>(view.X), static_cast<float>(view.Y)) +
+            MCRemadeTest::Middle(*tabs->GetChild(1)) * shown);
+    RunFrames(SettleFrames);
+    CHECK_EQ(results->PageShown(), size_t{1});
+    CheckDrawnOnce(*results);
+}
+
+/// <summary>
+/// Port-only: CLASSIC's results' tabs over the pilots' boxes: 1998's letters where the names fit, smaller together where
+/// they don't, and only past the least size cut, whole letters at a time.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's results' tabs: the names' letters shrink before any is cut")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    using namespace MCClassicTokens::Results;
+    REQUIRE(MCTestGame::StartLogistics());
+    const auto across = [](const MCResultsClassic::MCTabsSet& set)
+    { return std::accumulate(set.Widths.begin(), set.Widths.end(), 0); };
+
+    // 0.7.3's window, and those 720, 900, 1080, 1440 and 2160 tall.
+    for (const double pixels : {1.0, 1.5, 1.875, 2.25, 3.0, 4.5})
+    {
+        const MCTest::Scope scope(std::format("{} pixels", pixels));
+        const auto full = static_cast<int>(TabLetters * pixels);
+        std::vector<std::string> names{"BOB", "FIRESTORM", "ANN"};
+        const MCResultsClassic::MCTabsSet few = MCResultsClassic::FitTabs(names, pixels);
+        CHECK_EQ(few.Size, full);
+        CHECK_EQ(few.Widths.front(), TabLeast);
+        CHECK(across(few) <= TabsWidth);
+
+        const std::vector<std::string> longer{"ANNABELLE™ THE GREAT", "BARTHOLOMEW THE GREAT", "CHRISTABEL THE GREAT"};
+        names = longer;
+        const MCResultsClassic::MCTabsSet three = MCResultsClassic::FitTabs(names, pixels);
+        CHECK(three.Size < full);
+        CHECK(three.Size >= static_cast<int>(TabLettersLeast * pixels));
+        CHECK(across(three) <= TabsWidth);
+        CHECK(names == longer);
+
+        constexpr std::string_view Letters = "ANNABELLE";
+        constexpr std::string_view LongName = "ANNABELLE™™™™™™™™™™™™";
+        names.assign(6, std::string(LongName));
+        const MCResultsClassic::MCTabsSet six = MCResultsClassic::FitTabs(names, pixels);
+        CHECK_EQ(six.Size, static_cast<int>(TabLettersLeast * pixels));
+        CHECK(across(six) <= TabsWidth);
+
+        for (const std::string& name : names)
+        {
+            CHECK(!name.empty());
+            CHECK(name.size() < LongName.size());
+            CHECK((Letters.starts_with(name) || name.ends_with("™")));
+        }
+    }
 }
 
 /// <summary>

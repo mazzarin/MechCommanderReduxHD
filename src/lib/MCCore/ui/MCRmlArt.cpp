@@ -518,6 +518,35 @@ namespace
     }
 
     /// <summary>
+    /// The pixels in <paramref name="zone"/> (kept within it) of 1998 picture <paramref name="source"/>, as a campaign
+    /// has it; none for a picture that can't be read (logged).
+    /// </summary>
+    std::vector<SDL_Color> ZoneColours(std::string_view source, MCRmlArt::MCZone zone)
+    {
+        const std::expected<MCArtPicture, std::string> picture = ReadArt(source);
+        std::vector<SDL_Color> colours;
+
+        if (!picture.has_value())
+        {
+            SDL_Log("Menus: %s's colours can't be read (%s)", std::string(source).c_str(), picture.error().c_str());
+            return colours;
+        }
+
+        const int right = std::min(zone.Left + zone.Width, picture->Width);
+        const int bottom = std::min(zone.Top + zone.Height, picture->Height);
+
+        for (int y = std::max(zone.Top, 0); y < bottom; ++y)
+        {
+            for (int x = std::max(zone.Left, 0); x < right; ++x)
+            {
+                colours.push_back(picture->Colors[picture->Pixels[static_cast<size_t>(y) * picture->Width + x]]);
+            }
+        }
+
+        return colours;
+    }
+
+    /// <summary>
     /// Port-only (CLASSIC's room, MCRmlArt::ClassicTabsScheme): release 12's lettered tabs (its MCMatchOptionsTab). The
     /// briefing's tab pictures, 13 x 231, two tabs a picture, the top one's word read down it: lsbdw00 OPERATION
     /// BRIEFING in front of MISSION BRIEFING, lsbdw01 behind it; lsbdw02 MULTIPLAYER CHAT in front of MISSION
@@ -4278,32 +4307,28 @@ namespace MCRmlArt
         return wide;
     }
 
-    std::optional<SDL_Color> LetteringColour(std::string_view source, MCZone zone)
+    std::optional<SDL_Color> MeanColour(std::string_view source, MCZone zone)
     {
-        const std::expected<std::string, std::string> path = GameFile(source);
-        const std::expected<std::vector<uint8_t>, std::string> bytes =
-            path.has_value() ? ReadGameBytes(*path) : std::unexpected(path.error());
-        const std::expected<MCArtPicture, std::string> picture =
-            bytes.has_value() ? ParseArt(*bytes, *path) : std::unexpected(bytes.error());
+        const std::vector<SDL_Color> colours = ZoneColours(source, zone);
 
-        if (!picture.has_value())
+        if (colours.empty())
         {
-            SDL_Log("Menus: %s's lettering can't be read (%s)", std::string(source).c_str(), picture.error().c_str());
             return std::nullopt;
         }
 
-        // The zone's pixels and their brightness, the zone kept within the picture.
-        const int right = std::min(zone.Left + zone.Width, picture->Width);
-        const int bottom = std::min(zone.Top + zone.Height, picture->Height);
-        std::vector<SDL_Color> colours;
-
-        for (int y = std::max(zone.Top, 0); y < bottom; ++y)
+        const auto mean = [&colours](Uint8 SDL_Color::* channel)
         {
-            for (int x = std::max(zone.Left, 0); x < right; ++x)
-            {
-                colours.push_back(picture->Colors[picture->Pixels[static_cast<size_t>(y) * picture->Width + x]]);
-            }
-        }
+            const size_t sum = std::transform_reduce(colours.begin(), colours.end(), size_t{0}, std::plus{},
+                                                     [channel](const SDL_Color& colour) { return colour.*channel; });
+            return static_cast<uint8_t>((sum + colours.size() / 2) / colours.size());
+        };
+
+        return SDL_Color{mean(&SDL_Color::r), mean(&SDL_Color::g), mean(&SDL_Color::b), Opaque};
+    }
+
+    std::optional<SDL_Color> LetteringColour(std::string_view source, MCZone zone)
+    {
+        const std::vector<SDL_Color> colours = ZoneColours(source, zone);
 
         if (colours.empty())
         {
