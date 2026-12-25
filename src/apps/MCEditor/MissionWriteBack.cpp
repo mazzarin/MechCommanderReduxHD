@@ -45,7 +45,7 @@ namespace
             : _gameFolder(EditorDataPath())
             , _folder(_gameFolder + WRITE_FOLDER + std::to_string(MCPort::ProcessId()).c_str())
         {
-            // One a crash left.
+            // One a crash left, of a program that had the same number.
             remove();
             std::error_code error;
 
@@ -101,7 +101,7 @@ namespace
     private:
         void remove() const
         {
-            // One that can't go is written over the next time.
+            // One that can't go stays: nothing reads it.
             std::error_code error;
             std::filesystem::remove_all(filePath(_folder), error);
         }
