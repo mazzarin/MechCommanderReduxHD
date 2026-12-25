@@ -428,4 +428,12 @@ namespace MCMechBay
 
     /// <summary><paramref name="vehicle"/> leaves the force for the spares.</summary>
     void LeaveForce(MCLogVehicle& vehicle);
+
+    /// <summary>
+    /// Port-only (Redux HD): the spare mechs into the force while it has room, and each of its mechs without a pilot one
+    /// of the spare MechWarriors fit to fight, in their order: a force ready to drop with nobody choosing
+    /// (main/MCMapTrial.h, the campaign walks).
+    /// </summary>
+    /// <returns>How many MechWarriors went aboard.</returns>
+    size_t CrewSpares();
 }

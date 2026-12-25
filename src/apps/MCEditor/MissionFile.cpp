@@ -262,6 +262,22 @@ namespace
         }
 
     private:
+        /// <summary>
+        /// Whether a save writes the side of <paramref name="building"/>: a control's or another structure's with a part of
+        /// its own, and that of any a team is to capture.
+        /// </summary>
+        bool canHaveSide(const EditorObject& building)
+        {
+            const auto captures = [&](const Objective* objective)
+            {
+                return objective->type == OBJECTIVE_CAPTURE_BUILDINGS &&
+                       std::ranges::any_of(targetsOf(*objective), [&](const TargetParameter* target)
+                                           { return targetBuilding(*target) == &building; });
+            };
+
+            return isMissionStructure(objectIdClass(building.id)) || std::ranges::any_of(_map.objectives, captures);
+        }
+
         void addBuilding(EditorObject* building)
         {
             if (building != nullptr && _hasPart.insert(building).second)
@@ -299,9 +315,8 @@ namespace
 
             for (EditorObject* object : _map.objects)
             {
-                if (!isAreaFlag(object->id) &&
-                    ((object->side != MCMapSide::Neutral && isMissionStructure(objectIdClass(object->id))) ||
-                     (!object->name.empty() && !isMadeName(*object))))
+                if (!isAreaFlag(object->id) && ((object->side != MCMapSide::Neutral && canHaveSide(*object)) ||
+                                                (!object->name.empty() && !isMadeName(*object))))
                 {
                     addBuilding(object);
                 }
@@ -377,6 +392,14 @@ namespace
                                          : target.isSet() ? _map.moverAt(target.cellCol, target.cellRow)
                                                           : nullptr;
             return object != nullptr ? object->name : std::string();
+        }
+
+        /// <summary>The cell of a target that is a wall or bridge still there; none for another.</summary>
+        std::optional<MCMapCell> wallCell(const TargetParameter& target) const
+        {
+            return target.isWall() && target.wallStands(_map)
+                       ? std::optional(MCMapCell{.Col = target.cellCol, .Row = target.cellRow})
+                       : std::nullopt;
         }
 
         /// <summary>An objective's targets that are set; none for the kinds without.</summary>
@@ -500,8 +523,7 @@ namespace
                 _controls, [&building](const Controlled& control)
                 { return givesItsSide(*control.control) && std::ranges::contains(control.controlled, &building); });
 
-            if (building.side != MCMapSide::Neutral && !takesItsControls &&
-                isMissionStructure(objectIdClass(building.id)))
+            if (building.side != MCMapSide::Neutral && !takesItsControls && canHaveSide(building))
             {
                 source.Side = building.side;
             }
@@ -558,7 +580,8 @@ namespace
                                              .EnemyWithin = brain.until.enemyWithin,
                                              .DamagedTo = brain.until.damagedTo,
                                              .Destroyed = targetName(brain.until.destroyed),
-                                             .Captured = targetName(brain.until.captured)}};
+                                             .Captured = targetName(brain.until.captured),
+                                             .WallDestroyed = wallCell(brain.until.destroyed)}};
 
             if (orders.Do == MCUnitOrder::None || brain.type >= BRAIN_COUNT)
             {
@@ -598,18 +621,8 @@ namespace
 
             if (const TargetParameter* target = brain.target(); target != nullptr)
             {
-                if (target->isWall())
-                {
-                    // One no longer there: the order has no target.
-                    if (target->wallStands(_map))
-                    {
-                        orders.Wall = MCMapCell{.Col = target->cellCol, .Row = target->cellRow};
-                    }
-                }
-                else
-                {
-                    orders.Target = targetName(*target);
-                }
+                orders.Wall = wallCell(*target);
+                orders.Target = targetName(*target);
             }
 
             if (orders.Do == MCUnitOrder::Escort)
@@ -877,10 +890,26 @@ namespace
                      std::format("{} and {} are the same \"{}\"", first->second, building.Name, building.Type));
             }
             else if (building.Side.value_or(MCMapSide::Neutral) != MCMapSide::Neutral &&
-                     !isMissionStructure(objectIdClass(object->id)))
+                     !isMissionStructure(objectIdClass(object->id)) && !isCaptured(building))
             {
                 note(path + "/side", std::format("{}: a \"{}\" can't have a side", building.Name, building.Type));
             }
+        }
+
+        /// <summary>
+        /// Whether a team is to capture <paramref name="building"/>: its script then puts a building of any type on its side.
+        /// </summary>
+        bool isCaptured(const MCMissionBuilding& building) const
+        {
+            const auto captures = [&building](const MCMissionObjective& objective)
+            {
+                return objective.Do == MCObjectiveKind::CaptureBuildings &&
+                       std::ranges::contains(objective.Targets, building.Name);
+            };
+
+            return std::ranges::any_of(_mission.Objectives,
+                                       [&captures](const std::vector<MCMissionObjective>& objectives)
+                                       { return std::ranges::any_of(objectives, captures); });
         }
 
         void checkControls(const MCMissionBuilding& building)
@@ -961,12 +990,8 @@ namespace
                 checkCell(std::format("{}/path/{}", path, i), unit.Name, orders.Path[i]);
             }
 
-            if (const std::optional<MCMapCell>& wall = orders.Wall;
-                wall.has_value() && checkCell(path + "/wall", unit.Name, *wall) &&
-                _map.wallAtCell(wall->Col, wall->Row) == OVERLAY_NONE)
-            {
-                note(path + "/wall", std::format("{}: there is no wall at {}", unit.Name, cellText(*wall)));
-            }
+            checkWall(path + "/wall", unit.Name, orders.Wall);
+            checkWall(path + "/until/wall destroyed", unit.Name, orders.Until.WallDestroyed);
 
             if (orders.Do == MCUnitOrder::Guard || orders.Do == MCUnitOrder::DestroyStructure)
             {
@@ -975,6 +1000,15 @@ namespace
 
             checkTarget(path + "/until/destroyed", unit.Name, orders.Until.Destroyed);
             checkTarget(path + "/until/captured", unit.Name, orders.Until.Captured);
+        }
+
+        void checkWall(const std::string& path, std::string_view who, const std::optional<MCMapCell>& wall)
+        {
+            if (wall.has_value() && checkCell(path, who, *wall) &&
+                _map.wallAtCell(wall->Col, wall->Row) == OVERLAY_NONE)
+            {
+                note(path, std::format("{}: there is no wall at {}", who, cellText(*wall)));
+            }
         }
 
         /// <summary>Notes a building that can't be a target: a mine, which nothing sees.</summary>
@@ -1150,22 +1184,17 @@ namespace
                     continue;
                 }
 
-                auto link = std::make_unique<ControlLink>(*control);
+                std::vector<EditorObject*> controlled;
 
                 for (const std::string& name : building.Controls)
                 {
-                    if (EditorObject* controlled = named(name); controlled != nullptr)
+                    if (EditorObject* const one = named(name); one != nullptr)
                     {
-                        link->addLinked(*controlled);
-                        // The last of two controls' stands, as when the mission is opened.
-                        controlled->side = givesItsSide(*control) ? control->side : controlled->side;
+                        controlled.push_back(one);
                     }
                 }
 
-                if (_map.addControlLink(link.get()))
-                {
-                    static_cast<void>(link.release());
-                }
+                linkBuildings(_map, *control, controlled);
             }
         }
 
@@ -1239,6 +1268,12 @@ namespace
             brain->until.damagedTo = orders.Until.DamagedTo;
             aimAt(brain->until.destroyed, orders.Until.Destroyed);
             aimAt(brain->until.captured, orders.Until.Captured);
+
+            if (orders.Until.WallDestroyed.has_value())
+            {
+                aimAtWall(brain->until.destroyed, *orders.Until.WallDestroyed);
+            }
+
             brain->engageRadius.value = orders.Engage;
             brain->tactic.value = orders.Tactic;
             brain->run.value = orders.Run;
@@ -1265,12 +1300,7 @@ namespace
             {
                 if (orders.Wall.has_value())
                 {
-                    const auto middle = [](int32_t cell)
-                    { return cell / MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + MIDDLE_CELL; };
-                    target->cellCol = middle(orders.Wall->Col);
-                    target->cellRow = middle(orders.Wall->Row);
-                    target->objectId = static_cast<int32_t>(
-                        WALL_TARGET_ID | static_cast<uint32_t>(_map.wallAtCell(target->cellCol, target->cellRow)));
+                    aimAtWall(*target, *orders.Wall);
                 }
                 else
                 {
@@ -1284,6 +1314,16 @@ namespace
             }
 
             return brain;
+        }
+
+        void aimAtWall(TargetParameter& target, const MCMapCell& wall)
+        {
+            const auto middle = [](int32_t cell)
+            { return cell / MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + MIDDLE_CELL; };
+            target.cellCol = middle(wall.Col);
+            target.cellRow = middle(wall.Row);
+            target.objectId = static_cast<int32_t>(
+                WALL_TARGET_ID | static_cast<uint32_t>(_map.wallAtCell(target.cellCol, target.cellRow)));
         }
 
         void aimAt(TargetParameter& target, const std::string& name)
@@ -1348,6 +1388,23 @@ namespace
         const MCMissionSource& _mission;
         std::map<std::string, EditorObject*> _named;
     };
+}
+
+void linkBuildings(EditorMap& map, const EditorObject& control, const std::vector<EditorObject*>& controlled)
+{
+    auto link = std::make_unique<ControlLink>(control);
+
+    for (EditorObject* const one : controlled)
+    {
+        link->addLinked(*one);
+        // The last of two controls' stands, as when the mission is opened.
+        one->side = givesItsSide(control) ? control.side : one->side;
+    }
+
+    if (map.addControlLink(link.get()))
+    {
+        static_cast<void>(link.release());
+    }
 }
 
 MCMissionSource missionOf(EditorMap& map)

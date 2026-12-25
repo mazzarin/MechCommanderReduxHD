@@ -10,8 +10,8 @@ class MCFitIniFile;
 /// down; an aftershock follows. Its damage is the game's own weapon hits and its falls the game's own piloting checks.
 /// </summary>
 /// <remarks>
-/// Everything is timed from the mission's clock (ScenarioTime) and nothing else is kept, so a saved game needs nothing
-/// of it. None in a multiplayer game: what it does isn't among what a room's games agree on yet.
+/// Everything is timed from the mission's clock (ScenarioTime) and nothing else is kept, so a saved game has nothing of
+/// it: once its time is back, <see cref="Resume"/>. None in a multiplayer game: what it does isn't among what a room's games agree on yet.
 /// </remarks>
 namespace MCEarthquake
 {
@@ -36,6 +36,8 @@ namespace MCEarthquake
     void Set(const std::optional<MCQuake>& quake);
     /// <summary>For trying one in any mission: every mission loaded from now on has this one ("-earthquake").</summary>
     void Force(const MCQuake& quake);
+    /// <summary>A saved battle's time is back: the shocks before it have been, and what they did is in the battle.</summary>
+    void Resume();
     /// <summary>The mission's earthquake, if it has one.</summary>
     const std::optional<MCQuake>& Planned();
 

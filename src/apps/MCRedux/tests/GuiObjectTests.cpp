@@ -2,7 +2,7 @@
 #include "MCTest.h"
 #include "GuiTree.h"
 #include "TestGame.h"
-#include "fakes/MCManualClock.h"
+#include "platform/MCManualClock.h"
 #include "color/MCPalette.h"
 #include "color/MCWaterCycle.h"
 #include "gui/MCGuiButton.h"

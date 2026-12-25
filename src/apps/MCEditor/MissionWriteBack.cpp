@@ -1,0 +1,223 @@
+#include "stdafx.h"
+#include "MissionWriteBack.h"
+
+#include <filesystem>
+#include <format>
+#include <fstream>
+// MCPort.h uses it.
+#include <mutex>
+#include <system_error>
+
+#include "DaoDatabase.h"
+#include "EditorFiles.h"
+#include "EditorPath.h"
+#include "FitAbl.h"
+#include "MCPort.h"
+#include "MapDocumentFiles.h"
+#include "MissionRecordSet.h"
+#include "MissionScriptText.h"
+#include "MultiMap.h"
+#include "QuietSave.h"
+
+namespace
+{
+    /// <summary>
+    /// The folder the mission is written in, in the game folder, with the program's number after it: another editor may be
+    /// doing the same. And the folders of it a save writes to.
+    /// </summary>
+    const char* const WRITE_FOLDER = "\\Teditor\\ReadBack";
+    const char* const SAVE_FOLDERS[] = {"\\Data\\Missions\\Warriors", "\\Data\\Savegame", "\\Teditor"};
+    const char* const EDITOR_FOLDER = "\\Teditor";
+    const char* const MISSION_FOLDER = "\\Data\\Missions";
+    /// <summary>What a match map's save reads: the mission database, and its room file's template.</summary>
+    const char* const DATABASE_FILE = "\\Teditor\\FitAbl.db";
+    const char* const ROOM_TEMPLATE = "\\Teditor\\MPK.txt";
+    constexpr UINT ERROR_TEXT_SIZE = 0x100;
+
+    /// <summary>
+    /// A game folder with what a save needs, that the editor works in while it lives (EditorDataPath); it goes with all in
+    /// it.
+    /// </summary>
+    class WriteFolder
+    {
+    public:
+        WriteFolder()
+            : _gameFolder(EditorDataPath())
+            , _folder(_gameFolder + WRITE_FOLDER + std::to_string(MCPort::ProcessId()).c_str())
+        {
+            // One a crash left, of a program that had the same number.
+            remove();
+            std::error_code error;
+
+            for (const char* const name : SAVE_FOLDERS)
+            {
+                std::filesystem::create_directories(filePath(_folder + name), error);
+            }
+
+            for (const char* const name : {DATABASE_FILE, ROOM_TEMPLATE})
+            {
+                _isWhole = CopyFileA(_gameFolder + name, _folder + name, FALSE) != FALSE && _isWhole;
+            }
+
+            SetEditorDataPath(_folder);
+        }
+
+        ~WriteFolder()
+        {
+            SetEditorDataPath(_gameFolder);
+            remove();
+        }
+
+        WriteFolder(const WriteFolder&) = delete;
+        WriteFolder& operator=(const WriteFolder&) = delete;
+
+        /// <summary>Whether everything a save needs is in it.</summary>
+        bool isWhole() const { return _isWhole; }
+        const CString& path() const { return _folder; }
+
+        /// <summary>The mission's files in it.</summary>
+        WrittenMission files() const
+        {
+            WrittenMission written;
+            const std::filesystem::path root = filePath(_folder);
+            std::error_code error;
+
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(filePath(_folder + "\\Data"), error))
+            {
+                if (!entry.is_regular_file(error))
+                {
+                    continue;
+                }
+
+                std::string name = lowerOf(entry.path().lexically_relative(root).generic_string());
+                std::ranges::replace(name, '/', '\\');
+                std::ifstream file(entry.path(), std::ios::binary);
+                written.files[name].assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+            }
+
+            return written;
+        }
+
+    private:
+        void remove() const
+        {
+            // One that can't go stays: nothing reads it.
+            std::error_code error;
+            std::filesystem::remove_all(filePath(_folder), error);
+        }
+
+        CString _gameFolder;
+        CString _folder;
+        bool _isWhole = true;
+    };
+
+    /// <summary>While it lives, the FIT's and the script's writer says what it has to say to <see cref="said"/>.</summary>
+    struct WriterLog
+    {
+        WriterLog() { Vb::SetMessageLog(&said); }
+        ~WriterLog() { Vb::SetMessageLog(nullptr); }
+        WriterLog(const WriterLog&) = delete;
+        WriterLog& operator=(const WriterLog&) = delete;
+
+        std::vector<CString> said;
+    };
+
+    /// <summary>A map's briefings, which a save makes a space where they are empty: as they were, once it goes.</summary>
+    class KeptBriefings
+    {
+    public:
+        explicit KeptBriefings(MultiMap& map) : _map(map), _team1(map.missionText), _team2(map.clanText) {}
+
+        ~KeptBriefings()
+        {
+            _map.missionText = _team1;
+            _map.clanText = _team2;
+        }
+
+        KeptBriefings(const KeptBriefings&) = delete;
+        KeptBriefings& operator=(const KeptBriefings&) = delete;
+
+    private:
+        MultiMap& _map;
+        MissionText _team1;
+        MissionText _team2;
+    };
+
+    /// <summary>
+    /// The number of the mission's row that a save of <paramref name="map"/>'s mission writes in <paramref name="folder"/>'s
+    /// database; none when it writes none.
+    /// </summary>
+    std::optional<short> writeRows(MultiMap& map, const CString& folder)
+    {
+        DaoDatabase rows;
+        rows.Open(folder + EDITOR_FOLDER + "\\" + FITABL_DATABASE);
+        // It isn't kept: its rows needn't reach the disk.
+        rows.Execute("PRAGMA synchronous = OFF");
+        CString name(WrittenMission::NAME);
+        DaoTransaction transaction(rows);
+
+        if (!map.saveMission(rows, name, MissionSave::Full))
+        {
+            return std::nullopt;
+        }
+
+        transaction.Commit();
+        MissionRecordSet missions(&rows);
+        missions.Open(dbOpenDynaset, nullptr, 0);
+        return missions.FindFirst("[MissionName] = '" + name + "'")
+                   ? std::optional(static_cast<short>(missions.m_MissionID))
+                   : std::nullopt;
+    }
+}
+
+GameFileReader WrittenMission::reader() const
+{
+    return [this](std::string_view path) -> std::optional<std::vector<uint8_t>>
+    {
+        const auto found = files.find(lowerOf(path));
+        return found != files.end() ? std::optional(found->second) : std::nullopt;
+    };
+}
+
+std::expected<WrittenMission, std::string> writeMissionBack(EditorMap& map)
+{
+    if (!map.isMatchMap())
+    {
+        return std::unexpected("it isn't a match map");
+    }
+
+    auto& match = static_cast<MultiMap&>(map);
+    const KeptBriefings briefings(match);
+    const QuietSave quiet;
+    const WriteFolder folder;
+    WriterLog log;
+
+    if (!folder.isWhole())
+    {
+        return std::unexpected(std::format("{} can't be made", folder.path().GetString()));
+    }
+
+    try
+    {
+        const std::optional<short> id = writeRows(match, folder.path());
+        const CString missions = folder.path() + MISSION_FOLDER;
+        const CString editor = folder.path() + EDITOR_FOLDER;
+        FitAbl writer;
+
+        if (!id.has_value() || !writer.WriteMissionFITFile(missions, editor, FITABL_DATABASE, *id) ||
+            !writer.WriteMissionScript(missions, editor, FITABL_DATABASE, *id))
+        {
+            return std::unexpected(log.said.empty() ? std::string("its mission doesn't save")
+                                                    : std::string(log.said.front().GetString()));
+        }
+    }
+    catch (CException* exception)
+    {
+        char error[ERROR_TEXT_SIZE] = {};
+        exception->GetErrorMessage(error, sizeof(error));
+        exception->Delete();
+        return std::unexpected(std::string(error));
+    }
+
+    return folder.files();
+}

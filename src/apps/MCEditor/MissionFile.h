@@ -8,6 +8,7 @@
 #include "mission/MCMissionSource.h"
 
 class EditorMap;
+class EditorObject;
 class MoverObject;
 
 // Port-only (Redux HD; the workspace's SPEC-mission-files.md): the mission of an open map as its text says it
@@ -50,3 +51,9 @@ std::string unitProfileOf(const MoverObject& unit);
 /// buildings stay.
 /// </summary>
 void putMission(EditorMap& map, const MCMissionSource& mission);
+
+/// <summary>
+/// Gives <paramref name="control"/> of <paramref name="map"/> the buildings <paramref name="controlled"/>, which take its
+/// side, but for a power station's.
+/// </summary>
+void linkBuildings(EditorMap& map, const EditorObject& control, const std::vector<EditorObject*>& controlled);

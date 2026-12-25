@@ -2,8 +2,10 @@
 #include "SaveDialog.h"
 #include "DaoDatabase.h"
 #include "EditorIcons.h"
-#include "MapDelete.h"
+#include "FinishedMaps.h"
+#include "GameFiles.h"
 #include "MapName.h"
+#include "MapDelete.h"
 #include "resource.h"
 #include "EditorFiles.h"
 
@@ -105,7 +107,8 @@ void SaveDialog::OnOK()
 
     mapPath = _name;
 
-    if (isGameMapName(mapPath))
+    // Port-only (Redux HD): nor one of the maps Redux HD brings, whose room files are loose.
+    if (isGamesMap(GameFiles(settingsDataPath() + "\\"), mapPath.GetString()))
     {
         CString message;
         message.Format(IDS_THE_S_FILE_IS, static_cast<const char*>(mapPath));

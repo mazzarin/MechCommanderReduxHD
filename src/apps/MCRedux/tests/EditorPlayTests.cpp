@@ -184,9 +184,49 @@ namespace
         float Row = 0.0f;
     };
 
+    /// <summary>
+    /// A map's files in the tests' user folder, taken out again with it: a later match test in the same folder would
+    /// count them among its game's data, and not find them in the other player's.
+    /// </summary>
+    class GivenFiles
+    {
+    public:
+        explicit GivenFiles(const std::filesystem::path& from)
+        {
+            const std::filesystem::path to = MCTestGame::UserFolder() / "data";
+
+            for (const auto& entry : std::filesystem::recursive_directory_iterator(from))
+            {
+                if (entry.is_regular_file() && !entry.is_symlink())
+                {
+                    _Files.push_back(to / entry.path().lexically_relative(from));
+                    std::filesystem::create_directories(_Files.back().parent_path());
+                    std::filesystem::copy_file(entry.path(), _Files.back(),
+                                               std::filesystem::copy_options::overwrite_existing);
+                }
+            }
+        }
+
+        ~GivenFiles()
+        {
+            for (const std::filesystem::path& file : _Files)
+            {
+                std::error_code error;
+                std::filesystem::remove(file, error);
+            }
+        }
+
+        GivenFiles(const GivenFiles&) = delete;
+        GivenFiles& operator=(const GivenFiles&) = delete;
+
+    private:
+        std::vector<std::filesystem::path> _Files;
+    };
+
     /// <summary>A map of the game's made for a test: where its cells are in play, and its units' part numbers there.</summary>
     struct PlayedMission
     {
+        std::unique_ptr<GivenFiles> Files;
         std::map<std::string, int32_t, std::less<>> Parts;
         float HalfSize = 0.0f;
 
@@ -254,7 +294,8 @@ namespace
         CHECK_EQ(MCEditorTestGame::Said(), "");
         REQUIRE(saved);
         constexpr float TileSize = 128.0f;
-        PlayedMission played{.HalfSize = static_cast<float>(document.map->maxRow + 1) * TileSize / 2.0f};
+        PlayedMission played{.Files = nullptr,
+                             .HalfSize = static_cast<float>(document.map->maxRow + 1) * TileSize / 2.0f};
 
         for (EditorObject* object : document.map->movers)
         {
@@ -274,11 +315,7 @@ namespace
             }
         }
 
-        std::filesystem::create_directories(MCTestGame::UserFolder());
-        std::filesystem::copy(game.DataFolder(), MCTestGame::UserFolder() / "data",
-                              std::filesystem::copy_options::recursive |
-                                  std::filesystem::copy_options::overwrite_existing |
-                                  std::filesystem::copy_options::skip_symlinks);
+        played.Files = std::make_unique<GivenFiles>(game.DataFolder());
         return played;
     }
 

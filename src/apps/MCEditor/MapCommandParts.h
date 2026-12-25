@@ -59,6 +59,9 @@ struct CellArea
 /// <summary>The most of a new map its water, forests or hills may cover.</summary>
 inline constexpr int32_t PERCENT_MOST = 100;
 
+/// <summary>The minutes play plays without --minutes.</summary>
+inline constexpr int32_t MINUTES_PLAYED = 5;
+
 /// <summary>What a command line asks for.</summary>
 struct CommandOptions
 {
@@ -69,6 +72,9 @@ struct CommandOptions
     bool json = false;
     bool solo = false;
     bool types = false;
+    bool attack = false;
+    /// <summary>How long play plays, in minutes of the mission's own time.</summary>
+    int32_t minutes = MINUTES_PLAYED;
     std::optional<MCMapCell> at;
     std::optional<int32_t> size;
     std::string out;
@@ -115,7 +121,7 @@ private:
 struct CommandMap
 {
     CommandDocument document;
-    /// <summary>Its name, in lower case.</summary>
+    /// <summary>Its name, in lower case: its files', or for a mission of the game's its room file's.</summary>
     std::string name;
     /// <summary>Whether it's a map of the player's own, with files to write, and not one of the game's archives'.</summary>
     bool own = false;
@@ -126,7 +132,7 @@ struct CommandMap
     /// <summary>What Problems shows of it; with a text, also what the text's mission lacks when it's empty yet.</summary>
     std::vector<MCMapProblem> problems();
     bool hasMission();
-    /// <summary>Why a save would lose part of its mission, a sentence; nothing when it wouldn't.</summary>
+    /// <summary>Why a save leaves its mission as it is, a sentence; nothing when it doesn't.</summary>
     std::optional<std::string> whyMissionStays() const;
     /// <summary>What <see cref="name"/> is called in a sentence.</summary>
     std::string textName() const { return name + MISSION_TEXT_SUFFIX; }
@@ -164,6 +170,8 @@ MCOrderedJson cellJson(int32_t col, int32_t row);
 std::string counted(size_t count, std::string_view one, std::string_view many);
 /// <summary>The map's sides' names, as the mission's text has them.</summary>
 std::string_view sideName(const EditorMap& map, int32_t side);
+/// <summary>The name of a team's zones and objectives; a single-player mission has the player's alone.</summary>
+std::string teamName(const EditorMap& map, size_t team);
 /// <summary>The nearest of <paramref name="words"/> to <paramref name="typed"/>, as a question to end a sentence with.</summary>
 std::string didYouMean(std::string_view typed, const std::vector<std::string>& words);
 /// <summary>Whether <paramref name="a"/> and <paramref name="b"/> are one word, in any case.</summary>
@@ -203,6 +211,8 @@ std::string gamesOwnMap(const std::string& name);
 CommandReport checkCommand(const CommandOptions& options);
 CommandReport buildCommand(const CommandOptions& options);
 CommandReport newCommand(const CommandOptions& options);
+CommandReport readCommand(const CommandOptions& options);
 CommandReport showCommand(const CommandOptions& options);
 CommandReport pictureCommand(const CommandOptions& options);
 CommandReport editCommand(const CommandOptions& options);
+CommandReport playCommand(const CommandOptions& options);

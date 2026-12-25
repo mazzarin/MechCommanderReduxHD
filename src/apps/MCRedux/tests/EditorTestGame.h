@@ -97,6 +97,37 @@ public:
     /// <summary>Gives the folder the game's archive of its units' and pilots' files.</summary>
     void TakeUnitArchive() const { TakeArchive(UnitArchive); }
 
+    /// <summary>Gives the folder the room files of the game's match maps.</summary>
+    void TakeRoomFiles() const
+    {
+        constexpr std::string_view RoomExtension = ".MPK";
+        const std::filesystem::path rooms = DataFolder() / "savegame";
+        std::filesystem::create_directories(rooms);
+
+        for (const std::filesystem::directory_entry& entry :
+             std::filesystem::directory_iterator(MCFileSystem::GameRoot() / "data" / "savegame"))
+        {
+            if (entry.path().extension() == RoomExtension)
+            {
+                std::filesystem::copy_file(entry.path(), rooms / entry.path().filename());
+            }
+        }
+    }
+
+    /// <summary>
+    /// Gives the folder the rest of the game, so the game plays from it: its files linked, but for the folder of its
+    /// saves, which the editor writes a single-player mission in.
+    /// </summary>
+    void TakeWholeGame() const
+    {
+        constexpr std::string_view Data = "data";
+        constexpr std::string_view Saves = "savegame";
+        const std::filesystem::path game = MCFileSystem::GameRoot();
+        std::filesystem::copy(game / Data / Saves, DataFolder() / Saves, std::filesystem::copy_options::recursive);
+        LinkMissing(game, _Folder.Path());
+        LinkMissing(game / Data, DataFolder());
+    }
+
     /// <summary>Puts the game's map <paramref name="name"/> in the folder, out of the game's archives.</summary>
     void TakeStockMap(std::string_view name) const
     {
@@ -145,6 +176,18 @@ public:
     }
 
 private:
+    /// <summary>Links in <paramref name="to"/> what <paramref name="from"/> holds and it doesn't, in any case.</summary>
+    static void LinkMissing(const std::filesystem::path& from, const std::filesystem::path& to)
+    {
+        for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(from))
+        {
+            if (const std::filesystem::path place = to / entry.path().filename(); !std::filesystem::exists(place))
+            {
+                std::filesystem::create_symlink(entry.path(), place);
+            }
+        }
+    }
+
     void TakeArchive(std::string_view name) const
     {
         std::filesystem::create_symlink(MCFileSystem::GameRoot() / name, _Folder.Path() / name);

@@ -114,8 +114,9 @@ void OpenMapDialog::showMaps()
         std::ranges::transform(_maps, std::back_inserter(names),
                                [](const MapListing& map)
                                {
-                                   const CString kind = kindOf(map) + " " + ownerOf(map);
-                                   return MCSearchName{.Name = map.name.GetString(), .Kind = kind.GetString()};
+                                   // Its files' name finds one the game calls something else.
+                                   const CString kind = kindOf(map) + " " + ownerOf(map) + " " + map.name;
+                                   return MCSearchName{.Name = map.shown(), .Kind = kind.GetString()};
                                });
         shown = MCSearchNames(names, typed.GetString());
     }
@@ -127,7 +128,7 @@ void OpenMapDialog::showMaps()
     {
         const MapListing& map = _maps[index];
         const int icon = !map.match.has_value() ? I_IMAGENONE : *map.match ? MATCH_ICON : SOLO_ICON;
-        const int item = _list.InsertItem(_list.GetItemCount(), map.name, icon);
+        const int item = _list.InsertItem(_list.GetItemCount(), map.shown().c_str(), icon);
         _list.SetItemText(item, KIND_COLUMN, kindOf(map));
         _list.SetItemText(item, OWNER_COLUMN, ownerOf(map));
         _list.SetItemData(item, index);

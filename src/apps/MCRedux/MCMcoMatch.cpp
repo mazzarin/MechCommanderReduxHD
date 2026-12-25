@@ -2,7 +2,8 @@
 #include "MCMcoMatch.h"
 
 #include "MCConsole.h"
-#include "MCGameCopy.h"
+#include "MCRestart.h"
+#include "platform/MCGameCopy.h"
 #include "MCSystemTrust.h"
 #include "network/MCMcoBridge.h"
 #include "network/MCMcoContent.h"
@@ -562,7 +563,7 @@ namespace
             }
 
             const std::filesystem::path log = _Options.UserFolder / GameLog;
-            auto game = MCGameCopy::Start(words, log);
+            auto game = MCGameCopy::Start(MCProgramPath(), words, log);
 
             if (!game)
             {

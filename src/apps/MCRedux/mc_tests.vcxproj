@@ -934,11 +934,13 @@
     <ClCompile Include="tests\EngineTests.cpp" />
     <ClCompile Include="tests\fakes\MCFakeSignaling.cpp" />
     <ClCompile Include="tests\fakes\MCLoopbackTransport.cpp" />
-    <ClCompile Include="tests\fakes\MCManualClock.cpp" />
     <ClCompile Include="tests\fakes\MCMemoryFileSource.cpp" />
     <ClCompile Include="tests\fakes\MCNullAudioDevice.cpp" />
     <ClCompile Include="tests\fakes\MCScriptedRandom.cpp" />
     <ClCompile Include="tests\FanCampaignTests.cpp" />
+    <ClCompile Include="tests\FinishedMapTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\FirstUseTests.cpp" />
     <ClCompile Include="tests\fixtures\MCRetailData.cpp" />
     <ClCompile Include="tests\fixtures\MCTerrainGeometryScope.cpp" />
@@ -995,6 +997,7 @@
     <ClCompile Include="tests\MapEditorTests.cpp" />
     <ClCompile Include="tests\MapPictureTests.cpp" />
     <ClCompile Include="tests\MapPreviewTests.cpp" />
+    <ClCompile Include="tests\MapTrialTests.cpp" />
     <ClCompile Include="tests\MatchTests.cpp" />
     <ClCompile Include="tests\McoApiTests.cpp" />
     <ClCompile Include="tests\McoInternetTests.cpp" />
@@ -1020,6 +1023,9 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="tests\MissionForceTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="tests\MissionReadBackTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="tests\MissionSaveFieldTests.cpp" />
@@ -1115,7 +1121,6 @@
     <ClInclude Include="tests\fakes\MCFakeSignaling.h" />
     <ClInclude Include="tests\fakes\MCFakeSplitNet.h" />
     <ClInclude Include="tests\fakes\MCLoopbackTransport.h" />
-    <ClInclude Include="tests\fakes\MCManualClock.h" />
     <ClInclude Include="tests\fakes\MCMemoryFileSource.h" />
     <ClInclude Include="tests\fakes\MCNullAudioDevice.h" />
     <ClInclude Include="tests\fakes\MCScriptedRandom.h" />

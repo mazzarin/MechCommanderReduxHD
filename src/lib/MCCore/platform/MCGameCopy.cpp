@@ -1,7 +1,5 @@
 // Built without the precompiled header: windows.h and MCCore's Win32 stand-ins can't meet.
-#include "MCGameCopy.h"
-
-#include "MCRestart.h"
+#include "platform/MCGameCopy.h"
 
 #include <chrono>
 #include <format>
@@ -74,11 +72,10 @@ namespace
 #endif
 }
 
-std::expected<std::unique_ptr<MCGameCopy>, std::string> MCGameCopy::Start(std::span<const std::string> arguments,
+std::expected<std::unique_ptr<MCGameCopy>, std::string> MCGameCopy::Start(const std::filesystem::path& program,
+                                                                          std::span<const std::string> arguments,
                                                                           const std::filesystem::path& log)
 {
-    const std::filesystem::path program = MCProgramPath();
-
     if (program.empty())
     {
         return std::unexpected(std::string("the game's program can't be found"));

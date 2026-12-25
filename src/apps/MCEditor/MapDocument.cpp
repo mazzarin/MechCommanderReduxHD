@@ -58,6 +58,16 @@ namespace
     /// <summary>Port-only (Redux HD): and of its mission's units (EB-169).</summary>
     inline constexpr const char* UNLISTED_UNITS = "The editor doesn't know %d of this mission's units, so they aren't "
                                                   "shown. If you save the mission, they are removed from it.";
+    /// <summary>Port-only (Redux HD): and of a mission read from a finished map's files that a save changes.</summary>
+    inline constexpr const char* READ_BACK_NOTES =
+        "This mission comes from the finished map's own files. Not everything in "
+        "them can be edited here, so a save changes some of it.\n\nThe "
+        "Problems pane says what.";
+    /// <summary>Port-only (Redux HD): and of units whose orders only the mission's text has.</summary>
+    inline constexpr const char* UNREAD_ORDERS =
+        "%d of this mission's units have orders that only its text file has, and "
+        "it is missing or has mistakes. If you save the mission, they attack "
+        "from where they stand instead.";
     /// <summary>The size of one tile's record in a .elv file.</summary>
     inline constexpr uint32_t ELV_RECORD_SIZE = 8;
     /// <summary>The size of one object record in a .obj file.</summary>
@@ -266,6 +276,19 @@ void MapDocument::tellOfHiddenObjects() const
         message.Format(UNLISTED_UNITS, map->unlistedUnits);
         AfxMessageBox(message, MB_OK | MB_ICONWARNING);
     }
+
+    // The map command lists its problems itself.
+    if (readBackNotes.has_value() && !readBackNotes->empty() && !areEditorMessagesCollected())
+    {
+        AfxMessageBox(READ_BACK_NOTES, MB_OK | MB_ICONINFORMATION);
+    }
+
+    if (map != nullptr && map->unreadOrders > 0)
+    {
+        CString message;
+        message.Format(UNREAD_ORDERS, map->unreadOrders);
+        AfxMessageBox(message, MB_OK | MB_ICONWARNING);
+    }
 }
 
 bool MapDocument::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int32_t forest, int32_t hill)
@@ -445,6 +468,7 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
     // saved over that mission without asking. A mission's name comes once its map is open (openMission).
     m_strPathName.Empty();
     missionText = {};
+    readBackNotes.reset();
     SetModifiedFlag(FALSE);
     letGoOfMap();
     delete map;
@@ -515,16 +539,28 @@ bool MapDocument::loadLibraries()
         return false;
     }
 
+    const auto isFound = [&](const char* key, const char* fileName, CString& path, bool searchCD)
+    {
+        const bool found = findDataFile(systemConfig, key, fileName, path, searchCD);
+
+        if (!found && !path.IsEmpty())
+        {
+            reportOpenFailure(path);
+        }
+
+        return found;
+    };
+
     CString spritePath;
 
-    if (!findDataFile(systemConfig, "spritePath", "Sprites.pak", spritePath, true))
+    if (!isFound("spritePath", "Sprites.pak", spritePath, true))
     {
         return false;
     }
 
     CString shapes90Path;
 
-    if (!findDataFile(systemConfig, "spritePath", "Shapes90.pak", shapes90Path, true))
+    if (!isFound("spritePath", "Shapes90.pak", shapes90Path, true))
     {
         return false;
     }
@@ -535,22 +571,21 @@ bool MapDocument::loadLibraries()
     shapesPath = shapesPath.Left(shapesPath.GetLength() - static_cast<int>(std::strlen("90.pak"))) + ".pak";
     CString tile90Path;
 
-    if (!findDataFile(systemConfig, "tile90Path", objectLibrary->gTiles ? "GTiles90.pak" : "Tiles90.pak", tile90Path,
-                      true))
+    if (!isFound("tile90Path", objectLibrary->gTiles ? "GTiles90.pak" : "Tiles90.pak", tile90Path, true))
     {
         return false;
     }
 
     CString tilePath;
 
-    if (!findDataFile(systemConfig, "tilePath", objectLibrary->gTiles ? "GTiles.pak" : "Tiles.pak", tilePath, true))
+    if (!isFound("tilePath", objectLibrary->gTiles ? "GTiles.pak" : "Tiles.pak", tilePath, true))
     {
         return false;
     }
 
     CString objectPath;
 
-    if (!findDataFile(systemConfig, "objectPath", "Object2.pak", objectPath, false))
+    if (!isFound("objectPath", "Object2.pak", objectPath, false))
     {
         return false;
     }
@@ -606,7 +641,7 @@ bool MapDocument::findDataFile(CFile& config, const char* key, const CString& fi
     }
 
     // EB-038 (fixed): a path with a drive was taken for the game's CD-ROM, whose disc the editor waited for, for ever
-    // where that drive was no CD-ROM. A file in neither folder is said.
+    // where that drive was no CD-ROM.
     CString discFolder;
 
     if (isThere(folder) ||
@@ -615,9 +650,7 @@ bool MapDocument::findDataFile(CFile& config, const char* key, const CString& fi
         return true;
     }
 
-    isThere(folder);
-    reportOpenFailure(path);
-    return false;
+    return isThere(folder);
 }
 
 bool MapDocument::readConfigPath(CFile& config, const char* key, CString& value, bool saysMissing)

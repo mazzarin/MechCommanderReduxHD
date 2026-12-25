@@ -54,9 +54,11 @@
 #include "main/MCGameSession.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
+#include "main/MCMapTrial.h"
 #include "main/MCPreviewMap.h"
 #include "main/MCGameStrings.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCEarthquake.h"
 #include "mission/MCMissionEnd.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
@@ -313,8 +315,14 @@ auto PlayScenario() -> void
         ScenarioResult = static_cast<uint32_t>(Scenario()->Run());
 
         // Port-only (Redux HD): a benchmark's battle plays on past the mission's end (main/MCBenchmark.h), and so does a
-        // map's preview (main/MCPreviewMap.h), whose player has no units to lose.
-        if (MCBenchmark::Running() || MCPreviewMap::Running())
+        // map's preview (main/MCPreviewMap.h), whose player has no units to lose, and a map's trial (main/MCMapTrial.h),
+        // which only reports how its script ended it.
+        if (MCMapTrial::Running())
+        {
+            MCMapTrial::TakeResult(ScenarioResult);
+        }
+
+        if (MCBenchmark::Running() || MCPreviewMap::Running() || MCMapTrial::Running())
         {
             ScenarioResult = 0;
         }
@@ -1459,7 +1467,9 @@ auto MCMission::LoadSaved(std::string_view battle) -> std::expected<MCSaveKeys, 
 auto MCMission::ReadBattle(std::string_view battle) -> std::expected<MCSaveKeys, MCSaveFailure>
 {
     _ScriptsBefore = std::make_unique<MCScriptsAside>();
-    return MCBattleSave::Read(battle);
+    std::expected<MCSaveKeys, MCSaveFailure> keys = MCBattleSave::Read(battle);
+    MCEarthquake::Resume();
+    return keys;
 }
 
 auto MCMission::EnterSaved(std::string_view battle, const std::expected<MCSaveKeys, MCSaveFailure>& keys)

@@ -992,6 +992,7 @@ namespace
 
     constexpr std::string_view UntilKey = "until";
     constexpr std::string_view DestroyedKey = "destroyed";
+    constexpr std::string_view WallDestroyedKey = "wall destroyed";
     constexpr std::string_view CapturedKey = "captured";
 
     constexpr auto DescribeOrderEnd = [](auto& io, auto& end)
@@ -1001,6 +1002,7 @@ namespace
         io.Number("enemy within", end.EnemyWithin, 1, MCMissionLimit::EngageMost);
         io.Number("damaged to", end.DamagedTo, 1, MCMissionLimit::Percent);
         io.Text(DestroyedKey, end.Destroyed, MCNeed::May, MCMissionLimit::Name);
+        io.Cell(WallDestroyedKey, end.WallDestroyed);
         io.Text(CapturedKey, end.Captured, MCNeed::May, MCMissionLimit::Name);
     };
 
@@ -1411,6 +1413,12 @@ namespace
             if (orders.Until.Destroyed == unit.Name || orders.Until.Captured == unit.Name)
             {
                 Note(until, std::format("{}: a unit's orders can't wait for its own end", unit.Name));
+            }
+
+            if (orders.Until.WallDestroyed.has_value() && !orders.Until.Destroyed.empty())
+            {
+                Note(until, std::format("{}: {} and {} can't both be given", unit.Name, Quoted(DestroyedKey),
+                                        Quoted(WallDestroyedKey)));
             }
 
             if (_reading.Places.contains(until) && orders.Until == MCOrderEnd{})

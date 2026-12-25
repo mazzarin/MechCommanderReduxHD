@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 class EditorMap;
@@ -24,10 +25,33 @@ struct MapListing
 {
     /// <summary>Its files' name, in lower case.</summary>
     CString name;
+    /// <summary>
+    /// What the game calls its mission, "Starbase", and that mission's room file, "starbase", when the mission is read from
+    /// the game's files (FinishedMaps.h); empty for another.
+    /// </summary>
+    std::string title;
+    std::string room;
     /// <summary>Whether it's loose in Data\Terrain, as a map maker's are, not in the game's archives.</summary>
     bool own = false;
     /// <summary>Whether its mission is a match's; none when there is no mission to open with it.</summary>
     std::optional<bool> match;
+
+    /// <summary>The game calls another of its maps the same.</summary>
+    bool sharesTitle = false;
+
+    /// <summary>
+    /// The name to show it by: its files', as its map maker chose it, or what the game calls it, with its room file's where
+    /// another is called that.
+    /// </summary>
+    std::string shown() const
+    {
+        if (own || title.empty())
+        {
+            return name.GetString();
+        }
+
+        return sharesTitle ? title + " (" + room + ")" : title;
+    }
 };
 
 /// <summary>Port-only (Redux HD): what the Problems pane shows of a map.</summary>
@@ -99,9 +123,10 @@ public:
     /// <returns>Whether the map and what there is of a mission were opened.</returns>
     /// <remarks>
     /// 0x0044d3d0 and 0x0044ca30, which opened a mission from the database alone. A text with mistakes is left where it
-    /// is, <see cref="missionText"/> keeping them.
+    /// is, <see cref="missionText"/> keeping them. Port-only (Redux HD): a match map with neither has the mission its own
+    /// files have (MissionReadBack.h), the one of room file <paramref name="room"/> where the ground has several.
     /// </remarks>
-    bool openMission(const CString& name, bool match);
+    bool openMission(const CString& name, bool match, const std::string& room = {});
     /// <summary>
     /// Opens the map <paramref name="name"/> without its mission, for a match when <paramref name="match"/>, and shows its
     /// editor's view. It has no name yet: a save asks for one.
@@ -125,7 +150,8 @@ public:
     /// </summary>
     void keepOverDisk();
     /// <summary>
-    /// Tells the map maker how many of the open map's objects, and of its mission's units, the editor doesn't know, if any.
+    /// Tells the map maker how many of the open map's objects, and of its mission's units, the editor doesn't know, if any,
+    /// and what a save of a mission read from the game's files changes.
     /// </summary>
     void tellOfHiddenObjects() const;
     /// <summary>
@@ -170,9 +196,10 @@ public:
     /// <summary>
     /// Finds <paramref name="fileName"/> in the folder System.cfg names for <paramref name="key"/> (relative to
     /// <see cref="dataPath"/> unless it has a drive). With <paramref name="searchCD"/>, a file missing there is looked
-    /// for in the folder of "CD" + <paramref name="key"/>; one in neither is said.
+    /// for in the folder of "CD" + <paramref name="key"/>.
     /// </summary>
-    /// <param name="path">Gets the file's full path, also when it wasn't found.</param>
+    /// <param name="path">Gets the file's full path, also when it isn't there; stays when the key is missing.</param>
+    /// <returns>Whether the file is there; a missing key is said.</returns>
     /// <remarks>0x00449f50.</remarks>
     bool findDataFile(CFile& config, const char* key, const CString& fileName, CString& path, bool searchCD);
     /// <summary>
@@ -243,6 +270,14 @@ public:
     /// </summary>
     /// <returns>Whether they were all written.</returns>
     bool writeMission(DaoDatabase& rows, CString& name, MissionSave save);
+    /// <summary>Port-only (Redux HD): writes the text of the mission <paramref name="name"/>.</summary>
+    /// <returns>Whether it was written; one that wasn't is said.</returns>
+    bool saveText(const CString& name);
+    /// <summary>
+    /// Port-only (Redux HD): the open mission's text, over the one it had, whose layout and comments stay. The first text
+    /// of one read from a finished map's files begins with what is changed of it, in comments.
+    /// </summary>
+    std::string writtenText() const;
     /// <summary>Port-only (Redux HD): the state the map is in; another after every change to the mission.</summary>
     MapState mapState() const;
     /// <summary>
@@ -307,6 +342,11 @@ public:
     DaoDatabase database;
     /// <summary>Port-only (Redux HD): the open mission's text, as last read or written.</summary>
     OpenMissionText missionText;
+    /// <summary>
+    /// Port-only (Redux HD): what a save changes of the open mission when it was read from a finished map's files
+    /// (MissionReadBack::Notes), as Problems lists it; none for another mission, and once it's saved.
+    /// </summary>
+    std::optional<std::vector<std::string>> readBackNotes;
 
 protected:
     /// <summary>
