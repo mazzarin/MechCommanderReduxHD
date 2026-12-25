@@ -3,6 +3,7 @@
 #include "lib/MCPackArchive.h"
 #include "sprite/MCBc7.h"
 #include "sprite/MCHdfFile.h"
+#include "zstd.h"
 
 namespace
 {
@@ -16,6 +17,8 @@ namespace
     constexpr uint8_t DrawnAlpha = 8;
     /// <summary>The longest side read, over any the pack has.</summary>
     constexpr int32_t MostSide = 8192;
+    /// <summary>The largest frame file read: over twice one of those sides' colours.</summary>
+    constexpr size_t MostFileBytes = size_t{2} * MostSide * MostSide;
 
     /// <summary>A little-endian value of <paramref name="size"/> bytes at <paramref name="at"/>.</summary>
     uint32_t Little(std::span<const uint8_t> bytes, size_t at, size_t size)
@@ -201,4 +204,26 @@ auto MCHdPictureReader::Read(std::string_view archive, int32_t packet, int32_t f
     }
 
     return picture;
+}
+
+std::expected<MCHdPicture, std::string> ReadHdPictureFile(const std::filesystem::path& path)
+{
+    std::ifstream file(path, std::ios::binary);
+
+    if (!file)
+    {
+        return std::unexpected(std::string("no such file"));
+    }
+
+    const std::vector<uint8_t> packed((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    const unsigned long long size = ZSTD_getFrameContentSize(packed.data(), packed.size());
+
+    // Its size is checked before the room for it is made: a damaged file may say anything.
+    if (size == ZSTD_CONTENTSIZE_UNKNOWN || size == ZSTD_CONTENTSIZE_ERROR || size > MostFileBytes)
+    {
+        return std::unexpected(std::string("not a packed HD frame"));
+    }
+
+    return MCZstd::Unpack(packed, static_cast<size_t>(size))
+        .and_then([](const std::vector<uint8_t>& bytes) { return PictureOf(bytes); });
 }

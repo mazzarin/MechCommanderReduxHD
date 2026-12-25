@@ -47,3 +47,9 @@ private:
     std::filesystem::path _Pack;
     std::shared_ptr<const MCZstd::Dictionaries> _Dictionaries;
 };
+
+/// <summary>
+/// Port-only (Redux HD): the picture in the file at <paramref name="path"/>, one of a map's own
+/// (terrain/MCMapPictures.h's PackedPicture); or why there is none: it isn't there, or it's damaged.
+/// </summary>
+std::expected<MCHdPicture, std::string> ReadHdPictureFile(const std::filesystem::path& path);

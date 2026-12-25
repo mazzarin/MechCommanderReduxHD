@@ -47,8 +47,8 @@ namespace
         {
             MSG message;
 
-            for (int32_t i = 0; i < PAINTS_AT_ONCE && PeekMessageA(&message, nullptr, WM_PAINT, WM_PAINT, PM_REMOVE) != FALSE;
-                 i++)
+            for (int32_t i = 0;
+                 i < PAINTS_AT_ONCE && PeekMessageA(&message, nullptr, WM_PAINT, WM_PAINT, PM_REMOVE) != FALSE; i++)
             {
                 DispatchMessageA(&message);
             }

@@ -355,18 +355,14 @@ std::expected<MCMapPictures::MCMapData, std::string> DreditorDoc::mapNow()
 {
     // What's said of a missing template.fit is for a save.
     const QuietSave quiet;
-    const DWORD t0 = GetTickCount();
     MapFileBytes files;
     files.gTiles = tileSetStringOffset == GTILES_OFFSET;
     files.elv = bytesWritten([this](CArchive& archive, CFile&) { return map->writeElevations(archive); });
     files.objectBlocks =
         packetsOf(bytesWritten([this](CArchive& archive, CFile& file) { return map->writeObjects(archive, file); }));
-    const DWORD t1 = GetTickCount();
     CMemFile elvFile(files.elv.data(), static_cast<UINT>(files.elv.size()));
     ScenarioMap scenario;
     const bool built = scenario.buildFromTerrain(elvFile, map, dataPath, files.gTiles) != 0;
-
-    const DWORD t2 = GetTickCount();
 
     if (built)
     {
@@ -382,18 +378,7 @@ std::expected<MCMapPictures::MCMapData, std::string> DreditorDoc::mapNow()
         return std::unexpected(std::string("the map's movement map can't be made"));
     }
 
-    const DWORD t3 = GetTickCount();
-    auto data = mapDataOf(files, objectTypesPath);
-    CString line;
-    line.Format("%d tiles, %d objects: files %u, movement %u, write %u, read %u ms\r\n", map->maxRow + 1,
-                static_cast<int>(map->objects.size()), t1 - t0, t2 - t1, t3 - t2, GetTickCount() - t3);
-    CStdioFile log;
-    if (log.Open(dataPath + "mapnow.txt", CFile::modeCreate | CFile::modeNoTruncate | CFile::modeWrite))
-    {
-        log.SeekToEnd();
-        log.WriteString(line);
-    }
-    return data;
+    return mapDataOf(files, objectTypesPath);
 }
 
 CString DreditorDoc::tileTablePath() const

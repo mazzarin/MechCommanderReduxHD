@@ -23,6 +23,7 @@
 #include "platform/MCSdlHandle.h"
 #include "sprite/MCBc7.h"
 #include "sprite/MCHdArt.h"
+#include "sprite/MCHdPicture.h"
 #include "terrain/MCMapBlockManager.h"
 #include "terrain/MCMapPictureParts.h"
 #include "terrain/MCMapPictureRaster.h"
@@ -560,6 +561,25 @@ TEST_CASE("map pictures: a packed picture reads back through the game's readers"
     {
         CHECK(std::abs(mean[channel] - Colour[channel]) <= MostColourError);
     }
+
+    // The map editor's lists read the file whole.
+    const MCScratchFolder scratch("mc_map_picture_tests", "editor-minimap");
+    const std::filesystem::path file = scratch.Path() / "map.tga.hd";
+    CHECK(!ReadHdPictureFile(file).has_value());
+    MCTestArchive::WriteBytes(file, *packed);
+    const std::expected<MCHdPicture, std::string> picture = ReadHdPictureFile(file);
+    REQUIRE(picture.has_value());
+    CHECK_EQ(picture->Width, Width * Scale);
+    CHECK_EQ(picture->Height, Height * Scale);
+    const std::array<double, RgbBytes> pictureMean = MeanColour(picture->Rgba);
+
+    for (int32_t channel = 0; channel < RgbBytes; ++channel)
+    {
+        CHECK(std::abs(pictureMean[channel] - Colour[channel]) <= MostColourError);
+    }
+
+    MCTestArchive::WriteBytes(file, std::span<const uint8_t>(*packed).first(packed->size() / 2));
+    CHECK(!ReadHdPictureFile(file).has_value());
 
     // A picture of another size than its 1998 one's 4x isn't packed.
     CHECK(!MCMapPictures::PackedPicture(Plain(Width * Scale, Height, Colour), Indexed(Width, Height, indices))
