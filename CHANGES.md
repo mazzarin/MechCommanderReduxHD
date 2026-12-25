@@ -1241,6 +1241,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   no longer changes its turret controls' side.
 - Saving no longer empties the undo list: what you did before a save can still be undone.
 - Opening a side's objectives, or cancelling its settings, no longer marks the mission as changed.
+- Pressing OK again after one of the objectives was refused no longer adds a new objective twice, or reads one that was
+  removed.
 - Esc and Enter work wherever you are in the objectives and in a unit's settings. In a row's boxes or among the orders'
   values, they did nothing.
 - The player briefing and a unit's settings fit a small screen at Windows' 150% scale. OK and Cancel were off its foot.

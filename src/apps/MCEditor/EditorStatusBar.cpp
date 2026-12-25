@@ -60,8 +60,10 @@ void EditorStatusBar::showText(int pane, const CString& text)
     if (needed > width)
     {
         SetPaneInfo(pane, id, style, needed);
-        // MFC gives the panes their places only at the bar's next layout.
-        RecalcLayout();
+        // MFC gives the panes their places only when the bar is sized.
+        CRect client;
+        GetClientRect(&client);
+        SendMessage(WM_SIZE, SIZE_RESTORED, MAKELPARAM(client.Width(), client.Height()));
         Invalidate();
     }
 

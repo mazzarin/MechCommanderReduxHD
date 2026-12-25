@@ -55,6 +55,7 @@ namespace
             , _tiles(map.Tiles)
             , _stamped(map.Tiles.size())
             , _fixed(VertexCount())
+            , _ofStamp(VertexCount())
         {
             for (const MCGroundChange& change : stamp)
             {
@@ -242,7 +243,9 @@ namespace
             {
                 for (size_t corner = 0; _stamped[i] && !_tiles[i].Whole && corner < MCGroundTile::Corners; corner++)
                 {
-                    _fixed[VertexOf(i, corner)] = Beside(_tiles[i].Textures[corner]);
+                    const size_t vertex = VertexOf(i, corner);
+                    _fixed[vertex] = Beside(_tiles[i].Textures[corner]);
+                    _ofStamp[vertex] = true;
                 }
             }
         }
@@ -324,11 +327,13 @@ namespace
 
             Textures wanted = tile.Textures;
             CornerFlags free{};
+            CornerFlags freeOrOfStamp{};
             CornerFlags wet{};
 
             for (size_t corner = 0; corner < MCGroundTile::Corners; corner++)
             {
                 const std::optional<uint8_t>& fixed = _fixed[VertexOf(index, corner)];
+                freeOrOfStamp[corner] = _ofStamp[VertexOf(index, corner)];
 
                 if (tile.Elevations[corner] == 0)
                 {
@@ -343,6 +348,7 @@ namespace
                 else
                 {
                     free[corner] = true;
+                    freeOrOfStamp[corner] = true;
                     // Ground that moved takes no water with it.
                     wet[corner] =
                         wanted[corner] == _rules.Water && tile.Elevations[corner] == before.Elevations[corner];
@@ -362,7 +368,12 @@ namespace
             std::optional<Textures> best = Nearest(wanted, free, wet, tile);
 
             // No tile keeps the corners it shares with the stamp: it is given the nearest there is, and the seam shows
-            // there. Its other corners are passed on as any tile's.
+            // there. Its other corners are passed on as any tile's; those another tile gave a texture are the last to go.
+            if (!best.has_value())
+            {
+                best = Nearest(wanted, freeOrOfStamp, wet, tile);
+            }
+
             if (!best.has_value())
             {
                 best = Nearest(wanted, {true, true, true, true}, wet, tile);
@@ -482,6 +493,8 @@ namespace
         std::vector<bool> _stamped;
         /// <summary>The texture of each vertex the stamp or a blend gave one.</summary>
         std::vector<std::optional<uint8_t>> _fixed;
+        /// <summary>Whether each vertex is the stamp's.</summary>
+        std::vector<bool> _ofStamp;
     };
 }
 

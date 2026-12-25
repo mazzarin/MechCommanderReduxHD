@@ -1241,6 +1241,50 @@ TEST_CASE("map editor: pasted ground stays as it was copied where nothing blends
                               { return tile == corner || rules.HasTile(tile.Textures, {}); }));
 }
 
+TEST_CASE("map editor: a tile that can't meet pasted ground still meets the tiles beyond it")
+{
+    // Dirt blends with grass and mountain, and water with grass alone.
+    MCGroundRules rules = PlainGround();
+    rules.HasTile = [](const GroundTextures& textures, const GroundHeights&)
+    {
+        const std::set<uint8_t> kinds(textures.begin(), textures.end());
+        return kinds.size() == 1 || kinds == std::set<uint8_t>{Water, Grass} ||
+               kinds == std::set<uint8_t>{Grass, Dirt} || kinds == std::set<uint8_t>{Mountain, Dirt};
+    };
+
+    // Dirt with water at one vertex, and mountain pasted a tile away from it: the tile between has both.
+    constexpr int32_t Width = 11;
+    MCGroundMap map = FlatGround(Width, Width, Dirt, 1);
+
+    for (size_t corner = 0; corner < MCGroundTile::Corners; corner++)
+    {
+        const size_t tile = (5 - corner / 2) * Width + 5 - corner % 2;
+        map.Tiles[tile].Textures[corner] = Water;
+        map.Tiles[tile].Elevations[corner] = 0;
+    }
+
+    const std::vector<MCGroundChange> stamp = {{6 * Width + 6, FlatGround(1, 1, Mountain, 1).Tiles[0]}};
+    const MCGroundMap stamped = Stamped(map, stamp, rules);
+    std::vector<std::optional<uint8_t>> shown((Width + 1) * (Width + 1));
+
+    for (size_t tile = 0; tile < stamped.Tiles.size(); tile++)
+    {
+        for (size_t corner = 0; corner < MCGroundTile::Corners; corner++)
+        {
+            const size_t col = tile % Width + corner % 2;
+            const size_t row = tile / Width + corner / 2;
+            const bool isPasted = (col == 6 || col == 7) && (row == 6 || row == 7);
+            std::optional<uint8_t>& texture = shown[row * (Width + 1) + col];
+
+            if (!isPasted)
+            {
+                CHECK_EQ(texture.value_or(stamped.Tiles[tile].Textures[corner]), stamped.Tiles[tile].Textures[corner]);
+                texture = stamped.Tiles[tile].Textures[corner];
+            }
+        }
+    }
+}
+
 namespace
 {
     /// <summary>A terrain tile's textures and corner heights, as the editor's tile table lists it.</summary>
