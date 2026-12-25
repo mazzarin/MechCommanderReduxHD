@@ -502,6 +502,7 @@
 #define IDS_PASTED_UNIT_ORDERS  2236
 #define IDS_PASTED_UNITS_ORDERS 2237
 #define IDS_COPY_NOT_IN_LIBRARY 2238
+#define IDS_OBJECTIVE_NO_ROOM   2239
 
 // Next default values for new objects
 //

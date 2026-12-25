@@ -26,6 +26,8 @@ namespace
     /// <summary>A cell's place within its tile: the first and last of the three.</summary>
     inline constexpr int32_t FIRST_CELL = 0;
     inline constexpr int32_t LAST_CELL = 2;
+    /// <summary>The zoom level of the palette icons, which have no second shape.</summary>
+    inline constexpr int32_t ICON_ZOOM = 2;
 
     /// <summary>
     /// Whether a corner of <paramref name="tile"/> has <paramref name="texture"/> (water also where a corner is at
@@ -115,20 +117,6 @@ namespace
             }
         }
     }
-
-    /// <summary>Draws <paramref name="slot"/>'s shape at zoom level <paramref name="zoom"/> into <paramref name="image"/>.</summary>
-    void drawSlot(uint8_t* image, ShapeSlot& slot, int32_t zoom)
-    {
-        const uint8_t* shape = objectLibrary->slotShape(slot, zoom);
-        drawShape(image, PlaceObjectTool::IMAGE_WIDTH, PlaceObjectTool::IMAGE_HEIGHT, shape, 0, IMAGE_HOT_X,
-                  IMAGE_HOT_Y);
-
-        if (slot.delta && zoom != 2)
-        {
-            drawShape(image, PlaceObjectTool::IMAGE_WIDTH, PlaceObjectTool::IMAGE_HEIGHT, shape, 1, IMAGE_HOT_X,
-                      IMAGE_HOT_Y);
-        }
-    }
 }
 
 ObjectsAction::ObjectsAction(const std::string& name, EditorMap* map, bool erase)
@@ -146,14 +134,31 @@ ObjectsAction::~ObjectsAction()
 
 bool ObjectsAction::redo()
 {
-    TileAction::redo();
-    return erase ? removeRecorded() : placeRecorded();
+    // The tiles last: a step that couldn't be done is asked for again (EB-157), and they are swapped each time.
+    return (erase ? removeRecorded() : placeRecorded()) && TileAction::redo();
 }
 
 bool ObjectsAction::undo()
 {
-    TileAction::undo();
-    return erase ? placeRecorded() : removeRecorded();
+    if (erase)
+    {
+        // EB-157 fixed: one that is still there was kept by a No when the others were erased. The original counts it as
+        // erased: the undo fails, and a redo asks about it again.
+        std::erase_if(objects,
+                      [this](EditorObject* object)
+                      {
+                          const bool kept = objectMap->findLike(*object) != nullptr;
+
+                          if (kept)
+                          {
+                              delete object;
+                          }
+
+                          return kept;
+                      });
+    }
+
+    return (erase ? placeRecorded() : removeRecorded()) && TileAction::undo();
 }
 
 bool ObjectsAction::isRecorded(const EditorObject& object) const
@@ -185,17 +190,18 @@ bool ObjectsAction::removeRecorded()
         return true;
     }
 
-    bool removed = true;
-
     for (EditorObject* object : objects)
     {
-        if (!objectMap->removeAnyObject(*object, true))
+        // One that isn't there is off the map already.
+        if (objectMap->findLike(*object) != nullptr && !objectMap->removeAnyObject(*object, true))
         {
-            removed = false;
+            // EB-157 fixed: a No keeps them all, as the step isn't done then. The original takes the others off.
+            placeRecorded();
+            return false;
         }
     }
 
-    return removed;
+    return true;
 }
 
 bool ObjectsAction::placeRecorded()
@@ -210,8 +216,8 @@ bool ObjectsAction::placeRecorded()
 
     for (EditorObject* object : objects)
     {
-        // Original behaviour: a copy the map refuses is leaked.
-        if (!objectMap->placeAnyObject(object->clone()))
+        // Original behaviour: a copy the map refuses is leaked. One is there already when a No stopped the others' removal.
+        if (objectMap->findLike(*object) == nullptr && !objectMap->placeAnyObject(object->clone()))
         {
             placed = false;
         }
@@ -536,6 +542,34 @@ int32_t PlaceObjectTool::objectsOnTile(EditorMap& map, int32_t tileCol, int32_t 
     return static_cast<int32_t>(found.size());
 }
 
+int32_t PlaceObjectTool::dropZonesOf(const EditorMap& map, int32_t side)
+{
+    return static_cast<int32_t>(
+        std::ranges::count_if(map.dropZones, [side](const EditorObject* zone) { return zone->side == side; }));
+}
+
+void PlaceObjectTool::drawSlot(const ToolCanvas& canvas, ShapeSlot& slot, int32_t x, int32_t y, const uint8_t* tint)
+{
+    const uint8_t* shape = objectLibrary->slotShape(slot, canvas.zoom);
+
+    if (shape == nullptr)
+    {
+        return;
+    }
+
+    for (int32_t i = 0; i < (slot.delta && canvas.zoom != ICON_ZOOM ? 2 : 1); i++)
+    {
+        if (tint != nullptr)
+        {
+            drawShapeRemapped(canvas.bits, canvas.width, canvas.height, shape, i, x, y, tint);
+        }
+        else
+        {
+            drawShape(canvas.bits, canvas.width, canvas.height, shape, i, x, y);
+        }
+    }
+}
+
 void PlaceObjectTool::clearWalls(EditorMap& map, TileAction& tiles, int32_t col, int32_t row)
 {
     const int32_t tileCol = col / MAP_CELLS_PER_TILE;
@@ -620,17 +654,7 @@ bool PlaceObjectTool::canPlaceAt(EditorMap& map, int32_t col, int32_t row)
     }
     else if (objectClass == OBJECT_CLASS_DROPZONE)
     {
-        int32_t onSide = 0;
-
-        for (const EditorObject* zone : map.dropZones)
-        {
-            if (zone->side == side)
-            {
-                onSide++;
-            }
-        }
-
-        if (onSide >= DROP_ZONES_PER_SIDE)
+        if (dropZonesOf(map, side) >= DROP_ZONES_PER_SIDE)
         {
             CString text;
             text.Format(IDS_A_PLAYER_MAY_ONLY, DROP_ZONES_PER_SIDE);
@@ -709,7 +733,7 @@ bool PlaceObjectTool::stepFrame(int32_t delta)
     }
 
     std::memset(image, TRANSPARENT_PIXEL, sizeof(image));
-    drawSlot(image, *slot, 0);
+    drawSlot({image, IMAGE_WIDTH, IMAGE_HEIGHT, {}, 0}, *slot, IMAGE_HOT_X, IMAGE_HOT_Y, nullptr);
     return true;
 }
 
@@ -758,7 +782,7 @@ const uint8_t* PlaceObjectTool::drawCursor(EditorMap& map, const POINT& position
     if (slot != nullptr)
     {
         std::memset(image, TRANSPARENT_PIXEL, sizeof(image));
-        drawSlot(image, *slot, zoom);
+        drawSlot({image, IMAGE_WIDTH, IMAGE_HEIGHT, {}, zoom}, *slot, IMAGE_HOT_X, IMAGE_HOT_Y, nullptr);
 
         for (uint8_t& pixel : image)
         {

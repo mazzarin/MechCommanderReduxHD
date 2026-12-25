@@ -273,7 +273,7 @@ void MultiView::OnMissionSettingsTeam2()
 
 void MultiView::OnMissionDropZonesTeam2()
 {
-    // Original behaviour: unlike team 1's command, no click sound, a tool also made during a drag, and no redraw.
+    // Original behaviour: unlike team 1's command, no click sound and no redraw.
     delete tool;
     tool = new PlaceObjectTool(TEAM_2_DROP_ZONE_ID, TEAM_2_SIDE, false);
     toolCommand = ID_MISSION_DROP_ZONES_TEAM_2;

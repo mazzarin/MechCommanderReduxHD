@@ -38,6 +38,10 @@ public:
     /// when the gridlines are on, and copies it to the window.
     /// </summary>
     void OnDraw(CDC* pDC) override;
+    /// <summary>
+    /// Port-only: while a tool is in use (the button held on the map), only the commands that leave it be are taken.
+    /// </summary>
+    BOOL OnCmdMsg(UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo) override;
     /// <summary>Port-only: closes the dialog boxes left open on the map's units and objectives, and what they were picking.</summary>
     void closeMapDialogs();
     /// <summary>Makes the view without the border MFC gives it.</summary>
@@ -184,10 +188,15 @@ protected:
     // Port-only (Redux HD): Cut, Copy, Paste and Duplicate.
 
     /// <summary>
-    /// Whether objects can be cut, copied and pasted now: no drag, unit settings, objectives or pick for them is going
-    /// on.
+    /// Whether objects can be cut, copied and pasted now, and steps undone and redone: no drag, unit settings, objectives
+    /// or pick for them is going on.
     /// </summary>
     bool canEditObjects() const;
+    /// <summary>
+    /// Says why step <paramref name="step"/> of the undo list wasn't undone or redone, with message
+    /// <paramref name="failed"/> when the step can't tell.
+    /// </summary>
+    void showStepFailed(int32_t step, UINT failed);
     /// <summary>Whether that is so and an object is selected that can be copied.</summary>
     bool canCopyObjects() const;
     /// <summary>Whether that is so and there is a copy.</summary>

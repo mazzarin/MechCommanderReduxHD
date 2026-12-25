@@ -1288,6 +1288,7 @@ BEGIN
     IDS_PASTED_UNIT_ORDERS                   "The pasted %s now has attack orders: its old orders were for something that isn't on this map."
     IDS_PASTED_UNITS_ORDERS                  "%ld pasted units now have attack orders: their old orders were for things that aren't on this map."
     IDS_COPY_NOT_IN_LIBRARY                  "Some of the copied buildings aren't in this map's terrain set."
+    IDS_OBJECTIVE_NO_ROOM                    "Objective %s can't come back: its side already has %d. Set one of them to None, then try again."
 END
 
 STRINGTABLE

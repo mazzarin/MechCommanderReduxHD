@@ -705,6 +705,26 @@ bool EditorMap::removeControlLink(const ControlLink& link)
     return false;
 }
 
+std::list<EditorObject*>& EditorMap::listOf(const EditorObject& object)
+{
+    const int32_t objectClass = objectIdClass(object.id);
+
+    if (isMoverClass(objectClass))
+    {
+        return movers;
+    }
+
+    return objectClass == OBJECT_CLASS_DROPZONE ? dropZones : objects;
+}
+
+EditorObject* EditorMap::findLike(const EditorObject& object)
+{
+    const std::list<EditorObject*>& list = listOf(object);
+    const auto found =
+        std::ranges::find_if(list, [&object](const EditorObject* other) { return other->isLike(object); });
+    return found != list.end() ? *found : nullptr;
+}
+
 bool EditorMap::placeAnyObject(EditorObject* object)
 {
     if (isMoverClass(objectIdClass(object->id)))

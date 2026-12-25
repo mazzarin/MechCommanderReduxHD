@@ -85,9 +85,9 @@ void UnitOrdersDialog::OnClose()
 {
 }
 
-int32_t UnitOrdersDialog::targetFilter() const
+int32_t UnitOrdersDialog::targetFilter(int32_t orders, int32_t side)
 {
-    switch (brain->type)
+    switch (orders)
     {
         case BRAIN_GUARD:
         case BRAIN_ESCORT:
@@ -117,7 +117,7 @@ int32_t UnitOrdersDialog::targetFilter() const
         {
             // Something of another side that can be destroyed. Port-only (Redux HD): to destroy, a wall or bridge too,
             // on no side.
-            const int32_t destroyable = PICK_DESTROYABLE | (brain->type == BRAIN_DESTROY ? PICK_WALLS : 0);
+            const int32_t destroyable = PICK_DESTROYABLE | (orders == BRAIN_DESTROY ? PICK_WALLS : 0);
 
             switch (side)
             {
@@ -201,7 +201,7 @@ void UnitOrdersDialog::setBrain(UnitBrain* newBrain)
             case PARAMETER_STRUCTURE:
             case PARAMETER_UNIT:
             {
-                field = new TargetField(static_cast<TargetParameter&>(*value), targetFilter());
+                field = new TargetField(static_cast<TargetParameter&>(*value), targetFilter(brain->type, side));
                 break;
             }
 

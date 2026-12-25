@@ -1207,7 +1207,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   middle on the spot clicked, and kept a step to undo for it.
 - A drag that begins on empty ground no longer picks up and moves the first building or unit it crosses.
 - **Edit > Select All** selects the units too.
-- Redo waits while a unit's settings are open, as Undo does. Redoing the unit's removal then crashed the editor.
+- Redo waits while a unit's settings are open, as Undo does. Redoing the unit's removal then crashed the editor. Both
+  wait while the objectives are open too, and while a target or path is picked on the map.
+- Answering No to a question Undo or Redo asks keeps that step, to undo or redo it later. The original went on past it.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from
