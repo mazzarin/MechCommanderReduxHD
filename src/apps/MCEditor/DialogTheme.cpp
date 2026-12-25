@@ -36,6 +36,8 @@ namespace
     /// <summary>A line of an open drop-down list, and the space around what marks the one the cursor is on.</summary>
     constexpr int LIST_LINE_HEIGHT = 24;
     constexpr int LIST_MARK_INSET = 2;
+    /// <summary>The lines an open drop-down list shows; a longer one scrolls.</summary>
+    constexpr int LIST_LINES = 18;
     constexpr int SLIDER_GROOVE = 5;
     constexpr int FOCUS_INSET = 3;
     /// <summary>The space over the buttons of a message box.</summary>
@@ -370,6 +372,7 @@ namespace
         const LRESULT border = window.bottom - window.top - SendMessageA(list, CB_GETITEMHEIGHT, closed, 0);
         SendMessageA(list, CB_SETITEMHEIGHT, closed, (height == 0 ? field.bottom : height) - border);
         SendMessageA(list, CB_SETITEMHEIGHT, 0, scaled(LIST_LINE_HEIGHT));
+        SendMessageA(list, CB_SETMINVISIBLE, LIST_LINES, 0);
     }
 
     /// <summary>
