@@ -110,8 +110,7 @@ void OpenMapDialog::showPicked()
     _preview.Invalidate();
     GetDlgItem(IDOK)->EnableWindow(any);
     GetDlgItem(IDC_OPEN_MISSION)->EnableWindow(any && map->match.has_value());
-    // The game's own stay.
-    GetDlgItem(IDC_DELETE)->EnableWindow(any && map->own);
+    GetDlgItem(IDC_DELETE)->EnableWindow(any && map->mayBeDeleted());
 }
 
 void OpenMapDialog::OnOK()
@@ -165,7 +164,7 @@ void OpenMapDialog::OnDelete()
 {
     const auto map = picked();
 
-    if (map == _maps.end() || !map->own)
+    if (map == _maps.end() || !map->mayBeDeleted())
     {
         return;
     }
