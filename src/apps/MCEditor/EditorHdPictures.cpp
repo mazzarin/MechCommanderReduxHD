@@ -45,6 +45,13 @@ namespace
         for (int32_t i = 0;
              i < PAINTS_AT_ONCE && PeekMessageA(&message, nullptr, WM_PAINT, WM_PAINT, PM_REMOVE) != FALSE; i++)
         {
+            // The end of the program comes whatever is asked for: it goes on to the message loop.
+            if (message.message == WM_QUIT)
+            {
+                PostQuitMessage(static_cast<int>(message.wParam));
+                return;
+            }
+
             DispatchMessageA(&message);
         }
     }
@@ -222,10 +229,12 @@ struct OwnPictures::Job
     PictureInputs inputs;
     MCMapPictures::MCMapData map;
     MCMapPictures::MCTileTable tiles;
+    /// <summary>The map was saved again since, and shows something else.</summary>
+    bool superseded = false;
 
     /// <summary>
     /// Whether the map's files that a full save alone writes are still those the pictures were drawn from: not when it
-    /// was saved again since, deleted, or replaced by another program.
+    /// was deleted since, or replaced by another program.
     /// </summary>
     bool isStillThere() const
     {
@@ -244,7 +253,7 @@ OwnPictures::~OwnPictures()
 
 bool OwnPictures::isDrawn(const std::string& base, const PictureInputs& inputs) const
 {
-    if (_current != nullptr && _current->base == base && _current->inputs == inputs)
+    if (_current != nullptr && _current->base == base && !_current->superseded)
     {
         return true;
     }
@@ -262,6 +271,11 @@ void OwnPictures::draw(const char* base, const char* objectFile, const char* til
     const std::string path = std::filesystem::absolute(base).string();
     std::expected<PictureInputs, std::string> inputs = pictureInputs(path, tilesFile, gTiles, marks);
     std::erase_if(_waiting, [&path](const std::unique_ptr<Job>& job) { return job->base == path; });
+
+    if (_current != nullptr && _current->base == path)
+    {
+        _current->superseded = !inputs.has_value() || _current->inputs != *inputs;
+    }
 
     if (inputs.has_value() && isDrawn(path, *inputs))
     {
@@ -336,7 +350,7 @@ void OwnPictures::writeDrawn()
     std::expected<MCMapPictures::MCOwnPictures, std::string> pictures = _drawing.get();
     const std::unique_ptr<Job> job = std::move(_current);
 
-    if (job->isStillThere())
+    if (!job->superseded && job->isStillThere())
     {
         const std::array<std::string, 2> names = pictureFiles(job->base);
         std::string problem;

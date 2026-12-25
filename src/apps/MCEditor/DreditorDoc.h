@@ -301,6 +301,10 @@ public:
     /// </summary>
     void finishHdPictures();
     /// <summary>
+    /// Port-only (Redux HD): the editor closes: the saved maps' pictures are written first, and what went wrong told.
+    /// </summary>
+    void OnCloseDocument() override;
+    /// <summary>
     /// Port-only (Redux HD): warns of what kept a saved map's pictures from being drawn, and of the marks they leave out.
     /// </summary>
     void tellHdPictures();

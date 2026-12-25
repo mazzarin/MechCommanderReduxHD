@@ -829,6 +829,13 @@ void DreditorDoc::finishHdPictures()
     showIdleStatus();
 }
 
+void DreditorDoc::OnCloseDocument()
+{
+    finishHdPictures();
+    tellHdPictures();
+    CDocument::OnCloseDocument();
+}
+
 void DreditorDoc::tellHdPictures()
 {
     for (const OwnPictures::News& news : _ownPictures.takeNews())
