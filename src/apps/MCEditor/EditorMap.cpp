@@ -1233,10 +1233,10 @@ bool EditorMap::canPlace(const EditorObject& object)
     }
 
     // EB-146 fixed: the original refuses a cell another object's edge covers as well, though the game has any number of
-    // objects there: a map opened lost those (a turret by a turned gate control), and an area's flag wasn't placed.
+    // objects there: a map opened lost what stood on one (a turret or unit by a turned gate control), and an area's flag
+    // wasn't placed.
     if (const EditorObject* there = objectAtCell(col, row);
-        there != nullptr &&
-        (!isTerrainObject(object) || !isTerrainObject(*there) || objectStandingAt(col, row) != nullptr))
+        there != nullptr && there->cellCol == col && there->cellRow == row)
     {
         return false;
     }
@@ -1695,10 +1695,11 @@ EditorObject* EditorMap::objectStandingAt(int32_t col, int32_t row) const
     const auto standsThere = [&](const EditorObject* object)
     { return object->cellCol == col && object->cellRow == row && isTerrainObject(*object); };
 
-    // The grid has it, unless another object's footprint was marked over its cell.
-    if (EditorObject* object = objectAtCell(col, row); object != nullptr && standsThere(object))
+    // An object's own cell is its own in the grid (setFootprintCells). One off the grid is only in the list.
+    if (isCellInGrid(col, row))
     {
-        return object;
+        EditorObject* object = objectAtCell(col, row);
+        return object != nullptr && standsThere(object) ? object : nullptr;
     }
 
     const auto found = std::ranges::find_if(objects, standsThere);
