@@ -21,8 +21,9 @@ namespace
     constexpr std::string_view ItemBlock = "Item:";
     constexpr std::string_view MasterID = "MasterID";
     constexpr std::string_view FacesForward = "FacesForward";
-    /// <summary>MCMasterComponent::Flags' bit for a part that fits vehicles.</summary>
+    /// <summary>MCMasterComponent::Flags' bits for a part that fits vehicles, and for one of those that fits 'Mechs too.</summary>
     constexpr uint8_t FitsVehicles = 2;
+    constexpr uint8_t FitsBoth = 1;
     /// <summary>The name index of a unit that is none of MCRefitRules::RestrictedMechs: a vehicle's are others' numbers.</summary>
     constexpr int32_t NoMechIndex = -1;
 
@@ -47,15 +48,6 @@ namespace
 
         plain.erase(plain.find_last_not_of(' ') + 1);
         return plain;
-    }
-
-    /// <summary>A part's name as it's written: one space where the table has two.</summary>
-    std::string ShownName(const MCMasterComponent& component)
-    {
-        std::string shown = component.Name;
-        const auto twice = std::ranges::unique(shown, [](char a, char b) { return a == ' ' && b == ' '; });
-        shown.erase(twice.begin(), twice.end());
-        return shown;
     }
 
     /// <summary>Whether a map maker can fit, give or sell a part of <paramref name="form"/>, as the refit and the shop.</summary>
@@ -351,11 +343,16 @@ namespace
         /// <summary>Why a part doesn't fit, but for its weight; empty when it does.</summary>
         std::string WhyNot(const MCMasterComponent& part, MCFit fit) const
         {
-            const std::string name = ShownName(part);
+            const std::string name = MCPartName(part);
 
             if (!_isMech && (part.Flags & FitsVehicles) == 0)
             {
                 return std::format("a vehicle can't have a \"{}\"", name);
+            }
+
+            if (_isMech && (part.Flags & (FitsVehicles | FitsBoth)) == FitsVehicles)
+            {
+                return std::format("a 'Mech can't have a \"{}\"", name);
             }
 
             switch (fit)
@@ -458,6 +455,19 @@ namespace
     };
 }
 
+bool MCIsSameName(std::string_view a, std::string_view b)
+{
+    return Plain(a) == Plain(b);
+}
+
+std::string MCPartName(const MCMasterComponent& part)
+{
+    std::string shown = part.Name;
+    const auto twice = std::ranges::unique(shown, [](char a, char b) { return a == ' ' && b == ' '; });
+    shown.erase(twice.begin(), twice.end());
+    return shown;
+}
+
 std::expected<uint8_t, std::string> MCPartNamed(MCComponents components, std::string_view name)
 {
     // What a map maker may ask for that a unit's variant settles, as the words in the parts' names.
@@ -506,7 +516,7 @@ std::vector<std::string> MCPartNames(MCComponents components)
     {
         if (component.MasterID >= 0 && CanBeFitted(component.Form))
         {
-            names.push_back(ShownName(component));
+            names.push_back(MCPartName(component));
         }
     }
 
@@ -530,7 +540,7 @@ std::vector<MCNamedCount> MCEquipmentOf(std::string_view profile, MCComponents c
 
     const auto add = [&](uint8_t masterID)
     {
-        const std::string name = ShownName(components[masterID]);
+        const std::string name = MCPartName(components[masterID]);
 
         if (const auto found = std::ranges::find(equipment, name, &MCNamedCount::Name); found != equipment.end())
         {

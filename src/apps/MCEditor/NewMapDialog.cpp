@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "NewMapDialog.h"
-#include "EditorUtil.h"
 #include "ObjectLibrary.h"
 #include "TileLibrary.h"
 #include "resource.h"
@@ -38,9 +37,6 @@ void NewMapDialog::DoDataExchange(CDataExchange* pDX)
 BOOL NewMapDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
-    CString title;
-    title.LoadString(IDS_EDITOR_NAME);
-    SetWindowText(title);
     _waterSlider.SetRange(0, MAX_COVERAGE, FALSE);
     _forestSlider.SetRange(0, MAX_COVERAGE, FALSE);
     _hillSlider.SetRange(0, MAX_COVERAGE, FALSE);

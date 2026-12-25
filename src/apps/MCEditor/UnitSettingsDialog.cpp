@@ -1,9 +1,17 @@
 #include "stdafx.h"
 #include "UnitSettingsDialog.h"
+#include "DialogLayout.h"
 #include "EditorMap.h"
+#include "EditorText.h"
+#include "EquipmentDialog.h"
+#include "MissionFile.h"
+#include "MissionForce.h"
+#include "MissionForceAction.h"
+#include "MissionStock.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
 #include "Objective.h"
+#include "UndoList.h"
 #include "UnitBrain.h"
 #include "UnitOrdersDialog.h"
 #include "mission/MCMissionSource.h"
@@ -119,7 +127,7 @@ namespace
 }
 
 UnitSettingsDialog::UnitSettingsDialog(EditorMap& map, MoverObject& mover, CDocument& document, CWnd* pParent)
-    : CDialog(IDD, pParent), mover(mover), map(map), document(document)
+    : CDialog(IDD, pParent), mover(mover), map(map), document(document), equipment(mover.equipment)
 {
 }
 
@@ -133,6 +141,7 @@ ON_BN_CLICKED(IDC_ORDER_ADD, &UnitSettingsDialog::OnAddOrder)
 ON_BN_CLICKED(IDC_ORDER_REMOVE, &UnitSettingsDialog::OnRemoveOrder)
 ON_BN_CLICKED(IDC_ORDER_UP, &UnitSettingsDialog::OnOrderUp)
 ON_BN_CLICKED(IDC_ORDER_DOWN, &UnitSettingsDialog::OnOrderDown)
+ON_BN_CLICKED(IDC_EQUIPMENT, &UnitSettingsDialog::OnEquipment)
 ON_COMMAND_RANGE(IDC_ALLIED, IDC_ENEMY, &UnitSettingsDialog::OnAlliedRange)
 ON_COMMAND_RANGE(IDC_THIRD_SIDE, IDC_THIRD_SIDE, &UnitSettingsDialog::OnAlliedRange)
 ON_COMMAND_RANGE(IDC_IN_PLAY, IDC_OUT_OF_PLAY, &UnitSettingsDialog::OnEntryRange)
@@ -212,6 +221,7 @@ BOOL UnitSettingsDialog::OnInitDialog()
     UpdateData(FALSE);
     showEntryTime();
     showUnitNumber();
+    showEquipment();
 
     for (int32_t i = 0; i < PAINT_SCHEME_COUNT; i++)
     {
@@ -300,15 +310,7 @@ void UnitSettingsDialog::listOrders()
 
     for (const auto& [id, enabled] : buttons)
     {
-        CWnd* button = GetDlgItem(id);
-
-        // One that has the keys hands them to the list first: a disabled one would keep them.
-        if (!enabled && GetFocus() == button)
-        {
-            orderList.SetFocus();
-        }
-
-        button->EnableWindow(enabled ? TRUE : FALSE);
+        DialogLayout::enableButton(*this, id, enabled, orderList);
     }
 }
 
@@ -436,6 +438,84 @@ bool UnitSettingsDialog::checkOrders()
     return true;
 }
 
+std::string UnitSettingsDialog::typeName() const
+{
+    return unitTypeNameOf(mover, variant);
+}
+
+std::vector<MoverObject*> UnitSettingsDialog::unitsEquipped() const
+{
+    std::vector<MoverObject*> selected;
+
+    for (EditorObject* object : map.movers)
+    {
+        if (object->selected)
+        {
+            selected.push_back(static_cast<MoverObject*>(object));
+        }
+    }
+
+    const bool areOneType = std::ranges::all_of(selected, [type = typeName()](const MoverObject* unit)
+                                                { return unitTypeNameOf(*unit) == type; });
+    return areOneType && std::ranges::contains(selected, &mover) ? selected : std::vector<MoverObject*>{&mover};
+}
+
+void UnitSettingsDialog::showEquipment()
+{
+    // Its box opens: a button's name says so by its dots.
+    SetDlgItemText(IDC_EQUIPMENT,
+                   resourceText(equipment.has_value() ? IDS_EQUIPMENT_OWN : IDS_EQUIPMENT_STOCK) + "...");
+}
+
+void UnitSettingsDialog::OnEquipment()
+{
+    UpdateData(TRUE);
+    MissionStock stock;
+    EquipmentDialog dialog(stock, typeName(), equipment, unitsEquipped().size(), this);
+
+    if (dialog.DoModal() == IDOK)
+    {
+        equipment = dialog.equipment();
+        isEquipmentChosen = true;
+        showEquipment();
+    }
+}
+
+bool UnitSettingsDialog::checkEquipment()
+{
+    if (!equipment.has_value())
+    {
+        return true;
+    }
+
+    // Another variant may not carry what the one before did.
+    MissionStock stock;
+    const std::optional<MCEquippedUnit> unit = equipUnit(stock, typeName(), *equipment);
+
+    if (!unit.has_value() || unit->Mistakes.empty())
+    {
+        return true;
+    }
+
+    showMessage(*this, sentenceOf(unit->Mistakes.front().What).c_str());
+    GotoDlgCtrl(GetDlgItem(IDC_EQUIPMENT));
+    return false;
+}
+
+void UnitSettingsDialog::giveEquipment()
+{
+    const std::vector<MoverObject*> units = isEquipmentChosen ? unitsEquipped() : std::vector<MoverObject*>();
+
+    if (std::ranges::all_of(units, [this](const MoverObject* unit) { return unit->equipment == equipment; }))
+    {
+        return;
+    }
+
+    auto action = std::make_unique<EquipmentAction>(static_cast<LPCTSTR>(resourceText(IDS_EQUIPMENT)), map, units);
+    std::ranges::for_each(units, [this](MoverObject* unit) { unit->equipment = equipment; });
+    undoList->push(action.release());
+}
+
 int32_t UnitSettingsDialog::changeSide(int32_t side)
 {
     int32_t answer = UNCHANGED;
@@ -482,11 +562,13 @@ void UnitSettingsDialog::OnOK()
 
     ordersDialog->take(map);
 
-    if (!checkOrders())
+    if (!checkOrders() || !checkEquipment())
     {
         return;
     }
 
+    // Before the variant is taken: the others selected are of the type the box says.
+    giveEquipment();
     std::unique_ptr<UnitBrain> first = std::move(orders.front());
     std::move(orders.begin() + 1, orders.end(), std::back_inserter(first->then));
     bool changed = ordersText(*mover.brain, map, mover) != ordersText(*first, map, mover);

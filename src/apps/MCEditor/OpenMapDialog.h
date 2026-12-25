@@ -2,6 +2,7 @@
 
 #include "MapDocument.h"
 #include "MissionPreview.h"
+#include "SearchList.h"
 
 #include <vector>
 
@@ -48,23 +49,20 @@ protected:
     afx_msg void OnListKey(NMHDR* pNMHDR, LRESULT* pResult);
     /// <summary>After asking, deletes the picked map and its mission.</summary>
     afx_msg void OnDelete();
-    /// <summary>Handles ON_WM_SIZE(): the list's columns share its width.</summary>
-    afx_msg void OnSize(UINT nType, int cx, int cy);
 
     DECLARE_MESSAGE_MAP()
 
 private:
-    /// <summary>Lists the maps the search finds, all when it's empty, and picks the first it found.</summary>
+    /// <summary>Lists the maps the search finds, all when it's empty.</summary>
     void showMaps();
     /// <summary>The picked map's place in <see cref="_maps"/>; none picked, the end.</summary>
     std::vector<MapListing>::iterator picked();
     /// <summary>Shows the picked map's picture, and enables what can be done with it.</summary>
     void showPicked();
-    void sizeColumns();
 
     MapDocument& _document;
     std::vector<MapListing> _maps;
-    CListCtrl _list;
+    SearchList _list;
     CImageList _icons;
     MissionPreview _preview;
 };
