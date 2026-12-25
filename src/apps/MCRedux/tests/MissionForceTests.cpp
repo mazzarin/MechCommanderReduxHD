@@ -396,7 +396,7 @@ TEST_CASE("Mission force: the box of a unit's equipment swaps its sensor, and sa
     MissionStock stock;
 
     EquipmentEdit madCat(stock, "Mad Cat A", std::nullopt);
-    CHECK(madCat.isAsItComes());
+    CHECK(madCat.isStock());
     CHECK(!madCat.equipment().has_value());
     CHECK_EQ(madCat.checked().Mistakes.size(), size_t{0});
     const std::vector<MCNamedCount> comesWith = madCat.has();
@@ -432,7 +432,7 @@ TEST_CASE("Mission force: the box of a unit's equipment swaps its sensor, and sa
     REQUIRE(madCat.equipment().has_value());
     CHECK(std::ranges::contains(*madCat.equipment(), MCNamedCount{"C Sensor - Basic", 0}));
     madCat.add("C Sensor - Basic");
-    CHECK(madCat.isAsItComes());
+    CHECK(madCat.isStock());
     CHECK(!madCat.equipment().has_value());
 
     for (int32_t i = 0; i < 9; i++)

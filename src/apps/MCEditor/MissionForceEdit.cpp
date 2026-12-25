@@ -188,7 +188,7 @@ void EquipmentEdit::reset()
     check();
 }
 
-bool EquipmentEdit::isAsItComes() const
+bool EquipmentEdit::isStock() const
 {
     return areSame(_has, _comesWith);
 }
@@ -230,7 +230,7 @@ std::vector<MCNamedCount> EquipmentEdit::lines() const
 void EquipmentEdit::check()
 {
     _checked = _profile.has_value()
-                   ? MCEquipUnit(*_profile, isAsItComes() ? _comesWith : lines(), _stock.parts())
+                   ? MCEquipUnit(*_profile, isStock() ? _comesWith : lines(), _stock.parts())
                    : MCEquippedUnit{
                          .Mistakes = {{.Part = "", .What = std::format("the game has no file of a \"{}\"", _type)}}};
 }
@@ -243,7 +243,7 @@ std::optional<std::vector<MCNamedCount>> EquipmentEdit::equipment() const
         return _given;
     }
 
-    return isAsItComes() ? std::nullopt : std::optional(lines());
+    return isStock() ? std::nullopt : std::optional(lines());
 }
 
 std::vector<ForceThing> forceThings(MissionStock& stock)

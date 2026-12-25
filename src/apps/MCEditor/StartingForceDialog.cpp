@@ -83,7 +83,7 @@ std::vector<CString> StartingForceDialog::textsOf(size_t line) const
     number.Format("%d", shown.number);
     const CString equipment = _edit.unitOf(line) == nullptr
                                   ? CString()
-                                  : resourceText(shown.hasOwnEquipment ? IDS_EQUIPMENT_OWN : IDS_EQUIPMENT_AS_IT_COMES);
+                                  : resourceText(shown.hasOwnEquipment ? IDS_EQUIPMENT_OWN : IDS_EQUIPMENT_STOCK);
     return {shown.name.c_str(), number, equipment};
 }
 

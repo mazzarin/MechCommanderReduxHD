@@ -47,7 +47,7 @@ public:
     /// <summary>Gives it what its type comes with.</summary>
     void reset();
     /// <summary>Whether it has what its type comes with.</summary>
-    bool isAsItComes() const;
+    bool isStock() const;
 
     /// <summary>The tons it has left, none when it's too heavy, and what's wrong with what it has.</summary>
     const MCEquippedUnit& checked() const { return _checked; }

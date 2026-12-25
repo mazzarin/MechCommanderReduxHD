@@ -39,7 +39,7 @@ ON_NOTIFY(NM_DBLCLK, IDC_PART_LIST, &EquipmentDialog::OnPartDoubleClicked)
 ON_NOTIFY(LVN_KEYDOWN, IDC_UNIT_PARTS, &EquipmentDialog::OnUnitKey)
 ON_BN_CLICKED(IDC_PART_ADD, &EquipmentDialog::OnAdd)
 ON_BN_CLICKED(IDC_PART_TAKE_OFF, &EquipmentDialog::OnTakeOff)
-ON_BN_CLICKED(IDC_AS_IT_COMES, &EquipmentDialog::OnAsItComes)
+ON_BN_CLICKED(IDC_EQUIPMENT_STOCK, &EquipmentDialog::OnStock)
 END_MESSAGE_MAP()
 
 void EquipmentDialog::DoDataExchange(CDataExchange* pDX)
@@ -118,7 +118,7 @@ void EquipmentDialog::enableButtons()
     CWnd& search = *GetDlgItem(IDC_PART_SEARCH);
     DialogLayout::enableButton(*this, IDC_PART_ADD, _parts.picked().has_value(), search);
     DialogLayout::enableButton(*this, IDC_PART_TAKE_OFF, _has.picked().has_value(), _has);
-    DialogLayout::enableButton(*this, IDC_AS_IT_COMES, !_edit.isAsItComes(), _has);
+    DialogLayout::enableButton(*this, IDC_EQUIPMENT_STOCK, !_edit.isStock(), _has);
     DialogLayout::enableButton(*this, IDOK, _edit.checked().Mistakes.empty(), search);
 }
 
@@ -182,7 +182,7 @@ void EquipmentDialog::OnTakeOff()
     }
 }
 
-void EquipmentDialog::OnAsItComes()
+void EquipmentDialog::OnStock()
 {
     _edit.reset();
     showUnit();

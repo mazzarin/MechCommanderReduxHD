@@ -45,7 +45,7 @@ protected:
     afx_msg void OnUnitKey(NMHDR* pNMHDR, LRESULT* pResult);
     afx_msg void OnAdd();
     afx_msg void OnTakeOff();
-    afx_msg void OnAsItComes();
+    afx_msg void OnStock();
 
     DECLARE_MESSAGE_MAP()
 

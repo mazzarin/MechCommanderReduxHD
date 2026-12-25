@@ -800,7 +800,7 @@ BEGIN
     CONTROL "&Unit carries", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 30, 194, 8
     CONTROL "List1", IDC_UNIT_PARTS, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 12, 42, 194, 130
     CONTROL "&Take One Off", IDC_PART_TAKE_OFF, "Button", BS_PUSHBUTTON | WS_TABSTOP, 12, 176, 60, 14
-    CONTROL "As It &Comes", IDC_AS_IT_COMES, "Button", BS_PUSHBUTTON | WS_TABSTOP, 76, 176, 60, 14
+    CONTROL "Stoc&k", IDC_EQUIPMENT_STOCK, "Button", BS_PUSHBUTTON | WS_TABSTOP, 76, 176, 60, 14
     CONTROL "&Search", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 214, 12, 194, 8
     CONTROL "", IDC_PART_SEARCH, "Edit", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 214, 24, 194, 14
     CONTROL "List2", IDC_PART_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 214, 42, 194, 130
@@ -1202,8 +1202,8 @@ BEGIN
     IDS_EQUIPMENT                            "Equipment"
     IDS_EQUIPMENT_OF_S                       "Equipment - %s"
     IDS_EQUIPMENT_OF_UNITS                   "Equipment - %s, %d units"
-    IDS_EQUIPMENT_AS_IT_COMES                "As it comes"
-    IDS_EQUIPMENT_OWN                        "Its own"
+    IDS_EQUIPMENT_STOCK                      "Stock"
+    IDS_EQUIPMENT_OWN                        "Custom"
     IDS_TONS_FREE                            "%s tons free"
     IDS_STARTING_FORCE                       "Starting Force"
     IDS_FORCE_UNITS                          "%d of %d units"

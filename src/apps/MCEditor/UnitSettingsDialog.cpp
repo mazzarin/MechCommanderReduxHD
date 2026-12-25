@@ -464,7 +464,7 @@ void UnitSettingsDialog::showEquipment()
 {
     // Its box opens: a button's name says so by its dots.
     SetDlgItemText(IDC_EQUIPMENT,
-                   resourceText(equipment.has_value() ? IDS_EQUIPMENT_OWN : IDS_EQUIPMENT_AS_IT_COMES) + "...");
+                   resourceText(equipment.has_value() ? IDS_EQUIPMENT_OWN : IDS_EQUIPMENT_STOCK) + "...");
 }
 
 void UnitSettingsDialog::OnEquipment()

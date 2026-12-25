@@ -559,7 +559,7 @@
 #define IDC_PART_LIST                     2313
 #define IDC_PART_ADD                      2314
 #define IDC_PART_TAKE_OFF                 2315
-#define IDC_AS_IT_COMES                   2316
+#define IDC_EQUIPMENT_STOCK               2316
 #define IDC_TONS_FREE                     2317
 #define IDC_FORCE_MISTAKE                 2318
 #define IDC_FORCE_UNITS                   2319
@@ -577,7 +577,7 @@
 #define IDS_EQUIPMENT                     2340
 #define IDS_EQUIPMENT_OF_S                2341
 #define IDS_EQUIPMENT_OF_UNITS            2342
-#define IDS_EQUIPMENT_AS_IT_COMES         2343
+#define IDS_EQUIPMENT_STOCK               2343
 #define IDS_EQUIPMENT_OWN                 2344
 #define IDS_TONS_FREE                     2345
 #define IDS_STARTING_FORCE                2346
