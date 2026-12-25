@@ -47,11 +47,17 @@ struct MapListing
     {
         if (own || title.empty())
         {
-            return name.GetString();
+            return isOnAnothers() ? std::string(name.GetString()) + " (" + room + ")" : name.GetString();
         }
 
         return sharesTitle ? title + " (" + room + ")" : title;
     }
+
+    /// <summary>Whether its mission is on the ground of another map, whose files the ground's are.</summary>
+    bool isOnAnothers() const { return !room.empty() && name.CompareNoCase(room.c_str()) != 0; }
+
+    /// <summary>The game's own stay, and a ground that has another mission.</summary>
+    bool mayBeDeleted() const { return own && !isOnAnothers(); }
 };
 
 /// <summary>Port-only (Redux HD): what the Problems pane shows of a map.</summary>

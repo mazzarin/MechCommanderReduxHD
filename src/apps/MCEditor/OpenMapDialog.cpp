@@ -54,7 +54,7 @@ BOOL OpenMapDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
     _list.SetImageList(&_icons, LVSIL_SMALL);
-    _list.start(COLUMNS, GetDlgItem(IDC_OPEN_SEARCH));
+    _list.start(COLUMNS, *GetDlgItem(IDC_OPEN_SEARCH));
     CheckDlgButton(IDC_OPEN_MISSION, BST_CHECKED);
     showMaps();
     return TRUE;
@@ -110,8 +110,7 @@ void OpenMapDialog::showPicked()
     _preview.Invalidate();
     GetDlgItem(IDOK)->EnableWindow(any);
     GetDlgItem(IDC_OPEN_MISSION)->EnableWindow(any && map->match.has_value());
-    // The game's own stay.
-    GetDlgItem(IDC_DELETE)->EnableWindow(any && map->own);
+    GetDlgItem(IDC_DELETE)->EnableWindow(any && map->mayBeDeleted());
 }
 
 void OpenMapDialog::OnOK()
@@ -165,7 +164,7 @@ void OpenMapDialog::OnDelete()
 {
     const auto map = picked();
 
-    if (map == _maps.end() || !map->own)
+    if (map == _maps.end() || !map->mayBeDeleted())
     {
         return;
     }

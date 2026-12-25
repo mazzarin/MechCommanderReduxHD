@@ -301,7 +301,7 @@ TEST_CASE_ISOLATED("Editor: a solo mission's objectives are about a type of unit
         return;
     }
 
-    GiveMap(SoloKinds);
+    const PlayedMission given = GiveMap(SoloKinds);
     const std::string script = Written("zzorders.ABL");
     CHECK(script.contains("NumVehicleType(52,CLAN_FORCE,y)"));
     // (A reward is a solo mission's; EB-176.)
@@ -329,7 +329,7 @@ TEST_CASE_ISOLATED("Editor: a building's salvage is in its solo mission's script
     }
 
     constexpr int32_t Saves = 3;
-    GiveMap(SoloKinds, Saves);
+    const PlayedMission given = GiveMap(SoloKinds, Saves);
     const std::string script = Written("zzorders_INIT.ABI");
     constexpr std::string_view Lasers = "setSalvage(Mech_Bay_020133000,143,4);";
     const size_t lasers = script.find(Lasers);
