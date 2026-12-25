@@ -139,8 +139,9 @@ MCShopFile MCShopOf(std::string_view purchases)
     for (int32_t i = 0; i < BlocksOf(fit, NumParts); i++)
     {
         const std::string block = std::format("Componant{}", i);
-        shop.Parts.push_back({.MasterID = static_cast<uint8_t>(std::clamp(WholeOf(fit, block, PartID), 0, UINT8_MAX)),
-                              .Count = WholeOf(fit, block, NumAvailable)});
+        shop.Parts.push_back(
+            {.MasterID = static_cast<uint8_t>(std::clamp<int32_t>(WholeOf(fit, block, PartID), 0, UINT8_MAX)),
+             .Count = WholeOf(fit, block, NumAvailable)});
     }
 
     for (int32_t i = 0; i < BlocksOf(fit, NumPilots); i++)
