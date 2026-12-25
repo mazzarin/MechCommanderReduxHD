@@ -115,7 +115,9 @@ EditorAction* VertexTool::end()
 
     ObjectsAction* result = heightAction;
 
-    if (result != nullptr && result->records.empty())
+    // EB-164 fixed: the original drops a use that only took objects off, as painting water on ground that is level
+    // already, so they couldn't be brought back.
+    if (result != nullptr && result->records.empty() && result->objects.empty())
     {
         delete result;
         result = nullptr;
@@ -411,12 +413,7 @@ int32_t VertexTool::removeStrandedObjects(EditorMap& map)
 
             if (stranded)
             {
-                if (heightAction != nullptr)
-                {
-                    heightAction->recordObject(*object);
-                }
-
-                if (!map.removeObject(*object, true))
+                if (heightAction != nullptr ? !heightAction->takeOff({object}) : !map.removeObject(*object, true))
                 {
                     return -1;
                 }
@@ -441,10 +438,13 @@ int32_t VertexTool::removeStrandedObjects(EditorMap& map)
         {
             if (heightAction != nullptr)
             {
-                heightAction->recordObject(*mover);
+                heightAction->takeOff({mover});
+            }
+            else
+            {
+                map.removeMover(*mover, true);
             }
 
-            map.removeMover(*mover, true);
             removed++;
         }
     }

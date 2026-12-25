@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "PlaceObjectTool.h"
+#include "GroupAction.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorPalette.h"
@@ -141,24 +142,6 @@ bool ObjectsAction::redo()
 
 bool ObjectsAction::undo()
 {
-    if (erase)
-    {
-        // EB-157 fixed: one that is still there was kept by a No when the others were erased. The original counts it as
-        // erased: the undo fails, and a redo asks about it again.
-        std::erase_if(objects,
-                      [this](EditorObject* object)
-                      {
-                          const bool kept = objectMap->findLike(*object) != nullptr;
-
-                          if (kept)
-                          {
-                              delete object;
-                          }
-
-                          return kept;
-                      });
-    }
-
     return (erase ? placeRecorded() : removeRecorded()) && TileAction::undo();
 }
 
@@ -202,46 +185,43 @@ bool ObjectsAction::removeRecorded()
         }
     }
 
-    // EB-157 fixed: a No keeps them all, as the step isn't done then, so every question comes before the first goes. The
-    // original asks about each as it goes, and takes the others off.
-    const std::optional<LostReferences> lost = objectMap->askToTakeOff(group);
+    return takeFromMap(group);
+}
 
-    if (!lost)
+bool ObjectsAction::takeOff(const std::vector<EditorObject*>& group)
+{
+    if (!takeFromMap(group))
     {
         return false;
     }
 
-    for (Objective* objective : lost->objectives)
+    for (const EditorObject* object : _taken.back()->objects)
     {
-        objectMap->removeObjective(objective);
+        objects.push_back(object->clone());
     }
 
-    for (MoverObject* unit : lost->units)
+    return true;
+}
+
+bool ObjectsAction::takeFromMap(const std::vector<EditorObject*>& group)
+{
+    // EB-157 fixed: a No keeps them all, as the step isn't done then, so every question comes before the first goes. The
+    // original asks about each as it goes, and takes the others off.
+    // EB-162 fixed: they are kept with what referred to them, as a cut's are. The original's undo brings back the objects
+    // alone: a control structure without its links, a target without the objective or the orders that aimed at it.
+    auto taken = std::make_unique<GroupAction>(name, objectMap, true);
+
+    for (EditorObject* object : group)
     {
-        unit->resetBrain();
+        taken->recordObject(*object);
     }
 
-    // The group's units may aim at each other, which isn't asked about, as they all go. Each is looked for again: an
-    // objective takes its area's flag with it.
-    for (const EditorObject* object : objects)
+    if (!taken->takeOff())
     {
-        EditorObject* onMap = objectMap->findLike(*object);
-
-        if (onMap != nullptr && isMoverClass(objectIdClass(onMap->id)))
-        {
-            static_cast<MoverObject*>(onMap)->resetBrain();
-        }
+        return false;
     }
 
-    // Nothing refers to them now, so nothing is asked: the check only undoes their control links.
-    for (const EditorObject* object : objects)
-    {
-        if (objectMap->findLike(*object) != nullptr)
-        {
-            objectMap->removeAnyObject(*object, true);
-        }
-    }
-
+    _taken.push_back(std::move(taken));
     return true;
 }
 
@@ -253,19 +233,19 @@ bool ObjectsAction::placeRecorded()
         return true;
     }
 
-    bool placed = true;
-
-    for (EditorObject* object : objects)
+    // Those that can't go back now stay for the next time.
+    while (!_taken.empty())
     {
-        // Original behaviour: a copy the map refuses is leaked. One is there already when another
-        // couldn't be placed before.
-        if (objectMap->findLike(*object) == nullptr && !objectMap->placeAnyObject(object->clone()))
+        if (!_taken.back()->putBack(false))
         {
-            placed = false;
+            refusal = _taken.back()->refusal;
+            return false;
         }
+
+        _taken.pop_back();
     }
 
-    return placed;
+    return true;
 }
 
 void ObjectsAction::swapRecorded()
@@ -281,7 +261,8 @@ void ObjectsAction::swapRecorded()
         }
 
         EditorObject* copy = current->clone();
-        objectMap->removeAnyObject(*current, true);
+        // EB-163 fixed: what refers to it stays, as when it was turned. The original asks about it, and undoes its links.
+        objectMap->removeAnyObject(*current, false);
         objectMap->placeAnyObject(recorded);
         recorded = copy;
     }
@@ -441,9 +422,7 @@ bool PlaceObjectTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused
         return false;
     }
 
-    action->recordObject(*object);
-
-    if (!map.removeAnyObject(*object, true))
+    if (!action->takeOff({object}))
     {
         // The user kept the object: the drag ends.
         CView* view = static_cast<CFrameWnd*>(AfxGetThread()->GetMainWnd())->GetActiveView();
@@ -728,7 +707,7 @@ bool PlaceObjectTool::eraseSelected(EditorMap& map)
         return true;
     }
 
-    std::list<EditorObject*> selected;
+    std::vector<EditorObject*> selected;
 
     for (const std::list<EditorObject*>* list : {&map.objects, &map.dropZones, &map.movers})
     {
@@ -741,12 +720,7 @@ bool PlaceObjectTool::eraseSelected(EditorMap& map)
         }
     }
 
-    for (EditorObject* object : selected)
-    {
-        action->recordObject(*object);
-        map.removeAnyObject(*object, true);
-    }
-
+    action->takeOff(selected);
     return true;
 }
 
