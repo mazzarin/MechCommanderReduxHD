@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Thumbnail.h"
+
 class MissionRecordSet;
 
 /// <summary>
@@ -31,6 +33,9 @@ public:
     BOOL OnInitDialog() override;
 
 protected:
+    /// <summary>Handles ON_WM_DRAWITEM(): draws the editor's name over the buttons, at the screen's scale.</summary>
+    afx_msg void OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruct);
+
     /// <summary>Ends the dialog with <see cref="EDITOR_MULTIPLAYER"/>.</summary>
     afx_msg void OnMultiplayerMissionEditor();
 
@@ -44,4 +49,6 @@ private:
     int32_t _unused = -1;
     /// <summary>The mission recordset the caller opened (+0x60); the dialog doesn't use it.</summary>
     MissionRecordSet* _missions = nullptr;
+    /// <summary>The editor's name as drawn for it.</summary>
+    Thumbnail _logo;
 };

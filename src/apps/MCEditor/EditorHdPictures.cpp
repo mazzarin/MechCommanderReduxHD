@@ -2,7 +2,6 @@
 #include "EditorHdPictures.h"
 #include "EditorFiles.h"
 #include "lib/packet.h"
-#include "terrain/MCMapPictures.h"
 
 #include <array>
 #include <expected>
@@ -121,45 +120,85 @@ namespace
         }
 
         objects.close();
-        PacketFile types;
-
-        if (types.open(objectFile) != NO_ERR)
-        {
-            return std::unexpected(std::format("{} can't be read", objectFile));
-        }
-
-        std::unordered_map<int32_t, std::optional<MCMapPictures::MCObjectPlacing>> placings;
-        MCMapPictures::MCMapFiles map;
-        map.Dat = dat;
-        map.Elv = elv;
-        map.ObjectBlocks.assign(blocks.begin(), blocks.end());
-        map.Palette = gTiles ? GTILES_PALETTE : TILES_PALETTE;
-        map.MetersPerVertex = METERS_PER_VERTEX;
-        map.ObjectType = [&](int32_t typeNum) -> std::optional<MCMapPictures::MCObjectPlacing>
-        {
-            if (const auto found = placings.find(typeNum); found != placings.end())
-            {
-                return found->second;
-            }
-
-            const std::vector<uint8_t> packet =
-                typeNum >= 0 && typeNum < types.getNumPackets() ? PacketBytes(types, typeNum) : std::vector<uint8_t>{};
-            const std::optional<MCMapPictures::MCObjectPlacing> placing = MCMapPictures::ObjectPlacingOf(
-                std::string_view(reinterpret_cast<const char*>(packet.data()), packet.size()));
-            placings.emplace(typeNum, placing);
-            return placing;
-        };
-
-        const std::expected<MCMapPictures::MCMapData, std::string> read = MCMapPictures::MapOfFiles(map);
-        types.close();
+        const std::expected<MCMapPictures::MCMapData, std::string> read =
+            mapDataOf({.dat = dat, .elv = elv, .objectBlocks = std::move(blocks), .gTiles = gTiles}, objectFile);
 
         if (!read)
         {
-            return std::unexpected(std::format("the map's files: {}", read.error()));
+            return std::unexpected(read.error());
         }
 
         return MCMapPictures::DrawOwnPictures(*read, tiles, briefingTga, tacticalTga, marks);
     }
+}
+
+std::expected<MCMapPictures::MCMapData, std::string> mapDataOf(const MapFileBytes& files, const char* objectFile)
+{
+    using Placing = std::optional<MCMapPictures::MCObjectPlacing>;
+    // The placings of the types met so far: reading one takes unpacking and reading its text, and every map has many of
+    // each.
+    static std::unordered_map<int32_t, Placing> placings;
+    static std::string placingsFile;
+
+    if (placingsFile != objectFile)
+    {
+        placings.clear();
+        placingsFile = objectFile;
+    }
+
+    PacketFile types;
+    bool typesOpened = false;
+    bool typesFailed = false;
+    MCMapPictures::MCMapFiles map;
+    map.Dat = files.dat;
+    map.Elv = files.elv;
+    map.ObjectBlocks.assign(files.objectBlocks.begin(), files.objectBlocks.end());
+    map.Palette = files.gTiles ? GTILES_PALETTE : TILES_PALETTE;
+    map.MetersPerVertex = METERS_PER_VERTEX;
+    map.ObjectType = [&](int32_t typeNum) -> Placing
+    {
+        if (const auto found = placings.find(typeNum); found != placings.end())
+        {
+            return found->second;
+        }
+
+        if (!typesOpened)
+        {
+            typesOpened = true;
+            typesFailed = types.open(objectFile) != NO_ERR;
+        }
+
+        if (typesFailed)
+        {
+            return std::nullopt;
+        }
+
+        const std::vector<uint8_t> packet =
+            typeNum >= 0 && typeNum < types.getNumPackets() ? PacketBytes(types, typeNum) : std::vector<uint8_t>{};
+        const Placing placing = MCMapPictures::ObjectPlacingOf(
+            std::string_view(reinterpret_cast<const char*>(packet.data()), packet.size()));
+        placings.emplace(typeNum, placing);
+        return placing;
+    };
+
+    std::expected<MCMapPictures::MCMapData, std::string> read = MCMapPictures::MapOfFiles(map);
+
+    if (typesOpened && !typesFailed)
+    {
+        types.close();
+    }
+
+    if (typesFailed)
+    {
+        return std::unexpected(std::format("{} can't be read", objectFile));
+    }
+
+    if (!read)
+    {
+        return std::unexpected(std::format("the map's files: {}", read.error()));
+    }
+
+    return read;
 }
 
 std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char* base, const char* objectFile,

@@ -1,0 +1,79 @@
+#include "stdafx.h"
+#include "EditorHdArt.h"
+#include "ObjectLibrary.h"
+#include "sprite/MCHdPicture.h"
+
+#include <filesystem>
+#include <format>
+#include <shlobj.h>
+
+namespace
+{
+    /// <summary>The player's Redux folder, in the roaming application data, and the pack's folder in it or the game's.</summary>
+    constexpr wchar_t REDUX_FOLDER[] = L"MechCommander Redux";
+    constexpr wchar_t PACK_FOLDER[] = L"HD";
+    /// <summary>The pack's archives of the units' shapes and of the rest's, a file an appearance.</summary>
+    constexpr char MOVER_SHAPES[] = "objects/shapes";
+    constexpr char OBJECT_SHAPES[] = "objects/shapes90";
+    /// <summary>An appearance's number is in its low 24 bits; its kind is over them.</summary>
+    constexpr uint32_t APPEARANCE_NUMBER_MASK = 0xffffff;
+
+    /// <summary>The player's Redux folder, or none when Windows can't say.</summary>
+    std::filesystem::path reduxFolder()
+    {
+        PWSTR roaming = nullptr;
+        std::filesystem::path folder;
+
+        if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming)))
+        {
+            folder = std::filesystem::path(roaming) / REDUX_FOLDER;
+        }
+
+        CoTaskMemFree(roaming);
+        return folder;
+    }
+}
+
+EditorHdArt::EditorHdArt() = default;
+EditorHdArt::~EditorHdArt() = default;
+
+EditorHdArt& EditorHdArt::get()
+{
+    static EditorHdArt art;
+    return art;
+}
+
+void EditorHdArt::open(const CString& gameFolder)
+{
+    // The editor is multibyte: the path is in the system's code page, as std::filesystem reads a char string.
+    for (const std::filesystem::path& folder : {reduxFolder(), std::filesystem::path(static_cast<LPCTSTR>(gameFolder))})
+    {
+        std::error_code error;
+
+        if (!folder.empty() && std::filesystem::is_directory(folder / PACK_FOLDER, error))
+        {
+            _reader = std::make_unique<const MCHdPictureReader>(folder / PACK_FOLDER);
+            return;
+        }
+    }
+}
+
+Thumbnail EditorHdArt::picture(const ObjectFrame& frame, bool mover) const
+{
+    if (_reader == nullptr)
+    {
+        return {};
+    }
+
+    const std::expected<MCHdPicture, std::string> picture = _reader->Read(
+        std::format("{}/{}", mover ? MOVER_SHAPES : OBJECT_SHAPES, frame.appearance & APPEARANCE_NUMBER_MASK),
+        frame.packet);
+
+    if (!picture.has_value())
+    {
+        TRACE("No HD picture: %s\n", picture.error().c_str());
+        return {};
+    }
+
+    return Thumbnail(*picture);
+}

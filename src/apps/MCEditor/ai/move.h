@@ -91,6 +91,8 @@ public:
     /// <returns>1; 0 when a file can't be read (with a message box for template.fit).</returns>
     /// <remarks>The editor's own <c>ScenarioMap::init</c> overload; the name is the port's.</remarks>
     int32_t buildFromTerrain(const char* elvName, EditorMap* editorMap, const char* dataPath, bool planet);
+    /// <summary>Port-only (Redux HD): the same from <paramref name="elvFile"/>, open or in memory.</summary>
+    int32_t buildFromTerrain(CFile& elvFile, EditorMap* editorMap, const char* dataPath, bool planet);
     /// <summary>
     /// Stamps an object's 8x8-cell footprint, centred on its cell, by its game object type: blocks the cells (and
     /// their sight, when <paramref name="blocksLineOfSight"/>), marks its tile as holding an object, gives a gate's tile

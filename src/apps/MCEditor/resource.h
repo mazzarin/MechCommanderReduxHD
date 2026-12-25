@@ -483,6 +483,7 @@
 #define IDC_OUT_OF_PLAY         2204
 #define IDC_ENTRY_TIME          2205
 #define IDC_UNIT_NUMBER         2206
+#define IDC_EDITOR_LOGO         2207
 #define IDS_ENTRY_TIME_WRONG    2207
 #define IDS_ORDERS_WALL_GONE    2208
 #define IDS_RECOVERY_OFFER      2209

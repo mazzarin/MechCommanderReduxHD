@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MapFeaturesPane.h"
+#include "EditorHdArt.h"
 #include "EditorPalette.h"
 #include "EditorTheme.h"
 #include "ObjectLibrary.h"
@@ -57,6 +58,8 @@ namespace
     constexpr int TILE_WIDTH = 66;
     constexpr int TILE_BOX_HEIGHT = 58;
     constexpr int TILE_NAME_HEIGHT = 18;
+    constexpr int TILE_NAME_SECOND_LINE = 13;
+    constexpr int TILE_NAME_TOP = 2;
     constexpr int TILE_GAP = 6;
     constexpr int PICTURE_MARGIN = 3;
     constexpr float PICKED_EDGE = 2.0f;
@@ -409,8 +412,15 @@ void MapFeaturesPane::addBuildings(HDC dc, BITMAPINFO* info)
 
     for (int32_t type = 0; type < static_cast<int32_t>(types.size()); type++)
     {
-        addTile(FIRST_BUILDING_COMMAND + static_cast<UINT>(type), type, types[static_cast<size_t>(type)].name.c_str(),
-                Thumbnail(objectLibrary->drawTypeThumbnail(dc, _category, type, info), PICTURE_BACKGROUND));
+        const ObjectType& objectType = types[static_cast<size_t>(type)];
+        Thumbnail picture = EditorHdArt::get().picture(objectType.frames[0], false);
+
+        if (picture.isEmpty())
+        {
+            picture = Thumbnail(objectLibrary->drawTypeThumbnail(dc, _category, type, info), PICTURE_BACKGROUND);
+        }
+
+        addTile(FIRST_BUILDING_COMMAND + static_cast<UINT>(type), type, objectType.name.c_str(), std::move(picture));
     }
 
     _sidesEnabled = true;
@@ -433,8 +443,16 @@ void MapFeaturesPane::addUnits(HDC dc, BITMAPINFO* info)
 
     for (int32_t type = 0; type < static_cast<int32_t>(types.size()); type++)
     {
-        addTile(FIRST_UNIT_COMMAND + static_cast<UINT>(type), type, types[static_cast<size_t>(type)].name.c_str(),
-                Thumbnail(objectLibrary->drawMoverThumbnail(dc, unitId(_category, type), info), PICTURE_BACKGROUND));
+        const ObjectType& objectType = types[static_cast<size_t>(type)];
+        Thumbnail picture = EditorHdArt::get().picture(objectType.frames[0], true);
+
+        if (picture.isEmpty())
+        {
+            picture =
+                Thumbnail(objectLibrary->drawMoverThumbnail(dc, unitId(_category, type), info), PICTURE_BACKGROUND);
+        }
+
+        addTile(FIRST_UNIT_COMMAND + static_cast<UINT>(type), type, objectType.name.c_str(), std::move(picture));
     }
 
     // The variants are for 'Mechs only.
@@ -693,15 +711,35 @@ void MapFeaturesPane::layOut()
         dc.SelectObject(old);
     }
 
-    // The pictures fill the rows, with the scroll bar beside them when they don't all fit.
-    const bool named = std::any_of(_tiles.begin(), _tiles.end(), [](const Tile& tile) { return !tile.name.IsEmpty(); });
+    // The pictures fill the rows, with the scroll bar beside them when they don't all fit. Their names have two lines
+    // where one wouldn't fit them all.
+    int widestName = 0;
+
+    {
+        CClientDC dc(this);
+        CFont* old = dc.SelectObject(&EditorTheme::get().smallFont());
+
+        for (const Tile& tile : _tiles)
+        {
+            widestName = (std::max)(widestName, static_cast<int>(dc.GetTextExtent(tile.name).cx));
+        }
+
+        dc.SelectObject(old);
+    }
+
     const int gap = scaled(TILE_GAP);
     _grid = CRect(left, y, right, (std::max)(y, static_cast<int>(client.bottom)));
     const auto place = [&](int width)
     {
         _columns = (std::max)(1, (width + gap) / (scaled(TILE_WIDTH) + gap));
-        _tileSize = CSize((width - gap * (_columns - 1)) / _columns,
-                          scaled(TILE_BOX_HEIGHT) + (named ? scaled(TILE_NAME_HEIGHT) : 0));
+        _tileSize = CSize((width - gap * (_columns - 1)) / _columns, scaled(TILE_BOX_HEIGHT));
+        _twoLineNames = widestName > _tileSize.cx;
+
+        if (widestName > 0)
+        {
+            _tileSize.cy += scaled(TILE_NAME_HEIGHT) + (_twoLineNames ? scaled(TILE_NAME_SECOND_LINE) : 0);
+        }
+
         const int rows = (static_cast<int>(_tiles.size()) + _columns - 1) / _columns;
         return rows * (_tileSize.cy + gap);
     };
@@ -1069,5 +1107,18 @@ void MapFeaturesPane::drawTile(CDC& dc, size_t index) const
                       tile.enabled);
     CRect name = rect;
     name.top = box.bottom;
-    drawText(dc, theme.smallFont(), tile.name, name, tile.checked || hot ? colors.text : colors.dimText, DT_CENTER);
+    const COLORREF color = tile.checked || hot ? colors.text : colors.dimText;
+
+    if (!_twoLineNames)
+    {
+        drawText(dc, theme.smallFont(), tile.name, name, color, DT_CENTER);
+        return;
+    }
+
+    name.top += scaled(TILE_NAME_TOP);
+    CFont* old = dc.SelectObject(&theme.smallFont());
+    dc.SetBkMode(TRANSPARENT);
+    dc.SetTextColor(color);
+    dc.DrawText(tile.name, name, DT_CENTER | DT_WORDBREAK | DT_END_ELLIPSIS | DT_NOPREFIX);
+    dc.SelectObject(old);
 }

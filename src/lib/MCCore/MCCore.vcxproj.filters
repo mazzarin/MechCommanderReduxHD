@@ -474,6 +474,9 @@
     <ClCompile Include="lib\MCLzDecompress.cpp">
       <Filter>lib</Filter>
     </ClCompile>
+    <ClCompile Include="lib\MCPackArchive.cpp">
+      <Filter>lib</Filter>
+    </ClCompile>
     <ClCompile Include="lib\MCPacketFile.cpp">
       <Filter>lib</Filter>
     </ClCompile>
@@ -1645,6 +1648,9 @@
     <ClCompile Include="sprite\MCHdMovie.cpp">
       <Filter>sprite</Filter>
     </ClCompile>
+    <ClCompile Include="sprite\MCHdPicture.cpp">
+      <Filter>sprite</Filter>
+    </ClCompile>
     <ClCompile Include="sprite\MCMechActor.cpp">
       <Filter>sprite</Filter>
     </ClCompile>
@@ -2315,6 +2321,9 @@
       <Filter>lib</Filter>
     </ClInclude>
     <ClInclude Include="lib\MCOptionalRef.h">
+      <Filter>lib</Filter>
+    </ClInclude>
+    <ClInclude Include="lib\MCPackArchive.h">
       <Filter>lib</Filter>
     </ClInclude>
     <ClInclude Include="lib\MCPacketFile.h">
@@ -3463,6 +3472,9 @@
       <Filter>sprite</Filter>
     </ClInclude>
     <ClInclude Include="sprite\MCHdMovie.h">
+      <Filter>sprite</Filter>
+    </ClInclude>
+    <ClInclude Include="sprite\MCHdPicture.h">
       <Filter>sprite</Filter>
     </ClInclude>
     <ClInclude Include="sprite\MCHoldLists.h">

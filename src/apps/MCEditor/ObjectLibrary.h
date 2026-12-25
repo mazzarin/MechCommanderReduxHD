@@ -127,6 +127,11 @@ struct ObjectFrame
     bool airTerrain;
     /// <summary>The appearance has its half-size shapes ("Scaled = 1").</summary>
     bool scaled;
+    /// <summary>
+    /// Port-only (Redux HD): the packet, among its appearance's shapes, of the intact look's: what the HD art pack has
+    /// it by (EditorHdArt.h).
+    /// </summary>
+    int32_t packet;
 };
 
 /// <summary>An object type: one TedIds.csv "Name" in a category, with a frame per row of it.</summary>

@@ -1,9 +1,29 @@
 #pragma once
 
+#include "terrain/MCMapPictures.h"
+
 #include <expected>
 #include <span>
 #include <string>
 #include <vector>
+
+/// <summary>Port-only (Redux HD): what a map's files hold, as its HD pictures are drawn from them.</summary>
+struct MapFileBytes
+{
+    /// <summary>Its movement map (.dat) and its terrain (.elv).</summary>
+    std::vector<uint8_t> dat;
+    std::vector<uint8_t> elv;
+    /// <summary>Its objects (.obj), a map block's a packet.</summary>
+    std::vector<std::vector<uint8_t>> objectBlocks;
+    /// <summary>The map uses the GTiles terrain set, whose missions take the palettex palette.</summary>
+    bool gTiles = false;
+};
+
+/// <summary>
+/// Port-only (Redux HD): the map in <paramref name="files"/>, its objects placed by the game's object types in
+/// <paramref name="objectFile"/> (object2.pak); what went wrong otherwise. For the editor's own thread.
+/// </summary>
+std::expected<MCMapPictures::MCMapData, std::string> mapDataOf(const MapFileBytes& files, const char* objectFile);
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-editor.md, "The new-style briefing map and minimap"): draws the map's own

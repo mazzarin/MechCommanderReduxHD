@@ -5,6 +5,7 @@
 #include "DreditorDoc.h"
 #include "DreditorView.h"
 #include "EditorFiles.h"
+#include "EditorHdArt.h"
 #include "EditorSetupDialog.h"
 #include "EditorTheme.h"
 #include "MainFrame.h"
@@ -221,6 +222,7 @@ BOOL DreditorApp::StartEditor()
         }
     }
 
+    EditorHdArt::get().open(dataPath);
     m_nCmdShow = SW_SHOWMAXIMIZED;
 
     // The original called Enable3dControls() here; Windows has drawn 3D controls itself since 95, and MFC dropped it.

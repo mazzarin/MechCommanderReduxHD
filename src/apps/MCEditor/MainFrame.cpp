@@ -188,7 +188,9 @@ int MainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
     }
 
     // The tool bars share a row; the tactical map lies over the palette at the right.
+    // The menu bar has to allow docking too, or it lies on its own under the tool bars.
     EnableDocking(CBRS_ALIGN_ANY);
+    _menuBar.EnableDocking(CBRS_ALIGN_TOP);
     DockPane(&_menuBar);
     DockPane(&_mainBar);
     DockPaneLeftOf(&_standardBar, &_mainBar);

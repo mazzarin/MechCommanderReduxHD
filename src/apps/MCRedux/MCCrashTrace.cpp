@@ -485,9 +485,19 @@ namespace
 
         if (ReportPath[0] != L'\0' && CrashShowsBox)
         {
-            wchar_t message[MAX_PATH + 64];
-            swprintf_s(message, L"MCRedux crashed. The report is in\n%ls", ReportPath);
-            MessageBoxW(nullptr, message, L"MCRedux", MB_OK | MB_ICONERROR | MB_TOPMOST);
+            // The program's name: the report is named after it.
+            wchar_t name[MAX_PATH];
+            const wchar_t* const folderEnd = wcsrchr(ReportPath, L'\\');
+            wcscpy_s(name, folderEnd != nullptr ? folderEnd + 1 : ReportPath);
+
+            if (wchar_t* const extension = wcschr(name, L'.'); extension != nullptr)
+            {
+                *extension = L'\0';
+            }
+
+            wchar_t message[MAX_PATH * 2 + 64];
+            swprintf_s(message, L"%ls crashed. The report is in\n%ls", name, ReportPath);
+            MessageBoxW(nullptr, message, name, MB_OK | MB_ICONERROR | MB_TOPMOST);
         }
     }
 

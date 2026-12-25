@@ -19,6 +19,13 @@ namespace
     const CPoint CLICK_OFFSET(6, 8);
     /// <summary>The space around the map, in pixels at the standard scale.</summary>
     constexpr int MARGIN = 10;
+    /// <summary>The HD map is drawn over a tactical picture of a pixel a cell, twice this one's.</summary>
+    constexpr int32_t HD_PIXELS = 2;
+    /// <summary>The timer that starts the HD drawing, how long the map has been still by then, in milliseconds, and the
+    /// message that one is done.</summary>
+    constexpr UINT_PTR HD_TIMER = 0x4844;
+    constexpr UINT HD_DELAY = 600;
+    constexpr UINT WM_HD_MAP_DRAWN = WM_APP + 1;
 
     /// <summary>The bitmap's size along <paramref name="tiles"/> tiles.</summary>
     int32_t bitmapSize(int32_t tiles)
@@ -36,11 +43,21 @@ ON_WM_SIZE()
 ON_WM_LBUTTONDOWN()
 ON_WM_MOUSEMOVE()
 ON_WM_LBUTTONUP()
+ON_WM_TIMER()
+ON_WM_DESTROY()
+ON_MESSAGE(WM_HD_MAP_DRAWN, &TacticalMapPane::OnHdMapDrawn)
 END_MESSAGE_MAP()
 
 void TacticalMapPane::setDocument(DreditorDoc* document)
 {
     _document = document;
+    dropMap();
+}
+
+void TacticalMapPane::dropMap()
+{
+    _hd = {};
+    _drawingDropped = _drawer.isBusy();
     refresh();
 }
 
@@ -58,32 +75,137 @@ void TacticalMapPane::setViewRect(const RECT& rect)
 
 void TacticalMapPane::refresh()
 {
-    _stale = true;
+    _hdStale = true;
+
+    // The HD map stays until the next is drawn.
+    if (_hd.pixels.empty())
+    {
+        _shownSize = CSize(0, 0);
+    }
 
     if (m_hWnd != nullptr)
     {
+        awaitHdMap();
         Invalidate(FALSE);
     }
 }
 
-bool TacticalMapPane::drawMap()
+void TacticalMapPane::awaitHdMap()
+{
+    // Each change starts the wait again.
+    _hdAwaited = _document != nullptr && SetTimer(HD_TIMER, HD_DELAY, nullptr) != 0;
+}
+
+void TacticalMapPane::OnTimer(UINT_PTR nIDEvent)
+{
+    if (nIDEvent != HD_TIMER)
+    {
+        EditorPane::OnTimer(nIDEvent);
+        return;
+    }
+
+    // Not in the middle of a drag, nor two at a time.
+    if (::GetCapture() != nullptr || _drawer.isBusy())
+    {
+        return;
+    }
+
+    KillTimer(HD_TIMER);
+    _hdAwaited = false;
+
+    // A hidden pane waits until it's shown (OnPaint).
+    if (!_hdStale || !IsWindowVisible() || !measureMap())
+    {
+        return;
+    }
+
+    _hdStale = false;
+    std::expected<MCMapPictures::MCMapData, std::string> map = _document->mapNow();
+
+    if (!map.has_value())
+    {
+        // The 1998 map shows in its place.
+        TRACE("The HD tactical map: %s\n", map.error().c_str());
+        _hd = {};
+        _shownSize = CSize(0, 0);
+        Invalidate(FALSE);
+        return;
+    }
+
+    _drawer.start(std::move(*map), static_cast<LPCTSTR>(_document->tileTablePath()),
+                  {_size.cx * HD_PIXELS, _size.cy * HD_PIXELS}, m_hWnd, WM_HD_MAP_DRAWN);
+}
+
+LRESULT TacticalMapPane::OnHdMapDrawn([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
+{
+    HdMap drawn = _drawer.take();
+
+    if (!std::exchange(_drawingDropped, false))
+    {
+        _hd = std::move(drawn);
+        _shownSize = CSize(0, 0);
+        Invalidate(FALSE);
+    }
+
+    return 0;
+}
+
+void TacticalMapPane::OnDestroy()
+{
+    _drawer.take();
+    EditorPane::OnDestroy();
+}
+
+bool TacticalMapPane::measureMap()
 {
     if (_document == nullptr || _document->map == nullptr)
     {
         return false;
     }
 
-    if (_stale)
+    _size = CSize(bitmapSize(_document->map->maxRow + 1), bitmapSize(_document->map->maxCol + 1));
+    return _size.cx > 0 && _size.cy > 0;
+}
+
+void TacticalMapPane::drawShown(HDC dc, const CSize& size)
+{
+    _shown.DeleteObject();
+    _shown.Attach(CreateCompatibleBitmap(dc, size.cx, size.cy));
+    const HDC memory = CreateCompatibleDC(dc);
+    const HGDIOBJ oldBitmap = SelectObject(memory, _shown.GetSafeHandle());
+    SetStretchBltMode(memory, HALFTONE);
+    SetBrushOrgEx(memory, 0, 0, nullptr);
+
+    if (!_hd.pixels.empty())
     {
-        const EditorMap& map = *_document->map;
-        _size = CSize(bitmapSize(map.maxRow + 1), bitmapSize(map.maxCol + 1));
-        _pixels.assign(static_cast<size_t>(_size.cx) * static_cast<size_t>(_size.cy), BACKGROUND_COLOR);
-        _document->map->drawTacticalMap(_pixels.data(), _size.cx, _size.cy,
+        BITMAPINFO info = {};
+        info.bmiHeader.biSize = sizeof(info.bmiHeader);
+        info.bmiHeader.biWidth = _hd.size.cx;
+        info.bmiHeader.biHeight = -_hd.size.cy;
+        info.bmiHeader.biPlanes = 1;
+        info.bmiHeader.biBitCount = 32;
+        StretchDIBits(memory, 0, 0, size.cx, size.cy, 0, 0, _hd.size.cx, _hd.size.cy, _hd.pixels.data(), &info,
+                      DIB_RGB_COLORS, SRCCOPY);
+    }
+    else
+    {
+        // The editor's palette, with the size of this bitmap.
+        std::vector<uint8_t> header(BITMAP_INFO_ALLOC_SIZE);
+        std::memcpy(header.data(), editorPalette->bitmapInfo, header.size());
+        auto* info = reinterpret_cast<BITMAPINFO*>(header.data());
+        info->bmiHeader.biWidth = _size.cx;
+        info->bmiHeader.biHeight = -_size.cy;
+        info->bmiHeader.biSizeImage = 0;
+        std::vector<uint8_t> pixels(static_cast<size_t>(_size.cx) * static_cast<size_t>(_size.cy), BACKGROUND_COLOR);
+        _document->map->drawTacticalMap(pixels.data(), _size.cx, _size.cy,
                                         reinterpret_cast<const uint8_t*>(editorPalette->bitmapInfo->bmiColors));
-        _stale = false;
+        StretchDIBits(memory, 0, 0, size.cx, size.cy, 0, 0, _size.cx, _size.cy, pixels.data(), info, DIB_RGB_COLORS,
+                      SRCCOPY);
     }
 
-    return _size.cx > 0 && _size.cy > 0;
+    SelectObject(memory, oldBitmap);
+    DeleteDC(memory);
+    _shownSize = size;
 }
 
 CRect TacticalMapPane::mapRect() const
@@ -113,7 +235,7 @@ void TacticalMapPane::OnPaint()
     const BufferedPaint paint(dc.GetSafeHdc(), client);
     fillRect(paint.dc(), client, EditorTheme::get().colors().pane);
 
-    if (!drawMap())
+    if (!measureMap())
     {
         return;
     }
@@ -125,17 +247,21 @@ void TacticalMapPane::OnPaint()
         return;
     }
 
-    // The editor's palette, with the size of this bitmap.
-    std::vector<uint8_t> header(BITMAP_INFO_ALLOC_SIZE);
-    std::memcpy(header.data(), editorPalette->bitmapInfo, header.size());
-    auto* info = reinterpret_cast<BITMAPINFO*>(header.data());
-    info->bmiHeader.biWidth = _size.cx;
-    info->bmiHeader.biHeight = -_size.cy;
-    info->bmiHeader.biSizeImage = 0;
-    SetStretchBltMode(paint.dc(), HALFTONE);
-    SetBrushOrgEx(paint.dc(), 0, 0, nullptr);
-    StretchDIBits(paint.dc(), shown.left, shown.top, shown.Width(), shown.Height(), 0, 0, _size.cx, _size.cy,
-                  _pixels.data(), info, DIB_RGB_COLORS, SRCCOPY);
+    if (_hdStale && !_hdAwaited)
+    {
+        awaitHdMap();
+    }
+
+    if (_shownSize != shown.Size())
+    {
+        drawShown(dc.GetSafeHdc(), shown.Size());
+    }
+
+    CDC memory;
+    memory.CreateCompatibleDC(&dc);
+    CBitmap* const oldBitmap = memory.SelectObject(&_shown);
+    BitBlt(paint.dc(), shown.left, shown.top, shown.Width(), shown.Height(), memory.GetSafeHdc(), 0, 0, SRCCOPY);
+    memory.SelectObject(oldBitmap);
 
     // The outline, kept inside the map's square.
     CRect outline(shown.left + MulDiv(_viewRect.left, shown.Width(), _size.cx),

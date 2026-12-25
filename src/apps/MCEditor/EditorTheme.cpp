@@ -264,6 +264,14 @@ void EditorTheme::themeTitleBar(HWND window) const
     // Windows 11's own title colour; Windows 10 refuses it.
     const COLORREF title = isHighContrast() ? DWMWA_COLOR_DEFAULT : _colors.title;
     DwmSetWindowAttribute(window, DWMWA_CAPTION_COLOR, &title, sizeof(title));
+
+    // Windows 10 paints a title bar that shows already again only when the window is given or loses the keys.
+    if (IsWindowVisible(window))
+    {
+        const BOOL active = GetActiveWindow() == window ? TRUE : FALSE;
+        DefWindowProcA(window, WM_NCACTIVATE, active == FALSE ? TRUE : FALSE, 0);
+        DefWindowProcA(window, WM_NCACTIVATE, active, 0);
+    }
 }
 
 void EditorTheme::themeScrollBars(HWND window) const

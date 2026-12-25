@@ -145,7 +145,9 @@ void SettingsPlayerDialog::OnOK()
 
 void SettingsPlayerDialog::OnPlayerBriefing()
 {
-    PlayerBriefingDialog dialog(text, GetParent());
+    // EB-141 fixed: the original gives the briefing this dialog's owner, which is let go when it closes: the main window
+    // could then be closed under the settings still open, and the editor crashed.
+    PlayerBriefingDialog dialog(text, this);
 
     if (dialog.DoModal() == IDOK)
     {

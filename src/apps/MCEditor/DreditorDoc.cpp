@@ -15,6 +15,7 @@
 #include "OverlayTools.h"
 #include "SelectMissionDialog.h"
 #include "SplashDialog.h"
+#include "TacticalMapPane.h"
 #include "TileLibrary.h"
 #include "VertexTool.h"
 #include "lib/ffile.h"
@@ -96,11 +97,29 @@ namespace
         PlaySoundA(path, nullptr, SND_FILENAME | SND_ASYNC);
     }
 
+    /// <summary>
+    /// The editor's main window, or null before the application has it: at the start, MFC's GetMainWnd gives whatever
+    /// window is active in its place.
+    /// </summary>
+    CWnd* editorWindow()
+    {
+        const CWinApp* app = AfxGetApp();
+        return app != nullptr ? app->m_pMainWnd : nullptr;
+    }
+
     /// <summary>Whether the editor's main window exists yet.</summary>
     bool hasMainWindow()
     {
-        CWinThread* thread = AfxGetThread();
-        return thread != nullptr && thread->GetMainWnd() != nullptr;
+        return editorWindow() != nullptr;
+    }
+
+    /// <summary>The map is about to be replaced: the tactical map leaves what it drew of it.</summary>
+    void dropTacticalMap()
+    {
+        if (tacticalMap != nullptr)
+        {
+            tacticalMap->dropMap();
+        }
     }
 
     /// <summary>The view type <c>DreditorApp::SwitchView</c> takes for the solo or the multiplayer editor.</summary>
@@ -188,12 +207,7 @@ BOOL DreditorDoc::OnNewDocument()
     }
 
     previousTitle.Replace(".fit", "");
-    CWnd* mainWindow = nullptr;
-
-    if (CWinThread* thread = AfxGetThread(); thread != nullptr)
-    {
-        mainWindow = thread->GetMainWnd();
-    }
+    const CWnd* mainWindow = editorWindow();
 
     if (mainWindow != nullptr)
     {
@@ -328,6 +342,7 @@ bool DreditorDoc::newOrOpen(bool multiplayer, bool startup)
                     newMap.waterCoverage <= NEW_MAP_LOW_WATER ? NEW_MAP_DRY_ELEVATION : NEW_MAP_WET_ELEVATION;
                 defaultTexture = newMap.terrain == 0;
                 const int32_t size = MAP_BLOCK_TILES * (newMap.mapSize * NEW_MAP_BLOCK_STEP + NEW_MAP_MIN_BLOCKS) - 1;
+                dropTacticalMap();
                 // Original behaviour (EB-056): the old map is deleted but kept in map until a new one is made.
                 delete map;
                 map = nullptr;
@@ -778,6 +793,7 @@ bool DreditorDoc::openMap(const char* path, bool multiplayer)
     // EB-139 fixed: the original keeps the name of the mission open before, so a map opened without its mission data was
     // saved over that mission without asking. A mission's name comes once its map is open (loadMissionRecord).
     m_strPathName.Empty();
+    dropTacticalMap();
     delete map;
     map = nullptr;
     CArchive elvArchive(&elvFile, CArchive::load, MAP_ARCHIVE_BUFFER);

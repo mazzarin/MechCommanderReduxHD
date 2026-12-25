@@ -3,6 +3,7 @@
 #include "EditorTheme.h"
 
 #include <commctrl.h>
+#include <map>
 
 namespace
 {
@@ -14,6 +15,7 @@ namespace
     constexpr char DROP_DOWN_CLASS[] = "ComboBox";
     constexpr char LIST_VIEW_CLASS[] = "SysListView32";
     constexpr char STATIC_CLASS[] = "Static";
+    constexpr char SLIDER_CLASS[] = "msctls_trackbar32";
     /// <summary>The window that fills the system's own newer dialogs, as the file dialogs.</summary>
     constexpr char DIRECT_UI_CLASS[] = "DirectUIHWND";
     /// <summary>Longer than any of the names.</summary>
@@ -30,6 +32,7 @@ namespace
     constexpr int MARK_GAP = 6;
     constexpr int FIELD_PADDING = 6;
     constexpr int CHEVRON_WIDTH = 22;
+    constexpr int SLIDER_GROOVE = 5;
     constexpr int GROUP_TEXT_LEFT = 9;
     constexpr int GROUP_TEXT_MARGIN = 3;
     constexpr int FOCUS_INSET = 3;
@@ -61,13 +64,29 @@ namespace
         return EditorTheme::get().scaled(size);
     }
 
+    /// <summary>
+    /// A brush of <paramref name="color"/>, kept until the editor ends. (A control may paint with it in a DC of its own,
+    /// where the stock DC_BRUSH is white.)
+    /// </summary>
+    HBRUSH brushOf(COLORREF color)
+    {
+        static std::map<COLORREF, HBRUSH> brushes;
+        const auto [brush, added] = brushes.try_emplace(color, nullptr);
+
+        if (added)
+        {
+            brush->second = CreateSolidBrush(color);
+        }
+
+        return brush->second;
+    }
+
     /// <summary>Sets a control's text and ground in <paramref name="dc"/>, and gives the brush of the ground.</summary>
     LRESULT colorControl(HDC dc, COLORREF text, COLORREF ground)
     {
         SetTextColor(dc, text);
         SetBkColor(dc, ground);
-        SetDCBrushColor(dc, ground);
-        return reinterpret_cast<LRESULT>(GetStockObject(DC_BRUSH));
+        return reinterpret_cast<LRESULT>(brushOf(ground));
     }
 
     /// <summary>
@@ -483,6 +502,41 @@ namespace
         EndPaint(box, &paint);
     }
 
+    /// <summary>Paints a slider's parts as it asks its dialog to; what the dialog answers it.</summary>
+    LRESULT drawSlider(const NMCUSTOMDRAW& part)
+    {
+        if (part.dwDrawStage == CDDS_PREPAINT)
+        {
+            return CDRF_NOTIFYITEMDRAW;
+        }
+
+        if (part.dwDrawStage != CDDS_ITEMPREPAINT)
+        {
+            return CDRF_DODEFAULT;
+        }
+
+        const ThemeColors& colors = EditorTheme::get().colors();
+
+        if (part.dwItemSpec == TBCD_CHANNEL)
+        {
+            RECT groove = part.rc;
+            const int middle = (groove.top + groove.bottom) / 2;
+            groove.top = middle - scaled(SLIDER_GROOVE) / 2;
+            groove.bottom = groove.top + scaled(SLIDER_GROOVE);
+            fillRounded(part.hdc, groove, scaled(SLIDER_GROOVE) / 2, colors.field, colors.edge);
+            return CDRF_SKIPDEFAULT;
+        }
+
+        if (part.dwItemSpec == TBCD_THUMB)
+        {
+            const bool held = (part.uItemState & (CDIS_SELECTED | CDIS_HOT)) != 0;
+            fillRounded(part.hdc, part.rc, scaled(CORNER_RADIUS), held ? colors.text : colors.accent, colors.edge);
+            return CDRF_SKIPDEFAULT;
+        }
+
+        return CDRF_DODEFAULT;
+    }
+
     /// <summary>The dialog boxes and, with <paramref name="isMessageBox"/>, the system's message boxes.</summary>
     LRESULT CALLBACK dialogProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, [[maybe_unused]] UINT_PTR id,
                                 DWORD_PTR isMessageBox)
@@ -512,6 +566,18 @@ namespace
             case WM_CTLCOLOREDIT:
             case WM_CTLCOLORLISTBOX:
                 return colorControl(dc, colors.text, colors.field);
+
+            case WM_NOTIFY:
+            {
+                const auto& header = *reinterpret_cast<const NMHDR*>(lParam);
+
+                if (header.code == NM_CUSTOMDRAW && isClass(header.hwndFrom, SLIDER_CLASS))
+                {
+                    return drawSlider(*reinterpret_cast<const NMCUSTOMDRAW*>(lParam));
+                }
+
+                break;
+            }
 
             case WM_PAINT:
             {

@@ -33,6 +33,7 @@
 #include "object/MCMover.h"
 #include "sprite/MCBc7.h"
 #include "sprite/MCHdArt.h"
+#include "sprite/MCHdPicture.h"
 #include "sprite/MCHoldLists.h"
 #include "sprite/MCInBetween.h"
 #include "sprite/MCMechActor.h"
@@ -1260,6 +1261,113 @@ TEST_CASE("hd art: a pack's tiles packed against its dictionary are drawn, and f
     GHdArt = previous;
     MCHdArt::SetPackFolder({});
 }
+
+/// <summary>
+/// The map editor's pictures (sprite/MCHdPicture.h): a shape's first frame is read from its archive with its see-through
+/// edges cut off, packed against the pack's dictionary or not; a shape or packet the pack lacks, a damaged archive and a
+/// frame with nothing drawn say so.
+/// </summary>
+TEST_CASE("hd art: a shape's picture for the map editor is its frame without its see-through edges")
+{
+    constexpr int32_t Scale = 4;
+    constexpr int32_t Side = 8;
+    constexpr int32_t Left = 4;
+    constexpr int32_t Top = 8;
+    constexpr int32_t DrawnWidth = 12;
+    constexpr int32_t DrawnHeight = 16;
+    constexpr size_t Channels = 4;
+    constexpr std::array<uint8_t, Channels> Colour = {200, 100, 50, 255};
+    constexpr int Near = 8;
+    const ScratchFolder scratch("editor-pictures");
+    std::filesystem::create_directories(scratch.Path() / "objects" / "shapes");
+    const auto frameFile = [&](bool drawn)
+    {
+        MCHdArt::Frame frame;
+        frame.Width = Side * Scale;
+        frame.Height = Side * Scale;
+        frame.Scale = Scale;
+        frame.Colors.assign(static_cast<size_t>(frame.Width) * frame.Height * Channels, 0);
+
+        for (int32_t y = Top; drawn && y < Top + DrawnHeight; ++y)
+        {
+            for (int32_t x = Left; x < Left + DrawnWidth; ++x)
+            {
+                std::ranges::copy(Colour, frame.Colors.begin() + (static_cast<ptrdiff_t>(y) * frame.Width + x) *
+                                                                     static_cast<ptrdiff_t>(Channels));
+            }
+        }
+
+        frame.Indices.assign(static_cast<size_t>(Side) * Side * MCHdArt::IndexBytes, MCHdArt::HasIndex);
+        return MCHdArt::EncodeHdf(frame);
+    };
+
+    const std::vector<ArchiveEntry> entries = {Raw("7\\0.hdf", frameFile(true)), Raw("9\\0.hdf", frameFile(false))};
+    WriteBytes(scratch.Path() / "objects" / "shapes" / "12.hda", BuildVersion2Archive(entries));
+    WriteBytes(scratch.Path() / "objects" / "shapes" / "13.hda",
+               BuildDictionaryArchive(entries, MCFastFile::StreamKind::Heads, 1, 1));
+    std::vector<uint8_t> damaged = BuildVersion2Archive(entries);
+    damaged.resize(damaged.size() / 2);
+    WriteBytes(scratch.Path() / "objects" / "shapes" / "14.hda", damaged);
+    CHECK(!MCHdPictureReader(scratch.Path()).Read("objects/shapes/13", 7).has_value());
+    WriteBytes(scratch.Path() / PackDictionariesName, DictionariesFile({{1, DictionaryOne}}));
+    const MCHdPictureReader reader(scratch.Path());
+
+    for (const char* archive : {"objects/shapes/12", "objects/shapes/13"})
+    {
+        const std::expected<MCHdPicture, std::string> picture = reader.Read(archive, 7);
+        REQUIRE(picture.has_value());
+        CHECK_EQ(picture->Width, DrawnWidth);
+        CHECK_EQ(picture->Height, DrawnHeight);
+        CHECK_EQ(picture->Scale, Scale);
+        REQUIRE(picture->Rgba.size() == static_cast<size_t>(DrawnWidth) * DrawnHeight * Channels);
+
+        for (size_t i = 0; i < Channels; ++i)
+        {
+            CHECK(std::abs(static_cast<int>(picture->Rgba[i]) - static_cast<int>(Colour[i])) <= Near);
+            CHECK(std::abs(static_cast<int>(picture->Rgba[picture->Rgba.size() - Channels + i]) -
+                           static_cast<int>(Colour[i])) <= Near);
+        }
+    }
+
+    CHECK(!reader.Read("objects/shapes/12", 8).has_value());
+    CHECK(!reader.Read("objects/shapes/12", 9).has_value());
+    CHECK(!reader.Read("objects/shapes/14", 7).has_value());
+    CHECK(!reader.Read("objects/shapes/15", 7).has_value());
+}
+
+#ifdef MC_EDITOR_PICTURES_PROBE
+TEST_CASE("probe: editor pictures")
+{
+    const std::filesystem::path pack = std::getenv("MC_PACK");
+    const std::filesystem::path out = std::getenv("MC_OUT");
+    std::ifstream list(out / "list.txt");
+    std::string archive;
+    int32_t packet = 0;
+    const MCHdPictureReader reader(pack);
+    std::ofstream log(out / "log.txt");
+    int number = 0;
+
+    while (list >> archive >> packet)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        const auto picture = reader.Read(archive, packet);
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+
+        if (picture)
+        {
+            WriteBytes(out / std::format("{}.rgba", number), picture->Rgba);
+            log << number << " " << archive << " " << packet << " " << picture->Width << " " << picture->Height << " "
+                << picture->Scale << " " << ms << "\n";
+        }
+        else
+        {
+            log << number << " " << archive << " " << packet << " failed: " << picture.error() << "\n";
+        }
+
+        ++number;
+    }
+}
+#endif
 
 /// <summary>
 /// An archive (<c>terrain.hda</c>, the HD art pack's FastFile) stands for its folder: a terrain tile's frame loads from

@@ -90,6 +90,8 @@ namespace
     inline constexpr UINT PATH_MAP_OPEN_FLAGS = CFile::modeCreate | CFile::modeWrite;
     /// <summary>The archive buffer the save uses.</summary>
     inline constexpr int ARCHIVE_BUFFER = 0x1000;
+    /// <summary>Port-only (Redux HD): how much a map file kept in memory grows by.</summary>
+    inline constexpr UINT MEMORY_FILE_GROWTH = 0x40000;
     /// <summary>Port-only (Redux HD): the editor's tile table under Teditor, and what the status bar and a message
     /// say of the save's Redux HD pictures.</summary>
     const char* const TILES_TABLE = "\\Tiles.csv";
@@ -112,6 +114,61 @@ namespace
     CString mapNameOf(const CString& base)
     {
         return base.Right(base.GetLength() - base.ReverseFind('\\') - 1);
+    }
+
+    /// <summary>What <paramref name="file"/> holds.</summary>
+    std::vector<uint8_t> bytesOf(CMemFile& file)
+    {
+        std::vector<uint8_t> bytes(static_cast<size_t>(file.GetLength()));
+        file.SeekToBegin();
+        bytes.resize(file.Read(bytes.data(), static_cast<UINT>(bytes.size())));
+        return bytes;
+    }
+
+    /// <summary>What <paramref name="write"/>, one of the map's writers, puts in its file.</summary>
+    template <typename Write> std::vector<uint8_t> bytesWritten(const Write& write)
+    {
+        CMemFile file(MEMORY_FILE_GROWTH);
+        // With no buffer of its own the archive would write straight into the file's memory, and go on at its end after
+        // the writer has moved back to the file's table.
+        std::vector<uint8_t> buffer(ARCHIVE_BUFFER);
+        CArchive archive(&file, CArchive::store, ARCHIVE_BUFFER, buffer.data());
+        write(archive, file);
+        archive.Close();
+        return bytesOf(file);
+    }
+
+    /// <summary>The packets of a packet file that holds them as they are, from the file's bytes.</summary>
+    std::vector<std::vector<uint8_t>> packetsOf(std::span<const uint8_t> bytes)
+    {
+        // The magic and the table's end, then where each packet begins.
+        constexpr size_t TABLE_START = 8;
+        const auto offsetAt = [&](size_t at)
+        {
+            uint32_t offset = 0;
+            std::memcpy(&offset, &bytes[at], sizeof(offset));
+            return static_cast<size_t>(offset);
+        };
+
+        std::vector<std::vector<uint8_t>> packets;
+
+        if (bytes.size() < TABLE_START)
+        {
+            return packets;
+        }
+
+        const size_t tableEnd = (std::min)(offsetAt(sizeof(uint32_t)), bytes.size());
+
+        for (size_t at = TABLE_START; at + sizeof(uint32_t) <= tableEnd; at += sizeof(uint32_t))
+        {
+            const size_t next = at + sizeof(uint32_t);
+            const size_t end = next < tableEnd ? (std::min)(offsetAt(next), bytes.size()) : bytes.size();
+            const size_t begin = (std::min)(offsetAt(at), end);
+            packets.emplace_back(bytes.begin() + static_cast<ptrdiff_t>(begin),
+                                 bytes.begin() + static_cast<ptrdiff_t>(end));
+        }
+
+        return packets;
     }
 
     /// <summary>
@@ -292,6 +349,41 @@ bool DreditorDoc::writeMap(const CString& base)
     }
 
     return true;
+}
+
+std::expected<MCMapPictures::MCMapData, std::string> DreditorDoc::mapNow()
+{
+    // What's said of a missing template.fit is for a save.
+    const QuietSave quiet;
+    MapFileBytes files;
+    files.gTiles = tileSetStringOffset == GTILES_OFFSET;
+    files.elv = bytesWritten([this](CArchive& archive, CFile&) { return map->writeElevations(archive); });
+    files.objectBlocks =
+        packetsOf(bytesWritten([this](CArchive& archive, CFile& file) { return map->writeObjects(archive, file); }));
+    CMemFile elvFile(files.elv.data(), static_cast<UINT>(files.elv.size()));
+    ScenarioMap scenario;
+    const bool built = scenario.buildFromTerrain(elvFile, map, dataPath, files.gTiles) != 0;
+
+    if (built)
+    {
+        CMemFile datFile(MEMORY_FILE_GROWTH);
+        scenario.write(&datFile);
+        files.dat = bytesOf(datFile);
+    }
+
+    scenario.destroy();
+
+    if (!built)
+    {
+        return std::unexpected(std::string("the map's movement map can't be made"));
+    }
+
+    return mapDataOf(files, objectTypesPath);
+}
+
+CString DreditorDoc::tileTablePath() const
+{
+    return dataPath + TEDITOR_FOLDER + TILES_TABLE;
 }
 
 void DreditorDoc::buildPathMaps()
@@ -614,9 +706,8 @@ void DreditorDoc::writeHdPictures(const CString& base)
         frame->SetMessageText(HD_PICTURES_DRAWING);
     }
 
-    const std::expected<std::vector<std::string>, std::string> leftOut =
-        writeOwnPictures(base, objectTypesPath, dataPath + TEDITOR_FOLDER + TILES_TABLE,
-                         tileSetStringOffset == GTILES_OFFSET, map->briefingMarks);
+    const std::expected<std::vector<std::string>, std::string> leftOut = writeOwnPictures(
+        base, objectTypesPath, tileTablePath(), tileSetStringOffset == GTILES_OFFSET, map->briefingMarks);
 
     if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
     {

@@ -172,6 +172,8 @@ private:
     CRect _grid = CRect(0, 0, 0, 0);
     int _columns = 1;
     CSize _tileSize = CSize(0, 0);
+    /// <summary>The pictures' names have two lines, as one of them is too long for one.</summary>
+    bool _twoLineNames = false;
     int _scroll = 0;
     CScrollBar _scrollBar;
     Hit _hot;

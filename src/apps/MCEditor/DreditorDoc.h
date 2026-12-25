@@ -3,9 +3,17 @@
 #include "DaoDatabase.h"
 #include "UndoList.h"
 
+#include <expected>
+#include <string>
+
 class EditorMap;
 class MissionRecordSet;
 enum class MissionSave; // EditorMap.h
+
+namespace MCMapPictures
+{
+    struct MCMapData; // terrain/MCMapPictures.h
+}
 
 /// <summary>The mission being edited.</summary>
 class DreditorDoc : public CDocument
@@ -189,6 +197,13 @@ public:
     /// </summary>
     /// <returns>Whether they were all written.</returns>
     bool writeMission(DaoDatabase& rows, CString& name, MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): the map as it is now, as its HD tactical map is drawn from it: what a save would write,
+    /// kept in memory; what went wrong otherwise.
+    /// </summary>
+    std::expected<MCMapPictures::MCMapData, std::string> mapNow();
+    /// <summary>Port-only (Redux HD): the editor's tile table (Teditor\Tiles.csv).</summary>
+    CString tileTablePath() const;
     /// <summary>
     /// Port-only (Redux HD): whether the mission has changes neither saved nor in the last recovery copy.
     /// </summary>
