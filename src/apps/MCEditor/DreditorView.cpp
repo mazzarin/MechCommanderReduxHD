@@ -184,17 +184,13 @@ namespace
         return MissionTimeOfDayOf(static_cast<long>(id - ID_MISSION_TIME_OF_DAY_DAY));
     }
 
-    /// <summary>
-    /// Port-only: the Mission menu command <paramref name="id"/>'s short name (its prompt's tool tip, "Light Snow") in
-    /// capitals, as the status bar names a mission's setting.
-    /// </summary>
+    /// <summary>Port-only: the menu command <paramref name="id"/>'s short name (its prompt's tool tip, "Light Snow").</summary>
     CString commandName(UINT id)
     {
         CString prompt;
         prompt.LoadString(id);
         CString name;
         AfxExtractSubString(name, prompt, 1, '\n');
-        name.MakeUpper();
         return name;
     }
 
@@ -3137,8 +3133,9 @@ void DreditorView::OnUpdateIndicatorSetting(CCmdUI* pCmdUI)
     const EditorMap& editorMap = *map();
     const auto weather = std::ranges::find(MISSION_WEATHERS, editorMap.weather, &MissionWeather::value);
     const UINT weatherCommand = weather != MISSION_WEATHERS.end() ? weather->command : MISSION_WEATHER_FIRST_COMMAND;
-    showInPane(pCmdUI, commandName(ID_MISSION_TIME_OF_DAY_DAY + static_cast<UINT>(editorMap.timeOfDay)) + ", " +
-                           commandName(weatherCommand));
+    CString setting = commandName(ID_MISSION_TIME_OF_DAY_DAY + static_cast<UINT>(editorMap.timeOfDay)) + ", " +
+                      commandName(weatherCommand);
+    showInPane(pCmdUI, setting.MakeUpper());
 }
 
 void DreditorView::OnUpdateIndicatorMatchOnly(CCmdUI* pCmdUI)

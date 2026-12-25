@@ -172,9 +172,14 @@ bool GroupAction::putBack()
         return true;
     }
 
+    // Something else stands there when an undo between was refused (a No to a question). Nothing is put back then.
+    if (!std::ranges::all_of(objects, [this](const EditorObject* object) { return objectMap->canPlace(*object); }))
+    {
+        return false;
+    }
+
     TileAction::redo();
     objectMap->deselectAll();
-    bool placed = true;
 
     for (EditorObject* recorded : objects)
     {
@@ -184,10 +189,6 @@ bool GroupAction::putBack()
         if (objectMap->placeAnyObject(object.get()))
         {
             object.release();
-        }
-        else
-        {
-            placed = false;
         }
     }
 
@@ -203,7 +204,7 @@ bool GroupAction::putBack()
 
     _objectives.clear();
     _onMap = true;
-    return placed;
+    return true;
 }
 
 std::vector<EditorObject*> GroupAction::findOnMap() const

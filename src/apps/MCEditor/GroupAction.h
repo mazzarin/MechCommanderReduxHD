@@ -37,7 +37,7 @@ public:
     /// <returns>Whether they all are off the map; when an answer is No, nothing is changed.</returns>
     bool takeOff();
     /// <summary>Puts <paramref name="group"/> on the map, the only thing selected, and records it.</summary>
-    /// <returns>Whether every object was placed.</returns>
+    /// <returns>Whether it is on the map; when a cell is taken, nothing is changed.</returns>
     bool putDown(const CopiedGroup& group);
 
 private:
@@ -59,7 +59,7 @@ private:
     /// <summary>
     /// Puts the recorded objects on the map, the only things selected, with their links, and what referred to them.
     /// </summary>
-    /// <returns>Whether every object was placed.</returns>
+    /// <returns>Whether they are on the map; when a cell is taken, nothing is changed.</returns>
     bool putBack();
     /// <summary>The map's objects the recorded ones are of.</summary>
     std::vector<EditorObject*> findOnMap() const;

@@ -117,7 +117,11 @@ bool PasteTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] Too
         return false;
     }
 
-    const bool placed = static_cast<GroupAction*>(action)->putDown(*group);
+    if (!static_cast<GroupAction*>(action)->putDown(*group))
+    {
+        return false;
+    }
+
     _unitsWithoutOrders = group->unitsWithoutOrders;
 
     for (const std::unique_ptr<EditorObject>& object : group->objects)
@@ -128,7 +132,7 @@ bool PasteTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] Too
         }
     }
 
-    return placed;
+    return true;
 }
 
 bool PasteTool::canApply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)
