@@ -100,6 +100,7 @@
     <ClCompile Include="EditorMapDraw.cpp" />
     <ClCompile Include="EditorMapEdit.cpp" />
     <ClCompile Include="EditorMapSave.cpp" />
+    <ClCompile Include="EditorMessage.cpp" />
     <ClCompile Include="EditorObject.cpp" />
     <ClCompile Include="EditorPalette.cpp" />
     <ClCompile Include="EditorPane.cpp" />
@@ -223,10 +224,6 @@
       <!-- The stand-ins for MFC, which only a build without it has (stdafx.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
-    <ClCompile Include="portable\PortableMessage.cpp">
-      <!-- The stand-ins for MFC, which only a build without it has (stdafx.h). -->
-      <ExcludedFromBuild>true</ExcludedFromBuild>
-    </ClCompile>
     <ClCompile Include="portable\PortableObject.cpp">
       <!-- The stand-ins for MFC, which only a build without it has (stdafx.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
@@ -310,6 +307,7 @@
     <ClInclude Include="EditorHdPictures.h" />
     <ClInclude Include="EditorIcons.h" />
     <ClInclude Include="EditorMap.h" />
+    <ClInclude Include="EditorMessage.h" />
     <ClInclude Include="EditorObject.h" />
     <ClInclude Include="EditorPalette.h" />
     <ClInclude Include="EditorPane.h" />

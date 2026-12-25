@@ -467,7 +467,6 @@
 #define IDS_A_MAP_MAY_ONLY                                         57386
 #define IDS_THE_MAXIMUM_NUMBER_OF                                  57387
 #define IDS_A_PLAYER_MAY_ONLY                                      57388
-#define IDS_PLEASE_INSERT_THE_MECHCOMMANDER                        57389
 #define IDS_THIS_S_IS_TARGETED                                     57390
 #define IDS_THE_S_AT_LD                                            57391
 #define IDS_THE_S_FILE_IS                                          57392

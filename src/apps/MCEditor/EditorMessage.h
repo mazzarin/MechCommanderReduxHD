@@ -1,0 +1,23 @@
+#pragma once
+
+#include <vector>
+
+// Port-only (Redux HD): the messages the editor's code shows (showMessageBox, AfxMessageBox) where there is no one to
+// read them, as with the map command (MapCommand.h) and in the tests: collected, for the caller to tell of.
+
+/// <summary>A message as its box would show it.</summary>
+struct EditorMessage
+{
+    CString text;
+    CString caption;
+    UINT style = MB_OK;
+};
+
+/// <summary>From here on no message is shown. The build without windows (mc_editor) never shows one.</summary>
+void collectEditorMessages();
+bool areEditorMessagesCollected();
+/// <summary>Collects a message.</summary>
+/// <returns>The first button of its box, as the answer: OK, or Yes.</returns>
+int collectEditorMessage(LPCSTR text, LPCSTR caption, UINT style);
+/// <summary>The messages collected since the last call.</summary>
+std::vector<EditorMessage> takeEditorMessages();

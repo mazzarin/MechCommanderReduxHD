@@ -101,10 +101,9 @@ namespace
         SayOfSave(message);
     }
 
-#ifdef MC_EDITOR_PORTABLE
     /// <summary>
-    /// Counts the use of every tile of <paramref name="map"/>, which the editor's view does as it draws them: a save lists
-    /// the tiles in use for the game to read ahead (EditorMap::writePreload), and without a view none is.
+    /// Counts the use of every tile of <paramref name="map"/>, which 1998's editor did only of those its view had drawn: a
+    /// save lists the tiles in use for the game to read ahead (EditorMap::writePreload).
     /// </summary>
     void useTiles(EditorMap& map)
     {
@@ -123,7 +122,6 @@ namespace
             }
         }
     }
-#endif
 }
 
 CString MapDocument::workingPath()
@@ -537,9 +535,7 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
             return false;
         }
 
-#ifdef MC_EDITOR_PORTABLE
         useTiles(*map);
-#endif
         map->writePreload(preFile);
         map->writeTacticalImages(reinterpret_cast<const uint8_t*>(editorPalette->bitmapInfo->bmiColors), tgaName,
                                  nullptr, logisticName);

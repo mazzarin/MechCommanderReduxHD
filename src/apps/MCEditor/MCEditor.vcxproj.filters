@@ -42,6 +42,7 @@
     <ClCompile Include="EditorMapDraw.cpp" />
     <ClCompile Include="EditorMapEdit.cpp" />
     <ClCompile Include="EditorMapSave.cpp" />
+    <ClCompile Include="EditorMessage.cpp" />
     <ClCompile Include="EditorObject.cpp" />
     <ClCompile Include="EditorPalette.cpp" />
     <ClCompile Include="EditorPane.cpp" />
@@ -176,9 +177,6 @@
     <ClCompile Include="portable\PortableHandle.cpp">
       <Filter>portable</Filter>
     </ClCompile>
-    <ClCompile Include="portable\PortableMessage.cpp">
-      <Filter>portable</Filter>
-    </ClCompile>
     <ClCompile Include="portable\PortableObject.cpp">
       <Filter>portable</Filter>
     </ClCompile>
@@ -266,6 +264,7 @@
     <ClInclude Include="EditorHdPictures.h" />
     <ClInclude Include="EditorIcons.h" />
     <ClInclude Include="EditorMap.h" />
+    <ClInclude Include="EditorMessage.h" />
     <ClInclude Include="EditorObject.h" />
     <ClInclude Include="EditorPalette.h" />
     <ClInclude Include="EditorPane.h" />

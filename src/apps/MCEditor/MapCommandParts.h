@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "EditorHdPictures.h"
+#include "MapCommand.h"
 #include "MapDocument.h"
 #include "mission/MCMissionSource.h"
 
@@ -26,7 +27,7 @@ enum class CommandEnd : int
     /// <summary>The map has mistakes that stop a save.</summary>
     Mistakes = 1,
     /// <summary>The command couldn't run.</summary>
-    NotRun = 2,
+    NotRun = MAP_COMMAND_NOT_RUN,
 };
 
 /// <summary>What a command says, both ways it can: all of it in UTF-8.</summary>

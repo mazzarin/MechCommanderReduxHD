@@ -331,14 +331,14 @@ target_link_options(MCCore PUBLIC ${MC_EXPERIMENTAL_LIBRARY})
 set(MC_EDITOR_DIR ${MC_SRC}/apps/MCEditor)
 set(MC_EDITOR_PORTABLE_SOURCES)
 
-foreach(name PortableApp PortableBitmap PortableFile PortableFormat PortableHandle PortableMessage PortableObject PortableString
+foreach(name PortableApp PortableBitmap PortableFile PortableFormat PortableHandle PortableObject PortableString
              PortableText PortableTypes PortableVariant)
   list(APPEND MC_EDITOR_PORTABLE_SOURCES ${MC_EDITOR_DIR}/portable/${name}.cpp)
 endforeach()
 
 set(MC_EDITOR_SOURCES)
 
-foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles
+foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles EditorMessage
              EditorHdPictures EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
              EditorTile EditorTool EditorUtil FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase LookOutPtRecord
