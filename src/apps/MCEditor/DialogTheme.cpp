@@ -573,6 +573,15 @@ namespace
         area.bottom = (std::min)(area.bottom, area.top + metrics.tmHeight);
     }
 
+    /// <summary>Takes away the margins a font gives an edit box beside its line, which <see cref="insetLine"/> places.</summary>
+    void clearMargins(HWND edit)
+    {
+        if (isLineEdit(edit))
+        {
+            SendMessageA(edit, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, 0);
+        }
+    }
+
     /// <summary>Has a window work out its client area again.</summary>
     void remeasure(HWND window)
     {
@@ -663,6 +672,7 @@ namespace
 
             case WM_SETFONT:
             {
+                clearMargins(window);
                 remeasure(window);
                 break;
             }
@@ -940,6 +950,7 @@ namespace
         {
             theme.themeScrollBars(control);
             SetWindowSubclass(control, &fieldProc, SUBCLASS_ID, 0);
+            clearMargins(control);
             remeasure(control);
 
             if (isClass(control, LIST_VIEW_CLASS))

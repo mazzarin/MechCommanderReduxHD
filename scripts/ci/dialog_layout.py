@@ -11,6 +11,7 @@ The layout, in dialog units (a quarter of the font's average letter across, an e
 - The buttons that close a box are BUTTON_WIDTH wide, CLOSE from each other, at its foot, the last at its right margin.
 - A banner (a picture as wide as the box) fills its top; the margin starts under it.
 - Every drop-down list opens in the theme's look: its lines are drawn by DialogTheme.cpp (THEMED_LIST).
+- A caption has no colon.
 - No frames: a group box is its caption alone (DialogTheme.cpp), round the choices it names.
 
 A resizable box (AFX_DIALOG_LAYOUT) is checked at its smallest. A dialog that is a part of another (WS_CHILD) has no
@@ -132,6 +133,9 @@ def breaks_of(name, width, height, style, body):
 
         if wanted is not None and control.height != wanted:
             found.append(f"{control} is {control.height} tall, not {wanted}")
+
+        if control.kind == "text" and control.text.endswith(":"):
+            found.append(f"{control} ends with a colon")
 
         if control.kind == "text" and control.height % TEXT_HEIGHT != 0:
             found.append(f"{control} is {control.height} tall, not whole lines of {TEXT_HEIGHT}")
