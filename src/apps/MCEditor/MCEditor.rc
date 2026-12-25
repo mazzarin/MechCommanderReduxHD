@@ -1312,6 +1312,7 @@ BEGIN
     IDS_FIND_CLOSE                           "Close (Esc)"
     IDS_PROBLEMS                             "Problems"
     IDS_NO_PROBLEMS                          "No problems."
+    IDS_NO_MISSION                           "This map has no mission yet. Place a unit or a drop zone to start one."
     ID_INDICATOR_PROBLEMS                    "00 problems"
     ID_EDIT_FIND                             "Find a building, unit, drop zone or wall on the map.\nFind"
     ID_EDIT_SEARCH_FEATURES                  "Search the Map Features palette.\nSearch"

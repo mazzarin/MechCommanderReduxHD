@@ -63,12 +63,14 @@ void ProblemsPane::themeChanged()
     RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
-void ProblemsPane::setProblems(std::vector<MCMapProblem> problems)
+void ProblemsPane::setProblems(std::vector<MCMapProblem> problems, UINT emptyText)
 {
-    if (problems == _problems)
+    if (problems == _problems && emptyText == _emptyText)
     {
         return;
     }
+
+    _emptyText = emptyText;
 
     const int picked = _list.GetCurSel();
     const int top = _list.GetTopIndex();
@@ -228,10 +230,10 @@ void ProblemsPane::OnPaint()
     const ThemeColors& colors = EditorTheme::get().colors();
     fillRect(dc.GetSafeHdc(), client, colors.pane);
 
-    if (_problems.empty())
+    if (_problems.empty() && _emptyText != 0)
     {
         CString text;
-        text.LoadString(IDS_NO_PROBLEMS);
+        text.LoadString(_emptyText);
         const CRect line(scaled(PADDING), 0, client.right - scaled(PADDING), scaled(ROW_HEIGHT));
         drawLine(dc, text, line, colors.dimText);
     }

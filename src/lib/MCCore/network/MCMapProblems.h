@@ -83,6 +83,8 @@ struct MCMapFacts
     int32_t TimeLimit = 0;
     std::vector<MCBrokenOrder> BrokenOrders;
     std::vector<MCUnlinkedControl> UnlinkedControls;
+    /// <summary>A control building is linked to something.</summary>
+    bool HasLinks = false;
     /// <summary>The units and drop zones on cells the movement map blocks.</summary>
     std::vector<MCMapPiece> StuckUnits;
     std::vector<MCBlockedDropZone> BlockedDropZones;
@@ -149,9 +151,17 @@ bool MCStopsSave(MCMapProblemKind kind);
 std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map);
 
 /// <summary>
-/// <paramref name="problems"/> in the order the list shows them: those that stop the save first, else as they are.
+/// Whether <paramref name="map"/> has anything of a mission yet: a unit, a drop zone, a link, or a single-player mission's
+/// objective (a match map starts with one). A new map has none, nor does one opened without its mission, as the game's
+/// own are: their missions ship compiled.
 /// </summary>
-std::vector<MCMapProblem> MCProblemsToShow(std::vector<MCMapProblem> problems);
+bool MCHasMission(const MCMapFacts& map);
+
+/// <summary>
+/// <paramref name="problems"/> as the list shows them: those that stop the save first, else as they are. While there is
+/// no mission (<see cref="MCHasMission"/>), what only a mission needs is left out.
+/// </summary>
+std::vector<MCMapProblem> MCProblemsToShow(std::vector<MCMapProblem> problems, bool hasMission);
 
 /// <summary>The status bar's count of them: "3 problems", "1 problem", or nothing for none.</summary>
 std::string MCProblemCount(size_t problems);
