@@ -103,6 +103,31 @@ p,154,139,Modern Office Building,Offices,NULL,0,2,l,NULL,0,1,1,1
 p,312,326,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,313,327,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,314,328,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+b,419,389,Elemental Carrier,Vehicles: Small Tanks,NULL,0,2,l,Vehicle,20400,0,1,0
+b,404,374,Artillery Loader,Vehicles: Other,NULL,0,2,l,Vehicle,21200,1,1,0
+b,417,387,Towed Turret,Vehicles: Other,NULL,0,2,l,Vehicle,21500,1,1,0
+b,420,390,Aerospace Spotter,Vehicles: Other,NULL,0,2,l,Vehicle,21600,1,1,0
+b,477,439,Salvage Rig (Clan),Vehicles: Other,NULL,0,2,l,Vehicle,22400,1,1,0
+b,415,385,Light Transport,Vehicles: Other,NULL,0,2,l,Vehicle,22700,1,1,0
+b,505,466,Mine Sweeper,Vehicles: Other,NULL,0,2,l,Vehicle,22800,1,1,0
+b,609,565,Mine Layer,Vehicles: Other,NULL,0,2,l,Vehicle,22900,1,1,0
+b,423,393,Flatbed,Vehicles: Other,NULL,0,2,l,Vehicle,30500,1,1,0
+b,423,393,Armed Flatbed,Vehicles: Other,NULL,0,2,l,Vehicle,30501,1,1,0
+b,411,381,Farm Truck,Vehicles: Other,NULL,0,2,l,Vehicle,30600,1,1,0
+b,411,381,Armed Farm Truck,Vehicles: Other,NULL,0,2,l,Vehicle,30601,1,1,0
+b,434,404,x30700,Vehicles: Other,NULL,0,2,l,Vehicle,30700,1,1,0
+b,435,405,x30800,Vehicles: Other,NULL,0,2,l,Vehicle,30800,1,1,0
+b,436,406,x30900,Vehicles: Other,NULL,0,2,l,Vehicle,30900,1,1,0
+b,437,407,x31000,Vehicles: Other,NULL,0,2,l,Vehicle,31000,1,1,0
+b,439,409,x31200,Vehicles: Other,NULL,0,2,l,Vehicle,31200,1,1,0
+b,440,410,x31300,Vehicles: Other,NULL,0,2,l,Vehicle,31300,1,1,0
+b,441,411,x31400,Vehicles: Other,NULL,0,2,l,Vehicle,31400,1,1,0
+b,442,412,x31500,Vehicles: Other,NULL,0,2,l,Vehicle,31500,1,1,0
+b,443,413,x31600,Vehicles: Other,NULL,0,2,l,Vehicle,31600,1,1,0
+b,444,414,x31700,Vehicles: Other,NULL,0,2,l,Vehicle,31700,1,1,0
+b,445,415,x31800,Vehicles: Other,NULL,0,2,l,Vehicle,31800,1,1,0
+b,479,441,Refit Truck,Vehicles: Other,NULL,0,2,l,Vehicle,32300,1,1,0
+b,908,941,Ammo Truck,Vehicles: Other,NULL,0,2,l,Vehicle,33800,1,1,0
 )";
 
     /// <summary>A line of TedIds.csv.</summary>

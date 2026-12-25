@@ -1,0 +1,279 @@
+#pragma once
+
+#include "DaoDatabase.h"
+#include "MapState.h"
+#include "UndoList.h"
+#include "network/MCMapProblems.h"
+
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <vector>
+
+class EditorMap;
+class MissionRecordSet;
+class ScenarioMap;
+enum class MissionSave; // EditorMap.h
+
+/// <summary>Port-only (Redux HD): what the Problems pane shows of a map.</summary>
+struct MapProblems
+{
+    std::vector<MCMapProblem> list;
+    /// <summary>The map has something of a mission (MCHasMission); without, what a mission needs isn't listed.</summary>
+    bool hasMission = false;
+};
+
+/// <summary>Frees a movement map with its tiles, which it doesn't itself.</summary>
+struct MovementMapDeleter
+{
+    void operator()(ScenarioMap* movement) const;
+};
+
+/// <summary>What a new map is made of, as the New Map dialog box asks for it.</summary>
+struct NewMapSettings
+{
+    /// <summary>0 for the smallest, each step a few terrain blocks more a side.</summary>
+    int32_t size = 0;
+    /// <summary>The ground's texture (<c>defaultTexture</c>).</summary>
+    uint8_t texture = 0;
+    /// <summary>How much of it water, forest and hills cover, in percent.</summary>
+    int32_t water = 0;
+    int32_t forest = 0;
+    int32_t hill = 0;
+};
+
+/// <summary>
+/// Port-only (Redux HD): the part of the document that needs no window: a map or a mission opened, made, checked and
+/// saved. The editor's document (<see cref="DreditorDoc"/>) is one, with its dialog boxes, its views, the wait cursor, the
+/// status bar and the HD pictures; without MFC (mc_editor) it does on its own. One at a time: the libraries, the palette
+/// and the undo list are the program's.
+/// </summary>
+/// <remarks>The messages go through <c>showMessageBox</c> and AfxMessageBox.</remarks>
+class MapDocument : public CDocument
+{
+public:
+    /// <summary>
+    /// An empty document of the game folder (<see cref="EditorDataPath"/>; the original's settings, Paths\DataPath).
+    /// </summary>
+    MapDocument();
+
+    /// <summary>
+    /// Goes to the game folder, opens the mission database if it isn't open, and its missions; says so in a message box when
+    /// it doesn't open. To be called first: the libraries a map is made or opened with read the database.
+    /// </summary>
+    /// <returns>The missions, to be closed, or null.</returns>
+    /// <remarks>Part of 0x00447930 (OnNewDocument).</remarks>
+    std::unique_ptr<MissionRecordSet> openMissions();
+    /// <summary>
+    /// Makes a new map in place of <see cref="map"/>: a match map when <paramref name="multiplayer"/>, else a solo
+    /// mission's. The document is to be empty (OnNewDocument): this leaves its path and undo list as they are.
+    /// </summary>
+    /// <returns>What <see cref="generateMap"/> returned; none, with no map, when the libraries don't load.</returns>
+    /// <remarks>Part of 0x00447ca0 (<see cref="DreditorDoc::newOrOpen"/>).</remarks>
+    std::optional<bool> makeMap(bool multiplayer, const NewMapSettings& settings);
+    /// <summary>
+    /// Opens the mission named <paramref name="name"/> (<see cref="loadMissionRecord"/>), or says its file couldn't
+    /// be opened.
+    /// </summary>
+    /// <remarks>0x0044d3d0. It begins a wait cursor it doesn't end.</remarks>
+    bool loadMission(const CString& name);
+    /// <summary>Tells the map maker how many of the open map's objects the editor doesn't know, if any.</summary>
+    void tellOfHiddenObjects() const;
+    /// <summary>
+    /// Opens the mission <paramref name="missionId"/> of <paramref name="missions"/>: switches the libraries to the
+    /// terrain set its map's .fit names, opens the map, names the document after it, reads the mission data onto it and
+    /// shows its editor's view.
+    /// </summary>
+    /// <returns>Whether the mission was found and its map and data loaded; a database error says so in a message.</returns>
+    /// <remarks>0x0044ca30.</remarks>
+    bool loadMissionRecord(long missionId, MissionRecordSet& missions);
+    /// <summary>
+    /// Covers the new map with water, forests and hills (<paramref name="water"/>, <paramref name="forest"/> and
+    /// <paramref name="hill"/> percent of it) at random.
+    /// </summary>
+    /// <returns>True.</returns>
+    /// <remarks>
+    /// 0x00449290. Water (or land, above 60 percent) goes in ragged rectangles until the count of vertices selected
+    /// for them reaches the coverage, the hills are single vertices raised and as many lowered, and the forest drops
+    /// cover up to four tiles each. <paramref name="maxRow"/> and <paramref name="maxCol"/> are unused: the map's own
+    /// sizes count.
+    /// </remarks>
+    bool generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int32_t forest, int32_t hill);
+    /// <summary>
+    /// Opens the map <paramref name="path"/> (with or without its extension): loads the tile and object libraries
+    /// for the terrain set its .fit names when that changed, then replaces <see cref="map"/> with one read from its
+    /// .elv and .obj files, which leaves the document without a path (EB-139).
+    /// </summary>
+    /// <param name="multiplayer">Make the multiplayer map rather than the single-player one.</param>
+    /// <returns>
+    /// What reading the tiles returned; false when <c>CDocument::OnOpenDocument</c> fails or a file doesn't open.
+    /// </returns>
+    /// <remarks>0x004486f0, called by the Open dialog flow and when a mission is opened.</remarks>
+    virtual bool openMap(const char* path, bool multiplayer);
+    /// <summary>
+    /// Opens <see cref="systemConfig"/> if it isn't open, finds the game's files through its paths, and loads the
+    /// tile library and the object library (each only when its terrain set changed), the palette, the fade and
+    /// translucency tables (<see cref="loadPalette"/>) and Teditor\Template.txt (<see cref="templateText"/>).
+    /// </summary>
+    /// <returns>
+    /// False when System.cfg doesn't open (after a message), a file isn't found, or the palette doesn't load; the
+    /// libraries' own results are ignored.
+    /// </returns>
+    /// <remarks>0x00449960.</remarks>
+    bool loadLibraries();
+    /// <summary>
+    /// Finds <paramref name="fileName"/> in the folder System.cfg names for <paramref name="key"/> (relative to
+    /// <see cref="dataPath"/> unless it has a drive). With <paramref name="searchCD"/>, a file missing there is looked
+    /// for in the folder of "CD" + <paramref name="key"/> on the CD-ROM, asking for the disc until it is in.
+    /// </summary>
+    /// <param name="path">Gets the file's full path, also when it wasn't found.</param>
+    /// <returns>
+    /// Whether the file exists; false also when the key is missing (after a message) or the disc request is cancelled.
+    /// </returns>
+    /// <remarks>0x00449f50.</remarks>
+    bool findDataFile(CFile& config, const char* key, const CString& fileName, CString& path, bool searchCD);
+    /// <summary>
+    /// Reads the quoted value after the word <paramref name="key"/> (any case) in the FIT text of
+    /// <paramref name="config"/>: the rest of its line, from the second quote from the end, quotes removed.
+    /// </summary>
+    /// <returns>False, after a message, when the key isn't before "FITend".</returns>
+    /// <remarks>0x0044a2f0.</remarks>
+    bool readConfigPath(CFile& config, const char* key, CString& value);
+    /// <summary>
+    /// Loads the fade table and the palette (hb.pal; g-prefixed names for GTiles) from the PalettePath folder or
+    /// misc.fst, fills the translucency table, sets up <c>editorPalette</c> and adds Teditor\logistic.pal.
+    /// </summary>
+    /// <returns>False when the palette isn't found, misc.fst doesn't open (after a message) or AlphaPal.ini fails.</returns>
+    /// <remarks>0x0044aac0. Empties findNearestColor's cache first.</remarks>
+    bool loadPalette(CFile& config);
+
+    /// <summary>
+    /// The path of the working files the cell display writes: the document's path without its
+    /// extension and "~1" added; with no path, the current folder's data\terrain\Working (making data\terrain).
+    /// </summary>
+    /// <remarks>0x0044a880.</remarks>
+    CString workingPath();
+    /// <summary>
+    /// Port-only (Redux HD): whether every file a save of kind <paramref name="save"/> to <paramref name="path"/> writes
+    /// can be written (with <paramref name="withMission"/> the mission's too), so a save stops before its first, not
+    /// halfway through them; one that can't is named in a message box. Their missing folders are made.
+    /// </summary>
+    bool canWriteSave(const CString& path, bool withMission, MissionSave save);
+    /// <summary>
+    /// Saves the map to <paramref name="path"/> (any 3-letter extension dropped), making its folder: the terrain
+    /// (.elv), the objects (.obj) and the terrain's settings from Template.txt (.fit); with
+    /// <paramref name="withMission"/> the mission's data as well, for a save of kind <paramref name="save"/>. A file
+    /// that doesn't open, or settings that can't be written, is named in a message box.
+    /// </summary>
+    /// <returns>Whether it was saved.</returns>
+    /// <remarks>
+    /// 0x0044c4a0. Port-only (Redux HD): the save's kind. EB-138 fixed: the original marks the document unmodified here,
+    /// after Save Map Only and the cell display's working files too, so the mission's changes were lost without asking.
+    /// </remarks>
+    bool saveMap(const CString& path, bool withMission, MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): builds the map's scenario map from the terrain file <paramref name="elvName"/>, just written,
+    /// and the global map from it, or keeps those it has when nothing the units move by has changed: the global map is
+    /// slow to build.
+    /// </summary>
+    void updatePathMaps(const CString& elvName);
+    /// <summary>
+    /// Saves the map to the working files and builds its scenario and global (pathfinding) maps from them, writing
+    /// them (.dat and .gmm) beside.
+    /// </summary>
+    /// <remarks>0x0044b180.</remarks>
+    void buildPathMaps();
+    /// <summary>
+    /// Port-only (Redux HD): writes the map's own files beside <paramref name="base"/> (its path without an extension),
+    /// making its folder: <see cref="saveMap"/>'s, without the mission.
+    /// </summary>
+    /// <returns>Whether they were all written; one that wasn't is said.</returns>
+    bool writeMap(const CString& base);
+    /// <summary>
+    /// Port-only (Redux HD): writes the mission <paramref name="name"/>'s rows into <paramref name="rows"/> and its files,
+    /// for a save of kind <paramref name="save"/>.
+    /// </summary>
+    /// <returns>Whether they were all written.</returns>
+    bool writeMission(DaoDatabase& rows, CString& name, MissionSave save);
+    /// <summary>Port-only (Redux HD): the state the map is in; another after every change to the mission.</summary>
+    MapState mapState() const;
+    /// <summary>
+    /// Port-only (Redux HD): the movement map (the .dat a save writes) of the map as it is now, made once for each
+    /// <see cref="mapState"/>; null when it can't be made. It is the document's: use it before the next change.
+    /// </summary>
+    const ScenarioMap* movementNow();
+    /// <summary>
+    /// Port-only (Redux HD): the map's problems as it is now, as the Problems pane shows them (network/MCMapProblems.h).
+    /// </summary>
+    MapProblems findProblems();
+    /// <summary>Port-only (Redux HD): the editor's tile table (Teditor\Tiles.csv).</summary>
+    CString tileTablePath() const;
+    /// <summary>
+    /// The full save: makes Data\Missions and its WARRIORS folder, checks its files can be written
+    /// (<see cref="canWriteSave"/>), saves the map (<see cref="saveMap"/>), then writes beside it the buildings (.bdg),
+    /// the scenario and global maps rebuilt (.dat, .gmm), the tiles to preload (.pre) and the tactical map pictures
+    /// (.tga, .log.tga). With <paramref name="withMission"/>, warns of units placed where they can't move and writes the
+    /// mission's .fit and ABL scripts (FitAbl) into Data\Missions.
+    /// </summary>
+    /// <returns>Whether all of it was written; then the status bar says so.</returns>
+    /// <remarks>
+    /// 0x0044b560. EB-138 fixed: the undo list is emptied, and the document marked unmodified, once all of it is written,
+    /// the mission with it (the original does so first, and without the mission too).
+    /// </remarks>
+    bool saveAll(const CString& path, bool withMission);
+    /// <summary>
+    /// Says of each mech and vehicle whose cell the scenario map doesn't let move that it will not be able to move.
+    /// </summary>
+    /// <remarks>Part of 0x0044b560 (0x0044bb4d-0x0044bc63).</remarks>
+    void warnStuckMovers();
+    /// <summary>
+    /// Names the document <paramref name="path"/> (MFC's SetPathName): the map just opened, or saved there (EB-140).
+    /// </summary>
+    virtual void nameDocument(const CString& path);
+    /// <summary>Counts the change, for <see cref="mapState"/>.</summary>
+    void SetModifiedFlag(BOOL bModified = TRUE) override;
+
+    /// <summary>The actions done on the map, to undo and redo (+0x50; <c>undoList</c> points to it).</summary>
+    UndoList undoActions{this};
+    /// <summary>The map being edited, or null.</summary>
+    EditorMap* map = nullptr;
+    /// <summary>Teditor\Template.txt as read (not zero-terminated), or null before the first load.</summary>
+    char* templateText = nullptr;
+    /// <summary>The size of <see cref="templateText"/>'s buffer (the port's, for EB-042).</summary>
+    UINT templateCapacity = 0;
+    /// <summary>The game folder (<see cref="EditorDataPath"/>), ending with a backslash.</summary>
+    CString dataPath;
+    /// <summary>
+    /// Port-only (Redux HD): the game's object types (Object2.pak, as <see cref="loadLibraries"/> found it), which the
+    /// save's Redux HD pictures place the map's objects by (EditorHdPictures.h).
+    /// </summary>
+    CString objectTypesPath;
+    /// <summary>The working files' path without extension, set by <see cref="workingPath"/> (+0x74).</summary>
+    CString workingName;
+    /// <summary>The game's System.cfg, opened by the first <see cref="loadLibraries"/> and kept open.</summary>
+    CFile systemConfig;
+    /// <summary>
+    /// The mission database, Teditor\FitAbl.mdb under <see cref="dataPath"/> (FitAbl.db beside it in the port), opened
+    /// when the first mission is chosen and kept open.
+    /// </summary>
+    DaoDatabase database;
+
+protected:
+    /// <summary>What a save asks and refuses of the mission (EditorMap::checkMission).</summary>
+    /// <returns>Whether the save goes on.</returns>
+    bool checkMission(const CString& name);
+    /// <summary>The map is about to be replaced: what shows it, or was made from it, lets go of it.</summary>
+    virtual void letGoOfMap();
+    /// <summary>The mission open was replaced or saved: a copy kept of the one before is out of date.</summary>
+    virtual void forgetRecoveryCopies();
+    /// <summary>A mission was opened, a match map's when <paramref name="multiplayer"/>: its editor's view shows.</summary>
+    virtual void showEditor(bool multiplayer);
+    /// <summary>The files of the map <paramref name="base"/> (its path without an extension) were written by a full save.</summary>
+    virtual void drawHdPictures(const CString& base);
+
+    /// <summary>The changes since the editor started, for <see cref="mapState"/>.</summary>
+    int32_t _edits = 0;
+    /// <summary>The last movement map made (<see cref="movementNow"/>), and the state it is of.</summary>
+    std::unique_ptr<ScenarioMap, MovementMapDeleter> _movement;
+    MapState _movementState;
+};

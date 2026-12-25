@@ -1,0 +1,140 @@
+#pragma once
+
+// Port-only (Redux HD): a game folder for the tests of the map editor's core (src/mac/CMakeLists.txt's mc_editor). The
+// core's stdafx.h comes first, so a test that includes this is built without the tests' precompiled header, with
+// MC_EDITOR_PORTABLE, and no part of the Windows projects' tests (as EditorMapTests.cpp is).
+
+#include "../../MCEditor/stdafx.h"
+
+#include "../../MCEditor/EditorFiles.h"
+#include "MCCore.h"
+#include "MCScratchFolder.h"
+#include "MCTest.h"
+#include "TestGame.h"
+#include "lib/MCFile.h"
+#include "platform/MCFileSystem.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// <summary>
+/// A game folder of a test's own, which the editor may write in: the game's art and archives linked, the editor's folder
+/// copied (it writes its database there). The documents made while it is there work in it.
+/// </summary>
+class MCEditorTestGame
+{
+public:
+    /// <summary>Makes the folder, under the tests' scratch folder <paramref name="name"/>.</summary>
+    explicit MCEditorTestGame(std::string_view name) : _Folder("mc_editor", name)
+    {
+        const std::filesystem::path game = MCFileSystem::GameRoot();
+        const std::filesystem::path& folder = _Folder.Path();
+        std::filesystem::create_directories(TerrainFolder());
+
+        for (const char* art : {"tiles", "sprites", "objects"})
+        {
+            std::filesystem::create_directory_symlink(game / "data" / art, DataFolder() / art);
+        }
+
+        std::filesystem::create_symlink(game / "MISC.FST", folder / "MISC.FST");
+        std::filesystem::copy_file(game / "system.cfg", folder / "system.cfg");
+        std::filesystem::copy(game / EditorFolderName, folder / EditorFolderName);
+        SetEditorDataPath(folder.c_str());
+        // Another test's messages aren't this one's.
+        static_cast<void>(takeEditorMessages());
+    }
+
+    /// <summary>Whether the game folder has the editor's own files, without which these tests have nothing to do.</summary>
+    static bool HasEditor()
+    {
+        return MCTestGame::Available() &&
+               std::filesystem::exists(MCFileSystem::GameRoot() / EditorFolderName / DatabaseName);
+    }
+
+    /// <summary>What the editor said since it was last asked, a line a message.</summary>
+    static std::string Said()
+    {
+        std::string said;
+
+        for (const EditorMessage& message : takeEditorMessages())
+        {
+            said += std::format("{}\n", message.text.GetString());
+        }
+
+        return said;
+    }
+
+    std::filesystem::path DataFolder() const { return _Folder.Path() / "Data"; }
+    std::filesystem::path TerrainFolder() const { return DataFolder() / "Terrain"; }
+
+    /// <summary>The path a document opens map <paramref name="name"/> by, or saves it to.</summary>
+    CString MapPath(std::string_view name) const
+    {
+        return CString((TerrainFolder() / std::format("{}{}", name, OpenedExtensions[0])).c_str());
+    }
+
+    /// <summary>Puts the game's map <paramref name="name"/> in the folder, out of the game's archives.</summary>
+    void TakeStockMap(std::string_view name) const
+    {
+        MCTestGame::OpenFastFiles();
+
+        for (const std::string_view extension : OpenedExtensions)
+        {
+            MCFile file;
+            REQUIRE_EQ(file.Open(std::format("data\\terrain\\{}{}", name, extension)), 0);
+            std::vector<uint8_t> bytes(file.FileSize());
+            REQUIRE_EQ(file.Read(bytes), static_cast<int32_t>(bytes.size()));
+            std::ofstream out(TerrainFolder() / std::format("{}{}", name, extension), std::ios::binary);
+            out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            REQUIRE(out.good());
+        }
+    }
+
+    /// <summary>
+    /// Puts the database <paramref name="path"/> (a FitAbl.mdb) in place of the game's, and takes away what the editor
+    /// made of the one before. For before a document opens it.
+    /// </summary>
+    void TakeDatabase(const std::filesystem::path& path) const
+    {
+        const std::filesystem::path folder = _Folder.Path() / EditorFolderName;
+        std::vector<std::filesystem::path> made;
+
+        for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(folder))
+        {
+            std::string name = entry.path().filename().string();
+            std::ranges::transform(name, name.begin(),
+                                   [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+
+            // SQLite's own files beside the database are named after it.
+            if (name.starts_with(MadeDatabaseName))
+            {
+                made.push_back(entry.path());
+            }
+        }
+
+        for (const std::filesystem::path& file : made)
+        {
+            std::filesystem::remove(file);
+        }
+
+        std::filesystem::copy_file(path, folder / DatabaseName, std::filesystem::copy_options::overwrite_existing);
+    }
+
+private:
+    /// <summary>The editor's folder under the game folder, and its database in it, as they came.</summary>
+    static constexpr std::string_view EditorFolderName = "teditor";
+    static constexpr std::string_view DatabaseName = "fitabl.mdb";
+    /// <summary>The database the editor makes of it (DaoDatabase::Open).</summary>
+    static constexpr std::string_view MadeDatabaseName = "fitabl.db";
+    /// <summary>The files the editor opens a map from: its settings, which it is opened by, its ground and its objects.</summary>
+    static constexpr std::string_view OpenedExtensions[] = {".fit", ".elv", ".obj"};
+
+    MCScratchFolder _Folder;
+};

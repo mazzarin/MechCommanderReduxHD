@@ -1,8 +1,9 @@
 // Port-only (Redux HD; the workspace's SPEC-mission-files.md): a mission's text put on a map, and a map's mission as its
 // text (MCEditor/MissionFile.h), on the map editor's core without its windows (src/mac/CMakeLists.txt's mc_editor).
+// Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 
-#include "../../MCEditor/stdafx.h"
+#include "EditorTestGame.h"
 
 #include "../../MCEditor/ControlLink.h"
 #include "../../MCEditor/EditorFiles.h"
@@ -14,9 +15,6 @@
 #include "../../MCEditor/Objective.h"
 #include "../../MCEditor/ObjectLibrary.h"
 #include "../../MCEditor/UnitBrain.h"
-#include "EditorTestGame.h"
-#include "MCCore.h"
-#include "MCTest.h"
 
 #include <algorithm>
 #include <cstdlib>

@@ -920,6 +920,9 @@
     <ClCompile Include="tests\CursorTests.cpp" />
     <ClCompile Include="tests\DirectPlayTests.cpp" />
     <ClCompile Include="tests\EarthquakeTests.cpp" />
+    <ClCompile Include="tests\EditorMapTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\EditorWriterTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -1007,6 +1010,9 @@
     <ClCompile Include="tests\MemoryRoomTests.cpp" />
     <ClCompile Include="tests\MenuUiTests.cpp" />
     <ClCompile Include="tests\MissionEndTests.cpp" />
+    <ClCompile Include="tests\MissionFileTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\MissionSaveFieldTests.cpp" />
     <ClCompile Include="tests\MissionSaveFileTests.cpp" />
     <ClCompile Include="tests\MissionSaveTests.cpp" />
@@ -1088,6 +1094,7 @@
     <ClInclude Include="tests\BusyBattle.h" />
     <ClInclude Include="tests\ClassicLooksLog.h" />
     <ClInclude Include="tests\ClassicStage.h" />
+    <ClInclude Include="tests\EditorTestGame.h" />
     <ClInclude Include="tests\fakes\MCFakeGamesService.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoHelper.h" />
     <ClInclude Include="tests\fakes\MCFakeMcoRelay.h" />
