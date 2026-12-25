@@ -239,27 +239,31 @@ code
             }
         }
 
-        void Patrol(const MCScriptOrder& order, int32_t level, std::string_view kind)
+        void Patrol(const MCScriptOrder& order, int32_t level)
         {
             // Without rounds, more than a mission lasts.
             constexpr int32_t WithoutEnd = 99999;
+            // The library counts each way of a patrol there and back; and it reads outside a path of one point.
+            const bool isThereAndBack = order.Do == MCUnitOrder::PatrolLinear && order.Path.size() > 1;
+            const int32_t cycles = isThereAndBack ? order.Rounds * 2 : order.Rounds;
             Route(order.Path, level);
-            OverAfter(level, std::format("Patrol(Route, {}, {}, {})", order.Path.size(), kind,
-                                         order.Rounds > 0 ? order.Rounds : WithoutEnd));
+            OverAfter(level, std::format("Patrol(Route, {}, {}, {})", order.Path.size(),
+                                         isThereAndBack ? "PATROL_BACK_AND_FORTH" : "PATROL_CIRCLE",
+                                         cycles > 0 ? cycles : WithoutEnd));
         }
 
         /// <summary>Whether an enemy is within <paramref name="range"/> of the unit, as the script asks it.</summary>
         std::string EnemyWithin(int32_t range) const
         {
-            std::string near;
+            std::string anyNear;
 
             for (const std::string_view force : _unit.Enemies)
             {
-                near += std::format("{}(inHotSpot({}, CurrentX, CurrentY, {}.0))", near.empty() ? "" : " OR ", force,
-                                    range);
+                anyNear += std::format("{}(inHotSpot({}, CurrentX, CurrentY, {}.0))", anyNear.empty() ? "" : " OR ",
+                                       force, range);
             }
 
-            return near.empty() ? "FALSE" : near;
+            return anyNear.empty() ? "FALSE" : anyNear;
         }
 
         void Destroy(const MCScriptOrder& order, int32_t level)
@@ -343,10 +347,8 @@ code
                     break;
                 }
                 case MCUnitOrder::PatrolLoop:
-                    Patrol(order, level, "PATROL_CIRCLE");
-                    break;
                 case MCUnitOrder::PatrolLinear:
-                    Patrol(order, level, "PATROL_BACK_AND_FORTH");
+                    Patrol(order, level);
                     break;
                 case MCUnitOrder::DestroyStructure:
                     Destroy(order, level);

@@ -4,6 +4,7 @@
 #include "EditorObject.h"
 #include "MoverObject.h"
 #include "TileLibrary.h"
+#include "mission/MCMissionSource.h"
 #include "mission/MCOrdersScript.h"
 #include "network/MCMapUnits.h"
 
@@ -381,6 +382,11 @@ const TargetParameter* UnitBrain::goneWall(EditorMap& map)
 bool UnitBrain::isScripted() const
 {
     return !then.empty() || until.isSet() || rounds > 0 || type >= BRAIN_COUNT;
+}
+
+bool UnitBrain::ends() const
+{
+    return until.isSet() || MCMissionOrders{.Do = static_cast<MCUnitOrder>(type), .Rounds = rounds}.Ends();
 }
 
 Parameter* UnitBrain::parameter(int32_t index)

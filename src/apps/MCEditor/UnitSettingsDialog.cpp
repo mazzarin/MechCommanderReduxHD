@@ -6,10 +6,15 @@
 #include "Objective.h"
 #include "UnitBrain.h"
 #include "UnitOrdersDialog.h"
+#include "mission/MCMissionSource.h"
+#include "mission/MCOrdersScript.h"
 #include "network/MCMapUnits.h"
 #include "resource.h"
 
+#include <algorithm>
+#include <iterator>
 #include <sstream>
+#include <utility>
 
 namespace
 {
@@ -20,8 +25,6 @@ namespace
     /// <summary>The variant buttons, which a vehicle doesn't use.</summary>
     inline constexpr UINT FIRST_VARIANT = IDC_VARIANT_A;
     inline constexpr UINT VARIANT_END = IDC_VARIANT_J + 1;
-    /// <summary>The orders' descriptions start with the attack's.</summary>
-    inline constexpr UINT FIRST_ORDER_DESCRIPTION = IDS_ORDERS_THE_UNIT_TO;
     /// <summary>A variant read from no mech.</summary>
     inline constexpr int NO_VARIANT = -1;
     /// <summary>The sides, and (Redux HD) a match map's third side.</summary>
@@ -36,9 +39,10 @@ namespace
     inline constexpr int COMES_IN_CHOICE = 1;
     inline constexpr int OUT_OF_PLAY_CHOICE = 2;
     inline constexpr UINT ENTRY_TIME_CHARS = 5;
-    /// <summary>The answers of <see cref="UnitOrdersDialog::setSide"/>.</summary>
+    /// <summary>The answers of <see cref="UnitSettingsDialog::changeSide"/>.</summary>
     inline constexpr int32_t RESET_ORDERS = -1;
     inline constexpr int32_t REFUSED = 0;
+    inline constexpr int32_t UNCHANGED = 1;
     /// <summary>The caption of the dialogs' message boxes ("MCEditor").</summary>
     inline constexpr UINT MESSAGE_CAPTION = 2;
 
@@ -68,8 +72,13 @@ namespace
     /// Port-only (Redux HD): <paramref name="brain"/>'s orders as the mission saves them, after its brain's name (an
     /// attack's and a sentry's write the same values), to tell whether OK changed them.
     /// </summary>
-    std::string ordersText(UnitBrain& brain, EditorMap& map)
+    std::string ordersText(UnitBrain& brain, EditorMap& map, const MoverObject& unit)
     {
+        if (brain.isScripted())
+        {
+            return MCOrdersScript({brain.scriptOrders(map, unit, 1)});
+        }
+
         std::ostringstream text;
         text << brain.brainName() << '\n';
         brain.write(text, map, 0);
@@ -87,12 +96,25 @@ namespace
         return entry < 0 ? OUT_OF_PLAY_CHOICE : COMES_IN_CHOICE;
     }
 
-    /// <summary>Asks <paramref name="message"/> in a Yes/No box.</summary>
-    bool askYesNo(CWnd& window, const CString& message)
+    /// <summary>Shows <paramref name="message"/> in a box with <paramref name="buttons"/>.</summary>
+    /// <returns>The button pressed.</returns>
+    int showMessage(CWnd& window, const CString& message, UINT buttons = MB_OK)
     {
         CString caption;
         caption.LoadString(MESSAGE_CAPTION);
-        return window.MessageBox(message, caption, MB_YESNO) == IDYES;
+        return window.MessageBox(message, caption, buttons);
+    }
+
+    /// <summary>Asks <paramref name="message"/> in a Yes/No box.</summary>
+    bool askYesNo(CWnd& window, const CString& message)
+    {
+        return showMessage(window, message, MB_YESNO) == IDYES;
+    }
+
+    /// <summary>Whether what orders of kind <paramref name="type"/> are about depends on the unit's side.</summary>
+    bool dependsOnSide(int32_t type)
+    {
+        return type == BRAIN_GUARD || type == BRAIN_DESTROY || type == BRAIN_KILL || type == BRAIN_ESCORT;
     }
 }
 
@@ -101,14 +123,16 @@ UnitSettingsDialog::UnitSettingsDialog(EditorMap& map, MoverObject& mover, CDocu
 {
 }
 
-UnitSettingsDialog::~UnitSettingsDialog()
-{
-    delete ordersDialog;
-    delete newBrain;
-}
+UnitSettingsDialog::~UnitSettingsDialog() = default;
 
 BEGIN_MESSAGE_MAP(UnitSettingsDialog, CDialog)
-ON_CBN_SELCHANGE(IDC_ORDERS, &UnitSettingsDialog::OnSelchangeOrders)
+ON_NOTIFY(LVN_ITEMCHANGED, IDC_ORDER_LIST, &UnitSettingsDialog::OnOrderPicked)
+ON_NOTIFY(NM_CLICK, IDC_ORDER_LIST, &UnitSettingsDialog::OnOrderListClicked)
+ON_NOTIFY(LVN_KEYDOWN, IDC_ORDER_LIST, &UnitSettingsDialog::OnOrderListKey)
+ON_BN_CLICKED(IDC_ORDER_ADD, &UnitSettingsDialog::OnAddOrder)
+ON_BN_CLICKED(IDC_ORDER_REMOVE, &UnitSettingsDialog::OnRemoveOrder)
+ON_BN_CLICKED(IDC_ORDER_UP, &UnitSettingsDialog::OnOrderUp)
+ON_BN_CLICKED(IDC_ORDER_DOWN, &UnitSettingsDialog::OnOrderDown)
 ON_COMMAND_RANGE(IDC_ALLIED, IDC_ENEMY, &UnitSettingsDialog::OnAlliedRange)
 ON_COMMAND_RANGE(IDC_THIRD_SIDE, IDC_THIRD_SIDE, &UnitSettingsDialog::OnAlliedRange)
 ON_COMMAND_RANGE(IDC_IN_PLAY, IDC_OUT_OF_PLAY, &UnitSettingsDialog::OnEntryRange)
@@ -117,9 +141,8 @@ END_MESSAGE_MAP()
 void UnitSettingsDialog::DoDataExchange(CDataExchange* pDX)
 {
     DDX_Control(pDX, IDC_PARAMETERS, parametersGroup);
-    DDX_Control(pDX, IDC_UNIT_DESCRIPTION, description);
     DDX_Control(pDX, IDC_PILOT, pilotList);
-    DDX_Control(pDX, IDC_ORDERS, ordersList);
+    DDX_Control(pDX, IDC_ORDER_LIST, orderList);
     DDX_Control(pDX, IDC_PAINT_SCHEME, paintSchemeList);
     DDX_Radio(pDX, IDC_ALLIED, alignment);
     DDX_Radio(pDX, IDC_VARIANT_A, variant);
@@ -196,42 +219,236 @@ BOOL UnitSettingsDialog::OnInitDialog()
         paintSchemeList.AddString(text);
     }
 
-    ordersList.SetCurSel(mover.brain->type);
     pilotList.SetCurSel(mover.rank);
     paintSchemeList.SetCurSel(mover.paintScheme);
-    OnSelchangeOrders();
+
+    // The unit's own orders, copied.
+    orders.emplace_back(mover.brain->clone());
+    std::ranges::move(std::exchange(orders.front()->then, {}), std::back_inserter(orders));
+    ordersDialog = std::make_unique<UnitOrdersDialog>(orders.front().get(), checkedSide(), this,
+                                                      [this](int32_t kind) { changeKind(kind); });
+    ordersDialog->Create(UnitOrdersDialog::IDD, this);
+    CRect group;
+    parametersGroup.GetWindowRect(&group);
+    ScreenToClient(&group);
+    // After the list and its buttons for Tab.
+    ordersDialog->SetWindowPos(&parametersGroup, group.left, group.top, 0, 0, SWP_NOSIZE | SWP_SHOWWINDOW);
+    orderList.SetExtendedStyle(LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    CRect list;
+    orderList.GetClientRect(&list);
+    orderList.InsertColumn(0, "", LVCFMT_LEFT, list.Width() - GetSystemMetrics(SM_CXVSCROLL));
+    listOrders();
     return TRUE;
 }
 
-void UnitSettingsDialog::OnSelchangeOrders()
+void UnitSettingsDialog::changeKind(int32_t kind)
 {
-    const int32_t side = checkedSide();
-    CString text;
-    text.LoadString(FIRST_ORDER_DESCRIPTION + ordersList.GetCurSel());
-    description.SetWindowText(text);
+    std::unique_ptr<UnitBrain> changed(createBrain(kind));
 
-    if (ordersDialog == nullptr)
+    // To leave the map, or to begin again, ends the list.
+    if (kind != BRAIN_WITHDRAW && kind != BRAIN_START_OVER)
     {
-        if (newBrain == nullptr)
+        ordersDialog->take(map);
+        changed->until = orders[shownOrder]->until;
+    }
+
+    ordersDialog->setBrain(changed.get());
+    orders[shownOrder] = std::move(changed);
+    listOrders();
+}
+
+void UnitSettingsDialog::showOrder(size_t index)
+{
+    ordersDialog->take(map);
+    shownOrder = index;
+    ordersDialog->setBrain(orders[index].get());
+    listOrders();
+}
+
+void UnitSettingsDialog::listOrders()
+{
+    const auto count = static_cast<int>(orders.size());
+
+    while (orderList.GetItemCount() > count)
+    {
+        orderList.DeleteItem(count);
+    }
+
+    for (int item = 0; item < count; item++)
+    {
+        CString line;
+        line.Format("%d. %s", item + 1,
+                    static_cast<LPCTSTR>(ordersDialog->kindName(orders[static_cast<size_t>(item)]->type)));
+
+        if (item == orderList.GetItemCount())
         {
-            // The first time: the unit's own orders, copied.
-            newBrain = mover.brain->clone();
-            ordersDialog = new UnitOrdersDialog(newBrain, side, this);
-            ordersDialog->Create(UnitOrdersDialog::IDD, this);
-            CRect group;
-            parametersGroup.GetWindowRect(&group);
-            ScreenToClient(&group);
-            ordersDialog->SetWindowPos(nullptr, group.left, group.top, 0, 0,
-                                       SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW);
+            orderList.InsertItem(item, line);
+        }
+        else
+        {
+            orderList.SetItemText(item, 0, line);
         }
     }
-    else
+
+    const auto shown = static_cast<int>(shownOrder);
+    orderList.SetItemState(shown, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+    orderList.EnsureVisible(shown, FALSE);
+    const std::pair<int, bool> buttons[] = {{IDC_ORDER_ADD, orders.size() < MCMissionLimit::Orders},
+                                            {IDC_ORDER_REMOVE, orders.size() > 1},
+                                            {IDC_ORDER_UP, shownOrder > 0},
+                                            {IDC_ORDER_DOWN, shownOrder + 1 < orders.size()}};
+
+    for (const auto& [id, enabled] : buttons)
     {
-        UnitBrain* old = newBrain;
-        newBrain = createBrain(ordersList.GetCurSel());
-        ordersDialog->setBrain(newBrain);
-        delete old;
+        CWnd* button = GetDlgItem(id);
+
+        // One that has the keys hands them to the list first: a disabled one would keep them.
+        if (!enabled && GetFocus() == button)
+        {
+            orderList.SetFocus();
+        }
+
+        button->EnableWindow(enabled ? TRUE : FALSE);
     }
+}
+
+void UnitSettingsDialog::OnOrderPicked(NMHDR* pNMHDR, LRESULT* pResult)
+{
+    const auto& change = *reinterpret_cast<const NMLISTVIEW*>(pNMHDR);
+    const bool picked = (change.uNewState & LVIS_SELECTED) != 0 && (change.uOldState & LVIS_SELECTED) == 0;
+
+    if (picked && static_cast<size_t>(change.iItem) != shownOrder && static_cast<size_t>(change.iItem) < orders.size())
+    {
+        showOrder(static_cast<size_t>(change.iItem));
+    }
+
+    *pResult = 0;
+}
+
+void UnitSettingsDialog::OnOrderListClicked([[maybe_unused]] NMHDR* pNMHDR, LRESULT* pResult)
+{
+    if (orderList.GetNextItem(-1, LVNI_SELECTED) < 0)
+    {
+        listOrders();
+    }
+
+    *pResult = 0;
+}
+
+void UnitSettingsDialog::OnOrderListKey(NMHDR* pNMHDR, LRESULT* pResult)
+{
+    if (reinterpret_cast<const NMLVKEYDOWN*>(pNMHDR)->wVKey == VK_DELETE)
+    {
+        OnRemoveOrder();
+    }
+
+    *pResult = 0;
+}
+
+void UnitSettingsDialog::OnAddOrder()
+{
+    if (orders.size() < MCMissionLimit::Orders)
+    {
+        const size_t added = shownOrder + 1;
+        orders.emplace(orders.begin() + static_cast<ptrdiff_t>(added), createBrain(BRAIN_GOTO));
+        showOrder(added);
+    }
+}
+
+void UnitSettingsDialog::OnRemoveOrder()
+{
+    if (orders.size() > 1)
+    {
+        const size_t removed = shownOrder;
+        // Another is shown first: the dialog's fields are of the one shown.
+        const bool last = removed + 1 == orders.size();
+        showOrder(last ? removed - 1 : removed + 1);
+        orders.erase(orders.begin() + static_cast<ptrdiff_t>(removed));
+        shownOrder = last ? removed - 1 : removed;
+        listOrders();
+    }
+}
+
+void UnitSettingsDialog::moveOrder(int32_t places)
+{
+    const auto to = static_cast<size_t>(static_cast<ptrdiff_t>(shownOrder) + places);
+
+    if (to < orders.size())
+    {
+        std::swap(orders[shownOrder], orders[to]);
+        shownOrder = to;
+        listOrders();
+    }
+}
+
+void UnitSettingsDialog::OnOrderUp()
+{
+    moveOrder(-1);
+}
+
+void UnitSettingsDialog::OnOrderDown()
+{
+    moveOrder(1);
+}
+
+bool UnitSettingsDialog::checkOrders()
+{
+    for (size_t i = 0; i < orders.size(); i++)
+    {
+        UnitBrain& order = *orders[i];
+        const bool isUnset = std::ranges::any_of(order.values(), [](const OrderValue& value)
+                                                 { return !value.ends && !value.value.isSet(); });
+        CString message;
+
+        if (order.referencesObject(mover, map))
+        {
+            message.LoadString(IDS_ORDER_TARGETS_ITSELF);
+        }
+        else if (i + 1 < orders.size() && !order.ends())
+        {
+            message.Format(IDS_ORDER_NEVER_ENDS, static_cast<int>(i) + 1,
+                           static_cast<LPCTSTR>(ordersDialog->kindName(order.type)));
+        }
+        else if (i == 0 && order.type == BRAIN_START_OVER)
+        {
+            message.LoadString(IDS_ORDER_STARTS_OVER_FIRST);
+        }
+
+        if (!isUnset && message.IsEmpty())
+        {
+            continue;
+        }
+
+        if (i != shownOrder)
+        {
+            showOrder(i);
+        }
+
+        // A value left unset is named by the dialog that has its field.
+        if (!isUnset || ordersDialog->check())
+        {
+            showMessage(*this, message);
+        }
+
+        return false;
+    }
+
+    return true;
+}
+
+int32_t UnitSettingsDialog::changeSide(int32_t side)
+{
+    int32_t answer = UNCHANGED;
+
+    if (std::ranges::any_of(orders, [](const std::unique_ptr<UnitBrain>& order) { return dependsOnSide(order->type); }))
+    {
+        CString message;
+        message.LoadString(IDS_CHANGING_THIS_UNITS_ALIGNMENT);
+        answer = askYesNo(*this, message) ? RESET_ORDERS : REFUSED;
+    }
+
+    ordersDialog->side = side;
+    return answer;
 }
 
 void UnitSettingsDialog::OnOK()
@@ -251,9 +468,7 @@ void UnitSettingsDialog::OnOK()
         {
             CString message;
             message.LoadString(IDS_ENTRY_TIME_WRONG);
-            CString caption;
-            caption.LoadString(MESSAGE_CAPTION);
-            MessageBox(message, caption, MB_OK);
+            showMessage(*this, message);
             GotoDlgCtrl(GetDlgItem(IDC_ENTRY_TIME));
             return;
         }
@@ -265,31 +480,17 @@ void UnitSettingsDialog::OnOK()
         entry = MCUnitEntry::OutOfPlay;
     }
 
-    bool changed = false;
+    ordersDialog->take(map);
 
-    if (ordersDialog != nullptr)
+    if (!checkOrders())
     {
-        if (!ordersDialog->save(map))
-        {
-            return;
-        }
-
-        if (newBrain->referencesObject(mover, map))
-        {
-            CString message;
-            message.LoadString(IDS_ORDER_TARGETS_ITSELF);
-            CString caption;
-            caption.LoadString(MESSAGE_CAPTION);
-            MessageBox(message, caption, MB_OK);
-            return;
-        }
-
-        changed = ordersText(*mover.brain, map) != ordersText(*newBrain, map);
-        UnitBrain* old = mover.brain;
-        mover.brain = newBrain;
-        delete old;
-        newBrain = nullptr;
+        return;
     }
+
+    std::unique_ptr<UnitBrain> first = std::move(orders.front());
+    std::move(orders.begin() + 1, orders.end(), std::back_inserter(first->then));
+    bool changed = ordersText(*mover.brain, map, mover) != ordersText(*first, map, mover);
+    delete std::exchange(mover.brain, first.release());
 
     const int32_t rank = pilotList.GetCurSel();
     const int32_t paintScheme = paintSchemeList.GetCurSel();
@@ -372,7 +573,7 @@ void UnitSettingsDialog::OnAlliedRange(UINT nID)
         {
             if (nID == ALIGNMENT_BUTTONS[i])
             {
-                answer = ordersDialog->setSide(ALIGNMENT_SIDES[i]);
+                answer = changeSide(ALIGNMENT_SIDES[i]);
             }
         }
     }
@@ -380,8 +581,12 @@ void UnitSettingsDialog::OnAlliedRange(UINT nID)
     if (answer == RESET_ORDERS)
     {
         // Back to attack orders.
-        ordersList.SetCurSel(0);
-        OnSelchangeOrders();
+        std::unique_ptr<UnitBrain> attack(createBrain(BRAIN_ATTACK));
+        ordersDialog->setBrain(attack.get());
+        orders.clear();
+        orders.push_back(std::move(attack));
+        shownOrder = 0;
+        listOrders();
     }
     else if (answer == REFUSED)
     {

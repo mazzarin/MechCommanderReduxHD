@@ -61,7 +61,7 @@ namespace
       "type": "Bulldog", "at": [115, 135], "side": "team 1",
       "orders": [
         { "do": "patrol linear", "path": [[125, 135], [135, 135]], "rounds": 1, "speed": "run" },
-        { "do": "go to", "path": [[115, 150]], "speed": "run" }
+        { "do": "go to", "path": [[150, 135]], "speed": "run" }
       ]
     },
     "sleeper": {
@@ -117,6 +117,16 @@ namespace
         { "do": "none", "until": { "damaged to": 97 } },
         { "do": "go to", "path": [[250, 210]], "speed": "run" }
       ]
+    },
+    "lurker": {
+      "type": "Mad Cat W", "at": [248, 245], "side": "third side",
+      "orders": [
+        { "do": "ambush" },
+        { "do": "withdraw" }
+      ]
+    },
+    "passer": {
+      "type": "Bulldog", "at": [215, 250], "side": "team 1", "orders": { "do": "go to", "path": [[242, 250]], "delay": 15 }
     },
     "prey": { "type": "Sedan", "at": [225, 105], "side": "team 2", "orders": { "do": "none" } },
     "hunter": {
@@ -279,6 +289,25 @@ namespace
             MCTestGame::RunFrame(1.0f / static_cast<float>(FramesPerSecond));
         }
     }
+
+    /// <summary>
+    /// Plays <paramref name="seconds"/>, and whether the unit went to <paramref name="out"/> in them and then to
+    /// <paramref name="back"/>.
+    /// </summary>
+    bool GoesThereAndBack(const PlayedMission& played, std::string_view name, Place out, Place back, int32_t seconds)
+    {
+        bool isThere = false;
+        bool isBack = false;
+
+        for (int32_t second = 0; second < seconds; second++)
+        {
+            Play(1);
+            isThere = isThere || played.IsAt(name, out.Col, out.Row);
+            isBack = isBack || (isThere && played.IsAt(name, back.Col, back.Row));
+        }
+
+        return isBack;
+    }
 }
 
 /// <summary>
@@ -298,18 +327,21 @@ TEST_CASE_ISOLATED("game: units of a map the editor saved do their orders one af
     GamePaused = false;
     // The scripts' OBJECT_STATUS_SHUTDOWN.
     constexpr int32_t ShutDown = 5;
-    const auto isAsleep = [&played] { return played.Unit("sleeper")->Status == ShutDown; };
+    const auto isAsleep = [&played](std::string_view name) { return played.Unit(name)->Status == ShutDown; };
 
     // Ten seconds in: some are on their first order still.
     Play(10);
     CHECK(played.IsAt("walker", 155.0f, 110.0f));
     CHECK(played.IsAt("sleeper", 100.0f, 165.0f));
-    CHECK(isAsleep());
+    CHECK(isAsleep("sleeper"));
+    CHECK(isAsleep("lurker"));
     CHECK(played.IsAt("waiter", 115.0f, 225.0f));
     CHECK(played.IsAt("watch", 190.0f, 230.0f));
 
+    // A round of a patrol there and back ends where it turned first.
+    CHECK(GoesThereAndBack(played, "rounds", {.Col = 135.0f, .Row = 135.0f}, {.Col = 125.0f, .Row = 135.0f}, 35));
+
     // The escort keeps to the right of its leader, which went along the map's columns: down its rows.
-    Play(35);
     const Place leader = played.At("leader");
     const Place escort = played.At("friend");
     CHECK(played.IsAt("leader", 230.0f, 160.0f));
@@ -326,27 +358,20 @@ TEST_CASE_ISOLATED("game: units of a map the editor saved do their orders one af
     CHECK(played.IsAt("keeper", 140.0f, 185.0f));
     CHECK(played.IsAt("tough", 250.0f, 210.0f));
     CHECK(played.IsAt("walker", 140.0f, 120.0f));
-    CHECK(played.IsAt("rounds", 115.0f, 150.0f));
+    CHECK(played.IsAt("rounds", 150.0f, 135.0f));
     CHECK(played.IsAt("sleeper", 120.0f, 165.0f));
-    CHECK(!isAsleep());
+    CHECK(!isAsleep("sleeper"));
     CHECK(played.Unit("leaver")->Withdrawing);
     CHECK(played.IsAt("wrecker", 140.0f, 235.0f));
     CHECK(played.IsAt("waiter", 130.0f, 225.0f));
     CHECK(played.Unit("prey")->IsDestroyed() != 0);
     CHECK(played.IsAt("hunter", 195.0f, 120.0f));
     CHECK(played.IsAt("watch", 190.0f, 250.0f));
+    // The third side's, woken by a team's unit that came near.
+    CHECK(!isAsleep("lurker"));
+    CHECK(played.Unit("lurker")->Withdrawing);
 
     // Start over: back and forth between its two places for as long as it's played.
-    bool isThere = false;
-    bool isBack = false;
-
-    for (int32_t second = 0; second < 40; second++)
-    {
-        Play(1);
-        isThere = isThere || played.IsAt("looper", 112.0f, 185.0f);
-        isBack = isBack || (isThere && played.IsAt("looper", 100.0f, 185.0f));
-    }
-
-    CHECK(isBack);
+    CHECK(GoesThereAndBack(played, "looper", {.Col = 112.0f, .Row = 185.0f}, {.Col = 100.0f, .Row = 185.0f}, 40));
 }
 #endif

@@ -29,7 +29,7 @@ namespace
     inline constexpr int32_t FIRST_LIST_NUMBER = 1;
     inline constexpr int32_t LIST_NUMBER_END = 0x32;
     /// <summary>The target box's styles and the pick button's.</summary>
-    inline constexpr DWORD TARGET_EX_STYLE = WS_EX_NOPARENTNOTIFY;
+    inline constexpr DWORD TARGET_EX_STYLE = WS_EX_NOPARENTNOTIFY | WS_EX_CONTROLPARENT;
     inline constexpr DWORD TARGET_STYLE = WS_TABSTOP | WS_CLIPCHILDREN | SS_NOPREFIX;
     inline constexpr DWORD BUTTON_STYLE = WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON;
     /// <summary>The target's pick button's id.</summary>
@@ -346,8 +346,8 @@ ON_WM_ERASEBKGND()
 ON_MESSAGE(WM_SETTEXT, &TargetField::OnSetText)
 END_MESSAGE_MAP()
 
-TargetField::TargetField(TargetParameter& target, int32_t filter)
-    : ParameterField(target), target(target), filter(filter)
+TargetField::TargetField(TargetParameter& target, int32_t filter, bool either)
+    : ParameterField(target), target(target), filter(filter), either(either)
 {
 }
 
@@ -428,11 +428,17 @@ LRESULT TargetField::OnSetText(WPARAM wParam, LPARAM lParam)
 void TargetField::OnPickButton()
 {
     // A structure target picks a structure, a unit target a unit.
-    requestPick((target.structure ? PICK_STRUCTURE : PICK_UNIT) | filter << 0x10);
+    const int32_t kind = target.structure ? PICK_STRUCTURE : PICK_UNIT;
+    requestPick((either ? PICK_UNIT_OR_STRUCTURE : kind) | filter << 0x10);
 }
 
 bool TargetField::save(EditorMap& map)
 {
+    if (either && objectId != -1)
+    {
+        target.structure = !isMoverClass(objectIdClass(static_cast<uint32_t>(objectId)));
+    }
+
     if (isWallTargetId(static_cast<uint32_t>(objectId)))
     {
         target.cellCol = cellCol;

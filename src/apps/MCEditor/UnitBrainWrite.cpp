@@ -8,6 +8,8 @@
 #include "mission/MCOrdersScript.h"
 #include "network/MCMapUnits.h"
 
+#include <algorithm>
+
 // The orders' writers (virtual table slot 2, 0x0043b400-0x0043f640) and the warrior FIT helpers they share
 // (0x0043a7b0-0x0043aa60): each unit's warrior section in the mission's warrior FIT
 // (Data\Missions\Warriors\<mission>Params.fit), which <c>read</c> reads back.
@@ -191,7 +193,7 @@ namespace
 
         const auto* unit = static_cast<const MoverObject*>(map.moverAt(target.cellCol, target.cellRow));
         // Of a unit in no force group, -1: it isn't in play.
-        return unit != nullptr ? std::max(map.unitPartId(*unit, unit->side), 0) : 0;
+        return unit != nullptr ? (std::max)(map.unitPartId(*unit, unit->side), 0) : 0;
     }
 
     /// <summary>One order as the mission's own script has it.</summary>

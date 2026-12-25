@@ -142,6 +142,8 @@ public:
     const TargetParameter* goneWall(EditorMap& map);
     /// <summary>Whether the mission's own script plays them, no brain of 1998's being able to.</summary>
     bool isScripted() const;
+    /// <summary>Whether this order ends, so the unit goes on to the one after it.</summary>
+    bool ends() const;
     /// <summary>
     /// The orders as the mission's script has them, for warrior <paramref name="warrior"/>, <paramref name="unit"/>.
     /// </summary>
