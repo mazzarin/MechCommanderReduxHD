@@ -4,10 +4,12 @@
 #include "UndoList.h"
 
 #include <expected>
+#include <memory>
 #include <string>
 
 class EditorMap;
 class MissionRecordSet;
+class ObjectCopy;
 struct RecoveryCopy;
 enum class MissionSave; // EditorMap.h
 
@@ -142,6 +144,11 @@ public:
 
     /// <summary>The actions done on the map, to undo and redo (+0x50; <c>undoList</c> points to it).</summary>
     UndoList undoActions{this};
+    /// <summary>
+    /// Port-only (Redux HD): what Cut or Copy took last, for Paste, in this map or another opened in the same run; null
+    /// before the first.
+    /// </summary>
+    std::shared_ptr<const ObjectCopy> copiedObjects;
     /// <summary>The map being edited, or null.</summary>
     EditorMap* map = nullptr;
     /// <summary>Teditor\Template.txt as read (not zero-terminated), or null before the first load.</summary>

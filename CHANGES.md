@@ -363,6 +363,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   holds.
 - **Redux HD.** 20 more objects can be placed, which the game's files held and the editor never offered: large rocks, more
   dead forest, a seismic sensor, and versions of listed buildings that were missing.
+- **Redux HD.** Cut, copy, paste and duplicate buildings, units and Drop Zones (**Edit**, or right-click them): Ctrl+X, C,
+  V and D. What you paste follows the pointer, green where it fits, until you click. Units keep their settings and
+  orders, control buildings their links to what was copied with them, and a copy can be pasted into another map.
+- **Redux HD.** Right-clicking a building or unit selects it.
 - **Redux HD.** Every two minutes a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
   it's saved, the next start offers it back.
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.
@@ -1199,6 +1203,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Moving an objective's area, or deleting the objective, no longer moves or deletes a building at the area's centre. The
   original took whatever stood there for the area's flag.
 - A turret control that is moved stays linked to its power station.
+- A click that only selects a building or unit leaves it where it is; it moves once it's dragged. The original put its
+  middle on the spot clicked, and kept a step to undo for it.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from

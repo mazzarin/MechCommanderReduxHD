@@ -7,6 +7,7 @@ class EditorMap;
 class EditorObject;
 class MapFeaturesPane;
 class MoverObject;
+class ObjectCopy;
 class ObjectivesTeamDialog;
 
 /// <summary>
@@ -173,6 +174,37 @@ protected:
     bool anyObjectSelected() const;
     /// <summary>Whether <see cref="pausingDialog"/> is shown, which holds the tools off.</summary>
     bool toolsPaused() const;
+    /// <summary>
+    /// Ends the use of the tool: its action goes on the undo list. Port-only (Redux HD): once a copy is put down, the
+    /// arrow tool is back (<see cref="finishPaste"/>).
+    /// </summary>
+    /// <remarks>Inlined in <see cref="OnLButtonUp"/> and <see cref="WindowProc"/>.</remarks>
+    void endDrag();
+
+    // Port-only (Redux HD): Cut, Copy, Paste and Duplicate.
+
+    /// <summary>
+    /// Whether objects can be cut, copied and pasted now: no drag, unit settings, objectives or pick for them is going
+    /// on.
+    /// </summary>
+    bool canEditObjects() const;
+    /// <summary>Whether that is so and an object is selected that can be copied.</summary>
+    bool canCopyObjects() const;
+    /// <summary>Whether that is so and there is a copy.</summary>
+    bool canPasteObjects() const;
+    /// <summary>
+    /// Greys the Cut, Copy, Paste and Duplicate items of <paramref name="popup"/>, the menu of
+    /// <see cref="clickedObject"/>, that can't act.
+    /// </summary>
+    void enableEditItems(CMenu& popup) const;
+    /// <summary>Makes the paste tool, with <paramref name="copy"/>, the tool.</summary>
+    /// <param name="command">Paste or Duplicate, whose name its step to undo gets.</param>
+    void startPaste(std::shared_ptr<const ObjectCopy> copy, UINT command);
+    /// <summary>
+    /// Makes the arrow tool the tool, what was pasted still selected, and shows <paramref name="message"/> unless it is
+    /// empty.
+    /// </summary>
+    void finishPaste(const CString& message);
     /// <summary>
     /// The Raise and Lower Vertex commands: a second press goes back to the select tool; in select mode with vertices
     /// selected they move by <paramref name="step"/> at once, otherwise a vertex tool of that step is the tool.
@@ -366,8 +398,35 @@ protected:
     /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_SELECT_ALL).</summary>
     afx_msg void OnUpdateSelectAll(CCmdUI* pCmdUI);
 
-    /// <summary>Handles ON_WM_RBUTTONUP().</summary>
+    /// <summary>
+    /// Handles ON_WM_RBUTTONUP(): the menu of the object under the pointer, or the mission's. Port: the object is
+    /// selected, alone unless it already was, for the menu's Cut, Copy and Duplicate.
+    /// </summary>
     afx_msg void OnRButtonUp(UINT nFlags, CPoint point);
+
+    // Port-only (Redux HD): the Edit menu's Cut, Copy, Paste and Duplicate. While a text box has the keyboard, the first
+    // three are its own.
+
+    /// <summary>Handles ON_COMMAND(ID_EDIT_CUT).</summary>
+    afx_msg void OnEditCut();
+
+    /// <summary>Handles ON_COMMAND(ID_EDIT_COPY).</summary>
+    afx_msg void OnEditCopy();
+
+    /// <summary>Handles ON_UPDATE_COMMAND_UI() of ID_EDIT_CUT and ID_EDIT_COPY.</summary>
+    afx_msg void OnUpdateEditCopy(CCmdUI* pCmdUI);
+
+    /// <summary>Handles ON_COMMAND(ID_EDIT_PASTE).</summary>
+    afx_msg void OnEditPaste();
+
+    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE).</summary>
+    afx_msg void OnUpdateEditPaste(CCmdUI* pCmdUI);
+
+    /// <summary>Handles ON_COMMAND(ID_EDIT_DUPLICATE).</summary>
+    afx_msg void OnEditDuplicate();
+
+    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_DUPLICATE).</summary>
+    afx_msg void OnUpdateEditDuplicate(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_COMMAND(ID_TOOLS_MAKE_HILLY).</summary>
     afx_msg void OnToolsMakeHilly();

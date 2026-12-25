@@ -9,15 +9,18 @@
 #include "BrushTool.h"
 #include "ControlLink.h"
 #include "DamageTool.h"
+#include "GroupAction.h"
 #include "HillTool.h"
 #include "LinkTool.h"
 #include "MapFeaturesPane.h"
 #include "MapPickTool.h"
 #include "MoverObject.h"
+#include "ObjectCopy.h"
 #include "ObjectivesTeamDialog.h"
 #include "UnitSettingsDialog.h"
 #include "ObjectLibrary.h"
 #include "OverlayTools.h"
+#include "PasteTool.h"
 #include "PlaceMoverTool.h"
 #include "RotateTool.h"
 #include "SelectTool.h"
@@ -181,17 +184,13 @@ namespace
         return MissionTimeOfDayOf(static_cast<long>(id - ID_MISSION_TIME_OF_DAY_DAY));
     }
 
-    /// <summary>
-    /// Port-only: the Mission menu command <paramref name="id"/>'s short name (its prompt's tool tip, "Light Snow") in
-    /// capitals, as the status bar names a mission's setting.
-    /// </summary>
+    /// <summary>Port-only: the menu command <paramref name="id"/>'s short name (its prompt's tool tip, "Light Snow").</summary>
     CString commandName(UINT id)
     {
         CString prompt;
         prompt.LoadString(id);
         CString name;
         AfxExtractSubString(name, prompt, 1, '\n');
-        name.MakeUpper();
         return name;
     }
 
@@ -229,6 +228,38 @@ namespace
         CString path = EditorDataPath();
         path += "\\Data\\Sound\\wrongbt.WAV";
         PlaySoundA(path, nullptr, SND_FILENAME | SND_ASYNC);
+    }
+
+    /// <summary>Port-only (Redux HD): the text box with the keyboard, or null.</summary>
+    CWnd* focusedTextBox()
+    {
+        constexpr int CLASS_NAME_SIZE = 16;
+        CWnd* focus = CWnd::GetFocus();
+        char className[CLASS_NAME_SIZE] = {};
+
+        if (focus == nullptr || GetClassNameA(focus->m_hWnd, className, CLASS_NAME_SIZE) == 0)
+        {
+            return nullptr;
+        }
+
+        return _stricmp(className, WC_EDITA) == 0 ? focus : nullptr;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): sends <paramref name="message"/> (WM_CUT, WM_COPY or WM_PASTE) to the text box with the
+    /// keyboard: the main window's shortcuts take its keys.
+    /// </summary>
+    /// <returns>Whether there is one.</returns>
+    bool sendToTextBox(UINT message)
+    {
+        CWnd* textBox = focusedTextBox();
+
+        if (textBox != nullptr)
+        {
+            textBox->SendMessage(message);
+        }
+
+        return textBox != nullptr;
     }
 
     /// <summary>A scroll bar's settings.</summary>
@@ -643,6 +674,81 @@ bool DreditorView::toolsPaused() const
     return pausingDialog != nullptr && ::IsWindowVisible(pausingDialog->m_hWnd);
 }
 
+bool DreditorView::canEditObjects() const
+{
+    const bool settingObjectives = objectivesDialog != nullptr && ::IsWindowVisible(objectivesDialog->m_hWnd);
+    return map() != nullptr && !dragging && !toolsPaused() && !settingObjectives && toolCommand != ORDERS_PATH_COMMAND;
+}
+
+bool DreditorView::canCopyObjects() const
+{
+    return canEditObjects() && ObjectCopy::anySelectedOn(*map());
+}
+
+bool DreditorView::canPasteObjects() const
+{
+    return canEditObjects() && static_cast<const DreditorDoc*>(m_pDocument)->copiedObjects != nullptr;
+}
+
+void DreditorView::enableEditItems(CMenu& popup) const
+{
+    const auto enable = [&popup](UINT command, bool enabled)
+    { EnableMenuItem(popup.m_hMenu, command, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED)); };
+    // An area's flag stays with its objective.
+    const bool canCopy = canCopyObjects() && clickedObject != nullptr && !isAreaFlag(clickedObject->id);
+    enable(ID_EDIT_CUT, canCopy);
+    enable(ID_EDIT_COPY, canCopy);
+    enable(ID_EDIT_DUPLICATE, canCopy);
+    enable(ID_EDIT_PASTE, canPasteObjects());
+}
+
+void DreditorView::startPaste(std::shared_ptr<const ObjectCopy> copy, UINT command)
+{
+    playClickSound();
+    delete tool;
+    tool = new PasteTool(*map(), std::move(copy), commandName(command));
+    selectMode = false;
+    toolCommand = ID_EDIT_PASTE;
+    refreshEnabling = true;
+    InvalidateRect(nullptr, TRUE);
+}
+
+void DreditorView::finishPaste(const CString& message)
+{
+    delete tool;
+    tool = new SelectTool(false);
+    selectMode = true;
+    toolCommand = ID_TOOLS_SELECT;
+    refreshEnabling = true;
+
+    if (!message.IsEmpty())
+    {
+        CString caption;
+        caption.LoadString(MESSAGE_CAPTION);
+        MessageBox(message, caption, MB_OK);
+    }
+}
+
+void DreditorView::endDrag()
+{
+    EditorAction* action = tool->end();
+
+    if (action != nullptr)
+    {
+        undoList->push(action);
+    }
+
+    dragging = false;
+    ReleaseCapture();
+    tacticalMap->refresh();
+    InvalidateRect(nullptr, TRUE);
+
+    if (const auto* paste = dynamic_cast<const PasteTool*>(tool); paste != nullptr && action != nullptr)
+    {
+        finishPaste(paste->clearedOrdersText());
+    }
+}
+
 void DreditorView::vertexCommand(int32_t command, int32_t step)
 {
     playClickSound();
@@ -784,6 +890,12 @@ void DreditorView::drawToolCursor()
     }
 
     const POINT position = {origin.x + cursor.x, origin.y + cursor.y};
+
+    if (cursorTool->drawOnMap(*map(), position, {bits, bitsWidth, bitsHeight, origin, zoom}))
+    {
+        return;
+    }
+
     POINT topLeft = {};
     SIZE size = {};
     const uint8_t* image = !canApply && cursorTool != &defaultCursor
@@ -857,15 +969,7 @@ LRESULT DreditorView::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 
         if (dragging)
         {
-            if (EditorAction* action = tool->end(); action != nullptr)
-            {
-                undoList->push(action);
-            }
-
-            dragging = false;
-            ReleaseCapture();
-            tacticalMap->refresh();
-            InvalidateRect(nullptr, TRUE);
+            endDrag();
             Default();
         }
     }
@@ -908,6 +1012,14 @@ ON_UPDATE_COMMAND_UI(ID_ZOOM_IN, &DreditorView::OnUpdateZoomIn)
 ON_WM_DESTROY()
 ON_COMMAND(ID_SELECT_ALL, &DreditorView::OnSelectAll)
 ON_UPDATE_COMMAND_UI(ID_SELECT_ALL, &DreditorView::OnUpdateSelectAll)
+ON_COMMAND(ID_EDIT_CUT, &DreditorView::OnEditCut)
+ON_UPDATE_COMMAND_UI(ID_EDIT_CUT, &DreditorView::OnUpdateEditCopy)
+ON_COMMAND(ID_EDIT_COPY, &DreditorView::OnEditCopy)
+ON_UPDATE_COMMAND_UI(ID_EDIT_COPY, &DreditorView::OnUpdateEditCopy)
+ON_COMMAND(ID_EDIT_PASTE, &DreditorView::OnEditPaste)
+ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE, &DreditorView::OnUpdateEditPaste)
+ON_COMMAND(ID_EDIT_DUPLICATE, &DreditorView::OnEditDuplicate)
+ON_UPDATE_COMMAND_UI(ID_EDIT_DUPLICATE, &DreditorView::OnUpdateEditDuplicate)
 ON_WM_RBUTTONUP()
 ON_COMMAND(ID_TOOLS_MAKE_HILLY, &DreditorView::OnToolsMakeHilly)
 ON_UPDATE_COMMAND_UI(ID_TOOLS_MAKE_HILLY, &DreditorView::OnUpdateToolsMakeHilly)
@@ -1045,15 +1157,7 @@ void DreditorView::OnLButtonUp([[maybe_unused]] UINT nFlags, [[maybe_unused]] CP
 {
     if (dragging)
     {
-        if (EditorAction* action = tool->end(); action != nullptr)
-        {
-            undoList->push(action);
-        }
-
-        dragging = false;
-        ReleaseCapture();
-        tacticalMap->refresh();
-        InvalidateRect(nullptr, TRUE);
+        endDrag();
     }
 
     Default();
@@ -1507,6 +1611,78 @@ void DreditorView::OnUpdateSelectAll(CCmdUI* pCmdUI)
     pCmdUI->Enable(TRUE);
 }
 
+void DreditorView::OnEditCut()
+{
+    if (sendToTextBox(WM_CUT))
+    {
+        return;
+    }
+
+    playClickSound();
+    EditorMap& editorMap = *map();
+    const std::vector<EditorObject*> chosen = ObjectCopy::selectedOn(editorMap);
+    auto copy = std::make_shared<const ObjectCopy>(editorMap, chosen);
+    auto cut = std::make_unique<GroupAction>(static_cast<LPCTSTR>(commandName(ID_EDIT_CUT)), &editorMap, true);
+
+    for (EditorObject* object : chosen)
+    {
+        cut->recordObject(*object);
+    }
+
+    if (cut->takeOff())
+    {
+        static_cast<DreditorDoc*>(m_pDocument)->copiedObjects = std::move(copy);
+        undoList->push(cut.release());
+        clickedObject = nullptr;
+        refreshEnabling = true;
+        tacticalMap->refresh();
+    }
+
+    InvalidateRect(nullptr, TRUE);
+}
+
+void DreditorView::OnEditCopy()
+{
+    if (sendToTextBox(WM_COPY))
+    {
+        return;
+    }
+
+    playClickSound();
+    EditorMap& editorMap = *map();
+    static_cast<DreditorDoc*>(m_pDocument)->copiedObjects =
+        std::make_shared<const ObjectCopy>(editorMap, ObjectCopy::selectedOn(editorMap));
+}
+
+void DreditorView::OnUpdateEditCopy(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(focusedTextBox() != nullptr || canCopyObjects());
+}
+
+void DreditorView::OnEditPaste()
+{
+    if (!sendToTextBox(WM_PASTE))
+    {
+        startPaste(static_cast<DreditorDoc*>(m_pDocument)->copiedObjects, ID_EDIT_PASTE);
+    }
+}
+
+void DreditorView::OnUpdateEditPaste(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(focusedTextBox() != nullptr || canPasteObjects());
+}
+
+void DreditorView::OnEditDuplicate()
+{
+    EditorMap& editorMap = *map();
+    startPaste(std::make_shared<const ObjectCopy>(editorMap, ObjectCopy::selectedOn(editorMap)), ID_EDIT_DUPLICATE);
+}
+
+void DreditorView::OnUpdateEditDuplicate(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(focusedTextBox() == nullptr && canCopyObjects());
+}
+
 void DreditorView::OnRButtonUp([[maybe_unused]] UINT nFlags, CPoint point)
 {
     int32_t col = 0;
@@ -1516,11 +1692,21 @@ void DreditorView::OnRButtonUp([[maybe_unused]] UINT nFlags, CPoint point)
     if (map()->viewToCell(origin.x + onMap.x, origin.y + onMap.y, &col, &row))
     {
         clickedObject = map()->objectAt(col, row);
+
+        if (clickedObject != nullptr && !clickedObject->selected && canEditObjects())
+        {
+            map()->deselectAll();
+            clickedObject->selected = true;
+            refreshEnabling = true;
+            RedrawWindow(nullptr, nullptr, REDRAW_NOW);
+        }
+
         CMenu menu;
 
         // EB-089 fixed: the original shows the menu at the click's window position taken as a screen position.
         if (CMenu* popup = popupMenu(clickedObject, menu); popup != nullptr)
         {
+            enableEditItems(*popup);
             ClientToScreen(&point);
             popup->TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, point.x, point.y, this, nullptr);
         }
@@ -2947,8 +3133,9 @@ void DreditorView::OnUpdateIndicatorSetting(CCmdUI* pCmdUI)
     const EditorMap& editorMap = *map();
     const auto weather = std::ranges::find(MISSION_WEATHERS, editorMap.weather, &MissionWeather::value);
     const UINT weatherCommand = weather != MISSION_WEATHERS.end() ? weather->command : MISSION_WEATHER_FIRST_COMMAND;
-    showInPane(pCmdUI, commandName(ID_MISSION_TIME_OF_DAY_DAY + static_cast<UINT>(editorMap.timeOfDay)) + ", " +
-                           commandName(weatherCommand));
+    CString setting = commandName(ID_MISSION_TIME_OF_DAY_DAY + static_cast<UINT>(editorMap.timeOfDay)) + ", " +
+                      commandName(weatherCommand);
+    showInPane(pCmdUI, setting.MakeUpper());
 }
 
 void DreditorView::OnUpdateIndicatorMatchOnly(CCmdUI* pCmdUI)

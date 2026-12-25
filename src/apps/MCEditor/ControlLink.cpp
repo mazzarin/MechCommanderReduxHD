@@ -3,18 +3,6 @@
 #include "EditorObject.h"
 #include "ObjectLibrary.h"
 
-namespace
-{
-    /// <summary>The bits of an object id that give its group and type.</summary>
-    inline constexpr uint32_t OBJECT_TYPE_BITS = 0xffff0000;
-
-    /// <summary>Whether ids <paramref name="a"/> and <paramref name="b"/> are of the same object type.</summary>
-    bool sameType(uint32_t a, uint32_t b)
-    {
-        return ((a ^ b) & OBJECT_TYPE_BITS) == 0;
-    }
-}
-
 ControlLink::ControlLink(const EditorObject& controller)
     : id(controller.id), cellCol(controller.cellCol), cellRow(controller.cellRow)
 {
@@ -65,7 +53,7 @@ bool ControlLink::isLinked(const EditorObject& structure) const
     for (const LinkedStructure& entry : linked)
     {
         if (entry.cellCol == structure.cellCol && entry.cellRow == structure.cellRow &&
-            (entry.id == structure.id || sameType(entry.id, structure.id)))
+            isSameObjectType(entry.id, structure.id))
         {
             return true;
         }
@@ -76,7 +64,7 @@ bool ControlLink::isLinked(const EditorObject& structure) const
 
 bool ControlLink::isFor(const EditorObject& controller) const
 {
-    return cellCol == controller.cellCol && cellRow == controller.cellRow && sameType(controller.id, id);
+    return cellCol == controller.cellCol && cellRow == controller.cellRow && isSameObjectType(controller.id, id);
 }
 
 bool ControlLink::removeLinked(const EditorObject& structure)
@@ -88,7 +76,7 @@ bool ControlLink::removeLinked(const EditorObject& structure)
 
     for (auto entry = linked.begin(); entry != linked.end(); ++entry)
     {
-        if (sameType(entry->id, structure.id) && entry->cellCol == structure.cellCol &&
+        if (isSameObjectType(entry->id, structure.id) && entry->cellCol == structure.cellCol &&
             entry->cellRow == structure.cellRow)
         {
             linked.erase(entry);

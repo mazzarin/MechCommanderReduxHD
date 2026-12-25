@@ -491,6 +491,18 @@
 #define ID_VIEW_DARK_THEME      32951
 #define IDS_TACTICAL_MAP        2212
 
+// Port-only (Redux HD): Cut, Copy, Paste and Duplicate.
+#define ID_EDIT_DUPLICATE       32960
+#define IDS_DROP_ZONE           2230
+#define IDS_PASTE_OFF_MAP       2231
+#define IDS_PASTE_GROUND        2232
+#define IDS_PASTE_TAKEN         2233
+#define IDS_PASTE_FULL_TILE     2234
+#define IDS_PASTE_WRONG_SIDE    2235
+#define IDS_PASTED_UNIT_ORDERS  2236
+#define IDS_PASTED_UNITS_ORDERS 2237
+#define IDS_COPY_NOT_IN_LIBRARY 2238
+
 // Next default values for new objects
 //
 #ifdef APSTUDIO_INVOKED
