@@ -1,0 +1,33 @@
+#pragma once
+
+// The layout of the editor's dialog boxes (Redux HD), for what the program places in them itself. Their templates follow
+// it too, which scripts/ci/dialog_layout.py checks. In dialog units, so that it grows with the font.
+
+namespace DialogLayout
+{
+    /// <summary>A line of text, and a field, drop-down list or button.</summary>
+    inline constexpr int TEXT_HEIGHT = 8;
+    inline constexpr int FIELD_HEIGHT = 14;
+    /// <summary>Between a caption and its field, a field and its button, and the rows of a group.</summary>
+    inline constexpr int CLOSE_GAP = 4;
+    /// <summary>Between two columns, and two rows that have captions.</summary>
+    inline constexpr int APART_GAP = 8;
+    /// <summary>The "..." button beside a field picked on the map.</summary>
+    inline constexpr int PICK_BUTTON_WIDTH = 14;
+
+    /// <summary><paramref name="units"/> across in <paramref name="dialog"/>, in pixels.</summary>
+    inline int across(const CWnd& dialog, int units)
+    {
+        RECT rect = {0, 0, units, 0};
+        ::MapDialogRect(dialog.m_hWnd, &rect);
+        return rect.right;
+    }
+
+    /// <summary><paramref name="units"/> down in <paramref name="dialog"/>, in pixels.</summary>
+    inline int down(const CWnd& dialog, int units)
+    {
+        RECT rect = {0, 0, 0, units};
+        ::MapDialogRect(dialog.m_hWnd, &rect);
+        return rect.bottom;
+    }
+}

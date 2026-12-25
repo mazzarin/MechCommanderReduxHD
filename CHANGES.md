@@ -351,6 +351,18 @@ adds are in the [README](README.md#what-redux-hd-adds).
   bar. Saving draws the map's briefing map and minimap in Redux HD's look, and the distribution file packs them. See
   the [manual](MANUAL.md#match-maps-for-redux-hd).
   A computer unit's escort or kill order on a match map guards or hunts the unit it names, as on a single-player map.
+- **Redux HD.** A new look: a toolbar, menus and docked panes that can be moved, resized and closed (**View** brings
+  them back), dialog boxes laid out alike, sharp text at any Windows scale, and a dark or light theme
+  (**View > Dark Theme**). The tactical map stays open beside the map, and terrains, overlays, buildings and units are
+  picked from lists of pictures.
+- **Redux HD.** The lists, the tactical map and the mission preview show the HD art where it's installed, in full or 2x,
+  and 1998's where it isn't. The map being edited still shows 1998's.
+- **Redux HD.** A unit's Destroy Structure order can name a wall, light wall, heavy wall, bridge or rail bridge.
+- **Redux HD.** Solo maps hold up to 232 computer units (45 before), and 1998's limits on a solo map's objects (1,000,000
+  bytes, 400 in play) are gone: Redux HD plays maps past them. A match map any game can play keeps to what 1998's game
+  holds.
+- **Redux HD.** Every two minutes a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
+  it's saved, the next start offers it back.
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.
 
 ---
@@ -1173,6 +1185,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   (OB-285). No map in the game or among the fan maps has a route that long, so every one plays as before.
 - Packing very small or very large packets into save and distribution files no longer overruns memory.
 - A side with more than four objectives no longer overruns the objectives dialog.
+- Closing the editor's window while a mission's briefing is open from its settings no longer crashes.
+- **Paved Road** can be picked in the Force list. It was past the end of the list the original opened.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from
   `Template.txt` broke every later lookup, so every template texture after it blocked all its cells. The cell maps now

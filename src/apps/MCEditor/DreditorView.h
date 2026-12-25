@@ -5,18 +5,15 @@
 class BrushTool;
 class EditorMap;
 class EditorObject;
-class MapFeaturesBar;
+class MapFeaturesPane;
 class MoverObject;
 class ObjectivesTeamDialog;
-class TacticalMapDialog;
 
 /// <summary>
 /// The zoom the views draw at (0x00527524): above 0.99 the full-size tiles, above 0.49 the middle ones, else the
 /// smallest.
 /// </summary>
 extern float viewZoom;
-/// <summary>The tactical map window the views keep up to date (0x006c237c), made by the first view.</summary>
-extern TacticalMapDialog* tacticalMap;
 
 /// <summary>A view of the mission map.</summary>
 /// <remarks>0x8d0 bytes in the original; only the members the translated code uses are here yet.</remarks>
@@ -24,14 +21,13 @@ class DreditorView : public CView
 {
 protected:
     /// <summary>
-    /// Creates the object from serialization or a document template: gridlines on, the gamma setting's index, and
-    /// the tactical map object if there is none yet.
+    /// Creates the object from serialization or a document template: gridlines on and the gamma setting's index.
     /// </summary>
     DreditorView();
     DECLARE_DYNCREATE(DreditorView)
 
 public:
-    /// <summary>Frees the bitmap, the memory DC and (any view's end) the tactical map object.</summary>
+    /// <summary>Frees the bitmap and the memory DC.</summary>
     /// <remarks>The tool is deleted by <see cref="OnDestroy"/>.</remarks>
     ~DreditorView() override;
 
@@ -65,9 +61,9 @@ public:
     bool isDragging() const { return dragging; }
 
     /// <summary>The frame's status bar (+0x90), set by the frame.</summary>
-    CStatusBar* statusBar = nullptr;
+    CMFCStatusBar* statusBar = nullptr;
     /// <summary>The frame's Map Features palette (+0x9c), set by the frame.</summary>
-    MapFeaturesBar* mapFeaturesBar = nullptr;
+    MapFeaturesPane* mapFeatures = nullptr;
 
 protected:
     /// <summary>The cursor is over the window: the tool's cursor is drawn (+0x40).</summary>
@@ -137,6 +133,15 @@ protected:
     /// </summary>
     /// <remarks>Virtual table slot 40 (0x00423960).</remarks>
     LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override;
+    /// <summary>
+    /// Port-only (Redux HD): the window's size, a point in it and the cursor's place in it, in the map's pixels, of
+    /// which each takes several of a fine screen's (EditorTheme::mapScale). No cursor gives false.
+    /// </summary>
+    CRect mapClient() const;
+    static CPoint toMapPixels(CPoint point);
+    bool cursorOnMap(POINT& cursor) const;
+    /// <summary>Port-only (Redux HD): moves the cursor to the window's middle.</summary>
+    void centreCursor();
     /// <summary>
     /// Draws the tool's cursor image (or its "not allowed" one, or the default cursor's) centred on the cursor into
     /// the bitmap, its 0xff pixels transparent.
@@ -413,12 +418,6 @@ protected:
 
     /// <summary>Handles ON_COMMAND(ID_KEY_F10), the F10 key: a click, then F10 to <see cref="OnKeyDown"/>.</summary>
     afx_msg void OnKeyF10();
-
-    /// <summary>Handles ON_COMMAND(ID_VIEW_TACTICAL_MAP).</summary>
-    afx_msg void OnViewTacticalMap();
-
-    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_VIEW_TACTICAL_MAP).</summary>
-    afx_msg void OnUpdateViewTacticalMap(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_COMMAND(ID_TOOLS_LINK_BUILDINGS).</summary>
     afx_msg void OnToolsLinkBuildings();

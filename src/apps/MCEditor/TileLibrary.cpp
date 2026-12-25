@@ -724,7 +724,7 @@ const int32_t* TileLibrary::findOverlayTile(const int32_t* kinds, const uint8_t*
     return nullptr;
 }
 
-HBITMAP TileLibrary::drawTextureThumbnail(HDC dc, uint8_t texture, BITMAPINFO* info, int32_t variant)
+int32_t TileLibrary::textureTile(uint8_t texture, int32_t variant) const
 {
     // Cliff's stand-in: the cliff-to-grass tiles of corners 2, 2, 0, 0 (shape 72) and transition 1.
     constexpr int32_t CLIFF_THUMBNAIL_SHAPE = 72;
@@ -760,7 +760,12 @@ HBITMAP TileLibrary::drawTextureThumbnail(HDC dc, uint8_t texture, BITMAPINFO* i
         }
     }
 
-    const uint8_t* tile = getTileData(tileId);
+    return tileId;
+}
+
+HBITMAP TileLibrary::drawTextureThumbnail(HDC dc, uint8_t texture, BITMAPINFO* info, int32_t variant)
+{
+    const uint8_t* tile = getTileData(textureTile(texture, variant));
 
     // Original behaviour: a texture with no tile is drawn from a null pointer (a crash); the port draws nothing.
     if (tile == nullptr)
@@ -783,20 +788,16 @@ HBITMAP TileLibrary::drawTextureThumbnail(HDC dc, uint8_t texture, BITMAPINFO* i
     return bitmap;
 }
 
-HBITMAP TileLibrary::drawOverlayThumbnail(HDC dc, int32_t kind, BITMAPINFO* info, const int32_t* corners)
+int32_t TileLibrary::overlayTile(int32_t kind, const int32_t* corners) const
 {
     // The layouts drawn without corners: all four corners for forest and rough, else layout 10.
     constexpr int32_t FULL_LAYOUT = 4;
     constexpr int32_t DEFAULT_LAYOUT = 10;
-    // The overlay is drawn at this size, then shrunk.
-    constexpr LONG CANVAS_SIZE = 0x80;
-    // The colour both bitmaps are cleared to.
-    constexpr uint8_t BACKGROUND = 0xe7;
     const OverlaySet* set = overlays[kind][0];
 
     if (set == nullptr)
     {
-        return nullptr;
+        return NO_TILE;
     }
 
     int32_t layout = kind == OVERLAY_FOREST || kind == OVERLAY_ROUGH ? FULL_LAYOUT : DEFAULT_LAYOUT;
@@ -807,17 +808,26 @@ HBITMAP TileLibrary::drawOverlayThumbnail(HDC dc, int32_t kind, BITMAPINFO* info
 
         if (layout == -1 || set->shapes[layout].empty())
         {
-            return nullptr;
+            return NO_TILE;
         }
     }
 
     // Original behaviour: without corners, an empty layout's first tile is read past the end of its list.
     if (set->shapes[layout].empty())
     {
-        return nullptr;
+        return NO_TILE;
     }
 
-    const uint8_t* table = getTileData(set->shapes[layout][0]);
+    return set->shapes[layout][0];
+}
+
+HBITMAP TileLibrary::drawOverlayThumbnail(HDC dc, int32_t kind, BITMAPINFO* info, const int32_t* corners)
+{
+    // The overlay is drawn at this size, then shrunk.
+    constexpr LONG CANVAS_SIZE = 0x80;
+    // The colour both bitmaps are cleared to.
+    constexpr uint8_t BACKGROUND = 0xe7;
+    const uint8_t* table = getTileData(overlayTile(kind, corners));
 
     if (table == nullptr)
     {
@@ -1108,6 +1118,21 @@ uint8_t* TileLibrary::getTileData(int32_t tileId)
     // The original passes the tile's address in the view, which Windows takes for the view's.
     UnmapViewOfFile(view);
     return data;
+}
+
+std::span<const uint8_t> TileLibrary::tileArt(int32_t tileId)
+{
+    const uint8_t* art = getTileData(tileId);
+
+    if (art == nullptr)
+    {
+        return {};
+    }
+
+    // Looking at it isn't a use: the uses decide the tiles a saved map lists.
+    TileEntry& entry = tiles[static_cast<size_t>(tileId)];
+    entry.refCount--;
+    return {art, (entry.offset & PACKET_PACKED) == 0 ? entry.size : entry.unpackedSize};
 }
 
 uint8_t* TileLibrary::getMediumTileData(int32_t tileId)

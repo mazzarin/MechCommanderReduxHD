@@ -1269,16 +1269,20 @@ void EditorMap::insertSorted(std::list<EditorObject*>& list, EditorObject* objec
 {
     const int32_t col = object->cellCol;
     const int32_t row = object->cellRow;
-    auto place = list.begin();
+    // Port: looked for from the end, the same place in a list in order: a map's objects are read in nearly that order, and
+    // from the start each was compared with every one before it.
+    auto place = list.end();
 
-    for (; place != list.end(); ++place)
+    while (place != list.begin())
     {
-        const EditorObject* other = *place;
+        const EditorObject* other = *std::prev(place);
 
-        if (row < other->cellRow || (other->cellRow == row && col < other->cellCol))
+        if (row > other->cellRow || (other->cellRow == row && col >= other->cellCol))
         {
             break;
         }
+
+        --place;
     }
 
     list.insert(place, object);

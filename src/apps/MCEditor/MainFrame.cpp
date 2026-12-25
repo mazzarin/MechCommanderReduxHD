@@ -1,9 +1,10 @@
 #include "stdafx.h"
 #include "MainFrame.h"
+#include "DialogTheme.h"
 #include "DreditorDoc.h"
 #include "DreditorView.h"
-#include "MapFeaturesBar.h"
-#include "TacticalMapDialog.h"
+#include "EditorTheme.h"
+#include "EditorVisualManager.h"
 #include "ViewTools.h"
 #include "resource.h"
 
@@ -11,9 +12,6 @@ namespace
 {
     /// <summary>The window class registered for the frame; DreditorApp looks for it to find a running editor.</summary>
     constexpr char WINDOW_CLASS[] = "MCEDITORWND";
-
-    /// <summary>The status bar's control ID: the seventh control-bar ID, not MFC's AFX_IDW_STATUS_BAR.</summary>
-    constexpr UINT STATUS_BAR_ID = AFX_IDW_CONTROLBAR_FIRST + 6;
 
     /// <summary>
     /// The status bar's panes: the menu prompt, then the cursor's map coordinates and selection; then (port-only) the
@@ -26,24 +24,45 @@ namespace
         ID_INDICATOR_UNITS,  ID_INDICATOR_TURRETS, ID_INDICATOR_NEEDS,
     };
 
-    /// <summary>The tool bars' control ids: the main and standard bars and the Map Features palette.</summary>
+    /// <summary>The tool bars' control ids.</summary>
     constexpr UINT MAIN_BAR_ID = 0x80;
     constexpr UINT STANDARD_BAR_ID = 0x81;
-    constexpr UINT MAP_FEATURES_BAR_ID = IDS_MAP_FEATURES;
 
-    /// <summary>The docked tool bars' style.</summary>
-    constexpr DWORD DOCKED_BAR_STYLE = WS_CHILD | WS_VISIBLE | CBRS_TOP | CBRS_SIZE_DYNAMIC;
-    /// <summary>The style a tool bar toggled on without a window is made with.</summary>
-    constexpr DWORD TOGGLED_BAR_STYLE = WS_CHILD | WS_VISIBLE | CBRS_TOP;
-    /// <summary>The Map Features palette's style.</summary>
-    constexpr DWORD PALETTE_BAR_STYLE =
-        WS_CHILD | WS_VISIBLE | CBRS_ALIGN_TOP | CBRS_BORDER_TOP | CBRS_SIZE_FIXED | CBRS_FLOATING;
-    /// <summary>The palette floats this far left of the view's right edge.</summary>
-    constexpr int PALETTE_OFFSET = 0x131;
-    /// <summary>How far in from the desktop's edges a bar shown again must lie to stay where it was.</summary>
-    constexpr int DESKTOP_MARGIN = 10;
-    /// <summary>The registry section the bars' layout is kept under.</summary>
-    constexpr char BAR_STATE_SECTION[] = "NewToolBars";
+    /// <summary>The tool bars' commands, 0 for a line between two groups.</summary>
+    const std::vector<UINT> STANDARD_COMMANDS = {
+        ID_FILE_NEW,       ID_FILE_OPEN, ID_FILE_SAVE, 0, ID_UNDO, ID_REDO, 0, IDS_ASSIGN_A_SPECIFIC_HEIGHT,
+        ID_VIEW_GRIDLINES,
+    };
+
+    const std::vector<UINT> TOOL_COMMANDS = {
+        ID_TOOLS_SELECT,
+        ID_TOOLS_SELECT_AREA,
+        ID_TOOLS_DRAG_VIEW,
+        ID_TOOLS_ZOOM_IN,
+        ID_TOOLS_ZOOM_OUT,
+        0,
+        ID_TOOLS_SPRAY_TREES,
+        ID_TOOLS_ERASE,
+        ID_TOOLS_ROTATE,
+        0,
+        ID_TOOLS_RAISE_VERTEX,
+        ID_TOOLS_LOWER_VERTEX,
+        ID_TOOLS_MAKE_HILLY,
+        ID_TOOLS_FLATTEN,
+        0,
+        ID_TOOLS_LINK_BUILDINGS,
+        ID_TOOLS_UNLINK_BUILDINGS,
+        ID_TOOLS_DAMAGE,
+        ID_TOOLS_REPAIR,
+    };
+
+    /// <summary>The panes' first sizes, in pixels at the standard scale.</summary>
+    const CSize TACTICAL_MAP_SIZE(320, 250);
+    const CSize MAP_FEATURES_SIZE(320, 560);
+
+    /// <summary>The Mission menu's position in the menu bar.</summary>
+    constexpr UINT MISSION_MENU_POSITION = 3;
+
     /// <summary>
     /// Port-only (Redux HD): the timer that keeps a recovery copy, how often one is kept while the mission changes, and
     /// how soon it's tried again when the map maker is in the middle of something, in milliseconds.
@@ -55,12 +74,26 @@ namespace
     constexpr UINT TITLE_STRING = 0;
 }
 
-IMPLEMENT_DYNCREATE(MainFrame, CFrameWnd)
+BOOL EditorMenuBar::LoadState(LPCTSTR lpszProfileName, int nIndex, UINT uiID)
+{
+    return CMFCBaseToolBar::LoadState(lpszProfileName, nIndex, uiID);
+}
+
+BOOL EditorMenuBar::SaveState(LPCTSTR lpszProfileName, int nIndex, UINT uiID)
+{
+    return CMFCBaseToolBar::SaveState(lpszProfileName, nIndex, uiID);
+}
+
+IMPLEMENT_DYNCREATE(MainFrame, CFrameWndEx)
 
 MainFrame::MainFrame()
-    : _standardBar(IDB_STANDARD_TOOLBAR, ID_VIEW_GRIDLINES, IDS_ASSIGN_A_SPECIFIC_HEIGHT)
-    , _mainBar(IDB_MAIN_TOOLBAR, ID_TOOLS_SELECT, ID_TOOLS_REPAIR)
 {
+    tacticalMap = &_tacticalMap;
+}
+
+MainFrame::~MainFrame()
+{
+    tacticalMap = nullptr;
 }
 
 BOOL MainFrame::PreCreateWindow(CREATESTRUCT& cs)
@@ -71,11 +104,13 @@ BOOL MainFrame::PreCreateWindow(CREATESTRUCT& cs)
         WNDCLASS windowClass;
         GetClassInfo(GetModuleHandle(nullptr), cs.lpszClass, &windowClass);
         windowClass.lpszClassName = WINDOW_CLASS;
+        // Nothing white shows before the first paint.
+        windowClass.hbrBackground = nullptr;
         RegisterClass(&windowClass);
         cs.lpszClass = windowClass.lpszClassName;
     }
 
-    if (!CFrameWnd::PreCreateWindow(cs))
+    if (!CFrameWndEx::PreCreateWindow(cs))
     {
         return FALSE;
     }
@@ -86,125 +121,83 @@ BOOL MainFrame::PreCreateWindow(CREATESTRUCT& cs)
 
 void MainFrame::ActivateFrame(int nCmdShow)
 {
-    CFrameWnd::ActivateFrame(nCmdShow);
-    CRect rect;
-    ::GetWindowRect(m_hWnd, &rect);
+    CFrameWndEx::ActivateFrame(nCmdShow);
     m_strTitle.LoadString(TITLE_STRING);
-    CString title;
-    title.LoadString(IDS_MAIN);
+    auto* view = static_cast<DreditorView*>(GetActiveView());
+
+    if (view != nullptr)
+    {
+        attachView(view, _multiplayer);
+    }
 
     if ((nCmdShow & SW_SHOW) != 0)
     {
-        if (_mainBar.m_hWnd == nullptr)
-        {
-            _mainBar.Create(this, DOCKED_BAR_STYLE, MAIN_BAR_ID);
-            _mainBar.SetBarStyle(_mainBar.GetBarStyle() | CBRS_TOOLTIPS | CBRS_FLYBY);
-            _mainBar.EnableDocking(CBRS_ALIGN_ANY);
-            _mainBar.SetWindowText(title);
-            DockControlBar(&_mainBar, static_cast<UINT>(0), nullptr);
-        }
-
-        if (_standardBar.m_hWnd == nullptr)
-        {
-            title.LoadString(IDS_STANDARD);
-            _standardBar.Create(this, DOCKED_BAR_STYLE, STANDARD_BAR_ID);
-            RecalcLayout(TRUE);
-            // Docked to the right of the main bar, on its dock bar.
-            ::GetWindowRect(_mainBar.m_hWnd, &rect);
-            rect.OffsetRect(1, 0);
-            const DWORD style = _mainBar.GetBarStyle();
-            UINT dockBar = 0;
-
-            if ((style & CBRS_ALIGN_TOP) != 0)
-            {
-                dockBar = AFX_IDW_DOCKBAR_TOP;
-            }
-
-            if ((style & CBRS_ALIGN_BOTTOM) != 0 && dockBar == 0)
-            {
-                dockBar = AFX_IDW_DOCKBAR_BOTTOM;
-            }
-
-            if ((style & CBRS_ALIGN_LEFT) != 0 && dockBar == 0)
-            {
-                dockBar = AFX_IDW_DOCKBAR_LEFT;
-            }
-
-            if ((style & CBRS_ALIGN_RIGHT) != 0 && dockBar == 0)
-            {
-                dockBar = AFX_IDW_DOCKBAR_RIGHT;
-            }
-
-            _standardBar.SetBarStyle(_standardBar.GetBarStyle() | CBRS_TOOLTIPS | CBRS_FLYBY);
-            _standardBar.EnableDocking(CBRS_ALIGN_ANY);
-            _standardBar.SetWindowText(title);
-            DockControlBar(&_standardBar, dockBar, &rect);
-        }
-
-        // The palette is made again each time, for the view's kind of map.
-        mapFeaturesBar->multiplayer = multiplayer;
-        mapFeaturesBar->DestroyWindow();
-
-        if (mapFeaturesBar->m_hWnd == nullptr)
-        {
-            mapFeaturesBar->Create(this, PALETTE_BAR_STYLE, MAP_FEATURES_BAR_ID);
-            mapFeaturesBar->EnableDocking(0);
-            CView* view = GetActiveView();
-            CRect viewRect;
-            ::GetWindowRect(tacticalMap->m_hWnd, &viewRect);
-            ::GetWindowRect(view->m_hWnd, &viewRect);
-            CString name;
-            name.LoadString(IDS_MAP_FEATURES);
-            mapFeaturesBar->SetWindowText(name);
-            FloatControlBar(mapFeaturesBar, CPoint(viewRect.right - PALETTE_OFFSET, viewRect.top), CBRS_ALIGN_TOP);
-            mapFeaturesBar->SetBarStyle(mapFeaturesBar->GetBarStyle() | CBRS_TOOLTIPS | CBRS_FLYBY);
-        }
-
-        static_cast<DreditorView*>(GetActiveView())->statusBar = &_statusBar;
+        _mapFeatures.setMultiplayer(_multiplayer);
     }
 
-    static_cast<DreditorView*>(GetActiveView())->mapFeaturesBar = mapFeaturesBar;
-    LoadBarState(BAR_STATE_SECTION);
     ::InvalidateRect(m_hWnd, nullptr, TRUE);
 }
 
-BEGIN_MESSAGE_MAP(MainFrame, CFrameWnd)
+BEGIN_MESSAGE_MAP(MainFrame, CFrameWndEx)
 ON_WM_CREATE()
-ON_COMMAND(ID_VIEW_MAP_FEATURES_PALETTE, &MainFrame::OnViewMapFeaturesPalette)
-ON_UPDATE_COMMAND_UI(ID_VIEW_MAP_FEATURES_PALETTE, &MainFrame::OnUpdateViewMapFeaturesPalette)
-ON_WM_CLOSE()
+ON_COMMAND_EX(ID_VIEW_TACTICAL_MAP, &MainFrame::OnTogglePane)
+ON_COMMAND_EX(ID_VIEW_MAP_FEATURES_PALETTE, &MainFrame::OnTogglePane)
+ON_COMMAND_EX(ID_VIEW_STANDARD_TOOLBAR, &MainFrame::OnTogglePane)
+ON_COMMAND_EX(ID_VIEW_MAIN_TOOLBAR, &MainFrame::OnTogglePane)
+ON_UPDATE_COMMAND_UI(ID_VIEW_TACTICAL_MAP, &MainFrame::OnUpdateTogglePane)
+ON_UPDATE_COMMAND_UI(ID_VIEW_MAP_FEATURES_PALETTE, &MainFrame::OnUpdateTogglePane)
+ON_UPDATE_COMMAND_UI(ID_VIEW_STANDARD_TOOLBAR, &MainFrame::OnUpdateTogglePane)
+ON_UPDATE_COMMAND_UI(ID_VIEW_MAIN_TOOLBAR, &MainFrame::OnUpdateTogglePane)
+ON_COMMAND(ID_VIEW_DARK_THEME, &MainFrame::OnViewDarkTheme)
+ON_UPDATE_COMMAND_UI(ID_VIEW_DARK_THEME, &MainFrame::OnUpdateViewDarkTheme)
 ON_WM_QUERYNEWPALETTE()
 ON_COMMAND(ID_FILE_OPEN, &MainFrame::OnFileOpen)
-ON_COMMAND(ID_VIEW_STANDARD_TOOLBAR, &MainFrame::OnViewStandardToolbar)
-ON_UPDATE_COMMAND_UI(ID_VIEW_STANDARD_TOOLBAR, &MainFrame::OnUpdateViewStandardToolbar)
-ON_COMMAND(ID_VIEW_MAIN_TOOLBAR, &MainFrame::OnViewMainToolbar)
-ON_UPDATE_COMMAND_UI(ID_VIEW_MAIN_TOOLBAR, &MainFrame::OnUpdateViewMainToolbar)
 ON_WM_SETTINGCHANGE()
 ON_WM_TIMER()
 ON_MESSAGE(WM_EDITOR_SELECT_OBJECT, &MainFrame::OnSelectObject)
-ON_MESSAGE(WM_IDLEUPDATECMDUI, &MainFrame::OnIdleupdatecmdui)
 ON_MESSAGE(WM_EDITOR_SCROLL_VIEW, &MainFrame::OnScrollView)
 END_MESSAGE_MAP()
 
 int MainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
 {
-    if (CFrameWnd::OnCreate(lpCreateStruct) == -1)
+    if (CFrameWndEx::OnCreate(lpCreateStruct) == -1)
     {
         return -1;
     }
 
-    if (!_statusBar.Create(this, WS_CHILD | WS_VISIBLE | CBRS_BOTTOM, STATUS_BAR_ID) ||
-        !_statusBar.SetIndicators(INDICATORS, static_cast<int>(std::size(INDICATORS))))
+    CMFCVisualManager::SetDefaultManager(RUNTIME_CLASS(EditorVisualManager));
+    CDockingManager::SetDockingMode(DT_SMART);
+    CMFCMenuBar::SetRecentlyUsedMenus(FALSE);
+    CMFCPopupMenu::SetForceMenuFocus(FALSE);
+
+    // The menu bar takes the frame's own menu at first, which is the same resource.
+    if (!_menu.LoadMenu(IDR_MAINFRAME) || !_menuBar.Create(this))
     {
         return -1;
     }
 
-    if (mapFeaturesBar == nullptr)
+    _menuBar.SetPaneStyle((_menuBar.GetPaneStyle() | CBRS_SIZE_DYNAMIC) & ~CBRS_GRIPPER);
+
+    if (!_standardBar.create(*this, STANDARD_BAR_ID, IDS_STANDARD, STANDARD_COMMANDS) ||
+        !_mainBar.create(*this, MAIN_BAR_ID, IDS_MAIN, TOOL_COMMANDS) || !_statusBar.Create(this) ||
+        !_statusBar.SetIndicators(INDICATORS, static_cast<int>(std::size(INDICATORS))) ||
+        !_tacticalMap.create(*this, ID_VIEW_TACTICAL_MAP, IDS_TACTICAL_MAP, TACTICAL_MAP_SIZE) ||
+        !_mapFeatures.create(*this, ID_VIEW_MAP_FEATURES_PALETTE, IDS_MAP_FEATURES, MAP_FEATURES_SIZE))
     {
-        mapFeaturesBar = new MapFeaturesBar(false);
+        return -1;
     }
 
-    EnableDocking(CBRS_ALIGN_ANY | CBRS_FLOAT_MULTI);
+    // The tool bars share a row; the tactical map lies over the palette at the right.
+    // The menu bar has to allow docking too, or it lies on its own under the tool bars.
+    EnableDocking(CBRS_ALIGN_ANY);
+    _menuBar.EnableDocking(CBRS_ALIGN_TOP);
+    DockPane(&_menuBar);
+    DockPane(&_mainBar);
+    DockPaneLeftOf(&_standardBar, &_mainBar);
+    DockPane(&_tacticalMap);
+    _mapFeatures.DockToWindow(&_tacticalMap, CBRS_ALIGN_BOTTOM);
+    EnableAutoHidePanes(CBRS_ALIGN_ANY);
+    applyTheme();
     SetTimer(RECOVERY_TIMER, RECOVERY_INTERVAL, nullptr);
     return 0;
 }
@@ -213,7 +206,7 @@ void MainFrame::OnTimer(UINT_PTR nIDEvent)
 {
     if (nIDEvent != RECOVERY_TIMER)
     {
-        CFrameWnd::OnTimer(nIDEvent);
+        CFrameWndEx::OnTimer(nIDEvent);
         return;
     }
 
@@ -234,60 +227,67 @@ void MainFrame::OnTimer(UINT_PTR nIDEvent)
     }
 }
 
-void MainFrame::toggleBar(PaletteBar& bar)
+CBasePane& MainFrame::paneOf(UINT command)
 {
-    if (bar.m_hWnd == nullptr)
+    switch (command)
     {
-        bar.Create(this, TOGGLED_BAR_STYLE, AFX_IDW_TOOLBAR);
-        DockControlBar(&bar, static_cast<UINT>(0), nullptr);
-        return;
+        case ID_VIEW_TACTICAL_MAP:
+            return _tacticalMap;
+        case ID_VIEW_MAP_FEATURES_PALETTE:
+            return _mapFeatures;
+        case ID_VIEW_STANDARD_TOOLBAR:
+            return _standardBar;
+        default:
+            return _mainBar;
     }
+}
 
-    if (bar.IsVisible())
-    {
-        ShowControlBar(&bar, FALSE, FALSE);
-        RecalcLayout(TRUE);
-        return;
-    }
-
-    ShowControlBar(&bar, TRUE, FALSE);
-    const POINT lastPlace = bar.hiddenRect.TopLeft();
-    CRect desktop;
-    ::GetWindowRect(::GetDesktopWindow(), &desktop);
-    desktop.DeflateRect(DESKTOP_MARGIN, DESKTOP_MARGIN, DESKTOP_MARGIN, DESKTOP_MARGIN);
-
-    if (!desktop.PtInRect(lastPlace))
-    {
-        FloatControlBar(&bar, CPoint((desktop.left + desktop.right) / 2, (desktop.top + desktop.bottom) / 2), 0);
-        bar.ShowWindow(SW_SHOW);
-    }
-
+BOOL MainFrame::OnTogglePane(UINT nID)
+{
+    CBasePane& pane = paneOf(nID);
+    ShowPane(&pane, !pane.IsVisible(), FALSE, FALSE);
     RecalcLayout(TRUE);
+    return TRUE;
 }
 
-void MainFrame::OnViewMapFeaturesPalette()
+void MainFrame::OnUpdateTogglePane(CCmdUI* pCmdUI)
 {
-    toggleBar(*mapFeaturesBar);
+    pCmdUI->SetCheck(paneOf(pCmdUI->m_nID).IsVisible());
 }
 
-void MainFrame::OnUpdateViewMapFeaturesPalette(CCmdUI* pCmdUI)
+void MainFrame::OnViewDarkTheme()
 {
-    pCmdUI->SetCheck(mapFeaturesBar->IsVisible());
+    EditorTheme::get().setDark(!EditorTheme::get().isDark());
+    applyTheme();
 }
 
-void MainFrame::OnClose()
+void MainFrame::OnUpdateViewDarkTheme(CCmdUI* pCmdUI)
 {
-    SaveBarState(BAR_STATE_SECTION);
-    GetActiveView();
-    const BOOL visible = ::IsWindowVisible(tacticalMap->m_hWnd);
-    AfxGetApp()->WriteProfileInt("TacMapLoc", "Visible", visible);
-    CFrameWnd::OnClose();
+    pCmdUI->SetCheck(EditorTheme::get().isDark());
+}
+
+void MainFrame::applyTheme()
+{
+    constexpr UINT REDRAW_ALL = RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN;
+    const EditorTheme& theme = EditorTheme::get();
+    CMFCVisualManager::GetInstance()->OnUpdateSystemColors();
+    theme.themeTitleBar(m_hWnd);
+
+    if (const CView* view = GetActiveView(); view != nullptr)
+    {
+        theme.themeScrollBars(view->m_hWnd);
+    }
+
+    _mapFeatures.themeChanged();
+    refreshDialogTheme();
+    CMFCVisualManager::RedrawAll();
+    RedrawWindow(nullptr, nullptr, REDRAW_ALL);
 }
 
 BOOL MainFrame::OnQueryNewPalette()
 {
     SendMessageToDescendants(WM_QUERYNEWPALETTE, 0, 0, TRUE, FALSE);
-    return CFrameWnd::OnQueryNewPalette();
+    return CFrameWndEx::OnQueryNewPalette();
 }
 
 void MainFrame::OnFileOpen()
@@ -299,62 +299,42 @@ void MainFrame::OnFileOpen()
 void MainFrame::attachView(DreditorView* view, bool multiplayer)
 {
     view->statusBar = &_statusBar;
-    view->mapFeaturesBar = mapFeaturesBar;
-    this->multiplayer = multiplayer;
+    view->mapFeatures = &_mapFeatures;
+    _multiplayer = multiplayer;
 }
 
-void MainFrame::OnViewStandardToolbar()
+bool MainFrame::setMissionMenu(HMENU mission)
 {
-    toggleBar(_standardBar);
+    CString title;
+    title.LoadString(IDS_MISSION);
+
+    if (!_menu.ModifyMenu(MISSION_MENU_POSITION, MF_BYPOSITION | MF_POPUP, reinterpret_cast<UINT_PTR>(mission), title))
+    {
+        return false;
+    }
+
+    _menuBar.CreateFromMenu(_menu.m_hMenu, TRUE, TRUE);
+    _menuBar.AdjustLayout();
+    return true;
 }
 
-void MainFrame::OnUpdateViewStandardToolbar(CCmdUI* pCmdUI)
+CString MainFrame::commandText(UINT command)
 {
-    pCmdUI->SetCheck(_standardBar.IsVisible());
-}
+    CString text;
 
-void MainFrame::OnViewMainToolbar()
-{
-    toggleBar(_mainBar);
-}
+    if (auto* frame = dynamic_cast<MainFrame*>(AfxGetMainWnd()); frame != nullptr)
+    {
+        frame->_menu.GetMenuString(command, text, MF_BYCOMMAND);
+    }
 
-void MainFrame::OnUpdateViewMainToolbar(CCmdUI* pCmdUI)
-{
-    pCmdUI->SetCheck(_mainBar.IsVisible());
+    return text;
 }
 
 void MainFrame::OnSettingChange(UINT uFlags, LPCTSTR lpszSection)
 {
-    CFrameWnd::OnSettingChange(uFlags, lpszSection);
-
-    if (uFlags != SPI_SETNONCLIENTMETRICS)
-    {
-        return;
-    }
-
-    // The palette again where it was.
-    CRect rect;
-    ::GetWindowRect(mapFeaturesBar->m_hWnd, &rect);
-    mapFeaturesBar->DestroyWindow();
-    mapFeaturesBar->Create(this, PALETTE_BAR_STYLE, MAP_FEATURES_BAR_ID);
-    mapFeaturesBar->EnableDocking(0);
-    CString name;
-    name.LoadString(IDS_MAP_FEATURES);
-    mapFeaturesBar->SetWindowText(name);
-    FloatControlBar(mapFeaturesBar, CPoint(rect.left, rect.top), CBRS_ALIGN_TOP);
-    mapFeaturesBar->SetBarStyle(mapFeaturesBar->GetBarStyle() | CBRS_TOOLTIPS | CBRS_FLYBY);
-    auto* view = static_cast<DreditorView*>(GetActiveView());
-    view->mapFeaturesBar = mapFeaturesBar;
-    // The tactical map again where it was, for this view and its document.
-    ::GetWindowRect(tacticalMap->m_hWnd, &rect);
-    tacticalMap->DestroyWindow();
-    delete tacticalMap;
-    tacticalMap = new TacticalMapDialog(nullptr);
-    tacticalMap->setParentView(view);
-    tacticalMap->document = static_cast<DreditorDoc*>(view->GetDocument());
-    tacticalMap->Create(TacticalMapDialog::IDD, nullptr);
-    tacticalMap->SetWindowPos(nullptr, rect.left, rect.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-    ::InvalidateRect(tacticalMap->m_hWnd, nullptr, TRUE);
+    CFrameWndEx::OnSettingChange(uFlags, lpszSection);
+    EditorTheme::get().refresh();
+    applyTheme();
 }
 
 LRESULT MainFrame::OnSelectObject(WPARAM wParam, LPARAM lParam)
@@ -366,13 +346,6 @@ LRESULT MainFrame::OnSelectObject(WPARAM wParam, LPARAM lParam)
 
     RecalcLayout(TRUE);
     CWnd::FromHandle(::SetActiveWindow(m_hWnd));
-    return 0;
-}
-
-LRESULT MainFrame::OnIdleupdatecmdui(WPARAM wParam, LPARAM lParam)
-{
-    SendMessageToDescendants(WM_IDLEUPDATECMDUI, TRUE, 0, TRUE, FALSE);
-    CFrameWnd::OnIdleUpdateCmdUI();
     return 0;
 }
 

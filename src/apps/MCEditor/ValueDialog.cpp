@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ValueDialog.h"
+#include "MainFrame.h"
 
 namespace
 {
@@ -25,8 +26,7 @@ ValueDialog::ValueDialog(const CString& title, bool twoValues, UINT firstMin, UI
 
 CString ValueDialog::commandTitle(UINT command)
 {
-    CString text;
-    CMenu::FromHandle(::GetMenu(AfxGetMainWnd()->m_hWnd))->GetMenuString(command, text, MF_BYCOMMAND);
+    CString text = MainFrame::commandText(command);
 
     if (!text.IsEmpty() && text[0] == '&')
     {

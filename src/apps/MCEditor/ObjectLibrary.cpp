@@ -943,6 +943,7 @@ bool ObjectLibrary::loadFrameShapes(ObjectFrame& frame, const uint8_t* shapeView
     frame.shapeSize[0] = packetSize(packets, basePacket, numPackets, start, end);
     frame.slots[0].id = id;
     frame.shapeOffset[0] = packetOffset(packets, basePacket) + start;
+    frame.packet = basePacket;
     frame.slots[0].delta = delta;
     frame.halfShapeSize[0] = packetSize(packets, basePacket + 1, numPackets, start, end);
     frame.halfShapeOffset[0] = packetOffset(packets, basePacket + 1) + start;
@@ -1007,6 +1008,7 @@ bool ObjectLibrary::loadVehicleFacings(ObjectType& type, ObjectFrame& frame, con
     const bool hasDestroyed = tableWords >= VEHICLE_DESTROYED_MIN_WORDS;
     frame.shapeSize[0] = packetSize(packets, packet, numPackets, start, end);
     frame.shapeOffset[0] = packetOffset(packets, packet) + start;
+    frame.packet = packet;
     frame.slots[0].delta = delta;
 
     if (!hasDestroyed)
@@ -1034,6 +1036,7 @@ bool ObjectLibrary::loadVehicleFacings(ObjectType& type, ObjectFrame& frame, con
         next.shapeSize[0] = packetSize(packets, packet, numPackets, start, end);
         next.slots[0].delta = delta;
         next.shapeOffset[0] = packetOffset(packets, packet) + start;
+        next.packet = packet;
 
         if (hasDestroyed)
         {

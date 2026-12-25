@@ -98,7 +98,7 @@ struct ShapeSlot
 /// One TedIds.csv row: an object of a type, as placed (a gate's direction, a mover's facing), with where its FIT text
 /// and shapes are and the footprint its FIT gives.
 /// </summary>
-/// <remarks>0x70 bytes, copied by value. The names are the port's, after the CSV columns and FIT keys.</remarks>
+/// <remarks>Copied by value. The names are the port's, after the CSV columns and FIT keys.</remarks>
 struct ObjectFrame
 {
     /// <summary>The intact (0) and destroyed (1) looks.</summary>
@@ -127,6 +127,11 @@ struct ObjectFrame
     bool airTerrain;
     /// <summary>The appearance has its half-size shapes ("Scaled = 1").</summary>
     bool scaled;
+    /// <summary>
+    /// Port-only (Redux HD): the packet, among its appearance's shapes, of the intact look's: what the HD art pack has
+    /// it by (EditorHdArt.h).
+    /// </summary>
+    int32_t packet;
 };
 
 /// <summary>An object type: one TedIds.csv "Name" in a category, with a frame per row of it.</summary>

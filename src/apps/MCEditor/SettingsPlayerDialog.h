@@ -60,6 +60,11 @@ protected:
     /// <remarks>0x0042e0b0.</remarks>
     afx_msg void OnPlayerBriefing();
 
+    /// <summary>
+    /// Port-only (Redux HD): moves the buttons up into the last row's place, a match map having nothing in it.
+    /// </summary>
+    void closeLastRow();
+
     /// <summary>The boxes and the technology base label (+0x5c to +0x200).</summary>
     CEdit smallArtilleryBox;
     CEdit sensorProbesBox;

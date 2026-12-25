@@ -54,6 +54,12 @@ namespace
         const int32_t rowB = b->cellRow / BLOCK_CELLS;
         return rowA < rowB || (rowA == rowB && a->cellCol / BLOCK_CELLS < b->cellCol / BLOCK_CELLS);
     }
+
+    /// <summary>The objects' order on the map: by row, then column.</summary>
+    bool beforeByCell(const EditorObject* a, const EditorObject* b)
+    {
+        return a->cellRow < b->cellRow || (a->cellRow == b->cellRow && a->cellCol < b->cellCol);
+    }
 }
 
 bool EditorMap::writeElevations(CArchive& archive)
@@ -185,14 +191,9 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
         }
     }
 
-    // Back in row and column order.
-    std::list<EditorObject*> byBlock;
-    byBlock.splice(byBlock.end(), objects);
-
-    for (EditorObject* object : byBlock)
-    {
-        insertSorted(objects, object);
-    }
+    // Back in row and column order. Port: sorted, which keeps two on one cell in their order, where the original put each
+    // back in its place in turn.
+    objects.sort(beforeByCell);
 
     archive.Flush();
     file.Seek(OBJECT_TABLE_OFFSET, CFile::begin);

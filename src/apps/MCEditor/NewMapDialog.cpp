@@ -40,7 +40,6 @@ BOOL NewMapDialog::OnInitDialog()
     CString title;
     title.LoadString(IDS_EDITOR_NAME);
     SetWindowText(title);
-    ModifyStyle(WS_CAPTION, 0, 0);
     _waterSlider.SetRange(0, MAX_COVERAGE, FALSE);
     _forestSlider.SetRange(0, MAX_COVERAGE, FALSE);
     _hillSlider.SetRange(0, MAX_COVERAGE, FALSE);

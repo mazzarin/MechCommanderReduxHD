@@ -1,6 +1,7 @@
 #pragma once
 
 #include <istream>
+#include <span>
 
 // The editor's terrain tile library (0x004733b0-0x00477210): which tile of the tile file shows which textures, corner
 // heights and overlay, read from Teditor\Tiles.csv, and the tiles' art, mapped from the tile files and unpacked on
@@ -250,6 +251,16 @@ public:
     /// </summary>
     /// <returns>Where its id is kept, or null.</returns>
     const int32_t* findOverlayTile(const int32_t* kinds, const uint8_t* heights, bool damaged);
+
+    /// <summary>
+    /// The art of tile <paramref name="tileId"/>, as <see cref="getTileData"/>'s but without counting a use; empty for
+    /// none.
+    /// </summary>
+    std::span<const uint8_t> tileArt(int32_t tileId);
+    /// <summary>The tile that stands for a texture in <see cref="drawTextureThumbnail"/>; NO_TILE for none.</summary>
+    int32_t textureTile(uint8_t texture, int32_t variant) const;
+    /// <summary>The tile that stands for an overlay in <see cref="drawOverlayThumbnail"/>; NO_TILE for none.</summary>
+    int32_t overlayTile(int32_t kind, const int32_t* corners) const;
 
     /// <summary>
     /// Draws a flat tile of <paramref name="texture"/> (variant <paramref name="variant"/> of its pure set's flat

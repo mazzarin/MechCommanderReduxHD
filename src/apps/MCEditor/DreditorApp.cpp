@@ -5,12 +5,13 @@
 #include "DreditorDoc.h"
 #include "DreditorView.h"
 #include "EditorFiles.h"
+#include "EditorHdArt.h"
 #include "EditorSetupDialog.h"
+#include "EditorTheme.h"
 #include "MainFrame.h"
 #include "MultiView.h"
 #include "SingleView.h"
 #include "SplashDialog.h"
-#include "TacticalMapDialog.h"
 #include "resource.h"
 #include "../MCRedux/MCCrashTrace.h"
 #include "update/MCContentSwap.h"
@@ -31,8 +32,12 @@ namespace
     /// <summary>How many files the File menu's recent list keeps.</summary>
     constexpr UINT RECENT_FILE_COUNT = 4;
 
-    /// <summary>The Mission menu's position in the menu bar.</summary>
-    constexpr UINT MISSION_MENU_POSITION = 3;
+    /// <summary>
+    /// The key under it that the windows' layout is kept in. A layout MFC can't read any more takes another name here.
+    /// </summary>
+    constexpr char LAYOUT_KEY[] = "Layout";
+    /// <summary>The application's name.</summary>
+    constexpr char APPLICATION_NAME[] = "MCEditor";
 
     /// <summary>The port's: MFC's command line, plus -d/--data &lt;folder&gt;, the game folder to work in.</summary>
     class EditorCommandLineInfo : public CCommandLineInfo
@@ -74,8 +79,10 @@ HCURSOR g_hMechCursor = nullptr;
 
 DreditorApp theApp;
 
-DreditorApp::DreditorApp() : CWinApp("MCEditor")
+DreditorApp::DreditorApp()
 {
+    // CWinAppEx takes no name; MFC frees this one.
+    m_pszAppName = _strdup(APPLICATION_NAME);
 }
 
 DreditorApp::~DreditorApp()
@@ -84,7 +91,7 @@ DreditorApp::~DreditorApp()
     DestroyMenu(_missionMenus[SOLO_VIEW]);
 }
 
-BEGIN_MESSAGE_MAP(DreditorApp, CWinApp)
+BEGIN_MESSAGE_MAP(DreditorApp, CWinAppEx)
 ON_COMMAND(ID_APP_ABOUT, &DreditorApp::OnAppAbout)
 ON_COMMAND(ID_FILE_NEW, &CWinApp::OnFileNew)
 ON_COMMAND(ID_FILE_OPEN, &CWinApp::OnFileOpen)
@@ -106,6 +113,12 @@ BOOL DreditorApp::InitInstance()
     }
 
     return StartEditor();
+}
+
+int DreditorApp::ExitInstance()
+{
+    EditorTheme::get().stop();
+    return CWinAppEx::ExitInstance();
 }
 
 BOOL DreditorApp::HoldGameLock(const CString& dataPath)
@@ -152,6 +165,15 @@ BOOL DreditorApp::HoldGameLock(const CString& dataPath)
 
 BOOL DreditorApp::StartEditor()
 {
+    // The settings key is HKCU\Software\FIT\Dreditor: SetRegistryKey names the profile after m_pszAppName.
+    LPCTSTR appName = m_pszAppName;
+    m_pszAppName = REGISTRY_PROFILE;
+    SetRegistryKey(REGISTRY_COMPANY);
+    m_pszAppName = appName;
+    SetRegistryBase(LAYOUT_KEY);
+    // Every window after this, the splash screen's and a question's too, has the theme.
+    EditorTheme::get().start();
+
     {
         EditorCommandLineInfo cmdInfo;
         ParseCommandLine(cmdInfo);
@@ -200,15 +222,10 @@ BOOL DreditorApp::StartEditor()
         }
     }
 
+    EditorHdArt::get().open(dataPath);
     m_nCmdShow = SW_SHOWMAXIMIZED;
 
     // The original called Enable3dControls() here; Windows has drawn 3D controls itself since 95, and MFC dropped it.
-
-    // The settings key is HKCU\Software\FIT\Dreditor: SetRegistryKey names the profile after m_pszAppName.
-    LPCTSTR appName = m_pszAppName;
-    m_pszAppName = REGISTRY_PROFILE;
-    SetRegistryKey(REGISTRY_COMPANY);
-    m_pszAppName = appName;
 
     LoadStdProfileSettings(RECENT_FILE_COUNT);
 
@@ -261,7 +278,7 @@ BOOL DreditorApp::PreTranslateMessage(MSG* pMsg)
         return TRUE;
     }
 
-    return CWinApp::PreTranslateMessage(pMsg);
+    return CWinAppEx::PreTranslateMessage(pMsg);
 }
 
 CView* DreditorApp::SwitchView(int viewType)
@@ -287,18 +304,12 @@ CView* DreditorApp::SwitchView(int viewType)
     {
         frame->ActivateFrame(-1);
         view->OnInitialUpdate();
-        tacticalMap->setParentView(active);
         return active;
     }
 
     _startView = index;
-    CMenu* menu = CMenu::FromHandle(::GetMenu(frame->m_hWnd));
-    CString title;
-    title.LoadString(IDS_MISSION);
 
-    // The Mission menu is the menu bar's fourth.
-    if (!ModifyMenu(menu->m_hMenu, MISSION_MENU_POSITION, MF_BYPOSITION | MF_POPUP,
-                    reinterpret_cast<UINT_PTR>(_missionMenus[index]), title))
+    if (!frame->setMissionMenu(_missionMenus[index]))
     {
         CString message;
         message.Format("Couldn't modify menu item because %ld", GetLastError());
@@ -322,7 +333,6 @@ CView* DreditorApp::SwitchView(int viewType)
     frame->RecalcLayout(TRUE);
     ::InvalidateRect(view->m_hWnd, nullptr, TRUE);
     frame->ActivateFrame(-1);
-    tacticalMap->setParentView(view);
     return active;
 }
 

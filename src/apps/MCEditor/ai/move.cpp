@@ -2,6 +2,7 @@
 #include "ai/move.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "MissionRecovery.h"
 #include "ObjectLibrary.h"
 #include "lib/pqueue.h"
 
@@ -9,6 +10,7 @@
 #include <system_error>
 #include <fstream>
 #include <thread>
+#include <unordered_map>
 
 namespace
 {
@@ -1024,6 +1026,14 @@ namespace
         }
     }
 
+    /// <summary>What a lookup in template.fit found (<see cref="LookUpTemplate"/>).</summary>
+    struct TemplateEntry
+    {
+        bool found = false;
+        int32_t mask = -1;
+        int32_t scanIndex = 0;
+    };
+
     /// <summary>Rewinds template.fit, clearing the end-of-file and failure marks of the last lookup.</summary>
     void RewindTemplate(std::ifstream& stream)
     {
@@ -1079,18 +1089,23 @@ namespace
 
 int32_t ScenarioMap::buildFromTerrain(const char* elvName, EditorMap* editorMap, const char* dataPath, bool planet)
 {
-    CurPlanet = planet ? 1 : 0;
-
-    if (map != nullptr)
-    {
-        std::memset(map, 0, static_cast<size_t>(height * width) * sizeof(MapTile));
-    }
-
     CFile elvFile;
 
     if (!elvFile.Open(elvName, CFile::modeRead))
     {
         return 0;
+    }
+
+    return buildFromTerrain(elvFile, editorMap, dataPath, planet);
+}
+
+int32_t ScenarioMap::buildFromTerrain(CFile& elvFile, EditorMap* editorMap, const char* dataPath, bool planet)
+{
+    CurPlanet = planet ? 1 : 0;
+
+    if (map != nullptr)
+    {
+        std::memset(map, 0, static_cast<size_t>(height * width) * sizeof(MapTile));
     }
 
     // Two longs, the second the offset of the tile blocks.
@@ -1149,9 +1164,7 @@ int32_t ScenarioMap::buildFromTerrain(const char* elvName, EditorMap* editorMap,
         format.LoadString(AFX_IDS_APP_ID);
         CString text;
         text.Format(format, templateName);
-        CString caption;
-        caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, text, caption, MB_OK);
+        SayOfSave(text);
         return 0;
     }
 
@@ -1163,6 +1176,9 @@ int32_t ScenarioMap::buildFromTerrain(const char* elvName, EditorMap* editorMap,
     const auto inCache = [](int32_t index) { return index >= 0 && index < TEMPLATE_CACHE_SIZE; };
     // The words last read by each kind of lookup (kept between lookups).
     char textureWord[TEMPLATE_WORD_SIZE] = {};
+    // Port-only (Redux HD): what each texture's lookup found. As the cache above misses the texture looked up (EB-030),
+    // every tile of it would read the file again.
+    std::unordered_map<int32_t, TemplateEntry> textureEntries;
     char overlayWord[TEMPLATE_WORD_SIZE] = {};
     const auto elvTexture = [&tiles](int32_t i)
     {
@@ -1207,10 +1223,19 @@ int32_t ScenarioMap::buildFromTerrain(const char* elvName, EditorMap* editorMap,
             }
             else
             {
-                int32_t scanIndex = 0;
+                const auto [entry, isNew] = textureEntries.try_emplace(texture);
+                TemplateEntry& looked = entry->second;
 
-                if (LookUpTemplate(templateFile, textureWord, texture, &mask, &scanIndex))
+                if (isNew)
                 {
+                    looked.found = LookUpTemplate(templateFile, textureWord, texture, &looked.mask, &looked.scanIndex);
+                }
+
+                if (looked.found)
+                {
+                    mask = looked.mask;
+                    const int32_t scanIndex = looked.scanIndex;
+
                     // Original behaviour (EB-030): the mask is cached under the texture of the tile numbered by
                     // where the digit scan stopped, not under this tile's texture.
                     if (scanIndex >= 0 && inCache(elvTexture(scanIndex)))
@@ -1459,7 +1484,9 @@ void ScenarioMap::placeTerrainObject(int32_t objectTypeNum, uint32_t footprintLo
         startCellC += tilesBack * MAPCELL_DIM;
     }
 
-    // Original behaviour (EB-031): no bounds checks; an object near the map's edge stamps outside it.
+    // Original behaviour (EB-031): an object near the map's edge stamps past its row's end, on the next row. Partly fixed:
+    // past the map's first and last tiles the original wrote over other memory; the port leaves those cells out.
+    const int32_t tiles = width * height;
     const auto stamp = [&](bool stampSight)
     {
         int32_t cellR = startCellR;
@@ -1475,9 +1502,11 @@ void ScenarioMap::placeTerrainObject(int32_t objectTypeNum, uint32_t footprintLo
                 const int32_t bit = bitRow * 8 + bitCol;
                 const uint32_t word = bit < 32 ? footprintLow : footprintHigh;
 
-                if ((word & (1u << (bit & 31))) != 0)
+                const int32_t index = width * row + col;
+
+                if ((word & (1u << (bit & 31))) != 0 && index >= 0 && index < tiles)
                 {
-                    MapTile& tile = map[width * row + col];
+                    MapTile& tile = map[index];
                     SetCellPassable(tile, cellC + cellR * MAPCELL_DIM, false);
 
                     if (stampSight)

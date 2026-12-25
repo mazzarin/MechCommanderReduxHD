@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ObjectiveRowDialog.h"
+#include "DialogLayout.h"
 #include "EditorMap.h"
 #include "MapPickTool.h"
 #include "Objective.h"
@@ -15,8 +16,6 @@ namespace
     inline constexpr int32_t PLAYER_SIDE = 2;
     /// <summary>The longest description.</summary>
     inline constexpr int MAX_DESCRIPTION = 0x28;
-    /// <summary>The fields' gap.</summary>
-    inline constexpr int32_t FIELD_GAP = 6;
     /// <summary>The number of fields the area is split for.</summary>
     inline constexpr int32_t FIELD_COLUMNS = 3;
     /// <summary>A field's style: shown, or hidden until the target before it is set.</summary>
@@ -254,7 +253,8 @@ void ObjectiveRowDialog::showFields()
     CRect area;
     fieldsArea.GetWindowRect(&area);
     ScreenToClient(&area);
-    const int32_t width = (area.Width() - 2 * FIELD_GAP) / FIELD_COLUMNS;
+    const int32_t gap = DialogLayout::across(*this, DialogLayout::APART_GAP);
+    const int32_t width = (area.Width() - (FIELD_COLUMNS - 1) * gap) / FIELD_COLUMNS;
     CRect rect(area.left, area.top, area.left + width, area.bottom);
     bool previousSet = false;
 
@@ -308,7 +308,7 @@ void ObjectiveRowDialog::showFields()
             fields[i]->createField(style, rect, this, static_cast<UINT>(i));
         }
 
-        rect.left = rect.right + FIELD_GAP;
+        rect.left = rect.right + gap;
         rect.right = rect.left + width;
     }
 
