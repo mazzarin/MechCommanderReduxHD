@@ -59,12 +59,11 @@ public:
     /// <summary>Gives tile (<paramref name="col"/>, <paramref name="row"/>)'s lowest corners water and blends the tiles around.</summary>
     /// <remarks>0x004175f0.</remarks>
     bool paintTile(EditorMap& map, int32_t col, int32_t row) override;
-
-private:
     /// <summary>Whether no object stands on a cell of tile (<paramref name="col"/>, <paramref name="row"/>).</summary>
     /// <remarks>0x00417fe0, also inlined.</remarks>
     static bool tileClear(EditorMap& map, int32_t col, int32_t row);
 
+private:
     /// <summary>Shapes the ground (+0x820).</summary>
     VertexTool vertex;
     /// <summary>The water level of the use; -1 until taken (+0x1054).</summary>
@@ -114,18 +113,18 @@ public:
     /// </summary>
     /// <remarks>0x00407dc0.</remarks>
     bool applyToSelection(EditorMap& map, int32_t step) override;
-
-private:
-    /// <summary>Flattens tile (<paramref name="col"/>, <paramref name="row"/>) and gives it the look.</summary>
-    /// <returns>Whether the library has the look.</returns>
-    /// <remarks>0x00407af0.</remarks>
-    bool layLook(EditorMap& map, int32_t col, int32_t row);
     /// <summary>
     /// Whether tile (<paramref name="col"/>, <paramref name="row"/>) can take a look: on the map, no corner at 0, no
     /// water, no spray-can object on its cells and no forest overlay.
     /// </summary>
     /// <remarks>0x00408020.</remarks>
     static bool canLay(EditorMap& map, int32_t col, int32_t row);
+
+private:
+    /// <summary>Flattens tile (<paramref name="col"/>, <paramref name="row"/>) and gives it the look.</summary>
+    /// <returns>Whether the library has the look.</returns>
+    /// <remarks>0x00407af0.</remarks>
+    bool layLook(EditorMap& map, int32_t col, int32_t row);
 
     /// <summary>Concrete or crop (+0x81c).</summary>
     uint8_t texture;

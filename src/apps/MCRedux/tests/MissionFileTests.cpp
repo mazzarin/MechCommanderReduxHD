@@ -3,6 +3,7 @@
 // Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 
+#include "EditorTestFiles.h"
 #include "EditorTestGame.h"
 
 #include "../../MCEditor/ControlLink.h"
@@ -42,18 +43,7 @@ namespace
     constexpr const char* MissionsVariable = "MC_EDITOR_MISSIONS";
     constexpr const char* MissionsWanted = "MC_EDITOR_MISSION";
 
-    std::string Bytes(const std::filesystem::path& path)
-    {
-        std::ifstream file(path, std::ios::binary);
-        return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-    }
-
-    void WriteBytes(const std::filesystem::path& path, std::string_view bytes)
-    {
-        std::ofstream file(path, std::ios::binary);
-        file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-        REQUIRE(file.good());
-    }
+    using namespace MCEditorTestFiles;
 
     /// <summary><paramref name="text"/> with the first <paramref name="from"/> in it, which is there, as <paramref name="to"/>.</summary>
     std::string Replaced(std::string text, std::string_view from, std::string_view to)
@@ -61,22 +51,6 @@ namespace
         const size_t at = text.find(from);
         REQUIRE(at != std::string::npos);
         return text.replace(at, from.size(), to);
-    }
-
-    /// <summary>The files of <paramref name="folder"/> and the folders in it, by their paths there.</summary>
-    std::map<std::string, std::string> FilesIn(const std::filesystem::path& folder)
-    {
-        std::map<std::string, std::string> files;
-
-        for (const auto& entry : std::filesystem::recursive_directory_iterator(folder))
-        {
-            if (entry.is_regular_file())
-            {
-                files.emplace(entry.path().lexically_relative(folder).string(), Bytes(entry.path()));
-            }
-        }
-
-        return files;
     }
 
     /// <summary>The mistakes of <paramref name="mistakes"/>, a line each: its line in the text, and what it says.</summary>

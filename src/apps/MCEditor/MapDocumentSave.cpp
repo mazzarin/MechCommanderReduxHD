@@ -148,7 +148,7 @@ CString MapDocument::workingPath()
     return workingName;
 }
 
-bool MapDocument::canWriteSave(const CString& path, bool withMission, MissionSave save)
+std::vector<EditorSaveFile> MapDocument::filesOfSave(const CString& path, bool withMission, MissionSave save)
 {
     const CString base = withoutExtension(path);
     std::vector<EditorSaveFile> files;
@@ -184,7 +184,13 @@ bool MapDocument::canWriteSave(const CString& path, bool withMission, MissionSav
         }
     }
 
-    if (const std::optional<CString> unwritable = FirstUnwritable(files); unwritable.has_value())
+    return files;
+}
+
+bool MapDocument::canWriteSave(const CString& path, bool withMission, MissionSave save)
+{
+    if (const std::optional<CString> unwritable = FirstUnwritable(filesOfSave(path, withMission, save));
+        unwritable.has_value())
     {
         reportOpenFailure(FILE_WRITE_FAILED, *unwritable);
         return false;

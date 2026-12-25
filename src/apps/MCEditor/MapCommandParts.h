@@ -1,0 +1,207 @@
+#pragma once
+
+#include <cstdint>
+#include <expected>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "EditorHdPictures.h"
+#include "MapDocument.h"
+#include "mission/MCMissionSource.h"
+
+class EditorMap;
+class EditorObject;
+struct EditorTile;
+
+// The map command's parts (MapCommand.h): each verb's file includes this, and nothing else does.
+
+/// <summary>How a command ended: its exit code.</summary>
+enum class CommandEnd : int
+{
+    Done = 0,
+    /// <summary>The map has mistakes that stop a save.</summary>
+    Mistakes = 1,
+    /// <summary>The command couldn't run.</summary>
+    NotRun = 2,
+};
+
+/// <summary>What a command says, both ways it can: all of it in UTF-8.</summary>
+struct CommandReport
+{
+    CommandEnd end = CommandEnd::Done;
+    std::string text;
+    MCOrderedJson json = MCOrderedJson::object();
+
+    /// <summary>A command that couldn't run, and why.</summary>
+    static CommandReport notRun(const std::string& why);
+};
+
+/// <summary>Why a step of a command couldn't be done, a sentence in UTF-8; or what it made.</summary>
+template <typename T> using CommandResult = std::expected<T, std::string>;
+
+/// <summary>Map cells from one corner to another, both in it.</summary>
+struct CellArea
+{
+    int32_t left = 0;
+    int32_t top = 0;
+    int32_t right = 0;
+    int32_t bottom = 0;
+
+    bool contains(int32_t col, int32_t row) const { return col >= left && col <= right && row >= top && row <= bottom; }
+    bool operator==(const CellArea&) const = default;
+};
+
+/// <summary>The most of a new map its water, forests or hills may cover.</summary>
+inline constexpr int32_t PERCENT_MOST = 100;
+
+/// <summary>What a command line asks for.</summary>
+struct CommandOptions
+{
+    std::string verb;
+    std::string name;
+    /// <summary>edit's list of changes: a file, or "-" for the standard input.</summary>
+    std::string list;
+    bool json = false;
+    bool solo = false;
+    bool types = false;
+    std::optional<MCMapCell> at;
+    std::optional<int32_t> size;
+    std::string out;
+    std::string ground;
+    std::string from;
+    int32_t water = 0;
+    int32_t forest = 0;
+    int32_t hills = 0;
+    int32_t seed = 1;
+    /// <summary>The folder the command was started in: a file named without its folder is there.</summary>
+    std::filesystem::path startFolder;
+};
+
+/// <summary>A message the editor showed, in UTF-8, and what a question of its was answered.</summary>
+struct SaidMessage
+{
+    std::string text;
+    std::string answer;
+};
+
+/// <summary>What the editor has said since this was last asked.</summary>
+std::vector<SaidMessage> takeSaid();
+/// <summary>Adds <paramref name="said"/> to a report: nothing the editor says or asks passes unseen.</summary>
+void addSaid(CommandReport& report, const std::vector<SaidMessage>& said);
+
+/// <summary>
+/// The command's document: a save has Redux HD's own pictures of the map drawn, as the editor's, and here waits for them.
+/// </summary>
+class CommandDocument : public MapDocument
+{
+public:
+    /// <summary>Has the pictures the last save asked for drawn and written, or an earlier save's removed.</summary>
+    /// <returns>What there is to tell of them, in sentences.</returns>
+    std::vector<std::string> finishPictures();
+
+protected:
+    void drawHdPictures(const CString& base) override;
+
+private:
+    OwnPictures _pictures;
+};
+
+/// <summary>The map a command works on, open as Open Map opens it.</summary>
+struct CommandMap
+{
+    CommandDocument document;
+    /// <summary>Its name, in lower case.</summary>
+    std::string name;
+    /// <summary>Whether it's a map of the player's own, with files to write, and not one of the game's archives'.</summary>
+    bool own = false;
+    /// <summary>Whether its mission is a text's.</summary>
+    bool hasText = false;
+
+    EditorMap& map() const { return *document.map; }
+    /// <summary>What Problems shows of it; with a text, also what the text's mission lacks when it's empty yet.</summary>
+    std::vector<MCMapProblem> problems();
+    bool hasMission();
+    /// <summary>Why a save would lose part of its mission, a sentence; nothing when it wouldn't.</summary>
+    std::optional<std::string> whyMissionStays() const;
+    /// <summary>What <see cref="name"/> is called in a sentence.</summary>
+    std::string textName() const { return name + MISSION_TEXT_SUFFIX; }
+};
+
+/// <summary>The editor's library and missions, open, and no map yet.</summary>
+CommandResult<std::unique_ptr<CommandMap>> startEditor();
+/// <summary>
+/// The map <paramref name="name"/>, in any case, with its mission. One that hasn't a mission to say which it is opens as a
+/// match map, or with <paramref name="solo"/> as a single-player one.
+/// </summary>
+CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& name, bool solo = false);
+
+/// <summary>What a save wrote, by the files' paths in the game's folder, and what there is to tell of it.</summary>
+struct SavedFiles
+{
+    std::vector<std::string> written;
+    std::vector<std::string> notes;
+};
+
+/// <summary>
+/// Saves the map, with its mission or alone. A save that stops part way leaves the files as they were, but for the rows of
+/// the editor's database, which the mission's text goes before.
+/// </summary>
+CommandResult<SavedFiles> saveCommandMap(CommandMap& open, bool withMission);
+
+/// <summary>The cells of --at and --size on <paramref name="map"/>: all of it without them.</summary>
+CommandResult<CellArea> areaOf(const EditorMap& map, const CommandOptions& options);
+
+/// <summary>The editor's own text (Windows-1252) in UTF-8.</summary>
+std::string utf8(const char* text);
+std::string cellText(int32_t col, int32_t row);
+MCOrderedJson cellJson(int32_t col, int32_t row);
+/// <summary>"1 tree", "2 trees".</summary>
+std::string counted(size_t count, std::string_view one, std::string_view many);
+/// <summary>The map's sides' names, as the mission's text has them.</summary>
+std::string_view sideName(const EditorMap& map, int32_t side);
+/// <summary>The nearest of <paramref name="words"/> to <paramref name="typed"/>, as a question to end a sentence with.</summary>
+std::string didYouMean(std::string_view typed, const std::vector<std::string>& words);
+/// <summary>Whether <paramref name="a"/> and <paramref name="b"/> are one word, in any case.</summary>
+bool isSameName(std::string_view a, std::string_view b);
+/// <summary>A name of the library's in UTF-8, without the spaces a few end in.</summary>
+std::string trimmedName(const char* name);
+/// <summary>The name of an object's type, a building's or a tree's, as the palette has it.</summary>
+std::string typeName(uint32_t id);
+/// <summary>Whether an object is a tree on its own.</summary>
+bool isSingleTree(const EditorObject& object);
+
+/// <summary>Whether a tile's corner is water: the lowest ground is, and a lake above it.</summary>
+bool hasWaterAt(const EditorTile& tile, int32_t corner);
+bool hasWater(const EditorTile& tile);
+/// <summary>The ground most of a tile is (TerrainTexture), and the palette's name for one.</summary>
+uint8_t groundOf(const EditorTile& tile);
+std::string groundName(uint8_t texture);
+/// <summary>The kind of what's laid on a tile (OverlayKind), by its first corner that has one, and a kind's name.</summary>
+int32_t laidOn(const EditorTile& tile);
+std::string laidName(int32_t kind);
+
+/// <summary>
+/// The cells units can't go to from the map's edge inwards, row by row: a map's corners are past where the game lets
+/// anything move. Empty when that can't be worked out.
+/// </summary>
+std::vector<bool> offLimitsOf(CommandMap& open);
+
+/// <summary>The map's problems added to a report.</summary>
+/// <returns>Whether one of them stops a save.</returns>
+bool addProblems(CommandReport& report, CommandMap& open);
+/// <summary>What a save wrote, added to a report.</summary>
+void addWritten(CommandReport& report, const SavedFiles& saved);
+/// <summary>Why nothing is written to the game's own map <paramref name="name"/>.</summary>
+std::string gamesOwnMap(const std::string& name);
+
+// The verbs.
+CommandReport checkCommand(const CommandOptions& options);
+CommandReport buildCommand(const CommandOptions& options);
+CommandReport newCommand(const CommandOptions& options);
+CommandReport showCommand(const CommandOptions& options);
+CommandReport pictureCommand(const CommandOptions& options);
+CommandReport editCommand(const CommandOptions& options);

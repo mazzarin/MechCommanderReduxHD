@@ -333,15 +333,17 @@ endforeach()
 set(MC_EDITOR_SOURCES)
 
 foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles
-             EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
+             EditorHdPictures EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
              EditorTile EditorTool EditorUtil FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase LookOutPtRecord
-             MapDelete MapDocument MapDocumentMission MapDocumentSave MapFind MapOverlay MapPickFilter MapProblems MechRecord MissionFile
+             MapCommand MapCommandEdit MapCommandFiles MapCommandPicture MapCommandShow MapDelete MapDocument
+             MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFind MapName MapOverlay
+             MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionFile
              MissionRecordSet MissionSave MissionText MissionTextFile
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
-             ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PieceCatalog PilotRecord
-             PlaceObjectTool QuietSave SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary TilePaste
-             UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool X87Extended ai/move lib/aerror
+             ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PictureCanvas PictureFont
+             PieceCatalog PilotRecord PlaceObjectTool QuietSave SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary
+             TilePaste ToolFactory UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool X87Extended ai/move lib/aerror
              lib/fastfile lib/ffile lib/file lib/lzcomp lib/lzdecomp lib/packet lib/pqueue portable/PortableWindow
              vfx/alphapalette vfx/vfxa_shape vfx/vfxnshape vfx/vfxtile)
   list(APPEND MC_EDITOR_SOURCES ${MC_EDITOR_DIR}/${name}.cpp)
@@ -421,7 +423,8 @@ set_target_properties(MCReduxApp PROPERTIES OUTPUT_NAME "MechCommander Redux")
 target_include_directories(MCReduxApp PRIVATE ${MC_SRC}/apps/MCRedux)
 target_precompile_headers(MCReduxApp PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 target_link_options(MCReduxApp PRIVATE -F${MC_SPARKLE} "-Wl,-rpath,@executable_path/../Frameworks")
-target_link_libraries(MCReduxApp PRIVATE MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
+# The map command (--map, apps/MCEditor/MapCommand.h) is the map editor's core.
+target_link_libraries(MCReduxApp PRIVATE mc_editor MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
                       "-framework Metal" "-framework Security" "-framework Sparkle")
 add_custom_target(MCRedux ALL
   COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MC_GENERATED_DIR}/Info.plist
@@ -478,6 +481,7 @@ target_precompile_headers(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorPlayTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/MapCommandTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
 target_link_libraries(mc_tests PRIVATE mc_editor MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"

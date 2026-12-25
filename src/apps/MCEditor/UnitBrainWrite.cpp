@@ -8,6 +8,8 @@
 #include "mission/MCOrdersScript.h"
 #include "network/MCMapUnits.h"
 
+#include <algorithm>
+
 // The orders' writers (virtual table slot 2, 0x0043b400-0x0043f640) and the warrior FIT helpers they share
 // (0x0043a7b0-0x0043aa60): each unit's warrior section in the mission's warrior FIT
 // (Data\Missions\Warriors\<mission>Params.fit), which <c>read</c> reads back.

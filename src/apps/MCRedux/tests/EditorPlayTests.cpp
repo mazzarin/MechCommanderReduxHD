@@ -122,8 +122,7 @@ namespace
       "type": "Mad Cat W", "at": [248, 245], "side": "third side",
       "orders": [
         { "do": "ambush" },
-        { "do": "go to", "path": [[248, 230]], "speed": "run", "tactic": "run away" },
-        { "do": "none" }
+        { "do": "withdraw" }
       ]
     },
     "passer": {
@@ -370,7 +369,7 @@ TEST_CASE_ISOLATED("game: units of a map the editor saved do their orders one af
     CHECK(played.IsAt("watch", 190.0f, 250.0f));
     // The third side's, woken by a team's unit that came near.
     CHECK(!isAsleep("lurker"));
-    CHECK(played.IsAt("lurker", 248.0f, 230.0f));
+    CHECK(played.Unit("lurker")->Withdrawing);
 
     // Start over: back and forth between its two places for as long as it's played.
     CHECK(GoesThereAndBack(played, "looper", {.Col = 112.0f, .Row = 185.0f}, {.Col = 100.0f, .Row = 185.0f}, 40));

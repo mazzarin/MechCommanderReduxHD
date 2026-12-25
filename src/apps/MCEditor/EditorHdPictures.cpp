@@ -33,13 +33,15 @@ namespace
     /// <summary>The terrain's metres a tile, as Teditor\Template.txt gives every map's .fit.</summary>
     inline constexpr float METERS_PER_VERTEX = 128.0f;
 
-    /// <summary>How often the windows are drawn while the pictures are waited for, and the most windows each time.</summary>
+    /// <summary>How often the windows are drawn while the pictures are waited for.</summary>
     inline constexpr std::chrono::milliseconds PAINT_INTERVAL{50};
-    inline constexpr int32_t PAINTS_AT_ONCE = 50;
 
     /// <summary>Draws the windows that ask for it. Their other messages wait.</summary>
     void drawWindows()
     {
+#ifndef MC_EDITOR_PORTABLE
+        // The most windows each time.
+        constexpr int32_t PAINTS_AT_ONCE = 50;
         MSG message;
 
         for (int32_t i = 0;
@@ -54,29 +56,7 @@ namespace
 
             DispatchMessageA(&message);
         }
-    }
-
-    /// <summary>The bytes of the file at <paramref name="path"/>, or none when it can't be read.</summary>
-    std::optional<std::vector<uint8_t>> fileBytes(const std::string& path)
-    {
-        std::ifstream file(path, std::ios::binary);
-
-        if (!file)
-        {
-            return std::nullopt;
-        }
-
-        return std::vector<uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-    }
-
-    /// <summary>Writes <paramref name="bytes"/> to <paramref name="path"/>; whether it was all written.</summary>
-    bool writeBytes(const std::string& path, std::span<const uint8_t> bytes)
-    {
-        std::ofstream file(path, std::ios::binary | std::ios::trunc);
-        file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        // What's still buffered is written as it closes, which may be what doesn't fit on the disk.
-        file.close();
-        return file.good();
+#endif
     }
 
     /// <summary>
@@ -110,7 +90,7 @@ namespace
 
         for (size_t i = 0; i < MAP_FILES; i++)
         {
-            std::optional<std::vector<uint8_t>> bytes = fileBytes(names[i]);
+            std::optional<std::vector<uint8_t>> bytes = FileBytes(names[i].c_str());
 
             if (!bytes.has_value())
             {
@@ -238,9 +218,9 @@ struct OwnPictures::Job
     /// </summary>
     bool isStillThere() const
     {
-        return fileBytes(base + DAT_EXTENSION) == inputs.map.dat &&
-               fileBytes(base + LOGISTIC_TGA_EXTENSION) == inputs.briefingTga &&
-               fileBytes(base + TGA_EXTENSION) == inputs.tacticalTga;
+        return FileBytes((base + DAT_EXTENSION).c_str()) == inputs.map.dat &&
+               FileBytes((base + LOGISTIC_TGA_EXTENSION).c_str()) == inputs.briefingTga &&
+               FileBytes((base + TGA_EXTENSION).c_str()) == inputs.tacticalTga;
     }
 };
 
@@ -261,7 +241,7 @@ bool OwnPictures::isDrawn(const std::string& base, const PictureInputs& inputs) 
     return _written.has_value() && _written->base == base && _written->inputs == inputs &&
            std::ranges::equal(pictureFiles(base), _written->files,
                               [](const std::string& name, const std::vector<uint8_t>& file)
-                              { return fileBytes(name) == file; });
+                              { return FileBytes(name.c_str()) == file; });
 }
 
 void OwnPictures::draw(const char* base, const char* objectFile, const char* tilesFile, bool gTiles,
@@ -325,7 +305,9 @@ void OwnPictures::startNext()
     _drawing = std::async(std::launch::async,
                           [&job = *_current]() -> std::expected<MCMapPictures::MCOwnPictures, std::string>
                           {
+#ifndef MC_EDITOR_PORTABLE
                               SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
 
                               try
                               {
@@ -359,7 +341,8 @@ void OwnPictures::writeDrawn()
         {
             problem = pictures.error();
         }
-        else if (!writeBytes(names[0], pictures->BriefingMap) || !writeBytes(names[1], pictures->Minimap))
+        else if (!WriteFileBytes(names[0].c_str(), pictures->BriefingMap) ||
+                 !WriteFileBytes(names[1].c_str(), pictures->Minimap))
         {
             problem = std::format("{} or {} can't be written", names[0], names[1]);
         }
