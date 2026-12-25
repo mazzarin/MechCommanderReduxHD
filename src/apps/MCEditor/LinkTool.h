@@ -1,6 +1,7 @@
 #pragma once
 
 #include <list>
+#include <vector>
 
 #include "ControlLink.h"
 #include "EditorAction.h"
@@ -59,9 +60,21 @@ public:
     /// </summary>
     /// <remarks>0x0040be40, and inlined in the tool.</remarks>
     void record(const ControlLink& link, Change change);
+    /// <summary>
+    /// Port-only (EB-086): keeps the side <paramref name="structure"/> has, which linking it is about to change.
+    /// </summary>
+    void recordSide(const EditorObject& structure);
+
+    /// <summary>Port-only (EB-086): a structure linked, by its cell, and the side undoing gives it.</summary>
+    struct SideRecord
+    {
+        POINT cell;
+        int32_t side;
+    };
 
     /// <summary>The records, in the order made (+0x18).</summary>
     std::list<Record> records;
+    std::vector<SideRecord> sides;
     /// <summary>The map (+0x20).</summary>
     EditorMap* map;
 };
