@@ -66,6 +66,10 @@ public:
     void resize(const CSize& size, float zoom);
     /// <summary>Port-only (Redux HD): whether the left button is down on the map, a tool in use.</summary>
     bool isDragging() const { return dragging; }
+    /// <summary>
+    /// Port-only (Redux HD): whether a target or path is being picked on the map for a dialog, hidden meanwhile.
+    /// </summary>
+    bool isPicking() const;
 
     /// <summary>Port-only (Redux HD): what the view shows, for the Find bar.</summary>
     ViewPlace viewPlace() const;
@@ -73,7 +77,8 @@ public:
     void centreOn(POINT position);
     /// <summary>
     /// Port-only (Redux HD): selects <paramref name="piece"/> and centres on it, if it's still on the map. A tool in use is
-    /// put down first, except while a unit's settings hold the tools off: then it's only centred on.
+    /// put down first, except while a unit's settings hold the tools off or a dialog's pick is on: then it's only centred
+    /// on.
     /// </summary>
     void showPiece(const MCMapPiece& piece);
 

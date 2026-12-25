@@ -2997,6 +2997,11 @@ void DreditorView::showInPane(CCmdUI* pCmdUI, const CString& text)
     }
 }
 
+bool DreditorView::isPicking() const
+{
+    return toolCommand == ORDERS_PATH_COMMAND;
+}
+
 ViewPlace DreditorView::viewPlace() const
 {
     const CRect client = mapClient();
@@ -3018,7 +3023,7 @@ void DreditorView::showPiece(const MCMapPiece& piece)
         return;
     }
 
-    if (!toolsPaused())
+    if (!toolsPaused() && !isPicking())
     {
         selectTool(false, ID_TOOLS_SELECT);
         object->selected = true;

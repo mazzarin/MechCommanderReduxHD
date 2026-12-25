@@ -21,11 +21,7 @@ public:
     void setProblems(std::vector<MCMapProblem> problems);
     /// <summary>The theme's colours changed.</summary>
     void themeChanged();
-    /// <summary>Whether the last layout kept had the pane, which otherwise starts closed.</summary>
-    bool isPlaceKept() const { return _placeKept; }
 
-    /// <summary>Restores where the pane was.</summary>
-    BOOL LoadState(LPCTSTR lpszProfileName = nullptr, int nIndex = -1, UINT uiID = static_cast<UINT>(-1)) override;
     /// <summary>Keeps the list's keys from the frame's shortcuts.</summary>
     BOOL PreTranslateMessage(MSG* pMsg) override;
 
@@ -51,5 +47,4 @@ private:
     CListBox _list;
     /// <summary>The list's ground, in the theme's colour.</summary>
     CBrush _ground;
-    bool _placeKept = false;
 };

@@ -244,7 +244,9 @@ LRESULT MapFeaturesPane::OnSearchAgain([[maybe_unused]] WPARAM wParam, [[maybe_u
 {
     if (_searching)
     {
+        const int scroll = _scroll;
         searchChanged();
+        scrollTo(scroll);
     }
 
     return 0;
@@ -324,6 +326,12 @@ void MapFeaturesPane::pickFound(size_t index)
 
 bool MapFeaturesPane::searchKey(UINT key, [[maybe_unused]] bool shift)
 {
+    // With nothing typed there are no matches to go through.
+    if (!_searching && key != VK_ESCAPE && key != VK_TAB)
+    {
+        return key == VK_RETURN;
+    }
+
     switch (key)
     {
         case VK_RETURN:

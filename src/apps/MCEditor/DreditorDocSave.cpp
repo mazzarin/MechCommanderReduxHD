@@ -257,7 +257,7 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave sav
     const CString base = withoutExtension(path);
     CString name = mapNameOf(base);
 
-    if ((withMission && !map->checkMission(database, name)) || !writeMap(base))
+    if ((withMission && !checkMission(name)) || !writeMap(base))
     {
         return false;
     }
@@ -406,7 +406,23 @@ const ScenarioMap* DreditorDoc::movementNow()
 
 std::vector<MCMapProblem> DreditorDoc::findProblems()
 {
-    return map != nullptr ? MCMapProblemsOf(mapFactsOf(*map, movementNow())) : std::vector<MCMapProblem>();
+    if (map == nullptr)
+    {
+        return {};
+    }
+
+    const ScenarioMap* movement = movementNow();
+    MCMapFacts facts = mapFactsOf(*map, movement);
+    facts.MovementMissing = movement == nullptr;
+    return MCMapProblemsOf(facts);
+}
+
+bool DreditorDoc::checkMission(const CString& name)
+{
+    const bool passed = map->checkMission(database, name);
+    // An answer to it may have cleared a unit's orders, also where the save then stops.
+    _edits++;
+    return passed;
 }
 
 CString DreditorDoc::tileTablePath() const
@@ -930,7 +946,7 @@ void DreditorDoc::OnQuickSave()
 
 bool DreditorDoc::saveChecked()
 {
-    if (!map->checkMission(database, CString()))
+    if (!checkMission(CString()))
     {
         return false;
     }
@@ -941,7 +957,7 @@ bool DreditorDoc::saveChecked()
     }
 
     // Original behaviour: the mission is checked a second time.
-    if (!map->checkMission(database, CString()))
+    if (!checkMission(CString()))
     {
         return false;
     }
@@ -963,7 +979,7 @@ void DreditorDoc::OnFileSave()
 
 void DreditorDoc::OnFileSaveAs()
 {
-    if (!map->checkMission(database, CString()))
+    if (!checkMission(CString()))
     {
         return;
     }

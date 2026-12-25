@@ -1116,6 +1116,12 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     CHECK(problems[6].Piece == mission.BlockedDropZones[1].Zone);
     CHECK(problems[7].Piece == control);
 
+    // Without a movement map the list says so rather than nothing.
+    mission = SoundMission();
+    mission.MovementMissing = true;
+    CHECK(
+        (Sentences(MCMapProblemsOf(mission)) == std::vector<std::string>{"Where units can move couldn't be checked."}));
+
     // A wall that went without leaving its name is asked about at a save all the same.
     mission = SoundMission();
     mission.BrokenOrders = {{cat, MCMapOrderKind::Destroy, "", true}};

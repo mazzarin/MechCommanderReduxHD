@@ -63,13 +63,6 @@ void ProblemsPane::themeChanged()
     RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN);
 }
 
-BOOL ProblemsPane::LoadState(LPCTSTR lpszProfileName, int nIndex, UINT uiID)
-{
-    const BOOL loaded = EditorPane::LoadState(lpszProfileName, nIndex, uiID);
-    _placeKept = loaded != FALSE;
-    return loaded;
-}
-
 void ProblemsPane::setProblems(std::vector<MCMapProblem> problems)
 {
     if (problems == _problems)

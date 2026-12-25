@@ -86,6 +86,8 @@ struct MCMapFacts
     /// <summary>The units and drop zones on cells the movement map blocks.</summary>
     std::vector<MCMapPiece> StuckUnits;
     std::vector<MCBlockedDropZone> BlockedDropZones;
+    /// <summary>The movement map couldn't be made, so nothing is known of those.</summary>
+    bool MovementMissing = false;
 };
 
 /// <summary>What a problem is.</summary>
@@ -112,6 +114,7 @@ enum class MCMapProblemKind
     // Pieces that do nothing where they are.
     StuckUnit,
     BlockedDropZone,
+    MovementNotChecked,
     UnlinkedControl,
 };
 

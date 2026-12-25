@@ -116,8 +116,8 @@ private:
     CBasePane& paneOf(UINT command);
     /// <summary>Gives every window the theme's colours.</summary>
     void applyTheme();
-    /// <summary>Shows <paramref name="pane"/> or closes it; the Problems pane gets the keys.</summary>
-    void showPane(CBasePane& pane, bool show);
+    /// <summary>Shows <paramref name="pane"/>, with the keys if it <paramref name="takesKeys"/>, or closes it.</summary>
+    void showPane(CBasePane& pane, bool show, bool takesKeys);
     /// <summary>The view, unless the map maker is in the middle of something: a drag or a dialog; null then.</summary>
     DreditorView* idleView() const;
     /// <summary>Keeps a recovery copy if the mission changed since the last.</summary>
@@ -147,6 +147,4 @@ private:
     std::optional<MapState> _lastState;
     /// <summary>The multiplayer view is shown.</summary>
     bool _multiplayer = true;
-    /// <summary>The frame has been shown.</summary>
-    bool _started = false;
 };

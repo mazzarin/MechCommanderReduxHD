@@ -76,6 +76,9 @@ namespace
     /// </summary>
     constexpr UINT_PTR PROBLEMS_TIMER = 2;
     constexpr UINT PROBLEMS_INTERVAL = 600;
+    /// <summary>Port-only (Redux HD): the setting that the Problems pane has been in the layout, 1 once it has.</summary>
+    constexpr char LAYOUT_SECTION[] = "Panes";
+    constexpr char PROBLEMS_ENTRY[] = "Problems";
     /// <summary>The window title is string 0.</summary>
     constexpr UINT TITLE_STRING = 0;
 }
@@ -141,13 +144,12 @@ void MainFrame::ActivateFrame(int nCmdShow)
         _mapFeatures.setMultiplayer(_multiplayer);
     }
 
-    // A layout kept before there was a Problems pane may show it at the start.
-    if (!_started && !_problems.isPlaceKept() && _problems.IsVisible())
+    // The Problems pane starts closed, also in a layout kept before there was one, which may show it.
+    if (CWinApp* app = AfxGetApp(); app->GetProfileInt(LAYOUT_SECTION, PROBLEMS_ENTRY, 0) == 0)
     {
         ShowPane(&_problems, FALSE, FALSE, FALSE);
+        app->WriteProfileInt(LAYOUT_SECTION, PROBLEMS_ENTRY, 1);
     }
-
-    _started = true;
 
     ::InvalidateRect(m_hWnd, nullptr, TRUE);
 }
@@ -257,9 +259,10 @@ void MainFrame::OnTimer(UINT_PTR nIDEvent)
 DreditorView* MainFrame::idleView() const
 {
     auto* view = dynamic_cast<DreditorView*>(GetActiveView());
-    // A save or an edit can be waiting on a message box, some of which leave this window enabled.
-    const bool busy =
-        view == nullptr || view->isDragging() || !IsWindowEnabled() || ::GetCapture() != nullptr || isDialogOpen();
+    // A save or an edit can be waiting on a message box, some of which leave this window enabled; a dialog is only hidden
+    // while its target is picked on the map.
+    const bool busy = view == nullptr || view->isDragging() || view->isPicking() || !IsWindowEnabled() ||
+                      ::GetCapture() != nullptr || isDialogOpen();
     return busy ? nullptr : view;
 }
 
@@ -331,11 +334,11 @@ CBasePane& MainFrame::paneOf(UINT command)
 BOOL MainFrame::OnTogglePane(UINT nID)
 {
     CBasePane& pane = paneOf(nID);
-    showPane(pane, !pane.IsVisible());
+    showPane(pane, !pane.IsVisible(), nID == ID_VIEW_PROBLEMS);
     return TRUE;
 }
 
-void MainFrame::showPane(CBasePane& pane, bool show)
+void MainFrame::showPane(CBasePane& pane, bool show, bool takesKeys)
 {
     // A layout kept before there was a Problems pane has no place for it.
     if (&pane == &_problems && show && !_problems.IsDocked() && !_problems.IsFloating() && !_problems.IsTabbed() &&
@@ -344,19 +347,18 @@ void MainFrame::showPane(CBasePane& pane, bool show)
         DockPane(&_problems, AFX_IDW_DOCKBAR_BOTTOM);
     }
 
-    const bool takesKeys = show && &pane == &_problems;
-    ShowPane(&pane, show, FALSE, takesKeys);
+    ShowPane(&pane, show, FALSE, show && takesKeys);
     RecalcLayout(TRUE);
 
-    if (takesKeys)
+    if (show && takesKeys)
     {
-        _problems.SetFocus();
+        pane.SetFocus();
     }
 }
 
 void MainFrame::OnShowProblems()
 {
-    showPane(_problems, true);
+    showPane(_problems, true, true);
 }
 
 void MainFrame::OnEditFind()
@@ -373,7 +375,7 @@ void MainFrame::OnEditSearchFeatures()
 {
     if (!_mapFeatures.IsVisible())
     {
-        showPane(_mapFeatures, true);
+        showPane(_mapFeatures, true, true);
     }
 
     _mapFeatures.focusSearch();
