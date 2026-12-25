@@ -1226,6 +1226,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   they show has changed.
 - Linking a turret, gate or turret control can be undone, one link at a time, and undoing it gives back its side. The
   original kept no undo step for it, so Undo took all of the control's links at once.
+- Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's
+  no longer changes its turret controls' side.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from

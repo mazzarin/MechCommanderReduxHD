@@ -8,6 +8,8 @@
 #include "X87Extended.h"
 #include "resource.h"
 
+#include <algorithm>
+
 namespace
 {
     /// <summary>The Link and Unlink cursors' hot spots.</summary>
@@ -57,7 +59,13 @@ void LinkAction::record(const ControlLink& link, Change change)
 
 void LinkAction::recordSide(const EditorObject& structure)
 {
-    sides.push_back({{structure.cellCol, structure.cellRow}, structure.side});
+    const auto isKept = [&structure](const SideRecord& entry)
+    { return entry.cell.x == structure.cellCol && entry.cell.y == structure.cellRow; };
+
+    if (std::ranges::none_of(sides, isKept))
+    {
+        sides.push_back({{structure.cellCol, structure.cellRow}, structure.side});
+    }
 }
 
 bool LinkAction::undo()
@@ -85,7 +93,9 @@ bool LinkAction::undo()
 
                 if (const EditorObject* controller = map->objectCoveringCell(cell.x, cell.y); controller != nullptr)
                 {
-                    if (ControlLink* current = map->controlLinkWith(*controller); current != nullptr)
+                    // EB-160 (fixed): the original takes the first set the structure is in, so a turret control's could be
+                    // its power station's.
+                    if (ControlLink* current = map->controlLinkFor(*controller); current != nullptr)
                     {
                         entry.link = *current;
                         map->removeControlLink(*current);
@@ -114,7 +124,9 @@ bool LinkAction::undo()
 
                 for (const POINT& linked : cells)
                 {
-                    if (EditorObject* structure = map->objectCoveringCell(linked.x, linked.y); structure != nullptr)
+                    // EB-160 (fixed): a power station's turret controls keep their own side, as linking leaves them.
+                    if (EditorObject* structure = map->objectCoveringCell(linked.x, linked.y);
+                        structure != nullptr && classOf(*structure) != OBJECT_CLASS_TURRET_CONTROL)
                     {
                         structure->side = side;
                     }
@@ -222,7 +234,7 @@ EditorAction* LinkTool::end()
         return nullptr;
     }
 
-    if (!linkAction->records.empty())
+    if (!linkAction->records.empty() || !linkAction->sides.empty())
     {
         return linkAction;
     }

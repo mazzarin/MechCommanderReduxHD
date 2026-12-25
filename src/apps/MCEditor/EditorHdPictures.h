@@ -2,6 +2,7 @@
 
 #include "terrain/MCMapPictures.h"
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -52,6 +53,8 @@ struct DrawnPictures
     /// <summary>The map's path without its extension.</summary>
     std::string base;
     PictureInputs inputs;
+    /// <summary>The files written, the briefing map's and the minimap's: what is there now may be another program's.</summary>
+    std::array<std::vector<uint8_t>, 2> files;
     /// <summary>The marks left out, as <see cref="writeOwnPictures"/> gives them.</summary>
     std::vector<std::string> leftOut;
 };
