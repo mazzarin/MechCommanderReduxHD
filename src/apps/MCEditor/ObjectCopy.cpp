@@ -2,9 +2,12 @@
 #include "ObjectCopy.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "EditorTile.h"
+#include "MapPickTool.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
 #include "UnitBrain.h"
+#include "UnitOrdersDialog.h"
 
 namespace
 {
@@ -31,6 +34,30 @@ namespace
 
         return target.structure ? map.objectCoveringCell(target.cellCol, target.cellRow)
                                 : map.moverAt(target.cellCol, target.cellRow);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="unit"/>'s orders could be given <paramref name="object"/> for <paramref name="target"/>: it
+    /// stands on the target's very cell, and the orders' picker takes it.
+    /// </summary>
+    bool couldBePicked(const EditorObject& object, const TargetParameter& target, const MoverObject& unit)
+    {
+        return object.cellCol == target.cellCol && object.cellRow == target.cellRow &&
+               MapPickTool::accepts(&object, target.structure ? PICK_STRUCTURE : PICK_UNIT,
+                                    UnitOrdersDialog::targetFilter(unit.brain->type, unit.side));
+    }
+
+    /// <summary>Whether a gate of <paramref name="group"/> goes on <paramref name="target"/>'s tile, whose walls it takes off.</summary>
+    bool isClearedByGate(const TargetParameter& target, const CopiedGroup& group)
+    {
+        return std::ranges::any_of(
+            group.objects,
+            [&target](const std::unique_ptr<EditorObject>& object)
+            {
+                return objectIdClass(object->id) == OBJECT_CLASS_GATE &&
+                       object->cellCol / MAP_CELLS_PER_TILE == target.cellCol / MAP_CELLS_PER_TILE &&
+                       object->cellRow / MAP_CELLS_PER_TILE == target.cellRow / MAP_CELLS_PER_TILE;
+            });
     }
 
     /// <summary>Whether every point of <paramref name="path"/> is on <paramref name="map"/>.</summary>
@@ -65,7 +92,8 @@ bool ObjectCopy::anySelectedOn(const EditorMap& map)
            std::ranges::any_of(map.movers, isTaken);
 }
 
-ObjectCopy::ObjectCopy(EditorMap& map, const std::vector<EditorObject*>& chosen) : _gTiles(objectLibrary->gTiles)
+ObjectCopy::ObjectCopy(EditorMap& map, const std::vector<EditorObject*>& chosen)
+    : _mapSerial(map.serial), _gTiles(objectLibrary->gTiles)
 {
     for (EditorObject* object : chosen)
     {
@@ -191,7 +219,8 @@ std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& off
 bool ObjectCopy::aimOrders(const CopiedObject& copied, EditorObject& unit, const CopiedGroup& group,
                            EditorMap& map) const
 {
-    UnitBrain& orders = *static_cast<MoverObject&>(unit).brain;
+    const auto& mover = static_cast<const MoverObject&>(unit);
+    UnitBrain& orders = *mover.brain;
 
     for (int32_t i = 0; i < orders.parameterCount(); i++)
     {
@@ -220,7 +249,7 @@ bool ObjectCopy::aimOrders(const CopiedObject& copied, EditorObject& unit, const
 
         if (target->isWall())
         {
-            if (!target->wallStands(map))
+            if (!target->wallStands(map) || isClearedByGate(*target, group))
             {
                 return false;
             }
@@ -232,6 +261,11 @@ bool ObjectCopy::aimOrders(const CopiedObject& copied, EditorObject& unit, const
         const EditorObject* there = _gTiles == objectLibrary->gTiles ? objectAimedAt(map, *target) : nullptr;
 
         if (there == nullptr || !isSameObjectType(there->id, static_cast<uint32_t>(target->objectId)))
+        {
+            return false;
+        }
+
+        if (_mapSerial != map.serial && !couldBePicked(*there, *target, mover))
         {
             return false;
         }

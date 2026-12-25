@@ -34,18 +34,37 @@ public:
     /// Takes the recorded objects off the map (each like it there), after asking about each objective and each other
     /// unit's orders that refer to one.
     /// </summary>
-    /// <returns>Whether they all are off the map; when an answer is No, nothing is changed.</returns>
+    /// <returns>Whether they are off the map; when an answer is No or one isn't there, nothing is changed.</returns>
     bool takeOff();
     /// <summary>Puts <paramref name="group"/> on the map, the only thing selected, and records it.</summary>
     /// <returns>Whether it is on the map; when a cell is taken, nothing is changed.</returns>
     bool putDown(const CopiedGroup& group);
 
 private:
-    /// <summary>An objective that went with the group, and its place among the map's.</summary>
+    /// <summary>An objective that went with the group, its place among the map's, and how many its side had.</summary>
     struct TakenObjective
     {
         size_t place;
         std::unique_ptr<Objective> objective;
+        size_t ofSide;
+    };
+
+    /// <summary>The links of a control structure of the group, and their place among the map's.</summary>
+    struct TakenLinks
+    {
+        size_t place;
+        ControlLink links;
+    };
+
+    /// <summary>
+    /// An object of the group linked to a control structure that isn't, whose links <see cref="controller"/> is like, and
+    /// its place among those.
+    /// </summary>
+    struct TakenLinked
+    {
+        ControlLink controller;
+        size_t place;
+        LinkedStructure linked;
     };
 
     /// <summary>The orders of a unit that aimed at one of the group.</summary>
@@ -59,23 +78,30 @@ private:
     /// <summary>
     /// Puts the recorded objects on the map, the only things selected, with their links, and what referred to them.
     /// </summary>
-    /// <returns>Whether they are on the map; when a cell is taken, nothing is changed.</returns>
+    /// <returns>
+    /// Whether they are on the map; when a cell is taken, or an objective has no room, nothing is changed.
+    /// </returns>
     bool putBack();
-    /// <summary>The map's objects the recorded ones are of.</summary>
-    std::vector<EditorObject*> findOnMap() const;
+    /// <summary>Deletes the recorded objects.</summary>
+    void forgetObjects();
+    /// <summary>Whether each side has room for its objectives that went with the group; else the refusal says so.</summary>
+    bool objectivesFit();
+    /// <summary>The map's objects the recorded ones are of, in the map's order, and the place of each in its list.</summary>
+    std::vector<EditorObject*> findOnMap(std::vector<size_t>& places) const;
     /// <summary>Takes the links of <paramref name="group"/>'s objects off the map and records them.</summary>
     void takeLinks(const std::vector<EditorObject*>& group);
-    /// <summary>Puts the recorded links back.</summary>
+    /// <summary>Puts the recorded links back in their places.</summary>
     void restoreLinks();
     /// <summary>Gives the units whose orders aimed at the group those again, unless they have got others since.</summary>
     void restoreOrders();
 
-    /// <summary>Whether the group is on the map.</summary>
-    bool _onMap;
-    /// <summary>The links of the group's control structures.</summary>
-    std::list<ControlLink> _links;
-    /// <summary>The links of other control structures to objects of the group, those objects only.</summary>
-    std::list<ControlLink> _linksFromOthers;
+    /// <summary>
+    /// The place of each recorded object in the map's list of its kind, where it goes back: the order gives the units'
+    /// numbers. None before the group was taken off.
+    /// </summary>
+    std::vector<size_t> _places;
+    std::vector<TakenLinks> _links;
+    std::vector<TakenLinked> _linksFromOthers;
     std::vector<TakenObjective> _objectives;
     std::vector<TakenOrders> _orders;
 };

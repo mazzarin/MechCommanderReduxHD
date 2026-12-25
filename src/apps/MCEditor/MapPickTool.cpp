@@ -245,20 +245,13 @@ bool MapPickTool::canApply(EditorMap& map, int32_t viewX, int32_t viewY, ToolKey
 
         case PICK_STRUCTURE:
         {
-            if (pickableWall(map, col, row) != OVERLAY_NONE)
-            {
-                return true;
-            }
-
-            // A mine has no number in play for the target to be written by.
-            const EditorObject* object = map.objectCoveringCell(col, row);
-            return object != nullptr && !MCIsPassedOverOnMap(objectFrame(object->id).fitId) && passesFilter(object);
+            return pickableWall(map, col, row) != OVERLAY_NONE ||
+                   accepts(map.objectCoveringCell(col, row), PICK_STRUCTURE, mode >> FILTER_SHIFT);
         }
 
         case PICK_UNIT:
         {
-            const EditorObject* mover = map.moverAt(col, row);
-            return mover != nullptr && passesFilter(mover);
+            return accepts(map.moverAt(col, row), PICK_UNIT, mode >> FILTER_SHIFT);
         }
 
         case PICK_PATH:
@@ -288,14 +281,24 @@ int32_t MapPickTool::pickableWall(EditorMap& map, int32_t col, int32_t row) cons
                                                                                              : OVERLAY_NONE;
 }
 
-bool MapPickTool::passesFilter(const EditorObject* object) const
+bool MapPickTool::accepts(const EditorObject* object, int32_t kind, int32_t filter)
+{
+    // A mine has no number in play for the target to be written by.
+    if (object != nullptr && kind == PICK_STRUCTURE && MCIsPassedOverOnMap(objectFrame(object->id).fitId))
+    {
+        return false;
+    }
+
+    return passesFilter(object, filter);
+}
+
+bool MapPickTool::passesFilter(const EditorObject* object, int32_t filter)
 {
     if (object == nullptr)
     {
         return false;
     }
 
-    const int32_t filter = mode >> FILTER_SHIFT;
     bool passes = true;
 
     if ((filter & PICK_CAPTURABLE) != 0 && !objectLibrary->isCapturable(object->id))
