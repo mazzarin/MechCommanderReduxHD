@@ -277,11 +277,20 @@ EditorObject* EditorMap::objectCoveringCell(int32_t col, int32_t row)
     return nullptr;
 }
 
+int64_t EditorMap::cellIndex(int32_t col, int32_t row) const
+{
+    return static_cast<int64_t>(maxRow) * MAP_CELLS_PER_TILE * row + col;
+}
+
+bool EditorMap::isOwnCell(const EditorObject& object, size_t cell) const
+{
+    return cellIndex(object.cellCol, object.cellRow) == static_cast<int64_t>(cell);
+}
+
 std::vector<size_t> EditorMap::footprintCells(uint32_t id, int32_t col, int32_t row) const
 {
     constexpr int32_t SIDE = 8;
     constexpr int32_t CENTRE = 4;
-    const int32_t cellsPerRow = maxRow * MAP_CELLS_PER_TILE;
     const uint64_t footprint = frameFootprint(objectFrame(id));
     std::vector<size_t> cells;
 
@@ -296,7 +305,7 @@ std::vector<size_t> EditorMap::footprintCells(uint32_t id, int32_t col, int32_t 
 
             // Original behaviour (EB-037): an object off the grid is not refused, and neither its cell nor its footprint
             // is clipped, so it writes outside the grid; the port leaves out what isn't in it.
-            const auto index = static_cast<int64_t>(row - CENTRE + r) * cellsPerRow + (col - CENTRE + c);
+            const int64_t index = cellIndex(col - CENTRE + c, row - CENTRE + r);
 
             if (index >= 0 && index < static_cast<int64_t>(cellGrid.size()))
             {
@@ -310,8 +319,18 @@ std::vector<size_t> EditorMap::footprintCells(uint32_t id, int32_t col, int32_t 
 
 void EditorMap::setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorObject* value)
 {
+    const int64_t own = cellIndex(col, row);
+
     for (const size_t cell : footprintCells(id, col, row))
     {
+        // EB-146: the original's last outline takes every cell, so a click on an object under it, and an undo of one,
+        // got the other object.
+        if (const EditorObject* there = cellGrid[cell];
+            there != nullptr && static_cast<int64_t>(cell) != own && isOwnCell(*there, cell))
+        {
+            continue;
+        }
+
         cellGrid[cell] = value;
     }
 }
@@ -321,18 +340,21 @@ void EditorMap::refillCells(int32_t col, int32_t row)
     // Two footprints meet only this near.
     constexpr int32_t REACH = 8;
 
-    for (EditorObject* object : objects)
+    for (const std::list<EditorObject*>* list : {&objects, &movers, &dropZones})
     {
-        if (std::abs(object->cellCol - col) >= REACH || std::abs(object->cellRow - row) >= REACH)
+        for (EditorObject* object : *list)
         {
-            continue;
-        }
-
-        for (const size_t cell : footprintCells(object->id, object->cellCol, object->cellRow))
-        {
-            if (cellGrid[cell] == nullptr)
+            if (std::abs(object->cellCol - col) >= REACH || std::abs(object->cellRow - row) >= REACH)
             {
-                cellGrid[cell] = object;
+                continue;
+            }
+
+            for (const size_t cell : footprintCells(object->id, object->cellCol, object->cellRow))
+            {
+                if (cellGrid[cell] == nullptr || isOwnCell(*object, cell))
+                {
+                    cellGrid[cell] = object;
+                }
             }
         }
     }
@@ -485,6 +507,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
         {
             delete *it;
             dropZones.erase(it);
+            refillCells(col, row);
             return true;
         }
     }
@@ -570,6 +593,7 @@ bool EditorMap::removeMover(const EditorObject& mover, bool checkReferences)
         {
             delete *it;
             movers.erase(it);
+            refillCells(col, row);
             return true;
         }
     }

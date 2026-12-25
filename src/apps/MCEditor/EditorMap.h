@@ -781,12 +781,16 @@ protected:
 
 private:
     /// <summary>
-    /// Whether <paramref name="object"/>'s cell is free, with no mech or vehicle one cell down-right (always for a cell
-    /// off the grid). For an object of the map's file another's edge may cover it, not for a unit or a drop zone.
+    /// Whether nothing stands on <paramref name="object"/>'s cell, and no mech or vehicle one cell down-right (always for
+    /// a cell off the grid). Another object's edge may cover it: the tools see to their own outlines.
     /// </summary>
     bool canPlace(const EditorObject& object);
     /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
     bool isCellInGrid(int32_t col, int32_t row) const;
+    /// <summary>Where the cell grid has cell (<paramref name="col"/>, <paramref name="row"/>), on it or not.</summary>
+    int64_t cellIndex(int32_t col, int32_t row) const;
+    /// <summary>Whether <paramref name="object"/> stands on the cell the grid has at <paramref name="cell"/>.</summary>
+    bool isOwnCell(const EditorObject& object, size_t cell) const;
     /// <summary>
     /// Where the cell grid has cell (<paramref name="col"/>, <paramref name="row"/>) and the cells of
     /// <paramref name="id"/>'s footprint around it.
@@ -794,12 +798,12 @@ private:
     std::vector<size_t> footprintCells(uint32_t id, int32_t col, int32_t row) const;
     /// <summary>
     /// Port-only (Redux HD): gives the empty cells around cell (<paramref name="col"/>, <paramref name="row"/>), where
-    /// an object was, back to the objects whose footprints cover them too.
+    /// something was, back to what else covers them.
     /// </summary>
     void refillCells(int32_t col, int32_t row);
     /// <summary>
     /// Sets cell (<paramref name="col"/>, <paramref name="row"/>) and the cells of <paramref name="id"/>'s footprint
-    /// around it to <paramref name="value"/> (null to clear them).
+    /// around it to <paramref name="value"/> (null to clear them). A cell another object stands on stays that one's.
     /// </summary>
     void setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorObject* value);
     /// <summary>The view, for the questions the removals ask.</summary>

@@ -519,27 +519,7 @@ bool DestroyBrain::read(std::istream& stream, EditorMap& map, int32_t warrior)
     found = listFound && found;
     structure.cellCol = col;
     structure.cellRow = row;
-    const EditorObject* target = nullptr;
-
-    if (map.objectAtCell(col, row) != nullptr)
-    {
-        for (const std::list<EditorObject*>* list : {&map.objects, &map.dropZones})
-        {
-            for (const EditorObject* object : *list)
-            {
-                if (object->coversCell(col, row))
-                {
-                    target = object;
-                    break;
-                }
-            }
-
-            if (target != nullptr)
-            {
-                break;
-            }
-        }
-    }
+    const EditorObject* target = map.objectCoveringCell(col, row);
 
     // Static 2, the structure id. Port-only (Redux HD): read before the target is settled, as it tells a wall or bridge
     // from an object standing on its tile (the original doesn't use it).
