@@ -248,7 +248,8 @@ namespace
                          const bool enabled = IsWindowEnabled(button) != FALSE;
                          const bool isDefault = (GetWindowLongA(button, GWL_STYLE) & BS_TYPEMASK) == BS_DEFPUSHBUTTON;
                          COLORREF fill = colors.field;
-                         COLORREF edge = colors.edge;
+                         const bool accented = isDefault && enabled;
+                         COLORREF edge = accented ? colors.accent : colors.edge;
 
                          if ((state & BST_PUSHED) != 0)
                          {
@@ -260,9 +261,7 @@ namespace
                              edge = theme.hotEdge(edge);
                          }
 
-                         const bool accented = isDefault && enabled;
-                         fillRounded(dc, client, scaled(CORNER_RADIUS), fill, accented ? colors.accent : edge,
-                                     accented ? DEFAULT_EDGE : 1.0f);
+                         fillRounded(dc, client, scaled(CORNER_RADIUS), fill, edge, accented ? DEFAULT_EDGE : 1.0f);
                          SetTextColor(dc, enabled ? colors.text : colors.disabledText);
                          RECT text = client;
                          DrawTextA(dc, textOf(button), -1, &text,

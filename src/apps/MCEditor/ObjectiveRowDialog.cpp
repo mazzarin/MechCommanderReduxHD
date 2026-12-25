@@ -389,6 +389,9 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
         {
             removed = true;
             result = original;
+            // EB-166 fixed: the caller deletes it. When a later row is refused and OK pressed again, the original's row
+            // still names the deleted objective.
+            original = nullptr;
         }
         else
         {

@@ -664,6 +664,8 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 {
     // Original behaviour (EB-113): the wait cursor is ended only when the save succeeds.
     BeginWaitCursor();
+    // The save before's pictures may still be drawing: nothing says "Saved" once a later one is refused.
+    _savedText.Empty();
     const CString missionsFolder = dataPath + MISSIONS_FOLDER;
     const CString teditorFolder = dataPath + TEDITOR_FOLDER;
     CreateDirectoryA(missionsFolder, nullptr);
@@ -810,7 +812,16 @@ void DreditorDoc::writeHdPictures()
 
     _ownPictures.writeDrawn();
 
-    if (!_ownPictures.isBusy())
+    if (_ownPictures.isBusy())
+    {
+        return;
+    }
+
+    if (_savedText.IsEmpty())
+    {
+        showIdleStatus();
+    }
+    else
     {
         showStatus(_savedText);
     }

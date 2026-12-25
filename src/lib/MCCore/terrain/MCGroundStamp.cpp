@@ -360,10 +360,10 @@ namespace
             }
 
             std::optional<Textures> best = Nearest(wanted, free, wet, tile);
-            const bool seam = !best.has_value();
 
-            // No tile keeps the corners it shares with the stamp: it is given the nearest there is, and the seam shows.
-            if (seam)
+            // No tile keeps the corners it shares with the stamp: it is given the nearest there is, and the seam shows
+            // there. Its other corners are passed on as any tile's.
+            if (!best.has_value())
             {
                 best = Nearest(wanted, {true, true, true, true}, wet, tile);
             }
@@ -379,7 +379,7 @@ namespace
             tile.Textures = *best;
             std::vector<size_t> changed;
 
-            for (size_t corner = 0; !seam && corner < MCGroundTile::Corners; corner++)
+            for (size_t corner = 0; corner < MCGroundTile::Corners; corner++)
             {
                 if (free[corner] && (*best)[corner] != wanted[corner])
                 {
