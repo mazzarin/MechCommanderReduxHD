@@ -16,6 +16,11 @@ namespace
     constexpr std::string_view PROFILE_EXTENSION = ".fit";
     /// <summary>1998's two shops, under Teditor, by <see cref="MCShopStart"/>.</summary>
     constexpr std::string_view SHOP_FILES[] = {"teditor\\issolo.pur", "teditor\\clansolo.pur"};
+
+    std::string profilePathOf(std::string_view name)
+    {
+        return std::format("{}\\{}{}", PROFILES_FOLDER, name, PROFILE_EXTENSION);
+    }
 }
 
 MissionStock::MissionStock() : _files(EditorGamePath())
@@ -46,7 +51,13 @@ std::vector<std::string> MissionStock::partNames()
 
 std::optional<std::string> MissionStock::profile(std::string_view name) const
 {
-    return read(std::format("{}\\{}{}", PROFILES_FOLDER, name, PROFILE_EXTENSION));
+    return read(profilePathOf(name));
+}
+
+bool MissionStock::hasProfile(std::string_view name) const
+{
+    const std::string path = profilePathOf(name);
+    return _files.isLoose(path) || _files.isArchived(path);
 }
 
 const std::vector<MissionStock::Pilot>& MissionStock::pilots()

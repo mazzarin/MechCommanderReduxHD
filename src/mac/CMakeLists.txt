@@ -344,7 +344,7 @@ foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile Dro
              FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase LookOutPtRecord
              MapCommand MapCommandEdit MapCommandFiles MapCommandPicture MapCommandShow MapDelete MapDocument
              MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFind MapName MapOverlay
-             MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionFile MissionForce
+             MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionFile MissionForce MissionForceAction MissionForceEdit
              MissionRecordSet MissionSave MissionStock MissionText MissionTextFile
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
              ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PictureCanvas PictureFont

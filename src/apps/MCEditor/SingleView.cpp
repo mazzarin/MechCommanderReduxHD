@@ -5,9 +5,14 @@
 #include "MainFrame.h"
 #include "ObjectivesTeamDialog.h"
 #include "DistributionFile.h"
+#include "EditorText.h"
 #include "MissionForce.h"
+#include "MissionForceAction.h"
 #include "MissionRecordSet.h"
 #include "SettingsPlayerDialog.h"
+#include "ShopDialog.h"
+#include "StartingForceDialog.h"
+#include "UndoList.h"
 #include "ValueDialog.h"
 #include "resource.h"
 #include "EditorFiles.h"
@@ -64,6 +69,8 @@ CMenu* SingleView::popupMenu(EditorObject* object, CMenu& menu)
 BEGIN_MESSAGE_MAP(SingleView, DreditorView)
 ON_COMMAND(ID_MISSION_OBJECTIVES_TEAM_1, &SingleView::OnMissionObjectivesTeam1)
 ON_COMMAND(ID_MISSION_SETTINGS_TEAM_1, &SingleView::OnMissionSettingsTeam1)
+ON_COMMAND(ID_MISSION_STARTING_FORCE, &SingleView::OnMissionStartingForce)
+ON_COMMAND(ID_MISSION_SHOP, &SingleView::OnMissionShop)
 ON_COMMAND(ID_FILE_WRITE_DISTRIBUTION_FILE_DPK, &SingleView::OnFileWriteDistributionFileDpk)
 END_MESSAGE_MAP()
 
@@ -97,6 +104,41 @@ void SingleView::OnMissionSettingsTeam1()
     if (accepted || dialog.isBriefingChanged())
     {
         m_pDocument->SetModifiedFlag(TRUE);
+    }
+}
+
+void SingleView::changeStart(const MCMissionForce& force, const MCMissionShop& shop, UINT name)
+{
+    auto& singleMap = static_cast<SingleMap&>(*map());
+
+    if (force == singleMap.force && shop == singleMap.shop)
+    {
+        return;
+    }
+
+    auto action = std::make_unique<SoloStartAction>(static_cast<LPCTSTR>(resourceText(name)), singleMap);
+    singleMap.force = force;
+    singleMap.shop = shop;
+    undoList->push(action.release());
+}
+
+void SingleView::OnMissionStartingForce()
+{
+    const auto& singleMap = static_cast<const SingleMap&>(*map());
+
+    if (StartingForceDialog dialog(singleMap.force, this); dialog.DoModal() == IDOK)
+    {
+        changeStart(dialog.force(), singleMap.shop, IDS_STARTING_FORCE);
+    }
+}
+
+void SingleView::OnMissionShop()
+{
+    const auto& singleMap = static_cast<const SingleMap&>(*map());
+
+    if (ShopDialog dialog(singleMap.shop, singleMap.baseShop(), this); dialog.DoModal() == IDOK)
+    {
+        changeStart(singleMap.force, dialog.shop(), IDS_SHOP);
     }
 }
 

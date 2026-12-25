@@ -275,6 +275,9 @@ BEGIN
     MENUITEM "&Settings", ID_MISSION_SETTINGS_TEAM_1
     MENUITEM "&Drop Zones", ID_MISSION_DROP_ZONES_TEAM_1
     MENUITEM SEPARATOR
+    MENUITEM "Starting &Force...", ID_MISSION_STARTING_FORCE
+    MENUITEM "S&hop...", ID_MISSION_SHOP
+    MENUITEM SEPARATOR
     POPUP "Time of Da&y"
     BEGIN
         MENUITEM "&Day", ID_MISSION_TIME_OF_DAY_DAY
@@ -577,6 +580,8 @@ BEGIN
     CONTROL "", IDC_PAINT_SCHEME, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 252, 24, 88, 146
     CONTROL "Pilot", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 348, 12, 88, 8
     CONTROL "", IDC_PILOT, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 348, 24, 88, 82
+    CONTROL "E&quipment", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 444, 12, 88, 8
+    CONTROL "", IDC_EQUIPMENT, "Button", BS_PUSHBUTTON | WS_TABSTOP, 444, 24, 88, 14
     CONTROL "In play from the &start", IDC_IN_PLAY, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 48, 88, 10
     CONTROL "&Comes in at", IDC_COMES_IN, "Button", BS_AUTORADIOBUTTON, 104, 48, 56, 10
     CONTROL "", IDC_ENTRY_TIME, "Edit", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 168, 46, 28, 14
@@ -785,6 +790,69 @@ BEGIN
     CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 272, 230, 60, 14
 END
 
+IDD_EQUIPMENT_DIALOG DIALOGEX 0, 0, 420, 248
+STYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN
+EXSTYLE WS_EX_DLGMODALFRAME
+CAPTION "Equipment"
+FONT 9, "Segoe UI", 0, 0, 0x1
+BEGIN
+    CONTROL "", IDC_TONS_FREE, "Static", SS_LEFT | WS_GROUP, 12, 12, 194, 8
+    CONTROL "&Has", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 30, 194, 8
+    CONTROL "List1", IDC_UNIT_PARTS, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 12, 42, 194, 130
+    CONTROL "&Take One Off", IDC_PART_TAKE_OFF, "Button", BS_PUSHBUTTON | WS_TABSTOP, 12, 176, 60, 14
+    CONTROL "As It &Comes", IDC_AS_IT_COMES, "Button", BS_PUSHBUTTON | WS_TABSTOP, 76, 176, 60, 14
+    CONTROL "&Search", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 214, 12, 194, 8
+    CONTROL "", IDC_PART_SEARCH, "Edit", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 214, 24, 194, 14
+    CONTROL "List2", IDC_PART_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 214, 42, 194, 130
+    CONTROL "&Add", IDC_PART_ADD, "Button", BS_PUSHBUTTON | WS_TABSTOP, 214, 176, 60, 14
+    CONTROL "", IDC_FORCE_MISTAKE, "Static", SS_LEFT | SS_NOPREFIX | WS_GROUP, 12, 202, 396, 8
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 284, 222, 60, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 348, 222, 60, 14
+END
+
+IDD_STARTING_FORCE_DIALOG DIALOGEX 0, 0, 460, 248
+STYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN
+EXSTYLE WS_EX_DLGMODALFRAME
+CAPTION "Starting Force"
+FONT 9, "Segoe UI", 0, 0, 0x1
+BEGIN
+    CONTROL "", IDC_FORCE_UNITS, "Static", SS_LEFT | WS_GROUP, 12, 12, 224, 8
+    CONTROL "&Player starts with", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 30, 224, 8
+    CONTROL "List1", IDC_FORCE_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 12, 42, 224, 130
+    CONTROL "&Number", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 179, 28, 8
+    CONTROL "", IDC_THING_NUMBER, "Edit", ES_LEFT | ES_AUTOHSCROLL | ES_NUMBER | WS_BORDER | WS_TABSTOP, 44, 176, 28, 14
+    CONTROL "&Equipment...", IDC_EQUIPMENT, "Button", BS_PUSHBUTTON | WS_TABSTOP, 80, 176, 60, 14
+    CONTROL "&Remove", IDC_FORCE_REMOVE, "Button", BS_PUSHBUTTON | WS_TABSTOP, 144, 176, 60, 14
+    CONTROL "&Search", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 244, 12, 204, 8
+    CONTROL "", IDC_THING_SEARCH, "Edit", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 244, 24, 204, 14
+    CONTROL "List2", IDC_THING_LIST, "SysListView32", LVS_REPORT | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 244, 42, 204, 130
+    CONTROL "&Add", IDC_THING_ADD, "Button", BS_PUSHBUTTON | WS_TABSTOP, 244, 176, 60, 14
+    CONTROL "", IDC_FORCE_MISTAKE, "Static", SS_LEFT | SS_NOPREFIX | WS_GROUP, 12, 202, 436, 8
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 324, 222, 60, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 388, 222, 60, 14
+END
+
+IDD_SHOP_DIALOG DIALOGEX 0, 0, 400, 246
+STYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN
+EXSTYLE WS_EX_DLGMODALFRAME
+CAPTION "Shop"
+FONT 9, "Segoe UI", 0, 0, 0x1
+BEGIN
+    CONTROL "S&tarts with", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 15, 40, 8
+    CONTROL "", IDC_SHOP_START, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 56, 12, 76, 80
+    CONTROL "&Search", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 144, 15, 28, 8
+    CONTROL "", IDC_THING_SEARCH, "Edit", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 176, 12, 120, 14
+    CONTROL "Only &changed", IDC_ONLY_CHANGED, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 308, 14, 80, 10
+    CONTROL "List1", IDC_THING_LIST, "SysListView32", LVS_REPORT | LVS_SHOWSELALWAYS | LVS_NOSORTHEADER | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 12, 34, 376, 156
+    CONTROL "For sale", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 197, 32, 8
+    CONTROL "&None", IDC_FOR_SALE_NONE, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 48, 196, 32, 10
+    CONTROL "No &limit", IDC_FOR_SALE_NO_LIMIT, "Button", BS_AUTORADIOBUTTON, 88, 196, 40, 10
+    CONTROL "N&umber", IDC_FOR_SALE_NUMBER, "Button", BS_AUTORADIOBUTTON, 136, 196, 36, 10
+    CONTROL "", IDC_THING_NUMBER, "Edit", ES_LEFT | ES_AUTOHSCROLL | ES_NUMBER | WS_BORDER | WS_TABSTOP, 176, 194, 28, 14
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 264, 220, 60, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 328, 220, 60, 14
+END
+
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
@@ -817,6 +885,60 @@ BEGIN
     0, 0, 100, 100,
     100, 0, 0, 0,
     100, 0, 0, 0,
+    0, 100, 0, 0,
+    100, 100, 0, 0,
+    100, 100, 0, 0
+END
+
+IDD_EQUIPMENT_DIALOG AFX_DIALOG_LAYOUT
+BEGIN
+    0,
+    0, 0, 50, 0,
+    0, 0, 0, 0,
+    0, 0, 50, 100,
+    0, 100, 0, 0,
+    0, 100, 0, 0,
+    50, 0, 0, 0,
+    50, 0, 50, 0,
+    50, 0, 50, 100,
+    50, 100, 0, 0,
+    0, 100, 100, 0,
+    100, 100, 0, 0,
+    100, 100, 0, 0
+END
+
+IDD_STARTING_FORCE_DIALOG AFX_DIALOG_LAYOUT
+BEGIN
+    0,
+    0, 0, 50, 0,
+    0, 0, 0, 0,
+    0, 0, 50, 100,
+    0, 100, 0, 0,
+    0, 100, 0, 0,
+    0, 100, 0, 0,
+    0, 100, 0, 0,
+    50, 0, 0, 0,
+    50, 0, 50, 0,
+    50, 0, 50, 100,
+    50, 100, 0, 0,
+    0, 100, 100, 0,
+    100, 100, 0, 0,
+    100, 100, 0, 0
+END
+
+IDD_SHOP_DIALOG AFX_DIALOG_LAYOUT
+BEGIN
+    0,
+    0, 0, 0, 0,
+    0, 0, 0, 0,
+    0, 0, 0, 0,
+    0, 0, 100, 0,
+    100, 0, 0, 0,
+    0, 0, 100, 100,
+    0, 100, 0, 0,
+    0, 100, 0, 0,
+    0, 100, 0, 0,
+    0, 100, 0, 0,
     0, 100, 0, 0,
     100, 100, 0, 0,
     100, 100, 0, 0
@@ -1070,7 +1192,39 @@ BEGIN
     ID_MISSION_THIRD_SIDE                    "Name the third side and choose whom it fights.\nThird Side"
     ID_MISSION_TIME_LIMIT                    "Set the match's time limit.\nTime Limit"
     ID_MISSION_MATCH_OPTIONS                 "Set the values the room's match options start at.\nMatch Options"
+    ID_MISSION_STARTING_FORCE                "Choose the units, pilots and parts the player starts with.\nStarting Force"
+    ID_MISSION_SHOP                          "Choose what the player can buy.\nShop"
     ID_MISSION_PREVIEW                       "Save the map and open it in Redux HD, paused, with the whole map shown.\nPreview in Redux HD"
+END
+
+STRINGTABLE
+BEGIN
+    IDS_EQUIPMENT                            "Equipment"
+    IDS_EQUIPMENT_OF_S                       "Equipment - %s"
+    IDS_EQUIPMENT_OF_UNITS                   "Equipment - %s, %d units"
+    IDS_EQUIPMENT_AS_IT_COMES                "As it comes"
+    IDS_EQUIPMENT_OWN                        "Its own"
+    IDS_TONS_FREE                            "%s tons free"
+    IDS_STARTING_FORCE                       "Starting Force"
+    IDS_FORCE_UNITS                          "%d of %d units"
+    IDS_SHOP                                 "Shop"
+    IDS_SHOP_INNER_SPHERE                    "Inner Sphere"
+    IDS_SHOP_CLAN                            "Clan"
+    IDS_SHOP_NOTHING                         "Nothing"
+    IDS_FOR_SALE_NONE                        "None"
+    IDS_FOR_SALE_NO_LIMIT                    "No limit"
+    IDS_COLUMN_NAME                          "Name"
+    IDS_COLUMN_KIND                          "Kind"
+    IDS_COLUMN_PART                          "Part"
+    IDS_COLUMN_NUMBER                        "Number"
+    IDS_COLUMN_TONS                          "Tons"
+    IDS_COLUMN_EQUIPMENT                     "Equipment"
+    IDS_COLUMN_FOR_SALE                      "For sale"
+    IDS_COLUMN_CHANGED_FROM                  "Changed from"
+    IDS_KIND_MECH                            "'Mech"
+    IDS_KIND_VEHICLE                         "Vehicle"
+    IDS_KIND_PILOT                           "Pilot"
+    IDS_KIND_PART                            "Part"
 END
 
 STRINGTABLE

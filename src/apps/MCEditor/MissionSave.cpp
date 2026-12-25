@@ -1138,7 +1138,7 @@ std::vector<OwnFile> SingleMap::ownFiles(const CString& name) const
 
 SoloStartFiles SingleMap::startFilesOf(const CString& name, std::string_view start) const
 {
-    return soloStartFilesOf(force, shop, name, start, noUller ? MCShopStart::InnerSphere : MCShopStart::Clan);
+    return soloStartFilesOf(force, shop, name, start, baseShop());
 }
 
 void SingleMap::writeSave(const CString& name, const char* saveName)

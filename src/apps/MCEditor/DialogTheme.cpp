@@ -16,6 +16,7 @@ namespace
     constexpr char LIST_CLASS[] = "ListBox";
     constexpr char DROP_DOWN_CLASS[] = "ComboBox";
     constexpr char LIST_VIEW_CLASS[] = "SysListView32";
+    constexpr char LIST_TITLES_CLASS[] = "SysHeader32";
     constexpr char STATIC_CLASS[] = "Static";
     constexpr char SLIDER_CLASS[] = "msctls_trackbar32";
     /// <summary>The window that fills the system's own newer dialogs, as the file dialogs.</summary>
@@ -33,6 +34,8 @@ namespace
     constexpr int MARK_SIZE = 15;
     constexpr int MARK_GAP = 6;
     constexpr int FIELD_PADDING = 6;
+    /// <summary>The space beside the text of a list's first column; the others' is a field's.</summary>
+    constexpr int FIRST_CELL_PADDING = 4;
     constexpr int CHEVRON_WIDTH = 22;
     /// <summary>A line of an open drop-down list, and the space around what marks the one the cursor is on.</summary>
     constexpr int LIST_LINE_HEIGHT = 24;
@@ -737,6 +740,50 @@ namespace
         return result;
     }
 
+    /// <summary>Draws the titles of a list's columns, over a line.</summary>
+    void paintListTitles(HWND titles)
+    {
+        paintControl(titles,
+                     [titles](HDC dc, const RECT& client)
+                     {
+                         // Longer than any title.
+                         constexpr int TITLE_SIZE = 64;
+                         const ThemeColors& colors = EditorTheme::get().colors();
+                         RECT line = client;
+                         line.top = line.bottom - 1;
+                         fillRect(dc, line, colors.edge);
+                         SetTextColor(dc, colors.text);
+
+                         for (int column = 0; column < Header_GetItemCount(titles); column++)
+                         {
+                             char title[TITLE_SIZE] = {};
+                             HDITEMA item = {};
+                             item.mask = HDI_TEXT;
+                             item.pszText = title;
+                             item.cchTextMax = TITLE_SIZE;
+                             RECT text;
+
+                             if (SendMessageA(titles, HDM_GETITEMA, static_cast<WPARAM>(column),
+                                              reinterpret_cast<LPARAM>(&item)) == FALSE ||
+                                 !Header_GetItemRect(titles, column, &text))
+                             {
+                                 continue;
+                             }
+
+                             // Over the column's own text.
+                             text.left += scaled(column == 0 ? FIRST_CELL_PADDING : FIELD_PADDING);
+                             DrawTextA(dc, title, -1, &text,
+                                       DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                         }
+                     });
+    }
+
+    LRESULT CALLBACK listTitlesProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+                                    [[maybe_unused]] UINT_PTR id, [[maybe_unused]] DWORD_PTR data)
+    {
+        return paintedProc(window, message, wParam, lParam, &listTitlesProc, &paintListTitles);
+    }
+
     /// <summary>Paints a message box's ground: its text's, and the strip its buttons are on.</summary>
     void paintMessageBox(HWND box)
     {
@@ -984,6 +1031,10 @@ namespace
             {
                 themeDropDown(control, 0);
             }
+        }
+        else if (isClass(control, LIST_TITLES_CLASS))
+        {
+            SetWindowSubclass(control, &listTitlesProc, SUBCLASS_ID, 0);
         }
         else if (isClass(control, EDIT_CLASS) || isClass(control, LIST_CLASS) || isClass(control, LIST_VIEW_CLASS))
         {

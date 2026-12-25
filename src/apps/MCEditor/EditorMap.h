@@ -990,6 +990,8 @@ public:
     /// <paramref name="start"/>, its start file's text.
     /// </summary>
     SoloStartFiles startFilesOf(const CString& name, std::string_view start) const;
+    /// <summary>Port-only (Redux HD): the shop of the mission's technology base.</summary>
+    MCShopStart baseShop() const { return noUller ? MCShopStart::InnerSphere : MCShopStart::Clan; }
     /// <remarks>0x00471d40.</remarks>
     std::vector<std::string> drawMissionMarks(uint8_t* image, int32_t width, int32_t height) override;
 

@@ -1295,14 +1295,9 @@ namespace
                 Note("third side/name", "third side: \"name\" can't be empty, or have a \" in it or a space at an end");
             }
 
-            const int32_t owned =
-                std::accumulate(_mission.Force.Units.begin(), _mission.Force.Units.end(), 0,
-                                [](int32_t sum, const MCStartingUnit& unit) { return sum + unit.Number; });
-
-            if (owned > MCForceLimit::Owned)
+            if (const std::optional<std::string> tooMany = MCTooManyUnits(_mission.Force); tooMany.has_value())
             {
-                Note(std::format("{}/{}", ForceKey, UnitsKey),
-                     std::format("force: it has {} units, and a player may own {}", owned, MCForceLimit::Owned));
+                Note(std::format("{}/{}", ForceKey, UnitsKey), std::format("{}: {}", ForceKey, *tooMany));
             }
 
             for (size_t team = 0; team < _mission.Objectives.size(); team++)

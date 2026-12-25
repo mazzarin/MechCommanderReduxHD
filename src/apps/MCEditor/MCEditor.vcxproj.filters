@@ -57,6 +57,7 @@
     <ClCompile Include="EditorUtil.cpp" />
     <ClCompile Include="EditorVisualManager.cpp" />
     <ClCompile Include="EditorWindow.cpp" />
+    <ClCompile Include="EquipmentDialog.cpp" />
     <ClCompile Include="ErrorDialog.cpp" />
     <ClCompile Include="FindBar.cpp" />
     <ClCompile Include="FitAbl.cpp" />
@@ -129,6 +130,8 @@
     <ClCompile Include="MissionEditorDialog.cpp" />
     <ClCompile Include="MissionFile.cpp" />
     <ClCompile Include="MissionForce.cpp" />
+    <ClCompile Include="MissionForceAction.cpp" />
+    <ClCompile Include="MissionForceEdit.cpp" />
     <ClCompile Include="MissionPreview.cpp" />
     <ClCompile Include="MissionRecordSet.cpp" />
     <ClCompile Include="MissionRecovery.cpp" />
@@ -140,6 +143,7 @@
     <ClCompile Include="MultiMap.cpp" />
     <ClCompile Include="MultiView.cpp" />
     <ClCompile Include="NewMapDialog.cpp" />
+    <ClCompile Include="NumberField.cpp" />
     <ClCompile Include="ObjectCopy.cpp" />
     <ClCompile Include="Objective.cpp" />
     <ClCompile Include="ObjectiveMainRecord.cpp" />
@@ -200,12 +204,15 @@
     <ClCompile Include="RotateTool.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
     <ClCompile Include="SearchBox.cpp" />
+    <ClCompile Include="SearchList.cpp" />
     <ClCompile Include="SelectTool.cpp" />
     <ClCompile Include="SetHeightDialog.cpp" />
     <ClCompile Include="SettingsPlayerDialog.cpp" />
+    <ClCompile Include="ShopDialog.cpp" />
     <ClCompile Include="SingleView.cpp" />
     <ClCompile Include="SplashDialog.cpp" />
     <ClCompile Include="SprayTreesTool.cpp" />
+    <ClCompile Include="StartingForceDialog.cpp" />
     <ClCompile Include="StaticObject.cpp" />
     <ClCompile Include="stdafx.cpp" />
     <ClCompile Include="StructureLink.cpp" />
@@ -271,6 +278,7 @@
     <ClInclude Include="EditorPath.h" />
     <ClInclude Include="EditorSetupDialog.h" />
     <ClInclude Include="EditorStatusBar.h" />
+    <ClInclude Include="EditorText.h" />
     <ClInclude Include="EditorTheme.h" />
     <ClInclude Include="EditorThirdSide.h" />
     <ClInclude Include="EditorTile.h" />
@@ -279,10 +287,12 @@
     <ClInclude Include="EditorUtil.h" />
     <ClInclude Include="EditorVisualManager.h" />
     <ClInclude Include="EditorWindow.h" />
+    <ClInclude Include="EquipmentDialog.h" />
     <ClInclude Include="ErrorDialog.h" />
     <ClInclude Include="FindBar.h" />
     <ClInclude Include="FitAbl.h" />
     <ClInclude Include="FitAblSchema.h" />
+    <ClInclude Include="ForceKindText.h" />
     <ClInclude Include="GameFiles.h" />
     <ClInclude Include="GroundTools.h" />
     <ClInclude Include="GroupAction.h" />
@@ -343,6 +353,8 @@
     <ClInclude Include="MissionEditorDialog.h" />
     <ClInclude Include="MissionFile.h" />
     <ClInclude Include="MissionForce.h" />
+    <ClInclude Include="MissionForceAction.h" />
+    <ClInclude Include="MissionForceEdit.h" />
     <ClInclude Include="MissionPreview.h" />
     <ClInclude Include="MissionRecordSet.h" />
     <ClInclude Include="MissionRecovery.h" />
@@ -355,6 +367,7 @@
     <ClInclude Include="MultiMap.h" />
     <ClInclude Include="MultiView.h" />
     <ClInclude Include="NewMapDialog.h" />
+    <ClInclude Include="NumberField.h" />
     <ClInclude Include="ObjectCopy.h" />
     <ClInclude Include="Objective.h" />
     <ClInclude Include="ObjectiveMainRecord.h" />
@@ -425,12 +438,15 @@
     <ClInclude Include="RotateTool.h" />
     <ClInclude Include="SaveDialog.h" />
     <ClInclude Include="SearchBox.h" />
+    <ClInclude Include="SearchList.h" />
     <ClInclude Include="SelectTool.h" />
     <ClInclude Include="SetHeightDialog.h" />
     <ClInclude Include="SettingsPlayerDialog.h" />
+    <ClInclude Include="ShopDialog.h" />
     <ClInclude Include="SingleView.h" />
     <ClInclude Include="SplashDialog.h" />
     <ClInclude Include="SprayTreesTool.h" />
+    <ClInclude Include="StartingForceDialog.h" />
     <ClInclude Include="StaticObject.h" />
     <ClInclude Include="stdafx.h" />
     <ClInclude Include="StructureLink.h" />
