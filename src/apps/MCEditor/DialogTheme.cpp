@@ -338,6 +338,22 @@ namespace
                      });
     }
 
+    /// <summary>Makes a closed drop-down list as tall as the other fields.</summary>
+    void sizeDropDown(HWND list)
+    {
+        RECT field = {0, 0, 0, DialogLayout::FIELD_HEIGHT};
+        RECT window;
+
+        if (!MapDialogRect(GetParent(list), &field) || !GetWindowRect(list, &window))
+        {
+            return;
+        }
+
+        const auto closed = static_cast<WPARAM>(-1);
+        const LRESULT border = window.bottom - window.top - SendMessageA(list, CB_GETITEMHEIGHT, closed, 0);
+        SendMessageA(list, CB_SETITEMHEIGHT, closed, field.bottom - border);
+    }
+
     LRESULT CALLBACK dropDownProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, [[maybe_unused]] UINT_PTR id,
                                   [[maybe_unused]] DWORD_PTR data)
     {
@@ -357,22 +373,6 @@ namespace
         }
 
         return result;
-    }
-
-    /// <summary>Makes a closed drop-down list as tall as the other fields.</summary>
-    void sizeDropDown(HWND list)
-    {
-        RECT field = {0, 0, 0, DialogLayout::FIELD_HEIGHT};
-        RECT window;
-
-        if (!MapDialogRect(GetParent(list), &field) || !GetWindowRect(list, &window))
-        {
-            return;
-        }
-
-        const auto closed = static_cast<WPARAM>(-1);
-        const LRESULT border = window.bottom - window.top - SendMessageA(list, CB_GETITEMHEIGHT, closed, 0);
-        SendMessageA(list, CB_SETITEMHEIGHT, closed, field.bottom - border);
     }
 
     /// <summary>Draws a group box: its caption alone, as the layout has no frames.</summary>
