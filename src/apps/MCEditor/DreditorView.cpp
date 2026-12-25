@@ -2588,7 +2588,11 @@ void DreditorView::OnUnitSettings()
         pausingDialog->DestroyWindow();
         delete pausingDialog;
         pausingDialog = nullptr;
+        // Port-only (Redux HD): the units selected stay so, as the box gives their equipment to all of them.
+        std::vector<EditorObject*> units;
+        std::ranges::copy_if(map()->movers, std::back_inserter(units), &EditorObject::selected);
         selectTool(false, ID_TOOLS_SELECT);
+        std::ranges::for_each(units, [](EditorObject* unit) { unit->selected = true; });
     }
 
     openUnitSettings(static_cast<MoverObject&>(*clickedObject));

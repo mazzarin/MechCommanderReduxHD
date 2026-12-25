@@ -70,8 +70,8 @@ private:
     /// <summary>The lines the search finds, by their places; all when nothing is typed.</summary>
     std::vector<size_t> found() const;
     bool isSearching() const;
-    /// <summary>Gives the columns their shares of the width.</summary>
-    void sizeColumns();
+    /// <summary>Gives the columns their shares of the width, with <paramref name="lines"/> lines in the list.</summary>
+    void sizeColumns(int lines);
 
     std::vector<Line> _lines;
     std::vector<int> _shares;

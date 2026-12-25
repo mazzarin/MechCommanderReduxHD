@@ -82,6 +82,8 @@ public:
 
     /// <summary>Gives a top-level window's title bar the theme's colours.</summary>
     void themeTitleBar(HWND window) const;
+    /// <summary>Whether the system's own controls are its dark ones: not in its high contrast mode.</summary>
+    bool usesDarkControls() const;
     /// <summary>Gives a window's scroll bars (and a list's selection) the theme's colours.</summary>
     void themeScrollBars(HWND window) const;
 

@@ -21,8 +21,9 @@ namespace
     constexpr std::string_view ItemBlock = "Item:";
     constexpr std::string_view MasterID = "MasterID";
     constexpr std::string_view FacesForward = "FacesForward";
-    /// <summary>MCMasterComponent::Flags' bit for a part that fits vehicles.</summary>
+    /// <summary>MCMasterComponent::Flags' bits for a part that fits vehicles, and for one of those that fits 'Mechs too.</summary>
     constexpr uint8_t FitsVehicles = 2;
+    constexpr uint8_t FitsBoth = 1;
     /// <summary>The name index of a unit that is none of MCRefitRules::RestrictedMechs: a vehicle's are others' numbers.</summary>
     constexpr int32_t NoMechIndex = -1;
 
@@ -347,6 +348,11 @@ namespace
             if (!_isMech && (part.Flags & FitsVehicles) == 0)
             {
                 return std::format("a vehicle can't have a \"{}\"", name);
+            }
+
+            if (_isMech && (part.Flags & (FitsVehicles | FitsBoth)) == FitsVehicles)
+            {
+                return std::format("a 'Mech can't have a \"{}\"", name);
             }
 
             switch (fit)
