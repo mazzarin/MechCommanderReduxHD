@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "mission/MCMissionSource.h"
+#include "mission/MCOrdersScript.h"
 
 class EditorMap;
 class EditorObject;
@@ -29,6 +30,19 @@ MCMissionSource missionOf(EditorMap& map);
 /// </summary>
 /// <remarks>The mission <paramref name="map"/> has now doesn't matter: its units and drop zones would go.</remarks>
 std::vector<MCTextMistake> mistakesOnMap(EditorMap& map, const MCMissionReading& reading);
+
+/// <summary>
+/// What the orders that events of <paramref name="reading"/>'s mission give units say that isn't so on
+/// <paramref name="map"/>: a part of <see cref="mistakesOnMap"/>.
+/// </summary>
+std::vector<MCTextMistake> givenOrdersMistakesOnMap(EditorMap& map, const MCMissionReading& reading);
+
+/// <summary>
+/// <paramref name="orders"/> as the script of <paramref name="map"/>'s mission has them, with what they name found among
+/// the map's buildings and units.
+/// </summary>
+/// <remarks>Once the units have their force groups, as UnitBrain::scriptOrders.</remarks>
+std::vector<MCScriptOrder> scriptOrdersOf(EditorMap& map, const std::vector<MCMissionOrders>& orders);
 
 /// <summary>The profiles of a type of unit, by their files' names in the game.</summary>
 struct UnitProfiles

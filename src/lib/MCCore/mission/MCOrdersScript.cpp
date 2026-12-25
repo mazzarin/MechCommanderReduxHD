@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <format>
+#include <iterator>
 #include <utility>
 
 namespace
@@ -42,6 +43,7 @@ var
     static real    Began;           // the mission's time when it began
     static boolean Again;           // it has started over from the first
     static boolean Asleep;          // it is shut down, in ambush
+    static integer Told;            // how many times an event has given it orders
     static real    GoalX;
     static real    GoalY;
 
@@ -61,6 +63,7 @@ function Init;
         Began = 0.0;
         Again = FALSE;
         Asleep = FALSE;
+        Told = 0;
 
 endfunction;
 
@@ -161,14 +164,18 @@ code
     public:
         MCOrderWriter(MCScriptText& text, const MCScriptUnitOrders& unit) : _text(text), _unit(unit) {}
 
-        void Write(const MCScriptOrder& order, size_t number)
+        /// <summary>
+        /// Writes <paramref name="order"/>, the unit's order <paramref name="number"/>, of a list that begins with its
+        /// order <paramref name="first"/>.
+        /// </summary>
+        void Write(const MCScriptOrder& order, size_t number, size_t first)
         {
             _text.Line(3, std::format("case {}:", number));
             _text.Line(4, std::format("// {}", MCMissionWords::Orders[static_cast<size_t>(order.Do)]));
 
             if (order.Do == MCUnitOrder::StartOver)
             {
-                _text.Line(4, "Order = 1;");
+                _text.Line(4, std::format("Order = {};", first));
                 _text.Line(4, "Again = TRUE;");
                 _text.Line(4, "endcase;");
                 return;
@@ -197,6 +204,14 @@ code
             }
 
             Until(order);
+            _text.Line(4, "endcase;");
+        }
+
+        /// <summary>Writes what the unit does past the last order of a list with another after it.</summary>
+        void WriteEnd(size_t number)
+        {
+            _text.Line(3, std::format("case {}:", number));
+            _text.Line(4, "Result = Attack;        // after the last one");
             _text.Line(4, "endcase;");
         }
 
@@ -394,6 +409,46 @@ code
         MCScriptText& _text;
         const MCScriptUnitOrders& _unit;
     };
+
+    /// <summary>
+    /// Has a unit an event has just given orders let go of what it is doing and begin them; each of its lists' first
+    /// orders are <paramref name="firsts"/>, its own first.
+    /// </summary>
+    void WriteGiven(MCScriptText& text, const MCScriptUnitOrders& unit, const std::vector<size_t>& firsts)
+    {
+        if (unit.Given.empty())
+        {
+            return;
+        }
+
+        const std::string told = MCTimesToldOf(unit.Number);
+        text.Line(2, std::format("if (Told <> {}) then", told));
+        text.Line(3, std::format("Told = {};", told));
+        text.Line(3, "NextOrder;");
+        text.Line(0, "");
+        text.Line(3, std::format("switch ({})", MCGivenOrdersOf(unit.Number)));
+
+        for (size_t i = 0; i < unit.Given.size(); i++)
+        {
+            text.Line(4, std::format("case {}:", unit.Given[i].Number));
+            text.Line(5, std::format("Order = {};", firsts[i + 1]));
+            text.Line(5, "endcase;");
+        }
+
+        text.Line(3, "endswitch;");
+        text.Line(2, "endif;");
+        text.Line(0, "");
+    }
+}
+
+std::string MCGivenOrdersOf(int32_t unit)
+{
+    return std::format("Unit{}Given", unit);
+}
+
+std::string MCTimesToldOf(int32_t unit)
+{
+    return std::format("Unit{}Told", unit);
 }
 
 std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units)
@@ -419,17 +474,42 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units)
         text.Line(0, "");
         text.Line(1, "code");
         text.Line(0, "");
+
+        // Its own orders and each list an event gives it, one after another, with an end between them.
+        std::vector<const std::vector<MCScriptOrder>*> lists = {&unit.Orders};
+        std::ranges::transform(unit.Given, std::back_inserter(lists),
+                               [](const MCScriptGivenOrders& given) { return &given.Orders; });
+        std::vector<size_t> firsts = {1};
+
+        for (const std::vector<MCScriptOrder>* list : lists)
+        {
+            firsts.push_back(firsts.back() + list->size() + 1);
+        }
+
+        WriteGiven(text, unit, firsts);
         text.Line(2, "switch (Order)");
         MCOrderWriter writer(text, unit);
 
-        for (size_t i = 0; i < unit.Orders.size(); i++)
+        for (size_t place = 0; place < lists.size(); place++)
         {
-            writer.Write(unit.Orders[i], i + 1);
+            size_t number = firsts[place];
+
+            for (const MCScriptOrder& order : *lists[place])
+            {
+                writer.Write(order, number++, firsts[place]);
+            }
+
+            if (place + 1 < lists.size())
+            {
+                writer.WriteEnd(number);
+            }
         }
 
+        // The last list's end.
+        const size_t end = firsts.back() - 1;
         text.Line(2, "endswitch;");
         text.Line(0, "");
-        text.Line(2, std::format("if (Order > {}) then", unit.Orders.size()));
+        text.Line(2, std::format("if (Order >= {}) then", end));
         text.Line(3, "Result = Attack;            // after the last one");
         text.Line(2, "endif;");
         text.Line(0, "");

@@ -10,6 +10,7 @@
 class EditorMap;
 class EditorObject;
 class MoverObject;
+struct MCScriptOrder;
 struct MCScriptUnitOrders;
 
 // A unit's orders: the warrior brain it runs in the game ("DredAttack01" and so on) and the values the brain reads
@@ -144,6 +145,9 @@ public:
     bool isScripted() const;
     /// <summary>Whether this order ends, so the unit goes on to the one after it.</summary>
     bool ends() const;
+    /// <summary>This order alone as the mission's script has it.</summary>
+    /// <remarks>UnitBrainWrite.cpp.</remarks>
+    MCScriptOrder scriptOrder(EditorMap& map);
     /// <summary>
     /// The orders as the mission's script has them, for warrior <paramref name="warrior"/>, <paramref name="unit"/>.
     /// </summary>

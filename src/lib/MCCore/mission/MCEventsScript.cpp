@@ -1,10 +1,12 @@
 #include "stdafx.h"
 #include "mission/MCEventsScript.h"
 
+#include "mission/MCOrdersScript.h"
 #include "network/MCScriptEvents.h"
 
 #include <algorithm>
 #include <format>
+#include <set>
 #include <utility>
 
 namespace
@@ -560,12 +562,40 @@ namespace
                                                    act.At.Y, ScriptFlag(act.Team != 0), StrikeWarning));
                         });
                     break;
+                case MCEventAct::Orders:
+                {
+                    Each(act, 4,
+                         [&act](int32_t unit) { return std::format("{} = {};", MCGivenOrdersOf(unit), act.Number); });
+                    Each(act, 4, [](int32_t unit) { return std::format("{0} = {0} + 1;", MCTimesToldOf(unit)); });
+                    break;
+                }
             }
         }
 
         MCScriptText& _text;
         const MCEventFacts& _facts;
     };
+
+    /// <summary>The numbers of the units <paramref name="events"/> give orders to, each once.</summary>
+    std::set<int32_t> GivenOrders(const std::vector<MCScriptEvent>& events)
+    {
+        std::set<int32_t> units;
+
+        for (const MCScriptEvent& event : events)
+        {
+            for (const MCScriptAct& act : event.Do)
+            {
+                if (act.Act == MCEventAct::Orders)
+                {
+                    units.insert(act.Parts.begin(), act.Parts.end());
+                }
+            }
+        }
+
+        // One that isn't there.
+        units.erase(0);
+        return units;
+    }
 
     /// <summary>Whether <paramref name="asks"/> count the units left.</summary>
     bool AsksUnitsLeft(const std::vector<MCScriptAsk>& asks)
@@ -634,6 +664,13 @@ std::vector<MCScriptVariable> MCEventsScript::Variables() const
     for (size_t i = 0; i < _held.size(); i++)
     {
         variables.push_back({.Type = "static integer", .Name = HeldName(i), .Start = "0"});
+    }
+
+    // The units' own script reads these too.
+    for (const int32_t unit : GivenOrders(_events))
+    {
+        variables.push_back({.Type = "eternal integer", .Name = MCGivenOrdersOf(unit), .Start = "0"});
+        variables.push_back({.Type = "eternal integer", .Name = MCTimesToldOf(unit), .Start = "0"});
     }
 
     return variables;

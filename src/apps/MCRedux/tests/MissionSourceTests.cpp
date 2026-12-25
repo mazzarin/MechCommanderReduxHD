@@ -297,8 +297,14 @@ namespace
 
         MCEventAction Action()
         {
-            // The last kind is a solo mission's.
-            MCEventAction act{.Act = static_cast<MCEventAct>(Pick(MCEventWords::Acts.size() - (_match ? 1 : 0)))};
+            MCEventAction act{.Act = static_cast<MCEventAct>(Pick(MCEventWords::Acts.size()))};
+
+            // A solo mission's.
+            if (_match && act.Act == MCEventAct::Strike)
+            {
+                act.Act = MCEventAct::Orders;
+            }
+
             const auto team = [&] { act.Team = _match ? std::optional(Pick(2)) : std::nullopt; };
 
             switch (act.Act)
@@ -379,6 +385,19 @@ namespace
                 {
                     act.Things = {HouseOrCell()};
                     act.IsFirst = Pick(2) == 0;
+                    break;
+                }
+                case MCEventAct::Orders:
+                {
+                    act.Units = {"sleeper", "reserve"};
+                    act.Orders = {{.Do = MCUnitOrder::GoTo, .Run = Pick(2) == 0, .Path = {Cell(), Cell()}}};
+
+                    if (Pick(2) == 0)
+                    {
+                        act.Orders.push_back({.Do = MCUnitOrder::Sentry, .Until = {.Seconds = 1 + Pick(90)}});
+                        act.Orders.push_back({.Do = MCUnitOrder::StartOver});
+                    }
+
                     break;
                 }
             }
@@ -859,7 +878,11 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
         { "bring in": "late" }, { "objective": 1, "of": "team 1", "is": "done" }
       ]
     },
-    "last": { "when": { "after": "taken", "seconds": 5 }, "do": { "strike": [100, 100] } }
+    "last": { "when": { "after": "taken", "seconds": 5 }, "do": { "strike": [100, 100] } },
+    "sent": {
+      "when": { "time": "2:00" },
+      "do": { "orders": [{ "do": "go to", "path": [[90, 90]] }, { "do": "guard", "target": "tower" }], "for": "late" }
+    }
   },
   "units": {
     "late": { "type": "Bulldog", "at": [31, 341], "side": "team 2", "comes in at": "never" },)";
@@ -867,7 +890,7 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
     constexpr std::string_view Units = "\"units\": {";
     text.replace(text.find(Units), Units.size(), Events);
     const MCMissionReading reading = MCReadMission(text);
-    REQUIRE_EQ(reading.Mission.Events.size(), 2);
+    REQUIRE_EQ(reading.Mission.Events.size(), 3);
     const MCMissionEvent& taken = reading.Mission.Events[0];
     CHECK_EQ(taken.Name, "taken");
     REQUIRE_EQ(taken.When.size(), 2);
@@ -882,6 +905,11 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
     CHECK_EQ(taken.Do[0].Line, "Taken.");
     CHECK_EQ(taken.Do[1].Seconds, 10);
     CHECK_EQ(taken.Do[2].Units.front(), "late");
+    const MCEventAction& sent = reading.Mission.Events[2].Do.front();
+    CHECK_EQ(sent.Units.front(), "late");
+    REQUIRE_EQ(sent.Orders.size(), 2);
+    CHECK_EQ(sent.Orders[0].Path.front().Col, 90);
+    CHECK_EQ(sent.Orders[1].Target, "tower");
     const std::vector<std::string> about = {"tower", "south gate"};
     CHECK_EQ(MCBuildingsOfEvents(reading.Mission.Events), about);
 
@@ -902,6 +930,14 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
     CHECK_EQ(MistakesWith("\"objective\": 1", "\"objective\": 3", text), "30: taken: team 1 has no objective 3");
     CHECK_EQ(MistakesWith("\"bring in\": \"late\"", "\"wake\": \"late\"", text),
              "30: taken: \"wake\" needs its unit to say \"comes in at\": \"asleep\"");
+    CHECK_EQ(MistakesWith("\"target\": \"tower\" }]", "\"target\": \"towre\" }]", text),
+             "36: sent: no building is named \"towre\"; did you mean \"tower\"?");
+    CHECK_EQ(MistakesWith("\"path\": [[90, 90]]", "\"until\": { \"destroyed\": \"late\" }", text),
+             "36: sent: a unit's orders can't wait for its own end\n36: sent: \"go to\" needs a \"path\"");
+    CHECK_EQ(MistakesWith("\"for\": \"late\"", "\"for\": \"later\"", text),
+             "36: sent: no unit is named \"later\"; did you mean \"late\"?");
+    CHECK_EQ(MistakesWith("\"do\": \"go to\", \"path\": [[90, 90]]", "\"do\": \"attack\"", text),
+             "36: sent: \"attack\" never ends, so the orders after it are never done; give it an \"until\"");
     CHECK_EQ(MistakesWith("\"wait\": \"0:10\"", "\"wiat\": \"0:10\"", text),
              "29: events, taken, do, 2: \"wiat\" isn't known here; did you mean \"wait\"?");
 }

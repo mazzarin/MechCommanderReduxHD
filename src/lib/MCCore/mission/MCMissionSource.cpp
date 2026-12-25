@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <numeric>
 #include <set>
 #include <span>
@@ -297,10 +298,10 @@ namespace
     /// The checks between a text's things, once all are read: a name is one thing's, a name used is something's, and
     /// orders and objectives have what they're about.
     /// </summary>
-    class MCMissionChecks : private MCNameChecks
+    class MCMissionChecks : private MCOrderChecks
     {
     public:
-        using MCNameChecks::MCNameChecks;
+        using MCOrderChecks::MCOrderChecks;
 
         void Run()
         {
@@ -379,82 +380,16 @@ namespace
                      std::format("{}: a unit has a side, not \"neutral\"", unit.Name));
             }
 
-            if (unit.Then.empty())
+            std::vector<std::reference_wrapper<const MCMissionOrders>> orders = {unit.Orders};
+            orders.insert(orders.end(), unit.Then.begin(), unit.Then.end());
+            std::vector<std::string> paths;
+
+            for (size_t i = 0; i < orders.size(); i++)
             {
-                Orders(unit, unit.Orders, path, 0);
-                return;
+                paths.push_back(unit.Then.empty() ? path : std::format("{}/{}", path, i + 1));
             }
 
-            const size_t last = unit.Then.size();
-
-            for (size_t i = 0; i <= last; i++)
-            {
-                const MCMissionOrders& orders = i == 0 ? unit.Orders : unit.Then[i - 1];
-                const std::string at = std::format("{}/{}", path, i + 1);
-                Orders(unit, orders, at, i);
-
-                if (i < last && !orders.Ends())
-                {
-                    Note(at, std::format("{}: {} never ends, so the orders after it are never done; give it an {}",
-                                         unit.Name, Quoted(MCMissionWords::Orders[static_cast<size_t>(orders.Do)]),
-                                         Quoted(UntilKey)));
-                }
-            }
-        }
-
-        void Orders(const MCMissionUnitSource& unit, const MCMissionOrders& orders, const std::string& path,
-                    size_t place)
-        {
-            const std::string target = std::format("{}/{}", path, TargetKey);
-            const std::string_view word = MCMissionWords::Orders[static_cast<size_t>(orders.Do)];
-
-            if (orders.Do == MCUnitOrder::StartOver && place == 0)
-            {
-                Note(path, std::format("{}: {} needs orders before it to start again", unit.Name, Quoted(word)));
-            }
-
-            const std::string until = std::format("{}/{}", path, UntilKey);
-            Thing(std::format("{}/{}", until, DestroyedKey), orders.Until.Destroyed);
-            Thing(std::format("{}/{}", until, CapturedKey), orders.Until.Captured);
-
-            if (orders.Until.Destroyed == unit.Name || orders.Until.Captured == unit.Name)
-            {
-                Note(until, std::format("{}: a unit's orders can't wait for its own end", unit.Name));
-            }
-
-            if (orders.Until.WallDestroyed.has_value() && !orders.Until.Destroyed.empty())
-            {
-                Note(until, std::format("{}: {} and {} can't both be given", unit.Name, Quoted(DestroyedKey),
-                                        Quoted(WallDestroyedKey)));
-            }
-
-            if (_reading.Places.contains(until) && orders.Until == MCOrderEnd{})
-            {
-                Note(until, std::format("{}: {} says nothing to wait for", unit.Name, Quoted(UntilKey)));
-            }
-
-            if (OrderHasPath(orders.Do) && orders.Path.empty())
-            {
-                Note(path, std::format("{}: {} needs a \"path\"", unit.Name, Quoted(word)));
-            }
-
-            if (orders.Target == unit.Name)
-            {
-                Note(target, std::format("{}: a unit can't be its own target", unit.Name));
-            }
-            else if (OrderHasUnit(orders.Do))
-            {
-                Unit(target, orders.Target);
-            }
-            else if (OrderHasBuilding(orders.Do))
-            {
-                Building(target, orders.Target);
-            }
-
-            if (orders.Wall.has_value() && !orders.Target.empty())
-            {
-                Note(path, std::format("{}: a \"target\" and a \"wall\" can't both be given", unit.Name));
-            }
+            OrderList(std::format("{}: ", unit.Name), std::span(&unit.Name, 1), orders, paths);
         }
 
         void Objective(const std::string& path, const std::vector<MCMissionObjective>& objectives, size_t place)

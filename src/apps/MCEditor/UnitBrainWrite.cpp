@@ -172,59 +172,6 @@ namespace
         map.cellToWorld(target.cellCol, target.cellRow, &x, &y);
         return {static_cast<float>(x), static_cast<float>(y)};
     }
-
-    /// <summary>One order as the mission's own script has it.</summary>
-    MCScriptOrder scriptOrder(UnitBrain& brain, EditorMap& map)
-    {
-        MCScriptOrder order{.Do = static_cast<MCUnitOrder>(brain.type),
-                            .Engage = static_cast<int32_t>(brain.engageRadius.value),
-                            .Tactic = static_cast<int32_t>(brain.tactic.value),
-                            .Run = brain.run.value,
-                            .Rounds = brain.rounds,
-                            .UntilSeconds = brain.until.seconds,
-                            .UntilHit = brain.until.hit,
-                            .UntilEnemyWithin = brain.until.enemyWithin,
-                            .UntilDamagedTo = brain.until.damagedTo,
-                            .UntilDestroyed = targetPart(map, brain.until.destroyed),
-                            .UntilCaptured = targetPart(map, brain.until.captured)};
-
-        if (const BoolParameter* moveAndFire = brain.moveAndFireValue(); moveAndFire != nullptr)
-        {
-            order.MoveAndFire = moveAndFire->value;
-        }
-
-        if (const NumberParameter* delay = brain.delayValue(); delay != nullptr)
-        {
-            order.Delay = static_cast<int32_t>(delay->value);
-        }
-
-        if (const PathParameter* path = brain.path(); path != nullptr)
-        {
-            for (const LocationParameter& point : path->points)
-            {
-                order.Path.push_back({.X = point.x, .Y = point.y});
-            }
-        }
-
-        if (const TargetParameter* target = brain.target(); target != nullptr)
-        {
-            order.Target = targetPart(map, *target);
-
-            if (brain.type == BRAIN_DESTROY)
-            {
-                MCScriptPlace& place = order.Path.emplace_back();
-                map.cellToWorld(target->cellCol, target->cellRow, &place.X, &place.Y);
-            }
-        }
-
-        if (brain.type == BRAIN_ESCORT)
-        {
-            order.Direction =
-                MCEscortDirection::Of(static_cast<int32_t>(static_cast<EscortBrain&>(brain).direction.value));
-        }
-
-        return order;
-    }
 }
 
 int32_t targetPart(EditorMap& map, const TargetParameter& target)
@@ -341,6 +288,57 @@ void WriteScriptedWarrior(std::ostream& stream, int32_t warrior)
     writeLong(stream, warrior, 1, 0, warrior, MCOrdersScriptUnit.data());
 }
 
+MCScriptOrder UnitBrain::scriptOrder(EditorMap& map)
+{
+    MCScriptOrder order{.Do = static_cast<MCUnitOrder>(type),
+                        .Engage = static_cast<int32_t>(engageRadius.value),
+                        .Tactic = static_cast<int32_t>(tactic.value),
+                        .Run = run.value,
+                        .Rounds = rounds,
+                        .UntilSeconds = until.seconds,
+                        .UntilHit = until.hit,
+                        .UntilEnemyWithin = until.enemyWithin,
+                        .UntilDamagedTo = until.damagedTo,
+                        .UntilDestroyed = targetPart(map, until.destroyed),
+                        .UntilCaptured = targetPart(map, until.captured)};
+
+    if (const BoolParameter* firesMoving = moveAndFireValue(); firesMoving != nullptr)
+    {
+        order.MoveAndFire = firesMoving->value;
+    }
+
+    if (const NumberParameter* wait = delayValue(); wait != nullptr)
+    {
+        order.Delay = static_cast<int32_t>(wait->value);
+    }
+
+    if (const PathParameter* way = path(); way != nullptr)
+    {
+        for (const LocationParameter& point : way->points)
+        {
+            order.Path.push_back({.X = point.x, .Y = point.y});
+        }
+    }
+
+    if (const TargetParameter* aim = target(); aim != nullptr)
+    {
+        order.Target = targetPart(map, *aim);
+
+        if (type == BRAIN_DESTROY)
+        {
+            MCScriptPlace& place = order.Path.emplace_back();
+            map.cellToWorld(aim->cellCol, aim->cellRow, &place.X, &place.Y);
+        }
+    }
+
+    if (type == BRAIN_ESCORT)
+    {
+        order.Direction = MCEscortDirection::Of(static_cast<int32_t>(static_cast<EscortBrain&>(*this).direction.value));
+    }
+
+    return order;
+}
+
 MCScriptUnitOrders UnitBrain::scriptOrders(EditorMap& map, const MoverObject& unit, int32_t warrior)
 {
     MCScriptUnitOrders script{.Number = warrior,
@@ -362,11 +360,11 @@ MCScriptUnitOrders UnitBrain::scriptOrders(EditorMap& map, const MoverObject& un
         script.Enemies.push_back(MCScriptForces::Clan);
     }
 
-    script.Orders.push_back(scriptOrder(*this, map));
+    script.Orders.push_back(scriptOrder(map));
 
     for (const std::unique_ptr<UnitBrain>& next : then)
     {
-        script.Orders.push_back(scriptOrder(*next, map));
+        script.Orders.push_back(next->scriptOrder(map));
     }
 
     return script;

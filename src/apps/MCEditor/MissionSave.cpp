@@ -9,6 +9,7 @@
 #include "LookOutPtRecord.h"
 #include "MapOverlay.h"
 #include "MapProblems.h"
+#include "MissionEvents.h"
 #include "MissionForce.h"
 #include "MissionRecordSet.h"
 #include "MissionStock.h"
@@ -579,12 +580,16 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
         unit.m_Rotation = static_cast<int32_t>(objectIdFrame(mover.id)) * FRAME_DEGREES + FIRST_FRAME_DEGREES;
 
         // Original behaviour: the path of the brain's ABL file (the data path, the brain, ".abl") is built and not
-        // used. Port-only (Redux HD): orders no brain of 1998's can do are in the mission's own script.
-        if (mover.brain != nullptr && mover.brain->isScripted())
+        // used. Port-only (Redux HD): orders no brain of 1998's can do, and those of a unit an event gives others, are
+        // in the mission's own script.
+        std::vector<MCScriptGivenOrders> given = ordersGivenTo(*this, mover);
+
+        if (mover.brain != nullptr && (mover.brain->isScripted() || !given.empty()))
         {
             unit.m_BrainFile = ordersScriptOf(mission.m_MissionFileName);
             WriteScriptedWarrior(warriors, warrior);
             scripted.push_back(mover.brain->scriptOrders(*this, mover, warrior));
+            scripted.back().Given = std::move(given);
         }
         else if (mover.brain != nullptr)
         {

@@ -2,12 +2,14 @@
 
 #include "mission/MCEventsScript.h"
 #include "mission/MCMissionSource.h"
+#include "mission/MCOrdersScript.h"
 
 #include <optional>
 #include <string>
 #include <vector>
 
 class EditorMap;
+class MoverObject;
 
 // Port-only (Redux HD; the workspace's SPEC-mission-events.md): a mission's events on its map (EditorMap::events): what
 // they name there, and the script that plays them.
@@ -27,6 +29,10 @@ std::vector<MCTextMistake> eventMistakesOnMap(EditorMap& map, const MCMissionRea
 /// <summary>The pieces of <paramref name="map"/>'s script that play its events; none without events.</summary>
 /// <remarks>Once its units have their force groups: the numbers are those the mission's files give them.</remarks>
 std::optional<MCEventsScript> eventsScriptOf(EditorMap& map);
+
+/// <summary>The orders <paramref name="map"/>'s events give its unit <paramref name="unit"/>.</summary>
+/// <remarks>As <see cref="eventsScriptOf"/>.</remarks>
+std::vector<MCScriptGivenOrders> ordersGivenTo(EditorMap& map, const MoverObject& unit);
 
 /// <summary>
 /// The part numbers of what <paramref name="map"/>'s events and its units' orders wait to see captured, each once, but

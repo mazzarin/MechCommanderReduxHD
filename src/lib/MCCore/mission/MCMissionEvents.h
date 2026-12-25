@@ -49,6 +49,7 @@ enum class MCEventAct : int32_t
     Reveal = 12,
     Marker = 13,
     Strike = 14,
+    Orders = 15,
 };
 
 /// <summary>What a gate is told, by <see cref="MCEventWords::Gates"/>.</summary>
@@ -74,9 +75,9 @@ namespace MCEventWords
     inline constexpr std::array<std::string_view, 12> Asks = {"time",      "time left", "captured",   "destroyed",
                                                               "damaged",   "near",      "units left", "after",
                                                               "objective", "chance",    "any of",     "not"};
-    inline constexpr std::array<std::string_view, 15> Acts = {"wait",  "wake",      "bring in", "say",    "voice",
-                                                              "alarm", "destroy",   "damage",   "side",   "capture",
-                                                              "gate",  "objective", "reveal",   "marker", "strike"};
+    inline constexpr std::array<std::string_view, 16> Acts = {
+        "wait", "wake",    "bring in", "say",       "voice",  "alarm",  "destroy", "damage",
+        "side", "capture", "gate",     "objective", "reveal", "marker", "strike",  "orders"};
     inline constexpr std::array<std::string_view, 3> Gates = {"open", "closed", "free"};
     inline constexpr std::array<std::string_view, 3> MatchForces = {"team 1", "team 2", "third side"};
     inline constexpr std::array<std::string_view, 3> SoloForces = {"player", "enemy", "allied"};
@@ -155,6 +156,8 @@ struct MCEventAction
     /// <summary>The buildings, walls or bridges, or the place (one).</summary>
     std::vector<MCEventThing> Things;
     std::vector<std::string> Units;
+    /// <summary>What the units are to do from then on, in place of the orders they have.</summary>
+    std::vector<MCMissionOrders> Orders;
     std::string Line;
     /// <summary>The team it's for (none for everyone), or whose objective or strike it is.</summary>
     std::optional<int32_t> Team;
@@ -185,5 +188,7 @@ struct MCMissionEvent
     bool operator==(const MCMissionEvent&) const = default;
 };
 
-/// <summary>The names of the buildings <paramref name="events"/> are about, each once.</summary>
+/// <summary>
+/// The names of the buildings <paramref name="events"/> are about, each once, among those of the units their orders are.
+/// </summary>
 std::vector<std::string> MCBuildingsOfEvents(const std::vector<MCMissionEvent>& events);

@@ -68,12 +68,16 @@ struct MCScriptAct
 {
     MCEventAct Act{};
     int32_t Seconds = 0;
+    /// <summary>The things' and units' part numbers; for orders, the units' numbers in the orders' script.</summary>
     std::vector<int32_t> Parts;
     /// <summary>What is said, in the game's letters.</summary>
     std::string Text;
     /// <summary>The team it is for, or whose objective or strike it is: 0, 1 or <see cref="MCEveryTeam"/>.</summary>
     int32_t Team = MCEveryTeam;
-    /// <summary>The spoken line, the damage in percent, or the objective's place among the mission's.</summary>
+    /// <summary>
+    /// The spoken line, the damage in percent, the objective's place among the mission's, or the orders' number
+    /// (MCScriptGivenOrders).
+    /// </summary>
     int32_t Number = 0;
     /// <summary>Whether the alarm is on, a building may be captured, an objective is done, or a strike is a large one.</summary>
     bool IsOn = true;

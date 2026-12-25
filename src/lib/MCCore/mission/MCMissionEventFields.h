@@ -4,6 +4,7 @@
 // says how), and the checks of what they name.
 
 #include "mission/MCMissionFields.h"
+#include "mission/MCMissionOrderFields.h"
 
 #include <cstdint>
 #include <string_view>
@@ -37,6 +38,7 @@ namespace MCMissionFields
     inline constexpr std::string_view ToKey = "to";
     inline constexpr std::string_view WithinKey = "within";
     inline constexpr std::string_view WhoKey = "who";
+    inline constexpr std::string_view ForKey = "for";
     /// <summary>For "at least": every one of them.</summary>
     inline constexpr std::array<std::string_view, 1> AllWord = {"all"};
     inline constexpr std::array<int32_t, 1> AllNumber = {0};
@@ -250,6 +252,12 @@ namespace MCMissionFields
             {
                 io.Things(key, act.Things, 1);
                 io.Either("with", act.IsFirst, MCEventWords::Strikes, MCNeed::May);
+                break;
+            }
+            case MCEventAct::Orders:
+            {
+                io.OneOrList(key, act.Orders, MCMissionLimit::Orders, MCNeed::Must, DescribeOrders);
+                io.NameOrNames(ForKey, act.Units, MCEventLimit::Things);
                 break;
             }
         }

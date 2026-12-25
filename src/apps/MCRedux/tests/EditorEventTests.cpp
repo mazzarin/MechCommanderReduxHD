@@ -156,6 +156,82 @@ namespace
   }
 }
 )";
+    /// <summary>
+    /// Units whose events give them other orders: one with nothing to do, one asleep till later, one shut down in ambush,
+    /// one going round and round, and one sent off again each time it is back.
+    /// </summary>
+    constexpr std::string_view Told = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Events' orders",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "porter": { "type": "Bulldog", "at": [140, 120], "side": "team 1", "orders": { "do": "none" } },
+    "sleeper": {
+      "type": "Bulldog", "at": [100, 165], "side": "team 1", "comes in at": "asleep",
+      "orders": { "do": "go to", "path": [[100, 185]], "speed": "run" }
+    },
+    "lurker": { "type": "Bulldog", "at": [250, 195], "side": "team 1", "orders": { "do": "ambush" } },
+    "looper": {
+      "type": "Bulldog", "at": [140, 215], "side": "team 1",
+      "orders": [
+        { "do": "go to", "path": [[150, 215]], "speed": "run" },
+        { "do": "go to", "path": [[140, 215]], "speed": "run" },
+        { "do": "start over" }
+      ]
+    },
+    "runner": { "type": "Harasser", "at": [230, 120], "side": "team 1", "orders": { "do": "none" } }
+  },
+  "events": {
+    "early": {
+      "when": { "time": "0:03" },
+      "do": [
+        { "orders": { "do": "go to", "path": [[115, 165]], "speed": "run" }, "for": "sleeper" },
+        { "wait": "0:04" }, { "wake": "sleeper" }
+      ]
+    },
+    "move": {
+      "when": { "time": "0:05" },
+      "do": [
+        {
+          "orders": [
+            { "do": "go to", "path": [[150, 120]], "speed": "run" }, { "do": "go to", "path": [[150, 135]], "speed": "run" }
+          ],
+          "for": "porter"
+        },
+        { "orders": { "do": "go to", "path": [[250, 210]], "speed": "run" }, "for": "lurker" }
+      ]
+    },
+    "turn": {
+      "when": { "time": "0:35" },
+      "do": [
+        {
+          "orders": [
+            { "do": "go to", "path": [[140, 235]], "speed": "run" }, { "do": "go to", "path": [[155, 235]], "speed": "run" },
+            { "do": "start over" }
+          ],
+          "for": "looper"
+        },
+        { "orders": { "do": "go to", "path": [[135, 135]], "speed": "run" }, "for": ["porter"] }
+      ]
+    },
+    "laps": {
+      "when": { "near": [230, 120], "within": 40, "who": ["runner"] },
+      "again": true,
+      "do": {
+        "orders": [
+          { "do": "go to", "path": [[230, 140]], "speed": "run" }, { "do": "go to", "path": [[230, 120]], "speed": "run" }
+        ],
+        "for": "runner"
+      }
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
     // The events' places in the mission.
     constexpr size_t FirstLight = 0;
     constexpr size_t Taken = 1;
@@ -313,6 +389,54 @@ TEST_CASE_ISOLATED("game: a mission's events tell, show and allow a player what 
     CHECK_EQ(Happened(Events).back(), '0');
     Play(5);
     CHECK_EQ(Happened(Events).back(), '1');
+}
+
+/// <summary>
+/// An event's orders take the place of those a unit is on, whatever it is doing, each list by itself; one still asleep
+/// begins them once it wakes.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission's events give units new orders, in place of those they are on")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr size_t Laps = 3;
+    // The scripts' OBJECT_STATUS_SHUTDOWN.
+    constexpr int32_t ShutDown = 5;
+    const PlayedMission played = Start(Told);
+    // The runner's laps go on by themselves meanwhile.
+    Play(4);
+    CHECK(played.IsAt("porter", 140.0f, 120.0f));
+    CHECK_EQ(played.Unit("lurker")->Status, ShutDown);
+    CHECK(played.IsAt("sleeper", 100.0f, 165.0f));
+
+    Play(26);
+    CHECK(played.IsAt("sleeper", 115.0f, 165.0f));
+    CHECK(played.Unit("lurker")->Status != ShutDown);
+    CHECK(played.IsAt("lurker", 250.0f, 210.0f));
+    // Its first list is done, and it doesn't go on to the one a later event has for it.
+    CHECK(played.IsAt("porter", 150.0f, 135.0f));
+    const auto isOnRow = [&played](float row) { return std::fabs(played.At("looper").Row - row) < 5.0f; };
+    CHECK(isOnRow(215.0f));
+
+    Play(25);
+    CHECK(played.IsAt("porter", 135.0f, 135.0f));
+    // Round and round its new places, its list's first after its last.
+    CHECK(isOnRow(235.0f));
+    CHECK(GoesThereAndBack(played, "looper", {.Col = 155.0f, .Row = 235.0f}, {.Col = 140.0f, .Row = 235.0f}, 30));
+    CHECK(isOnRow(235.0f));
+
+    // The same orders given again are done again: it's away and back before the event can happen another time.
+    const int32_t laps = CountOf(Laps, MCEventCount::Times);
+    CHECK(laps >= 2);
+    Play(40);
+    CHECK(CountOf(Laps, MCEventCount::Times) > laps);
+
+    // What an order an event gives says is checked on the map as a unit's own is.
+    CHECK_EQ(MistakesOf(With(Told, "[[250, 210]]", "[[400, 210]]")),
+             "40: move: [400, 210] is off the map, which has 357 columns and 357 rows\n");
 }
 
 /// <summary>

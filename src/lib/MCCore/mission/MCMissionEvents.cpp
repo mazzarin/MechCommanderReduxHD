@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <format>
+#include <functional>
 #include <optional>
 #include <utility>
 
@@ -31,11 +32,20 @@ namespace
         }
     }
 
+    /// <summary>What <paramref name="orders"/> are about and wait for: buildings, and units, which are no building's name.</summary>
+    void AddTargets(const MCMissionOrders& orders, std::vector<std::string>& names)
+    {
+        AddBuildings({{.Name = orders.Target, .Cell = std::nullopt},
+                      {.Name = orders.Until.Destroyed, .Cell = std::nullopt},
+                      {.Name = orders.Until.Captured, .Cell = std::nullopt}},
+                     names);
+    }
+
     /// <summary>The checks of a mission's events: what they name is there, and can be what they say.</summary>
-    class MCEventChecks : private MCNameChecks
+    class MCEventChecks : private MCOrderChecks
     {
     public:
-        using MCNameChecks::MCNameChecks;
+        using MCOrderChecks::MCOrderChecks;
 
         void Run()
         {
@@ -298,6 +308,21 @@ namespace
                 case MCEventAct::Objective:
                     Objective(path, act.Number, act.Team);
                     break;
+                case MCEventAct::Orders:
+                {
+                    Units(path, ForKey, act.Units);
+                    const std::vector<std::reference_wrapper<const MCMissionOrders>> orders(act.Orders.begin(),
+                                                                                            act.Orders.end());
+                    std::vector<std::string> paths;
+
+                    for (size_t i = 0; i < orders.size(); i++)
+                    {
+                        paths.push_back(std::format("{}/{}/{}", path, key, i + 1));
+                    }
+
+                    OrderList("", act.Units, orders, paths);
+                    break;
+                }
             }
         }
 
@@ -412,7 +437,12 @@ std::vector<std::string> MCBuildingsOfEvents(const std::vector<MCMissionEvent>& 
     {
         AddBuildings(event.When, names);
         AddBuildings(event.OnlyIf, names);
-        std::ranges::for_each(event.Do, [&names](const MCEventAction& act) { AddBuildings(act.Things, names); });
+
+        for (const MCEventAction& act : event.Do)
+        {
+            AddBuildings(act.Things, names);
+            std::ranges::for_each(act.Orders, [&names](const MCMissionOrders& orders) { AddTargets(orders, names); });
+        }
     }
 
     return names;

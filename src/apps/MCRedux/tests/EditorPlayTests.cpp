@@ -140,25 +140,6 @@ namespace
   }
 }
 )";
-
-    /// <summary>
-    /// Plays <paramref name="seconds"/>, and whether the unit went to <paramref name="out"/> in them and then to
-    /// <paramref name="back"/>.
-    /// </summary>
-    bool GoesThereAndBack(const PlayedMission& played, std::string_view name, Place out, Place back, int32_t seconds)
-    {
-        bool isThere = false;
-        bool isBack = false;
-
-        for (int32_t second = 0; second < seconds; second++)
-        {
-            Play(1);
-            isThere = isThere || played.IsAt(name, out.Col, out.Row);
-            isBack = isBack || (isThere && played.IsAt(name, back.Col, back.Row));
-        }
-
-        return isBack;
-    }
 }
 
 /// <summary>

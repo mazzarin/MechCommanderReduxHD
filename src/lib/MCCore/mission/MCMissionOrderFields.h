@@ -5,9 +5,15 @@
 
 #include "mission/MCMissionFields.h"
 
+#include <algorithm>
 #include <cstdint>
+#include <format>
+#include <functional>
+#include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
+#include <vector>
 
 namespace MCMissionFields
 {
@@ -122,6 +128,95 @@ namespace MCMissionFields
         if (OrderMoves(orders.Do))
         {
             io.Number("delay", orders.Delay, 0, MCMissionLimit::DelaySeconds);
+        }
+    };
+
+    /// <summary>
+    /// Notes what lists of orders say that can't be: a name that is nothing's, a unit about itself, an order after one
+    /// that never ends.
+    /// </summary>
+    class MCOrderChecks : protected MCNameChecks
+    {
+    protected:
+        using MCNameChecks::MCNameChecks;
+
+        /// <summary>
+        /// The checks of <paramref name="orders"/>, each at its own of <paramref name="paths"/>, which
+        /// <paramref name="units"/> are given; <paramref name="who"/> begins each mistake.
+        /// </summary>
+        void OrderList(std::string_view who, std::span<const std::string> units,
+                       const std::vector<std::reference_wrapper<const MCMissionOrders>>& orders,
+                       const std::vector<std::string>& paths)
+        {
+            for (size_t i = 0; i < orders.size(); i++)
+            {
+                const MCMissionOrders& one = orders[i];
+                Orders(who, units, one, paths[i], i);
+
+                if (i + 1 < orders.size() && !one.Ends())
+                {
+                    Note(paths[i],
+                         std::format("{}{} never ends, so the orders after it are never done; give it an {}", who,
+                                     Quoted(MCMissionWords::Orders[static_cast<size_t>(one.Do)]), Quoted(UntilKey)));
+                }
+            }
+        }
+
+    private:
+        void Orders(std::string_view who, std::span<const std::string> units, const MCMissionOrders& orders,
+                    const std::string& path, size_t place)
+        {
+            const std::string target = std::format("{}/{}", path, TargetKey);
+            const std::string_view word = MCMissionWords::Orders[static_cast<size_t>(orders.Do)];
+            const auto isOneOfThem = [&units](const std::string& name) { return std::ranges::contains(units, name); };
+
+            if (orders.Do == MCUnitOrder::StartOver && place == 0)
+            {
+                Note(path, std::format("{}{} needs orders before it to start again", who, Quoted(word)));
+            }
+
+            const std::string until = std::format("{}/{}", path, UntilKey);
+            Thing(std::format("{}/{}", until, DestroyedKey), orders.Until.Destroyed);
+            Thing(std::format("{}/{}", until, CapturedKey), orders.Until.Captured);
+
+            if (isOneOfThem(orders.Until.Destroyed) || isOneOfThem(orders.Until.Captured))
+            {
+                Note(until, std::format("{}a unit's orders can't wait for its own end", who));
+            }
+
+            if (orders.Until.WallDestroyed.has_value() && !orders.Until.Destroyed.empty())
+            {
+                Note(until, std::format("{}{} and {} can't both be given", who, Quoted(DestroyedKey),
+                                        Quoted(WallDestroyedKey)));
+            }
+
+            if (_reading.Places.contains(until) && orders.Until == MCOrderEnd{})
+            {
+                Note(until, std::format("{}{} says nothing to wait for", who, Quoted(UntilKey)));
+            }
+
+            if (OrderHasPath(orders.Do) && orders.Path.empty())
+            {
+                Note(path, std::format("{}{} needs a \"path\"", who, Quoted(word)));
+            }
+
+            if (isOneOfThem(orders.Target))
+            {
+                Note(target, std::format("{}a unit can't be its own target", who));
+            }
+            else if (OrderHasUnit(orders.Do))
+            {
+                Unit(target, orders.Target);
+            }
+            else if (OrderHasBuilding(orders.Do))
+            {
+                Building(target, orders.Target);
+            }
+
+            if (orders.Wall.has_value() && !orders.Target.empty())
+            {
+                Note(path, std::format("{}a \"target\" and a \"wall\" can't both be given", who));
+            }
         }
     };
 }

@@ -82,6 +82,9 @@ namespace
                     {
                         std::ranges::copy(partsOf(act.Things), std::back_inserter(later));
                     }
+
+                    std::ranges::transform(act.Orders, std::back_inserter(parts), [this](const MCMissionOrders& orders)
+                                           { return partOf({.Name = orders.Until.Captured, .Cell = std::nullopt}); });
                 }
             }
 
@@ -336,6 +339,12 @@ namespace
                 case MCEventAct::Strike:
                     act.At = placeOf(source.Things);
                     break;
+                case MCEventAct::Orders:
+                {
+                    act.Parts = scriptNumbersOf(source.Units);
+                    act.Number = ++_given;
+                    break;
+                }
                 default:
                     break;
             }
@@ -343,9 +352,27 @@ namespace
             return act;
         }
 
+        /// <summary>The units' numbers among the mission's pilots, which their own script knows them by.</summary>
+        std::vector<int32_t> scriptNumbersOf(const std::vector<std::string>& names) const
+        {
+            std::vector<int32_t> numbers;
+
+            for (size_t i = 0; i < _map.unitsAsWritten.size(); i++)
+            {
+                if (std::ranges::contains(names, _map.unitsAsWritten[i]->name))
+                {
+                    numbers.push_back(static_cast<int32_t>(i) + 1);
+                }
+            }
+
+            return numbers;
+        }
+
         EditorMap& _map;
         const MCMissionSource& _mission;
         bool _isMatch = false;
+        /// <summary>How many lists of orders the events so far give.</summary>
+        int32_t _given = 0;
     };
 
     /// <summary>What a mission's events say that isn't so on a map.</summary>
@@ -519,7 +546,15 @@ std::vector<std::string> eventWarnings(EditorMap& map)
 
 std::vector<MCTextMistake> eventMistakesOnMap(EditorMap& map, const MCMissionReading& reading)
 {
-    return EventOnMapChecks(map, reading).run();
+    std::vector<MCTextMistake> mistakes = EventOnMapChecks(map, reading).run();
+
+    if (std::ranges::any_of(reading.Mission.Events, [](const MCMissionEvent& event)
+                            { return std::ranges::contains(event.Do, MCEventAct::Orders, &MCEventAction::Act); }))
+    {
+        std::ranges::move(givenOrdersMistakesOnMap(map, reading), std::back_inserter(mistakes));
+    }
+
+    return mistakes;
 }
 
 std::optional<MCEventsScript> eventsScriptOf(EditorMap& map)
@@ -535,6 +570,33 @@ std::optional<MCEventsScript> eventsScriptOf(EditorMap& map)
     std::ranges::transform(mission.Events, std::back_inserter(events),
                            [&numbers](const MCMissionEvent& event) { return numbers.event(event); });
     return MCEventsScript(std::move(events), numbers.objectives(), mission.Kind == MCMissionKind::Match);
+}
+
+std::vector<MCScriptGivenOrders> ordersGivenTo(EditorMap& map, const MoverObject& unit)
+{
+    std::vector<MCScriptGivenOrders> given;
+    int32_t number = 0;
+
+    // Numbered as EventNumbers::action does.
+    for (const MCMissionEvent& event : map.events)
+    {
+        for (const MCEventAction& act : event.Do)
+        {
+            if (act.Act != MCEventAct::Orders)
+            {
+                continue;
+            }
+
+            number++;
+
+            if (!unit.name.empty() && std::ranges::contains(act.Units, unit.name))
+            {
+                given.push_back({.Number = number, .Orders = scriptOrdersOf(map, act.Orders)});
+            }
+        }
+    }
+
+    return given;
 }
 
 std::vector<int32_t> partsToCapture(EditorMap& map)
