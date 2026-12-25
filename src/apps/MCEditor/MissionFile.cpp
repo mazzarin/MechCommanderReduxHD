@@ -13,6 +13,7 @@
 #include "Objective.h"
 #include "ObjectLibrary.h"
 #include "StaticObject.h"
+#include "TileLibrary.h"
 #include "UnitBrain.h"
 #include "platform/MCWindows1252.h"
 #include "resource.h"

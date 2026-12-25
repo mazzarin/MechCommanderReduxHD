@@ -152,6 +152,7 @@
     <ClCompile Include="MechRecord.cpp" />
     <ClCompile Include="MissionDescriptionDialog.cpp" />
     <ClCompile Include="MissionEditorDialog.cpp" />
+    <ClCompile Include="MissionFile.cpp" />
     <ClCompile Include="MissionPreview.cpp" />
     <ClCompile Include="MissionRecordSet.cpp" />
     <ClCompile Include="MissionRecovery.cpp" />
@@ -332,6 +333,7 @@
     <ClInclude Include="MechRecord.h" />
     <ClInclude Include="MissionDescriptionDialog.h" />
     <ClInclude Include="MissionEditorDialog.h" />
+    <ClInclude Include="MissionFile.h" />
     <ClInclude Include="MissionPreview.h" />
     <ClInclude Include="MissionRecordSet.h" />
     <ClInclude Include="MissionRecovery.h" />
@@ -759,6 +761,22 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapUnits.h" />
+  </ItemGroup>
+  <!-- A mission's text (mission/MCMissionSource.h, lib/MCJsonText.h) and 1998's letters (platform/MCWindows1252.h),
+       shared from MCCore, which the editor doesn't link. Plain C++, without the precompiled header. -->
+  <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\lib\MCJsonText.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\mission\MCMissionSource.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\platform\MCWindows1252.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\lib\MCJsonText.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\mission\MCMissionSource.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\platform\MCWindows1252.h" />
   </ItemGroup>
   <!-- The search over names, the list of a map's problems, the walls and bridges as whole pieces, pasted ground fitted
        into a map and the steps between its areas (network/MCNameSearch.h, MCMapProblems.h, MCTileRuns.h,

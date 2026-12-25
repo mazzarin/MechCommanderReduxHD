@@ -336,7 +336,7 @@ foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile Dro
              EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
              EditorTile EditorTool EditorUtil FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GroundTools GroupAction HillTool JetDatabase LookOutPtRecord
-             MapFind MapOverlay MapPickFilter MapProblems MechRecord MissionRecordSet MissionSave MissionText
+             MapFind MapOverlay MapPickFilter MapProblems MechRecord MissionFile MissionRecordSet MissionSave MissionText
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
              ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PieceCatalog PilotRecord
              PlaceObjectTool QuietSave SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary TilePaste

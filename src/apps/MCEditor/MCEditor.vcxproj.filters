@@ -110,6 +110,7 @@
     <ClCompile Include="MechRecord.cpp" />
     <ClCompile Include="MissionDescriptionDialog.cpp" />
     <ClCompile Include="MissionEditorDialog.cpp" />
+    <ClCompile Include="MissionFile.cpp" />
     <ClCompile Include="MissionPreview.cpp" />
     <ClCompile Include="MissionRecordSet.cpp" />
     <ClCompile Include="MissionRecovery.cpp" />
@@ -307,6 +308,7 @@
     <ClInclude Include="MechRecord.h" />
     <ClInclude Include="MissionDescriptionDialog.h" />
     <ClInclude Include="MissionEditorDialog.h" />
+    <ClInclude Include="MissionFile.h" />
     <ClInclude Include="MissionPreview.h" />
     <ClInclude Include="MissionRecordSet.h" />
     <ClInclude Include="MissionRecovery.h" />
