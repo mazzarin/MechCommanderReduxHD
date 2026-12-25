@@ -74,6 +74,13 @@ namespace
     constexpr std::string_view FitPrefix = "fit";
     /// <summary>A FORCE card's MechWarrior's photo (its class): a drag from it carries them, not the 'Mech.</summary>
     constexpr const char* PhotoClass = "photo";
+    /// <summary>
+    /// A 'Mech's row in the MECH BAY: what it moves by (its name and MechWarrior, its rating, its picture), its payload,
+    /// and a payload's line's place among the 'Mech's parts (MCPayLine::Fit; a heading has none).
+    /// </summary>
+    constexpr std::array<const char*, 3> UnitClasses = {"u-id", "ce-up", "u-well"};
+    constexpr const char* PayloadClass = "u-payload";
+    constexpr const char* FittedAttribute = "data-fitted";
     /// <summary>The columns a drag is let go over (their elements' ids).</summary>
     constexpr std::string_view UnitsId = "units";
     constexpr std::string_view StoreId = "store";
@@ -633,6 +640,20 @@ namespace
         for (const Rml::Element* at = element; at != nullptr; at = at->GetParentNode())
         {
             if (at->GetTagName() == InputTag || at->IsClassSet(ButtonClass) || at->IsClassSet(SwitchClass))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether <paramref name="element"/> or what it stands in has the class <paramref name="name"/>.</summary>
+    bool InClass(const Rml::Element& element, const char* name)
+    {
+        for (const Rml::Element* at = &element; at != nullptr; at = at->GetParentNode())
+        {
+            if (at->IsClassSet(name))
             {
                 return true;
             }
@@ -1203,7 +1224,7 @@ void MCLogisticsTabs::FillPayload(MCCampaignScreen::MCUnitRow& row, const MCLogP
             {.Name = fitted.Item->Name,
              .Tons = std::format(TenthsFormat, MCMechBay::FittedTons(fitted.Item->MasterID)),
              .State = fitted.Copy->Hits != 0 ? std::string(DamagedWord) : std::string(),
-             .Fit = lab ? static_cast<int>(at) : -1,
+             .Fit = static_cast<int>(at),
              .Picked = lab && _Picked.has_value() && _Picked->Same(thing)});
     }
 }
@@ -2334,7 +2355,15 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
         {
             if (_Hold.has_value())
             {
-                if (!_Hold->Dragging && std::hypot(x - _Hold->StartX, y - _Hold->StartY) >= DragPixels)
+                const bool begins = !_Hold->Dragging && _Hold->Lifts.has_value() &&
+                                    std::hypot(x - _Hold->StartX, y - _Hold->StartY) >= DragPixels;
+
+                if (begins && _Hold->From == MCPlace::Force && _Hold->Lifts->first == MCPlace::Fitted)
+                {
+                    HoldPart();
+                }
+
+                if (begins && _Hold.has_value())
                 {
                     _Hold->Dragging = true;
                     PlayLogSound(PickedUpSound);
@@ -2384,7 +2413,7 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
                     Changed(LiftedName);
                 }
 
-                if (_Hold->Dragging)
+                if (_Hold.has_value() && _Hold->Dragging)
                 {
                     _LiftedLeft = std::format("{:.0f}px", x + LiftedOffset);
                     _LiftedTop = std::format("{:.0f}px", y + LiftedOffset);
@@ -2462,7 +2491,7 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
                 // dragged photo came off was the one moved as it was let go.
                 if (!_Hold.has_value())
                 {
-                    Send(card->first, card->second);
+                    RightClick(*event.GetTargetElement(), card->first, card->second);
                 }
             }
             else if (button == LeftButton)
@@ -2470,6 +2499,7 @@ void MCLogisticsTabs::OnMouse(Rml::Event& event)
                 _Hold = MCHold{.From = card->first,
                                .Index = card->second,
                                .Thing = ThingAt(card->first, card->second),
+                               .Lifts = MovedBy(*event.GetTargetElement(), card->first, card->second),
                                .StartX = x,
                                .StartY = y};
             }
@@ -2717,6 +2747,70 @@ void MCLogisticsTabs::Pick(MCPlace place, size_t index)
     }
 
     Refill();
+}
+
+std::optional<std::pair<MCLogisticsTabs::MCPlace, size_t>> MCLogisticsTabs::MovedBy(const Rml::Element& pressed,
+                                                                                    MCPlace place, size_t index) const
+{
+    // The picked row's parts and a MechWarrior's photo are cards of their own; a vehicle goes by its whole row (1998's).
+    if (place != MCPlace::Force || ForceMechAt(index) == nullptr)
+    {
+        return std::pair{place, index};
+    }
+
+    for (const Rml::Element* at = &pressed; at != nullptr; at = at->GetParentNode())
+    {
+        if (const int fitted = at->GetAttribute<int>(FittedAttribute, -1); fitted >= 0)
+        {
+            return std::pair{MCPlace::Fitted, static_cast<size_t>(fitted)};
+        }
+    }
+
+    const bool unit = std::ranges::any_of(UnitClasses, [&pressed](const char* name) { return InClass(pressed, name); });
+    return unit ? std::optional(std::pair{place, index}) : std::nullopt;
+}
+
+void MCLogisticsTabs::RightClick(const Rml::Element& pressed, MCPlace place, size_t index)
+{
+    const std::optional<std::pair<MCPlace, size_t>> moved = MovedBy(pressed, place, index);
+
+    if (!moved.has_value())
+    {
+        // 1998's weapon list: a press on no weapon. Around the repair bars it did nothing.
+        if (InClass(pressed, PayloadClass))
+        {
+            PlayLogSound(RefusedSound);
+        }
+
+        return;
+    }
+
+    if (place == MCPlace::Force && moved->first == MCPlace::Fitted)
+    {
+        WorkOn(ForceMechAt(index));
+        _Picked.reset();
+        FillLab();
+    }
+
+    Send(moved->first, moved->second);
+}
+
+void MCLogisticsTabs::HoldPart()
+{
+    const std::optional<MCThing> now = ThingAt(_Hold->From, _Hold->Index);
+
+    if (!now.has_value() || !_Hold->Thing.has_value() || !now->Same(*_Hold->Thing))
+    {
+        _Hold.reset();
+        return;
+    }
+
+    WorkOn(ForceMechAt(_Hold->Index));
+    _Picked.reset();
+    Refill();
+    _Hold->From = _Hold->Lifts->first;
+    _Hold->Index = _Hold->Lifts->second;
+    _Hold->Thing = ThingAt(_Hold->From, _Hold->Index);
 }
 
 void MCLogisticsTabs::Send(MCPlace place, size_t index)

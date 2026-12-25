@@ -214,15 +214,15 @@ public:
     };
 
     /// <summary>
-    /// A part in a unit's row's payload: its name, its tons as fitted ("16.5"), DAMAGED; on the 'MECH BAY's picked row
-    /// its place in the lab's payload (MCLogisticsTabs' fit index; -1 elsewhere), and whether it is picked.
+    /// A part in a unit's row's payload: its name, its tons as fitted ("16.5"), DAMAGED, its place among the unit's
+    /// parts (MCMechBay::FittedCopies'; the 'MECH BAY's picked row's are MCLogisticsTabs' fits), and whether it is picked.
     /// </summary>
     struct MCPayLine
     {
         std::string Name;
         std::string Tons;
         std::string State;
-        int Fit = -1;
+        int Fit = 0;
         bool Picked = false;
 
         bool operator==(const MCPayLine&) const = default;

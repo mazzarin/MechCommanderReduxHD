@@ -5592,7 +5592,7 @@ TEST_CASE_ISOLATED(
     CHECK(tabs.LabUnit() != nullptr);
     CHECK(!tabs.Repairs());
     CHECK(!RepairForceShown(screen));
-    DrawnEach(*display, clock, "mechbay_mp", {0x51b1e914, 0x2133e2a7, 0xf885d84b});
+    DrawnEach(*display, clock, "mechbay_mp", {0x6925a8a3, 0x2133e2a7, 0xf885d84b});
     CheckLaidOut(menus, "mechbay mp");
 }
 
@@ -6654,6 +6654,184 @@ TEST_CASE_ISOLATED("game: a MECH BAY slider refused is drawn back, and one hidde
 
     CHECK_EQ(ResourcePoints, Points);
     CHECK_EQ(MCMechBay::Points(mech->Armor, false), armorPoints);
+}
+
+/// <summary>
+/// A right-click in a 'Mech's payload in MODERN's 'MECH BAY never sends the 'Mech to the INVENTORY, as in CLASSIC and
+/// 1998: on a component it takes that one out, the 'Mech picked or not, and beside the components it does nothing. Around
+/// the repair bars it does nothing either; the 'Mech's name, rating and picture send it, and the bottom line says which.
+/// </summary>
+TEST_CASE_ISOLATED("game: a right-click in a 'Mech's payload never sends the 'Mech out of the force, MODERN")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::vector<std::shared_ptr<MCLogMech>>& force = GlobalLog()->ForceMechList->Mechs;
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(force.size() >= 2);
+    const std::vector<std::shared_ptr<MCLogMech>> before = force;
+    REQUIRE(tabs.LabUnit() == before[0]);
+    const auto fitted = [](const std::shared_ptr<MCLogMech>& mech) { return MCMechBay::FittedCopies(*mech).size(); };
+    const auto rightClick = [&screen](const std::string& row, const std::string& selector)
+    {
+        ClickOn(OnRow(screen, row, selector), SDL_BUTTON_RIGHT);
+        MCTestGame::RunFrame(FlowFrame);
+    };
+
+    const auto rightHint = [&screen](const std::string& row, const std::string& selector)
+    {
+        const Rml::Vector2f at = Middle(OnRow(screen, row, selector));
+        MCScreenInput::PixelMove(at.x, at.y, FlowFrame);
+        MCTestGame::RunFrame(FlowFrame);
+        const Rml::Element* words = screen.Document()->get().QuerySelector(".hints .mouse-hints");
+        REQUIRE(words != nullptr);
+        return words->GetInnerRML();
+    };
+
+    constexpr std::string_view SendsIt = "Into the inventory";
+    constexpr std::string_view TakesOut = "Take out";
+    // A component's line, its group's heading and the free line having no tons.
+    const std::string ComponentLine = ".pline .t";
+
+    // A component on the picked 'Mech, which leaves its payload a free line.
+    const size_t worked = fitted(before[0]);
+    REQUIRE(worked >= 2);
+    CHECK(rightHint("force0", ComponentLine).contains(TakesOut));
+    rightClick("force0", ComponentLine);
+    CHECK(force == before);
+    CHECK_EQ(fitted(before[0]), worked - 1);
+
+    // Beside the components, on the picked 'Mech and on another.
+    for (const std::string row : {"force0", "force1"})
+    {
+        for (const std::string beside :
+             {".phead", ".pline.sub", ".pline.open", ".u-payload > .meter", ".u-repairs .uline"})
+        {
+            const MCTest::Scope scope{row + " " + beside};
+
+            if (ElementOf(screen, row).QuerySelector(beside) == nullptr)
+            {
+                // A 'Mech with every ton used has no free line.
+                CHECK(beside == ".pline.open");
+                continue;
+            }
+
+            CHECK(!rightHint(row, beside).contains(SendsIt));
+            const size_t parts = fitted(before[0]) + fitted(before[1]);
+            rightClick(row, beside);
+            CHECK(force == before);
+            CHECK_EQ(fitted(before[0]) + fitted(before[1]), parts);
+            CHECK(tabs.LabUnit() == before[0]);
+        }
+    }
+
+    // A component on the 'Mech not picked: that one out into the INVENTORY, its 'Mech the one worked on.
+    const std::vector<MCMechBay::MCFittedCopy> others = MCMechBay::FittedCopies(*before[1]);
+    REQUIRE(others.size() >= 2);
+    const uint8_t masterID = others[0].Item->MasterID;
+    const int32_t spares = SpareCount(masterID);
+    const float used = before[1]->UsedTonnage;
+    CHECK(rightHint("force1", ComponentLine).contains(TakesOut));
+    rightClick("force1", ComponentLine);
+    CHECK(force == before);
+    CHECK_EQ(fitted(before[1]), others.size() - 1);
+    CHECK_EQ(SpareCount(masterID), spares + 1);
+    CHECK(before[1]->UsedTonnage < used);
+    CHECK(tabs.LabUnit() == before[1]);
+    // And the next, on the 'Mech now picked.
+    rightClick("force1", ComponentLine);
+    CHECK(force == before);
+    CHECK_EQ(fitted(before[1]), others.size() - 2);
+
+    // Its name, its rating and its picture send it, picked or not.
+    for (const std::string sends : {".u-name", ".ce-up", ".u-well"})
+    {
+        const MCTest::Scope scope{sends};
+        const std::shared_ptr<MCLogMech> last = force.back();
+        const std::string row = std::format("force{}", force.size() - 1);
+        CHECK(rightHint(row, sends).contains(SendsIt));
+        rightClick(row, sends);
+        CHECK(!std::ranges::contains(force, last));
+        CHECK(std::ranges::contains(GlobalLog()->MechList->Mechs, last));
+    }
+}
+
+/// <summary>
+/// A drag in MODERN's 'MECH BAY lifts what's under the press, as in CLASSIC: a component off a 'Mech not picked is that
+/// component, its 'Mech picked as it lifts; beside a payload's components and around the repair bars nothing lifts, and the
+/// press picks the 'Mech as a click does. The 'Mech lifts by its name and its picture.
+/// </summary>
+TEST_CASE_ISOLATED("game: a component dragged off a 'Mech not picked leaves the 'Mech in the force, MODERN")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    StartFirstBriefing();
+    MCCampaignScreen& screen = Shown();
+    MCLogisticsTabs& tabs = screen.Logistics();
+    const std::vector<std::shared_ptr<MCLogMech>>& force = GlobalLog()->ForceMechList->Mechs;
+    screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
+    MCTestGame::RunFrame(FlowFrame);
+    REQUIRE(force.size() >= 2);
+    const std::vector<std::shared_ptr<MCLogMech>> before = force;
+    const auto fitted = [&before] { return MCMechBay::FittedCopies(*before[1]).size(); };
+    const size_t parts = fitted();
+    REQUIRE(parts >= 2);
+    const Rml::Element& inventory = ElementOf(screen, "inventory");
+    const auto pickFirst = [&]
+    {
+        tabs.Pick(MCLogisticsTabs::MCPlace::Force, 0);
+        MCTestGame::RunFrame(FlowFrame);
+        REQUIRE(tabs.LabUnit() == before[0]);
+    };
+
+    // Beside the components and around the repair bars: nothing in the hand, the 'Mech picked as it's let go.
+    for (const std::string beside : {".phead", ".pline.sub", ".u-repairs .uline"})
+    {
+        const MCTest::Scope scope{beside};
+        pickFirst();
+        DragTo(OnRow(screen, "force1", beside), inventory, false);
+        CHECK(!screen.Document()->get().QuerySelector(".lifted"));
+        const Rml::Vector2f end = Middle(inventory);
+        MCScreenInput::PixelButton(SDL_BUTTON_LEFT, false, end.x, end.y, MCRemadeTest::MouseFrame);
+        MCTestGame::RunFrame(FlowFrame);
+        CHECK(force == before);
+        CHECK_EQ(fitted(), parts);
+        CHECK(tabs.LabUnit() == before[1]);
+    }
+
+    // A component, let go where it goes back: still the 'Mech's, which is picked.
+    pickFirst();
+    DragTo(OnRow(screen, "force1", ".pline .t"), OnRow(screen, "force1", ".u-name"));
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(force == before);
+    CHECK_EQ(fitted(), parts);
+    CHECK(tabs.LabUnit() == before[1]);
+
+    // And on the INVENTORY: the component goes there, the 'Mech stays.
+    pickFirst();
+    const uint8_t masterID = MCMechBay::FittedCopies(*before[1])[0].Item->MasterID;
+    const int32_t spares = SpareCount(masterID);
+    DragTo(OnRow(screen, "force1", ".pline .t"), inventory);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(force == before);
+    CHECK_EQ(fitted(), parts - 1);
+    CHECK_EQ(SpareCount(masterID), spares + 1);
+    CHECK(tabs.LabUnit() == before[1]);
+
+    // The 'Mech itself, by its name.
+    DragTo(OnRow(screen, "force1", ".u-name"), inventory);
+    MCTestGame::RunFrame(FlowFrame);
+    CHECK(!std::ranges::contains(force, before[1]));
+    CHECK(std::ranges::contains(GlobalLog()->MechList->Mechs, before[1]));
 }
 
 /// <summary>
@@ -8948,7 +9126,7 @@ TEST_CASE_ISOLATED("game: a 'Mech in the MECH BAY's INVENTORY joins the force by
 
     // The last one's force card's right button: back in the INVENTORY's MECHS.
     const size_t force = tabs.ForceCards().size();
-    ClickOn(ElementOf(screen, std::format("force{}", ForceCardOf(tabs, bought.back()))), SDL_BUTTON_RIGHT);
+    ClickOn(OnRow(screen, std::format("force{}", ForceCardOf(tabs, bought.back())), ".u-well"), SDL_BUTTON_RIGHT);
     MCTestGame::RunFrame(FlowFrame);
     CHECK(!std::ranges::contains(logistics->ForceMechList->Mechs, bought.back()));
     CHECK(std::ranges::contains(logistics->MechList->Mechs, bought.back()));
@@ -10510,7 +10688,7 @@ TEST_CASE_ISOLATED("game: the remade PURCHASING and MECH BAY record the logistic
              MCScreenInput::RealWheel(-1);
          },
          0x0df247dd},
-        {"repair_first_mech_out", [&] { DragTo(ElementOf(screen, "force0"), ElementOf(screen, "inventory")); },
+        {"repair_first_mech_out", [&] { DragTo(OnRow(screen, "force0", ".u-well"), ElementOf(screen, "inventory")); },
          0x780040db},
         {"briefing_after_repair",
          [&] { ClickChoice(screen, "tabs", static_cast<int>(MCCampaignScreen::MCTab::Briefing)); }, 0xa22a481c},
