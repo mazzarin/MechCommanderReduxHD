@@ -189,11 +189,15 @@ TEST_CASE("Map command: a map of the game's own is checked, shown and drawn, and
     const nlohmann::json shown = Run({"show", "ACHILLES", "--json"}).Json();
     CHECK_EQ(shown["map"], name);
     CHECK_EQ(shown["own"], false);
+    CHECK(shown["kind"].is_null());
     CHECK_EQ(shown["tile set"], "Cermak");
     CHECK_EQ(shown["tiles"], 120);
     CHECK_EQ(shown["cells"], 357);
     CHECK_EQ(shown["others"]["Command Station"], nlohmann::json::parse("[[184, 115]]"));
     CHECK_EQ(shown["laid"]["Heavy Wall"], 197);
+    // The game's ground is the map's middle, a square on its corner: the rest is off limits.
+    CHECK_EQ(shown["off limits"], 72183);
+    CHECK_EQ(Run({"show", name, "--at", "5,5", "--size", "6", "--json"}).Json()["off limits"], 36);
 
     // An area, with its ground: a wall's corner and the road through its gate.
     const Ran area = Run({"show", name, "--at", "142,106", "--size", "12"});
@@ -259,6 +263,8 @@ TEST_CASE("Map command: a new map, changed, given a mission and built, is the ma
     CHECK_EQ(wrong["problems"][0]["line"], 12);
     CHECK(Has(wrong["problems"][0]["what"].get<std::string>(), "the nearest is at [164, 212]"));
     CHECK_EQ(Run({"build", name}).Code, HasMistakes);
+    CHECK_EQ(Run({"new", "copied", "--from", name}).Text,
+             "yard.mission.json has 1 mistake, so its mission can't be copied: check yard lists them.\n");
     CHECK(!std::filesystem::exists(game.DataFolder() / "SaveGame" / "yard.mpk"));
 
     WriteBytes(game.TextPath(name), YardMission);
@@ -297,6 +303,11 @@ TEST_CASE("Map command: a new map, changed, given a mission and built, is the ma
     const std::filesystem::path file = game.DataFolder() / "yard.png";
     const nlohmann::json drawn = Run({"picture", name, "--out", file.string(), "--json"}).Json();
     CHECK_EQ(drawn["names left out"].size(), size_t{0});
+
+    // A copy's mission is the same, comments and all.
+    CHECK_EQ(Run({"new", "copied", "--from", name}).Code, Done);
+    CHECK_EQ(Bytes(game.TextPath("copied")), YardMission);
+    CHECK_EQ(Run({"build", "copied"}).Code, Done);
 
     // What the mission names stays, whatever a change is about, and a list is made whole or not at all.
     const std::map<std::string, std::string> before = FilesIn(game.TerrainFolder());

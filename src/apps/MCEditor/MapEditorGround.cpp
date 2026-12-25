@@ -9,6 +9,7 @@
 #include "ToolFactory.h"
 
 #include <format>
+#include <ranges>
 
 // MapEditor's changes to the ground: paint, height, and what's laid on it.
 

@@ -11,6 +11,8 @@
 #include "TileLibrary.h"
 
 #include <format>
+#include <ranges>
+#include <tuple>
 
 namespace
 {

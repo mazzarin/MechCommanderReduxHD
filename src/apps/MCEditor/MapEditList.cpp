@@ -165,9 +165,9 @@ namespace
 
             for (const MCJsonNode& member : item.Items)
             {
-                if (const std::string near = meant(member.Key, words); !near.empty())
+                if (const std::string nearest = meant(member.Key, words); !nearest.empty())
                 {
-                    mistake(member.KeyStart, std::format("{} isn't a change{}", inQuotes(member.Key), near));
+                    mistake(member.KeyStart, std::format("{} isn't a change{}", inQuotes(member.Key), nearest));
                     return;
                 }
             }
@@ -266,9 +266,9 @@ namespace
                 }
             }
 
-            if (const std::string near = meant(word, names); !near.empty())
+            if (const std::string nearest = meant(word, names); !nearest.empty())
             {
-                return near;
+                return nearest;
             }
 
             // "Road" for "Paved Road".

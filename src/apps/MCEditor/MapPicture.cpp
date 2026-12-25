@@ -8,6 +8,8 @@
 #include "TileLibrary.h"
 
 #include <cmath>
+#include <format>
+#include <ranges>
 
 namespace raster = MCMapPictureRaster;
 using raster::MCPoint;
@@ -534,9 +536,14 @@ namespace
                 _legend.push_back({Mark::Unit, sideColor(_mission.Units[0].Side), "unit, the way it faces"});
             }
 
-            if (!_mission.DropZones[0].empty() || !_mission.DropZones[1].empty())
+            for (size_t team = 0; team < _mission.DropZones.size(); team++)
             {
-                _legend.push_back({Mark::Zone, teamColor(_mission.DropZones[0].empty() ? 1 : 0), "drop zone"});
+                if (!_mission.DropZones[team].empty())
+                {
+                    const int32_t side = team == 0 ? MCMapSide::Team1 : MCMapSide::Team2;
+                    _legend.push_back(
+                        {Mark::Zone, sideColor(side), std::format("drop zone, {}", sideName(_map, side))});
+                }
             }
 
             const auto isMarked = [](const MCMissionObjective& objective)
@@ -551,7 +558,7 @@ namespace
             if (std::ranges::contains(_offLimits, true))
             {
                 _legend.push_back({Mark::Building, mixedColor(plainGroundColor(), PICTURE_PAPER, OFF_LIMITS_SHARE),
-                                   "units can't go"});
+                                   "where units can't go"});
             }
 
             _legend.push_back({Mark::North, PICTURE_TEXT, "north in the game"});

@@ -151,6 +151,12 @@ std::string groundName(uint8_t texture);
 int32_t laidOn(const EditorTile& tile);
 std::string laidName(int32_t kind);
 
+/// <summary>
+/// The cells units can't go to from the map's edge inwards, row by row: a map's corners are past where the game lets
+/// anything move. Empty when that can't be worked out.
+/// </summary>
+std::vector<bool> offLimitsOf(CommandMap& open);
+
 /// <summary>The map's problems added to a report.</summary>
 /// <returns>Whether one of them stops a save.</returns>
 bool addProblems(CommandReport& report, CommandMap& open);

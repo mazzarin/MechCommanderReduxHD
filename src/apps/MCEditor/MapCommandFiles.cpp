@@ -136,7 +136,19 @@ namespace
         {
             CommandResult<std::unique_ptr<CommandMap>> copied = openCommandMap(options.from, options.solo);
 
-            if (copied && options.solo && (*copied)->map().isMatchMap())
+            if (!copied)
+            {
+                return copied;
+            }
+
+            if (const size_t mistakes = (*copied)->document.missionText.mistakes.size(); mistakes > 0)
+            {
+                return std::unexpected(std::format("{} has {}, so its mission can't be copied: check {} lists them.",
+                                                   (*copied)->textName(), counted(mistakes, "mistake", "mistakes"),
+                                                   (*copied)->name));
+            }
+
+            if (options.solo && (*copied)->map().isMatchMap())
             {
                 return std::unexpected(std::format("{} is a match map, and its mission is one: a copy of it can't be "
                                                    "--solo.",
@@ -473,9 +485,8 @@ CommandReport newCommand(const CommandOptions& options)
     }
 
     CommandMap& open = **made;
-    // A copy's mission comes with it, in its own words where it has a text without mistakes.
-    const std::string old = open.document.missionText.mistakes.empty() ? open.document.missionText.text : "";
-    const std::string text = MCMissionText(missionOf(open.map()), old);
+    // A copy's mission comes with it, in its text's own words where it has one.
+    const std::string text = MCMissionText(missionOf(open.map()), open.document.missionText.text);
     open.name = options.name;
     CommandResult<std::vector<std::string>> written = saveCommandMap(open, false);
 

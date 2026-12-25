@@ -85,9 +85,8 @@ namespace
                 continue;
             }
 
-            const auto* const first =
-                std::ranges::find_if(FIRSTS, [&](const std::pair<uint8_t, uint8_t>& range)
-                                     { return byteAt(i) >= range.first && byteAt(i) <= range.second; });
+            const auto first = std::ranges::find_if(FIRSTS, [&](const std::pair<uint8_t, uint8_t>& range)
+                                                    { return byteAt(i) >= range.first && byteAt(i) <= range.second; });
 
             if (first == FIRSTS.end())
             {

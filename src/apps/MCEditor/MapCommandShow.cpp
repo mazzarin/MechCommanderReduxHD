@@ -79,14 +79,18 @@ namespace
         {
             const int32_t cells = _map.maxRow * MAP_CELLS_PER_TILE;
             const std::string_view set = tileSetStringOffset != 0 ? "Cermak" : "Port Arthur";
-            const std::string_view kind = _map.isMatchMap() ? "match" : "solo";
+            // Only a mission says which a map is: without one, it's opened as a match's.
+            const MCOrderedJson kind =
+                _hasMission ? MCOrderedJson(_map.isMatchMap() ? "match" : "solo") : MCOrderedJson(nullptr);
+            const std::string_view kindText = !_hasMission        ? "a map"
+                                              : _map.isMatchMap() ? "a match map"
+                                                                  : "a single-player map";
             _report.json = {{"map", _open.name},       {"own", _open.own},      {"kind", kind},
                             {"title", _mission.Title}, {"tile set", set},       {"tiles", _map.maxRow + 1},
                             {"cells", cells},          {"mission", _hasMission}};
             line(std::format("{}: {}{}, {}, {} tiles, cells 0 to {} each way{}.", _open.name,
-                             _mission.Title.empty() ? "" : std::format("\"{}\", ", _mission.Title),
-                             _map.isMatchMap() ? "a match map" : "a single-player map", set, _map.maxRow + 1, cells - 1,
-                             _open.own ? "" : ", one of the game's own"));
+                             _mission.Title.empty() ? "" : std::format("\"{}\", ", _mission.Title), kindText, set,
+                             _map.maxRow + 1, cells - 1, _open.own ? "" : ", one of the game's own"));
 
             if (const size_t mistakes = _open.document.missionText.mistakes.size(); mistakes > 0)
             {
@@ -106,6 +110,32 @@ namespace
                 _report.json["area"] = {_area.left, _area.top, _area.right, _area.bottom};
                 line(std::format("Shown: cells {} to {}.", cellText(_area.left, _area.top),
                                  cellText(_area.right, _area.bottom)));
+            }
+
+            showOffLimits();
+        }
+
+        void showOffLimits()
+        {
+            const std::vector<bool> offLimits = offLimitsOf(_open);
+            const auto cols = static_cast<size_t>(_map.maxRow * MAP_CELLS_PER_TILE);
+            size_t count = 0;
+
+            for (size_t place = 0; place < offLimits.size(); place++)
+            {
+                const auto col = static_cast<int32_t>(place % cols);
+                const auto row = static_cast<int32_t>(place / cols);
+                count += offLimits[place] && _area.contains(col, row) ? 1 : 0;
+            }
+
+            _report.json["off limits"] = count;
+
+            if (count > 0)
+            {
+                const auto cells = static_cast<size_t>(_area.right - _area.left + 1) *
+                                   static_cast<size_t>(_area.bottom - _area.top + 1);
+                line(std::format("Units can't go to {} of {} {} cells: they're in the map's corners.", count,
+                                 _isArea ? "these" : "its", cells));
             }
         }
 

@@ -19,60 +19,6 @@ namespace
     constexpr std::string_view FONT_FILE = "data\\fonts\\white10.fnt";
     constexpr int32_t COLOR_BYTES = 3;
 
-    /// <summary>
-    /// The cells units can't go to from the map's edge inwards, row by row: a map's corners are past where the game lets
-    /// anything move. Empty when that can't be worked out.
-    /// </summary>
-    std::vector<bool> offLimitsOf(CommandMap& open)
-    {
-        const ScenarioMap* movement = open.document.movementNow();
-
-        if (movement == nullptr)
-        {
-            return {};
-        }
-
-        const int32_t cols = open.map().maxRow * MAP_CELLS_PER_TILE;
-        const int32_t rows = open.map().maxCol * MAP_CELLS_PER_TILE;
-        std::vector<bool> reached(static_cast<size_t>(cols) * static_cast<size_t>(rows), false);
-        std::vector<MCMapCell> toLook;
-        const auto look = [&](int32_t col, int32_t row)
-        {
-            const auto place = static_cast<size_t>(row) * static_cast<size_t>(cols) + static_cast<size_t>(col);
-
-            if (col >= 0 && row >= 0 && col < cols && row < rows && !reached[place] &&
-                isCellBlocked(*movement, col, row))
-            {
-                reached[place] = true;
-                toLook.push_back({.Col = col, .Row = row});
-            }
-        };
-
-        for (int32_t col = 0; col < cols; col++)
-        {
-            look(col, 0);
-            look(col, rows - 1);
-        }
-
-        for (int32_t row = 0; row < rows; row++)
-        {
-            look(0, row);
-            look(cols - 1, row);
-        }
-
-        while (!toLook.empty())
-        {
-            const auto [col, row] = toLook.back();
-            toLook.pop_back();
-            look(col - 1, row);
-            look(col + 1, row);
-            look(col, row - 1);
-            look(col, row + 1);
-        }
-
-        return reached;
-    }
-
     CommandResult<void> writePicture(const std::filesystem::path& path, const MapPicture& picture)
     {
         size_t size = 0;
@@ -92,6 +38,55 @@ namespace
 
         return {};
     }
+}
+
+std::vector<bool> offLimitsOf(CommandMap& open)
+{
+    const ScenarioMap* movement = open.document.movementNow();
+
+    if (movement == nullptr)
+    {
+        return {};
+    }
+
+    const int32_t cols = open.map().maxRow * MAP_CELLS_PER_TILE;
+    const int32_t rows = open.map().maxCol * MAP_CELLS_PER_TILE;
+    std::vector<bool> reached(static_cast<size_t>(cols) * static_cast<size_t>(rows), false);
+    std::vector<MCMapCell> toLook;
+    const auto look = [&](int32_t col, int32_t row)
+    {
+        const auto place = static_cast<size_t>(row) * static_cast<size_t>(cols) + static_cast<size_t>(col);
+
+        if (col >= 0 && row >= 0 && col < cols && row < rows && !reached[place] && isCellBlocked(*movement, col, row))
+        {
+            reached[place] = true;
+            toLook.push_back({.Col = col, .Row = row});
+        }
+    };
+
+    for (int32_t col = 0; col < cols; col++)
+    {
+        look(col, 0);
+        look(col, rows - 1);
+    }
+
+    for (int32_t row = 0; row < rows; row++)
+    {
+        look(0, row);
+        look(cols - 1, row);
+    }
+
+    while (!toLook.empty())
+    {
+        const auto [col, row] = toLook.back();
+        toLook.pop_back();
+        look(col - 1, row);
+        look(col + 1, row);
+        look(col, row - 1);
+        look(col, row + 1);
+    }
+
+    return reached;
 }
 
 CommandReport pictureCommand(const CommandOptions& options)
