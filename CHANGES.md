@@ -1192,8 +1192,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   older mines) show and can be placed. The original dropped them from any map it opened and saved.
 - A map can hold the objects of both terrain sets, Port Arthur's and Cermak's, as many fan maps do. The other set's come
   after the map's own in the Buildings list. The original dropped them from any map it opened and saved.
-- An object whose spot another's outline covers, as a turret beside a turned gate control, shows, can be
-  picked, and stays in the map. The original gave a click on it to the other, and dropped it from any map it opened.
+- An object whose spot another's outline covers, as a turret beside a turned gate control, shows, can be picked, and
+  stays in the map. The original gave a click on it to the other, and dropped it from any map it opened.
+- Turning a building with a mech or vehicle just below it, or undoing its removal, keeps it. The original lost it.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from
