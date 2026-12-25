@@ -16,6 +16,11 @@
 #include <string_view>
 #include <vector>
 
+/// <summary>Whether two names are the same, in any case and with one blank for several: "C Pulse  Laser" has two.</summary>
+bool MCIsSameName(std::string_view a, std::string_view b);
+/// <summary><paramref name="part"/>'s name as it's written: one blank where the table has two.</summary>
+std::string MCPartName(const MCMasterComponent& part);
+
 /// <summary>
 /// The weapon, sensor, ECM or probe <paramref name="name"/> names, in any case; else what's wrong with the name, a sentence
 /// that starts with it.

@@ -213,6 +213,8 @@ BOOL MoveFileExA(const char* from, const char* to, DWORD flags);
 BOOL CopyFileA(const char* from, const char* to, BOOL failIfExists);
 /// <summary>Makes the folder <paramref name="path"/>, in a folder that's there.</summary>
 BOOL CreateDirectoryA(const char* path, void* security);
+/// <summary>The number the system has this program under.</summary>
+DWORD GetCurrentProcessId();
 
 /// <summary>Moves <paramref name="rect"/>.</summary>
 inline BOOL OffsetRect(RECT* rect, int x, int y)

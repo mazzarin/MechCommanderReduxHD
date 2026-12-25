@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <format>
 #include <iterator>
+#include <numeric>
 #include <ranges>
 #include <span>
 
@@ -65,6 +66,20 @@ namespace
         constexpr int32_t Most = 1000;
         return std::clamp(WholeOf(fit, Header, count), 0, Most);
     }
+}
+
+int32_t MCUnitsIn(const MCMissionForce& force)
+{
+    return std::accumulate(force.Units.begin(), force.Units.end(), 0,
+                           [](int32_t sum, const MCStartingUnit& unit) { return sum + unit.Number; });
+}
+
+std::optional<std::string> MCTooManyUnits(const MCMissionForce& force)
+{
+    const int32_t units = MCUnitsIn(force);
+    return units > MCForceLimit::Owned
+               ? std::optional(std::format("it has {} units, and a player may own {}", units, MCForceLimit::Owned))
+               : std::nullopt;
 }
 
 std::string MCStartWithForce(std::string_view start, const MCForceFile& force)

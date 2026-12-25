@@ -30,4 +30,20 @@ namespace DialogLayout
         ::MapDialogRect(dialog.m_hWnd, &rect);
         return rect.bottom;
     }
+
+    /// <summary>
+    /// Enables the button <paramref name="id"/> of <paramref name="dialog"/>, or not: one that has the keys hands them to
+    /// <paramref name="next"/> first, as a disabled one would keep them.
+    /// </summary>
+    inline void enableButton(const CWnd& dialog, int id, bool enabled, CWnd& next)
+    {
+        CWnd* button = dialog.GetDlgItem(id);
+
+        if (!enabled && CWnd::GetFocus() == button)
+        {
+            next.SetFocus();
+        }
+
+        button->EnableWindow(enabled ? TRUE : FALSE);
+    }
 }

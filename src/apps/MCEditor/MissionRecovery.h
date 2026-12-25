@@ -24,6 +24,8 @@ struct RecoveryCopy
     bool multiplayer = false;
     /// <summary>When it was written.</summary>
     FILETIME written = {};
+    /// <summary>What a save of it changes, for a finished map read back (MapDocument::readBackNotes).</summary>
+    std::vector<std::string> notes;
 };
 
 /// <summary>The copies kept whole, the newest first.</summary>

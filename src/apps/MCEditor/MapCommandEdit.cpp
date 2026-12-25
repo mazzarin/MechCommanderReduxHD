@@ -78,7 +78,7 @@ CommandReport editCommand(const CommandOptions& options)
 
     if (!open.own)
     {
-        return CommandReport::notRun(gamesOwnMap(open.name));
+        return CommandReport::notRun(whyMapStays(open));
     }
 
     const EditPalette palette;

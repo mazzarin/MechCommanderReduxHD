@@ -55,8 +55,11 @@ namespace
     constexpr int32_t SecondsBetweenOrders = 5;
     /// <summary>The most of the game's own checks that a report tells of.</summary>
     constexpr size_t MostNoted = 50;
-    /// <summary>The exit code of a trial that can't start.</summary>
+    /// <summary>The exit codes of a trial that can't start, and of one that ended itself, stuck.</summary>
     constexpr int CantStart = 1;
+    constexpr int Stuck = 2;
+    /// <summary>What a trial has over its longest time (MCTrialAsked::Longest) for the program that started it to end it.</summary>
+    constexpr std::chrono::seconds TimeToBeStopped{30};
     /// <summary>The 'Mech and MechWarrior a solo mission's force gets when none of its own can drop.</summary>
     constexpr std::string_view StandInMech = "PM206100";
     constexpr std::string_view StandInPilot = "PMW00074";
@@ -673,6 +676,22 @@ namespace
     {
         current()->Step();
     }
+
+    /// <summary>
+    /// Ends the program after <paramref name="time"/>, whatever it's doing: a map can hang the game, and the program that
+    /// started it, which would end it, may be gone.
+    /// </summary>
+    void StopAfter(std::chrono::seconds time)
+    {
+        // Nothing waits for it: the program ends before it, or by it.
+        std::thread(
+            [time]
+            {
+                std::this_thread::sleep_for(time);
+                std::_Exit(Stuck);
+            })
+            .detach();
+    }
 }
 
 namespace MCMapTrial
@@ -687,6 +706,7 @@ namespace MCMapTrial
             return CantStart;
         }
 
+        StopAfter(asked->Longest() + TimeToBeStopped);
         // No window, no place in the Mac's Dock, no sound, and no one to answer a message.
         GHiddenWindow = true;
         GNoSound = true;

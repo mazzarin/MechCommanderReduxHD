@@ -249,4 +249,44 @@ TEST_CASE("Finished map: the command takes the game's names, and writes the text
     CHECK_EQ(Run({"build", OwnMap}).Code, Done);
 }
 
+TEST_CASE("Finished map: a mission on another map's ground is never saved as that map's own")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* Ground = "mybase";
+    constexpr const char* OnIt = "other";
+    const MCEditorTestGame game("finished-ground");
+    TakeMissions(game);
+    CHECK_EQ(Run({"new", Ground, "--from", std::string(WholeRoom)}).Code, Done);
+    CHECK_EQ(Run({"build", Ground}).Code, Done);
+    const std::filesystem::path rooms = game.DataFolder() / "SaveGame";
+    std::filesystem::copy_file(rooms / std::format("{}.mpk", Ground), rooms / std::format("{}.mpk", OnIt));
+    const std::vector<std::pair<std::string, std::string>> before = FilesIn(game.DataFolder());
+
+    for (const char* const verb : {"build", "read"})
+    {
+        const Ran refused = Run({verb, OnIt});
+        CHECK_EQ(refused.Code, NotRun);
+        CHECK_EQ(refused.Text,
+                 "other is on the ground of mybase, which stays as it is. Make a copy to change: --map new "
+                 "NAME --from other\n");
+    }
+
+    CHECK(FilesIn(game.DataFolder()) == before);
+
+    // The editor's document has no file yet, so Save asks for a name; and its notes go with it.
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMission(Ground, true, OnIt));
+    CHECK(document.missionName().IsEmpty());
+    CHECK(document.readBackNotes.has_value());
+    const std::optional<bool> made =
+        document.makeMap(true, NewMapSettings{.size = 0, .texture = 0, .water = 0, .forest = 0, .hill = 0});
+    CHECK(made.has_value() && *made);
+    CHECK(!document.readBackNotes.has_value());
+}
+
 #endif

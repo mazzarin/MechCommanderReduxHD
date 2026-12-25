@@ -26,11 +26,6 @@
 namespace
 {
     constexpr int32_t SECONDS_PER_MINUTE = 60;
-    /// <summary>
-    /// The time a trial has over the seconds it plays before it counts as stuck: it plays several times as fast as the
-    /// clock, once the game has started.
-    /// </summary>
-    constexpr std::chrono::seconds TIME_TO_START{120};
     constexpr std::chrono::milliseconds TIME_BETWEEN_LOOKS{50};
     /// <summary>The most events, and units that stayed where they were, that the text names: --json has them all.</summary>
     constexpr size_t EVENTS_SHOWN = 200;
@@ -130,7 +125,7 @@ namespace
             return std::unexpected(std::format("The map can't be played: {}.", game.error()));
         }
 
-        const auto until = std::chrono::steady_clock::now() + TIME_TO_START + std::chrono::seconds(asked.Seconds);
+        const auto until = std::chrono::steady_clock::now() + asked.Longest();
         Trial trial;
 
         while ((*game)->Running() && !trial.isStuck)

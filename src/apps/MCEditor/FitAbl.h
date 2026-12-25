@@ -84,6 +84,11 @@ public:
     /// them (MissionEvents.h).
     /// </summary>
     std::optional<MCEventsScript> events;
+    /// <summary>
+    /// Port-only (Redux HD): the part ids of the targets an objective's script counts, by the objective's number in the
+    /// mission; empty for one whose rows say what it is about. The database has no room for them.
+    /// </summary>
+    std::vector<std::vector<int32_t>> objectiveTargets;
 
 private:
     /// <summary>The profile of unit <paramref name="unit"/>, whose variant's is <paramref name="variants"/>.</summary>
@@ -174,6 +179,12 @@ private:
     /// <returns>False when the objective has no actions (the script then gets a place for hand-written checks).</returns>
     /// <remarks>0x1103a4b0.</remarks>
     bool writeObjectiveActions(long objectiveId, short objective, short alignment);
+    /// <summary>
+    /// Port-only (Redux HD): writes the count of what has become of an objective's targets
+    /// (<see cref="objectiveTargets"/>), a line each: x, those of which <paramref name="condition"/> says so ("%" for a
+    /// target's part id), and with <paramref name="lost"/>, y, those it says so of.
+    /// </summary>
+    void writeTargetCounts(const std::vector<int32_t>& targets, const CString& condition, const CString& lost);
     /// <summary>
     /// Writes the success of objective <paramref name="objective"/> when all its <paramref name="actionCount"/>
     /// actions have succeeded (nothing for one action).

@@ -1,0 +1,59 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "EditorAction.h"
+#include "mission/MCMissionForce.h"
+
+class MoverObject;
+class SingleMap;
+
+// Port-only (Redux HD): the undo records of a mission's own force, shop and equipment (MissionForce.h).
+
+/// <summary>A new starting force or shop of a solo mission: the one before, swapped in and out.</summary>
+class SoloStartAction : public EditorAction
+{
+public:
+    /// <summary>An action named <paramref name="name"/> that keeps what <paramref name="map"/> has before the change.</summary>
+    SoloStartAction(const std::string& name, SingleMap& map);
+
+    bool redo() override;
+    bool undo() override;
+
+private:
+    SingleMap& _map;
+    MCMissionForce _force;
+    MCMissionShop _shop;
+};
+
+/// <summary>
+/// The new equipment of some of a map's units: what each had, swapped in and out with the variant it was for, which may
+/// have changed with it.
+/// </summary>
+class EquipmentAction : public EditorAction
+{
+public:
+    /// <summary>An action that keeps the equipment <paramref name="units"/> have before the change.</summary>
+    EquipmentAction(const std::string& name, EditorMap& map, const std::vector<MoverObject*>& units);
+
+    bool redo() override;
+    bool undo() override;
+
+private:
+    /// <summary>A unit by its look and its cell: another step may have made it again.</summary>
+    struct Unit
+    {
+        uint32_t id = 0;
+        int32_t col = 0;
+        int32_t row = 0;
+        std::optional<std::vector<MCNamedCount>> equipment;
+        /// <summary>A 'Mech's variant; none for a vehicle.</summary>
+        std::optional<int32_t> variant;
+    };
+
+    EditorMap& _map;
+    std::vector<Unit> _units;
+};

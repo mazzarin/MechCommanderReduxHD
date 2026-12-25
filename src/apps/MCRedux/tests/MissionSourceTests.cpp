@@ -302,7 +302,9 @@ namespace
 
             for (int32_t i = pick(5); i > 0; i--)
             {
-                MCMissionObjective objective{.Do = static_cast<MCObjectiveKind>(pick(8)), .Description = "Do it"};
+                MCMissionObjective objective{
+                    .Do = static_cast<MCObjectiveKind>(pick(static_cast<int32_t>(MCMissionWords::Objectives.size()))),
+                    .Description = "Do it"};
                 const bool ofUnits = objective.Do == MCObjectiveKind::DestroyUnits ||
                                      objective.Do == MCObjectiveKind::GuardUnits ||
                                      objective.Do == MCObjectiveKind::CaptureUnits;
@@ -311,7 +313,22 @@ namespace
                 {
                     objective.At = cell();
                     objective.Radius = 1 + pick(300);
-                    objective.EnemiesAllowed = pick(2) == 0;
+                    objective.Who = pick(match ? MCObjectiveMover::AllAllies : MCObjectiveMover::AllAllies + 1);
+                    objective.ClearOfEnemies = objective.Who != MCObjectiveMover::OneUnit && pick(2) == 0;
+                }
+                else if (objective.Do == MCObjectiveKind::DestroyEnemies ||
+                         objective.Do == MCObjectiveKind::KeepEnemies || objective.Do == MCObjectiveKind::GuardForce)
+                {
+                    // A solo mission's are counted against its units.
+                    if (!match)
+                    {
+                        continue;
+                    }
+
+                    const bool guards = objective.Do == MCObjectiveKind::GuardForce;
+                    objective.Number = 1 + pick(3);
+                    objective.Force = guards && pick(2) == 0 ? MCObjectiveForce::Enemies : MCObjectiveForce::Own;
+                    objective.WithdrawnCount = objective.Do != MCObjectiveKind::KeepEnemies && pick(2) == 0;
                 }
                 else if (objective.Do != MCObjectiveKind::DestroyAll)
                 {
@@ -321,8 +338,11 @@ namespace
                     }
 
                     objective.Targets = {ofUnits ? "unit 0" : "house 0"};
+                    objective.Number = pick(2);
                 }
 
+                objective.TimeLimit = mission.TimeLimit > 0 ? 0 : pick(3) * 60;
+                objective.Reward = match ? 0 : pick(3) * 1000;
                 objective.Primary = pick(2) == 0;
                 objective.Marker = pick(2) == 0;
                 objective.AfterPrevious = !mission.Objectives[team].empty() && pick(2) == 0;
@@ -434,6 +454,70 @@ TEST_CASE("each mistake in a mission's text is named with its line")
     text.replace(text.find("\"elite\""), 7, "\"best\"");
     text.replace(text.find("\"radius\": 120"), 13, "\"radius\": 0");
     CHECK_EQ(MCReadMission(text).Mistakes.size(), size_t{3});
+}
+
+/// <summary>What an objective says that can't be so, or not in that kind of mission.</summary>
+TEST_CASE("each mistake in an objective is named with its line")
+{
+    constexpr std::string_view Area = "\"radius\": 120, \"primary\": false";
+    constexpr std::string_view All = "\"do\": \"destroy all enemies\"";
+    CHECK_EQ(MistakesWith("\"targets\": [\"tower\"]", "\"targets\": [\"tower\"], \"number\": 2"),
+             "35: \"capture buildings\": \"number\" is 2, and it has 1 \"targets\"");
+    CHECK_EQ(MistakesWith(Area, "\"clear of enemies\": true"),
+             "36: \"clear of enemies\" needs \"who\" \"all units\" or \"all allies\"");
+    CHECK_EQ(MistakesWith(Area, "\"who\": \"all allies\""),
+             "36: a match has no allies: a unit's side is one of its teams");
+    CHECK_EQ(MistakesWith(Area, "\"lost once primaries are won\": true"),
+             "36: \"lost once primaries are won\" is for an objective that isn't primary, with one that is");
+    CHECK_EQ(MistakesWith(All, "\"do\": \"destroy enemies\""),
+             "38: \"destroy enemies\" needs \"number\" or \"type\"; for every one there is \"destroy all enemies\"");
+    CHECK_EQ(MistakesWith(All, "\"do\": \"destroy enemies\", \"type\": \"Mad Cat\""),
+             "38: a match's players choose their units, so \"type\" is a solo mission's; name the map's own in "
+             "\"targets\"");
+    CHECK_EQ(MistakesWith(All, "\"do\": \"guard force\", \"force\": \"allies\""),
+             "38: a match has no allies: a unit's side is one of its teams");
+    CHECK_EQ(MistakesWith(All, "\"do\": \"destroy all enemies\", \"reward\": 500"),
+             "38: \"reward\" is a solo mission's: a match's players aren't paid");
+    CHECK_EQ(MistakesWith(All, "\"do\": \"destroy units\", \"targets\": [\"shadow\"], \"withdrawn count\": true"),
+             "38: objectives, team 2, 1: \"withdrawn count\" isn't known here; it may have \"do\", \"description\", "
+             "\"targets\", \"number\", \"time limit\", \"reward\", \"primary\", \"lost once primaries are won\", "
+             "\"marker\" or \"complete previous\"");
+
+    // The game's list holds both teams'.
+    std::string seven;
+
+    for (int32_t i = 0; i < 7; i++)
+    {
+        seven += "{ \"do\": \"let no enemy leave\" }, ";
+    }
+
+    CHECK_EQ(
+        MistakesWith("[{ \"do\": \"destroy all enemies\"", std::format("[{}{{ \"do\": \"destroy all enemies\"", seven)),
+        "33: a match holds 8 objectives: team 1 has 2 and team 2 has 8");
+}
+
+/// <summary>
+/// EB-173: 1998's "Enemies Allowed in Area", ticked, asked for an area without any. A text that says it means that still,
+/// and stays as it is until the objective changes; the words for it now say so.
+/// </summary>
+TEST_CASE("an area's \"enemies allowed\" is one clear of enemies")
+{
+    std::string text(Hold);
+    constexpr std::string_view Radius = "\"radius\": 120";
+    text.replace(text.find(Radius), Radius.size(), "\"radius\": 120, \"enemies allowed\": true");
+    MCMissionSource mission = MCReadMission(text).Mission;
+    MCMissionObjective& area = mission.Objectives[0][1];
+    CHECK_EQ(area.Who, MCObjectiveMover::AllUnits);
+    CHECK(area.ClearOfEnemies);
+    CHECK_EQ(MCMissionText(mission, text), text);
+
+    area.Radius = 90;
+    CHECK(MCMissionText(mission, text).contains("\"enemies allowed\": true"));
+    area.ClearOfEnemies = false;
+    const std::string changed = MCMissionText(mission, text);
+    CHECK(!changed.contains("enemies allowed"));
+    CHECK(changed.contains("\"who\": \"all units\""));
+    CHECK(!changed.contains("clear of enemies"));
 }
 
 TEST_CASE("a solo mission's force, shop and a unit's equipment read as they say, and each mistake is named")

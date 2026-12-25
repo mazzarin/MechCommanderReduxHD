@@ -186,7 +186,10 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="lib\MCInflate.cpp" />
-    <ClCompile Include="lib\MCJsonText.cpp" />
+    <ClCompile Include="lib\MCJsonText.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="lib\MCLzCompress.cpp" />
     <ClCompile Include="lib\MCLzDecompress.cpp" />
     <ClCompile Include="lib\MCPackArchive.cpp" />
@@ -332,15 +335,24 @@
     <ClCompile Include="mission\MCMission.cpp" />
     <ClCompile Include="mission\MCMissionEnd.cpp" />
     <ClCompile Include="mission\MCMissionEnding.cpp" />
-    <ClCompile Include="mission\MCMissionEvents.cpp" />
+    <ClCompile Include="mission\MCMissionEvents.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCMissionForce.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="mission\MCMissionResults.cpp" />
-    <ClCompile Include="mission\MCMissionSource.cpp" />
+    <ClCompile Include="mission\MCMissionSource.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCNightLights.cpp" />
-    <ClCompile Include="mission\MCOrdersScript.cpp" />
+    <ClCompile Include="mission\MCOrdersScript.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCResultsMenu.cpp" />
     <ClCompile Include="mission\MCResultsReads.cpp" />
     <ClCompile Include="mission\MCScenario.cpp" />
@@ -621,7 +633,10 @@
     <ClCompile Include="platform\MCVulkanPresenter.cpp" />
     <ClCompile Include="platform\MCVulkanRenderer.cpp" />
     <ClCompile Include="platform\MCVulkanShaders.cpp" />
-    <ClCompile Include="platform\MCWindows1252.cpp" />
+    <ClCompile Include="platform\MCWindows1252.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="platform\MCWindowShade.cpp" />
     <ClCompile Include="save\MCBattleSave.cpp" />
     <ClCompile Include="save\MCMissionLaunch.cpp" />

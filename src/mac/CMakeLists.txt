@@ -348,12 +348,12 @@ foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile Dro
              FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase LookOutPtRecord
              MapCommand MapCommandEdit MapCommandFiles MapCommandPicture MapCommandPlay MapCommandShow MapDelete MapDocument
              MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFind MapName MapOverlay
-             MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionEvents MissionFile MissionForce MissionReadBack
-             MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText MissionStock MissionText
-             MissionTextFile MissionWriteBack
+             MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionEvents MissionFile MissionForce MissionForceAction
+             MissionForceEdit MissionReadBack MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText
+             MissionStock MissionText MissionTextFile MissionWriteBack
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
-             ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PictureCanvas PictureFont
-             PieceCatalog PilotRecord PlaceObjectTool QuietSave SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary
+             ObjectiveMainRecord ObjectiveRecord ObjectiveSettings OverlayTools Parameter ParameterWrite PictureCanvas PictureFont
+             PieceCatalog PilotRecord PlaceObjectTool QuietSave SalvageRecord SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary
              TilePaste ToolFactory UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool X87Extended ai/move lib/aerror
              lib/fastfile lib/ffile lib/file lib/lzcomp lib/lzdecomp lib/packet lib/pqueue portable/PortableWindow
              vfx/alphapalette vfx/vfxa_shape vfx/vfxnshape vfx/vfxtile)
@@ -490,6 +490,7 @@ target_include_directories(mc_tests PRIVATE ${MC_SRC}/lib/xxHash-0.8.4)
 target_precompile_headers(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 # The map editor's core's tests see its headers as the library builds them.
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorPlayTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/FinishedMapTests.cpp

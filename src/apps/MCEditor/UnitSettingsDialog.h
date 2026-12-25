@@ -1,7 +1,11 @@
 #pragma once
 
 #include <memory>
+#include <optional>
+#include <string>
 #include <vector>
+
+#include "mission/MCMissionForce.h"
 
 class EditorMap;
 class MoverObject;
@@ -79,6 +83,22 @@ protected:
     /// one after it. Says of the first that can't, and shows it.
     /// </summary>
     bool checkOrders();
+    // Port-only (Redux HD): the unit's own equipment.
+
+    /// <summary>The type of the unit with the variant checked: "Mad Cat A".</summary>
+    std::string typeName() const;
+    /// <summary>
+    /// The units its equipment goes to: all that were selected as the box opened when they're of its type, else this one.
+    /// </summary>
+    std::vector<MoverObject*> unitsToEquip() const;
+    /// <summary>Says on the button whether the unit has its type's equipment.</summary>
+    void showEquipment();
+    /// <summary>Opens the box of its equipment.</summary>
+    afx_msg void OnEquipment();
+    /// <summary>Whether the unit can have its own equipment with the variant checked; says what's wrong when it can't.</summary>
+    bool checkEquipment();
+    /// <summary>Gives the units the equipment the box set, one step to undo.</summary>
+    void giveEquipment();
     /// <summary>
     /// The unit's new side <paramref name="side"/>; with orders whose targets depend on it (guard, destroy, kill, escort)
     /// asks first whether to reset them all.
@@ -140,6 +160,14 @@ protected:
     /// Port-only (Redux HD): the entry buttons' choice: 0 in play from the start, 1 comes in at a time, 2 out of play.
     /// </summary>
     int entryChoice = 0;
+    /// <summary>Port-only (Redux HD): its own equipment, none for its variant's.</summary>
+    std::optional<std::vector<MCNamedCount>> equipment;
+    /// <summary>
+    /// Port-only (Redux HD): the units selected as the box opened (picking an order's target lets go of them), and those
+    /// the equipment's box said it's for, once it set another.
+    /// </summary>
+    std::vector<MoverObject*> selected;
+    std::vector<MoverObject*> equipped;
 
     DECLARE_MESSAGE_MAP()
 };

@@ -121,6 +121,7 @@ bool DreditorDoc::keepRecoveryCopy()
     copy.name = m_strPathName.IsEmpty() ? CString(UNTITLED_MISSION) : mapNameOf(withoutExtension(m_strPathName));
     copy.path = m_strPathName;
     copy.multiplayer = map->isMatchMap();
+    copy.notes = readBackNotes.value_or(std::vector<std::string>());
     const QuietSave quiet;
     RecoveryFolder folder(copy.slot);
 
@@ -226,6 +227,11 @@ bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
     }
 
     missionText = {};
+
+    if (!copy.notes.empty())
+    {
+        readBackNotes = copy.notes;
+    }
 
     // Under the name it was open by, with its changes not saved yet.
     if (copy.path.IsEmpty())

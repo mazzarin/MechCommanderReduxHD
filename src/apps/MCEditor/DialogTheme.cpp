@@ -16,6 +16,7 @@ namespace
     constexpr char LIST_CLASS[] = "ListBox";
     constexpr char DROP_DOWN_CLASS[] = "ComboBox";
     constexpr char LIST_VIEW_CLASS[] = "SysListView32";
+    constexpr char LIST_TITLES_CLASS[] = "SysHeader32";
     constexpr char STATIC_CLASS[] = "Static";
     constexpr char SLIDER_CLASS[] = "msctls_trackbar32";
     /// <summary>The window that fills the system's own newer dialogs, as the file dialogs.</summary>
@@ -34,6 +35,11 @@ namespace
     constexpr int MARK_GAP = 6;
     constexpr int FIELD_PADDING = 6;
     constexpr int CHEVRON_WIDTH = 22;
+    /// <summary>Before the text of a list's column, as the system draws it: the same at any scale.</summary>
+    constexpr int LIST_TEXT_PADDING = 6;
+    /// <summary>A line picked in a dark list, while the list has the keys and while it hasn't.</summary>
+    constexpr COLORREF DARK_PICKED = RGB(0x3c, 0x60, 0x7a);
+    constexpr COLORREF DARK_PICKED_IDLE = RGB(0x4d, 0x4d, 0x4d);
     /// <summary>A line of an open drop-down list, and the space around what marks the one the cursor is on.</summary>
     constexpr int LIST_LINE_HEIGHT = 24;
     constexpr int LIST_MARK_INSET = 2;
@@ -737,6 +743,50 @@ namespace
         return result;
     }
 
+    /// <summary>Draws the titles of a list's columns, over a line.</summary>
+    void paintListTitles(HWND titles)
+    {
+        paintControl(titles,
+                     [titles](HDC dc, const RECT& client)
+                     {
+                         // Longer than any title.
+                         constexpr int TITLE_SIZE = 64;
+                         const ThemeColors& colors = EditorTheme::get().colors();
+                         RECT line = client;
+                         line.top = line.bottom - 1;
+                         fillRect(dc, line, colors.edge);
+                         SetTextColor(dc, colors.text);
+
+                         for (int column = 0; column < Header_GetItemCount(titles); column++)
+                         {
+                             char title[TITLE_SIZE] = {};
+                             HDITEMA item = {};
+                             item.mask = HDI_TEXT;
+                             item.pszText = title;
+                             item.cchTextMax = TITLE_SIZE;
+                             RECT text;
+
+                             if (SendMessageA(titles, HDM_GETITEMA, static_cast<WPARAM>(column),
+                                              reinterpret_cast<LPARAM>(&item)) == FALSE ||
+                                 !Header_GetItemRect(titles, column, &text))
+                             {
+                                 continue;
+                             }
+
+                             // Over the column's own text.
+                             text.left += LIST_TEXT_PADDING;
+                             DrawTextA(dc, title, -1, &text,
+                                       DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                         }
+                     });
+    }
+
+    LRESULT CALLBACK listTitlesProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+                                    [[maybe_unused]] UINT_PTR id, [[maybe_unused]] DWORD_PTR data)
+    {
+        return paintedProc(window, message, wParam, lParam, &listTitlesProc, &paintListTitles);
+    }
+
     /// <summary>Paints a message box's ground: its text's, and the strip its buttons are on.</summary>
     void paintMessageBox(HWND box)
     {
@@ -796,6 +846,47 @@ namespace
         return CDRF_DODEFAULT;
     }
 
+    /// <summary>
+    /// Answers a list's custom drawing. In dark colours the lines picked are the theme's: the system draws them near white,
+    /// as its dark theme has no list's.
+    /// </summary>
+    LRESULT drawListView(NMLVCUSTOMDRAW& draw)
+    {
+        if (!EditorTheme::get().usesDarkControls())
+        {
+            return CDRF_DODEFAULT;
+        }
+
+        if (draw.nmcd.dwDrawStage == CDDS_PREPAINT)
+        {
+            return CDRF_NOTIFYITEMDRAW;
+        }
+
+        const HWND list = draw.nmcd.hdr.hwndFrom;
+        const auto item = static_cast<int>(draw.nmcd.dwItemSpec);
+
+        // The state the drawing comes with says every line is picked in a list that always shows them.
+        if (draw.nmcd.dwDrawStage != CDDS_ITEMPREPAINT ||
+            (ListView_GetItemState(list, item, LVIS_SELECTED) & LVIS_SELECTED) == 0)
+        {
+            return CDRF_DODEFAULT;
+        }
+
+        const COLORREF ground = GetFocus() == list ? DARK_PICKED : DARK_PICKED_IDLE;
+        RECT line;
+
+        // Between the columns' texts too.
+        if (ListView_GetItemRect(list, item, &line, LVIR_BOUNDS))
+        {
+            fillRect(draw.nmcd.hdc, line, ground);
+        }
+
+        draw.clrText = EditorTheme::get().colors().text;
+        draw.clrTextBk = ground;
+        draw.nmcd.uItemState &= ~static_cast<UINT>(CDIS_SELECTED | CDIS_FOCUS);
+        return CDRF_NEWFONT;
+    }
+
     /// <summary>The dialog boxes and, with <paramref name="isMessageBox"/>, the system's message boxes.</summary>
     LRESULT CALLBACK dialogProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, [[maybe_unused]] UINT_PTR id,
                                 DWORD_PTR isMessageBox)
@@ -839,6 +930,11 @@ namespace
                 if (header.code == NM_CUSTOMDRAW && isClass(header.hwndFrom, SLIDER_CLASS))
                 {
                     return drawSlider(*reinterpret_cast<const NMCUSTOMDRAW*>(lParam));
+                }
+
+                if (header.code == NM_CUSTOMDRAW && isClass(header.hwndFrom, LIST_VIEW_CLASS))
+                {
+                    return drawListView(*reinterpret_cast<NMLVCUSTOMDRAW*>(lParam));
                 }
 
                 break;
@@ -985,6 +1081,10 @@ namespace
                 themeDropDown(control, 0);
             }
         }
+        else if (isClass(control, LIST_TITLES_CLASS))
+        {
+            SetWindowSubclass(control, &listTitlesProc, SUBCLASS_ID, 0);
+        }
         else if (isClass(control, EDIT_CLASS) || isClass(control, LIST_CLASS) || isClass(control, LIST_VIEW_CLASS))
         {
             theme.themeScrollBars(control);
@@ -1024,6 +1124,39 @@ namespace
         }
     }
 
+    /// <summary>Keeps a dialog box at least as large as it opened, <paramref name="leastSize"/>.</summary>
+    LRESULT CALLBACK leastSizeProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+                                   [[maybe_unused]] UINT_PTR id, DWORD_PTR leastSize)
+    {
+        if (message == WM_NCDESTROY)
+        {
+            RemoveWindowSubclass(window, &leastSizeProc, SUBCLASS_ID);
+        }
+
+        const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
+
+        if (message == WM_GETMINMAXINFO)
+        {
+            const auto size = static_cast<DWORD>(leastSize);
+            reinterpret_cast<MINMAXINFO*>(lParam)->ptMinTrackSize = {LOWORD(size), HIWORD(size)};
+        }
+
+        return result;
+    }
+
+    /// <summary>A box that can be resized can't be made smaller than it opened: its controls would be cut off.</summary>
+    void keepLeastSize(HWND dialog)
+    {
+        const LONG style = GetWindowLongA(dialog, GWL_STYLE);
+        RECT rect;
+
+        if ((style & WS_THICKFRAME) != 0 && (style & WS_CHILD) == 0 && GetWindowRect(dialog, &rect))
+        {
+            SetWindowSubclass(dialog, &leastSizeProc, SUBCLASS_ID,
+                              static_cast<DWORD_PTR>(MAKELONG(rect.right - rect.left, rect.bottom - rect.top)));
+        }
+    }
+
     /// <summary>A dialog box has been set up: it is themed when it is the editor's own or a message box.</summary>
     void onDialogReady(HWND dialog)
     {
@@ -1034,6 +1167,7 @@ namespace
         if (isOwn || isInThemedDialog(dialog))
         {
             themeDialog(dialog, false);
+            keepLeastSize(dialog);
         }
         else if (window == nullptr && GetDlgItem(dialog, MESSAGE_TEXT_ID) != nullptr &&
                  FindWindowExA(dialog, nullptr, DIRECT_UI_CLASS, nullptr) == nullptr)

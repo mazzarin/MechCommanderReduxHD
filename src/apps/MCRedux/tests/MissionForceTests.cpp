@@ -10,6 +10,8 @@
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionForce.h"
+#include "../../MCEditor/MissionForceAction.h"
+#include "../../MCEditor/MissionForceEdit.h"
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/MissionStock.h"
 #include "../../MCEditor/MoverObject.h"
@@ -376,5 +378,212 @@ TEST_CASE("Mission force: what the game hasn't, or a unit can't have, is named w
              "not saved\nsecond: 64.5 tons too heavy: it can carry 57 tons of weapons and "
              "sensors, and has 121.5 tons\n");
     CHECK_EQ(ProfilesIn(MissionFiles(game)).size(), size_t{0});
+}
+
+TEST_CASE("Mission force: the box of a unit's equipment swaps its sensor, and says what's too heavy")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("equipment-box");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    Put(document, game, RaidMap, Raid);
+    MissionStock stock;
+
+    EquipmentEdit madCat(stock, "Mad Cat A", std::nullopt);
+    CHECK(madCat.isStock());
+    CHECK(!madCat.equipment().has_value());
+    CHECK_EQ(madCat.checked().Mistakes.size(), size_t{0});
+    const std::vector<MCNamedCount> comesWith = madCat.has();
+    const auto isOffered = [](const EquipmentEdit& unit, std::string_view part)
+    { return std::ranges::contains(unit.offered(), part, &EquipmentEdit::Part::name); };
+    CHECK(isOffered(madCat, "C Gauss Rifle"));
+    // Only three 'Mechs have an ECM, and a vehicle can't have a 'Mech's parts.
+    CHECK(!isOffered(madCat, "Guardian ECM"));
+    CHECK(isOffered(EquipmentEdit(stock, "Raven A", std::nullopt), "Guardian ECM"));
+    CHECK(!isOffered(madCat, "Vehicle Sensor"));
+    CHECK(!isOffered(madCat, "Long Tom"));
+    const EquipmentEdit harasser(stock, "Harasser", std::nullopt);
+    CHECK(isOffered(harasser, "Vehicle Sensor"));
+    CHECK(!isOffered(harasser, "C Sensor - Basic"));
+
+    // Every type can have what it comes with.
+    for (const ForceThing& thing : forceThings(stock))
+    {
+        if (thing.kind == ForceKind::Mech || thing.kind == ForceKind::Vehicle)
+        {
+            const EquipmentEdit unit(stock, thing.name, std::nullopt);
+            const std::vector<MCEquipmentMistake>& mistakes = unit.checked().Mistakes;
+            CHECK_EQ(thing.name + ": " + (mistakes.empty() ? "" : mistakes.front().What), thing.name + ": ");
+        }
+    }
+
+    // Another sensor takes its place, and with none its own is said to be gone.
+    madCat.add("C Sensor - Adv");
+    REQUIRE(madCat.equipment().has_value());
+    CHECK(std::ranges::contains(*madCat.equipment(), MCNamedCount{"C Sensor - Adv", 1}));
+    CHECK(!std::ranges::contains(madCat.has(), "C Sensor - Basic", &MCNamedCount::Name));
+    madCat.takeOff("C Sensor - Adv");
+    REQUIRE(madCat.equipment().has_value());
+    CHECK(std::ranges::contains(*madCat.equipment(), MCNamedCount{"C Sensor - Basic", 0}));
+    madCat.add("C Sensor - Basic");
+    CHECK(madCat.isStock());
+    CHECK(!madCat.equipment().has_value());
+
+    for (int32_t i = 0; i < 9; i++)
+    {
+        madCat.add("C ER PPC");
+    }
+
+    REQUIRE_EQ(madCat.checked().Mistakes.size(), size_t{1});
+    CHECK(sentenceOf(madCat.checked().Mistakes[0].What).contains(" tons too heavy: it can carry "));
+    CHECK(madCat.checked().FreeTons < 0.0);
+    madCat.reset();
+    CHECK(madCat.has() == comesWith);
+
+    // What the text says stays as it's written until it's changed.
+    const std::vector<MCNamedCount> written = {{"c er ppc", 1}};
+    EquipmentEdit given(stock, "Mad Cat A", written);
+    CHECK((given.has() == std::vector<MCNamedCount>{{"C ER PPC", 1}, {"C Sensor - Basic", 1}}));
+    CHECK(given.equipment() == written);
+    given.add("C ER PPC");
+    CHECK((given.equipment() == std::vector<MCNamedCount>{{"C ER PPC", 2}}));
+
+    // Two units get it in one step.
+    EditorMap& map = *document.map;
+    std::vector<MoverObject*> units;
+
+    for (EditorObject* unit : map.movers)
+    {
+        if (unitTypeNameOf(static_cast<const MoverObject&>(*unit)) == "Mad Cat A")
+        {
+            units.push_back(static_cast<MoverObject*>(unit));
+        }
+    }
+
+    REQUIRE_EQ(units.size(), size_t{3});
+    CHECK_EQ(unitTypeNameOf(*units[0], 1), "Mad Cat W");
+    const MCMissionSource before = missionOf(map);
+    EquipmentAction action("Equipment", map, units);
+    std::ranges::for_each(units, [&given](MoverObject* unit) { unit->equipment = given.equipment(); });
+    const MCMissionSource after = missionOf(map);
+    CHECK(after != before);
+    CHECK(action.undo());
+    CHECK(missionOf(map) == before);
+    CHECK(action.redo());
+    CHECK(missionOf(map) == after);
+}
+
+TEST_CASE("Mission force: the box of the starting force keeps to a player's 50 units")
+{
+    const ForceThing madCat{.name = "Mad Cat A", .kind = ForceKind::Mech, .profile = {}};
+    const ForceThing hawk{.name = "HAWK", .kind = ForceKind::Pilot, .profile = {}};
+    const ForceThing laser{.name = "Laser", .kind = ForceKind::Part, .profile = {}};
+    ForceEdit force({});
+    CHECK_EQ(force.add(madCat), size_t{0});
+    CHECK_EQ(force.add(madCat), size_t{0});
+    CHECK_EQ(force.add(laser), size_t{1});
+    CHECK_EQ(force.add(hawk), size_t{1});
+    CHECK(!force.canAdd({.name = "Hawk", .kind = ForceKind::Pilot, .profile = {}}));
+    CHECK_EQ(force.add(laser), size_t{2});
+    CHECK_EQ(force.force().Parts[0].Count, 2);
+
+    // One with its own equipment isn't one as it comes.
+    force.setEquipment(0, std::vector<MCNamedCount>{{"C ER PPC", 1}});
+    CHECK_EQ(force.add(madCat), size_t{1});
+    CHECK_EQ(MCUnitsIn(force.force()), 3);
+    CHECK_EQ(force.mistake(), "");
+    force.setNumber(1, 60);
+    CHECK_EQ(force.force().Units[1].Number, MCForceLimit::Owned);
+    CHECK_EQ(force.mistake(), "It has 52 units, and a player may own 50.");
+    CHECK_EQ(force.mostOf(2), 1);
+    force.setNumber(3, 5000);
+    CHECK_EQ(force.force().Parts[0].Count, MCForceLimit::Copies);
+    force.remove(1);
+    force.remove(1);
+    CHECK_EQ(force.force().Pilots.size(), size_t{0});
+    CHECK_EQ(force.lines().size(), size_t{2});
+    CHECK_EQ(force.mistake(), "");
+}
+
+TEST_CASE("Mission force: the box of the shop keeps only what differs from the shop it starts from")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("shop-box");
+    game.TakeStockMap(RaidMap);
+    game.TakeUnitArchive();
+    MapDocument document;
+    Put(document, game, RaidMap, Raid);
+    auto& map = static_cast<SingleMap&>(*document.map);
+    MissionStock stock;
+    ShopEdit shop(stock, map.shop, MCShopStart::Clan);
+    CHECK(shop.shop() == map.shop);
+    const auto at = [&shop](std::string_view name)
+    {
+        const auto line = std::ranges::find(shop.lines(), name, &ShopEdit::Line::name);
+        REQUIRE(line != shop.lines().end());
+        return static_cast<size_t>(line - shop.lines().begin());
+    };
+
+    // Every thing 1998's two shops sell is in the list, once.
+    for (const MCShopStart start : {MCShopStart::InnerSphere, MCShopStart::Clan})
+    {
+        const MCShopFile file = stock.shop(start);
+        const ShopEdit whole(stock, {.Start = static_cast<int32_t>(start), .Units = {}, .Parts = {}, .Pilots = {}},
+                             start);
+        size_t sold = file.Pilots.size();
+        const auto isSold = [](const auto& thing) { return thing.Count != MCShopCount::None; };
+        sold += static_cast<size_t>(std::ranges::count_if(file.Vehicles, isSold));
+        sold += static_cast<size_t>(std::ranges::count_if(file.Parts, isSold));
+
+        for (const MCShopFile::MCMech& mech : file.Mechs)
+        {
+            sold += static_cast<size_t>(std::ranges::count_if(mech, isSold));
+        }
+
+        const auto listed = std::ranges::count_if(whole.lines(), [](const ShopEdit::Line& line)
+                                                  { return line.starts != MCShopCount::None; });
+        CHECK_EQ(static_cast<size_t>(listed), sold);
+    }
+
+    CHECK_EQ(shop.lines()[at("Mad Cat A")].forSale, 2);
+    CHECK_EQ(shop.lines()[at("Harasser")].forSale, MCShopCount::NoLimit);
+    CHECK_EQ(shop.lines()[at("HAWK")].forSale, MCShopCount::None);
+    CHECK_EQ(shop.lines()[at("HAWK")].starts, 1);
+
+    // Back to what the shop starts with, a line is gone from the mission; a new one is added.
+    shop.setForSale(at("HAWK"), 1);
+    CHECK_EQ(shop.shop().Pilots.size(), size_t{0});
+    shop.setForSale(at("Mad Cat A"), 7);
+    CHECK((shop.shop().Units[0] == MCNamedCount{"Mad Cat A", 7}));
+    shop.setForSale(at("Machine Gun"), MCShopCount::NoLimit);
+    CHECK(std::ranges::contains(shop.shop().Parts, MCNamedCount{"Machine Gun", MCShopCount::NoLimit}));
+
+    // From nothing, only the lines are for sale; back at the technology base's it says none again.
+    shop.setStart(MCShopStart::Nothing);
+    CHECK_EQ(std::ranges::count_if(shop.lines(),
+                                   [](const ShopEdit::Line& line) { return line.forSale != MCShopCount::None; }),
+             ptrdiff_t{4});
+    shop.setStart(MCShopStart::Clan);
+    CHECK(!shop.shop().Start.has_value());
+
+    // One step to undo.
+    const MCMissionShop before = map.shop;
+    SoloStartAction action("Shop", map);
+    map.shop = shop.shop();
+    CHECK(action.undo());
+    CHECK(map.shop == before);
+    CHECK(action.redo());
+    CHECK(map.shop == shop.shop());
 }
 #endif

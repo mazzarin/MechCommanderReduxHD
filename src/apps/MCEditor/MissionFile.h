@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstdint>
 #include <expected>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -42,6 +44,17 @@ struct UnitProfiles
 /// sentence without its start.
 /// </summary>
 std::expected<UnitProfiles, std::string> unitProfilesNamed(std::string_view type);
+/// <summary>A type of unit by the name a mission's text gives it, "Mad Cat A".</summary>
+struct NamedUnitType
+{
+    std::string name;
+    UnitProfiles profiles;
+};
+
+/// <summary>Every type of unit there is, a 'Mech's three variants each, in the order of the editor's Units page.</summary>
+std::vector<NamedUnitType> namedUnitTypes();
+/// <summary>The name of <paramref name="unit"/>'s type, or of its variant <paramref name="variant"/> when it's a 'Mech.</summary>
+std::string unitTypeNameOf(const MoverObject& unit, std::optional<int32_t> variant = std::nullopt);
 /// <summary>The profile of <paramref name="unit"/>'s variant, whatever its own equipment.</summary>
 std::string unitProfileOf(const MoverObject& unit);
 
