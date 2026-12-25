@@ -32,6 +32,8 @@ struct FinishedMap
     std::string Mission;
     /// <summary>Its ground's name, which may be another: "data\terrain\NAME.fit".</summary>
     std::string Terrain;
+    /// <summary>What it calls itself in a room, "Many Bases"; empty for one that doesn't.</summary>
+    std::string Title;
 };
 
 /// <summary>

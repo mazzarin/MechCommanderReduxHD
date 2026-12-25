@@ -2647,8 +2647,10 @@ std::optional<FinishedMap> finishedMapOf(std::string_view roomFile, const GameFi
         return std::nullopt;
     }
 
-    FinishedMap finished{.RoomFile = std::string(roomFile), .Mission = {}, .Terrain = {}};
-    finished.Mission = FitText(packets.front()).find(MULTIPLAYER_BLOCK, MCMissionNameKey).value_or(std::string());
+    FinishedMap finished{.RoomFile = std::string(roomFile), .Mission = {}, .Terrain = {}, .Title = {}};
+    const FitText room(packets.front());
+    finished.Mission = room.find(MULTIPLAYER_BLOCK, MCMissionNameKey).value_or(std::string());
+    finished.Title = room.find(MULTIPLAYER_BLOCK, "LongMissionName").value_or(std::string());
     const std::optional<std::string> fit = gameTextOf(read, MISSIONS_FOLDER, finished.Mission, FIT_EXTENSION);
 
     if (!fit.has_value())

@@ -24,10 +24,19 @@ struct MapListing
 {
     /// <summary>Its files' name, in lower case.</summary>
     CString name;
+    /// <summary>
+    /// What the game calls its mission, "Starbase", and that mission's room file, "starbase", when the mission is read from
+    /// the game's files (FinishedMaps.h); empty for another.
+    /// </summary>
+    std::string title;
+    std::string room;
     /// <summary>Whether it's loose in Data\Terrain, as a map maker's are, not in the game's archives.</summary>
     bool own = false;
     /// <summary>Whether its mission is a match's; none when there is no mission to open with it.</summary>
     std::optional<bool> match;
+
+    /// <summary>The name to show it by.</summary>
+    std::string shown() const { return title.empty() ? std::string(name.GetString()) : title; }
 };
 
 /// <summary>Port-only (Redux HD): what the Problems pane shows of a map.</summary>
@@ -99,9 +108,10 @@ public:
     /// <returns>Whether the map and what there is of a mission were opened.</returns>
     /// <remarks>
     /// 0x0044d3d0 and 0x0044ca30, which opened a mission from the database alone. A text with mistakes is left where it
-    /// is, <see cref="missionText"/> keeping them.
+    /// is, <see cref="missionText"/> keeping them. Port-only (Redux HD): a match map with neither has the mission its own
+    /// files have (MissionReadBack.h), the one of room file <paramref name="room"/> where the ground has several.
     /// </remarks>
-    bool openMission(const CString& name, bool match);
+    bool openMission(const CString& name, bool match, const std::string& room = {});
     /// <summary>
     /// Opens the map <paramref name="name"/> without its mission, for a match when <paramref name="match"/>, and shows its
     /// editor's view. It has no name yet: a save asks for one.
@@ -125,7 +135,8 @@ public:
     /// </summary>
     void keepOverDisk();
     /// <summary>
-    /// Tells the map maker how many of the open map's objects, and of its mission's units, the editor doesn't know, if any.
+    /// Tells the map maker how many of the open map's objects, and of its mission's units, the editor doesn't know, if any,
+    /// and what a save of a mission read from the game's files changes.
     /// </summary>
     void tellOfHiddenObjects() const;
     /// <summary>
@@ -308,6 +319,11 @@ public:
     DaoDatabase database;
     /// <summary>Port-only (Redux HD): the open mission's text, as last read or written.</summary>
     OpenMissionText missionText;
+    /// <summary>
+    /// Port-only (Redux HD): what a save changes of the open mission, which was read from the game's files
+    /// (MissionReadBack::Notes); empty for another, and once it's saved.
+    /// </summary>
+    std::vector<std::string> readBackNotes;
 
 protected:
     /// <summary>

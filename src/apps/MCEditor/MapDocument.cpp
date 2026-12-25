@@ -58,6 +58,13 @@ namespace
     /// <summary>Port-only (Redux HD): and of its mission's units (EB-169).</summary>
     inline constexpr const char* UNLISTED_UNITS = "The editor doesn't know %d of this mission's units, so they aren't "
                                                   "shown. If you save the mission, they are removed from it.";
+    /// <summary>
+    /// Port-only (Redux HD): what goes before the list of what a save changes of a mission read from the game's files, and
+    /// how many of that list the message box shows.
+    /// </summary>
+    inline constexpr const char* READ_BACK_NOTES = "This mission was read from the finished map's files. When you save it, "
+                                                   "these things change:";
+    inline constexpr size_t READ_BACK_NOTES_SHOWN = 8;
     /// <summary>The size of one tile's record in a .elv file.</summary>
     inline constexpr uint32_t ELV_RECORD_SIZE = 8;
     /// <summary>The size of one object record in a .obj file.</summary>
@@ -266,6 +273,25 @@ void MapDocument::tellOfHiddenObjects() const
         message.Format(UNLISTED_UNITS, map->unlistedUnits);
         AfxMessageBox(message, MB_OK | MB_ICONWARNING);
     }
+
+    if (!readBackNotes.empty())
+    {
+        // A message box holds so many; the map command says them all.
+        const size_t shown = areEditorMessagesCollected() ? readBackNotes.size() : READ_BACK_NOTES_SHOWN;
+        std::string message = READ_BACK_NOTES;
+
+        for (const std::string& note : readBackNotes | std::views::take(shown))
+        {
+            message += "\n\n" + note;
+        }
+
+        if (readBackNotes.size() > shown)
+        {
+            message += std::format("\n\nAnd {} more.", readBackNotes.size() - shown);
+        }
+
+        AfxMessageBox(message.c_str(), MB_OK | MB_ICONINFORMATION);
+    }
 }
 
 bool MapDocument::generateMap(int32_t maxRow, int32_t maxCol, int32_t water, int32_t forest, int32_t hill)
@@ -445,6 +471,7 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
     // saved over that mission without asking. A mission's name comes once its map is open (openMission).
     m_strPathName.Empty();
     missionText = {};
+    readBackNotes.clear();
     SetModifiedFlag(FALSE);
     letGoOfMap();
     delete map;
