@@ -62,7 +62,7 @@ inline constexpr int32_t REGION_EDGE = -1;
 
 /// <summary>
 /// Port-only (Redux HD): what a save of the mission writes. A full save writes its mission FIT and scripts after its
-/// rows and save game (DreditorDoc::saveAll); a Quick Save only its rows, their orders (QuickOrdersPath) and save game,
+/// rows and save game (MapDocument::saveAll); a Quick Save only its rows, their orders (QuickOrdersPath) and save game,
 /// so a match map's save keeps the needs the last full save gave it (MultiMap::writeSave), which say what the mission on
 /// disk holds.
 /// </summary>
@@ -761,6 +761,11 @@ public:
     /// </summary>
     std::vector<KeptObject> keptObjects;
     /// <summary>
+    /// Port-only (Redux HD): how many units of the mission aren't on the map, their types not in the library (EB-169). A save
+    /// of the mission leaves them out.
+    /// </summary>
+    int32_t unlistedUnits = 0;
+    /// <summary>
     /// Port-only: every vertex's view position (column by column, <see cref="maxCol"/> + 1 a column) while
     /// <see cref="readObjects"/> places the objects, which holds the map and its tile sizes still; empty otherwise.
     /// <see cref="findNearestVertex"/> reads them, where it projected every vertex for each object.
@@ -870,8 +875,10 @@ private:
     /// around it to <paramref name="value"/> (null to clear them). A cell another object stands on stays that one's.
     /// </summary>
     void setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorObject* value);
+#ifndef MC_EDITOR_PORTABLE
     /// <summary>The view, for the questions the removals ask.</summary>
     static CView* activeView();
+#endif
     /// <summary>Asks <paramref name="question"/> in a message box over the view.</summary>
     /// <returns>Whether the answer was Yes.</returns>
     static bool ask(const CString& question);

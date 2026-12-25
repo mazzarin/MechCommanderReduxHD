@@ -13,6 +13,7 @@
 #include "gui/MCGuiSystem.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCGameStrings.h"
+#include "mission/MCEarthquake.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
@@ -204,6 +205,9 @@ auto MCScenario::Run() -> int32_t
         MCFrameLog::Scope part("logic.update");
         Update();
     }
+
+    // Port-only (Redux HD): the mission's earthquake, before the units and buildings it strikes have their turn.
+    MCEarthquake::Update();
 
     {
         MCFrameLog::Scope part("logic.camera");

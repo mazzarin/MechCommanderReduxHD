@@ -182,6 +182,7 @@
     <ClCompile Include="lib\MCFirstUse.cpp" />
     <ClCompile Include="lib\MCFitIniFile.cpp" />
     <ClCompile Include="lib\MCInflate.cpp" />
+    <ClCompile Include="lib\MCJsonText.cpp" />
     <ClCompile Include="lib\MCLzCompress.cpp" />
     <ClCompile Include="lib\MCLzDecompress.cpp" />
     <ClCompile Include="lib\MCPackArchive.cpp" />
@@ -313,10 +314,12 @@
     <ClCompile Include="mission\MCCoopIds.cpp" />
     <ClCompile Include="mission\MCCoopMission.cpp" />
     <ClCompile Include="mission\MCDifficultySettings.cpp" />
+    <ClCompile Include="mission\MCEarthquake.cpp" />
     <ClCompile Include="mission\MCMission.cpp" />
     <ClCompile Include="mission\MCMissionEnd.cpp" />
     <ClCompile Include="mission\MCMissionEnding.cpp" />
     <ClCompile Include="mission\MCMissionResults.cpp" />
+    <ClCompile Include="mission\MCMissionSource.cpp" />
     <ClCompile Include="mission\MCNightLights.cpp" />
     <ClCompile Include="mission\MCResultsMenu.cpp" />
     <ClCompile Include="mission\MCResultsReads.cpp" />
@@ -584,6 +587,7 @@
     <ClCompile Include="platform\MCVulkanPresenter.cpp" />
     <ClCompile Include="platform\MCVulkanRenderer.cpp" />
     <ClCompile Include="platform\MCVulkanShaders.cpp" />
+    <ClCompile Include="platform\MCWindows1252.cpp" />
     <ClCompile Include="platform\MCWindowShade.cpp" />
     <ClCompile Include="save\MCBattleSave.cpp" />
     <ClCompile Include="save\MCMissionLaunch.cpp" />
@@ -883,6 +887,7 @@
     <ClInclude Include="lib\MCFrameOfRef.h" />
     <ClInclude Include="lib\MCIDString.h" />
     <ClInclude Include="lib\MCInflate.h" />
+    <ClInclude Include="lib\MCJsonText.h" />
     <ClInclude Include="lib\MCKeptReads.h" />
     <ClInclude Include="lib\MCLz.h" />
     <ClInclude Include="lib\MCMsvcSort.h" />
@@ -1019,10 +1024,12 @@
     <ClInclude Include="mission\MCCoopIds.h" />
     <ClInclude Include="mission\MCCoopMission.h" />
     <ClInclude Include="mission\MCDifficultySettings.h" />
+    <ClInclude Include="mission\MCEarthquake.h" />
     <ClInclude Include="mission\MCMission.h" />
     <ClInclude Include="mission\MCMissionEnd.h" />
     <ClInclude Include="mission\MCMissionEnding.h" />
     <ClInclude Include="mission\MCMissionResults.h" />
+    <ClInclude Include="mission\MCMissionSource.h" />
     <ClInclude Include="mission\MCNightLights.h" />
     <ClInclude Include="mission\MCResultsMenu.h" />
     <ClInclude Include="mission\MCResultsReads.h" />
@@ -1248,6 +1255,7 @@
     <ClInclude Include="platform\MCVulkanShaders.h" />
     <ClInclude Include="platform\MCWebSocket.h" />
     <ClInclude Include="platform\MCWin32Defs.h" />
+    <ClInclude Include="platform\MCWindows1252.h" />
     <ClInclude Include="platform\MCWindowShade.h" />
     <ClInclude Include="save\MCBattleSave.h" />
     <ClInclude Include="save\MCMissionLaunch.h" />

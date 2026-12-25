@@ -17,6 +17,7 @@
 #include "main/MCGameContext.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCEarthquake.h"
 #include "mission/MCMission.h"
 #include "mission/MCScenario.h"
 #include "object/MCBigGameObject.h"
@@ -63,6 +64,8 @@ namespace
     constexpr float ThunderFarSpeed = 0.8f;
     /// <summary>How loud the farthest clap plays, of the nearest (a channel volume).</summary>
     constexpr float ThunderFarLevel = 0.45f;
+    /// <summary>An earthquake's rumble, the thunder at its farthest: how loud its main shock starts it (1 a near clap).</summary>
+    constexpr float RumbleLoudness = 2.0f;
     /// <summary>The most a clap is panned to a side, in hundredths of a decibel.</summary>
     constexpr float ThunderPanMost = 600.0f;
     /// <summary>The seconds a clap still rolling takes to fade out under a newer one.</summary>
@@ -944,6 +947,13 @@ void MCSoundSystem::Update()
     UpdateThunder(heard.ThunderHeard,
                   clap.has_value() ? MCOptionalRef<const MCWeather::MCThunderClap>(*clap) : std::nullopt);
 
+    // Port-only (Redux HD): an earthquake's rumble is the thunder at its farthest and slowest, all round.
+    if (const std::optional<float> rumble = UseSound != 0 && scenarioRuns ? MCEarthquake::TakeRumble() : std::nullopt;
+        rumble.has_value() && !_ThunderMissing)
+    {
+        StartThunder(*rumble * RumbleLoudness, MCWeather::MCThunderClap{.Far = 1.0f});
+    }
+
     if (UseSound == 0 || UseMusic == 0)
     {
         return;
@@ -1219,7 +1229,7 @@ void MCSoundSystem::ReadThunder()
 
 void MCSoundSystem::PrepareThunder()
 {
-    if (UseSound != 0 && MCWeather::LookOf(MCWeather::Shown()).Strikes > 0.0f)
+    if (UseSound != 0 && (MCWeather::LookOf(MCWeather::Shown()).Strikes > 0.0f || MCEarthquake::Planned().has_value()))
     {
         ReadThunder();
         DecodeThunder();

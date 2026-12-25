@@ -292,7 +292,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   LIGHTING choices; a player with either off sees the original's clear day. Whatever the player sees, units see as far
   as in a mission set at the host's time of day (as the editor's dusk and night missions: 0.8 and 0.6 of the day's
   sight), and the weather changes sight, long-range aim, footing, fires and vehicles' speed (see the
-  [manual](MANUAL.md#a-missions-weather)). Each is played only if every player's game has it, as each says when the
+  [map editor's guide](EDITOR.md#weather)). Each is played only if every player's game has it, as each says when the
   session screen opens: while one lacks it (a game that says nothing, as the original's, lacks them all), the match
   plays the mission's own (artillery, probes, sensors and mines on) and MATCH OPTIONS names whose games lack it. The
   guests see what the match plays, and new chat makes MULTIPLAYER CHAT blink behind the options. A launcher sets them
@@ -301,7 +301,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** At night the mechs' and vehicles' headlights change sight: units see half as far as by day all round, a
   lit unit's headlight shows the ground ahead to 85% of the day's sight, and the enemy sees a lit unit from as far.
   **LIGHTS** (N) turns the selected units' headlights off or on. In a night mission, and in a match at night when every
-  player's game has it (see the [manual](MANUAL.md#a-missions-time-of-day)). Without HD LIGHTING (or with the SOFTWARE
+  player's game has it (see the [map editor's guide](EDITOR.md#time-of-day)). Without HD LIGHTING (or with the SOFTWARE
   renderer) the night still shows: the world dimmed through the original's own darkening tables, a lit unit's
   headlight showing the ground it lights as drawn.
 
@@ -341,15 +341,15 @@ adds are in the [README](README.md#what-redux-hd-adds).
   CD image or an old editor folder. Nothing on the CD is run, and nothing is written to the registry.
 - The editor finds the game in its own folder, or in the folder given with `--data`.
 - **Redux HD.** **Mission > Time of Day** sets a mission at day, dusk or night. Units see less at dusk and night, and with HD
-  lighting on the game shows the mission darker. See the [manual](MANUAL.md#a-missions-time-of-day).
+  lighting on the game shows the mission darker. See the [map editor's guide](EDITOR.md#time-of-day).
 - **Redux HD.** **Mission > Weather** sets a mission in clear weather, rain, a downpour, light snow, snow or a
   blizzard. With WEATHER on, the game rains or snows on the mission; in a match whose every player's game has it, the
-  weather changes play too. See the [manual](MANUAL.md#a-missions-weather).
+  weather changes play too. See the [map editor's guide](EDITOR.md#weather).
 - **Redux HD.** Match maps for Redux HD: the computer's units on Team 1, Team 2 or a third side (coming in at a time,
   or kept for a script), structures and turrets on any of them, up to 65,536 turrets and 232 units; **Mission > Third
   Side**, **Time Limit**, **Match Options** and **Preview in Redux HD**; the counts and what the map needs in the status
   bar. Saving draws the map's briefing map and minimap in Redux HD's look, and the distribution file packs them. See
-  the [manual](MANUAL.md#match-maps-for-redux-hd).
+  the [map editor's guide](EDITOR.md).
   A computer unit's escort or kill order on a match map guards or hunts the unit it names, as on a single-player map.
 - **Redux HD.** A new look: a toolbar, menus and docked panes that can be moved, resized and closed (**View** brings
   them back), dialog boxes laid out alike, sharp text at any Windows scale, and a dark or light theme

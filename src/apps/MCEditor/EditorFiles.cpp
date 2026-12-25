@@ -1,6 +1,9 @@
 #include "stdafx.h"
 #include "EditorFiles.h"
+#include "EditorPath.h"
+#ifndef MC_EDITOR_PORTABLE
 #include "InstallShieldCabinet.h"
+#endif
 #include "lib/packet.h"
 
 #include <filesystem>
@@ -61,9 +64,10 @@ namespace
             folder.TrimRight('\\');
         }
 
-        return fs::path(static_cast<LPCTSTR>(folder));
+        return filePath(folder);
     }
 
+#ifndef MC_EDITOR_PORTABLE
     /// <summary>Whether <paramref name="path"/> is a file.</summary>
     bool isFile(const fs::path& path)
     {
@@ -154,6 +158,7 @@ namespace
 
         return {};
     }
+#endif
 
     /// <summary>Makes <paramref name="folder"/> and the folders above it.</summary>
     std::expected<void, std::string> makeFolder(const fs::path& folder)
@@ -176,6 +181,7 @@ namespace
         return {};
     }
 
+#ifndef MC_EDITOR_PORTABLE
     /// <summary>Copies the files from the installed editor whose Teditor folder is <paramref name="teditor"/>.</summary>
     std::expected<void, std::string> copyInstalled(const fs::path& teditor, const fs::path& source,
                                                    const fs::path& folder)
@@ -271,6 +277,7 @@ namespace
 
         return {};
     }
+#endif
 }
 
 CString EditorDataPath()
@@ -302,7 +309,7 @@ std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files)
     for (const EditorSaveFile& file : files)
     {
         // A file named without a folder is in the current one.
-        const fs::path folder = fs::path(static_cast<LPCTSTR>(file.path)).parent_path();
+        const fs::path folder = filePath(file.path).parent_path();
 
         if (!folder.empty() && !makeFolder(folder))
         {
@@ -352,6 +359,9 @@ std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)
     std::vector<uint8_t> bytes(static_cast<size_t>(file.getPacketSize()));
     return file.readPacket(packet, bytes.data()) == static_cast<int32_t>(bytes.size()) ? bytes : std::vector<uint8_t>{};
 }
+
+// Installing the editor's files from its setup or the Gold CD is the editor's own, not its core's (mc_editor).
+#ifndef MC_EDITOR_PORTABLE
 
 bool IsGameFolder(const CString& folder)
 {
@@ -431,3 +441,5 @@ CString FindEditorSetupDisc()
     SetThreadErrorMode(previousMode, nullptr);
     return found;
 }
+
+#endif

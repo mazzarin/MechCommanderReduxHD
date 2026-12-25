@@ -19,7 +19,9 @@ namespace
     /// from a map it opened. Their names are the game's own where it has one. The mines have the listed ones' effect
     /// (their MineType), which the game reads from the movement map.
     /// Port-only (Redux HD): the rows after the mines are what the game's files hold and no shipped map uses, each with
-    /// art of its own in 1998's drawings and the HD pack's.
+    /// art of its own in 1998's drawings and the HD pack's. The vehicles are those the mission database knows and
+    /// TedIds.csv doesn't (EB-169), by its names; the cars, which it calls Car and Sports Car, by their bodies (a unit's
+    /// paint scheme changes their colours). The towed turret's art is broken, so it isn't among them.
     /// </summary>
     constexpr const char* UNLISTED_OBJECTS = R"(p,209,181,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
 p,210,182,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
@@ -103,6 +105,30 @@ p,154,139,Modern Office Building,Offices,NULL,0,2,l,NULL,0,1,1,1
 p,312,326,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,313,327,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,314,328,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+b,419,389,Elemental Carrier,Vehicles: Small Tanks,NULL,0,2,l,Vehicle,20400,0,1,0
+b,404,374,Artillery Loader,Vehicles: Other,NULL,0,2,l,Vehicle,21200,1,1,0
+b,420,390,Aerospace Spotter,Vehicles: Other,NULL,0,2,l,Vehicle,21600,1,1,0
+b,477,439,Salvage Rig (Clan),Vehicles: Other,NULL,0,2,l,Vehicle,22400,1,1,0
+b,415,385,Light Transport,Vehicles: Other,NULL,0,2,l,Vehicle,22700,1,1,0
+b,505,466,Mine Sweeper,Vehicles: Other,NULL,0,2,l,Vehicle,22800,1,1,0
+b,609,565,Mine Layer,Vehicles: Other,NULL,0,2,l,Vehicle,22900,1,1,0
+b,423,393,Flatbed,Vehicles: Other,NULL,0,2,l,Vehicle,30500,1,1,0
+b,423,393,Armed Flatbed,Vehicles: Other,NULL,0,2,l,Vehicle,30501,1,1,0
+b,411,381,Farm Truck,Vehicles: Other,NULL,0,2,l,Vehicle,30600,1,1,0
+b,411,381,Armed Farm Truck,Vehicles: Other,NULL,0,2,l,Vehicle,30601,1,1,0
+b,434,404,Old Car,Vehicles: Other,NULL,0,2,l,Vehicle,30700,1,1,0
+b,435,405,Racing Car,Vehicles: Other,NULL,0,2,l,Vehicle,30800,1,1,0
+b,436,406,Coupe,Vehicles: Other,NULL,0,2,l,Vehicle,30900,1,1,0
+b,437,407,Twin-Nose Car,Vehicles: Other,NULL,0,2,l,Vehicle,31000,1,1,0
+b,439,409,Limo,Vehicles: Other,NULL,0,2,l,Vehicle,31200,1,1,0
+b,440,410,Hot Rod,Vehicles: Other,NULL,0,2,l,Vehicle,31300,1,1,0
+b,441,411,Compact Car,Vehicles: Other,NULL,0,2,l,Vehicle,31400,1,1,0
+b,442,412,Sedan,Vehicles: Other,NULL,0,2,l,Vehicle,31500,1,1,0
+b,443,413,Sports Coupe,Vehicles: Other,NULL,0,2,l,Vehicle,31600,1,1,0
+b,444,414,Pickup,Vehicles: Other,NULL,0,2,l,Vehicle,31700,1,1,0
+b,445,415,Van,Vehicles: Other,NULL,0,2,l,Vehicle,31800,1,1,0
+b,479,441,Refit Truck,Vehicles: Other,NULL,0,2,l,Vehicle,32300,1,1,0
+b,908,941,Ammo Truck,Vehicles: Other,NULL,0,2,l,Vehicle,33800,1,1,0
 )";
 
     /// <summary>A line of TedIds.csv.</summary>
@@ -135,10 +161,6 @@ p,314,328,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
     inline constexpr int32_t ICON_HEIGHT = 0x7c;
     /// <summary>The colour <see cref="ObjectLibrary::makeScaledShape"/> leaves transparent.</summary>
     inline constexpr uint8_t TRANSPARENT_INDEX = 0xff;
-    /// <summary>The colour a thumbnail's background is filled with.</summary>
-    inline constexpr uint8_t THUMBNAIL_BACKGROUND = 0xe7;
-    /// <summary>The size of a BITMAPINFO with a 256-colour table, as the thumbnail code copies it.</summary>
-    inline constexpr size_t BITMAPINFO_256_SIZE = 0x428;
 
     /// <summary>A little-endian 32-bit value of a mapped file or shape.</summary>
     int32_t read32(const uint8_t* p)
@@ -1163,150 +1185,6 @@ bool ObjectLibrary::loadVehicleFacings(ObjectType& type, ObjectFrame& frame, con
     return true;
 }
 
-HBITMAP ObjectLibrary::drawTypeThumbnail(HDC dc, int32_t group, int32_t type, BITMAPINFO* info)
-{
-    ObjectFrame& frame = objectGroups[group].types[type].frames[0];
-    return drawSlotThumbnail(dc, &frame.slots[0], info,
-                             (static_cast<uint32_t>(group) << 8 | static_cast<uint32_t>(type)) << 16);
-}
-
-HBITMAP ObjectLibrary::drawMoverThumbnail(HDC dc, uint32_t id, BITMAPINFO* info)
-{
-    ObjectFrame& frame = moverGroups[objectIdGroup(id)].types[objectIdType(id)].frames[0];
-    return drawSlotThumbnail(dc, &frame.slots[0], info, id);
-}
-
-HBITMAP ObjectLibrary::drawSlotThumbnail(HDC dc, ShapeSlot* slot, BITMAPINFO* info, uint32_t id)
-{
-    const uint8_t* table = slot->shape;
-
-    if (table == nullptr)
-    {
-        table = getShape(id);
-    }
-
-    // Original behaviour (EB-024): no check that the shape could be read.
-    if (table == nullptr)
-    {
-        return nullptr;
-    }
-
-    const uint8_t* shape = table + read32(table + 8);
-    const int32_t shapeX0 = read32(shape + 0x08);
-    const int32_t shapeY0 = read32(shape + 0x0c);
-    int32_t width = read32(shape + 0x10) - shapeX0 + 1;
-    int32_t height = read32(shape + 0x14) - shapeY0 + 1;
-
-    if (width == 0 || height == 0)
-    {
-        return nullptr;
-    }
-
-    // The shape is drawn at its own size (at least the thumbnail's width), then copied or shrunk into the thumbnail.
-    if (width < info->bmiHeader.biWidth)
-    {
-        width = info->bmiHeader.biWidth;
-    }
-    else if (height < info->bmiHeader.biHeight)
-    {
-        height = info->bmiHeader.biHeight;
-    }
-
-    auto* drawn = reinterpret_cast<BITMAPINFO*>(new uint8_t[BITMAPINFO_256_SIZE]);
-    std::memcpy(drawn, info, BITMAPINFO_256_SIZE);
-    drawn->bmiHeader.biHeight = -4 - height / 4 * 4;
-    drawn->bmiHeader.biWidth = width / 4 * 4 + 4;
-    drawn->bmiHeader.biSizeImage = 0;
-    void* thumbnailBits = nullptr;
-    void* drawnBits = nullptr;
-    const HBITMAP thumbnail = CreateDIBSection(dc, info, DIB_RGB_COLORS, &thumbnailBits, nullptr, 0);
-    const HBITMAP drawnBitmap = CreateDIBSection(dc, drawn, DIB_RGB_COLORS, &drawnBits, nullptr, 0);
-
-    if (thumbnail == nullptr || drawnBitmap == nullptr)
-    {
-        DeleteObject(thumbnail);
-        DeleteObject(drawnBitmap);
-        delete[] reinterpret_cast<uint8_t*>(drawn);
-        return nullptr;
-    }
-
-    std::memset(drawnBits, THUMBNAIL_BACKGROUND,
-                static_cast<size_t>(-(drawn->bmiHeader.biHeight * drawn->bmiHeader.biWidth)));
-    std::memset(thumbnailBits, THUMBNAIL_BACKGROUND,
-                static_cast<size_t>(-(info->bmiHeader.biHeight * info->bmiHeader.biWidth)));
-    const int32_t pitch = drawn->bmiHeader.biWidth;
-    const int32_t rows = -drawn->bmiHeader.biHeight;
-
-    if (slot->shape == nullptr)
-    {
-        slot->shape = objectLibrary->getShape(slot->id);
-    }
-
-    drawShape(static_cast<uint8_t*>(drawnBits), pitch, rows, slot->shape, 0, -shapeX0, -shapeY0);
-
-    if (slot->delta)
-    {
-        drawShape(static_cast<uint8_t*>(drawnBits), pitch, rows, slot->shape, 1, -shapeX0, -shapeY0);
-    }
-
-    // Original behaviour (EB-024): the early returns below leave the bitmaps, the memory DC and the copy of the
-    // header behind.
-    const HGDIOBJ oldThumbnailObject = SelectObject(dc, thumbnail);
-
-    if (oldThumbnailObject == nullptr)
-    {
-        return nullptr;
-    }
-
-    const HDC drawnDC = CreateCompatibleDC(dc);
-    const HGDIOBJ oldDrawnObject = SelectObject(drawnDC, drawnBitmap);
-
-    if (oldDrawnObject == nullptr)
-    {
-        return nullptr;
-    }
-
-    const LONG thumbnailWidth = info->bmiHeader.biWidth;
-
-    if (drawn->bmiHeader.biWidth <= thumbnailWidth && drawn->bmiHeader.biHeight >= info->bmiHeader.biHeight)
-    {
-        int32_t x = (thumbnailWidth - drawn->bmiHeader.biWidth) >> 1;
-        int32_t y = (drawn->bmiHeader.biHeight - info->bmiHeader.biHeight) >> 1;
-
-        if (x < 0)
-        {
-            x = 0;
-        }
-
-        if (y < 0)
-        {
-            y = 0;
-        }
-
-        if (!BitBlt(dc, x, y, thumbnailWidth, -info->bmiHeader.biHeight, drawnDC, 0, 0, SRCCOPY))
-        {
-            return nullptr;
-        }
-    }
-    else
-    {
-        SetStretchBltMode(dc, COLORONCOLOR);
-
-        if (!StretchBlt(dc, 0, 0, thumbnailWidth, -info->bmiHeader.biHeight, drawnDC, 0, 0, drawn->bmiHeader.biWidth,
-                        -drawn->bmiHeader.biHeight, SRCCOPY))
-        {
-            return nullptr;
-        }
-    }
-
-    SelectObject(dc, oldThumbnailObject);
-    SelectObject(drawnDC, oldDrawnObject);
-    DeleteObject(drawnBitmap);
-    DeleteDC(drawnDC);
-    delete[] reinterpret_cast<uint8_t*>(drawn);
-    return thumbnail;
-}
-
 ObjectFrame& ObjectLibrary::getFrame(uint32_t id)
 {
     const int32_t objectClass = objectIdClass(id);
@@ -1649,7 +1527,7 @@ uint32_t ObjectLibrary::findMoverFrame(int32_t profileSource, int32_t facing)
                 // EB-027: the frame isn't checked against the type's frames.
                 if (frameIndex < 0 || static_cast<size_t>(frameIndex) >= type.frames.size())
                 {
-                    return 0xffffffff;
+                    return NoFrame;
                 }
 
                 return type.frames[frameIndex].slots[0].id;
@@ -1657,7 +1535,7 @@ uint32_t ObjectLibrary::findMoverFrame(int32_t profileSource, int32_t facing)
         }
     }
 
-    return 0xffffffff;
+    return NoFrame;
 }
 
 bool ObjectLibrary::isCapturable(uint32_t id)

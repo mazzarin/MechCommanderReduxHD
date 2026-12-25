@@ -1,0 +1,1362 @@
+#include "stdafx.h"
+#include "MissionFile.h"
+
+#include <format>
+#include <optional>
+#include <set>
+#include <utility>
+
+#include "ControlLink.h"
+#include "EditorMap.h"
+#include "MoverObject.h"
+#include "MultiMap.h"
+#include "Objective.h"
+#include "ObjectLibrary.h"
+#include "StaticObject.h"
+#include "TileLibrary.h"
+#include "UnitBrain.h"
+#include "platform/MCWindows1252.h"
+#include "resource.h"
+
+namespace
+{
+    /// <summary>A mech's variants as its type ends in a mission's text ("Mad Cat A"), by MechObject::variant.</summary>
+    constexpr std::string_view VARIANTS = "AWJ";
+    /// <summary>The middle cell of a tile, which an order on its wall is kept on.</summary>
+    constexpr int32_t MIDDLE_CELL = MAP_CELLS_PER_TILE / 2;
+    /// <summary>The side whose drop zones and objectives are team 1's, and a solo mission's player's.</summary>
+    constexpr int32_t TEAM_1_SIDE = MCMapSide::Team1;
+    constexpr int32_t TEAM_2_SIDE = MCMapSide::Team2;
+
+    int32_t sideOfTeam(size_t team)
+    {
+        return team == 0 ? TEAM_1_SIDE : TEAM_2_SIDE;
+    }
+
+    /// <summary>A box's text as a mission's: UTF-8, a line break one character.</summary>
+    std::string missionTextOf(const CString& text)
+    {
+        std::string bytes(static_cast<LPCTSTR>(text));
+        std::erase(bytes, '\r');
+        return MCWindows1252::Utf8Of(bytes);
+    }
+
+    /// <summary>One of a briefing's texts: a save writes an empty one as a space.</summary>
+    std::string briefingTextOf(const CString& text)
+    {
+        std::string said = missionTextOf(text);
+        return said.find_first_not_of(" \n") != std::string::npos ? std::move(said) : std::string();
+    }
+
+    /// <summary>A mission's text as a box takes it. The reader has seen that the game has its letters.</summary>
+    CString boxTextOf(std::string_view text)
+    {
+        CString box(MCWindows1252::BytesOf(text).value_or(std::string()).c_str());
+        box.Replace("\n", "\r\n");
+        return box;
+    }
+
+    int32_t within(long value, int32_t least, int32_t most)
+    {
+        return static_cast<int32_t>((std::clamp)(value, static_cast<long>(least), static_cast<long>(most)));
+    }
+
+    bool isSameWord(std::string_view a, std::string_view b)
+    {
+        const auto lower = [](char letter) { return std::tolower(static_cast<unsigned char>(letter)); };
+        return std::ranges::equal(a, b, {}, lower, lower);
+    }
+
+    std::string cellText(const MCMapCell& cell)
+    {
+        return std::format("[{}, {}]", cell.Col, cell.Row);
+    }
+
+    MCMapCell cellOf(const EditorObject& object)
+    {
+        return {.Col = object.cellCol, .Row = object.cellRow};
+    }
+
+    MCMapCell cellAt(const EditorMap& map, const LocationParameter& location)
+    {
+        MCMapCell cell;
+        map.worldToCell(location.x, location.y, &cell.Col, &cell.Row);
+        return cell;
+    }
+
+    void putAt(const EditorMap& map, LocationParameter& location, const MCMapCell& cell)
+    {
+        map.cellToWorld(cell.Col, cell.Row, &location.x, &location.y);
+    }
+
+    /// <summary>The building, turret, gate or other structure an order, a link or an objective on this cell is about.</summary>
+    EditorObject* buildingOn(EditorMap& map, const MCMapCell& cell)
+    {
+        EditorObject* object = map.objectCoveringCell(cell.Col, cell.Row);
+        const bool isBuilding = object != nullptr && objectIdClass(object->id) != OBJECT_CLASS_DROPZONE &&
+                                !isAreaFlag(object->id) && !MCIsPassedOverOnMap(objectFrame(object->id).fitId);
+        return isBuilding ? object : nullptr;
+    }
+
+    /// <summary>What <paramref name="link"/>'s control controls of what stands on the map.</summary>
+    std::vector<EditorObject*> controlledBy(EditorMap& map, const EditorObject& control, const ControlLink& link)
+    {
+        std::vector<EditorObject*> controlled;
+
+        for (const LinkedStructure& linked : link.linked)
+        {
+            EditorObject* object = buildingOn(map, {.Col = linked.cellCol, .Row = linked.cellRow});
+
+            if (object != nullptr && ControlLink::controls(objectIdClass(control.id), objectIdClass(object->id)) &&
+                !std::ranges::contains(controlled, object))
+            {
+                controlled.push_back(object);
+            }
+        }
+
+        return controlled;
+    }
+
+    /// <summary>
+    /// Whether what <paramref name="control"/> controls takes its side: a power station's turret controls keep theirs.
+    /// </summary>
+    bool givesItsSide(const EditorObject& control)
+    {
+        return objectIdClass(control.id) != OBJECT_CLASS_POWER_STATION;
+    }
+
+    /// <summary>What <paramref name="brain"/>'s orders are about: a building's or a unit's; none for the other orders.</summary>
+    TargetParameter* targetOf(UnitBrain& brain)
+    {
+        switch (brain.type)
+        {
+            case BRAIN_GUARD:
+                return &static_cast<GuardBrain&>(brain).structure;
+            case BRAIN_DESTROY:
+                return &static_cast<DestroyBrain&>(brain).structure;
+            case BRAIN_KILL:
+                return &static_cast<KillBrain&>(brain).unit;
+            case BRAIN_ESCORT:
+                return &static_cast<EscortBrain&>(brain).unit;
+            default:
+                return nullptr;
+        }
+    }
+
+    PathParameter* pathOf(UnitBrain& brain)
+    {
+        const bool hasPath = brain.type == BRAIN_GOTO || brain.type == BRAIN_CIRCLE || brain.type == BRAIN_PATROL;
+        return hasPath ? &static_cast<PathBrain&>(brain).path : nullptr;
+    }
+
+    BoolParameter* moveAndFireOf(UnitBrain& brain)
+    {
+        switch (brain.type)
+        {
+            case BRAIN_GOTO:
+            case BRAIN_CIRCLE:
+            case BRAIN_PATROL:
+                return &static_cast<PathBrain&>(brain).moveAndFire;
+            case BRAIN_DESTROY:
+                return &static_cast<DestroyBrain&>(brain).moveAndFire;
+            case BRAIN_KILL:
+                return &static_cast<KillBrain&>(brain).moveAndFire;
+            case BRAIN_ESCORT:
+                return &static_cast<EscortBrain&>(brain).moveAndFire;
+            default:
+                return nullptr;
+        }
+    }
+
+    NumberParameter* delayOf(UnitBrain& brain)
+    {
+        switch (brain.type)
+        {
+            case BRAIN_GOTO:
+            case BRAIN_CIRCLE:
+            case BRAIN_PATROL:
+                return &static_cast<PathBrain&>(brain).delay;
+            case BRAIN_DESTROY:
+                return &static_cast<DestroyBrain&>(brain).delay;
+            case BRAIN_KILL:
+                return &static_cast<KillBrain&>(brain).delay;
+            default:
+                return nullptr;
+        }
+    }
+
+    bool isMech(const EditorObject& unit)
+    {
+        return objectIdClass(unit.id) == OBJECT_CLASS_MECH;
+    }
+
+    /// <summary>A type of unit as a mission's text names it: a mech's with its variant.</summary>
+    struct UnitType
+    {
+        const ObjectType* type = nullptr;
+        /// <summary>MechObject::variant; none for a vehicle.</summary>
+        std::optional<int32_t> variant;
+
+        std::string name() const
+        {
+            return variant.has_value() ? std::format("{} {}", type->name, VARIANTS[static_cast<size_t>(*variant)])
+                                       : type->name;
+        }
+
+        /// <summary>A new unit of it facing <paramref name="facing"/>, as the map editor places one.</summary>
+        std::unique_ptr<MoverObject> make(const MCMapCell& at, int32_t facing, int32_t side) const
+        {
+            const uint32_t id = type->frames[static_cast<size_t>(facing)].slots[0].id;
+
+            if (variant.has_value())
+            {
+                return std::make_unique<MechObject>(id, at.Col, at.Row, side, *variant);
+            }
+
+            return std::make_unique<VehicleObject>(id, at.Col, at.Row, side);
+        }
+    };
+
+    /// <summary>Every type of unit there is.</summary>
+    std::vector<UnitType> unitTypes()
+    {
+        std::vector<UnitType> types;
+
+        for (const ObjectGroup& group : objectLibrary->moverGroups)
+        {
+            for (const ObjectType& type : group.types)
+            {
+                // One without its four facings can't be placed (its shapes weren't found).
+                if (type.frames.size() < MCMissionWords::Facings.size())
+                {
+                    continue;
+                }
+
+                if (type.objectClass != OBJECT_CLASS_MECH)
+                {
+                    types.push_back({.type = &type, .variant = std::nullopt});
+                    continue;
+                }
+
+                for (size_t variant = 0; variant < VARIANTS.size(); variant++)
+                {
+                    types.push_back({.type = &type, .variant = static_cast<int32_t>(variant)});
+                }
+            }
+        }
+
+        return types;
+    }
+
+    UnitType typeOf(const MoverObject& unit)
+    {
+        UnitType type{.type = &objectLibrary->moverGroups[objectIdGroup(unit.id)].types[objectIdType(unit.id)],
+                      .variant = std::nullopt};
+
+        if (isMech(unit))
+        {
+            const int32_t variant = static_cast<const MechObject&>(unit).variant;
+            type.variant = within(variant, 0, static_cast<int32_t>(VARIANTS.size()) - 1);
+        }
+
+        return type;
+    }
+
+    /// <summary>The name of what an object is: "Gate Control", "Mad Cat A".</summary>
+    std::string typeNameOf(const EditorObject& object)
+    {
+        return isMoverClass(objectIdClass(object.id)) ? typeOf(static_cast<const MoverObject&>(object)).name()
+                                                      : std::string(objectTypeName(object.id));
+    }
+
+    /// <summary>Whether an object's name is one the map editor gave it: its type and a number.</summary>
+    bool isMadeName(const EditorObject& object)
+    {
+        const std::string start = typeNameOf(object) + " ";
+        return object.name.starts_with(start) && object.name.size() > start.size() &&
+               std::ranges::all_of(object.name.substr(start.size()),
+                                   [](char letter) { return letter >= '0' && letter <= '9'; });
+    }
+
+    /// <summary>A control and what it controls.</summary>
+    struct Controlled
+    {
+        const EditorObject* control = nullptr;
+        std::vector<EditorObject*> controlled;
+    };
+
+    /// <summary>The mission of a map, read off it: <see cref="missionOf"/>.</summary>
+    class MissionOfMap
+    {
+    public:
+        explicit MissionOfMap(EditorMap& map) : _map(map) {}
+
+        MCMissionSource read()
+        {
+            _mission.Kind = _map.isMatchMap() ? MCMissionKind::Match : MCMissionKind::Solo;
+            findBuildings();
+            nameAll();
+            readSettings();
+            readDropZones();
+            std::ranges::transform(_buildings, std::back_inserter(_mission.Buildings),
+                                   [this](EditorObject* building) { return buildingSource(*building); });
+            std::ranges::transform(_map.movers, std::back_inserter(_mission.Units),
+                                   [this](EditorObject* unit) { return unitSource(static_cast<MoverObject&>(*unit)); });
+
+            for (const Objective* objective : _map.objectives)
+            {
+                readObjective(*objective);
+            }
+
+            readMarkers();
+
+            return std::move(_mission);
+        }
+
+    private:
+        void addBuilding(EditorObject* building)
+        {
+            if (building != nullptr && _hasPart.insert(building).second)
+            {
+                _buildings.push_back(building);
+            }
+        }
+
+        /// <summary>
+        /// The buildings with a part in the mission: first the controls, in their links' order, which a map built from the
+        /// text keeps, then what they control, then the rest.
+        /// </summary>
+        void findBuildings()
+        {
+            for (const ControlLink* link : _map.controlLinks)
+            {
+                EditorObject* control = buildingOn(_map, {.Col = link->cellCol, .Row = link->cellRow});
+
+                if (control == nullptr || !ControlLink::isControllerClass(objectIdClass(control->id)))
+                {
+                    continue;
+                }
+
+                if (std::vector<EditorObject*> controlled = controlledBy(_map, *control, *link); !controlled.empty())
+                {
+                    addBuilding(control);
+                    _controls.push_back({.control = control, .controlled = std::move(controlled)});
+                }
+            }
+
+            for (const Controlled& control : _controls)
+            {
+                std::ranges::for_each(control.controlled, [this](EditorObject* building) { addBuilding(building); });
+            }
+
+            for (EditorObject* object : _map.objects)
+            {
+                if (!isAreaFlag(object->id) &&
+                    ((object->side != MCMapSide::Neutral && isMissionStructure(objectIdClass(object->id))) ||
+                     (!object->name.empty() && !isMadeName(*object))))
+                {
+                    addBuilding(object);
+                }
+            }
+
+            for (EditorObject* unit : _map.movers)
+            {
+                const TargetParameter* target = targetOf(*static_cast<MoverObject*>(unit)->brain);
+
+                if (target != nullptr && target->structure)
+                {
+                    addBuilding(targetBuilding(*target));
+                }
+            }
+
+            for (const Objective* objective : _map.objectives)
+            {
+                for (const TargetParameter* target : targetsOf(*objective))
+                {
+                    if (target->structure)
+                    {
+                        addBuilding(targetBuilding(*target));
+                    }
+                }
+            }
+        }
+
+        /// <summary>Gives each building and unit of the mission a name of its own.</summary>
+        void nameAll()
+        {
+            std::set<std::string> taken;
+            std::vector<EditorObject*> unnamed;
+
+            const auto keep = [&](EditorObject* object)
+            {
+                if (object->name.empty() || !taken.insert(object->name).second)
+                {
+                    unnamed.push_back(object);
+                }
+            };
+
+            std::ranges::for_each(_buildings, keep);
+            std::ranges::for_each(_map.movers, keep);
+            std::map<std::string, int32_t> numbers;
+
+            for (EditorObject* object : unnamed)
+            {
+                const std::string type = typeNameOf(*object);
+
+                do
+                {
+                    object->name = std::format("{} {}", type, ++numbers[type]);
+                } while (!taken.insert(object->name).second);
+            }
+        }
+
+        EditorObject* targetBuilding(const TargetParameter& target)
+        {
+            return target.isSet() && !target.isWall() ? buildingOn(_map, {.Col = target.cellCol, .Row = target.cellRow})
+                                                      : nullptr;
+        }
+
+        /// <summary>The name of a target that is still there; empty for none.</summary>
+        std::string targetName(const TargetParameter& target)
+        {
+            const EditorObject* object = target.structure ? targetBuilding(target)
+                                         : target.isSet() ? _map.moverAt(target.cellCol, target.cellRow)
+                                                          : nullptr;
+            return object != nullptr ? object->name : std::string();
+        }
+
+        /// <summary>An objective's targets that are set; none for the kinds without.</summary>
+        static std::vector<const TargetParameter*> targetsOf(const Objective& objective)
+        {
+            std::vector<const TargetParameter*> targets;
+
+            for (const Parameter* parameter : objective.parameters)
+            {
+                if (parameter != nullptr && parameter->isSet() &&
+                    (parameter->type == PARAMETER_STRUCTURE || parameter->type == PARAMETER_UNIT))
+                {
+                    targets.push_back(static_cast<const TargetParameter*>(parameter));
+                }
+            }
+
+            return targets;
+        }
+
+        MCMissionTeam teamOf(const MissionSettings& settings) const
+        {
+            const bool match = _mission.Kind == MCMissionKind::Match;
+            MCMissionTeam team;
+            team.ResourcePoints = within(settings.resourcePoints, 0, MCMissionLimit::ResourcePoints);
+            team.DropWeight = within(settings.playerForceLimit, MCMissionLimit::DropWeightLeast,
+                                     match ? MCMissionLimit::DropWeightMatch : MCMissionLimit::DropWeightSolo);
+            team.SmallArtillery = within(settings.artillerySmall, 0, MCMissionLimit::Strikes);
+            team.LargeArtillery = within(settings.artilleryLarge, 0, MCMissionLimit::Strikes);
+            team.SensorProbes = within(settings.artillerySensor, 0, MCMissionLimit::Strikes);
+            // A match has none: its boxes don't ask.
+            team.CameraDrones = match ? 0 : within(settings.artilleryCamera, 0, MCMissionLimit::Strikes);
+            return team;
+        }
+
+        static MCMissionBriefing briefingOf(const MissionText& text)
+        {
+            return {.Title = std::nullopt,
+                    .Dispatch = briefingTextOf(text.dispatch),
+                    .FireSupport = briefingTextOf(text.fireSupport),
+                    .TacticalNotice = briefingTextOf(text.tacticalNotice),
+                    .Closing = briefingTextOf(text.closing)};
+        }
+
+        void readSettings()
+        {
+            constexpr int32_t SecondsAMinute = 60;
+            _mission.Title = missionTextOf(_map.missionText.title);
+            _mission.TimeOfDay = static_cast<int32_t>(_map.timeOfDay);
+            _mission.Weather = static_cast<int32_t>(MissionWeatherOf(_map.weather).value);
+            long timeLimit = 0;
+
+            if (_mission.Kind == MCMissionKind::Match)
+            {
+                const auto& map = static_cast<const MultiMap&>(_map);
+                _mission.Description = missionTextOf(map.description);
+                _mission.Teams = {teamOf(map.teams[0]), teamOf(map.teams[1])};
+                _mission.Teams[0].Briefing = briefingOf(map.missionText);
+                _mission.Teams[1].Briefing = briefingOf(map.clanText);
+
+                if (std::string title = missionTextOf(map.clanText.title); title != _mission.Title)
+                {
+                    _mission.Teams[1].Briefing.Title = std::move(title);
+                }
+
+                _mission.ThirdSide = map.thirdSide.Name;
+                _mission.ThirdSideFights = map.thirdSide.Ally.has_value() ? *map.thirdSide.Ally + 1 : 0;
+                _mission.MatchOptions = map.matchOptions;
+                timeLimit = map.teams[0].timeLimit;
+            }
+            else
+            {
+                const MissionSettings settings = static_cast<const SingleMap&>(_map).settings();
+                _mission.Teams[0] = teamOf(settings);
+                _mission.Teams[0].Briefing = briefingOf(_map.missionText);
+                _mission.TechnologyBase = settings.noUller ? 0 : 1;
+                timeLimit = settings.timeLimit;
+            }
+
+            _mission.TimeLimit = timeLimit <= 0
+                                     ? 0
+                                     : within(timeLimit, MCMissionLimit::TimeLimitMinutesLeast * SecondsAMinute,
+                                              MCMissionLimit::TimeLimitMinutes * SecondsAMinute);
+        }
+
+        /// <summary>The Extraction Markers that aren't an objective's area's, once the objectives are read.</summary>
+        void readMarkers()
+        {
+            for (const EditorObject* object : _map.objects)
+            {
+                const auto hasArea = [at = cellOf(*object)](const std::vector<MCMissionObjective>& objectives)
+                { return std::ranges::contains(objectives, std::optional(at), &MCMissionObjective::At); };
+
+                if (isAreaFlag(object->id) && !std::ranges::any_of(_mission.Objectives, hasArea) &&
+                    _mission.Markers.size() < MCMissionLimit::Markers)
+                {
+                    _mission.Markers.push_back(cellOf(*object));
+                }
+            }
+        }
+
+        void readDropZones()
+        {
+            for (const EditorObject* zone : _map.dropZones)
+            {
+                const size_t team = zone->side == TEAM_1_SIDE || _mission.Kind == MCMissionKind::Solo ? 0 : 1;
+
+                if (std::vector<MCMapCell>& zones = _mission.DropZones[team]; zones.size() < MCMissionLimit::DropZones)
+                {
+                    zones.push_back(cellOf(*zone));
+                }
+            }
+        }
+
+        MCMissionBuilding buildingSource(EditorObject& building)
+        {
+            MCMissionBuilding source{.Name = building.name, .Type = typeNameOf(building), .At = cellOf(building)};
+            const bool takesItsControls = std::ranges::any_of(
+                _controls, [&building](const Controlled& control)
+                { return givesItsSide(*control.control) && std::ranges::contains(control.controlled, &building); });
+
+            if (building.side != MCMapSide::Neutral && !takesItsControls &&
+                isMissionStructure(objectIdClass(building.id)))
+            {
+                source.Side = building.side;
+            }
+
+            if (const auto own = std::ranges::find(_controls, &building, &Controlled::control); own != _controls.end())
+            {
+                std::ranges::transform(own->controlled, std::back_inserter(source.Controls), &EditorObject::name);
+            }
+
+            return source;
+        }
+
+        MCMissionUnitSource unitSource(MoverObject& unit)
+        {
+            const UnitType type = typeOf(unit);
+            const auto facing = static_cast<int32_t>(objectIdFrame(unit.id));
+            const std::unique_ptr<MoverObject> fresh = type.make(cellOf(unit), facing, unit.side);
+            MCMissionUnitSource source{
+                .Name = unit.name,
+                .Type = type.name(),
+                .At = cellOf(unit),
+                .Side = unit.side,
+                .Facing = facing,
+                .Entry = unit.entryTime,
+                .Orders = ordersOf(unit),
+            };
+
+            if (unit.rank != fresh->rank)
+            {
+                source.Pilot = within(unit.rank, 0, static_cast<int32_t>(MCMissionWords::Pilots.size()) - 1);
+            }
+
+            if (unit.paintScheme != fresh->paintScheme)
+            {
+                source.Color = within(unit.paintScheme, 0, static_cast<int32_t>(MCMissionWords::Colors.size()) - 1);
+            }
+
+            return source;
+        }
+
+        MCMissionOrders ordersOf(MoverObject& unit)
+        {
+            UnitBrain& brain = *unit.brain;
+            MCMissionOrders orders{.Do = static_cast<MCUnitOrder>(brain.type)};
+
+            if (orders.Do == MCUnitOrder::None)
+            {
+                return orders;
+            }
+
+            orders.Engage = within(brain.engageRadius.value, 0, MCMissionLimit::EngageMost);
+            orders.Tactic = within(brain.tactic.value, 0, static_cast<int32_t>(MCMissionWords::Tactics.size()) - 1);
+            orders.Run = brain.run.value;
+
+            if (const BoolParameter* moveAndFire = moveAndFireOf(brain); moveAndFire != nullptr)
+            {
+                orders.MoveAndFire = moveAndFire->value;
+            }
+
+            if (const NumberParameter* delay = delayOf(brain); delay != nullptr)
+            {
+                orders.Delay = within(delay->value, 0, MCMissionLimit::DelaySeconds);
+            }
+
+            if (const PathParameter* path = pathOf(brain); path != nullptr)
+            {
+                for (const LocationParameter& point : path->points)
+                {
+                    if (orders.Path.size() < MCMissionLimit::Path)
+                    {
+                        orders.Path.push_back(cellAt(_map, point));
+                    }
+                }
+
+                // A path without a point keeps a unit where it is, and a text says so.
+                if (orders.Path.empty())
+                {
+                    orders.Path.push_back(cellOf(unit));
+                }
+            }
+
+            if (const TargetParameter* target = targetOf(brain); target != nullptr)
+            {
+                if (target->isWall())
+                {
+                    // One no longer there: the order has no target.
+                    if (target->wallStands(_map))
+                    {
+                        orders.Wall = MCMapCell{.Col = target->cellCol, .Row = target->cellRow};
+                    }
+                }
+                else
+                {
+                    orders.Target = targetName(*target);
+                }
+            }
+
+            if (orders.Do == MCUnitOrder::Escort)
+            {
+                const long direction = static_cast<EscortBrain&>(brain).direction.value;
+                orders.Direction = within(direction, 0, static_cast<int32_t>(MCMissionWords::Directions.size()) - 1);
+            }
+
+            return orders;
+        }
+
+        void readObjective(const Objective& objective)
+        {
+            const size_t team = objective.side == TEAM_1_SIDE || _mission.Kind == MCMissionKind::Solo ? 0 : 1;
+            std::vector<MCMissionObjective>& objectives = _mission.Objectives[team];
+
+            if (objective.type < 0 || objective.type >= OBJECTIVE_COUNT ||
+                objectives.size() >= MCMissionLimit::Objectives)
+            {
+                return;
+            }
+
+            MCMissionObjective source{.Do = static_cast<MCObjectiveKind>(objective.type),
+                                      .Primary = objective.primary,
+                                      .Marker = objective.hasMarker,
+                                      .AfterPrevious = objective.afterLastAction != 0 && !objectives.empty()};
+
+            if (objective.name != Objective(objective.type).name)
+            {
+                source.Description = missionTextOf(objective.name);
+            }
+
+            if (objective.type == OBJECTIVE_MOVE_TO_AREA)
+            {
+                const auto& area = static_cast<const AreaParameter&>(*objective.parameters[0]);
+
+                // One without its place, or below without its targets, isn't in the mission a save writes either.
+                if (!area.isSet())
+                {
+                    return;
+                }
+
+                source.At = cellAt(_map, area);
+                source.Radius = within(area.radius, 1, MCMissionLimit::AreaRadius);
+                source.EnemiesAllowed = area.extractionZone;
+            }
+            else if (objective.type != OBJECTIVE_DESTROY_ALL)
+            {
+                for (const TargetParameter* target : targetsOf(objective))
+                {
+                    std::string name = targetName(*target);
+
+                    if (!name.empty() && !std::ranges::contains(source.Targets, name))
+                    {
+                        source.Targets.push_back(std::move(name));
+                    }
+                }
+
+                if (source.Targets.empty())
+                {
+                    return;
+                }
+            }
+
+            objectives.push_back(std::move(source));
+        }
+
+        EditorMap& _map;
+        MCMissionSource _mission;
+        std::vector<EditorObject*> _buildings;
+        std::set<const EditorObject*> _hasPart;
+        std::vector<Controlled> _controls;
+    };
+
+    /// <summary>What a mission's text can name on a map: the types of unit there are, and what stands on it.</summary>
+    class MapNames
+    {
+    public:
+        explicit MapNames(const EditorMap& map) : _types(unitTypes())
+        {
+            for (EditorObject* object : map.objects)
+            {
+                if (!isAreaFlag(object->id))
+                {
+                    _standing.emplace(std::pair(object->cellCol, object->cellRow), object);
+                }
+            }
+        }
+
+        std::optional<UnitType> findType(std::string_view name) const
+        {
+            const auto found =
+                std::ranges::find_if(_types, [&](const UnitType& type) { return isSameWord(type.name(), name); });
+            return found != _types.end() ? std::optional(*found) : std::nullopt;
+        }
+
+        /// <summary>What to write for <paramref name="name"/>, which isn't a type of unit: the end of its mistake.</summary>
+        std::string meantType(std::string_view name) const
+        {
+            std::vector<std::string> names;
+            std::ranges::transform(_types, std::back_inserter(names), &UnitType::name);
+
+            if (const auto mech =
+                    std::ranges::find_if(_types, [&](const UnitType& type)
+                                         { return type.variant.has_value() && isSameWord(type.type->name, name); });
+                mech != _types.end())
+            {
+                const std::string& own = mech->type->name;
+                return std::format(": a 'Mech's has its variant, \"{} A\", \"{} W\" or \"{} J\"", own, own, own);
+            }
+
+            return meantOf(name, names);
+        }
+
+        /// <summary>The object whose own cell is <paramref name="at"/>, an area's flag aside.</summary>
+        EditorObject* standingOn(const MCMapCell& at) const
+        {
+            const auto found = _standing.find(std::pair(at.Col, at.Row));
+            return found != _standing.end() ? found->second : nullptr;
+        }
+
+        EditorObject* findBuilding(const MCMissionBuilding& building) const
+        {
+            EditorObject* object = standingOn(building.At);
+            return object != nullptr && isSameWord(objectTypeName(object->id), building.Type) ? object : nullptr;
+        }
+
+        /// <summary>Where the building of <paramref name="building"/>'s type nearest to its place is, as a mistake ends.</summary>
+        std::string meantBuilding(const MCMissionBuilding& building) const
+        {
+            const EditorObject* nearest = nullptr;
+            int64_t least = 0;
+            std::set<std::string> names;
+
+            for (const auto& [cell, object] : _standing)
+            {
+                const char* type = objectTypeName(object->id);
+                names.insert(type);
+
+                if (!isSameWord(type, building.Type))
+                {
+                    continue;
+                }
+
+                const int64_t across = cell.first - building.At.Col;
+                const int64_t down = cell.second - building.At.Row;
+
+                if (const int64_t distance = across * across + down * down; nearest == nullptr || distance < least)
+                {
+                    nearest = object;
+                    least = distance;
+                }
+            }
+
+            return nearest != nullptr ? std::format("; the nearest is at {}", cellText(cellOf(*nearest)))
+                                      : "; the map has none" + meantOf(building.Type, {names.begin(), names.end()});
+        }
+
+    private:
+        static std::string meantOf(std::string_view name, const std::vector<std::string>& names)
+        {
+            const std::optional<std::string_view> near = MCNearestWord(name, {names.begin(), names.end()});
+            return near.has_value() ? std::format("; did you mean \"{}\"?", *near) : "";
+        }
+
+        std::vector<UnitType> _types;
+        std::map<std::pair<int32_t, int32_t>, EditorObject*> _standing;
+    };
+
+    /// <summary>What a mission's text says that isn't so on a map: <see cref="mistakesOnMap"/>.</summary>
+    class MissionOnMapChecks
+    {
+    public:
+        MissionOnMapChecks(EditorMap& map, const MCMissionReading& reading)
+            : _map(map), _reading(reading), _mission(reading.Mission), _names(map)
+        {
+        }
+
+        std::vector<MCTextMistake> run()
+        {
+            if ((_mission.Kind == MCMissionKind::Match) != _map.isMatchMap())
+            {
+                note("kind", _map.isMatchMap() ? "the map is a match's: \"kind\" must be \"match\""
+                                               : "the map is a solo mission's: \"kind\" must be \"solo\"");
+                return std::move(_mistakes);
+            }
+
+            std::ranges::for_each(_mission.Buildings, [this](const auto& building) { checkBuilding(building); });
+            std::ranges::for_each(_mission.Buildings, [this](const auto& building) { checkControls(building); });
+            checkDropZones();
+            std::ranges::for_each(_mission.Units, [this](const auto& unit) { checkUnit(unit); });
+            checkObjectives();
+            checkMarkers();
+            return std::move(_mistakes);
+        }
+
+    private:
+        void note(std::string_view path, std::string what)
+        {
+            _mistakes.push_back({.At = _reading.PlaceOf(path), .What = std::move(what)});
+        }
+
+        /// <summary>Whether <paramref name="at"/> is on the map; if not, <paramref name="who"/>'s mistake is noted.</summary>
+        bool checkCell(std::string_view path, std::string_view who, const MCMapCell& at)
+        {
+            if (_map.isCellInGrid(at.Col, at.Row))
+            {
+                return true;
+            }
+
+            note(path, std::format("{}: {} is off the map, which has {} columns and {} rows", who, cellText(at),
+                                   _map.maxRow * MAP_CELLS_PER_TILE, _map.maxCol * MAP_CELLS_PER_TILE));
+            return false;
+        }
+
+        /// <summary>Takes a cell of its own for <paramref name="who"/>, or notes what has it.</summary>
+        void takeCell(std::string_view path, std::string_view who, const MCMapCell& at)
+        {
+            if (!checkCell(path, who, at))
+            {
+                return;
+            }
+
+            const EditorObject* there = _names.standingOn(at);
+            const auto [taken, isFree] = _taken.emplace(std::pair(at.Col, at.Row), who);
+
+            if (there != nullptr || !isFree)
+            {
+                note(path,
+                     std::format("{}: {} is at {} already", who,
+                                 there != nullptr ? std::format("a \"{}\"", objectTypeName(there->id)) : taken->second,
+                                 cellText(at)));
+            }
+        }
+
+        void checkBuilding(const MCMissionBuilding& building)
+        {
+            const std::string path = std::format("buildings/{}", building.Name);
+
+            if (!checkCell(path + "/at", building.Name, building.At))
+            {
+                return;
+            }
+
+            const EditorObject* object = _names.findBuilding(building);
+
+            if (object == nullptr)
+            {
+                const EditorObject* there = _names.standingOn(building.At);
+                note(path + "/at",
+                     std::format("{}: no \"{}\" stands at {}{}{}", building.Name, building.Type, cellText(building.At),
+                                 there != nullptr ? std::format(", but a \"{}\" does", objectTypeName(there->id)) : "",
+                                 _names.meantBuilding(building)));
+            }
+            else if (const auto [first, isNew] = _found.emplace(object, building.Name); !isNew)
+            {
+                note(path + "/at",
+                     std::format("{} and {} are the same \"{}\"", first->second, building.Name, building.Type));
+            }
+            else if (building.Side.value_or(MCMapSide::Neutral) != MCMapSide::Neutral &&
+                     !isMissionStructure(objectIdClass(object->id)))
+            {
+                note(path + "/side", std::format("{}: a \"{}\" can't have a side", building.Name, building.Type));
+            }
+        }
+
+        void checkControls(const MCMissionBuilding& building)
+        {
+            const EditorObject* control = _names.findBuilding(building);
+
+            for (size_t i = 0; control != nullptr && i < building.Controls.size(); i++)
+            {
+                const MCOptionalRef<const MCMissionBuilding> target = _mission.FindBuilding(building.Controls[i]);
+                const EditorObject* controlled = target.has_value() ? _names.findBuilding(target->get()) : nullptr;
+
+                if (controlled != nullptr &&
+                    !ControlLink::controls(objectIdClass(control->id), objectIdClass(controlled->id)))
+                {
+                    note(std::format("buildings/{}/controls/{}", building.Name, i),
+                         std::format("{}: a \"{}\" can't control a \"{}\" ({})", building.Name,
+                                     objectTypeName(control->id), objectTypeName(controlled->id), target->get().Name));
+                }
+                else if (controlled != nullptr && givesItsSide(*control) && target->get().Side.has_value() &&
+                         target->get().Side != building.Side.value_or(MCMapSide::Neutral))
+                {
+                    note(std::format("buildings/{}/side", target->get().Name),
+                         std::format("{}: its side is that of {}, which controls it", target->get().Name,
+                                     building.Name));
+                }
+            }
+        }
+
+        void checkDropZones()
+        {
+            for (size_t team = 0; team < _mission.DropZones.size(); team++)
+            {
+                const bool match = _mission.Kind == MCMissionKind::Match;
+                const std::string path =
+                    match ? std::format("drop zones/{}", MCMissionWords::Teams[team]) : "drop zones";
+                const std::string who =
+                    match ? std::format("a drop zone of {}", MCMissionWords::Teams[team]) : std::string("a drop zone");
+
+                for (size_t i = 0; i < _mission.DropZones[team].size(); i++)
+                {
+                    takeCell(std::format("{}/{}", path, i), who, _mission.DropZones[team][i]);
+                }
+            }
+        }
+
+        void checkMarkers()
+        {
+            for (size_t i = 0; i < _mission.Markers.size(); i++)
+            {
+                checkCell(std::format("markers/{}", i), "a marker", _mission.Markers[i]);
+            }
+        }
+
+        void checkUnit(const MCMissionUnitSource& unit)
+        {
+            const std::string path = std::format("units/{}", unit.Name);
+
+            if (!_names.findType(unit.Type).has_value())
+            {
+                note(path + "/type",
+                     std::format("{}: there is no \"{}\"{}", unit.Name, unit.Type, _names.meantType(unit.Type)));
+            }
+
+            takeCell(path + "/at", unit.Name, unit.At);
+
+            for (size_t i = 0; i < unit.Orders.Path.size(); i++)
+            {
+                checkCell(std::format("{}/orders/path/{}", path, i), unit.Name, unit.Orders.Path[i]);
+            }
+
+            if (const std::optional<MCMapCell>& wall = unit.Orders.Wall;
+                wall.has_value() && checkCell(path + "/orders/wall", unit.Name, *wall) &&
+                _map.wallAtCell(wall->Col, wall->Row) == OVERLAY_NONE)
+            {
+                note(path + "/orders/wall", std::format("{}: there is no wall at {}", unit.Name, cellText(*wall)));
+            }
+
+            const bool isAtBuilding =
+                unit.Orders.Do == MCUnitOrder::Guard || unit.Orders.Do == MCUnitOrder::DestroyStructure;
+
+            if (isAtBuilding)
+            {
+                checkTarget(path + "/orders/target", unit.Name, unit.Orders.Target);
+            }
+        }
+
+        /// <summary>Notes a building that can't be a target: a mine, which nothing sees.</summary>
+        void checkTarget(std::string_view path, std::string_view who, std::string_view name)
+        {
+            const MCOptionalRef<const MCMissionBuilding> building = _mission.FindBuilding(name);
+            const EditorObject* object = building.has_value() ? _names.findBuilding(building->get()) : nullptr;
+
+            if (object != nullptr && MCIsPassedOverOnMap(objectFrame(object->id).fitId))
+            {
+                note(path, std::format("{}: a \"{}\" can't be a target", who, objectTypeName(object->id)));
+            }
+        }
+
+        void checkObjectives()
+        {
+            for (size_t team = 0; team < _mission.Objectives.size(); team++)
+            {
+                const std::string start = _mission.Kind == MCMissionKind::Match
+                                              ? std::format("objectives/{}", MCMissionWords::Teams[team])
+                                              : "objectives";
+
+                for (size_t i = 0; i < _mission.Objectives[team].size(); i++)
+                {
+                    const MCMissionObjective& objective = _mission.Objectives[team][i];
+                    const std::string path = std::format("{}/{}", start, i + 1);
+                    const std::string_view word = MCMissionWords::Objectives[static_cast<size_t>(objective.Do)];
+
+                    if (objective.At.has_value())
+                    {
+                        checkCell(path + "/at", word, *objective.At);
+                    }
+
+                    for (size_t target = 0; target < objective.Targets.size(); target++)
+                    {
+                        checkTarget(std::format("{}/targets/{}", path, target), word, objective.Targets[target]);
+                    }
+                }
+            }
+        }
+
+        EditorMap& _map;
+        const MCMissionReading& _reading;
+        const MCMissionSource& _mission;
+        MapNames _names;
+        std::vector<MCTextMistake> _mistakes;
+        std::map<std::pair<int32_t, int32_t>, std::string> _taken;
+        std::map<const EditorObject*, std::string> _found;
+    };
+
+    /// <summary>Puts a mission without mistakes on a map: <see cref="putMission"/>.</summary>
+    class MissionPlacer
+    {
+    public:
+        MissionPlacer(EditorMap& map, const MCMissionSource& mission) : _map(map), _mission(mission) {}
+
+        void put()
+        {
+            takeOff();
+            putSettings();
+            putBuildings(MapNames(_map));
+            putDropZones();
+            putUnits(MapNames(_map));
+
+            for (size_t team = 0; team < _mission.Objectives.size(); team++)
+            {
+                std::ranges::for_each(_mission.Objectives[team], [&](const MCMissionObjective& objective)
+                                      { putObjective(objective, sideOfTeam(team)); });
+            }
+
+            std::ranges::for_each(_mission.Markers, [this](const MCMapCell& at) { putMarker(at); });
+        }
+
+    private:
+        /// <summary>Takes the map's own mission off it, its Extraction Markers too: the text has all there are.</summary>
+        void takeOff()
+        {
+            const auto takeAll = [this](const std::list<EditorObject*>& list, auto&& goes)
+            {
+                std::vector<EditorObject*> gone;
+                std::ranges::copy_if(list, std::back_inserter(gone), goes);
+                std::ranges::for_each(gone, [this](EditorObject* object) { _map.removeAnyObject(*object, false); });
+            };
+
+            const auto all = [](const EditorObject*) { return true; };
+
+            while (!_map.objectives.empty())
+            {
+                _map.removeObjective(_map.objectives.front());
+            }
+
+            std::ranges::for_each(_map.controlLinks, [](const ControlLink* link) { delete link; });
+            _map.controlLinks.clear();
+            takeAll(_map.movers, all);
+            takeAll(_map.dropZones, all);
+            takeAll(_map.objects, [](const EditorObject* object) { return isAreaFlag(object->id); });
+
+            for (EditorObject* object : _map.objects)
+            {
+                object->side = MCMapSide::Neutral;
+                object->name.clear();
+            }
+        }
+
+        static void putTeam(MissionSettings& settings, const MCMissionTeam& team, int32_t timeLimit)
+        {
+            settings.resourcePoints = team.ResourcePoints;
+            settings.playerForceLimit = team.DropWeight;
+            settings.artillerySmall = team.SmallArtillery;
+            settings.artilleryLarge = team.LargeArtillery;
+            settings.artillerySensor = team.SensorProbes;
+            settings.artilleryCamera = team.CameraDrones;
+            settings.timeLimit = timeLimit;
+        }
+
+        static void putBriefing(MissionText& text, const MCMissionBriefing& briefing, std::string_view title)
+        {
+            text.title = boxTextOf(briefing.Title.value_or(std::string(title)));
+            text.dispatch = boxTextOf(briefing.Dispatch);
+            text.fireSupport = boxTextOf(briefing.FireSupport);
+            text.tacticalNotice = boxTextOf(briefing.TacticalNotice);
+            text.closing = boxTextOf(briefing.Closing);
+        }
+
+        void putSettings()
+        {
+            _map.timeOfDay = static_cast<MissionTimeOfDay>(_mission.TimeOfDay);
+            _map.weather = _mission.Weather;
+            putBriefing(_map.missionText, _mission.Teams[0].Briefing, _mission.Title);
+
+            if (_mission.Kind == MCMissionKind::Match)
+            {
+                auto& map = static_cast<MultiMap&>(_map);
+                map.description = boxTextOf(_mission.Description);
+                putTeam(map.teams[0], _mission.Teams[0], _mission.TimeLimit);
+                putTeam(map.teams[1], _mission.Teams[1], _mission.TimeLimit);
+                putBriefing(map.clanText, _mission.Teams[1].Briefing, _mission.Title);
+                map.thirdSide = {.Name = _mission.ThirdSide,
+                                 .Ally = _mission.ThirdSideFights > 0 ? std::optional(_mission.ThirdSideFights - 1)
+                                                                      : std::nullopt};
+                map.matchOptions = _mission.MatchOptions;
+                return;
+            }
+
+            auto& map = static_cast<SingleMap&>(_map);
+            MissionSettings settings;
+            putTeam(settings, _mission.Teams[0], _mission.TimeLimit);
+            settings.noUller = _mission.TechnologyBase == 0;
+            map.setSettings(settings);
+        }
+
+        /// <summary>Gives the buildings their names, sides and links: what a control controls has its side.</summary>
+        void putBuildings(const MapNames& names)
+        {
+            for (const MCMissionBuilding& building : _mission.Buildings)
+            {
+                if (EditorObject* object = names.findBuilding(building); object != nullptr)
+                {
+                    object->name = building.Name;
+                    object->side = building.Side.value_or(MCMapSide::Neutral);
+                    _named[building.Name] = object;
+                }
+            }
+
+            for (const MCMissionBuilding& building : _mission.Buildings)
+            {
+                const EditorObject* control = named(building.Name);
+
+                if (control == nullptr || building.Controls.empty())
+                {
+                    continue;
+                }
+
+                auto link = std::make_unique<ControlLink>(*control);
+
+                for (const std::string& name : building.Controls)
+                {
+                    if (EditorObject* controlled = named(name); controlled != nullptr)
+                    {
+                        link->addLinked(*controlled);
+                        // The last of two controls' stands, as when the mission is opened.
+                        controlled->side = givesItsSide(*control) ? control->side : controlled->side;
+                    }
+                }
+
+                if (_map.addControlLink(link.get()))
+                {
+                    static_cast<void>(link.release());
+                }
+            }
+        }
+
+        void putDropZones()
+        {
+            for (size_t team = 0; team < _mission.DropZones.size(); team++)
+            {
+                const uint32_t shape = team == 0 ? 0 : 1;
+
+                for (const MCMapCell& at : _mission.DropZones[team])
+                {
+                    auto zone = std::make_unique<StaticObject>(shape << 16 | OBJECT_CLASS_DROPZONE << 1, at.Col, at.Row,
+                                                               sideOfTeam(team));
+
+                    if (_map.addObject(zone.get()))
+                    {
+                        static_cast<void>(zone.release());
+                    }
+                }
+            }
+        }
+
+        /// <summary>Places every unit, then gives them their orders, which may be about another.</summary>
+        void putUnits(const MapNames& names)
+        {
+            for (const MCMissionUnitSource& source : _mission.Units)
+            {
+                const std::optional<UnitType> type = names.findType(source.Type);
+
+                if (!type.has_value())
+                {
+                    continue;
+                }
+
+                std::unique_ptr<MoverObject> unit = type->make(source.At, source.Facing, source.Side);
+                unit->name = source.Name;
+                unit->entryTime = source.Entry;
+                unit->rank = source.Pilot.value_or(unit->rank);
+                unit->paintScheme = source.Color.value_or(unit->paintScheme);
+
+                if (_map.addMover(unit.get()))
+                {
+                    _named[source.Name] = unit.release();
+                }
+            }
+
+            for (const MCMissionUnitSource& source : _mission.Units)
+            {
+                if (EditorObject* unit = named(source.Name); unit != nullptr)
+                {
+                    putOrders(static_cast<MoverObject&>(*unit), source.Orders);
+                }
+            }
+        }
+
+        void putOrders(MoverObject& unit, const MCMissionOrders& orders)
+        {
+            std::unique_ptr<UnitBrain> brain(createBrain(static_cast<int32_t>(orders.Do)));
+            brain->engageRadius.value = orders.Engage;
+            brain->tactic.value = orders.Tactic;
+            brain->run.value = orders.Run;
+
+            if (BoolParameter* moveAndFire = moveAndFireOf(*brain); moveAndFire != nullptr)
+            {
+                moveAndFire->value = orders.MoveAndFire;
+            }
+
+            if (NumberParameter* delay = delayOf(*brain); delay != nullptr)
+            {
+                delay->value = orders.Delay;
+            }
+
+            if (PathParameter* path = pathOf(*brain); path != nullptr)
+            {
+                for (const MCMapCell& cell : orders.Path)
+                {
+                    putAt(_map, path->points.emplace_back(), cell);
+                }
+            }
+
+            if (TargetParameter* target = targetOf(*brain); target != nullptr)
+            {
+                if (orders.Wall.has_value())
+                {
+                    const auto middle = [](int32_t cell)
+                    { return cell / MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + MIDDLE_CELL; };
+                    target->cellCol = middle(orders.Wall->Col);
+                    target->cellRow = middle(orders.Wall->Row);
+                    target->objectId = static_cast<int32_t>(
+                        WALL_TARGET_ID | static_cast<uint32_t>(_map.wallAtCell(target->cellCol, target->cellRow)));
+                }
+                else
+                {
+                    aimAt(*target, orders.Target);
+                }
+            }
+
+            if (orders.Do == MCUnitOrder::Escort)
+            {
+                static_cast<EscortBrain&>(*brain).direction.value = orders.Direction;
+            }
+
+            delete unit.brain;
+            unit.brain = brain.release();
+        }
+
+        void aimAt(TargetParameter& target, const std::string& name)
+        {
+            if (const EditorObject* object = named(name); object != nullptr)
+            {
+                target.cellCol = object->cellCol;
+                target.cellRow = object->cellRow;
+                target.objectId = static_cast<int32_t>(object->id);
+            }
+        }
+
+        void putMarker(const MCMapCell& at)
+        {
+            auto marker = std::make_unique<StaticObject>(flagObjectId(), at.Col, at.Row, 0);
+
+            // Another's on the cell does for both.
+            if (_map.addObject(marker.get()))
+            {
+                static_cast<void>(marker.release());
+            }
+        }
+
+        void putObjective(const MCMissionObjective& source, int32_t side)
+        {
+            auto objective = std::make_unique<Objective>(static_cast<int32_t>(source.Do));
+            objective->side = side;
+            objective->primary = source.Primary;
+            objective->hasMarker = source.Marker;
+            objective->afterLastAction = source.AfterPrevious ? 1 : 0;
+
+            if (!source.Description.empty())
+            {
+                objective->name = boxTextOf(source.Description);
+            }
+
+            for (size_t i = 0; i < source.Targets.size() && i < std::size(objective->parameters); i++)
+            {
+                aimAt(static_cast<TargetParameter&>(*objective->parameters[i]), source.Targets[i]);
+            }
+
+            if (source.Do == MCObjectiveKind::MoveToArea && source.At.has_value())
+            {
+                auto& area = static_cast<AreaParameter&>(*objective->parameters[0]);
+                putAt(_map, area, *source.At);
+                area.radius = source.Radius;
+                area.extractionZone = source.EnemiesAllowed;
+                putMarker(*source.At);
+            }
+
+            _map.addObjective(objective.release());
+        }
+
+        EditorObject* named(const std::string& name) const
+        {
+            const auto found = _named.find(name);
+            return found != _named.end() ? found->second : nullptr;
+        }
+
+        EditorMap& _map;
+        const MCMissionSource& _mission;
+        std::map<std::string, EditorObject*> _named;
+    };
+}
+
+MCMissionSource missionOf(EditorMap& map)
+{
+    return MissionOfMap(map).read();
+}
+
+std::vector<MCTextMistake> mistakesOnMap(EditorMap& map, const MCMissionReading& reading)
+{
+    return MissionOnMapChecks(map, reading).run();
+}
+
+void putMission(EditorMap& map, const MCMissionSource& mission)
+{
+    MissionPlacer(map, mission).put();
+}

@@ -4,6 +4,7 @@
 
 #include "EditorTool.h"
 
+class CWnd;
 class EditorObject;
 class LinkMarker;
 
@@ -55,6 +56,13 @@ enum MapPickFilter : int32_t
     /// </summary>
     PICK_WALLS = 0x80,
 };
+
+/// <summary>
+/// The filter (MapPickFilter) a target of orders of kind <paramref name="orders"/> (UnitBrain::type) of a unit of
+/// <paramref name="side"/> is picked by.
+/// </summary>
+/// <remarks>0x00419600, also inlined in UnitOrdersDialog::setBrain.</remarks>
+int32_t ordersTargetFilter(int32_t orders, int32_t side);
 
 /// <summary>
 /// The tool that picks a value on the map for the window that asked: a click picks a location, structure or unit; for a

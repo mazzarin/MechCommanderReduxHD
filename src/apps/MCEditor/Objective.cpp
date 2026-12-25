@@ -3,10 +3,10 @@
 #include "DialogTheme.h"
 #include "DaoDatabase.h"
 #include "MissionRecordSet.h"
-#include "MissionRecovery.h"
 #include "ObjectiveRecord.h"
 #include "EditorMap.h"
 #include "Parameter.h"
+#include "QuietSave.h"
 #include "network/MCMapProblems.h"
 
 const char* const OBJECTIVE_ACTIONS[OBJECTIVE_COUNT] = {
@@ -310,22 +310,6 @@ bool Objective::moveReferences(const EditorObject& object, EditorMap& map, int32
     }
 
     return moved;
-}
-
-bool Objective::drawMarks(EditorMap& map, const POINT& origin, HDC dc, int32_t width, int32_t height,
-                          [[maybe_unused]] bool unused, int32_t zoom)
-{
-    bool drawn = true;
-
-    for (Parameter* parameter : parameters)
-    {
-        if (parameter != nullptr && !parameter->drawMarks(map, origin, dc, width, height, zoom))
-        {
-            drawn = false;
-        }
-    }
-
-    return drawn;
 }
 
 Objective* loadObjective(DaoDatabase& database, long missionId, long objectiveNumber, EditorMap& map)

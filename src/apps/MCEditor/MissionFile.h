@@ -1,0 +1,31 @@
+#pragma once
+
+#include <vector>
+
+#include "mission/MCMissionSource.h"
+
+class EditorMap;
+
+// Port-only (Redux HD; the workspace's SPEC-mission-files.md): the mission of an open map as its text says it
+// (mission/MCMissionSource.h), and a mission's text put onto a map.
+
+/// <summary>
+/// <paramref name="map"/>'s mission. Each building with a part in it and each unit is given a name, if it has none yet or
+/// another has the same (<see cref="EditorObject::name"/>).
+/// </summary>
+MCMissionSource missionOf(EditorMap& map);
+
+/// <summary>
+/// What <paramref name="reading"/>'s mission says that isn't so on <paramref name="map"/>: a type that doesn't exist, a
+/// building that isn't there, a place off the map or taken, a wall that isn't one. None: <see cref="putMission"/> puts
+/// all of it on the map.
+/// </summary>
+/// <remarks>The mission <paramref name="map"/> has now doesn't matter: its units and drop zones would go.</remarks>
+std::vector<MCTextMistake> mistakesOnMap(EditorMap& map, const MCMissionReading& reading);
+
+/// <summary>
+/// Puts <paramref name="mission"/>, a match's on a match map and a solo mission's on another, onto <paramref name="map"/>
+/// in place of the one it has: its settings, sides, links, drop zones, units and objectives. The ground and the
+/// buildings stay.
+/// </summary>
+void putMission(EditorMap& map, const MCMissionSource& mission);

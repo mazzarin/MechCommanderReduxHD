@@ -5,9 +5,9 @@
 #include "EditorPalette.h"
 #include "EditorUtil.h"
 #include "MechRecord.h"
-#include "MissionRecovery.h"
 #include "ObjectLibrary.h"
 #include "PilotRecord.h"
+#include "QuietSave.h"
 #include "UnitBrain.h"
 
 namespace

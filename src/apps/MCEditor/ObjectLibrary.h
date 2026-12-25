@@ -77,6 +77,16 @@ inline bool isSameObjectType(uint32_t a, uint32_t b)
     return objectIdGroup(a) == objectIdGroup(b) && objectIdType(a) == objectIdType(b);
 }
 
+/// <summary>
+/// Whether a mission keeps a building of <paramref name="objectClass"/> by itself, with its side: a control, a power
+/// station, an alarm, a repair bay, a crate or a turret. A turret that has a control takes its side.
+/// </summary>
+inline bool isMissionStructure(int32_t objectClass)
+{
+    return (objectClass >= OBJECT_CLASS_TURRET_CONTROL && objectClass <= OBJECT_CLASS_ARTILLERY_CRATE) ||
+           objectClass == OBJECT_CLASS_TURRET;
+}
+
 /// <summary>Whether an object id's class keeps its types in <see cref="ObjectLibrary::moverGroups"/>.</summary>
 inline bool isMoverClass(int32_t objectClass)
 {
@@ -182,7 +192,7 @@ struct ObjectGroup
 /// </summary>
 /// <remarks>
 /// The editor's own code (0x00441fb0-0x00445c90; its source file name wasn't kept, the names are the port's). 0x50
-/// bytes. One instance, <c>objectLibraryInstance</c> in DreditorDoc.cpp; <see cref="objectLibrary"/> points to it.
+/// bytes. One instance, <c>objectLibraryInstance</c> in MapDocument.cpp; <see cref="objectLibrary"/> points to it.
 /// The editor reloads it (<see cref="init"/>) when the terrain set changes.
 /// </remarks>
 class ObjectLibrary
@@ -295,9 +305,12 @@ public:
     /// and turrets), true for the rest.
     /// </summary>
     static bool isUnlinkedClass(int32_t objectClass);
+    /// <summary>The slot id of no frame.</summary>
+    static constexpr uint32_t NoFrame = 0xffffffff;
     /// <summary>
     /// The intact slot id of the mover whose "Profile" is <paramref name="profileSource"/> with its fourth digit
-    /// zeroed, in the frame for <paramref name="facing"/> degrees (45-134 the first, and so on); -1 when none.
+    /// zeroed, in the frame for <paramref name="facing"/> degrees (45-134 the first, and so on);
+    /// <see cref="NoFrame"/> when none.
     /// </summary>
     uint32_t findMoverFrame(int32_t profileSource, int32_t facing);
     /// <summary>The type of <paramref name="id"/> is "Capturable".</summary>

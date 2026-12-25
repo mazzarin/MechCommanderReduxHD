@@ -296,9 +296,12 @@ target_precompile_headers(MCCore PRIVATE ${MC_SRC}/lib/MCCore/stdafx.h)
 # (network/MCMapNeeds.h, MCMapPacket.h, MCMatchFeatures.h, MCScriptEvents.h), a map's units (MCMapUnits.h), its
 # problems (MCMapProblems.h), its walls (MCTileRuns.h), the search over names (MCNameSearch.h), pasted ground
 # (terrain/MCGroundStamp.h), the steps between a map's areas (ai/MCAreaSteps.h), the map pictures' drawing
-# (terrain/MCMapPictures.h) and the BC7 wrapper it packs with: plain C++ the map editor builds too, so without the
-# precompiled header, as on Windows, and a missing include shows here.
+# (terrain/MCMapPictures.h) and the BC7 wrapper it packs with, a mission's text (lib/MCJsonText.h,
+# mission/MCMissionSource.h) and 1998's letters (platform/MCWindows1252.h): plain C++ the map editor builds too, so
+# without the precompiled header, as on Windows, and a missing include shows here.
 set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/ai/MCAreaSteps.cpp
+                   ${MC_SRC}/lib/MCCore/lib/MCJsonText.cpp ${MC_SRC}/lib/MCCore/mission/MCMissionSource.cpp
+                   ${MC_SRC}/lib/MCCore/platform/MCWindows1252.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapNeeds.cpp ${MC_SRC}/lib/MCCore/network/MCMapPacket.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapUnits.cpp ${MC_SRC}/lib/MCCore/network/MCMatchFeatures.cpp
                    ${MC_SRC}/lib/MCCore/network/MCScriptEvents.cpp ${MC_SRC}/lib/MCCore/network/MCMapProblems.cpp
@@ -314,6 +317,57 @@ target_link_libraries(MCCore PUBLIC SDL3::SDL3-static mimalloc-static)
 # (the tests' recorded runs, and multiplayer with Windows players).
 target_compile_options(MCCore PUBLIC -ffp-contract=off ${MC_EXPERIMENTAL_LIBRARY})
 target_link_options(MCCore PUBLIC ${MC_EXPERIMENTAL_LIBRARY})
+
+# The map editor's core without its windows (src/apps/MCEditor, an MFC program on Windows): the same source files, built
+# with portable/'s stand-ins for the few MFC and Windows types they use (MC_EDITOR_PORTABLE, see its stdafx.h), so a
+# command or a test opens, changes, checks and saves a map or a mission as the editor does. A file with drawing or a
+# window in it stays out.
+set(MC_EDITOR_DIR ${MC_SRC}/apps/MCEditor)
+set(MC_EDITOR_PORTABLE_SOURCES)
+
+foreach(name PortableApp PortableBitmap PortableFile PortableFormat PortableHandle PortableMessage PortableObject PortableString
+             PortableText PortableTypes PortableVariant)
+  list(APPEND MC_EDITOR_PORTABLE_SOURCES ${MC_EDITOR_DIR}/portable/${name}.cpp)
+endforeach()
+
+set(MC_EDITOR_SOURCES)
+
+foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles
+             EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
+             EditorTile EditorTool EditorUtil FitAbl FitAblFit FitAblObjectives FitAblSchema
+             FitAblScript FitAblStructures FitAblUnits GroundTools GroupAction HillTool JetDatabase LookOutPtRecord
+             MapDocument MapDocumentSave MapFind MapOverlay MapPickFilter MapProblems MechRecord MissionFile
+             MissionRecordSet MissionSave MissionText
+             MoverObject MultiMap ObjectCopy ObjectLibrary Objective
+             ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PieceCatalog PilotRecord
+             PlaceObjectTool QuietSave SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary TilePaste
+             UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool X87Extended ai/move lib/aerror
+             lib/fastfile lib/ffile lib/file lib/lzcomp lib/lzdecomp lib/packet lib/pqueue portable/PortableWindow
+             vfx/alphapalette vfx/vfxa_shape vfx/vfxnshape vfx/vfxtile)
+  list(APPEND MC_EDITOR_SOURCES ${MC_EDITOR_DIR}/${name}.cpp)
+endforeach()
+
+# Its string table and bitmaps, from its resource script.
+set(MC_EDITOR_RESOURCES ${MC_GENERATED_DIR}/editor/EditorStrings.inc ${MC_GENERATED_DIR}/editor/EditorBitmaps.inc)
+file(GLOB MC_EDITOR_BITMAPS ${MC_EDITOR_DIR}/res/bitmap_*.bmp)
+add_custom_command(OUTPUT ${MC_EDITOR_RESOURCES}
+  COMMAND ${CMAKE_COMMAND} -E make_directory ${MC_GENERATED_DIR}/editor
+  COMMAND ${CMAKE_COMMAND} -DRC=${MC_EDITOR_DIR}/MCEditor.rc -DSTRINGS=${MC_GENERATED_DIR}/editor/EditorStrings.inc
+          -DBITMAPS=${MC_GENERATED_DIR}/editor/EditorBitmaps.inc -P ${CMAKE_CURRENT_SOURCE_DIR}/editor_resources.cmake
+  DEPENDS ${MC_EDITOR_DIR}/MCEditor.rc ${MC_EDITOR_BITMAPS} ${CMAKE_CURRENT_SOURCE_DIR}/editor_resources.cmake
+  COMMENT "Getting the map editor's strings and bitmaps from MCEditor.rc"
+  VERBATIM)
+set_source_files_properties(${MC_EDITOR_PORTABLE_SOURCES} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+# SQLite, the mission database's engine, as MCEditor.vcxproj builds it.
+add_library(mc_sqlite STATIC ${MC_SRC}/lib/sqlite-3.50.4/sqlite3.c)
+target_compile_definitions(mc_sqlite PRIVATE SQLITE_THREADSAFE=1 SQLITE_OMIT_LOAD_EXTENSION)
+target_compile_options(mc_sqlite PRIVATE -w)
+target_include_directories(mc_sqlite PUBLIC ${MC_SRC}/lib/sqlite-3.50.4)
+add_library(mc_editor STATIC ${MC_EDITOR_SOURCES} ${MC_EDITOR_PORTABLE_SOURCES} ${MC_EDITOR_RESOURCES})
+target_compile_definitions(mc_editor PRIVATE MC_EDITOR_PORTABLE)
+target_include_directories(mc_editor PRIVATE ${MC_EDITOR_DIR} ${MC_GENERATED_DIR}/editor)
+target_precompile_headers(mc_editor PRIVATE ${MC_EDITOR_DIR}/stdafx.h)
+target_link_libraries(mc_editor PUBLIC MCCore mc_sqlite)
 
 # The files Visual Studio builds without the precompiled header, because Windows.h (or here CoreGraphics) and MCCore's
 # Win32 stand-ins can't meet.
@@ -420,7 +474,12 @@ target_include_directories(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux)
 # xxHash, as every Windows project has it (MechCommander.props): the tests' version 2 archives' table hashes.
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/lib/xxHash-0.8.4)
 target_precompile_headers(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
-target_link_libraries(mc_tests PRIVATE MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
+# The map editor's core's tests see its headers as the library builds them.
+set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp PROPERTIES
+                            SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
+target_link_libraries(mc_tests PRIVATE mc_editor MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
                       "-framework Metal" "-framework Security")
 # The menus' documents beside mc_tests, copied again whenever one changes (not only when mc_tests is linked).
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/mc_tests_ui.stamp

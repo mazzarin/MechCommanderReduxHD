@@ -8,7 +8,6 @@
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
 #include "UnitBrain.h"
-#include "UnitOrdersDialog.h"
 
 namespace
 {
@@ -52,7 +51,7 @@ namespace
     {
         return object.cellCol == target.cellCol && object.cellRow == target.cellRow &&
                MapPickTool::accepts(&object, target.structure ? PICK_STRUCTURE : PICK_UNIT,
-                                    UnitOrdersDialog::targetFilter(unit.brain->type, unit.side));
+                                    ordersTargetFilter(unit.brain->type, unit.side));
     }
 
     /// <summary>Whether a gate of <paramref name="group"/> goes on <paramref name="target"/>'s tile, whose walls it takes off.</summary>
@@ -262,6 +261,8 @@ std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& off
         }
 
         std::unique_ptr<EditorObject> object(copied.object->clone());
+        // Its name in the mission's text is the copied one's.
+        object->name.clear();
         object->id = id;
         // The shapes of the library the object was copied with are gone once another terrain set's was loaded.
         object->shapeSlot = objectLibrary->getShapeSlot(id);

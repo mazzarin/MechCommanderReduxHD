@@ -1,6 +1,7 @@
 #pragma once
 
-#include "DreditorDoc.h"
+#include "MapState.h"
+#include "network/MCMapProblems.h"
 
 #include <optional>
 #include <vector>
@@ -65,6 +66,10 @@ public:
     void drawMarks(EditorMap& map, const POINT& origin, HDC dc, const SIZE& size, int32_t zoom) const;
 
 private:
+    /// <summary>How far out a mark lies, in the map's pixels at full zoom, and one on a tile of a wall or bridge.</summary>
+    static constexpr int32_t MARK_MARGIN = 12;
+    static constexpr int32_t TILE_MARGIN = 0;
+
     CString _text;
     /// <summary>The map's state when it was last looked through, for <see cref="_text"/>; none once the text changed.</summary>
     std::optional<MapState> _state;

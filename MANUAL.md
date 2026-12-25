@@ -1,16 +1,14 @@
 # MechCommander Redux HD: the Manual
 
-How to install and run Redux HD, what its options do, how a launcher sets up a match, and the Mission Editor. The
-[README](README.md) has the short version.
+How to install and run Redux HD, what its options do, and how a launcher sets up a match. The [README](README.md) has
+the short version, and [EDITOR.md](EDITOR.md) is the map editor's guide.
 
 - [The HD Options](#the-hd-options)
 - [Running the Game](#running-the-game): [Installing](#installing), [Keys](#keys), [Playing with
   Others](#playing-with-others), [Command-Line Options](#command-line-options),
   [Premade Matches](#premade-matches), [Saves and Settings](#saves-and-settings)
 - [Reports](#reports)
-- [Mission Editor](#mission-editor): [The Editor's Window](#the-editors-window),
-  [A Mission's Time of Day](#a-missions-time-of-day),
-  [A Mission's Weather](#a-missions-weather), [Match Maps for Redux HD](#match-maps-for-redux-hd)
+- [Mission Editor](#mission-editor)
 
 ## The HD Options
 
@@ -91,7 +89,7 @@ The original's keys work as they did. Redux HD adds these:
 | F8       | Ctrl+L      | Quick load: back to the quick save                                                         |
 | V        | V           | Shows how far the selected units' weapons reach: held, or a press on and a press off       |
 | X        | X           | In co-op, marks the spot under the cursor for the other players                            |
-| N        | N           | Turns the selected units' headlights off or on ([night](#a-missions-time-of-day))          |
+| N        | N           | Turns the selected units' headlights off or on ([night](EDITOR.md#time-of-day))            |
 | F7       | F7          | Switches the menus between CLASSIC, the original's look, and MODERN                        |
 
 CONTROLS, in Preferences, lists every battle key and changes any of them. LAPTOP there sets keys every laptop has, with
@@ -157,8 +155,8 @@ mission, points, tech bases and teams set. Guests need no extra options.
 | `-team1rp <n>`, `-team2rp <n>`        | Resource points for **each player** of the team (the session screen's figure is a team's pool, shared out among its players). Without them each team has the points the map's room shows. |
 | `-team1tech <is\|clan\|all>`, `-team2tech <is\|clan\|all>` | The team's tech base; `all` sells both sides' 'Mechs and components, when every player's game has it. Without them the mission's are kept. |
 | `-slot <player> <team> <slot>`        | Puts the player named `-player` on team 1 or 2, in slot 0 to 2 (the slot decides the player's drop zones). One per player, up to six. |
-| `-matchweather <weather>`             | The match's weather: `clear`, `rain`, `downpour`, `lightsnow`, `snow` or `blizzard`. Without it (or with `mission`), the mission's own. It changes play as [A Mission's Weather](#a-missions-weather) says. |
-| `-matchtime <time>`                   | The time of day every player sees: `day`, `dusk` or `night`. Without it (or with `mission`), the mission's own. Units see as far as in a mission set then: at dusk 0.8 of the day's sight, at night 0.6 (or 0.5 with the [lights](#a-missions-time-of-day), when every player's game has them). |
+| `-matchweather <weather>`             | The match's weather: `clear`, `rain`, `downpour`, `lightsnow`, `snow` or `blizzard`. Without it (or with `mission`), the mission's own. It changes play as the [map editor's guide](EDITOR.md#weather) says. |
+| `-matchtime <time>`                   | The time of day every player sees: `day`, `dusk` or `night`. Without it (or with `mission`), the mission's own. Units see as far as in a mission set then: at dusk 0.8 of the day's sight, at night 0.6 (or 0.5 with the [lights](EDITOR.md#time-of-day), when every player's game has them). |
 | `-matchbraking <on\|off>`             | Taken for launchers that pass it, and changes nothing: no match brakes. |
 | `-matchartillery <on\|off>`           | Off: commanders get no artillery strikes. On (the original's) without it. |
 | `-matchprobes <on\|off>`              | Off: commanders get no sensor probes or camera drones. On without it. |
@@ -207,258 +205,9 @@ starts (or, where the law requires it, asks you first); REPORTS, in Preferences,
 
 ## Mission Editor
 
-`MCEditor.exe` is a 64-bit recreation of the **MechCommander Mission Editor**, the tool that came on the MechCommander
-Gold CD for making your own maps and missions. It works like the original, but runs on modern Windows without any of
-the old components the original needed: no MFC 4.2 DLLs, no Microsoft Jet or DAO database engine, no Visual Basic
-runtime, and nothing to register with Windows. Everything it needs is built into the one `.exe` file. Redux HD's Windows
-setup installs it beside the game.
+`MCEditor.exe` is the map editor: it makes multiplayer maps and solo missions for Redux HD. It is a rebuild of the
+editor on the MechCommander Gold CD, for Windows only. Redux HD's Windows setup installs it beside the game, and you
+don't need it to play.
 
-The editor is optional. You don't need it to play the game.
-
-### What You Need
-
-1. **MechCommander Gold installed on your PC.** The editor uses the game's own art, terrain and settings, so it works
-   inside the game's folder, just as the original editor did.
-2. **One of these**, so the editor can get its own files (its templates, tables and mission database) the first time
-   you run it:
-   - the **MechCommander Gold CD** in your CD/DVD drive,
-   - a **disc image of the CD** (an `.iso` file), or
-   - a folder where the **original Mission Editor** was installed in the past.
-
-You only need the CD (or the image, or the old folder) once. After the first run, the editor has everything it needs.
-
-### Setting Up the Editor
-
-**Step 1: Find your MechCommander Gold folder.** This is the folder that contains the files `SYSTEM.CFG` and `MCX.EXE`.
-
-**Step 2: Put the editor in that folder.** The Windows setup already has. Otherwise copy `MCEditor.exe` into the
-MechCommander Gold folder, next to `SYSTEM.CFG`. `MCEditor.exe` doesn't need any other files next to it.
-
-> If you'd rather keep `MCEditor.exe` somewhere else, you can, but then you have to tell it where the game is each time
-> you start it, with `--data` (see [Editor Command-Line Options](#editor-command-line-options)).
-
-**Step 3: Get the CD (or the image) ready.**
-
-- **With the CD:** put it in the drive before you start the editor.
-- **With an `.iso` file:** double-click the `.iso` file in Windows Explorer, or right-click it and choose **Mount**.
-  Windows opens it as if it were a real CD, under a new drive letter in **This PC**.
-- **With an old editor folder:** there's nothing to prepare. You'll choose the folder in the next step.
-
-**Step 4: Run the editor for the first time.** Double-click `MCEditor.exe`. The first time, the editor notices that its
-own files are missing and opens a window called **Mission Editor Setup**, asking where to copy them from:
-
-- If the CD or a mounted `.iso` is there, the editor finds it by itself and fills in its drive (for example `D:\`).
-  Just click **Install**.
-- Otherwise, click **Browse** and choose either the CD's drive, or the folder where the original editor was installed
-  (the one with a `Teditor` folder inside it; choosing the `Teditor` folder itself works too). Then click **Install**.
-
-It only takes a moment. When it's done, the editor starts normally, and you won't see the setup window again.
-
-Nothing on the CD is run: the editor reads its files straight out of the Mission Editor setup package on the CD
-(`MCEDSETP\DISK1`), and checks each one as it unpacks it. Nothing is written to the Windows registry for this either.
-
-### What the Editor Changes in Your Game Folder
-
-- It adds a **`Teditor`** folder with the editor's own files (23 files: templates, tables, the starting inventories,
-  the unit "brain" templates and the mission database).
-- It adds **six small sound files** to `Data\Sound`: the clicks and sounds the editor plays.
-- When you save your work, it writes your **maps and missions** into `Data\Terrain` and `Data\Missions`, just like the
-  original editor.
-
-It never replaces a file that's already there. If you want to be safe, make a copy of your MechCommander Gold folder
-before you start making missions.
-
-The first time the editor opens its mission database, it converts `Teditor\FitAbl.mdb` (the original's Microsoft Access
-file) into a new file, `FitAbl.db`, next to it, and uses that from then on. The original `FitAbl.mdb` is left untouched.
-
-### The Editor's Window
-
-- **Panes.** The **Tactical Map** and **Map Features** (terrains, overlays, force, buildings and units) sit beside the
-  map. Drag one by its title to move it, float it or put two together, drag its edge to resize it, and close it with
-  its X. **View** shows it again. The layout is kept for the next start.
-- **Search.** Type in the box at the top of Map Features (**Ctrl+Shift+F**) to see every terrain, overlay, building and
-  unit whose name or kind matches. Click one to pick it, or choose it with the arrows and press **Enter**. **Esc** clears
-  the box.
-- **Find.** **Edit > Find** (**Ctrl+F**) marks the buildings, units, drop zones, walls and bridges on the map whose name
-  or kind matches. **Enter** goes to the next, **Shift+Enter** to the previous, and **Esc** closes the bar.
-- **Problems.** **View > Problems** lists what is wrong with the map as you work on it: a red cross stops a save, a
-  yellow triangle is a warning. Click one to select what it's about. The status bar shows how many there are; click it
-  to open the list.
-- **Light or dark.** The editor starts as Windows is set. **View > Dark Theme** switches it until you close the
-  editor.
-- **Pictures.** The lists, the tactical map and the mission preview use the HD art of the game folder the editor works
-  in, full or 2x. Without the HD art they use the original's.
-- **Copy and paste.** Select buildings, units and Drop Zones, then **Edit > Copy** (Ctrl+C), **Cut** (Ctrl+X) or
-  **Duplicate** (Ctrl+D), or right-click one of them. **Paste** (Ctrl+V) shows the copy under the pointer, each piece
-  green where it fits and red where it doesn't. Click to put it down once all of it fits, or press Escape to give up.
-  The copy lasts until you close the editor, so it can go into another map. A unit whose old orders were for something
-  that isn't on that map gets attack orders.
-- **Recovery.** Every two minutes, a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
-  you save, the next start offers it back.
-
-### A Mission's Time of Day
-
-**Mission > Time of Day** sets a mission at **Day**, **Dusk** or **Night**. Missions are set by day until you change it,
-as every mission of the original is.
-
-- **Sight.** At dusk units see 80% as far as by day, at night 60%. This works in the original game too; Redux HD plays
-  the night with its lights (below).
-- **Look.** With **HD LIGHTING** on (in Preferences' HD section), a dusk mission shows darker, and a night one dark with
-  the mechs' and vehicles' headlights on. HD LIGHTING's **DUSK** and **NIGHT** show their own time whatever the
-  mission's. With HD LIGHTING off, or the CPU drawing (**SOFTWARE**), a night is dark too: the world is dimmed through
-  the original's own darkening tables (the pause screen's), and a lit unit's headlight shows the ground it lights as
-  drawn, with a fainter beam from its lamp. The original game shows every mission by day.
-- **Multiplayer.** A match's host can show another time of day to everyone, under **MATCH OPTIONS** (or with
-  `-matchtime`), when every player's game has it, and units then see as far as in a mission set at that time (by day as
-  far as by day, even in a night mission).
-- **Lights.** At night (a night mission, or a match at night when every player's game has them) units see half as far
-  as by day all round, and a lit mech's or vehicle's headlight shows the ground ahead of it to 85% of the day's sight;
-  the enemy sees a lit unit from as far, as it sees a unit that fires. **LIGHTS** (N, on the CONTROLS screen) turns the
-  selected units' headlights off, or on again: a dark unit is seen only where the enemy sees round itself or lights up.
-  Sensors find dark units as ever, and the computer's units keep their lights on. Units see this way whatever the
-  player's HD options.
-
-For a mission's `.FIT` file, the editor writes this for dusk or night (by day, neither):
-
-```
-[GameScale]
-...
-l[256] VisualRangeTable =
-	2,2,2,2,2,2,2,2,5,5,6,6,8,8,10,10,
-	...
-
-[Environment]
-st TimeOfDay = "Night"
-```
-
-- `VisualRangeTable` replaces, for this mission, the game system's (`data\missions\gamesys.fit`): how many tiles a unit
-  sees around it, by the height level of the ground under it. Write all 256 entries; the original game reads a shorter
-  table on past its end.
-- `[Environment]`'s `TimeOfDay` is `Day`, `Dusk` or `Night` (in any case). Without it, or with any other name, the
-  mission is by day. The original game skips the block.
-
-### A Mission's Weather
-
-**Mission > Weather** sets a mission in **Clear** weather, **Rain**, a **Downpour**, **Light Snow**, **Snow** or a
-**Blizzard**. Missions are clear until you change it, as every mission of the original is.
-
-- **Look.** With **WEATHER** on (in Preferences' HD section), it rains or snows on the mission, a downpour with thunder,
-  the snow settling as the mission goes on. WEATHER's **RAIN**, **SNOW** and other choices show every mission in that
-  weather whatever its own. The original game shows every mission under a clear sky. On a computer that can't draw a
-  snowfall at the screen's rate, its farthest flakes fall as specks instead, and as flakes again once there's time.
-- **Multiplayer.** A match's host can pick another weather for everyone under **MATCH OPTIONS** (or with
-  `-matchweather`, see [Premade Matches](#premade-matches)) when every player's game has it; left at **MISSION'S**, the
-  mission's own shows.
-- **Play.** In a match whose every player's game has it, the weather the match plays (the host's, or the mission's own)
-  changes play. Everywhere else (single-player missions too) it changes nothing: units see, move and fight as under a
-  clear sky. The first row is the original's, the clear sky's:
-
-  | Weather              | Flames burn | A fire catches what it touches | Hit chance at long range | Sight | Piloting checks | Vehicles' speed |
-  |----------------------|-------------|--------------------------------|--------------------------|-------|-----------------|-----------------|
-  | Clear (the original) | 100%        | 10% of the time                | same                     | 100%  | same            | 100%            |
-  | Rain                 | 60%         | 5%                             | same                     | 100%  | 5 points harder | 95%             |
-  | Downpour             | 30%         | 2%                             | 5 points less            | 80%   | 10 points harder | 90%             |
-  | Light snow           | 80%         | 8%                             | same                     | 100%  | 5 points harder | 95%             |
-  | Snow                 | 60%         | 5%                             | same                     | 90%   | 10 points harder | 85%             |
-  | Blizzard             | 40%         | 3%                             | 5 points less            | 70%   | 15 points harder | 75%             |
-
-  - **Flames burn** for that share of the mission's burn time, so fires die out sooner.
-  - **A fire catches** a tree, building or anything else that burns, each time it touches one, that share of the time:
-    in rain, half as often as under a clear sky.
-  - **Hit chance at long range:** a shot at a weapon's long range loses that many points of its chance to hit; nearer
-    shots are as before.
-  - **Sight:** units see that share as far (after the time of day's cut). Sensors see as far as ever.
-  - **Piloting checks** are that many points (out of 100) harder, so a mech is likelier to fall when a hit to its legs
-    or gyro, or a jump's landing, calls for one.
-  - **Vehicles** drive at that share of their speed.
-
-For a mission's `.FIT` file, the editor writes this for any weather but a clear sky (for that, nothing):
-
-```
-[Environment]
-st Weather = "Rain"
-```
-
-- `Weather` is `Clear`, `Rain`, `Downpour`, `LightSnow`, `Snow` or `Blizzard` (in any case). Without it, or with any
-  other name, the mission is clear. The original game skips the block.
-- A mission set at dusk or night too has its `TimeOfDay` in the same block. Write a single `[Environment]` block: the
-  game reads only the first.
-
-### Match Maps for Redux HD
-
-On a multiplayer map the editor makes maps with what Redux HD's matches have beyond 1998's: more turrets, the
-computer's units, a third side, and the mission's weather and night.
-
-- **Units.** The **Units** tab works on a match map as on a single-player one. Each unit goes on **Team 1**, **Team 2**
-  or the third side, with its pilot, brain, orders and group. A unit can come in later (**Comes in at** a time, when
-  the mission's script brings it in) or stay out of play for your own script to bring in; **Unit Settings** shows its
-  number in the match, for your scripts. Structures and turrets go on Team 1, Team 2, the third side or **Neutral**.
-- **Mission > Third Side** names the third side (**Renegades** until you type another, such as "Pirates") and sets
-  whom it fights: **Both teams**, or alongside **Team 1** or **Team 2**.
-- **Mission > Time Limit** sets the match's time limit in minutes (0 for none), for the mission and its room alike. It
-  was on **Settings--Team 1**.
-- **Mission > Match Options** sets the value each row of the room's **MATCH OPTIONS** starts at (ARTILLERY, PROBES,
-  SENSORS, MINES, MOST SKILLED PILOT and each weapon family), or leaves it to the host (**HOST'S CHOICE**). The host
-  can still change any of them.
-- **The status bar** names the mission's time of day and weather and, on a match map, counts its units and turrets and
-  says what it needs: **ANY GAME** for a map every game plays, or what a player's game must have to join its room, such
-  as **REDUX HD: TURRETS, UNITS, WEATHER**.
-- **Limits.** A match map takes up to 65,536 turrets, 232 of the computer's units (with the players' 24, 256 in all)
-  and three drop zones a team. A map that needs nothing of Redux HD is still held to 1998's limits (400 game objects);
-  one that needs anything isn't.
-- **Saving** also draws the map's briefing map and minimap in Redux HD's look, beside its 1998 pictures
-  (`Data\Terrain\NAME.log.hd` and `NAME.tga.hd`), and **File > Write Distribution File** packs them with the map. When
-  they can't be drawn, the editor says why, and Redux HD shows the 1998 pictures.
-- **Mission > Preview in Redux HD** saves the map, then opens it in Redux HD (`MCRedux.exe` beside the editor),
-  paused, with the whole map shown and the camera free, at its time of day and weather.
-
-For the map's room (`Data\Savegame\NAME.mpk`), the editor writes beside 1998's keys what the map needs (left out when
-nothing), its time limit (left out when none) and the match options it starts at:
-
-```
-[Multiplayer]
-...
-st Needs = "ManyTurrets ComputerUnits ManyUnits WeatherPlay"
-ul MissionTime = 1200
-
-[MatchOptions]
-st Sensors = "off"
-st Pilot = "veteran"
-```
-
-and in its mission's `[Teams]` block, the third side's name when it isn't Renegades and its ally when it has one:
-
-```
-[Teams]
-b AlliedTeam = FALSE
-st ThirdSide = "Pirates"
-st ThirdSideAlly = "Team 1"
-```
-
-### Editor Command-Line Options
-
-```
-MCEditor.exe [-d|--data <game folder>]
-```
-
-| Option                  | Description                                                                                  |
-|-------------------------|----------------------------------------------------------------------------------------------|
-| `-d`, `--data <folder>` | Your MechCommander Gold folder (the one containing `SYSTEM.CFG`), if `MCEditor.exe` isn't in it |
-
-The easiest way to use it is a shortcut: right-click `MCEditor.exe`, choose **Create shortcut**, open the shortcut's
-**Properties**, and add the option to the end of **Target**, for example:
-
-```
-"C:\Tools\MCEditor.exe" --data "C:\Games\MechCommander Gold"
-```
-
-### Troubleshooting the Editor
-
-| What you see | What it means and what to do |
-|---|---|
-| *"... isn't a MechCommander Gold folder: it has no SYSTEM.CFG."* | `MCEditor.exe` isn't in your game folder. Move it there (step 2), or start it with `--data` and your game folder. |
-| *"... has neither the Mission Editor's files (a Teditor folder) nor its setup ..."* | The folder you chose isn't the CD, a mounted CD image, or an installed editor. Click **Browse** and choose the CD's drive itself (for example `D:\`), or the folder that contains the old editor's `Teditor` folder. |
-| *"Couldn't make ..."*, *"Couldn't copy ..."* or *"Couldn't write ..."* | Windows didn't let the editor write into your game folder. This usually happens when the game is installed under `C:\Program Files` or `C:\Program Files (x86)`, which normal programs aren't allowed to change. The best fix is to move (or reinstall) MechCommander Gold to a folder of your own, such as `C:\Games\MechCommander Gold`, because the editor also saves your missions there. Running `MCEditor.exe` as administrator (right-click, **Run as administrator**) also works. |
-| *"Couldn't write ..."* and a map's or mission's file, as you save | The file is read-only, another program has it open, or the disk is full. If it's read-only or open elsewhere, nothing was changed: clear **Read-only** in the file's **Properties**, or close the other program, and save again. A full disk may have changed some of the mission's files already: free some space and save again. |
-| You clicked **Exit** in the setup window by mistake | Nothing was changed. Start the editor again and it asks again. |
-| **Help > Help Topics** (or **Help** on a right-click menu) doesn't open | The original help file uses Windows Help (`.hlp`), which Windows 10 and 11 can no longer show. This doesn't affect the rest of the editor. |
+Its guide is [EDITOR.md](EDITOR.md): how to set it up, make a map from start to finish, test it in the game and share
+it.
