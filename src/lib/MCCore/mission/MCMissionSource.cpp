@@ -34,6 +34,7 @@ namespace
     constexpr std::string_view ForceKey = "force";
     constexpr std::string_view SalvageKey = "salvage";
     constexpr std::string_view TimeLimitKey = "time limit";
+    constexpr std::string_view RewardKey = "reward";
 
     /// <summary>The degrees between two of an escort's sides, and in a whole turn (MCEscortDirection).</summary>
     constexpr int32_t DegreesASide = 45;
@@ -1204,7 +1205,7 @@ namespace
 
         io.Minutes(TimeLimitKey, objective.TimeLimit, MCMissionLimit::ObjectiveMinutesLeast,
                    MCMissionLimit::TimeLimitMinutes);
-        io.Number("reward", objective.Reward, 0, MCMissionLimit::ResourcePoints);
+        io.Number(RewardKey, objective.Reward, 0, MCMissionLimit::ResourcePoints);
         io.Flag("primary", objective.Primary, true);
         io.Flag(WithPrimariesKey, objective.EndsWithPrimaries);
         io.Flag("marker", objective.Marker);
@@ -1581,6 +1582,12 @@ namespace
             if (objective.Do == MCObjectiveKind::MoveToArea && objective.Who == MCObjectiveMover::AllAllies)
             {
                 Note(std::format("{}/{}", path, WhoKey), "a match has no allies: a unit's side is one of its teams");
+            }
+
+            if (objective.Reward > 0)
+            {
+                Note(std::format("{}/{}", path, RewardKey),
+                     std::format("{} is a solo mission's: a match's players aren't paid", Quoted(RewardKey)));
             }
 
             if (!objective.Type.empty())

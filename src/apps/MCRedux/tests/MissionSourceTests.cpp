@@ -343,7 +343,7 @@ namespace
                 }
 
                 objective.TimeLimit = mission.TimeLimit > 0 ? 0 : pick(3) * 60;
-                objective.Reward = pick(3) * 1000;
+                objective.Reward = match ? 0 : pick(3) * 1000;
                 objective.Primary = pick(2) == 0;
                 objective.Marker = pick(2) == 0;
                 objective.AfterPrevious = !mission.Objectives[team].empty() && pick(2) == 0;
@@ -477,6 +477,8 @@ TEST_CASE("each mistake in an objective is named with its line")
              "\"targets\"");
     CHECK_EQ(MistakesWith(All, "\"do\": \"guard force\", \"force\": \"allies\""),
              "38: a match has no allies: a unit's side is one of its teams");
+    CHECK_EQ(MistakesWith(All, "\"do\": \"destroy all enemies\", \"reward\": 500"),
+             "38: \"reward\" is a solo mission's: a match's players aren't paid");
     CHECK_EQ(MistakesWith(All, "\"do\": \"destroy units\", \"targets\": [\"shadow\"], \"withdrawn count\": true"),
              "38: objectives, team 2, 1: \"withdrawn count\" isn't known here; it may have \"do\", \"description\", "
              "\"targets\", \"number\", \"time limit\", \"reward\", \"primary\", \"lost once primaries are won\", "

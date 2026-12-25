@@ -5,6 +5,10 @@
 
 #include "EditorPlayedMap.h"
 
+#include "../../MCEditor/Objective.h"
+#include "../../MCEditor/ObjectiveSettings.h"
+#include "../../MCEditor/Parameter.h"
+
 #include "gui/MCGuiGlobals.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
@@ -16,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -51,7 +56,7 @@ namespace
     "team 1": [
       { "do": "destroy all enemies" },
       { "do": "destroy units", "targets": ["prey 1", "prey 2", "prey 3"], "number": 2, "time limit": 1, "primary": false },
-      { "do": "destroy buildings", "targets": ["plant 1", "plant 2"], "number": 1, "time limit": 1, "reward": 2500,
+      { "do": "destroy buildings", "targets": ["plant 1", "plant 2"], "number": 1, "time limit": 1,
         "primary": false },
       { "do": "guard units", "targets": ["guard 1", "guard 2"], "number": 1, "time limit": 1, "primary": false },
       { "do": "capture buildings", "targets": ["depot 1", "depot 2"], "number": 1, "time limit": 1, "primary": false },
@@ -247,8 +252,7 @@ TEST_CASE_ISOLATED("game: an editor's objectives about what they name are won")
 
     const PlayedMission played = Start(Named);
     CHECK_EQ(Stand(), "........");
-    // EB-176: 1998's save dropped an objective's own reward and time limit.
-    CHECK_EQ(Scenario()->Objectives[2].Points, 2500);
+    // EB-176: 1998's save dropped an objective's own time limit and reward.
     CHECK_EQ(Scenario()->Objectives[2].TimeLeft, 60.0f);
     CHECK_EQ(Scenario()->Objectives[0].TimeLeft, -1.0f);
     Destroy(played.Unit("prey 1"));
@@ -385,6 +389,8 @@ TEST_CASE_ISOLATED("Editor: a solo mission's objectives are about a type of unit
     GiveMap(SoloKinds);
     const std::string script = Written("zzorders.ABL");
     CHECK(script.contains("NumVehicleType(52,CLAN_FORCE,y)"));
+    // (A reward is a solo mission's; EB-176.)
+    CHECK(Written("zzorders.FIT").contains("l Points = 700"));
     CHECK(script.contains("NumVehicleType(405,ALLIED_FORCE,y)"));
     CHECK(script.contains("NumVehicleType(412,CLAN_FORCE,y)"));
     CHECK(script.contains("isWithinArea(ALLIED_FORCE"));
@@ -448,5 +454,75 @@ TEST_CASE_ISOLATED("Editor: an objective about more units than a solo mission ha
     CHECK_EQ(facts.ShortObjectives.front().Wanted, 2);
     CHECK_EQ(facts.ShortObjectives.front().There, 1);
     CHECK_EQ(LinesOf(MCReadMission(MCMissionText(missionOf(*document.map))).Mistakes), "");
+}
+
+/// <summary>
+/// What the Objectives box shows of an objective under its row, in the words of the text, and what its More takes as a time
+/// limit. (The boxes are Windows' own.)
+/// </summary>
+TEST_CASE("Editor: an objective's settings are one line in the text's words")
+{
+    CHECK_EQ(objectiveSettingsText(Objective()), "");
+    CHECK_EQ(objectiveSettingsText(Objective(OBJECTIVE_NONE)), "");
+    CHECK_EQ(std::string(Objective(OBJECTIVE_NONE).name), "None");
+    CHECK_EQ(objectiveSettingsText(Objective(OBJECTIVE_DESTROY_ALL)), "");
+
+    Objective force(OBJECTIVE_GUARD_FORCE);
+    CHECK_EQ(objectiveSettingsText(force), "Force: Own");
+    force.force = MCObjectiveForce::Allies;
+    force.count = 2;
+    force.unitType = "Mad Cat";
+    force.timeLimit = 630;
+    force.reward = 5000;
+    force.primary = false;
+    force.endsWithPrimaries = true;
+    CHECK_EQ(objectiveSettingsText(force),
+             "Force: Allies, Number: 2, Unit Type: Mad Cat, Time Limit: 10:30 min, Reward: 5000 RP, "
+             "Lost Once Primaries Are Won");
+
+    Objective area(OBJECTIVE_MOVE_TO_AREA);
+    auto& place = static_cast<AreaParameter&>(*area.parameters[0]);
+    CHECK_EQ(objectiveSettingsText(area), "Who: One Unit");
+    place.who = MCObjectiveMover::AllUnits;
+    place.clearOfEnemies = true;
+    CHECK_EQ(objectiveSettingsText(area), "Who: All Units, Clear of Enemies");
+
+    for (const auto& [typed, seconds] : {std::pair("", 0), std::pair(" ", 0), std::pair("0", 0), std::pair("1", 60),
+                                         std::pair(" 999 ", 59940), std::pair("10:30", 630)})
+    {
+        CHECK_EQ(objectiveTimeOf(typed).value_or(-1), seconds);
+    }
+
+    for (const char* const typed : {"1000", "-1", "0:30", "ten", "1.5", "99999999999"})
+    {
+        CHECK(!objectiveTimeOf(typed).has_value());
+    }
+}
+
+/// <summary>What a row of the box leaves that doesn't go together is put right as it is kept.</summary>
+TEST_CASE("Editor: an objective's settings that don't go together are settled")
+{
+    Objective units(OBJECTIVE_DESTROY_UNITS);
+    units.count = 3;
+    units.endsWithPrimaries = true;
+
+    for (int32_t i = 0; i < 2; i++)
+    {
+        static_cast<TargetParameter&>(*units.parameters[i]).objectId = 1;
+    }
+
+    settleObjective(units);
+    CHECK_EQ(units.count, 2);
+    CHECK(!units.endsWithPrimaries);
+
+    Objective enemies(OBJECTIVE_DESTROY_ENEMIES);
+    enemies.count = 3;
+    enemies.withdrawnCount = true;
+    settleObjective(enemies);
+    CHECK_EQ(enemies.count, 3);
+    CHECK(enemies.withdrawnCount);
+    enemies.unitType = "Mad Cat";
+    settleObjective(enemies);
+    CHECK(!enemies.withdrawnCount);
 }
 #endif

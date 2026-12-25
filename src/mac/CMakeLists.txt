@@ -347,7 +347,7 @@ foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile Dro
              MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionFile MissionForce
              MissionRecordSet MissionSave MissionStock MissionText MissionTextFile
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
-             ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PictureCanvas PictureFont
+             ObjectiveMainRecord ObjectiveRecord ObjectiveSettings OverlayTools Parameter ParameterWrite PictureCanvas PictureFont
              PieceCatalog PilotRecord PlaceObjectTool QuietSave SalvageRecord SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary
              TilePaste ToolFactory UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool X87Extended ai/move lib/aerror
              lib/fastfile lib/ffile lib/file lib/lzcomp lib/lzdecomp lib/packet lib/pqueue portable/PortableWindow

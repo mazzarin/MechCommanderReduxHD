@@ -87,7 +87,7 @@ bool objectiveWaitsForTheEnd(int32_t type)
 CString objectiveKindName(int32_t type)
 {
     CString name;
-    name.LoadString(OBJECTIVE_NAMES.at(static_cast<size_t>(type)));
+    name.LoadString(type == OBJECTIVE_NONE ? IDS_NONE : OBJECTIVE_NAMES.at(static_cast<size_t>(type)));
     return name;
 }
 
@@ -340,6 +340,8 @@ bool Objective::writePortRows(DaoDatabase& database, ObjectiveRecord& record, Ed
             {OBJECTIVE_HOLD_BUILDINGS, "King Of Hill"}};
         record.m_Action = ACTIONS.at(type);
         record.m_ActionParm1 = "";
+        // One may have gone from the map since.
+        record.m_ActionParm3 = countText((std::min)(count, static_cast<int32_t>(targetIds(map).size())));
 
         if (type == OBJECTIVE_CAPTURE_UNITS)
         {

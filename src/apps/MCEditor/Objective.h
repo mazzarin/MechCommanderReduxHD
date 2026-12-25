@@ -59,7 +59,7 @@ bool objectiveTargetsBuildings(int32_t type);
 /// <paramref name="type"/>: one to guard, to hold or to let nothing leave.
 /// </summary>
 bool objectiveWaitsForTheEnd(int32_t type);
-/// <summary>The name of the kind <paramref name="type"/>, a new objective's description.</summary>
+/// <summary>The name of the kind <paramref name="type"/>, a new objective's description; "None" for no kind.</summary>
 CString objectiveKindName(int32_t type);
 
 /// <summary>

@@ -12,6 +12,7 @@
 #include "MoverObject.h"
 #include "MultiMap.h"
 #include "Objective.h"
+#include "ObjectiveSettings.h"
 #include "ObjectLibrary.h"
 #include "StaticObject.h"
 #include "TileLibrary.h"
@@ -662,7 +663,9 @@ namespace
                                    ? 0
                                    : within(objective.timeLimit, MCMissionLimit::ObjectiveMinutesLeast * SecondsAMinute,
                                             MCMissionLimit::TimeLimitMinutes * SecondsAMinute);
-            source.Reward = within(objective.reward, 0, MCMissionLimit::ResourcePoints);
+            // A match has no use for a reward.
+            source.Reward =
+                _mission.Kind == MCMissionKind::Match ? 0 : within(objective.reward, 0, MCMissionLimit::ResourcePoints);
             source.EndsWithPrimaries = objective.endsWithPrimaries;
 
             // 1998's box has a number of enemies in the kind for all of them.
@@ -774,22 +777,6 @@ namespace
         }
 
         std::optional<UnitType> findType(std::string_view name) const { return typeNamed(_types, name); }
-
-        /// <summary>The types' names, a mech's once.</summary>
-        std::vector<std::string> typesWithoutVariant() const
-        {
-            std::vector<std::string> names;
-
-            for (const UnitType& type : _types)
-            {
-                if (type.variant.value_or(0) == 0)
-                {
-                    names.push_back(type.type->name);
-                }
-            }
-
-            return names;
-        }
 
         /// <summary>What to write for <paramref name="name"/>, which isn't a type of unit: the end of its mistake.</summary>
         std::string meantType(std::string_view name) const { return meantTypeOf(_types, name); }
@@ -1107,7 +1094,7 @@ namespace
         /// <summary>Notes a type of unit there isn't. The game counts a mech's variants as one.</summary>
         void checkObjectiveType(std::string_view path, std::string_view word, const MCMissionObjective& objective)
         {
-            const std::vector<std::string> names = _names.typesWithoutVariant();
+            const std::vector<std::string> names = unitTypeNames();
 
             if (std::ranges::none_of(names, [&](const std::string& name) { return isSameWord(name, objective.Type); }))
             {

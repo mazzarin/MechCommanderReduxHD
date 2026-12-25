@@ -144,8 +144,10 @@
     <ClCompile Include="Objective.cpp" />
     <ClCompile Include="ObjectiveMainRecord.cpp" />
     <ClCompile Include="ObjectiveMarks.cpp" />
+    <ClCompile Include="ObjectiveMoreDialog.cpp" />
     <ClCompile Include="ObjectiveRecord.cpp" />
     <ClCompile Include="ObjectiveRowDialog.cpp" />
+    <ClCompile Include="ObjectiveSettings.cpp" />
     <ClCompile Include="ObjectivesTeamDialog.cpp" />
     <ClCompile Include="ObjectLibrary.cpp" />
     <ClCompile Include="OpenMapDialog.cpp" />
@@ -359,8 +361,10 @@
     <ClInclude Include="ObjectCopy.h" />
     <ClInclude Include="Objective.h" />
     <ClInclude Include="ObjectiveMainRecord.h" />
+    <ClInclude Include="ObjectiveMoreDialog.h" />
     <ClInclude Include="ObjectiveRecord.h" />
     <ClInclude Include="ObjectiveRowDialog.h" />
+    <ClInclude Include="ObjectiveSettings.h" />
     <ClInclude Include="ObjectivesTeamDialog.h" />
     <ClInclude Include="ObjectLibrary.h" />
     <ClInclude Include="OpenMapDialog.h" />
