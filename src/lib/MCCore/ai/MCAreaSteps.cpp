@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <utility>
 
 namespace
@@ -66,14 +67,165 @@ MCAreaSteps::MCAreaSteps(const MCAreaDoors& map)
             }
         }
     }
+
+    _Steady = HasSteadyGuesses(map);
+}
+
+bool MCAreaSteps::HasSteadyGuesses(const MCAreaDoors& map) const
+{
+    const auto apart = [](const std::array<int32_t, 2>& a, const std::array<int32_t, 2>& b)
+    { return std::abs(a[0] - b[0]) + std::abs(a[1] - b[1]); };
+
+    for (int32_t i = 0; i < _Start; i++)
+    {
+        const std::array<int32_t, 2>& sector = _DoorSectors[static_cast<size_t>(i)];
+
+        for (int32_t side = 0; side < static_cast<int32_t>(MCAreaDoors::Sides); side++)
+        {
+            const Side& across = _Sides[SideIndex(i, side)];
+            const auto isSteady = [&](const Link& link)
+            { return link.Cost > 0 && apart(sector, _DoorSectors[static_cast<size_t>(link.Door)]) <= link.Cost; };
+
+            if (!std::all_of(_Links.begin() + static_cast<std::ptrdiff_t>(across.FirstLink),
+                             _Links.begin() + static_cast<std::ptrdiff_t>(across.LastLink), isSteady) ||
+                (across.Area != -1 && apart(sector, map.Sectors[static_cast<size_t>(across.Area)]) > EndCost))
+            {
+                return false;
+            }
+        }
+    }
+
+    return true;
 }
 
 void MCAreaSteps::From(int32_t start, std::span<uint8_t> steps)
 {
+    if (_Steady)
+    {
+        Sweep(start);
+    }
+
     for (size_t goal = 0; goal < steps.size(); goal++)
     {
         const auto area = static_cast<int32_t>(goal);
-        steps[goal] = area != start ? static_cast<uint8_t>(std::min(StepsTo(start, area), Most)) : 0;
+        int32_t found = 0;
+
+        if (area != start)
+        {
+            const Swept* const swept = _Steady ? &_SweptAreas[goal] : nullptr;
+            const bool reached =
+                swept == nullptr || swept->Cost != Swept::Unreached || swept->UnsureCost != Swept::Unreached;
+
+            if (swept != nullptr && swept->IsSure() && !swept->StepsTied)
+            {
+                found = swept->Steps;
+            }
+            else if (reached)
+            {
+                found = StepsTo(start, area);
+            }
+        }
+
+        steps[goal] = static_cast<uint8_t>(std::min(found, Most));
+    }
+}
+
+void MCAreaSteps::Swept::Reach(int32_t cost, int32_t side, const Swept& before)
+{
+    const int32_t steps = before.Steps + 1;
+
+    if (cost < Cost)
+    {
+        Cost = cost;
+        From = side;
+        Steps = steps;
+        StepsTied = before.StepsTied;
+        SidesTied = false;
+    }
+    else if (cost == Cost)
+    {
+        StepsTied = StepsTied || before.StepsTied || steps != Steps;
+        SidesTied = SidesTied || side != From;
+    }
+}
+
+void MCAreaSteps::Sweep(int32_t start)
+{
+    _SweptDoors.assign(static_cast<size_t>(_Start), {});
+    _SweptAreas.assign(_AreaSectors.size(), {});
+    _Next.clear();
+    const auto later = std::greater<>();
+    const auto reach = [&](const Link& link, int32_t cost, const Swept& before, bool sure)
+    {
+        Swept& door = _SweptDoors[static_cast<size_t>(link.Door)];
+
+        if (door.Done)
+        {
+            return;
+        }
+
+        if (sure)
+        {
+            door.Reach(cost, link.Side, before);
+        }
+        else
+        {
+            door.UnsureCost = std::min(door.UnsureCost, cost);
+        }
+
+        _Next.emplace_back(cost, link.Door);
+        std::ranges::push_heap(_Next, later);
+    };
+
+    for (const Link& link : _AreaLinks[static_cast<size_t>(start)])
+    {
+        reach(link, link.Cost, {}, true);
+    }
+
+    while (!_Next.empty())
+    {
+        std::ranges::pop_heap(_Next, later);
+        const auto [cost, index] = _Next.back();
+        _Next.pop_back();
+        Swept& door = _SweptDoors[static_cast<size_t>(index)];
+
+        // Every link costs something, so all the ways here for this cost have been counted.
+        if (std::exchange(door.Done, true))
+        {
+            continue;
+        }
+
+        const bool sure = door.IsSure();
+
+        for (int32_t side = 0; side < static_cast<int32_t>(MCAreaDoors::Sides); side++)
+        {
+            // The search goes on across the area it didn't come from: where that isn't sure, it may be either.
+            if (sure && side == door.From)
+            {
+                continue;
+            }
+
+            const Side& across = _Sides[SideIndex(index, side)];
+
+            for (size_t i = across.FirstLink; i < across.LastLink; i++)
+            {
+                reach(_Links[i], cost + _Links[i].Cost, door, sure);
+            }
+
+            if (across.Area == -1)
+            {
+                continue;
+            }
+
+            if (Swept& area = _SweptAreas[static_cast<size_t>(across.Area)]; sure)
+            {
+                area.Reach(cost + EndCost, GoalSide, door);
+            }
+            else
+            {
+                area.UnsureCost = std::min(area.UnsureCost, cost + EndCost);
+            }
+        }
     }
 }
 

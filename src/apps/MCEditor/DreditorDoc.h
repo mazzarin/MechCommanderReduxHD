@@ -216,6 +216,12 @@ public:
     /// </remarks>
     bool saveMap(const CString& path, bool withMission, MissionSave save);
     /// <summary>
+    /// Port-only (Redux HD): builds the map's scenario map from the terrain file <paramref name="elvName"/>, just written,
+    /// and the global map from it, or keeps those it has when nothing the units move by has changed: the global map is
+    /// slow to build.
+    /// </summary>
+    void updatePathMaps(const CString& elvName);
+    /// <summary>
     /// Saves the map to the working files and builds its scenario and global (pathfinding) maps from them, writing
     /// them (.dat and .gmm) beside.
     /// </summary>
@@ -276,7 +282,7 @@ public:
     /// (.tga, .log.tga). With <paramref name="withMission"/>, warns of units placed where they can't move and writes the
     /// mission's .fit and ABL scripts (FitAbl) into Data\Missions.
     /// </summary>
-    /// <returns>Whether all of it was written; then "Mission successfully saved." is said.</returns>
+    /// <returns>Whether all of it was written; then the status bar says so.</returns>
     /// <remarks>
     /// 0x0044b560. EB-138 fixed: the undo list is emptied, and the document marked unmodified, once all of it is written,
     /// the mission with it (the original does so first, and without the mission too).
@@ -289,8 +295,8 @@ public:
     void warnStuckMovers();
     /// <summary>
     /// Port-only (Redux HD): has the map's own Redux HD briefing map and minimap drawn beside its 1998 pictures, from the
-    /// files the save has just written beside <paramref name="base"/> (<see cref="OwnPictures"/>), saying so in the status
-    /// bar. The save doesn't wait for them.
+    /// files the save has just written beside <paramref name="base"/> (<see cref="OwnPictures"/>). The save doesn't wait
+    /// for them.
     /// </summary>
     void drawHdPictures(const CString& base);
     /// <summary>Port-only (Redux HD): writes the saved maps' pictures drawn by now.</summary>

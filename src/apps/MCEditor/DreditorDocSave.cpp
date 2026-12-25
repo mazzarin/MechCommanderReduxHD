@@ -17,6 +17,7 @@
 #include "resource.h"
 
 #include <direct.h>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -450,6 +451,37 @@ CString DreditorDoc::tileTablePath() const
     return dataPath + TEDITOR_FOLDER + TILES_TABLE;
 }
 
+void DreditorDoc::updatePathMaps(const CString& elvName)
+{
+    ScenarioMap*& scenarioMap = map->scenarioMap;
+    GlobalMap*& globalMap = map->globalMap;
+    auto built = std::make_unique<ScenarioMap>();
+    built->buildFromTerrain(elvName, map, dataPath, tileSetStringOffset == GTILES_OFFSET);
+
+    if (scenarioMap != nullptr && globalMap != nullptr && globalMap->areas != nullptr && built->isSameAs(*scenarioMap))
+    {
+        built->destroy();
+        return;
+    }
+
+    if (scenarioMap != nullptr)
+    {
+        scenarioMap->destroy();
+        delete scenarioMap;
+    }
+
+    scenarioMap = built.release();
+
+    if (globalMap != nullptr)
+    {
+        globalMap->destroy();
+        delete globalMap;
+    }
+
+    globalMap = new GlobalMap();
+    globalMap->init(scenarioMap);
+}
+
 void DreditorDoc::buildPathMaps()
 {
     const CString working = workingPath();
@@ -459,14 +491,7 @@ void DreditorDoc::buildPathMaps()
     const CString gmmName = base + GMM_EXTENSION;
     const CString datName = base + DAT_EXTENSION;
 
-    if (map->scenarioMap != nullptr)
-    {
-        map->scenarioMap->destroy();
-        delete map->scenarioMap;
-    }
-
-    map->scenarioMap = new ScenarioMap();
-    map->scenarioMap->buildFromTerrain(elvName, map, dataPath, tileSetStringOffset == GTILES_OFFSET);
+    updatePathMaps(elvName);
     CFile datFile;
 
     if (datFile.Open(datName, PATH_MAP_OPEN_FLAGS))
@@ -478,14 +503,6 @@ void DreditorDoc::buildPathMaps()
         reportOpenFailure(FILE_WRITE_FAILED, datName);
     }
 
-    if (map->globalMap != nullptr)
-    {
-        map->globalMap->destroy();
-        delete map->globalMap;
-    }
-
-    map->globalMap = new GlobalMap();
-    map->globalMap->init(map->scenarioMap);
     CFile gmmFile;
 
     if (gmmFile.Open(gmmName, PATH_MAP_OPEN_FLAGS))
@@ -688,14 +705,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
             archive.Close();
         }
 
-        if (map->scenarioMap != nullptr)
-        {
-            map->scenarioMap->destroy();
-            delete map->scenarioMap;
-        }
-
-        map->scenarioMap = new ScenarioMap();
-        map->scenarioMap->buildFromTerrain(elvName, map, dataPath, tileSetStringOffset == GTILES_OFFSET);
+        updatePathMaps(elvName);
         CFile datFile;
 
         if (!datFile.Open(datName, CFile::modeCreate | CFile::modeWrite))
@@ -709,14 +719,6 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         // can read it: the file is opened unshared.
         datFile.Close();
 
-        if (map->globalMap != nullptr)
-        {
-            map->globalMap->destroy();
-            delete map->globalMap;
-        }
-
-        map->globalMap = new GlobalMap();
-        map->globalMap->init(map->scenarioMap);
         CFile gmmFile;
 
         if (!gmmFile.Open(gmmName, CFile::modeCreate | CFile::modeWrite))
@@ -785,7 +787,10 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         ForgetRecoveryCopies();
     }
 
-    AfxMessageBox(IDS_MISSION_SUCCESSFULLY_SAVED, MB_OK | MB_ICONINFORMATION, 0);
+    // Port-only (Redux HD): said in the status bar, where the original's message box had to be answered after every save.
+    CString saved;
+    saved.Format(IDS_MISSION_SUCCESSFULLY_SAVED, static_cast<LPCTSTR>(mapNameOf(withoutExtension(path))));
+    showStatus(_ownPictures.isBusy() ? saved + " " + HD_PICTURES_DRAWING : saved);
     EndWaitCursor();
     return true;
 }
@@ -794,11 +799,6 @@ void DreditorDoc::drawHdPictures(const CString& base)
 {
     // Port-only (Redux HD): drawn from the files just written; a map they can't be drawn for still saves.
     _ownPictures.draw(base, objectTypesPath, tileTablePath(), tileSetStringOffset == GTILES_OFFSET, map->briefingMarks);
-
-    if (_ownPictures.isBusy())
-    {
-        showStatus(HD_PICTURES_DRAWING);
-    }
 }
 
 void DreditorDoc::writeHdPictures()

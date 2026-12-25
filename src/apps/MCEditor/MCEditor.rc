@@ -1059,7 +1059,7 @@ BEGIN
     ID_UNDO                                  "Undo the last operation.\nUndo"
     ID_REDO                                  "Redo the previously undone action.\nRedo"
     IDS_ASSIGN_A_SPECIFIC_HEIGHT             "Assign a specific height to all selected vertices.\nSet Height"
-    IDS_MISSION_SUCCESSFULLY_SAVED           "Mission successfully saved."
+    IDS_MISSION_SUCCESSFULLY_SAVED           "Saved %s."
 END
 
 STRINGTABLE

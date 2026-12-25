@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <utility>
 #include <vector>
 
 /// <summary>A map's areas and the doors between them, as the search for a way from area to area takes them.</summary>
@@ -38,11 +39,14 @@ struct MCAreaDoors
 
 /// <summary>
 /// The search for the way from an area to another with the fewest steps' cost: GlobalMap::calcPath's (the map editor's
-/// ai\move.cpp), step for step, its ties and its faults with it, so the table is byte for byte the one it makes. It is
-/// several times faster: what a search doesn't change is worked out once for all of them, and a search starts without
-/// clearing every door.
+/// ai\move.cpp), step for step, its ties and its faults with it, so the table is byte for byte the one it makes.
 /// </summary>
-/// <remarks>A copy searches on its own, for a thread each.</remarks>
+/// <remarks>
+/// That search goes from one area to one other, and which way it takes of two that cost the same hangs on the order it
+/// comes to them. Where only one number of steps is cheapest there is nothing to hang on it: one sweep out from the start
+/// (<see cref="Sweep"/>) finds those for all the areas at once, and only the others are searched for. A copy works on its
+/// own, for a thread each.
+/// </remarks>
 class MCAreaSteps
 {
 public:
@@ -98,6 +102,37 @@ private:
         int32_t Door = 0;
     };
 
+    /// <summary>What a sweep knows of a door or an area it goes to.</summary>
+    struct Swept
+    {
+        static constexpr int32_t Unreached = INT32_MAX;
+
+        /// <summary>The cost of the cheapest way whose every door is sure to be gone through as the sweep does.</summary>
+        int32_t Cost = Unreached;
+        /// <summary>The least another way may cost.</summary>
+        int32_t UnsureCost = Unreached;
+        /// <summary>The steps of the cheapest way; <see cref="StepsTied"/> when two have not as many.</summary>
+        int32_t Steps = 0;
+        bool StepsTied = false;
+        /// <summary>The side it is reached from; <see cref="SidesTied"/> when it is from both for the same.</summary>
+        int32_t From = 0;
+        bool SidesTied = false;
+        bool Done = false;
+
+        /// <summary>Whether the search goes there at this cost whatever its order, and through the same side.</summary>
+        bool IsSure() const { return Cost < UnsureCost && !SidesTied; }
+        /// <summary>Counts a way there of <paramref name="cost"/> on from <paramref name="before"/>.</summary>
+        void Reach(int32_t cost, int32_t side, const Swept& before);
+    };
+
+    /// <summary>
+    /// Whether the search's guesses never pass a link's cost, which makes it find the cheapest way, and never go back to a
+    /// door it is done with: what the sweep goes by.
+    /// </summary>
+    bool HasSteadyGuesses(const MCAreaDoors& map) const;
+    /// <summary>Goes out from area <paramref name="start"/> to every door and area, the cheapest first.</summary>
+    void Sweep(int32_t start);
+    /// <summary>The steps from <paramref name="start"/> to <paramref name="goal"/>, by the search itself.</summary>
     int32_t StepsTo(int32_t start, int32_t goal);
     /// <summary>Goes through <paramref name="link"/> from <paramref name="door"/>.</summary>
     void Follow(int32_t door, int32_t cost, const Link& link);
@@ -124,6 +159,12 @@ private:
     std::vector<Link> _Links;
     /// <summary>The links from each area to its open doors.</summary>
     std::vector<std::vector<Link>> _AreaLinks;
+
+    bool _Steady = false;
+    std::vector<Swept> _SweptDoors;
+    std::vector<Swept> _SweptAreas;
+    /// <summary>The sweep's doors to go on from, by cost: a heap.</summary>
+    std::vector<std::pair<int32_t, int32_t>> _Next;
 
     uint32_t _Search = 0;
     int32_t _GoalArea = 0;
