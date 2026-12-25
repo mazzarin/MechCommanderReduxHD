@@ -182,7 +182,7 @@ struct ObjectGroup
 /// </summary>
 /// <remarks>
 /// The editor's own code (0x00441fb0-0x00445c90; its source file name wasn't kept, the names are the port's). 0x50
-/// bytes. One instance, <c>objectLibraryInstance</c> in DreditorDoc.cpp; <see cref="objectLibrary"/> points to it.
+/// bytes. One instance, <c>objectLibraryInstance</c> in MapDocument.cpp; <see cref="objectLibrary"/> points to it.
 /// The editor reloads it (<see cref="init"/>) when the terrain set changes.
 /// </remarks>
 class ObjectLibrary

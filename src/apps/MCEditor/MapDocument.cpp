@@ -588,7 +588,12 @@ bool MapDocument::loadLibraries()
 
     // Original behaviour: Shapes.pak is Shapes90.pak's path cut at the first "90" in it, wherever that is.
     CString shapesPath = shapes90Path;
+#ifdef MC_EDITOR_PORTABLE
+    // The "90" of the file's own name: a game folder with one in its path has no Shapes.pak otherwise.
+    shapesPath = shapesPath.Left(shapesPath.GetLength() - static_cast<int>(std::strlen("90.pak")));
+#else
     shapesPath = shapesPath.Left(shapesPath.Find("90"));
+#endif
     shapesPath += ".pak";
     CString tile90Path;
 

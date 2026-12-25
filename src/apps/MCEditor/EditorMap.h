@@ -62,7 +62,7 @@ inline constexpr int32_t REGION_EDGE = -1;
 
 /// <summary>
 /// Port-only (Redux HD): what a save of the mission writes. A full save writes its mission FIT and scripts after its
-/// rows and save game (DreditorDoc::saveAll); a Quick Save only its rows, their orders (QuickOrdersPath) and save game,
+/// rows and save game (MapDocument::saveAll); a Quick Save only its rows, their orders (QuickOrdersPath) and save game,
 /// so a match map's save keeps the needs the last full save gave it (MultiMap::writeSave), which say what the mission on
 /// disk holds.
 /// </summary>

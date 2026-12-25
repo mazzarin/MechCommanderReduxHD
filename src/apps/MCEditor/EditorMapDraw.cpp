@@ -8,6 +8,7 @@
 #include "TileLibrary.h"
 #include "X87Extended.h"
 #include "ai/move.h"
+#include "network/MCMapUnits.h"
 
 // What the map draws through a device context, over the picture EditorMap.cpp draws of its terrain and objects: the
 // footprints and cells, the marks, the selected vertices and the boxes. Apart from it so that the map itself builds

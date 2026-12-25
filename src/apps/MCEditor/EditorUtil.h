@@ -23,7 +23,7 @@ inline constexpr int32_t MAX_CSV_FIELD = 0x200;
 /// </param>
 /// <remarks>
 /// The cache answers for whatever palette filled it until <see cref="ColorCacheReady"/> is cleared (only
-/// <c>DreditorDoc::loadPalette</c> does). With no entry closer than the start distance (0xfd02ff, more than any
+/// <c>MapDocument::loadPalette</c> does). With no entry closer than the start distance (0xfd02ff, more than any
 /// colour can be) the answer would be 0.
 /// </remarks>
 uint8_t findNearestColor(const uint8_t* palette, const uint8_t* bgr);

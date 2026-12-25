@@ -112,7 +112,8 @@ TEST_CASE("Editor core: the game's maps saved under a new name are read back the
         return;
     }
 
-    const MCEditorTestGame game("stock");
+    // The editor makes Shapes.pak's path of Shapes90.pak's, which a "90" in the folder's own name is no part of.
+    const MCEditorTestGame game("stock90");
     const CString copyPath = game.MapPath(CopyName);
 
     for (const StockMap& stock : StockMaps)
