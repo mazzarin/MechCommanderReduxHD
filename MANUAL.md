@@ -8,7 +8,8 @@ How to install and run Redux HD, what its options do, how a launcher sets up a m
   Others](#playing-with-others), [Command-Line Options](#command-line-options),
   [Premade Matches](#premade-matches), [Saves and Settings](#saves-and-settings)
 - [Reports](#reports)
-- [Mission Editor](#mission-editor): [A Mission's Time of Day](#a-missions-time-of-day),
+- [Mission Editor](#mission-editor): [The Editor's Window](#the-editors-window),
+  [A Mission's Time of Day](#a-missions-time-of-day),
   [A Mission's Weather](#a-missions-weather), [Match Maps for Redux HD](#match-maps-for-redux-hd)
 
 ## The HD Options
@@ -269,6 +270,17 @@ before you start making missions.
 
 The first time the editor opens its mission database, it converts `Teditor\FitAbl.mdb` (the original's Microsoft Access
 file) into a new file, `FitAbl.db`, next to it, and uses that from then on. The original `FitAbl.mdb` is left untouched.
+
+### The Editor's Window
+
+- **Panes.** The **Tactical Map** and **Map Features** (terrains, overlays, force, buildings and units) sit beside the
+  map. Drag one by its title to move it, float it or put two together, drag its edge to resize it, and close it with
+  its X. **View** shows it again. The layout is kept for the next start.
+- **Light or dark.** **View > Dark Theme** switches between them.
+- **Pictures.** The lists, the tactical map and the mission preview use the HD art of the game folder the editor works
+  in, full or 2x. Without the HD art they use the original's.
+- **Recovery.** Every two minutes, a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
+  you save, the next start offers it back.
 
 ### A Mission's Time of Day
 

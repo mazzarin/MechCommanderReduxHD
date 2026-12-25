@@ -33,6 +33,9 @@ namespace
     constexpr int MARK_GAP = 6;
     constexpr int FIELD_PADDING = 6;
     constexpr int CHEVRON_WIDTH = 22;
+    /// <summary>A line of an open drop-down list, and the space around what marks the one the cursor is on.</summary>
+    constexpr int LIST_LINE_HEIGHT = 24;
+    constexpr int LIST_MARK_INSET = 2;
     constexpr int SLIDER_GROOVE = 5;
     constexpr int FOCUS_INSET = 3;
     /// <summary>The space over the buttons of a message box.</summary>
@@ -302,6 +305,22 @@ namespace
         return paintedProc(window, message, wParam, lParam, &choiceProc, &paintChoice);
     }
 
+    /// <summary>The text of line <paramref name="index"/> of a drop-down list.</summary>
+    CString dropDownText(HWND list, WPARAM index)
+    {
+        const LRESULT length = SendMessageA(list, CB_GETLBTEXTLEN, index, 0);
+        CString text;
+
+        if (length > 0)
+        {
+            SendMessageA(list, CB_GETLBTEXT, index,
+                         reinterpret_cast<LPARAM>(text.GetBufferSetLength(static_cast<int>(length))));
+            text.ReleaseBuffer();
+        }
+
+        return text;
+    }
+
     void paintDropDown(HWND list)
     {
         paintControl(list,
@@ -318,50 +337,135 @@ namespace
                          chevron.left = client.right - scaled(CHEVRON_WIDTH);
                          drawChevron(dc, chevron, enabled ? colors.dimText : colors.disabledText);
                          const LRESULT chosen = SendMessageA(list, CB_GETCURSEL, 0, 0);
-                         const LRESULT length =
-                             chosen != CB_ERR ? SendMessageA(list, CB_GETLBTEXTLEN, static_cast<WPARAM>(chosen), 0) : 0;
 
-                         if (length <= 0)
+                         if (chosen == CB_ERR)
                          {
                              return;
                          }
 
-                         std::string label(static_cast<size_t>(length) + 1, '\0');
-                         SendMessageA(list, CB_GETLBTEXT, static_cast<WPARAM>(chosen),
-                                      reinterpret_cast<LPARAM>(label.data()));
                          RECT text = client;
                          text.left += scaled(FIELD_PADDING);
                          text.right = chevron.left;
                          SetTextColor(dc, enabled ? colors.text : colors.disabledText);
-                         DrawTextA(dc, label.c_str(), -1, &text,
+                         DrawTextA(dc, dropDownText(list, static_cast<WPARAM>(chosen)), -1, &text,
                                    DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                      });
     }
 
-    /// <summary>Makes a closed drop-down list as tall as the other fields.</summary>
-    void sizeDropDown(HWND list)
+    /// <summary>
+    /// Makes a closed drop-down list <paramref name="height"/> pixels tall, or as tall as a dialog's other fields for 0,
+    /// and its lines as tall as every list's.
+    /// </summary>
+    void sizeDropDown(HWND list, int height)
     {
         RECT field = {0, 0, 0, DialogLayout::FIELD_HEIGHT};
         RECT window;
 
-        if (!MapDialogRect(GetParent(list), &field) || !GetWindowRect(list, &window))
+        if ((height == 0 && !MapDialogRect(GetParent(list), &field)) || !GetWindowRect(list, &window))
         {
             return;
         }
 
         const auto closed = static_cast<WPARAM>(-1);
         const LRESULT border = window.bottom - window.top - SendMessageA(list, CB_GETITEMHEIGHT, closed, 0);
-        SendMessageA(list, CB_SETITEMHEIGHT, closed, field.bottom - border);
+        SendMessageA(list, CB_SETITEMHEIGHT, closed, (height == 0 ? field.bottom : height) - border);
+        SendMessageA(list, CB_SETITEMHEIGHT, 0, scaled(LIST_LINE_HEIGHT));
     }
 
-    LRESULT CALLBACK dropDownProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, [[maybe_unused]] UINT_PTR id,
+    /// <summary>
+    /// Draws a line of an open drop-down list on its field's ground, its text under the field's. The closed field is
+    /// painted whole by <see cref="paintDropDown"/>.
+    /// </summary>
+    void drawListLine(const DRAWITEMSTRUCT& line)
+    {
+        if ((line.itemState & ODS_COMBOBOXEDIT) != 0)
+        {
+            InvalidateRect(line.hwndItem, nullptr, FALSE);
+            return;
+        }
+
+        const ThemeColors& colors = EditorTheme::get().colors();
+        fillRect(line.hDC, line.rcItem, colors.field);
+
+        if (line.itemID == static_cast<UINT>(-1))
+        {
+            return;
+        }
+
+        if ((line.itemState & ODS_SELECTED) != 0)
+        {
+            RECT mark = line.rcItem;
+            InflateRect(&mark, -scaled(LIST_MARK_INSET), -1);
+            fillRounded(line.hDC, mark, scaled(CORNER_RADIUS), colors.on, colors.accent);
+        }
+
+        // The list's border is outside its lines.
+        RECT text = line.rcItem;
+        text.left += scaled(FIELD_PADDING) - GetSystemMetrics(SM_CXBORDER);
+        SetBkMode(line.hDC, TRANSPARENT);
+        SetTextColor(line.hDC, colors.text);
+        DrawTextA(line.hDC, dropDownText(line.hwndItem, line.itemID), -1, &text,
+                  DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    }
+
+    /// <summary>Draws an open list's border in <paramref name="dc"/>, the window's: a field's.</summary>
+    void drawListBorder(HWND list, HDC dc)
+    {
+        RECT rect;
+        GetWindowRect(list, &rect);
+        OffsetRect(&rect, -rect.left, -rect.top);
+        FrameRect(dc, &rect, brushOf(EditorTheme::get().colors().edge));
+    }
+
+    /// <summary>The list a drop-down opens: its own painting, with the theme's border.</summary>
+    LRESULT CALLBACK openListProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, [[maybe_unused]] UINT_PTR id,
                                   [[maybe_unused]] DWORD_PTR data)
+    {
+        const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
+
+        switch (message)
+        {
+            case WM_NCPAINT:
+            {
+                const HDC dc = GetWindowDC(window);
+                drawListBorder(window, dc);
+                ReleaseDC(window, dc);
+                break;
+            }
+
+            // Windows slides the list open from a picture of it.
+            case WM_PRINT:
+            {
+                if ((lParam & PRF_NONCLIENT) != 0)
+                {
+                    drawListBorder(window, reinterpret_cast<HDC>(wParam));
+                }
+
+                break;
+            }
+
+            case WM_NCDESTROY:
+            {
+                RemoveWindowSubclass(window, &openListProc, SUBCLASS_ID);
+                break;
+            }
+
+            default:
+                break;
+        }
+
+        return result;
+    }
+
+    /// <summary>A drop-down list, <paramref name="height"/> pixels tall or, for 0, as a dialog's fields.</summary>
+    LRESULT CALLBACK dropDownProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, [[maybe_unused]] UINT_PTR id,
+                                  DWORD_PTR height)
     {
         // The list it opens asks it for its colours.
         if (message == WM_CTLCOLORLISTBOX)
         {
             const ThemeColors& colors = EditorTheme::get().colors();
-            return colorControl(reinterpret_cast<HDC>(wParam), colors.text, colors.pane);
+            return colorControl(reinterpret_cast<HDC>(wParam), colors.text, colors.field);
         }
 
         const LRESULT result = paintedProc(window, message, wParam, lParam, &dropDownProc, &paintDropDown);
@@ -369,7 +473,7 @@ namespace
         // It takes its height from its font.
         if (message == WM_SETFONT)
         {
-            sizeDropDown(window);
+            sizeDropDown(window, static_cast<int>(height));
         }
 
         return result;
@@ -651,6 +755,11 @@ namespace
         const auto dc = reinterpret_cast<HDC>(wParam);
         const auto control = reinterpret_cast<HWND>(lParam);
 
+        if (answerDropDown(message, lParam))
+        {
+            return TRUE;
+        }
+
         switch (message)
         {
             case WM_CTLCOLORDLG:
@@ -821,18 +930,10 @@ namespace
         }
         else if (isClass(control, DROP_DOWN_CLASS))
         {
-            COMBOBOXINFO info = {sizeof(COMBOBOXINFO)};
-
-            if (GetComboBoxInfo(control, &info))
-            {
-                theme.themeScrollBars(info.hwndList);
-            }
-
             // One that can be typed in keeps its own look.
             if ((GetWindowLongA(control, GWL_STYLE) & CBS_DROPDOWNLIST) == CBS_DROPDOWNLIST)
             {
-                SetWindowSubclass(control, &dropDownProc, SUBCLASS_ID, 0);
-                sizeDropDown(control);
+                themeDropDown(control, 0);
             }
         }
         else if (isClass(control, EDIT_CLASS) || isClass(control, LIST_CLASS) || isClass(control, LIST_VIEW_CLASS))
@@ -910,6 +1011,17 @@ namespace
         return CallNextHookEx(hook, code, wParam, lParam);
     }
 
+    BOOL CALLBACK findOpenDialog(HWND window, LPARAM found)
+    {
+        if (!IsWindowVisible(window) || !isClass(window, DIALOG_CLASS))
+        {
+            return TRUE;
+        }
+
+        *reinterpret_cast<bool*>(found) = true;
+        return FALSE;
+    }
+
     BOOL CALLBACK refreshDialog(HWND window, [[maybe_unused]] LPARAM lParam)
     {
         if (isThemedDialog(window))
@@ -920,6 +1032,46 @@ namespace
 
         return TRUE;
     }
+}
+
+void themeDropDown(HWND list, int height)
+{
+    COMBOBOXINFO info = {sizeof(COMBOBOXINFO)};
+
+    if (GetComboBoxInfo(list, &info))
+    {
+        EditorTheme::get().themeScrollBars(info.hwndList);
+        SetWindowSubclass(info.hwndList, &openListProc, SUBCLASS_ID, 0);
+    }
+
+    SetWindowSubclass(list, &dropDownProc, SUBCLASS_ID, static_cast<DWORD_PTR>(height));
+    sizeDropDown(list, height);
+}
+
+bool answerDropDown(UINT message, LPARAM lParam)
+{
+    if (message == WM_MEASUREITEM)
+    {
+        auto& line = *reinterpret_cast<MEASUREITEMSTRUCT*>(lParam);
+
+        if (line.CtlType == ODT_COMBOBOX)
+        {
+            line.itemHeight = static_cast<UINT>(scaled(LIST_LINE_HEIGHT));
+            return true;
+        }
+    }
+    else if (message == WM_DRAWITEM)
+    {
+        const auto& line = *reinterpret_cast<const DRAWITEMSTRUCT*>(lParam);
+
+        if (line.CtlType == ODT_COMBOBOX)
+        {
+            drawListLine(line);
+            return true;
+        }
+    }
+
+    return false;
 }
 
 void drawPickedField(HWND window, HDC dc, const RECT& box, const CString& text)
@@ -959,4 +1111,11 @@ void stopDialogTheme()
 void refreshDialogTheme()
 {
     EnumThreadWindows(GetCurrentThreadId(), &refreshDialog, 0);
+}
+
+bool isDialogOpen()
+{
+    bool found = false;
+    EnumThreadWindows(GetCurrentThreadId(), &findOpenDialog, reinterpret_cast<LPARAM>(&found));
+    return found;
 }

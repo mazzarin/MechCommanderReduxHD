@@ -1265,27 +1265,30 @@ void EditorMap::markCells(EditorObject* object)
     }
 }
 
-void EditorMap::insertSorted(std::list<EditorObject*>& list, EditorObject* object)
+void EditorMap::insertSorted(std::list<EditorObject*>& list, EditorObject* object, bool inOrder)
 {
-    const int32_t col = object->cellCol;
-    const int32_t row = object->cellRow;
-    // Port: looked for from the end, the same place in a list in order: a map's objects are read in nearly that order, and
-    // from the start each was compared with every one before it.
-    auto place = list.end();
-
-    while (place != list.begin())
+    const auto isAfter = [object](const EditorObject* other)
     {
-        const EditorObject* other = *std::prev(place);
+        return object->cellRow < other->cellRow ||
+               (other->cellRow == object->cellRow && object->cellCol < other->cellCol);
+    };
 
-        if (row > other->cellRow || (other->cellRow == row && col >= other->cellCol))
+    // Port: in a list in order, the same place is found from the end: a map's objects are read in nearly that order, and
+    // from the start each was compared with every one before it.
+    if (inOrder)
+    {
+        auto place = list.end();
+
+        while (place != list.begin() && isAfter(*std::prev(place)))
         {
-            break;
+            --place;
         }
 
-        --place;
+        list.insert(place, object);
+        return;
     }
 
-    list.insert(place, object);
+    list.insert(std::find_if(list.begin(), list.end(), isAfter), object);
 }
 
 bool EditorMap::addMover(MoverObject* mover)
@@ -1300,7 +1303,7 @@ bool EditorMap::addMover(MoverObject* mover)
     return true;
 }
 
-bool EditorMap::addObject(EditorObject* object)
+bool EditorMap::addObject(EditorObject* object, bool reading)
 {
     if (!canPlace(*object))
     {
@@ -1316,7 +1319,7 @@ bool EditorMap::addObject(EditorObject* object)
     }
     else
     {
-        insertSorted(objects, object);
+        insertSorted(objects, object, reading);
     }
 
     if (objectIdClass(id) == OBJECT_CLASS_TURRET)
@@ -1613,7 +1616,7 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
         auto* object = new StaticObject((damage & 0xf) | id, cellCol, cellRow, 0);
 
         // The original leaves an object that can't be placed allocated; the port frees it.
-        if (!addObject(object))
+        if (!addObject(object, true))
         {
             delete object;
         }

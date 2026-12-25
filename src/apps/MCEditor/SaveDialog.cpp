@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "SaveDialog.h"
 #include "DaoDatabase.h"
+#include "EditorIcons.h"
 #include "MissionRecordSet.h"
 #include "UnitRecord.h"
 #include "resource.h"
@@ -8,11 +9,6 @@
 
 namespace
 {
-    /// <summary>The size of the list's icons.</summary>
-    inline constexpr int ICON_WIDTH = 11;
-    inline constexpr int ICON_HEIGHT = 12;
-    /// <summary>How many icons the list's image list starts with, and grows by.</summary>
-    inline constexpr int ICON_COUNT = 2;
     /// <summary>The most characters a map's name may have.</summary>
     inline constexpr int NAME_LIMIT = 8;
     /// <summary>A map file's extension.</summary>
@@ -66,16 +62,6 @@ namespace
         "MX0101",   "MX0102",   "mx0103",    "MX0104",    "mx0201",    "MX0202",   "mx0203",   "MX0204",   "MX0301",
         "mx0302",   "MX0303",   "MX0305",    "MXS001",    "mxs0402",   "Random",   "Swamp",    "Urbana",   "WetNWild"};
 
-    /// <summary>Loads icon <paramref name="id"/> at the list's size and adds it to <paramref name="images"/>.</summary>
-    void addIcon(CImageList& images, HINSTANCE instance, UINT id)
-    {
-        const auto icon = static_cast<HICON>(
-            LoadImage(instance, MAKEINTRESOURCE(id), IMAGE_ICON, ICON_WIDTH, ICON_HEIGHT, LR_CREATEDIBSECTION));
-        ImageList_ReplaceIcon(images.m_hImageList, -1, icon);
-        // Original behaviour (EB-055): the icon is freed with DeleteObject, which fails for an icon.
-        DeleteObject(icon);
-    }
-
     /// <summary>The game folder the editor works in (the original's Paths\DataPath), without a backslash.</summary>
     CString settingsDataPath()
     {
@@ -94,10 +80,7 @@ SaveDialog::SaveDialog(DaoDatabase* database, bool saving, CWnd* pParent)
     : CDialog(IDD, pParent), _saving(saving), _database(database)
 {
     _name = "";
-    _icons.Create(ICON_WIDTH, ICON_HEIGHT, ILC_COLOR8, ICON_COUNT, ICON_COUNT);
-    const HINSTANCE instance = GetModuleHandle(nullptr);
-    addIcon(_icons, instance, IDI_SOLO_MISSION);
-    addIcon(_icons, instance, IDI_MULTIPLAYER_MISSION);
+    makeMissionIcons(_icons);
 }
 
 BEGIN_MESSAGE_MAP(SaveDialog, CDialog)

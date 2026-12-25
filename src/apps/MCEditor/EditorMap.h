@@ -402,7 +402,8 @@ public:
     /// zones apart, the rest sorted by row and column).
     /// </summary>
     /// <returns>false, placing nothing, when its cell is taken or a mech or vehicle stands one cell down-right.</returns>
-    bool addObject(EditorObject* object);
+    /// <param name="reading">Port-only: the objects are being read from the map's file, so their list is in order.</param>
+    bool addObject(EditorObject* object, bool reading = false);
     /// <summary>
     /// Places <paramref name="mover"/> as <see cref="addObject"/> places an object, in <see cref="movers"/> (sorted by
     /// row and column).
@@ -737,7 +738,8 @@ private:
     /// <summary>The view, for the questions the removals ask.</summary>
     static CView* activeView();
     /// <summary>Inserts <paramref name="object"/> into <paramref name="list"/> before the first object after it by row, then column.</summary>
-    static void insertSorted(std::list<EditorObject*>& list, EditorObject* object);
+    /// <param name="inOrder">Port-only: the list is in order (a move leaves an object where it was in it).</param>
+    static void insertSorted(std::list<EditorObject*>& list, EditorObject* object, bool inOrder = false);
 };
 
 /// <summary>A single-player mission's settings, as the Settings dialog edits them.</summary>

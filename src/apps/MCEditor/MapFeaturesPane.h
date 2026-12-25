@@ -51,6 +51,11 @@ protected:
     afx_msg void OnMouseLeave();
     afx_msg BOOL OnMouseWheel(UINT nFlags, short zDelta, CPoint pt);
     afx_msg void OnVScroll(UINT nSBCode, UINT nPos, CScrollBar* pScrollBar);
+    /// <summary>Handle the list of kinds: shows the one picked, and gives the keys back to the map as it closes.</summary>
+    afx_msg void OnCategoryPicked();
+    afx_msg void OnCategoriesClosed();
+    /// <summary>Draws the lines of the list of kinds.</summary>
+    LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override;
 
     /// <summary>The tool tip of a picture: its name, which its place may cut.</summary>
     INT_PTR OnToolHitTest(CPoint point, TOOLINFO* pTI) const override;
@@ -95,7 +100,6 @@ private:
     {
         None,
         Tab,
-        Category,
         Side,
         Variant,
         Tile,
@@ -132,8 +136,8 @@ private:
     void unpick(UINT message);
     /// <summary>The side or variant changed: what is picked is picked again with it.</summary>
     void pickAgain();
-    /// <summary>The list of the page's kinds, opened under its field.</summary>
-    void openCategories();
+    /// <summary>Gives the keys to the map's view.</summary>
+    static void focusMap();
 
     /// <summary>Works out where everything goes in the pane's width, and the scroll bar.</summary>
     void layOut();
@@ -147,7 +151,6 @@ private:
     void scrollTo(int position);
 
     void drawTabs(CDC& dc) const;
-    void drawCategory(CDC& dc) const;
     void drawChoices(CDC& dc, const std::vector<Choice>& choices, int32_t chosen, bool enabled, Part part) const;
     void drawTile(CDC& dc, size_t index) const;
 
@@ -169,9 +172,10 @@ private:
     int32_t _variant = 0;
     bool _variantsEnabled = true;
 
-    /// <summary>The layout: each tab, the list's field, the grid, its columns and a picture's size with its name's.</summary>
+    /// <summary>The list the kind shown is picked from.</summary>
+    CComboBox _categoryList;
+    /// <summary>The layout: each tab, the grid, its columns and a picture's size with its name's.</summary>
     std::array<CRect, PAGE_COUNT> _tabRects;
-    CRect _categoryRect = CRect(0, 0, 0, 0);
     CRect _grid = CRect(0, 0, 0, 0);
     int _columns = 1;
     CSize _tileSize = CSize(0, 0);

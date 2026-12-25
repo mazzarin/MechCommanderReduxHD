@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "EditorIcons.h"
+#include "EditorTheme.h"
 
 #include <gdiplus.h>
 
@@ -64,6 +65,19 @@ namespace
         {ID_VIEW_GRIDLINES, "M3.5 3.5L16.5 3.5L16.5 16.5L3.5 16.5ZM8 3.5L8 16.5M12 3.5L12 16.5M3.5 8L16.5 8M3.5 12"
                             "L16.5 12"},
     };
+
+    /// <summary>The missions' icons, one person and two, in the lists' order.</summary>
+    constexpr const char* MISSION_ICONS[] = {
+        "M10 3.8C8.34 3.8 7 5.14 7 6.8C7 8.46 8.34 9.8 10 9.8C11.66 9.8 13 8.46 13 6.8C13 5.14 11.66 3.8 10 3.8Z"
+        "M4 16.5C4 13.7 6.6 12 10 12C13.4 12 16 13.7 16 16.5Z",
+        "M7.5 4.8C6.12 4.8 5 5.92 5 7.3C5 8.68 6.12 9.8 7.5 9.8C8.88 9.8 10 8.68 10 7.3C10 5.92 8.88 4.8 7.5 4.8Z"
+        "M2.3 15.8C2.3 13.4 4.5 12 7.5 12C10.5 12 12.7 13.4 12.7 15.8ZM12.4 4.9C13.6 5.1 14.5 6.1 14.5 7.3"
+        "C14.5 8.5 13.6 9.5 12.4 9.7M14.4 12.3C16.4 12.7 17.7 13.9 17.7 15.8L15.4 15.8",
+    };
+
+    /// <summary>An icon's size, and the size of its place, which sets how high the lists' lines are.</summary>
+    constexpr int MISSION_ICON_SIZE = 16;
+    constexpr int MISSION_ICON_PLACE = 22;
 
     /// <summary>Reads a path's letters and numbers into a GDI+ path.</summary>
     class PathReader
@@ -138,6 +152,23 @@ namespace
 
         const char* _next;
     };
+
+    /// <summary>Draws <paramref name="lines"/> in the middle of <paramref name="rect"/>, <paramref name="size"/> pixels across.</summary>
+    void drawIcon(Gdiplus::Graphics& graphics, const char* lines, const RECT& rect, int size, COLORREF color)
+    {
+        Gdiplus::GraphicsPath path;
+        PathReader(lines).addTo(path);
+        graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
+        graphics.TranslateTransform(static_cast<float>((rect.left + rect.right - size) / 2),
+                                    static_cast<float>((rect.top + rect.bottom - size) / 2));
+        const float scale = static_cast<float>(size) / GRID_SIZE;
+        graphics.ScaleTransform(scale, scale);
+        Gdiplus::Pen pen(Gdiplus::Color(GetRValue(color), GetGValue(color), GetBValue(color)), LINE_WIDTH);
+        pen.SetLineJoin(Gdiplus::LineJoinRound);
+        pen.SetStartCap(Gdiplus::LineCapRound);
+        pen.SetEndCap(Gdiplus::LineCapRound);
+        graphics.DrawPath(&pen, &path);
+    }
 }
 
 void drawCommandIcon(HDC dc, UINT command, const RECT& rect, int size, COLORREF color)
@@ -150,17 +181,29 @@ void drawCommandIcon(HDC dc, UINT command, const RECT& rect, int size, COLORREF 
         return;
     }
 
-    Gdiplus::GraphicsPath path;
-    PathReader(icon->path).addTo(path);
     Gdiplus::Graphics graphics(dc);
-    graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
-    graphics.TranslateTransform(static_cast<float>((rect.left + rect.right - size) / 2),
-                                static_cast<float>((rect.top + rect.bottom - size) / 2));
-    const float scale = static_cast<float>(size) / GRID_SIZE;
-    graphics.ScaleTransform(scale, scale);
-    Gdiplus::Pen pen(Gdiplus::Color(GetRValue(color), GetGValue(color), GetBValue(color)), LINE_WIDTH);
-    pen.SetLineJoin(Gdiplus::LineJoinRound);
-    pen.SetStartCap(Gdiplus::LineCapRound);
-    pen.SetEndCap(Gdiplus::LineCapRound);
-    graphics.DrawPath(&pen, &path);
+    drawIcon(graphics, icon->path, rect, size, color);
+}
+
+void makeMissionIcons(CImageList& images)
+{
+    const EditorTheme& theme = EditorTheme::get();
+    const int place = theme.scaled(MISSION_ICON_PLACE);
+    images.Create(place, place, ILC_COLOR32, static_cast<int>(std::size(MISSION_ICONS)), 1);
+
+    for (const char* icon : MISSION_ICONS)
+    {
+        Gdiplus::Bitmap picture(place, place, PixelFormat32bppARGB);
+
+        {
+            Gdiplus::Graphics graphics(&picture);
+            drawIcon(graphics, icon, CRect(0, 0, place, place), theme.scaled(MISSION_ICON_SIZE),
+                     theme.colors().dimText);
+        }
+
+        HICON made = nullptr;
+        picture.GetHICON(&made);
+        images.Add(made);
+        DestroyIcon(made);
+    }
 }

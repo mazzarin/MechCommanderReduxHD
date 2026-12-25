@@ -257,8 +257,8 @@ BOOL DreditorApp::StartEditor()
     _views[SOLO_VIEW] = new SingleView;
     CCreateContext context;
     context.m_pCurrentDoc = frame->GetActiveDocument();
-    _views[SOLO_VIEW]->Create(nullptr, nullptr, WS_CHILD | WS_BORDER, CFrameWnd::rectDefault, frame,
-                              AFX_IDW_PANE_FIRST + 1, &context);
+    _views[SOLO_VIEW]->Create(nullptr, nullptr, WS_CHILD, CFrameWnd::rectDefault, frame, AFX_IDW_PANE_FIRST + 1,
+                              &context);
     _views[SOLO_VIEW]->OnInitialUpdate();
 
     if (_startView != MULTIPLAYER_VIEW)

@@ -549,6 +549,13 @@ void DreditorDoc::SetModifiedFlag(BOOL bModified)
 {
     CDocument::SetModifiedFlag(bModified);
     _changes = bModified != FALSE ? _changes + 1 : 0;
+
+    // The count starts again, so the last copy's says nothing of it.
+    if (bModified == FALSE)
+    {
+        _changesInCopy = 0;
+        _actionInCopy = -1;
+    }
 }
 
 bool DreditorDoc::saveAll(const CString& path, bool withMission)

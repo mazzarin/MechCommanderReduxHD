@@ -19,6 +19,8 @@ namespace
     const char* const SOLO_MAP = "solo";
     /// <summary>The mission database.</summary>
     const char* const DATABASE_FILE = "\\Teditor\\FitAbl.db";
+    /// <summary>What SQLite adds to a database's name for the file it undoes an unfinished change from.</summary>
+    const char* const JOURNAL_SUFFIX = "-journal";
     /// <summary>The folders a save writes to and reads from.</summary>
     const char* const SAVE_FOLDERS[] = {
         "\\Data", "\\Data\\Terrain", "\\Data\\Missions", "\\Data\\Missions\\Warriors", "\\Data\\Savegame", "\\Teditor"};
@@ -160,6 +162,14 @@ bool RecoveryFolder::prepare()
         {
             return false;
         }
+    }
+
+    // What a crash during the last session's copy left unfinished would be undone in the new file.
+    const CString journal = folder + DATABASE_FILE + JOURNAL_SUFFIX;
+
+    if (DeleteFileA(journal) == FALSE && GetFileAttributesA(journal) != INVALID_FILE_ATTRIBUTES)
+    {
+        return false;
     }
 
     copied = CopyFileA(_gameFolder + DATABASE_FILE, folder + DATABASE_FILE, FALSE) != FALSE;

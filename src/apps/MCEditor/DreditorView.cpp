@@ -270,8 +270,31 @@ DreditorView::~DreditorView()
     delete objectivesDialog;
 }
 
+BOOL DreditorView::PreCreateWindow(CREATESTRUCT& cs)
+{
+    if (!CView::PreCreateWindow(cs))
+    {
+        return FALSE;
+    }
+
+    cs.style &= ~WS_BORDER;
+    cs.dwExStyle &= ~WS_EX_CLIENTEDGE;
+    return TRUE;
+}
+
 void DreditorView::OnDraw(CDC* pDC)
 {
+    EditorMap* map = static_cast<DreditorDoc*>(m_pDocument)->map;
+
+    // Port: behind the start box there is no map yet. The original draws it without testing for one.
+    if (map == nullptr)
+    {
+        CRect client;
+        GetClientRect(&client);
+        fillRect(pDC->m_hDC, client, EditorTheme::get().colors().pane);
+        return;
+    }
+
     POINT cursor = {};
     cursorOnMap(cursor);
     bool moved = false;
@@ -313,7 +336,6 @@ void DreditorView::OnDraw(CDC* pDC)
         scrolled = moved;
     }
 
-    EditorMap* map = static_cast<DreditorDoc*>(m_pDocument)->map;
     pDC->SelectPalette(&palette, FALSE);
     ::RealizePalette(pDC->m_hDC);
     BITMAPINFO* info = editorPalette->bitmapInfo;
@@ -346,23 +368,12 @@ void DreditorView::OnDraw(CDC* pDC)
 
     std::memset(bits, BACKGROUND_COLOR, static_cast<size_t>(bitsHeight) * bitsWidth);
     const POINT viewOrigin = origin;
-
-    // The original draws the map without testing for one.
-    if (map != nullptr)
-    {
-        map->drawTerrain(viewOrigin, bits, bitsWidth, bitsHeight, gridlines, zoom);
-    }
-
+    map->drawTerrain(viewOrigin, bits, bitsWidth, bitsHeight, gridlines, zoom);
     HGDIOBJ oldBitmap = SelectObject(memoryDC->m_hDC, dib);
     const bool links = toolCommand == ID_TOOLS_LINK_BUILDINGS || toolCommand == ID_TOOLS_UNLINK_BUILDINGS;
+    map->drawMarks(viewOrigin, memoryDC->m_hDC, bitsWidth, bitsHeight, zoom, links);
 
-    // The original draws the marks without testing for a map.
-    if (map != nullptr)
-    {
-        map->drawMarks(viewOrigin, memoryDC->m_hDC, bitsWidth, bitsHeight, zoom, links);
-    }
-
-    if (gridlines && map != nullptr)
+    if (gridlines)
     {
         map->drawFootprints(origin, memoryDC->m_hDC, bitsWidth, bitsHeight, showCells, zoom);
     }
@@ -387,8 +398,7 @@ void DreditorView::OnDraw(CDC* pDC)
 void DreditorView::OnInitialUpdate()
 {
     CView::OnInitialUpdate();
-    ModifyStyle(WS_BORDER, WS_HSCROLL | WS_VSCROLL, 0);
-    ModifyStyleEx(WS_EX_CLIENTEDGE, 0, SWP_FRAMECHANGED);
+    ModifyStyle(0, WS_HSCROLL | WS_VSCROLL, SWP_FRAMECHANGED);
     EditorTheme::get().themeScrollBars(m_hWnd);
     trackMouse.cbSize = sizeof(TRACKMOUSEEVENT);
     trackMouse.dwFlags = TME_LEAVE;
