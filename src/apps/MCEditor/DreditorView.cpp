@@ -2304,6 +2304,14 @@ void DreditorView::OnUpdateToolsLinkBuildings(CCmdUI* pCmdUI)
 
 void DreditorView::OnLButtonDblClk([[maybe_unused]] UINT nFlags, CPoint point)
 {
+    // EB-159 fixed: the original opens a unit's settings during a pick on the map too, and deletes the dialog that waits for
+    // it.
+    if (toolCommand == ORDERS_PATH_COMMAND)
+    {
+        Default();
+        return;
+    }
+
     point = toMapPixels(point);
     EditorMap& editorMap = *map();
     int32_t col = 0;
