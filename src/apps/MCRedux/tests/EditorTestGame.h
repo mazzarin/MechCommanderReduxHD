@@ -83,6 +83,18 @@ public:
         return CString((TerrainFolder() / std::format("{}{}", name, OpenedExtensions[0])).c_str());
     }
 
+    /// <summary>The file of mission <paramref name="name"/>'s text.</summary>
+    std::filesystem::path TextPath(std::string_view name) const
+    {
+        return DataFolder() / "Missions" / std::format("{}.mission.json", name);
+    }
+
+    /// <summary>Gives the folder the game's archive of its maps, as an install has it.</summary>
+    void TakeMapArchive() const
+    {
+        std::filesystem::create_symlink(MCFileSystem::GameRoot() / MapArchive, _Folder.Path() / MapArchive);
+    }
+
     /// <summary>Puts the game's map <paramref name="name"/> in the folder, out of the game's archives.</summary>
     void TakeStockMap(std::string_view name) const
     {
@@ -134,6 +146,7 @@ private:
     /// <summary>The editor's folder under the game folder, and its database in it, as they came.</summary>
     static constexpr std::string_view EditorFolderName = "teditor";
     static constexpr std::string_view DatabaseName = "fitabl.mdb";
+    static constexpr std::string_view MapArchive = "TERRAIN.FST";
     /// <summary>The database the editor makes of it (DaoDatabase::Open).</summary>
     static constexpr std::string_view MadeDatabaseName = "fitabl.db";
     /// <summary>The files the editor opens a map from: its settings, which it is opened by, its ground and its objects.</summary>

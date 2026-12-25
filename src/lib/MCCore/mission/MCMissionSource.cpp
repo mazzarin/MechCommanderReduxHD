@@ -1173,22 +1173,31 @@ namespace
         const MCMissionSource& _mission;
     };
 
-    /// <summary>The letters to change, add or take out to make <paramref name="b"/> of <paramref name="a"/>.</summary>
+    /// <summary>
+    /// The letters to change, add, take out or swap with the next to make <paramref name="b"/> of <paramref name="a"/>.
+    /// </summary>
     size_t Distance(std::string_view a, std::string_view b)
     {
+        // The rows for the letters of a up to the last, the one before it and this one.
+        std::vector<size_t> twoBack(b.size() + 1);
+        std::vector<size_t> oneBack(b.size() + 1);
         std::vector<size_t> row(b.size() + 1);
         std::iota(row.begin(), row.end(), size_t{0});
 
         for (size_t i = 0; i < a.size(); i++)
         {
-            size_t corner = row[0];
+            std::swap(twoBack, oneBack);
+            std::swap(oneBack, row);
             row[0] = i + 1;
 
             for (size_t j = 0; j < b.size(); j++)
             {
-                const size_t change = corner + (a[i] == b[j] ? 0 : 1);
-                corner = row[j + 1];
-                row[j + 1] = std::min({change, row[j] + 1, corner + 1});
+                row[j + 1] = std::min({oneBack[j] + (a[i] == b[j] ? 0 : 1), row[j] + 1, oneBack[j + 1] + 1});
+
+                if (i > 0 && j > 0 && a[i] == b[j - 1] && a[i - 1] == b[j])
+                {
+                    row[j + 1] = std::min(row[j + 1], twoBack[j - 1] + 1);
+                }
             }
         }
 

@@ -28,9 +28,6 @@ protected:
     /// <summary>Handles ON_COMMAND(ID_MISSION_OBJECTIVES_TEAM_1).</summary>
     afx_msg void OnMissionObjectivesTeam1();
 
-    /// <summary>Handles ON_COMMAND(ID_FILE_OPEN).</summary>
-    afx_msg void OnFileOpen();
-
     /// <summary>Handles ON_COMMAND(ID_MISSION_SETTINGS_TEAM_1).</summary>
     afx_msg void OnMissionSettingsTeam1();
 

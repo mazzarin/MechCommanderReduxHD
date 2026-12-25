@@ -2,8 +2,7 @@
 #include "SaveDialog.h"
 #include "DaoDatabase.h"
 #include "EditorIcons.h"
-#include "MissionRecordSet.h"
-#include "UnitRecord.h"
+#include "MapDelete.h"
 #include "resource.h"
 #include "EditorFiles.h"
 
@@ -293,39 +292,7 @@ void SaveDialog::OnKeydownSaveFiles(NMHDR* pNMHDR, LRESULT* pResult)
                     _name = _name.Left(dot);
                 }
 
-                const CString dataPath = settingsDataPath();
-                const CString missionBase = dataPath + "\\Data\\Missions\\" + _name;
-                const CString mapBase = dataPath + "\\Data\\Terrain\\" + _name;
-
-                for (const char* extension : EDITOR_MAP_FILE_EXTENSIONS)
-                {
-                    DeleteFile(mapBase + extension);
-                }
-
-                for (const char* suffix : EDITOR_MISSION_FILE_SUFFIXES)
-                {
-                    DeleteFile(missionBase + suffix);
-                }
-
-                // No backslash after "Campaign", as in the original.
-                DeleteFile(dataPath + "\\Data\\Missions\\Campaign" + _name + ".fit");
-                DeleteFile(missionBase + ".txt");
-                DeleteFile(dataPath + "\\Data\\Missions\\is" + _name + ".txt");
-                DeleteFile(dataPath + "\\Data\\Missions\\c" + _name + ".txt");
-                DeleteFile(dataPath + "\\Data\\SaveGame\\" + _name + ".mpk");
-                DeleteFile(dataPath + "\\Data\\SaveGame\\" + _name + ".sol");
-
-                // Original behaviour (EB-112): the mission's and its units' records are opened but not deleted, and
-                // its warriors' brain scripts stay; only its Params.fit goes.
-                MissionRecordSet missions(_database);
-                missions.Open(dbOpenDynaset, nullptr, 0);
-                CString missionFilter;
-                missionFilter.Format("[MissionName] = '%s'", static_cast<const char*>(_name));
-                UnitRecord units(_database);
-                units.Open(dbOpenDynaset, nullptr, 0);
-                DeleteFile(dataPath + "\\Data\\Missions\\Warriors\\" + _name + "Params.fit");
-                // Port-only (Redux HD): and its last Quick Save's.
-                DeleteFile(QuickOrdersPath(_name + "Params"));
+                deleteMap(*_database, _name);
                 _name = "";
                 UpdateData(FALSE);
             }

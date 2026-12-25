@@ -144,6 +144,7 @@ bool MCStopsSave(MCMapProblemKind kind)
 {
     switch (kind)
     {
+        case MCMapProblemKind::TextMistake:
         case MCMapProblemKind::NoObjectives:
         case MCMapProblemKind::NoDropZones:
         case MCMapProblemKind::NoUnits:

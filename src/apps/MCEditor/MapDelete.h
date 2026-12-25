@@ -1,0 +1,15 @@
+#pragma once
+
+class CString;
+class DaoDatabase;
+
+/// <summary>
+/// Deletes the map <paramref name="name"/> and its mission: their files in Data\Terrain, Data\Missions and Data\SaveGame,
+/// its units' scripts, and its rows in <paramref name="database"/> (the rest of the mission's go with them).
+/// </summary>
+/// <remarks>
+/// 0x00427930, the Open box's. EB-112 fixed: the Save box's own (in 0x00425350's class) left the rows and the units'
+/// scripts, so a map saved later under the name had the deleted one's mission to open with. Port-only (Redux HD): the
+/// mission's text and what its last Quick Save kept go too.
+/// </remarks>
+void deleteMap(DaoDatabase& database, const CString& name);

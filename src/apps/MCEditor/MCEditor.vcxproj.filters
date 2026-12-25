@@ -65,6 +65,7 @@
     <ClCompile Include="FitAblScript.cpp" />
     <ClCompile Include="FitAblStructures.cpp" />
     <ClCompile Include="FitAblUnits.cpp" />
+    <ClCompile Include="GameFiles.cpp" />
     <ClCompile Include="GroundTools.cpp" />
     <ClCompile Include="GroupAction.cpp" />
     <ClCompile Include="HdMapDrawer.cpp" />
@@ -99,7 +100,9 @@
     <ClCompile Include="LinkTool.cpp" />
     <ClCompile Include="LookOutPtRecord.cpp" />
     <ClCompile Include="MainFrame.cpp" />
+    <ClCompile Include="MapDelete.cpp" />
     <ClCompile Include="MapDocument.cpp" />
+    <ClCompile Include="MapDocumentMission.cpp" />
     <ClCompile Include="MapDocumentSave.cpp" />
     <ClCompile Include="MapFeaturesPane.cpp" />
     <ClCompile Include="MapFind.cpp" />
@@ -118,6 +121,7 @@
     <ClCompile Include="MissionRecovery.cpp" />
     <ClCompile Include="MissionSave.cpp" />
     <ClCompile Include="MissionText.cpp" />
+    <ClCompile Include="MissionTextFile.cpp" />
     <ClCompile Include="MoverObject.cpp" />
     <ClCompile Include="MultiMap.cpp" />
     <ClCompile Include="MultiView.cpp" />
@@ -130,7 +134,7 @@
     <ClCompile Include="ObjectiveRowDialog.cpp" />
     <ClCompile Include="ObjectivesTeamDialog.cpp" />
     <ClCompile Include="ObjectLibrary.cpp" />
-    <ClCompile Include="OpenDialog.cpp" />
+    <ClCompile Include="OpenMapDialog.cpp" />
     <ClCompile Include="OverlayTools.cpp" />
     <ClCompile Include="Parameter.cpp" />
     <ClCompile Include="ParameterFields.cpp" />
@@ -183,7 +187,6 @@
     <ClCompile Include="RotateTool.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
     <ClCompile Include="SearchBox.cpp" />
-    <ClCompile Include="SelectMissionDialog.cpp" />
     <ClCompile Include="SelectTool.cpp" />
     <ClCompile Include="SetHeightDialog.cpp" />
     <ClCompile Include="SettingsPlayerDialog.cpp" />
@@ -266,6 +269,7 @@
     <ClInclude Include="FindBar.h" />
     <ClInclude Include="FitAbl.h" />
     <ClInclude Include="FitAblSchema.h" />
+    <ClInclude Include="GameFiles.h" />
     <ClInclude Include="GroundTools.h" />
     <ClInclude Include="GroupAction.h" />
     <ClInclude Include="HdMapDrawer.h" />
@@ -302,6 +306,7 @@
     <ClInclude Include="LinkTool.h" />
     <ClInclude Include="LookOutPtRecord.h" />
     <ClInclude Include="MainFrame.h" />
+    <ClInclude Include="MapDelete.h" />
     <ClInclude Include="MapDocument.h" />
     <ClInclude Include="MapDocumentFiles.h" />
     <ClInclude Include="MapFeaturesPane.h" />
@@ -320,6 +325,7 @@
     <ClInclude Include="MissionRecordSet.h" />
     <ClInclude Include="MissionRecovery.h" />
     <ClInclude Include="MissionText.h" />
+    <ClInclude Include="MissionTextFile.h" />
     <ClInclude Include="MissionTimeOfDay.h" />
     <ClInclude Include="MissionWeather.h" />
     <ClInclude Include="MoverObject.h" />
@@ -333,7 +339,7 @@
     <ClInclude Include="ObjectiveRowDialog.h" />
     <ClInclude Include="ObjectivesTeamDialog.h" />
     <ClInclude Include="ObjectLibrary.h" />
-    <ClInclude Include="OpenDialog.h" />
+    <ClInclude Include="OpenMapDialog.h" />
     <ClInclude Include="OverlayTools.h" />
     <ClInclude Include="Parameter.h" />
     <ClInclude Include="ParameterFields.h" />
@@ -394,7 +400,6 @@
     <ClInclude Include="RotateTool.h" />
     <ClInclude Include="SaveDialog.h" />
     <ClInclude Include="SearchBox.h" />
-    <ClInclude Include="SelectMissionDialog.h" />
     <ClInclude Include="SelectTool.h" />
     <ClInclude Include="SetHeightDialog.h" />
     <ClInclude Include="SettingsPlayerDialog.h" />

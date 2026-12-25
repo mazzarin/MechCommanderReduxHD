@@ -46,7 +46,7 @@
 #define IDD_SET_HEIGHT_DIALOG                 138
 #define IDD_NEW_MAP_DIALOG                    142
 #define IDD_CHOOSE_EDITOR_DIALOG              174
-#define IDD_SELECT_MISSION_DIALOG             175
+#define IDD_OPEN_MAP_DIALOG                   175
 #define IDD_SAVE_DIALOG                       177
 #define IDD_OBJECTIVES_TEAM_DIALOG            181
 #define IDD_OBJECTIVE_ROW_DIALOG              185
@@ -58,7 +58,6 @@
 #define IDD_SPLASH_DIALOG                     205
 #define IDD_SOLO_MISSION_EDITOR_DIALOG        206
 #define IDD_MULTIPLAYER_MISSION_EDITOR_DIALOG 207
-#define IDD_OPEN_DIALOG                       208
 #define IDD_SETTINGS_PLAYER_DIALOG            212
 #define IDD_ERROR_DIALOG                      248
 #define IDD_YES_NO_DIALOG                     2001
@@ -125,8 +124,6 @@
 #define IDC_MOVE_SPEED                 1094
 #define IDC_NEW_MISSION                1098
 #define IDC_EDIT_MISSION               1099
-#define IDC_LOAD_MAP_WITH_MISSION_DATA 1099
-#define IDC_LOAD_MAP_ONLY              1100
 #define IDC_IS                         1103
 #define IDC_CLAN                       1104
 #define IDC_PLAYER_BRIEFING            1105
@@ -146,6 +143,8 @@
 #define IDC_EDITOR_SETUP_TEXT          2003
 #define IDC_EDITOR_SOURCE              2004
 #define IDC_EDITOR_BROWSE              2005
+#define IDC_OPEN_SEARCH                2006
+#define IDC_OPEN_MISSION               2007
 #define IDC_THIRD_SIDE_NAME            2101
 #define IDC_THIRD_SIDE_BOTH            2102
 #define IDC_THIRD_SIDE_TEAM_1          2103
@@ -518,6 +517,16 @@
 #define IDS_PASTED_UNITS_ORDERS 2237
 #define IDS_COPY_NOT_IN_LIBRARY 2238
 #define IDS_OBJECTIVE_NO_ROOM   2239
+#define IDS_MISSION_TEXT_CHANGED  2240
+#define IDS_MISSION_TEXT_MISTAKEN 2241
+#define IDS_FILES_CHANGED         2242
+#define IDS_OPENED_AGAIN          2243
+#define ID_INDICATOR_CELL         2244
+#define IDS_INDICATOR_CELL_FORMAT 2245
+#define IDS_MAP_OF_MATCH          2246
+#define IDS_MAP_OF_SOLO           2247
+#define IDS_MAP_YOURS             2248
+#define IDS_MAP_OF_GAME           2249
 
 // Next default values for new objects
 //
@@ -525,7 +534,7 @@
 #ifndef APSTUDIO_READONLY_SYMBOLS
 #define _APS_NEXT_RESOURCE_VALUE 26568
 #define _APS_NEXT_COMMAND_VALUE  32899
-#define _APS_NEXT_CONTROL_VALUE  2006
+#define _APS_NEXT_CONTROL_VALUE  2008
 #define _APS_NEXT_SYMED_VALUE    101
 #endif
 #endif
