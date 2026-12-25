@@ -9,6 +9,8 @@
 #include "X87Extended.h"
 #include "ai/move.h"
 
+#include <set>
+
 // The map's editing operations: selection, the tile under the cursor, and removing and moving objects with what refers
 // to them.
 
@@ -54,14 +56,18 @@ int32_t EditorMap::areaAt(int32_t col, int32_t row) const
     return globalMap->calcArea(row / MAP_CELLS_PER_TILE, col / MAP_CELLS_PER_TILE);
 }
 
+bool EditorMap::isClearOfEdge(int32_t col, int32_t row) const
+{
+    const int32_t limit = maxRow * MAP_CELLS_PER_TILE - PLACE_MARGIN;
+    return col >= PLACE_MARGIN && col < limit && row >= PLACE_MARGIN && row < limit;
+}
+
 bool EditorMap::isPlaceable(const EditorObject& object)
 {
     const int32_t col = object.cellCol;
     const int32_t row = object.cellRow;
-    const int32_t limit = maxRow * MAP_CELLS_PER_TILE - PLACE_MARGIN;
 
-    if (col < PLACE_MARGIN || col >= limit || row < PLACE_MARGIN || row >= limit ||
-        cellGrid[static_cast<size_t>(maxRow * MAP_CELLS_PER_TILE * row + col)] != nullptr)
+    if (!isClearOfEdge(col, row) || cellGrid[static_cast<size_t>(maxRow * MAP_CELLS_PER_TILE * row + col)] != nullptr)
     {
         return false;
     }
@@ -237,6 +243,27 @@ void EditorMap::deselectAll()
     tilesSelected = false;
 }
 
+void EditorMap::selectTiles(const std::vector<POINT>& chosen)
+{
+    std::set<std::pair<int32_t, int32_t>> vertices;
+
+    for (const POINT& at : chosen)
+    {
+        getTile(at.x, at.y)->selected = true;
+        tilesSelected = true;
+
+        for (int32_t corner = 0; corner < 4; corner++)
+        {
+            vertices.emplace(at.x + (corner & 1), at.y + (corner >> 1));
+        }
+    }
+
+    for (const auto& [col, row] : vertices)
+    {
+        selectedVertices.push_back({col, row});
+    }
+}
+
 void EditorMap::clearHighlight()
 {
     for (EditorTile& tile : tiles)
@@ -363,6 +390,76 @@ void EditorMap::refillCells(int32_t col, int32_t row)
     }
 }
 
+bool EditorMap::askToDeleteObjective(const EditorObject& object, const Objective& objective)
+{
+    CString format;
+    format.LoadString(OBJECTIVE_QUESTION);
+    CString question;
+    question.Format(format, objectTypeName(object.id), static_cast<const char*>(objective.name));
+    return ask(question);
+}
+
+bool EditorMap::askToResetOrders(const EditorObject& object, const EditorObject& unit)
+{
+    CString format;
+    format.LoadString(ORDERS_QUESTION);
+    const char* unitName = objectTypeName(unit.id);
+    CString question;
+    question.Format(format, objectTypeName(object.id), unitName, unitName);
+    return ask(question);
+}
+
+std::optional<LostReferences> EditorMap::askToTakeOff(const std::vector<EditorObject*>& group)
+{
+    LostReferences lost;
+
+    for (const EditorObject* object : group)
+    {
+        for (Objective* objective : objectives)
+        {
+            if (std::ranges::contains(lost.objectives, objective) || !objective->referencesObject(*object, *this))
+            {
+                continue;
+            }
+
+            if (!askToDeleteObjective(*object, *objective))
+            {
+                return std::nullopt;
+            }
+
+            lost.objectives.push_back(objective);
+        }
+
+        for (EditorObject* other : movers)
+        {
+            auto* unit = static_cast<MoverObject*>(other);
+
+            if (std::ranges::contains(lost.units, unit) || std::ranges::contains(group, other) ||
+                !unit->brain->referencesObject(*object, *this))
+            {
+                continue;
+            }
+
+            if (!askToResetOrders(*object, *unit))
+            {
+                return std::nullopt;
+            }
+
+            lost.units.push_back(unit);
+        }
+    }
+
+    return lost;
+}
+
+bool EditorMap::ask(const CString& question)
+{
+    CString caption;
+    caption.LoadString(QUESTION_CAPTION);
+    activeView()->SendMessage(WM_MOUSELEAVE, 0, 0);
+    return activeView()->MessageBox(question, caption, MB_YESNO) == IDYES;
+}
+
 bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
 {
     const int32_t col = object.cellCol;
@@ -389,15 +486,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
 
         while (objective != nullptr)
         {
-            CString format;
-            format.LoadString(OBJECTIVE_QUESTION);
-            CString question;
-            question.Format(format, objectTypeName(current->id), static_cast<const char*>(objective->name));
-            CString caption;
-            caption.LoadString(QUESTION_CAPTION);
-            activeView()->SendMessage(WM_MOUSELEAVE, 0, 0);
-
-            if (activeView()->MessageBox(question, caption, MB_YESNO) == IDNO)
+            if (!askToDeleteObjective(*current, *objective))
             {
                 return false;
             }
@@ -429,16 +518,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
                 continue;
             }
 
-            CString format;
-            format.LoadString(ORDERS_QUESTION);
-            const char* moverName = objectLibrary->moverName(mover->id);
-            CString question;
-            question.Format(format, objectTypeName(object.id), moverName, moverName);
-            CString caption;
-            caption.LoadString(QUESTION_CAPTION);
-            activeView()->SendMessage(WM_MOUSELEAVE, 0, 0);
-
-            if (::MessageBoxA(nullptr, question, caption, MB_YESNO) != IDYES)
+            if (!askToResetOrders(object, *mover))
             {
                 return false;
             }
@@ -542,15 +622,7 @@ bool EditorMap::removeMover(const EditorObject& mover, bool checkReferences)
 
         while (objective != nullptr)
         {
-            CString format;
-            format.LoadString(OBJECTIVE_QUESTION);
-            CString question;
-            question.Format(format, objectTypeName(mover.id), static_cast<const char*>(objective->name));
-            CString caption;
-            caption.LoadString(QUESTION_CAPTION);
-            activeView()->SendMessage(WM_MOUSELEAVE, 0, 0);
-
-            if (::MessageBoxA(nullptr, question, caption, MB_YESNO) == IDNO)
+            if (!askToDeleteObjective(mover, *objective))
             {
                 return false;
             }
@@ -570,16 +642,7 @@ bool EditorMap::removeMover(const EditorObject& mover, bool checkReferences)
                 continue;
             }
 
-            CString format;
-            format.LoadString(ORDERS_QUESTION);
-            const char* otherName = objectLibrary->moverName(other->id);
-            CString question;
-            question.Format(format, objectLibrary->moverName(mover.id), otherName, otherName);
-            CString caption;
-            caption.LoadString(QUESTION_CAPTION);
-            activeView()->SendMessage(WM_MOUSELEAVE, 0, 0);
-
-            if (::MessageBoxA(nullptr, question, caption, MB_YESNO) != IDYES)
+            if (!askToResetOrders(mover, *other))
             {
                 return false;
             }
@@ -706,6 +769,26 @@ bool EditorMap::removeControlLink(const ControlLink& link)
     }
 
     return false;
+}
+
+std::list<EditorObject*>& EditorMap::listOf(const EditorObject& object)
+{
+    const int32_t objectClass = objectIdClass(object.id);
+
+    if (isMoverClass(objectClass))
+    {
+        return movers;
+    }
+
+    return objectClass == OBJECT_CLASS_DROPZONE ? dropZones : objects;
+}
+
+EditorObject* EditorMap::findLike(const EditorObject& object)
+{
+    const std::list<EditorObject*>& list = listOf(object);
+    const auto found =
+        std::ranges::find_if(list, [&object](const EditorObject* other) { return other->isLike(object); });
+    return found != list.end() ? *found : nullptr;
 }
 
 bool EditorMap::placeAnyObject(EditorObject* object)

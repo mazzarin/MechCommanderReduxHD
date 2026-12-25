@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MoverObject.h"
+#include "DialogTheme.h"
 #include "DaoDatabase.h"
 #include "EditorPalette.h"
 #include "EditorUtil.h"
@@ -87,7 +88,7 @@ void loadMoverTables(DaoDatabase& database)
     catch (DaoException* e)
     {
         // Original behaviour: the exception isn't deleted, and the searches below run on the closed recordset.
-        MessageBoxA(nullptr, e->m_strDescription, nullptr, MB_OK);
+        showMessageBox(e->m_strDescription, nullptr, MB_OK);
     }
 
     for (const ObjectGroup& group : objectLibrary->moverGroups)
@@ -141,36 +142,20 @@ void MoverObject::drawSlot(ShapeSlot& slot, uint8_t* buffer, int32_t width, int3
                            int32_t size) const
 {
     const uint8_t* remap = paintSchemeRow(paintScheme);
-    uint8_t** shapes[] = {&slot.shape, &slot.halfShape, &slot.icon};
-
-    if (*shapes[size] == nullptr)
-    {
-        if (size == 0)
-        {
-            slot.shape = objectLibrary->getShape(slot.id);
-        }
-        else if (size == 1)
-        {
-            slot.halfShape = objectLibrary->getHalfShape(slot.id);
-        }
-        else if (size == 2)
-        {
-            objectLibrary->makeIcon(slot.id);
-        }
-    }
+    const uint8_t* shape = objectLibrary->slotShape(slot, size);
 
     if (remap != nullptr)
     {
-        drawShapeRemapped(buffer, width, height, *shapes[size], 0, x, y, remap);
+        drawShapeRemapped(buffer, width, height, shape, 0, x, y, remap);
     }
     else
     {
-        drawShape(buffer, width, height, *shapes[size], 0, x, y);
+        drawShape(buffer, width, height, shape, 0, x, y);
     }
 
     if (slot.delta && size != 2)
     {
-        drawShape(buffer, width, height, *shapes[size], 1, x, y);
+        drawShape(buffer, width, height, shape, 1, x, y);
     }
 }
 

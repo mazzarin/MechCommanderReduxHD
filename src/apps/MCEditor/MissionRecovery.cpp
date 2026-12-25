@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MissionRecovery.h"
+#include "DialogTheme.h"
 #include "EditorFiles.h"
 #include "resource.h"
 
@@ -210,7 +211,7 @@ void SayOfSave(const CString& text)
 
     CString caption;
     caption.LoadString(IDS_MCEDITOR);
-    MessageBoxA(nullptr, text, caption, MB_OK);
+    showMessageBox(text, caption, MB_OK);
 }
 
 QuietSave::QuietSave()

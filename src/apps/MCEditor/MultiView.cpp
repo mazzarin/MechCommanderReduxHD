@@ -207,9 +207,8 @@ void MultiView::OnUpdateIndicatorStatus(CCmdUI* pCmdUI)
 void MultiView::openObjectives(bool team2)
 {
     delete objectivesDialog;
-    objectivesDialog = new ObjectivesTeamDialog(*map(), this, team2, true);
+    objectivesDialog = new ObjectivesTeamDialog(*map(), *m_pDocument, this, team2, true);
     objectivesDialog->Create(ObjectivesTeamDialog::IDD, this);
-    m_pDocument->SetModifiedFlag(TRUE);
     pickingForUnit = false;
 }
 
@@ -250,9 +249,16 @@ void MultiView::OnMissionSettingsTeam1()
     // Redux HD: the mission's time limit is Mission > Time Limit's.
     SettingsPlayerDialog dialog(match.missionText, settings, true, IDS_SETTINGS_TEAM_1, this, false);
 
-    if (dialog.DoModal() == IDOK)
+    const bool accepted = dialog.DoModal() == IDOK;
+
+    if (accepted)
     {
         match.setTeam1Settings(settings);
+    }
+
+    // The briefing's own OK keeps it, also when the settings are cancelled.
+    if (accepted || dialog.isBriefingChanged())
+    {
         m_pDocument->SetModifiedFlag(TRUE);
     }
 }
@@ -264,16 +270,23 @@ void MultiView::OnMissionSettingsTeam2()
     MissionSettings settings = match.team2Settings();
     SettingsPlayerDialog dialog(match.clanText, settings, true, IDS_SETTINGS_TEAM_2, this, false);
 
-    if (dialog.DoModal() == IDOK)
+    const bool accepted = dialog.DoModal() == IDOK;
+
+    if (accepted)
     {
         match.setTeam2Settings(settings);
+    }
+
+    // The briefing's own OK keeps it, also when the settings are cancelled.
+    if (accepted || dialog.isBriefingChanged())
+    {
         m_pDocument->SetModifiedFlag(TRUE);
     }
 }
 
 void MultiView::OnMissionDropZonesTeam2()
 {
-    // Original behaviour: unlike team 1's command, no click sound, a tool also made during a drag, and no redraw.
+    // Original behaviour: unlike team 1's command, no click sound and no redraw.
     delete tool;
     tool = new PlaceObjectTool(TEAM_2_DROP_ZONE_ID, TEAM_2_SIDE, false);
     toolCommand = ID_MISSION_DROP_ZONES_TEAM_2;
@@ -388,6 +401,8 @@ void MultiView::OnFileWriteDistributionFileDpk()
 
     // Port-only (Redux HD): the map's own pictures, packed with its terrain files; and its units' orders, which a map
     // with units has (every game of its match reads them: the match stops on a mission naming a file it lacks).
+    // The save's pictures may still be being drawn.
+    static_cast<DreditorDoc*>(m_pDocument)->finishHdPictures();
     const CString hdPictures = copyHdPictures(name, guid, TERRAIN_FOLDER);
     const CString ordersSuffix = CString(ORDERS_FILE_SUFFIX) + ORDERS_FILE_EXTENSION;
     const bool orders = copyMissionFile(name, guid, WARRIORS_FOLDER, ordersSuffix);

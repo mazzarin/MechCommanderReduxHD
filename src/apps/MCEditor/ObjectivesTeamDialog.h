@@ -19,10 +19,13 @@ public:
         IDD = IDD_OBJECTIVES_TEAM_DIALOG
     };
 
+    /// <summary>The objectives a side may have: the dialog's rows.</summary>
+    static constexpr size_t MAX_OBJECTIVES = 4;
+
     /// <summary>The objectives of side 1 on <paramref name="map"/> when <paramref name="otherSide"/>, else of side 2.</summary>
     /// <param name="noUnitObjectives">The rows leave out the kinds that target units.</param>
     /// <remarks>0x00428540.</remarks>
-    ObjectivesTeamDialog(EditorMap& map, CWnd* pParent, bool otherSide, bool noUnitObjectives);
+    ObjectivesTeamDialog(EditorMap& map, CDocument& document, CWnd* pParent, bool otherSide, bool noUnitObjectives);
     /// <summary>Deletes the rows.</summary>
     /// <remarks>0x00428600.</remarks>
     ~ObjectivesTeamDialog() override;
@@ -41,17 +44,18 @@ protected:
     BOOL OnInitDialog() override;
     /// <summary>
     /// Saves each row: a new objective joins the map on this side, one set to "None" leaves it. A refused row keeps the
-    /// dialog open (the rows before it are saved).
+    /// dialog open (the rows before it are saved). What a row saves marks the document changed.
     /// </summary>
     /// <remarks>0x00428910.</remarks>
     void OnOK() override;
 
     /// <summary>The heading's line, under which the rows go (+0x5c).</summary>
     CStatic headingLine;
-    /// <summary>The map (+0x98).</summary>
+    /// <summary>The map (+0x98), and (Redux HD) its document.</summary>
     EditorMap& map;
+    CDocument& document;
     /// <summary>The rows (+0x9c).</summary>
-    std::array<ObjectiveRowDialog*, 4> rows = {};
+    std::array<ObjectiveRowDialog*, MAX_OBJECTIVES> rows = {};
     /// <summary>Side 1's objectives, not side 2's (+0xa0).</summary>
     bool otherSide;
     /// <summary>Whether the rows leave out the unit kinds (+0xa1).</summary>

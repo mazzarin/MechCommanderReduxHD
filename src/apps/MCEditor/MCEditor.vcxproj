@@ -103,6 +103,7 @@
     <ClCompile Include="EditorPalette.cpp" />
     <ClCompile Include="EditorPane.cpp" />
     <ClCompile Include="EditorSetupDialog.cpp" />
+    <ClCompile Include="EditorStatusBar.cpp" />
     <ClCompile Include="EditorTacticalImages.cpp" />
     <ClCompile Include="EditorTacticalMap.cpp" />
     <ClCompile Include="EditorTheme.cpp" />
@@ -112,6 +113,7 @@
     <ClCompile Include="EditorUtil.cpp" />
     <ClCompile Include="EditorVisualManager.cpp" />
     <ClCompile Include="ErrorDialog.cpp" />
+    <ClCompile Include="FindBar.cpp" />
     <ClCompile Include="FitAbl.cpp" />
     <ClCompile Include="FitAblFit.cpp" />
     <ClCompile Include="FitAblObjectives.cpp" />
@@ -120,6 +122,7 @@
     <ClCompile Include="FitAblStructures.cpp" />
     <ClCompile Include="FitAblUnits.cpp" />
     <ClCompile Include="GroundTools.cpp" />
+    <ClCompile Include="GroupAction.cpp" />
     <ClCompile Include="HdMapDrawer.cpp" />
     <ClCompile Include="HillTool.cpp" />
     <ClCompile Include="InstallShieldCabinet.cpp" />
@@ -136,8 +139,10 @@
     <ClCompile Include="LookOutPtRecord.cpp" />
     <ClCompile Include="MainFrame.cpp" />
     <ClCompile Include="MapFeaturesPane.cpp" />
+    <ClCompile Include="MapFind.cpp" />
     <ClCompile Include="MapOverlay.cpp" />
     <ClCompile Include="MapPickTool.cpp" />
+    <ClCompile Include="MapProblems.cpp" />
     <ClCompile Include="MatchMapDialogs.cpp" />
     <ClCompile Include="MechRecord.cpp" />
     <ClCompile Include="MissionDescriptionDialog.cpp" />
@@ -151,6 +156,7 @@
     <ClCompile Include="MultiMap.cpp" />
     <ClCompile Include="MultiView.cpp" />
     <ClCompile Include="NewMapDialog.cpp" />
+    <ClCompile Include="ObjectCopy.cpp" />
     <ClCompile Include="Objective.cpp" />
     <ClCompile Include="ObjectiveMainRecord.cpp" />
     <ClCompile Include="ObjectiveRecord.cpp" />
@@ -162,12 +168,16 @@
     <ClCompile Include="Parameter.cpp" />
     <ClCompile Include="ParameterFields.cpp" />
     <ClCompile Include="ParameterWrite.cpp" />
+    <ClCompile Include="PasteTool.cpp" />
+    <ClCompile Include="PieceCatalog.cpp" />
     <ClCompile Include="PilotRecord.cpp" />
     <ClCompile Include="PlaceMoverTool.cpp" />
     <ClCompile Include="PlaceObjectTool.cpp" />
     <ClCompile Include="PlayerBriefingDialog.cpp" />
+    <ClCompile Include="ProblemsPane.cpp" />
     <ClCompile Include="RotateTool.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
+    <ClCompile Include="SearchBox.cpp" />
     <ClCompile Include="SelectMissionDialog.cpp" />
     <ClCompile Include="SelectTool.cpp" />
     <ClCompile Include="SetHeightDialog.cpp" />
@@ -184,6 +194,7 @@
     <ClCompile Include="TacticalMapPane.cpp" />
     <ClCompile Include="Thumbnail.cpp" />
     <ClCompile Include="TileLibrary.cpp" />
+    <ClCompile Include="TilePaste.cpp" />
     <ClCompile Include="ToolFactory.cpp" />
     <ClCompile Include="UndoList.cpp" />
     <ClCompile Include="UnitBrain.cpp" />
@@ -226,6 +237,7 @@
     <ClInclude Include="EditorPalette.h" />
     <ClInclude Include="EditorPane.h" />
     <ClInclude Include="EditorSetupDialog.h" />
+    <ClInclude Include="EditorStatusBar.h" />
     <ClInclude Include="EditorTheme.h" />
     <ClInclude Include="EditorThirdSide.h" />
     <ClInclude Include="EditorTile.h" />
@@ -234,9 +246,11 @@
     <ClInclude Include="EditorUtil.h" />
     <ClInclude Include="EditorVisualManager.h" />
     <ClInclude Include="ErrorDialog.h" />
+    <ClInclude Include="FindBar.h" />
     <ClInclude Include="FitAbl.h" />
     <ClInclude Include="FitAblSchema.h" />
     <ClInclude Include="GroundTools.h" />
+    <ClInclude Include="GroupAction.h" />
     <ClInclude Include="HdMapDrawer.h" />
     <ClInclude Include="HillTool.h" />
     <ClInclude Include="InstallShieldCabinet.h" />
@@ -254,9 +268,11 @@
     <ClInclude Include="LookOutPtRecord.h" />
     <ClInclude Include="MainFrame.h" />
     <ClInclude Include="MapFeaturesPane.h" />
+    <ClInclude Include="MapFind.h" />
     <ClInclude Include="MapMarker.h" />
     <ClInclude Include="MapOverlay.h" />
     <ClInclude Include="MapPickTool.h" />
+    <ClInclude Include="MapProblems.h" />
     <ClInclude Include="MatchMapDialogs.h" />
     <ClInclude Include="MechRecord.h" />
     <ClInclude Include="MissionDescriptionDialog.h" />
@@ -271,6 +287,7 @@
     <ClInclude Include="MultiMap.h" />
     <ClInclude Include="MultiView.h" />
     <ClInclude Include="NewMapDialog.h" />
+    <ClInclude Include="ObjectCopy.h" />
     <ClInclude Include="Objective.h" />
     <ClInclude Include="ObjectiveMainRecord.h" />
     <ClInclude Include="ObjectiveRecord.h" />
@@ -281,13 +298,17 @@
     <ClInclude Include="OverlayTools.h" />
     <ClInclude Include="Parameter.h" />
     <ClInclude Include="ParameterFields.h" />
+    <ClInclude Include="PasteTool.h" />
+    <ClInclude Include="PieceCatalog.h" />
     <ClInclude Include="PilotRecord.h" />
     <ClInclude Include="PlaceMoverTool.h" />
     <ClInclude Include="PlaceObjectTool.h" />
     <ClInclude Include="PlayerBriefingDialog.h" />
+    <ClInclude Include="ProblemsPane.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="RotateTool.h" />
     <ClInclude Include="SaveDialog.h" />
+    <ClInclude Include="SearchBox.h" />
     <ClInclude Include="SelectMissionDialog.h" />
     <ClInclude Include="SelectTool.h" />
     <ClInclude Include="SetHeightDialog.h" />
@@ -302,6 +323,7 @@
     <ClInclude Include="TacticalMapPane.h" />
     <ClInclude Include="Thumbnail.h" />
     <ClInclude Include="TileLibrary.h" />
+    <ClInclude Include="TilePaste.h" />
     <ClInclude Include="ToolFactory.h" />
     <ClInclude Include="UndoList.h" />
     <ClInclude Include="UnitBrain.h" />
@@ -666,6 +688,32 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClInclude Include="$(MCLibDir)MCCore\network\MCMapUnits.h" />
+  </ItemGroup>
+  <!-- The search over names, the list of a map's problems, the walls and bridges as whole pieces, pasted ground fitted
+       into a map and the steps between its areas (network/MCNameSearch.h, MCMapProblems.h, MCTileRuns.h,
+       terrain/MCGroundStamp.h, ai/MCAreaSteps.h), shared from MCCore, which the editor doesn't link. Plain C++, without
+       the precompiled header. -->
+  <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\ai\MCAreaSteps.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\network\MCMapProblems.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\network\MCNameSearch.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\network\MCTileRuns.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\terrain\MCGroundStamp.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\ai\MCAreaSteps.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\network\MCMapProblems.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\network\MCNameSearch.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\network\MCTileRuns.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\terrain\MCGroundStamp.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets" />

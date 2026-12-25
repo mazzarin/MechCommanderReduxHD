@@ -96,12 +96,24 @@ BEGIN
     BEGIN
         MENUITEM "&Undo\tCtrl+Z", ID_UNDO
         MENUITEM "&Redo\tCtrl+Y", ID_REDO
+        MENUITEM SEPARATOR
+        MENUITEM "Cu&t\tCtrl+X", ID_EDIT_CUT
+        MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
+        MENUITEM "&Paste\tCtrl+V", ID_EDIT_PASTE
+        MENUITEM "Paste &Without Ground\tCtrl+Shift+V", ID_EDIT_PASTE_NO_GROUND
+        MENUITEM "&Duplicate\tCtrl+D", ID_EDIT_DUPLICATE
+        MENUITEM SEPARATOR
+        MENUITEM "Select &All\tCtrl+A", ID_SELECT_ALL
+        MENUITEM SEPARATOR
+        MENUITEM "&Find...\tCtrl+F", ID_EDIT_FIND
+        MENUITEM "&Search Map Features\tCtrl+Shift+F", ID_EDIT_SEARCH_FEATURES
     END
     POPUP "&View"
     BEGIN
         MENUITEM "&Tactical Map", ID_VIEW_TACTICAL_MAP
         MENUITEM SEPARATOR
         MENUITEM "Map Features &Palette", ID_VIEW_MAP_FEATURES_PALETTE
+        MENUITEM "Pro&blems", ID_VIEW_PROBLEMS
         MENUITEM "&Main Toolbar", ID_VIEW_MAIN_TOOLBAR
         MENUITEM "&Standard Toolbar", ID_VIEW_STANDARD_TOOLBAR
         MENUITEM SEPARATOR
@@ -210,6 +222,11 @@ BEGIN
         MENUITEM "&Neutral", ID_NEUTRAL
         MENUITEM "&Rotate Building", ID_ROTATE_BUILDING
         MENUITEM SEPARATOR
+        MENUITEM "Cu&t\tCtrl+X", ID_EDIT_CUT
+        MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
+        MENUITEM "&Paste\tCtrl+V", ID_EDIT_PASTE
+        MENUITEM "&Duplicate\tCtrl+D", ID_EDIT_DUPLICATE
+        MENUITEM SEPARATOR
         MENUITEM "&Help", ID_CONTEXT_HELP
     END
 END
@@ -224,6 +241,11 @@ BEGIN
         MENUITEM "&Neutral", ID_NEUTRAL
         MENUITEM "&Rotate Building", ID_ROTATE_BUILDING
         MENUITEM SEPARATOR
+        MENUITEM "C&ut\tCtrl+X", ID_EDIT_CUT
+        MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
+        MENUITEM "&Paste\tCtrl+V", ID_EDIT_PASTE
+        MENUITEM "&Duplicate\tCtrl+D", ID_EDIT_DUPLICATE
+        MENUITEM SEPARATOR
         MENUITEM "&Help", ID_CONTEXT_HELP
     END
 END
@@ -234,6 +256,11 @@ BEGIN
     BEGIN
         MENUITEM "&Unit Settings", ID_UNIT_SETTINGS
         MENUITEM "&Rotate Unit", ID_ROTATE_BUILDING
+        MENUITEM SEPARATOR
+        MENUITEM "Cu&t\tCtrl+X", ID_EDIT_CUT
+        MENUITEM "&Copy\tCtrl+C", ID_EDIT_COPY
+        MENUITEM "&Paste\tCtrl+V", ID_EDIT_PASTE
+        MENUITEM "&Duplicate\tCtrl+D", ID_EDIT_DUPLICATE
         MENUITEM SEPARATOR
         MENUITEM "&Objectives", ID_MISSION_OBJECTIVES_TEAM_1
         MENUITEM "&Settings", ID_MISSION_SETTINGS_TEAM_1
@@ -329,10 +356,14 @@ BEGIN
     "8",           ID_TERRAIN_CROPS,                ASCII, NOINVERT
     "8",           ID_OVERLAY_BRIDGE,               VIRTKEY, NOINVERT, SHIFT
     "9",           ID_OVERLAY_RAILROAD,             VIRTKEY, NOINVERT, SHIFT
+    "A",           ID_SELECT_ALL,                   VIRTKEY, NOINVERT, CONTROL
     "C",           ID_EDIT_COPY,                    VIRTKEY, NOINVERT, CONTROL
     "D",           ID_TOOLS_DAMAGE,                 VIRTKEY, NOINVERT
+    "D",           ID_EDIT_DUPLICATE,               VIRTKEY, NOINVERT, CONTROL
     "E",           ID_TOOLS_ERASE,                  VIRTKEY, NOINVERT
     "F",           ID_TOOLS_FLATTEN,                VIRTKEY, NOINVERT
+    "F",           ID_EDIT_FIND,                    VIRTKEY, NOINVERT, CONTROL
+    "F",           ID_EDIT_SEARCH_FEATURES,         VIRTKEY, NOINVERT, CONTROL, SHIFT
     "G",           ID_VIEW_GRIDLINES,               VIRTKEY, NOINVERT
     "H",           ID_TOOLS_MAKE_HILLY,             VIRTKEY, NOINVERT
     "L",           ID_TOOLS_LINK_BUILDINGS,         VIRTKEY, NOINVERT
@@ -344,6 +375,7 @@ BEGIN
     "T",           ID_TOOLS_SPRAY_TREES,            VIRTKEY, NOINVERT
     "U",           ID_TOOLS_UNLINK_BUILDINGS,       VIRTKEY, NOINVERT
     "V",           ID_EDIT_PASTE,                   VIRTKEY, NOINVERT, CONTROL
+    "V",           ID_EDIT_PASTE_NO_GROUND,         VIRTKEY, NOINVERT, CONTROL, SHIFT
     VK_ADD,        ID_VIEW_ZOOM_IN,                 VIRTKEY, NOINVERT
     VK_BACK,       ID_TOOLS_ERASE,                  VIRTKEY, NOINVERT
     VK_BACK,       ID_UNDO,                         VIRTKEY, NOINVERT, ALT
@@ -386,24 +418,24 @@ BEGIN
     CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 148, 56, 60, 14
 END
 
-IDD_PLAYER_BRIEFING_DIALOG DIALOGEX 0, 0, 320, 318
+IDD_PLAYER_BRIEFING_DIALOG DIALOGEX 0, 0, 512, 244
 STYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN
 EXSTYLE WS_EX_APPWINDOW | WS_EX_DLGMODALFRAME
 CAPTION "Player Briefing"
 FONT 9, "Segoe UI", 0, 0, 0x1
 BEGIN
-    CONTROL "&Mission Title", IDC_MISSION_TITLE_LABEL, "Static", SS_LEFT | WS_GROUP, 12, 12, 296, 8
-    CONTROL "", IDC_MISSION_TITLE, "Edit", ES_LEFT | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 12, 24, 296, 14
-    CONTROL "&Objectives", IDC_OBJECTIVES_LABEL, "Static", SS_LEFT | WS_GROUP, 12, 50, 296, 8
-    CONTROL "", IDC_OBJECTIVES, "Edit", ES_LEFT | ES_MULTILINE | ES_WANTRETURN | WS_BORDER | WS_VSCROLL | WS_TABSTOP, 12, 62, 296, 50
-    CONTROL "&Description", IDC_DESCRIPTION_LABEL, "Static", SS_LEFT | WS_GROUP, 12, 124, 296, 8
-    CONTROL "", IDC_DESCRIPTION, "Edit", ES_LEFT | ES_MULTILINE | ES_WANTRETURN | WS_BORDER | WS_VSCROLL | WS_TABSTOP, 12, 136, 296, 76
-    CONTROL "Tactical &Warnings", IDC_TACTICAL_WARNINGS_LABEL, "Static", SS_LEFT | WS_GROUP, 12, 224, 144, 8
-    CONTROL "", IDC_TACTICAL_WARNINGS, "Edit", ES_LEFT | ES_MULTILINE | ES_WANTRETURN | WS_BORDER | WS_VSCROLL | WS_TABSTOP, 12, 236, 144, 44
-    CONTROL "Tactical &Notices", IDC_TACTICAL_NOTICES_LABEL, "Static", SS_LEFT | WS_GROUP, 164, 224, 144, 8
-    CONTROL "", IDC_TACTICAL_NOTICES, "Edit", ES_LEFT | ES_MULTILINE | ES_WANTRETURN | WS_BORDER | WS_VSCROLL | WS_TABSTOP, 164, 236, 144, 44
-    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 184, 292, 60, 14
-    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 248, 292, 60, 14
+    CONTROL "&Mission Title", IDC_MISSION_TITLE_LABEL, "Static", SS_LEFT | WS_GROUP, 12, 12, 488, 8
+    CONTROL "", IDC_MISSION_TITLE, "Edit", ES_LEFT | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 12, 24, 488, 14
+    CONTROL "&Objectives", IDC_OBJECTIVES_LABEL, "Static", SS_LEFT | WS_GROUP, 12, 50, 240, 8
+    CONTROL "", IDC_OBJECTIVES, "Edit", ES_LEFT | ES_MULTILINE | ES_WANTRETURN | WS_BORDER | WS_VSCROLL | WS_TABSTOP, 12, 62, 240, 76
+    CONTROL "&Description", IDC_DESCRIPTION_LABEL, "Static", SS_LEFT | WS_GROUP, 260, 50, 240, 8
+    CONTROL "", IDC_DESCRIPTION, "Edit", ES_LEFT | ES_MULTILINE | ES_WANTRETURN | WS_BORDER | WS_VSCROLL | WS_TABSTOP, 260, 62, 240, 76
+    CONTROL "Tactical &Warnings", IDC_TACTICAL_WARNINGS_LABEL, "Static", SS_LEFT | WS_GROUP, 12, 150, 240, 8
+    CONTROL "", IDC_TACTICAL_WARNINGS, "Edit", ES_LEFT | ES_MULTILINE | ES_WANTRETURN | WS_BORDER | WS_VSCROLL | WS_TABSTOP, 12, 162, 240, 44
+    CONTROL "Tactical &Notices", IDC_TACTICAL_NOTICES_LABEL, "Static", SS_LEFT | WS_GROUP, 260, 150, 240, 8
+    CONTROL "", IDC_TACTICAL_NOTICES, "Edit", ES_LEFT | ES_MULTILINE | ES_WANTRETURN | WS_BORDER | WS_VSCROLL | WS_TABSTOP, 260, 162, 240, 44
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 376, 218, 60, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 440, 218, 60, 14
 END
 
 IDD_SET_HEIGHT_DIALOG DIALOG 0, 0, 212, 64
@@ -521,7 +553,7 @@ BEGIN
     CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 116, 92, 60, 14
 END
 
-IDD_UNIT_SETTINGS_DIALOG DIALOG 0, 0, 304, 290
+IDD_UNIT_SETTINGS_DIALOG DIALOG 0, 0, 448, 244
 STYLE DS_MODALFRAME | WS_POPUP | WS_SYSMENU
 CAPTION "Unit Settings"
 FONT 9, "Segoe UI"
@@ -538,30 +570,30 @@ BEGIN
     CONTROL "", IDC_PAINT_SCHEME, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 12, 58, 136, 77
     CONTROL "Pilot", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 156, 46, 136, 8
     CONTROL "", IDC_PILOT, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 156, 58, 136, 82
-    CONTROL "Orders", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 84, 136, 8
-    CONTROL "", IDC_ORDERS, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 12, 96, 136, 120
-    CONTROL "", IDC_UNIT_DESCRIPTION, "Static", SS_LEFT | WS_GROUP, 12, 114, 280, 40
-    CONTROL "", IDC_PARAMETERS, "Static", SS_LEFT | WS_GROUP | NOT WS_VISIBLE, 12, 166, 280, 60
-    CONTROL "In play from the &start", IDC_IN_PLAY, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 240, 88, 10
-    CONTROL "&Comes in at", IDC_COMES_IN, "Button", BS_AUTORADIOBUTTON, 104, 240, 56, 10
-    CONTROL "", IDC_ENTRY_TIME, "Edit", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 168, 238, 28, 14
-    CONTROL "&Out of play", IDC_OUT_OF_PLAY, "Button", BS_AUTORADIOBUTTON, 202, 240, 90, 10
-    CONTROL "", IDC_UNIT_NUMBER, "Static", SS_LEFT | WS_GROUP, 12, 267, 136, 8
-    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 168, 264, 60, 14
-    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 232, 264, 60, 14
+    CONTROL "Orders", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 300, 46, 136, 8
+    CONTROL "", IDC_ORDERS, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 300, 58, 136, 120
+    CONTROL "", IDC_UNIT_DESCRIPTION, "Static", SS_LEFT | WS_GROUP, 12, 76, 424, 32
+    CONTROL "", IDC_PARAMETERS, "Static", SS_LEFT | WS_GROUP | NOT WS_VISIBLE, 12, 120, 424, 60
+    CONTROL "In play from the &start", IDC_IN_PLAY, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 194, 88, 10
+    CONTROL "&Comes in at", IDC_COMES_IN, "Button", BS_AUTORADIOBUTTON, 104, 194, 56, 10
+    CONTROL "", IDC_ENTRY_TIME, "Edit", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 168, 192, 28, 14
+    CONTROL "&Out of play", IDC_OUT_OF_PLAY, "Button", BS_AUTORADIOBUTTON, 202, 194, 90, 10
+    CONTROL "", IDC_UNIT_NUMBER, "Static", SS_LEFT | WS_GROUP, 12, 221, 136, 8
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 312, 218, 60, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 376, 218, 60, 14
 END
 
-IDD_UNIT_ORDERS_DIALOG DIALOGEX 0, 0, 280, 60
+IDD_UNIT_ORDERS_DIALOG DIALOGEX 0, 0, 424, 60
 STYLE WS_CHILD | WS_VISIBLE
 EXSTYLE WS_EX_TRANSPARENT
 FONT 9, "Segoe UI", 0, 0, 0x1
 BEGIN
-    CONTROL "Engage Radius", IDC_ENGAGE_RADIUS_LABEL, "Static", SS_LEFT | WS_GROUP, 0, 0, 88, 8
-    CONTROL "", IDC_ENGAGE_RADIUS, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 0, 12, 88, 42
-    CONTROL "Tactic", IDC_TACTIC_LABEL, "Static", SS_LEFT | WS_GROUP, 96, 0, 88, 8
-    CONTROL "", IDC_TACTIC, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 96, 12, 88, 66
-    CONTROL "Move Speed", IDC_MOVE_SPEED_LABEL, "Static", SS_LEFT | WS_GROUP, 192, 0, 88, 8
-    CONTROL "", IDC_MOVE_SPEED, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 192, 12, 88, 35
+    CONTROL "Engage Radius", IDC_ENGAGE_RADIUS_LABEL, "Static", SS_LEFT | WS_GROUP, 0, 0, 136, 8
+    CONTROL "", IDC_ENGAGE_RADIUS, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 0, 12, 136, 42
+    CONTROL "Tactic", IDC_TACTIC_LABEL, "Static", SS_LEFT | WS_GROUP, 144, 0, 136, 8
+    CONTROL "", IDC_TACTIC, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 144, 12, 136, 66
+    CONTROL "Move Speed", IDC_MOVE_SPEED_LABEL, "Static", SS_LEFT | WS_GROUP, 288, 0, 136, 8
+    CONTROL "", IDC_MOVE_SPEED, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 288, 12, 136, 35
 END
 
 IDD_BROWSE_FIELD_DIALOG DIALOGEX 0, 0, 72, 14
@@ -753,13 +785,13 @@ BEGIN
     0, 0, 0, 0,
     0, 0, 100, 0,
     0, 0, 0, 0,
-    0, 0, 100, 20,
-    0, 20, 0, 0,
-    0, 20, 100, 50,
-    0, 70, 0, 0,
-    0, 70, 50, 30,
-    50, 70, 0, 0,
-    50, 70, 50, 30,
+    0, 0, 50, 60,
+    50, 0, 0, 0,
+    50, 0, 50, 60,
+    0, 60, 0, 0,
+    0, 60, 50, 40,
+    50, 60, 0, 0,
+    50, 60, 50, 40,
     100, 100, 0, 0,
     100, 100, 0, 0
 END
@@ -1027,7 +1059,7 @@ BEGIN
     ID_UNDO                                  "Undo the last operation.\nUndo"
     ID_REDO                                  "Redo the previously undone action.\nRedo"
     IDS_ASSIGN_A_SPECIFIC_HEIGHT             "Assign a specific height to all selected vertices.\nSet Height"
-    IDS_MISSION_SUCCESSFULLY_SAVED           "Mission successfully saved."
+    IDS_MISSION_SUCCESSFULLY_SAVED           "Saved %s."
 END
 
 STRINGTABLE
@@ -1249,6 +1281,45 @@ BEGIN
     IDS_RECOVERY_NOT_KEPT "Couldn't keep a copy of this mission. Save it to keep your changes."
     IDS_TACTICAL_MAP "Tactical Map"
     ID_VIEW_DARK_THEME "Dark or light windows.\nDark Theme"
+END
+
+// Port-only (Redux HD): Cut, Copy, Paste and Duplicate.
+STRINGTABLE
+BEGIN
+    ID_EDIT_CUT                              "Cut the selected buildings, units, walls and roads. The ground stays.\nCut"
+    ID_EDIT_COPY                             "Copy what is selected, with its ground.\nCopy"
+    ID_EDIT_PASTE                            "Paste what was cut or copied. Click to put it down.\nPaste"
+    ID_EDIT_PASTE_NO_GROUND                  "Paste the buildings, units, walls and roads on the ground that's there.\nPaste Without Ground"
+    ID_EDIT_DUPLICATE                        "Duplicate what is selected, with its ground. Click to put it down.\nDuplicate"
+    IDS_DROP_ZONE                            "Drop Zone"
+    IDS_PASTE_OFF_MAP                        "Part of the copy would be off the map or too near its edge."
+    IDS_PASTE_GROUND                         "The %s can't go on that ground."
+    IDS_PASTE_TAKEN                          "Something is in the way of the %s."
+    IDS_PASTE_FULL_TILE                      "There's no room for the %s on its tile."
+    IDS_PASTE_WRONG_SIDE                     "A single-player map has no third side and no Drop Zones for Team 2."
+    IDS_PASTED_UNIT_ORDERS                   "The pasted %s now has attack orders: its old orders were for something that isn't on this map."
+    IDS_PASTED_UNITS_ORDERS                  "%ld pasted units now have attack orders: their old orders were for things that aren't on this map."
+    IDS_COPY_NOT_IN_LIBRARY                  "Some of the copied buildings aren't in this map's terrain set."
+    IDS_OBJECTIVE_NO_ROOM                    "Objective %s can't come back: its side already has %d. Set one of them to None, then try again."
+END
+
+// Port-only (Redux HD): the palette's search, Find on the map and the Problems pane.
+STRINGTABLE
+BEGIN
+    IDS_FOUND_COUNT                          "%d of %d"
+    IDS_NO_MATCHES                           "No matches"
+    IDS_SEARCH                               "Search"
+    IDS_FIND                                 "Find on the map"
+    IDS_FIND_PREVIOUS                        "Previous (Shift+Enter)"
+    IDS_FIND_NEXT                            "Next (Enter)"
+    IDS_FIND_CLOSE                           "Close (Esc)"
+    IDS_PROBLEMS                             "Problems"
+    IDS_NO_PROBLEMS                          "No problems."
+    IDS_NO_MISSION                           "This map has no mission yet. Place a unit or a drop zone to start one."
+    ID_INDICATOR_PROBLEMS                    "00 problems"
+    ID_EDIT_FIND                             "Find a building, unit, drop zone or wall on the map.\nFind"
+    ID_EDIT_SEARCH_FEATURES                  "Search the Map Features palette.\nSearch"
+    ID_VIEW_PROBLEMS                         "Show or hide the Problems pane.\nProblems"
 END
 
 STRINGTABLE

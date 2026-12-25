@@ -2,6 +2,7 @@
 
 #include <list>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,7 @@ class DaoDatabase;
 class EditorObject;
 class GlobalMap;
 class ScenarioMap;
+struct MCMapPiece; // network/MCMapProblems.h
 class MapMarker;
 class MoverObject;
 class Objective;
@@ -70,6 +72,15 @@ enum class MissionSave
     Quick,
 };
 
+/// <summary>Port-only (Redux HD): what goes with objects that are taken off a map, by the user's leave.</summary>
+struct LostReferences
+{
+    /// <summary>The objectives that refer to them.</summary>
+    std::vector<Objective*> objectives;
+    /// <summary>The other units whose orders aim at them.</summary>
+    std::vector<MoverObject*> units;
+};
+
 /// <summary>A tool's mark: a shape at a view position.</summary>
 struct MapMark
 {
@@ -105,9 +116,16 @@ public:
     /// <returns>Whether it was written.</returns>
     /// <remarks>Virtual table slot 1. Port-only (Redux HD): the save's kind.</remarks>
     virtual bool saveMission(DaoDatabase& database, CString& name, MissionSave save) = 0;
-    /// <summary>Checks that the mission can be saved, saying why not in a message.</summary>
-    /// <remarks>Virtual table slot 2; the arguments aren't used.</remarks>
-    virtual bool checkMission(DaoDatabase& database, const CString& name) = 0;
+    /// <summary>
+    /// Checks that the mission can be saved, saying why not in a message: the first of the map's problems that stops a
+    /// save (network/MCMapProblems.h, whose list the Problems pane shows), and a question of each order whose wall is gone.
+    /// </summary>
+    /// <remarks>
+    /// Virtual table slot 2 (0x00470650 on a single-player map, 0x00468de0 on a match map); the arguments aren't used.
+    /// Port-only (Redux HD): both maps' checks are one list. A single-player mission has no budget of objects: 1998's
+    /// were its game's memory, and it plays in Redux HD, which has no such limit.
+    /// </remarks>
+    bool checkMission(DaoDatabase& database, const CString& name);
     /// <summary>Reads the mission <paramref name="name"/>'s data from <paramref name="database"/> onto the map.</summary>
     /// <returns>Whether it loaded.</returns>
     /// <remarks>Virtual table slot 3 (pure in the base; the slots 1-6 are).</remarks>
@@ -372,6 +390,10 @@ public:
     /// </summary>
     void drawTileBox(const POINT& origin, HDC dc, int32_t col, int32_t row, int32_t zoom, COLORREF color, int32_t size,
                      int32_t margin);
+    /// <summary>Port-only (Redux HD): the view positions of <see cref="drawObjectBox"/>'s box.</summary>
+    RECT objectBox(const EditorObject& object, int32_t zoom, int32_t margin);
+    /// <summary>Port-only (Redux HD): the view positions of <see cref="drawTileBox"/>'s box.</summary>
+    RECT tileBox(int32_t col, int32_t row, int32_t zoom, int32_t margin);
     /// <summary>
     /// Marks <paramref name="object"/> as selected: a yellow box, and a tick in the middle of its left and right
     /// sides.
@@ -439,6 +461,13 @@ public:
     /// </summary>
     int32_t wallAtCell(int32_t col, int32_t row);
     /// <summary>
+    /// Port-only (Redux HD): the kind (OverlayKind) of the wall or bridge <paramref name="overlay"/> is, damaged or not;
+    /// OVERLAY_NONE for another overlay.
+    /// </summary>
+    static int32_t wallKind(const MapOverlay& overlay);
+    /// <summary><see cref="wallKind"/>, <c>OVERLAY_NONE</c> also for one that is damaged already.</summary>
+    static int32_t standingWallKind(const MapOverlay& overlay);
+    /// <summary>
     /// Port-only (Redux HD): the number in play (its part id, MCStructurePartId) of the wall or bridge on cell
     /// (<paramref name="col"/>, <paramref name="row"/>)'s tile: after the tile's placed objects.
     /// </summary>
@@ -474,6 +503,25 @@ public:
     /// <remarks>0x004034a0, a free function of the tools; the place and move tools compute it inline.</remarks>
     bool viewToCell(int32_t viewX, int32_t viewY, int32_t* col, int32_t* row);
     /// <summary>
+    /// Whether nothing but an area's flag stands on <paramref name="object"/>'s cell (always for a cell off the grid), or
+    /// no other flag for a flag. Another object's edge may cover it: the tools see to their own outlines.
+    /// </summary>
+    bool canPlace(const EditorObject& object);
+    /// <summary>Port-only (Redux HD): the list the map keeps <paramref name="object"/> in.</summary>
+    std::list<EditorObject*>& listOf(const EditorObject& object);
+    /// <summary>
+    /// Port-only (Redux HD): the map's object of <paramref name="object"/>'s type on its cell, or null; not one that only
+    /// covers the cell.
+    /// </summary>
+    EditorObject* findLike(const EditorObject& object);
+    /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
+    bool isCellInGrid(int32_t col, int32_t row) const;
+    /// <summary>
+    /// Port-only (Redux HD): whether cell (<paramref name="col"/>, <paramref name="row"/>) is far enough inside the grid
+    /// for an object to stand on, 4 cells.
+    /// </summary>
+    bool isClearOfEdge(int32_t col, int32_t row) const;
+    /// <summary>
     /// Whether <paramref name="object"/> may be added: its cell at least 4 cells inside the grid and free, a drop zone
     /// within the mission's count (and with 6 allowed, at most 3 per side), a turret within the mission's count.
     /// </summary>
@@ -495,6 +543,11 @@ public:
     /// <summary>Unselects everything: the vertices, the objects, movers and drop zones, and the tiles.</summary>
     /// <remarks>0x0045d3d0.</remarks>
     void deselectAll();
+    /// <summary>
+    /// Port-only (Redux HD): selects the tiles <paramref name="chosen"/> with their vertices, after
+    /// <see cref="deselectAll"/>.
+    /// </summary>
+    void selectTiles(const std::vector<POINT>& chosen);
     /// <summary>Takes every tile's hover highlight off.</summary>
     /// <remarks>0x0045d490.</remarks>
     void clearHighlight();
@@ -510,6 +563,18 @@ public:
     /// another object stands there; null when there is none.
     /// </summary>
     EditorObject* areaFlagAt(int32_t col, int32_t row) const;
+    /// <summary>Asks whether <paramref name="objective"/>, which refers to <paramref name="object"/>, may go with it.</summary>
+    bool askToDeleteObjective(const EditorObject& object, const Objective& objective);
+    /// <summary>
+    /// Asks whether <paramref name="unit"/>, whose orders aim at <paramref name="object"/>, may get new ones.
+    /// </summary>
+    bool askToResetOrders(const EditorObject& object, const EditorObject& unit);
+    /// <summary>
+    /// Port-only (Redux HD): asks about everything that refers to <paramref name="group"/>, objects on this map to be taken
+    /// off together, before any of them goes. The group's own units aren't asked about.
+    /// </summary>
+    /// <returns>What refers to them; nothing after a No. The map is as it was.</returns>
+    std::optional<LostReferences> askToTakeOff(const std::vector<EditorObject*>& group);
     /// <summary>
     /// Removes the object like <paramref name="object"/> (same cell and id) from the map and deletes it. With
     /// <paramref name="checkReferences"/>, objectives that refer to it are deleted and units whose orders do get new
@@ -715,6 +780,10 @@ public:
     std::list<ControlLink*> controlLinks;
     /// <summary>The placed mechs and vehicles, sorted by cell row, then column (+0x70e0).</summary>
     std::list<EditorObject*> movers;
+    /// <summary>Port-only (Redux HD): the next map's <see cref="serial"/>.</summary>
+    static inline uint32_t nextSerial = 0;
+    /// <summary>Port-only (Redux HD): tells this map from the others opened since the editor started.</summary>
+    uint32_t serial = nextSerial++;
     /// <summary>The mission's dispatch text (+0x70ec).</summary>
     MissionText missionText;
     /// <summary>The number of turrets placed.</summary>
@@ -759,18 +828,15 @@ public:
 
 protected:
     /// <summary>
-    /// The mission size checks both maps' <see cref="checkMission"/> end with: the bytes the game needs for the
-    /// objects, units, drop zones and buildings, then the game play objects; each refusal said in a message.
+    /// Port-only (Redux HD): the unit at <paramref name="piece"/> that's ordered to destroy a wall or bridge gone from the
+    /// map, none of <paramref name="asked"/>; null without one.
     /// </summary>
-    /// <returns>Whether the mission is within both.</returns>
-    /// <remarks>Inline in 0x00470650 and 0x00468de0.</remarks>
-    bool checkMissionSize();
+    MoverObject* moverWithoutWall(const MCMapPiece& piece, std::span<MoverObject* const> asked);
     /// <summary>
-    /// Port-only (Redux HD): asks about each unit ordered to destroy a wall or bridge that's gone from the map; yes
-    /// clears its orders.
+    /// Port-only (Redux HD): asks whether <paramref name="mover"/>, a <see cref="moverWithoutWall"/>, is to be saved with
+    /// its orders cleared.
     /// </summary>
-    /// <returns>false at the first no.</returns>
-    bool checkWallTargets();
+    static bool askOfGoneWall(const MoverObject& mover);
     /// <summary>The text of <paramref name="path"/> with a terminator after it.</summary>
     /// <remarks>
     /// Inline in the saves (0x00470a90, 0x00471990, 0x0046a0b0). EB-118 fixed: the original reads the file into a
@@ -785,13 +851,6 @@ protected:
     static void closeWritten(FILE* file, const CString& path);
 
 private:
-    /// <summary>
-    /// Whether nothing but an area's flag stands on <paramref name="object"/>'s cell (always for a cell off the grid), or
-    /// no other flag for a flag. Another object's edge may cover it: the tools see to their own outlines.
-    /// </summary>
-    bool canPlace(const EditorObject& object);
-    /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
-    bool isCellInGrid(int32_t col, int32_t row) const;
     /// <summary>Where the cell grid has cell (<paramref name="col"/>, <paramref name="row"/>), on it or not.</summary>
     int64_t cellIndex(int32_t col, int32_t row) const;
     /// <summary>Whether <paramref name="object"/> stands on the cell the grid has at <paramref name="cell"/>.</summary>
@@ -813,10 +872,19 @@ private:
     void setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorObject* value);
     /// <summary>The view, for the questions the removals ask.</summary>
     static CView* activeView();
+    /// <summary>Asks <paramref name="question"/> in a message box over the view.</summary>
+    /// <returns>Whether the answer was Yes.</returns>
+    static bool ask(const CString& question);
     /// <summary>Inserts <paramref name="object"/> into <paramref name="list"/> before the first object after it by row, then column.</summary>
     /// <param name="inOrder">Port-only: the list is in order (a move leaves an object where it was in it).</param>
     static void insertSorted(std::list<EditorObject*>& list, EditorObject* object, bool inOrder = false);
 };
+
+/// <summary>
+/// Draws the corners of <paramref name="box"/>, each two arms <paramref name="arm"/> long, <paramref name="width"/>
+/// pixels wide.
+/// </summary>
+void drawBoxCorners(HDC dc, const RECT& box, int32_t arm, COLORREF color, int32_t width = 1);
 
 /// <summary>A single-player mission's settings, as the Settings dialog edits them.</summary>
 /// <remarks>0x20 bytes, laid out as the map's settings from +0x7114.</remarks>
@@ -885,12 +953,6 @@ public:
     bool saveMission(DaoDatabase& database, CString& name, MissionSave save) override;
     /// <summary>The orders, then the dispatch text, the campaign file and the save with its working files.</summary>
     std::vector<EditorSaveFile> missionFiles(DaoDatabase& database, const CString& name, MissionSave save) override;
-    /// <summary>
-    /// Checks the mission has an objective, a drop zone and a unit, isn't too big (objects, units, drop zones and
-    /// overlays) and hasn't too many game play objects.
-    /// </summary>
-    /// <remarks>0x00470650.</remarks>
-    bool checkMission(DaoDatabase& database, const CString& name) override;
     /// <summary>
     /// Writes the save game Data\Savegame\&lt;<paramref name="saveName"/> or <paramref name="name"/>&gt;.sol: Teditor\sol.txt
     /// filled with the save name, whether the map is on Garotte and the resource points, packed with the player's

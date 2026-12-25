@@ -1,10 +1,12 @@
 #include "stdafx.h"
 #include "PlaceObjectTool.h"
+#include "GroupAction.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorPalette.h"
 #include "EditorUtil.h"
 #include "MapOverlay.h"
+#include "MoverObject.h"
 #include "ObjectLibrary.h"
 #include "StaticObject.h"
 #include "TileLibrary.h"
@@ -21,15 +23,13 @@ namespace
     /// <summary>The footprint's side; the object's own cell is at (4, 4) in it.</summary>
     inline constexpr int32_t FOOTPRINT_SIDE = 8;
     inline constexpr int32_t FOOTPRINT_CENTRE = 4;
-    /// <summary>The most objects a tile may hold.</summary>
-    inline constexpr int32_t MAX_TILE_OBJECTS = 7;
     /// <summary>The <c>tileSetStringOffset</c> of the terrain set whose dirt roads take no objects.</summary>
     inline constexpr int32_t ROADLESS_TILE_SET = 0x32;
-    /// <summary>The drop zones a side may have, as the error box says.</summary>
-    inline constexpr int32_t DROP_ZONES_PER_SIDE = 3;
     /// <summary>A cell's place within its tile: the first and last of the three.</summary>
     inline constexpr int32_t FIRST_CELL = 0;
     inline constexpr int32_t LAST_CELL = 2;
+    /// <summary>The zoom level of the palette icons, which have no second shape.</summary>
+    inline constexpr int32_t ICON_ZOOM = 2;
 
     /// <summary>
     /// Whether a corner of <paramref name="tile"/> has <paramref name="texture"/> (water also where a corner is at
@@ -89,80 +89,10 @@ namespace
         return true;
     }
 
-    /// <summary>
-    /// Whether every cell of <paramref name="id"/>'s footprint around cell (<paramref name="col"/>,
-    /// <paramref name="row"/>) is free of objects (and of a mech or vehicle one cell down-right), but
-    /// <paramref name="ignored"/>.
-    /// </summary>
-    bool footprintFree(EditorMap& map, uint32_t id, int32_t col, int32_t row, const EditorObject* ignored)
+    /// <summary>Whether <paramref name="kind"/> is a wall's (OverlayKind), which a gate goes into.</summary>
+    bool isWallKind(int32_t kind)
     {
-        const uint64_t footprint = frameFootprint(objectFrame(id));
-
-        for (int32_t r = 0; r < FOOTPRINT_SIDE; r++)
-        {
-            for (int32_t c = 0; c < FOOTPRINT_SIDE; c++)
-            {
-                const bool centre = c == FOOTPRINT_CENTRE && r == FOOTPRINT_CENTRE;
-
-                if ((footprint >> (r * FOOTPRINT_SIDE + c) & 1) == 0 && !centre)
-                {
-                    continue;
-                }
-
-                const EditorObject* other = map.objectAt(col + c - FOOTPRINT_CENTRE, row + r - FOOTPRINT_CENTRE);
-
-                if (other != nullptr && other != ignored)
-                {
-                    return false;
-                }
-            }
-        }
-
-        return true;
-    }
-
-    /// <summary>
-    /// Whether tile (<paramref name="tileCol"/>, <paramref name="tileRow"/>) holds at most
-    /// <see cref="MAX_TILE_OBJECTS"/> objects (by the cells they cover), <paramref name="ignored"/> not counting.
-    /// </summary>
-    bool tileHasRoom(EditorMap& map, int32_t tileCol, int32_t tileRow, const EditorObject* ignored)
-    {
-        const EditorObject* found[MAX_TILE_OBJECTS + 1] = {};
-
-        for (int32_t r = 0; r < MAP_CELLS_PER_TILE; r++)
-        {
-            for (int32_t c = 0; c < MAP_CELLS_PER_TILE; c++)
-            {
-                const EditorObject* object =
-                    map.objectCoveringCell(tileCol * MAP_CELLS_PER_TILE + c, tileRow * MAP_CELLS_PER_TILE + r);
-
-                if (object == nullptr || object == ignored)
-                {
-                    continue;
-                }
-
-                for (int32_t i = 0;; i++)
-                {
-                    if (found[i] == object)
-                    {
-                        break;
-                    }
-
-                    if (i >= MAX_TILE_OBJECTS)
-                    {
-                        return false;
-                    }
-
-                    if (found[i] == nullptr)
-                    {
-                        found[i] = object;
-                        break;
-                    }
-                }
-            }
-        }
-
-        return true;
+        return kind == OVERLAY_WALL || kind == OVERLAY_HEAVY_WALL || kind == OVERLAY_LIGHT_WALL;
     }
 
     /// <summary>
@@ -189,37 +119,6 @@ namespace
             }
         }
     }
-
-    /// <summary>Draws <paramref name="slot"/>'s shape at zoom level <paramref name="zoom"/> into <paramref name="image"/>.</summary>
-    void drawSlot(uint8_t* image, ShapeSlot& slot, int32_t zoom)
-    {
-        uint8_t** shapes[] = {&slot.shape, &slot.halfShape, &slot.icon};
-
-        if (*shapes[zoom] == nullptr)
-        {
-            if (zoom == 0)
-            {
-                slot.shape = objectLibrary->getShape(slot.id);
-            }
-            else if (zoom == 1)
-            {
-                slot.halfShape = objectLibrary->getHalfShape(slot.id);
-            }
-            else if (zoom == 2)
-            {
-                objectLibrary->makeIcon(slot.id);
-            }
-        }
-
-        drawShape(image, PlaceObjectTool::IMAGE_WIDTH, PlaceObjectTool::IMAGE_HEIGHT, *shapes[zoom], 0, IMAGE_HOT_X,
-                  IMAGE_HOT_Y);
-
-        if (slot.delta && zoom != 2)
-        {
-            drawShape(image, PlaceObjectTool::IMAGE_WIDTH, PlaceObjectTool::IMAGE_HEIGHT, *shapes[zoom], 1, IMAGE_HOT_X,
-                      IMAGE_HOT_Y);
-        }
-    }
 }
 
 ObjectsAction::ObjectsAction(const std::string& name, EditorMap* map, bool erase)
@@ -237,14 +136,13 @@ ObjectsAction::~ObjectsAction()
 
 bool ObjectsAction::redo()
 {
-    TileAction::redo();
-    return erase ? removeRecorded() : placeRecorded();
+    // The tiles last: a step that couldn't be done is asked for again (EB-157), and they are swapped each time.
+    return (erase ? removeRecorded() : placeRecorded()) && TileAction::redo();
 }
 
 bool ObjectsAction::undo()
 {
-    TileAction::undo();
-    return erase ? placeRecorded() : removeRecorded();
+    return (erase ? placeRecorded() : removeRecorded()) && TileAction::undo();
 }
 
 bool ObjectsAction::isRecorded(const EditorObject& object) const
@@ -270,45 +168,88 @@ void ObjectsAction::recordObject(EditorObject& object)
 
 bool ObjectsAction::removeRecorded()
 {
+    refusal.Empty();
+
     if (replace)
     {
         swapRecorded();
         return true;
     }
 
-    bool removed = true;
+    std::vector<EditorObject*> group;
 
-    for (EditorObject* object : objects)
+    for (const EditorObject* object : objects)
     {
-        if (!objectMap->removeAnyObject(*object, true))
+        // One that isn't there is off the map already.
+        if (EditorObject* onMap = objectMap->findLike(*object); onMap != nullptr)
         {
-            removed = false;
+            group.push_back(onMap);
         }
     }
 
-    return removed;
+    return takeFromMap(group);
+}
+
+bool ObjectsAction::takeOff(const std::vector<EditorObject*>& group)
+{
+    if (!takeFromMap(group))
+    {
+        return false;
+    }
+
+    for (EditorObject* object : _taken.back()->objects)
+    {
+        objects.push_back(object->clone());
+    }
+
+    return true;
+}
+
+bool ObjectsAction::takeFromMap(const std::vector<EditorObject*>& group)
+{
+    // EB-157 fixed: a No keeps them all, as the step isn't done then, so every question comes before the first goes. The
+    // original asks about each as it goes, and takes the others off.
+    // EB-162 fixed: they are kept with what referred to them, as a cut's are. The original's undo brings back the objects
+    // alone: a control structure without its links, a target without the objective or the orders that aimed at it.
+    auto taken = std::make_unique<GroupAction>(name, objectMap, true);
+
+    for (EditorObject* object : group)
+    {
+        taken->recordObject(*object);
+    }
+
+    if (!taken->takeOff())
+    {
+        return false;
+    }
+
+    _taken.push_back(std::move(taken));
+    return true;
 }
 
 bool ObjectsAction::placeRecorded()
 {
+    refusal.Empty();
+
     if (replace)
     {
         swapRecorded();
         return true;
     }
 
-    bool placed = true;
-
-    for (EditorObject* object : objects)
+    // Those that can't go back now stay for the next time.
+    while (!_taken.empty())
     {
-        // Original behaviour: a copy the map refuses is leaked.
-        if (!objectMap->placeAnyObject(object->clone()))
+        if (!_taken.back()->putBack(false))
         {
-            placed = false;
+            refusal = _taken.back()->refusal;
+            return false;
         }
+
+        _taken.pop_back();
     }
 
-    return placed;
+    return true;
 }
 
 void ObjectsAction::swapRecorded()
@@ -324,7 +265,8 @@ void ObjectsAction::swapRecorded()
         }
 
         EditorObject* copy = current->clone();
-        objectMap->removeAnyObject(*current, true);
+        // EB-163 fixed: what refers to it stays, as when it was turned. The original asks about it, and undoes its links.
+        objectMap->removeAnyObject(*current, false);
         objectMap->placeAnyObject(recorded);
         recorded = copy;
     }
@@ -459,26 +401,7 @@ bool PlaceObjectTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused
 
     if (objectIdClass(id) == OBJECT_CLASS_GATE)
     {
-        // A gate takes the walls off its tile.
-        const int32_t tileCol = col / MAP_CELLS_PER_TILE;
-        const int32_t tileRow = row / MAP_CELLS_PER_TILE;
-        EditorTile* tile = map.getTile(tileCol, tileRow);
-        action->recordTile(tileCol, tileRow, *tile);
-
-        if (tile->overlay != nullptr)
-        {
-            for (const int32_t kind : tile->overlay->kinds)
-            {
-                if (kind == OVERLAY_WALL || kind == OVERLAY_HEAVY_WALL || kind == OVERLAY_LIGHT_WALL)
-                {
-                    // EB-078 fixed: the original goes on reading the corners of the overlay it has deleted.
-                    delete tile->overlay;
-                    tile->overlay = nullptr;
-                    break;
-                }
-            }
-        }
-
+        clearWalls(map, *action, col, row);
         centreInTile(&col, &row);
     }
 
@@ -503,9 +426,7 @@ bool PlaceObjectTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused
         return false;
     }
 
-    action->recordObject(*object);
-
-    if (!map.removeAnyObject(*object, true))
+    if (!action->takeOff({object}))
     {
         // The user kept the object: the drag ends.
         CView* view = static_cast<CFrameWnd*>(AfxGetThread()->GetMainWnd())->GetActiveView();
@@ -598,6 +519,117 @@ const uint8_t* PlaceObjectTool::notAllowedImage(EditorMap& map, const POINT& pos
     return drawCursor(map, position, topLeft, size, zoom, editorPalette->redTint);
 }
 
+bool PlaceObjectTool::footprintFree(EditorMap& map, uint32_t id, int32_t col, int32_t row, const EditorObject* ignored)
+{
+    const uint64_t footprint = frameFootprint(objectFrame(id));
+
+    for (int32_t r = 0; r < FOOTPRINT_SIDE; r++)
+    {
+        for (int32_t c = 0; c < FOOTPRINT_SIDE; c++)
+        {
+            const bool centre = c == FOOTPRINT_CENTRE && r == FOOTPRINT_CENTRE;
+
+            if ((footprint >> (r * FOOTPRINT_SIDE + c) & 1) == 0 && !centre)
+            {
+                continue;
+            }
+
+            const EditorObject* other = map.objectAt(col + c - FOOTPRINT_CENTRE, row + r - FOOTPRINT_CENTRE);
+
+            if (other != nullptr && other != ignored)
+            {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+int32_t PlaceObjectTool::objectsOnTile(EditorMap& map, int32_t tileCol, int32_t tileRow, const EditorObject* ignored)
+{
+    std::vector<const EditorObject*> found;
+
+    for (int32_t r = 0; r < MAP_CELLS_PER_TILE; r++)
+    {
+        for (int32_t c = 0; c < MAP_CELLS_PER_TILE; c++)
+        {
+            const EditorObject* object =
+                map.objectCoveringCell(tileCol * MAP_CELLS_PER_TILE + c, tileRow * MAP_CELLS_PER_TILE + r);
+
+            if (object != nullptr && object != ignored && !std::ranges::contains(found, object))
+            {
+                found.push_back(object);
+            }
+        }
+    }
+
+    return static_cast<int32_t>(found.size());
+}
+
+int32_t PlaceObjectTool::dropZonesOf(const EditorMap& map, int32_t side)
+{
+    return static_cast<int32_t>(
+        std::ranges::count_if(map.dropZones, [side](const EditorObject* zone) { return zone->side == side; }));
+}
+
+void PlaceObjectTool::drawSlot(const ToolCanvas& canvas, ShapeSlot& slot, int32_t x, int32_t y, const uint8_t* tint)
+{
+    const uint8_t* shape = objectLibrary->slotShape(slot, canvas.zoom);
+
+    if (shape == nullptr)
+    {
+        return;
+    }
+
+    for (int32_t i = 0; i < (slot.delta && canvas.zoom != ICON_ZOOM ? 2 : 1); i++)
+    {
+        if (tint != nullptr)
+        {
+            drawShapeRemapped(canvas.bits, canvas.width, canvas.height, shape, i, x, y, tint);
+        }
+        else
+        {
+            drawShape(canvas.bits, canvas.width, canvas.height, shape, i, x, y);
+        }
+    }
+}
+
+void PlaceObjectTool::clearWalls(EditorMap& map, TileAction& tiles, int32_t col, int32_t row)
+{
+    const int32_t tileCol = col / MAP_CELLS_PER_TILE;
+    const int32_t tileRow = row / MAP_CELLS_PER_TILE;
+    EditorTile* tile = map.getTile(tileCol, tileRow);
+    tiles.recordTile(tileCol, tileRow, *tile);
+
+    // EB-078 fixed: the original goes on reading the corners of the overlay it has deleted.
+    if (tile->overlay != nullptr && std::ranges::any_of(tile->overlay->kinds, isWallKind))
+    {
+        delete tile->overlay;
+        tile->overlay = nullptr;
+    }
+}
+
+bool PlaceObjectTool::overlayBlocks(int32_t kind)
+{
+    return kind == OVERLAY_FOREST || kind == OVERLAY_BRIDGE || isWallKind(kind) ||
+           (kind == OVERLAY_DIRT_ROAD && tileSetStringOffset == ROADLESS_TILE_SET);
+}
+
+bool PlaceObjectTool::terrainTakes(const EditorTile& tile, uint32_t id)
+{
+    const bool paved = tile.concIndex != -1 || tile.cropIndex != -1;
+    return !(objectIdClass(id) == OBJECT_CLASS_SPRAY_CAN && paved) && terrainAllows(tile, objectFrame(id));
+}
+
+bool PlaceObjectTool::groundTakes(const EditorTile& tile, uint32_t id)
+{
+    // A gate goes into a wall.
+    const bool gate = objectIdClass(id) == OBJECT_CLASS_GATE;
+    const auto blocks = [gate](int32_t kind) { return overlayBlocks(kind) && !(gate && isWallKind(kind)); };
+    return terrainTakes(tile, id) && (tile.overlay == nullptr || std::ranges::none_of(tile.overlay->kinds, blocks));
+}
+
 bool PlaceObjectTool::canPlaceAt(EditorMap& map, int32_t col, int32_t row)
 {
     if (erase)
@@ -607,10 +639,7 @@ bool PlaceObjectTool::canPlaceAt(EditorMap& map, int32_t col, int32_t row)
 
     const int32_t tileCol = col / MAP_CELLS_PER_TILE;
     const int32_t tileRow = row / MAP_CELLS_PER_TILE;
-    const ObjectFrame& frame = objectFrame(id);
     const int32_t objectClass = objectIdClass(id);
-    // Original behaviour: the caller keeps the cell on the grid, so the tile exists.
-    const EditorTile& tile = *map.getTile(tileCol, tileRow);
 
     // Port: a gate is looked at where apply puts it. The original looked at the cell clicked.
     if (objectClass == OBJECT_CLASS_GATE)
@@ -618,56 +647,18 @@ bool PlaceObjectTool::canPlaceAt(EditorMap& map, int32_t col, int32_t row)
         centreInTile(&col, &row);
     }
 
-    if (objectClass == OBJECT_CLASS_SPRAY_CAN && (tile.concIndex != -1 || tile.cropIndex != -1))
+    // Original behaviour: the caller keeps the cell on the grid, so the tile exists.
+    if (!groundTakes(*map.getTile(tileCol, tileRow), id))
     {
         return false;
-    }
-
-    if (!frame.airTerrain && hasTexture(tile, TEXTURE_WATER))
-    {
-        return false;
-    }
-
-    if (hasTexture(tile, TEXTURE_CLIFF))
-    {
-        return false;
-    }
-
-    for (int32_t i = 0; i < 4; i++)
-    {
-        const int32_t kind = tile.overlay != nullptr ? tile.overlay->kinds[i] : OVERLAY_NONE;
-        bool blocked = kind == OVERLAY_FOREST || kind == OVERLAY_BRIDGE ||
-                       (kind == OVERLAY_DIRT_ROAD && tileSetStringOffset == ROADLESS_TILE_SET);
-
-        // A gate goes into a wall.
-        if (objectClass != OBJECT_CLASS_GATE &&
-            (kind == OVERLAY_WALL || kind == OVERLAY_HEAVY_WALL || kind == OVERLAY_LIGHT_WALL))
-        {
-            blocked = true;
-        }
-
-        if (blocked)
-        {
-            return false;
-        }
-    }
-
-    uint8_t heights[4];
-    tile.getHeights(heights);
-
-    for (const uint8_t height : heights)
-    {
-        if (height > frame.slope)
-        {
-            return false;
-        }
     }
 
     StaticObject probe(id, col, row, side);
 
     if (map.isPlaceable(probe))
     {
-        return footprintFree(map, id, col, row, nullptr) && tileHasRoom(map, tileCol, tileRow, nullptr);
+        return footprintFree(map, id, col, row, nullptr) &&
+               objectsOnTile(map, tileCol, tileRow, nullptr) <= MAX_TILE_OBJECTS;
     }
 
     if (!active)
@@ -683,17 +674,7 @@ bool PlaceObjectTool::canPlaceAt(EditorMap& map, int32_t col, int32_t row)
     }
     else if (objectClass == OBJECT_CLASS_DROPZONE)
     {
-        int32_t onSide = 0;
-
-        for (const EditorObject* zone : map.dropZones)
-        {
-            if (zone->side == side)
-            {
-                onSide++;
-            }
-        }
-
-        if (onSide >= DROP_ZONES_PER_SIDE)
+        if (dropZonesOf(map, side) >= DROP_ZONES_PER_SIDE)
         {
             CString text;
             text.Format(IDS_A_PLAYER_MAY_ONLY, DROP_ZONES_PER_SIDE);
@@ -725,7 +706,7 @@ bool PlaceObjectTool::eraseSelected(EditorMap& map)
         return true;
     }
 
-    std::list<EditorObject*> selected;
+    std::vector<EditorObject*> selected;
 
     for (const std::list<EditorObject*>* list : {&map.objects, &map.dropZones, &map.movers})
     {
@@ -738,12 +719,7 @@ bool PlaceObjectTool::eraseSelected(EditorMap& map)
         }
     }
 
-    for (EditorObject* object : selected)
-    {
-        action->recordObject(*object);
-        map.removeAnyObject(*object, true);
-    }
-
+    action->takeOff(selected);
     return true;
 }
 
@@ -772,8 +748,24 @@ bool PlaceObjectTool::stepFrame(int32_t delta)
     }
 
     std::memset(image, TRANSPARENT_PIXEL, sizeof(image));
-    drawSlot(image, *slot, 0);
+    drawSlot({image, IMAGE_WIDTH, IMAGE_HEIGHT, {}, 0}, *slot, IMAGE_HOT_X, IMAGE_HOT_Y, nullptr);
     return true;
+}
+
+POINT PlaceObjectTool::cellCentreView(EditorMap& map, int32_t col, int32_t row, std::optional<int32_t> height)
+{
+    // The cells' half size, kept as a float.
+    const float halfCell =
+        (X87Extended(tileWorldWidth) / (X87Extended(MAP_CELLS_PER_TILE) + X87Extended(MAP_CELLS_PER_TILE))).toFloat();
+    // The cell's centre on the map, then in the view.
+    const int32_t centreX =
+        static_cast<int32_t>(((X87Extended(col * 2) + X87Extended(1.0f)) * X87Extended(halfCell)).truncate());
+    const int32_t centreY =
+        static_cast<int32_t>(((X87Extended(row * 2) + X87Extended(1.0f)) * X87Extended(halfCell)).truncate());
+    int32_t viewX = 0;
+    int32_t viewY = 0;
+    map.mapToView(centreX, centreY, height ? *height : map.terrainHeight(centreX, centreY), &viewX, &viewY);
+    return {viewX, viewY};
 }
 
 const uint8_t* PlaceObjectTool::drawCursor(EditorMap& map, const POINT& position, POINT* topLeft, SIZE* size,
@@ -781,9 +773,6 @@ const uint8_t* PlaceObjectTool::drawCursor(EditorMap& map, const POINT& position
 {
     size->cx = IMAGE_WIDTH;
     size->cy = IMAGE_HEIGHT;
-    // The cells' half size, kept as a float.
-    const float halfCell =
-        (X87Extended(tileWorldWidth) / (X87Extended(MAP_CELLS_PER_TILE) + X87Extended(MAP_CELLS_PER_TILE))).toFloat();
     int32_t mapX = 0;
     int32_t mapY = 0;
     int32_t mapZ = 0;
@@ -802,23 +791,13 @@ const uint8_t* PlaceObjectTool::drawCursor(EditorMap& map, const POINT& position
         return nullptr;
     }
 
-    // The cell's centre on the map, then in the view.
-    const int32_t centreX =
-        static_cast<int32_t>(((X87Extended(col * 2) + X87Extended(1.0f)) * X87Extended(halfCell)).truncate());
-    const int32_t centreY =
-        static_cast<int32_t>(((X87Extended(row * 2) + X87Extended(1.0f)) * X87Extended(halfCell)).truncate());
-    const int32_t centreZ = map.terrainHeight(centreX, centreY);
-    int32_t viewX = 0;
-    int32_t viewY = 0;
-    map.mapToView(centreX, centreY, centreZ, &viewX, &viewY);
-    topLeft->x = viewX;
-    topLeft->y = viewY;
+    *topLeft = cellCentreView(map, col, row);
     ShapeSlot* slot = objectLibrary->getShapeSlot(id);
 
     if (slot != nullptr)
     {
         std::memset(image, TRANSPARENT_PIXEL, sizeof(image));
-        drawSlot(image, *slot, zoom);
+        drawSlot({image, IMAGE_WIDTH, IMAGE_HEIGHT, {}, zoom}, *slot, IMAGE_HOT_X, IMAGE_HOT_Y, nullptr);
 
         for (uint8_t& pixel : image)
         {
@@ -850,7 +829,15 @@ EditorAction* MoveObjectsTool::end()
 
     if (object != nullptr)
     {
-        static_cast<MoveObjectsAction*>(action)->destinations.push_back({object->cellCol, object->cellRow});
+        if (action->isRecorded(*object))
+        {
+            delete action;
+            action = nullptr;
+        }
+        else
+        {
+            static_cast<MoveObjectsAction*>(action)->destinations.push_back({object->cellCol, object->cellRow});
+        }
     }
 
     object = nullptr;
@@ -899,7 +886,7 @@ bool MoveObjectsTool::canApply(EditorMap& map, int32_t x, int32_t y, [[maybe_unu
     // Original behaviour: the cell is on the grid, so the tile exists.
     const EditorTile& tile = *map.getTile(tileCol, tileRow);
     return terrainAllows(tile, objectFrame(id)) && footprintFree(map, id, col, row, object) &&
-           tileHasRoom(map, tileCol, tileRow, object);
+           objectsOnTile(map, tileCol, tileRow, object) <= MAX_TILE_OBJECTS;
 }
 
 bool MoveObjectsTool::canApplyAgain([[maybe_unused]] EditorMap& map, [[maybe_unused]] int32_t x,

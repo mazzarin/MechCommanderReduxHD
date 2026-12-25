@@ -47,6 +47,12 @@ const uint8_t* EditorTool::notAllowedImage([[maybe_unused]] EditorMap& map, cons
     return bits;
 }
 
+bool EditorTool::drawOnMap([[maybe_unused]] EditorMap& map, [[maybe_unused]] const POINT& position,
+                           [[maybe_unused]] const ToolCanvas& canvas)
+{
+    return false;
+}
+
 void EditorTool::track([[maybe_unused]] EditorMap& map, [[maybe_unused]] int32_t x, [[maybe_unused]] int32_t y,
                        [[maybe_unused]] ToolKeys keys)
 {

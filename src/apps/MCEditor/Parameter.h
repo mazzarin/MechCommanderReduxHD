@@ -355,6 +355,8 @@ public:
     bool isWall() const;
     /// <summary>Port-only (Redux HD): whether the wall or bridge the target is still stands on the map.</summary>
     bool wallStands(EditorMap& map) const;
+    /// <summary>Whether the target is a wall or bridge of <paramref name="kind"/> (an OverlayKind).</summary>
+    bool isWallOf(int32_t kind) const;
 
     /// <summary>The cell column of the target.</summary>
     int32_t cellCol = -1;

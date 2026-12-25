@@ -8,9 +8,9 @@
 
 namespace
 {
-    /// <summary>The setting that keeps the choice of colours.</summary>
-    constexpr char SETTINGS_SECTION[] = "Look";
-    constexpr char DARK_SETTING[] = "Dark";
+    /// <summary>Windows' own setting of its apps' colours, under HKEY_CURRENT_USER: 0 is dark, 1 light.</summary>
+    constexpr char WINDOWS_THEME_KEY[] = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+    constexpr char LIGHT_APPS_VALUE[] = "AppsUseLightTheme";
 
     constexpr ThemeColors DARK_COLORS = {
         .title = RGB(0x20, 0x20, 0x20),
@@ -28,6 +28,8 @@ namespace
         .accent = RGB(0x4c, 0xb4, 0xff),
         .onAccent = RGB(0x08, 0x26, 0x3b),
         .tile = RGB(0x3a, 0x3d, 0x41),
+        .stop = RGB(0xff, 0x99, 0xa4),
+        .warning = RGB(0xfc, 0xe1, 0x00),
     };
 
     constexpr ThemeColors LIGHT_COLORS = {
@@ -46,6 +48,8 @@ namespace
         .accent = RGB(0x00, 0x67, 0xc0),
         .onAccent = RGB(0xff, 0xff, 0xff),
         .tile = RGB(0xe9, 0xeb, 0xee),
+        .stop = RGB(0xc4, 0x2b, 0x1c),
+        .warning = RGB(0x9d, 0x5d, 0x00),
     };
 
     /// <summary>The windows' font and its sizes in points.</summary>
@@ -96,6 +100,8 @@ namespace
             .accent = GetSysColor(COLOR_HIGHLIGHT),
             .onAccent = GetSysColor(COLOR_HIGHLIGHTTEXT),
             .tile = GetSysColor(COLOR_WINDOW),
+            .stop = GetSysColor(COLOR_WINDOWTEXT),
+            .warning = GetSysColor(COLOR_WINDOWTEXT),
         };
     }
 
@@ -106,6 +112,16 @@ namespace
         contrast.cbSize = sizeof(contrast);
         return SystemParametersInfoA(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0) &&
                (contrast.dwFlags & HCF_HIGHCONTRASTON) != 0;
+    }
+
+    /// <summary>Windows' apps are set to dark colours; an older Windows has no such setting, and light apps.</summary>
+    bool isWindowsDark()
+    {
+        DWORD light = 0;
+        DWORD size = sizeof(light);
+        return RegGetValueA(HKEY_CURRENT_USER, WINDOWS_THEME_KEY, LIGHT_APPS_VALUE, RRF_RT_REG_DWORD, nullptr, &light,
+                            &size) == ERROR_SUCCESS &&
+               light == 0;
     }
 
     /// <summary>A GDI colour as GDI+ takes it.</summary>
@@ -143,8 +159,15 @@ namespace
 
     MarkColors emptyMarkColors(bool enabled, bool hot)
     {
-        const ThemeColors& colors = EditorTheme::get().colors();
-        return {hot && enabled ? colors.hover : colors.field, enabled ? colors.underEdge : colors.edge};
+        const EditorTheme& theme = EditorTheme::get();
+        const ThemeColors& colors = theme.colors();
+
+        if (hot && enabled)
+        {
+            return {colors.hover, theme.hotEdge(colors.underEdge)};
+        }
+
+        return {colors.field, enabled ? colors.underEdge : colors.edge};
     }
 
     /// <summary>A mark's outline sits this far inside its rectangle, on the pixels' middles.</summary>
@@ -166,8 +189,6 @@ void EditorTheme::start()
         AfxMessageBox("GDI+ couldn't be started, so some of the editor's buttons won't show.", MB_OK | MB_ICONWARNING);
         _gdiplus = 0;
     }
-
-    _dark = AfxGetApp()->GetProfileInt(SETTINGS_SECTION, DARK_SETTING, TRUE) != 0;
 
     if (const HDC screen = ::GetDC(nullptr); screen != nullptr)
     {
@@ -206,13 +227,20 @@ void EditorTheme::stop()
 void EditorTheme::setDark(bool dark)
 {
     _dark = dark;
-    AfxGetApp()->WriteProfileInt(SETTINGS_SECTION, DARK_SETTING, dark ? TRUE : FALSE);
+    _chosen = true;
     refresh();
 }
 
 void EditorTheme::refresh()
 {
-    if (isHighContrast())
+    if (!_chosen)
+    {
+        _dark = isWindowsDark();
+    }
+
+    _highContrast = isHighContrast();
+
+    if (_highContrast)
     {
         _colors = systemColors();
     }

@@ -110,6 +110,11 @@ public:
     /// <remarks>0x00470600.</remarks>
     void track(EditorMap& map, int32_t x, int32_t y, ToolKeys keys) override;
 
+    /// <summary>
+    /// Whether a pick of <paramref name="kind"/> (PICK_STRUCTURE or PICK_UNIT) by <paramref name="filter"/>
+    /// (MapPickFilter) takes <paramref name="object"/>, the one on the cell; not for null.
+    /// </summary>
+    static bool accepts(const EditorObject* object, int32_t kind, int32_t filter);
     /// <summary>Ends the pick (Enter, Escape): takes the marks off the map and sends what was picked.</summary>
     /// <remarks>0x004703e0.</remarks>
     void finish(EditorMap& map);
@@ -125,9 +130,9 @@ private:
     /// tile when the filter takes them (<see cref="PICK_WALLS"/>) and no object covers the cell; else OVERLAY_NONE.
     /// </summary>
     int32_t pickableWall(EditorMap& map, int32_t col, int32_t row) const;
-    /// <summary>Whether <paramref name="object"/> meets the filter.</summary>
+    /// <summary>Whether <paramref name="object"/> meets <paramref name="filter"/>.</summary>
     /// <remarks>0x00470070.</remarks>
-    bool passesFilter(const EditorObject* object) const;
+    static bool passesFilter(const EditorObject* object, int32_t filter);
     /// <summary>
     /// The view position of cell (<paramref name="col"/>, <paramref name="row"/>)'s centre on the terrain, computed as
     /// the original does.

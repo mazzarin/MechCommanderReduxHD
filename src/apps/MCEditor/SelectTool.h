@@ -62,9 +62,10 @@ public:
     /// <remarks>0x00410820.</remarks>
     EditorAction* end() override;
     /// <summary>
-    /// Without Shift or Ctrl, unselects everything first. Pressed on an object (not in area mode): selects it and
-    /// starts moving it, or with Shift or Ctrl toggles it. Else toggles the tile under the cursor (with its four
-    /// vertices); in area mode also selects the tiles, inner vertices and objects within the outline from the press.
+    /// Without Shift or Ctrl, unselects everything first. Pressed on an object (not in area mode): selects it and,
+    /// once dragged (<see cref="isDragged"/>), moves it, or with Shift or Ctrl toggles it. Else toggles the tile under
+    /// the cursor (with its four vertices); in area mode also selects the tiles, inner vertices and objects within the
+    /// outline from the press.
     /// </summary>
     /// <returns>true.</returns>
     /// <remarks>0x0040fff0.</remarks>
@@ -72,7 +73,7 @@ public:
     /// <summary><see cref="apply"/>.</summary>
     /// <remarks>0x00410800.</remarks>
     bool applyAgain(EditorMap& map, int32_t x, int32_t y, ToolKeys keys) override;
-    /// <summary>While an object moves, whether it can go there; else true.</summary>
+    /// <summary>While an object is dragged, whether it can go there; else true.</summary>
     /// <remarks>0x00410e80.</remarks>
     bool canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys) override;
 
@@ -83,6 +84,12 @@ public:
     void selectAll();
 
 private:
+    /// <summary>
+    /// Port-only (Redux HD): whether the pointer has gone further from the press than the system's drag distance, now or
+    /// earlier in this use: only then does the pressed object move.
+    /// </summary>
+    bool isDragged();
+
     /// <summary>The outline, on the map's marks while shown (+0x810).</summary>
     SelectionMarker* marker = nullptr;
     /// <summary>The move of a pressed object (+0x814).</summary>
@@ -96,4 +103,7 @@ private:
     bool area;
     /// <summary>The object the press moves (+0x828).</summary>
     EditorObject* pressedObject = nullptr;
+    /// <summary>Port-only (Redux HD): where on the screen the object was pressed, and whether it is being dragged.</summary>
+    CPoint pressPoint;
+    bool dragged = false;
 };

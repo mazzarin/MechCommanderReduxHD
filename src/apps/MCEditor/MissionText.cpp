@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MissionText.h"
+#include "DialogTheme.h"
 #include "resource.h"
 
 namespace
@@ -74,7 +75,7 @@ void MissionText::read(const CString& path)
         text.Format(format, static_cast<LPCTSTR>(path));
         CString caption;
         caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, text, caption, MB_OK);
+        showMessageBox(text, caption, MB_OK);
         return;
     }
 

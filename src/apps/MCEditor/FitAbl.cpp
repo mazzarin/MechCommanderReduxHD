@@ -46,7 +46,13 @@ bool FitAbl::WriteMissionFITFile(const CString& outputPath, const CString& datab
 {
     try
     {
-        return openDatabase(databasePath, databaseName) && setOutputPath(outputPath) && writeFitFile(missionId);
+        if (!openDatabase(databasePath, databaseName) || !setOutputPath(outputPath))
+        {
+            return false;
+        }
+
+        const DaoTransaction reading(database);
+        return writeFitFile(missionId);
     }
     catch (const VbError& error)
     {

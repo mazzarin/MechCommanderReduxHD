@@ -30,6 +30,9 @@ struct ThemeColors
     COLORREF onAccent;
     /// <summary>The ground a thumbnail lies on.</summary>
     COLORREF tile;
+    /// <summary>The signs of what stops a save and of a warning.</summary>
+    COLORREF stop;
+    COLORREF warning;
 };
 
 /// <summary>The editor's theme: one for the process, started by the application.</summary>
@@ -43,22 +46,30 @@ public:
     static EditorTheme& get();
 
     /// <summary>
-    /// Starts GDI+, takes the theme from the settings, makes the fonts and themes every dialog from then on. Before the
-    /// first window, once the settings can be read.
+    /// Starts GDI+, takes the dark or light colours Windows' apps are set to, makes the fonts and themes every dialog
+    /// from then on. Before the first window.
     /// </summary>
     void start();
     /// <summary>Stops GDI+ and frees the fonts, after the last window.</summary>
     void stop();
 
-    /// <summary>Whether the dark colours are chosen.</summary>
+    /// <summary>Whether the colours are the dark ones.</summary>
     bool isDark() const { return _dark; }
-    /// <summary>Chooses the dark or light colours and keeps the choice in the settings; the frame redraws itself.</summary>
+    /// <summary>Chooses the dark or light colours until the editor closes; the frame redraws itself.</summary>
     void setDark(bool dark);
-    /// <summary>Takes the colours again: the system's own while its high contrast is on.</summary>
+    /// <summary>
+    /// Takes the colours again: the system's own while its high contrast is on, else dark or light as Windows' apps are
+    /// set, until <see cref="setDark"/> has chosen.
+    /// </summary>
     void refresh();
 
     /// <summary>The colours.</summary>
     const ThemeColors& colors() const { return _colors; }
+    /// <summary>
+    /// The outline of something the cursor is over whose outline is otherwise <paramref name="edge"/>. In high contrast
+    /// the ground under it stays as it is, so that its text can be read, and only this shows it.
+    /// </summary>
+    COLORREF hotEdge(COLORREF edge) const { return _highContrast ? GetSysColor(COLOR_HOTLIGHT) : edge; }
     /// <summary><paramref name="size"/>, in pixels at the standard scale (96 to the inch), at the screen's.</summary>
     int scaled(int size) const { return MulDiv(size, _dpi, USER_DEFAULT_SCREEN_DPI); }
     /// <summary>How many screen pixels a pixel of the map takes: whole numbers only, so that its art stays sharp.</summary>
@@ -80,7 +91,11 @@ private:
     /// <summary>Asks Windows for dark or light native menus and scroll bars, where it can.</summary>
     void applyAppMode() const;
 
-    bool _dark = true;
+    bool _dark = false;
+    /// <summary>The map maker chose the colours in this run: Windows' setting no longer changes them.</summary>
+    bool _chosen = false;
+    /// <summary>The colours are the system's own, for its high contrast.</summary>
+    bool _highContrast = false;
     int _dpi = USER_DEFAULT_SCREEN_DPI;
     ThemeColors _colors = {};
     CFont _font;

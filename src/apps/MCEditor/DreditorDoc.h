@@ -1,20 +1,48 @@
 #pragma once
 
 #include "DaoDatabase.h"
+#include "EditorHdPictures.h"
 #include "UndoList.h"
+#include "network/MCMapProblems.h"
 
 #include <expected>
+#include <memory>
 #include <string>
+#include <vector>
 
 class EditorMap;
 class MissionRecordSet;
+class ObjectCopy;
+class ScenarioMap;
 struct RecoveryCopy;
 enum class MissionSave; // EditorMap.h
 
-namespace MCMapPictures
+/// <summary>
+/// Port-only (Redux HD): tells the map as it is from the map before or after a change, an undo or a redo, for what is
+/// worked out from it.
+/// </summary>
+struct MapState
 {
-    struct MCMapData; // terrain/MCMapPictures.h
-}
+    const EditorMap* map = nullptr;
+    int32_t changes = 0;
+    int32_t action = -1;
+
+    bool operator==(const MapState&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): what the Problems pane shows of a map.</summary>
+struct MapProblems
+{
+    std::vector<MCMapProblem> list;
+    /// <summary>The map has something of a mission (MCHasMission); without, what a mission needs isn't listed.</summary>
+    bool hasMission = false;
+};
+
+/// <summary>Frees a movement map with its tiles, which it doesn't itself.</summary>
+struct MovementMapDeleter
+{
+    void operator()(ScenarioMap* movement) const;
+};
 
 /// <summary>The mission being edited.</summary>
 class DreditorDoc : public CDocument
@@ -142,6 +170,11 @@ public:
 
     /// <summary>The actions done on the map, to undo and redo (+0x50; <c>undoList</c> points to it).</summary>
     UndoList undoActions{this};
+    /// <summary>
+    /// Port-only (Redux HD): what Cut or Copy took last, for Paste, in this map or another opened in the same run; null
+    /// before the first.
+    /// </summary>
+    std::shared_ptr<const ObjectCopy> copiedObjects;
     /// <summary>The map being edited, or null.</summary>
     EditorMap* map = nullptr;
     /// <summary>Teditor\Template.txt as read (not zero-terminated), or null before the first load.</summary>
@@ -183,6 +216,12 @@ public:
     /// </remarks>
     bool saveMap(const CString& path, bool withMission, MissionSave save);
     /// <summary>
+    /// Port-only (Redux HD): builds the map's scenario map from the terrain file <paramref name="elvName"/>, just written,
+    /// and the global map from it, or keeps those it has when nothing the units move by has changed: the global map is
+    /// slow to build.
+    /// </summary>
+    void updatePathMaps(const CString& elvName);
+    /// <summary>
     /// Saves the map to the working files and builds its scenario and global (pathfinding) maps from them, writing
     /// them (.dat and .gmm) beside.
     /// </summary>
@@ -205,6 +244,17 @@ public:
     /// kept in memory; what went wrong otherwise.
     /// </summary>
     std::expected<MCMapPictures::MCMapData, std::string> mapNow();
+    /// <summary>Port-only (Redux HD): the state the map is in; another after every change to the mission.</summary>
+    MapState mapState() const;
+    /// <summary>
+    /// Port-only (Redux HD): the movement map (the .dat a save writes) of the map as it is now, made once for each
+    /// <see cref="mapState"/>; null when it can't be made. It is the document's: use it before the next change.
+    /// </summary>
+    const ScenarioMap* movementNow();
+    /// <summary>
+    /// Port-only (Redux HD): the map's problems as it is now, as the Problems pane shows them (network/MCMapProblems.h).
+    /// </summary>
+    MapProblems findProblems();
     /// <summary>Port-only (Redux HD): the editor's tile table (Teditor\Tiles.csv).</summary>
     CString tileTablePath() const;
     /// <summary>
@@ -232,7 +282,7 @@ public:
     /// (.tga, .log.tga). With <paramref name="withMission"/>, warns of units placed where they can't move and writes the
     /// mission's .fit and ABL scripts (FitAbl) into Data\Missions.
     /// </summary>
-    /// <returns>Whether all of it was written; then "Mission successfully saved." is said.</returns>
+    /// <returns>Whether all of it was written; then the status bar says so.</returns>
     /// <remarks>
     /// 0x0044b560. EB-138 fixed: the undo list is emptied, and the document marked unmodified, once all of it is written,
     /// the mission with it (the original does so first, and without the mission too).
@@ -244,11 +294,26 @@ public:
     /// <remarks>Part of 0x0044b560 (0x0044bb4d-0x0044bc63).</remarks>
     void warnStuckMovers();
     /// <summary>
-    /// Port-only (Redux HD): draws the map's own Redux HD briefing map and minimap beside its 1998 pictures, from the
-    /// files the save has just written beside <paramref name="base"/> (EditorHdPictures.h), saying so in the status bar;
-    /// a warning names what kept them from being drawn.
+    /// Port-only (Redux HD): has the map's own Redux HD briefing map and minimap drawn beside its 1998 pictures, from the
+    /// files the save has just written beside <paramref name="base"/> (<see cref="OwnPictures"/>). The save doesn't wait
+    /// for them.
     /// </summary>
-    void writeHdPictures(const CString& base);
+    void drawHdPictures(const CString& base);
+    /// <summary>Port-only (Redux HD): writes the saved maps' pictures drawn by now.</summary>
+    void writeHdPictures();
+    /// <summary>
+    /// Port-only (Redux HD): waits for the saved maps' pictures, for what takes them from the disk, saying so in the status
+    /// bar.
+    /// </summary>
+    void finishHdPictures();
+    /// <summary>
+    /// Port-only (Redux HD): the editor closes: the saved maps' pictures are written first, and what went wrong told.
+    /// </summary>
+    void OnCloseDocument() override;
+    /// <summary>
+    /// Port-only (Redux HD): warns of what kept a saved map's pictures from being drawn, and of the marks they leave out.
+    /// </summary>
+    void tellHdPictures();
     /// <summary>
     /// Names the document <paramref name="path"/> (MFC's SetPathName), putting it on File's recent maps when its file
     /// is there.
@@ -294,6 +359,19 @@ private:
     /// <returns>Whether it opened; the caller says so when it didn't.</returns>
     bool openRecoveryCopy(const RecoveryCopy& copy);
 
+    /// <summary>What a save asks and refuses of the mission (EditorMap::checkMission).</summary>
+    /// <returns>Whether the save goes on.</returns>
+    bool checkMission(const CString& name);
+
+    /// <summary>Draws the saved maps' own HD pictures.</summary>
+    OwnPictures _ownPictures;
+    /// <summary>What the status bar said of the last save, said again once its pictures are drawn.</summary>
+    CString _savedText;
+    /// <summary>The changes since the editor started, for <see cref="mapState"/>.</summary>
+    int32_t _edits = 0;
+    /// <summary>The last movement map made (<see cref="movementNow"/>), and the state it is of.</summary>
+    std::unique_ptr<ScenarioMap, MovementMapDeleter> _movement;
+    MapState _movementState;
     /// <summary>The changes since the mission was opened or saved, and those the last recovery copy has.</summary>
     int32_t _changes = 0;
     int32_t _changesInCopy = 0;

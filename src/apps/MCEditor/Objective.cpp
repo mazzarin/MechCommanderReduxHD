@@ -1,11 +1,13 @@
 #include "stdafx.h"
 #include "Objective.h"
+#include "DialogTheme.h"
 #include "DaoDatabase.h"
 #include "MissionRecordSet.h"
 #include "MissionRecovery.h"
 #include "ObjectiveRecord.h"
 #include "EditorMap.h"
 #include "Parameter.h"
+#include "network/MCMapProblems.h"
 
 const char* const OBJECTIVE_ACTIONS[OBJECTIVE_COUNT] = {
     "Destroy Enemy",   "Destroy Enemy",          "Destroy Structure", "Guard Vehicle",
@@ -203,7 +205,7 @@ bool Objective::writeScripting(DaoDatabase& database, long missionId, long objec
             sql.Format("SELECT * FROM [NewMissions] WHERE [MissionID] = %ld", missionId);
             mission.Open(dbOpenDynaset, sql, 0);
 
-            if (mission.m_TimeLimit == 0 && !guardWarningShown)
+            if (MCMayNeverEnd(true, mission.m_TimeLimit) && !guardWarningShown)
             {
                 CString text;
                 text.LoadString(IDS_WARNING_THIS_MISSION_CONTAINS);
@@ -386,7 +388,7 @@ Objective* loadObjective(DaoDatabase& database, long missionId, long objectiveNu
             text.LoadString(IDS_SOME_MISSION_DATA_MAY);
             CString caption;
             caption.LoadString(IDS_MCEDITOR);
-            MessageBoxA(nullptr, text, caption, MB_OK);
+            showMessageBox(text, caption, MB_OK);
             // Original behaviour: the objective isn't deleted (EB-069: the port deletes it).
             delete objective;
             return nullptr;
@@ -403,7 +405,7 @@ Objective* loadObjective(DaoDatabase& database, long missionId, long objectiveNu
         text.Format(format, static_cast<LPCTSTR>(e->m_strDescription));
         CString caption;
         caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, text, caption, MB_OK);
+        showMessageBox(text, caption, MB_OK);
         e->Delete();
         return nullptr;
     }

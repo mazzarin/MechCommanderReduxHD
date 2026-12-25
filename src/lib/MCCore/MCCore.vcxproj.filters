@@ -150,6 +150,9 @@
     <ClCompile Include="abl\MCScrollingTextWindow.cpp">
       <Filter>abl</Filter>
     </ClCompile>
+    <ClCompile Include="ai\MCAreaSteps.cpp">
+      <Filter>ai</Filter>
+    </ClCompile>
     <ClCompile Include="ai\MCGlobalMap.cpp">
       <Filter>ai</Filter>
     </ClCompile>
@@ -943,6 +946,9 @@
     <ClCompile Include="network\MCMapPacket.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCMapProblems.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCMapSettings.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -997,6 +1003,9 @@
     <ClCompile Include="network\MCNameFilter.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCNameSearch.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCNameWords.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -1016,6 +1025,9 @@
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCScriptEvents.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCTileRuns.cpp">
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCWideMoverMessages.cpp">
@@ -1718,6 +1730,9 @@
     <ClCompile Include="terrain\MCGroundNames.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
+    <ClCompile Include="terrain\MCGroundStamp.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
     <ClCompile Include="terrain\MCKeptGround.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
@@ -1995,6 +2010,9 @@
     </ClInclude>
     <ClInclude Include="abl\MCScrollingTextWindow.h">
       <Filter>abl</Filter>
+    </ClInclude>
+    <ClInclude Include="ai\MCAreaSteps.h">
+      <Filter>ai</Filter>
     </ClInclude>
     <ClInclude Include="ai\MCGlobalMap.h">
       <Filter>ai</Filter>
@@ -2802,6 +2820,9 @@
     <ClInclude Include="network\MCMapPacket.h">
       <Filter>network</Filter>
     </ClInclude>
+    <ClInclude Include="network\MCMapProblems.h">
+      <Filter>network</Filter>
+    </ClInclude>
     <ClInclude Include="network\MCMapSettings.h">
       <Filter>network</Filter>
     </ClInclude>
@@ -2856,6 +2877,9 @@
     <ClInclude Include="network\MCNameFilter.h">
       <Filter>network</Filter>
     </ClInclude>
+    <ClInclude Include="network\MCNameSearch.h">
+      <Filter>network</Filter>
+    </ClInclude>
     <ClInclude Include="network\MCNameWords.h">
       <Filter>network</Filter>
     </ClInclude>
@@ -2875,6 +2899,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCScriptEvents.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCTileRuns.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCWideMoverMessages.h">
@@ -3570,6 +3597,9 @@
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCGroundNamesKnown.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCGroundStamp.h">
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCKeptGround.h">

@@ -183,10 +183,16 @@ BOOL ObjectiveRowDialog::OnInitDialog()
 
 void ObjectiveRowDialog::OnOK()
 {
+    // EB-156 fixed: the original does nothing, so Enter was dead once a box in here had the keys. The box this is a part of
+    // takes it. Posted: it deletes this one.
+    GetParent()->PostMessage(WM_COMMAND, IDOK);
 }
 
 void ObjectiveRowDialog::OnCancel()
 {
+    // EB-156 fixed: the original does nothing, so Esc was dead once a box in here had the keys. The box this is a part of
+    // takes it. Posted: it deletes this one.
+    GetParent()->PostMessage(WM_COMMAND, IDCANCEL);
 }
 
 void ObjectiveRowDialog::OnClose()
@@ -383,12 +389,16 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
         {
             removed = true;
             result = original;
+            // EB-166 fixed: the caller deletes it. When a later row is refused and OK pressed again, the original's row
+            // still names the deleted objective.
+            original = nullptr;
         }
         else
         {
             // The edited copy takes the original's place; adding it first keeps the marks both refer to.
             Objective* old = original;
             original = new Objective(*objective);
+            original->side = old->side;
             map.addObjective(original);
             map.removeObjective(old);
         }
@@ -406,5 +416,7 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
 
     result = new Objective(*objective);
     added = true;
+    // EB-166 fixed: the row's from here on. In the original, OK pressed again after a later row was refused adds it twice.
+    original = result;
     return 2;
 }

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MCTest.h"
 #include "TestGame.h"
+#include "ai/MCAreaSteps.h"
 #include "ai/MCMoveSystem.h"
 #include "lib/MCFastFile.h"
 #include "lib/MCFastFileSet.h"
@@ -619,6 +620,68 @@ TEST_CASE("game: pathfinding a global map written back matches the editor's file
     CHECK_EQ(differences, 0);
 }
 
+namespace
+{
+    /// <summary>The game's terrains that have a global map: their files' names without an extension.</summary>
+    std::set<std::string> TerrainNames()
+    {
+        MCTestGame::OpenFastFiles();
+        std::set<std::string> names;
+
+        for (const auto& fastFile : MCGameContext::Current().FastFiles().Files())
+        {
+            for (int32_t i = 0; i < fastFile->GetNumFiles(); i++)
+            {
+                std::string name(fastFile->GetEntries()[static_cast<size_t>(i)].GetName());
+                std::ranges::transform(name, name.begin(), [](char ch) { return static_cast<char>(std::tolower(ch)); });
+
+                if (name.starts_with("data\\terrain\\") && name.ends_with(".gmm"))
+                {
+                    names.insert(name.substr(0, name.size() - 4));
+                }
+            }
+        }
+
+        for (std::string name : MCFileSystem::FindFiles("data\\terrain\\*.gmm"))
+        {
+            std::ranges::transform(name, name.begin(), [](char ch) { return static_cast<char>(std::tolower(ch)); });
+            names.insert("data\\terrain\\" + name.substr(0, name.size() - 4));
+        }
+
+        return names;
+    }
+
+    /// <summary><paramref name="map"/>'s areas and doors as the search over them takes them.</summary>
+    MCAreaDoors AreaDoorsOf(MCGlobalMap& map)
+    {
+        MCAreaDoors areas;
+
+        for (int32_t i = 0; i < map.NumAreas; i++)
+        {
+            const MCGlobalMapArea& area = map.Areas[static_cast<size_t>(i)];
+            areas.Sectors.push_back({area.SectorR, area.SectorC});
+        }
+
+        for (int32_t i = 0; i < map.NumDoors; i++)
+        {
+            const MCGlobalMapDoor& from = map.Doors[static_cast<size_t>(i)];
+            MCAreaDoors::Door& door = areas.Doors.emplace_back();
+            door.Area = {from.Area[0], from.Area[1]};
+            door.Open = from.Open != 0;
+
+            for (int32_t side = 0; side < 2; side++)
+            {
+                const auto links = map.DoorSideLinks(i, side).first(static_cast<size_t>(from.NumLinks[side]));
+                std::ranges::transform(links, std::back_inserter(door.Links[static_cast<size_t>(side)]),
+                                       [](const MCDoorLink& link)
+                                       { return MCAreaDoors::Link{link.DoorIndex, link.Cost}; });
+            }
+        }
+
+        return areas;
+    }
+}
+
 /// <summary>
 /// Every retail terrain's movement map (.dat) and global map (.gmm) passes the readers' checks (issue #25: sizes the file
 /// holds, areas, doors and links that name ones the map has), so the checks refuse only damaged maps.
@@ -630,29 +693,7 @@ TEST_CASE("game: every retail terrain's movement and global maps read")
         return;
     }
 
-    MCTestGame::OpenFastFiles();
-    std::set<std::string> names;
-
-    for (const auto& fastFile : MCGameContext::Current().FastFiles().Files())
-    {
-        for (int32_t i = 0; i < fastFile->GetNumFiles(); i++)
-        {
-            std::string name(fastFile->GetEntries()[static_cast<size_t>(i)].GetName());
-            std::ranges::transform(name, name.begin(), [](char ch) { return static_cast<char>(std::tolower(ch)); });
-
-            if (name.starts_with("data\\terrain\\") && name.ends_with(".gmm"))
-            {
-                names.insert(name.substr(0, name.size() - 4));
-            }
-        }
-    }
-
-    for (std::string name : MCFileSystem::FindFiles("data\\terrain\\*.gmm"))
-    {
-        std::ranges::transform(name, name.begin(), [](char ch) { return static_cast<char>(std::tolower(ch)); });
-        names.insert("data\\terrain\\" + name.substr(0, name.size() - 4));
-    }
-
+    const std::set<std::string> names = TerrainNames();
     REQUIRE(!names.empty());
     const auto openList =
         std::make_shared<MCPriorityQueue>(MCMoveSystem::OpenListItems, MCMoveSystem::OpenListKeyMinimum);
@@ -680,5 +721,151 @@ TEST_CASE("game: every retail terrain's movement and global maps read")
             const std::expected<std::unique_ptr<MCScenarioMap>, std::string> map = MCScenarioMap::Read(movement);
             CHECK_EQ(map.has_value() ? std::string() : name + ".dat: " + map.error(), std::string());
         }
+    }
+}
+
+/// <summary>
+/// The steps between every two areas of every retail terrain, by the map editor's search (ai/MCAreaSteps.h), are those in
+/// its global map file, which 1998's editors worked out, and those of the game's own search.
+/// </summary>
+TEST_CASE("map editor: the steps between a map's areas are the game's files', on every terrain")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const auto openList =
+        std::make_shared<MCPriorityQueue>(MCMoveSystem::OpenListItems, MCMoveSystem::OpenListKeyMinimum);
+    int32_t starts = 0;
+
+    for (const std::string& name : TerrainNames())
+    {
+        MCTest::Scope scope(name);
+        MCFile file;
+        REQUIRE_EQ(file.Open(name + ".gmm"), 0);
+        const std::expected<std::unique_ptr<MCGlobalMap>, std::string> read = MCGlobalMap::Read(file, openList);
+
+        if (!read.has_value())
+        {
+            // m0506's, which the test above tells of.
+            continue;
+        }
+
+        MCGlobalMap& map = **read;
+        MCAreaSteps search(AreaDoorsOf(map));
+        std::vector<uint8_t> steps(static_cast<size_t>(map.NumAreas));
+        std::vector<MCGlobalPathStep> path(static_cast<size_t>(map.NumDoors) + 2);
+        int32_t notTheFiles = 0;
+        int32_t notTheGames = 0;
+
+        for (int32_t start = 0; start < map.NumAreas; start++, starts++)
+        {
+            search.From(start, steps);
+
+            for (int32_t goal = 0; goal < map.NumAreas; goal++)
+            {
+                const int32_t found = steps[static_cast<size_t>(goal)];
+                notTheFiles += found != map.PathCostsInFile[static_cast<size_t>(start * map.NumAreas + goal)] ? 1 : 0;
+
+                // The game's search is the slow one: a few of the ways.
+                if (start != goal && (start * map.NumAreas + goal) % 97 == 0)
+                {
+                    notTheGames += found != std::min(map.CalcPath(start, goal, path), MCAreaSteps::Most) ? 1 : 0;
+                }
+            }
+        }
+
+        CHECK_EQ(notTheFiles, 0);
+        CHECK_EQ(notTheGames, 0);
+    }
+
+    CHECK(starts > 0);
+}
+
+/// <summary>
+/// The map editor's search takes the ways the game's own does where many cost the same, and past closed doors. Where links
+/// cost next to nothing, so that its guesses mislead it, the game's loses its place (OB-025): there the editor's still
+/// finds a way wherever the doors lead.
+/// </summary>
+TEST_CASE("map editor: the steps between areas hold whatever the links cost")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const auto openList =
+        std::make_shared<MCPriorityQueue>(MCMoveSystem::OpenListItems, MCMoveSystem::OpenListKeyMinimum);
+    std::mt19937 random(20261225);
+    MCFile file;
+    REQUIRE_EQ(file.Open("data\\terrain\\m0101.gmm"), 0);
+    const std::expected<std::unique_ptr<MCGlobalMap>, std::string> read = MCGlobalMap::Read(file, openList);
+    REQUIRE(read.has_value());
+    MCGlobalMap& map = **read;
+
+    for (int32_t i = 0; i < map.NumDoors; i += 25)
+    {
+        map.Doors[static_cast<size_t>(i)].Open = 0;
+    }
+
+    std::vector<uint8_t> steps(static_cast<size_t>(map.NumAreas));
+    std::vector<MCGlobalPathStep> path(static_cast<size_t>(map.NumDoors) + 2);
+
+    // Doors two areas apart are at most two sectors apart, so links of 2 and more never pass a guess.
+    for (const uint32_t kinds : {1u, 2u, 5u, 40u})
+    {
+        MCTest::Scope scope(std::format("links of {} costs", kinds));
+        std::ranges::for_each(map.DoorLinks,
+                              [&](MCDoorLink& link) { link.Cost = 2 + static_cast<int32_t>(random() % kinds); });
+        MCAreaSteps search(AreaDoorsOf(map));
+        int32_t others = 0;
+
+        for (int32_t start = 0; start < map.NumAreas; start++)
+        {
+            search.From(start, steps);
+
+            for (int32_t goal = 0; goal < map.NumAreas; goal++)
+            {
+                const int32_t games = start != goal ? map.CalcPath(start, goal, path) : 0;
+                others += steps[static_cast<size_t>(goal)] != std::min(games, MCAreaSteps::Most) ? 1 : 0;
+            }
+        }
+
+        CHECK_EQ(others, 0);
+    }
+
+    // Which areas can be reached doesn't hang on the costs.
+    std::vector<uint8_t> reachable;
+    MCAreaSteps steady(AreaDoorsOf(map));
+
+    for (int32_t start = 0; start < map.NumAreas; start++)
+    {
+        steady.From(start, steps);
+        std::ranges::transform(steps, std::back_inserter(reachable),
+                               [](uint8_t count) { return static_cast<uint8_t>(count != 0); });
+    }
+
+    for (const uint32_t kinds : {1u, 2u, 5u})
+    {
+        MCTest::Scope scope(std::format("links from nothing, of {} costs", kinds));
+        std::ranges::for_each(map.DoorLinks,
+                              [&](MCDoorLink& link) { link.Cost = static_cast<int32_t>(random() % kinds); });
+        MCAreaSteps search(AreaDoorsOf(map));
+        int32_t lost = 0;
+
+        for (int32_t start = 0; start < map.NumAreas; start++)
+        {
+            search.From(start, steps);
+
+            for (int32_t goal = 0; goal < map.NumAreas; goal++)
+            {
+                const bool found = steps[static_cast<size_t>(goal)] != 0;
+                lost += found != (reachable[static_cast<size_t>(start * map.NumAreas + goal)] != 0) ? 1 : 0;
+            }
+        }
+
+        CHECK_EQ(lost, 0);
     }
 }

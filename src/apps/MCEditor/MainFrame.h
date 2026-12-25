@@ -1,8 +1,14 @@
 #pragma once
 
+#include "DreditorDoc.h"
+#include "EditorStatusBar.h"
 #include "EditorToolbar.h"
+#include "FindBar.h"
 #include "MapFeaturesPane.h"
+#include "ProblemsPane.h"
 #include "TacticalMapPane.h"
+
+#include <optional>
 
 class DreditorView;
 
@@ -19,7 +25,8 @@ public:
 
 /// <summary>
 /// The editor's main window: the menu bar, two tool bars and the status bar, with the tactical map and the Map Features
-/// palette docked at its right. Each can be moved, floated or closed, and is where it was the next time.
+/// palette docked at its right, and the Problems pane, closed at first, under the map. Each can be moved, floated or
+/// closed, and is where it was the next time.
 /// </summary>
 /// <remarks>Port-only (Redux HD): 1998's palette and tactical map were windows floating over the map.</remarks>
 class MainFrame : public CFrameWndEx
@@ -62,12 +69,19 @@ protected:
     afx_msg int OnCreate(LPCREATESTRUCT lpCreateStruct);
 
     /// <summary>
-    /// Handles ON_COMMAND_EX() of the View menu's tool bars, palette and tactical map: shows or closes the one of
-    /// command <paramref name="nID"/>.
+    /// Handles ON_COMMAND_EX() of the View menu's tool bars and panes: shows or closes the one of command
+    /// <paramref name="nID"/>.
     /// </summary>
     afx_msg BOOL OnTogglePane(UINT nID);
     /// <summary>Handles their ON_UPDATE_COMMAND_UI().</summary>
     afx_msg void OnUpdateTogglePane(CCmdUI* pCmdUI);
+
+    /// <summary>Handles ON_COMMAND(ID_EDIT_FIND): opens the Find bar over the map.</summary>
+    afx_msg void OnEditFind();
+    /// <summary>Handles ON_COMMAND(ID_EDIT_SEARCH_FEATURES): gives the palette's search box the keys.</summary>
+    afx_msg void OnEditSearchFeatures();
+    /// <summary>Handles ON_COMMAND(ID_INDICATOR_PROBLEMS), a click on their count: shows the Problems pane.</summary>
+    afx_msg void OnShowProblems();
 
     /// <summary>Handles ON_COMMAND(ID_VIEW_DARK_THEME): dark or light windows.</summary>
     afx_msg void OnViewDarkTheme();
@@ -80,7 +94,7 @@ protected:
     /// <summary>Handles ON_COMMAND(ID_FILE_OPEN).</summary>
     afx_msg void OnFileOpen();
 
-    /// <summary>Handles ON_WM_SETTINGCHANGE(): the system's high contrast may have been turned on or off.</summary>
+    /// <summary>Handles ON_WM_SETTINGCHANGE(): Windows' high contrast, or its apps' dark or light, may have changed.</summary>
     afx_msg void OnSettingChange(UINT uFlags, LPCTSTR lpszSection);
 
     /// <summary>Handles ON_MESSAGE(WM_EDITOR_SELECT_OBJECT): passes it to the view, lays the bars out and activates the frame.</summary>
@@ -88,7 +102,8 @@ protected:
 
     /// <summary>
     /// Handles ON_WM_TIMER(). Port-only (Redux HD): keeps a recovery copy of a mission with new changes
-    /// (DreditorDoc::keepRecoveryCopy), not while a dialog is open or a tool is dragged.
+    /// (DreditorDoc::keepRecoveryCopy) and lists its problems, not while a dialog is open or a tool is dragged; writes the
+    /// saved maps' own HD pictures.
     /// </summary>
     afx_msg void OnTimer(UINT_PTR nIDEvent);
 
@@ -102,6 +117,22 @@ private:
     CBasePane& paneOf(UINT command);
     /// <summary>Gives every window the theme's colours.</summary>
     void applyTheme();
+    /// <summary>Shows <paramref name="pane"/>, with the keys if it <paramref name="takesKeys"/>, or closes it.</summary>
+    void showPane(CBasePane& pane, bool show, bool takesKeys);
+    /// <summary>The view, unless the map maker is in the middle of something: a drag or a dialog; null then.</summary>
+    DreditorView* idleView() const;
+    /// <summary>Keeps a recovery copy if the mission changed since the last.</summary>
+    void keepRecoveryCopy();
+    /// <summary>
+    /// Writes the saved maps' own HD pictures once they're drawn, and says what went wrong when the map maker isn't in the
+    /// middle of something.
+    /// </summary>
+    void checkPictures();
+    /// <summary>
+    /// Lists the map's problems again once it has stayed as it is for one turn of the timer, if it changed since they were
+    /// listed.
+    /// </summary>
+    void checkProblems();
 
     /// <summary>The frame's menus, which the menu bar is made from.</summary>
     CMenu _menu;
@@ -111,9 +142,15 @@ private:
     /// <summary>The main tool bar: the tools.</summary>
     EditorToolbar _mainBar;
     /// <summary>The status bar: menu prompts, the cursor's place on the map and the mission's settings.</summary>
-    CMFCStatusBar _statusBar;
+    EditorStatusBar _statusBar;
     TacticalMapPane _tacticalMap;
     MapFeaturesPane _mapFeatures;
+    ProblemsPane _problems;
+    /// <summary>Find on the map, over the view shown.</summary>
+    FindBar _findBar;
+    /// <summary>The map as the problems were last listed, and as the timer last saw it.</summary>
+    std::optional<MapState> _problemsState;
+    std::optional<MapState> _lastState;
     /// <summary>The multiplayer view is shown.</summary>
     bool _multiplayer = true;
 };

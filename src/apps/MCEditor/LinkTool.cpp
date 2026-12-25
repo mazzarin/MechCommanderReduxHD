@@ -8,6 +8,8 @@
 #include "X87Extended.h"
 #include "resource.h"
 
+#include <algorithm>
+
 namespace
 {
     /// <summary>The Link and Unlink cursors' hot spots.</summary>
@@ -55,8 +57,28 @@ void LinkAction::record(const ControlLink& link, Change change)
     records.push_back({link, change});
 }
 
+void LinkAction::recordSide(const EditorObject& structure)
+{
+    const auto isKept = [&structure](const SideRecord& entry)
+    { return entry.cell.x == structure.cellCol && entry.cell.y == structure.cellRow; };
+
+    if (std::ranges::none_of(sides, isKept))
+    {
+        sides.push_back({{structure.cellCol, structure.cellRow}, structure.side});
+    }
+}
+
 bool LinkAction::undo()
 {
+    // Before the links: a set made again gives its structures its control's side.
+    for (SideRecord& entry : sides)
+    {
+        if (EditorObject* structure = map->objectCoveringCell(entry.cell.x, entry.cell.y); structure != nullptr)
+        {
+            std::swap(structure->side, entry.side);
+        }
+    }
+
     for (auto it = records.rbegin(); it != records.rend(); ++it)
     {
         Record& entry = *it;
@@ -71,7 +93,9 @@ bool LinkAction::undo()
 
                 if (const EditorObject* controller = map->objectCoveringCell(cell.x, cell.y); controller != nullptr)
                 {
-                    if (ControlLink* current = map->controlLinkWith(*controller); current != nullptr)
+                    // EB-160 (fixed): the original takes the first set the structure is in, so a turret control's could be
+                    // its power station's.
+                    if (ControlLink* current = map->controlLinkFor(*controller); current != nullptr)
                     {
                         entry.link = *current;
                         map->removeControlLink(*current);
@@ -100,7 +124,9 @@ bool LinkAction::undo()
 
                 for (const POINT& linked : cells)
                 {
-                    if (EditorObject* structure = map->objectCoveringCell(linked.x, linked.y); structure != nullptr)
+                    // EB-160 (fixed): a power station's turret controls keep their own side, as linking leaves them.
+                    if (EditorObject* structure = map->objectCoveringCell(linked.x, linked.y);
+                        structure != nullptr && classOf(*structure) != OBJECT_CLASS_TURRET_CONTROL)
                     {
                         structure->side = side;
                     }
@@ -208,7 +234,7 @@ EditorAction* LinkTool::end()
         return nullptr;
     }
 
-    if (!linkAction->records.empty())
+    if (!linkAction->records.empty() || !linkAction->sides.empty())
     {
         return linkAction;
     }
@@ -320,18 +346,23 @@ bool LinkTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         linkAction->record(*links, LinkAction::Change::Created);
     }
 
-    // EB-086: a structure that wasn't linked before is linked without a record, so the use isn't undoable.
     if (ControlLink* owner = map.controlLinkWith(*target); owner != nullptr && owner != links)
     {
         linkAction->record(*owner, LinkAction::Change::Changed);
         owner->removeLinked(*target);
-        linkAction->record(*links, LinkAction::Change::Changed);
     }
 
-    links->addLinked(*target);
-
-    if (controllerClass != OBJECT_CLASS_POWER_STATION)
+    // EB-086 (fixed): the original recorded this only for a structure another control had, so linking any other one
+    // couldn't be undone, and nothing knew that the map had changed.
+    if (!links->isLinked(*target))
     {
+        linkAction->record(*links, LinkAction::Change::Changed);
+        links->addLinked(*target);
+    }
+
+    if (controllerClass != OBJECT_CLASS_POWER_STATION && target->side != controller->side)
+    {
+        linkAction->recordSide(*target);
         target->side = controller->side;
     }
 

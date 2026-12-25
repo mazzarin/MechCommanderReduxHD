@@ -3,21 +3,27 @@
 #include "DreditorDoc.h"
 #include "EditorMap.h"
 #include "EditorPalette.h"
+#include "EditorStatusBar.h"
 #include "EditorTheme.h"
 #include "EditorObject.h"
 #include "EditorTile.h"
 #include "BrushTool.h"
 #include "ControlLink.h"
 #include "DamageTool.h"
+#include "GroupAction.h"
+#include "FindBar.h"
 #include "HillTool.h"
 #include "LinkTool.h"
 #include "MapFeaturesPane.h"
 #include "MapPickTool.h"
+#include "MapProblems.h"
 #include "MoverObject.h"
+#include "ObjectCopy.h"
 #include "ObjectivesTeamDialog.h"
 #include "UnitSettingsDialog.h"
 #include "ObjectLibrary.h"
 #include "OverlayTools.h"
+#include "PasteTool.h"
 #include "PlaceMoverTool.h"
 #include "RotateTool.h"
 #include "SelectTool.h"
@@ -35,6 +41,8 @@
 
 #include <bit>
 #include <mmsystem.h>
+#include <optional>
+#include <utility>
 
 float viewZoom = 0.5f;
 
@@ -78,17 +86,24 @@ namespace
     /// <summary>The click's map position's scale to the game's units (0x004fc140).</summary>
     const double MEASURE_SCALE = std::bit_cast<double>(0x3fe9ec8e951033d9ull);
     /// <summary>The status bar's panes.</summary>
-    inline constexpr int PANE_X = 1;
-    inline constexpr int PANE_Y = 2;
-    inline constexpr int PANE_Z = 3;
-    inline constexpr int PANE_BLOCK = 4;
-    inline constexpr int PANE_VERTEX = 5;
-    inline constexpr int PANE_DELTA = 6;
-    inline constexpr int PANE_RANGE = 7;
-    inline constexpr int PANE_AREA = 8;
+    inline constexpr int PANE_X = 2;
+    inline constexpr int PANE_Y = 3;
+    inline constexpr int PANE_Z = 4;
+    inline constexpr int PANE_BLOCK = 5;
+    inline constexpr int PANE_VERTEX = 6;
+    inline constexpr int PANE_DELTA = 7;
+    inline constexpr int PANE_RANGE = 8;
+    inline constexpr int PANE_AREA = 9;
     /// <summary>The Undo and Redo items' formats and the failures' messages.</summary>
     inline constexpr UINT UNDO_FAILED = 0xe003;
     inline constexpr UINT REDO_FAILED = 0xe004;
+    /// <summary>
+    /// The commands taken while the button is held on the map: those the tools send themselves, and those that only change
+    /// how the map or the object to place looks.
+    /// </summary>
+    inline constexpr UINT COMMANDS_IN_USE[] = {ID_PAINT,        ID_ZOOM_IN,        ID_ZOOM_OUT,
+                                               ID_VIEW_ZOOM_IN, ID_VIEW_ZOOM_OUT,  ID_VIEW_GRIDLINES,
+                                               ID_TOGGLE_CELLS, ID_PREVIOUS_FRAME, ID_NEXT_FRAME};
     /// <summary>The message when a palette button couldn't paint all of the selection.</summary>
     inline constexpr UINT PAINT_FAILED = 0xe005;
     /// <summary>The caption of the views' message boxes ("MCEditor").</summary>
@@ -181,17 +196,13 @@ namespace
         return MissionTimeOfDayOf(static_cast<long>(id - ID_MISSION_TIME_OF_DAY_DAY));
     }
 
-    /// <summary>
-    /// Port-only: the Mission menu command <paramref name="id"/>'s short name (its prompt's tool tip, "Light Snow") in
-    /// capitals, as the status bar names a mission's setting.
-    /// </summary>
+    /// <summary>Port-only: the menu command <paramref name="id"/>'s short name (its prompt's tool tip, "Light Snow").</summary>
     CString commandName(UINT id)
     {
         CString prompt;
         prompt.LoadString(id);
         CString name;
         AfxExtractSubString(name, prompt, 1, '\n');
-        name.MakeUpper();
         return name;
     }
 
@@ -229,6 +240,38 @@ namespace
         CString path = EditorDataPath();
         path += "\\Data\\Sound\\wrongbt.WAV";
         PlaySoundA(path, nullptr, SND_FILENAME | SND_ASYNC);
+    }
+
+    /// <summary>Port-only (Redux HD): the text box with the keyboard, or null.</summary>
+    CWnd* focusedTextBox()
+    {
+        constexpr int CLASS_NAME_SIZE = 16;
+        CWnd* focus = CWnd::GetFocus();
+        char className[CLASS_NAME_SIZE] = {};
+
+        if (focus == nullptr || GetClassNameA(focus->m_hWnd, className, CLASS_NAME_SIZE) == 0)
+        {
+            return nullptr;
+        }
+
+        return _stricmp(className, WC_EDITA) == 0 ? focus : nullptr;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): sends <paramref name="message"/> (WM_CUT, WM_COPY or WM_PASTE) to the text box with the
+    /// keyboard: the main window's shortcuts take its keys.
+    /// </summary>
+    /// <returns>Whether there is one.</returns>
+    bool sendToTextBox(UINT message)
+    {
+        CWnd* textBox = focusedTextBox();
+
+        if (textBox != nullptr)
+        {
+            textBox->SendMessage(message);
+        }
+
+        return textBox != nullptr;
     }
 
     /// <summary>A scroll bar's settings.</summary>
@@ -372,6 +415,11 @@ void DreditorView::OnDraw(CDC* pDC)
     HGDIOBJ oldBitmap = SelectObject(memoryDC->m_hDC, dib);
     const bool links = toolCommand == ID_TOOLS_LINK_BUILDINGS || toolCommand == ID_TOOLS_UNLINK_BUILDINGS;
     map->drawMarks(viewOrigin, memoryDC->m_hDC, bitsWidth, bitsHeight, zoom, links);
+
+    if (findBar != nullptr)
+    {
+        findBar->drawMarks(viewOrigin, memoryDC->m_hDC, {bitsWidth, bitsHeight}, zoom);
+    }
 
     if (gridlines)
     {
@@ -643,6 +691,117 @@ bool DreditorView::toolsPaused() const
     return pausingDialog != nullptr && ::IsWindowVisible(pausingDialog->m_hWnd);
 }
 
+bool DreditorView::canEditObjects() const
+{
+    const bool settingObjectives = objectivesDialog != nullptr && ::IsWindowVisible(objectivesDialog->m_hWnd);
+    return map() != nullptr && !dragging && !toolsPaused() && !settingObjectives && toolCommand != ORDERS_PATH_COMMAND;
+}
+
+bool DreditorView::canCopyObjects() const
+{
+    return canEditObjects() && ObjectCopy::anySelectedOn(*map());
+}
+
+bool DreditorView::canPasteObjects() const
+{
+    return canEditObjects() && static_cast<const DreditorDoc*>(m_pDocument)->copiedObjects != nullptr;
+}
+
+bool DreditorView::canPasteWithoutGround() const
+{
+    if (!canPasteObjects())
+    {
+        return false;
+    }
+
+    const ObjectCopy& copy = *static_cast<const DreditorDoc*>(m_pDocument)->copiedObjects;
+    return !copy.tiles().empty() && copy.hasMoreThanGround();
+}
+
+void DreditorView::enableEditItems(CMenu& popup) const
+{
+    const auto enable = [&popup](UINT command, bool enabled)
+    { EnableMenuItem(popup.m_hMenu, command, MF_BYCOMMAND | (enabled ? MF_ENABLED : MF_GRAYED)); };
+    // An area's flag stays with its objective.
+    const bool canCopy = canCopyObjects() && clickedObject != nullptr && !isAreaFlag(clickedObject->id);
+    enable(ID_EDIT_CUT, canCopy);
+    enable(ID_EDIT_COPY, canCopy);
+    enable(ID_EDIT_DUPLICATE, canCopy);
+    enable(ID_EDIT_PASTE, canPasteObjects());
+}
+
+void DreditorView::startPaste(std::shared_ptr<const ObjectCopy> copy, UINT command)
+{
+    playClickSound();
+    delete tool;
+    tool = new PasteTool(*map(), std::move(copy), commandName(command), command != ID_EDIT_PASTE_NO_GROUND);
+    selectMode = false;
+    toolCommand = ID_EDIT_PASTE;
+    refreshEnabling = true;
+    InvalidateRect(nullptr, TRUE);
+}
+
+void DreditorView::finishPaste(const CString& message)
+{
+    delete tool;
+    tool = new SelectTool(false);
+    selectMode = true;
+    toolCommand = ID_TOOLS_SELECT;
+    refreshEnabling = true;
+
+    if (!message.IsEmpty())
+    {
+        CString caption;
+        caption.LoadString(MESSAGE_CAPTION);
+        MessageBox(message, caption, MB_OK);
+    }
+}
+
+void DreditorView::useTool(EditorMap& editorMap, int32_t x, int32_t y, UINT keys)
+{
+    _usingTool = true;
+    canApply = tool->canApply(editorMap, x, y, keys);
+
+    if (canApply)
+    {
+        tool->apply(editorMap, x, y, keys);
+    }
+
+    _usingTool = false;
+
+    if (std::exchange(_endAfterUse, false) && dragging)
+    {
+        endDrag();
+    }
+}
+
+void DreditorView::endDrag()
+{
+    if (_usingTool)
+    {
+        ReleaseCapture();
+        _endAfterUse = true;
+        return;
+    }
+
+    EditorAction* action = tool->end();
+
+    if (action != nullptr)
+    {
+        undoList->push(action);
+    }
+
+    dragging = false;
+    ReleaseCapture();
+    tacticalMap->refresh();
+    InvalidateRect(nullptr, TRUE);
+
+    if (const auto* paste = dynamic_cast<const PasteTool*>(tool); paste != nullptr && action != nullptr)
+    {
+        finishPaste(paste->clearedOrdersText());
+    }
+}
+
 void DreditorView::vertexCommand(int32_t command, int32_t step)
 {
     playClickSound();
@@ -784,6 +943,12 @@ void DreditorView::drawToolCursor()
     }
 
     const POINT position = {origin.x + cursor.x, origin.y + cursor.y};
+
+    if (cursorTool->drawOnMap(*map(), position, {bits, bitsWidth, bitsHeight, origin, zoom}))
+    {
+        return;
+    }
+
     POINT topLeft = {};
     SIZE size = {};
     const uint8_t* image = !canApply && cursorTool != &defaultCursor
@@ -848,6 +1013,18 @@ void DreditorView::selectTool(bool area, int32_t command)
     refreshEnabling = true;
 }
 
+BOOL DreditorView::OnCmdMsg(UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo)
+{
+    // EB-085: the original changes the tool in the middle of its use too, and the button's release then ends one that never
+    // began.
+    if (dragging && nCode == CN_COMMAND && !std::ranges::contains(COMMANDS_IN_USE, nID))
+    {
+        return TRUE;
+    }
+
+    return CView::OnCmdMsg(nID, nCode, pExtra, pHandlerInfo);
+}
+
 LRESULT DreditorView::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
     if (message == WM_MOUSELEAVE)
@@ -857,15 +1034,7 @@ LRESULT DreditorView::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 
         if (dragging)
         {
-            if (EditorAction* action = tool->end(); action != nullptr)
-            {
-                undoList->push(action);
-            }
-
-            dragging = false;
-            ReleaseCapture();
-            tacticalMap->refresh();
-            InvalidateRect(nullptr, TRUE);
+            endDrag();
             Default();
         }
     }
@@ -908,6 +1077,16 @@ ON_UPDATE_COMMAND_UI(ID_ZOOM_IN, &DreditorView::OnUpdateZoomIn)
 ON_WM_DESTROY()
 ON_COMMAND(ID_SELECT_ALL, &DreditorView::OnSelectAll)
 ON_UPDATE_COMMAND_UI(ID_SELECT_ALL, &DreditorView::OnUpdateSelectAll)
+ON_COMMAND(ID_EDIT_CUT, &DreditorView::OnEditCut)
+ON_UPDATE_COMMAND_UI(ID_EDIT_CUT, &DreditorView::OnUpdateEditCut)
+ON_COMMAND(ID_EDIT_COPY, &DreditorView::OnEditCopy)
+ON_UPDATE_COMMAND_UI(ID_EDIT_COPY, &DreditorView::OnUpdateEditCopy)
+ON_COMMAND(ID_EDIT_PASTE, &DreditorView::OnEditPaste)
+ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE, &DreditorView::OnUpdateEditPaste)
+ON_COMMAND(ID_EDIT_PASTE_NO_GROUND, &DreditorView::OnEditPasteWithoutGround)
+ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE_NO_GROUND, &DreditorView::OnUpdateEditPasteWithoutGround)
+ON_COMMAND(ID_EDIT_DUPLICATE, &DreditorView::OnEditDuplicate)
+ON_UPDATE_COMMAND_UI(ID_EDIT_DUPLICATE, &DreditorView::OnUpdateEditDuplicate)
 ON_WM_RBUTTONUP()
 ON_COMMAND(ID_TOOLS_MAKE_HILLY, &DreditorView::OnToolsMakeHilly)
 ON_UPDATE_COMMAND_UI(ID_TOOLS_MAKE_HILLY, &DreditorView::OnUpdateToolsMakeHilly)
@@ -996,6 +1175,8 @@ END_MESSAGE_MAP()
 
 void DreditorView::OnLButtonDown(UINT nFlags, CPoint point)
 {
+    // Port-only (Redux HD): the Find bar lies on the view, so MFC leaves the keys with it.
+    SetFocus();
     point = toMapPixels(point);
     EditorMap* editorMap = map();
     const int32_t viewX = point.x + origin.x;
@@ -1017,7 +1198,7 @@ void DreditorView::OnLButtonDown(UINT nFlags, CPoint point)
             X87Extended(deltaX) * X87Extended(deltaX) + X87Extended(deltaY) * X87Extended(deltaY);
         CString text;
         text.Format(statusFormat(IDS_INDICATOR_DELTA_FORMAT), std::sqrt(squares.toDouble()));
-        statusBar->SetPaneText(PANE_DELTA, text);
+        statusBar->showText(PANE_DELTA, text);
         measurePoint = {gameX, gameY};
     }
 
@@ -1026,13 +1207,7 @@ void DreditorView::OnLButtonDown(UINT nFlags, CPoint point)
         SetCapture();
         tool->begin(*editorMap);
         dragging = true;
-        canApply = tool->canApply(*editorMap, viewX, viewY, nFlags);
-
-        if (canApply)
-        {
-            tool->apply(*editorMap, viewX, viewY, nFlags);
-        }
-
+        useTool(*editorMap, viewX, viewY, nFlags);
         InvalidateRect(nullptr, TRUE);
     }
 
@@ -1045,15 +1220,7 @@ void DreditorView::OnLButtonUp([[maybe_unused]] UINT nFlags, [[maybe_unused]] CP
 {
     if (dragging)
     {
-        if (EditorAction* action = tool->end(); action != nullptr)
-        {
-            undoList->push(action);
-        }
-
-        dragging = false;
-        ReleaseCapture();
-        tacticalMap->refresh();
-        InvalidateRect(nullptr, TRUE);
+        endDrag();
     }
 
     Default();
@@ -1097,16 +1264,16 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
         text.Format(
             statusFormat(IDS_INDICATOR_X_FORMAT),
             (X(gameX) * X(METRES_PER_TILE) / X(GAME_TILE_SIZE) - X(halfAcross) * X(METRES_PER_TILE)).toDouble());
-        statusBar->SetPaneText(PANE_X, text);
+        statusBar->showText(PANE_X, text);
         const int32_t halfDown = (editorMap->maxCol + 1) >> 1;
         text.Format(statusFormat(IDS_INDICATOR_Y_FORMAT),
                     -(X(gameY) * X(METRES_PER_TILE) / X(GAME_TILE_SIZE) - X(halfDown) * X(METRES_PER_TILE)).toDouble());
-        statusBar->SetPaneText(PANE_Y, text);
+        statusBar->showText(PANE_Y, text);
         text.Format(statusFormat(IDS_INDICATOR_Z_FORMAT), (X(gameZ) * X(METRES_PER_ELEVATION)).toDouble());
-        statusBar->SetPaneText(PANE_Z, text);
+        statusBar->showText(PANE_Z, text);
         CString area;
         area.Format("Area = %ld", editorMap->areaAt(cellCol, cellRow));
-        statusBar->SetPaneText(PANE_AREA, area);
+        statusBar->showText(PANE_AREA, area);
         const EditorObject* object = editorMap->objectCoveringCell(cellCol, cellRow);
 
         if (object != nullptr)
@@ -1117,22 +1284,22 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
             const int32_t blockCol = tileCol / MAP_BLOCK_TILES;
             const int32_t blockRow = tileRow / MAP_BLOCK_TILES;
             text.Format(statusFormat(IDS_INDICATOR_BLOCK_FORMAT), blockRow * blocksPerRow + blockCol);
-            statusBar->SetPaneText(PANE_BLOCK, text);
+            statusBar->showText(PANE_BLOCK, text);
             text.Format(statusFormat(IDS_INDICATOR_VERTEX_FORMAT),
                         MAP_BLOCK_TILES * (tileRow - MAP_BLOCK_TILES * blockRow) +
                             (tileCol - MAP_BLOCK_TILES * blockCol));
-            statusBar->SetPaneText(PANE_VERTEX, text);
+            statusBar->showText(PANE_VERTEX, text);
         }
         else
         {
-            statusBar->SetPaneText(PANE_BLOCK, "");
-            statusBar->SetPaneText(PANE_VERTEX, "");
+            statusBar->showText(PANE_BLOCK, "");
+            statusBar->showText(PANE_VERTEX, "");
         }
 
         // Port-only: the sight in the mission's time of day (the original's is the day's).
         text.Format(statusFormat(IDS_INDICATOR_RANGE_FORMAT),
                     MissionVisualRange(gameZ / elevationScale, map()->timeOfDay));
-        statusBar->SetPaneText(PANE_RANGE, text);
+        statusBar->showText(PANE_RANGE, text);
     }
 
     if (!dragging)
@@ -1148,12 +1315,7 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
     {
         if (tool != nullptr)
         {
-            canApply = tool->canApply(*editorMap, viewX, viewY, nFlags);
-
-            if (canApply)
-            {
-                tool->apply(*editorMap, viewX, viewY, nFlags);
-            }
+            useTool(*editorMap, viewX, viewY, nFlags);
         }
 
         RedrawWindow(nullptr, nullptr, REDRAW_NOW);
@@ -1169,12 +1331,7 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
             {
                 if (tool != nullptr)
                 {
-                    canApply = tool->canApply(*editorMap, viewX, viewY, nFlags);
-
-                    if (canApply)
-                    {
-                        tool->apply(*editorMap, viewX, viewY, nFlags);
-                    }
+                    useTool(*editorMap, viewX, viewY, nFlags);
                 }
 
                 RedrawWindow(nullptr, nullptr, REDRAW_NOW);
@@ -1197,21 +1354,38 @@ void DreditorView::OnWindowPosChanged(WINDOWPOS* lpwndpos)
     }
 
     CView::OnWindowPosChanged(lpwndpos);
+
+    if (findBar != nullptr)
+    {
+        findBar->place();
+    }
+}
+
+void DreditorView::showStepFailed(int32_t step, UINT failed)
+{
+    CString message = undoList->actions[static_cast<size_t>(step)]->refusal;
+
+    if (message.IsEmpty())
+    {
+        message.LoadString(failed);
+    }
+
+    CString caption;
+    caption.LoadString(MESSAGE_CAPTION);
+    MessageBox(message, caption, MB_OK);
 }
 
 void DreditorView::OnUndo()
 {
-    if (undoList->canUndo())
+    if (undoList->canUndo() && canEditObjects())
     {
         playClickSound();
+        // Port: the object last right-clicked may go.
+        clickedObject = nullptr;
 
         if (!undoList->undo())
         {
-            CString message;
-            message.LoadString(UNDO_FAILED);
-            CString caption;
-            caption.LoadString(MESSAGE_CAPTION);
-            MessageBox(message, caption, MB_OK);
+            showStepFailed(undoList->current, UNDO_FAILED);
         }
     }
 
@@ -1221,13 +1395,9 @@ void DreditorView::OnUndo()
 
 void DreditorView::OnUpdateUndo(CCmdUI* pCmdUI)
 {
-    if (!undoList->canUndo())
-    {
-        pCmdUI->Enable(FALSE);
-        return;
-    }
-
-    if (pausingDialog != nullptr && ::IsWindowVisible(pausingDialog->m_hWnd))
+    // Port: the original waits for a unit's settings only. The objectives, and a pick for either, hold on to the map's
+    // objects too.
+    if (!undoList->canUndo() || !canEditObjects())
     {
         pCmdUI->Enable(FALSE);
         return;
@@ -1246,17 +1416,14 @@ void DreditorView::OnUpdateUndo(CCmdUI* pCmdUI)
 
 void DreditorView::OnRedo()
 {
-    if (undoList->canRedo())
+    if (undoList->canRedo() && canEditObjects())
     {
         playClickSound();
+        clickedObject = nullptr;
 
         if (!undoList->redo())
         {
-            CString message;
-            message.LoadString(REDO_FAILED);
-            CString caption;
-            caption.LoadString(MESSAGE_CAPTION);
-            MessageBox(message, caption, MB_OK);
+            showStepFailed(undoList->current + 1, REDO_FAILED);
         }
     }
 
@@ -1266,13 +1433,14 @@ void DreditorView::OnRedo()
 
 void DreditorView::OnUpdateRedo(CCmdUI* pCmdUI)
 {
-    if (!undoList->canRedo())
+    // EB-152 fixed: Redo waits for the dialog as Undo does. In the original it stays on, and redoing a unit's removal
+    // with its settings open leaves them writing to a unit that is gone.
+    if (!undoList->canRedo() || !canEditObjects())
     {
         pCmdUI->Enable(FALSE);
         return;
     }
 
-    // Original behaviour: unlike Undo, Redo stays on while the pausing dialog is shown.
     if (const std::string* name = undoList->redoName(); name != nullptr)
     {
         CString format;
@@ -1337,6 +1505,13 @@ void DreditorView::OnToolsSelect()
 
 void DreditorView::OnPaint()
 {
+    // Port: a path's last point ends its pick with the button still down, so the use is over.
+    if (dragging)
+    {
+        dragging = false;
+        ReleaseCapture();
+    }
+
     selectTool(false, ID_TOOLS_SELECT);
 }
 
@@ -1487,28 +1662,147 @@ void DreditorView::OnDestroy()
 
 void DreditorView::OnSelectAll()
 {
-    if (!selectMode)
+    if (!canEditObjects())
     {
-        delete tool;
-        tool = new SelectTool(true);
+        return;
     }
 
-    // Original behaviour: in select mode the tool is taken as a select tool, whichever it is.
+    // EB-158 fixed: the original takes whichever tool is in use as a select tool in select mode, which a pick on the map and
+    // the drop zone tool are in too.
+    const bool arrow = toolCommand == ID_TOOLS_SELECT;
+    selectTool(!arrow, arrow ? ID_TOOLS_SELECT : ID_TOOLS_SELECT_AREA);
     auto* select = static_cast<SelectTool*>(tool);
     select->begin(*map());
     select->selectAll();
     select->end();
-    selectMode = true;
-    InvalidateRect(nullptr, TRUE);
 }
 
 void DreditorView::OnUpdateSelectAll(CCmdUI* pCmdUI)
 {
-    pCmdUI->Enable(TRUE);
+    pCmdUI->Enable(canEditObjects());
+}
+
+void DreditorView::OnEditCut()
+{
+    if (sendToTextBox(WM_CUT))
+    {
+        return;
+    }
+
+    playClickSound();
+    EditorMap& editorMap = *map();
+    const std::vector<EditorObject*> chosen = ObjectCopy::selectedOn(editorMap);
+    auto copy = std::make_shared<const ObjectCopy>(editorMap, chosen);
+    auto cut = std::make_unique<GroupAction>(static_cast<LPCTSTR>(commandName(ID_EDIT_CUT)), &editorMap, true);
+
+    for (EditorObject* object : chosen)
+    {
+        cut->recordObject(*object);
+    }
+
+    // What is painted on the tiles goes too; their ground stays.
+    std::vector<TileAction::TileRecord> bare;
+    std::vector<POINT> tiles;
+
+    for (const CopiedTile& copied : copy->tiles())
+    {
+        tiles.push_back(copied.at);
+
+        if (copied.hasOverlay())
+        {
+            EditorTile& tile =
+                bare.emplace_back(copied.at.x, copied.at.y, *editorMap.getTile(copied.at.x, copied.at.y)).tile;
+            delete tile.overlay;
+            tile.overlay = nullptr;
+        }
+    }
+
+    cut->setTiles(bare, std::move(tiles));
+
+    if (cut->takeOff())
+    {
+        static_cast<DreditorDoc*>(m_pDocument)->copiedObjects = std::move(copy);
+        undoList->push(cut.release());
+        clickedObject = nullptr;
+        refreshEnabling = true;
+        tacticalMap->refresh();
+    }
+
+    InvalidateRect(nullptr, TRUE);
+}
+
+void DreditorView::OnUpdateEditCut(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(focusedTextBox() != nullptr || (canEditObjects() && ObjectCopy::anyToCutOn(*map())));
+}
+
+void DreditorView::OnEditCopy()
+{
+    if (sendToTextBox(WM_COPY))
+    {
+        return;
+    }
+
+    playClickSound();
+    EditorMap& editorMap = *map();
+    static_cast<DreditorDoc*>(m_pDocument)->copiedObjects =
+        std::make_shared<const ObjectCopy>(editorMap, ObjectCopy::selectedOn(editorMap));
+}
+
+void DreditorView::OnUpdateEditCopy(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(focusedTextBox() != nullptr || canCopyObjects());
+}
+
+void DreditorView::OnEditPaste()
+{
+    if (!sendToTextBox(WM_PASTE))
+    {
+        startPaste(static_cast<DreditorDoc*>(m_pDocument)->copiedObjects, ID_EDIT_PASTE);
+    }
+}
+
+void DreditorView::OnUpdateEditPaste(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(focusedTextBox() != nullptr || canPasteObjects());
+}
+
+void DreditorView::OnEditPasteWithoutGround()
+{
+    // The accelerator comes here whatever the menu shows.
+    if (focusedTextBox() == nullptr && canPasteWithoutGround())
+    {
+        startPaste(static_cast<DreditorDoc*>(m_pDocument)->copiedObjects, ID_EDIT_PASTE_NO_GROUND);
+    }
+}
+
+void DreditorView::OnUpdateEditPasteWithoutGround(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(focusedTextBox() == nullptr && canPasteWithoutGround());
+}
+
+void DreditorView::OnEditDuplicate()
+{
+    EditorMap& editorMap = *map();
+    startPaste(std::make_shared<const ObjectCopy>(editorMap, ObjectCopy::selectedOn(editorMap)), ID_EDIT_DUPLICATE);
+}
+
+void DreditorView::OnUpdateEditDuplicate(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(focusedTextBox() == nullptr && canCopyObjects());
 }
 
 void DreditorView::OnRButtonUp([[maybe_unused]] UINT nFlags, CPoint point)
 {
+    // Port: the menu's commands aren't taken while a tool is in use (OnCmdMsg).
+    if (dragging)
+    {
+        Default();
+        return;
+    }
+
+    // Port-only (Redux HD): as OnLButtonDown, or the menu's Cut, Copy and Paste would go to the Find bar's text.
+    SetFocus();
     int32_t col = 0;
     int32_t row = 0;
     const CPoint onMap = toMapPixels(point);
@@ -1516,11 +1810,21 @@ void DreditorView::OnRButtonUp([[maybe_unused]] UINT nFlags, CPoint point)
     if (map()->viewToCell(origin.x + onMap.x, origin.y + onMap.y, &col, &row))
     {
         clickedObject = map()->objectAt(col, row);
+
+        if (clickedObject != nullptr && !clickedObject->selected && canEditObjects())
+        {
+            map()->deselectAll();
+            clickedObject->selected = true;
+            refreshEnabling = true;
+            RedrawWindow(nullptr, nullptr, REDRAW_NOW);
+        }
+
         CMenu menu;
 
         // EB-089 fixed: the original shows the menu at the click's window position taken as a screen position.
         if (CMenu* popup = popupMenu(clickedObject, menu); popup != nullptr)
         {
+            enableEditItems(*popup);
             ClientToScreen(&point);
             popup->TrackPopupMenu(TPM_LEFTALIGN | TPM_RIGHTBUTTON, point.x, point.y, this, nullptr);
         }
@@ -2062,6 +2366,14 @@ void DreditorView::OnUpdateToolsLinkBuildings(CCmdUI* pCmdUI)
 
 void DreditorView::OnLButtonDblClk([[maybe_unused]] UINT nFlags, CPoint point)
 {
+    // EB-159 fixed: the original opens a unit's settings during a pick on the map too, and deletes the dialog that waits for
+    // it.
+    if (toolCommand == ORDERS_PATH_COMMAND)
+    {
+        Default();
+        return;
+    }
+
     point = toMapPixels(point);
     EditorMap& editorMap = *map();
     int32_t col = 0;
@@ -2869,12 +3181,13 @@ void DreditorView::OnUpdateToolsRotate(CCmdUI* pCmdUI)
 LRESULT DreditorView::OnPickOnMap(WPARAM wParam, LPARAM lParam)
 {
     // EB-085: the original deletes the tool during a drag too, and makes none.
-    if (!dragging)
+    if (dragging)
     {
-        delete tool;
-        tool = new MapPickTool(static_cast<int32_t>(wParam), reinterpret_cast<CWnd*>(lParam));
+        return 0;
     }
 
+    delete tool;
+    tool = new MapPickTool(static_cast<int32_t>(wParam), reinterpret_cast<CWnd*>(lParam));
     toolCommand = ORDERS_PATH_COMMAND;
 
     // The dialog that asked is hidden while the pick goes on; the flag tells which.
@@ -2947,8 +3260,9 @@ void DreditorView::OnUpdateIndicatorSetting(CCmdUI* pCmdUI)
     const EditorMap& editorMap = *map();
     const auto weather = std::ranges::find(MISSION_WEATHERS, editorMap.weather, &MissionWeather::value);
     const UINT weatherCommand = weather != MISSION_WEATHERS.end() ? weather->command : MISSION_WEATHER_FIRST_COMMAND;
-    showInPane(pCmdUI, commandName(ID_MISSION_TIME_OF_DAY_DAY + static_cast<UINT>(editorMap.timeOfDay)) + ", " +
-                           commandName(weatherCommand));
+    CString setting = commandName(ID_MISSION_TIME_OF_DAY_DAY + static_cast<UINT>(editorMap.timeOfDay)) + ", " +
+                      commandName(weatherCommand);
+    showInPane(pCmdUI, setting.MakeUpper());
 }
 
 void DreditorView::OnUpdateIndicatorMatchOnly(CCmdUI* pCmdUI)
@@ -2959,25 +3273,48 @@ void DreditorView::OnUpdateIndicatorMatchOnly(CCmdUI* pCmdUI)
 void DreditorView::showInPane(CCmdUI* pCmdUI, const CString& text)
 {
     pCmdUI->Enable(TRUE);
-    pCmdUI->SetText(text);
 
-    if (statusBar == nullptr || statusBar->m_hWnd == nullptr)
+    if (statusBar != nullptr && statusBar->m_hWnd != nullptr)
+    {
+        statusBar->showText(statusBar->CommandToIndex(pCmdUI->m_nID), text);
+    }
+}
+
+bool DreditorView::isPicking() const
+{
+    return toolCommand == ORDERS_PATH_COMMAND;
+}
+
+ViewPlace DreditorView::viewPlace() const
+{
+    const CRect client = mapClient();
+    return {.middle = {origin.x + client.Width() / 2, origin.y + client.Height() / 2}, .zoom = zoomLevel()};
+}
+
+void DreditorView::centreOn(POINT position)
+{
+    constexpr WPARAM CENTRE = 1;
+    SendMessage(WM_EDITOR_SCROLL_VIEW, CENTRE, reinterpret_cast<LPARAM>(&position));
+}
+
+void DreditorView::showPiece(const MCMapPiece& piece)
+{
+    EditorObject* object = pieceAt(*map(), piece);
+
+    if (object == nullptr || dragging)
     {
         return;
     }
 
-    const int pane = statusBar->CommandToIndex(pCmdUI->m_nID);
-    CClientDC dc(statusBar);
-    CFont* const oldFont = dc.SelectObject(&GetGlobalData()->fontRegular);
-    const int width = dc.GetTextExtent(text).cx;
-    dc.SelectObject(oldFont);
-    UINT id = 0;
-    UINT style = 0;
-    int paneWidth = 0;
-    statusBar->GetPaneInfo(pane, id, style, paneWidth);
-
-    if (width > paneWidth)
+    if (!toolsPaused() && !isPicking())
     {
-        statusBar->SetPaneInfo(pane, id, style, width);
+        selectTool(false, ID_TOOLS_SELECT);
+        object->selected = true;
+    }
+
+    if (const std::optional<POINT> middle = MapFind::middleOf(*map(), {.piece = piece}, zoomLevel());
+        middle.has_value())
+    {
+        centreOn(*middle);
     }
 }

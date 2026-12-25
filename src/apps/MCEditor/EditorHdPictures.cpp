@@ -3,9 +3,11 @@
 #include "EditorFiles.h"
 #include "lib/packet.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <expected>
+#include <filesystem>
 #include <format>
 #include <fstream>
 #include <future>
@@ -15,7 +17,7 @@
 #include <unordered_map>
 #include <vector>
 
-// Port-only (Redux HD): the map's own Redux HD pictures, drawn at each save (EditorHdPictures.h).
+// Port-only (Redux HD): the map's own Redux HD pictures, drawn after each save (EditorHdPictures.h).
 
 namespace
 {
@@ -31,30 +33,27 @@ namespace
     /// <summary>The terrain's metres a tile, as Teditor\Template.txt gives every map's .fit.</summary>
     inline constexpr float METERS_PER_VERTEX = 128.0f;
 
-    /// <summary>How often the windows are drawn while the pictures are, and the most windows each time.</summary>
+    /// <summary>How often the windows are drawn while the pictures are waited for, and the most windows each time.</summary>
     inline constexpr std::chrono::milliseconds PAINT_INTERVAL{50};
     inline constexpr int32_t PAINTS_AT_ONCE = 50;
 
-    /// <summary>
-    /// What <paramref name="work"/> gives, done on another thread while this one keeps the windows drawn. Their other
-    /// messages wait until it's done: the map stays as it was saved.
-    /// </summary>
-    template <typename Work> auto whileWindowsDraw(const Work& work)
+    /// <summary>Draws the windows that ask for it. Their other messages wait.</summary>
+    void drawWindows()
     {
-        auto result = std::async(std::launch::async, work);
+        MSG message;
 
-        while (result.wait_for(PAINT_INTERVAL) != std::future_status::ready)
+        for (int32_t i = 0;
+             i < PAINTS_AT_ONCE && PeekMessageA(&message, nullptr, WM_PAINT, WM_PAINT, PM_REMOVE) != FALSE; i++)
         {
-            MSG message;
-
-            for (int32_t i = 0;
-                 i < PAINTS_AT_ONCE && PeekMessageA(&message, nullptr, WM_PAINT, WM_PAINT, PM_REMOVE) != FALSE; i++)
+            // The end of the program comes whatever is asked for: it goes on to the message loop.
+            if (message.message == WM_QUIT)
             {
-                DispatchMessageA(&message);
+                PostQuitMessage(static_cast<int>(message.wParam));
+                return;
             }
-        }
 
-        return result.get();
+            DispatchMessageA(&message);
+        }
     }
 
     /// <summary>The bytes of the file at <paramref name="path"/>, or none when it can't be read.</summary>
@@ -100,11 +99,9 @@ namespace
                             : std::format("Redux HD may show an earlier save's picture, as {} can't be deleted.", left);
     }
 
-    /// <summary>The pictures, drawn from the map's files; what went wrong otherwise.</summary>
-    std::expected<MCMapPictures::MCOwnPictures, std::string> drawnPictures(const std::string& base,
-                                                                           const char* objectFile,
-                                                                           const char* tilesFile, bool gTiles,
-                                                                           std::span<const std::string> marks)
+    /// <summary>The files of the map at <paramref name="base"/>; what went wrong otherwise.</summary>
+    std::expected<PictureInputs, std::string> pictureInputs(const std::string& base, const char* tilesFile, bool gTiles,
+                                                            std::span<const std::string> marks)
     {
         constexpr size_t MAP_FILES = 5;
         const std::array<std::string, MAP_FILES> names = {
@@ -123,15 +120,7 @@ namespace
             files[i] = std::move(*bytes);
         }
 
-        const auto& [dat, elv, briefingTga, tacticalTga, tilesCsv] = files;
-        const MCMapPictures::MCTileTable tiles = MCMapPictures::MCTileTable::Read(
-            std::string_view(reinterpret_cast<const char*>(tilesCsv.data()), tilesCsv.size()));
-
-        if (tiles.Empty())
-        {
-            return std::unexpected(std::format("{} lists no tiles", tilesFile));
-        }
-
+        auto& [dat, elv, briefingTga, tacticalTga, tilesCsv] = files;
         const std::string objName = base + OBJ_EXTENSION;
         PacketFile objects;
 
@@ -148,17 +137,19 @@ namespace
         }
 
         objects.close();
-        const std::expected<MCMapPictures::MCMapData, std::string> read =
-            mapDataOf({.dat = dat, .elv = elv, .objectBlocks = std::move(blocks), .gTiles = gTiles}, objectFile);
+        return PictureInputs{
+            .map = {.dat = std::move(dat), .elv = std::move(elv), .objectBlocks = std::move(blocks), .gTiles = gTiles},
+            .briefingTga = std::move(briefingTga),
+            .tacticalTga = std::move(tacticalTga),
+            .tilesCsv = std::move(tilesCsv),
+            .marks = {marks.begin(), marks.end()}};
+    }
 
-        if (!read)
-        {
-            return std::unexpected(read.error());
-        }
-
-        // Seconds of work on an old computer, by far the most of a save.
-        return whileWindowsDraw(
-            [&] { return MCMapPictures::DrawOwnPictures(*read, tiles, briefingTga, tacticalTga, marks); });
+    /// <summary>The map's own pictures' files: the briefing map's, then the minimap's.</summary>
+    std::array<std::string, 2> pictureFiles(const std::string& base)
+    {
+        return {MCMapPictures::OwnPictureFile(base + LOGISTIC_TGA_EXTENSION),
+                MCMapPictures::OwnPictureFile(base + TGA_EXTENSION)};
     }
 }
 
@@ -231,31 +222,178 @@ std::expected<MCMapPictures::MCMapData, std::string> mapDataOf(const MapFileByte
     return read;
 }
 
-std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char* base, const char* objectFile,
-                                                                      const char* tilesFile, bool gTiles,
-                                                                      std::span<const std::string> marks)
+/// <summary>A map whose pictures are to be drawn.</summary>
+struct OwnPictures::Job
 {
-    const std::string path = base;
-    // The briefing map, then the minimap.
-    const std::array<std::string, 2> names = {MCMapPictures::OwnPictureFile(path + LOGISTIC_TGA_EXTENSION),
-                                              MCMapPictures::OwnPictureFile(path + TGA_EXTENSION)};
-    const std::expected<MCMapPictures::MCOwnPictures, std::string> pictures =
-        drawnPictures(path, objectFile, tilesFile, gTiles, marks);
-    std::string problem;
+    std::string base;
+    PictureInputs inputs;
+    MCMapPictures::MCMapData map;
+    MCMapPictures::MCTileTable tiles;
+    /// <summary>The map was saved again since, and shows something else.</summary>
+    bool superseded = false;
 
-    if (!pictures)
+    /// <summary>
+    /// Whether the map's files that a full save alone writes are still those the pictures were drawn from: not when it
+    /// was deleted since, or replaced by another program.
+    /// </summary>
+    bool isStillThere() const
     {
-        problem = pictures.error();
+        return fileBytes(base + DAT_EXTENSION) == inputs.map.dat &&
+               fileBytes(base + LOGISTIC_TGA_EXTENSION) == inputs.briefingTga &&
+               fileBytes(base + TGA_EXTENSION) == inputs.tacticalTga;
     }
-    else if (!writeBytes(names[0], pictures->BriefingMap) || !writeBytes(names[1], pictures->Minimap))
+};
+
+OwnPictures::OwnPictures() = default;
+
+OwnPictures::~OwnPictures()
+{
+    finish();
+}
+
+bool OwnPictures::isDrawn(const std::string& base, const PictureInputs& inputs) const
+{
+    if (_current != nullptr && _current->base == base && !_current->superseded)
     {
-        problem = std::format("{} or {} can't be written", names[0], names[1]);
+        return true;
     }
 
-    if (!problem.empty())
+    return _written.has_value() && _written->base == base && _written->inputs == inputs &&
+           std::ranges::equal(pictureFiles(base), _written->files,
+                              [](const std::string& name, const std::vector<uint8_t>& file)
+                              { return fileBytes(name) == file; });
+}
+
+void OwnPictures::draw(const char* base, const char* objectFile, const char* tilesFile, bool gTiles,
+                       std::span<const std::string> marks)
+{
+    // The folder worked in may be another by the time they're written.
+    const std::string path = std::filesystem::absolute(base).string();
+    std::expected<PictureInputs, std::string> inputs = pictureInputs(path, tilesFile, gTiles, marks);
+    std::erase_if(_waiting, [&path](const std::unique_ptr<Job>& job) { return job->base == path; });
+
+    if (_current != nullptr && _current->base == path)
     {
-        return std::unexpected(std::format("{}. {}", problem, withoutOldPictures(names)));
+        _current->superseded = !inputs.has_value() || _current->inputs != *inputs;
     }
 
-    return pictures->Notes;
+    if (inputs.has_value() && isDrawn(path, *inputs))
+    {
+        return;
+    }
+
+    const std::string now = withoutOldPictures(pictureFiles(path));
+    const auto fail = [&](const std::string& problem)
+    { _news.push_back({.base = path, .failure = std::format("{}. {}", problem, now)}); };
+
+    if (!inputs)
+    {
+        fail(inputs.error());
+        return;
+    }
+
+    MCMapPictures::MCTileTable tiles = MCMapPictures::MCTileTable::Read(
+        std::string_view(reinterpret_cast<const char*>(inputs->tilesCsv.data()), inputs->tilesCsv.size()));
+
+    if (tiles.Empty())
+    {
+        fail(std::format("{} lists no tiles", tilesFile));
+        return;
+    }
+
+    std::expected<MCMapPictures::MCMapData, std::string> map = mapDataOf(inputs->map, objectFile);
+
+    if (!map)
+    {
+        fail(map.error());
+        return;
+    }
+
+    _waiting.push_back(std::make_unique<Job>(path, std::move(*inputs), std::move(*map), std::move(tiles)));
+    startNext();
+}
+
+void OwnPictures::startNext()
+{
+    if (_drawing.valid() || _waiting.empty())
+    {
+        return;
+    }
+
+    _current = std::move(_waiting.front());
+    _waiting.pop_front();
+    _drawing = std::async(std::launch::async,
+                          [&job = *_current]() -> std::expected<MCMapPictures::MCOwnPictures, std::string>
+                          {
+                              SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+
+                              try
+                              {
+                                  return MCMapPictures::DrawOwnPictures(job.map, job.tiles, job.inputs.briefingTga,
+                                                                        job.inputs.tacticalTga, job.inputs.marks);
+                              }
+                              catch (const std::exception& error)
+                              {
+                                  // Too little memory, say.
+                                  return std::unexpected(std::string(error.what()));
+                              }
+                          });
+}
+
+void OwnPictures::writeDrawn()
+{
+    if (!_drawing.valid() || _drawing.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+    {
+        return;
+    }
+
+    std::expected<MCMapPictures::MCOwnPictures, std::string> pictures = _drawing.get();
+    const std::unique_ptr<Job> job = std::move(_current);
+
+    if (!job->superseded && job->isStillThere())
+    {
+        const std::array<std::string, 2> names = pictureFiles(job->base);
+        std::string problem;
+
+        if (!pictures)
+        {
+            problem = pictures.error();
+        }
+        else if (!writeBytes(names[0], pictures->BriefingMap) || !writeBytes(names[1], pictures->Minimap))
+        {
+            problem = std::format("{} or {} can't be written", names[0], names[1]);
+        }
+
+        if (!problem.empty())
+        {
+            _written.reset();
+            _news.push_back({.base = job->base, .failure = std::format("{}. {}", problem, withoutOldPictures(names))});
+        }
+        else
+        {
+            if (!pictures->Notes.empty())
+            {
+                _news.push_back({.base = job->base, .leftOut = std::move(pictures->Notes)});
+            }
+
+            _written = Written{.base = job->base,
+                               .inputs = std::move(job->inputs),
+                               .files = {std::move(pictures->BriefingMap), std::move(pictures->Minimap)}};
+        }
+    }
+
+    startNext();
+}
+
+void OwnPictures::finish()
+{
+    while (_drawing.valid())
+    {
+        if (_drawing.wait_for(PAINT_INTERVAL) == std::future_status::ready)
+        {
+            writeDrawn();
+        }
+
+        drawWindows();
+    }
 }

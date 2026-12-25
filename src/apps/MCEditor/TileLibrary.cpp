@@ -649,6 +649,30 @@ int32_t TileLibrary::pickTile(const uint8_t* textures, const uint8_t* heights, i
     return tileId;
 }
 
+bool TileLibrary::hasTile(const uint8_t* textures, const uint8_t* heights) const
+{
+    const uint8_t first = textures[0];
+    const uint8_t* const end = textures + 4;
+    const uint8_t* const other = std::find_if(textures, end, [first](uint8_t texture) { return texture != first; });
+    const uint8_t second = other != end ? *other : first;
+
+    if (std::any_of(other, end, [first, second](uint8_t texture) { return texture != first && texture != second; }) ||
+        sets[first][second] == nullptr)
+    {
+        return false;
+    }
+
+    const int32_t shape = shapeIndex(heights);
+
+    if (first == second)
+    {
+        return !static_cast<const PureTileSet*>(sets[first][first])->shapes[shape].empty();
+    }
+
+    const auto* set = static_cast<const TransitionTileSet*>(sets[first][second]);
+    return !set->shapes[shape * TRANSITION_TYPES + transitionType(textures)].empty();
+}
+
 const int32_t* TileLibrary::findOverlayTile(const int32_t* kinds, const uint8_t* heights, bool damaged)
 {
     int32_t kind = OVERLAY_NONE;

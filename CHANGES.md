@@ -353,14 +353,29 @@ adds are in the [README](README.md#what-redux-hd-adds).
   A computer unit's escort or kill order on a match map guards or hunts the unit it names, as on a single-player map.
 - **Redux HD.** A new look: a toolbar, menus and docked panes that can be moved, resized and closed (**View** brings
   them back), dialog boxes laid out alike, sharp text at any Windows scale, and a dark or light theme
-  (**View > Dark Theme**). The tactical map stays open beside the map, and terrains, overlays, buildings and units are
-  picked from lists of pictures.
+  that starts as Windows is set (**View > Dark Theme** switches it). The tactical map stays open beside the map, and
+  terrains, overlays, buildings and units are picked from lists of pictures.
+- **Redux HD.** Map Features has a search box, which shows what matches from every page at once.
+- **Redux HD.** **Edit > Find** (Ctrl+F) finds buildings, units, drop zones, walls and bridges on the map and marks them.
+- **Redux HD.** **View > Problems** lists what is wrong with a map while it's being made, with the status bar showing how
+  many: what stops a save, orders whose target is gone, units and drop zones where nothing can move, and gate and turret
+  controls that aren't linked. A click selects the piece.
 - **Redux HD.** The lists, the tactical map and the mission preview show the HD art where it's installed, in full or 2x,
   and 1998's where it isn't. The map being edited still shows 1998's.
 - **Redux HD.** A unit's Destroy Structure order can name a wall, light wall, heavy wall, bridge or rail bridge.
 - **Redux HD.** Solo maps hold up to 232 computer units (45 before), and 1998's limits on a solo map's objects (1,000,000
   bytes, 400 in play) are gone: Redux HD plays maps past them. A match map any game can play keeps to what 1998's game
   holds.
+- **Redux HD.** 20 more objects can be placed, which the game's files held and the editor never offered: large rocks, more
+  dead forest, a seismic sensor, and versions of listed buildings that were missing.
+- **Redux HD.** Cut, copy, paste and duplicate part of a map (**Edit**, or right-click it): Ctrl+X, C, V and D. Drag a
+  box over it, and its buildings, units, walls, roads and ground go together. What you paste follows the pointer, green
+  where it fits, until you click; the ground around slopes to it and blends in. **Paste Without Ground** (Ctrl+Shift+V)
+  puts the rest on the ground that's there. Units keep their settings and orders, control buildings their links to what
+  was copied with them, and a copy can be pasted into another map.
+- **Redux HD.** Saving a big map takes a second or two on an old laptop, where it took most of a minute, and says it's
+  done in the status bar instead of a box to click away.
+- **Redux HD.** Right-clicking a building or unit selects it.
 - **Redux HD.** Every two minutes a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
   it's saved, the next start offers it back.
 - A crash writes a stack trace and `MCEditor.dmp` beside the exe instead of showing a dialog.
@@ -1204,6 +1219,38 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Moving an objective's area, or deleting the objective, no longer moves or deletes a building at the area's centre. The
   original took whatever stood there for the area's flag.
 - A turret control that is moved stays linked to its power station.
+- A click that only selects a building or unit leaves it where it is; it moves once it's dragged. The original put its
+  middle on the spot clicked, and kept a step to undo for it.
+- A drag that begins on empty ground no longer picks up and moves the first building or unit it crosses.
+- **Edit > Select All** (Ctrl+A) selects the whole map with its buildings, units and Drop Zones. The original's command
+  had no menu line or key, and left the units out.
+- Changing a unit's side can remove an objective or another unit's orders at once, even if the settings are then cancelled.
+  The mission now counts as changed, so closing it asks to save.
+- Redo waits while a unit's settings are open, as Undo does. Redoing the unit's removal then crashed the editor. Both
+  wait while the objectives are open too, and while a target or path is picked on the map.
+- Answering No to a question Undo or Redo asks leaves the map as it was and keeps that step, to undo or redo it later. The
+  original took some of the step's objects away and went on past it.
+- Undoing an erase brings back everything that went with it: a control's links, the objectives, and the orders of units that
+  aimed at it. So does undoing water, a cliff or a change of height that took a building away. The original brought back the
+  building alone, or after water on level ground, nothing.
+- Erasing a selection asks its questions first, and a No keeps all of it.
+- Undoing a turn no longer undoes the building's links, nor asks about its objectives.
+- Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
+- A save no longer waits for the map's Redux HD briefing map and minimap: they are drawn while you go on, several times
+  faster, and left as they are when nothing they show has changed.
+- The editor's messages stay in front of its window. A click on the map could put one behind it, and the autosave waited for
+  its OK.
+- Linking a turret, gate or turret control can be undone, one link at a time, and undoing it gives back its side. The
+  original kept no undo step for it, so Undo took all of the control's links at once.
+- Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's
+  no longer changes its turret controls' side.
+- Saving no longer empties the undo list: what you did before a save can still be undone.
+- Opening a side's objectives, or cancelling its settings, no longer marks the mission as changed.
+- Pressing OK again after one of the objectives was refused no longer adds a new objective twice, or reads one that was
+  removed.
+- Esc and Enter work wherever you are in the objectives and in a unit's settings. In a row's boxes or among the orders'
+  values, they did nothing.
+- The player briefing and a unit's settings fit a small screen at Windows' 150% scale. OK and Cancel were off its foot.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from

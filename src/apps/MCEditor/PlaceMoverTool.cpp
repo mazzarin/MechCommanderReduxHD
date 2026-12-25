@@ -45,8 +45,7 @@ bool PlaceMoverTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]
             return false;
         }
 
-        action->recordObject(*mover);
-        map.removeMover(*mover, true);
+        action->takeOff({mover});
         return true;
     }
 

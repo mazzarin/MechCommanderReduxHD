@@ -49,6 +49,12 @@ public:
     /// <returns>1 when nothing was asked, -1 when the orders are to be reset, 0 when the change was refused.</returns>
     /// <remarks>0x00419670. Original behaviour: the side is taken even when the change is refused.</remarks>
     int32_t setSide(int32_t newSide);
+    /// <summary>
+    /// The filter the target fields pick by, for orders of kind <paramref name="orders"/> (UnitBrain::type) of a unit of
+    /// <paramref name="side"/>.
+    /// </summary>
+    /// <remarks>0x00419600, also inlined in <see cref="setBrain"/>.</remarks>
+    static int32_t targetFilter(int32_t orders, int32_t side);
 
 protected:
     /// <remarks>0x00418db0.</remarks>
@@ -56,10 +62,10 @@ protected:
     /// <summary>Shows the orders it was made with.</summary>
     /// <remarks>0x00418e40.</remarks>
     BOOL OnInitDialog() override;
-    /// <summary>Enter does nothing in the child dialog.</summary>
+    /// <summary>Enter in here is the whole dialog's OK.</summary>
     /// <remarks>0x004195e0.</remarks>
     void OnOK() override;
-    /// <summary>Escape does nothing in the child dialog.</summary>
+    /// <summary>Escape in here is the whole dialog's Cancel.</summary>
     /// <remarks>0x004195f0.</remarks>
     void OnCancel() override;
 
@@ -67,9 +73,6 @@ protected:
     /// <remarks>0x004195d0.</remarks>
     afx_msg void OnClose();
 
-    /// <summary>The filter the target fields pick by, for the orders and side.</summary>
-    /// <remarks>0x00419600, also inlined in <see cref="setBrain"/>.</remarks>
-    int32_t targetFilter() const;
     /// <summary>Destroys and deletes the fields.</summary>
     void deleteFields();
 

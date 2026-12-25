@@ -1,0 +1,309 @@
+#include "stdafx.h"
+#include "MapProblems.h"
+#include "ControlLink.h"
+#include "MapOverlay.h"
+#include "MoverObject.h"
+#include "MultiMap.h"
+#include "Objective.h"
+#include "ObjectLibrary.h"
+#include "UnitBrain.h"
+#include "ai/move.h"
+#include "network/MCMapUnits.h"
+
+namespace
+{
+    /// <summary>A movement map tile's cell bits: two a cell from bit 14, the first whether it can be walked on.</summary>
+    constexpr uint32_t PASSABLE_BIT = 14;
+    constexpr int32_t CELL_BITS = 2;
+    /// <summary>The game play objects a unit and an objective count as.</summary>
+    constexpr int32_t UNIT_OBJECTS = 5;
+    constexpr int32_t OBJECTIVE_OBJECTS = 4;
+
+    /// <summary><paramref name="object"/>, called <paramref name="name"/>, as a problem's piece.</summary>
+    MCMapPiece pieceOf(const EditorObject& object, const char* name)
+    {
+        return {.Name = name, .Col = object.cellCol, .Row = object.cellRow, .Id = object.id};
+    }
+
+    /// <summary>An order's target and what the order does to it.</summary>
+    struct OrderTarget
+    {
+        const TargetParameter* target;
+        MCMapOrderKind kind;
+    };
+
+    /// <summary>The target <paramref name="brain"/>'s orders need, if they need one.</summary>
+    std::optional<OrderTarget> orderTarget(const UnitBrain& brain)
+    {
+        switch (brain.type)
+        {
+            case BRAIN_GUARD:
+                return OrderTarget{&static_cast<const GuardBrain&>(brain).structure, MCMapOrderKind::Guard};
+            case BRAIN_DESTROY:
+                return OrderTarget{&static_cast<const DestroyBrain&>(brain).structure, MCMapOrderKind::Destroy};
+            case BRAIN_KILL:
+                return OrderTarget{&static_cast<const KillBrain&>(brain).unit, MCMapOrderKind::Kill};
+            case BRAIN_ESCORT:
+                return OrderTarget{&static_cast<const EscortBrain&>(brain).unit, MCMapOrderKind::Escort};
+            default:
+                return std::nullopt;
+        }
+    }
+
+    /// <summary>
+    /// Whether the save finds nothing to write for <paramref name="target"/> (UnitBrainWrite.cpp): the game then sends the
+    /// unit to the map's first structure or the player's first unit instead (EB-114, EB-115).
+    /// </summary>
+    bool isTargetGone(EditorMap& map, const TargetParameter& target)
+    {
+        if (target.isWall())
+        {
+            return !target.wallStands(map);
+        }
+
+        return target.structure ? map.objectCoveringCell(target.cellCol, target.cellRow) == nullptr
+                                : map.moverAt(target.cellCol, target.cellRow) == nullptr;
+    }
+
+    /// <summary>The units' orders whose targets aren't on the map, in the units' order.</summary>
+    std::vector<MCBrokenOrder> brokenOrders(EditorMap& map)
+    {
+        std::vector<MCBrokenOrder> broken;
+
+        for (const EditorObject* object : map.movers)
+        {
+            const auto* mover = static_cast<const MoverObject*>(object);
+            const std::optional<OrderTarget> order =
+                mover->brain != nullptr ? orderTarget(*mover->brain) : std::nullopt;
+
+            if (order.has_value() && isTargetGone(map, *order->target))
+            {
+                const TargetParameter& target = *order->target;
+                broken.push_back({.Unit = pieceOf(*mover, objectLibrary->moverName(mover->id)),
+                                  .Kind = order->kind,
+                                  .Target = target.isSet() ? targetName(static_cast<uint32_t>(target.objectId)) : "",
+                                  .IsWall = target.isWall()});
+            }
+        }
+
+        return broken;
+    }
+
+    /// <summary>What a control of <paramref name="objectClass"/> is for, or empty for one that does something without links.</summary>
+    std::string controlledBy(int32_t objectClass)
+    {
+        switch (objectClass)
+        {
+            case OBJECT_CLASS_GATE_CONTROL:
+                return "gate";
+            case OBJECT_CLASS_TURRET_CONTROL:
+                return "turret";
+            default:
+                return {};
+        }
+    }
+
+    /// <summary>
+    /// The gate and turret controls with nothing linked to them: the mission's script does nothing when one is captured
+    /// or destroyed but by its links (FitAblStructures.cpp).
+    /// </summary>
+    std::vector<MCUnlinkedControl> unlinkedControls(EditorMap& map)
+    {
+        std::vector<MCUnlinkedControl> unlinked;
+
+        for (const EditorObject* object : map.objects)
+        {
+            const std::string controls = controlledBy(objectIdClass(object->id));
+
+            if (controls.empty())
+            {
+                continue;
+            }
+
+            if (const ControlLink* link = map.controlLinkFor(*object); link == nullptr || link->linked.empty())
+            {
+                unlinked.push_back({.Control = pieceOf(*object, objectTypeName(object->id)), .Controls = controls});
+            }
+        }
+
+        return unlinked;
+    }
+
+    /// <summary>An objective to guard something, which the save writes (EditorMap::saveUnits): one with a value set.</summary>
+    bool guardsSomething(const Objective& objective)
+    {
+        return (objective.type == OBJECTIVE_GUARD_UNITS || objective.type == OBJECTIVE_GUARD_BUILDINGS) &&
+               std::ranges::any_of(objective.parameters, [](const Parameter* parameter)
+                                   { return parameter != nullptr && parameter->isSet(); });
+    }
+
+    /// <summary>What <paramref name="map"/> holds against 1998's budgets.</summary>
+    MCMapWeight weightOf(EditorMap& map)
+    {
+        MCMapWeight weight;
+        weight.Objects =
+            static_cast<int32_t>(map.objects.size()) +
+            static_cast<int32_t>(std::ranges::count_if(map.keptObjects, [&map](const EditorMap::KeptObject& kept)
+                                                       { return map.isStillThere(kept); }));
+        weight.Units = static_cast<int32_t>(map.movers.size() + map.dropZones.size());
+
+        for (int32_t col = 0; col < map.maxRow; col++)
+        {
+            for (int32_t row = 0; row < map.maxCol; row++)
+            {
+                const MapOverlay* overlay = map.getTile(col, row)->overlay;
+
+                if (overlay != nullptr && overlay->isBuilding())
+                {
+                    weight.Overlays++;
+                }
+            }
+        }
+
+        // The game play objects: the objects and drop zones but scenery, the power stations, gates, sensor towers and
+        // spray-can objects; then the units and objectives.
+        // Original behaviour: a test for turrets with no control sits where only those classes reach it, so it never
+        // counts.
+        for (const std::list<EditorObject*>* list : {&map.objects, &map.dropZones})
+        {
+            for (const EditorObject* object : *list)
+            {
+                switch (objectIdClass(object->id))
+                {
+                    case OBJECT_CLASS_NONE:
+                    case OBJECT_CLASS_DROPZONE:
+                    case OBJECT_CLASS_POWER_STATION:
+                    case OBJECT_CLASS_SENSOR_TOWER:
+                    case OBJECT_CLASS_GATE:
+                    case OBJECT_CLASS_SPRAY_CAN:
+                        break;
+                    default:
+                        weight.PlayObjects++;
+                        break;
+                }
+            }
+        }
+
+        weight.PlayObjects += static_cast<int32_t>(map.movers.size()) * UNIT_OBJECTS +
+                              static_cast<int32_t>(map.objectives.size()) * OBJECTIVE_OBJECTS;
+        return weight;
+    }
+
+    /// <summary>The objectives' or drop zones' index in the facts: Team 1's first.</summary>
+    size_t teamOf(int32_t side)
+    {
+        return side == MCMapSide::Team1 ? 0 : 1;
+    }
+}
+
+bool isCellBlocked(const ScenarioMap& movement, int32_t col, int32_t row)
+{
+    const int32_t tileCol = col / MAP_CELLS_PER_TILE;
+    const int32_t tileRow = row / MAP_CELLS_PER_TILE;
+
+    if (movement.map == nullptr || col < 0 || row < 0 || tileCol >= movement.width || tileRow >= movement.height)
+    {
+        return false;
+    }
+
+    const MapTile& tile = movement.map[static_cast<size_t>(tileRow * movement.width + tileCol)];
+    const int32_t cell = row % MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + col % MAP_CELLS_PER_TILE;
+    return (tile.cells >> (PASSABLE_BIT + static_cast<uint32_t>(cell * CELL_BITS)) & 1) == 0;
+}
+
+MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
+{
+    MCMapFacts facts;
+    facts.Units = static_cast<int32_t>(map.movers.size());
+
+    for (const Objective* objective : map.objectives)
+    {
+        facts.Objectives[teamOf(objective->side)]++;
+        facts.HasGuardObjective = facts.HasGuardObjective || guardsSomething(*objective);
+    }
+
+    for (const EditorObject* zone : map.dropZones)
+    {
+        facts.DropZones[teamOf(zone->side)]++;
+    }
+
+    if (const auto* match = dynamic_cast<const MultiMap*>(&map); match != nullptr)
+    {
+        facts.IsMatch = true;
+        facts.Contents = match->contents();
+        facts.TimeLimit = match->team1Settings().timeLimit;
+
+        // The tiles are read only where the budgets count.
+        if (MCMapNeedsOf(facts.Contents) == 0)
+        {
+            facts.Weight = weightOf(map);
+        }
+    }
+    else if (const auto* solo = dynamic_cast<const SingleMap*>(&map); solo != nullptr)
+    {
+        facts.TimeLimit = solo->settings().timeLimit;
+    }
+
+    facts.BrokenOrders = brokenOrders(map);
+    facts.UnlinkedControls = unlinkedControls(map);
+    facts.HasLinks = !map.controlLinks.empty();
+
+    if (movement == nullptr)
+    {
+        return facts;
+    }
+
+    facts.StuckUnits = stuckUnits(map, *movement);
+
+    for (const EditorObject* zone : map.dropZones)
+    {
+        if (isCellBlocked(*movement, zone->cellCol, zone->cellRow))
+        {
+            const int32_t team = static_cast<int32_t>(teamOf(zone->side)) + 1;
+            facts.BlockedDropZones.push_back({.Zone = pieceOf(*zone, ""), .Team = facts.IsMatch ? team : 0});
+        }
+    }
+
+    return facts;
+}
+
+std::vector<MCMapPiece> stuckUnits(const EditorMap& map, const ScenarioMap& movement)
+{
+    std::vector<MCMapPiece> stuck;
+
+    for (const EditorObject* mover : map.movers)
+    {
+        if (isCellBlocked(movement, mover->cellCol, mover->cellRow))
+        {
+            stuck.push_back(pieceOf(*mover, objectLibrary->moverName(mover->id)));
+        }
+    }
+
+    return stuck;
+}
+
+bool isPiece(const EditorObject& object, const MCMapPiece& piece)
+{
+    return object.cellCol == piece.Col && object.cellRow == piece.Row && object.id == piece.Id;
+}
+
+EditorObject* pieceAt(EditorMap& map, const MCMapPiece& piece)
+{
+    const auto isIt = [&piece](const EditorObject* object) { return isPiece(*object, piece); };
+
+    if (EditorObject* there = map.objectAtCell(piece.Col, piece.Row); there != nullptr && isIt(there))
+    {
+        return there;
+    }
+
+    // Another stands on its cell too, or that one's edge covers it: an area's flag, a building beside a turned one.
+    for (const std::list<EditorObject*>* list : {&map.objects, &map.movers, &map.dropZones})
+    {
+        if (const auto found = std::ranges::find_if(*list, isIt); found != list->end())
+        {
+            return *found;
+        }
+    }
+
+    return nullptr;
+}

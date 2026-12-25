@@ -490,6 +490,34 @@
 #define ID_THIRD_SIDE           32950
 #define ID_VIEW_DARK_THEME      32951
 #define IDS_TACTICAL_MAP        2212
+// Port-only (Redux HD): the palette's search, Find on the map and the Problems pane.
+#define IDS_FOUND_COUNT         2214
+#define IDS_NO_MATCHES          2215
+#define IDS_SEARCH              2216
+#define IDS_FIND                2217
+#define IDS_FIND_PREVIOUS       2218
+#define IDS_FIND_NEXT           2219
+#define IDS_FIND_CLOSE          2220
+#define IDS_PROBLEMS            2221
+#define IDS_NO_PROBLEMS         2222
+#define ID_INDICATOR_PROBLEMS   2223
+#define IDS_NO_MISSION          2224
+#define ID_EDIT_SEARCH_FEATURES 32952
+#define ID_VIEW_PROBLEMS        32953
+
+// Port-only (Redux HD): Cut, Copy, Paste and Duplicate.
+#define ID_EDIT_DUPLICATE       32960
+#define ID_EDIT_PASTE_NO_GROUND 32961
+#define IDS_DROP_ZONE           2230
+#define IDS_PASTE_OFF_MAP       2231
+#define IDS_PASTE_GROUND        2232
+#define IDS_PASTE_TAKEN         2233
+#define IDS_PASTE_FULL_TILE     2234
+#define IDS_PASTE_WRONG_SIDE    2235
+#define IDS_PASTED_UNIT_ORDERS  2236
+#define IDS_PASTED_UNITS_ORDERS 2237
+#define IDS_COPY_NOT_IN_LIBRARY 2238
+#define IDS_OBJECTIVE_NO_ROOM   2239
 
 // Next default values for new objects
 //

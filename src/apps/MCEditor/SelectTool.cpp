@@ -35,6 +35,15 @@ namespace
         const EditorTile* tile = map.getTile(object.cellCol / MAP_CELLS_PER_TILE, object.cellRow / MAP_CELLS_PER_TILE);
         return tile != nullptr && tile->selected;
     }
+
+    /// <summary>
+    /// Where on the screen the pointer was at the message being handled. The view's own position also changes as a drag
+    /// near its edge scrolls it.
+    /// </summary>
+    CPoint messagePoint()
+    {
+        return CPoint(static_cast<LPARAM>(GetMessagePos()));
+    }
 }
 
 bool SelectionMarker::draw(HDC dc, [[maybe_unused]] int32_t width, [[maybe_unused]] int32_t height, int32_t x,
@@ -123,9 +132,9 @@ EditorAction* SelectTool::end()
         result = moveTool->end();
         delete moveTool;
         moveTool = nullptr;
-        pressedObject = nullptr;
     }
 
+    pressedObject = nullptr;
     anchorY = MARK_ANYWHERE;
     anchorX = MARK_ANYWHERE;
     return result;
@@ -137,7 +146,13 @@ bool SelectTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
 
     if (moveTool != nullptr)
     {
-        return moveTool->apply(map, x, y, keys);
+        return !isDragged() || moveTool->apply(map, x, y, keys);
+    }
+
+    // The press has selected or deselected an object already; the drag does nothing more.
+    if (pressedObject != nullptr)
+    {
+        return true;
     }
 
     if (marker == nullptr)
@@ -153,19 +168,21 @@ bool SelectTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         map.deselectAll();
     }
 
-    if (anchorX == MARK_ANYWHERE || !area)
+    const bool pressed = anchorX == MARK_ANYWHERE;
+
+    if (pressed || !area)
     {
         anchorX = x;
         anchorY = y;
 
         if (!area)
         {
-            // Original behaviour: the pressed object is only set with the move tool, which the start delegates to,
-            // so the move tool is never applied here.
             int32_t col = 0;
             int32_t row = 0;
 
-            if (pressedObject == nullptr && map.viewToCell(x, y, &col, &row))
+            // EB-150 fixed: only the press takes an object. In the original a drag that began on the ground took the first
+            // one it crossed and moved it, and one with Ctrl or Shift held selected and deselected it by turns.
+            if (pressed && map.viewToCell(x, y, &col, &row))
             {
                 if (EditorObject* object = map.objectAt(col, row); object != nullptr)
                 {
@@ -175,17 +192,18 @@ bool SelectTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
                         object->selected = true;
                         moveTool = new MoveObjectsTool();
                         moveTool->begin(map);
-
-                        if (moveTool->canApply(map, x, y, keys))
-                        {
-                            moveTool->apply(map, x, y, keys);
-                        }
-
+                        // EB-149 fixed: the move tool takes the object here and moves it once it is dragged. The original
+                        // moves it at the press, so a click that only selects a building puts its middle on the cell
+                        // clicked.
+                        moveTool->canApply(map, x, y, keys);
+                        pressPoint = messagePoint();
+                        dragged = false;
                         pressedObject = object;
                         return true;
                     }
 
                     object->selected = !object->selected;
+                    pressedObject = object;
                     return true;
                 }
             }
@@ -281,10 +299,18 @@ bool SelectTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
 {
     if (moveTool != nullptr)
     {
-        return moveTool->canApply(map, x, y, keys);
+        return !isDragged() || moveTool->canApply(map, x, y, keys);
     }
 
     return true;
+}
+
+bool SelectTool::isDragged()
+{
+    const CSize moved = messagePoint() - pressPoint;
+    dragged =
+        dragged || std::abs(moved.cx) > GetSystemMetrics(SM_CXDRAG) || std::abs(moved.cy) > GetSystemMetrics(SM_CYDRAG);
+    return dragged;
 }
 
 void SelectTool::selectAll()
@@ -308,7 +334,8 @@ void SelectTool::selectAll()
         }
     }
 
-    for (const std::list<EditorObject*>* list : {&map->objects, &map->dropZones})
+    // EB-151 fixed: the original leaves the units out, so a copy of everything would be without them.
+    for (const std::list<EditorObject*>* list : {&map->objects, &map->dropZones, &map->movers})
     {
         for (EditorObject* object : *list)
         {

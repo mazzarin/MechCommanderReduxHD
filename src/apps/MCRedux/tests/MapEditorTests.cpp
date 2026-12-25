@@ -12,10 +12,13 @@
 #include "main/MCWeaponBans.h"
 #include "network/MCMapNeeds.h"
 #include "network/MCMapPacket.h"
+#include "network/MCMapProblems.h"
 #include "network/MCMapSettings.h"
 #include "network/MCMapUnits.h"
-#include "network/MCScriptEvents.h"
 #include "network/MCMultiPlayer.h"
+#include "network/MCNameSearch.h"
+#include "network/MCScriptEvents.h"
+#include "network/MCTileRuns.h"
 #include "object/MCBrainParameters.h"
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
@@ -24,6 +27,7 @@
 #include "object/MCMoverGroup.h"
 #include "object/MCObjectSystem.h"
 #include "platform/MCFileSystem.h"
+#include "terrain/MCGroundStamp.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -31,6 +35,9 @@
 #include <format>
 #include <fstream>
 #include <functional>
+#include <random>
+#include <set>
+#include <sstream>
 #include <unordered_map>
 
 // Port-only (Redux HD; the workspace's SPEC-editor.md): the map editor's plain C++ (network/MCMapNeeds.h,
@@ -913,4 +920,718 @@ TEST_CASE("map editor: handleMessage's cases, an event's own code or its place i
     CHECK_EQ(cases.LeftOut(), 1);
     CHECK_EQ(cases.Events(), MaxEvents);
     CHECK(cases.Close() == sharedEnd);
+}
+
+namespace
+{
+    /// <summary>What <paramref name="typed"/> finds in <paramref name="names"/>, as "name" or "kind: " for one without.</summary>
+    std::vector<std::string> Found(const std::vector<MCSearchName>& names, std::string_view typed)
+    {
+        std::vector<std::string> found;
+
+        for (const size_t index : MCSearchNames(names, typed))
+        {
+            found.push_back(names[index].Name.empty() ? names[index].Kind + ":" : names[index].Name);
+        }
+
+        return found;
+    }
+
+    /// <summary>A mission with nothing wrong with it: an objective, a drop zone and a unit.</summary>
+    MCMapFacts SoundMission()
+    {
+        return {.Objectives = {1, 0}, .DropZones = {1, 0}, .Units = 1};
+    }
+
+    /// <summary>A match map with nothing wrong with it: an objective and three drop zones a team.</summary>
+    MCMapFacts SoundMatch()
+    {
+        MCMapFacts map{.IsMatch = true, .Objectives = {1, 1}, .DropZones = {3, 3}};
+        map.Contents.DropZones = map.DropZones;
+        return map;
+    }
+
+    /// <summary>The problems' sentences, those that stop the save marked with a "!".</summary>
+    std::vector<std::string> Sentences(const std::vector<MCMapProblem>& problems)
+    {
+        std::vector<std::string> sentences;
+
+        for (const MCMapProblem& problem : problems)
+        {
+            sentences.push_back((MCStopsSave(problem.Kind) ? "! " : "") + problem.Sentence);
+        }
+
+        return sentences;
+    }
+}
+
+TEST_CASE("map editor: a search shows names that start with what's typed, then words, then the rest")
+{
+    // The lists' own order: the gates as BaseMaker has them, then others.
+    const std::vector<MCSearchName> names = {
+        {"Large Gate Control", "BaseMaker"},
+        {"Gate Control", "BaseMaker"},
+        {"Large Gate", "BaseMaker"},
+        {"Gate", "BaseMaker"},
+        {"Floodgate", "Industrial"},
+        {"Turret Control", "BaseMaker"},
+        {"LRM Turret", "Turrets"},
+        {"Bunker", "Turrets (Port Arthur)"},
+        {"Mech Repair Bay", "Military Buildings I"},
+        {"", "Regular Wall"},
+    };
+
+    CHECK((Found(names, "gate") ==
+           std::vector<std::string>{"Gate Control", "Gate", "Large Gate Control", "Large Gate", "Floodgate"}));
+    // Any case, blanks round it, and the words in any order.
+    CHECK((Found(names, "  GATE   control ") == std::vector<std::string>{"Gate Control", "Large Gate Control"}));
+    CHECK((Found(names, "control gate") == std::vector<std::string>{"Large Gate Control", "Gate Control"}));
+    // Every word has to match, a part of one too.
+    CHECK((Found(names, "rep bay") == std::vector<std::string>{"Mech Repair Bay"}));
+    CHECK((Found(names, "air") == std::vector<std::string>{"Mech Repair Bay"}));
+    CHECK(Found(names, "repair gate").empty());
+    // A kind finds its pieces, after those named so; a word may be in the name and another in the kind.
+    CHECK((Found(names, "turret") == std::vector<std::string>{"Turret Control", "LRM Turret", "Bunker"}));
+    CHECK((Found(names, "bunker (port") == std::vector<std::string>{"Bunker"}));
+    CHECK((Found(names, "wall") == std::vector<std::string>{"Regular Wall:"}));
+    // Nothing typed finds nothing.
+    CHECK(Found(names, "").empty());
+    CHECK(Found(names, " \t ").empty());
+    CHECK(MCSearchNames({}, "gate").empty());
+}
+
+TEST_CASE("map editor: a wall that joins up is one piece, whichever way it turns")
+{
+    constexpr int32_t None = -1;
+    constexpr int32_t Wall = 1;
+    constexpr int32_t Bridge = 7;
+    // clang-format off
+    const std::vector<int32_t> kinds = {
+        Wall, Wall, None, None,   None,
+        None, None, Wall, None,   Bridge,
+        None, None, Wall, Bridge, None,
+        Wall, None, None, None,   None,
+    };
+
+    // clang-format on
+    const std::vector<MCTileRun> runs = MCTileRunsOf(kinds, 5, None);
+    REQUIRE(runs.size() == 3);
+    // Joined at a corner; its middle is on it, not where the turn leaves nothing.
+    CHECK(runs[0].Kind == Wall);
+    CHECK((runs[0].Tiles == std::vector<size_t>{0, 1, 7, 12}));
+    CHECK(runs[0].Middle == 1);
+    CHECK(runs[1].Kind == Bridge);
+    CHECK((runs[1].Tiles == std::vector<size_t>{9, 13}));
+    CHECK((runs[2].Tiles == std::vector<size_t>{15}));
+    CHECK(runs[2].Middle == 15);
+    CHECK(MCTileRunsOf({}, 5, None).empty());
+    CHECK(MCTileRunsOf(kinds, 0, None).empty());
+}
+
+namespace
+{
+    // The terrain set's textures (the editor's TerrainTexture).
+    constexpr uint8_t Dirt = 0;
+    constexpr uint8_t Grass = 1;
+    constexpr uint8_t Rough = 2;
+    constexpr uint8_t Mountain = 3;
+    constexpr uint8_t Cliff = 4;
+    constexpr uint8_t Water = 5;
+    constexpr uint8_t Concrete = 6;
+
+    using GroundTextures = std::array<uint8_t, MCGroundTile::Corners>;
+    using GroundHeights = std::array<uint8_t, MCGroundTile::Corners>;
+
+    /// <summary>A terrain set with every tile of one texture or two that don't meet at opposite corners alone.</summary>
+    MCGroundRules PlainGround()
+    {
+        const auto hasTile = [](const GroundTextures& textures, const GroundHeights&)
+        {
+            const std::set<uint8_t> kinds(textures.begin(), textures.end());
+            const bool opposite = textures[0] == textures[3] && textures[1] == textures[2];
+            return kinds.size() == 1 || (kinds.size() == 2 && !opposite && !kinds.contains(Rough));
+        };
+
+        return {hasTile, Water, Rough, Grass, {Grass, Dirt}};
+    }
+
+    /// <summary>A flat map of <paramref name="width"/> x <paramref name="height"/> tiles.</summary>
+    MCGroundMap FlatGround(int32_t width, int32_t height, uint8_t texture, int32_t elevation)
+    {
+        MCGroundTile tile;
+        tile.Textures.fill(texture);
+        tile.Elevations.fill(elevation);
+        return {width, std::vector<MCGroundTile>(static_cast<size_t>(width * height), tile)};
+    }
+
+    /// <summary><paramref name="map"/> with <paramref name="stamp"/> put on it and the ground around it fitted.</summary>
+    MCGroundMap Stamped(MCGroundMap map, const std::vector<MCGroundChange>& stamp, const MCGroundRules& rules)
+    {
+        const std::vector<MCGroundChange> around = MCGroundAround(map, stamp, rules);
+
+        for (const std::vector<MCGroundChange>* changes : {&stamp, &around})
+        {
+            for (const MCGroundChange& change : *changes)
+            {
+                map.Tiles[change.Tile] = change.Ground;
+            }
+        }
+
+        return map;
+    }
+
+    /// <summary>The elevation of the first corner of each tile of row <paramref name="row"/>.</summary>
+    std::vector<int32_t> HeightsAlong(const MCGroundMap& map, int32_t row)
+    {
+        std::vector<int32_t> heights;
+
+        for (int32_t col = 0; col < map.Width; col++)
+        {
+            heights.push_back(map.Tiles[static_cast<size_t>(row * map.Width + col)].Elevations[0]);
+        }
+
+        return heights;
+    }
+
+    /// <summary>Whether the tiles at each vertex of <paramref name="map"/> agree on its elevation.</summary>
+    bool IsWhole(const MCGroundMap& map)
+    {
+        const auto width = static_cast<size_t>(map.Width);
+        std::vector<int32_t> elevations((width + 1) * (map.Tiles.size() / width + 1), -1);
+
+        for (size_t tile = 0; tile < map.Tiles.size(); tile++)
+        {
+            for (size_t corner = 0; corner < MCGroundTile::Corners; corner++)
+            {
+                int32_t& elevation = elevations[(tile / width + corner / 2) * (width + 1) + tile % width + corner % 2];
+
+                if (elevation != -1 && elevation != map.Tiles[tile].Elevations[corner])
+                {
+                    return false;
+                }
+
+                elevation = map.Tiles[tile].Elevations[corner];
+            }
+        }
+
+        return true;
+    }
+}
+
+TEST_CASE("map editor: the ground around pasted ground slopes to it, two a tile, and no further than it must")
+{
+    const MCGroundMap map = FlatGround(12, 5, Grass, 4);
+    std::vector<MCGroundChange> stamp = {{2 * 12 + 5, FlatGround(1, 1, Grass, 9).Tiles[0]}};
+    MCGroundMap raised = Stamped(map, stamp, PlainGround());
+    CHECK((HeightsAlong(raised, 2) == std::vector<int32_t>{4, 4, 4, 5, 7, 9, 9, 7, 5, 4, 4, 4}));
+    CHECK(IsWhole(raised));
+
+    // Beside water the ground is at most one up, and there is none between it and the lowest ground.
+    stamp[0].Ground = FlatGround(1, 1, Water, 0).Tiles[0];
+    const MCGroundMap flooded = Stamped(map, stamp, PlainGround());
+    CHECK((HeightsAlong(flooded, 2) == std::vector<int32_t>{4, 4, 4, 3, 1, 0, 0, 1, 3, 4, 4, 4}));
+    CHECK(IsWhole(flooded));
+
+    // The same ground changes nothing around it.
+    CHECK(MCGroundAround(map, std::vector<MCGroundChange>{{29, map.Tiles[29]}}, PlainGround()).empty());
+    CHECK(MCGroundAround(map, {}, PlainGround()).empty());
+}
+
+TEST_CASE("map editor: the ground around pasted ground blends into its textures, changing the fewest corners")
+{
+    const MCGroundRules rules = PlainGround();
+    MCGroundMap map = FlatGround(7, 5, Grass, 4);
+    const std::vector<MCGroundChange> stamp = {{2 * 7 + 3, FlatGround(1, 1, Dirt, 4).Tiles[0]}};
+    const MCGroundMap plain = Stamped(map, stamp, rules);
+    CHECK((plain.Tiles[2 * 7 + 2].Textures == GroundTextures{Grass, Dirt, Grass, Dirt}));
+    CHECK((plain.Tiles[7 + 2].Textures == GroundTextures{Grass, Grass, Grass, Dirt}));
+    CHECK(plain.Tiles[2 * 7 + 1] == map.Tiles[0]);
+
+    // Three textures have no tile: the corner that isn't the pasted ground's gives way, for the tiles beside it too.
+    map.Tiles[2 * 7 + 2].Textures = {Mountain, Grass, Grass, Grass};
+    map.Tiles[2 * 7 + 1].Textures = {Grass, Mountain, Grass, Grass};
+    map.Tiles[7 + 2].Textures = {Grass, Grass, Mountain, Grass};
+    map.Tiles[7 + 1].Textures = {Grass, Grass, Grass, Mountain};
+    const MCGroundMap mixed = Stamped(map, stamp, rules);
+    CHECK((mixed.Tiles[2 * 7 + 2].Textures == GroundTextures{Grass, Dirt, Grass, Dirt}));
+    CHECK((mixed.Tiles[7 + 2].Textures == GroundTextures{Grass, Grass, Grass, Dirt}));
+    CHECK((mixed.Tiles[2 * 7 + 1].Textures == GroundTextures{Grass, Grass, Grass, Grass}));
+    CHECK((mixed.Tiles[7 + 1].Textures == GroundTextures{Grass, Grass, Grass, Grass}));
+
+    // Concrete doesn't blend, and stays while it is flat.
+    map = FlatGround(7, 5, Grass, 4);
+    map.Tiles[2 * 7 + 2].Whole = true;
+    CHECK(Stamped(map, stamp, rules).Tiles[2 * 7 + 2] == map.Tiles[2 * 7 + 2]);
+    const std::vector<MCGroundChange> high = {{2 * 7 + 3, FlatGround(1, 1, Dirt, 6).Tiles[0]}};
+    CHECK(!Stamped(map, high, rules).Tiles[2 * 7 + 2].Whole);
+    std::vector<MCGroundChange> paved = stamp;
+    paved[0].Ground.Whole = true;
+    CHECK(MCGroundAround(map, paved, rules).empty());
+
+    // A rough tile is rough on every corner or none.
+    map = FlatGround(7, 5, Rough, 4);
+    CHECK((Stamped(map, stamp, rules).Tiles[2 * 7 + 2].Textures == GroundTextures{Grass, Dirt, Grass, Dirt}));
+    CHECK(Stamped(map, stamp, rules).Tiles[2 * 7 + 1] == map.Tiles[0]);
+}
+
+TEST_CASE("map editor: a pasted lake has a shore around it, at any height")
+{
+    // As the game's terrain sets are: water on a tile's lowest corners alone, the others level with it or 1 up.
+    MCGroundRules rules = PlainGround();
+    const auto plain = rules.HasTile;
+    rules.HasTile = [plain](const GroundTextures& textures, const GroundHeights& heights)
+    {
+        const bool lake = std::ranges::contains(textures, Water);
+
+        for (size_t corner = 0; lake && corner < MCGroundTile::Corners; corner++)
+        {
+            if (heights[corner] > (textures[corner] == Water ? 0 : 1))
+            {
+                return false;
+            }
+        }
+
+        return plain(textures, heights);
+    };
+
+    // On level ground the shore is the tiles around it, their other corners as they were.
+    const std::vector<MCGroundChange> lake = {{4 * 9 + 4, FlatGround(1, 1, Water, 4).Tiles[0]}};
+    const MCGroundMap level = Stamped(FlatGround(9, 9, Grass, 4), lake, rules);
+    CHECK((level.Tiles[4 * 9 + 3].Textures == GroundTextures{Grass, Water, Grass, Water}));
+    CHECK((level.Tiles[3 * 9 + 3].Textures == GroundTextures{Grass, Grass, Grass, Water}));
+    CHECK(level.Tiles[4 * 9 + 2] == FlatGround(1, 1, Grass, 4).Tiles[0]);
+
+    // In higher ground it is 1 up at the shore and the slope goes on from there; in lower ground the shore is level.
+    CHECK((HeightsAlong(Stamped(FlatGround(9, 9, Grass, 8), lake, rules), 4) ==
+           std::vector<int32_t>{8, 8, 7, 5, 4, 4, 5, 7, 8}));
+    CHECK((HeightsAlong(Stamped(FlatGround(9, 9, Grass, 1), lake, rules), 4) ==
+           std::vector<int32_t>{1, 1, 2, 4, 4, 4, 4, 2, 1}));
+
+    // Every tile beside it has one to show, and the water stays where it was put.
+    for (const int32_t ground : {1, 4, 5, 8})
+    {
+        const MCGroundMap map = Stamped(FlatGround(9, 9, Dirt, ground), lake, rules);
+        CHECK(IsWhole(map));
+
+        for (const size_t beside :
+             {3 * 9 + 3, 3 * 9 + 4, 3 * 9 + 5, 4 * 9 + 3, 4 * 9 + 5, 5 * 9 + 3, 5 * 9 + 4, 5 * 9 + 5})
+        {
+            const MCGroundTile& tile = map.Tiles[beside];
+            const int32_t lowest = std::ranges::min(tile.Elevations);
+            GroundHeights heights{};
+            std::ranges::transform(tile.Elevations, heights.begin(),
+                                   [lowest](int32_t elevation) { return static_cast<uint8_t>(elevation - lowest); });
+            CHECK(rules.HasTile(tile.Textures, heights));
+            CHECK(std::ranges::contains(tile.Textures, Water));
+        }
+    }
+}
+
+TEST_CASE("map editor: pasted ground stays as it was copied where nothing blends into it")
+{
+    MCGroundRules rules = PlainGround();
+    rules.HasTile = [](const GroundTextures& textures, const GroundHeights&)
+    { return std::ranges::all_of(textures, [&textures](uint8_t texture) { return texture == textures[0]; }); };
+    MCGroundMap map = FlatGround(7, 5, Grass, 4);
+    MCGroundTile corner = map.Tiles[0];
+    corner.Textures = {Dirt, Mountain, Cliff, Concrete};
+    const MCGroundMap stamped = Stamped(map, {{2 * 7 + 3, corner}}, rules);
+    CHECK(stamped.Tiles[2 * 7 + 3] == corner);
+    CHECK(std::ranges::all_of(stamped.Tiles, [&](const MCGroundTile& tile)
+                              { return tile == corner || rules.HasTile(tile.Textures, {}); }));
+}
+
+TEST_CASE("map editor: a tile that can't meet pasted ground still meets the tiles beyond it")
+{
+    // Dirt blends with grass and mountain, and water with grass alone.
+    MCGroundRules rules = PlainGround();
+    rules.HasTile = [](const GroundTextures& textures, const GroundHeights&)
+    {
+        const std::set<uint8_t> kinds(textures.begin(), textures.end());
+        return kinds.size() == 1 || kinds == std::set<uint8_t>{Water, Grass} ||
+               kinds == std::set<uint8_t>{Grass, Dirt} || kinds == std::set<uint8_t>{Mountain, Dirt};
+    };
+
+    // Dirt with water at one vertex, and mountain pasted a tile away from it: the tile between has both.
+    constexpr int32_t Width = 11;
+    MCGroundMap map = FlatGround(Width, Width, Dirt, 1);
+
+    for (size_t corner = 0; corner < MCGroundTile::Corners; corner++)
+    {
+        const size_t tile = (5 - corner / 2) * Width + 5 - corner % 2;
+        map.Tiles[tile].Textures[corner] = Water;
+        map.Tiles[tile].Elevations[corner] = 0;
+    }
+
+    const std::vector<MCGroundChange> stamp = {{6 * Width + 6, FlatGround(1, 1, Mountain, 1).Tiles[0]}};
+    const MCGroundMap stamped = Stamped(map, stamp, rules);
+    std::vector<std::optional<uint8_t>> shown((Width + 1) * (Width + 1));
+
+    for (size_t tile = 0; tile < stamped.Tiles.size(); tile++)
+    {
+        for (size_t corner = 0; corner < MCGroundTile::Corners; corner++)
+        {
+            const size_t col = tile % Width + corner % 2;
+            const size_t row = tile / Width + corner / 2;
+            const bool isPasted = (col == 6 || col == 7) && (row == 6 || row == 7);
+            std::optional<uint8_t>& texture = shown[row * (Width + 1) + col];
+
+            if (!isPasted)
+            {
+                CHECK_EQ(texture.value_or(stamped.Tiles[tile].Textures[corner]), stamped.Tiles[tile].Textures[corner]);
+                texture = stamped.Tiles[tile].Textures[corner];
+            }
+        }
+    }
+}
+
+namespace
+{
+    /// <summary>A terrain tile's textures and corner heights, as the editor's tile table lists it.</summary>
+    struct ListedTile
+    {
+        GroundTextures Textures{};
+        GroundHeights Heights{};
+        bool IsGround = false;
+    };
+
+    /// <summary>The install's Teditor\\Tiles.csv, a row a tile, as the editor reads it (TileLibrary::parseRow).</summary>
+    std::vector<ListedTile> ListedTiles()
+    {
+        // The corners each of the table's blends gives its second texture, a bit each (TileLibrary::expandTransition).
+        constexpr std::array<uint8_t, 14> SecondTexture = {0xe, 0xc, 0xd, 0x5, 0x7, 0x3, 0xb,
+                                                           0xa, 0x1, 0x2, 0x8, 0x4, 0x9, 0x6};
+        const std::vector<std::string> names = {"dirt", "grass", "ruff", "moun", "cliff", "water", "conc", "crop"};
+        std::ifstream file(MCFileSystem::GameRoot() / "teditor" / "Tiles.csv", std::ios::binary);
+        std::vector<ListedTile> tiles;
+
+        for (std::string line; std::getline(file, line);)
+        {
+            std::ranges::transform(line, line.begin(),
+                                   [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+            std::vector<std::string> fields;
+            std::istringstream row(line);
+
+            for (std::string field; std::getline(row, field, ',');)
+            {
+                fields.push_back(field);
+            }
+
+            ListedTile& tile = tiles.emplace_back();
+            constexpr size_t FirstHeight = 5;
+
+            if (fields.size() < FirstHeight + MCGroundTile::Corners || fields[0] != "tile")
+            {
+                continue;
+            }
+
+            const auto textureOf = [&names](const std::string& name)
+            { return static_cast<uint8_t>(std::ranges::find(names, name) - names.begin()); };
+            const uint8_t second = fields[4] == "null" ? 0 : SecondTexture.at(static_cast<size_t>(fields[4][0] - 'a'));
+            tile.IsGround = true;
+
+            for (size_t corner = 0; corner < MCGroundTile::Corners; corner++)
+            {
+                // The table goes round the tile; the editor's last two corners are the other way.
+                constexpr std::array<size_t, MCGroundTile::Corners> Column = {0, 1, 3, 2};
+                tile.Textures[corner] = textureOf(fields[(second >> corner & 1) != 0 ? 3 : 2]);
+                tile.Heights[corner] = static_cast<uint8_t>(std::stoi(fields[FirstHeight + Column[corner]]));
+            }
+        }
+
+        return tiles;
+    }
+
+    /// <summary>The ground of the game's map <paramref name="name"/>, as the editor opens its .elv.</summary>
+    MCGroundMap GameGround(std::string_view name, const std::vector<ListedTile>& listed)
+    {
+        // Blocks of 20 x 20 vertices, 8 bytes each: the elevation (one more than the editor's) first, the tile at +4.
+        constexpr size_t BlockSide = 20;
+        constexpr size_t VertexBytes = 8;
+        constexpr size_t TileAt = 4;
+        MCFile file;
+        REQUIRE(file.Open(std::format("data\\terrain\\{}.elv", name)) == 0);
+        std::vector<uint8_t> bytes(file.FileSize());
+        REQUIRE(file.Read(bytes) == static_cast<int32_t>(bytes.size()));
+        file.Close();
+        uint32_t start = 0;
+        std::memcpy(&start, &bytes[sizeof(start)], sizeof(start));
+        const auto side = static_cast<size_t>(std::sqrt(static_cast<double>((bytes.size() - start) / VertexBytes)));
+        const auto vertexAt = [&](size_t col, size_t row)
+        {
+            const size_t block = row / BlockSide * (side / BlockSide) + col / BlockSide;
+            return &bytes[start + (block * BlockSide * BlockSide + row % BlockSide * BlockSide + col % BlockSide) *
+                                      VertexBytes];
+        };
+
+        MCGroundMap map{static_cast<int32_t>(side - 1), {}};
+
+        for (size_t row = 0; row + 1 < side; row++)
+        {
+            for (size_t col = 0; col + 1 < side; col++)
+            {
+                uint16_t id = 0;
+                std::memcpy(&id, vertexAt(col, row) + TileAt, sizeof(id));
+                MCGroundTile& tile = map.Tiles.emplace_back();
+                tile.Textures = listed.at(id).Textures;
+                tile.Whole = tile.Textures[0] >= Concrete;
+
+                for (size_t corner = 0; corner < MCGroundTile::Corners; corner++)
+                {
+                    tile.Elevations[corner] = *vertexAt(col + corner % 2, row + corner / 2) - 1;
+
+                    if (tile.Elevations[corner] == 0)
+                    {
+                        tile.Textures[corner] = Water;
+                    }
+                }
+            }
+        }
+
+        return map;
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): ground copied from one of the game's maps to another, anywhere on it, with the terrain set's own
+/// tiles: every tile around it has a tile to show, its heights meet, and only a few seams show.
+/// </summary>
+TEST_CASE("map editor: ground copied between the game's maps fits in wherever it goes")
+{
+    if (!MCTestGame::Available() || !std::filesystem::exists(MCFileSystem::GameRoot() / "teditor" / "Tiles.csv"))
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const std::vector<ListedTile> listed = ListedTiles();
+    std::set<std::pair<GroundTextures, GroundHeights>> shown;
+
+    for (const ListedTile& tile : listed)
+    {
+        if (tile.IsGround)
+        {
+            shown.emplace(tile.Textures, tile.Heights);
+        }
+    }
+
+    const auto hasTile = [&shown](const GroundTextures& textures, const GroundHeights& heights)
+    { return shown.contains({textures, heights}); };
+    const MCGroundRules rules{hasTile, Water, Rough, Grass, {Grass, Dirt}};
+    std::vector<MCGroundMap> maps;
+
+    for (const std::string_view name : {"m0101", "m0103", "m0204", "m0403", "m0502"})
+    {
+        maps.push_back(GameGround(name, listed));
+    }
+
+    std::mt19937 random(20261225);
+    const auto below = [&random](size_t end) { return static_cast<size_t>(random() % end); };
+    size_t around = 0;
+    size_t seams = 0;
+    size_t bare = 0;
+
+    for (int32_t i = 0; i < 100; i++)
+    {
+        const MCGroundMap& from = maps[below(maps.size())];
+        MCGroundMap to = maps[below(maps.size())];
+        const size_t fromWidth = static_cast<size_t>(from.Width);
+        const size_t toWidth = static_cast<size_t>(to.Width);
+        const size_t width = 1 + below(20);
+        const size_t height = 1 + below(20);
+        const size_t fromAt = below(fromWidth - height) * fromWidth + below(fromWidth - width);
+        const size_t toAt = below(toWidth - height) * toWidth + below(toWidth - width);
+        std::vector<MCGroundChange> stamp;
+
+        for (size_t tile = 0; tile < width * height; tile++)
+        {
+            stamp.push_back({toAt + tile / width * toWidth + tile % width,
+                             from.Tiles[fromAt + tile / width * fromWidth + tile % width]});
+        }
+
+        const std::vector<MCGroundChange> changes = MCGroundAround(to, stamp, rules);
+        const MCGroundMap stamped = Stamped(to, stamp, rules);
+        CHECK(IsWhole(stamped));
+
+        for (const MCGroundChange& change : changes)
+        {
+            around++;
+            const MCGroundTile& tile = change.Ground;
+            const int32_t lowest = std::ranges::min(tile.Elevations);
+            GroundHeights heights{};
+            std::ranges::transform(tile.Elevations, heights.begin(),
+                                   [lowest](int32_t elevation) { return static_cast<uint8_t>(elevation - lowest); });
+            bare += !hasTile(tile.Textures, heights);
+
+            for (const MCGroundChange& pasted : stamp)
+            {
+                if (pasted.Tile == change.Tile + 1 && !pasted.Ground.Whole && !tile.Whole)
+                {
+                    const auto differ = [](uint8_t a, uint8_t b) { return a != b && a != Rough && b != Rough; };
+                    seams += differ(tile.Textures[1], pasted.Ground.Textures[0]) ||
+                             differ(tile.Textures[3], pasted.Ground.Textures[2]);
+                }
+            }
+        }
+    }
+
+    // 20,442 tiles changed around the hundred, and 4 seams.
+    constexpr size_t FewestAround = 10000;
+    constexpr size_t TilesASeam = 1000;
+    CHECK(around > FewestAround);
+    CHECK_EQ(bare, size_t{0});
+    CHECK(seams * TilesASeam < around);
+}
+
+TEST_CASE("map editor: a mission's problems are what a save refuses it for, in the save's order")
+{
+    CHECK(MCMapProblemsOf(SoundMission()).empty());
+    CHECK((Sentences(MCMapProblemsOf({})) == std::vector<std::string>{"! This mission needs at least one objective.",
+                                                                      "! This mission needs at least one drop zone.",
+                                                                      "! This mission needs at least one unit."}));
+
+    // Either side's objective or drop zone will do on a single-player map, and it has no budget of objects.
+    MCMapFacts mission = SoundMission();
+    mission.Objectives = {0, 1};
+    mission.DropZones = {0, 1};
+    mission.Weight.PlayObjects = 100000;
+    CHECK(MCMapProblemsOf(mission).empty());
+}
+
+TEST_CASE("map editor: a match map's problems are what a save refuses it for, in the save's order")
+{
+    CHECK(MCMapProblemsOf(SoundMatch()).empty());
+
+    MCMapFacts match = SoundMatch();
+    match.Objectives = {1, 0};
+    match.DropZones = {3, 2};
+    CHECK((Sentences(MCMapProblemsOf(match)) ==
+           std::vector<std::string>{"! Team 2 has no objective.",
+                                    "! Each team needs 3 drop zones: Team 1 has 3 and Team 2 has 2."}));
+    match = SoundMatch();
+    match.Objectives = {};
+    CHECK((Sentences(MCMapProblemsOf(match)) == std::vector<std::string>{"! Neither team has an objective."}));
+
+    // Past the match's limits, a line each, as MCMapPastLimits words them.
+    match = SoundMatch();
+    match.Contents.Units = MCMapLimit::ComputerUnits + 1;
+    match.Contents.DropZones = {4, 3};
+    CHECK((Sentences(MCMapProblemsOf(match)) ==
+           std::vector<std::string>{"! This map has 233 computer units; a match holds 232.",
+                                    "! Team 1 has 4 drop zones; a team has 3."}));
+
+    // 1998's budgets come after the walls the save asks about, and only for a map any game can play.
+    match = SoundMatch();
+    match.Weight.PlayObjects = 100000;
+    match.BrokenOrders = {{.Unit = {"Mad Cat", 4, 5, 6}, .Target = "Regular Wall", .IsWall = true}};
+    const std::vector<MCMapProblem> problems = MCMapProblemsOf(match);
+    REQUIRE(problems.size() == 2);
+    CHECK(problems[0].Kind == MCMapProblemKind::WallGone);
+    CHECK(problems[1].Kind == MCMapProblemKind::TooManyPlayObjects);
+    match.Contents.Units = 1;
+    CHECK(MCMapProblemsOf(match).size() == 1);
+    match = SoundMatch();
+    match.Weight.Objects = 1000000;
+    REQUIRE(MCMapProblemsOf(match).size() == 1);
+    CHECK(MCMapProblemsOf(match)[0].Kind == MCMapProblemKind::TooManyObjects);
+
+    // The list shows what stops the save first.
+    const std::vector<MCMapProblem> shown = MCProblemsToShow(problems, true);
+    CHECK(shown[0].Kind == MCMapProblemKind::TooManyPlayObjects);
+    CHECK(shown[1].Kind == MCMapProblemKind::WallGone);
+}
+
+TEST_CASE("map editor: a map without a mission yet isn't told what a mission needs")
+{
+    // One of the game's own, opened without its mission: its controls' links are in that.
+    MCMapFacts map;
+    map.UnlinkedControls = {{{"Gate Control", 8, 9, 10}, "gate"}};
+    CHECK(!MCHasMission(map));
+    CHECK(MCMapProblemsOf(map).size() == 4);
+    CHECK(MCProblemsToShow(MCMapProblemsOf(map), false).empty());
+
+    // Any of these starts one.
+    MCMapFacts begun = map;
+    begun.Units = 1;
+    CHECK(MCHasMission(begun));
+    CHECK(MCProblemsToShow(MCMapProblemsOf(begun), true).size() == 3);
+    begun = map;
+    begun.DropZones = {0, 1};
+    CHECK(MCHasMission(begun));
+    begun = map;
+    begun.Objectives = {1, 0};
+    CHECK(MCHasMission(begun));
+    begun = map;
+    begun.HasLinks = true;
+    CHECK(MCHasMission(begun));
+
+    // A new match map has an objective already. What is wrong with the map itself shows all the same.
+    MCMapFacts match{.IsMatch = true, .Objectives = {0, 1}};
+    CHECK(!MCHasMission(match));
+    match.Weight.Objects = 1000000;
+    const std::vector<MCMapProblem> shown = MCProblemsToShow(MCMapProblemsOf(match), false);
+    REQUIRE(shown.size() == 1);
+    CHECK(shown[0].Kind == MCMapProblemKind::TooManyObjects);
+}
+
+TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
+{
+    const MCMapPiece cat{"Mad Cat", 30, 40, 0x1234};
+    const MCMapPiece carrier{"LRM Carrier", 1, 2, 3};
+    const MCMapPiece atlas{"Atlas", 5, 6, 7};
+    const MCMapPiece control{"Gate Control", 8, 9, 10};
+    MCMapFacts mission = SoundMission();
+    mission.HasGuardObjective = true;
+    mission.BrokenOrders = {
+        {cat, MCMapOrderKind::Destroy, "Regular Wall", true},
+        {atlas, MCMapOrderKind::Guard, "Oil Derrick", false},
+        {carrier, MCMapOrderKind::Escort, "", false},
+    };
+
+    mission.StuckUnits = {carrier};
+    mission.BlockedDropZones = {{{"", 11, 12, 13}, 0}, {{"", 14, 15, 16}, 2}};
+    mission.UnlinkedControls = {{control, "gate"}};
+    const std::vector<MCMapProblem> problems = MCMapProblemsOf(mission);
+    CHECK((Sentences(problems) == std::vector<std::string>{
+                                      "A Mad Cat is ordered to destroy a Regular Wall that is no longer on the map.",
+                                      "An Atlas is ordered to guard an Oil Derrick that is no longer on the map.",
+                                      "An LRM Carrier is ordered to escort, but has no target.",
+                                      "This mission has a guard objective but no time limit. It may never end.",
+                                      "An LRM Carrier is where it can't move.",
+                                      "A drop zone is where its units can't move.",
+                                      "A Team 2 drop zone is where its units can't move.",
+                                      "A Gate Control isn't linked to a gate.",
+                                  }));
+    CHECK(problems[0].Piece == cat);
+    CHECK(problems[1].Piece == atlas);
+    CHECK(!problems[3].Piece.has_value());
+    CHECK(problems[6].Piece == mission.BlockedDropZones[1].Zone);
+    CHECK(problems[7].Piece == control);
+
+    // Without a movement map the list says so rather than nothing.
+    mission = SoundMission();
+    mission.MovementMissing = true;
+    CHECK(
+        (Sentences(MCMapProblemsOf(mission)) == std::vector<std::string>{"Where units can move couldn't be checked."}));
+
+    // A wall that went without leaving its name is asked about at a save all the same.
+    mission = SoundMission();
+    mission.BrokenOrders = {{cat, MCMapOrderKind::Destroy, "", true}};
+    REQUIRE(MCMapProblemsOf(mission).size() == 1);
+    CHECK(MCMapProblemsOf(mission)[0].Kind == MCMapProblemKind::WallGone);
+    CHECK(MCMapProblemsOf(mission)[0].Sentence ==
+          "A Mad Cat is ordered to destroy a wall that is no longer on the map.");
+
+    // A time limit ends the guarding, but not one the editor's own boxes refuse.
+    mission = SoundMission();
+    mission.HasGuardObjective = true;
+    mission.TimeLimit = 179;
+    CHECK((Sentences(MCMapProblemsOf(mission)) ==
+           std::vector<std::string>{"The time limit must be more than 2 minutes."}));
+    mission.TimeLimit = 180;
+    CHECK(MCMapProblemsOf(mission).empty());
+
+    CHECK(MCProblemCount(0).empty());
+    CHECK(MCProblemCount(1) == "1 problem");
+    CHECK(MCProblemCount(12) == "12 problems");
 }

@@ -1,11 +1,13 @@
 #include "stdafx.h"
 #include "DreditorDoc.h"
+#include "DialogTheme.h"
 #include "EditorFiles.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorHdPictures.h"
 #include "EditorPalette.h"
 #include "FitAbl.h"
+#include "MapProblems.h"
 #include "MissionRecordSet.h"
 #include "MissionRecovery.h"
 #include "ObjectLibrary.h"
@@ -15,6 +17,7 @@
 #include "resource.h"
 
 #include <direct.h>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -78,9 +81,6 @@ namespace
     const char* const FITABL_DATABASE = "FitAbl.mdb";
     /// <summary>The size of the buffer an exception's message is read into.</summary>
     inline constexpr UINT ERROR_TEXT_SIZE = 0x100;
-    /// <summary>A scenario map tile's cell bits: two per cell from bit 14, the first whether it is passable.</summary>
-    inline constexpr uint32_t PASSABLE_BIT = 14;
-    inline constexpr int32_t CELL_BITS = 2;
     /// <summary>A path's extension with its dot, as the save drops it.</summary>
     inline constexpr int EXTENSION_LENGTH = 4;
     /// <summary>The tile set string offset of the GTiles set.</summary>
@@ -93,13 +93,31 @@ namespace
     /// <summary>Port-only (Redux HD): how much a map file kept in memory grows by.</summary>
     inline constexpr UINT MEMORY_FILE_GROWTH = 0x40000;
     /// <summary>Port-only (Redux HD): the editor's tile table under Teditor, and what the status bar and a message
-    /// say of the save's Redux HD pictures.</summary>
+    /// say of a saved map's Redux HD pictures.</summary>
     const char* const TILES_TABLE = "\\Tiles.csv";
     const char* const HD_PICTURES_DRAWING = "Drawing the Redux HD briefing map and minimap...";
-    const char* const HD_PICTURES_FAILED = "The Redux HD briefing map and minimap weren't drawn: %s";
-    const char* const HD_MARKS_LEFT_OUT =
-        "The Redux HD briefing map was saved without these marks. Marks that overlap or pass the map's edge can't be "
-        "drawn.\n%s";
+    const char* const HD_PICTURES_FAILED = "The Redux HD briefing map and minimap of %s weren't drawn: %s";
+    const char* const HD_MARKS_LEFT_OUT = "The Redux HD briefing map of %s was saved without these marks. Marks that "
+                                          "overlap or pass the map's edge can't "
+                                          "be drawn.\n%s";
+
+    /// <summary>Shows <paramref name="text"/> in the status bar.</summary>
+    void showStatus(const char* text)
+    {
+        if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
+        {
+            frame->SetMessageText(text);
+        }
+    }
+
+    /// <summary>Shows what the status bar says when nothing goes on.</summary>
+    void showIdleStatus()
+    {
+        if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
+        {
+            frame->SetMessageText(AFX_IDS_IDLEMESSAGE);
+        }
+    }
 
     /// <summary><paramref name="path"/> without a 3-letter extension.</summary>
     CString withoutExtension(const CString& path)
@@ -259,7 +277,7 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave sav
     const CString base = withoutExtension(path);
     CString name = mapNameOf(base);
 
-    if ((withMission && !map->checkMission(database, name)) || !writeMap(base))
+    if ((withMission && !checkMission(name)) || !writeMap(base))
     {
         return false;
     }
@@ -360,30 +378,108 @@ std::expected<MCMapPictures::MCMapData, std::string> DreditorDoc::mapNow()
     files.elv = bytesWritten([this](CArchive& archive, CFile&) { return map->writeElevations(archive); });
     files.objectBlocks =
         packetsOf(bytesWritten([this](CArchive& archive, CFile& file) { return map->writeObjects(archive, file); }));
-    CMemFile elvFile(files.elv.data(), static_cast<UINT>(files.elv.size()));
-    ScenarioMap scenario;
-    const bool built = scenario.buildFromTerrain(elvFile, map, dataPath, files.gTiles) != 0;
 
-    if (built)
-    {
-        CMemFile datFile(MEMORY_FILE_GROWTH);
-        scenario.write(&datFile);
-        files.dat = bytesOf(datFile);
-    }
-
-    scenario.destroy();
-
-    if (!built)
+    if (movementNow() == nullptr)
     {
         return std::unexpected(std::string("the map's movement map can't be made"));
     }
 
+    CMemFile datFile(MEMORY_FILE_GROWTH);
+    _movement->write(&datFile);
+    files.dat = bytesOf(datFile);
     return mapDataOf(files, objectTypesPath);
+}
+
+void MovementMapDeleter::operator()(ScenarioMap* movement) const
+{
+    movement->destroy();
+    delete movement;
+}
+
+MapState DreditorDoc::mapState() const
+{
+    return {.map = map, .changes = _edits, .action = undoActions.current};
+}
+
+const ScenarioMap* DreditorDoc::movementNow()
+{
+    if (_movement != nullptr && _movementState == mapState())
+    {
+        return _movement.get();
+    }
+
+    // What's said of a missing template.fit is for a save.
+    const QuietSave quiet;
+    std::vector<uint8_t> elevations =
+        bytesWritten([this](CArchive& archive, CFile&) { return map->writeElevations(archive); });
+    CMemFile elvFile(elevations.data(), static_cast<UINT>(elevations.size()));
+    _movement.reset(new ScenarioMap());
+    _movementState = mapState();
+
+    if (_movement->buildFromTerrain(elvFile, map, dataPath, tileSetStringOffset == GTILES_OFFSET) == 0)
+    {
+        _movement.reset();
+    }
+
+    return _movement.get();
+}
+
+MapProblems DreditorDoc::findProblems()
+{
+    if (map == nullptr)
+    {
+        return {};
+    }
+
+    const ScenarioMap* movement = movementNow();
+    MCMapFacts facts = mapFactsOf(*map, movement);
+    facts.MovementMissing = movement == nullptr;
+    const bool hasMission = MCHasMission(facts);
+    return {.list = MCProblemsToShow(MCMapProblemsOf(facts), hasMission), .hasMission = hasMission};
+}
+
+bool DreditorDoc::checkMission(const CString& name)
+{
+    const bool passed = map->checkMission(database, name);
+    // An answer to it may have cleared a unit's orders, also where the save then stops.
+    _edits++;
+    return passed;
 }
 
 CString DreditorDoc::tileTablePath() const
 {
     return dataPath + TEDITOR_FOLDER + TILES_TABLE;
+}
+
+void DreditorDoc::updatePathMaps(const CString& elvName)
+{
+    ScenarioMap*& scenarioMap = map->scenarioMap;
+    GlobalMap*& globalMap = map->globalMap;
+    auto built = std::make_unique<ScenarioMap>();
+    built->buildFromTerrain(elvName, map, dataPath, tileSetStringOffset == GTILES_OFFSET);
+
+    if (scenarioMap != nullptr && globalMap != nullptr && globalMap->areas != nullptr && built->isSameAs(*scenarioMap))
+    {
+        built->destroy();
+        return;
+    }
+
+    if (scenarioMap != nullptr)
+    {
+        scenarioMap->destroy();
+        delete scenarioMap;
+    }
+
+    scenarioMap = built.release();
+
+    if (globalMap != nullptr)
+    {
+        globalMap->destroy();
+        delete globalMap;
+    }
+
+    globalMap = new GlobalMap();
+    globalMap->init(scenarioMap);
 }
 
 void DreditorDoc::buildPathMaps()
@@ -395,14 +491,7 @@ void DreditorDoc::buildPathMaps()
     const CString gmmName = base + GMM_EXTENSION;
     const CString datName = base + DAT_EXTENSION;
 
-    if (map->scenarioMap != nullptr)
-    {
-        map->scenarioMap->destroy();
-        delete map->scenarioMap;
-    }
-
-    map->scenarioMap = new ScenarioMap();
-    map->scenarioMap->buildFromTerrain(elvName, map, dataPath, tileSetStringOffset == GTILES_OFFSET);
+    updatePathMaps(elvName);
     CFile datFile;
 
     if (datFile.Open(datName, PATH_MAP_OPEN_FLAGS))
@@ -414,14 +503,6 @@ void DreditorDoc::buildPathMaps()
         reportOpenFailure(FILE_WRITE_FAILED, datName);
     }
 
-    if (map->globalMap != nullptr)
-    {
-        map->globalMap->destroy();
-        delete map->globalMap;
-    }
-
-    map->globalMap = new GlobalMap();
-    map->globalMap->init(map->scenarioMap);
     CFile gmmFile;
 
     if (gmmFile.Open(gmmName, PATH_MAP_OPEN_FLAGS))
@@ -568,6 +649,7 @@ bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
 void DreditorDoc::SetModifiedFlag(BOOL bModified)
 {
     CDocument::SetModifiedFlag(bModified);
+    _edits++;
     _changes = bModified != FALSE ? _changes + 1 : 0;
 
     // The count starts again, so the last copy's says nothing of it.
@@ -582,6 +664,8 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 {
     // Original behaviour (EB-113): the wait cursor is ended only when the save succeeds.
     BeginWaitCursor();
+    // The save before's pictures may still be drawing: nothing says "Saved" once a later one is refused.
+    _savedText.Empty();
     const CString missionsFolder = dataPath + MISSIONS_FOLDER;
     const CString teditorFolder = dataPath + TEDITOR_FOLDER;
     CreateDirectoryA(missionsFolder, nullptr);
@@ -623,14 +707,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
             archive.Close();
         }
 
-        if (map->scenarioMap != nullptr)
-        {
-            map->scenarioMap->destroy();
-            delete map->scenarioMap;
-        }
-
-        map->scenarioMap = new ScenarioMap();
-        map->scenarioMap->buildFromTerrain(elvName, map, dataPath, tileSetStringOffset == GTILES_OFFSET);
+        updatePathMaps(elvName);
         CFile datFile;
 
         if (!datFile.Open(datName, CFile::modeCreate | CFile::modeWrite))
@@ -640,18 +717,10 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         }
 
         map->scenarioMap->write(&datFile);
-        // Port: closed here, not at the end of the block, so the map's own Redux HD pictures (writeHdPictures, below)
+        // Port: closed here, not at the end of the block, so the map's own Redux HD pictures (drawHdPictures, below)
         // can read it: the file is opened unshared.
         datFile.Close();
 
-        if (map->globalMap != nullptr)
-        {
-            map->globalMap->destroy();
-            delete map->globalMap;
-        }
-
-        map->globalMap = new GlobalMap();
-        map->globalMap->init(map->scenarioMap);
         CFile gmmFile;
 
         if (!gmmFile.Open(gmmName, CFile::modeCreate | CFile::modeWrite))
@@ -672,7 +741,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         map->writePreload(preFile);
         map->writeTacticalImages(reinterpret_cast<const uint8_t*>(editorPalette->bitmapInfo->bmiColors), tgaName,
                                  nullptr, logisticName);
-        writeHdPictures(base);
+        drawHdPictures(base);
 
         if (withMission)
         {
@@ -707,86 +776,114 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         message.Format(IDS_FAILED_TO_SAVE_S, static_cast<const char*>(path), error);
         CString caption;
         caption.LoadString(MESSAGE_CAPTION);
-        MessageBoxA(nullptr, message, caption, MB_OK);
+        showMessageBox(message, caption, MB_OK);
         return false;
     }
 
     // EB-138 fixed: the original empties the undo list and marks the document unmodified before it saves, so after a save
     // that was refused or failed, closing the editor lost the work without asking. Save Map Only keeps both, as it leaves
     // the mission's changes unsaved; the original's doesn't.
+    // EB-165 fixed: the steps before a save can be undone after it. The original empties the list.
     if (withMission)
     {
-        undoActions.reset();
+        SetModifiedFlag(FALSE);
         ForgetRecoveryCopies();
     }
 
-    AfxMessageBox(IDS_MISSION_SUCCESSFULLY_SAVED, MB_OK | MB_ICONINFORMATION, 0);
+    // Port-only (Redux HD): said in the status bar, where the original's message box had to be answered after every save.
+    _savedText.Format(IDS_MISSION_SUCCESSFULLY_SAVED, static_cast<LPCTSTR>(mapNameOf(withoutExtension(path))));
+    showStatus(_ownPictures.isBusy() ? _savedText + " " + HD_PICTURES_DRAWING : _savedText);
     EndWaitCursor();
     return true;
 }
 
-void DreditorDoc::writeHdPictures(const CString& base)
+void DreditorDoc::drawHdPictures(const CString& base)
 {
     // Port-only (Redux HD): drawn from the files just written; a map they can't be drawn for still saves.
-    if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
+    _ownPictures.draw(base, objectTypesPath, tileTablePath(), tileSetStringOffset == GTILES_OFFSET, map->briefingMarks);
+}
+
+void DreditorDoc::writeHdPictures()
+{
+    if (!_ownPictures.isBusy())
     {
-        frame->SetMessageText(HD_PICTURES_DRAWING);
+        return;
     }
 
-    const std::expected<std::vector<std::string>, std::string> leftOut = writeOwnPictures(
-        base, objectTypesPath, tileTablePath(), tileSetStringOffset == GTILES_OFFSET, map->briefingMarks);
+    _ownPictures.writeDrawn();
 
-    if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
+    if (_ownPictures.isBusy())
     {
-        frame->SetMessageText(AFX_IDS_IDLEMESSAGE);
+        return;
     }
 
-    CString message;
-
-    if (!leftOut)
+    if (_savedText.IsEmpty())
     {
-        message.Format(HD_PICTURES_FAILED, leftOut.error().c_str());
+        showIdleStatus();
     }
-    else if (!leftOut->empty())
+    else
     {
-        CString marks;
+        showStatus(_savedText);
+    }
+}
 
-        for (const std::string& mark : *leftOut)
+void DreditorDoc::finishHdPictures()
+{
+    if (!_ownPictures.isBusy())
+    {
+        return;
+    }
+
+    const CWaitCursor wait;
+    showStatus(HD_PICTURES_DRAWING);
+    _ownPictures.finish();
+    showIdleStatus();
+}
+
+void DreditorDoc::OnCloseDocument()
+{
+    finishHdPictures();
+    tellHdPictures();
+    CDocument::OnCloseDocument();
+}
+
+void DreditorDoc::tellHdPictures()
+{
+    for (const OwnPictures::News& news : _ownPictures.takeNews())
+    {
+        const CString name = mapNameOf(news.base.c_str());
+        CString message;
+
+        if (!news.failure.empty())
         {
-            marks += "\n";
-            marks += mark.c_str();
+            message.Format(HD_PICTURES_FAILED, static_cast<LPCTSTR>(name), news.failure.c_str());
+        }
+        else
+        {
+            CString marks;
+
+            for (const std::string& mark : news.leftOut)
+            {
+                marks += "\n";
+                marks += mark.c_str();
+            }
+
+            message.Format(HD_MARKS_LEFT_OUT, static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(marks));
         }
 
-        message.Format(HD_MARKS_LEFT_OUT, static_cast<LPCTSTR>(marks));
-    }
-
-    if (!message.IsEmpty())
-    {
         AfxMessageBox(message, MB_OK | MB_ICONWARNING, 0);
     }
 }
 
 void DreditorDoc::warnStuckMovers()
 {
-    for (const EditorObject* mover : map->movers)
+    for (const MCMapPiece& mover : stuckUnits(*map, *map->scenarioMap))
     {
-        const MapTile& tile = map->scenarioMap->map[static_cast<size_t>(
-            (mover->cellRow / MAP_CELLS_PER_TILE) * map->scenarioMap->width + mover->cellCol / MAP_CELLS_PER_TILE)];
-        const int32_t cell =
-            (mover->cellRow % MAP_CELLS_PER_TILE) * MAP_CELLS_PER_TILE + mover->cellCol % MAP_CELLS_PER_TILE;
-
-        if ((tile.cells >> (PASSABLE_BIT + cell * CELL_BITS) & 1) != 0)
-        {
-            continue;
-        }
-
         int32_t x = 0;
         int32_t y = 0;
-        map->cellToWorld(mover->cellCol, mover->cellRow, &x, &y);
-        const std::string& typeName =
-            objectLibrary->moverGroups[objectIdGroup(mover->id)].types[objectIdType(mover->id)].name;
+        map->cellToWorld(mover.Col, mover.Row, &x, &y);
         CString message;
-        message.Format(IDS_THE_S_AT_LD, typeName.c_str(), static_cast<long>(x), static_cast<long>(y));
+        message.Format(IDS_THE_S_AT_LD, mover.Name.c_str(), static_cast<long>(x), static_cast<long>(y));
         AfxMessageBox(message, MB_OK, 0);
     }
 }
@@ -906,14 +1003,14 @@ void DreditorDoc::OnQuickSave()
     {
         nameDocument(path);
         // EB-138 fixed: the original does this after a refused or failed save too (saveAll).
-        undoActions.reset();
+        SetModifiedFlag(FALSE);
         ForgetRecoveryCopies();
     }
 }
 
 bool DreditorDoc::saveChecked()
 {
-    if (!map->checkMission(database, CString()))
+    if (!checkMission(CString()))
     {
         return false;
     }
@@ -924,7 +1021,7 @@ bool DreditorDoc::saveChecked()
     }
 
     // Original behaviour: the mission is checked a second time.
-    if (!map->checkMission(database, CString()))
+    if (!checkMission(CString()))
     {
         return false;
     }
@@ -946,7 +1043,7 @@ void DreditorDoc::OnFileSave()
 
 void DreditorDoc::OnFileSaveAs()
 {
-    if (!map->checkMission(database, CString()))
+    if (!checkMission(CString()))
     {
         return;
     }
@@ -985,6 +1082,6 @@ void DreditorDoc::OnFileSaveMapOnly()
         message.LoadString(AFX_IDP_FAILED_TO_SAVE_DOC);
         CString caption;
         caption.LoadString(MESSAGE_CAPTION);
-        MessageBoxA(nullptr, message, caption, MB_OK);
+        showMessageBox(message, caption, MB_OK);
     }
 }

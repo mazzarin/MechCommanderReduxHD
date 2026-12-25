@@ -1,12 +1,22 @@
 #pragma once
 
 #include <list>
+#include <memory>
+#include <optional>
+#include <vector>
 
 #include "EditorAction.h"
 #include "EditorTool.h"
 #include "ErrorDialog.h"
 
 class EditorObject;
+class GroupAction;
+struct ShapeSlot;
+
+/// <summary>The drop zones a side may have, as the error box says.</summary>
+inline constexpr int32_t DROP_ZONES_PER_SIDE = 3;
+/// <summary>The most objects a tile may hold for one more to be placed on it.</summary>
+inline constexpr int32_t MAX_TILE_OBJECTS = 7;
 
 // The tools that place, erase and move the map's objects, and their undo records (virtual tables 0x004fa944,
 // 0x004fa9ec, 0x004fa99c and 0x004faa18). Their source file name wasn't kept; the names are the port's.
@@ -22,16 +32,22 @@ public:
     /// <remarks>0x00403610.</remarks>
     ~ObjectsAction() override;
 
-    /// <summary>Swaps the tiles back, then erases the objects again (or places them again).</summary>
+    /// <summary>Erases the objects again (or places them again), then swaps the tiles back.</summary>
     /// <remarks>0x00403520.</remarks>
     bool redo() override;
-    /// <summary>Swaps the tiles back, then places the objects again (or erases them again).</summary>
+    /// <summary>Places the objects again (or erases them again), then swaps the tiles back.</summary>
     /// <remarks>0x00403550.</remarks>
     bool undo() override;
 
     /// <summary>Adds a copy of <paramref name="object"/> to <see cref="objects"/> unless one like it is there.</summary>
     /// <remarks>0x00403580.</remarks>
     void recordObject(EditorObject& object);
+    /// <summary>
+    /// Port-only (Redux HD): takes <paramref name="group"/>, objects on the map, off it, after asking about what refers to
+    /// them, and records them with it.
+    /// </summary>
+    /// <returns>Whether they are off the map; after a No nothing is changed.</returns>
+    bool takeOff(const std::vector<EditorObject*>& group);
     /// <summary>Whether <see cref="objects"/> has one like <paramref name="object"/> (same cell and id).</summary>
     bool isRecorded(const EditorObject& object) const;
 
@@ -49,14 +65,17 @@ public:
 
 protected:
     /// <summary>
-    /// Takes the recorded objects off the map (each like it there, asking about what refers to it), or in
-    /// <see cref="replace"/> mode swaps them in.
+    /// Takes the recorded objects off the map (each like it there, asking first about what refers to them), or in
+    /// <see cref="replace"/> mode swaps them in. After a No the map is as it was.
     /// </summary>
     /// <returns>Whether every object was removed.</returns>
     /// <remarks>0x00403730.</remarks>
     bool removeRecorded();
-    /// <summary>Places a copy of each recorded object, or in <see cref="replace"/> mode swaps them in.</summary>
-    /// <returns>Whether every copy was placed.</returns>
+    /// <summary>
+    /// Puts the objects back that were taken off, with what referred to them, or in <see cref="replace"/> mode swaps them
+    /// in.
+    /// </summary>
+    /// <returns>Whether every object is back.</returns>
     /// <remarks>0x00403870.</remarks>
     bool placeRecorded();
     /// <summary>
@@ -64,6 +83,13 @@ protected:
     /// removed, the recorded one placed.
     /// </summary>
     void swapRecorded();
+
+private:
+    /// <summary>Takes <paramref name="group"/> off the map as <see cref="takeOff"/> does, without recording it.</summary>
+    bool takeFromMap(const std::vector<EditorObject*>& group);
+
+    /// <summary>The objects off the map now, as they were taken: each time's, the last one put back first.</summary>
+    std::vector<std::unique_ptr<GroupAction>> _taken;
 };
 
 /// <summary>Objects moved on the map: the copies as they were, and the cells they went to.</summary>
@@ -169,6 +195,11 @@ public:
 
 protected:
     /// <summary>
+    /// Whether an overlay of <paramref name="kind"/> keeps objects off its tile: forest, bridges, walls (which take a gate)
+    /// and in one terrain set dirt roads.
+    /// </summary>
+    static bool overlayBlocks(int32_t kind);
+    /// <summary>
     /// The object drawn at zoom level <paramref name="zoom"/> into <see cref="image"/>, mapped through
     /// <paramref name="tint"/>, with its cell centre's view position in <paramref name="topLeft"/>.
     /// </summary>
@@ -178,6 +209,44 @@ protected:
                               const uint8_t* tint);
     /// <summary>Shows <paramref name="text"/> in the error box (made the first time) and ends the use of the tool.</summary>
     void showError(const CString& text);
+
+    // Port-only (Redux HD): what the paste tool shares.
+
+    /// <summary>
+    /// Whether <paramref name="tile"/>'s terrain and overlay take object <paramref name="id"/>, and its corners are no
+    /// steeper than the object's slope.
+    /// </summary>
+    static bool groundTakes(const EditorTile& tile, uint32_t id);
+    /// <summary><see cref="groundTakes"/> whatever is painted on the tile.</summary>
+    static bool terrainTakes(const EditorTile& tile, uint32_t id);
+    /// <summary>
+    /// Whether every cell of <paramref name="id"/>'s footprint around cell (<paramref name="col"/>,
+    /// <paramref name="row"/>) is free of objects (and of a mech or vehicle one cell down-right), but
+    /// <paramref name="ignored"/>.
+    /// </summary>
+    static bool footprintFree(EditorMap& map, uint32_t id, int32_t col, int32_t row, const EditorObject* ignored);
+    /// <summary>
+    /// How many objects cover cells of tile (<paramref name="tileCol"/>, <paramref name="tileRow"/>),
+    /// <paramref name="ignored"/> not counting.
+    /// </summary>
+    static int32_t objectsOnTile(EditorMap& map, int32_t tileCol, int32_t tileRow, const EditorObject* ignored);
+    /// <summary>How many drop zones <paramref name="side"/> has on <paramref name="map"/>.</summary>
+    static int32_t dropZonesOf(const EditorMap& map, int32_t side);
+    /// <summary>
+    /// Draws <paramref name="slot"/>'s shape on <paramref name="canvas"/>, its hot spot at (<paramref name="x"/>,
+    /// <paramref name="y"/>), its colours looked up in <paramref name="tint"/> unless that is null.
+    /// </summary>
+    static void drawSlot(const ToolCanvas& canvas, ShapeSlot& slot, int32_t x, int32_t y, const uint8_t* tint);
+    /// <summary>
+    /// The view position of cell (<paramref name="col"/>, <paramref name="row"/>)'s centre on the terrain, or
+    /// <paramref name="height"/> up (in map coordinates).
+    /// </summary>
+    static POINT cellCentreView(EditorMap& map, int32_t col, int32_t row, std::optional<int32_t> height = std::nullopt);
+    /// <summary>
+    /// Takes the walls off cell (<paramref name="col"/>, <paramref name="row"/>)'s tile, where a gate goes, once
+    /// <paramref name="tiles"/> has recorded it.
+    /// </summary>
+    static void clearWalls(EditorMap& map, TileAction& tiles, int32_t col, int32_t row);
 
     /// <summary>The action of the current use (+4).</summary>
     ObjectsAction* action = nullptr;
@@ -214,7 +283,10 @@ public:
     /// <returns>true.</returns>
     /// <remarks>0x00403f80.</remarks>
     bool begin(EditorMap& map) override;
-    /// <summary>Records the cell the object ended on, then ends the action as the place tool does.</summary>
+    /// <summary>
+    /// Records the cell the object ended on, then ends the action as the place tool does. Port: none when the object is
+    /// where it was, so a click that only selects it is no step to undo.
+    /// </summary>
     /// <remarks>0x00404270.</remarks>
     EditorAction* end() override;
     /// <summary>Moves the object to the cell under (<paramref name="x"/>, <paramref name="y"/>).</summary>

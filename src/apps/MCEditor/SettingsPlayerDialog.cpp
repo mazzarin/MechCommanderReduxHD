@@ -174,5 +174,6 @@ void SettingsPlayerDialog::OnPlayerBriefing()
     if (dialog.DoModal() == IDOK)
     {
         dialog.copyTo(text);
+        briefingChanged = true;
     }
 }

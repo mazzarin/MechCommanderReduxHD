@@ -49,10 +49,10 @@ protected:
     /// <summary>Fills the kinds' list, chooses the objective's kind and shows its fields.</summary>
     /// <remarks>0x0042cd30.</remarks>
     BOOL OnInitDialog() override;
-    /// <summary>Nothing: Enter doesn't close a row.</summary>
+    /// <summary>Enter in a row is the whole dialog's OK.</summary>
     /// <remarks>0x0042d360.</remarks>
     void OnOK() override;
-    /// <summary>Nothing: Escape doesn't close a row.</summary>
+    /// <summary>Escape in a row is the whole dialog's Cancel.</summary>
     /// <remarks>0x0042d370.</remarks>
     void OnCancel() override;
 
