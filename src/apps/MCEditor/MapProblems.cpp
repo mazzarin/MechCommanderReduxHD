@@ -298,6 +298,11 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
 
     for (const Objective* objective : map.objectives)
     {
+        if (objective->guardsFirstOnly(map))
+        {
+            facts.FirstUnitObjectives.emplace_back(objective->name);
+        }
+
         if (facts.TimeLimit > 0 && objective->timeLimit > facts.TimeLimit)
         {
             facts.LateObjectives.emplace_back(objective->name);

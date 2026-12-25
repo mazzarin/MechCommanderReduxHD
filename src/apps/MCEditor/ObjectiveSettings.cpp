@@ -87,9 +87,9 @@ std::string objectiveSettingsText(const Objective& objective)
         say("Force: " + shownWord(MCMissionWords::Forces, objective.force));
     }
 
-    if (MCObjectiveHasNumber(kind) && objective.count > 0)
+    if (const int32_t number = objectiveNumber(objective); number > 0)
     {
-        say(std::format("Number: {}", objective.count));
+        say(std::format("Number: {}", number));
     }
 
     if (MCObjectiveHasType(kind) && !objective.unitType.IsEmpty())
@@ -166,13 +166,25 @@ std::optional<int32_t> objectiveTimeOf(std::string_view typed)
                                                                                                        : std::nullopt;
 }
 
-void settleObjective(Objective& objective)
+int32_t objectiveNumber(const Objective& objective)
+{
+    const auto kind = static_cast<MCObjectiveKind>(objective.type);
+
+    if (kind == MCObjectiveKind::GuardForce || kind == MCObjectiveKind::KeepEnemies)
+    {
+        return (std::max)(objective.count, 1);
+    }
+
+    return MCObjectiveHasNumber(kind) ? objective.count : 0;
+}
+
+void settleObjective(Objective& objective, bool isNew)
 {
     if (MCObjectiveHasTargets(static_cast<MCObjectiveKind>(objective.type)))
     {
-        const auto set = std::ranges::count_if(objective.parameters, [](const Parameter* parameter)
-                                               { return parameter != nullptr && parameter->isSet(); });
-        objective.count = (std::min)(objective.count, static_cast<int32_t>(set));
+        const int32_t set = objective.targetsSet();
+        const bool guardsAll = isNew && objective.type == OBJECTIVE_GUARD_UNITS && objective.count == 0 && set > 1;
+        objective.count = guardsAll ? set : (std::min)(objective.count, set);
     }
 
     objective.withdrawnCount = objective.withdrawnCount && objective.unitType.IsEmpty();

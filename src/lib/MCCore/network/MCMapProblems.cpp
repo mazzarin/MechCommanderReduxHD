@@ -232,6 +232,13 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
                             {}});
     }
 
+    for (const std::string& objective : map.FirstUnitObjectives)
+    {
+        problems.push_back({MCMapProblemKind::FirstUnitObjective,
+                            std::format("\"{}\" guards only the first of its units. Give it a number.", objective),
+                            {}});
+    }
+
     for (const MCMapPiece& unit : map.StuckUnits)
     {
         problems.push_back({MCMapProblemKind::StuckUnit, WithArticle(unit.Name) + " is where it can't move.", unit});

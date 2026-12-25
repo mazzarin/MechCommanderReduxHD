@@ -153,6 +153,14 @@ public:
     /// (<see cref="countsTargets"/>).
     /// </summary>
     std::vector<int32_t> targetIds(EditorMap& map) const;
+    /// <summary>Port-only (Redux HD): how many of its targets are set.</summary>
+    int32_t targetsSet() const;
+    /// <summary>
+    /// Port-only (Redux HD): whether the script watches the first of its units alone. Original behaviour: a solo mission's
+    /// units to guard have one row, the first's, whatever the others are; finished missions play so. With a number, all of
+    /// them count.
+    /// </summary>
+    bool guardsFirstOnly(EditorMap& map) const;
     /// <summary>Whether it has what its kind is about, so that a save writes it.</summary>
     bool isSet() const;
 

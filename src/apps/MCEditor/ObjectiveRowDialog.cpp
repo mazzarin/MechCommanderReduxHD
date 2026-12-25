@@ -383,7 +383,7 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
     objective->hasMarker = marker != 0;
     objective->name = description;
     objective->primary = primary != 0;
-    settleObjective(*objective);
+    settleObjective(*objective, original == nullptr);
 
     if (original != nullptr)
     {

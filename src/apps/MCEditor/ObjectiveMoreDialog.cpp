@@ -97,7 +97,7 @@ BOOL ObjectiveMoreDialog::OnInitDialog()
     fillWords(_whoList, MCMissionWords::Movers, area != nullptr ? area->who : MCObjectiveMover::OneUnit,
               MCObjectiveMover::AllAllies, _isMatch);
     showNumber(IDC_OBJECTIVE_RADIUS, area != nullptr ? area->radius : 0);
-    showNumber(IDC_OBJECTIVE_NUMBER, _objective.count);
+    showNumber(IDC_OBJECTIVE_NUMBER, objectiveNumber(_objective));
     showNumber(IDC_OBJECTIVE_REWARD, _objective.reward);
     SetDlgItemText(IDC_OBJECTIVE_TIME, objectiveTimeText(_objective.timeLimit).c_str());
     static_cast<CEdit*>(GetDlgItem(IDC_OBJECTIVE_NUMBER))->SetLimitText(NUMBER_DIGITS);

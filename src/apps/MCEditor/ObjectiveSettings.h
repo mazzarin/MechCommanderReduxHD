@@ -32,7 +32,14 @@ std::string objectiveTimeText(int32_t seconds);
 std::optional<int32_t> objectiveTimeOf(std::string_view typed);
 
 /// <summary>
-/// Takes from <paramref name="objective"/> what doesn't go with the rest of it: more of its targets than it has, a type
-/// of unit with those that withdrew, and being lost with the primaries' winning when it is one.
+/// How many <paramref name="objective"/> is about, as the boxes show it: 0 for all; one that has none given and is lost
+/// with the last of a force, or as the first enemy leaves, is about 1.
 /// </summary>
-void settleObjective(Objective& objective);
+int32_t objectiveNumber(const Objective& objective);
+
+/// <summary>
+/// Takes from <paramref name="objective"/> what doesn't go with the rest of it: more of its targets than it has, a type
+/// of unit with those that withdrew, and being lost with the primaries' winning when it is one. A new one that guards
+/// several units guards them all (<see cref="Objective::guardsFirstOnly"/>).
+/// </summary>
+void settleObjective(Objective& objective, bool isNew);

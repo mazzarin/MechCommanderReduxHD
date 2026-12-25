@@ -1594,6 +1594,7 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     mission.BlockedDropZones = {{{"", 11, 12, 13}, 0}, {{"", 14, 15, 16}, 2}};
     mission.UnlinkedControls = {{control, "gate"}};
     mission.LateObjectives = {"Guard Units"};
+    mission.FirstUnitObjectives = {"Keep them safe"};
     mission.ShortObjectives = {{"Destroy Enemies", 3, 2}, {"Guard Force", 1, 0}};
     const std::vector<MCMapProblem> problems = MCMapProblemsOf(mission);
     CHECK(std::ranges::none_of(problems, MCStopsSave, &MCMapProblem::Kind));
@@ -1605,6 +1606,7 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
                                       "The time limit of \"Guard Units\" is longer than the mission's.",
                                       "\"Destroy Enemies\" is about 3 units, and the map has 2.",
                                       "\"Guard Force\" is about 1 unit, and the map has 0.",
+                                      "\"Keep them safe\" guards only the first of its units. Give it a number.",
                                       "An LRM Carrier is where it can't move.",
                                       "A drop zone is where its units can't move.",
                                       "A Team 2 drop zone is where its units can't move.",
@@ -1613,8 +1615,8 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     CHECK(problems[0].Piece == cat);
     CHECK(problems[1].Piece == atlas);
     CHECK(!problems[3].Piece.has_value());
-    CHECK(problems[9].Piece == mission.BlockedDropZones[1].Zone);
-    CHECK(problems[10].Piece == control);
+    CHECK(problems[10].Piece == mission.BlockedDropZones[1].Zone);
+    CHECK(problems[11].Piece == control);
 
     // Without a movement map the list says so rather than nothing.
     mission = SoundMission();

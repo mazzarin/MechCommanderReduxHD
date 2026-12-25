@@ -244,9 +244,18 @@ bool Objective::isSet() const
 {
     const bool needsValue = type == OBJECTIVE_DESTROY_ALL || type == OBJECTIVE_MOVE_TO_AREA ||
                             objectiveTargetsUnits(type) || objectiveTargetsBuildings(type);
-    return type != OBJECTIVE_NONE &&
-           (!needsValue || std::ranges::any_of(parameters, [](const Parameter* parameter)
-                                               { return parameter != nullptr && parameter->isSet(); }));
+    return type != OBJECTIVE_NONE && (!needsValue || targetsSet() > 0);
+}
+
+int32_t Objective::targetsSet() const
+{
+    return static_cast<int32_t>(std::ranges::count_if(parameters, [](const Parameter* parameter)
+                                                      { return parameter != nullptr && parameter->isSet(); }));
+}
+
+bool Objective::guardsFirstOnly(EditorMap& map) const
+{
+    return type == OBJECTIVE_GUARD_UNITS && !countsTargets(map) && targetsSet() > 1;
 }
 
 bool Objective::countsTargets(EditorMap& map) const

@@ -94,6 +94,8 @@ struct MCMapFacts
     int32_t TimeLimit = 0;
     /// <summary>A solo mission's objectives about more units than there are.</summary>
     std::vector<MCShortObjective> ShortObjectives;
+    /// <summary>The descriptions of a solo mission's objectives to guard several units that watch the first alone.</summary>
+    std::vector<std::string> FirstUnitObjectives;
     /// <summary>The descriptions of the objectives with a time limit of their own that is past the mission's.</summary>
     std::vector<std::string> LateObjectives;
     std::vector<MCBrokenOrder> BrokenOrders;
@@ -131,8 +133,9 @@ enum class MCMapProblemKind
     NeverEnds,
     ShortTimeLimit,
     LateObjective,
-    // An objective about more units than there are.
+    // An objective about more units than there are, or fewer than it names.
     ShortObjective,
+    FirstUnitObjective,
     // Pieces that do nothing where they are.
     StuckUnit,
     BlockedDropZone,

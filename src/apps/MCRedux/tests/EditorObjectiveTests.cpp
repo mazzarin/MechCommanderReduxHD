@@ -5,9 +5,11 @@
 
 #include "EditorPlayedMap.h"
 
+#include "../../MCEditor/MapDelete.h"
 #include "../../MCEditor/Objective.h"
 #include "../../MCEditor/ObjectiveSettings.h"
 #include "../../MCEditor/Parameter.h"
+#include "../../MCEditor/SalvageRecord.h"
 
 #include "gui/MCGuiGlobals.h"
 #include "main/MCMissionGlobals.h"
@@ -432,6 +434,68 @@ TEST_CASE_ISOLATED("Editor: a building's salvage is in its solo mission's script
 }
 
 /// <summary>
+/// A solo mission's units to guard without a number: as 1998's script has it, the first alone, which the problems say.
+/// </summary>
+TEST_CASE_ISOLATED("Editor: a solo mission's units to guard without a number are named as a problem")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view First = "\"do\": \"destroy enemies\", \"type\": \"Mad Cat\", \"number\": 1";
+    const auto firstUnits = [&](const char* guard)
+    {
+        const MCEditorTestGame game("editor-play");
+        const MCMissionReading reading = MCReadMission(With(SoloKinds, First, guard));
+        MapDocument document;
+        MakeMap(document, reading.Mission);
+        REQUIRE_EQ(LinesOf(reading.Mistakes) + LinesOf(mistakesOnMap(*document.map, reading)), "");
+        putMission(*document.map, reading.Mission);
+        return mapFactsOf(*document.map, nullptr).FirstUnitObjectives;
+    };
+
+    CHECK((firstUnits("\"do\": \"guard units\", \"targets\": [\"friend\", \"mech\"]") ==
+           std::vector<std::string>{"Guard Units"}));
+    CHECK(firstUnits("\"do\": \"guard units\", \"targets\": [\"friend\", \"mech\"], \"number\": 2").empty());
+    CHECK(firstUnits("\"do\": \"guard units\", \"targets\": [\"friend\"]").empty());
+}
+
+/// <summary>A deleted mission's salvage goes with it: no other row's delete takes it.</summary>
+TEST_CASE_ISOLATED("Editor: a deleted solo mission leaves no salvage in the database")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("editor-play");
+    const MCMissionReading reading = MCReadMission(SoloKinds);
+    MapDocument document;
+    MakeMap(document, reading.Mission);
+    putMission(*document.map, reading.Mission);
+    const auto salvageRows = [&document]
+    {
+        SalvageRecord rows(&document.database);
+        rows.Open(dbOpenDynaset, nullptr, 0);
+        int32_t count = 0;
+
+        for (; !rows.IsEOF(); rows.MoveNext())
+        {
+            count++;
+        }
+
+        return count;
+    };
+
+    const int32_t before = salvageRows();
+    REQUIRE(document.saveAll(game.MapPath(PlayedMap), true));
+    CHECK_EQ(salvageRows(), before + 2);
+    deleteMap(document.database, CString(std::string(PlayedMap).c_str()));
+    CHECK_EQ(salvageRows(), before);
+}
+
+/// <summary>
 /// An objective about more units than the map has, as one is once a unit is taken off, is a problem of the map's: its text
 /// stays one the editor opens.
 /// </summary>
@@ -453,6 +517,7 @@ TEST_CASE_ISOLATED("Editor: an objective about more units than a solo mission ha
     CHECK_EQ(facts.ShortObjectives.front().Name, "Destroy Enemies");
     CHECK_EQ(facts.ShortObjectives.front().Wanted, 2);
     CHECK_EQ(facts.ShortObjectives.front().There, 1);
+    CHECK(facts.FirstUnitObjectives.empty());
     CHECK_EQ(LinesOf(MCReadMission(MCMissionText(missionOf(*document.map))).Mistakes), "");
 }
 
@@ -468,7 +533,7 @@ TEST_CASE("Editor: an objective's settings are one line in the text's words")
     CHECK_EQ(objectiveSettingsText(Objective(OBJECTIVE_DESTROY_ALL)), "");
 
     Objective force(OBJECTIVE_GUARD_FORCE);
-    CHECK_EQ(objectiveSettingsText(force), "Force: Own");
+    CHECK_EQ(objectiveSettingsText(force), "Force: Own, Number: 1");
     force.force = MCObjectiveForce::Allies;
     force.count = 2;
     force.unitType = "Mad Cat";
@@ -511,18 +576,27 @@ TEST_CASE("Editor: an objective's settings that don't go together are settled")
         static_cast<TargetParameter&>(*units.parameters[i]).objectId = 1;
     }
 
-    settleObjective(units);
+    settleObjective(units, true);
     CHECK_EQ(units.count, 2);
     CHECK(!units.endsWithPrimaries);
+
+    // An old one to guard units stays as it plays; a new one guards all it names.
+    Objective guards(OBJECTIVE_GUARD_UNITS);
+    static_cast<TargetParameter&>(*guards.parameters[0]).objectId = 1;
+    static_cast<TargetParameter&>(*guards.parameters[2]).objectId = 1;
+    settleObjective(guards, false);
+    CHECK_EQ(guards.count, 0);
+    settleObjective(guards, true);
+    CHECK_EQ(guards.count, 2);
 
     Objective enemies(OBJECTIVE_DESTROY_ENEMIES);
     enemies.count = 3;
     enemies.withdrawnCount = true;
-    settleObjective(enemies);
+    settleObjective(enemies, true);
     CHECK_EQ(enemies.count, 3);
     CHECK(enemies.withdrawnCount);
     enemies.unitType = "Mad Cat";
-    settleObjective(enemies);
+    settleObjective(enemies, false);
     CHECK(!enemies.withdrawnCount);
 }
 #endif
