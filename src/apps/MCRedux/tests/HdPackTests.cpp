@@ -1336,6 +1336,63 @@ TEST_CASE("hd art: a shape's picture for the map editor is its frame without its
 }
 
 /// <summary>
+/// The map editor's pictures of the ground: a terrain tile's is the square within its diamond and an overlay's its whole
+/// frame, each found by the name the game gives it; art the pack lacks, and bytes that are neither, have none.
+/// </summary>
+TEST_CASE("hd art: the ground's pictures for the map editor are found by the game's names")
+{
+    constexpr int32_t Scale = 3;
+    constexpr int32_t Width = 24;
+    constexpr int32_t Height = 12;
+    constexpr int32_t Middle = 24;
+    constexpr size_t Channels = 4;
+    static_assert(Middle == Width * Scale * Height * Scale / ((Width + Height) * Scale));
+    const ScratchFolder scratch("editor-ground");
+    MCHdArt::Frame frame;
+    frame.Width = Width * Scale;
+    frame.Height = Height * Scale;
+    frame.Scale = Scale;
+    frame.Colors.assign(static_cast<size_t>(frame.Width) * frame.Height * Channels, UINT8_MAX);
+    frame.Indices.assign(static_cast<size_t>(Width) * Height * MCHdArt::IndexBytes, MCHdArt::HasIndex);
+    const std::vector<uint8_t> file = MCHdArt::EncodeHdf(frame);
+
+    // A terrain tile of one row of two pixels, then bytes that aren't its own; and an overlay of one pixel.
+    const std::vector<uint8_t> tile = {0, 0, 1, 2, 12, 0, 0, 0, 15, 0, 0, 0, 0, 7, 8, 99, 99};
+    const std::vector<uint8_t> overlay = {'D', 'N', 'A', 'H', 1, 0, 0, 0, 12, 0, 0,  0, 0, 0,
+                                          0,   0,   0,   0,   0, 0, 1, 0, 0,  0, 14, 0, 1, 5};
+    const std::span<const uint8_t> tileData = std::span(tile).first(15);
+    const std::span<const uint8_t> shapeData = std::span(overlay).subspan(12);
+    REQUIRE(MCGroundTileData(tile).size() == tileData.size());
+    REQUIRE(FastShapeSize(shapeData) == shapeData.size());
+    WriteBytes(scratch.Path() / "terrain.hda",
+               BuildVersion2Archive(std::vector<ArchiveEntry>{Raw(MCHdArt::TerrainTileName(tileData) + ".hdf", file)}));
+    WriteBytes(scratch.Path() / "overlays.hda", BuildVersion2Archive(std::vector<ArchiveEntry>{
+                                                    Raw(MCHdArt::TerrainTileName(shapeData) + ".hdf", file)}));
+    MCHdPictureReader reader(scratch.Path());
+
+    // Twice: the second from the archive's kept table.
+    for (int32_t i = 0; i < 2; ++i)
+    {
+        const std::expected<MCHdPicture, std::string> ground = reader.ReadGround(tile);
+        REQUIRE(ground.has_value());
+        CHECK_EQ(ground->Width, Middle);
+        CHECK_EQ(ground->Height, Middle);
+        CHECK_EQ(ground->Rgba.size(), static_cast<size_t>(Middle) * Middle * Channels);
+        const std::expected<MCHdPicture, std::string> road = reader.ReadOverlay(overlay);
+        REQUIRE(road.has_value());
+        CHECK_EQ(road->Width, Width * Scale);
+        CHECK_EQ(road->Height, Height * Scale);
+    }
+
+    std::vector<uint8_t> other = tile;
+    other[13] = 9;
+    CHECK(!reader.ReadGround(other).has_value());
+    CHECK(!reader.ReadGround(overlay).has_value());
+    CHECK(!reader.ReadOverlay(tile).has_value());
+    CHECK(!reader.ReadGround({}).has_value());
+}
+
+/// <summary>
 /// An archive (<c>terrain.hda</c>, the HD art pack's FastFile) stands for its folder: a terrain tile's frame loads from
 /// its entry, packed (DEFLATE) or not, a duplicate entry sharing another's bytes loads the same, and a tile without an
 /// entry has none.

@@ -8,7 +8,7 @@ class MCHdPictureReader;
 struct ObjectFrame;
 
 /// <summary>
-/// Port-only (Redux HD): the HD art pack's pictures of the units and buildings, for the palette's lists. Without a pack
+/// Port-only (Redux HD): the HD art pack's pictures for the palette's lists: units, buildings and the ground's art. Without a pack
 /// there are none, and the lists show 1998's art.
 /// </summary>
 class EditorHdArt
@@ -30,10 +30,15 @@ public:
     /// has none.
     /// </summary>
     Thumbnail picture(const ObjectFrame& frame, bool mover) const;
+    /// <summary>
+    /// The picture of tile <paramref name="tileId"/> of the tile library, an overlay's (<paramref name="overlay"/>) or a
+    /// terrain's; empty when the pack has none.
+    /// </summary>
+    Thumbnail tile(int32_t tileId, bool overlay) const;
 
 private:
     EditorHdArt();
     ~EditorHdArt();
 
-    std::unique_ptr<const MCHdPictureReader> _reader;
+    std::unique_ptr<MCHdPictureReader> _reader;
 };

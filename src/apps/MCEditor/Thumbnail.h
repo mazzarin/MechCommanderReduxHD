@@ -30,6 +30,11 @@ public:
     /// <paramref name="enabled"/>.
     /// </summary>
     void draw(HDC dc, const RECT& box, float largest, bool enabled) const;
+    /// <summary>
+    /// Has <paramref name="pictures"/> drawn at one scale in boxes of one size, the scale the largest of them fits at: the
+    /// pieces of a wall or road beside each other.
+    /// </summary>
+    static void shareScale(const std::vector<Thumbnail*>& pictures);
 
 private:
     /// <summary>The pixels, alpha in the high byte and the colours multiplied by it.</summary>
@@ -38,4 +43,7 @@ private:
     int _height = 0;
     /// <summary>How much larger than <see cref="draw"/>'s largest it may be shown, for its own pixels.</summary>
     float _largest = 1.0f;
+    /// <summary>The size in its pixels that fits a box, when larger than its own (<see cref="shareScale"/>).</summary>
+    float _fitWidth = 0.0f;
+    float _fitHeight = 0.0f;
 };

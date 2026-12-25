@@ -1,11 +1,16 @@
 #include "stdafx.h"
 #include "ChooseEditorDialog.h"
-#include "EditorTheme.h"
 #include "EditorUtil.h"
 #include "resource.h"
 
+namespace
+{
+    /// <summary>How far past the control's edges the banner is drawn, in pixels.</summary>
+    constexpr int BANNER_OVERLAP = 2;
+}
+
 ChooseEditorDialog::ChooseEditorDialog(MissionRecordSet* missions, CWnd* pParent)
-    : CDialog(IDD, pParent), _missions(missions), _logo(Thumbnail::fromResource(IDB_CHOOSE_EDITOR))
+    : CDialog(IDD, pParent), _missions(missions), _banner(Thumbnail::fromResource(IDB_CHOOSE_EDITOR))
 {
 }
 
@@ -32,11 +37,10 @@ void ChooseEditorDialog::OnDrawItem(int nIDCtl, LPDRAWITEMSTRUCT lpDrawItemStruc
         return;
     }
 
-    const EditorTheme& theme = EditorTheme::get();
-    fillRect(lpDrawItemStruct->hDC, lpDrawItemStruct->rcItem, theme.colors().bar);
-    _logo.draw(lpDrawItemStruct->hDC, lpDrawItemStruct->rcItem,
-               static_cast<float>(theme.scaled(USER_DEFAULT_SCREEN_DPI)) / static_cast<float>(USER_DEFAULT_SCREEN_DPI),
-               true);
+    // Its shape is the control's but for a pixel's rounding: drawn that much past the edges.
+    RECT banner = lpDrawItemStruct->rcItem;
+    InflateRect(&banner, BANNER_OVERLAP, BANNER_OVERLAP);
+    _banner.draw(lpDrawItemStruct->hDC, banner, 1.0f, true);
 }
 
 void ChooseEditorDialog::OnMultiplayerMissionEditor()

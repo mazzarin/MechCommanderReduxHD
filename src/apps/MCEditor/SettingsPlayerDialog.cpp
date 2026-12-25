@@ -100,6 +100,7 @@ BOOL SettingsPlayerDialog::OnInitDialog()
         GetDlgItem(IDC_TECHNOLOGY_BASE)->ShowWindow(SW_HIDE);
         GetDlgItem(IDC_CAMERA_DRONES_LABEL)->ShowWindow(SW_HIDE);
         GetDlgItem(IDC_CAMERA_DRONES)->ShowWindow(SW_HIDE);
+        closeLastRow();
     }
     else
     {
@@ -125,6 +126,27 @@ BOOL SettingsPlayerDialog::OnInitDialog()
     sensorProbesBox.SetLimitText(SUPPORT_DIGITS);
     timeLimitBox.SetLimitText(TIME_LIMIT_DIGITS);
     return TRUE;
+}
+
+void SettingsPlayerDialog::closeLastRow()
+{
+    CRect last;
+    cameraDronesBox.GetWindowRect(&last);
+    CRect before;
+    timeLimitBox.GetWindowRect(&before);
+    const int row = last.top - before.top;
+
+    for (const int button : {IDC_PLAYER_BRIEFING, IDOK, IDCANCEL})
+    {
+        CRect rect;
+        GetDlgItem(button)->GetWindowRect(&rect);
+        ScreenToClient(&rect);
+        GetDlgItem(button)->SetWindowPos(nullptr, rect.left, rect.top - row, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    }
+
+    CRect window;
+    GetWindowRect(&window);
+    SetWindowPos(nullptr, 0, 0, window.Width(), window.Height() - row, SWP_NOMOVE | SWP_NOZORDER);
 }
 
 void SettingsPlayerDialog::OnOK()

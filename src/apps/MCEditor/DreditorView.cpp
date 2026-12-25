@@ -534,7 +534,12 @@ void DreditorView::scrollTo(const POINT& position)
     const X turnedEnd = scaledX * X(HALF_SQRT2);
     rect.right = static_cast<int32_t>((turnedEnd - X(scaledFromTop) * X(MINUS_HALF_SQRT2)).truncate());
     rect.bottom = static_cast<int32_t>((turnedEnd - X(scaledFromTop) * X(HALF_SQRT2)).truncate());
-    tacticalMap->setViewRect(rect);
+
+    // Of the match and solo missions' views the hidden one leaves the outline to the other (DreditorApp::SwitchView).
+    if ((GetStyle() & WS_VISIBLE) != 0)
+    {
+        tacticalMap->setViewRect(rect);
+    }
 
     SCROLLINFO info = {sizeof(SCROLLINFO), SIF_RANGE | SIF_PAGE | SIF_POS};
     info.nMax = rangeX;

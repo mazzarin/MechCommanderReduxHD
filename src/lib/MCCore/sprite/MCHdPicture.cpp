@@ -3,12 +3,17 @@
 #include "lib/MCPackArchive.h"
 #include "sprite/MCBc7.h"
 #include "sprite/MCHdfFile.h"
+#include "vfx/MCGroundArt.h"
 #include "zstd.h"
 
 namespace
 {
     constexpr const char* ArchiveExtension = ".hda";
     constexpr const char* DictionariesFile = "dicts.hdd";
+    constexpr const char* FrameExtension = ".hdf";
+    /// <summary>The terrain tiles' archive and the overlays'.</summary>
+    constexpr const char* GroundArchive = "terrain";
+    constexpr const char* OverlayArchive = "overlays";
     constexpr size_t Channels = 4;
     constexpr size_t AlphaAt = 3;
     /// <summary>The bytes an original pixel's index and mark take after a frame's colours.</summary>
@@ -121,6 +126,28 @@ namespace
 
         return picture;
     }
+
+    /// <summary>
+    /// The largest square in the middle of <paramref name="tile"/> that the diamond between its edges' middles holds: a
+    /// tile's picture runs on past the diamond it covers in plain colour.
+    /// </summary>
+    MCHdPicture MiddleOf(const MCHdPicture& tile)
+    {
+        const int32_t side = tile.Width * tile.Height / (tile.Width + tile.Height);
+        const int32_t left = (tile.Width - side) / 2;
+        const int32_t top = (tile.Height - side) / 2;
+        MCHdPicture middle{.Width = side, .Height = side, .Scale = tile.Scale, .Rgba = {}};
+        middle.Rgba.reserve(static_cast<size_t>(side) * static_cast<size_t>(side) * Channels);
+
+        for (int32_t y = top; y < top + side; ++y)
+        {
+            const auto at =
+                tile.Rgba.begin() + static_cast<ptrdiff_t>((static_cast<size_t>(y) * tile.Width + left) * Channels);
+            middle.Rgba.insert(middle.Rgba.end(), at, at + static_cast<ptrdiff_t>(side) * Channels);
+        }
+
+        return middle;
+    }
 }
 
 MCHdPictureReader::MCHdPictureReader(std::filesystem::path pack) : _Pack(std::move(pack))
@@ -141,17 +168,15 @@ MCHdPictureReader::MCHdPictureReader(std::filesystem::path pack) : _Pack(std::mo
     }
 }
 
-auto MCHdPictureReader::Read(std::string_view archive, int32_t packet, int32_t frame) const
-    -> std::expected<MCHdPicture, std::string>
+std::expected<MCPackArchive::Table, std::string> MCHdPictureReader::TableOf(std::ifstream& file,
+                                                                            std::string_view archive) const
 {
-    const std::filesystem::path path = _Pack / (std::string(archive) + ArchiveExtension);
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-
     if (!file)
     {
         return std::unexpected(std::format("{}: not in the pack", archive));
     }
 
+    file.seekg(0, std::ios::end);
     const auto length = static_cast<uint64_t>(file.tellg());
     std::array<uint8_t, MCPackArchive::Magic.size()> magic{};
 
@@ -160,26 +185,25 @@ auto MCHdPictureReader::Read(std::string_view archive, int32_t packet, int32_t f
         return std::unexpected(std::format("{}: not a version 2 HD archive", archive));
     }
 
-    const MCOptionalRef<const MCZstd::Dictionaries> dictionaries = MCOptionalOf(_Dictionaries);
-    const std::expected<MCPackArchive::Table, std::string> table = MCPackArchive::ReadTable(
+    return MCPackArchive::ReadTable(
         archive, length, [&](uint64_t at, std::span<uint8_t> bytes) { return ReadFrom(file, at, bytes); },
-        dictionaries);
+        MCOptionalOf(_Dictionaries));
+}
 
-    if (!table.has_value())
-    {
-        return std::unexpected(table.error());
-    }
-
-    const std::string name = std::format("{}\\{}.hdf", packet, frame);
-    const std::optional<size_t> entry = MCPackArchive::KeyIndex(table->EntryKeys, MCPackArchive::PathKey(name));
+std::expected<MCHdPicture, std::string> MCHdPictureReader::PictureIn(std::ifstream& file,
+                                                                     const MCPackArchive::Table& table,
+                                                                     std::string_view archive,
+                                                                     std::string_view name) const
+{
+    const std::optional<size_t> entry = MCPackArchive::KeyIndex(table.EntryKeys, MCPackArchive::PathKey(name));
 
     if (!entry.has_value())
     {
         return std::unexpected(std::format("{}: no {}", archive, name));
     }
 
-    const MCPackArchive::Placed& placed = table->Entries[*entry];
-    const MCPackArchive::Stream& stream = table->Streams[placed.Stream];
+    const MCPackArchive::Placed& placed = table.Entries[*entry];
+    const MCPackArchive::Stream& stream = table.Streams[placed.Stream];
     std::vector<uint8_t> stored(stream.Stored);
 
     if (ReadFrom(file, stream.At, stored) != stored.size())
@@ -188,7 +212,7 @@ auto MCHdPictureReader::Read(std::string_view archive, int32_t packet, int32_t f
     }
 
     const std::expected<std::vector<uint8_t>, std::string> unpacked =
-        MCPackArchive::Unpack(stream, stored, dictionaries);
+        MCPackArchive::Unpack(stream, stored, MCOptionalOf(_Dictionaries));
 
     if (!unpacked.has_value())
     {
@@ -204,6 +228,66 @@ auto MCHdPictureReader::Read(std::string_view archive, int32_t packet, int32_t f
     }
 
     return picture;
+}
+
+std::expected<MCHdPicture, std::string> MCHdPictureReader::Read(std::string_view archive, int32_t packet,
+                                                                int32_t frame) const
+{
+    std::ifstream file(_Pack / (std::string(archive) + ArchiveExtension), std::ios::binary);
+    const std::expected<MCPackArchive::Table, std::string> table = TableOf(file, archive);
+
+    if (!table.has_value())
+    {
+        return std::unexpected(table.error());
+    }
+
+    return PictureIn(file, *table, archive, std::format("{}\\{}{}", packet, frame, FrameExtension));
+}
+
+std::expected<MCHdPicture, std::string> MCHdPictureReader::ReadNamed(const std::string& archive,
+                                                                     std::span<const uint8_t> data)
+{
+    std::ifstream file(_Pack / (archive + ArchiveExtension), std::ios::binary);
+    auto kept = _GroundTables.find(archive);
+
+    if (kept == _GroundTables.end())
+    {
+        std::expected<MCPackArchive::Table, std::string> table = TableOf(file, archive);
+
+        if (!table.has_value())
+        {
+            return std::unexpected(table.error());
+        }
+
+        kept = _GroundTables.emplace(archive, std::move(*table)).first;
+    }
+
+    return PictureIn(file, kept->second, archive, MCGroundArtName(MCGroundArtKey(data)) + FrameExtension);
+}
+
+std::expected<MCHdPicture, std::string> MCHdPictureReader::ReadGround(std::span<const uint8_t> tile)
+{
+    const std::span<const uint8_t> data = MCGroundTileData(tile);
+
+    if (data.empty())
+    {
+        return std::unexpected(std::string("not a terrain tile"));
+    }
+
+    return ReadNamed(GroundArchive, data).transform(MiddleOf);
+}
+
+std::expected<MCHdPicture, std::string> MCHdPictureReader::ReadOverlay(std::span<const uint8_t> shapes)
+{
+    const std::optional<std::span<const uint8_t>> shape = FastShapeAt(shapes, 0);
+    const std::optional<size_t> size = shape.has_value() ? FastShapeSize(*shape) : std::nullopt;
+
+    if (!size.has_value())
+    {
+        return std::unexpected(std::string("not an overlay"));
+    }
+
+    return ReadNamed(OverlayArchive, shape->first(*size));
 }
 
 std::expected<MCHdPicture, std::string> ReadHdPictureFile(const std::filesystem::path& path)

@@ -36,9 +36,6 @@ namespace
     inline constexpr int COMES_IN_CHOICE = 1;
     inline constexpr int OUT_OF_PLAY_CHOICE = 2;
     inline constexpr UINT ENTRY_TIME_CHARS = 5;
-    /// <summary>Where the orders dialog sits in the Parameters group.</summary>
-    inline constexpr int32_t ORDERS_OFFSET_X = 2;
-    inline constexpr int32_t ORDERS_OFFSET_Y = 0xc;
     /// <summary>The answers of <see cref="UnitOrdersDialog::setSide"/>.</summary>
     inline constexpr int32_t RESET_ORDERS = -1;
     inline constexpr int32_t REFUSED = 0;
@@ -224,7 +221,7 @@ void UnitSettingsDialog::OnSelchangeOrders()
             CRect group;
             parametersGroup.GetWindowRect(&group);
             ScreenToClient(&group);
-            ordersDialog->SetWindowPos(nullptr, group.left + ORDERS_OFFSET_X, group.top + ORDERS_OFFSET_Y, 0, 0,
+            ordersDialog->SetWindowPos(nullptr, group.left, group.top, 0, 0,
                                        SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW);
         }
     }

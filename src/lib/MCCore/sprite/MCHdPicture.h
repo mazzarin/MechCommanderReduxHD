@@ -4,13 +4,14 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "lib/MCZstd.h"
+#include "lib/MCPackArchive.h"
 
 /// <summary>
 /// Port-only (Redux HD): a frame of the HD art pack as a plain picture, its see-through edges cut off, for the map
@@ -27,8 +28,8 @@ struct MCHdPicture
 };
 
 /// <summary>
-/// Port-only (Redux HD): reads pictures (<see cref="MCHdPicture"/>) from a version 2 HD art pack (SPEC-pack-v2.md),
-/// each from its own archive opened for it alone.
+/// Port-only (Redux HD): reads pictures (<see cref="MCHdPicture"/>) from a version 2 HD art pack (SPEC-pack-v2.md). The
+/// tables of the ground's two archives are kept once read, as a list of the ground's art reads many of their pictures.
 /// </summary>
 class MCHdPictureReader
 {
@@ -42,10 +43,29 @@ public:
     /// none: the pack hasn't it, or its file is damaged or empty.
     /// </summary>
     std::expected<MCHdPicture, std::string> Read(std::string_view archive, int32_t packet, int32_t frame = 0) const;
+    /// <summary>
+    /// The ground of terrain tile <paramref name="tile"/> (its packet of the tile set): the largest square within the
+    /// diamond it covers; or why there is none.
+    /// </summary>
+    std::expected<MCHdPicture, std::string> ReadGround(std::span<const uint8_t> tile);
+    /// <summary>
+    /// The first shape of overlay <paramref name="shapes"/> (its packet of the tile set: a road's, a wall's); or why
+    /// there is none.
+    /// </summary>
+    std::expected<MCHdPicture, std::string> ReadOverlay(std::span<const uint8_t> shapes);
 
 private:
+    /// <summary>The table of <paramref name="file"/>, archive <paramref name="archive"/>.</summary>
+    std::expected<MCPackArchive::Table, std::string> TableOf(std::ifstream& file, std::string_view archive) const;
+    /// <summary>The picture in entry <paramref name="name"/> of archive <paramref name="archive"/>.</summary>
+    std::expected<MCHdPicture, std::string> PictureIn(std::ifstream& file, const MCPackArchive::Table& table,
+                                                      std::string_view archive, std::string_view name) const;
+    /// <summary>The picture of ground art <paramref name="data"/> in archive <paramref name="archive"/>.</summary>
+    std::expected<MCHdPicture, std::string> ReadNamed(const std::string& archive, std::span<const uint8_t> data);
+
     std::filesystem::path _Pack;
     std::shared_ptr<const MCZstd::Dictionaries> _Dictionaries;
+    std::map<std::string, MCPackArchive::Table> _GroundTables;
 };
 
 /// <summary>

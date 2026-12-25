@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "EditorHdArt.h"
 #include "ObjectLibrary.h"
+#include "TileLibrary.h"
 #include "sprite/MCHdPicture.h"
 
 #include <filesystem>
@@ -17,6 +18,18 @@ namespace
     constexpr char OBJECT_SHAPES[] = "objects/shapes90";
     /// <summary>An appearance's number is in its low 24 bits; its kind is over them.</summary>
     constexpr uint32_t APPEARANCE_NUMBER_MASK = 0xffffff;
+
+    /// <summary>The thumbnail of <paramref name="picture"/>, or none, saying why.</summary>
+    Thumbnail thumbnailOf(const std::expected<MCHdPicture, std::string>& picture)
+    {
+        if (!picture.has_value())
+        {
+            TRACE("No HD picture: %s\n", picture.error().c_str());
+            return {};
+        }
+
+        return Thumbnail(*picture);
+    }
 
     /// <summary>The player's Redux folder, or none when Windows can't say.</summary>
     std::filesystem::path reduxFolder()
@@ -52,7 +65,7 @@ void EditorHdArt::open(const CString& gameFolder)
 
         if (!folder.empty() && std::filesystem::is_directory(folder / PACK_FOLDER, error))
         {
-            _reader = std::make_unique<const MCHdPictureReader>(folder / PACK_FOLDER);
+            _reader = std::make_unique<MCHdPictureReader>(folder / PACK_FOLDER);
             return;
         }
     }
@@ -65,15 +78,19 @@ Thumbnail EditorHdArt::picture(const ObjectFrame& frame, bool mover) const
         return {};
     }
 
-    const std::expected<MCHdPicture, std::string> picture = _reader->Read(
+    return thumbnailOf(_reader->Read(
         std::format("{}/{}", mover ? MOVER_SHAPES : OBJECT_SHAPES, frame.appearance & APPEARANCE_NUMBER_MASK),
-        frame.packet);
+        frame.packet));
+}
 
-    if (!picture.has_value())
+Thumbnail EditorHdArt::tile(int32_t tileId, bool overlay) const
+{
+    const std::span<const uint8_t> art = _reader != nullptr ? tileLibrary->tileArt(tileId) : std::span<const uint8_t>();
+
+    if (art.empty())
     {
-        TRACE("No HD picture: %s\n", picture.error().c_str());
         return {};
     }
 
-    return Thumbnail(*picture);
+    return thumbnailOf(overlay ? _reader->ReadOverlay(art) : _reader->ReadGround(art));
 }

@@ -1907,6 +1907,9 @@
     <ClCompile Include="vfx\MCFastShape.cpp">
       <Filter>vfx</Filter>
     </ClCompile>
+    <ClCompile Include="vfx\MCGroundArt.cpp">
+      <Filter>vfx</Filter>
+    </ClCompile>
     <ClCompile Include="vfx\MCVfxFont.cpp">
       <Filter>vfx</Filter>
     </ClCompile>
@@ -3756,6 +3759,9 @@
       <Filter>update</Filter>
     </ClInclude>
     <ClInclude Include="vfx\MCAgShape.h">
+      <Filter>vfx</Filter>
+    </ClInclude>
+    <ClInclude Include="vfx\MCGroundArt.h">
       <Filter>vfx</Filter>
     </ClInclude>
     <ClInclude Include="vfx\MCVfx.h">

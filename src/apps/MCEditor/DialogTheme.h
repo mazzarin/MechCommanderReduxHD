@@ -10,3 +10,8 @@ void startDialogTheme();
 void stopDialogTheme();
 /// <summary>Gives the dialog boxes that are open the theme's new colours.</summary>
 void refreshDialogTheme();
+/// <summary>
+/// Draws a field that isn't typed in: <paramref name="text"/> in <paramref name="box"/> of <paramref name="window"/>,
+/// in the window's font, cut with dots where it's too long.
+/// </summary>
+void drawPickedField(HWND window, HDC dc, const RECT& box, const CString& text);

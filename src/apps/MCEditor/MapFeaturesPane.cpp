@@ -94,6 +94,36 @@ namespace
         return kinds;
     }
 
+    /// <summary>
+    /// The HD art pack's picture of tile <paramref name="tileId"/>, an overlay's (<paramref name="overlay"/>) or a
+    /// terrain's; empty when it has none.
+    /// </summary>
+    Thumbnail hdTilePicture(int32_t tileId, bool overlay)
+    {
+        Thumbnail picture = EditorHdArt::get().tile(tileId, overlay);
+
+        if (!picture.isEmpty())
+        {
+            // A use, as drawing 1998's is: a saved map lists the tiles in use, which the pack mustn't change.
+            tileLibrary->getTileData(tileId);
+        }
+
+        return picture;
+    }
+
+    /// <summary>The picture of TileLibrary::drawOverlayThumbnail, the HD art pack's where it has one.</summary>
+    Thumbnail overlayPicture(HDC dc, int32_t kind, BITMAPINFO* info, const int32_t* corners)
+    {
+        Thumbnail picture = hdTilePicture(tileLibrary->overlayTile(kind, corners), true);
+
+        if (picture.isEmpty())
+        {
+            picture = Thumbnail(tileLibrary->drawOverlayThumbnail(dc, kind, info, corners), PICTURE_BACKGROUND);
+        }
+
+        return picture;
+    }
+
     /// <summary>The object id of building type <paramref name="type"/> of group <paramref name="group"/>.</summary>
     uint32_t buildingId(int32_t group, int32_t type)
     {
@@ -348,8 +378,14 @@ void MapFeaturesPane::addTerrains(HDC dc, BITMAPINFO* info)
 
             const UINT command =
                 FIRST_TERRAIN_COMMAND + (static_cast<UINT>(variant) << TERRAIN_VARIANT_SHIFT | texture);
-            addTile(command, variant, tileName,
-                    Thumbnail(tileLibrary->drawTextureThumbnail(dc, texture, info, variant), NO_BACKGROUND));
+            Thumbnail picture = hdTilePicture(tileLibrary->textureTile(texture, variant), false);
+
+            if (picture.isEmpty())
+            {
+                picture = Thumbnail(tileLibrary->drawTextureThumbnail(dc, texture, info, variant), NO_BACKGROUND);
+            }
+
+            addTile(command, variant, tileName, std::move(picture));
         }
     }
 }
@@ -359,7 +395,7 @@ void MapFeaturesPane::addOverlays(HDC dc, BITMAPINFO* info)
     const auto add = [&](int32_t kind, int32_t command, const CString& name, const int32_t* corners)
     {
         addTile(FIRST_OVERLAY_COMMAND + static_cast<UINT>(command), command, name,
-                Thumbnail(tileLibrary->drawOverlayThumbnail(dc, kind, info, corners), PICTURE_BACKGROUND));
+                overlayPicture(dc, kind, info, corners));
     };
 
     const std::vector<int32_t> kinds = pageOverlayKinds();
@@ -402,8 +438,17 @@ void MapFeaturesPane::addLayouts(HDC dc, BITMAPINFO* info)
         }
 
         addTile(FIRST_LAYOUT_COMMAND + static_cast<UINT>(set), kind, CString(),
-                Thumbnail(tileLibrary->drawOverlayThumbnail(dc, kind, info, corners), PICTURE_BACKGROUND));
+                overlayPicture(dc, kind, info, corners));
     }
+
+    std::vector<Thumbnail*> pictures;
+
+    for (Tile& tile : _tiles)
+    {
+        pictures.push_back(&tile.picture);
+    }
+
+    Thumbnail::shareScale(pictures);
 }
 
 void MapFeaturesPane::addBuildings(HDC dc, BITMAPINFO* info)

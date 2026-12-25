@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ObjectivesTeamDialog.h"
+#include "DialogLayout.h"
 #include "EditorMap.h"
 #include "Objective.h"
 #include "ObjectiveRowDialog.h"
@@ -10,9 +11,6 @@ namespace
     /// <summary>The sides.</summary>
     inline constexpr int32_t ENEMY_SIDE = 1;
     inline constexpr int32_t PLAYER_SIDE = 2;
-    /// <summary>The gap above each row, and how far a row's rectangle reaches below the one above it.</summary>
-    inline constexpr int32_t ROW_GAP = 6;
-    inline constexpr int32_t ROW_REACH = 0xc;
 }
 
 ObjectivesTeamDialog::ObjectivesTeamDialog(EditorMap& map, CWnd* pParent, bool otherSide, bool noUnitObjectives)
@@ -63,17 +61,16 @@ BOOL ObjectivesTeamDialog::OnInitDialog()
     CRect rect;
     headingLine.GetWindowRect(&rect);
     ScreenToClient(&rect);
-    rect.top += ROW_GAP;
-    rect.bottom += ROW_REACH;
+    const int32_t gap = DialogLayout::down(*this, DialogLayout::APART_GAP);
+    rect.top = rect.bottom + gap;
 
     for (ObjectiveRowDialog* row : rows)
     {
         row->Create(ObjectiveRowDialog::IDD, this);
         row->SetWindowPos(nullptr, rect.left, rect.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW);
         row->GetWindowRect(&rect);
-        rect.top = rect.bottom + ROW_GAP;
-        rect.bottom += ROW_REACH;
         ScreenToClient(&rect);
+        rect.top = rect.bottom + gap;
     }
 
     ShowWindow(SW_SHOW);

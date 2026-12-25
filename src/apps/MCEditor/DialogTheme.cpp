@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "DialogTheme.h"
+#include "DialogLayout.h"
 #include "EditorTheme.h"
 
 #include <commctrl.h>
@@ -33,8 +34,6 @@ namespace
     constexpr int FIELD_PADDING = 6;
     constexpr int CHEVRON_WIDTH = 22;
     constexpr int SLIDER_GROOVE = 5;
-    constexpr int GROUP_TEXT_LEFT = 9;
-    constexpr int GROUP_TEXT_MARGIN = 3;
     constexpr int FOCUS_INSET = 3;
     /// <summary>The space over the buttons of a message box.</summary>
     constexpr int MESSAGE_BUTTON_MARGIN = 11;
@@ -349,44 +348,49 @@ namespace
             return colorControl(reinterpret_cast<HDC>(wParam), colors.text, colors.pane);
         }
 
-        return paintedProc(window, message, wParam, lParam, &dropDownProc, &paintDropDown);
+        const LRESULT result = paintedProc(window, message, wParam, lParam, &dropDownProc, &paintDropDown);
+
+        // It takes its height from its font.
+        if (message == WM_SETFONT)
+        {
+            sizeDropDown(window);
+        }
+
+        return result;
     }
 
-    /// <summary>Draws a group box: only its frame and its heading, as the controls in it are drawn on their own.</summary>
+    /// <summary>Makes a closed drop-down list as tall as the other fields.</summary>
+    void sizeDropDown(HWND list)
+    {
+        RECT field = {0, 0, 0, DialogLayout::FIELD_HEIGHT};
+        RECT window;
+
+        if (!MapDialogRect(GetParent(list), &field) || !GetWindowRect(list, &window))
+        {
+            return;
+        }
+
+        const auto closed = static_cast<WPARAM>(-1);
+        const LRESULT border = window.bottom - window.top - SendMessageA(list, CB_GETITEMHEIGHT, closed, 0);
+        SendMessageA(list, CB_SETITEMHEIGHT, closed, field.bottom - border);
+    }
+
+    /// <summary>Draws a group box: its caption alone, as the layout has no frames.</summary>
     void paintGroup(HWND group)
     {
         const ThemeColors& colors = EditorTheme::get().colors();
         PAINTSTRUCT paint;
         const HDC dc = BeginPaint(group, &paint);
-        RECT frame;
-        GetClientRect(group, &frame);
         const auto font = reinterpret_cast<HFONT>(SendMessageA(group, WM_GETFONT, 0, 0));
         const HGDIOBJ oldFont =
             SelectObject(dc, font != nullptr ? static_cast<HGDIOBJ>(font) : GetStockObject(DEFAULT_GUI_FONT));
-        const CString heading = textOf(group);
-        SIZE extent;
-        GetTextExtentPoint32A(dc, "M", 1, &extent);
-        frame.top += extent.cy / 2;
-        const HGDIOBJ oldPen = SelectObject(dc, GetStockObject(DC_PEN));
-        const HGDIOBJ oldBrush = SelectObject(dc, GetStockObject(NULL_BRUSH));
-        SetDCPenColor(dc, colors.edge);
-        const int corner = scaled(CORNER_RADIUS) * 2;
-        RoundRect(dc, frame.left, frame.top, frame.right, frame.bottom, corner, corner);
-        SelectObject(dc, oldPen);
-        SelectObject(dc, oldBrush);
-
-        if (!heading.IsEmpty())
-        {
-            RECT text = {scaled(GROUP_TEXT_LEFT), 0, 0, 0};
-            DrawTextA(dc, heading, -1, &text, DT_CALCRECT | DT_SINGLELINE);
-            RECT ground = text;
-            InflateRect(&ground, scaled(GROUP_TEXT_MARGIN), 0);
-            fillRect(dc, ground, colors.bar);
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, IsWindowEnabled(group) ? colors.dimText : colors.disabledText);
-            DrawTextA(dc, heading, -1, &text, DT_SINGLELINE | prefixFlag(group));
-        }
-
+        const CString caption = textOf(group);
+        RECT text = {};
+        DrawTextA(dc, caption, -1, &text, DT_CALCRECT | DT_SINGLELINE);
+        fillRect(dc, text, colors.bar);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, IsWindowEnabled(group) ? colors.text : colors.disabledText);
+        DrawTextA(dc, caption, -1, &text, DT_SINGLELINE | prefixFlag(group));
         SelectObject(dc, oldFont);
         EndPaint(group, &paint);
     }
@@ -415,9 +419,90 @@ namespace
         return paintedProc(window, message, wParam, lParam, &lineProc, &paintLine);
     }
 
-    /// <summary>Draws the border of a field over the system's: a line, the field's colour inside it.</summary>
+    /// <summary>A static that shows what was picked, in a box as a field's.</summary>
+    bool isPickedField(HWND control)
+    {
+        return isClass(control, STATIC_CLASS) && (GetWindowLongA(control, GWL_EXSTYLE) & WS_EX_CLIENTEDGE) != 0;
+    }
+
+    void paintPickedField(HWND field)
+    {
+        paintControl(field, [field](HDC dc, const RECT& client) { drawPickedField(field, dc, client, textOf(field)); });
+    }
+
+    LRESULT CALLBACK pickedFieldProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+                                     [[maybe_unused]] UINT_PTR id, [[maybe_unused]] DWORD_PTR data)
+    {
+        return paintedProc(window, message, wParam, lParam, &pickedFieldProc, &paintPickedField);
+    }
+
+    /// <summary>An edit box of one line.</summary>
+    bool isLineEdit(HWND control)
+    {
+        return isClass(control, EDIT_CLASS) && (GetWindowLongA(control, GWL_STYLE) & ES_MULTILINE) == 0;
+    }
+
+    /// <summary>
+    /// Leaves an edit box's client area, <paramref name="area"/>, only its line's: in the middle, as far from the sides
+    /// as a drop-down list's text. (The system puts the line at the top.)
+    /// </summary>
+    void insetLine(HWND edit, RECT& area)
+    {
+        const HDC dc = GetDC(edit);
+        const auto font = reinterpret_cast<HFONT>(SendMessageA(edit, WM_GETFONT, 0, 0));
+        const HGDIOBJ oldFont =
+            SelectObject(dc, font != nullptr ? static_cast<HGDIOBJ>(font) : GetStockObject(DEFAULT_GUI_FONT));
+        TEXTMETRICA metrics = {};
+        GetTextMetricsA(dc, &metrics);
+        SelectObject(dc, oldFont);
+        ReleaseDC(edit, dc);
+        const int above = (std::max)(0L, (area.bottom - area.top - metrics.tmHeight) / 2);
+        const int beside = scaled(FIELD_PADDING) - GetSystemMetrics(SM_CXBORDER);
+
+        if (area.right - area.left > beside * 2)
+        {
+            area.left += beside;
+            area.right -= beside;
+        }
+
+        area.top += above;
+        area.bottom = (std::min)(area.bottom, area.top + metrics.tmHeight);
+    }
+
+    /// <summary>Has a window work out its client area again.</summary>
+    void remeasure(HWND window)
+    {
+        SetWindowPos(window, nullptr, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+
+    /// <summary>Draws all of a one-line edit box but its line: a field's box, as a drop-down list's.</summary>
+    void drawLineBorder(HWND edit)
+    {
+        const ThemeColors& colors = EditorTheme::get().colors();
+        const HDC dc = GetWindowDC(edit);
+        RECT window;
+        GetWindowRect(edit, &window);
+        RECT line;
+        GetClientRect(edit, &line);
+        MapWindowPoints(edit, nullptr, reinterpret_cast<POINT*>(&line), 2);
+        OffsetRect(&line, -window.left, -window.top);
+        OffsetRect(&window, -window.left, -window.top);
+        ExcludeClipRect(dc, line.left, line.top, line.right, line.bottom);
+        fillRect(dc, window, colors.bar);
+        fillRounded(dc, window, scaled(CORNER_RADIUS), colors.field, GetFocus() == edit ? colors.accent : colors.edge);
+        ReleaseDC(edit, dc);
+    }
+
+    /// <summary>Draws the border of a list or a box of many lines over the system's: a line, the field's colour in it.</summary>
     void drawBorder(HWND field)
     {
+        if (isLineEdit(field))
+        {
+            drawLineBorder(field);
+            return;
+        }
+
         const LONG style = GetWindowLongA(field, GWL_STYLE);
         const LONG exStyle = GetWindowLongA(field, GWL_EXSTYLE);
         const int width = ((style & WS_BORDER) != 0 ? GetSystemMetrics(SM_CXBORDER) : 0) +
@@ -435,7 +520,7 @@ namespace
         GetWindowRect(field, &rect);
         OffsetRect(&rect, -rect.left, -rect.top);
         const auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
-        SetDCBrushColor(dc, isClass(field, STATIC_CLASS) ? colors.bar : colors.field);
+        SetDCBrushColor(dc, colors.field);
 
         for (int i = 1; i < width; i++)
         {
@@ -449,7 +534,7 @@ namespace
         ReleaseDC(field, dc);
     }
 
-    /// <summary>The edit boxes, lists and boxed texts: their own painting, with the theme's border.</summary>
+    /// <summary>The edit boxes and lists: their own painting, with the theme's border.</summary>
     LRESULT CALLBACK fieldProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, [[maybe_unused]] UINT_PTR id,
                                [[maybe_unused]] DWORD_PTR data)
     {
@@ -457,6 +542,27 @@ namespace
 
         switch (message)
         {
+            case WM_NCCALCSIZE:
+            {
+                if (isLineEdit(window))
+                {
+                    insetLine(window, wParam != FALSE ? reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam)->rgrc[0]
+                                                      : *reinterpret_cast<RECT*>(lParam));
+                }
+
+                break;
+            }
+
+            // The room round the line is the edit box's too.
+            case WM_NCHITTEST:
+                return isLineEdit(window) && result != HTTRANSPARENT ? HTCLIENT : result;
+
+            case WM_SETFONT:
+            {
+                remeasure(window);
+                break;
+            }
+
             case WM_NCPAINT:
             case WM_SETFOCUS:
             case WM_KILLFOCUS:
@@ -553,14 +659,15 @@ namespace
 
             case WM_CTLCOLORSTATIC:
             {
+                COLORREF ground = isMessageBox != 0 ? colors.pane : colors.bar;
+
                 // An edit box that can't be typed in asks as a static.
                 if (isClass(control, EDIT_CLASS))
                 {
-                    return colorControl(dc, colors.dimText, colors.field);
+                    ground = colors.field;
                 }
 
-                return colorControl(dc, IsWindowEnabled(control) ? colors.text : colors.disabledText,
-                                    isMessageBox != 0 ? colors.pane : colors.bar);
+                return colorControl(dc, IsWindowEnabled(control) ? colors.text : colors.disabledText, ground);
             }
 
             case WM_CTLCOLOREDIT:
@@ -649,8 +756,7 @@ namespace
             (exStyle & (WS_EX_CLIENTEDGE | WS_EX_STATICEDGE)) != 0)
         {
             SetWindowLongA(button, GWL_EXSTYLE, exStyle & ~(WS_EX_CLIENTEDGE | WS_EX_STATICEDGE));
-            SetWindowPos(button, nullptr, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            remeasure(button);
         }
 
         switch (style & BS_TYPEMASK)
@@ -689,13 +795,14 @@ namespace
         if (type == SS_ETCHEDHORZ || type == SS_GRAYFRAME)
         {
             SetWindowLongA(control, GWL_EXSTYLE, GetWindowLongA(control, GWL_EXSTYLE) & ~WS_EX_CLIENTEDGE);
-            SetWindowPos(control, nullptr, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            remeasure(control);
             SetWindowSubclass(control, &lineProc, SUBCLASS_ID, 0);
         }
-        else
+        else if (isPickedField(control))
         {
-            SetWindowSubclass(control, &fieldProc, SUBCLASS_ID, 0);
+            SetWindowLongA(control, GWL_EXSTYLE, GetWindowLongA(control, GWL_EXSTYLE) & ~WS_EX_CLIENTEDGE);
+            remeasure(control);
+            SetWindowSubclass(control, &pickedFieldProc, SUBCLASS_ID, 0);
         }
     }
 
@@ -725,12 +832,14 @@ namespace
             if ((GetWindowLongA(control, GWL_STYLE) & CBS_DROPDOWNLIST) == CBS_DROPDOWNLIST)
             {
                 SetWindowSubclass(control, &dropDownProc, SUBCLASS_ID, 0);
+                sizeDropDown(control);
             }
         }
         else if (isClass(control, EDIT_CLASS) || isClass(control, LIST_CLASS) || isClass(control, LIST_VIEW_CLASS))
         {
             theme.themeScrollBars(control);
             SetWindowSubclass(control, &fieldProc, SUBCLASS_ID, 0);
+            remeasure(control);
 
             if (isClass(control, LIST_VIEW_CLASS))
             {
@@ -811,6 +920,21 @@ namespace
 
         return TRUE;
     }
+}
+
+void drawPickedField(HWND window, HDC dc, const RECT& box, const CString& text)
+{
+    const ThemeColors& colors = EditorTheme::get().colors();
+    fillRounded(dc, box, scaled(CORNER_RADIUS), colors.field, colors.edge);
+    const auto font = reinterpret_cast<HFONT>(SendMessageA(window, WM_GETFONT, 0, 0));
+    const HGDIOBJ oldFont =
+        SelectObject(dc, font != nullptr ? static_cast<HGDIOBJ>(font) : GetStockObject(DEFAULT_GUI_FONT));
+    RECT line = box;
+    InflateRect(&line, -scaled(FIELD_PADDING), 0);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, IsWindowEnabled(window) ? colors.text : colors.disabledText);
+    DrawTextA(dc, text, -1, &line, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    SelectObject(dc, oldFont);
 }
 
 void startDialogTheme()

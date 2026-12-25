@@ -151,6 +151,25 @@ Thumbnail::Thumbnail(const MCHdPicture& picture)
     _largest = HD_LARGEST / scale;
 }
 
+void Thumbnail::shareScale(const std::vector<Thumbnail*>& pictures)
+{
+    // Their sizes in 1998's pixels, of which each picture has its own number (_largest).
+    float width = 0.0f;
+    float height = 0.0f;
+
+    for (const Thumbnail* picture : pictures)
+    {
+        width = (std::max)(width, static_cast<float>(picture->_width) * picture->_largest);
+        height = (std::max)(height, static_cast<float>(picture->_height) * picture->_largest);
+    }
+
+    for (Thumbnail* picture : pictures)
+    {
+        picture->_fitWidth = width / picture->_largest;
+        picture->_fitHeight = height / picture->_largest;
+    }
+}
+
 void Thumbnail::draw(HDC dc, const RECT& box, float largest, bool enabled) const
 {
     if (isEmpty())
@@ -160,8 +179,9 @@ void Thumbnail::draw(HDC dc, const RECT& box, float largest, bool enabled) const
 
     const auto boxWidth = static_cast<float>(box.right - box.left);
     const auto boxHeight = static_cast<float>(box.bottom - box.top);
-    const float scale = (std::min)({boxWidth / static_cast<float>(_width), boxHeight / static_cast<float>(_height),
-                                    largest * _largest});
+    const float scale =
+        (std::min)({boxWidth / (std::max)(_fitWidth, static_cast<float>(_width)),
+                    boxHeight / (std::max)(_fitHeight, static_cast<float>(_height)), largest * _largest});
     const float width = static_cast<float>(_width) * scale;
     const float height = static_cast<float>(_height) * scale;
     // GDI+ only reads the pixels, though it takes them as writable.

@@ -50,5 +50,5 @@ private:
     /// <summary>The mission recordset the caller opened (+0x60); the dialog doesn't use it.</summary>
     MissionRecordSet* _missions = nullptr;
     /// <summary>The editor's name as drawn for it.</summary>
-    Thumbnail _logo;
+    Thumbnail _banner;
 };
