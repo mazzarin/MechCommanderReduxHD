@@ -453,6 +453,8 @@ namespace MCTelemetry
         std::optional<uint32_t> WaitTimeouts;
         /// <summary>The game's own hold of it to its pace (MCFrameLog::HoldScope).</summary>
         double HeldMilliseconds = 0.0;
+        /// <summary>Whether a frame log was being written, the player's or <c>-framelog</c>'s, which takes some of its time.</summary>
+        bool Logged = false;
         /// <summary>The processor time used in it.</summary>
         MCProcessorTimes Used;
     };

@@ -459,6 +459,58 @@ TEST_CASE("reports: play is timed by the time awake, and the time the player see
     CHECK(Holds(report, R"("p50":16.50,"p95":16.50,"p99":16.50,"worst":16.00)"));
 }
 
+TEST_CASE("reports: a stretch says how long a frame log was being written, a mission's kept over a restart")
+{
+    constexpr std::chrono::milliseconds Frame(20);
+    constexpr int32_t FramesAMinute = 3000;
+    MCFakeReports reports;
+    StartReporting(reports);
+    // <minutes> of a mission's frames, by the game's own loop.
+    const auto play = [&reports, Frame](int32_t minutes)
+    {
+        for (int32_t i = 0; i < minutes * FramesAMinute; i++)
+        {
+            reports.Log->Awake += Frame;
+            MCTelemetry::Frame();
+        }
+    };
+    const auto mission = [&play](bool logged)
+    {
+        MCTelemetry::PlayLoading("mis0101", false);
+        MCTelemetry::PlayStarted(1, false);
+        MCTelemetry::Frame();
+        play(3);
+
+        if (logged)
+        {
+            const MCScratchFolder folder("mc_tests_reports", "frame-log");
+            REQUIRE(MCFrameLog::Open(folder.Path() / "frames.log"));
+            play(1);
+            MCFrameLog::Close();
+        }
+
+        MCTelemetry::PlayEnded();
+    };
+
+    mission(false);
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("loggedMinutes":0.00,"loadSeconds")"));
+    reports.Reply(0, HttpOk);
+
+    mission(true);
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
+    CHECK(Holds(reports.Log->Requests[1].second, R"("play":{"count":1,"minutes":4.00,)"));
+    CHECK(Holds(reports.Log->Requests[1].second, R"("loggedMinutes":1.00,"loadSeconds")"));
+    reports.Reply(1, ServerError);
+
+    reports.Restart();
+    MCTelemetry::Start();
+    mission(false);
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("play":{"count":2,"minutes":7.00,)"));
+    CHECK(Holds(reports.Log->Requests[0].second, R"("loggedMinutes":1.00,"loadSeconds")"));
+}
+
 TEST_CASE("reports: an internet game's link is reported as it ends, with no address, and at most 32 a run")
 {
     MCFakeReports reports;
@@ -1557,12 +1609,12 @@ TEST_CASE("reports: the menus' frame times go with the next match or missions re
     constexpr std::string_view Menus =
         R"("menus":{"minutes":0.34,"p50":8.50,"p95":8.50,"p99":8.50,"worst":150.00,"over33":1,"over100":1,)"
         R"("freezes":{"ms":150.00,"showMs":0.00,"slices":[1,0,0,0,0,0,0,0,0,0,0,0],"bursts":1},)"
-        R"("late":{"count":1,"slices":[1,0,0,0,0,0,0,0,0,0,0,0]},"workP50":8.50,"workP95":8.50})";
+        R"("late":{"count":1,"slices":[1,0,0,0,0,0,0,0,0,0,0,0]},"loggedMinutes":0.00,"workP50":8.50,"workP95":8.50})";
     // 2000 frames of 12 ms, the results' and the menus' after them: 24 s.
     constexpr std::string_view Results =
         R"("menus":{"minutes":0.40,"p50":12.50,"p95":12.50,"p99":12.50,"worst":12.00,"over33":0,"over100":0,)"
         R"("freezes":{"ms":0.00,"showMs":0.00,"slices":[0,0,0,0,0,0,0,0,0,0,0,0],"bursts":0},)"
-        R"("late":{"count":0,"slices":[0,0,0,0,0,0,0,0,0,0,0,0]},"workP50":12.50,"workP95":12.50})";
+        R"("late":{"count":0,"slices":[0,0,0,0,0,0,0,0,0,0,0,0]},"loggedMinutes":0.00,"workP50":12.50,"workP95":12.50})";
     const auto frames = [](int32_t count, double milliseconds)
     {
         for (int32_t i = 0; i < count; i++)
