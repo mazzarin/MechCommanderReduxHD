@@ -7,6 +7,7 @@
 #include "ErrorDialog.h"
 
 class EditorObject;
+struct ShapeSlot;
 
 /// <summary>The drop zones a side may have, as the error box says.</summary>
 inline constexpr int32_t DROP_ZONES_PER_SIDE = 3;
@@ -55,7 +56,7 @@ public:
 protected:
     /// <summary>
     /// Takes the recorded objects off the map (each like it there, asking about what refers to it), or in
-    /// <see cref="replace"/> mode swaps them in.
+    /// <see cref="replace"/> mode swaps them in. After a No, those taken off are put back.
     /// </summary>
     /// <returns>Whether every object was removed.</returns>
     /// <remarks>0x00403730.</remarks>

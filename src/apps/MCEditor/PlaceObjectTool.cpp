@@ -134,12 +134,30 @@ ObjectsAction::~ObjectsAction()
 
 bool ObjectsAction::redo()
 {
-    // The tiles last: they are swapped each time, and a step that couldn't be done is asked for again (EB-157).
+    // The tiles last: a step that couldn't be done is asked for again (EB-157), and they are swapped each time.
     return (erase ? removeRecorded() : placeRecorded()) && TileAction::redo();
 }
 
 bool ObjectsAction::undo()
 {
+    if (erase)
+    {
+        // EB-157 fixed: one that is still there was kept by a No when the others were erased. The original counts it as
+        // erased: the undo fails, and a redo asks about it again.
+        std::erase_if(objects,
+                      [this](EditorObject* object)
+                      {
+                          const bool kept = objectMap->findLike(*object) != nullptr;
+
+                          if (kept)
+                          {
+                              delete object;
+                          }
+
+                          return kept;
+                      });
+    }
+
     return (erase ? placeRecorded() : removeRecorded()) && TileAction::undo();
 }
 
@@ -172,18 +190,18 @@ bool ObjectsAction::removeRecorded()
         return true;
     }
 
-    bool removed = true;
-
     for (EditorObject* object : objects)
     {
-        // One that is gone went the last time this was asked for, before a No for another.
+        // One that isn't there is off the map already.
         if (objectMap->findLike(*object) != nullptr && !objectMap->removeAnyObject(*object, true))
         {
-            removed = false;
+            // EB-157 fixed: a No keeps them all, as the step isn't done then. The original takes the others off.
+            placeRecorded();
+            return false;
         }
     }
 
-    return removed;
+    return true;
 }
 
 bool ObjectsAction::placeRecorded()
@@ -198,7 +216,7 @@ bool ObjectsAction::placeRecorded()
 
     for (EditorObject* object : objects)
     {
-        // Original behaviour: a copy the map refuses is leaked.
+        // Original behaviour: a copy the map refuses is leaked. One is there already when a No stopped the others' removal.
         if (objectMap->findLike(*object) == nullptr && !objectMap->placeAnyObject(object->clone()))
         {
             placed = false;
