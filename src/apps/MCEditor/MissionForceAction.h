@@ -29,7 +29,10 @@ private:
     MCMissionShop _shop;
 };
 
-/// <summary>The new equipment of some of a map's units: what each had, swapped in and out.</summary>
+/// <summary>
+/// The new equipment of some of a map's units: what each had, swapped in and out with the variant it was for, which may
+/// have changed with it.
+/// </summary>
 class EquipmentAction : public EditorAction
 {
 public:
@@ -47,6 +50,8 @@ private:
         int32_t col = 0;
         int32_t row = 0;
         std::optional<std::vector<MCNamedCount>> equipment;
+        /// <summary>A 'Mech's variant; none for a vehicle.</summary>
+        std::optional<int32_t> variant;
     };
 
     EditorMap& _map;

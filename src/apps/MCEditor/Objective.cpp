@@ -3,29 +3,93 @@
 #include "DialogTheme.h"
 #include "DaoDatabase.h"
 #include "MissionRecordSet.h"
+#include "MoverObject.h"
 #include "ObjectiveRecord.h"
+#include "ObjectLibrary.h"
 #include "EditorMap.h"
 #include "Parameter.h"
 #include "QuietSave.h"
+#include "ScriptWords.h"
 #include "network/MCMapProblems.h"
+#include "network/MCMapUnits.h"
 
-const char* const OBJECTIVE_ACTIONS[OBJECTIVE_COUNT] = {
+#include <algorithm>
+#include <array>
+#include <map>
+#include <optional>
+
+const char* const OBJECTIVE_ACTIONS[OBJECTIVE_COUNT_1998] = {
     "Destroy Enemy",   "Destroy Enemy",          "Destroy Structure", "Guard Vehicle",
     "Guard Structure", "Capture Enemy Vehicles", "Capture Structure", "Move to Area"};
 
 namespace
 {
-    /// <summary>The first objective kind name's string (2000, "Destroy All Enemies").</summary>
-    inline constexpr UINT OBJECTIVE_NAME_BASE = IDS_DESTROY_ALL_ENEMIES;
+    /// <summary>Each kind's name; 1998's are strings 2000 on.</summary>
+    inline constexpr std::array<UINT, OBJECTIVE_COUNT> OBJECTIVE_NAMES = {
+        IDS_DESTROY_ALL_ENEMIES, IDS_DESTROY_UNITS,   IDS_DESTROY_BUILDINGS,  IDS_GUARD_UNITS,
+        IDS_GUARD_BUILDINGS,     IDS_CAPTURE_UNITS,   IDS_CAPTURE_BUILDINGS,  IDS_MOVE_TO_AREA,
+        IDS_HOLD_BUILDINGS,      IDS_DESTROY_ENEMIES, IDS_LET_NO_ENEMY_LEAVE, IDS_GUARD_FORCE};
     /// <summary>The radius a new area takes.</summary>
     inline constexpr int32_t DEFAULT_AREA_RADIUS = 0x4b;
-    /// <summary>The number of value slots of an objective.</summary>
-    inline constexpr int32_t PARAMETER_SLOTS = 3;
-    /// <summary>ActionParm4 of an objective checked after the last action.</summary>
-    const char* const AFTER_LAST_ACTION = "After Last Action";
+    /// <summary>The Alignment of the player's side and of a match's team 1; the other side's is 1.</summary>
+    inline constexpr int32_t PLAYER_SIDE = 2;
+
+    /// <summary>The type of unit named <paramref name="name"/> (a mech's without its variant), if there is one.</summary>
+    const ObjectType* unitTypeNamed(const CString& name)
+    {
+        for (const ObjectGroup& group : objectLibrary->moverGroups)
+        {
+            const auto found = std::ranges::find_if(group.types, [&name](const ObjectType& type)
+                                                    { return name.CompareNoCase(type.name.c_str()) == 0; });
+
+            if (found != group.types.end())
+            {
+                return &*found;
+            }
+        }
+
+        return nullptr;
+    }
+
+    /// <summary>A count as a row's third value has it: <paramref name="number"/>, or all.</summary>
+    CString countText(int32_t number)
+    {
+        CString text = ScriptWords::ALL;
+
+        if (number > 0)
+        {
+            text.Format("%d", number);
+        }
+
+        return text;
+    }
 }
 
 bool guardWarningShown = false;
+
+bool objectiveTargetsUnits(int32_t type)
+{
+    return type == OBJECTIVE_DESTROY_UNITS || type == OBJECTIVE_GUARD_UNITS || type == OBJECTIVE_CAPTURE_UNITS;
+}
+
+bool objectiveTargetsBuildings(int32_t type)
+{
+    return type == OBJECTIVE_DESTROY_BUILDINGS || type == OBJECTIVE_GUARD_BUILDINGS ||
+           type == OBJECTIVE_CAPTURE_BUILDINGS || type == OBJECTIVE_HOLD_BUILDINGS;
+}
+
+bool objectiveWaitsForTheEnd(int32_t type)
+{
+    return type == OBJECTIVE_GUARD_UNITS || type == OBJECTIVE_GUARD_BUILDINGS || type == OBJECTIVE_HOLD_BUILDINGS ||
+           type == OBJECTIVE_KEEP_ENEMIES || type == OBJECTIVE_GUARD_FORCE;
+}
+
+CString objectiveKindName(int32_t type)
+{
+    CString name;
+    name.LoadString(type == OBJECTIVE_NONE ? IDS_NONE : OBJECTIVE_NAMES.at(static_cast<size_t>(type)));
+    return name;
+}
 
 Objective::Objective() : type(OBJECTIVE_NONE), primary(false)
 {
@@ -33,51 +97,33 @@ Objective::Objective() : type(OBJECTIVE_NONE), primary(false)
 
 Objective::Objective(int32_t type) : type(type)
 {
-    switch (type)
+    if (type == OBJECTIVE_DESTROY_ALL)
     {
-        case OBJECTIVE_DESTROY_ALL:
+        parameters[0] = new NumberParameter(PARAMETER_ALL);
+    }
+    else if (type == OBJECTIVE_MOVE_TO_AREA)
+    {
+        auto* area = new AreaParameter();
+        area->radius = DEFAULT_AREA_RADIUS;
+        parameters[0] = area;
+        parameters[0]->name.LoadString(IDS_LOCATION);
+    }
+    else if (objectiveTargetsUnits(type) || objectiveTargetsBuildings(type))
+    {
+        const bool structure = objectiveTargetsBuildings(type);
+
+        for (Parameter*& parameter : parameters)
         {
-            parameters[0] = new NumberParameter(PARAMETER_ALL);
-            break;
+            parameter = new TargetParameter(structure ? PARAMETER_STRUCTURE : PARAMETER_UNIT, structure);
         }
-        case OBJECTIVE_DESTROY_UNITS:
-        case OBJECTIVE_GUARD_UNITS:
-        case OBJECTIVE_CAPTURE_UNITS:
-        {
-            parameters[0] = new TargetParameter(PARAMETER_UNIT, false);
-            parameters[0]->name.LoadString(IDS_UNITS);
-            parameters[1] = new TargetParameter(PARAMETER_UNIT, false);
-            parameters[2] = new TargetParameter(PARAMETER_UNIT, false);
-            break;
-        }
-        case OBJECTIVE_DESTROY_BUILDINGS:
-        case OBJECTIVE_GUARD_BUILDINGS:
-        case OBJECTIVE_CAPTURE_BUILDINGS:
-        {
-            parameters[0] = new TargetParameter(PARAMETER_STRUCTURE, true);
-            parameters[0]->name.LoadString(IDS_BUILDINGS);
-            parameters[1] = new TargetParameter(PARAMETER_STRUCTURE, true);
-            parameters[2] = new TargetParameter(PARAMETER_STRUCTURE, true);
-            break;
-        }
-        case OBJECTIVE_MOVE_TO_AREA:
-        {
-            auto* area = new AreaParameter();
-            area->radius = DEFAULT_AREA_RADIUS;
-            parameters[0] = area;
-            parameters[0]->name.LoadString(IDS_LOCATION);
-            break;
-        }
-        default:
-        {
-            break;
-        }
+
+        parameters[0]->name.LoadString(structure ? IDS_BUILDINGS : IDS_UNITS);
     }
 
     hasMarker = false;
     afterLastAction = 0;
-    name.LoadString(OBJECTIVE_NAME_BASE + static_cast<UINT>(type));
-    side = 2;
+    name = objectiveKindName(type);
+    side = PLAYER_SIDE;
     primary = true;
 }
 
@@ -89,6 +135,8 @@ Objective::Objective(const Objective& other)
     , side(other.side)
     , primary(other.primary)
 {
+    copySettings(other);
+
     for (int32_t i = 0; i < PARAMETER_SLOTS; i++)
     {
         parameters[i] = other.parameters[i] != nullptr ? other.parameters[i]->clone() : nullptr;
@@ -119,7 +167,19 @@ Objective& Objective::operator=(const Objective& other)
     name = other.name;
     side = other.side;
     primary = other.primary;
+    copySettings(other);
     return *this;
+}
+
+void Objective::copySettings(const Objective& other)
+{
+    count = other.count;
+    unitType = other.unitType;
+    force = other.force;
+    withdrawnCount = other.withdrawnCount;
+    timeLimit = other.timeLimit;
+    reward = other.reward;
+    endsWithPrimaries = other.endsWithPrimaries;
 }
 
 Objective::~Objective()
@@ -146,14 +206,18 @@ bool Objective::loadParameters(const CString& filter, DaoDatabase& database, Obj
         return false;
     }
 
-    afterLastAction = record.m_ActionParm4 == "After Last Action" || record.m_ActionParm5 == "After Last Action";
+    // EB-174 fixed: 1998's writer put "After Last Action" in every kind's rows and heeded it in the units to guard's and the
+    // area's alone. The others' never waited, and a finished map's still don't: only the port's word, which works in all.
+    afterLastAction = record.m_ActionParm5 == ScriptWords::AFTER_PREVIOUS ||
+                      (record.m_ActionParm4 == ScriptWords::AFTER_LAST_ACTION &&
+                       (type == OBJECTIVE_GUARD_UNITS || type == OBJECTIVE_MOVE_TO_AREA));
     bool loaded = true;
     int32_t index = 0;
 
     do
     {
         // EB-068 fixed: the original gives each row to the next slot without a limit, calling through the fields after
-        // the three slots for a fourth row; the port reads the rows past the third into no value.
+        // its three slots for a fourth row; the port reads the rows past the last into no value.
         if (index < PARAMETER_SLOTS && parameters[index] != nullptr)
         {
             if (!parameters[index]->load(record, map, database, index))
@@ -165,7 +229,7 @@ bool Objective::loadParameters(const CString& filter, DaoDatabase& database, Obj
         index++;
     } while (record.FindNext(filter));
 
-    if (type == OBJECTIVE_GUARD_UNITS || type == OBJECTIVE_DESTROY_UNITS || type == OBJECTIVE_CAPTURE_UNITS)
+    if (objectiveTargetsUnits(type))
     {
         // Original behaviour: the second and third units of a lance come from the last row, as the next roles.
         const int32_t lastIndex = index - 1;
@@ -176,6 +240,176 @@ bool Objective::loadParameters(const CString& filter, DaoDatabase& database, Obj
     return loaded;
 }
 
+bool Objective::isSet() const
+{
+    const bool needsValue = type == OBJECTIVE_DESTROY_ALL || type == OBJECTIVE_MOVE_TO_AREA ||
+                            objectiveTargetsUnits(type) || objectiveTargetsBuildings(type);
+    return type != OBJECTIVE_NONE && (!needsValue || targetsSet() > 0);
+}
+
+int32_t Objective::targetsSet() const
+{
+    return static_cast<int32_t>(std::ranges::count_if(parameters, [](const Parameter* parameter)
+                                                      { return parameter != nullptr && parameter->isSet(); }));
+}
+
+bool Objective::guardsFirstOnly(EditorMap& map) const
+{
+    return type == OBJECTIVE_GUARD_UNITS && !countsTargets(map) && targetsSet() > 1;
+}
+
+bool Objective::countsTargets(EditorMap& map) const
+{
+    if (objectiveTargetsUnits(type))
+    {
+        // EB-175 fixed: a match's units have part ids of their own: the lances the original's rows check are the players'.
+        return count > 0 || map.isMatchMap();
+    }
+
+    return objectiveTargetsBuildings(type) && (count > 0 || type == OBJECTIVE_HOLD_BUILDINGS);
+}
+
+std::vector<int32_t> Objective::targetIds(EditorMap& map) const
+{
+    std::vector<int32_t> ids;
+
+    if (!countsTargets(map))
+    {
+        return ids;
+    }
+
+    for (const Parameter* parameter : parameters)
+    {
+        if (parameter == nullptr || !parameter->isSet())
+        {
+            continue;
+        }
+
+        const auto& target = static_cast<const TargetParameter&>(*parameter);
+
+        if (!target.structure)
+        {
+            if (const auto* unit = static_cast<const MoverObject*>(map.moverAt(target.cellCol, target.cellRow));
+                unit != nullptr)
+            {
+                ids.push_back(map.unitPartId(*unit, unit->side));
+            }
+        }
+        else if (const EditorObject* building = map.objectCoveringCell(target.cellCol, target.cellRow);
+                 building != nullptr)
+        {
+            int32_t block = 0;
+            int32_t vertex = 0;
+            int32_t index = 0;
+            map.structureIndex(*building, &block, &vertex, &index);
+            ids.push_back(MCStructurePartId(block, vertex, index));
+        }
+    }
+
+    return ids;
+}
+
+bool Objective::writePortRows(DaoDatabase& database, ObjectiveRecord& record, EditorMap& map, bool afterLast)
+{
+    const bool player = side == PLAYER_SIDE;
+    const char* const enemies = player ? "CLAN_FORCE" : "PLAYER_FORCE";
+    const char* const own = player ? "PLAYER_FORCE" : "CLAN_FORCE";
+    int32_t number = count;
+
+    // 1998's box has a number of enemies in the kind for all of them.
+    if (type == OBJECTIVE_DESTROY_ALL)
+    {
+        const long value = static_cast<const NumberParameter&>(*parameters[0]).value;
+        number = value != PARAMETER_ALL ? static_cast<int32_t>(value) : 0;
+    }
+
+    record.m_ActionParm1 = number > 0 ? ScriptWords::ANY : ScriptWords::ALL;
+    record.m_ActionParm2 = withdrawnCount ? ScriptWords::WITHDRAWN_LOST : ScriptWords::WITHDRAWN_KEPT;
+    record.m_ActionParm3 = countText(number);
+    record.m_ActionParm4 = ScriptWords::ANYTIME;
+    record.m_ActionParm5 = afterLast ? ScriptWords::AFTER_PREVIOUS : "";
+
+    // So many of a type, counted among a force's.
+    const auto ofType = [&](const char* action, const char* ofForce)
+    {
+        const ObjectType* const named = unitTypeNamed(unitType);
+        const std::optional<int32_t> typeNumber =
+            named != nullptr ? gameTypeNumber(database, *named) : std::optional<int32_t>();
+
+        // (The text's checks and the box take only a type there is.)
+        if (!typeNumber.has_value())
+        {
+            SayOfSave("There is no \"" + unitType + "\". The objective about it is left out.");
+            return false;
+        }
+
+        record.m_Action = action;
+        record.m_ActionParm1 = ofForce;
+        record.m_ActionParm2.Format("%d", *typeNumber);
+        return true;
+    };
+
+    if (countsTargets(map))
+    {
+        static const std::map<int32_t, const char*> ACTIONS = {
+            {OBJECTIVE_DESTROY_UNITS, "Destroy Num Objects"}, {OBJECTIVE_DESTROY_BUILDINGS, "Destroy Num Objects"},
+            {OBJECTIVE_GUARD_UNITS, "Guard Num Objects"},     {OBJECTIVE_GUARD_BUILDINGS, "Guard Num Objects"},
+            {OBJECTIVE_CAPTURE_UNITS, "Capture Num Objects"}, {OBJECTIVE_CAPTURE_BUILDINGS, "Capture Num Objects"},
+            {OBJECTIVE_HOLD_BUILDINGS, "King Of Hill"}};
+        record.m_Action = ACTIONS.at(type);
+        record.m_ActionParm1 = "";
+        // One may have gone from the map since.
+        record.m_ActionParm3 = countText((std::min)(count, static_cast<int32_t>(targetIds(map).size())));
+
+        if (type == OBJECTIVE_CAPTURE_UNITS)
+        {
+            record.m_ActionParm2 = ScriptWords::LISTED_UNITS;
+        }
+    }
+    else if (type == OBJECTIVE_DESTROY_ALL && withdrawnCount)
+    {
+        record.m_Action = "Enemy Dead or Fled";
+    }
+    else if (type == OBJECTIVE_DESTROY_ENEMIES)
+    {
+        record.m_Action = withdrawnCount ? "Enemy Dead or Fled" : "Destroy Enemy";
+
+        if (!unitType.IsEmpty() && !ofType("Destroy Vehicle Type", enemies))
+        {
+            return true;
+        }
+    }
+    else if (type == OBJECTIVE_KEEP_ENEMIES)
+    {
+        record.m_Action = "Prevent Enemy Withdraw";
+        record.m_ActionParm1 = ScriptWords::ANY;
+        record.m_ActionParm2 = ScriptWords::UNTIL_NONE_LEFT;
+        record.m_ActionParm3 = countText((std::max)(count, 1));
+    }
+    else if (type == OBJECTIVE_GUARD_FORCE)
+    {
+        const bool ofPlayer = (force == MCObjectiveForce::Own) == player;
+        const char* const guarded = force == MCObjectiveForce::Allies ? "ALLIED_FORCE"
+                                    : force == MCObjectiveForce::Own  ? own
+                                                                      : enemies;
+        record.m_Action = force == MCObjectiveForce::Allies ? "Guard Ally"
+                          : ofPlayer                        ? "Guard Player"
+                                                            : "Guard Clanner";
+
+        if (!unitType.IsEmpty() && !ofType("Guard Vehicle Type", guarded))
+        {
+            return true;
+        }
+    }
+    else
+    {
+        return false;
+    }
+
+    addScriptRow(database, record);
+    return true;
+}
+
 bool Objective::writeScripting(DaoDatabase& database, long missionId, long objectiveId, long number, EditorMap& map,
                                bool afterLast)
 {
@@ -184,52 +418,72 @@ bool Objective::writeScripting(DaoDatabase& database, long missionId, long objec
         return false;
     }
 
-    MissionRecordSet mission(&database);
+    if (objectiveWaitsForTheEnd(type) && timeLimit == 0)
+    {
+        MissionRecordSet mission(&database);
+        CString sql;
+        sql.Format("SELECT * FROM [NewMissions] WHERE [MissionID] = %ld", missionId);
+        mission.Open(dbOpenDynaset, sql, 0);
+
+        if (MCMayNeverEnd(true, mission.m_TimeLimit) && !guardWarningShown)
+        {
+            CString text;
+            text.LoadString(IDS_WARNING_THIS_MISSION_CONTAINS);
+            SayOfSave(text);
+            guardWarningShown = true;
+        }
+    }
+
     // The row so far; each value completes and adds a copy of it.
     ObjectiveRecord record(&database);
     record.Open(dbOpenDynaset, nullptr, 0);
     record.m_MissionID = missionId;
     record.m_ObjectiveID = objectiveId;
     record.m_Objective = number;
-    record.m_Action = OBJECTIVE_ACTIONS[type];
     record.m_ActionSequence = number;
-    record.m_ActionParm4 = afterLast ? AFTER_LAST_ACTION : "";
+    const bool portRows = writePortRows(database, record, map, afterLast);
+    record.m_Action = type < OBJECTIVE_COUNT_1998 ? OBJECTIVE_ACTIONS[type] : "";
+    record.m_ActionParm4 = afterLast ? ScriptWords::AFTER_LAST_ACTION : "";
+    record.m_ActionParm5 = "";
     int32_t kind = 0;
 
-    switch (type)
+    if (type == OBJECTIVE_GUARD_UNITS || type == OBJECTIVE_GUARD_BUILDINGS)
     {
-        case OBJECTIVE_GUARD_UNITS:
-        case OBJECTIVE_GUARD_BUILDINGS:
-        {
-            CString sql;
-            sql.Format("SELECT * FROM [NewMissions] WHERE [MissionID] = %ld", missionId);
-            mission.Open(dbOpenDynaset, sql, 0);
-
-            if (MCMayNeverEnd(true, mission.m_TimeLimit) && !guardWarningShown)
-            {
-                CString text;
-                text.LoadString(IDS_WARNING_THIS_MISSION_CONTAINS);
-                SayOfSave(text);
-                guardWarningShown = true;
-            }
-
-            kind = SCRIPT_GUARD;
-            break;
-        }
-        case OBJECTIVE_CAPTURE_UNITS:
-        case OBJECTIVE_CAPTURE_BUILDINGS:
-            kind = SCRIPT_CAPTURE;
-            break;
+        kind = SCRIPT_GUARD;
+    }
+    else if (type == OBJECTIVE_CAPTURE_UNITS || type == OBJECTIVE_CAPTURE_BUILDINGS || type == OBJECTIVE_HOLD_BUILDINGS)
+    {
+        kind = SCRIPT_CAPTURE;
     }
 
     const int32_t sideSign = side != 1 ? 1 : -1;
 
     for (int32_t i = 0; i < PARAMETER_SLOTS; i++)
     {
-        if (parameters[i] != nullptr && parameters[i]->isSet())
+        if (parameters[i] == nullptr || !parameters[i]->isSet())
+        {
+            continue;
+        }
+
+        if (portRows)
+        {
+            parameters[i]->markForScript(database, record, map, kind, sideSign);
+        }
+        else
         {
             parameters[i]->writeScripting(i, database, record, map, kind, sideSign);
         }
+    }
+
+    if (endsWithPrimaries)
+    {
+        ObjectiveRecord ends(&database);
+        ends.m_MissionID = missionId;
+        ends.m_ObjectiveID = objectiveId;
+        ends.m_Objective = number;
+        ends.m_ActionSequence = number;
+        ends.m_Action = "Fail Secondary Objective";
+        addScriptRow(database, ends);
     }
 
     int32_t x = 0;
@@ -334,7 +588,7 @@ Objective* loadObjective(DaoDatabase& database, long missionId, long objectiveNu
         const CString action = record.m_Action;
         int32_t type = -1;
 
-        for (int32_t i = 0; i < OBJECTIVE_COUNT; i++)
+        for (int32_t i = 0; i < OBJECTIVE_COUNT_1998; i++)
         {
             if (action == OBJECTIVE_ACTIONS[i])
             {
@@ -350,7 +604,7 @@ Objective* loadObjective(DaoDatabase& database, long missionId, long objectiveNu
                 type = OBJECTIVE_DESTROY_UNITS;
             }
         }
-        else if (action == "Extraction Zone")
+        else if (AreaParameter().setAction(action))
         {
             type = OBJECTIVE_MOVE_TO_AREA;
         }

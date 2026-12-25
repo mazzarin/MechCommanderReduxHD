@@ -12,16 +12,25 @@
 namespace
 {
     /// <summary>The list's columns: the map, the widest for a file's longest name, its mission's kind, and whose it is.</summary>
-    constexpr SearchList::Column COLUMNS[] = {{.share = 2}, {.share = 1}, {.share = 1}};
+    constexpr SearchList::Column COLUMNS[] = {{.share = 3}, {.share = 1}, {.share = 1}};
 
     /// <summary>The missions' icons (makeMissionIcons).</summary>
     constexpr int SOLO_ICON = 0;
     constexpr int MATCH_ICON = 1;
 
-    /// <summary>What the list says of <paramref name="map"/>'s mission: nothing when it has none.</summary>
+    /// <summary>What the list says of <paramref name="map"/>'s mission.</summary>
     CString kindOf(const MapListing& map)
     {
-        return map.match.has_value() ? resourceText(*map.match ? IDS_MAP_OF_MATCH : IDS_MAP_OF_SOLO) : CString();
+        return resourceText(!map.match.has_value() ? IDS_MAP_GROUND_ONLY
+                            : *map.match           ? IDS_MAP_OF_MATCH
+                                                   : IDS_MAP_OF_SOLO);
+    }
+
+    CString sizeOf(const MapListing& map)
+    {
+        CString size;
+        size.Format(IDS_MAP_TILES_DD, map.tiles, map.tiles);
+        return size;
     }
 
     CString ownerOf(const MapListing& map)
@@ -54,7 +63,7 @@ BOOL OpenMapDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
     _list.SetImageList(&_icons, LVSIL_SMALL);
-    _list.start(COLUMNS, GetDlgItem(IDC_OPEN_SEARCH));
+    _list.start(COLUMNS, *GetDlgItem(IDC_OPEN_SEARCH));
     CheckDlgButton(IDC_OPEN_MISSION, BST_CHECKED);
     showMaps();
     return TRUE;
@@ -74,10 +83,10 @@ void OpenMapDialog::showMaps()
         const CString kind = kindOf(map);
         const CString owner = ownerOf(map);
         const int icon = !map.match.has_value() ? I_IMAGENONE : *map.match ? MATCH_ICON : SOLO_ICON;
-        // Its files' name finds one the game calls something else.
+        // Its files' name finds one the game calls something else, and "240" the largest.
         lines.push_back({.key = lines.size(),
                          .texts = {map.shown().c_str(), kind, owner},
-                         .kind = kind + " " + owner + " " + map.name,
+                         .kind = kind + " " + owner + " " + map.name + " " + sizeOf(map),
                          .icon = icon});
     }
 
@@ -108,10 +117,10 @@ void OpenMapDialog::showPicked()
     }
 
     _preview.Invalidate();
+    SetDlgItemText(IDC_OPEN_SIZE, any && map->tiles > 0 ? sizeOf(*map) : CString());
     GetDlgItem(IDOK)->EnableWindow(any);
     GetDlgItem(IDC_OPEN_MISSION)->EnableWindow(any && map->match.has_value());
-    // The game's own stay.
-    GetDlgItem(IDC_DELETE)->EnableWindow(any && map->own);
+    GetDlgItem(IDC_DELETE)->EnableWindow(any && map->mayBeDeleted());
 }
 
 void OpenMapDialog::OnOK()
@@ -165,7 +174,7 @@ void OpenMapDialog::OnDelete()
 {
     const auto map = picked();
 
-    if (map == _maps.end() || !map->own)
+    if (map == _maps.end() || !map->mayBeDeleted())
     {
         return;
     }
@@ -179,7 +188,8 @@ void OpenMapDialog::OnDelete()
     }
 
     deleteMap(_document.database, map->name);
-    // One the game has too is the game's again.
+    // One the game has too is the game's again. The lines are the maps' places, so the one picked would be another.
+    _list.pickNone();
     _maps = _document.listMaps();
     showMaps();
 }

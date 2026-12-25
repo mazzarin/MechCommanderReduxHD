@@ -7,7 +7,7 @@
 #include "MoverObject.h"
 #include "ObjectiveRecord.h"
 #include "QuietSave.h"
-#include "StructureRecord.h"
+#include "ScriptWords.h"
 #include "UnitRecord.h"
 #include "resource.h"
 
@@ -17,14 +17,9 @@
 
 namespace
 {
-    /// <summary>ActionParm4 of a row checked after the last action, and of one checked any time.</summary>
-    const char* const AFTER_LAST_ACTION = "After Last Action";
-    const char* const ANYTIME = "Anytime";
     /// <summary>The lookout point a guard objective or an area makes: its radius and reveal radius.</summary>
     inline constexpr double LOOKOUT_RADIUS = 10000.0;
     inline constexpr double LOOKOUT_REVEAL_RADIUS = 75.0;
-    /// <summary>The building type a captureable structure's new Structure row gets.</summary>
-    const char* const CAPTURE_BUILDING_TYPE = "Mech Bay";
 
     /// <summary><paramref name="value"/> in decimal, as _itoa writes it.</summary>
     CString decimal(long value)
@@ -32,17 +27,6 @@ namespace
         CString text;
         text.Format("%ld", value);
         return text;
-    }
-
-    /// <summary>Adds a copy of <paramref name="record"/> (but its ActionEntry) to ObjectiveScripting.</summary>
-    void addRow(DaoDatabase& database, const ObjectiveRecord& record)
-    {
-        ObjectiveRecord row(&database);
-        row.Open(dbOpenDynaset, nullptr, 0);
-        row.AddNew();
-        row.copyFields(record);
-        row.Update();
-        row.Close();
     }
 
     /// <summary>
@@ -76,11 +60,27 @@ namespace
     }
 }
 
+void addScriptRow(DaoDatabase& database, const ObjectiveRecord& record)
+{
+    ObjectiveRecord row(&database);
+    row.Open(dbOpenDynaset, nullptr, 0);
+    row.AddNew();
+    row.copyFields(record);
+    row.Update();
+    row.Close();
+}
+
 bool Parameter::writeScripting([[maybe_unused]] int32_t index, [[maybe_unused]] DaoDatabase& database,
                                [[maybe_unused]] ObjectiveRecord& record, [[maybe_unused]] EditorMap& map,
                                [[maybe_unused]] int32_t kind, [[maybe_unused]] int32_t sideSign)
 {
     return false;
+}
+
+void Parameter::markForScript([[maybe_unused]] DaoDatabase& database, [[maybe_unused]] const ObjectiveRecord& record,
+                              [[maybe_unused]] EditorMap& map, [[maybe_unused]] int32_t kind,
+                              [[maybe_unused]] int32_t sideSign)
+{
 }
 
 bool LocationParameter::writeScripting([[maybe_unused]] int32_t index, [[maybe_unused]] DaoDatabase& database,
@@ -93,22 +93,19 @@ bool LocationParameter::writeScripting([[maybe_unused]] int32_t index, [[maybe_u
 bool AreaParameter::writeScripting([[maybe_unused]] int32_t index, DaoDatabase& database, ObjectiveRecord& record,
                                    EditorMap& map, [[maybe_unused]] int32_t kind, int32_t sideSign)
 {
-    if (extractionZone)
-    {
-        record.m_Action = "Extraction Zone";
-    }
+    record.m_Action = action();
 
     record.m_ActionParm1 = decimal(x);
     record.m_ActionParm2 = decimal(y);
     record.m_ActionParm3 = decimal(radius);
 
-    if (record.m_ActionParm4 != AFTER_LAST_ACTION)
+    if (record.m_ActionParm4 != ScriptWords::AFTER_LAST_ACTION)
     {
-        record.m_ActionParm4 = ANYTIME;
+        record.m_ActionParm4 = ScriptWords::ANYTIME;
     }
 
     record.m_ActionParm5 = "ALL";
-    addRow(database, record);
+    addScriptRow(database, record);
     int32_t lookoutX = 0;
     int32_t lookoutY = 0;
     getPosition(&lookoutX, &lookoutY, map);
@@ -120,32 +117,36 @@ bool NumberParameter::writeScripting([[maybe_unused]] int32_t index, DaoDatabase
                                      [[maybe_unused]] EditorMap& map, [[maybe_unused]] int32_t kind,
                                      [[maybe_unused]] int32_t sideSign)
 {
-    // Original behaviour: the parameters after the first are emptied, ActionParm4's "After Last Action" too.
-    record.m_ActionParm5 = "";
-    record.m_ActionParm4 = record.m_ActionParm5;
-    record.m_ActionParm3 = record.m_ActionParm4;
-    record.m_ActionParm2 = record.m_ActionParm3;
+    // EB-174 fixed: the original empties the parameters after the first, ActionParm4's "After Last Action" too, so the
+    // objective never waited for the one before it.
+    record.m_ActionParm5 = record.m_ActionParm4 == ScriptWords::AFTER_LAST_ACTION ? ScriptWords::AFTER_PREVIOUS : "";
+    record.m_ActionParm4 = "";
+    record.m_ActionParm3 = "";
+    record.m_ActionParm2 = "";
 
     if (value == PARAMETER_ALL)
     {
-        record.m_ActionParm1 = "All";
+        record.m_ActionParm1 = ScriptWords::ALL;
     }
     else
     {
-        record.m_ActionParm1 = "Any";
+        record.m_ActionParm1 = ScriptWords::ANY;
         record.m_ActionParm3 = decimal(value);
     }
 
-    addRow(database, record);
+    addScriptRow(database, record);
     return true;
 }
 
 bool TargetParameter::writeScripting(int32_t index, DaoDatabase& database, ObjectiveRecord& record, EditorMap& map,
                                      int32_t kind, int32_t sideSign)
 {
-    if (record.m_ActionParm4 == AFTER_LAST_ACTION)
+    if (record.m_ActionParm4 == ScriptWords::AFTER_LAST_ACTION)
     {
-        record.m_ActionParm5 = AFTER_LAST_ACTION;
+        // EB-174 fixed: the structure's number is written over ActionParm4 below, and the writer heeds it in the units to
+        // guard's rows alone, so the original's other targets never waited for the objective before.
+        record.m_ActionParm5 =
+            !structure && kind == SCRIPT_GUARD ? ScriptWords::AFTER_LAST_ACTION : ScriptWords::AFTER_PREVIOUS;
     }
 
     if (structure)
@@ -171,53 +172,11 @@ bool TargetParameter::writeScripting(int32_t index, DaoDatabase& database, Objec
 
         try
         {
-            addRow(database, record);
+            addScriptRow(database, record);
         }
         catch (DaoException* e)
         {
             reportObjectiveError(e);
-        }
-
-        if (kind == SCRIPT_CAPTURE)
-        {
-            // The structure is marked captureable, its row added if it has none.
-            try
-            {
-                StructureRecord structures(&database);
-                structures.Open(dbOpenDynaset, nullptr, 0);
-                CString filter;
-                filter.Format("[MissionID] = %d AND [Block] = %d AND [Vertex] = %d AND [Number] = %d",
-                              record.m_MissionID, block, vertex, number);
-
-                if (structures.FindFirst(filter))
-                {
-                    structures.Edit();
-                    structures.m_Captureable = TRUE;
-                    structures.Update();
-                }
-                else
-                {
-                    structures.AddNew();
-                    structures.m_Block = block;
-                    structures.m_Vertex = vertex;
-                    structures.m_Number = number;
-                    structures.m_MissionID = record.m_MissionID;
-                    structures.m_BuildingType = CAPTURE_BUILDING_TYPE;
-                    CString identifier;
-                    identifier.Format("%s_%03ld%03ld%03ld", static_cast<LPCTSTR>(structures.m_BuildingType),
-                                      static_cast<long>(block), static_cast<long>(vertex), static_cast<long>(number));
-                    identifier.Replace(' ', '_');
-                    structures.m_Identifier = identifier;
-                    structures.m_Alignment = object->side;
-                    structures.m_Captureable = TRUE;
-                    structures.Update();
-                    structures.Close();
-                }
-            }
-            catch (DaoException* e)
-            {
-                reportObjectiveError(e);
-            }
         }
     }
     else if (index == 0)
@@ -268,6 +227,18 @@ bool TargetParameter::writeScripting(int32_t index, DaoDatabase& database, Objec
         }
     }
 
+    markForScript(database, record, map, kind, sideSign);
+    return false;
+}
+
+void TargetParameter::markForScript(DaoDatabase& database, const ObjectiveRecord& record, EditorMap& map, int32_t kind,
+                                    int32_t sideSign)
+{
+    if (structure && kind == SCRIPT_CAPTURE)
+    {
+        markCaptureable(database, record.m_MissionID, map);
+    }
+
     if (kind == SCRIPT_GUARD)
     {
         int32_t x = 0;
@@ -275,6 +246,19 @@ bool TargetParameter::writeScripting(int32_t index, DaoDatabase& database, Objec
         getPosition(&x, &y, map);
         addLookout(database, record.m_MissionID, x, y, sideSign);
     }
+}
 
-    return false;
+void TargetParameter::markCaptureable(DaoDatabase& database, long missionId, EditorMap& map)
+{
+    if (const EditorObject* object = map.objectCoveringCell(cellCol, cellRow); object != nullptr)
+    {
+        try
+        {
+            map.makeCaptureable(database, missionId, *object);
+        }
+        catch (DaoException* e)
+        {
+            reportObjectiveError(e);
+        }
+    }
 }

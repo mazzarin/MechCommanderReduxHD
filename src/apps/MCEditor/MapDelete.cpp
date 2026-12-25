@@ -2,6 +2,7 @@
 #include "MapDelete.h"
 #include "DaoDatabase.h"
 #include "EditorFiles.h"
+#include "EditorMap.h"
 #include "MissionForce.h"
 #include "MissionRecordSet.h"
 #include "MissionTextFile.h"
@@ -54,6 +55,8 @@ void deleteMap(DaoDatabase& database, const CString& name)
             DeleteFile(scripts + units.m_BrainFile + ".abl");
         }
 
+        // (The schema ties the mission's other rows to its own.)
+        EditorMap::deleteSalvage(database, rows.m_MissionID);
         rows.Delete();
     }
 }

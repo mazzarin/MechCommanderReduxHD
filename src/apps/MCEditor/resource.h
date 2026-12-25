@@ -68,6 +68,7 @@
 #define IDD_EQUIPMENT_DIALOG                  2300
 #define IDD_STARTING_FORCE_DIALOG             2301
 #define IDD_SHOP_DIALOG                       2302
+#define IDD_OBJECTIVE_MORE_DIALOG             2130
 
 // Dialog controls
 #define IDC_VARIANT_A                  10
@@ -105,7 +106,6 @@
 #define IDC_DROP_WEIGHT                1033
 #define IDC_OBJECTIVE_LABEL            1060
 #define IDC_OBJECTIVE_FIELDS           1066
-#define IDC_ENEMIES_ALLOWED_IN_AREA    1069
 #define IDC_BROWSE_FIELD_PICK          1070
 #define IDC_OBJECTIVE_AREA_PICK        1070
 #define IDC_OBJECTIVE                  1071
@@ -353,6 +353,12 @@
 #define IDS_MOVE_FIRE                                              2012
 #define IDS_AMBUSH                                                 2013
 #define IDS_ESCORT                                                 2014
+#define IDS_HOLD_BUILDINGS                                         2270
+#define IDS_DESTROY_ENEMIES                                        2271
+#define IDS_LET_NO_ENEMY_LEAVE                                     2272
+#define IDS_GUARD_FORCE                                            2273
+#define IDS_OBJECTIVES_D_TO_D                                      2274
+#define IDS_OBJECTIVE_TIME                                         2275
 #define IDS_THE_SPECIFIED_FILE_WAS                                 3000
 #define IDS_DIRT                                                   8000
 #define IDS_GRASS                                                  8001
@@ -552,6 +558,9 @@
 #define IDS_END_WHEN_CAPTURED       2265
 #define IDS_ORDER_NEVER_ENDS        2266
 #define IDS_ORDER_STARTS_OVER_FIRST 2267
+#define IDS_MAP_GROUND_ONLY         2290
+#define IDS_MAP_TILES_DD            2291
+#define IDC_OPEN_SIZE               2292
 // Port-only (Redux HD): a unit's own equipment, and a solo mission's starting force and shop.
 #define IDC_EQUIPMENT                     2310
 #define IDC_UNIT_PARTS                    2311
@@ -602,6 +611,28 @@
 #define IDS_KIND_PART                     2365
 #define IDS_ORDERS_THE_UNIT_TO_WITHDRAW   9072
 #define IDS_ORDERS_THE_UNIT_TO_START_OVER 9073
+
+// Port-only (Redux HD): an objective's settings.
+#define IDC_OBJECTIVES_PAGE           2370
+#define IDC_OBJECTIVE_MORE            2371
+#define IDC_OBJECTIVE_SETTINGS        2372
+#define IDC_OBJECTIVE_NUMBER_LABEL    2373
+#define IDC_OBJECTIVE_NUMBER          2374
+#define IDC_OBJECTIVE_UNIT_TYPE_LABEL 2375
+#define IDC_OBJECTIVE_UNIT_TYPE       2376
+#define IDC_OBJECTIVE_FORCE_LABEL     2377
+#define IDC_OBJECTIVE_FORCE           2378
+#define IDC_OBJECTIVE_WHO_LABEL       2379
+#define IDC_OBJECTIVE_WHO             2380
+#define IDC_OBJECTIVE_RADIUS_LABEL    2381
+#define IDC_OBJECTIVE_RADIUS          2382
+#define IDC_OBJECTIVE_TIME_LABEL      2383
+#define IDC_OBJECTIVE_TIME            2384
+#define IDC_OBJECTIVE_REWARD_LABEL    2385
+#define IDC_OBJECTIVE_REWARD          2386
+#define IDC_OBJECTIVE_WITHDRAWN       2387
+#define IDC_OBJECTIVE_CLEAR           2388
+#define IDC_OBJECTIVE_ENDS            2389
 
 // Next default values for new objects
 //

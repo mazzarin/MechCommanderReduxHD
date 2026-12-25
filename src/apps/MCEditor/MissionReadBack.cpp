@@ -249,7 +249,7 @@ namespace
         int32_t x = 0;
         int32_t y = 0;
         int32_t radius = 0;
-        /// <summary>AreaParameter::extractionZone: no enemy may be there too.</summary>
+        /// <summary>1998's "Extraction Zone": all units there, and no enemy near.</summary>
         bool extractionZone = false;
         bool afterPrevious = false;
     };
@@ -1974,7 +1974,8 @@ namespace
                 area.x = first.x;
                 area.y = first.y;
                 area.radius = first.radius;
-                area.extractionZone = first.extractionZone;
+                area.who = first.extractionZone ? MCObjectiveMover::AllUnits : MCObjectiveMover::OneUnit;
+                area.clearOfEnemies = first.extractionZone;
             }
 
             for (size_t i = 0; i < actions.size() && first.target != nullptr; i++)

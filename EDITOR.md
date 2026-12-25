@@ -17,7 +17,8 @@ without it.
 - [The Ground](#the-ground): [Terrain](#terrain), [Height](#height), [Water](#water), [Roads and
   Walls](#roads-and-walls), [Bridges](#bridges), [Forest, Trees and Rocks](#forest-trees-and-rocks)
 - [Buildings](#buildings): [Turrets](#turrets), [Gates](#gates), [Links](#links)
-- [Units](#units): [Unit Settings](#unit-settings), [Orders](#orders), [When a Unit Comes into the
+- [Units](#units): [Unit Settings](#unit-settings), [Orders](#orders), [A Sequence of
+  Orders](#a-sequence-of-orders), [Equipment](#equipment), [When a Unit Comes into the
   Battle](#when-a-unit-comes-into-the-battle), [The Third Side](#the-third-side)
 - [Drop Zones](#drop-zones)
 
@@ -26,6 +27,7 @@ without it.
 - [Objectives](#objectives)
 - [Mission Settings](#mission-settings): [Time of Day](#time-of-day), [Weather](#weather), [Time Limit](#time-limit),
   [Match Options](#match-options)
+- [The Force and the Shop](#the-force-and-the-shop)
 
 **Work with the map**
 
@@ -37,6 +39,15 @@ without it.
 - [Give a Map to Other Players](#give-a-map-to-other-players)
 - [Limits and Compatibility](#limits-and-compatibility)
 - [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game)
+
+**Maps as text**
+
+- [The Text File of a Mission](#the-text-file-of-a-mission): [An Example](#an-example), [The Parts of the
+  File](#the-parts-of-the-file), [Buildings](#buildings-in-the-file), [Units](#units-in-the-file),
+  [Orders](#orders-in-the-file), [Objectives](#objectives-in-the-file), [Solo
+  Missions](#solo-missions-in-the-file), [Names](#names-in-the-file)
+- [The Map Command](#the-map-command): [Commands for a Full Map](#commands-for-a-full-map), [The List of
+  Changes](#the-list-of-changes), [Play without a Player](#play-without-a-player)
 
 **Reference**
 
@@ -56,6 +67,9 @@ without it.
 
 A *map* is the ground and the things on it. A *mission* is the data for one battle: the units, the drop zones, the
 objectives and the settings. The editor usually saves the two together. The [glossary](#glossary) gives the other terms.
+
+You can also write a mission as [text](#the-text-file-of-a-mission), and make a map with [commands](#the-map-command).
+An AI assistant can use the two to make a map for you.
 
 This guide uses these conventions:
 
@@ -209,6 +223,7 @@ variant.
 | Value | What it shows |
 |---|---|
 | "3 problems" | The number of problems. Click it to open the **Problems** pane. |
+| Cell | The column and the row of the cell below the pointer. The [text file](#positions-on-the-map) of a mission uses these numbers. |
 | x, y | The position of the pointer, in meters from the center of the map |
 | z | The height of the ground below the pointer, in meters |
 | Block, Vertex | The position numbers of the building or unit below the pointer |
@@ -264,6 +279,7 @@ Enemies**.
 
 | Option | Function |
 |---|---|
+| **Size in Tiles** | Sets the size: **120**, **180** or **240** tiles on each side. |
 | **Locale** | Selects the terrain set: **Port Arthur** or **Cermak**. The set gives the art of the ground and the buildings. |
 | **Terrain** | Selects the first surface: **Grass** or **Dirt** (Port Arthur), **Sand** or **Ash** (Cermak). |
 | **Water Coverage** | Sets the quantity of water, from 0 to 100. |
@@ -273,7 +289,7 @@ Enemies**.
 Water and forest together cannot be more than 100. Water and hills together cannot be more than 100. If you increase one
 of them, the editor decreases the other. To start with flat and empty ground, set the three sliders to 0.
 
-A new map has 120 × 120 tiles. You cannot change the size.
+> **CAUTION:** Select the correct size before you click **OK**. You cannot change the size of a map after that.
 
 ## Make a Solo Mission
 
@@ -286,11 +302,12 @@ A new map has 120 × 120 tiles. You cannot change the size.
 7. Add enemy [units](#units).
 8. Give [orders](#orders) to the units.
 9. Put 1 to 3 [drop zones](#drop-zones) on the map.
-10. Set 1 to 4 [objectives](#objectives).
+10. Set 1 to 8 [objectives](#objectives).
 11. Set the [supplies of the player](#mission-settings).
 12. In the same box, click **Player Briefing...**. Then type the texts of the briefing.
-13. Repair each problem that the [Problems pane](#the-problems-pane) shows.
-14. [Save](#save) the mission.
+13. Set the [units, pilots and parts](#the-force-and-the-shop) of the player.
+14. Repair each problem that the [Problems pane](#the-problems-pane) shows.
+15. [Save](#save) the mission.
 
 The game then shows the mission in SOLO MISSIONS, below "Your missions".
 
@@ -503,15 +520,23 @@ To open the settings, double-click the unit. The title of the box is the name of
 | **Variant** | The weapon variant. Only 'Mechs have it. |
 | **Color** | The paint colors |
 | **Pilot** | The skill of the pilot: **Green**, **Regular**, **Veteran** or **Elite**. A vehicle has a **Vehicle Crew**. |
-| **Orders** | What the unit does. Refer to [Orders](#orders). |
-| **Engage Radius** | How near an enemy must be before the unit attacks: **Zero**, **Short**, **Medium** or **Long** |
-| **Tactic** | How the unit attacks: **Default**, **Joust**, **Swarm**, **Flank Left**, **Flank Right**, **Attack Rear**, **Fire from Short**, **Fire from Medium**, **Fire from Long** or **Stop to Fire** |
-| **Move Speed** | **Walk** or **Run** |
+| **Equipment** | The weapons and the sensors of the unit. Refer to [Equipment](#equipment). |
 | **In play from the start**, **Comes in at**, **Out of play** | [When the unit comes into the battle](#when-a-unit-comes-into-the-battle) |
+| **Orders** | The list of the orders of the unit. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
 | "Unit 0x382" | The number of the unit in the mission. A script uses this number. |
 
+The other fields show the order that you select in the list:
+
+| Field | Function |
+|---|---|
+| **Order** | What the unit does. Refer to [Orders](#orders). |
+| **Engage Radius** | How near an enemy must be before the unit attacks: **Zero**, **Short** (150 m), **Medium** (350 m) or **Long** (650 m) |
+| **Tactic** | How the unit attacks, such as **Attack rear**, **Fire from long** or **Flank left**. |
+| **Move Speed** | **Walk** or **Run** |
+
 If the unit is a target of an objective, a new alignment removes that objective. If the unit is the target of a
-different unit, that unit gets the order **Attack**. The editor asks you first.
+different unit, that unit gets the order **Attack**. If its orders are not correct for the new side, **Attack** replaces
+them. The editor asks you first.
 
 ### Orders
 
@@ -521,13 +546,15 @@ different unit, that unit gets the order **Attack**. The editor asks you first.
 | **Sentry** | It attacks enemies near its start position. Then it goes to that position again. |
 | **Guard** | It attacks enemies near a structure. |
 | **Go To** | It moves along a path and stays at the end. It stops to attack enemies. |
-| **Patrol (loop)** | It moves along a path, goes to its start position, and does this again. |
-| **Patrol (linear)** | It moves from one end of a path to the other, again and again. |
+| **Patrol (loop)** | It moves along a path. From the last point it goes to the first point, and does this again. |
+| **Patrol (linear)** | It moves to the end of a path and to its start, again and again. |
 | **Destroy Structure** | It moves to a structure and attacks it. |
 | **Destroy Unit** | It moves to a unit and attacks it. |
 | **Ambush** | Sensors do not find it until the fight starts. |
 | **Escort** | It moves with a unit of its side. |
 | **None** | It does not move and it does not attack. |
+| **Withdraw** | It leaves the battle and the map. |
+| **Start Over** | It does its orders again, from the first. |
 
 Some orders have more fields:
 
@@ -538,7 +565,8 @@ Some orders have more fields:
 | **Path (Enter to Finish)** | The points that the unit moves through |
 | **Structure** | The building, wall or bridge |
 | **Units** | The unit to attack or to escort |
-| **Relative Direction** | The side of the unit where the escort stays, such as **North** |
+| **Relative Direction** | The side of the unit where the escort stays, such as **Ahead** or **Behind left**. It turns with the unit. |
+| **Rounds (0 for no end)** | How many times the unit does its patrol |
 
 To give a target:
 
@@ -560,6 +588,79 @@ To give a path:
 5. Push Enter.
 
 A point cannot be on water, on a cliff or on a building.
+
+### A Sequence of Orders
+
+A unit can have a maximum of 16 orders. It does them one after the other. The list **Orders** shows them with their
+numbers.
+
+1. In the list **Orders**, select the order before the new order.
+2. Click **Add**. The new order is **Go To**.
+3. Select the **Order**.
+4. Set the fields of the order.
+5. In the list, select the order before it again.
+6. Set the condition that ends that order.
+
+To change the sequence, use **Up** and **Down**. To remove an order from the list, click **Remove**.
+
+An order ends when one of these conditions occurs:
+
+| Field | The condition |
+|---|---|
+| **End After (sec)** | The unit did the order for this number of seconds. |
+| **End When Hit** | A weapon hits the unit. |
+| **End at Enemy Within (m)** | An enemy is nearer than this distance. On a match map, a unit of the third side does not count. |
+| **End at Health (%)** | The damage decreases the health of the unit to this value. |
+| **End When Destroyed** | Weapons destroy the unit, building, wall or bridge in this field. A unit that withdraws also counts. |
+| **End When Captured** | A team captures the building in this field. |
+
+These orders also end without a condition:
+
+| Order | When it ends |
+|---|---|
+| **Go To** | The unit is at the end of its path. |
+| **Patrol (loop)**, **Patrol (linear)** | The unit did all its **Rounds**. In one round of **Patrol (linear)**, the unit goes to the end of the path and to its start again. |
+| **Destroy Structure**, **Destroy Unit** | Weapons destroy the target. |
+| **Guard**, **Escort** | Weapons destroy the structure or the unit. |
+| **Ambush** | A weapon hits the unit, or an enemy is nearer than 125 m. |
+
+**Attack**, **Sentry**, **None** and a patrol with 0 **Rounds** continue until a condition occurs. If one of them has an
+order after it, you must set a condition.
+
+- After its last order, the unit attacks enemies from its position. To give it all its orders again, make **Start Over**
+  the last order.
+- The **Delay (sec)** of the first order starts with the mission. For the other orders, it starts when the order
+  before it ends.
+
+For example, a unit has these three orders:
+
+1. **Go To**, with a path to a gate
+2. **Sentry**, with 60 in **End After (sec)**
+3. **Destroy Structure**, with a building
+
+The unit goes to the gate and stays there for one minute. Then it goes to the building and attacks it.
+
+### Equipment
+
+The button below **Equipment** shows **Stock...** if the unit has the parts of its variant. It shows **Custom...** if
+you changed them.
+
+1. In the settings of the unit, click the button below **Equipment**.
+2. To add a part, select it in the list at the right. Then click **Add**.
+3. To remove a part, select it below **Unit carries**. Then click **Take One Off**.
+4. To use the parts of the variant again, click **Stock**.
+5. Click **OK**.
+
+To find a part, type a part of its name in **Search**. The top of the box shows how many tons are free.
+
+You can change the weapons, the sensor, the ECM and the probe. A weapon always has its ammunition. You cannot
+change the armor, the engine, the heat sinks and the jump jets of the variant.
+
+The rules are the same as for a refit in the game. A unit can have one sensor, one ECM, one probe and 32 weapons. If
+the unit cannot have the parts, the box shows the cause and **OK** is gray.
+
+To change many units in one step, first select them all. They must have the same type and the same variant. Then
+double-click one of them.
 
 ### When a Unit Comes into the Battle
 
@@ -596,42 +697,60 @@ zones, its command is gray.
 
 ## Objectives
 
-An objective tells a team what to do to win. Each team can have 4 objectives.
+An objective tells a team what to do to win. A solo mission can have 8 objectives. The two teams of a match map can have
+8 together.
 
 ![The Objectives box. Three of its four rows have an objective.](docs/editor/objectives.png)
-
-> **CAUTION:** Give the two teams the same number of primary objectives. If the numbers are different, the match can
-> give the incorrect result.
 
 1. Click **Mission > Objectives - Team 1**. In a solo mission, click **Mission > Objectives**.
 2. Select the objective in the first list.
 3. Type a **Description** of 40 characters or less. The player reads this text in the game.
 4. If the objective has a target, click the **...** button. Then click the target on the map.
 5. Set the options of the objective.
-6. Click **OK**.
-7. For a match map, do this procedure again for Team 2.
+6. To set a number, a time limit or a reward, click **More...**. The line below the objective shows these settings.
+7. To see objectives 5 to 8, click **Objectives 5 to 8**.
+8. Click **OK**.
+9. For a match map, do this procedure again for Team 2.
 
-| Objective | What the team must do | Match map | Solo mission |
-|---|---|---|---|
-| **Destroy All Enemies** | Destroy all enemy units. | Yes | Yes |
-| **Destroy Units** | Destroy 1 to 3 units. | No | Yes |
-| **Destroy Buildings** | Destroy 1 to 3 buildings. | Yes | Yes |
-| **Guard Units** | Keep 1 to 3 units safe. | No | Yes |
-| **Guard Buildings** | Keep 1 to 3 buildings safe. | Yes | Yes |
-| **Capture Units** | Capture 1 to 3 units. | No | Yes |
-| **Capture Buildings** | Capture 1 to 3 buildings. | Yes | Yes |
-| **Move to Area** | Move to a location. The map shows a flag there. | Yes | Yes |
+| Objective | What the team must do |
+|---|---|
+| **Destroy All Enemies** | Destroy all enemy units. |
+| **Destroy Units** | Destroy 1 to 3 units. |
+| **Destroy Buildings** | Destroy 1 to 3 buildings. |
+| **Guard Units** | Keep 1 to 3 units safe. |
+| **Guard Buildings** | Keep 1 to 3 buildings safe. |
+| **Capture Units** | Capture 1 to 3 units. |
+| **Capture Buildings** | Capture 1 to 3 buildings. |
+| **Move to Area** | Move to a location. The map shows a flag there. |
+| **Hold Buildings** | Have 1 to 3 buildings when the time limit ends, or when the team destroys all enemies. |
+| **Destroy Enemies** | Destroy a number of enemy units, or all enemy units of one type. |
+| **Let No Enemy Leave** | Do not let enemy units withdraw. |
+| **Guard Force** | Keep a number of units of one force safe. |
 
 | Option | Function |
 |---|---|
 | **Primary** | The team must complete this objective to win. If you clear the option, the objective is secondary. |
 | **Marker** | The game shows the position of the objective. |
 | **Complete Previous** | The team must first complete the objective above this one. |
-| **Enemies Allowed in Area** | The team can complete **Move to Area** when enemies are there. |
+
+**More...** has these settings. A setting that the objective cannot use is gray.
+
+| Setting | Function |
+|---|---|
+| **Number** | How many of the units or buildings are necessary. If it is blank, all are necessary. **Guard Force** fails when the force has fewer units. **Let No Enemy Leave** fails when this number of units withdraws. |
+| **Unit Type** | The type of the units. This setting is only for a solo mission. |
+| **Force** | The force to guard: **Own**, **Allies** or **Enemies**. A match map has no allies. |
+| **Who Must Be There** | The units that must be in the area: **One Unit**, **All Units** or **All Allies**. |
+| **Radius** | The radius of the area, in meters. |
+| **Time Limit** | The time for this objective, in minutes. At the end of the time, the guard objectives and **Let No Enemy Leave** are complete. **Hold Buildings** is complete if the team has the buildings. All other objectives fail. |
+| **Reward** | The resource points that the player gets for this objective. This setting is only for a solo mission. |
+| **Withdrawn Count** | A unit that withdraws is the same as a destroyed unit. |
+| **Clear of Enemies** | The team cannot complete **Move to Area** when enemies are near. |
+| **Lost Once Primaries Are Won** | This secondary objective fails if the primary objectives are all complete before it. |
 
 To remove an objective, select **None**. The first objective cannot be **None**.
 
-A guard objective continues until the time limit. If the mission has a guard objective, set a time limit.
+A guard or hold objective continues until a time limit. Set a time limit for the objective or for the mission.
 
 ## Mission Settings
 
@@ -730,6 +849,39 @@ change each value.
 
 If you select **HOST'S CHOICE**, the map sets no value for that option.
 
+## The Force and the Shop
+
+In a solo mission, you can give the player units, pilots and parts. You can also set what the player can buy. A match
+map does not have these functions.
+
+If you give the player no units, the player must buy them before the battle.
+
+To set the force of the player:
+
+1. Click **Mission > Starting Force...**.
+2. In **Search**, type a part of a name.
+3. Select a line below it. Then click **Add**.
+4. Below **Player starts with**, select the new line.
+5. Type the **Number**.
+6. To change the weapons of a unit, click **Equipment...**. Refer to [Equipment](#equipment).
+7. Click **OK**.
+
+A force can have a maximum of 50 units, and 1,000 parts of one type. There are 30 pilots, and a force can have each of
+them one time.
+
+To set the shop:
+
+1. Click **Mission > Shop...**.
+2. In **Starts with**, select **Inner Sphere**, **Clan** or **Nothing**.
+3. Select the lines to change.
+4. Below the list, select **None**, **No limit** or **Number**.
+5. For **Number**, type how many the player can buy.
+6. Click **OK**.
+
+A new mission starts with the shop of its **Technology Base**. The column **Changed from** shows the value of the usual
+shop. To see only the lines that you changed, select **Only changed**. The shop does not sell a pilot that the player
+has.
+
 ## Selection, Copies and Undo
 
 ### Select
@@ -825,7 +977,13 @@ Click a problem to select its cause on the map.
 | "...is no longer on the map." | Give the unit a new [target](#orders). |
 | "...has no target." | Give the unit a target. As an alternative, change its order. |
 | "...is where it can't move." | Move the unit to a position from which it can move. |
+| "This map has...objectives; a match holds 8." | Remove objectives until the two teams have 8 together. |
 | "This mission has a guard objective but no time limit. It may never end." | Set a [time limit](#time-limit). |
+| "The time limit of...is longer than the mission's." | Decrease the time limit of the [objective](#objectives). |
+| "...guards only the first of its units. Give it a number." | Click **More...**. Then type the **Number** of units to guard. |
+| "...is about 3 units, and the map has 2." | Decrease the number of the objective. As an alternative, add units. |
+| "NAME.mission.json, line 12:..." | Correct that line of the [text file](#mistakes-in-the-file). The map does not show the mission of the file until then. |
+| A note about the files of a map of the game | Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
 
 If a map has no units and no drop zones, the pane shows that the map has no mission. You can then use **Save Map Only**.
 
@@ -834,21 +992,38 @@ If a map has no units and no drop zones, the pane shows that the map has no miss
 ### Open a Map
 
 1. Click **File > Open...** (Ctrl+O).
-2. Click **Load Map with Mission Data**.
-3. Select the mission. The picture shows its map.
-4. Click **OK**.
+2. To find a map, type a part of its name in **Search**.
+3. Select the map. The picture shows it.
+4. Click **Open**.
 
-The list contains only the missions that you made with this editor on this computer. The match editor shows match maps,
-and the solo editor shows solo missions. To change to the other editor, close the editor. Then start it again.
+The list has your maps first, and then the maps of the game. Each line shows the name of the map, its type, and "Yours"
+or "The game's". The type is "Match", "Solo mission" or "Ground only". A map that you got from a different person is
+also "Yours". The size of the map is below its picture.
 
-To delete a mission:
+The maps of the game have the names that the game shows in its list of maps. If two maps have the same name, the list
+also shows the names of their files.
 
-> **CAUTION:** Make sure that you do not use the mission again. The editor removes all its files. You cannot undo this
+The maps of the campaigns have the names of their missions, such as "Campaign 1-1: Liberate work camps". They are "Ground
+only": you get the ground, the buildings, the roads and the trees, but no units and no objectives. Use one as the start
+of a new map. When you save it, the editor asks you for a new name.
+
+You can also search for a size. To find the largest maps, type "240" or "180" in **Search**.
+
+**Open its mission too** opens the units, the drop zones, the objectives and the settings. If you clear it, you get only
+the ground and the buildings. When you save them, the editor asks you for a new name. If this option is gray, the
+editor cannot open the mission.
+
+You can open match maps and solo missions in the two editors. The editor changes to the correct one.
+
+To delete a map:
+
+> **CAUTION:** Make sure that you do not use the map again. The editor removes all its files. You cannot undo this
 > step.
 
 1. Click **File > Open...**.
-2. Click **Load Map with Mission Data**.
-3. Select the mission. Then click **Delete**.
+2. Select one of your maps.
+3. Click **Delete**.
+4. Click **Yes**.
 
 ### Save
 
@@ -867,6 +1042,8 @@ A name must obey these rules:
 | **Save...** | Saves the map and its mission. |
 | **Save As...** | Saves them with a new name. |
 | **Save Map Only** | Saves the ground and the buildings, but not the mission. It does not examine the mission. |
+
+**Save...** and **Save As...** also write the mission as [text](#the-text-file-of-a-mission).
 
 The status bar shows "Saved" and the name. The editor then makes the pictures of the map for the briefing. You can
 continue your work during this time.
@@ -913,17 +1090,23 @@ are the files, and they must go to the same folders:
 | `Data\Missions` | `NAME.fit`, `NAME.abl` and each `NAME_*.abi` |
 | `Data\Missions` | `isNAME.txt` and `cNAME.txt` (match map) |
 | `Data\Missions` | `NAME.txt` and `campaignNAME.fit` (solo mission) |
-| `Data\Missions\Warriors` | `NAMEParams.fit` |
+| `Data\Missions\Warriors` | `NAMEParams.fit`, and `NAMEOrders.abl` if it is there |
+| `Data\Missions\Profiles` | Each `x*.fit` that has the name of the map in its second line |
 | `Data\Terrain` | Each `NAME.*` |
+
+There is an `x*.fit` file only for units with **Custom** [equipment](#equipment). If the player must also change the
+mission, add `Data\Missions\NAME.mission.json`.
 
 ## Limits and Compatibility
 
 | Item | Match map | Solo mission |
 |---|---|---|
 | Computer units | 232 | 232 |
-| Turrets | 65,536 | 200 |
+| Turrets | 65,536 | 65,536 |
 | Drop zones | 3 for each team | 3 |
-| Objectives | 4 for each team | 4 |
+| Objectives | 8 for the two teams together | 8 |
+| Orders of one unit | 16 | 16 |
+| Units in **Starting Force** | Not available | 50 |
 
 A match can have 256 units. The 24 units of the players are part of this number.
 
@@ -944,19 +1127,603 @@ pane](#the-problems-pane) shows that the map has too many objects. A map for Red
 
 ## Change One of the Maps of the Game
 
-You can open the ground and the buildings of a map of the game. You cannot open its mission: its units, orders,
-objectives and drop zones.
+You can open a match map of the game with its mission. You then save it with a new name. The map of the game stays as
+it is.
 
 1. Start the editor.
-2. Click **Multiplayer Mission Editor** or **Solo Mission Editor**.
+2. Click **Multiplayer Mission Editor**.
 3. Click **Edit Mission**.
-4. Click **Load Map Only**.
-5. Select the map. Then click **OK**.
+4. Select the map. Then click **Open**.
+5. Read the notes in the [Problems pane](#the-problems-pane).
 6. Change the map.
-7. If you make a mission, add its units, drop zones and objectives.
-8. Click **File > Save As...**.
-9. Type a new name. The editor does not accept the names of the maps of the game.
-10. Click **OK**.
+7. Click **File > Save As...**.
+8. Type a new name. The editor does not accept the names of the maps of the game.
+9. Click **OK**.
+
+The editor reads the mission from the files that the game uses. These files can contain things that the editor cannot
+change, such as music or lines that a person wrote in the script. When you save, these things are not in your copy. Each
+note tells you one of them. The same notes are at the top of the [text file](#the-text-file-of-a-mission) of your copy.
+
+> **CAUTION:** Examine the objectives before you save. For 32 of the match maps, a person wrote the script. These maps
+> open without their objectives, and the notes tell you which objectives are not there.
+
+For a solo mission or a mission of a campaign, you can open only the ground and the buildings. Then add your units, drop
+zones and objectives.
+
+## The Text File of a Mission
+
+Each save writes the mission as text in `Data\Missions\NAME.mission.json`. The editor reads this file when you open the
+map. With this file, you can change a mission in a text editor. An AI assistant can also write the file. To let it do
+this, give this guide to the assistant. Then tell it what the mission must have.
+
+The file contains the units, the drop zones, the objectives and the settings. It does not contain the ground, the walls
+and the trees. The file gives a name and a function to a building, but the building must be on the map before that.
+
+The game does not read this file. After each change, save the map in the editor. As an alternative, use the
+[command](#the-map-command) **build**.
+
+### Change the File
+
+1. Save the map in the editor.
+2. Open `Data\Missions\NAME.mission.json` with a text editor, such as Notepad.
+3. Change the text.
+4. Save the file.
+5. Look at the map and at the **Problems** pane in the editor.
+6. If there are no mistakes, click **File > Save...** in the editor.
+
+The map can stay open in the editor when you change the file. The editor reads the file again after each change, and the
+status bar tells you.
+
+If the map also has changes that you did not save, the editor asks you a question. **Yes** reads the file, and you lose
+your changes on the map. **No** keeps your changes on the map. Your next save then replaces the text.
+
+A save in the editor keeps your comments and the layout of your text.
+
+### Mistakes in the File
+
+If the text has a mistake, the map does not change. The **Problems** pane shows each mistake with a red cross. It gives
+the line and the cause. These are two examples:
+
+```
+cross.mission.json, line 25: west turret: no "Laser Turret" stands at [157, 180]; the nearest is at [157, 172]
+cross.mission.json, line 33: units, tank: "facing" can't be "southwset"; did you mean "southwest"?
+```
+
+Correct the text. Then save the file again. If you save the map before that, the editor asks you a question. **Yes**
+then replaces the text with the mission that the map shows.
+
+### An Example
+
+This is the full mission of a match map with the name `cross`. The map has 120 × 120 tiles, a headquarters, a turret
+control and two turrets. You can make this map with the [map command](#commands-for-a-full-map).
+
+```json
+{
+  "format": 1,
+  "kind": "match",
+  "title": "The Crossroads",
+  "description": "A garrison holds the headquarters between the two teams.",
+  "time of day": "dusk",
+  "weather": "rain",
+  "time limit": 30,
+  "teams": {
+    "team 1": { "resource points": 120000, "drop weight": 400 },
+    "team 2": { "resource points": 120000, "drop weight": 400 }
+  },
+  "third side": { "name": "Garrison", "fights": "both teams" },
+  "drop zones": {
+    "team 1": [[45, 165], [45, 180], [45, 195]],
+    "team 2": [[315, 165], [315, 180], [315, 195]]
+  },
+  // These buildings are on the map. The text gives them a name and a part in the mission.
+  "buildings": {
+    "headquarters": { "type": "Headquarters Building", "at": [180, 180] },
+    "control": {
+      "type": "Turret Control", "at": [190, 169], "side": "third side",
+      "controls": ["west turret", "east turret"]
+    },
+    "west turret": { "type": "Laser Turret", "at": [157, 172] },
+    "east turret": { "type": "Laser Turret", "at": [202, 172] }
+  },
+  "units": {
+    "guard": {
+      "type": "Mad Cat A", "at": [156, 156], "side": "third side", "pilot": "veteran",
+      "orders": { "do": "patrol loop", "path": [[204, 156], [204, 204], [156, 204], [156, 156]] }
+    },
+    "tank": { "type": "Manticore", "at": [180, 204], "side": "third side", "facing": "southwest" }
+  },
+  "objectives": {
+    "team 1": [
+      { "do": "capture buildings", "targets": ["headquarters"], "description": "Capture the headquarters" }
+    ],
+    "team 2": [
+      { "do": "capture buildings", "targets": ["headquarters"], "description": "Capture the headquarters" }
+    ]
+  }
+}
+```
+
+### The Format
+
+- The file is JSON. Put each name and each text in quotation marks. Put a list in `[ ]`. Put a group of parts in `{ }`.
+- Each file must have `"format"` and `"kind"`. The other parts are optional. If a part is not there, it has its start
+  value.
+- A comment starts with `//` and stops at the end of the line. It can also be between `/*` and `*/`.
+- A comma after the last value is not a mistake.
+- Write the names of the parts exactly as this guide shows them. A part that the editor does not know is a mistake.
+- Give a different name to each building and each unit. A name can have 40 characters.
+
+### Positions on the Map
+
+A position is `[column, row]`, such as `[180, 164]`. It is one cell, and a tile has 3 × 3 cells. The status bar of the
+editor shows the numbers of the cell below the pointer.
+
+| Size of the map | Columns and rows | Center | Maximum sum |
+|---|---|---|---|
+| 120 tiles | 0 to 356 | `[178, 178]` | 170 |
+| 180 tiles | 0 to 536 | `[268, 268]` | 260 |
+| 240 tiles | 0 to 716 | `[358, 358]` | 350 |
+
+- `[0, 0]` is the top corner of the map in the editor. The column increases to the bottom right. The row increases to
+  the bottom left.
+- One cell is approximately 8.5 m on each side, and one tile is approximately 26 m.
+
+Units cannot go into the four corners of the grid. The ground where they can go is a diamond. To make sure that a unit
+or a drop zone is in it:
+
+1. Find how many columns the position is from the center.
+2. Find how many rows it is from the center.
+3. Add the two numbers. The sum must not be more than the maximum sum in the table.
+4. Make sure that the position is 33 cells or more from each edge of the map.
+
+### The Parts of the File
+
+| Part | Value | Start value |
+|---|---|---|
+| `"format"` | `1` | You must write it. |
+| `"kind"` | `"match"` or `"solo"` | You must write it. |
+| `"title"` | The name of the mission, with a maximum of 128 characters | Empty |
+| `"description"` | The text for the players of a match map, with a maximum of 1,000 characters | Empty |
+| `"time of day"` | `"day"`, `"dusk"` or `"night"` | `"day"` |
+| `"weather"` | `"clear"`, `"rain"`, `"downpour"`, `"light snow"`, `"snow"` or `"blizzard"` | `"clear"` |
+| `"time limit"` | The minutes, from 3 to 999, or minutes and seconds such as `"12:30"`. 0 is no limit. | `0` |
+| `"teams"` | The supplies and the briefing of `"team 1"` and `"team 2"`. Only a match map has it. | Refer to the table below. |
+| `"third side"` | The `"name"`, and what it `"fights"`: `"both teams"`, `"alongside team 1"` or `"alongside team 2"`. Only a match map has it. | `"Renegades"`, `"both teams"` |
+| `"match options"` | The [options](#match-options) that the map sets. Only a match map has it. | The host selects them. |
+| `"drop zones"` | For a match map, 3 positions for `"team 1"` and 3 for `"team 2"`. For a solo mission, a list of 1 to 3 positions. | None |
+| `"buildings"` | Refer to [Buildings in the File](#buildings-in-the-file). | None |
+| `"units"` | Refer to [Units in the File](#units-in-the-file). | None |
+| `"objectives"` | For a match map, a list for `"team 1"` and a list for `"team 2"`. For a solo mission, one list. Refer to [Objectives in the File](#objectives-in-the-file). | None |
+| `"markers"` | A list of the positions of each **Extraction Marker** that no objective uses | None |
+
+A solo mission also has the parts in [Solo Missions in the File](#solo-missions-in-the-file).
+
+You can save a match map only if each team has 3 drop zones and an objective. You can save a solo mission only if it has
+a drop zone, a unit and an objective.
+
+Each team in `"teams"` can have these parts:
+
+| Part | Value | Start value |
+|---|---|---|
+| `"resource points"` | 0 to 9,999,999. Write the number without commas. | `100000` |
+| `"drop weight"` | 5 to 990 tons | `990` |
+| `"small artillery"`, `"large artillery"`, `"sensor probes"` | 0 to 5 | `0` |
+| `"briefing"` | The texts `"dispatch"`, `"fire support"`, `"tactical notice"` and `"closing"`. Team 2 can also have a `"title"`. | Empty |
+
+The parts of `"match options"` have the value `"on"` or `"off"`. They are `"artillery"`, `"probes"`, `"sensors"`,
+`"mines"`, `"lrms"`, `"srms"`, `"thunderbolts"`, `"ppcs"`, `"lasers"`, `"pulse lasers"`, `"flamers"`, `"autocannons"`,
+`"gauss rifles"`, `"machine guns"` and `"long toms"`. The part `"most skilled pilot"` has the value `"elite"`,
+`"veteran"`, `"regular"` or `"green"`.
+
+### Buildings in the File
+
+If a building has a side, links or salvage, write it in the file. If an order or an objective uses it, write it also.
+The other buildings stay on the map, but the file does not have them.
+
+| Part | Value |
+|---|---|
+| `"type"` | The name of the building in **Map Features**. You must write it. |
+| `"at"` | The position of the building. You must write it. |
+| `"side"` | For a match map, `"team 1"`, `"team 2"`, `"third side"` or `"neutral"`. For a solo mission, `"allied"`, `"enemy"` or `"neutral"`. The start value is `"neutral"`. |
+| `"controls"` | A list of the names of the buildings that it [controls](#links). These buildings have the side of their control. |
+| `"salvage"` | The parts that the player gets for the capture of the building, such as `{ "Laser": 2, "C ER PPC": 1 }`. Only a solo mission has it. |
+
+You can set `"salvage"` only in this file. No box of the editor shows it.
+
+### Units in the File
+
+| Part | Value | Start value |
+|---|---|---|
+| `"type"` | The [name of the unit](#names-in-the-file). A 'Mech also has its variant, such as `"Mad Cat A"`. | You must write it. |
+| `"at"` | The position of the unit | You must write it. |
+| `"side"` | `"team 1"`, `"team 2"` or `"third side"`. In a solo mission, `"allied"` or `"enemy"`. | You must write it. |
+| `"facing"` | `"southeast"`, `"northeast"`, `"northwest"` or `"southwest"` | `"southeast"` |
+| `"pilot"` | `"green"`, `"regular"`, `"veteran"` or `"elite"`. A vehicle has a `"vehicle crew"`. | The editor selects it. |
+| `"color"` | A paint, such as `"gray/blue"`. Refer to [Names in the File](#names-in-the-file). | The editor selects it. |
+| `"equipment"` | All the weapons of the unit and their number, such as `{ "C ER PPC": 2 }`. Refer to [Equipment](#equipment). | The parts of the variant |
+| `"comes in at"` | The time when the unit comes in, such as `"3:00"`. `"never"` is **Out of play**. | At the start |
+| `"orders"` | One order, or a list of a maximum of 16 orders | `"attack"` |
+
+In `"equipment"`, `{}` removes all weapons. The unit keeps the sensor, the ECM and the probe of its variant if you do
+not write a different one. To remove one of them, give it the number 0.
+
+### Orders in the File
+
+```json
+"orders": [
+  { "do": "go to", "path": [[150, 150], [180, 156]], "speed": "run" },
+  { "do": "sentry", "until": { "seconds": 60 } },
+  { "do": "destroy structure", "target": "west turret" }
+]
+```
+
+| Part | Value | Start value |
+|---|---|---|
+| `"do"` | `"attack"`, `"sentry"`, `"guard"`, `"go to"`, `"patrol loop"`, `"patrol linear"`, `"destroy structure"`, `"destroy unit"`, `"ambush"`, `"escort"`, `"none"`, `"withdraw"` or `"start over"`. Refer to [Orders](#orders). | `"attack"` |
+| `"path"` | A list of 1 to 16 positions. `"go to"`, `"patrol loop"` and `"patrol linear"` must have it. | None |
+| `"target"` | The name of a building for `"guard"` and `"destroy structure"`. The name of a unit for `"destroy unit"` and `"escort"`. | None |
+| `"wall"` | For `"destroy structure"`, the position of a wall or a bridge. Do not write a `"target"` with it. | None |
+| `"direction"` | For `"escort"`: `"ahead"`, `"ahead right"`, `"right"`, `"behind right"`, `"behind"`, `"behind left"`, `"left"` or `"ahead left"` | `"ahead"` |
+| `"rounds"` | For the two patrols, 0 to 999. 0 has no end. | `0` |
+| `"delay"` | For the orders that move, 0 to 9,999 seconds | `0` |
+| `"move and fire"` | For the orders that move, `true` or `false` | `false` |
+| `"engage"` | `"zero"`, `"short"`, `"medium"`, `"long"`, or 0 to 10,000 meters | `"short"` |
+| `"tactic"` | One of the [tactics](#names-in-the-file) | `"default"` |
+| `"speed"` | `"walk"` or `"run"` | `"walk"` |
+| `"until"` | The conditions that end the order. Refer to the table below. | None |
+
+The parts of `"until"` have the same functions as the fields in [A Sequence of Orders](#a-sequence-of-orders):
+
+| Part | Value |
+|---|---|
+| `"seconds"` | 1 to 9,999 |
+| `"hit"` | `true` |
+| `"enemy within"` | 1 to 10,000 meters |
+| `"damaged to"` | 1 to 99, the part of its health in percent |
+| `"destroyed"` | The name of a building or a unit |
+| `"wall destroyed"` | The position of a wall or a bridge |
+| `"captured"` | The name of a building |
+
+`"none"` and `"withdraw"` can have only `"until"`. `"start over"` has no other parts. If an order has no end, do not
+write an order after it.
+
+### Objectives in the File
+
+| Part | Value | Start value |
+|---|---|---|
+| `"do"` | `"destroy all enemies"`, `"destroy units"`, `"destroy buildings"`, `"guard units"`, `"guard buildings"`, `"capture units"`, `"capture buildings"`, `"move to area"`, `"hold buildings"`, `"destroy enemies"`, `"let no enemy leave"` or `"guard force"`. Refer to [Objectives](#objectives). | You must write it. |
+| `"description"` | The text that the player reads, with a maximum of 40 characters | The name of the objective |
+| `"targets"` | A list of the names of 1 to 10 buildings or units. The objectives for units and buildings must have it. | None |
+| `"number"` | How many of the targets or units are necessary. For `"let no enemy leave"`, how many units withdraw before it fails. | All. For `"let no enemy leave"`, 1. |
+| `"at"` | The position of the area. `"move to area"` must have it. | None |
+| `"radius"` | The radius of the area, from 1 to 5,000 meters | `75` |
+| `"who"` | `"one unit"`, `"all units"` or `"all allies"` | `"one unit"` |
+| `"clear of enemies"` | `true` or `false`. It must have `"all units"` or `"all allies"`. | `false` |
+| `"force"` | For `"guard force"`: `"own"`, `"allies"` or `"enemies"` | `"own"` |
+| `"type"` | For `"destroy enemies"` and `"guard force"` in a solo mission, a type of unit without its variant, such as `"Mad Cat"` | All types |
+| `"withdrawn count"` | `true` or `false`. A `"type"` cannot have it. | `false` |
+| `"time limit"` | 1 to 999 minutes, or a text such as `"10:30"` | None |
+| `"reward"` | 0 to 9,999,999 resource points in a solo mission | `0` |
+| `"primary"` | `true` or `false` | `true` |
+| `"marker"` | `true` or `false` | `false` |
+| `"complete previous"` | `true` or `false`. The first objective cannot have it. | `false` |
+| `"lost once primaries are won"` | `true` or `false`. Only a secondary objective can have it. | `false` |
+
+`"destroy enemies"` must have a `"number"` or a `"type"`. For a match map, the two teams together can have 8 objectives.
+The box in the editor shows 3 targets of an objective, but the file can have 10.
+
+### Solo Missions in the File
+
+This is the full text of a solo mission:
+
+```json
+{
+  "format": 1,
+  "kind": "solo",
+  "title": "The Patrol",
+  "technology base": "inner sphere",
+  "briefing": {
+    "dispatch": "A Clan patrol is near the headquarters. Destroy it before it leaves.",
+    "closing": "Good luck."
+  },
+  "settings": { "resource points": 50000, "drop weight": 300, "camera drones": 1 },
+  "force": {
+    "units": [
+      { "type": "Commando A", "equipment": { "Laser": 1, "Machine Gun": 2 } },
+      { "type": "Harasser", "number": 3 }
+    ],
+    "pilots": ["Hawk", "Siren"],
+    "parts": { "Laser": 4 }
+  },
+  "shop": {
+    "starts with": "inner sphere",
+    "units": { "Mad Cat A": 2, "Atlas A": "none", "Harasser": "no limit" },
+    "parts": { "C ER PPC": 1 },
+    "pilots": { "Isis": "none" }
+  },
+  "drop zones": [[45, 180]],
+  "units": {
+    "leader": {
+      "type": "Mad Cat A", "at": [180, 204], "side": "enemy", "pilot": "elite",
+      "orders": [
+        { "do": "patrol linear", "path": [[180, 204], [240, 204]], "rounds": 3 },
+        { "do": "withdraw" }
+      ]
+    },
+    "escort": {
+      "type": "Bulldog", "at": [180, 210], "side": "enemy",
+      "orders": { "do": "escort", "target": "leader", "direction": "behind" }
+    }
+  },
+  "objectives": [
+    { "do": "destroy all enemies", "description": "Destroy the patrol", "time limit": 20, "reward": 5000 }
+  ]
+}
+```
+
+| Part | Value | Start value |
+|---|---|---|
+| `"technology base"` | `"inner sphere"` or `"clan"` | `"inner sphere"` |
+| `"briefing"` | The texts `"dispatch"`, `"fire support"`, `"tactical notice"` and `"closing"` | Empty |
+| `"settings"` | The parts of a team, and `"camera drones"` from 0 to 5. The maximum of `"drop weight"` is 1,200 tons. | The start values of a team |
+| `"force"` | The `"units"`, `"pilots"` and `"parts"` that the player starts with | None |
+| `"shop"` | The changes to the shop | The shop of the technology base |
+
+In `"force"`:
+
+- Each unit has a `"type"`. It can also have a `"number"` from 1 to 50, and `"equipment"`.
+- `"pilots"` is a list of names.
+- `"parts"` gives the number of each part, from 1 to 1,000.
+
+In `"shop"`:
+
+- `"starts with"` is `"inner sphere"`, `"clan"` or `"nothing"`.
+- `"units"` and `"parts"` give `"none"`, `"no limit"` or a number from 1 to 1,000 to each name.
+- `"pilots"` gives `"for sale"` or `"none"` to each name.
+
+### Names in the File
+
+You can write capital letters or small letters in these names. Each 'Mech has the variants `A`, `W` and `J`, such as
+`"Mad Cat A"`.
+
+```
+Clan 'Mechs:          Cougar, Hunchback IIC, Loki, Mad Cat, Masakari, Nova Cat, Shadow Cat, Thor, Turkina, Uller,
+                      Vulture
+Inner Sphere 'Mechs:  Atlas, Awesome, Bushwhacker, Catapult, Centurion, Commando, Firestarter, Hollander II, Hunchback,
+                      Jagermech, Mauler, Raven, Stiletto
+Large tanks:          Alacorn, Bulldog, Condor, LRM Carrier, Manticore, Pilum, Regulator, Rommel, Shrek, Von Luckner
+Small tanks:          APC, Armored Car, Centipede, Elemental Carrier, Harasser, J. Edgar, Pegasus, Saracen,
+                      Savannah Master, SRM Carrier, Striker
+Other vehicles:       Aerospace Spotter, Ambulance, Ammo Truck, Armed Farm Truck, Armed Flatbed, Artillery Loader,
+                      Compact Car, Coupe, Farm Truck, Flatbed, Fuel Truck, Hot Rod, Hover Limo, Light Transport, Limo,
+                      Mine Layer, Mine Sweeper, Mobile Artillery, Mobile HQ, Old Car, Ordnance Truck, Pickup,
+                      Racing Car, Refit Truck, Salvage Rig, Salvage Rig (Clan), Sedan, Semi Tractor, Sports Car,
+                      Sports Coupe, Swiftwind, Twin-Nose Car, Van
+```
+
+These are the parts for `"equipment"`, `"force"`, `"shop"` and `"salvage"`. The Clan parts start with `C`.
+
+```
+Lasers:               Small Laser, Laser, Pulse Laser, Large Laser, Large ER Laser, Large PS Laser, Large X Pulse Laser,
+                      C ER Laser, C Pulse Laser, C Large ER Laser, C Large PS Laser
+PPCs and flamers:     PPC, ER PPC, C ER PPC, Heavy Flamer, C Heavy Flamer
+Autocannons:          Light Autocannon, Autocannon, Hvy Autocannon, Lt. Ultra Autocannon, C Lt. Ultra Autocannon,
+                      C Ultra Autocannon, C Hvy Ultra Autocannon, Light LBX Autocannon, LBX Autocannon,
+                      Heavy LBX Autocannon, C Light LBX, C LBX Autocannon, C Heavy LBX Autocannon
+Rifles:               Light Gauss Rifle, Gauss Rifle, C Gauss Rifle, Rail Gun
+Machine guns:         Machine Gun, C Machine Gun
+Long-range missiles:  LRM Rack, LR Missile/15, LR Missile/20, C LR Missile Rack, C LR Missile/15, C LR Missile/20
+Short-range missiles: SR Missile Pack, SR Missile/6, ST SR Missile Pack, Heavy Thunderbolt, C SR Missile Pack,
+                      C SR Missile/6, C ST-SR Missile Pack, C ST-SR Missile/6
+Artillery:            Long Tom, Sniper Cannon
+Sensors of 'Mechs:    Sensor - Basic, Sensor - Intermed, Sensor - Advanced, C Sensor - Basic, C Sensor - Adv
+Sensors of vehicles:  Vehicle Sensor, Adv Vehicle Sensor
+ECM and probes:       Guardian ECM, C ECM Suite, Beagle Probe, C Active Probe
+```
+
+These are the pilots for `"force"` and `"shop"`, the colors and the tactics:
+
+```
+Pilots:               Baron, Beast, Blaze, Burnout, Countess, Dragon, Falcon, Fiend, Firestorm, Gator, Goblin, Gunman,
+                      Hawk, Hitman, Hunter, Isis, Lynx, Mantis, Mystique, Outlaw, Paingod, Rebel, Ronin, Rooster,
+                      Scarab, Siren, Skater, Spice, Thunder, Vixen
+Colors:               red/white, white/red, gold/navy, orange/gold, tan/gold, black/red, black/white, gray/blue,
+                      gray/red, black/yellow, copper/gray, copper/black, navy/red, navy/gold, tan/gray, tan/copper,
+                      red/gray, red/yellow, yellow/black
+Tactics:              default, attack rear, joust, hit and run, swarm, death from above, ram at times, ram,
+                      fire from long, fire from medium, fire from short, no pursuit, stop to fire, run away, flank left,
+                      flank right, close in, hold and fire
+```
+
+For the names of the buildings, look at **Map Features**. The [command](#the-map-command) `show NAME --types` also lists
+them.
+
+## The Map Command
+
+The map command makes, examines and plays maps without the window of the editor. You type it in a Command Prompt. An AI
+assistant can also use it to make a full map.
+
+```
+MCRedux.exe --map <what> <NAME> [options] [--data <game folder>] [--json]
+```
+
+1. Do the [setup](#install-the-editor) of the editor.
+2. Open a Command Prompt.
+3. Go to the game folder. For example, type `cd /d "C:\Games\MechCommander Gold"`.
+4. Type the command. For example, type `MCRedux.exe --map check NAME | more`.
+
+A Command Prompt does not wait for the game or the editor. Without `| more`, the text of the command comes after the
+next prompt. To make a script wait for the command, write `start /wait` before it:
+
+```
+start /wait MCRedux.exe --map build NAME
+```
+
+`MCEditor.exe` has the same command. If you are not in the game folder, give the folder with `--data`.
+
+On a Mac, the command is in the program in `Contents/MacOS` of the app of the game. The game folder must contain the
+folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for the command.
+
+| Command | Function |
+|---|---|
+| `check NAME` | Shows the mistakes in the [text file](#the-text-file-of-a-mission) with their lines. Then it shows the same problems as the [Problems pane](#the-problems-pane). |
+| `build NAME` | Does the work of `check`. If no problem stops a save, it writes all the files that the game uses. |
+| `show NAME` | Shows the buildings, the units, the drop zones and the objectives of the map. |
+| `show NAME --at 180,180 --size 60` | Shows one area, with its ground and its heights. |
+| `show NAME --types` | Shows the names of all the things that you can put on the map. |
+| `picture NAME` | Makes a picture of the map from above, with positions and names. The file is `NAME.png` in the current folder. |
+| `play NAME` | [Plays the map](#play-without-a-player) and shows what occurred. |
+| `new NAME` | Makes a new map with an empty mission. |
+| `new NAME --from MAP` | Makes a copy of a map and its mission. The map can be one of the maps of the game. |
+| `edit NAME FILE` | Changes the map with a [list of changes](#the-list-of-changes). |
+| `read NAME` | Writes the text file of a map that does not have one, such as a map from a different person. |
+
+`NAME` is the name of the files of the map. For a map of the game, you can also use the name that the game shows. Put a
+name with spaces in quotation marks. You cannot change a map of the game. Make a copy of it first.
+
+| Option | Commands | Function |
+|---|---|---|
+| `--at 180,180` | `show`, `picture` | The column and the row of the center of an area |
+| `--size 60` | `show`, `picture` | The number of cells on each side of the area, from 3 to 720. Without this option, the area has 60. |
+| `--out FILE.png` | `picture` | The name of the file for the picture |
+| `--size 180` | `new` | The size of the map: 120, 180 or 240 tiles. Without this option, the map has 120. |
+| `--ground sand` | `new` | The first surface: `grass` or `dirt` for Port Arthur, `sand` or `ash` for Cermak |
+| `--water 10`, `--forest 20`, `--hills 30` | `new` | The coverage, as in [The New Map Box](#the-new-map-box). Without these options, the ground is flat and empty. |
+| `--seed 7` | `new` | A number from 1 to 1,000,000. A different number gives different positions to the water, the forest and the hills. |
+| `--solo` | `new` | Makes a solo mission. Without this option, the map is a match map. |
+| `--data "C:\Games\MCG"` | All | The game folder |
+| `--json` | All | Gives the result as JSON, for a program or an AI assistant |
+
+The command also gives a number to the script that started it:
+
+| Number | Result |
+|---|---|
+| 0 | The command did its work. |
+| 1 | The map has a problem that stops a save. For `play`, the game stopped too early. |
+| 2 | The command did not do its work. The text gives the cause. |
+
+With `--json`, the result of `check` and `build` has `"stops a save"` and the list `"problems"`. Each problem has
+`"what"`, and it can have `"line"`, `"at"`, `"type"` and `"name"`. If the command did not do its work, the result has
+`"error"`.
+
+The editor can be open at the same time. If the command changes the map that is open, the editor [reads its files
+again](#change-the-file).
+
+### Commands for a Full Map
+
+This procedure makes the map `cross` and the mission in [An Example](#an-example).
+
+1. Make the ground:
+
+   ```
+   MCRedux.exe --map new cross --size 120 --ground grass --forest 15 --seed 7 | more
+   ```
+
+2. In the game folder, write this list in the new file `changes.json`:
+
+   ```json
+   [
+     // A yard at the center of the map
+     { "remove": "Trees", "area": [147, 147, 212, 212] },
+     { "paint": "Concrete 1", "area": [165, 165, 194, 194] },
+     { "place": "Headquarters Building", "at": [180, 180] },
+     { "place": "Turret Control", "at": [190, 169] },
+     { "place": "Laser Turret", "at": [157, 172] },
+     { "place": "Laser Turret", "at": [202, 172] },
+     // A road from each drop zone to the yard
+     { "remove": "Trees", "area": [33, 150, 60, 210] },
+     { "remove": "Trees", "area": [300, 150, 327, 210] },
+     { "lay": "Dirt Road", "path": [[48, 180], [162, 180]] },
+     { "lay": "Dirt Road", "path": [[197, 180], [312, 180]] }
+   ]
+   ```
+
+3. Change the map with the list:
+
+   ```
+   MCRedux.exe --map edit cross changes.json | more
+   ```
+
+   The text shows two problems, because the map does not have its mission at this step.
+
+4. Put the text of [the example](#an-example) in `Data\Missions\cross.mission.json`.
+5. Find the mistakes:
+
+   ```
+   MCRedux.exe --map check cross | more
+   ```
+
+6. Correct each mistake. Then do step 5 again.
+7. Write the files for the game:
+
+   ```
+   MCRedux.exe --map build cross | more
+   ```
+
+8. Make a picture. Then look at `cross.png` in the game folder:
+
+   ```
+   MCRedux.exe --map picture cross | more
+   ```
+
+9. Play the map for 10 minutes of its battle:
+
+   ```
+   MCRedux.exe --map play cross --minutes 10 | more
+   ```
+
+The game then shows the map in its list of maps.
+
+### The List of Changes
+
+The list is JSON, and it can contain comments. Each change has one of these words, with a value:
+
+| Change | It also has | Function |
+|---|---|---|
+| `"paint": "Grass"` | `"area"` | Paints the ground. |
+| `"lay": "Paved Road"` | `"path"` or `"area"` | Puts a road, a wall, a bridge or a different overlay along the path or in the area. |
+| `"trees": "Forest"` | `"area"` | Puts forest on the tiles. `"Spray Trees"` puts single trees there. |
+| `"height": 12` | `"area"` | Gives the ground a height from 0 to 60. |
+| `"raise": 3` | `"area"` | Raises the ground by this number. A negative number lowers it. |
+| `"flatten": [150, 150, 209, 209]` | None | Makes this area flat at its average height. |
+| `"place": "Hangar"` | `"at"`, and optionally `"look"` | Puts a building or a tree there. `"look"` is the number of its direction, from 1. |
+| `"remove": "Hangar"` | `"at"` or `"area"` | Removes these things. `"Trees"` removes forest and trees. `"Everything"` removes all things. |
+
+- `show NAME --types` gives the names. You can write capital letters or small letters.
+- `"area"` is `[column, row, column, row]` of two opposite corners. The change applies to each tile that the area
+  touches.
+- `"path"` is a list of 1 to 256 positions. A path goes only along columns and rows. A path that ends at its start
+  makes a closed wall.
+- Put a gate on the center of a tile. It replaces the wall there.
+- If a building of the other terrain set has the same name, write the set after it, such as `"Hangar (Cermak)"`.
+
+A list can have 1,000 changes and a size of 1 MB. One change of height, water or single trees can have 6,400 tiles.
+
+The command does all the changes or none. If one change is not possible, the text gives its number and the cause. You
+cannot remove a thing that the mission uses. First remove it from the text file.
+
+The list does not put units, drop zones or sides on the map. These are in the text file.
+
+### Play without a Player
+
+`play` starts the game with no person at the controls. The game has no window and no sound, and it is faster than a
+usual battle. The map must have the files that `build` writes. After each change, use `build` again.
+
+- On a match map, only the units and the turrets of the map fight. The teams have no units of players. If a team wins,
+  the battle continues to the end of the time.
+- In a solo mission, the units of the [player](#the-force-and-the-shop) land and stay there. With `--attack`, they go to
+  the nearest enemy and attack it.
+
+`--minutes 10` sets the time in the battle, from 1 to 60 minutes. Without this option, the time is 5 minutes.
+
+The result shows these things:
+
+- When a unit came in, withdrew, or was damaged too much to continue
+- Which units and buildings the weapons destroyed, and which side captured a building
+- Which objectives are complete, and which failed
+- Which side won
+- The position of each unit at the end
+- Which units did not move
 
 ## Keyboard Shortcuts
 
@@ -1021,7 +1788,10 @@ MCEditor.exe [-d|--data <game folder>]
 |---|---|
 | `-d`, `--data` | Gives the game folder. If `MCEditor.exe` is not in the game folder, use this option. |
 
-To use the option each time, make a shortcut:
+To make or examine a map without the window of the editor, use the option `--map`. Refer to [The Map
+Command](#the-map-command).
+
+To use `--data` each time, make a shortcut:
 
 1. Make a shortcut to `MCEditor.exe`.
 2. Open the **Properties** of the shortcut.
@@ -1045,13 +1815,25 @@ To use the option each time, make a shortcut:
 | "The...is placed in an invalid area..." | The unit cannot move from its position. Move it to different ground. |
 | A picture in **Map Features** is gray | Push Esc to cancel the selection. |
 | **Undo**, **Cut** and **Paste** do not operate | Close the settings of the unit or the **Objectives** box. |
+| The incorrect team wins a match | Open the map. Then save it again. This corrects a map on which the two teams have different numbers of primary objectives. |
 | "This map has no mission yet..." | Add a unit or a drop zone. The editor then examines the mission. |
+| "The...file is already used by MechCommander..." | Type a different name. The names of the maps of the game are not available. |
+| "This mission comes from the finished map's own files..." | You can continue. Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
+| "The editor doesn't know 3 of this mission's units..." | A save removes these units from the mission. To keep them, save the map with a different name. |
+| "Order 2, Attack, never ends..." | Set a condition that ends this order. As an alternative, remove the orders after it. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
+| "Another program changed..." | Refer to [Change the File](#change-the-file). |
+| "...has mistakes, so the map doesn't show what it says..." | Click **No**. Then correct the text. Refer to [Mistakes in the File](#mistakes-in-the-file). |
+| The text of the map command is not in the console | Write `\| more` after the command. Refer to [The Map Command](#the-map-command). |
 | **Help > Help Topics** does not open | Windows 10 and Windows 11 cannot open the 1998 help file. Use this guide. |
 
 ## What Is New
 
 These functions are not in the 1998 editor:
 
+- Maps of 180 and 240 tiles
+- A mission as a [text file](#the-text-file-of-a-mission), and [commands](#the-map-command) that make, examine and play
+  a map
+- The match maps of the game with their missions, and a search in **Open Map**
 - The commands to copy, to paste and to duplicate, with the ground or without it
 - Search in **Map Features**, and **Find...** on the map
 - The **Problems** pane
@@ -1060,18 +1842,24 @@ These functions are not in the 1998 editor:
 - A maximum of 232 units in a solo mission (45 before)
 - A third side, with its name and its ally
 - A time for a unit to come into the battle
-- Orders to destroy walls and bridges
+- A sequence of 16 orders for a unit, with the conditions that end them
+- Orders to destroy walls and bridges, to withdraw and to start again
+- The weapons and the sensors of each unit
+- 8 objectives, with more types, a number, a time limit and a reward
+- The units, pilots and parts that the player of a solo mission starts with and can buy
 - Time of day and weather
 - Match options, and a menu command for the time limit
-- A maximum of 65,536 turrets on a match map (64 before)
-- 20 more buildings and objects
+- A maximum of 65,536 turrets (64 on a match map and 200 in a solo mission before)
+- 20 more buildings and objects, and 24 more vehicles
 - A preview in the game
 - Briefing pictures for Redux HD
 - Panes that you can move, a dark theme, and clear text at all Windows scales
 
 ## What the Editor Writes for Scripts
 
-This section is for persons who change the mission files with a text editor. NAME is the name of the map.
+This section is for persons who change the files of the game with a text editor. NAME is the name of the map. Each save
+in the editor replaces these files. To keep your changes to a mission, make them in its [text
+file](#the-text-file-of-a-mission).
 
 **Time of day and weather** are in `Data\Missions\NAME.fit`:
 
@@ -1135,15 +1923,18 @@ A launcher can also set the values of a match. Refer to [Premade Matches](MANUAL
 | Drop weight | The maximum weight of the units that a team can bring |
 | Engage radius | The distance at which a unit starts to attack |
 | Host | The player who opens the room for a match |
+| JSON | A format for data as text. Many programs use it. |
 | Match map | A map for two teams of players |
 | Map | The ground and the things on it |
 | Mission | The data for one battle: units, drop zones, objectives and settings |
 | Neutral | A building that is on no side |
 | Overlay | A thing on a tile, such as a road, a wall or forest |
 | Primary objective | An objective that a team must complete to win |
+| Salvage | The parts that a player gets in a battle |
 | Script | The file of a mission that tells the game what occurs and when |
 | Side | Team 1, Team 2, the third side or neutral |
 | Solo mission | A mission for one player |
+| Text file | The file `NAME.mission.json`, which contains a mission as text |
 | Terrain set | The art for the ground and the buildings: Port Arthur or Cermak |
 | Tile | One square of the ground |
 | Unit | A 'Mech or a vehicle |

@@ -19,6 +19,10 @@ public:
     /// program changed it.
     /// </summary>
     std::optional<int32_t> typed();
+    /// <summary>
+    /// Whether it's empty or 0, where a number is to be: what its box closes with is the number before.
+    /// </summary>
+    bool lacksNumber() const;
 
 private:
     int32_t _most = 1;

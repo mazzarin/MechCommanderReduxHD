@@ -87,8 +87,10 @@ protected:
 
     /// <summary>The type of the unit with the variant checked: "Mad Cat A".</summary>
     std::string typeName() const;
-    /// <summary>The units its equipment goes to: all that are selected when they're of its type, else this one.</summary>
-    std::vector<MoverObject*> unitsEquipped() const;
+    /// <summary>
+    /// The units its equipment goes to: all that were selected as the box opened when they're of its type, else this one.
+    /// </summary>
+    std::vector<MoverObject*> unitsToEquip() const;
     /// <summary>Says on the button whether the unit has its type's equipment.</summary>
     void showEquipment();
     /// <summary>Opens the box of its equipment.</summary>
@@ -158,9 +160,14 @@ protected:
     /// Port-only (Redux HD): the entry buttons' choice: 0 in play from the start, 1 comes in at a time, 2 out of play.
     /// </summary>
     int entryChoice = 0;
-    /// <summary>Port-only (Redux HD): its own equipment, none for its variant's, and whether its box set it.</summary>
+    /// <summary>Port-only (Redux HD): its own equipment, none for its variant's.</summary>
     std::optional<std::vector<MCNamedCount>> equipment;
-    bool isEquipmentChosen = false;
+    /// <summary>
+    /// Port-only (Redux HD): the units selected as the box opened (picking an order's target lets go of them), and those
+    /// the equipment's box said it's for, once it set another.
+    /// </summary>
+    std::vector<MoverObject*> selected;
+    std::vector<MoverObject*> equipped;
 
     DECLARE_MESSAGE_MAP()
 };

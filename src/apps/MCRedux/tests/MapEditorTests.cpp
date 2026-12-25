@@ -1516,8 +1516,10 @@ TEST_CASE("map editor: a match map's problems are what a save refuses it for, in
     match = SoundMatch();
     match.Contents.Units = MCMapLimit::ComputerUnits + 1;
     match.Contents.DropZones = {4, 3};
+    match.Objectives = {8, 1};
     CHECK((Sentences(MCMapProblemsOf(match)) ==
-           std::vector<std::string>{"! This map has 233 computer units; a match holds 232.",
+           std::vector<std::string>{"! This map has 9 objectives; a match holds 8.",
+                                    "! This map has 233 computer units; a match holds 232.",
                                     "! Team 1 has 4 drop zones; a team has 3."}));
 
     // 1998's budgets come after the walls the save asks about, and only for a map any game can play.
@@ -1591,12 +1593,20 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     mission.StuckUnits = {carrier};
     mission.BlockedDropZones = {{{"", 11, 12, 13}, 0}, {{"", 14, 15, 16}, 2}};
     mission.UnlinkedControls = {{control, "gate"}};
+    mission.LateObjectives = {"Guard Units"};
+    mission.FirstUnitObjectives = {"Keep them safe"};
+    mission.ShortObjectives = {{"Destroy Enemies", 3, 2}, {"Guard Force", 1, 0}};
     const std::vector<MCMapProblem> problems = MCMapProblemsOf(mission);
+    CHECK(std::ranges::none_of(problems, MCStopsSave, &MCMapProblem::Kind));
     CHECK((Sentences(problems) == std::vector<std::string>{
                                       "A Mad Cat is ordered to destroy a Regular Wall that is no longer on the map.",
                                       "An Atlas is ordered to guard an Oil Derrick that is no longer on the map.",
                                       "An LRM Carrier is ordered to escort, but has no target.",
                                       "This mission has a guard objective but no time limit. It may never end.",
+                                      "The time limit of \"Guard Units\" is longer than the mission's.",
+                                      "\"Destroy Enemies\" is about 3 units, and the map has 2.",
+                                      "\"Guard Force\" is about 1 unit, and the map has 0.",
+                                      "\"Keep them safe\" guards only the first of its units. Give it a number.",
                                       "An LRM Carrier is where it can't move.",
                                       "A drop zone is where its units can't move.",
                                       "A Team 2 drop zone is where its units can't move.",
@@ -1605,8 +1615,8 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     CHECK(problems[0].Piece == cat);
     CHECK(problems[1].Piece == atlas);
     CHECK(!problems[3].Piece.has_value());
-    CHECK(problems[6].Piece == mission.BlockedDropZones[1].Zone);
-    CHECK(problems[7].Piece == control);
+    CHECK(problems[10].Piece == mission.BlockedDropZones[1].Zone);
+    CHECK(problems[11].Piece == control);
 
     // Without a movement map the list says so rather than nothing.
     mission = SoundMission();

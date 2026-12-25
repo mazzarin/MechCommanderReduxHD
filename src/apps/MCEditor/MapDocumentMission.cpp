@@ -13,7 +13,11 @@
 #include "resource.h"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <format>
 #include <map>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <tuple>
@@ -75,6 +79,16 @@ namespace
         return finished.has_value() && ground.CompareNoCase(finished->Terrain.c_str()) == 0 ? finished : std::nullopt;
     }
 
+    /// <summary>The tiles of a side of the ground <paramref name="name"/>, by how long the file of its heights is.</summary>
+    int32_t tilesOf(const GameFiles& files, const std::string& name)
+    {
+        // Two words a tile, after a short start.
+        constexpr double TILE_BYTES = 8.0;
+        const std::optional<size_t> size =
+            files.sizeOf(std::format("{}\\{}{}", TERRAIN_FOLDER, name, ELEVATIONS_EXTENSION));
+        return static_cast<int32_t>(std::sqrt(static_cast<double>(size.value_or(0)) / TILE_BYTES));
+    }
+
     /// <summary>Adds to <paramref name="maps"/> the ground <paramref name="ground"/> with each of its finished missions.</summary>
     void addFinished(std::vector<MapListing>& maps, const MapListing& ground, auto&& missions)
     {
@@ -112,6 +126,7 @@ std::vector<MapListing> MapDocument::listMaps()
         finished.emplace(ground.GetString(), std::move(map));
     }
 
+    const std::map<std::string, std::string> campaigns = campaignGrounds(files);
     std::vector<MapListing> maps;
 
     for (const std::string& name : files.looseNames(TERRAIN_FOLDER, ELEVATIONS_EXTENSION))
@@ -122,7 +137,7 @@ std::vector<MapListing> MapDocument::listMaps()
         }
 
         // A loose file by one of the game's names stands in for the game's map: the Save box refuses those names too.
-        MapListing listing{.name = name.c_str(), .own = !isGameMapName(name.c_str())};
+        MapListing listing{.name = name.c_str(), .own = !isGameMapName(name.c_str()), .tiles = tilesOf(files, name)};
 
         if (const std::optional<std::string> text = readMissionText(listing.name); text.has_value())
         {
@@ -148,7 +163,7 @@ std::vector<MapListing> MapDocument::listMaps()
             continue;
         }
 
-        const MapListing listing{.name = name.c_str()};
+        MapListing listing{.name = name.c_str(), .tiles = tilesOf(files, name)};
 
         if (const auto [first, last] = finished.equal_range(name); first != last)
         {
@@ -156,7 +171,12 @@ std::vector<MapListing> MapDocument::listMaps()
         }
         else
         {
-            maps.push_back(listing);
+            if (const auto campaign = campaigns.find(name); campaign != campaigns.end())
+            {
+                listing.title = campaign->second;
+            }
+
+            maps.push_back(std::move(listing));
         }
     }
 
@@ -223,9 +243,11 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
 
         // EB-139 fixed: the original names the document before its map opens, so when the map's files were missing the
         // mission still open was saved over the one chosen.
-        SetTitle(mission);
+        // One on another map's ground has no files to save over yet: those of the ground's name are the other mission's.
+        const bool isAnothers = !room.empty() && mission.CompareNoCase(room.c_str()) != 0;
+        SetTitle(isAnothers ? CString(room.c_str()) : mission);
 
-        if (FileStamp::of(fitPath) != FileStamp{})
+        if (!isAnothers && FileStamp::of(fitPath) != FileStamp{})
         {
             nameDocument(fitPath);
         }

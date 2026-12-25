@@ -14,8 +14,8 @@ namespace
 }
 
 ObjectivesTeamDialog::ObjectivesTeamDialog(EditorMap& map, CDocument& document, CWnd* pParent, bool otherSide,
-                                           bool noUnitObjectives)
-    : CDialog(IDD, pParent), map(map), document(document), otherSide(otherSide), noUnitObjectives(noUnitObjectives)
+                                           bool isMatch)
+    : CDialog(IDD, pParent), map(map), document(document), otherSide(otherSide), isMatch(isMatch)
 {
 }
 
@@ -28,6 +28,7 @@ ObjectivesTeamDialog::~ObjectivesTeamDialog()
 }
 
 BEGIN_MESSAGE_MAP(ObjectivesTeamDialog, CDialog)
+ON_BN_CLICKED(IDC_OBJECTIVES_PAGE, &ObjectivesTeamDialog::OnOtherRows)
 END_MESSAGE_MAP()
 
 void ObjectivesTeamDialog::DoDataExchange(CDataExchange* pDX)
@@ -49,40 +50,64 @@ BOOL ObjectivesTeamDialog::OnInitDialog()
     {
         if (objective->side == side && count < rows.size())
         {
-            rows[count] = new ObjectiveRowDialog(objective, otherSide, this, noUnitObjectives, count == 0);
+            rows[count] = new ObjectiveRowDialog(objective, otherSide, this, isMatch, count == 0);
             count++;
         }
     }
 
     for (; count < rows.size(); count++)
     {
-        rows[count] = new ObjectiveRowDialog(nullptr, otherSide, this, noUnitObjectives, false);
+        rows[count] = new ObjectiveRowDialog(nullptr, otherSide, this, isMatch, false);
     }
 
     CRect rect;
     headingLine.GetWindowRect(&rect);
     ScreenToClient(&rect);
     const int32_t gap = DialogLayout::down(*this, DialogLayout::APART_GAP);
-    rect.top = rect.bottom + gap;
+    const int top = rect.bottom + gap;
 
-    for (ObjectiveRowDialog* row : rows)
+    for (size_t i = 0; i < rows.size(); i++)
     {
+        ObjectiveRowDialog* const row = rows[i];
+        rect.top = i % ROWS_SHOWN == 0 ? top : rect.bottom + gap;
         row->Create(ObjectiveRowDialog::IDD, this);
-        row->SetWindowPos(nullptr, rect.left, rect.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_SHOWWINDOW);
+        row->SetWindowPos(nullptr, rect.left, rect.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
         row->GetWindowRect(&rect);
         ScreenToClient(&rect);
-        rect.top = rect.bottom + gap;
     }
 
+    showRowsWith(0);
     ShowWindow(SW_SHOW);
     CenterWindow();
     return TRUE;
 }
 
+void ObjectivesTeamDialog::OnOtherRows()
+{
+    showRowsWith((firstShown + ROWS_SHOWN) % rows.size());
+}
+
+void ObjectivesTeamDialog::showRowsWith(size_t row)
+{
+    static_assert(MAX_OBJECTIVES == 2 * ROWS_SHOWN, "the button shows the other half");
+    firstShown = row - row % ROWS_SHOWN;
+
+    for (size_t i = 0; i < rows.size(); i++)
+    {
+        rows[i]->ShowWindow(i / ROWS_SHOWN == firstShown / ROWS_SHOWN ? SW_SHOW : SW_HIDE);
+    }
+
+    const size_t others = (firstShown + ROWS_SHOWN) % rows.size();
+    CString text;
+    text.Format(IDS_OBJECTIVES_D_TO_D, static_cast<int>(others + 1), static_cast<int>(others + ROWS_SHOWN));
+    SetDlgItemText(IDC_OBJECTIVES_PAGE, text);
+}
+
 void ObjectivesTeamDialog::OnOK()
 {
-    for (ObjectiveRowDialog* row : rows)
+    for (size_t i = 0; i < rows.size(); i++)
     {
+        ObjectiveRowDialog* const row = rows[i];
         Objective* objective = nullptr;
         bool added = false;
         bool removed = false;
@@ -90,6 +115,7 @@ void ObjectivesTeamDialog::OnOK()
 
         if (result == 0)
         {
+            showRowsWith(i);
             return;
         }
 

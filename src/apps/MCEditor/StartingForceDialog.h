@@ -30,6 +30,8 @@ public:
 protected:
     void DoDataExchange(CDataExchange* pDX) override;
     BOOL OnInitDialog() override;
+    /// <summary>Closes the box; with the number field left without one, shows the number it has instead.</summary>
+    void OnOK() override;
 
     afx_msg void OnSearchChanged();
     afx_msg void OnThingPicked(NMHDR* pNMHDR, LRESULT* pResult);

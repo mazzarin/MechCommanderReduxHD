@@ -5,6 +5,7 @@
 // thing that happened, written as it happens: a game that stops part way leaves what came before. Only the standard
 // library and JSON for Modern C++: the map editor builds it (MCEditor.vcxproj).
 
+#include <chrono>
 #include <array>
 #include <cstdint>
 #include <expected>
@@ -22,6 +23,11 @@ struct MCTrialAsked
     static constexpr size_t WordCount = 7;
     /// <summary>The longest trial, in seconds of play: an hour.</summary>
     static constexpr int32_t MostSeconds = 3600;
+    /// <summary>
+    /// The time a trial has over the seconds it plays before it counts as stuck: it plays several times as fast as the
+    /// clock, once the game has started.
+    /// </summary>
+    static constexpr std::chrono::seconds TimeToStart{120};
 
     /// <summary>The map's name: a match map's, or a solo mission's file's.</summary>
     std::string Name;
@@ -34,6 +40,9 @@ struct MCTrialAsked
     std::string GameFolder;
     std::string UserFolder;
     std::string Report;
+
+    /// <summary>How long it may take by the clock.</summary>
+    std::chrono::seconds Longest() const { return TimeToStart + std::chrono::seconds(Seconds); }
 
     std::vector<std::string> Words() const;
     /// <summary>The words after the option read; or what's wrong with them.</summary>

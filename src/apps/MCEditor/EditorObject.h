@@ -1,6 +1,9 @@
 #pragma once
 
+#include "mission/MCMissionForce.h"
+
 #include <string>
+#include <vector>
 
 struct ShapeSlot;
 
@@ -66,4 +69,9 @@ public:
     /// is given one.
     /// </summary>
     std::string name;
+    /// <summary>
+    /// Port-only (Redux HD): the parts a solo mission's player gets for capturing it, a building's, by the names
+    /// MCPartNamed knows. In the mission's text alone: a save writes the database's rows from it.
+    /// </summary>
+    std::vector<MCNamedCount> salvage;
 };

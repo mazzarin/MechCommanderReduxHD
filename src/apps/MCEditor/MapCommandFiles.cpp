@@ -392,11 +392,12 @@ void addWritten(CommandReport& report, const SavedFiles& saved)
     }
 }
 
-std::string gamesOwnMap(const std::string& name)
+std::string whyMapStays(const CommandMap& open)
 {
-    return std::format("{} is a map of the game's own, which stays as it is. Make a copy to change: --map new NAME "
-                       "--from {}",
-                       name, name);
+    const std::string what = open.ground.empty() ? std::string("is a map of the game's own")
+                                                 : std::format("is on the ground of {}", open.ground);
+    return std::format("{} {}, which stays as it is. Make a copy to change: --map new NAME --from {}", open.name, what,
+                       open.name);
 }
 
 std::vector<MCMapProblem> CommandMap::problems()
@@ -521,8 +522,14 @@ CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& nam
     // The editor's window says so once a map is open.
     command.document.tellOfHiddenObjects();
     // The game's go by their room files: a ground may have several missions, and is often called something else.
-    command.name = listing->own || listing->room.empty() ? std::string(listing->name.GetString()) : listing->room;
-    command.own = listing->own;
+    command.name = listing->room.empty() ? std::string(listing->name.GetString()) : listing->room;
+
+    if (listing->own && listing->name.CompareNoCase(command.name.c_str()) != 0)
+    {
+        command.ground = listing->name.GetString();
+    }
+
+    command.own = listing->own && command.ground.empty();
     command.hasText = !command.document.missionText.text.empty();
     return open;
 }
@@ -606,7 +613,7 @@ CommandReport buildCommand(const CommandOptions& options)
 
     if (!map.own)
     {
-        return CommandReport::notRun(gamesOwnMap(map.name));
+        return CommandReport::notRun(whyMapStays(map));
     }
 
     if (!map.hasMission())
@@ -655,7 +662,7 @@ CommandReport readCommand(const CommandOptions& options)
 
     if (!open.own)
     {
-        return CommandReport::notRun(gamesOwnMap(open.name));
+        return CommandReport::notRun(whyMapStays(open));
     }
 
     const CString name(open.name.c_str());

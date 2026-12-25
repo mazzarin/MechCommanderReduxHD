@@ -323,6 +323,11 @@ public:
     /// it on <paramref name="side"/>, its force group as the save gives it (MCUnitPartIds); -1 when it would have none.
     /// </summary>
     int32_t unitPartId(const MoverObject& mover, int32_t side);
+    /// <summary>
+    /// Port-only (Redux HD): for the script's writer, by the objectives' numbers in the mission as <see cref="saveUnits"/>
+    /// gives them, the part ids of the targets it is to count (Objective::targetIds).
+    /// </summary>
+    std::vector<std::vector<int32_t>> objectiveTargetIds();
     /// <summary>Replaces the mission's DropZones rows with the drop zones, the other side's first.</summary>
     /// <returns>true.</returns>
     /// <remarks>0x0045ab80.</remarks>
@@ -343,6 +348,22 @@ public:
     /// <remarks>Inline in 0x0045b450.</remarks>
     bool writeStructureRow(StructureRecord& structures, long missionId, const EditorObject& object,
                            int32_t objectClass);
+    /// <summary>
+    /// Marks the building <paramref name="object"/> captureable in its Structure row, added if it has none. A database error
+    /// goes up.
+    /// </summary>
+    /// <returns>The row's StructureID.</returns>
+    long makeCaptureable(DaoDatabase& database, long missionId, const EditorObject& object);
+    /// <summary>
+    /// Port-only (Redux HD): writes the StructureSalvage rows of the buildings that give something
+    /// (<see cref="EditorObject::salvage"/>), each captureable then. A database error goes up.
+    /// </summary>
+    void writeSalvage(DaoDatabase& database, long missionId);
+    /// <summary>
+    /// Port-only (Redux HD): deletes the StructureSalvage rows of the mission's structures, before their own go. A
+    /// database error goes up.
+    /// </summary>
+    static void deleteSalvage(DaoDatabase& database, long missionId);
     /// <summary>Adds a StructureLinks row linking <paramref name="structure"/> to the controller's row.</summary>
     /// <remarks>Inline in 0x0045b450.</remarks>
     void addStructureLink(DaoDatabase& database, const EditorObject& structure, long controllerId);

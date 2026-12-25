@@ -30,6 +30,8 @@ public:
 
     /// <summary>What the unit has, once OK closes the box; none for what its type comes with.</summary>
     std::optional<std::vector<MCNamedCount>> equipment() const { return _edit.equipment(); }
+    /// <summary>Whether that's something else than it had as the box opened.</summary>
+    bool isChanged() const { return _edit.equipment() != _before; }
 
     BOOL PreTranslateMessage(MSG* pMsg) override;
 
@@ -55,6 +57,7 @@ private:
     void enableButtons();
 
     EquipmentEdit _edit;
+    std::optional<std::vector<MCNamedCount>> _before;
     std::string _type;
     size_t _units;
     SearchList _has;

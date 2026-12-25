@@ -90,10 +90,22 @@ BOOL ShopDialog::OnInitDialog()
     }
 
     CWnd* search = GetDlgItem(IDC_THING_SEARCH);
-    _things.start(COLUMNS, search);
+    _things.start(COLUMNS, *search);
     showThings();
     search->SetFocus();
     return FALSE;
+}
+
+void ShopDialog::OnOK()
+{
+    if (_number.lacksNumber())
+    {
+        OnNumberLeft();
+        GotoDlgCtrl(&_number);
+        return;
+    }
+
+    CDialog::OnOK();
 }
 
 BOOL ShopDialog::PreTranslateMessage(MSG* pMsg)

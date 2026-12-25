@@ -29,6 +29,8 @@ public:
     std::optional<std::vector<uint8_t>> read(std::string_view gamePath) const;
     bool isLoose(std::string_view gamePath) const;
     bool isArchived(std::string_view gamePath) const;
+    /// <summary>How many bytes <see cref="read"/> gives of <paramref name="gamePath"/>; none when it isn't there.</summary>
+    std::optional<size_t> sizeOf(std::string_view gamePath) const;
 
     /// <summary>
     /// The names, in lower case and in order, of what <paramref name="folder"/> (<c>data\terrain</c>) has with

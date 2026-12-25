@@ -140,6 +140,19 @@ bool GameFiles::isArchived(std::string_view gamePath) const
     return _entries.contains(lower(gamePath));
 }
 
+std::optional<size_t> GameFiles::sizeOf(std::string_view gamePath) const
+{
+    std::error_code error;
+
+    if (const uintmax_t size = fs::file_size(filePath(loosePath(gamePath)), error); !error)
+    {
+        return static_cast<size_t>(size);
+    }
+
+    const auto entry = _entries.find(lower(gamePath));
+    return entry != _entries.end() ? std::optional(entry->second.unpacked) : std::nullopt;
+}
+
 std::optional<std::vector<uint8_t>> GameFiles::read(std::string_view gamePath) const
 {
     const auto readFrom = [](const fs::path& path, size_t offset, size_t size) -> std::optional<std::vector<uint8_t>>
