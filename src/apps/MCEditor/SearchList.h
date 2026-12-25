@@ -70,8 +70,13 @@ private:
     /// <summary>The lines the search finds, by their places; all when nothing is typed.</summary>
     std::vector<size_t> found() const;
     bool isSearching() const;
-    /// <summary>Gives the columns their shares of the width, with <paramref name="lines"/> lines in the list.</summary>
-    void sizeColumns(int lines);
+    /// <summary>Whether it has more lines than it shows at once.</summary>
+    bool needsScrollBar() const;
+    /// <summary>
+    /// Gives the columns their shares of the width, all of it or, <paramref name="besideScrollBar"/>, what the scroll bar
+    /// leaves.
+    /// </summary>
+    void sizeColumns(bool besideScrollBar);
 
     std::vector<Line> _lines;
     std::vector<int> _shares;

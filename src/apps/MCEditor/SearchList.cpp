@@ -79,7 +79,8 @@ void SearchList::list(const std::vector<size_t>& shown, const std::vector<size_t
 {
     SetRedraw(FALSE);
     DeleteAllItems();
-    sizeColumns(static_cast<int>(shown.size()));
+    // Narrow until it's known whether the lines need the scroll bar: any wider beside one, and they would get one across too.
+    sizeColumns(true);
 
     for (const size_t place : shown)
     {
@@ -101,6 +102,7 @@ void SearchList::list(const std::vector<size_t>& shown, const std::vector<size_t
     }
 
     SetRedraw(TRUE);
+    sizeColumns(needsScrollBar());
     Invalidate();
 }
 
@@ -194,24 +196,28 @@ bool SearchList::isPickChanged(const NMHDR* notice)
 void SearchList::OnSize(UINT nType, int cx, int cy)
 {
     CListCtrl::OnSize(nType, cx, cy);
-    sizeColumns(GetItemCount());
+    sizeColumns(needsScrollBar());
 }
 
-void SearchList::sizeColumns(int lines)
+bool SearchList::needsScrollBar() const
+{
+    return GetItemCount() > GetCountPerPage();
+}
+
+void SearchList::sizeColumns(bool besideScrollBar)
 {
     if (_shares.empty())
     {
         return;
     }
 
-    CRect window;
-    GetWindowRect(&window);
+    CRect client;
+    GetClientRect(&client);
     const int bar = GetSystemMetrics(SM_CXVSCROLL);
-    const int width = window.Width() - 2 * GetSystemMetrics(SM_CXBORDER);
+    const int width = client.Width() + ((GetStyle() & WS_VSCROLL) != 0 ? bar : 0);
     const int shares = std::accumulate(_shares.begin(), _shares.end(), 0);
-    // The last takes the rest: all of it, but for the scroll bar's place when the lines need one. Any wider, and they would
-    // get one across too.
-    int rest = lines > GetCountPerPage() ? width - bar : width;
+    // The last takes what's left.
+    int rest = besideScrollBar ? width - bar : width;
 
     for (size_t column = 0; column < _shares.size(); column++)
     {
