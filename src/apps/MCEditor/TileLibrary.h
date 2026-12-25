@@ -272,8 +272,8 @@ public:
     HBITMAP drawTextureThumbnail(HDC dc, uint8_t texture, BITMAPINFO* info, int32_t variant);
     /// <summary>
     /// Draws the first overlay of kind <paramref name="kind"/> with the layout of <paramref name="corners"/> (when
-    /// null: four corners for forest and rough, else layout 10) on flat ground at 128 x 128, shrunk into a new
-    /// <paramref name="info"/>-shaped DIB section on <paramref name="dc"/>.
+    /// null: four corners for forest and rough, else layout 10) on flat ground, whole, in a new DIB section of its size
+    /// with <paramref name="info"/>'s colours on <paramref name="dc"/>.
     /// </summary>
     /// <returns>The bitmap, or null when the kind has no such overlay.</returns>
     /// <remarks>0x00473ea0.</remarks>
