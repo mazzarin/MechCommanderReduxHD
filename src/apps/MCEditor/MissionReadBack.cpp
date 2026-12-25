@@ -2097,6 +2097,7 @@ namespace
             const ScriptDifferences differences = scriptDifferences(own.parts(), saved.parts());
             noteOwnLines(differences.onlyFirst);
             noteChanged(differences.changed, written);
+            noteMoved(differences.moved);
             noteAdded(differences.onlySecond, written);
         }
 
@@ -2174,12 +2175,10 @@ namespace
                 std::string_view says;
             };
 
-            static constexpr auto Meanings = std::to_array<Meaning>(
-                {{"setobjectivestatus(?,success)", ", which meets team {}'s objective {}"},
-                 {"setobjectivestatus(?,failed)", ", which fails team {}'s objective {}"},
-                 {"objectcreate(?)", ", which brings a unit in"},
-                 {"mechbays[]=#?", ", which is where the computer's mechs go for repairs"},
-                 {"totalmechbays=?", ", which is how many places the computer's mechs go to for repairs"}});
+            static constexpr auto Meanings =
+                std::to_array<Meaning>({{"setobjectivestatus(?,success)", ", which meets team {}'s objective {}"},
+                                        {"setobjectivestatus(?,failed)", ", which fails team {}'s objective {}"},
+                                        {"objectcreate(?)", ", which brings a unit in"}});
 
             for (const auto& [form, says] : Meanings)
             {
@@ -2276,6 +2275,25 @@ namespace
             }
         }
 
+        /// <summary>Says which lines a save writes in another order.</summary>
+        void noteMoved(const std::vector<ScriptDifference>& moved)
+        {
+            const size_t shown = moved.size() <= LINES_QUOTED ? moved.size() : 1;
+
+            for (const ScriptDifference& difference : std::span(moved).first(shown))
+            {
+                const ScriptLine& line = _script.lines[difference.deed->line];
+                const ScriptLine& before = _script.lines[difference.in->line];
+                note("{}, {}, comes after {}, {}: a save has them the other way round.", _script.placeOf(line),
+                     inQuotes(line.said), _script.placeOf(before), inQuotes(before.said));
+            }
+
+            if (shown < moved.size())
+            {
+                note("{} more of the script's lines come in another order in a save.", moved.size() - shown);
+            }
+        }
+
         /// <summary>Whether what <paramref name="deed"/> does is in a note of its own (<see cref="_noted"/>).</summary>
         bool isNoted(const std::string& deed) const
         {
@@ -2292,18 +2310,63 @@ namespace
                               const ScriptDeed& deed = *difference.deed;
                               return deed.isPartial || isNoted(deed.text) || isOfUnnamed(deed);
                           });
-            const size_t shown = differences.size() <= LINES_QUOTED ? differences.size() : 1;
-
-            for (const ScriptDifference& difference : std::span(differences).first(shown))
+            // The same line for several buildings is said for the first.
+            struct Added
             {
-                note("A save adds {}{}{}.", inQuotes(written.lines[difference.deed->line].said),
-                     explained(difference.deed->text), whereOf(difference, written));
+                const ScriptDifference* first = nullptr;
+                size_t count = 0;
+            };
+
+            std::vector<Added> added;
+            std::map<std::string, size_t> places;
+
+            for (const ScriptDifference& difference : differences)
+            {
+                const std::string alike = withoutBuildings(difference.deed->text) + '\n' +
+                                          (difference.in != nullptr ? withoutBuildings(difference.in->text) : "");
+                const auto [place, isNew] = places.try_emplace(alike, added.size());
+
+                if (isNew)
+                {
+                    added.push_back({.first = &difference, .count = 0});
+                }
+
+                added[place->second].count++;
             }
 
-            if (shown < differences.size())
+            const auto quoted = [&written](const ScriptDifference& difference)
             {
-                note("A save adds {} more lines or checks that the script doesn't have.", differences.size() - shown);
+                return std::format("{}{}{}", inQuotes(written.lines[difference.deed->line].said),
+                                   explained(difference.deed->text), whereOf(difference, written));
+            };
+
+            if (added.size() > LINES_QUOTED)
+            {
+                note("A save adds {} lines or checks that the script doesn't have, the first {}.", differences.size(),
+                     quoted(*added.front().first));
+                return;
             }
+
+            for (const auto& [first, count] : added)
+            {
+                note("A save adds {}{}.", quoted(*first),
+                     count > 1 ? std::format(", and {} like it for other buildings", count - 1) : std::string());
+            }
+        }
+
+        /// <summary><paramref name="deed"/> with "#" for each building.</summary>
+        static std::string withoutBuildings(const std::string& deed)
+        {
+            constexpr std::string_view Digits = "0123456789";
+            std::string text;
+
+            for (size_t at = 0; at < deed.size();)
+            {
+                text += deed[at];
+                at = deed[at] == '#' ? (std::min)(deed.find_first_not_of(Digits, at + 1), deed.size()) : at + 1;
+            }
+
+            return text;
         }
 
         /// <summary>Whether a line is about one of the ground's buildings the script says nothing of, which have a note.</summary>

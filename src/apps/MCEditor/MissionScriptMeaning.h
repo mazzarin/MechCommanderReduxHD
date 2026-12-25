@@ -15,7 +15,8 @@
 // Port-only (Redux HD): what a match's script does, said the same way whoever wrote it, so the script of a finished map
 // and the one a save writes of the mission read from it can be compared (MissionReadBack.cpp). What changes nothing isn't
 // in it: comments, blank lines, the numbers of the messages and the names given to buildings, a check that always holds,
-// a variable's declaration, and which of a check's lines comes first.
+// a variable's declaration, a message that nothing sends, and the computer's mechs' places for repairs. Two are the same
+// whichever of their lines comes first, but for lines about the same thing (ScriptDifferences::moved).
 
 /// <summary>What a script does in one place: a line, or a check with what it does when it holds and when it doesn't.</summary>
 struct ScriptDeed
@@ -34,9 +35,12 @@ struct ScriptDeed
     /// <see cref="text"/> leaves out.
     /// </summary>
     bool isPartial = false;
-    /// <summary>The same for two that do the same, and for two checks with the same in them.</summary>
+    /// <summary>The same for two that do the same, whichever of what is in them comes first.</summary>
     uint64_t key = 0;
+    /// <summary>The same for two with the same in them, whatever they ask.</summary>
     uint64_t insideKey = 0;
+    /// <summary>The same for two that do the same in the same order.</summary>
+    uint64_t orderKey = 0;
 };
 
 /// <summary>What the numbers of a script stand for.</summary>
@@ -157,6 +161,11 @@ struct ScriptDifferences
     std::vector<ScriptDifference> onlyFirst;
     std::vector<ScriptDifference> onlySecond;
     std::vector<ScriptChange> changed;
+    /// <summary>
+    /// What both do, but not in the same order: each deed of the first with the one, as <c>in</c>, that the second does it
+    /// before and not after, or after and not before, where one of the two is about what the other changes.
+    /// </summary>
+    std::vector<ScriptDifference> moved;
 };
 
 /// <summary>What <paramref name="first"/> does that <paramref name="second"/> doesn't, and the other way round.</summary>

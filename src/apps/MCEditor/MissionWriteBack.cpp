@@ -4,12 +4,15 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+// MCPort.h uses it.
+#include <mutex>
 #include <system_error>
 
 #include "DaoDatabase.h"
 #include "EditorFiles.h"
 #include "EditorPath.h"
 #include "FitAbl.h"
+#include "MCPort.h"
 #include "MapDocumentFiles.h"
 #include "MissionRecordSet.h"
 #include "MissionScriptText.h"
@@ -18,7 +21,10 @@
 
 namespace
 {
-    /// <summary>The folder the mission is written in, in the game folder, and the folders of it a save writes to.</summary>
+    /// <summary>
+    /// The folder the mission is written in, in the game folder, with the program's number after it: another editor may be
+    /// doing the same. And the folders of it a save writes to.
+    /// </summary>
     const char* const WRITE_FOLDER = "\\Teditor\\ReadBack";
     const char* const SAVE_FOLDERS[] = {"\\Data\\Missions\\Warriors", "\\Data\\Savegame", "\\Teditor"};
     const char* const EDITOR_FOLDER = "\\Teditor";
@@ -35,7 +41,9 @@ namespace
     class WriteFolder
     {
     public:
-        WriteFolder() : _gameFolder(EditorDataPath()), _folder(_gameFolder + WRITE_FOLDER)
+        WriteFolder()
+            : _gameFolder(EditorDataPath())
+            , _folder(_gameFolder + WRITE_FOLDER + std::to_string(MCPort::ProcessId()).c_str())
         {
             // One a crash left.
             remove();

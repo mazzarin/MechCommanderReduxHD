@@ -24,7 +24,8 @@ struct WrittenMission
 };
 
 /// <summary>
-/// The files a full save of <paramref name="map"/>'s mission writes, or why it can't. The save's own writers write them, into a game folder of its own in the editor's (Teditor\ReadBack) with a copy of
-/// the mission database, and it is gone again after: nothing of the game's, the map's or the database's is changed.
+/// The files a full save of <paramref name="map"/>'s mission writes, or why it can't. The save's own writers write them,
+/// into a game folder of its own in the editor's (Teditor\ReadBack and a number) with a copy of the mission database, and
+/// it is gone again after: nothing of the game's, the map's or the database's is changed.
 /// </summary>
 std::expected<WrittenMission, std::string> writeMissionBack(EditorMap& map);

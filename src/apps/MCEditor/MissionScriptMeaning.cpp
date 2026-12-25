@@ -26,6 +26,7 @@ namespace
     constexpr std::string_view CONSTANTS = "const";
     constexpr std::string_view SCRIPT_END = "endmodule.";
     constexpr std::string_view CHECK = "if(";
+    constexpr std::string_view CHECK_END = "endif";
     constexpr std::string_view SWITCH = "switch(";
     constexpr std::string_view SWITCH_END = "endswitch";
     constexpr std::string_view CASE = "case ";
@@ -38,6 +39,9 @@ namespace
     /// <summary>A lookout point's flag as every script has it, and the one that stands for all in the script's start.</summary>
     constexpr std::string_view LOOKOUT = "lop";
     constexpr std::string_view EVERY_LOOKOUT = "*";
+    /// <summary>Around the value a message carries, which was asked for when it was sent.</summary>
+    constexpr char SENT_START = '{';
+    constexpr char SENT_END = '}';
     /// <summary>What a count of primary objectives is when it is all a team has.</summary>
     constexpr std::string_view ALL = "all";
     /// <summary>The words between a script's parts, which do nothing.</summary>
@@ -158,34 +162,189 @@ namespace
         return key ^ (next + Golden + (key << 12) + (key >> 4));
     }
 
-    /// <summary>The key of what is in <paramref name="deed"/>, whatever the order.</summary>
-    uint64_t insideKeyOf(const ScriptDeed& deed)
+    /// <summary>Sets the keys of <paramref name="deed"/>, whose own have theirs.</summary>
+    void setKeys(ScriptDeed& deed)
     {
-        uint64_t key = 0;
+        const uint64_t text = std::hash<std::string>()(deed.text);
+        deed.insideKey = 0;
+        deed.orderKey = text;
 
         for (const std::vector<ScriptDeed>* const inside : {&deed.then, &deed.otherwise})
         {
             std::vector<uint64_t> keys;
             std::ranges::transform(*inside, std::back_inserter(keys), &ScriptDeed::key);
             std::ranges::sort(keys);
-            key = joined(key, keys.size());
+            deed.insideKey = joined(deed.insideKey, keys.size());
+            deed.orderKey = joined(deed.orderKey, keys.size());
 
-            for (const uint64_t one : keys)
+            for (const uint64_t key : keys)
             {
-                key = joined(key, one);
+                deed.insideKey = joined(deed.insideKey, key);
+            }
+
+            for (const ScriptDeed& one : *inside)
+            {
+                deed.orderKey = joined(deed.orderKey, one.orderKey);
             }
         }
 
-        return key;
+        deed.key = joined(text, deed.insideKey);
     }
 
-    /// <summary>What <paramref name="line"/> sets, "totalmechbays" or "objectchangesides(#44680"; empty for none.</summary>
+    /// <summary>What <paramref name="line"/> sets, "#44680.alignment" or "objectchangesides(#44680"; empty for none.</summary>
     std::string_view setBy(std::string_view line)
     {
         constexpr std::string_view Side = "objectchangesides(";
-        const size_t end = line.starts_with(Side) ? line.find(',') : line.find_first_of("=(");
-        const bool isSet = end != std::string_view::npos && line[end] != '(' && !line.substr(0, end).contains('[');
+        const size_t end = line.starts_with(Side) ? line.find(',') : line.find_first_of("=([ ");
+        const bool isSet = end != std::string_view::npos && (line[end] == '=' || line[end] == ',');
         return isSet ? line.substr(0, end) : std::string_view();
+    }
+
+    /// <summary>
+    /// The computer's mechs' places for repairs, which only a unit's orders that let it go for them look at (Orders.abx's
+    /// GetRepaired, memory 29): none of the map editor's do, nor any of the maps' this was tried on.
+    /// </summary>
+    bool isForRepairs(std::string_view line)
+    {
+        return line.starts_with("mechbays[") || line.starts_with("totalmechbays=");
+    }
+
+    /// <summary>
+    /// The variables, buildings, units and objectives a deed's text speaks of, with the functions it calls: "#44680",
+    /// "#44680.alignment", "1.2", and "676" of "isdead(676)". Not what a message carries, nor the lookout points' flags,
+    /// which all have one name.
+    /// </summary>
+    std::vector<std::string_view> thingsIn(std::string_view text)
+    {
+        constexpr std::string_view InThings = "abcdefghijklmnopqrstuvwxyz0123456789_.#";
+        std::vector<std::string_view> things;
+        int32_t sent = 0;
+        size_t before = 0;
+
+        for (size_t at = text.find_first_of(InThings); at != std::string_view::npos;)
+        {
+            const size_t end = (std::min)(text.find_first_not_of(InThings, at), text.size());
+            const std::string_view thing = text.substr(at, end - at);
+            const bool isValue = isNumber(thing) && (at == 0 || text[at - 1] != '(');
+
+            for (; before < at; before++)
+            {
+                sent += text[before] == SENT_START ? 1 : text[before] == SENT_END ? -1 : 0;
+            }
+
+            if (!isValue && sent == 0 && thing != LOOKOUT)
+            {
+                things.push_back(thing);
+            }
+
+            at = text.find_first_of(InThings, end);
+        }
+
+        return things;
+    }
+
+    /// <summary>
+    /// How a deed touches a thing: asks something of it, sets one thing of it that no other call does (SETTERS), or changes
+    /// it. The order of two that touch the same thing counts, but for two that ask and two that set.
+    /// </summary>
+    enum class Touch : uint8_t
+    {
+        Asks,
+        Sets,
+        Changes
+    };
+
+    constexpr size_t TOUCHES = 3;
+    /// <summary>The calls that set a building's or a unit's side, whether it is captured, how it shows and whether it is on.</summary>
+    constexpr std::array<std::string_view, 4> SETTERS = {"objectchangesides", "setcaptureable", "setpotentialcontact",
+                                                         "setobjectactive"};
+
+    bool isOrdered(Touch one, Touch other)
+    {
+        return one == Touch::Changes || other == Touch::Changes || one != other;
+    }
+
+    using Touched = std::set<std::pair<std::string_view, Touch>>;
+
+    /// <summary>Adds what a deed, and those in it, touch.</summary>
+    void addTouched(const ScriptDeed& deed, Touched& touched)
+    {
+        const std::string_view text = deed.text;
+        const size_t first = text.find_first_of("=([");
+        // "a=b" changes a, "f(a,b)" what a is.
+        const size_t changed = first != std::string_view::npos && text[first] == '(' ? first + 1 : 0;
+        const bool isSetter = std::ranges::contains(SETTERS, text.substr(0, first));
+        const bool isLine = deed.then.empty() && deed.otherwise.empty();
+
+        for (const std::string_view thing : thingsIn(text))
+        {
+            const bool isAsked = !isLine || thing.data() != text.data() + changed;
+            touched.emplace(thing, isAsked ? Touch::Asks : isSetter ? Touch::Sets : Touch::Changes);
+        }
+
+        if (isLine && isSetter)
+        {
+            touched.emplace(text.substr(0, text.find(',')), Touch::Changes);
+        }
+
+        for (const std::vector<ScriptDeed>* const inside : {&deed.then, &deed.otherwise})
+        {
+            for (const ScriptDeed& one : *inside)
+            {
+                addTouched(one, touched);
+            }
+        }
+    }
+
+    /// <summary>A deed that both scripts have in one place, and where in it the second has it.</summary>
+    struct SamePlace
+    {
+        const ScriptDeed* deed = nullptr;
+        size_t second = 0;
+    };
+
+    /// <summary>
+    /// Adds to <paramref name="differences"/> each of <paramref name="same"/>, in the first script's order, that the second
+    /// has on the other side of one whose order with it counts.
+    /// </summary>
+    void compareOrder(const std::vector<SamePlace>& same, ScriptDifferences& differences)
+    {
+        if (std::ranges::is_sorted(same, {}, &SamePlace::second))
+        {
+            return;
+        }
+
+        // By thing and touch, the one so far that the second has last.
+        std::map<std::string_view, std::array<std::optional<SamePlace>, TOUCHES>> last;
+
+        for (const SamePlace& one : same)
+        {
+            Touched touched;
+            addTouched(*one.deed, touched);
+            const ScriptDeed* moved = nullptr;
+
+            for (const auto& [thing, touch] : touched)
+            {
+                for (size_t other = 0; other < TOUCHES; other++)
+                {
+                    const std::optional<SamePlace>& before = last[thing][other];
+                    const bool isMoved = isOrdered(touch, static_cast<Touch>(other)) && before.has_value() &&
+                                         before->second > one.second;
+                    moved = isMoved ? before->deed : moved;
+                }
+            }
+
+            for (const auto& [thing, touch] : touched)
+            {
+                std::optional<SamePlace>& before = last[thing][static_cast<size_t>(touch)];
+                before = before.has_value() && before->second > one.second ? before : one;
+            }
+
+            if (moved != nullptr)
+            {
+                differences.moved.push_back({.deed = one.deed, .in = moved});
+            }
+        }
     }
 
     /// <summary>
@@ -199,6 +358,18 @@ namespace
         for (ScriptDeed& deed : std::views::reverse(deeds))
         {
             const std::string_view what = setBy(deed.text);
+
+            // One that a line between them asks for counts.
+            Touched touched;
+            addTouched(deed, touched);
+
+            for (const auto& [thing, touch] : touched)
+            {
+                if (touch == Touch::Asks)
+                {
+                    set.erase(std::string(thing));
+                }
+            }
 
             if (what.empty() || set.emplace(what).second)
             {
@@ -251,19 +422,29 @@ namespace
     void compare(const std::vector<ScriptDeed>& first, const std::vector<ScriptDeed>& second, const ScriptDeed* inFirst,
                  const ScriptDeed* inSecond, ScriptDifferences& differences)
     {
-        std::unordered_multimap<uint64_t, const ScriptDeed*> unmatched;
+        // By key, the places in the second of the deeds that aren't matched yet, the first of them last.
+        std::unordered_map<uint64_t, std::vector<size_t>> unmatched;
         std::vector<const ScriptDeed*> onlyFirst;
+        std::vector<SamePlace> same;
 
-        for (const ScriptDeed& deed : second)
+        for (size_t at = second.size(); at-- > 0;)
         {
-            unmatched.emplace(deed.key, &deed);
+            unmatched[second[at].key].push_back(at);
         }
 
         for (const ScriptDeed& deed : first)
         {
-            if (const auto same = unmatched.find(deed.key); same != unmatched.end())
+            if (const auto places = unmatched.find(deed.key); places != unmatched.end() && !places->second.empty())
             {
-                unmatched.erase(same);
+                const ScriptDeed& other = second[places->second.back()];
+                same.push_back({.deed = &deed, .second = places->second.back()});
+                places->second.pop_back();
+
+                if (deed.orderKey != other.orderKey)
+                {
+                    compare(deed.then, other.then, &deed, &other, differences);
+                    compare(deed.otherwise, other.otherwise, &deed, &other, differences);
+                }
             }
             else
             {
@@ -271,15 +452,19 @@ namespace
             }
         }
 
+        // The scripts' own parts aren't done one after the other.
+        if (inFirst != nullptr)
+        {
+            compareOrder(same, differences);
+        }
+
         std::vector<const ScriptDeed*> onlySecond;
 
-        for (const ScriptDeed& deed : second)
+        for (size_t at = 0; at < second.size(); at++)
         {
-            const auto [from, to] = unmatched.equal_range(deed.key);
-
-            if (std::any_of(from, to, [&deed](const auto& one) { return one.second == &deed; }))
+            if (std::ranges::contains(unmatched[second[at].key], at))
             {
-                onlySecond.push_back(&deed);
+                onlySecond.push_back(&second[at]);
             }
         }
 
@@ -325,11 +510,16 @@ void ScriptMeaning::readNames()
     constexpr std::string_view Action = "obj_?_action_?_success";
     std::map<std::string, std::set<int32_t>, std::less<>> actions;
     std::set<std::string, std::less<>> cleared;
+    std::set<std::string, std::less<>> changed;
     bool isStart = false;
+    int32_t inChecks = 0;
 
     for (const ScriptLine& line : _script.lines)
     {
         isStart = line.text == START || (isStart && line.text != FUNCTION_END);
+        inChecks += line.text.starts_with(CHECK) ? 1 : line.text == CHECK_END ? -1 : 0;
+        // What every match does once, before anything else.
+        const bool isSetup = isStart && inChecks == 0;
         const Words words = scriptWords(line.text);
 
         for (const std::string& word : words)
@@ -351,7 +541,7 @@ void ScriptMeaning::readNames()
         {
             const bool isSet = words[2] == "true";
 
-            if (isStart)
+            if (isSetup)
             {
                 _always[name] = isSet;
             }
@@ -367,7 +557,11 @@ void ScriptMeaning::readNames()
             words[2] == BUILDING_AT ||
             (words.size() == 3 && isNumber(words[2]) && wholeNumberOf(words[2]).value_or(0) >= MCFirstStructurePartId);
 
-        if (isStart && isBuilding && name != "x" && name != "y")
+        if (!isSetup || !isBuilding || _names.contains(name))
+        {
+            changed.insert(name);
+        }
+        else if (name != "x" && name != "y")
         {
             bool isLeftOut = false;
             // "getterrainobjectpartid(1,2)" says the number itself.
@@ -383,6 +577,7 @@ void ScriptMeaning::readNames()
     }
 
     std::erase_if(_always, [&](const auto& flag) { return !flag.second || cleared.contains(flag.first); });
+    std::erase_if(_names, [&](const auto& building) { return changed.contains(building.first); });
 
     for (const auto& [objective, numbers] : actions)
     {
@@ -592,8 +787,7 @@ ScriptMeaning::Lines ScriptMeaning::messageOf(const std::string& code, std::stri
 
 bool ScriptMeaning::addWhole(std::vector<ScriptDeed>& deeds, ScriptDeed deed)
 {
-    deed.insideKey = insideKeyOf(deed);
-    deed.key = joined(std::hash<std::string>()(deed.text), deed.insideKey);
+    setKeys(deed);
     deeds.push_back(std::move(deed));
     return true;
 }
@@ -642,7 +836,8 @@ void ScriptMeaning::addDeed(std::vector<ScriptDeed>& deeds, const Lines& lines, 
         return;
     }
 
-    if (std::ranges::contains(HEADS, text) || text == SCRIPT_END || isNaming(text) || setValue(text, values))
+    if (std::ranges::contains(HEADS, text) || text == SCRIPT_END || isForRepairs(text) || isNaming(text) ||
+        setValue(text, values))
     {
         return;
     }
@@ -958,7 +1153,7 @@ size_t ScriptMeaning::addWord(std::string& said, const Words& words, size_t at, 
 
     if (word == "msgparams" && values.parameter.has_value())
     {
-        add(*values.parameter);
+        add(std::format("{}{}{}", SENT_START, *values.parameter, SENT_END));
         return at + 1;
     }
 
