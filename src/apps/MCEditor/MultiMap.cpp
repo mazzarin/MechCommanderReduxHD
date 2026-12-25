@@ -26,14 +26,10 @@ namespace
     /// </summary>
     inline constexpr int32_t MULTI_MAX_DROP_ZONES = 6;
     inline constexpr int32_t MULTI_MAX_PLAYERS = 6;
-    /// <summary>The drop zones each team needs.</summary>
-    inline constexpr int32_t TEAM_DROP_ZONES = 3;
     /// <summary>The side of team 1's objectives and drop zones; anything else is team 2's.</summary>
     inline constexpr int32_t TEAM1_SIDE = 2;
     /// <summary>The side of the second objective a new map gets.</summary>
     inline constexpr int32_t TEAM2_SIDE = 1;
-    /// <summary>Port-only (Redux HD): what goes between the lines of a message naming several problems.</summary>
-    const char* const MESSAGE_LINE_BREAK = "\n";
     /// <summary>The tile set string offset of the GTiles set (whose missions are on Garotte).</summary>
     inline constexpr int32_t GTILES_OFFSET = 0x32;
     /// <summary>The map side (in tiles, less one) from which a mission counts as large.</summary>
@@ -136,67 +132,6 @@ int32_t MultiMap::maxDropZones()
 int32_t MultiMap::maxPlayers()
 {
     return MULTI_MAX_PLAYERS;
-}
-
-bool MultiMap::checkMission([[maybe_unused]] DaoDatabase& database, [[maybe_unused]] const CString& name)
-{
-    const auto refuse = [](UINT text, long team1, long team2)
-    {
-        CString message;
-        message.Format(text, team1, team2);
-        CString caption;
-        caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, message, caption, MB_OK);
-        return false;
-    };
-
-    long team1Objectives = 0;
-    long team2Objectives = 0;
-
-    for (const Objective* objective : objectives)
-    {
-        (objective->side == TEAM1_SIDE ? team1Objectives : team2Objectives)++;
-    }
-
-    if (team1Objectives == 0 || team2Objectives == 0)
-    {
-        return refuse(IDS_A_MULTIPLAYER_MISSION_REQUIRES, team1Objectives, team2Objectives);
-    }
-
-    long team1Zones = 0;
-    long team2Zones = 0;
-
-    for (const EditorObject* zone : dropZones)
-    {
-        (zone->side == TEAM1_SIDE ? team1Zones : team2Zones)++;
-    }
-
-    if (team1Zones < TEAM_DROP_ZONES || team2Zones < TEAM_DROP_ZONES)
-    {
-        return refuse(IDS_YOU_MUST_ASSIGN_THREE, team1Zones, team2Zones);
-    }
-
-    // Port-only (Redux HD): the game's limits on a match map, a line each; then 1998's budgets hold a map that needs
-    // nothing of Redux HD, as the original's held every map, and a map that needs anything drops them.
-    const MCMapContents map = contents();
-    const std::vector<std::string> pastLimits = MCMapPastLimits(map);
-
-    if (!pastLimits.empty())
-    {
-        std::string message;
-
-        for (const std::string& line : pastLimits)
-        {
-            message += (message.empty() ? "" : MESSAGE_LINE_BREAK) + line;
-        }
-
-        CString caption;
-        caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, message.c_str(), caption, MB_OK);
-        return false;
-    }
-
-    return checkWallTargets() && (MCMapNeedsOf(map) != 0 || checkMissionSize());
 }
 
 MCMapContents MultiMap::contents() const

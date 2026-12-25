@@ -6,6 +6,7 @@
 #include "EditorHdPictures.h"
 #include "EditorPalette.h"
 #include "FitAbl.h"
+#include "MapProblems.h"
 #include "MissionRecordSet.h"
 #include "MissionRecovery.h"
 #include "ObjectLibrary.h"
@@ -78,9 +79,6 @@ namespace
     const char* const FITABL_DATABASE = "FitAbl.mdb";
     /// <summary>The size of the buffer an exception's message is read into.</summary>
     inline constexpr UINT ERROR_TEXT_SIZE = 0x100;
-    /// <summary>A scenario map tile's cell bits: two per cell from bit 14, the first whether it is passable.</summary>
-    inline constexpr uint32_t PASSABLE_BIT = 14;
-    inline constexpr int32_t CELL_BITS = 2;
     /// <summary>A path's extension with its dot, as the save drops it.</summary>
     inline constexpr int EXTENSION_LENGTH = 4;
     /// <summary>The tile set string offset of the GTiles set.</summary>
@@ -259,7 +257,7 @@ bool DreditorDoc::saveMap(const CString& path, bool withMission, MissionSave sav
     const CString base = withoutExtension(path);
     CString name = mapNameOf(base);
 
-    if ((withMission && !map->checkMission(database, name)) || !writeMap(base))
+    if ((withMission && !checkMission(name)) || !writeMap(base))
     {
         return false;
     }
@@ -360,25 +358,71 @@ std::expected<MCMapPictures::MCMapData, std::string> DreditorDoc::mapNow()
     files.elv = bytesWritten([this](CArchive& archive, CFile&) { return map->writeElevations(archive); });
     files.objectBlocks =
         packetsOf(bytesWritten([this](CArchive& archive, CFile& file) { return map->writeObjects(archive, file); }));
-    CMemFile elvFile(files.elv.data(), static_cast<UINT>(files.elv.size()));
-    ScenarioMap scenario;
-    const bool built = scenario.buildFromTerrain(elvFile, map, dataPath, files.gTiles) != 0;
 
-    if (built)
-    {
-        CMemFile datFile(MEMORY_FILE_GROWTH);
-        scenario.write(&datFile);
-        files.dat = bytesOf(datFile);
-    }
-
-    scenario.destroy();
-
-    if (!built)
+    if (movementNow() == nullptr)
     {
         return std::unexpected(std::string("the map's movement map can't be made"));
     }
 
+    CMemFile datFile(MEMORY_FILE_GROWTH);
+    _movement->write(&datFile);
+    files.dat = bytesOf(datFile);
     return mapDataOf(files, objectTypesPath);
+}
+
+void MovementMapDeleter::operator()(ScenarioMap* movement) const
+{
+    movement->destroy();
+    delete movement;
+}
+
+MapState DreditorDoc::mapState() const
+{
+    return {.map = map, .changes = _edits, .action = undoActions.current};
+}
+
+const ScenarioMap* DreditorDoc::movementNow()
+{
+    if (_movement != nullptr && _movementState == mapState())
+    {
+        return _movement.get();
+    }
+
+    // What's said of a missing template.fit is for a save.
+    const QuietSave quiet;
+    std::vector<uint8_t> elevations =
+        bytesWritten([this](CArchive& archive, CFile&) { return map->writeElevations(archive); });
+    CMemFile elvFile(elevations.data(), static_cast<UINT>(elevations.size()));
+    _movement.reset(new ScenarioMap());
+    _movementState = mapState();
+
+    if (_movement->buildFromTerrain(elvFile, map, dataPath, tileSetStringOffset == GTILES_OFFSET) == 0)
+    {
+        _movement.reset();
+    }
+
+    return _movement.get();
+}
+
+std::vector<MCMapProblem> DreditorDoc::findProblems()
+{
+    if (map == nullptr)
+    {
+        return {};
+    }
+
+    const ScenarioMap* movement = movementNow();
+    MCMapFacts facts = mapFactsOf(*map, movement);
+    facts.MovementMissing = movement == nullptr;
+    return MCMapProblemsOf(facts);
+}
+
+bool DreditorDoc::checkMission(const CString& name)
+{
+    const bool passed = map->checkMission(database, name);
+    // An answer to it may have cleared a unit's orders, also where the save then stops.
+    _edits++;
+    return passed;
 }
 
 CString DreditorDoc::tileTablePath() const
@@ -568,6 +612,7 @@ bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
 void DreditorDoc::SetModifiedFlag(BOOL bModified)
 {
     CDocument::SetModifiedFlag(bModified);
+    _edits++;
     _changes = bModified != FALSE ? _changes + 1 : 0;
 
     // The count starts again, so the last copy's says nothing of it.
@@ -768,25 +813,13 @@ void DreditorDoc::writeHdPictures(const CString& base)
 
 void DreditorDoc::warnStuckMovers()
 {
-    for (const EditorObject* mover : map->movers)
+    for (const MCMapPiece& mover : stuckUnits(*map, *map->scenarioMap))
     {
-        const MapTile& tile = map->scenarioMap->map[static_cast<size_t>(
-            (mover->cellRow / MAP_CELLS_PER_TILE) * map->scenarioMap->width + mover->cellCol / MAP_CELLS_PER_TILE)];
-        const int32_t cell =
-            (mover->cellRow % MAP_CELLS_PER_TILE) * MAP_CELLS_PER_TILE + mover->cellCol % MAP_CELLS_PER_TILE;
-
-        if ((tile.cells >> (PASSABLE_BIT + cell * CELL_BITS) & 1) != 0)
-        {
-            continue;
-        }
-
         int32_t x = 0;
         int32_t y = 0;
-        map->cellToWorld(mover->cellCol, mover->cellRow, &x, &y);
-        const std::string& typeName =
-            objectLibrary->moverGroups[objectIdGroup(mover->id)].types[objectIdType(mover->id)].name;
+        map->cellToWorld(mover.Col, mover.Row, &x, &y);
         CString message;
-        message.Format(IDS_THE_S_AT_LD, typeName.c_str(), static_cast<long>(x), static_cast<long>(y));
+        message.Format(IDS_THE_S_AT_LD, mover.Name.c_str(), static_cast<long>(x), static_cast<long>(y));
         AfxMessageBox(message, MB_OK, 0);
     }
 }
@@ -913,7 +946,7 @@ void DreditorDoc::OnQuickSave()
 
 bool DreditorDoc::saveChecked()
 {
-    if (!map->checkMission(database, CString()))
+    if (!checkMission(CString()))
     {
         return false;
     }
@@ -924,7 +957,7 @@ bool DreditorDoc::saveChecked()
     }
 
     // Original behaviour: the mission is checked a second time.
-    if (!map->checkMission(database, CString()))
+    if (!checkMission(CString()))
     {
         return false;
     }
@@ -946,7 +979,7 @@ void DreditorDoc::OnFileSave()
 
 void DreditorDoc::OnFileSaveAs()
 {
-    if (!map->checkMission(database, CString()))
+    if (!checkMission(CString()))
     {
         return;
     }

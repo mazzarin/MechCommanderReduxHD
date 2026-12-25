@@ -6,6 +6,7 @@
 #include "ObjectiveRecord.h"
 #include "EditorMap.h"
 #include "Parameter.h"
+#include "network/MCMapProblems.h"
 
 const char* const OBJECTIVE_ACTIONS[OBJECTIVE_COUNT] = {
     "Destroy Enemy",   "Destroy Enemy",          "Destroy Structure", "Guard Vehicle",
@@ -203,7 +204,7 @@ bool Objective::writeScripting(DaoDatabase& database, long missionId, long objec
             sql.Format("SELECT * FROM [NewMissions] WHERE [MissionID] = %ld", missionId);
             mission.Open(dbOpenDynaset, sql, 0);
 
-            if (mission.m_TimeLimit == 0 && !guardWarningShown)
+            if (MCMayNeverEnd(true, mission.m_TimeLimit) && !guardWarningShown)
             {
                 CString text;
                 text.LoadString(IDS_WARNING_THIS_MISSION_CONTAINS);

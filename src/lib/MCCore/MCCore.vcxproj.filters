@@ -943,6 +943,9 @@
     <ClCompile Include="network\MCMapPacket.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCMapProblems.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCMapSettings.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -997,6 +1000,9 @@
     <ClCompile Include="network\MCNameFilter.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCNameSearch.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCNameWords.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -1016,6 +1022,9 @@
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCScriptEvents.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCTileRuns.cpp">
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCWideMoverMessages.cpp">
@@ -2802,6 +2811,9 @@
     <ClInclude Include="network\MCMapPacket.h">
       <Filter>network</Filter>
     </ClInclude>
+    <ClInclude Include="network\MCMapProblems.h">
+      <Filter>network</Filter>
+    </ClInclude>
     <ClInclude Include="network\MCMapSettings.h">
       <Filter>network</Filter>
     </ClInclude>
@@ -2856,6 +2868,9 @@
     <ClInclude Include="network\MCNameFilter.h">
       <Filter>network</Filter>
     </ClInclude>
+    <ClInclude Include="network\MCNameSearch.h">
+      <Filter>network</Filter>
+    </ClInclude>
     <ClInclude Include="network\MCNameWords.h">
       <Filter>network</Filter>
     </ClInclude>
@@ -2875,6 +2890,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCScriptEvents.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCTileRuns.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCWideMoverMessages.h">

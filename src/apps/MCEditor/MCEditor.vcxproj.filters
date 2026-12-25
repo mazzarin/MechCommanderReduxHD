@@ -42,6 +42,7 @@
     <ClCompile Include="EditorPalette.cpp" />
     <ClCompile Include="EditorPane.cpp" />
     <ClCompile Include="EditorSetupDialog.cpp" />
+    <ClCompile Include="EditorStatusBar.cpp" />
     <ClCompile Include="EditorTacticalImages.cpp" />
     <ClCompile Include="EditorTacticalMap.cpp" />
     <ClCompile Include="EditorTheme.cpp" />
@@ -51,6 +52,7 @@
     <ClCompile Include="EditorUtil.cpp" />
     <ClCompile Include="EditorVisualManager.cpp" />
     <ClCompile Include="ErrorDialog.cpp" />
+    <ClCompile Include="FindBar.cpp" />
     <ClCompile Include="FitAbl.cpp" />
     <ClCompile Include="FitAblFit.cpp" />
     <ClCompile Include="FitAblObjectives.cpp" />
@@ -92,8 +94,10 @@
     <ClCompile Include="LookOutPtRecord.cpp" />
     <ClCompile Include="MainFrame.cpp" />
     <ClCompile Include="MapFeaturesPane.cpp" />
+    <ClCompile Include="MapFind.cpp" />
     <ClCompile Include="MapOverlay.cpp" />
     <ClCompile Include="MapPickTool.cpp" />
+    <ClCompile Include="MapProblems.cpp" />
     <ClCompile Include="MatchMapDialogs.cpp" />
     <ClCompile Include="MechRecord.cpp" />
     <ClCompile Include="MissionDescriptionDialog.cpp" />
@@ -120,12 +124,15 @@
     <ClCompile Include="ParameterFields.cpp" />
     <ClCompile Include="ParameterWrite.cpp" />
     <ClCompile Include="PasteTool.cpp" />
+    <ClCompile Include="PieceCatalog.cpp" />
     <ClCompile Include="PilotRecord.cpp" />
     <ClCompile Include="PlaceMoverTool.cpp" />
     <ClCompile Include="PlaceObjectTool.cpp" />
     <ClCompile Include="PlayerBriefingDialog.cpp" />
+    <ClCompile Include="ProblemsPane.cpp" />
     <ClCompile Include="RotateTool.cpp" />
     <ClCompile Include="SaveDialog.cpp" />
+    <ClCompile Include="SearchBox.cpp" />
     <ClCompile Include="SelectMissionDialog.cpp" />
     <ClCompile Include="SelectTool.cpp" />
     <ClCompile Include="SetHeightDialog.cpp" />
@@ -194,6 +201,7 @@
     <ClInclude Include="EditorPalette.h" />
     <ClInclude Include="EditorPane.h" />
     <ClInclude Include="EditorSetupDialog.h" />
+    <ClInclude Include="EditorStatusBar.h" />
     <ClInclude Include="EditorTheme.h" />
     <ClInclude Include="EditorThirdSide.h" />
     <ClInclude Include="EditorTile.h" />
@@ -202,6 +210,7 @@
     <ClInclude Include="EditorUtil.h" />
     <ClInclude Include="EditorVisualManager.h" />
     <ClInclude Include="ErrorDialog.h" />
+    <ClInclude Include="FindBar.h" />
     <ClInclude Include="FitAbl.h" />
     <ClInclude Include="FitAblSchema.h" />
     <ClInclude Include="GroundTools.h" />
@@ -241,9 +250,11 @@
     <ClInclude Include="LookOutPtRecord.h" />
     <ClInclude Include="MainFrame.h" />
     <ClInclude Include="MapFeaturesPane.h" />
+    <ClInclude Include="MapFind.h" />
     <ClInclude Include="MapMarker.h" />
     <ClInclude Include="MapOverlay.h" />
     <ClInclude Include="MapPickTool.h" />
+    <ClInclude Include="MapProblems.h" />
     <ClInclude Include="MatchMapDialogs.h" />
     <ClInclude Include="MechRecord.h" />
     <ClInclude Include="MissionDescriptionDialog.h" />
@@ -270,13 +281,16 @@
     <ClInclude Include="Parameter.h" />
     <ClInclude Include="ParameterFields.h" />
     <ClInclude Include="PasteTool.h" />
+    <ClInclude Include="PieceCatalog.h" />
     <ClInclude Include="PilotRecord.h" />
     <ClInclude Include="PlaceMoverTool.h" />
     <ClInclude Include="PlaceObjectTool.h" />
     <ClInclude Include="PlayerBriefingDialog.h" />
+    <ClInclude Include="ProblemsPane.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="RotateTool.h" />
     <ClInclude Include="SaveDialog.h" />
+    <ClInclude Include="SearchBox.h" />
     <ClInclude Include="SelectMissionDialog.h" />
     <ClInclude Include="SelectTool.h" />
     <ClInclude Include="SetHeightDialog.h" />
