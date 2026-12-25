@@ -23,9 +23,20 @@ struct MCHdPicture
     int32_t Height = 0;
     /// <summary>How many of its pixels one of the original's takes, each way.</summary>
     int32_t Scale = 1;
+    /// <summary>Where its corner lies in its frame, in its pixels: how much was cut off at the left and the top.</summary>
+    int32_t Left = 0;
+    int32_t Top = 0;
     /// <summary>RGBA, the colours multiplied by the alpha, <c>4 * Width</c> bytes a row from the top.</summary>
     std::vector<uint8_t> Rgba;
 };
+
+/// <summary>
+/// Port-only (Redux HD): lays <paramref name="over"/> on <paramref name="under"/>, which grows to hold both: a shape the
+/// game draws over another (a power station's energy over the station). The corner of its frame lies
+/// <paramref name="x"/> and <paramref name="y"/> of the original's pixels from the other's. Both are of one scale; else
+/// <paramref name="under"/> stays as it was.
+/// </summary>
+void LayPictureOver(MCHdPicture& under, const MCHdPicture& over, int32_t x, int32_t y);
 
 /// <summary>
 /// Port-only (Redux HD): reads pictures (<see cref="MCHdPicture"/>) from a version 2 HD art pack (SPEC-pack-v2.md). The

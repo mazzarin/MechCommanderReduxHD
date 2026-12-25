@@ -37,6 +37,10 @@ public:
     /// when the gridlines are on, and copies it to the window.
     /// </summary>
     void OnDraw(CDC* pDC) override;
+    /// <summary>Port-only: closes the dialog boxes left open on the map's units and objectives, and what they were picking.</summary>
+    void closeMapDialogs();
+    /// <summary>Makes the view without the border MFC gives it.</summary>
+    BOOL PreCreateWindow(CREATESTRUCT& cs) override;
     /// <summary>
     /// Adds the scroll bars, sets their ranges to the map's extent in the view, scrolls to the map's centre and makes
     /// the palette.

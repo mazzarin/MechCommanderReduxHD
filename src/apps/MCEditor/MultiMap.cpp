@@ -4,6 +4,7 @@
 #include "EditorObject.h"
 #include "MissionRecordSet.h"
 #include "Objective.h"
+#include "ObjectLibrary.h"
 #include "TileLibrary.h"
 #include "resource.h"
 #include "EditorFiles.h"
@@ -202,7 +203,12 @@ MCMapContents MultiMap::contents() const
 {
     const auto onThirdSide = [](const EditorObject* object) { return object->side == MCMapSide::Third; };
     MCMapContents map;
-    map.Turrets = turretCount;
+    // The game counts those the editor keeps behind another too.
+    map.Turrets =
+        turretCount +
+        static_cast<int32_t>(std::ranges::count_if(
+            keptObjects, [this](const KeptObject& kept)
+            { return kept.id.has_value() && objectIdClass(*kept.id) == OBJECT_CLASS_TURRET && isStillThere(kept); }));
     map.ThirdSideBuildings = static_cast<int32_t>(std::ranges::count_if(objects, onThirdSide));
     map.Units = static_cast<int32_t>(movers.size());
     map.ThirdSideUnits = static_cast<int32_t>(std::ranges::count_if(movers, onThirdSide));

@@ -270,8 +270,31 @@ DreditorView::~DreditorView()
     delete objectivesDialog;
 }
 
+BOOL DreditorView::PreCreateWindow(CREATESTRUCT& cs)
+{
+    if (!CView::PreCreateWindow(cs))
+    {
+        return FALSE;
+    }
+
+    cs.style &= ~WS_BORDER;
+    cs.dwExStyle &= ~WS_EX_CLIENTEDGE;
+    return TRUE;
+}
+
 void DreditorView::OnDraw(CDC* pDC)
 {
+    EditorMap* map = static_cast<DreditorDoc*>(m_pDocument)->map;
+
+    // Port: behind the start box there is no map yet. The original draws it without testing for one.
+    if (map == nullptr)
+    {
+        CRect client;
+        GetClientRect(&client);
+        fillRect(pDC->m_hDC, client, EditorTheme::get().colors().pane);
+        return;
+    }
+
     POINT cursor = {};
     cursorOnMap(cursor);
     bool moved = false;
@@ -313,7 +336,6 @@ void DreditorView::OnDraw(CDC* pDC)
         scrolled = moved;
     }
 
-    EditorMap* map = static_cast<DreditorDoc*>(m_pDocument)->map;
     pDC->SelectPalette(&palette, FALSE);
     ::RealizePalette(pDC->m_hDC);
     BITMAPINFO* info = editorPalette->bitmapInfo;
@@ -346,23 +368,12 @@ void DreditorView::OnDraw(CDC* pDC)
 
     std::memset(bits, BACKGROUND_COLOR, static_cast<size_t>(bitsHeight) * bitsWidth);
     const POINT viewOrigin = origin;
-
-    // The original draws the map without testing for one.
-    if (map != nullptr)
-    {
-        map->drawTerrain(viewOrigin, bits, bitsWidth, bitsHeight, gridlines, zoom);
-    }
-
+    map->drawTerrain(viewOrigin, bits, bitsWidth, bitsHeight, gridlines, zoom);
     HGDIOBJ oldBitmap = SelectObject(memoryDC->m_hDC, dib);
     const bool links = toolCommand == ID_TOOLS_LINK_BUILDINGS || toolCommand == ID_TOOLS_UNLINK_BUILDINGS;
+    map->drawMarks(viewOrigin, memoryDC->m_hDC, bitsWidth, bitsHeight, zoom, links);
 
-    // The original draws the marks without testing for a map.
-    if (map != nullptr)
-    {
-        map->drawMarks(viewOrigin, memoryDC->m_hDC, bitsWidth, bitsHeight, zoom, links);
-    }
-
-    if (gridlines && map != nullptr)
+    if (gridlines)
     {
         map->drawFootprints(origin, memoryDC->m_hDC, bitsWidth, bitsHeight, showCells, zoom);
     }
@@ -387,8 +398,7 @@ void DreditorView::OnDraw(CDC* pDC)
 void DreditorView::OnInitialUpdate()
 {
     CView::OnInitialUpdate();
-    ModifyStyle(WS_BORDER, WS_HSCROLL | WS_VSCROLL, 0);
-    ModifyStyleEx(WS_EX_CLIENTEDGE, 0, SWP_FRAMECHANGED);
+    ModifyStyle(0, WS_HSCROLL | WS_VSCROLL, SWP_FRAMECHANGED);
     EditorTheme::get().themeScrollBars(m_hWnd);
     trackMouse.cbSize = sizeof(TRACKMOUSEEVENT);
     trackMouse.dwFlags = TME_LEAVE;
@@ -671,6 +681,7 @@ void DreditorView::moveSelectedVertices(int32_t step)
     {
         undoList->push(action);
         InvalidateRect(nullptr, TRUE);
+        tacticalMap->refresh();
     }
 }
 
@@ -2086,6 +2097,29 @@ void DreditorView::OnLButtonDblClk([[maybe_unused]] UINT nFlags, CPoint point)
     Default();
 }
 
+void DreditorView::closeMapDialogs()
+{
+    // Port: the original keeps the object last right-clicked, which goes with its map.
+    clickedObject = nullptr;
+
+    if (objectivesDialog == nullptr && pausingDialog == nullptr)
+    {
+        return;
+    }
+
+    delete objectivesDialog;
+    objectivesDialog = nullptr;
+
+    if (pausingDialog != nullptr)
+    {
+        pausingDialog->DestroyWindow();
+        delete pausingDialog;
+        pausingDialog = nullptr;
+    }
+
+    selectTool(false, ID_TOOLS_SELECT);
+}
+
 void DreditorView::openUnitSettings(MoverObject& mover)
 {
     if (pausingDialog != nullptr)
@@ -2446,6 +2480,13 @@ void DreditorView::OnOverlayCommand(UINT nID)
 
 LRESULT DreditorView::OnSelectObject(WPARAM wParam, LPARAM lParam)
 {
+    // EB-085: the original deletes the tool during a drag too (Ctrl+Tab turns the palette's page), and the drag's end
+    // then asks it for its action.
+    if (dragging)
+    {
+        return 0;
+    }
+
     const auto id = static_cast<int32_t>(wParam);
     const auto side = static_cast<int32_t>(lParam);
     // The command of the object's type.
@@ -2489,6 +2530,12 @@ LRESULT DreditorView::OnSelectObject(WPARAM wParam, LPARAM lParam)
 
 LRESULT DreditorView::OnSelectMover(WPARAM wParam, LPARAM lParam)
 {
+    // EB-085: as for a building.
+    if (dragging)
+    {
+        return 0;
+    }
+
     const auto id = static_cast<int32_t>(wParam);
     const auto sideAndVariant = static_cast<int32_t>(lParam);
     playClickSound();
@@ -2507,22 +2554,19 @@ LRESULT DreditorView::OnSelectMover(WPARAM wParam, LPARAM lParam)
         tool = nullptr;
     }
 
-    if (!dragging)
+    if (id == NO_PICK || sideAndVariant == NO_PICK)
     {
-        if (id == NO_PICK || sideAndVariant == NO_PICK)
+        if (!selectMode)
         {
-            if (!selectMode)
-            {
-                selectTool(false, ID_TOOLS_SELECT);
-                return 0;
-            }
+            selectTool(false, ID_TOOLS_SELECT);
+            return 0;
         }
-        else
-        {
-            tool = new PlaceMoverTool(static_cast<uint32_t>(id), sideAndVariant & 0xffff, sideAndVariant >> 16);
-            toolCommand = command;
-            selectMode = false;
-        }
+    }
+    else
+    {
+        tool = new PlaceMoverTool(static_cast<uint32_t>(id), sideAndVariant & 0xffff, sideAndVariant >> 16);
+        toolCommand = command;
+        selectMode = false;
     }
 
     InvalidateRect(nullptr, TRUE);
@@ -2760,6 +2804,7 @@ void DreditorView::OnIdsAssignASpecificHeight()
     VertexTool mover(RAISE_STEP, TEXTURE_NONE, true, 0);
     SetHeightDialog dialog(*map(), mover, this);
     dialog.DoModal();
+    tacticalMap->refresh();
 }
 
 void DreditorView::OnUpdateIdsAssignASpecificHeight(CCmdUI* pCmdUI)

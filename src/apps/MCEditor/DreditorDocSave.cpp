@@ -481,54 +481,69 @@ bool DreditorDoc::keepRecoveryCopy()
 
 bool DreditorDoc::offerRecoveryCopy()
 {
-    std::optional<RecoveryCopy> copy = NewestRecoveryCopy();
+    std::vector<int32_t> notOpened;
 
-    if (!copy.has_value())
+    for (const RecoveryCopy& copy : RecoveryCopies())
     {
-        return false;
+        CString question;
+        question.Format(IDS_RECOVERY_OFFER, static_cast<LPCTSTR>(copy.name), static_cast<LPCTSTR>(RecoveryTime(copy)));
+
+        if (AfxMessageBox(question, MB_YESNO | MB_ICONQUESTION) != IDYES)
+        {
+            if (notOpened.empty())
+            {
+                ForgetRecoveryCopies();
+            }
+
+            return false;
+        }
+
+        if (openRecoveryCopy(copy))
+        {
+            // The next copy goes in the place of the one that didn't open, not over this one.
+            std::ranges::for_each(notOpened, ForgetRecoveryCopy);
+            return true;
+        }
+
+        // The copy stays until another mission opens: what kept it from opening may be gone at the next start. The one
+        // before it is offered now.
+        notOpened.push_back(copy.slot);
+        CString message;
+        message.Format(IDS_RECOVERY_NOT_OPENED, static_cast<LPCTSTR>(copy.name));
+        AfxMessageBox(message, MB_OK | MB_ICONEXCLAMATION);
     }
 
-    CString question;
-    question.Format(IDS_RECOVERY_OFFER, static_cast<LPCTSTR>(copy->name), static_cast<LPCTSTR>(RecoveryTime(*copy)));
+    return false;
+}
 
-    if (AfxMessageBox(question, MB_YESNO | MB_ICONQUESTION) != IDYES)
-    {
-        ForgetRecoveryCopies();
-        return false;
-    }
-
-    CWaitCursor wait;
-    bool opened = false;
+bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
+{
+    const CWaitCursor wait;
 
     {
-        const RecoveryFolder folder(copy->slot);
+        const RecoveryFolder folder(copy.slot);
 
         try
         {
             DaoDatabase rows;
             rows.Open(EditorDataPath() + "\\" + TEDITOR_FOLDER + "\\" + FITABL_DATABASE);
-            opened = openMap(EditorDataPath() + "\\Data\\Terrain\\" + copy->name + FIT_EXTENSION, copy->multiplayer) &&
-                     map->loadMission(rows, copy->name);
+
+            if (!openMap(EditorDataPath() + "\\Data\\Terrain\\" + copy.name + FIT_EXTENSION, copy.multiplayer) ||
+                !map->loadMission(rows, copy.name))
+            {
+                return false;
+            }
         }
         catch (CException* exception)
         {
-            // Said below, as a copy that didn't open.
+            // Said by the caller, as a copy that didn't open.
             exception->Delete();
-            opened = false;
+            return false;
         }
     }
 
-    if (!opened)
-    {
-        // The copy stays until another mission opens: what kept it from opening may be gone at the next start.
-        CString message;
-        message.Format(IDS_RECOVERY_NOT_OPENED, static_cast<LPCTSTR>(copy->name));
-        AfxMessageBox(message, MB_OK | MB_ICONEXCLAMATION);
-        return false;
-    }
-
     // Under the name it was open by, with its changes not saved yet.
-    if (copy->path.IsEmpty())
+    if (copy.path.IsEmpty())
     {
         CString title;
         title.LoadString(AFX_IDS_UNTITLED);
@@ -536,8 +551,13 @@ bool DreditorDoc::offerRecoveryCopy()
     }
     else
     {
-        SetTitle(copy->name);
-        nameDocument(copy->path);
+        SetTitle(copy.name);
+
+        // A copy of a game folder has its recovery copies too, whose missions are the first folder's: a save asks where.
+        if (const CString game = EditorDataPath() + "\\"; copy.path.Left(game.GetLength()).CompareNoCase(game) == 0)
+        {
+            nameDocument(copy.path);
+        }
     }
 
     SetModifiedFlag(TRUE);
@@ -549,6 +569,13 @@ void DreditorDoc::SetModifiedFlag(BOOL bModified)
 {
     CDocument::SetModifiedFlag(bModified);
     _changes = bModified != FALSE ? _changes + 1 : 0;
+
+    // The count starts again, so the last copy's says nothing of it.
+    if (bModified == FALSE)
+    {
+        _changesInCopy = 0;
+        _actionInCopy = -1;
+    }
 }
 
 bool DreditorDoc::saveAll(const CString& path, bool withMission)

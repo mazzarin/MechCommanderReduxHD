@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MapFeaturesPane.h"
+#include "DialogTheme.h"
 #include "EditorHdArt.h"
 #include "EditorPalette.h"
 #include "EditorTheme.h"
@@ -23,7 +24,7 @@ namespace
     constexpr int TERRAIN_VARIANT_SHIFT = 4;
     /// <summary>The second bridge's kind has this bit.</summary>
     constexpr int32_t SECOND_BRIDGE_BIT = 0x20;
-    /// <summary>The variants of the concrete and crop textures; the others have one.</summary>
+    /// <summary>The looks of the concrete and crop textures; the others have one.</summary>
     constexpr int32_t CONCRETE_VARIANTS = 5;
     constexpr int32_t CROP_VARIANTS = 2;
     /// <summary>The overlay kinds the pages look at.</summary>
@@ -38,6 +39,9 @@ namespace
     constexpr LONG PICTURE_SIZE = 48;
     constexpr int32_t PICTURE_BACKGROUND = 0xe7;
     constexpr int32_t NO_BACKGROUND = -1;
+    /// <summary>The ids of the pane's scroll bar and list.</summary>
+    constexpr UINT SCROLL_BAR_ID = 1;
+    constexpr UINT CATEGORY_LIST_ID = 2;
     /// <summary>The largest a picture is shown, over its size at the screen's scale.</summary>
     constexpr float LARGEST_PICTURE = 1.1f;
 
@@ -48,8 +52,6 @@ namespace
     constexpr int TOP_MARGIN = 10;
     constexpr int ROW_GAP = 9;
     constexpr int FIELD_HEIGHT = 26;
-    constexpr int FIELD_PADDING = 8;
-    constexpr int CHEVRON_WIDTH = 26;
     constexpr int CORNER_RADIUS = 4;
     constexpr int MARK_SIZE = 15;
     constexpr int MARK_GAP = 6;
@@ -111,6 +113,15 @@ namespace
         return picture;
     }
 
+    /// <summary>
+    /// Counts one more use of tile <paramref name="tileId"/>: 1998's palette drew each picture again for its greyed
+    /// button, and a saved map lists the tiles in use.
+    /// </summary>
+    void countGreyedPicture(int32_t tileId)
+    {
+        tileLibrary->getTileData(tileId);
+    }
+
     /// <summary>The picture of TileLibrary::drawOverlayThumbnail, the HD art pack's where it has one.</summary>
     Thumbnail overlayPicture(HDC dc, int32_t kind, BITMAPINFO* info, const int32_t* corners)
     {
@@ -121,6 +132,7 @@ namespace
             picture = Thumbnail(tileLibrary->drawOverlayThumbnail(dc, kind, info, corners), PICTURE_BACKGROUND);
         }
 
+        countGreyedPicture(tileLibrary->overlayTile(kind, corners));
         return picture;
     }
 
@@ -163,16 +175,21 @@ ON_WM_MOUSEMOVE()
 ON_WM_MOUSELEAVE()
 ON_WM_MOUSEWHEEL()
 ON_WM_VSCROLL()
+ON_CBN_SELCHANGE(CATEGORY_LIST_ID, &MapFeaturesPane::OnCategoryPicked)
+ON_CBN_CLOSEUP(CATEGORY_LIST_ID, &MapFeaturesPane::OnCategoriesClosed)
 END_MESSAGE_MAP()
 
 int MapFeaturesPane::OnCreate(LPCREATESTRUCT lpCreateStruct)
 {
     if (EditorPane::OnCreate(lpCreateStruct) == -1 ||
-        !_scrollBar.Create(WS_CHILD | SBS_VERT, CRect(0, 0, 0, 0), this, 1))
+        !_scrollBar.Create(WS_CHILD | SBS_VERT, CRect(0, 0, 0, 0), this, SCROLL_BAR_ID) ||
+        !_categoryList.Create(WS_CHILD | DROP_DOWN_STYLE, CRect(0, 0, 0, 0), this, CATEGORY_LIST_ID))
     {
         return -1;
     }
 
+    _categoryList.SetFont(&EditorTheme::get().font());
+    themeDropDown(_categoryList.m_hWnd, scaled(FIELD_HEIGHT));
     _variant = FIRST_VARIANT;
     EnableToolTips(TRUE);
     return 0;
@@ -181,6 +198,8 @@ int MapFeaturesPane::OnCreate(LPCREATESTRUCT lpCreateStruct)
 void MapFeaturesPane::themeChanged()
 {
     EditorTheme::get().themeScrollBars(_scrollBar.m_hWnd);
+    themeDropDown(_categoryList.m_hWnd, scaled(FIELD_HEIGHT));
+    _categoryList.Invalidate(FALSE);
 }
 
 void MapFeaturesPane::setMultiplayer(bool multiplayer)
@@ -275,12 +294,20 @@ void MapFeaturesPane::showPage(int32_t page)
         _side = MCMapSide::Team2;
     }
 
+    _categoryList.ResetContent();
+
+    for (const auto& [name, value] : _categories)
+    {
+        _categoryList.AddString(name);
+    }
+
     showCategory(static_cast<size_t>(category) < _categories.size() ? category : 0);
 }
 
 void MapFeaturesPane::showCategory(int32_t category)
 {
     _category = category;
+    _categoryList.SetCurSel(category);
     _tiles.clear();
     _scroll = 0;
 
@@ -369,15 +396,16 @@ void MapFeaturesPane::addTerrains(HDC dc, BITMAPINFO* info)
 
         for (int32_t variant = 0; variant < variants; variant++)
         {
+            // Concrete's and the crops' looks count from 1, as their tool takes them (ConcreteTool); the others have none.
+            const int32_t look = variants > 1 ? variant + 1 : 0;
             CString tileName = name;
 
-            if (variant > 0)
+            if (look > 0)
             {
-                tileName.AppendFormat(" %d", variant);
+                tileName.AppendFormat(" %d", look);
             }
 
-            const UINT command =
-                FIRST_TERRAIN_COMMAND + (static_cast<UINT>(variant) << TERRAIN_VARIANT_SHIFT | texture);
+            const UINT command = FIRST_TERRAIN_COMMAND + (static_cast<UINT>(look) << TERRAIN_VARIANT_SHIFT | texture);
             Thumbnail picture = hdTilePicture(tileLibrary->textureTile(texture, variant), false);
 
             if (picture.isEmpty())
@@ -385,7 +413,8 @@ void MapFeaturesPane::addTerrains(HDC dc, BITMAPINFO* info)
                 picture = Thumbnail(tileLibrary->drawTextureThumbnail(dc, texture, info, variant), NO_BACKGROUND);
             }
 
-            addTile(command, variant, tileName, std::move(picture));
+            countGreyedPicture(tileLibrary->textureTile(texture, variant));
+            addTile(command, look, tileName, std::move(picture));
         }
     }
 }
@@ -463,7 +492,7 @@ void MapFeaturesPane::addBuildings(HDC dc, BITMAPINFO* info)
     for (int32_t type = 0; type < static_cast<int32_t>(types.size()); type++)
     {
         const ObjectType& objectType = types[static_cast<size_t>(type)];
-        Thumbnail picture = EditorHdArt::get().picture(objectType.frames[0], false);
+        Thumbnail picture = EditorHdArt::get().picture(buildingId(_category, type), objectType.frames[0]);
 
         if (picture.isEmpty())
         {
@@ -494,7 +523,7 @@ void MapFeaturesPane::addUnits(HDC dc, BITMAPINFO* info)
     for (int32_t type = 0; type < static_cast<int32_t>(types.size()); type++)
     {
         const ObjectType& objectType = types[static_cast<size_t>(type)];
-        Thumbnail picture = EditorHdArt::get().picture(objectType.frames[0], true);
+        Thumbnail picture = EditorHdArt::get().picture(unitId(_category, type), objectType.frames[0]);
 
         if (picture.isEmpty())
         {
@@ -628,35 +657,28 @@ void MapFeaturesPane::pickAgain()
     Invalidate(FALSE);
 }
 
-void MapFeaturesPane::openCategories()
+void MapFeaturesPane::OnCategoryPicked()
 {
-    CMenu menu;
+    const int chosen = _categoryList.GetCurSel();
 
-    if (!menu.CreatePopupMenu())
-    {
-        return;
-    }
-
-    for (size_t i = 0; i < _categories.size(); i++)
-    {
-        CString text = _categories[i].first;
-        text.Replace("&", "&&");
-        menu.AppendMenu(MF_STRING | (static_cast<int32_t>(i) == _category ? MF_CHECKED : 0U), i + 1, text);
-    }
-
-    CRect field = _categoryRect;
-    ClientToScreen(&field);
-    const int chosen = menu.TrackPopupMenu(TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD | TPM_NONOTIFY, field.left,
-                                           field.bottom, this, nullptr);
-
-    if (chosen <= 0 || chosen - 1 == _category)
+    if (chosen == CB_ERR || chosen == _category)
     {
         return;
     }
 
     unpick(_page == BUILDINGS_PAGE ? WM_EDITOR_SELECT_OBJECT : WM_EDITOR_SELECT_MOVER);
     freeCategoryShapes();
-    showCategory(chosen - 1);
+    showCategory(chosen);
+}
+
+void MapFeaturesPane::OnCategoriesClosed()
+{
+    focusMap();
+}
+
+LRESULT MapFeaturesPane::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
+{
+    return answerDropDown(message, lParam) ? TRUE : EditorPane::WindowProc(message, wParam, lParam);
 }
 
 void MapFeaturesPane::OnUpdateCmdUI([[maybe_unused]] CFrameWnd* pTarget, [[maybe_unused]] BOOL bDisableIfNoHndlr)
@@ -745,13 +767,14 @@ void MapFeaturesPane::layOut()
     const int left = scaled(SIDE_MARGIN);
     const int right = client.right - scaled(SIDE_MARGIN);
     int y = scaled(TAB_HEIGHT) + scaled(TOP_MARGIN);
-    _categoryRect = CRect(0, 0, 0, 0);
 
     if (hasCategories())
     {
-        _categoryRect = CRect(left, y, right, y + scaled(FIELD_HEIGHT));
-        y = _categoryRect.bottom + scaled(ROW_GAP);
+        _categoryList.MoveWindow(left, y, right - left, scaled(FIELD_HEIGHT));
+        y += scaled(FIELD_HEIGHT) + scaled(ROW_GAP);
     }
+
+    _categoryList.ShowWindow(hasCategories() ? SW_SHOWNA : SW_HIDE);
 
     {
         CClientDC dc(this);
@@ -836,11 +859,6 @@ MapFeaturesPane::Hit MapFeaturesPane::hitTest(CPoint point) const
         }
     }
 
-    if (hasCategories() && _categoryRect.PtInRect(point))
-    {
-        return {Part::Category, 0};
-    }
-
     for (size_t i = 0; _sidesEnabled && i < _sides.size(); i++)
     {
         if (_sides[i].rect.PtInRect(point))
@@ -884,12 +902,6 @@ void MapFeaturesPane::OnLButtonDown([[maybe_unused]] UINT nFlags, CPoint point)
             break;
         }
 
-        case Part::Category:
-        {
-            openCategories();
-            break;
-        }
-
         case Part::Side:
         {
             _side = _sides[hit.index].value;
@@ -915,6 +927,11 @@ void MapFeaturesPane::OnLButtonDown([[maybe_unused]] UINT nFlags, CPoint point)
     }
 
     // The keys work on the map whatever is picked here.
+    focusMap();
+}
+
+void MapFeaturesPane::focusMap()
+{
     if (CView* view = activeView(); view != nullptr)
     {
         view->SetFocus();
@@ -1043,12 +1060,6 @@ void MapFeaturesPane::OnPaint()
     CDC& dc = *CDC::FromHandle(paint.dc());
     fillRect(paint.dc(), client, EditorTheme::get().colors().pane);
     drawTabs(dc);
-
-    if (hasCategories())
-    {
-        drawCategory(dc);
-    }
-
     drawChoices(dc, _sides, _side, _sidesEnabled, Part::Side);
     drawChoices(dc, _variants, _variant, _variantsEnabled, Part::Variant);
     const int saved = dc.SaveDC();
@@ -1084,21 +1095,6 @@ void MapFeaturesPane::drawTabs(CDC& dc) const
         line.top = rect.bottom - (shown ? scaled(TAB_LINE) : 1);
         fillRect(dc.GetSafeHdc(), line, shown ? colors.accent : colors.line);
     }
-}
-
-void MapFeaturesPane::drawCategory(CDC& dc) const
-{
-    EditorTheme& theme = EditorTheme::get();
-    const ThemeColors& colors = theme.colors();
-    const bool hot = _hot.part == Part::Category;
-    fillRounded(dc.GetSafeHdc(), _categoryRect, scaled(CORNER_RADIUS), hot ? colors.hover : colors.field, colors.edge);
-    CRect text = _categoryRect;
-    text.DeflateRect(scaled(FIELD_PADDING), 0);
-    text.right = _categoryRect.right - scaled(CHEVRON_WIDTH);
-    drawText(dc, theme.font(), _categories[static_cast<size_t>(_category)].first, text, colors.text, DT_LEFT);
-    CRect chevron = _categoryRect;
-    chevron.left = text.right;
-    drawChevron(dc.GetSafeHdc(), chevron, colors.dimText);
 }
 
 void MapFeaturesPane::drawChoices(CDC& dc, const std::vector<Choice>& choices, int32_t chosen, bool enabled,

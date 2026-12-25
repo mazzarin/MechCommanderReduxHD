@@ -4,6 +4,7 @@
 #include "lib/MCFile.h"
 #include "lib/MCPacketFile.h"
 #include "main/MCGamePaths.h"
+#include "network/MCMapUnits.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCSensorSystem.h"
@@ -292,8 +293,7 @@ auto MCObjectBlockManager::SetupObjectQueue(uint32_t blockNumber, std::span<cons
         const int16_t typeId = record.ObjTypeNum;
 
         // Types the game never places from the map.
-        if (typeId == 0x3c || typeId == 0xfb || typeId == 0x209 || typeId == 0x20a || typeId == 0x262 ||
-            typeId == 0x263 || typeId == 0x264)
+        if (MCIsPassedOverOnMap(typeId))
         {
             continue;
         }

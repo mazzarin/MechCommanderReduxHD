@@ -252,6 +252,12 @@ EditorObject* EditorMap::objectCoveringCell(int32_t col, int32_t row)
         return nullptr;
     }
 
+    // Port: the original takes the first that covers it, so an order on a building another's edge covers went to that one.
+    if (EditorObject* object = objectStandingAt(col, row); object != nullptr)
+    {
+        return object;
+    }
+
     for (EditorObject* object : objects)
     {
         if (object->coversCell(col, row))
@@ -271,32 +277,62 @@ EditorObject* EditorMap::objectCoveringCell(int32_t col, int32_t row)
     return nullptr;
 }
 
-void EditorMap::setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorObject* value)
+std::vector<size_t> EditorMap::footprintCells(uint32_t id, int32_t col, int32_t row) const
 {
-    const int32_t cellsPerRow = maxRow * MAP_CELLS_PER_TILE;
-    const uint64_t footprint = frameFootprint(objectFrame(id));
-
-    // Original behaviour (EB-037): neither the cell nor the footprint is clipped to the grid; the port clips.
-    if (isCellInGrid(col, row))
-    {
-        cellGrid[static_cast<size_t>(cellsPerRow * row + col)] = value;
-    }
-
     constexpr int32_t SIDE = 8;
     constexpr int32_t CENTRE = 4;
+    const int32_t cellsPerRow = maxRow * MAP_CELLS_PER_TILE;
+    const uint64_t footprint = frameFootprint(objectFrame(id));
+    std::vector<size_t> cells;
 
     for (int32_t r = 0; r < SIDE; r++)
     {
         for (int32_t c = 0; c < SIDE; c++)
         {
-            if ((footprint >> (r * SIDE + c) & 1) != 0 || (c == CENTRE && r == CENTRE))
+            if ((footprint >> (r * SIDE + c) & 1) == 0 && (c != CENTRE || r != CENTRE))
             {
-                const auto index = static_cast<int64_t>(row - CENTRE + r) * cellsPerRow + (col - CENTRE + c);
+                continue;
+            }
 
-                if (index >= 0 && index < static_cast<int64_t>(cellGrid.size()))
-                {
-                    cellGrid[static_cast<size_t>(index)] = value;
-                }
+            // Original behaviour (EB-037): an object off the grid is not refused, and neither its cell nor its footprint
+            // is clipped, so it writes outside the grid; the port leaves out what isn't in it.
+            const auto index = static_cast<int64_t>(row - CENTRE + r) * cellsPerRow + (col - CENTRE + c);
+
+            if (index >= 0 && index < static_cast<int64_t>(cellGrid.size()))
+            {
+                cells.push_back(static_cast<size_t>(index));
+            }
+        }
+    }
+
+    return cells;
+}
+
+void EditorMap::setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorObject* value)
+{
+    for (const size_t cell : footprintCells(id, col, row))
+    {
+        cellGrid[cell] = value;
+    }
+}
+
+void EditorMap::refillCells(int32_t col, int32_t row)
+{
+    // Two footprints meet only this near.
+    constexpr int32_t REACH = 8;
+
+    for (EditorObject* object : objects)
+    {
+        if (std::abs(object->cellCol - col) >= REACH || std::abs(object->cellRow - row) >= REACH)
+        {
+            continue;
+        }
+
+        for (const size_t cell : footprintCells(object->id, object->cellCol, object->cellRow))
+        {
+            if (cellGrid[cell] == nullptr)
+            {
+                cellGrid[cell] = object;
             }
         }
     }
@@ -438,6 +474,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
         {
             delete *it;
             objects.erase(it);
+            refillCells(col, row);
             return true;
         }
     }
@@ -730,6 +767,7 @@ bool EditorMap::moveObject(EditorObject& object, int32_t col, int32_t row)
     setFootprintCells(object.id, col, row, &object);
     object.cellCol = col;
     object.cellRow = row;
+    refillCells(oldCol, oldRow);
 
     if (relink != nullptr)
     {

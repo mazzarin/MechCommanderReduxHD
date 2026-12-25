@@ -66,7 +66,14 @@ namespace
             return nullptr;
         }
 
-        std::vector<uint8_t> pixels(static_cast<size_t>(width) * static_cast<size_t>(height));
+        const size_t size = static_cast<size_t>(width) * static_cast<size_t>(height);
+
+        if (file.GetLength() - file.GetPosition() < size)
+        {
+            return nullptr;
+        }
+
+        std::vector<uint8_t> pixels(size);
 
         if (file.Read(pixels.data(), static_cast<UINT>(pixels.size())) != pixels.size())
         {

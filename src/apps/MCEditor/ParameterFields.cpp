@@ -20,8 +20,8 @@ namespace
     const char* const POINT_FORMAT = "(%ld, %ld)";
     const char* const NUMBER_FORMAT = "%ld";
     /// <summary>The number box: an edit box taking digits, or a list (disabled and hidden, as the original makes it).</summary>
-    inline constexpr DWORD NUMBER_EDIT_STYLE = WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_NUMBER;
-    inline constexpr DWORD NUMBER_LIST_STYLE = WS_DISABLED | WS_VSCROLL | WS_TABSTOP | CBS_DROPDOWNLIST;
+    inline constexpr DWORD NUMBER_EDIT_STYLE = WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER;
+    inline constexpr DWORD NUMBER_LIST_STYLE = WS_DISABLED | WS_TABSTOP | DROP_DOWN_STYLE;
     /// <summary>How much taller a list's rectangle is than its box, for its drop-down.</summary>
     inline constexpr int32_t LIST_DROP_HEIGHT = 0x32;
     /// <summary>The numbers a number list offers after All.</summary>
@@ -36,7 +36,7 @@ namespace
     /// <summary>The check box, under its label.</summary>
     inline constexpr DWORD CHECK_STYLE = WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX;
     /// <summary>The direction list.</summary>
-    inline constexpr DWORD DIRECTION_STYLE = WS_CHILD | WS_VISIBLE | CBS_DROPDOWNLIST;
+    inline constexpr DWORD DIRECTION_STYLE = WS_CHILD | WS_VISIBLE | DROP_DOWN_STYLE;
     inline constexpr int32_t DIRECTION_COUNT = 8;
 
     /// <summary>The window's font as a WPARAM, for WM_SETFONT.</summary>
@@ -44,28 +44,6 @@ namespace
     {
         CFont* font = CFont::FromHandle(reinterpret_cast<HFONT>(window.SendMessage(WM_GETFONT, 0, 0)));
         return font != nullptr ? reinterpret_cast<WPARAM>(font->m_hObject) : 0;
-    }
-
-    /// <summary>The object of the map's objects or drop zones whose footprint covers the cell, or null.</summary>
-    EditorObject* coveringObject(EditorMap& map, int32_t col, int32_t row)
-    {
-        if (map.objectAtCell(col, row) == nullptr)
-        {
-            return nullptr;
-        }
-
-        for (const std::list<EditorObject*>* list : {&map.objects, &map.dropZones})
-        {
-            for (EditorObject* object : *list)
-            {
-                if (object->coversCell(col, row))
-                {
-                    return object;
-                }
-            }
-        }
-
-        return nullptr;
     }
 }
 
@@ -158,7 +136,7 @@ bool AreaField::save(EditorMap& map)
     {
         // The flag on the old centre's cell moves to the new one's.
         map.worldToCell(area.x, area.y, &col, &row);
-        EditorObject* flag = coveringObject(map, col, row);
+        EditorObject* flag = map.objectCoveringCell(col, row);
         map.worldToCell(x, y, &col, &row);
 
         // EB-093: the original moves no object (null) as well.
@@ -210,7 +188,8 @@ BOOL NumberField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT 
 
     if (!list)
     {
-        Create("EDIT", nullptr, NUMBER_EDIT_STYLE, box, parent, id, nullptr);
+        // The edge of the dialogs' own edit boxes; WS_BORDER's is drawn by the box itself, inside the theme's.
+        CreateEx(WS_EX_CLIENTEDGE, "EDIT", nullptr, NUMBER_EDIT_STYLE, box, parent, id);
     }
     else
     {

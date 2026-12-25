@@ -17,8 +17,6 @@ namespace
 {
     /// <summary>The objective side value of the second player (ObjectiveMainRecord's Alignment).</summary>
     inline constexpr long SIDE_OTHER = 2;
-    /// <summary>Tiles per side of a map block, as the structure ids count them.</summary>
-    inline constexpr int32_t BLOCK_TILES = 20;
     /// <summary>The path flag bitmap's side in pixels.</summary>
     inline constexpr int32_t FLAG_SIDE = 0x20;
     /// <summary>Half of <see cref="FLAG_SIDE"/>: the flag is centred on its point.</summary>
@@ -375,32 +373,18 @@ bool TargetParameter::load(ObjectiveRecord& record, EditorMap& map, DaoDatabase&
         const long block = std::atol(record.m_ActionParm1);
         const long vertex = std::atol(record.m_ActionParm2);
         const long number = std::atol(record.m_ActionParm4);
-        const auto blocksPerRow = static_cast<int32_t>(static_cast<uint32_t>(map.maxRow + 1) / BLOCK_TILES);
-        const int32_t tileCol = BLOCK_TILES * (block % blocksPerRow) + vertex % BLOCK_TILES;
-        const int32_t tileRow = BLOCK_TILES * (block / blocksPerRow) + vertex / BLOCK_TILES;
-        long count = 0;
+        // Found by the number it's written with (EB-142): the original counts the mines and the drop zones too.
+        const EditorObject* object = map.structureAt(block, vertex, number);
 
-        // The original walks the placed objects, then the drop zones.
-        for (const std::list<EditorObject*>* list : {&map.objects, &map.dropZones})
+        if (object == nullptr)
         {
-            for (const EditorObject* object : *list)
-            {
-                if (object->cellCol / MAP_CELLS_PER_TILE == tileCol && object->cellRow / MAP_CELLS_PER_TILE == tileRow)
-                {
-                    if (count == number)
-                    {
-                        cellCol = object->cellCol;
-                        cellRow = object->cellRow;
-                        objectId = static_cast<int32_t>(object->id);
-                        return true;
-                    }
-
-                    count++;
-                }
-            }
+            return false;
         }
 
-        return false;
+        cellCol = object->cellCol;
+        cellRow = object->cellRow;
+        objectId = static_cast<int32_t>(object->id);
+        return true;
     }
 
     // A unit: the objective's side picks the alignment (a guard objective's units are on the objective's side).

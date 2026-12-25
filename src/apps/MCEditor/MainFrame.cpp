@@ -198,6 +198,16 @@ int MainFrame::OnCreate(LPCREATESTRUCT lpCreateStruct)
     _mapFeatures.DockToWindow(&_tacticalMap, CBRS_ALIGN_BOTTOM);
     EnableAutoHidePanes(CBRS_ALIGN_ANY);
     applyTheme();
+
+    // Nothing is said of a mission before there is one: the strings only set the panes' widths.
+    for (int pane = 1; pane < _statusBar.GetCount(); pane++)
+    {
+        _statusBar.SetPaneText(pane, "");
+    }
+
+    // The start box shows before ActivateFrame takes the title.
+    m_strTitle.LoadString(TITLE_STRING);
+    SetWindowText(m_strTitle);
     SetTimer(RECOVERY_TIMER, RECOVERY_INTERVAL, nullptr);
     return 0;
 }
@@ -211,7 +221,9 @@ void MainFrame::OnTimer(UINT_PTR nIDEvent)
     }
 
     const auto* view = dynamic_cast<const DreditorView*>(GetActiveView());
-    const bool busy = view == nullptr || view->isDragging() || !IsWindowEnabled() || ::GetCapture() != nullptr;
+    // A save or an edit can be waiting on a message box, some of which leave this window enabled.
+    const bool busy =
+        view == nullptr || view->isDragging() || !IsWindowEnabled() || ::GetCapture() != nullptr || isDialogOpen();
     SetTimer(RECOVERY_TIMER, busy ? RECOVERY_RETRY : RECOVERY_INTERVAL, nullptr);
 
     if (busy)

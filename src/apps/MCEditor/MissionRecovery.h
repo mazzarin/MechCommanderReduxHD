@@ -1,7 +1,7 @@
 #pragma once
 
 #include <array>
-#include <optional>
+#include <vector>
 
 // Port-only (Redux HD): the copy the editor keeps of a mission with changes not saved, to open after a crash. A copy is
 // a small game folder of its own (Teditor\Recovery\1 or 2): the map's files, the mission's rows in a copy of the
@@ -24,12 +24,14 @@ struct RecoveryCopy
     FILETIME written = {};
 };
 
-/// <summary>The last copy kept whole, or none.</summary>
-std::optional<RecoveryCopy> NewestRecoveryCopy();
+/// <summary>The copies kept whole, the newest first.</summary>
+std::vector<RecoveryCopy> RecoveryCopies();
 /// <summary>The folder the next copy goes to: not the last one's.</summary>
 int32_t NextRecoverySlot();
 /// <summary>Forgets the copies: the mission was saved, or closed without saving.</summary>
 void ForgetRecoveryCopies();
+/// <summary>Forgets the copy of one folder.</summary>
+void ForgetRecoveryCopy(int32_t slot);
 /// <summary>When <paramref name="copy"/> was written, as this computer shows a date and time.</summary>
 CString RecoveryTime(const RecoveryCopy& copy);
 

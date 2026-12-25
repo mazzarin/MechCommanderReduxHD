@@ -1319,6 +1319,8 @@ TEST_CASE("hd art: a shape's picture for the map editor is its frame without its
         CHECK_EQ(picture->Width, DrawnWidth);
         CHECK_EQ(picture->Height, DrawnHeight);
         CHECK_EQ(picture->Scale, Scale);
+        CHECK_EQ(picture->Left, Left);
+        CHECK_EQ(picture->Top, Top);
         REQUIRE(picture->Rgba.size() == static_cast<size_t>(DrawnWidth) * DrawnHeight * Channels);
 
         for (size_t i = 0; i < Channels; ++i)
@@ -1333,6 +1335,75 @@ TEST_CASE("hd art: a shape's picture for the map editor is its frame without its
     CHECK(!reader.Read("objects/shapes/12", 9).has_value());
     CHECK(!reader.Read("objects/shapes/14", 7).has_value());
     CHECK(!reader.Read("objects/shapes/15", 7).has_value());
+}
+
+/// <summary>
+/// The map editor's pictures of what the game draws in two shapes (a power station and its energy): the second is laid
+/// over the first where the original's corners put it, both cut to what they draw; one of another scale isn't.
+/// </summary>
+TEST_CASE("hd art: a shape's picture for the map editor is laid over another's where the game draws it")
+{
+    constexpr size_t Channels = 4;
+    using Pixel = std::array<uint8_t, Channels>;
+    constexpr Pixel None = {0, 0, 0, 0};
+    constexpr Pixel Station = {200, 100, 50, 255};
+    constexpr Pixel Energy = {0, 60, 90, 255};
+    constexpr Pixel Glass = {0, 0, 0, 128};
+    const auto pictureOf = [](int32_t width, int32_t scale, int32_t left, int32_t top, const std::vector<Pixel>& pixels)
+    {
+        MCHdPicture picture{.Width = width,
+                            .Height = static_cast<int32_t>(pixels.size()) / width,
+                            .Scale = scale,
+                            .Left = left,
+                            .Top = top,
+                            .Rgba = {}};
+
+        for (const Pixel& pixel : pixels)
+        {
+            picture.Rgba.insert(picture.Rgba.end(), pixel.begin(), pixel.end());
+        }
+
+        return picture;
+    };
+
+    const auto pixelAt = [](const MCHdPicture& picture, int32_t x, int32_t y)
+    {
+        Pixel pixel{};
+        std::copy_n(picture.Rgba.begin() +
+                        (static_cast<ptrdiff_t>(y) * picture.Width + x) * static_cast<ptrdiff_t>(Channels),
+                    Channels, pixel.begin());
+        return pixel;
+    };
+
+    // The station covers columns 4 to 6 of its frame's rows 2 and 3, with a gap at 5, 2.
+    const MCHdPicture station = pictureOf(3, 2, 4, 2, {Station, None, Station, Station, Station, Station});
+    // The energy's frame lies an original pixel right and one up (2 of its pixels): it covers columns 5 to 7 of row 2.
+    MCHdPicture both = station;
+    LayPictureOver(both, pictureOf(3, 2, 3, 4, {Energy, Glass, None}), 1, -1);
+    CHECK_EQ(both.Left, 4);
+    CHECK_EQ(both.Top, 2);
+    REQUIRE(both.Width == 4 && both.Height == 2);
+    REQUIRE(both.Rgba.size() == 4 * 2 * Channels);
+    CHECK(pixelAt(both, 0, 0) == Station);
+    CHECK(pixelAt(both, 1, 0) == Energy);
+    CHECK(pixelAt(both, 2, 0) == (Pixel{100, 50, 25, 255}));
+    CHECK(pixelAt(both, 3, 0) == None);
+    CHECK(pixelAt(both, 1, 1) == Station);
+    CHECK(pixelAt(both, 3, 1) == None);
+
+    // One up and left of the station's corner: the picture grows that way.
+    MCHdPicture grown = station;
+    LayPictureOver(grown, pictureOf(1, 2, 0, 0, {Energy}), 1, 0);
+    CHECK_EQ(grown.Left, 2);
+    CHECK_EQ(grown.Top, 0);
+    REQUIRE(grown.Width == 5 && grown.Height == 4);
+    CHECK(pixelAt(grown, 0, 0) == Energy);
+    CHECK(pixelAt(grown, 2, 2) == Station);
+    CHECK(pixelAt(grown, 3, 2) == None);
+
+    MCHdPicture other = station;
+    LayPictureOver(other, pictureOf(1, 3, 0, 0, {Energy}), 0, 0);
+    CHECK(other.Rgba == station.Rgba);
 }
 
 /// <summary>

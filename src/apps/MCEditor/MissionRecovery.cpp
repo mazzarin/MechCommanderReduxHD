@@ -3,8 +3,10 @@
 #include "EditorFiles.h"
 #include "resource.h"
 
+#include <algorithm>
 #include <direct.h>
 #include <fstream>
+#include <optional>
 #include <string>
 
 namespace
@@ -19,6 +21,8 @@ namespace
     const char* const SOLO_MAP = "solo";
     /// <summary>The mission database.</summary>
     const char* const DATABASE_FILE = "\\Teditor\\FitAbl.db";
+    /// <summary>What SQLite adds to a database's name for the file it undoes an unfinished change from.</summary>
+    const char* const JOURNAL_SUFFIX = "-journal";
     /// <summary>The folders a save writes to and reads from.</summary>
     const char* const SAVE_FOLDERS[] = {
         "\\Data", "\\Data\\Terrain", "\\Data\\Missions", "\\Data\\Missions\\Warriors", "\\Data\\Savegame", "\\Teditor"};
@@ -72,36 +76,41 @@ namespace
     }
 }
 
-std::optional<RecoveryCopy> NewestRecoveryCopy()
+std::vector<RecoveryCopy> RecoveryCopies()
 {
-    std::optional<RecoveryCopy> newest;
+    std::vector<RecoveryCopy> copies;
 
     for (int32_t slot = 0; slot < RECOVERY_SLOTS; slot++)
     {
-        const std::optional<RecoveryCopy> copy = readCopy(slot);
-
-        if (copy.has_value() && (!newest.has_value() || CompareFileTime(&copy->written, &newest->written) > 0))
+        if (const std::optional<RecoveryCopy> copy = readCopy(slot); copy.has_value())
         {
-            newest = copy;
+            copies.push_back(*copy);
         }
     }
 
-    return newest;
+    std::ranges::sort(copies, [](const RecoveryCopy& left, const RecoveryCopy& right)
+                      { return CompareFileTime(&left.written, &right.written) > 0; });
+    return copies;
 }
 
 int32_t NextRecoverySlot()
 {
-    const std::optional<RecoveryCopy> newest = NewestRecoveryCopy();
-    return newest.has_value() ? (newest->slot + 1) % RECOVERY_SLOTS : 0;
+    const std::vector<RecoveryCopy> copies = RecoveryCopies();
+    return copies.empty() ? 0 : (copies.front().slot + 1) % RECOVERY_SLOTS;
 }
 
 void ForgetRecoveryCopies()
 {
     for (int32_t slot = 0; slot < RECOVERY_SLOTS; slot++)
     {
-        // One that can't be deleted is offered at the next start, where the map maker can say no.
-        forgetCopy(slotFolder(EditorDataPath(), slot));
+        ForgetRecoveryCopy(slot);
     }
+}
+
+void ForgetRecoveryCopy(int32_t slot)
+{
+    // One that can't be deleted is offered at the next start, where the map maker can say no.
+    forgetCopy(slotFolder(EditorDataPath(), slot));
 }
 
 CString RecoveryTime(const RecoveryCopy& copy)
@@ -160,6 +169,14 @@ bool RecoveryFolder::prepare()
         {
             return false;
         }
+    }
+
+    // What a crash during the last session's copy left unfinished would be undone in the new file.
+    const CString journal = folder + DATABASE_FILE + JOURNAL_SUFFIX;
+
+    if (DeleteFileA(journal) == FALSE && GetFileAttributesA(journal) != INVALID_FILE_ATTRIBUTES)
+    {
+        return false;
     }
 
     copied = CopyFileA(_gameFolder + DATABASE_FILE, folder + DATABASE_FILE, FALSE) != FALSE;

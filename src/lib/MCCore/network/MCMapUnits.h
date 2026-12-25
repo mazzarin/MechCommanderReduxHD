@@ -139,11 +139,33 @@ inline constexpr int32_t MCMapBlockTiles = 400;
 /// <summary>
 /// The part id in play of the structure numbered <paramref name="number"/> on tile <paramref name="vertex"/> of map
 /// block <paramref name="block"/>: the tile's placed objects count first, in the order the map lists them, then its wall
-/// or bridge.
+/// or bridge. A tile has <see cref="MCStructurePartIdsPerTile"/>: every structure past them has the last one's.
 /// </summary>
 constexpr int32_t MCStructurePartId(int32_t block, int32_t vertex, int32_t number)
 {
-    return MCFirstStructurePartId + (block * MCMapBlockTiles + vertex) * MCStructurePartIdsPerTile + number;
+    const int32_t onTile = number < MCStructurePartIdsPerTile ? number : MCStructurePartIdsPerTile - 1;
+    return MCFirstStructurePartId + (block * MCMapBlockTiles + vertex) * MCStructurePartIdsPerTile + onTile;
+}
+
+/// <summary>
+/// Whether the game passes over the objects of type <paramref name="type"/> (its FIT id) in a map's file, the teams' mines
+/// among them: they take none of their tile's numbers.
+/// </summary>
+constexpr bool MCIsPassedOverOnMap(int32_t type)
+{
+    switch (type)
+    {
+        case 0x3c:
+        case 0xfb:
+        case 0x209:
+        case 0x20a:
+        case 0x262:
+        case 0x263:
+        case 0x264:
+            return true;
+        default:
+            return false;
+    }
 }
 
 /// <summary>What the editor shows of part id <paramref name="partId"/>: "Unit 0x2a4"; "Unit -" for none.</summary>

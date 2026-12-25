@@ -10,6 +10,8 @@ The layout, in dialog units (a quarter of the font's average letter across, an e
 - Columns: two controls start at the same place across or at least APART from each other, never nearly the same.
 - The buttons that close a box are BUTTON_WIDTH wide, CLOSE from each other, at its foot, the last at its right margin.
 - A banner (a picture as wide as the box) fills its top; the margin starts under it.
+- Every drop-down list opens in the theme's look: its lines are drawn by DialogTheme.cpp (THEMED_LIST).
+- A caption has no colon.
 - No frames: a group box is its caption alone (DialogTheme.cpp), round the choices it names.
 
 A resizable box (AFX_DIALOG_LAYOUT) is checked at its smallest. A dialog that is a part of another (WS_CHILD) has no
@@ -38,6 +40,8 @@ TEXT_HEIGHT = 8
 CLOSING = ("IDOK", "IDCANCEL", "IDC_YES", "IDC_APPLY")
 EXEMPT = ("IDD_SPLASH_DIALOG",)
 
+# Every dialog's first line, also one DIALOG can't read.
+DECLARED = re.compile(r"^(IDD_\w+) DIALOG", re.MULTILINE)
 DIALOG = re.compile(r"^(IDD_\w+) DIALOG(?:EX)? 0, 0, (\d+), (\d+)\n(.*?)^BEGIN\n(.*?)^END", re.DOTALL | re.MULTILINE)
 CONTROL = re.compile(r'^    CONTROL ("(?:[^"]|"")*"|\w+), ([\w +]+), "(\w+)", ([^,]*(?:\|[^,]*)*), '
                      r"(\d+), (\d+), (\d+), (\d+)", re.MULTILINE)
@@ -49,6 +53,7 @@ class Control:
     def __init__(self, found):
         self.text, self.id, window_class, style = found.group(1).strip('"'), found.group(2), found.group(3), found.group(4)
         self.x, self.y, self.width, self.height = (int(value) for value in found.group(5, 6, 7, 8))
+        self.style = style
         self.kind = self.kind_of(window_class, style)
 
         # A drop-down list's height is its open list's.
@@ -91,6 +96,8 @@ class Control:
         return f"{self.kind} {self.id if self.id != 'IDC_STATIC' else repr(self.text)}"
 
 
+# A drop-down list whose lines the theme draws (DROP_DOWN_STYLE in DialogTheme.h).
+THEMED_LIST = ("CBS_OWNERDRAWFIXED", "CBS_HASSTRINGS")
 HEIGHTS = {"field": FIELD_HEIGHT, "drop-down list": FIELD_HEIGHT, "button": FIELD_HEIGHT, "slider": FIELD_HEIGHT,
            "choice": CHOICE_HEIGHT}
 
@@ -119,10 +126,16 @@ def breaks_of(name, width, height, style, body):
             found.append(f"its {side} margin is {reached}, not {wanted}")
 
     for control in controls:
+        if control.kind == "drop-down list" and not all(part in control.style for part in THEMED_LIST):
+            found.append(f"{control} isn't drawn by the theme ({', '.join(THEMED_LIST)})")
+
         wanted = HEIGHTS.get(control.kind)
 
         if wanted is not None and control.height != wanted:
             found.append(f"{control} is {control.height} tall, not {wanted}")
+
+        if control.kind == "text" and control.text.endswith(":"):
+            found.append(f"{control} ends with a colon")
 
         if control.kind == "text" and control.height % TEXT_HEIGHT != 0:
             found.append(f"{control} is {control.height} tall, not whole lines of {TEXT_HEIGHT}")
@@ -158,7 +171,9 @@ def breaks_of(name, width, height, style, body):
 
     # The buttons that close it.
     closing = sorted((c for c in controls if c.id in CLOSING), key=lambda c: c.x)
-    if len({c.y for c in closing}) == 1:
+    if len({c.y for c in closing}) > 1 and len({c.x for c in closing}) > 1:
+        found.append(f"{closing[0]} and {closing[-1]} are on different rows")
+    elif len({c.y for c in closing}) == 1:
         if closing[-1].right != width - margin or closing[-1].bottom != height - margin:
             found.append(f"{closing[-1]} isn't at its foot's right end")
 
@@ -174,9 +189,15 @@ def breaks_of(name, width, height, style, body):
 
 def main(path):
     with open(path, encoding="latin-1") as file:
-        dialogs = DIALOG.findall(file.read())
+        text = file.read()
 
+    dialogs = DIALOG.findall(text)
     count = 0
+
+    for name in sorted(set(DECLARED.findall(text)) - {found[0] for found in dialogs}):
+        print(f"{name}: its first lines can't be read")
+        count += 1
+
     for name, width, height, style, body in dialogs:
         if name in EXEMPT:
             continue

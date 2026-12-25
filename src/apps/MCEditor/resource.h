@@ -16,8 +16,6 @@
 #define IDB_FLAG                     202
 #define IDB_DROP_ZONE_MARKS          203
 #define IDB_OBJECTIVE_MARKS          204
-#define IDI_MULTIPLAYER_MISSION      210
-#define IDI_SOLO_MISSION             211
 #define IDR_TEAM_MISSION_POPUP       221
 #define IDR_MISSION_POPUP            222
 #define IDR_BUILDING_POPUP           223

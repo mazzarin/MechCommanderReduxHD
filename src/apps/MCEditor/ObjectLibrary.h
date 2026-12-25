@@ -2,6 +2,7 @@
 
 #include <istream>
 #include <list>
+#include <optional>
 
 /// <summary>What the editor does with an object type: its "Type" column in TedIds.csv.</summary>
 /// <remarks>Stored in bits 1-7 of an <see cref="ObjectFrame"/> id. The names are the port's, after the column's text.</remarks>
@@ -207,6 +208,21 @@ public:
     /// </summary>
     /// <returns>false when the file doesn't open.</returns>
     bool loadIds(const char* fileName);
+    /// <summary>Port-only (Redux HD): which rows <see cref="readIds"/> reads.</summary>
+    enum class IdRows
+    {
+        /// <summary>The map's terrain set's and both sets', all of them.</summary>
+        LISTED,
+        /// <summary>The same sets', but for the objects there already.</summary>
+        ADDED,
+        /// <summary>The other terrain set's, but for the objects there already, in categories of their own.</summary>
+        OTHER_SET
+    };
+
+    /// <summary>Port-only (Redux HD): adds the objects of <paramref name="text"/>'s rows, as TedIds.csv has them.</summary>
+    void readIds(const std::string& text, IdRows rows);
+    /// <summary>Port-only (Redux HD): whether a type has a frame of <paramref name="fitId"/>.</summary>
+    bool isListed(int32_t fitId) const;
     /// <summary>Reads each frame's FIT text (its type number, appearance and footprint) from the object FIT file.</summary>
     bool loadFits(const char* fileName);
     /// <summary>
@@ -226,6 +242,11 @@ public:
     /// <summary>Renders <paramref name="slot"/>'s full-size shape, as <see cref="drawTypeThumbnail"/>.</summary>
     HBITMAP drawSlotThumbnail(HDC dc, ShapeSlot* slot, BITMAPINFO* info, uint32_t id);
 
+    /// <summary>
+    /// Port-only (Redux HD): where the shape drawn over <paramref name="id"/>'s first (its slot's "Delta": a power
+    /// station's energy) has its corner, from the first's; none where there is no such shape.
+    /// </summary>
+    std::optional<POINT> overShapeCorner(uint32_t id);
     /// <summary>The full-size shape table of <paramref name="id"/>, unpacked from its shape file on first use.</summary>
     /// <returns>Null when it can't be read.</returns>
     uint8_t* getShape(uint32_t id);

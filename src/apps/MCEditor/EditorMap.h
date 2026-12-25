@@ -1,6 +1,7 @@
 #pragma once
 
 #include <list>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -402,7 +403,8 @@ public:
     /// zones apart, the rest sorted by row and column).
     /// </summary>
     /// <returns>false, placing nothing, when its cell is taken or a mech or vehicle stands one cell down-right.</returns>
-    bool addObject(EditorObject* object);
+    /// <param name="reading">Port-only: the objects are being read from the map's file, so their list is in order.</param>
+    bool addObject(EditorObject* object, bool reading = false);
     /// <summary>
     /// Places <paramref name="mover"/> as <see cref="addObject"/> places an object, in <see cref="movers"/> (sorted by
     /// row and column).
@@ -419,7 +421,7 @@ public:
     /// <remarks>0x00404a40.</remarks>
     EditorObject* objectAt(int32_t col, int32_t row);
     /// <summary>The cell grid's entry for (<paramref name="col"/>, <paramref name="row"/>), null off the grid.</summary>
-    EditorObject* objectAtCell(int32_t col, int32_t row);
+    EditorObject* objectAtCell(int32_t col, int32_t row) const;
     /// <summary>The mech or vehicle <see cref="objectAt"/> finds, null for another object.</summary>
     /// <remarks>0x0045cfe0.</remarks>
     EditorObject* moverAt(int32_t col, int32_t row);
@@ -498,7 +500,7 @@ public:
     void clearHighlight();
     /// <summary>
     /// The object (not a mover) whose cell or footprint covers cell (<paramref name="col"/>, <paramref name="row"/>):
-    /// the first such of <see cref="objects"/>, then of <see cref="dropZones"/>.
+    /// the one that stands on it, else the first such of <see cref="objects"/>, then of <see cref="dropZones"/>.
     /// </summary>
     /// <returns>Null when the cell is off the grid or empty.</returns>
     /// <remarks>0x00404990.</remarks>
@@ -591,10 +593,11 @@ public:
     bool readElevations(CArchive& archive);
     /// <summary>
     /// Reads <paramref name="count"/> objects from a .obj file positioned at its first packet, places each at the cell
-    /// under its view position and adds it (<see cref="addObject"/>); objects of no known type are skipped.
+    /// under its view position and adds it (<see cref="addObject"/>); those of no known type, and those on a cell
+    /// another stands on, are kept as they are (<see cref="keptObjects"/>).
     /// </summary>
     /// <param name="blocksPerRow">Terrain blocks per side of the map.</param>
-    /// <returns>false when an object was skipped; otherwise what the original leaves in its result (true here).</returns>
+    /// <returns>false when an object's type isn't known; otherwise what the original leaves in its result (true here).</returns>
     bool readObjects(int32_t count, int32_t blocksPerRow, CArchive& archive);
 
     /// <summary>
@@ -630,6 +633,63 @@ public:
         bool valid = false;
     };
 
+    /// <summary>An object that covers a cell: its library group and type, and the cell it stands on itself.</summary>
+    struct Cover
+    {
+        uint32_t group = 0;
+        uint32_t type = 0;
+        int32_t cellCol = 0;
+        int32_t cellRow = 0;
+
+        bool operator==(const Cover&) const = default;
+    };
+
+    /// <summary>
+    /// Port-only (Redux HD): an object of the map's file the editor can't place: its type isn't known (TedIds.csv
+    /// and the rows ObjectLibrary adds), or another stands on its cell, which holds one in the editor and any number in
+    /// the game.
+    /// </summary>
+    struct KeptObject
+    {
+        /// <summary>Its record in the file: FIT id, offset from its vertex in the view, block, vertex and flags.</summary>
+        int16_t fitId = 0;
+        int16_t offsetX = 0;
+        int16_t offsetY = 0;
+        int32_t block = 0;
+        int32_t vertex = 0;
+        uint8_t flags = 0;
+        /// <summary>Its id in the object library, or none for a type the editor doesn't know.</summary>
+        std::optional<uint32_t> id;
+        /// <summary>The cell it stands on.</summary>
+        int32_t cellCol = 0;
+        int32_t cellRow = 0;
+        /// <summary>The object the editor had there once the map was read, if any (<see cref="coverAt"/>).</summary>
+        std::optional<Cover> over;
+        /// <summary>The file has it before the object on its own cell.</summary>
+        bool first = false;
+    };
+
+    /// <summary>
+    /// Whether <paramref name="kept"/> is still on the map: it goes with what the editor shows on its cell, when that is
+    /// removed, moved or replaced, or another object is placed there. Units and drop zones don't count.
+    /// </summary>
+    bool isStillThere(const KeptObject& kept) const;
+    /// <summary>The object that stands on a cell (one of <see cref="objects"/>), or null.</summary>
+    EditorObject* objectStandingAt(int32_t col, int32_t row) const;
+    /// <summary>The object of <see cref="objects"/> that covers a cell: the one that stands on it before another's edge.</summary>
+    std::optional<Cover> coverAt(int32_t col, int32_t row) const;
+    /// <summary>Whether the file has <paramref name="kept"/> before <paramref name="object"/> of its block.</summary>
+    static bool isBefore(const KeptObject& kept, const EditorObject& object);
+    /// <summary>
+    /// How many of the numbers in play of vertex <paramref name="vertex"/> of block <paramref name="block"/> the
+    /// <see cref="keptObjects"/> take: those the file has before <paramref name="object"/>, or all of them for null.
+    /// </summary>
+    int32_t keptNumbers(int32_t block, int32_t vertex, const EditorObject* object) const;
+    /// <summary>
+    /// The objects of the map's file the editor can't place, in the file's order (by block, then cell row and column):
+    /// written back as they were.
+    /// </summary>
+    std::vector<KeptObject> keptObjects;
     /// <summary>
     /// Port-only: every vertex's view position (column by column, <see cref="maxCol"/> + 1 a column) while
     /// <see cref="readObjects"/> places the objects, which holds the map and its tile sizes still; empty otherwise.
@@ -722,13 +782,21 @@ protected:
 private:
     /// <summary>
     /// Whether <paramref name="object"/>'s cell is free, with no mech or vehicle one cell down-right (always for a cell
-    /// off the grid).
+    /// off the grid). For an object of the map's file another's edge may cover it, not for a unit or a drop zone.
     /// </summary>
     bool canPlace(const EditorObject& object);
     /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
     bool isCellInGrid(int32_t col, int32_t row) const;
-    /// <summary>Marks <paramref name="object"/>'s cell and the cells of its footprint in the cell grid.</summary>
-    void markCells(EditorObject* object);
+    /// <summary>
+    /// Where the cell grid has cell (<paramref name="col"/>, <paramref name="row"/>) and the cells of
+    /// <paramref name="id"/>'s footprint around it.
+    /// </summary>
+    std::vector<size_t> footprintCells(uint32_t id, int32_t col, int32_t row) const;
+    /// <summary>
+    /// Port-only (Redux HD): gives the empty cells around cell (<paramref name="col"/>, <paramref name="row"/>), where
+    /// an object was, back to the objects whose footprints cover them too.
+    /// </summary>
+    void refillCells(int32_t col, int32_t row);
     /// <summary>
     /// Sets cell (<paramref name="col"/>, <paramref name="row"/>) and the cells of <paramref name="id"/>'s footprint
     /// around it to <paramref name="value"/> (null to clear them).
@@ -737,7 +805,8 @@ private:
     /// <summary>The view, for the questions the removals ask.</summary>
     static CView* activeView();
     /// <summary>Inserts <paramref name="object"/> into <paramref name="list"/> before the first object after it by row, then column.</summary>
-    static void insertSorted(std::list<EditorObject*>& list, EditorObject* object);
+    /// <param name="inOrder">Port-only: the list is in order (a move leaves an object where it was in it).</param>
+    static void insertSorted(std::list<EditorObject*>& list, EditorObject* object, bool inOrder = false);
 };
 
 /// <summary>A single-player mission's settings, as the Settings dialog edits them.</summary>

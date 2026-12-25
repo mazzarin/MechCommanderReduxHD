@@ -1420,38 +1420,49 @@ int32_t ScenarioMap::buildFromTerrain(CFile& elvFile, EditorMap* editorMap, cons
         }
     }
 
-    // Stamp the placed objects' footprints (drop zones have none).
+    // Stamps an object's footprint (drop zones have none).
+    const auto place = [this](uint32_t id, int32_t cellCol, int32_t cellRow)
+    {
+        if (objectIdClass(id) == OBJECT_CLASS_DROPZONE)
+        {
+            return;
+        }
+
+        const uint32_t group = objectIdGroup(id);
+        const uint32_t typeIndex = objectIdType(id);
+        const uint32_t frameIndex = objectIdFrame(id);
+        std::vector<ObjectGroup>& footprintGroups =
+            isMoverClass(objectIdClass(id)) ? objectLibrary->moverGroups : objectLibrary->objectGroups;
+        const ObjectFrame& footprintFrame = footprintGroups[group].types[typeIndex].frames[frameIndex];
+        // Original behaviour (EB-028): the type's other data always come from the non-mover groups, read with a
+        // mover's indices too; the port skips a mover whose indices fall outside them.
+        std::vector<ObjectGroup>& groups = objectLibrary->objectGroups;
+
+        if (group >= groups.size() || typeIndex >= groups[group].types.size() ||
+            frameIndex >= groups[group].types[typeIndex].frames.size())
+        {
+            return;
+        }
+
+        const ObjectType& type = groups[group].types[typeIndex];
+        placeTerrainObject(type.objectTypeNum, footprintFrame.footprintLow, footprintFrame.footprintHigh, cellCol,
+                           cellRow, type.blocksLineOfFire, type.frames[frameIndex].fitId, type.mineType);
+    };
+
     for (const std::list<EditorObject*>* list : {&editorMap->objects, &editorMap->dropZones})
     {
         for (const EditorObject* object : *list)
         {
-            const uint32_t id = object->id;
+            place(object->id, object->cellCol, object->cellRow);
+        }
+    }
 
-            if (objectIdClass(id) == OBJECT_CLASS_DROPZONE)
-            {
-                continue;
-            }
-
-            const uint32_t group = objectIdGroup(id);
-            const uint32_t typeIndex = objectIdType(id);
-            const uint32_t frameIndex = objectIdFrame(id);
-            std::vector<ObjectGroup>& footprintGroups =
-                isMoverClass(objectIdClass(id)) ? objectLibrary->moverGroups : objectLibrary->objectGroups;
-            const ObjectFrame& footprintFrame = footprintGroups[group].types[typeIndex].frames[frameIndex];
-            // Original behaviour (EB-028): the type's other data always come from the non-mover groups, read with a
-            // mover's indices too; the port skips a mover whose indices fall outside them.
-            std::vector<ObjectGroup>& groups = objectLibrary->objectGroups;
-
-            if (group >= groups.size() || typeIndex >= groups[group].types.size() ||
-                frameIndex >= groups[group].types[typeIndex].frames.size())
-            {
-                continue;
-            }
-
-            const ObjectType& type = groups[group].types[typeIndex];
-            placeTerrainObject(type.objectTypeNum, footprintFrame.footprintLow, footprintFrame.footprintHigh,
-                               object->cellCol, object->cellRow, type.blocksLineOfFire, type.frames[frameIndex].fitId,
-                               type.mineType);
+    // EB-144: those the map's file has that the editor couldn't place.
+    for (const EditorMap::KeptObject& kept : editorMap->keptObjects)
+    {
+        if (kept.id.has_value() && editorMap->isStillThere(kept))
+        {
+            place(*kept.id, kept.cellCol, kept.cellRow);
         }
     }
 
@@ -1465,6 +1476,13 @@ void ScenarioMap::placeTerrainObject(int32_t objectTypeNum, uint32_t footprintLo
     // The footprint is 8x8 cells with the object's cell at (4, 4); find its top left tile and cell.
     const int32_t tileR = cellRow / MAPCELL_DIM;
     const int32_t tileC = cellCol / MAPCELL_DIM;
+
+    // Port: an object off the map, which a damaged file can hold, marked other memory in the original.
+    if (cellRow < 0 || cellCol < 0 || tileR >= height || tileC >= width)
+    {
+        return;
+    }
+
     int32_t startCellR = cellRow % MAPCELL_DIM - 4;
     int32_t startCellC = cellCol % MAPCELL_DIM - 4;
     int32_t startTileR = tileR;
