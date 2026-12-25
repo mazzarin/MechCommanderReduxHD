@@ -368,9 +368,13 @@ adds are in the [README](README.md#what-redux-hd-adds).
   holds.
 - **Redux HD.** 20 more objects can be placed, which the game's files held and the editor never offered: large rocks, more
   dead forest, a seismic sensor, and versions of listed buildings that were missing.
-- **Redux HD.** Cut, copy, paste and duplicate buildings, units and Drop Zones (**Edit**, or right-click them): Ctrl+X, C,
-  V and D. What you paste follows the pointer, green where it fits, until you click. Units keep their settings and
-  orders, control buildings their links to what was copied with them, and a copy can be pasted into another map.
+- **Redux HD.** Cut, copy, paste and duplicate part of a map (**Edit**, or right-click it): Ctrl+X, C, V and D. Drag a
+  box over it, and its buildings, units, walls, roads and ground go together. What you paste follows the pointer, green
+  where it fits, until you click; the ground around slopes to it and blends in. **Paste Without Ground** (Ctrl+Shift+V)
+  puts the rest on the ground that's there. Units keep their settings and orders, control buildings their links to what
+  was copied with them, and a copy can be pasted into another map.
+- **Redux HD.** Saving a big map takes a second or two on an old laptop, where it took most of a minute, and says it's
+  done in the status bar instead of a box to click away.
 - **Redux HD.** Right-clicking a building or unit selects it.
 - **Redux HD.** Every two minutes a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
   it's saved, the next start offers it back.
@@ -1235,6 +1239,13 @@ adds are in the [README](README.md#what-redux-hd-adds).
   original kept no undo step for it, so Undo took all of the control's links at once.
 - Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's
   no longer changes its turret controls' side.
+- Saving no longer empties the undo list: what you did before a save can still be undone.
+- Opening a side's objectives, or cancelling its settings, no longer marks the mission as changed.
+- Pressing OK again after one of the objectives was refused no longer adds a new objective twice, or reads one that was
+  removed.
+- Esc and Enter work wherever you are in the objectives and in a unit's settings. In a row's boxes or among the orders'
+  values, they did nothing.
+- The player briefing and a unit's settings fit a small screen at Windows' 150% scale. OK and Cancel were off its foot.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from

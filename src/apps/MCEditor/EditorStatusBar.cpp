@@ -34,14 +34,40 @@ bool EditorStatusBar::setPanes(std::span<const UINT> indicators)
     SetPaneStyle(PROBLEMS_PANE, SBPS_NOBORDERS);
     SetPaneStyle(PROMPT_PANE, SBPS_STRETCH | SBPS_NOBORDERS);
 
-    // Nothing is said of a mission before there is one: the strings only set the panes' widths.
+    // Nothing is said of a mission before there is one. A pane is as wide as what it has shown (showText), and the
+    // prompt's has what is left: MFC's widths, a quarter of the screen for the prompt's, push the last panes off.
     for (int pane = 0; pane < GetCount(); pane++)
     {
         SetPaneText(pane, "");
+        SetPaneInfo(pane, GetItemID(pane), GetPaneStyle(pane), 0);
     }
 
     setProblemCount("");
     return true;
+}
+
+void EditorStatusBar::showText(int pane, const CString& text)
+{
+    CClientDC dc(this);
+    CFont* const old = dc.SelectObject(&GetGlobalData()->fontRegular);
+    const int needed = dc.GetTextExtent(text).cx;
+    dc.SelectObject(old);
+    UINT id = 0;
+    UINT style = 0;
+    int width = 0;
+    GetPaneInfo(pane, id, style, width);
+
+    if (needed > width)
+    {
+        SetPaneInfo(pane, id, style, needed);
+        // MFC gives the panes their places only when the bar is sized.
+        CRect client;
+        GetClientRect(&client);
+        SendMessage(WM_SIZE, SIZE_RESTORED, MAKELPARAM(client.Width(), client.Height()));
+        Invalidate();
+    }
+
+    SetPaneText(pane, text);
 }
 
 void EditorStatusBar::setProblemCount(const CString& count)

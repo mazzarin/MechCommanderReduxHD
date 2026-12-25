@@ -5,6 +5,7 @@
 class BrushTool;
 class EditorMap;
 class EditorObject;
+class EditorStatusBar;
 class FindBar;
 class MapFeaturesPane;
 class MoverObject;
@@ -88,7 +89,7 @@ public:
     void showPiece(const MCMapPiece& piece);
 
     /// <summary>The frame's status bar (+0x90), set by the frame.</summary>
-    CMFCStatusBar* statusBar = nullptr;
+    EditorStatusBar* statusBar = nullptr;
     /// <summary>The frame's Map Features palette (+0x9c), set by the frame.</summary>
     MapFeaturesPane* mapFeatures = nullptr;
     /// <summary>Port-only (Redux HD): the frame's Find bar, set by the frame.</summary>
@@ -110,6 +111,9 @@ protected:
     /// The left button is down on the map and the tool in use (+0x58); the view scrolls when the cursor nears an edge.
     /// </summary>
     bool dragging = false;
+    /// <summary>Port-only (Redux HD): the tool is being applied, and the drag was to end meanwhile.</summary>
+    bool _usingTool = false;
+    bool _endAfterUse = false;
     /// <summary>The tool can be applied where the cursor is (+0x59): its cursor or its "not allowed" one is drawn.</summary>
     bool canApply = false;
     /// <summary>The command that made the current tool (+0x5c).</summary>
@@ -202,8 +206,16 @@ protected:
     /// Ends the use of the tool: its action goes on the undo list. Port-only (Redux HD): once a copy is put down, the
     /// arrow tool is back (<see cref="finishPaste"/>).
     /// </summary>
-    /// <remarks>Inlined in <see cref="OnLButtonUp"/> and <see cref="WindowProc"/>.</remarks>
+    /// <remarks>
+    /// Inlined in <see cref="OnLButtonUp"/> and <see cref="WindowProc"/>. EB-154 fixed: a question the tool asks ends the
+    /// drag, and the original took its action from under it. It ends once the tool is done.
+    /// </remarks>
     void endDrag();
+    /// <summary>
+    /// Port-only (Redux HD): applies the tool at view position (<paramref name="x"/>, <paramref name="y"/>) in a drag, if it
+    /// can be there.
+    /// </summary>
+    void useTool(EditorMap& editorMap, int32_t x, int32_t y, UINT keys);
 
     // Port-only (Redux HD): Cut, Copy, Paste and Duplicate.
 
@@ -217,17 +229,19 @@ protected:
     /// <paramref name="failed"/> when the step can't tell.
     /// </summary>
     void showStepFailed(int32_t step, UINT failed);
-    /// <summary>Whether that is so and an object is selected that can be copied.</summary>
+    /// <summary>Whether that is so and something is selected that can be copied.</summary>
     bool canCopyObjects() const;
     /// <summary>Whether that is so and there is a copy.</summary>
     bool canPasteObjects() const;
+    /// <summary>Whether that is so and the copy has ground, and more than ground.</summary>
+    bool canPasteWithoutGround() const;
     /// <summary>
     /// Greys the Cut, Copy, Paste and Duplicate items of <paramref name="popup"/>, the menu of
     /// <see cref="clickedObject"/>, that can't act.
     /// </summary>
     void enableEditItems(CMenu& popup) const;
     /// <summary>Makes the paste tool, with <paramref name="copy"/>, the tool.</summary>
-    /// <param name="command">Paste or Duplicate, whose name its step to undo gets.</param>
+    /// <param name="command">Paste, Paste Without Ground or Duplicate, whose name its step to undo gets.</param>
     void startPaste(std::shared_ptr<const ObjectCopy> copy, UINT command);
     /// <summary>
     /// Makes the arrow tool the tool, what was pasted still selected, and shows <paramref name="message"/> unless it is
@@ -439,10 +453,13 @@ protected:
     /// <summary>Handles ON_COMMAND(ID_EDIT_CUT).</summary>
     afx_msg void OnEditCut();
 
+    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_CUT).</summary>
+    afx_msg void OnUpdateEditCut(CCmdUI* pCmdUI);
+
     /// <summary>Handles ON_COMMAND(ID_EDIT_COPY).</summary>
     afx_msg void OnEditCopy();
 
-    /// <summary>Handles ON_UPDATE_COMMAND_UI() of ID_EDIT_CUT and ID_EDIT_COPY.</summary>
+    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_COPY).</summary>
     afx_msg void OnUpdateEditCopy(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_COMMAND(ID_EDIT_PASTE).</summary>
@@ -450,6 +467,12 @@ protected:
 
     /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE).</summary>
     afx_msg void OnUpdateEditPaste(CCmdUI* pCmdUI);
+
+    /// <summary>Handles ON_COMMAND(ID_EDIT_PASTE_NO_GROUND).</summary>
+    afx_msg void OnEditPasteWithoutGround();
+
+    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE_NO_GROUND).</summary>
+    afx_msg void OnUpdateEditPasteWithoutGround(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_COMMAND(ID_EDIT_DUPLICATE).</summary>
     afx_msg void OnEditDuplicate();

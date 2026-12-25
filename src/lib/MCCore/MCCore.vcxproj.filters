@@ -150,6 +150,9 @@
     <ClCompile Include="abl\MCScrollingTextWindow.cpp">
       <Filter>abl</Filter>
     </ClCompile>
+    <ClCompile Include="ai\MCAreaSteps.cpp">
+      <Filter>ai</Filter>
+    </ClCompile>
     <ClCompile Include="ai\MCGlobalMap.cpp">
       <Filter>ai</Filter>
     </ClCompile>
@@ -1727,6 +1730,9 @@
     <ClCompile Include="terrain\MCGroundNames.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
+    <ClCompile Include="terrain\MCGroundStamp.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
     <ClCompile Include="terrain\MCKeptGround.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
@@ -2004,6 +2010,9 @@
     </ClInclude>
     <ClInclude Include="abl\MCScrollingTextWindow.h">
       <Filter>abl</Filter>
+    </ClInclude>
+    <ClInclude Include="ai\MCAreaSteps.h">
+      <Filter>ai</Filter>
     </ClInclude>
     <ClInclude Include="ai\MCGlobalMap.h">
       <Filter>ai</Filter>
@@ -3588,6 +3597,9 @@
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCGroundNamesKnown.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCGroundStamp.h">
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCKeptGround.h">

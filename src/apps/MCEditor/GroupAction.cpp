@@ -62,12 +62,81 @@ GroupAction::~GroupAction() = default;
 
 bool GroupAction::redo()
 {
-    return erase ? takeOff() : putBack(true);
+    return erase ? takeOff() : paste();
 }
 
 bool GroupAction::undo()
 {
-    return erase ? putBack(true) : takeOff();
+    return erase ? putBack(true) : takeBack();
+}
+
+void GroupAction::setTiles(const std::vector<TileRecord>& tiles, std::vector<POINT> chosen)
+{
+    for (const TileRecord& tile : tiles)
+    {
+        recordTile(tile.col, tile.row, tile.tile);
+    }
+
+    _chosenTiles = std::move(chosen);
+}
+
+void GroupAction::setStranded(const std::vector<EditorObject*>& stranded)
+{
+    if (stranded.empty())
+    {
+        return;
+    }
+
+    _stranded = std::make_unique<GroupAction>(name, objectMap, true);
+
+    for (EditorObject* object : stranded)
+    {
+        _stranded->recordObject(*object);
+    }
+}
+
+bool GroupAction::paste()
+{
+    refusal.Empty();
+
+    if (_stranded != nullptr && !_stranded->takeOff())
+    {
+        return false;
+    }
+
+    if (putBack(true))
+    {
+        return true;
+    }
+
+    if (_stranded != nullptr)
+    {
+        _stranded->putBack(false);
+    }
+
+    return false;
+}
+
+bool GroupAction::takeBack()
+{
+    if (!takeOff())
+    {
+        return false;
+    }
+
+    if (_stranded == nullptr || _stranded->putBack(false))
+    {
+        if (!_chosenTiles.empty())
+        {
+            objectMap->deselectAll();
+        }
+
+        return true;
+    }
+
+    putBack(true);
+    refusal = _stranded->refusal;
+    return false;
 }
 
 bool GroupAction::takeOff()
@@ -150,7 +219,7 @@ bool GroupAction::putDown(const CopiedGroup& group)
         _links.push_back({objectMap->controlLinks.size() + _links.size(), links});
     }
 
-    if (!putBack(true))
+    if (!paste())
     {
         // Nothing to undo then.
         forgetObjects();
@@ -184,6 +253,7 @@ bool GroupAction::putBack(bool select)
     if (select)
     {
         objectMap->deselectAll();
+        objectMap->selectTiles(_chosenTiles);
     }
 
     size_t i = 0;

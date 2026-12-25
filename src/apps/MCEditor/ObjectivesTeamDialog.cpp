@@ -13,8 +13,9 @@ namespace
     inline constexpr int32_t PLAYER_SIDE = 2;
 }
 
-ObjectivesTeamDialog::ObjectivesTeamDialog(EditorMap& map, CWnd* pParent, bool otherSide, bool noUnitObjectives)
-    : CDialog(IDD, pParent), map(map), otherSide(otherSide), noUnitObjectives(noUnitObjectives)
+ObjectivesTeamDialog::ObjectivesTeamDialog(EditorMap& map, CDocument& document, CWnd* pParent, bool otherSide,
+                                           bool noUnitObjectives)
+    : CDialog(IDD, pParent), map(map), document(document), otherSide(otherSide), noUnitObjectives(noUnitObjectives)
 {
 }
 
@@ -94,6 +95,9 @@ void ObjectivesTeamDialog::OnOK()
 
         if (result == 2)
         {
+            // EB-155 fixed: the original marks the mission changed as the dialog opens, so a look at it asked to save.
+            document.SetModifiedFlag(TRUE);
+
             if (added)
             {
                 objective->side = otherSide ? ENEMY_SIDE : PLAYER_SIDE;

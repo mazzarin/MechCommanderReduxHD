@@ -21,10 +21,6 @@ inline constexpr int32_t OVERLAY_WEIGHT_LEVEL_SIZE = NUM_OVERLAY_TYPES * MAPCELL
 inline constexpr int32_t MAX_PRESERVED_TILES = 300;
 /// <summary>Steps of a <see cref="MovePath"/>.</summary>
 inline constexpr int32_t MAX_STEPS_PER_MOVEPATH = 200;
-/// <summary>Steps of a long-range (door to door) path: the size of GlobalMap::calcPathCostTable's path buffer.</summary>
-inline constexpr int32_t MAX_GLOBAL_PATH = 80;
-/// <summary>The most steps the path cost table's byte tells: a longer route is as far.</summary>
-inline constexpr int32_t MOST_PATH_COST = 0xff;
 /// <summary>Doors the door build list holds while a <see cref="GlobalMap"/> is computed (0x48058 bytes / 0x3b).</summary>
 inline constexpr int32_t MAX_BUILD_DOORS = 5000;
 /// <summary>Version stamp at the start of a global map file.</summary>
@@ -104,6 +100,11 @@ public:
     /// <summary>Writes the map: height, width, base elevation, then the tiles.</summary>
     /// <returns>1.</returns>
     int32_t write(CFile* mapFile);
+    /// <summary>
+    /// Port-only (Redux HD): whether <paramref name="other"/> is built from the same ground, so that the same
+    /// <see cref="GlobalMap"/> comes of it.
+    /// </summary>
+    bool isSameAs(const ScenarioMap& other) const;
     /// <summary>Frees the tiles and the path map.</summary>
     void destroy();
 
@@ -129,6 +130,8 @@ public:
     PreservedTile preservedTiles[MAX_PRESERVED_TILES] = {};
     /// <summary>Per tile, how many marked paths cross it.</summary>
     uint8_t* pathMap = nullptr;
+    /// <summary>Port-only (Redux HD): it was built for the planet where dirt roads block passage.</summary>
+    bool blocksDirtRoads = false;
 };
 
 /// <summary>One step of a <see cref="MovePath"/>: a cell and its world position.</summary>
@@ -235,8 +238,8 @@ inline constexpr int32_t GLOBALMAP_AREA_RECORD_SIZE = 0x29;
 inline constexpr int32_t GLOBALMAP_AREA_SPARE[5] = {-1, 0, 0, 0, 0};
 
 /// <summary>
-/// A door of the <see cref="GlobalMap"/>: a run of cells joining two areas, with the A* bookkeeping of
-/// <see cref="GlobalMap::calcPath"/>.
+/// A door of the <see cref="GlobalMap"/>: a run of cells joining two areas, with the A* bookkeeping of the game's search
+/// for a way between areas.
 /// </summary>
 /// <remarks>
 /// Original: <c>struct _GlobalMapDoor</c>. In the original a 0x3b-byte packed record, written raw with the two
@@ -274,19 +277,6 @@ typedef struct _GlobalMapDoor
 /// <summary>Size of a <see cref="GlobalMapDoor"/> record in the global map file.</summary>
 inline constexpr int32_t GLOBALMAP_DOOR_RECORD_SIZE = 0x3b;
 
-/// <summary>One step of a long-range path: an area to cross and the door to leave it by.</summary>
-/// <remarks>
-/// Original: <c>struct _GlobalPathStep</c>, 0x30 bytes; its words at +0x0 and +0xc-+0x20 were never accessed and are
-/// gone.
-/// </remarks>
-typedef struct _GlobalPathStep
-{
-    int32_t thruArea;
-    int32_t goalDoor;
-    int32_t goalCell[2];
-    int32_t costToGoal;
-} GlobalPathStep;
-
 /// <summary>
 /// The long-range movement map: the scenario split into sectors of 10x10 tiles, each into areas joined by doors,
 /// with the cell path cost of every link and the step count between every two areas. The editor computes it from the
@@ -302,16 +292,6 @@ public:
     /// </summary>
     GlobalMap();
 
-    /// <summary>The tag of the constructor of a copy for one thread's searches.</summary>
-    struct SearchCopy
-    {
-    };
-
-    /// <summary>
-    /// Port-only: an empty map that a thread of <see cref="calcPathCostTable"/> fills with the areas and doors it
-    /// searches. Unlike <see cref="GlobalMap()"/>, it leaves <see cref="PathFindMap"/> alone.
-    /// </summary>
-    explicit GlobalMap(SearchCopy);
     GlobalMap(const GlobalMap&) = delete;
     GlobalMap& operator=(const GlobalMap&) = delete;
 
@@ -329,7 +309,7 @@ public:
     /// read by neither exe; <see cref="write"/> writes <see cref="GLOBALMAP_HEADER_SPARE"/> there.
     /// </remarks>
     int32_t init(ScenarioMap* scenarioMap, int32_t newHeight = -1, int32_t newWidth = -1);
-    /// <summary>Writes the global map file, computing the path cost table on the way.</summary>
+    /// <summary>Writes the global map file, computing the path cost table on the way the first time.</summary>
     /// <returns>0.</returns>
     int32_t write(CFile* mapFile);
     /// <summary>Frees everything, and the shared path finder and open list.</summary>
@@ -363,21 +343,9 @@ public:
     void calcDoorLinks();
     /// <summary>Does nothing.</summary>
     void calcSectorPaths(ScenarioMap* scenarioMap, int32_t sectorR, int32_t sectorC);
-    /// <summary>Fills the area-to-area step table (allocating a new one every call).</summary>
+    /// <summary>Fills the area-to-area step table (ai/MCAreaSteps.h).</summary>
     void calcPathCostTable();
 
-    /// <summary>Adds the temporary start door (index numDoors) joining area <paramref name="startArea"/>.</summary>
-    void setStartDoor(int32_t startArea);
-    void resetStartDoor(int32_t startArea);
-    /// <summary>Adds the temporary goal door (index numDoors + 1) and records the goal sector.</summary>
-    void setGoalDoor(int32_t goalArea);
-    void resetGoalDoor(int32_t goalArea);
-    /// <summary>A* estimate: sector distance from a door to the goal sector.</summary>
-    int32_t calcHPrime(int32_t door);
-    /// <summary>Finds the door path from one area to another.</summary>
-    /// <returns>The number of steps written to <paramref name="path"/>, 0 when there is none, -1 for a bad area.</returns>
-    int32_t calcPath(int32_t startArea, int32_t goalArea, GlobalPathStep* path);
-    void propogateCost(int32_t door, int32_t cost, int32_t fromSide, int32_t g);
     /// <summary>The number of steps between two areas, from the path cost table (0 for a bad area).</summary>
     int32_t getPathCost(int32_t startArea, int32_t goalArea);
 
@@ -407,8 +375,6 @@ public:
     GlobalMapDoor* doorBuildList = nullptr;
     /// <summary>numAreas x numAreas steps between areas (0 = no path, 0xff = 255 or more).</summary>
     uint8_t* pathCostTable = nullptr;
-    int32_t goalSectorR = 0;
-    int32_t goalSectorC = 0;
 };
 
 /// <summary>One cell of a <see cref="MoveMap"/>.</summary>
@@ -549,9 +515,8 @@ extern float tileColToWorldCoord[MAX_MAP_TILE_WIDTH];
 extern float worldUnitsMapSide;
 /// <summary>When set, the bridges' middle cells are made cheap for the search (GlobalMap::calcLinkCost).</summary>
 extern int ClearBridgeTiles;
-/// <summary>The A* open list both path finders share: one a thread (GlobalMap::calcPathCostTable's threads search
-/// with their own).</summary>
-extern thread_local PriorityQueue* openList;
+/// <summary>The A* open list both path finders share.</summary>
+extern PriorityQueue* openList;
 /// <summary>Never set in the editor.</summary>
 extern int JumpOnBlocked;
 /// <summary>Never set in the editor.</summary>

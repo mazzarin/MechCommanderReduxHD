@@ -17,6 +17,7 @@
 #include "resource.h"
 
 #include <direct.h>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -450,6 +451,37 @@ CString DreditorDoc::tileTablePath() const
     return dataPath + TEDITOR_FOLDER + TILES_TABLE;
 }
 
+void DreditorDoc::updatePathMaps(const CString& elvName)
+{
+    ScenarioMap*& scenarioMap = map->scenarioMap;
+    GlobalMap*& globalMap = map->globalMap;
+    auto built = std::make_unique<ScenarioMap>();
+    built->buildFromTerrain(elvName, map, dataPath, tileSetStringOffset == GTILES_OFFSET);
+
+    if (scenarioMap != nullptr && globalMap != nullptr && globalMap->areas != nullptr && built->isSameAs(*scenarioMap))
+    {
+        built->destroy();
+        return;
+    }
+
+    if (scenarioMap != nullptr)
+    {
+        scenarioMap->destroy();
+        delete scenarioMap;
+    }
+
+    scenarioMap = built.release();
+
+    if (globalMap != nullptr)
+    {
+        globalMap->destroy();
+        delete globalMap;
+    }
+
+    globalMap = new GlobalMap();
+    globalMap->init(scenarioMap);
+}
+
 void DreditorDoc::buildPathMaps()
 {
     const CString working = workingPath();
@@ -459,14 +491,7 @@ void DreditorDoc::buildPathMaps()
     const CString gmmName = base + GMM_EXTENSION;
     const CString datName = base + DAT_EXTENSION;
 
-    if (map->scenarioMap != nullptr)
-    {
-        map->scenarioMap->destroy();
-        delete map->scenarioMap;
-    }
-
-    map->scenarioMap = new ScenarioMap();
-    map->scenarioMap->buildFromTerrain(elvName, map, dataPath, tileSetStringOffset == GTILES_OFFSET);
+    updatePathMaps(elvName);
     CFile datFile;
 
     if (datFile.Open(datName, PATH_MAP_OPEN_FLAGS))
@@ -478,14 +503,6 @@ void DreditorDoc::buildPathMaps()
         reportOpenFailure(FILE_WRITE_FAILED, datName);
     }
 
-    if (map->globalMap != nullptr)
-    {
-        map->globalMap->destroy();
-        delete map->globalMap;
-    }
-
-    map->globalMap = new GlobalMap();
-    map->globalMap->init(map->scenarioMap);
     CFile gmmFile;
 
     if (gmmFile.Open(gmmName, PATH_MAP_OPEN_FLAGS))
@@ -647,6 +664,8 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
 {
     // Original behaviour (EB-113): the wait cursor is ended only when the save succeeds.
     BeginWaitCursor();
+    // The save before's pictures may still be drawing: nothing says "Saved" once a later one is refused.
+    _savedText.Empty();
     const CString missionsFolder = dataPath + MISSIONS_FOLDER;
     const CString teditorFolder = dataPath + TEDITOR_FOLDER;
     CreateDirectoryA(missionsFolder, nullptr);
@@ -688,14 +707,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
             archive.Close();
         }
 
-        if (map->scenarioMap != nullptr)
-        {
-            map->scenarioMap->destroy();
-            delete map->scenarioMap;
-        }
-
-        map->scenarioMap = new ScenarioMap();
-        map->scenarioMap->buildFromTerrain(elvName, map, dataPath, tileSetStringOffset == GTILES_OFFSET);
+        updatePathMaps(elvName);
         CFile datFile;
 
         if (!datFile.Open(datName, CFile::modeCreate | CFile::modeWrite))
@@ -709,14 +721,6 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         // can read it: the file is opened unshared.
         datFile.Close();
 
-        if (map->globalMap != nullptr)
-        {
-            map->globalMap->destroy();
-            delete map->globalMap;
-        }
-
-        map->globalMap = new GlobalMap();
-        map->globalMap->init(map->scenarioMap);
         CFile gmmFile;
 
         if (!gmmFile.Open(gmmName, CFile::modeCreate | CFile::modeWrite))
@@ -779,13 +783,16 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
     // EB-138 fixed: the original empties the undo list and marks the document unmodified before it saves, so after a save
     // that was refused or failed, closing the editor lost the work without asking. Save Map Only keeps both, as it leaves
     // the mission's changes unsaved; the original's doesn't.
+    // EB-165 fixed: the steps before a save can be undone after it. The original empties the list.
     if (withMission)
     {
-        undoActions.reset();
+        SetModifiedFlag(FALSE);
         ForgetRecoveryCopies();
     }
 
-    AfxMessageBox(IDS_MISSION_SUCCESSFULLY_SAVED, MB_OK | MB_ICONINFORMATION, 0);
+    // Port-only (Redux HD): said in the status bar, where the original's message box had to be answered after every save.
+    _savedText.Format(IDS_MISSION_SUCCESSFULLY_SAVED, static_cast<LPCTSTR>(mapNameOf(withoutExtension(path))));
+    showStatus(_ownPictures.isBusy() ? _savedText + " " + HD_PICTURES_DRAWING : _savedText);
     EndWaitCursor();
     return true;
 }
@@ -794,11 +801,6 @@ void DreditorDoc::drawHdPictures(const CString& base)
 {
     // Port-only (Redux HD): drawn from the files just written; a map they can't be drawn for still saves.
     _ownPictures.draw(base, objectTypesPath, tileTablePath(), tileSetStringOffset == GTILES_OFFSET, map->briefingMarks);
-
-    if (_ownPictures.isBusy())
-    {
-        showStatus(HD_PICTURES_DRAWING);
-    }
 }
 
 void DreditorDoc::writeHdPictures()
@@ -810,9 +812,18 @@ void DreditorDoc::writeHdPictures()
 
     _ownPictures.writeDrawn();
 
-    if (!_ownPictures.isBusy())
+    if (_ownPictures.isBusy())
+    {
+        return;
+    }
+
+    if (_savedText.IsEmpty())
     {
         showIdleStatus();
+    }
+    else
+    {
+        showStatus(_savedText);
     }
 }
 
@@ -992,7 +1003,7 @@ void DreditorDoc::OnQuickSave()
     {
         nameDocument(path);
         // EB-138 fixed: the original does this after a refused or failed save too (saveAll).
-        undoActions.reset();
+        SetModifiedFlag(FALSE);
         ForgetRecoveryCopies();
     }
 }

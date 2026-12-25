@@ -903,6 +903,8 @@ bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, [[maybe_unu
     // Only what stops a save is asked for here: the units that can't move are said once it's written.
     const MCMapFacts map = mapFactsOf(*this, nullptr);
     const std::vector<MCMapProblem> problems = MCMapProblemsOf(map);
+    // Cleared once nothing stops the save any more: a No to a later question leaves every unit its orders.
+    std::vector<MoverObject*> toClear;
 
     for (const MCMapProblem& problem : problems)
     {
@@ -911,44 +913,57 @@ bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, [[maybe_unu
             return refuseMission(refusalOf(problem.Kind, map, problems));
         }
 
-        if (problem.Kind == MCMapProblemKind::WallGone && !askOfGoneWall(*problem.Piece))
+        if (problem.Kind != MCMapProblemKind::WallGone)
         {
-            return false;
+            continue;
         }
+
+        if (MoverObject* const mover = moverWithoutWall(*problem.Piece, toClear); mover != nullptr)
+        {
+            if (!askOfGoneWall(*mover))
+            {
+                return false;
+            }
+
+            toClear.push_back(mover);
+        }
+    }
+
+    for (MoverObject* const mover : toClear)
+    {
+        mover->resetBrain();
     }
 
     return true;
 }
 
-bool EditorMap::askOfGoneWall(const MCMapPiece& unit)
+MoverObject* EditorMap::moverWithoutWall(const MCMapPiece& piece, std::span<MoverObject* const> asked)
 {
-    for (EditorObject* moverObject : movers)
+    for (EditorObject* const moverObject : movers)
     {
-        auto* mover = static_cast<MoverObject*>(moverObject);
-        const TargetParameter* wall = mover->brain != nullptr ? mover->brain->wallTarget() : nullptr;
+        auto* const mover = static_cast<MoverObject*>(moverObject);
+        const TargetParameter* const wall = mover->brain != nullptr ? mover->brain->wallTarget() : nullptr;
 
-        if (!isPiece(*mover, unit) || wall == nullptr || wall->wallStands(*this))
+        if (isPiece(*mover, piece) && wall != nullptr && !wall->wallStands(*this) &&
+            std::ranges::find(asked, mover) == asked.end())
         {
-            continue;
+            return mover;
         }
-
-        CString format;
-        format.LoadString(IDS_ORDERS_WALL_GONE);
-        CString question;
-        question.Format(format, objectLibrary->moverName(mover->id), targetName(static_cast<uint32_t>(wall->objectId)));
-        CString caption;
-        caption.LoadString(IDS_MCEDITOR);
-
-        if (showMessageBox(question, caption, MB_YESNO) != IDYES)
-        {
-            return false;
-        }
-
-        mover->resetBrain();
-        return true;
     }
 
-    return true;
+    return nullptr;
+}
+
+bool EditorMap::askOfGoneWall(const MoverObject& mover)
+{
+    CString format;
+    format.LoadString(IDS_ORDERS_WALL_GONE);
+    CString question;
+    question.Format(format, objectLibrary->moverName(mover.id),
+                    targetName(static_cast<uint32_t>(mover.brain->wallTarget()->objectId)));
+    CString caption;
+    caption.LoadString(IDS_MCEDITOR);
+    return showMessageBox(question, caption, MB_YESNO) == IDYES;
 }
 
 bool SingleMap::saveMission(DaoDatabase& database, CString& name, MissionSave save)

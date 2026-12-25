@@ -294,14 +294,17 @@ target_link_libraries(MCCore PUBLIC mc_dav1d)
 target_precompile_headers(MCCore PRIVATE ${MC_SRC}/lib/MCCore/stdafx.h)
 # The map editor's shared parts: a match map's needs, room packet, feature words and script events' codes
 # (network/MCMapNeeds.h, MCMapPacket.h, MCMatchFeatures.h, MCScriptEvents.h), a map's units (MCMapUnits.h), its
-# problems (MCMapProblems.h), its walls (MCTileRuns.h), the search over names (MCNameSearch.h), the map pictures' drawing
+# problems (MCMapProblems.h), its walls (MCTileRuns.h), the search over names (MCNameSearch.h), pasted ground
+# (terrain/MCGroundStamp.h), the steps between a map's areas (ai/MCAreaSteps.h), the map pictures' drawing
 # (terrain/MCMapPictures.h) and the BC7 wrapper it packs with: plain C++ the map editor builds too, so without the
 # precompiled header, as on Windows, and a missing include shows here.
-set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/network/MCMapNeeds.cpp ${MC_SRC}/lib/MCCore/network/MCMapPacket.cpp
+set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/ai/MCAreaSteps.cpp
+                   ${MC_SRC}/lib/MCCore/network/MCMapNeeds.cpp ${MC_SRC}/lib/MCCore/network/MCMapPacket.cpp
                    ${MC_SRC}/lib/MCCore/network/MCMapUnits.cpp ${MC_SRC}/lib/MCCore/network/MCMatchFeatures.cpp
                    ${MC_SRC}/lib/MCCore/network/MCScriptEvents.cpp ${MC_SRC}/lib/MCCore/network/MCMapProblems.cpp
                    ${MC_SRC}/lib/MCCore/network/MCNameSearch.cpp ${MC_SRC}/lib/MCCore/network/MCTileRuns.cpp
-                   ${MC_SRC}/lib/MCCore/sprite/MCBc7.cpp ${MC_SRC}/lib/MCCore/terrain/MCMapPictureData.cpp
+                   ${MC_SRC}/lib/MCCore/sprite/MCBc7.cpp ${MC_SRC}/lib/MCCore/terrain/MCGroundStamp.cpp
+                   ${MC_SRC}/lib/MCCore/terrain/MCMapPictureData.cpp
                    ${MC_SRC}/lib/MCCore/terrain/MCMapPictureFiles.cpp
                    ${MC_SRC}/lib/MCCore/terrain/MCMapPictureLand.cpp ${MC_SRC}/lib/MCCore/terrain/MCMapPictureMarks.cpp
                    ${MC_SRC}/lib/MCCore/terrain/MCMapPictureRaster.cpp ${MC_SRC}/lib/MCCore/terrain/MCMapPictures.cpp)

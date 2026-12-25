@@ -330,6 +330,30 @@ bool EditorTile::hasOverlayFor(const int32_t* kinds, bool damaged) const
     return tileLibrary->findOverlayTile(kinds, heights, damaged) != nullptr;
 }
 
+void EditorTile::refitOverlay()
+{
+    if (overlay == nullptr)
+    {
+        return;
+    }
+
+    int32_t kinds[4];
+    std::copy(std::begin(overlay->kinds), std::end(overlay->kinds), kinds);
+    const bool damaged = overlay->damaged;
+    const bool wet = hasTexture(TEXTURE_WATER);
+
+    if (wet ? std::ranges::any_of(kinds, [](int32_t kind) { return kind != OVERLAY_ROUGH; })
+            : !hasOverlayFor(kinds, damaged))
+    {
+        delete overlay;
+        overlay = nullptr;
+    }
+    else if (!wet)
+    {
+        setOverlay(kinds, damaged);
+    }
+}
+
 bool EditorTile::hasTexture(uint8_t texture) const
 {
     if (concIndex != -1)

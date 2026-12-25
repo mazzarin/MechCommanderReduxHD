@@ -115,7 +115,16 @@ bool FitAbl::WriteMissionScript(const CString& outputPath, const CString& databa
     {
         missionNumber = missionId;
 
-        if (!openDatabase(databasePath, databaseName) || !setOutputPath(outputPath) || !openMission(missionId))
+        if (!openDatabase(databasePath, databaseName) || !setOutputPath(outputPath))
+        {
+            return false;
+        }
+
+        // Port: held while the rows are read. Without it SQLite locks and checks the file again for every value, most of
+        // the time this took.
+        const DaoTransaction reading(database);
+
+        if (!openMission(missionId))
         {
             return false;
         }

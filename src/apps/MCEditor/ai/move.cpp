@@ -4,12 +4,10 @@
 #include "EditorObject.h"
 #include "MissionRecovery.h"
 #include "ObjectLibrary.h"
+#include "ai/MCAreaSteps.h"
 #include "lib/pqueue.h"
 
-#include <atomic>
-#include <system_error>
 #include <fstream>
-#include <thread>
 #include <unordered_map>
 
 namespace
@@ -555,17 +553,6 @@ namespace
         }
     }
 
-    /// <summary>Frees this thread's open list.</summary>
-    void DestroyOpenList()
-    {
-        if (openList != nullptr)
-        {
-            openList->destroy();
-            delete openList;
-            openList = nullptr;
-        }
-    }
-
     /// <summary>Writes a value to a CFile as its raw bytes.</summary>
     template <typename T> void WriteValue(CFile* file, const T& value)
     {
@@ -674,7 +661,7 @@ float tileRowToWorldCoord[MAX_MAP_TILE_WIDTH] = {};
 float tileColToWorldCoord[MAX_MAP_TILE_WIDTH] = {};
 float worldUnitsMapSide = 0.0f;
 int ClearBridgeTiles = 0;
-thread_local PriorityQueue* openList = nullptr;
+PriorityQueue* openList = nullptr;
 int JumpOnBlocked = 0;
 int FindingEscapePath = 0;
 ScenarioMap* GameMap = nullptr;
@@ -752,6 +739,13 @@ int32_t ScenarioMap::write(CFile* mapFile)
     WriteValue(mapFile, baseElevation);
     mapFile->Write(map, static_cast<UINT>(height * width * sizeof(MapTile)));
     return 1;
+}
+
+bool ScenarioMap::isSameAs(const ScenarioMap& other) const
+{
+    return map != nullptr && other.map != nullptr && height == other.height && width == other.width &&
+           baseElevation == other.baseElevation && blocksDirtRoads == other.blocksDirtRoads &&
+           std::memcmp(map, other.map, static_cast<size_t>(height * width) * sizeof(MapTile)) == 0;
 }
 
 void ScenarioMap::destroy()
@@ -1102,6 +1096,7 @@ int32_t ScenarioMap::buildFromTerrain(const char* elvName, EditorMap* editorMap,
 int32_t ScenarioMap::buildFromTerrain(CFile& elvFile, EditorMap* editorMap, const char* dataPath, bool planet)
 {
     CurPlanet = planet ? 1 : 0;
+    blocksDirtRoads = planet;
 
     if (map != nullptr)
     {
@@ -1716,10 +1711,6 @@ GlobalMap::GlobalMap()
     sectorDim = 12;
 }
 
-GlobalMap::GlobalMap(SearchCopy)
-{
-}
-
 void GlobalMap::init(int32_t newWidth, int32_t newHeight)
 {
     width = newWidth;
@@ -1842,7 +1833,12 @@ int32_t GlobalMap::write(CFile* mapFile)
     }
 
     mapFile->Write(records.data(), static_cast<UINT>(records.size()));
-    calcPathCostTable();
+
+    if (pathCostTable == nullptr)
+    {
+        calcPathCostTable();
+    }
+
     mapFile->Write(pathCostTable, static_cast<UINT>(numAreas * numAreas));
     return 0;
 }
@@ -2668,419 +2664,35 @@ void GlobalMap::calcSectorPaths(ScenarioMap*, int32_t, int32_t)
 
 void GlobalMap::calcPathCostTable()
 {
-    pathCostTable = AllocZeroed<uint8_t>(static_cast<size_t>(numAreas * numAreas));
-
-    // Port: the start areas taken in turn by threads, as many as the machine runs, where the original searched every
-    // pair on one. Each thread searches its own copy of the doors and their links, which a search writes (the start and
-    // goal doors' links, the back links in the spare slots), with its own open list; the areas are only read, and a
-    // start area's row is written by the thread that took it. A search starts from nothing an earlier one left but
-    // the open list's slots past its items, which only OB-025's change reads (propogateCost reaching an open door: on
-    // none of the game's terrains), so the table is the one a single thread makes.
-    int32_t maxAreaDoors = 0;
+    // Port: the table of the original's search for every two areas (its calcPath and what that calls), which took most of
+    // a big map's save.
+    MCAreaDoors map;
 
     for (int32_t i = 0; i < numAreas; i++)
     {
-        maxAreaDoors = (std::max)(maxAreaDoors, static_cast<int32_t>(areas[i].numDoors));
+        map.Sectors.push_back({areas[i].sectorR, areas[i].sectorC});
     }
 
-    std::atomic<int32_t> nextStart = 0;
-    const auto searchRows = [this, maxAreaDoors, &nextStart]
+    for (int32_t i = 0; i < numDoors; i++)
     {
-        GlobalMap search{SearchCopy{}};
-        search.numAreas = numAreas;
-        search.numDoors = numDoors;
-        search.areas = areas;
-        search.pathCostTable = pathCostTable;
-        const int32_t totalDoors = numDoors + 2;
-        std::vector<GlobalMapDoor> doorCopies(doors, doors + totalDoors);
-        std::vector<std::vector<DoorLink>> linkCopies;
-        linkCopies.reserve(static_cast<size_t>(totalDoors) * 2);
+        MCAreaDoors::Door& door = map.Doors.emplace_back();
+        door.Area = {doors[i].area[0], doors[i].area[1]};
+        door.Open = doors[i].open != 0;
 
-        for (int32_t i = 0; i < totalDoors; i++)
+        for (size_t side = 0; side < MCAreaDoors::Sides; side++)
         {
-            for (int32_t side = 0; side < 2; side++)
-            {
-                if (i < numDoors)
-                {
-                    const DoorLink* const links = doors[i].links[side];
-                    linkCopies.emplace_back(links, links + doors[i].numLinks[side] + 2);
-                }
-                else
-                {
-                    // The start and goal doors: room for the most doors an area has, filled by each search.
-                    linkCopies.emplace_back(static_cast<size_t>((side == 0 ? maxAreaDoors : 0) + 2), DoorLink{});
-                }
-
-                doorCopies[static_cast<size_t>(i)].links[side] = linkCopies.back().data();
-            }
-        }
-
-        search.doors = doorCopies.data();
-        GlobalPathStep path[MAX_GLOBAL_PATH];
-
-        for (int32_t startArea = nextStart++; startArea < numAreas; startArea = nextStart++)
-        {
-            for (int32_t goalArea = 0; goalArea < numAreas; goalArea++)
-            {
-                if (startArea == goalArea)
-                {
-                    pathCostTable[numAreas * startArea + goalArea] = 0;
-                }
-                else
-                {
-                    // OB-285 (fixed), as in the game's MCGlobalMap: the original kept the count's low byte, so a route
-                    // of 256 steps was saved as 0, no route.
-                    pathCostTable[startArea * numAreas + goalArea] =
-                        static_cast<uint8_t>((std::min)(search.calcPath(startArea, goalArea, path), MOST_PATH_COST));
-                }
-            }
-        }
-
-        // The copy's arrays are this map's and the vectors': none of them is its to free.
-        search.areas = nullptr;
-        search.doors = nullptr;
-        search.pathCostTable = nullptr;
-        DestroyOpenList();
-    };
-
-    const auto threads = static_cast<int32_t>((std::max)(std::thread::hardware_concurrency(), 1u));
-    std::vector<std::jthread> searchers;
-    searchers.reserve(static_cast<size_t>((std::min)(threads, numAreas)));
-
-    for (int32_t i = 0; i < (std::min)(threads, numAreas); i++)
-    {
-        try
-        {
-            searchers.emplace_back(searchRows);
-        }
-        catch (const std::system_error& error)
-        {
-            // No thread to be had: the ones started search on, and with none this thread searches every row.
-            TRACE("GlobalMap::calcPathCostTable: thread %d of %d not started: %s\n", i + 1, threads, error.what());
-            break;
+            std::transform(doors[i].links[side], doors[i].links[side] + doors[i].numLinks[side],
+                           std::back_inserter(door.Links[side]),
+                           [](const DoorLink& link) { return MCAreaDoors::Link{link.doorIndex, link.cost}; });
         }
     }
 
-    if (searchers.empty())
+    pathCostTable = AllocZeroed<uint8_t>(static_cast<size_t>(numAreas * numAreas));
+    MCAreaSteps search(map);
+
+    for (int32_t start = 0; start < numAreas; start++)
     {
-        searchRows();
-    }
-}
-
-namespace
-{
-    /// <summary>Makes a temporary door joining <paramref name="areaIndex"/> to itself (the start or goal door).</summary>
-    /// <remarks>The field setup GlobalMap::setStartDoor and setGoalDoor share.</remarks>
-    void InitTempDoor(GlobalMapDoor& door, int32_t areaIndex, char numLinks)
-    {
-        door.direction[0] = -1;
-        door.direction[1] = -1;
-        door.area[0] = static_cast<int16_t>(areaIndex);
-        door.area[1] = static_cast<int16_t>(areaIndex);
-        door.row = 0;
-        door.col = 0;
-        door.cellR = 0;
-        door.cellC = 0;
-        door.length = 0;
-        door.open = 1;
-        door.areaCost[0] = 1;
-        door.areaCost[1] = 1;
-        door.numLinks[1] = 0;
-        door.numLinks[0] = numLinks;
-    }
-}
-
-void GlobalMap::setStartDoor(int32_t startArea)
-{
-    GlobalMapDoor& startDoor = doors[numDoors];
-    const GlobalMapArea& area = areas[startArea];
-    InitTempDoor(startDoor, startArea, area.numDoors);
-    startDoor.fromAreaIndex = 1;
-
-    for (int32_t i = 0; i < startDoor.numLinks[0]; i++)
-    {
-        const DoorInfo& info = area.doors[i];
-        DoorLink& link = startDoor.links[0][i];
-        link.doorIndex = info.doorIndex;
-        link.doorSide = info.doorSide;
-        link.cost = 1;
-        // Links the area's door back to the start door, in the spare room past its links.
-        GlobalMapDoor& areaDoor = doors[info.doorIndex];
-        const int32_t side = info.doorSide;
-        DoorLink& backLink = areaDoor.links[side][areaDoor.numLinks[side]];
-        backLink.doorIndex = static_cast<int16_t>(numDoors);
-        backLink.doorSide = 0;
-        backLink.cost = 1;
-        areaDoor.numLinks[side]++;
-    }
-}
-
-void GlobalMap::resetStartDoor(int32_t startArea)
-{
-    const GlobalMapDoor& startDoor = doors[numDoors];
-
-    for (int32_t i = 0; i < startDoor.numLinks[0]; i++)
-    {
-        const DoorInfo& info = areas[startArea].doors[i];
-        doors[info.doorIndex].numLinks[static_cast<int32_t>(info.doorSide)]--;
-    }
-}
-
-void GlobalMap::setGoalDoor(int32_t goalArea)
-{
-    // The editor formats " GlobalMap.setGoalDoor: bad goalArea (%d of %d) " for a goal area out of range, and
-    // carries on.
-    GlobalMapDoor& goalDoor = doors[numDoors + 1];
-    const GlobalMapArea& area = areas[goalArea];
-    goalSectorR = area.sectorR;
-    goalSectorC = area.sectorC;
-    InitTempDoor(goalDoor, goalArea, area.numDoors);
-
-    for (int32_t i = 0; i < goalDoor.numLinks[0]; i++)
-    {
-        const DoorInfo& info = area.doors[i];
-        DoorLink& link = goalDoor.links[0][i];
-        link.doorIndex = info.doorIndex;
-        link.doorSide = info.doorSide;
-        link.cost = 1;
-        GlobalMapDoor& areaDoor = doors[info.doorIndex];
-        const int32_t side = info.doorSide;
-        DoorLink& backLink = areaDoor.links[side][areaDoor.numLinks[side]];
-        backLink.doorIndex = static_cast<int16_t>(numDoors + 1);
-        backLink.doorSide = 0;
-        backLink.cost = 1;
-        areaDoor.numLinks[side]++;
-    }
-}
-
-void GlobalMap::resetGoalDoor(int32_t goalArea)
-{
-    const GlobalMapDoor& goalDoor = doors[numDoors + 1];
-
-    for (int32_t i = 0; i < goalDoor.numLinks[0]; i++)
-    {
-        const DoorInfo& info = areas[goalArea].doors[i];
-        doors[info.doorIndex].numLinks[static_cast<int32_t>(info.doorSide)]--;
-    }
-}
-
-int32_t GlobalMap::calcHPrime(int32_t door)
-{
-    const GlobalMapArea& area0 = areas[doors[door].area[0]];
-    const GlobalMapArea& area1 = areas[doors[door].area[1]];
-    const int32_t sectorR = (area0.sectorR + area1.sectorR) / 2;
-    const int32_t sectorC = (area0.sectorC + area1.sectorC) / 2;
-    const int32_t rowDistance = goalSectorR < sectorR ? sectorR - goalSectorR : goalSectorR - sectorR;
-    const int32_t colDistance = goalSectorC < sectorC ? sectorC - goalSectorC : goalSectorC - sectorC;
-    return rowDistance + colDistance;
-}
-
-int32_t GlobalMap::calcPath(int32_t startArea, int32_t goalArea, GlobalPathStep* path)
-{
-    if (startArea == -1 || goalArea == -1)
-    {
-        return -1;
-    }
-
-    CreateOpenList();
-    const int32_t startDoor = numDoors;
-    const int32_t goalDoor = numDoors + 1;
-
-    for (int32_t i = 0; i < numDoors + 2; i++)
-    {
-        GlobalMapDoor& door = doors[i];
-        door.cost = 1;
-        door.parent = -1;
-        door.fromAreaIndex = -1;
-        door.flags = 0;
-        door.g = 0;
-        door.hPrime = -1;
-        door.fPrime = 0;
-    }
-
-    setStartDoor(startArea);
-    setGoalDoor(goalArea);
-    PQNode startNode = {};
-    startNode.key = 0;
-    startNode.id = startDoor;
-    openList->clear();
-    openList->insert(startNode);
-    doors[startDoor].flags |= ON_OPEN_LIST;
-    bool goalFound = false;
-
-    while (openList->size() != 0)
-    {
-        PQNode best;
-        openList->remove(best);
-        const int32_t curIndex = best.id;
-        GlobalMapDoor& current = doors[curIndex];
-        const int32_t g = current.g;
-        current.flags = (current.flags & ~ON_OPEN_LIST) | ON_CLOSED_LIST;
-
-        if (curIndex == goalDoor)
-        {
-            goalFound = true;
-            break;
-        }
-
-        const int32_t side = 1 - current.fromAreaIndex;
-        const int32_t thruArea = current.area[side];
-        const int32_t numLinks = current.numLinks[side];
-
-        for (int32_t i = 0; i < numLinks; i++)
-        {
-            const DoorLink& link = current.links[side][i];
-            const int32_t succIndex = link.doorIndex;
-            const int32_t linkCost = link.cost;
-            GlobalMapDoor& successor = doors[succIndex];
-
-            if (successor.open == 0 || linkCost >= BLOCKED_CELL_COST)
-            {
-                continue;
-            }
-
-            if (successor.hPrime == -1)
-            {
-                successor.hPrime = calcHPrime(succIndex);
-            }
-
-            const int32_t newG = g + linkCost;
-            const int32_t succSide = successor.area[1] == thruArea ? 1 : 0;
-
-            if ((successor.flags & ON_OPEN_LIST) == 0)
-            {
-                if ((successor.flags & ON_CLOSED_LIST) == 0)
-                {
-                    successor.fromAreaIndex = succSide;
-                    successor.g = newG;
-                    successor.parent = curIndex;
-                    successor.fPrime = newG + successor.hPrime;
-                    successor.cost = linkCost;
-                    PQNode node = {};
-                    node.key = successor.fPrime;
-                    node.id = succIndex;
-                    openList->insert(node);
-                    successor.flags |= ON_OPEN_LIST;
-                }
-                else if (newG < successor.g)
-                {
-                    // A cheaper way to a closed door: reparent it and push the saving on.
-                    successor.cost = linkCost;
-                    successor.parent = curIndex;
-                    successor.fromAreaIndex = succSide;
-                    propogateCost(succIndex, linkCost, succSide, g);
-                }
-            }
-            else if (newG < successor.g)
-            {
-                successor.fromAreaIndex = succSide;
-                successor.cost = linkCost;
-                successor.parent = curIndex;
-                successor.g = newG;
-                successor.fPrime = successor.hPrime + newG;
-                // Original behaviour (EB-010): when the door isn't found, the editor formats "GlobalMap.calcPath:
-                // Cannot find globalmap door ..." and still changes slot 0, the sentinel.
-                openList->change(openList->find(succIndex), successor.fPrime);
-            }
-        }
-    }
-
-    resetStartDoor(startArea);
-    resetGoalDoor(goalArea);
-
-    if (!goalFound)
-    {
-        return 0;
-    }
-
-    int32_t count = 1;
-
-    for (int32_t door = goalDoor; door != startDoor; door = doors[door].parent)
-    {
-        count++;
-    }
-
-    const int32_t numSteps = count - 1;
-    int32_t costToGoal = 0;
-    int32_t door = goalDoor;
-
-    for (int32_t i = numSteps - 1; i >= 0; i--)
-    {
-        // Port fix: the original writes past the caller's MAX_GLOBAL_PATH steps on a longer path (EB-014).
-        if (i < MAX_GLOBAL_PATH)
-        {
-            path[i].thruArea = doors[door].area[doors[door].fromAreaIndex];
-            path[i].goalDoor = door;
-            path[i].costToGoal = costToGoal;
-        }
-
-        costToGoal += doors[door].cost;
-        door = doors[door].parent;
-    }
-
-    if (pathCostTable != nullptr)
-    {
-        uint8_t& entry = pathCostTable[numAreas * startArea + goalArea];
-
-        if (entry != numSteps)
-        {
-            entry = static_cast<uint8_t>((std::min)(numSteps, MOST_PATH_COST));
-        }
-    }
-
-    return numSteps;
-}
-
-void GlobalMap::propogateCost(int32_t door, int32_t cost, int32_t fromSide, int32_t g)
-{
-    const int32_t newG = cost + g;
-    GlobalMapDoor& current = doors[door];
-
-    if (newG >= current.g)
-    {
-        return;
-    }
-
-    current.g = newG;
-    current.fPrime = current.hPrime + newG;
-
-    if ((current.flags & ON_OPEN_LIST) != 0)
-    {
-        // Original behaviour (EB-011): passes the door number where PriorityQueue::change wants the slot; a door that
-        // isn't found only gets a "GlobalMap.propogateCost: Cannot find ..." message formatted.
-        openList->find(door);
-        openList->change(door, current.fPrime);
-        return;
-    }
-
-    const int32_t side = 1 - fromSide;
-    const int32_t numLinks = current.numLinks[side];
-
-    for (int32_t i = 0; i < numLinks; i++)
-    {
-        const DoorLink& link = current.links[side][i];
-        const int32_t nextIndex = link.doorIndex;
-        const int32_t linkCost = link.cost;
-        GlobalMapDoor& next = doors[nextIndex];
-        const int32_t nextSide = next.area[1] == current.area[side] ? 1 : 0;
-
-        if (next.open == 0 || linkCost >= BLOCKED_CELL_COST || next.hPrime == -1)
-        {
-            continue;
-        }
-
-        if (door == next.parent)
-        {
-            // Original behaviour (EB-012): passes this door's exit side, not the next door's entry side.
-            propogateCost(nextIndex, linkCost, side, current.g);
-        }
-        else if (current.g + linkCost < next.g)
-        {
-            next.cost = linkCost;
-            next.parent = door;
-            next.fromAreaIndex = nextSide;
-            propogateCost(nextIndex, linkCost, nextSide, current.g);
-        }
+        search.From(start, {pathCostTable + numAreas * start, static_cast<size_t>(numAreas)});
     }
 }
 

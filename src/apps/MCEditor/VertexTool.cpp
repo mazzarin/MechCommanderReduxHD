@@ -9,8 +9,6 @@
 
 namespace
 {
-    /// <summary>The highest elevation a vertex may have.</summary>
-    inline constexpr int32_t MAX_ELEVATION = 0x80;
     /// <summary>The most two corners of a tile may differ (1 when the tile touches water).</summary>
     inline constexpr int32_t TILE_REACH = 2;
     /// <summary>The elevation a lowered vertex is taken 2 down from when a selected neighbour is at 1.</summary>
@@ -174,7 +172,7 @@ bool VertexTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         return signedKeys >= 0;
     }
 
-    return elevation != MAX_ELEVATION || signedKeys <= 0;
+    return elevation != EditorTile::MAX_ELEVATION || signedKeys <= 0;
 }
 
 bool VertexTool::canApplyAgain(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)
@@ -190,7 +188,7 @@ bool VertexTool::canApplyAgain(EditorMap& map, int32_t x, int32_t y, [[maybe_unu
         }
 
         // Original behaviour (EB-082): lowering asks for more than the highest elevation.
-        if (map.vertexElevation(col, row) > MAX_ELEVATION && step == -1)
+        if (map.vertexElevation(col, row) > EditorTile::MAX_ELEVATION && step == -1)
         {
             return true;
         }
@@ -382,6 +380,25 @@ bool VertexTool::moveVertex(EditorMap& map, int32_t col, int32_t row, int32_t de
     return result;
 }
 
+bool VertexTool::isStranded(uint32_t id, const EditorTile& tile)
+{
+    const ObjectFrame& frame = objectFrame(id);
+
+    if ((!frame.airTerrain && tile.hasTexture(TEXTURE_WATER)) || tile.hasTexture(TEXTURE_CLIFF))
+    {
+        return true;
+    }
+
+    if (isMoverClass(objectIdClass(id)))
+    {
+        return false;
+    }
+
+    uint8_t heights[4];
+    tile.getHeights(heights);
+    return std::ranges::any_of(heights, [&frame](uint8_t height) { return frame.slope < height; });
+}
+
 int32_t VertexTool::removeStrandedObjects(EditorMap& map)
 {
     int32_t removed = 0;
@@ -392,26 +409,10 @@ int32_t VertexTool::removeStrandedObjects(EditorMap& map)
         {
             EditorObject* object = *it;
             ++it;
-            const ObjectFrame& frame = objectFrame(object->id);
             const EditorTile* tile =
                 map.getTile(object->cellCol / MAP_CELLS_PER_TILE, object->cellRow / MAP_CELLS_PER_TILE);
 
-            if (tile == nullptr)
-            {
-                continue;
-            }
-
-            bool stranded = (!frame.airTerrain && tile->hasTexture(TEXTURE_WATER)) || tile->hasTexture(TEXTURE_CLIFF);
-
-            if (!stranded)
-            {
-                uint8_t heights[4];
-                tile->getHeights(heights);
-                stranded = std::any_of(std::begin(heights), std::end(heights),
-                                       [&frame](uint8_t height) { return frame.slope < height; });
-            }
-
-            if (stranded)
+            if (tile != nullptr && isStranded(object->id, *tile))
             {
                 if (heightAction != nullptr ? !heightAction->takeOff({object}) : !map.removeObject(*object, true))
                 {
@@ -429,12 +430,7 @@ int32_t VertexTool::removeStrandedObjects(EditorMap& map)
         ++it;
         const EditorTile* tile = map.getTile(mover->cellCol / MAP_CELLS_PER_TILE, mover->cellRow / MAP_CELLS_PER_TILE);
 
-        if (tile == nullptr)
-        {
-            continue;
-        }
-
-        if ((!objectFrame(mover->id).airTerrain && tile->hasTexture(TEXTURE_WATER)) || tile->hasTexture(TEXTURE_CLIFF))
+        if (tile != nullptr && isStranded(mover->id, *tile))
         {
             if (heightAction != nullptr)
             {
@@ -461,7 +457,7 @@ bool VertexTool::adjustVertex(EditorMap& map, int32_t col, int32_t row, int32_t 
     {
         reach = 1;
     }
-    else if (elevation < 0 || elevation > MAX_ELEVATION)
+    else if (elevation < 0 || elevation > EditorTile::MAX_ELEVATION)
     {
         return false;
     }
@@ -738,36 +734,9 @@ void VertexTool::repairOverlays(EditorMap& map, std::list<POINT>& tiles)
         EditorTile* tile = map.getTile(at.x, at.y);
 
         // The original reads the overlay unchecked.
-        if (tile == nullptr || tile->overlay == nullptr)
+        if (tile != nullptr)
         {
-            continue;
-        }
-
-        uint8_t heights[4];
-        tile->getHeights(heights);
-        int32_t kinds[4];
-        std::copy(std::begin(tile->overlay->kinds), std::end(tile->overlay->kinds), kinds);
-        const bool damaged = tile->overlay->damaged;
-
-        if (tile->hasTexture(TEXTURE_WATER))
-        {
-            for (const int32_t kind : kinds)
-            {
-                if (kind != OVERLAY_ROUGH)
-                {
-                    delete tile->overlay;
-                    tile->overlay = nullptr;
-                }
-            }
-        }
-        else if (tileLibrary->findOverlayTile(kinds, heights, damaged) == nullptr)
-        {
-            delete tile->overlay;
-            tile->overlay = nullptr;
-        }
-        else
-        {
-            tile->setOverlay(kinds, damaged);
+            tile->refitOverlay();
         }
     }
 }

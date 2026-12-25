@@ -507,6 +507,7 @@
 
 // Port-only (Redux HD): Cut, Copy, Paste and Duplicate.
 #define ID_EDIT_DUPLICATE       32960
+#define ID_EDIT_PASTE_NO_GROUND 32961
 #define IDS_DROP_ZONE           2230
 #define IDS_PASTE_OFF_MAP       2231
 #define IDS_PASTE_GROUND        2232

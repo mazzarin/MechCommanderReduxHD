@@ -1275,7 +1275,7 @@ void MapFeaturesPane::drawTabs(CDC& dc) const
 
         if (hot && !shown)
         {
-            fillRect(dc.GetSafeHdc(), rect, colors.hover);
+            fillRounded(dc.GetSafeHdc(), rect, 0, colors.hover, theme.hotEdge(colors.hover));
         }
 
         drawText(dc, shown ? theme.boldFont() : theme.font(), pageName(static_cast<PiecePage>(i)), rect,

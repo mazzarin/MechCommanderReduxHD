@@ -70,14 +70,13 @@ END_MESSAGE_MAP()
 void SingleView::OnMissionObjectivesTeam1()
 {
     delete objectivesDialog;
-    objectivesDialog = new ObjectivesTeamDialog(*map(), this, false, false);
+    objectivesDialog = new ObjectivesTeamDialog(*map(), *m_pDocument, this, false, false);
 
     // The dialog is titled as the menu command, without its '&'.
     CString title = MainFrame::commandText(ID_MISSION_OBJECTIVES_TEAM_1);
     title.Remove('&');
     objectivesDialog->Create(ObjectivesTeamDialog::IDD, this);
     objectivesDialog->SetWindowText(title);
-    m_pDocument->SetModifiedFlag(TRUE);
     pickingForUnit = false;
 }
 
@@ -92,12 +91,18 @@ void SingleView::OnMissionSettingsTeam1()
     MissionSettings settings = singleMap.settings();
     SettingsPlayerDialog dialog(singleMap.missionText, settings, false, IDS_SETTINGS, this, true);
 
-    if (dialog.DoModal() == IDOK)
+    const bool accepted = dialog.DoModal() == IDOK;
+
+    if (accepted)
     {
         singleMap.setSettings(settings);
     }
 
-    m_pDocument->SetModifiedFlag(TRUE);
+    // EB-155 fixed: the original marks the mission changed whatever is pressed.
+    if (accepted || dialog.isBriefingChanged())
+    {
+        m_pDocument->SetModifiedFlag(TRUE);
+    }
 }
 
 void SingleView::OnFileWriteDistributionFileDpk()

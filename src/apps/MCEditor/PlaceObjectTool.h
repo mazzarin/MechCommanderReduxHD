@@ -2,6 +2,7 @@
 
 #include <list>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "EditorAction.h"
@@ -194,6 +195,11 @@ public:
 
 protected:
     /// <summary>
+    /// Whether an overlay of <paramref name="kind"/> keeps objects off its tile: forest, bridges, walls (which take a gate)
+    /// and in one terrain set dirt roads.
+    /// </summary>
+    static bool overlayBlocks(int32_t kind);
+    /// <summary>
     /// The object drawn at zoom level <paramref name="zoom"/> into <see cref="image"/>, mapped through
     /// <paramref name="tint"/>, with its cell centre's view position in <paramref name="topLeft"/>.
     /// </summary>
@@ -211,6 +217,8 @@ protected:
     /// steeper than the object's slope.
     /// </summary>
     static bool groundTakes(const EditorTile& tile, uint32_t id);
+    /// <summary><see cref="groundTakes"/> whatever is painted on the tile.</summary>
+    static bool terrainTakes(const EditorTile& tile, uint32_t id);
     /// <summary>
     /// Whether every cell of <paramref name="id"/>'s footprint around cell (<paramref name="col"/>,
     /// <paramref name="row"/>) is free of objects (and of a mech or vehicle one cell down-right), but
@@ -229,8 +237,11 @@ protected:
     /// <paramref name="y"/>), its colours looked up in <paramref name="tint"/> unless that is null.
     /// </summary>
     static void drawSlot(const ToolCanvas& canvas, ShapeSlot& slot, int32_t x, int32_t y, const uint8_t* tint);
-    /// <summary>The view position of cell (<paramref name="col"/>, <paramref name="row"/>)'s centre on the terrain.</summary>
-    static POINT cellCentreView(EditorMap& map, int32_t col, int32_t row);
+    /// <summary>
+    /// The view position of cell (<paramref name="col"/>, <paramref name="row"/>)'s centre on the terrain, or
+    /// <paramref name="height"/> up (in map coordinates).
+    /// </summary>
+    static POINT cellCentreView(EditorMap& map, int32_t col, int32_t row, std::optional<int32_t> height = std::nullopt);
     /// <summary>
     /// Takes the walls off cell (<paramref name="col"/>, <paramref name="row"/>)'s tile, where a gate goes, once
     /// <paramref name="tiles"/> has recorded it.

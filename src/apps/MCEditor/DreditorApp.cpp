@@ -37,8 +37,26 @@ namespace
     /// The key under it that the windows' layout is kept in. A layout MFC can't read any more takes another name here.
     /// </summary>
     constexpr char LAYOUT_KEY[] = "Layout";
+    /// <summary>The standard display scale, in percent.</summary>
+    constexpr int STANDARD_SCALE = 100;
     /// <summary>The application's name.</summary>
     constexpr char APPLICATION_NAME[] = "MCEditor";
+
+    /// <summary>
+    /// The key of the layout at the screen's display scale. Its sizes are in pixels, so each scale has a layout of its
+    /// own: one from 100% would cut the panes' text off at 150%.
+    /// </summary>
+    CString layoutKey()
+    {
+        CString key = LAYOUT_KEY;
+
+        if (const int scale = EditorTheme::get().scaled(STANDARD_SCALE); scale != STANDARD_SCALE)
+        {
+            key.AppendFormat(" %d", scale);
+        }
+
+        return key;
+    }
 
     /// <summary>The port's: MFC's command line, plus -d/--data &lt;folder&gt;, the game folder to work in.</summary>
     class EditorCommandLineInfo : public CCommandLineInfo
@@ -171,9 +189,9 @@ BOOL DreditorApp::StartEditor()
     m_pszAppName = REGISTRY_PROFILE;
     SetRegistryKey(REGISTRY_COMPANY);
     m_pszAppName = appName;
-    SetRegistryBase(LAYOUT_KEY);
     // Every window after this, the splash screen's and a question's too, has the theme.
     EditorTheme::get().start();
+    SetRegistryBase(layoutKey());
 
     {
         EditorCommandLineInfo cmdInfo;

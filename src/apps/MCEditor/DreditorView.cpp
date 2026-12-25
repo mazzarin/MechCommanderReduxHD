@@ -3,6 +3,7 @@
 #include "DreditorDoc.h"
 #include "EditorMap.h"
 #include "EditorPalette.h"
+#include "EditorStatusBar.h"
 #include "EditorTheme.h"
 #include "EditorObject.h"
 #include "EditorTile.h"
@@ -41,6 +42,7 @@
 #include <bit>
 #include <mmsystem.h>
 #include <optional>
+#include <utility>
 
 float viewZoom = 0.5f;
 
@@ -705,6 +707,17 @@ bool DreditorView::canPasteObjects() const
     return canEditObjects() && static_cast<const DreditorDoc*>(m_pDocument)->copiedObjects != nullptr;
 }
 
+bool DreditorView::canPasteWithoutGround() const
+{
+    if (!canPasteObjects())
+    {
+        return false;
+    }
+
+    const ObjectCopy& copy = *static_cast<const DreditorDoc*>(m_pDocument)->copiedObjects;
+    return !copy.tiles().empty() && copy.hasMoreThanGround();
+}
+
 void DreditorView::enableEditItems(CMenu& popup) const
 {
     const auto enable = [&popup](UINT command, bool enabled)
@@ -721,7 +734,7 @@ void DreditorView::startPaste(std::shared_ptr<const ObjectCopy> copy, UINT comma
 {
     playClickSound();
     delete tool;
-    tool = new PasteTool(*map(), std::move(copy), commandName(command));
+    tool = new PasteTool(*map(), std::move(copy), commandName(command), command != ID_EDIT_PASTE_NO_GROUND);
     selectMode = false;
     toolCommand = ID_EDIT_PASTE;
     refreshEnabling = true;
@@ -744,8 +757,33 @@ void DreditorView::finishPaste(const CString& message)
     }
 }
 
+void DreditorView::useTool(EditorMap& editorMap, int32_t x, int32_t y, UINT keys)
+{
+    _usingTool = true;
+    canApply = tool->canApply(editorMap, x, y, keys);
+
+    if (canApply)
+    {
+        tool->apply(editorMap, x, y, keys);
+    }
+
+    _usingTool = false;
+
+    if (std::exchange(_endAfterUse, false) && dragging)
+    {
+        endDrag();
+    }
+}
+
 void DreditorView::endDrag()
 {
+    if (_usingTool)
+    {
+        ReleaseCapture();
+        _endAfterUse = true;
+        return;
+    }
+
     EditorAction* action = tool->end();
 
     if (action != nullptr)
@@ -1040,11 +1078,13 @@ ON_WM_DESTROY()
 ON_COMMAND(ID_SELECT_ALL, &DreditorView::OnSelectAll)
 ON_UPDATE_COMMAND_UI(ID_SELECT_ALL, &DreditorView::OnUpdateSelectAll)
 ON_COMMAND(ID_EDIT_CUT, &DreditorView::OnEditCut)
-ON_UPDATE_COMMAND_UI(ID_EDIT_CUT, &DreditorView::OnUpdateEditCopy)
+ON_UPDATE_COMMAND_UI(ID_EDIT_CUT, &DreditorView::OnUpdateEditCut)
 ON_COMMAND(ID_EDIT_COPY, &DreditorView::OnEditCopy)
 ON_UPDATE_COMMAND_UI(ID_EDIT_COPY, &DreditorView::OnUpdateEditCopy)
 ON_COMMAND(ID_EDIT_PASTE, &DreditorView::OnEditPaste)
 ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE, &DreditorView::OnUpdateEditPaste)
+ON_COMMAND(ID_EDIT_PASTE_NO_GROUND, &DreditorView::OnEditPasteWithoutGround)
+ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE_NO_GROUND, &DreditorView::OnUpdateEditPasteWithoutGround)
 ON_COMMAND(ID_EDIT_DUPLICATE, &DreditorView::OnEditDuplicate)
 ON_UPDATE_COMMAND_UI(ID_EDIT_DUPLICATE, &DreditorView::OnUpdateEditDuplicate)
 ON_WM_RBUTTONUP()
@@ -1158,7 +1198,7 @@ void DreditorView::OnLButtonDown(UINT nFlags, CPoint point)
             X87Extended(deltaX) * X87Extended(deltaX) + X87Extended(deltaY) * X87Extended(deltaY);
         CString text;
         text.Format(statusFormat(IDS_INDICATOR_DELTA_FORMAT), std::sqrt(squares.toDouble()));
-        statusBar->SetPaneText(PANE_DELTA, text);
+        statusBar->showText(PANE_DELTA, text);
         measurePoint = {gameX, gameY};
     }
 
@@ -1167,13 +1207,7 @@ void DreditorView::OnLButtonDown(UINT nFlags, CPoint point)
         SetCapture();
         tool->begin(*editorMap);
         dragging = true;
-        canApply = tool->canApply(*editorMap, viewX, viewY, nFlags);
-
-        if (canApply)
-        {
-            tool->apply(*editorMap, viewX, viewY, nFlags);
-        }
-
+        useTool(*editorMap, viewX, viewY, nFlags);
         InvalidateRect(nullptr, TRUE);
     }
 
@@ -1230,16 +1264,16 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
         text.Format(
             statusFormat(IDS_INDICATOR_X_FORMAT),
             (X(gameX) * X(METRES_PER_TILE) / X(GAME_TILE_SIZE) - X(halfAcross) * X(METRES_PER_TILE)).toDouble());
-        statusBar->SetPaneText(PANE_X, text);
+        statusBar->showText(PANE_X, text);
         const int32_t halfDown = (editorMap->maxCol + 1) >> 1;
         text.Format(statusFormat(IDS_INDICATOR_Y_FORMAT),
                     -(X(gameY) * X(METRES_PER_TILE) / X(GAME_TILE_SIZE) - X(halfDown) * X(METRES_PER_TILE)).toDouble());
-        statusBar->SetPaneText(PANE_Y, text);
+        statusBar->showText(PANE_Y, text);
         text.Format(statusFormat(IDS_INDICATOR_Z_FORMAT), (X(gameZ) * X(METRES_PER_ELEVATION)).toDouble());
-        statusBar->SetPaneText(PANE_Z, text);
+        statusBar->showText(PANE_Z, text);
         CString area;
         area.Format("Area = %ld", editorMap->areaAt(cellCol, cellRow));
-        statusBar->SetPaneText(PANE_AREA, area);
+        statusBar->showText(PANE_AREA, area);
         const EditorObject* object = editorMap->objectCoveringCell(cellCol, cellRow);
 
         if (object != nullptr)
@@ -1250,22 +1284,22 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
             const int32_t blockCol = tileCol / MAP_BLOCK_TILES;
             const int32_t blockRow = tileRow / MAP_BLOCK_TILES;
             text.Format(statusFormat(IDS_INDICATOR_BLOCK_FORMAT), blockRow * blocksPerRow + blockCol);
-            statusBar->SetPaneText(PANE_BLOCK, text);
+            statusBar->showText(PANE_BLOCK, text);
             text.Format(statusFormat(IDS_INDICATOR_VERTEX_FORMAT),
                         MAP_BLOCK_TILES * (tileRow - MAP_BLOCK_TILES * blockRow) +
                             (tileCol - MAP_BLOCK_TILES * blockCol));
-            statusBar->SetPaneText(PANE_VERTEX, text);
+            statusBar->showText(PANE_VERTEX, text);
         }
         else
         {
-            statusBar->SetPaneText(PANE_BLOCK, "");
-            statusBar->SetPaneText(PANE_VERTEX, "");
+            statusBar->showText(PANE_BLOCK, "");
+            statusBar->showText(PANE_VERTEX, "");
         }
 
         // Port-only: the sight in the mission's time of day (the original's is the day's).
         text.Format(statusFormat(IDS_INDICATOR_RANGE_FORMAT),
                     MissionVisualRange(gameZ / elevationScale, map()->timeOfDay));
-        statusBar->SetPaneText(PANE_RANGE, text);
+        statusBar->showText(PANE_RANGE, text);
     }
 
     if (!dragging)
@@ -1281,12 +1315,7 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
     {
         if (tool != nullptr)
         {
-            canApply = tool->canApply(*editorMap, viewX, viewY, nFlags);
-
-            if (canApply)
-            {
-                tool->apply(*editorMap, viewX, viewY, nFlags);
-            }
+            useTool(*editorMap, viewX, viewY, nFlags);
         }
 
         RedrawWindow(nullptr, nullptr, REDRAW_NOW);
@@ -1302,12 +1331,7 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
             {
                 if (tool != nullptr)
                 {
-                    canApply = tool->canApply(*editorMap, viewX, viewY, nFlags);
-
-                    if (canApply)
-                    {
-                        tool->apply(*editorMap, viewX, viewY, nFlags);
-                    }
+                    useTool(*editorMap, viewX, viewY, nFlags);
                 }
 
                 RedrawWindow(nullptr, nullptr, REDRAW_NOW);
@@ -1676,6 +1700,25 @@ void DreditorView::OnEditCut()
         cut->recordObject(*object);
     }
 
+    // What is painted on the tiles goes too; their ground stays.
+    std::vector<TileAction::TileRecord> bare;
+    std::vector<POINT> tiles;
+
+    for (const CopiedTile& copied : copy->tiles())
+    {
+        tiles.push_back(copied.at);
+
+        if (copied.hasOverlay())
+        {
+            EditorTile& tile =
+                bare.emplace_back(copied.at.x, copied.at.y, *editorMap.getTile(copied.at.x, copied.at.y)).tile;
+            delete tile.overlay;
+            tile.overlay = nullptr;
+        }
+    }
+
+    cut->setTiles(bare, std::move(tiles));
+
     if (cut->takeOff())
     {
         static_cast<DreditorDoc*>(m_pDocument)->copiedObjects = std::move(copy);
@@ -1686,6 +1729,11 @@ void DreditorView::OnEditCut()
     }
 
     InvalidateRect(nullptr, TRUE);
+}
+
+void DreditorView::OnUpdateEditCut(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(focusedTextBox() != nullptr || (canEditObjects() && ObjectCopy::anyToCutOn(*map())));
 }
 
 void DreditorView::OnEditCopy()
@@ -1717,6 +1765,20 @@ void DreditorView::OnEditPaste()
 void DreditorView::OnUpdateEditPaste(CCmdUI* pCmdUI)
 {
     pCmdUI->Enable(focusedTextBox() != nullptr || canPasteObjects());
+}
+
+void DreditorView::OnEditPasteWithoutGround()
+{
+    // The accelerator comes here whatever the menu shows.
+    if (focusedTextBox() == nullptr && canPasteWithoutGround())
+    {
+        startPaste(static_cast<DreditorDoc*>(m_pDocument)->copiedObjects, ID_EDIT_PASTE_NO_GROUND);
+    }
+}
+
+void DreditorView::OnUpdateEditPasteWithoutGround(CCmdUI* pCmdUI)
+{
+    pCmdUI->Enable(focusedTextBox() == nullptr && canPasteWithoutGround());
 }
 
 void DreditorView::OnEditDuplicate()
@@ -3211,26 +3273,10 @@ void DreditorView::OnUpdateIndicatorMatchOnly(CCmdUI* pCmdUI)
 void DreditorView::showInPane(CCmdUI* pCmdUI, const CString& text)
 {
     pCmdUI->Enable(TRUE);
-    pCmdUI->SetText(text);
 
-    if (statusBar == nullptr || statusBar->m_hWnd == nullptr)
+    if (statusBar != nullptr && statusBar->m_hWnd != nullptr)
     {
-        return;
-    }
-
-    const int pane = statusBar->CommandToIndex(pCmdUI->m_nID);
-    CClientDC dc(statusBar);
-    CFont* const oldFont = dc.SelectObject(&GetGlobalData()->fontRegular);
-    const int width = dc.GetTextExtent(text).cx;
-    dc.SelectObject(oldFont);
-    UINT id = 0;
-    UINT style = 0;
-    int paneWidth = 0;
-    statusBar->GetPaneInfo(pane, id, style, paneWidth);
-
-    if (width > paneWidth)
-    {
-        statusBar->SetPaneInfo(pane, id, style, width);
+        statusBar->showText(statusBar->CommandToIndex(pCmdUI->m_nID), text);
     }
 }
 

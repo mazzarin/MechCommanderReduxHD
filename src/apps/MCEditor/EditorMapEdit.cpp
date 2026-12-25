@@ -9,6 +9,8 @@
 #include "X87Extended.h"
 #include "ai/move.h"
 
+#include <set>
+
 // The map's editing operations: selection, the tile under the cursor, and removing and moving objects with what refers
 // to them.
 
@@ -239,6 +241,27 @@ void EditorMap::deselectAll()
     }
 
     tilesSelected = false;
+}
+
+void EditorMap::selectTiles(const std::vector<POINT>& chosen)
+{
+    std::set<std::pair<int32_t, int32_t>> vertices;
+
+    for (const POINT& at : chosen)
+    {
+        getTile(at.x, at.y)->selected = true;
+        tilesSelected = true;
+
+        for (int32_t corner = 0; corner < 4; corner++)
+        {
+            vertices.emplace(at.x + (corner & 1), at.y + (corner >> 1));
+        }
+    }
+
+    for (const auto& [col, row] : vertices)
+    {
+        selectedVertices.push_back({col, row});
+    }
 }
 
 void EditorMap::clearHighlight()

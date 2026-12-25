@@ -15,6 +15,11 @@ public:
     /// (<c>ID_SEPARATOR</c>), which stretches.
     /// </summary>
     bool setPanes(std::span<const UINT> indicators);
+    /// <summary>
+    /// Shows <paramref name="text"/> in pane <paramref name="pane"/>, which grows to fit it. It never shrinks, so that
+    /// the panes don't move back and forth with the pointer's place.
+    /// </summary>
+    void showText(int pane, const CString& text);
     /// <summary>Shows <paramref name="count"/> ("3 problems"), or nothing when it's empty.</summary>
     void setProblemCount(const CString& count);
 

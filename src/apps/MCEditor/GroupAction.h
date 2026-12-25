@@ -13,7 +13,8 @@ struct CopiedGroup;
 
 /// <summary>
 /// Port-only (Redux HD): a group of objects taken off the map, as a cut's, or pasted on it, with the control structures'
-/// links, and what referred to them. One step to undo: the group goes and comes back whole.
+/// links, what referred to them, and the tiles cut or pasted with them. One step to undo: the group goes and comes back
+/// whole.
 /// </summary>
 class GroupAction : public ObjectsAction
 {
@@ -31,13 +32,24 @@ public:
     bool undo() override;
 
     /// <summary>
+    /// Adds <paramref name="tiles"/>, tiles of the map as the action makes them, before the cut or paste. The ones at
+    /// <paramref name="chosen"/> are selected with the group.
+    /// </summary>
+    void setTiles(const std::vector<TileRecord>& tiles, std::vector<POINT> chosen);
+    /// <summary>
+    /// Adds <paramref name="stranded"/>, the map's objects that can't stay on the tiles as a paste makes them: it takes them
+    /// off, asking about what refers to them.
+    /// </summary>
+    void setStranded(const std::vector<EditorObject*>& stranded);
+
+    /// <summary>
     /// Takes the recorded objects off the map (each like it there), after asking about each objective and each other
     /// unit's orders that refer to one.
     /// </summary>
     /// <returns>Whether they are off the map; when an answer is No or one isn't there, nothing is changed.</returns>
     bool takeOff();
     /// <summary>Puts <paramref name="group"/> on the map, the only thing selected, and records it.</summary>
-    /// <returns>Whether it is on the map; when a cell is taken, nothing is changed.</returns>
+    /// <returns>Whether it is on the map; when a cell is taken, or an answer is No, nothing is changed.</returns>
     bool putDown(const CopiedGroup& group);
     /// <summary>
     /// Puts the recorded objects on the map with their links and what referred to them: with <paramref name="select"/> the
@@ -83,6 +95,10 @@ private:
         std::unique_ptr<UnitBrain> orders;
     };
 
+    /// <summary>Pastes the group, once what can't stay under it is off the map.</summary>
+    bool paste();
+    /// <summary>Takes the pasted group off, and brings back what couldn't stay under it.</summary>
+    bool takeBack();
     /// <summary>Deletes the recorded objects.</summary>
     void forgetObjects();
     /// <summary>Whether each side has room for its objectives that went with the group; else the refusal says so.</summary>
@@ -105,4 +121,8 @@ private:
     std::vector<TakenLinked> _linksFromOthers;
     std::vector<TakenObjective> _objectives;
     std::vector<TakenOrders> _orders;
+    /// <summary>The tiles selected with the group.</summary>
+    std::vector<POINT> _chosenTiles;
+    /// <summary>What a paste takes off the map; null for nothing.</summary>
+    std::unique_ptr<GroupAction> _stranded;
 };
