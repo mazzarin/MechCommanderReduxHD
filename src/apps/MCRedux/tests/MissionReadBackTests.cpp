@@ -617,6 +617,54 @@ TEST_CASE("Mission read back: what no save writes is noted")
           "The number of team 1's objectives is -2147483648"}});
 }
 
+/// <summary>
+/// A script changed by hand, each line of it one the map editor writes somewhere: what it does that a save doesn't, and what
+/// a save does that it doesn't, is noted, and what changes nothing isn't.
+/// </summary>
+TEST_CASE("Mission read back: a script changed by hand is told from what a save writes")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_script");
+    const std::string script = YardFile("", ".abl");
+    const std::string start = YardFile("", "_init.abi");
+    const std::string messages = YardFile("", "_mp.abi");
+    constexpr std::string_view Breach = "PerimeterBreach = FALSE;\n\n";
+    CheckChanges(game,
+                 {{"the messages of a success and a failure in each other's place", script, "sendMessage(7,0)",
+                   "sendMessage(8,0)", "A save adds \"Obj_0_Action_1_Success = TRUE\", under \"if (isDead(x)) then\""},
+                  {"an objective met for no reason", script, std::string(Breach),
+                   std::format("{}if (gametime >= 60.0) then\nsetObjectiveStatus(3,SUCCESS);\nendif;\n", Breach),
+                   "\"setObjectiveStatus(3,SUCCESS)\", which meets team 2's objective 1"},
+                  {"a unit of the map maker's own", script, std::string(Breach),
+                   std::format("{}objectCreate(676);\n", Breach), "\"objectCreate(676)\", which brings a unit in"},
+                  {"no objective failed by a team's death", script, "if (ClanForceDead) then", "if (FALSE) then",
+                   "\"if (FALSE) then\", where a save writes \"if (ClanForceDead) then\""},
+                  {"a message that meets what it should fail", messages, "SetObjectiveStatus(0,FAILED)",
+                   "setObjectiveStatus(0,SUCCESS)",
+                   "A save adds \"SetObjectiveStatus(0,FAILED)\", which fails team 1's objective 1"},
+                  {"a win by fewer objectives", script, "if ((VictoryLevel >= 2) AND", "if ((VictoryLevel >= 1) AND",
+                   "\"if ((VictoryLevel >= 1) AND (ClanVictoryLevel < 2)) then\", where a save writes"},
+                  {"units in sooner than they say", script, "(gametime >= 120.0)", "(gametime >= 60.0)",
+                   "\"if ((NOT UnitsIn_120) AND (gametime >= 60.0)) then\", where a save writes"},
+                  {"another order and look", start, "LOP0 = TRUE;\n     LOP1 = TRUE;",
+                   "// The lookout points.\nLOP1 = true;\n\nlop0=TRUE;", ""},
+                  {"a building's side set twice", start, "Mech_Bay_009158000 = 34160;",
+                   "Mech_Bay_009158000 = 34160;\nobjectChangeSides(Mech_Bay_009158000,CLAN);", ""},
+                  {"a check that always holds", script, "if (isDead(x)) then",
+                   "if ((Obj_0_Action_2_Success) AND (isDead(x))) then", ""},
+                  {"a building by its place", start, "Mech_Bay_009158000 = 34160;",
+                   "Mech_Bay_009158000 = getTerrainObjectPartId(9,158);", ""},
+                  {"messages that send each other", messages, "PlayPASound = FALSE;",
+                   "PlayPASound = FALSE;\nsendMessage(MSG_PERIMETER_ALARM_OFF,0);\nhandleMessage;", ""},
+                  {"a message that sends itself", messages, "SetObjectiveStatus(0,FAILED)",
+                   "sendMessage(8,0);\nhandleMessage;\nSetObjectiveStatus(0,FAILED)",
+                   "The script does too much to be compared"}});
+}
+
 /// <summary>A briefing changed by hand keeps all its lines: in the dispatch when they aren't in the map editor's places.</summary>
 TEST_CASE("Mission read back: a briefing changed by hand loses no line")
 {

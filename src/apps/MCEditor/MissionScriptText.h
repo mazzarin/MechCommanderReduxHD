@@ -76,7 +76,7 @@ inline constexpr std::string_view SCRIPT_TARGET = "x";
 struct ScriptLine
 {
     /// <summary>
-    /// It as MissionScriptForms.h has them: small letters, no comment, a space only between two words. "x =5" is "x=5".
+    /// It the same way whoever wrote it: small letters, no comment, a space only between two words. "x = 5" is "x=5".
     /// </summary>
     std::string text;
     /// <summary>As its author wrote it, for a note.</summary>
@@ -84,16 +84,13 @@ struct ScriptLine
     /// <summary>Its file, in <see cref="MissionScript::files"/>, and its line there.</summary>
     size_t file = 0;
     int32_t line = 0;
-    /// <summary>Whether what it does is in the mission read, or in a note of its own.</summary>
-    bool isRead = false;
 };
 
 /// <summary>A line of a script with what an "if" does: its lines when it holds, and when it doesn't.</summary>
 struct ScriptCheck
 {
-    /// <summary>Its line, in <see cref="MissionScript::lines"/>, and the one after its last (its "endif").</summary>
+    /// <summary>Its line, in <see cref="MissionScript::lines"/>.</summary>
     size_t line = 0;
-    size_t end = 0;
     std::vector<ScriptCheck> then;
     std::vector<ScriptCheck> otherwise;
 };

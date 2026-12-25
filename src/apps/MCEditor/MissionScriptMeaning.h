@@ -1,0 +1,163 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "MissionScriptText.h"
+#include "mission/MCMissionSource.h"
+
+// Port-only (Redux HD): what a match's script does, said the same way whoever wrote it, so the script of a finished map
+// and the one a save writes of the mission read from it can be compared (MissionReadBack.cpp). What changes nothing isn't
+// in it: comments, blank lines, the numbers of the messages and the names given to buildings, a check that always holds,
+// a variable's declaration, and which of a check's lines comes first.
+
+/// <summary>What a script does in one place: a line, or a check with what it does when it holds and when it doesn't.</summary>
+struct ScriptDeed
+{
+    /// <summary>
+    /// The line in the words all scripts share: "setobjectactive(#44680,false)" for the building of that number,
+    /// "objective_1.2_decided" for team 1's second objective, "at[120,64]" for a place.
+    /// </summary>
+    std::string text;
+    /// <summary>The line it is, in <see cref="MissionScript::lines"/>.</summary>
+    size_t line = 0;
+    std::vector<ScriptDeed> then;
+    std::vector<ScriptDeed> otherwise;
+    /// <summary>
+    /// Whether it asks for an objective that isn't read among other things (<see cref="ScriptNumbers::objectives"/>), which
+    /// <see cref="text"/> leaves out.
+    /// </summary>
+    bool isPartial = false;
+    /// <summary>The same for two that do the same, and for two checks with the same in them.</summary>
+    uint64_t key = 0;
+    uint64_t insideKey = 0;
+};
+
+/// <summary>What the numbers of a script stand for.</summary>
+struct ScriptNumbers
+{
+    /// <summary>The number the game has for the building a script gives a number.</summary>
+    std::function<int32_t(int32_t)> building;
+    /// <summary>The cell of a place in map units.</summary>
+    std::function<MCMapCell(int32_t x, int32_t y)> cell;
+    /// <summary>By the script's number for it, an objective as both scripts have it, "1.2"; empty for one that isn't read.</summary>
+    std::vector<std::string> objectives;
+    /// <summary>How many primary objectives the script counts for team 1 and team 2.</summary>
+    std::array<int32_t, 2> primaries = {};
+};
+
+/// <summary>Everything a script does, from its constants to its last line.</summary>
+class ScriptMeaning
+{
+public:
+    ScriptMeaning(const MissionScript& script, ScriptNumbers numbers);
+
+    /// <summary>
+    /// The script's parts, a deed each ("const", "function init", "code") with what is in it; none when it says more than a
+    /// script could mean (<see cref="isWhole"/>).
+    /// </summary>
+    const std::vector<ScriptDeed>& parts() const { return _parts; }
+    /// <summary>False for one whose messages send each other without end, or as good as.</summary>
+    bool isWhole() const { return _isWhole; }
+    /// <summary>
+    /// Whether each team wins by the number of the other's primary objectives, as the 1998 editor wrote it (EB-167), and
+    /// the numbers aren't the same. The deeds have it right.
+    /// </summary>
+    bool hasOldCounts() const { return _hasOldCounts; }
+
+private:
+    using Checks = std::vector<ScriptCheck>;
+    using Words = std::vector<std::string>;
+
+    /// <summary>Some of a list of checks, one after the other.</summary>
+    struct Lines
+    {
+        const Checks* list = nullptr;
+        size_t first = 0;
+        size_t last = 0;
+    };
+
+    /// <summary>What the variables that a line sets for the next ones hold.</summary>
+    struct Values
+    {
+        std::optional<std::string> x;
+        std::array<std::optional<std::string>, 3> point;
+        /// <summary>The value the message sent carries.</summary>
+        std::optional<std::string> parameter;
+        /// <summary>The flag of the lookout point the lines are about, "lop3".</summary>
+        std::string lookout;
+    };
+
+    void readNames();
+    void readSections();
+    void readMessages(const Lines& lines);
+    size_t readCase(const Lines& lines, size_t at, const std::string& before);
+    Lines messageOf(const std::string& code, std::string& parameter) const;
+
+    std::vector<ScriptDeed> deedsOf(const Lines& lines, Values& values, int32_t depth);
+    void addDeed(std::vector<ScriptDeed>& deeds, const Lines& lines, size_t& at, Values& values, int32_t depth);
+    bool addMessage(std::vector<ScriptDeed>& deeds, const Lines& lines, size_t& at, Values& values, int32_t depth);
+    void addCheck(std::vector<ScriptDeed>& deeds, const ScriptCheck& check, Values& values, int32_t depth);
+    void addSwitch(std::vector<ScriptDeed>& deeds, const Lines& lines, size_t& at, Values& values, int32_t depth);
+    bool isNaming(const std::string& text) const;
+    bool setValue(const std::string& text, Values& values);
+    bool addWhole(std::vector<ScriptDeed>& deeds, ScriptDeed deed);
+
+    std::optional<std::vector<std::string>> conditionsOf(const std::string& text, const Values& values,
+                                                         bool& isPartial);
+    std::string meaningOf(const Words& words, const Values& values, bool& isLeftOut);
+    size_t addWord(std::string& said, const Words& words, size_t at, const Values& values, bool& isLeftOut);
+    std::string buildingOf(int32_t number) const;
+    std::string objectiveOf(const std::string& number, bool& isLeftOut) const;
+    std::string pointOf(const Values& values) const;
+    std::optional<std::string> flagOf(const std::string& word, bool& isLeftOut) const;
+    bool isAlways(const std::string& flag) const { return _always.contains(flag); }
+
+    const MissionScript& _script;
+    ScriptNumbers _numbers;
+    Checks _checks;
+    std::vector<ScriptDeed> _parts;
+    /// <summary>The buildings the script has names for.</summary>
+    std::map<std::string, int32_t, std::less<>> _names;
+    /// <summary>The flags that are set at the start and never cleared.</summary>
+    std::map<std::string, bool, std::less<>> _always;
+    /// <summary>By objective, the numbers of its actions that aren't done from the start, in order.</summary>
+    std::map<std::string, std::vector<std::string>, std::less<>> _actions;
+    /// <summary>What each message does, by its code, and by "240/3" for one of those that share a code.</summary>
+    std::map<std::string, Lines, std::less<>> _messages;
+    size_t _count = 0;
+    bool _isWhole = true;
+    bool _hasOldCounts = false;
+};
+
+/// <summary>Something one script does that another doesn't.</summary>
+struct ScriptDifference
+{
+    const ScriptDeed* deed = nullptr;
+    /// <summary>The check, or the part of the script, it is in.</summary>
+    const ScriptDeed* in = nullptr;
+};
+
+/// <summary>A check that asks for something else in one script than in another, and does the same.</summary>
+struct ScriptChange
+{
+    const ScriptDeed* first = nullptr;
+    const ScriptDeed* second = nullptr;
+};
+
+/// <summary>What only one of two scripts does.</summary>
+struct ScriptDifferences
+{
+    std::vector<ScriptDifference> onlyFirst;
+    std::vector<ScriptDifference> onlySecond;
+    std::vector<ScriptChange> changed;
+};
+
+/// <summary>What <paramref name="first"/> does that <paramref name="second"/> doesn't, and the other way round.</summary>
+ScriptDifferences scriptDifferences(const std::vector<ScriptDeed>& first, const std::vector<ScriptDeed>& second);

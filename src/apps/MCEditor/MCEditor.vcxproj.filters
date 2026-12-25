@@ -121,9 +121,11 @@
     <ClCompile Include="MissionRecordSet.cpp" />
     <ClCompile Include="MissionRecovery.cpp" />
     <ClCompile Include="MissionSave.cpp" />
+    <ClCompile Include="MissionScriptMeaning.cpp" />
     <ClCompile Include="MissionScriptText.cpp" />
     <ClCompile Include="MissionText.cpp" />
     <ClCompile Include="MissionTextFile.cpp" />
+    <ClCompile Include="MissionWriteBack.cpp" />
     <ClCompile Include="MoverObject.cpp" />
     <ClCompile Include="MultiMap.cpp" />
     <ClCompile Include="MultiView.cpp" />
@@ -327,12 +329,13 @@
     <ClInclude Include="MissionReadBack.h" />
     <ClInclude Include="MissionRecordSet.h" />
     <ClInclude Include="MissionRecovery.h" />
-    <ClInclude Include="MissionScriptForms.h" />
+    <ClInclude Include="MissionScriptMeaning.h" />
     <ClInclude Include="MissionScriptText.h" />
     <ClInclude Include="MissionText.h" />
     <ClInclude Include="MissionTextFile.h" />
     <ClInclude Include="MissionTimeOfDay.h" />
     <ClInclude Include="MissionWeather.h" />
+    <ClInclude Include="MissionWriteBack.h" />
     <ClInclude Include="MoverObject.h" />
     <ClInclude Include="MultiMap.h" />
     <ClInclude Include="MultiView.h" />

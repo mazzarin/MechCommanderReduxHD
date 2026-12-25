@@ -388,7 +388,6 @@ std::vector<ScriptCheck> MissionScript::checksFrom(size_t& at, int32_t depth) co
             }
         }
 
-        check.end = at;
         found.push_back(std::move(check));
     }
 
