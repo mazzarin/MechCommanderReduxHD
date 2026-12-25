@@ -59,6 +59,8 @@
     <ClCompile Include="EditorWindow.cpp" />
     <ClCompile Include="EquipmentDialog.cpp" />
     <ClCompile Include="ErrorDialog.cpp" />
+    <ClCompile Include="EventFindings.cpp" />
+    <ClCompile Include="EventPartEdit.cpp" />
     <ClCompile Include="FindBar.cpp" />
     <ClCompile Include="FinishedMaps.cpp" />
     <ClCompile Include="FitAbl.cpp" />
@@ -131,6 +133,7 @@
     <ClCompile Include="MissionDescriptionDialog.cpp" />
     <ClCompile Include="MissionEditorDialog.cpp" />
     <ClCompile Include="MissionEvents.cpp" />
+    <ClCompile Include="MissionEventsEdit.cpp" />
     <ClCompile Include="MissionFile.cpp" />
     <ClCompile Include="MissionForce.cpp" />
     <ClCompile Include="MissionForceAction.cpp" />
@@ -299,6 +302,8 @@
     <ClInclude Include="EditorWindow.h" />
     <ClInclude Include="EquipmentDialog.h" />
     <ClInclude Include="ErrorDialog.h" />
+    <ClInclude Include="EventFindings.h" />
+    <ClInclude Include="EventPartEdit.h" />
     <ClInclude Include="FindBar.h" />
     <ClInclude Include="FinishedMaps.h" />
     <ClInclude Include="FitAbl.h" />
@@ -363,6 +368,7 @@
     <ClInclude Include="MissionDescriptionDialog.h" />
     <ClInclude Include="MissionEditorDialog.h" />
     <ClInclude Include="MissionEvents.h" />
+    <ClInclude Include="MissionEventsEdit.h" />
     <ClInclude Include="MissionFile.h" />
     <ClInclude Include="MissionForce.h" />
     <ClInclude Include="MissionForceAction.h" />

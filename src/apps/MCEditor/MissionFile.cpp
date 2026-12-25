@@ -92,15 +92,6 @@ namespace
         map.cellToWorld(cell.Col, cell.Row, &location.x, &location.y);
     }
 
-    /// <summary>The building, turret, gate or other structure an order, a link or an objective on this cell is about.</summary>
-    EditorObject* buildingOn(EditorMap& map, const MCMapCell& cell)
-    {
-        EditorObject* object = map.objectCoveringCell(cell.Col, cell.Row);
-        const bool isBuilding = object != nullptr && objectIdClass(object->id) != OBJECT_CLASS_DROPZONE &&
-                                !isAreaFlag(object->id) && !MCIsPassedOverOnMap(objectFrame(object->id).fitId);
-        return isBuilding ? object : nullptr;
-    }
-
     /// <summary>What <paramref name="link"/>'s control controls of what stands on the map.</summary>
     std::vector<EditorObject*> controlledBy(EditorMap& map, const EditorObject& control, const ControlLink& link)
     {
@@ -1562,6 +1553,34 @@ std::vector<NamedUnitType> namedUnitTypes()
     std::ranges::transform(unitTypes(), std::back_inserter(named), [](const UnitType& type)
                            { return NamedUnitType{.name = type.name(), .profiles = type.profiles()}; });
     return named;
+}
+
+EditorObject* buildingOn(EditorMap& map, const MCMapCell& cell)
+{
+    EditorObject* object = map.objectCoveringCell(cell.Col, cell.Row);
+    const bool isBuilding = object != nullptr && objectIdClass(object->id) != OBJECT_CLASS_DROPZONE &&
+                            !isAreaFlag(object->id) && !MCIsPassedOverOnMap(objectFrame(object->id).fitId);
+    return isBuilding ? object : nullptr;
+}
+
+std::string nameBuilding(EditorMap& map, EditorObject& building)
+{
+    const std::string type = typeNameOf(building);
+    const auto isTaken = [&map](const std::string& name)
+    {
+        return std::ranges::contains(map.objects, name, &EditorObject::name) ||
+               std::ranges::contains(map.movers, name, &EditorObject::name);
+    };
+
+    for (int32_t number = 1; building.name.empty(); number++)
+    {
+        if (std::string name = std::format("{} {}", type, number); !isTaken(name))
+        {
+            building.name = std::move(name);
+        }
+    }
+
+    return building.name;
 }
 
 std::string unitTypeNameOf(const MoverObject& unit, std::optional<int32_t> variant)

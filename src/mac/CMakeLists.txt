@@ -344,11 +344,11 @@ set(MC_EDITOR_SOURCES)
 
 foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles EditorMessage
              EditorHdPictures EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
-             EditorTile EditorTool EditorUtil FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
+             EditorTile EditorTool EditorUtil EventFindings EventPartEdit FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase LookOutPtRecord
              MapCommand MapCommandEdit MapCommandFiles MapCommandPicture MapCommandPlay MapCommandShow MapDelete MapDocument
              MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFind MapName MapOverlay
-             MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionEvents MissionFile MissionForce MissionForceAction
+             MapPickFilter MapPicture MapPictureGround MapProblems MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce MissionForceAction
              MissionForceEdit MissionReadBack MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText
              MissionStock MissionText MissionTextFile MissionWriteBack
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
@@ -494,6 +494,7 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorPlayTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EventsEditTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/FinishedMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MapCommandTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp

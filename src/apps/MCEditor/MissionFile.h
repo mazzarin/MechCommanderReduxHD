@@ -30,6 +30,18 @@ MCMissionSource missionOf(EditorMap& map);
 /// <remarks>The mission <paramref name="map"/> has now doesn't matter: its units and drop zones would go.</remarks>
 std::vector<MCTextMistake> mistakesOnMap(EditorMap& map, const MCMissionReading& reading);
 
+/// <summary>
+/// The building, turret, gate or other structure on <paramref name="cell"/> that an order, a link, an objective or an event
+/// may be about; null for none.
+/// </summary>
+EditorObject* buildingOn(EditorMap& map, const MCMapCell& cell);
+
+/// <summary>
+/// The name of <paramref name="building"/> in the mission's text; one without a name is given its type and a number, as
+/// <see cref="missionOf"/> gives those with a part in the mission.
+/// </summary>
+std::string nameBuilding(EditorMap& map, EditorObject& building);
+
 /// <summary>The profiles of a type of unit, by their files' names in the game.</summary>
 struct UnitProfiles
 {

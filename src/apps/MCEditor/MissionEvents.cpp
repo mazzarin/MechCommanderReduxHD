@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "MissionEvents.h"
 #include "EditorMap.h"
+#include "EventFindings.h"
 #include "MissionFile.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
@@ -496,15 +497,15 @@ std::vector<std::string> eventMistakes(EditorMap& map)
         return {};
     }
 
-    MCMissionReading reading;
-    reading.Mission = missionOf(map);
-    MCCheckEvents(reading);
+    const MCMissionSource mission = missionOf(map);
     std::vector<std::string> sentences;
 
-    for (const std::vector<MCTextMistake>& mistakes : {reading.Mistakes, eventMistakesOnMap(map, reading)})
+    for (const EventFinding& finding : eventFindings(map, mission))
     {
-        std::ranges::transform(mistakes, std::back_inserter(sentences),
-                               [](const MCTextMistake& mistake) { return sentenceOf(mistake.What); });
+        if (!finding.isWarning)
+        {
+            sentences.push_back(sentenceOf(eventFindingText(mission, finding)));
+        }
     }
 
     return sentences;

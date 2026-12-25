@@ -938,6 +938,9 @@
     <ClCompile Include="tests\EffectTests.cpp" />
     <ClCompile Include="tests\ElementalTests.cpp" />
     <ClCompile Include="tests\EngineTests.cpp" />
+    <ClCompile Include="tests\EventsEditTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\EventSentenceTests.cpp" />
     <ClCompile Include="tests\fakes\MCFakeSignaling.cpp" />
     <ClCompile Include="tests\fakes\MCLoopbackTransport.cpp" />
