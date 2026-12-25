@@ -415,7 +415,8 @@ namespace MCTelemetry
 
     /// <summary>
     /// Port-only (Redux HD): the Vulkan error in <paramref name="words"/> as SDL says it, the call that failed and its
-    /// result ("vkAllocateMemory VK_ERROR_OUT_OF_DEVICE_MEMORY"), and nothing else of them; empty with none.
+    /// result ("vkQueueSubmit VK_ERROR_DEVICE_LOST") or its own sentence for no memory left ("Unable to bind memory for
+    /// texture!"), and nothing else of them; empty with none.
     /// </summary>
     std::string DriverError(std::string_view words);
 

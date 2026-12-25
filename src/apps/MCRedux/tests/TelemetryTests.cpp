@@ -1202,8 +1202,8 @@ TEST_CASE("reports: an error box is sent with the calls that led to it and the g
 }
 
 /// <summary>
-/// Port-only (Redux HD): a Vulkan error is the call and its result as SDL words them, found anywhere in the words; a
-/// result without its call, or a call without its result, is none.
+/// Port-only (Redux HD): a Vulkan error is the call and its result as SDL words them, or SDL's sentence for no memory
+/// left, found anywhere in the words; a result without its call, or a call without its result, is none.
 /// </summary>
 TEST_CASE("reports: the graphics driver's error is its call and result alone, out of any words")
 {
@@ -1213,6 +1213,10 @@ TEST_CASE("reports: the graphics driver's error is its call and result alone, ou
              std::string("vkCreateImage VK_ERROR_OUT_OF_HOST_MEMORY"));
     CHECK_EQ(MCTelemetry::DriverError(R"(C:\My VK_FILES\a: vkMapMemory VK_ERROR_MEMORY_MAP_FAILED)"),
              std::string("vkMapMemory VK_ERROR_MEMORY_MAP_FAILED"));
+    CHECK_EQ(MCTelemetry::DriverError("vkGetFenceStatus: VK_ERROR_DEVICE_LOST"),
+             std::string("vkGetFenceStatus VK_ERROR_DEVICE_LOST"));
+    CHECK_EQ(MCTelemetry::DriverError("Jane's ground: Unable to bind memory for texture! (4096 x 16384)"),
+             std::string("Unable to bind memory for texture!"));
 
     for (const std::string_view none : {"", "vkQueueSubmit", "VK_ERROR_DEVICE_LOST", " VK_ERROR_DEVICE_LOST",
                                         "my VK_ERROR_DEVICE_LOST", "can't read C:\\save.sav"})

@@ -2188,10 +2188,22 @@ auto MCTelemetry::DriverError(std::string_view words) -> std::string
     constexpr std::string_view CallPrefix = "vk";
     constexpr std::string_view ResultPrefix = " VK_";
     constexpr std::string_view NameLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_";
+    // What SDL says of a picture or a buffer the driver has no memory for (SDL_gpu_vulkan.c), the driver's result not in it.
+    constexpr auto NoMemory =
+        std::to_array<std::string_view>({"Unable to bind memory for texture!", "Failed to bind memory for buffer!"});
+
+    if (const auto said =
+            std::ranges::find_if(NoMemory, [words](std::string_view sentence) { return words.contains(sentence); });
+        said != NoMemory.end())
+    {
+        return std::string(*said);
+    }
 
     for (size_t gap = words.find(ResultPrefix); gap != std::string_view::npos; gap = words.find(ResultPrefix, gap + 1))
     {
-        const std::string_view before = words.substr(0, gap);
+        // "vkQueueSubmit VK_...", and the fences' "vkGetFenceStatus: VK_...".
+        std::string_view before = words.substr(0, gap);
+        before.remove_suffix(before.ends_with(':') ? 1 : 0);
         const std::string_view call = before.substr(before.find_last_not_of(NameLetters) + 1);
         const std::string_view after = words.substr(gap + 1);
 
