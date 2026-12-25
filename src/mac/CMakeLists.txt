@@ -33,7 +33,7 @@ add_compile_options(-ffile-prefix-map=${MC_CHECKOUT}/=)
 set(SDL_SHARED OFF CACHE BOOL "" FORCE)
 set(SDL_STATIC ON CACHE BOOL "" FORCE)
 set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
-add_subdirectory(${MC_SRC}/lib/SDL-release-3.4.12 sdl EXCLUDE_FROM_ALL)
+add_subdirectory(${MC_SRC}/lib/SDL-release-3.4.22 sdl EXCLUDE_FROM_ALL)
 
 set(MI_BUILD_SHARED OFF CACHE BOOL "" FORCE)
 set(MI_BUILD_OBJECT OFF CACHE BOOL "" FORCE)
@@ -141,7 +141,7 @@ target_include_directories(MCCore PRIVATE ${MC_SRC}/lib/xxHash-0.8.4)
 # Vulkan's types (platform/MCGpuLimits asks a Vulkan device its largest texture), from SDL's copy of Khronos' headers,
 # for that file alone, as on Windows.
 set_source_files_properties(${MC_SRC}/lib/MCCore/platform/MCGpuLimits.cpp
-                            PROPERTIES INCLUDE_DIRECTORIES ${MC_SRC}/lib/SDL-release-3.4.12/src/video/khronos)
+                            PROPERTIES INCLUDE_DIRECTORIES ${MC_SRC}/lib/SDL-release-3.4.22/src/video/khronos)
 # libdeflate's decompressor (lib/MCInflate's DEFLATE), in C as on Windows, so a library of its own outside MCCore's C++
 # options; the x86 file builds to nothing here.
 set(MC_LIBDEFLATE_DIR ${MC_SRC}/lib/libdeflate-1.26)
