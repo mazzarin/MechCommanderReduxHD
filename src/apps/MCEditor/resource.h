@@ -490,6 +490,10 @@
 #define ID_THIRD_SIDE           32950
 #define ID_VIEW_DARK_THEME      32951
 #define IDS_TACTICAL_MAP        2212
+// Port-only (Redux HD): the palette's search, Find on the map and the Problems pane.
+#define IDS_FIND_DROP_ZONE 2213
+#define IDS_FOUND_COUNT    2214
+#define IDS_NO_MATCHES     2215
 
 // Next default values for new objects
 //

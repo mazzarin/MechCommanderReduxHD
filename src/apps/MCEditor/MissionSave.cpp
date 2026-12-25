@@ -6,6 +6,7 @@
 #include "EditorObject.h"
 #include "LookOutPtRecord.h"
 #include "MapOverlay.h"
+#include "MapProblems.h"
 #include "MissionRecordSet.h"
 #include "MissionRecovery.h"
 #include "MoverObject.h"
@@ -830,111 +831,102 @@ bool EditorMap::writeStructures(DaoDatabase& database, long missionId)
 
 namespace
 {
-    /// <summary>Says string <paramref name="text"/> in a message box.</summary>
+    /// <summary>What stands between the lines of a message naming several problems.</summary>
+    const char* const MESSAGE_LINE_BREAK = "\n";
+
+    /// <summary>Says <paramref name="message"/> in a message box.</summary>
     /// <returns>false.</returns>
-    bool refuseMission(UINT text)
+    bool refuseMission(const CString& message)
     {
-        CString message;
-        message.LoadString(text);
         CString caption;
         caption.LoadString(IDS_MCEDITOR);
         MessageBoxA(nullptr, message, caption, MB_OK);
         return false;
     }
-}
 
-bool SingleMap::checkMission([[maybe_unused]] DaoDatabase& database, [[maybe_unused]] const CString& name)
-{
-    if (objectives.empty())
+    /// <summary>What the save says of the problem <paramref name="kind"/> that stops it, one of <paramref name="problems"/>.</summary>
+    CString refusalOf(MCMapProblemKind kind, const MCMapFacts& map, const std::vector<MCMapProblem>& problems)
     {
-        return refuseMission(IDS_THIS_MISSION_NEEDS_AT);
-    }
-
-    if (dropZones.empty())
-    {
-        return refuseMission(IDS_THIS_MAP_REQUIRES_AT);
-    }
-
-    if (movers.empty())
-    {
-        return refuseMission(IDS_THIS_MISSION_REQUIRES_AT);
-    }
-
-    // Port-only (Redux HD): no budget of objects. 1998's were its game's memory; a single-player mission plays in
-    // Redux HD, which has no such limit.
-    return checkWallTargets();
-}
-
-bool EditorMap::checkMissionSize()
-{
-    // The game play objects a unit and an objective count as.
-    constexpr int32_t UNIT_OBJECTS = 5;
-    constexpr int32_t OBJECTIVE_OBJECTS = 4;
-    MCMapWeight weight;
-    weight.Objects = static_cast<int32_t>(objects.size()) +
-                     static_cast<int32_t>(std::ranges::count_if(keptObjects, [this](const KeptObject& kept)
-                                                                { return isStillThere(kept); }));
-    weight.Units = static_cast<int32_t>(movers.size() + dropZones.size());
-
-    for (int32_t col = 0; col < maxRow; col++)
-    {
-        for (int32_t row = 0; row < maxCol; row++)
+        const auto ofTeams = [](UINT text, const std::array<int32_t, 2>& counts)
         {
-            const MapOverlay* overlay = getTile(col, row)->overlay;
+            CString message;
+            message.Format(text, static_cast<long>(counts[0]), static_cast<long>(counts[1]));
+            return message;
+        };
 
-            if (overlay != nullptr && overlay->isBuilding())
+        CString message;
+
+        switch (kind)
+        {
+            case MCMapProblemKind::NoObjectives:
+                message.LoadString(IDS_THIS_MISSION_NEEDS_AT);
+                break;
+            case MCMapProblemKind::NoDropZones:
+                message.LoadString(IDS_THIS_MAP_REQUIRES_AT);
+                break;
+            case MCMapProblemKind::NoUnits:
+                message.LoadString(IDS_THIS_MISSION_REQUIRES_AT);
+                break;
+            case MCMapProblemKind::TeamObjectives:
+                return ofTeams(IDS_A_MULTIPLAYER_MISSION_REQUIRES, map.Objectives);
+            case MCMapProblemKind::TeamDropZones:
+                return ofTeams(IDS_YOU_MUST_ASSIGN_THREE, map.DropZones);
+            case MCMapProblemKind::TooManyObjects:
+                message.LoadString(IDS_THIS_MAP_CONTAINS_TOO);
+                break;
+            case MCMapProblemKind::TooManyPlayObjects:
+                message.LoadString(IDS_THIS_MAP_CONTAINS_TOO_MANY_GAME);
+                break;
+            default:
             {
-                weight.Overlays++;
+                // Port-only (Redux HD): the game's limits on a match map, a line each.
+                for (const MCMapProblem& problem : problems)
+                {
+                    if (problem.Kind == kind)
+                    {
+                        message += message.IsEmpty() ? "" : MESSAGE_LINE_BREAK;
+                        message += problem.Sentence.c_str();
+                    }
+                }
+
+                break;
             }
+        }
+
+        return message;
+    }
+}
+
+bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, [[maybe_unused]] const CString& name)
+{
+    // Only what stops a save is asked for here: the units that can't move are said once it's written.
+    const MCMapFacts map = mapFactsOf(*this, nullptr);
+    const std::vector<MCMapProblem> problems = MCMapProblemsOf(map);
+
+    for (const MCMapProblem& problem : problems)
+    {
+        if (MCStopsSave(problem.Kind))
+        {
+            return refuseMission(refusalOf(problem.Kind, map, problems));
+        }
+
+        if (problem.Kind == MCMapProblemKind::WallGone && !askOfGoneWall(*problem.Piece))
+        {
+            return false;
         }
     }
 
-    // The game play objects: the objects and drop zones but scenery, the power stations, gates, sensor towers and
-    // spray-can objects; then the units and objectives.
-    // Original behaviour: a test for turrets with no control sits where only those classes reach it, so it never
-    // counts.
-    for (const std::list<EditorObject*>* list : {&objects, &dropZones})
-    {
-        for (const EditorObject* object : *list)
-        {
-            switch (objectIdClass(object->id))
-            {
-                case 0:
-                case 1:
-                case OBJECT_CLASS_POWER_STATION:
-                case OBJECT_CLASS_SENSOR_TOWER:
-                case OBJECT_CLASS_GATE:
-                case OBJECT_CLASS_SPRAY_CAN:
-                    break;
-                default:
-                    weight.PlayObjects++;
-                    break;
-            }
-        }
-    }
-
-    weight.PlayObjects += static_cast<int32_t>(movers.size()) * UNIT_OBJECTS +
-                          static_cast<int32_t>(objectives.size()) * OBJECTIVE_OBJECTS;
-
-    switch (MCMapFitOf(weight))
-    {
-        case MCMapFit::TooManyObjects:
-            return refuseMission(IDS_THIS_MAP_CONTAINS_TOO);
-        case MCMapFit::TooManyPlayObjects:
-            return refuseMission(IDS_THIS_MAP_CONTAINS_TOO_MANY_GAME);
-        default:
-            return true;
-    }
+    return true;
 }
 
-bool EditorMap::checkWallTargets()
+bool EditorMap::askOfGoneWall(const MCMapPiece& unit)
 {
     for (EditorObject* moverObject : movers)
     {
         auto* mover = static_cast<MoverObject*>(moverObject);
         const TargetParameter* wall = mover->brain != nullptr ? mover->brain->wallTarget() : nullptr;
 
-        if (wall == nullptr || wall->wallStands(*this))
+        if (!isPiece(*mover, unit) || wall == nullptr || wall->wallStands(*this))
         {
             continue;
         }
@@ -952,6 +944,7 @@ bool EditorMap::checkWallTargets()
         }
 
         mover->resetBrain();
+        return true;
     }
 
     return true;

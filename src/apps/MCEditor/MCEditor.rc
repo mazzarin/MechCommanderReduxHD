@@ -1251,6 +1251,14 @@ BEGIN
     ID_VIEW_DARK_THEME "Dark or light windows.\nDark Theme"
 END
 
+// Port-only (Redux HD): the palette's search, Find on the map and the Problems pane.
+STRINGTABLE
+BEGIN
+    IDS_FIND_DROP_ZONE                       "Drop Zone"
+    IDS_FOUND_COUNT                          "%d of %d"
+    IDS_NO_MATCHES                           "No matches"
+END
+
 STRINGTABLE
 BEGIN
     IDS_RANK_VEHICLE_CREW                    "Vehicle Crew"
