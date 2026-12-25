@@ -8,6 +8,8 @@ namespace
     /// <summary>The panes' places: the problems' and the menu prompt's.</summary>
     constexpr int PROBLEMS_PANE = 0;
     constexpr int PROMPT_PANE = 1;
+    /// <summary>The prompt's own width, whatever it stretches to: MFC draws no text in a pane of none.</summary>
+    constexpr int PROMPT_WIDTH = 1;
     // The layout, in pixels at the standard scale.
     constexpr int PADDING = 8;
     constexpr int ICON_SIZE = 16;
@@ -39,9 +41,10 @@ bool EditorStatusBar::setPanes(std::span<const UINT> indicators)
     for (int pane = 0; pane < GetCount(); pane++)
     {
         SetPaneText(pane, "");
-        SetPaneInfo(pane, GetItemID(pane), GetPaneStyle(pane), 0);
+        SetPaneInfo(pane, GetItemID(pane), GetPaneStyle(pane), pane == PROMPT_PANE ? PROMPT_WIDTH : 0);
     }
 
+    _textWidths.assign(indicators.size(), 0);
     setProblemCount("");
     return true;
 }
@@ -52,18 +55,12 @@ void EditorStatusBar::showText(int pane, const CString& text)
     CFont* const old = dc.SelectObject(&GetGlobalData()->fontRegular);
     const int needed = dc.GetTextExtent(text).cx;
     dc.SelectObject(old);
-    UINT id = 0;
-    UINT style = 0;
-    int width = 0;
-    GetPaneInfo(pane, id, style, width);
 
-    if (needed > width)
+    // Not GetPaneInfo's width, which counts the pane's borders too.
+    if (int& width = _textWidths.at(pane); needed > width)
     {
-        SetPaneInfo(pane, id, style, needed);
-        // MFC gives the panes their places only when the bar is sized.
-        CRect client;
-        GetClientRect(&client);
-        SendMessage(WM_SIZE, SIZE_RESTORED, MAKELPARAM(client.Width(), client.Height()));
+        width = needed;
+        SetPaneInfo(pane, GetItemID(pane), GetPaneStyle(pane), needed);
         Invalidate();
     }
 
