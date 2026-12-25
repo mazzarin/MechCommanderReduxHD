@@ -2,6 +2,10 @@
 
 #include "EditorPane.h"
 #include "PieceCatalog.h"
+#include "SearchBox.h"
+#include "network/MCNameSearch.h"
+
+#include <optional>
 
 /// <summary>
 /// The view message that a building was picked to be placed: wParam its object id, lParam its side; -1 and -1 when none
@@ -14,13 +18,17 @@ inline constexpr UINT WM_EDITOR_SELECT_MOVER = WM_USER + 263;
 /// <summary>
 /// The Map Features palette: what can be put on the map, in five pages (terrains, overlays, one overlay's layouts,
 /// buildings and units), each a grid of pictures with their names. A page of many kinds shows one kind at a time,
-/// picked from a list as long as it needs.
+/// picked from a list as long as it needs. While something is typed in the search box over them, the pictures of every
+/// page that match it show instead, each page's and kind's under its name.
 /// </summary>
 /// <remarks>
 /// Port-only (Redux HD): 1998's was a floating tool bar (0x00527db0 on) of four by four pictures. The commands,
-/// messages and choices are its.
+/// messages and choices are its. A match is picked as its page's own picture is: its page is turned to under the search
+/// (<see cref="pickFound"/>), and shows once the box is cleared.
 /// </remarks>
-class MapFeaturesPane : public EditorPane
+class MapFeaturesPane
+    : public EditorPane
+    , private SearchBoxOwner
 {
 public:
     /// <summary>Starts at the first page again for a match map or a solo mission's, whose sides differ.</summary>
@@ -31,6 +39,9 @@ public:
     int32_t checkedButtonData() const;
     /// <summary>The data of command <paramref name="id"/>'s picture, or -1 when the page has none.</summary>
     int32_t buttonData(UINT id) const;
+
+    /// <summary>Gives the search box the keys.</summary>
+    void focusSearch() { _search.focus(); }
 
     /// <summary>Gives the scroll bar the theme's colours: the rest takes them as it's drawn.</summary>
     void themeChanged();
@@ -54,6 +65,8 @@ protected:
     /// <summary>Handle the list of kinds: shows the one picked, and gives the keys back to the map as it closes.</summary>
     afx_msg void OnCategoryPicked();
     afx_msg void OnCategoriesClosed();
+    /// <summary>Handles the pane's own message: a match had no picture, so they are looked for again without it.</summary>
+    afx_msg LRESULT OnSearchAgain(WPARAM wParam, LPARAM lParam);
     /// <summary>Draws the lines of the list of kinds.</summary>
     LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam) override;
 
@@ -78,9 +91,26 @@ private:
     struct Tile
     {
         Piece piece;
-        Thumbnail picture;
+        /// <summary>None for a match of the search not drawn yet.</summary>
+        std::shared_ptr<Thumbnail> picture;
         bool enabled = true;
         bool checked = false;
+    };
+
+    /// <summary>Pictures laid out together: a page's, or the search's matches of one page and kind under their name.</summary>
+    struct TileGroup
+    {
+        /// <summary>"Buildings", then the kind's name; none for a page's.</summary>
+        CStringW heading;
+        /// <summary>Its first picture among those shown, and how many it has.</summary>
+        size_t first = 0;
+        size_t count = 0;
+        /// <summary>Where the heading and the first row start, from the top of the unscrolled grid.</summary>
+        int headingTop = 0;
+        int top = 0;
+        /// <summary>A picture's height with its name's, on one line, two or none.</summary>
+        int tileHeight = 0;
+        bool twoLineNames = false;
     };
 
     /// <summary>One of a row of choices: a side or a variant.</summary>
@@ -108,10 +138,41 @@ private:
         bool operator==(const Hit&) const = default;
     };
 
-    /// <summary>Makes <paramref name="page"/> the page shown, with its kinds, choices and pictures.</summary>
-    void showPage(int32_t page);
+    /// <summary>Handles the search box: shows the matches of what's typed, or the page again without any.</summary>
+    void searchChanged() override;
+    /// <summary>
+    /// Handles the search box's keys: the arrows and Page Up and Page Down mark a match, Enter picks it (the first without
+    /// a mark), Escape clears the box, and Tab leaves it.
+    /// </summary>
+    bool searchKey(UINT key, bool shift) override;
+    /// <summary>Lists everything the search looks through.</summary>
+    void fillCatalogue();
+    /// <summary>
+    /// Has the picture of match <paramref name="index"/> drawn, and with an overlay's layout its kind's others, which share
+    /// their scale.
+    /// </summary>
+    void drawPictureOf(size_t index);
+    /// <summary>Picks match <paramref name="index"/> as a click on its page's own picture does.</summary>
+    void pickFound(size_t index);
+    /// <summary>Marks the match a row under the marked one, or over it, or the first; none over the first row.</summary>
+    void markRow(bool down);
+    /// <summary>Scrolls to the marked match.</summary>
+    void showMarked();
+    /// <summary>The pictures shown: the page's, or the search's matches.</summary>
+    std::vector<Tile>& shownTiles() { return _searching ? _found : _tiles; }
+    const std::vector<Tile>& shownTiles() const { return _searching ? _found : _tiles; }
+    /// <summary>The sides and variants show: with the page, or under the matches while a building or unit is picked.</summary>
+    bool showsChoices() const;
+
+    /// <summary>
+    /// Makes <paramref name="page"/> the page shown, with its kinds, choices and pictures, at kind
+    /// <paramref name="category"/> if it has it, else at its first.
+    /// </summary>
+    void showPage(int32_t page, int32_t category);
     /// <summary>Shows kind <paramref name="category"/> of the page.</summary>
     void showCategory(int32_t category);
+    /// <summary>Puts what is picked back and shows kind <paramref name="category"/>, as its line in the list does.</summary>
+    void turnToCategory(int32_t category);
     /// <summary>The side a kind of buildings starts on, and which choices kind <paramref name="category"/> takes.</summary>
     void takeChoicesOf(int32_t category);
     /// <summary>Frees the shapes the last kind of building or unit's pictures were drawn from.</summary>
@@ -126,8 +187,6 @@ private:
     void unpick(UINT message);
     /// <summary>The side or variant changed: what is picked is picked again with it.</summary>
     void pickAgain();
-    /// <summary>Gives the keys to the map's view.</summary>
-    static void focusMap();
 
     /// <summary>Works out where everything goes in the pane's width, and the scroll bar.</summary>
     void layOut();
@@ -137,12 +196,25 @@ private:
     CRect tileRect(size_t index) const;
     /// <summary>What is under <paramref name="point"/>.</summary>
     Hit hitTest(CPoint point) const;
+    /// <summary>How far a line scrolls: a row of pictures.</summary>
+    int lineHeight() const;
     /// <summary>Scrolls the pictures to <paramref name="position"/>, as far as they go.</summary>
     void scrollTo(int position);
 
+    /// <summary>
+    /// Lays the shown pictures' groups out in the grid at <paramref name="width"/>: their columns, sizes and places.
+    /// </summary>
+    /// <returns>How high they are together.</returns>
+    int placeGroups(CDC& dc, int width);
+    /// <summary>The group of picture <paramref name="index"/>.</summary>
+    const TileGroup& groupOf(size_t index) const;
+
     void drawTabs(CDC& dc) const;
+    /// <summary>Draws the groups' names, or that there are no matches.</summary>
+    void drawHeadings(CDC& dc) const;
     void drawChoices(CDC& dc, const std::vector<Choice>& choices, int32_t chosen, bool enabled, Part part) const;
-    void drawTile(CDC& dc, size_t index) const;
+    /// <summary>Draws picture <paramref name="index"/> of those shown, if it shows; a match's is made now.</summary>
+    void drawTile(CDC& dc, size_t index);
 
     /// <summary>The page has a list of kinds.</summary>
     bool hasCategories() const { return !_categories.empty(); }
@@ -164,13 +236,33 @@ private:
 
     /// <summary>The list the kind shown is picked from.</summary>
     CComboBox _categoryList;
-    /// <summary>The layout: each tab, the grid, its columns and a picture's size with its name's.</summary>
+
+    SearchBox _search;
+    /// <summary>Something is typed in it: <see cref="_found"/> shows.</summary>
+    bool _searching = false;
+    /// <summary>
+    /// What the search looks through while there is something typed: the pieces, the names each is found by, and their
+    /// pictures as they are drawn.
+    /// </summary>
+    std::vector<Piece> _catalogue;
+    std::vector<MCSearchName> _names;
+    std::vector<std::shared_ptr<Thumbnail>> _pictures;
+    /// <summary>The matches, group by group, and the piece of <see cref="_catalogue"/> each is.</summary>
+    std::vector<Tile> _found;
+    std::vector<size_t> _foundPieces;
+    /// <summary>The match the arrows marked, which Enter picks.</summary>
+    std::optional<size_t> _marked;
+
+    /// <summary>
+    /// The layout: each tab, the grid, the shown pictures' groups in it, its columns and a picture's width; and the line
+    /// over the choices while they lie under the matches, 0 otherwise.
+    /// </summary>
     std::array<CRect, PAGE_COUNT> _tabRects;
     CRect _grid = CRect(0, 0, 0, 0);
+    std::vector<TileGroup> _groups;
     int _columns = 1;
-    CSize _tileSize = CSize(0, 0);
-    /// <summary>The pictures' names have two lines, as one of them is too long for one.</summary>
-    bool _twoLineNames = false;
+    int _tileWidth = 0;
+    int _choicesLine = 0;
     int _scroll = 0;
     CScrollBar _scrollBar;
     Hit _hot;

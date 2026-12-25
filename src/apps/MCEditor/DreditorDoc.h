@@ -328,6 +328,10 @@ private:
     /// <returns>Whether it opened; the caller says so when it didn't.</returns>
     bool openRecoveryCopy(const RecoveryCopy& copy);
 
+    /// <summary>What a save asks and refuses of the mission (EditorMap::checkMission).</summary>
+    /// <returns>Whether the save goes on.</returns>
+    bool checkMission(const CString& name);
+
     /// <summary>The changes since the editor started, for <see cref="mapState"/>.</summary>
     int32_t _edits = 0;
     /// <summary>The last movement map made (<see cref="movementNow"/>), and the state it is of.</summary>

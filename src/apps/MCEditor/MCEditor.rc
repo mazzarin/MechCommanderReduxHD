@@ -96,12 +96,16 @@ BEGIN
     BEGIN
         MENUITEM "&Undo\tCtrl+Z", ID_UNDO
         MENUITEM "&Redo\tCtrl+Y", ID_REDO
+        MENUITEM SEPARATOR
+        MENUITEM "&Find...\tCtrl+F", ID_EDIT_FIND
+        MENUITEM "&Search Map Features\tCtrl+Shift+F", ID_EDIT_SEARCH_FEATURES
     END
     POPUP "&View"
     BEGIN
         MENUITEM "&Tactical Map", ID_VIEW_TACTICAL_MAP
         MENUITEM SEPARATOR
         MENUITEM "Map Features &Palette", ID_VIEW_MAP_FEATURES_PALETTE
+        MENUITEM "Pro&blems", ID_VIEW_PROBLEMS
         MENUITEM "&Main Toolbar", ID_VIEW_MAIN_TOOLBAR
         MENUITEM "&Standard Toolbar", ID_VIEW_STANDARD_TOOLBAR
         MENUITEM SEPARATOR
@@ -333,6 +337,8 @@ BEGIN
     "D",           ID_TOOLS_DAMAGE,                 VIRTKEY, NOINVERT
     "E",           ID_TOOLS_ERASE,                  VIRTKEY, NOINVERT
     "F",           ID_TOOLS_FLATTEN,                VIRTKEY, NOINVERT
+    "F",           ID_EDIT_FIND,                    VIRTKEY, NOINVERT, CONTROL
+    "F",           ID_EDIT_SEARCH_FEATURES,         VIRTKEY, NOINVERT, CONTROL, SHIFT
     "G",           ID_VIEW_GRIDLINES,               VIRTKEY, NOINVERT
     "H",           ID_TOOLS_MAKE_HILLY,             VIRTKEY, NOINVERT
     "L",           ID_TOOLS_LINK_BUILDINGS,         VIRTKEY, NOINVERT
@@ -1257,6 +1263,17 @@ BEGIN
     IDS_FIND_DROP_ZONE                       "Drop Zone"
     IDS_FOUND_COUNT                          "%d of %d"
     IDS_NO_MATCHES                           "No matches"
+    IDS_SEARCH                               "Search"
+    IDS_FIND                                 "Find on the map"
+    IDS_FIND_PREVIOUS                        "Previous (Shift+Enter)"
+    IDS_FIND_NEXT                            "Next (Enter)"
+    IDS_FIND_CLOSE                           "Close (Esc)"
+    IDS_PROBLEMS                             "Problems"
+    IDS_NO_PROBLEMS                          "No problems."
+    ID_INDICATOR_PROBLEMS                    "00 problems"
+    ID_EDIT_FIND                             "Find a building, unit, drop zone or wall on the map.\nFind"
+    ID_EDIT_SEARCH_FEATURES                  "Search the Map Features palette.\nSearch"
+    ID_VIEW_PROBLEMS                         "Show or hide the Problems pane.\nProblems"
 END
 
 STRINGTABLE

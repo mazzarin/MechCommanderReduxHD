@@ -28,6 +28,8 @@ namespace
         .accent = RGB(0x4c, 0xb4, 0xff),
         .onAccent = RGB(0x08, 0x26, 0x3b),
         .tile = RGB(0x3a, 0x3d, 0x41),
+        .stop = RGB(0xff, 0x99, 0xa4),
+        .warning = RGB(0xfc, 0xe1, 0x00),
     };
 
     constexpr ThemeColors LIGHT_COLORS = {
@@ -46,6 +48,8 @@ namespace
         .accent = RGB(0x00, 0x67, 0xc0),
         .onAccent = RGB(0xff, 0xff, 0xff),
         .tile = RGB(0xe9, 0xeb, 0xee),
+        .stop = RGB(0xc4, 0x2b, 0x1c),
+        .warning = RGB(0x9d, 0x5d, 0x00),
     };
 
     /// <summary>The windows' font and its sizes in points.</summary>
@@ -96,6 +100,8 @@ namespace
             .accent = GetSysColor(COLOR_HIGHLIGHT),
             .onAccent = GetSysColor(COLOR_HIGHLIGHTTEXT),
             .tile = GetSysColor(COLOR_WINDOW),
+            .stop = GetSysColor(COLOR_WINDOWTEXT),
+            .warning = GetSysColor(COLOR_WINDOWTEXT),
         };
     }
 

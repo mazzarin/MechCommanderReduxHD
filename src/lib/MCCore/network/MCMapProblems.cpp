@@ -201,6 +201,11 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
                             zone.Zone});
     }
 
+    if (map.MovementMissing)
+    {
+        problems.push_back({MCMapProblemKind::MovementNotChecked, "Where units can move couldn't be checked.", {}});
+    }
+
     for (const MCUnlinkedControl& control : map.UnlinkedControls)
     {
         problems.push_back(

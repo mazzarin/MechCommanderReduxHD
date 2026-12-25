@@ -9,10 +9,12 @@
 #include "BrushTool.h"
 #include "ControlLink.h"
 #include "DamageTool.h"
+#include "FindBar.h"
 #include "HillTool.h"
 #include "LinkTool.h"
 #include "MapFeaturesPane.h"
 #include "MapPickTool.h"
+#include "MapProblems.h"
 #include "MoverObject.h"
 #include "ObjectivesTeamDialog.h"
 #include "UnitSettingsDialog.h"
@@ -35,6 +37,7 @@
 
 #include <bit>
 #include <mmsystem.h>
+#include <optional>
 
 float viewZoom = 0.5f;
 
@@ -78,14 +81,14 @@ namespace
     /// <summary>The click's map position's scale to the game's units (0x004fc140).</summary>
     const double MEASURE_SCALE = std::bit_cast<double>(0x3fe9ec8e951033d9ull);
     /// <summary>The status bar's panes.</summary>
-    inline constexpr int PANE_X = 1;
-    inline constexpr int PANE_Y = 2;
-    inline constexpr int PANE_Z = 3;
-    inline constexpr int PANE_BLOCK = 4;
-    inline constexpr int PANE_VERTEX = 5;
-    inline constexpr int PANE_DELTA = 6;
-    inline constexpr int PANE_RANGE = 7;
-    inline constexpr int PANE_AREA = 8;
+    inline constexpr int PANE_X = 2;
+    inline constexpr int PANE_Y = 3;
+    inline constexpr int PANE_Z = 4;
+    inline constexpr int PANE_BLOCK = 5;
+    inline constexpr int PANE_VERTEX = 6;
+    inline constexpr int PANE_DELTA = 7;
+    inline constexpr int PANE_RANGE = 8;
+    inline constexpr int PANE_AREA = 9;
     /// <summary>The Undo and Redo items' formats and the failures' messages.</summary>
     inline constexpr UINT UNDO_FAILED = 0xe003;
     inline constexpr UINT REDO_FAILED = 0xe004;
@@ -372,6 +375,11 @@ void DreditorView::OnDraw(CDC* pDC)
     HGDIOBJ oldBitmap = SelectObject(memoryDC->m_hDC, dib);
     const bool links = toolCommand == ID_TOOLS_LINK_BUILDINGS || toolCommand == ID_TOOLS_UNLINK_BUILDINGS;
     map->drawMarks(viewOrigin, memoryDC->m_hDC, bitsWidth, bitsHeight, zoom, links);
+
+    if (findBar != nullptr)
+    {
+        findBar->drawMarks(viewOrigin, memoryDC->m_hDC, {bitsWidth, bitsHeight}, zoom);
+    }
 
     if (gridlines)
     {
@@ -996,6 +1004,8 @@ END_MESSAGE_MAP()
 
 void DreditorView::OnLButtonDown(UINT nFlags, CPoint point)
 {
+    // Port-only (Redux HD): the Find bar lies on the view, so MFC leaves the keys with it.
+    SetFocus();
     point = toMapPixels(point);
     EditorMap* editorMap = map();
     const int32_t viewX = point.x + origin.x;
@@ -1197,6 +1207,11 @@ void DreditorView::OnWindowPosChanged(WINDOWPOS* lpwndpos)
     }
 
     CView::OnWindowPosChanged(lpwndpos);
+
+    if (findBar != nullptr)
+    {
+        findBar->place();
+    }
 }
 
 void DreditorView::OnUndo()
@@ -2979,5 +2994,44 @@ void DreditorView::showInPane(CCmdUI* pCmdUI, const CString& text)
     if (width > paneWidth)
     {
         statusBar->SetPaneInfo(pane, id, style, width);
+    }
+}
+
+bool DreditorView::isPicking() const
+{
+    return toolCommand == ORDERS_PATH_COMMAND;
+}
+
+ViewPlace DreditorView::viewPlace() const
+{
+    const CRect client = mapClient();
+    return {.middle = {origin.x + client.Width() / 2, origin.y + client.Height() / 2}, .zoom = zoomLevel()};
+}
+
+void DreditorView::centreOn(POINT position)
+{
+    constexpr WPARAM CENTRE = 1;
+    SendMessage(WM_EDITOR_SCROLL_VIEW, CENTRE, reinterpret_cast<LPARAM>(&position));
+}
+
+void DreditorView::showPiece(const MCMapPiece& piece)
+{
+    EditorObject* object = pieceAt(*map(), piece);
+
+    if (object == nullptr || dragging)
+    {
+        return;
+    }
+
+    if (!toolsPaused() && !isPicking())
+    {
+        selectTool(false, ID_TOOLS_SELECT);
+        object->selected = true;
+    }
+
+    if (const std::optional<POINT> middle = MapFind::middleOf(*map(), {.piece = piece}, zoomLevel());
+        middle.has_value())
+    {
+        centreOn(*middle);
     }
 }

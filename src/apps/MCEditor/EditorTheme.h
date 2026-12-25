@@ -30,6 +30,9 @@ struct ThemeColors
     COLORREF onAccent;
     /// <summary>The ground a thumbnail lies on.</summary>
     COLORREF tile;
+    /// <summary>The signs of what stops a save and of a warning.</summary>
+    COLORREF stop;
+    COLORREF warning;
 };
 
 /// <summary>The editor's theme: one for the process, started by the application.</summary>
