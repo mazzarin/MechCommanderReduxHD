@@ -419,6 +419,7 @@
     <ClInclude Include="resource.h" />
     <ClInclude Include="RotateTool.h" />
     <ClInclude Include="SaveDialog.h" />
+    <ClInclude Include="ScriptWords.h" />
     <ClInclude Include="SearchBox.h" />
     <ClInclude Include="SelectTool.h" />
     <ClInclude Include="SetHeightDialog.h" />

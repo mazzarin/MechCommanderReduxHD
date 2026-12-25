@@ -142,12 +142,13 @@ namespace
         return unlinked;
     }
 
-    /// <summary>An objective to guard something, which the save writes (EditorMap::saveUnits): one with a value set.</summary>
+    /// <summary>
+    /// An objective only the end of the time wins, without a time limit of its own, which the save writes
+    /// (EditorMap::saveUnits).
+    /// </summary>
     bool guardsSomething(const Objective& objective)
     {
-        return (objective.type == OBJECTIVE_GUARD_UNITS || objective.type == OBJECTIVE_GUARD_BUILDINGS) &&
-               std::ranges::any_of(objective.parameters, [](const Parameter* parameter)
-                                   { return parameter != nullptr && parameter->isSet(); });
+        return objectiveWaitsForTheEnd(objective.type) && objective.timeLimit == 0 && objective.isSet();
     }
 
     /// <summary>What <paramref name="map"/> holds against 1998's budgets.</summary>

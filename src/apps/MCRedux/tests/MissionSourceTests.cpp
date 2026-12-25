@@ -303,7 +303,9 @@ namespace
 
             for (int32_t i = pick(5); i > 0; i--)
             {
-                MCMissionObjective objective{.Do = static_cast<MCObjectiveKind>(pick(8)), .Description = "Do it"};
+                MCMissionObjective objective{
+                    .Do = static_cast<MCObjectiveKind>(pick(static_cast<int32_t>(MCMissionWords::Objectives.size()))),
+                    .Description = "Do it"};
                 const bool ofUnits = objective.Do == MCObjectiveKind::DestroyUnits ||
                                      objective.Do == MCObjectiveKind::GuardUnits ||
                                      objective.Do == MCObjectiveKind::CaptureUnits;
@@ -312,7 +314,22 @@ namespace
                 {
                     objective.At = cell();
                     objective.Radius = 1 + pick(300);
-                    objective.EnemiesAllowed = pick(2) == 0;
+                    objective.Who = pick(match ? MCObjectiveMover::AllAllies : MCObjectiveMover::AllAllies + 1);
+                    objective.ClearOfEnemies = objective.Who != MCObjectiveMover::OneUnit && pick(2) == 0;
+                }
+                else if (objective.Do == MCObjectiveKind::DestroyEnemies ||
+                         objective.Do == MCObjectiveKind::KeepEnemies || objective.Do == MCObjectiveKind::GuardForce)
+                {
+                    // A solo mission's are counted against its units.
+                    if (!match)
+                    {
+                        continue;
+                    }
+
+                    const bool guards = objective.Do == MCObjectiveKind::GuardForce;
+                    objective.Number = 1 + pick(3);
+                    objective.Force = guards && pick(2) == 0 ? MCObjectiveForce::Enemies : MCObjectiveForce::Own;
+                    objective.WithdrawnCount = objective.Do != MCObjectiveKind::KeepEnemies && pick(2) == 0;
                 }
                 else if (objective.Do != MCObjectiveKind::DestroyAll)
                 {
@@ -322,8 +339,11 @@ namespace
                     }
 
                     objective.Targets = {ofUnits ? "unit 0" : "house 0"};
+                    objective.Number = pick(2);
                 }
 
+                objective.TimeLimit = mission.TimeLimit > 0 ? 0 : pick(3) * 60;
+                objective.Reward = pick(3) * 1000;
                 objective.Primary = pick(2) == 0;
                 objective.Marker = pick(2) == 0;
                 objective.AfterPrevious = !mission.Objectives[team].empty() && pick(2) == 0;

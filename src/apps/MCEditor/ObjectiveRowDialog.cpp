@@ -22,8 +22,9 @@ namespace
     inline constexpr DWORD SHOWN_FIELD = WS_CHILD | WS_VISIBLE;
     inline constexpr DWORD HIDDEN_FIELD = WS_CHILD;
 
-    /// <summary>Whether each kind can have a marker (0x00502248): all but "Destroy All Enemies".</summary>
-    inline constexpr bool KIND_HAS_MARKER[OBJECTIVE_COUNT] = {false, true, true, true, true, true, true, true};
+    /// <summary>Whether each kind can have a marker (0x00502248): those about a place on the map.</summary>
+    inline constexpr bool KIND_HAS_MARKER[OBJECTIVE_COUNT] = {false, true, true, true,  true,  true,
+                                                              true,  true, true, false, false, false};
 
     /// <summary>The number of values <paramref name="objective"/> has.</summary>
     int32_t parameterCount(const Objective& objective)
@@ -73,11 +74,6 @@ namespace
         }
     }
 
-    /// <summary>Whether the kind <paramref name="type"/> targets units.</summary>
-    bool targetsUnits(int32_t type)
-    {
-        return type == OBJECTIVE_DESTROY_UNITS || type == OBJECTIVE_GUARD_UNITS || type == OBJECTIVE_CAPTURE_UNITS;
-    }
 }
 
 ObjectiveRowDialog::ObjectiveRowDialog(Objective* objective, bool otherSide, CWnd* pParent, bool noUnitObjectives,
@@ -144,13 +140,19 @@ BOOL ObjectiveRowDialog::OnInitDialog()
     // The first row has no "None".
     for (int32_t kind = first ? 0 : OBJECTIVE_NONE; kind < OBJECTIVE_COUNT; kind++)
     {
-        if (noUnitObjectives && targetsUnits(kind))
+        if (noUnitObjectives && objectiveTargetsUnits(kind))
         {
             continue;
         }
 
         CString text;
-        text.LoadString(IDS_DESTROY_ALL_ENEMIES + kind);
+        text.LoadString(IDS_NONE);
+
+        if (kind != OBJECTIVE_NONE)
+        {
+            text = objectiveKindName(kind);
+        }
+
         const int item = kindList.AddString(text);
         kindList.SetItemData(item, static_cast<DWORD_PTR>(kind));
     }

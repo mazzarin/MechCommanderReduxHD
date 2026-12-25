@@ -540,13 +540,12 @@ BEGIN
     CONTROL "", IDC_OBJECTIVE_FIELDS, "Static", SS_LEFT | WS_GROUP | NOT WS_VISIBLE, 352, 12, 232, 14
 END
 
-IDD_OBJECTIVE_AREA_DIALOG DIALOGEX 0, 0, 200, 14
+IDD_OBJECTIVE_AREA_DIALOG DIALOGEX 0, 0, 72, 14
 STYLE WS_CHILD
 FONT 9, "Segoe UI", 0, 0, 0x1
 BEGIN
     CONTROL "", IDC_OBJECTIVE_AREA_TEXT, "Edit", ES_LEFT | ES_AUTOHSCROLL | ES_READONLY | WS_BORDER | WS_TABSTOP, 0, 0, 54, 14
     CONTROL "...", IDC_OBJECTIVE_AREA_PICK, "Button", BS_PUSHBUTTON | WS_TABSTOP, 58, 0, 14, 14
-    CONTROL "Enemies Allowed in Area", IDC_ENEMIES_ALLOWED_IN_AREA, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 80, 2, 120, 10
 END
 
 // Its size and font are 1998's: where the text wraps in its box, the match map's description has a line break in the game.
@@ -1108,6 +1107,10 @@ BEGIN
     IDS_CAPTURE_UNITS                        "Capture Units"
     IDS_CAPTURE_BUILDINGS                    "Capture Buildings"
     IDS_MOVE_TO_AREA                         "Move to Area"
+    IDS_HOLD_BUILDINGS                       "Hold Buildings"
+    IDS_DESTROY_ENEMIES                      "Destroy Enemies"
+    IDS_LET_NO_ENEMY_LEAVE                   "Let No Enemy Leave"
+    IDS_GUARD_FORCE                          "Guard Force"
     IDS_A                                    "A"
     IDS_W                                    "W"
     IDS_J                                    "J"

@@ -67,6 +67,8 @@ namespace
     const char* const DROP_ZONE_FORMATION = "Diamond";
     inline constexpr long DROP_ZONE_SPACING = 1;
     inline constexpr long DROP_ZONE_SLOTS = 4;
+    /// <summary>An objective's TimeLeft when it has no time limit of its own.</summary>
+    inline constexpr float NO_TIME_LIMIT = -1.0f;
     /// <summary>The name a structure whose class has none is identified by.</summary>
     const char* const UNLINKED_TURRET = "UnlinkedTurret";
     /// <summary>The save's working files, in the current folder, and the packet file's line for no file.</summary>
@@ -419,35 +421,29 @@ bool EditorMap::saveUnits(DaoDatabase& database, long missionId, MissionSave sav
 
         for (Objective* objective : objectives)
         {
-            if (objective->type == -1)
+            // An objective with a value set gets its Objectives row and its script.
+            if (!objective->isSet())
             {
                 continue;
             }
 
-            // An objective with a value set gets its Objectives row and its script.
-            for (Parameter* parameter : objective->parameters)
-            {
-                if (parameter == nullptr || !parameter->isSet())
-                {
-                    continue;
-                }
-
-                mainRows.AddNew();
-                mainRows.m_TimeLeft = -1.0f;
-                mainRows.m_Priority = objective->primary ? 0 : 1;
-                mainRows.m_DoNotFailIfDead = FALSE;
-                mainRows.m_Alignment = objective->side;
-                mainRows.m_MissionID = missionId;
-                mainRows.m_Objective = number;
-                mainRows.m_Description = objective->name;
-                mainRows.Update();
-                mainRows.MoveLast();
-                written = objective->writeScripting(database, missionId, mainRows.m_ObjectiveID, number, *this,
-                                                    objective->afterLastAction != 0) &&
-                          written;
-                number++;
-                break;
-            }
+            mainRows.AddNew();
+            // EB-176 fixed: the original wrote no time limit of an objective's own, and no resource points, whatever the
+            // mission's rows had.
+            mainRows.m_TimeLeft = objective->timeLimit > 0 ? static_cast<float>(objective->timeLimit) : NO_TIME_LIMIT;
+            mainRows.m_ResourcePoints = objective->reward;
+            mainRows.m_Priority = objective->primary ? 0 : 1;
+            mainRows.m_DoNotFailIfDead = FALSE;
+            mainRows.m_Alignment = objective->side;
+            mainRows.m_MissionID = missionId;
+            mainRows.m_Objective = number;
+            mainRows.m_Description = objective->name;
+            mainRows.Update();
+            mainRows.MoveLast();
+            written = objective->writeScripting(database, missionId, mainRows.m_ObjectiveID, number, *this,
+                                                objective->afterLastAction != 0) &&
+                      written;
+            number++;
         }
 
         mainRows.Close();
@@ -459,6 +455,21 @@ bool EditorMap::saveUnits(DaoDatabase& database, long missionId, MissionSave sav
         reportDatabaseError(e);
         return false;
     }
+}
+
+std::vector<std::vector<int32_t>> EditorMap::objectiveTargetIds()
+{
+    std::vector<std::vector<int32_t>> ids;
+
+    for (const Objective* objective : objectives)
+    {
+        if (objective->isSet())
+        {
+            ids.push_back(objective->targetIds(*this));
+        }
+    }
+
+    return ids;
 }
 
 bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave save)

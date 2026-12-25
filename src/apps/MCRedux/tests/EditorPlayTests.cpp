@@ -3,40 +3,21 @@
 // MissionFileTests.cpp is.
 #ifndef _WIN32
 
-#include "EditorTestGame.h"
+#include "EditorPlayedMap.h"
 
-#include "../../MCEditor/MapDocument.h"
-#include "../../MCEditor/MapProblems.h"
-#include "../../MCEditor/MissionFile.h"
-#include "../../MCEditor/MissionRecordSet.h"
-#include "../../MCEditor/MoverObject.h"
-#include "../../MCEditor/MultiMap.h"
-#include "../../MCEditor/ObjectLibrary.h"
-#include "../../MCEditor/PieceCatalog.h"
-#include "../../MCEditor/StaticObject.h"
 #include "../../MCEditor/UnitBrain.h"
 
 #include "gui/MCGuiGlobals.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCScenario.h"
 #include "object/MCMechWarrior.h"
-#include "network/MCMapUnits.h"
-#include "object/MCMover.h"
-#include "object/MCObjectQueue.h"
-#include "object/MCObjectSystem.h"
 
-#include <cmath>
-#include <filesystem>
-#include <format>
 #include <memory>
-#include <map>
-#include <string>
-#include <vector>
+#include <string_view>
 
 namespace
 {
-    constexpr std::string_view PlayedMap = "zzorders";
-    constexpr int32_t FramesPerSecond = 15;
+    using namespace MCEditorPlay;
 
     constexpr std::string_view Lists = R"({
   "format": 1,
@@ -160,136 +141,6 @@ namespace
 }
 )";
 
-    void PutBuilding(EditorMap& map, std::string_view type, int32_t col, int32_t row)
-    {
-        for (const PieceKind& kind : kindsOf(PiecePage::Buildings))
-        {
-            for (const Piece& piece : piecesOf(PiecePage::Buildings, kind.value))
-            {
-                if (objectTypeName(piece.art.id) == type)
-                {
-                    REQUIRE(map.addObject(new StaticObject(piece.art.id, col, row, 0)));
-                    return;
-                }
-            }
-        }
-
-        FAIL(std::format("no {}", type));
-    }
-
-    /// <summary>A place of <paramref name="text"/>'s mission, in map cells.</summary>
-    struct Place
-    {
-        float Col = 0.0f;
-        float Row = 0.0f;
-    };
-
-    /// <summary>A map of the game's made for a test: where its cells are in play, and its units' part numbers there.</summary>
-    struct PlayedMission
-    {
-        std::map<std::string, int32_t, std::less<>> Parts;
-        float HalfSize = 0.0f;
-
-        std::shared_ptr<MCMover> Unit(std::string_view name) const
-        {
-            const auto part = Parts.find(name);
-            REQUIRE(part != Parts.end());
-            std::shared_ptr<MCMover> unit = GetMoverFromPartId(part->second);
-            REQUIRE(unit != nullptr);
-            return unit;
-        }
-
-        Place At(std::string_view name) const
-        {
-            constexpr float CellSize = 128.0f / 3.0f;
-            const MCVector3D position = Unit(name)->Position;
-            return {(position.X + HalfSize) / CellSize, (HalfSize - position.Y) / CellSize};
-        }
-
-        /// <summary>Whether the unit is about where an order leaves it: within a few cells of the place named.</summary>
-        bool IsAt(std::string_view name, float col, float row) const
-        {
-            constexpr float About = 5.0f;
-            const Place place = At(name);
-            return std::hypot(place.Col - col, place.Row - row) <= About;
-        }
-    };
-
-    std::string LinesOf(const std::vector<MCTextMistake>& mistakes)
-    {
-        std::string lines;
-
-        for (const MCTextMistake& mistake : mistakes)
-        {
-            lines += std::format("{}: {}\n", mistake.At.Line, mistake.What);
-        }
-
-        return lines;
-    }
-
-    /// <summary>
-    /// Makes a flat match map with the buildings <paramref name="text"/>'s mission names, puts the mission on it, saves
-    /// both, and gives them to the game in the tests' user folder.
-    /// </summary>
-    PlayedMission GiveMap(std::string_view text)
-    {
-        MCTestGame::OpenFastFiles();
-        const MCEditorTestGame game("editor-play");
-        const MCMissionReading reading = MCReadMission(text);
-        REQUIRE_EQ(LinesOf(reading.Mistakes), "");
-        MapDocument document;
-        REQUIRE(document.openMissions() != nullptr);
-        const std::optional<bool> made =
-            document.makeMap(true, NewMapSettings{.size = 0, .texture = 0, .water = 0, .forest = 0, .hill = 0});
-        REQUIRE(made.has_value() && *made);
-
-        for (const MCMissionBuilding& building : reading.Mission.Buildings)
-        {
-            PutBuilding(*document.map, building.Type, building.At.Col, building.At.Row);
-        }
-
-        REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
-        putMission(*document.map, reading.Mission);
-        const bool saved = document.saveAll(game.MapPath(PlayedMap), true);
-        CHECK_EQ(MCEditorTestGame::Said(), "");
-        REQUIRE(saved);
-        constexpr float TileSize = 128.0f;
-        PlayedMission played{.HalfSize = static_cast<float>(document.map->maxRow + 1) * TileSize / 2.0f};
-
-        for (EditorObject* object : document.map->movers)
-        {
-            const auto& unit = static_cast<const MoverObject&>(*object);
-            played.Parts[unit.name] = document.map->unitPartId(unit, unit.side);
-        }
-
-        for (const EditorObject* object : document.map->objects)
-        {
-            if (!object->name.empty())
-            {
-                int32_t block = 0;
-                int32_t vertex = 0;
-                int32_t number = 0;
-                document.map->structureIndex(*object, &block, &vertex, &number);
-                played.Parts[object->name] = MCStructurePartId(block, vertex, number);
-            }
-        }
-
-        std::filesystem::create_directories(MCTestGame::UserFolder());
-        std::filesystem::copy(game.DataFolder(), MCTestGame::UserFolder() / "data",
-                              std::filesystem::copy_options::recursive |
-                                  std::filesystem::copy_options::overwrite_existing |
-                                  std::filesystem::copy_options::skip_symlinks);
-        return played;
-    }
-
-    void Play(int32_t seconds)
-    {
-        for (int32_t frame = 0; frame < seconds * FramesPerSecond; frame++)
-        {
-            MCTestGame::RunFrame(1.0f / static_cast<float>(FramesPerSecond));
-        }
-    }
-
     /// <summary>
     /// Plays <paramref name="seconds"/>, and whether the unit went to <paramref name="out"/> in them and then to
     /// <paramref name="back"/>.
@@ -350,9 +201,7 @@ TEST_CASE_ISOLATED("game: units of a map the editor saved do their orders one af
 
     // Taken by a team's unit, as the building is marked then.
     CHECK(played.IsAt("keeper", 140.0f, 200.0f));
-    const std::shared_ptr<MCBaseObject> depot = ObjectList()->FindObjectFromPart(played.Parts.find("depot")->second);
-    REQUIRE(depot != nullptr);
-    static_cast<MCGameObject&>(*depot).SetCaptured();
+    played.Building("depot")->SetCaptured();
 
     Play(45);
     CHECK(played.IsAt("keeper", 140.0f, 185.0f));

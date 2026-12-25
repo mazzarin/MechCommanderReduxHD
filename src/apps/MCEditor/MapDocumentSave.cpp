@@ -566,6 +566,8 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
                                        return found != own.ofUnits.end() ? found->second : std::string();
                                    });
 
+            writer.objectiveTargets = map->objectiveTargetIds();
+
             if (!writer.WriteMissionFITFile(missionsFolder, teditorFolder, FITABL_DATABASE, missionId) ||
                 !writer.WriteMissionScript(missionsFolder, teditorFolder, FITABL_DATABASE, missionId))
             {

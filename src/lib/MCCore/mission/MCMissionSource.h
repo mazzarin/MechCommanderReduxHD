@@ -54,7 +54,9 @@ enum class MCUnitOrder : int32_t
     StartOver = 12,
 };
 
-/// <summary>What a team is to do, in the order of the map editor's list.</summary>
+/// <summary>
+/// What a team is to do, in the order of the map editor's list: 1998's eight kinds, then those Redux HD's editor adds.
+/// </summary>
 enum class MCObjectiveKind : int32_t
 {
     DestroyAll = 0,
@@ -65,7 +67,31 @@ enum class MCObjectiveKind : int32_t
     CaptureUnits = 5,
     CaptureBuildings = 6,
     MoveToArea = 7,
+    /// <summary>The buildings are the team's when its enemies are all dead or the time is up.</summary>
+    HoldBuildings = 8,
+    /// <summary>So many enemies, or those of a type.</summary>
+    DestroyEnemies = 9,
+    /// <summary>Lost once so many enemies have withdrawn.</summary>
+    KeepEnemies = 10,
+    /// <summary>Lost once fewer of a whole force are left than must be.</summary>
+    GuardForce = 11,
 };
+
+/// <summary>The force an objective guards, by <see cref="MCMissionWords::Forces"/>.</summary>
+namespace MCObjectiveForce
+{
+    inline constexpr int32_t Own = 0;
+    inline constexpr int32_t Allies = 1;
+    inline constexpr int32_t Enemies = 2;
+}
+
+/// <summary>Who an objective brings to its area, by <see cref="MCMissionWords::Movers"/>.</summary>
+namespace MCObjectiveMover
+{
+    inline constexpr int32_t OneUnit = 0;
+    inline constexpr int32_t AllUnits = 1;
+    inline constexpr int32_t AllAllies = 2;
+}
 
 /// <summary>The words a mission's text says its choices in: the map editor's own, in lower case, by their values.</summary>
 namespace MCMissionWords
@@ -110,9 +136,14 @@ namespace MCMissionWords
     /// <summary>The side of a unit, from the way it faces, on round by its right (MCEscortDirection).</summary>
     inline constexpr std::array<std::string_view, 8> Directions = {"ahead",  "ahead right", "right", "behind right",
                                                                    "behind", "behind left", "left",  "ahead left"};
-    inline constexpr std::array<std::string_view, 8> Objectives = {
-        "destroy all enemies", "destroy units", "destroy buildings", "guard units",
-        "guard buildings",     "capture units", "capture buildings", "move to area"};
+    inline constexpr std::array<std::string_view, 12> Objectives = {
+        "destroy all enemies", "destroy units",   "destroy buildings",  "guard units",
+        "guard buildings",     "capture units",   "capture buildings",  "move to area",
+        "hold buildings",      "destroy enemies", "let no enemy leave", "guard force"};
+    /// <summary>The force an objective guards: the team's own, a solo mission's allies, or its enemies.</summary>
+    inline constexpr std::array<std::string_view, 3> Forces = {"own", "allies", "enemies"};
+    /// <summary>Who an objective brings to its area.</summary>
+    inline constexpr std::array<std::string_view, 3> Movers = {"one unit", "all units", "all allies"};
     /// <summary>When a unit that only a script brings in comes in.</summary>
     inline constexpr std::string_view Never = "never";
 }
@@ -129,8 +160,12 @@ namespace MCMissionLimit
     inline constexpr size_t Description = 1000;
     inline constexpr size_t Briefing = 30000;
     inline constexpr size_t Objective = 40;
-    inline constexpr size_t Objectives = 4;
-    inline constexpr size_t Targets = 3;
+    /// <summary>A side's objectives, and a mission's: a match's two sides share the game's.</summary>
+    inline constexpr size_t Objectives = 8;
+    /// <summary>An objective's targets: what the script library's own list holds.</summary>
+    inline constexpr size_t Targets = 10;
+    /// <summary>The most of a force an objective counts: every unit a side may have.</summary>
+    inline constexpr int32_t ForceUnits = 384;
     inline constexpr size_t Path = 16;
     /// <summary>A unit's orders, one after the other.</summary>
     inline constexpr size_t Orders = 16;
@@ -145,6 +180,7 @@ namespace MCMissionLimit
     inline constexpr int32_t DropWeightSolo = 1200;
     /// <summary>The least and the most a time limit is, when there is one.</summary>
     inline constexpr int32_t TimeLimitMinutesLeast = 3;
+    inline constexpr int32_t ObjectiveMinutesLeast = 1;
     inline constexpr int32_t TimeLimitMinutes = 999;
     inline constexpr int32_t DelaySeconds = 9999;
     /// <summary>The largest map's cells a side (240 tiles of 3).</summary>
@@ -289,7 +325,10 @@ struct MCMissionUnitSource
     bool operator==(const MCMissionUnitSource&) const = default;
 };
 
-/// <summary>What a team is to do to win.</summary>
+/// <summary>
+/// What a team is to do to win. What wins by being done (destroy, capture, hold, move) is lost when its time is up; what
+/// wins by lasting (guard, let no enemy leave) is won then.
+/// </summary>
 struct MCMissionObjective
 {
     MCObjectiveKind Do = MCObjectiveKind::DestroyAll;
@@ -297,14 +336,41 @@ struct MCMissionObjective
     std::string Description;
     /// <summary>The names of the units or buildings it's about.</summary>
     std::vector<std::string> Targets;
-    /// <summary>The area to move to, its radius in metres, and whether enemies may be in it.</summary>
+    /// <summary>
+    /// How many of its targets, of the enemies or of the force: to destroy or capture, to keep, or to leave before it's
+    /// lost. 0 for all of them (for enemies leaving, one).
+    /// </summary>
+    int32_t Number = 0;
+    /// <summary>The type of unit it counts, a 'Mech's without its variant ("Mad Cat"); empty for any.</summary>
+    std::string Type;
+    /// <summary>The force it guards (MCMissionWords::Forces).</summary>
+    int32_t Force = MCObjectiveForce::Own;
+    /// <summary>Whether a unit that withdrew counts as a destroyed one.</summary>
+    bool WithdrawnCount = false;
+    /// <summary>The area to move to, its radius in metres, and who must be in it (MCMissionWords::Movers).</summary>
     std::optional<MCMapCell> At;
     int32_t Radius = 75;
-    bool EnemiesAllowed = false;
+    int32_t Who = MCObjectiveMover::OneUnit;
+    /// <summary>Whether no enemy may be within twice the radius of it.</summary>
+    bool ClearOfEnemies = false;
+    /// <summary>
+    /// Whether the text says "enemies allowed", the first word for both of these. EB-173 fixed: it said the opposite of
+    /// what the script does: all units there, and no enemy near. A text that has it means what it did.
+    /// </summary>
+    bool SaysEnemiesAllowed = false;
+    /// <summary>In seconds from the mission's start; 0 for none.</summary>
+    int32_t TimeLimit = 0;
+    /// <summary>The resource points it earns.</summary>
+    int32_t Reward = 0;
     bool Primary = true;
     bool Marker = false;
-    /// <summary>Whether the one above it must be done first.</summary>
+    /// <summary>
+    /// Whether it waits for the one above it: what is done counts only once that one is won or lost, and what is guarded
+    /// is guarded until then.
+    /// </summary>
     bool AfterPrevious = false;
+    /// <summary>Whether a secondary one is lost once the primary ones are won, so the mission ends there.</summary>
+    bool EndsWithPrimaries = false;
 
     bool operator==(const MCMissionObjective&) const = default;
 };

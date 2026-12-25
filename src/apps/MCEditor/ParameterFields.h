@@ -85,8 +85,8 @@ public:
     /// <remarks>0x00418500.</remarks>
     BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) override;
     /// <summary>
-    /// Takes the centre and the box into the area, and puts the flag object on the new centre's cell (or moves the
-    /// one on the old centre's).
+    /// Takes the centre into the area, and puts the flag object on the new centre's cell (or moves the one on the old
+    /// centre's).
     /// </summary>
     /// <returns>false when no centre was picked.</returns>
     /// <remarks>0x00418560.</remarks>
@@ -102,8 +102,6 @@ protected:
     /// <remarks>0x00418930.</remarks>
     afx_msg LRESULT OnPicked(WPARAM wParam, LPARAM lParam);
 
-    /// <summary>The box "Enemies Allowed in Area" (+0x7c).</summary>
-    BOOL enemiesAllowed = FALSE;
     /// <summary>The centre as text, "(x, y)" (+0x80).</summary>
     CString text;
     /// <summary>The area (+0x84).</summary>

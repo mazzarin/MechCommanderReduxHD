@@ -25,7 +25,14 @@ namespace
     constexpr std::string_view BuildingsKey = "buildings";
     constexpr std::string_view UnitsKey = "units";
     constexpr std::string_view ObjectivesKey = "objectives";
+    constexpr std::string_view NumberKey = "number";
+    constexpr std::string_view TypeKey = "type";
+    constexpr std::string_view WithdrawnKey = "withdrawn count";
+    constexpr std::string_view WhoKey = "who";
+    constexpr std::string_view ClearKey = "clear of enemies";
+    constexpr std::string_view WithPrimariesKey = "lost once primaries are won";
     constexpr std::string_view ForceKey = "force";
+    constexpr std::string_view TimeLimitKey = "time limit";
 
     /// <summary>The degrees between two of an escort's sides, and in a whole turn (MCEscortDirection).</summary>
     constexpr int32_t DegreesASide = 45;
@@ -1142,28 +1149,94 @@ namespace
     constexpr bool ObjectiveHasBuildings(MCObjectiveKind kind)
     {
         return kind == MCObjectiveKind::DestroyBuildings || kind == MCObjectiveKind::GuardBuildings ||
-               kind == MCObjectiveKind::CaptureBuildings;
+               kind == MCObjectiveKind::CaptureBuildings || kind == MCObjectiveKind::HoldBuildings;
     }
+
+    constexpr bool ObjectiveHasTargets(MCObjectiveKind kind)
+    {
+        return ObjectiveHasUnits(kind) || ObjectiveHasBuildings(kind);
+    }
+
+    /// <summary>Whether the kind may be about a type of unit: so many of the enemies, or of a force.</summary>
+    constexpr bool ObjectiveHasType(MCObjectiveKind kind)
+    {
+        return kind == MCObjectiveKind::DestroyEnemies || kind == MCObjectiveKind::GuardForce;
+    }
+
+    constexpr bool ObjectiveHasNumber(MCObjectiveKind kind)
+    {
+        return ObjectiveHasTargets(kind) || ObjectiveHasType(kind) || kind == MCObjectiveKind::KeepEnemies;
+    }
+
+    /// <summary>
+    /// Whether units that withdrew may count: of a force, whose count the game's scripts have. One unit's own status
+    /// doesn't say it has left.
+    /// </summary>
+    constexpr bool ObjectiveMayCountWithdrawn(MCObjectiveKind kind)
+    {
+        return kind == MCObjectiveKind::DestroyAll || ObjectiveHasType(kind);
+    }
+
+    /// <summary>The area an objective moves to, and who must be in it.</summary>
+    constexpr auto DescribeArea = [](auto& io, auto& objective)
+    {
+        constexpr int32_t RadiusStart = 75;
+        io.Cell("at", objective.At);
+        io.Number("radius", objective.Radius, 1, MCMissionLimit::AreaRadius, RadiusStart);
+        io.Flag("enemies allowed", objective.SaysEnemiesAllowed);
+
+        if (!objective.SaysEnemiesAllowed)
+        {
+            io.Word(WhoKey, objective.Who, MCMissionWords::Movers, MCNeed::May);
+            io.Flag(ClearKey, objective.ClearOfEnemies);
+        }
+        else if constexpr (!std::is_const_v<std::remove_reference_t<decltype(objective)>>)
+        {
+            objective.Who = MCObjectiveMover::AllUnits;
+            objective.ClearOfEnemies = true;
+        }
+    };
 
     constexpr auto DescribeObjective = [](auto& io, auto& objective)
     {
-        constexpr int32_t RadiusStart = 75;
         DescribeKind(io, "do", objective.Do, MCMissionWords::Objectives, MCNeed::Must);
         io.Text("description", objective.Description, MCNeed::May, MCMissionLimit::Objective);
 
-        if (ObjectiveHasUnits(objective.Do) || ObjectiveHasBuildings(objective.Do))
+        if (ObjectiveHasTargets(objective.Do))
         {
             io.Names(TargetsKey, objective.Targets, MCMissionLimit::Targets);
         }
 
-        if (objective.Do == MCObjectiveKind::MoveToArea)
+        if (objective.Do == MCObjectiveKind::GuardForce)
         {
-            io.Cell("at", objective.At);
-            io.Number("radius", objective.Radius, 1, MCMissionLimit::AreaRadius, RadiusStart);
-            io.Flag("enemies allowed", objective.EnemiesAllowed);
+            io.Word(ForceKey, objective.Force, MCMissionWords::Forces, MCNeed::May);
         }
 
+        if (ObjectiveHasNumber(objective.Do))
+        {
+            io.Number(NumberKey, objective.Number, 1, MCMissionLimit::ForceUnits);
+        }
+
+        if (ObjectiveHasType(objective.Do))
+        {
+            io.Text(TypeKey, objective.Type, MCNeed::May, MCMissionLimit::Name);
+        }
+
+        if (ObjectiveMayCountWithdrawn(objective.Do))
+        {
+            io.Flag(WithdrawnKey, objective.WithdrawnCount);
+        }
+
+        if (objective.Do == MCObjectiveKind::MoveToArea)
+        {
+            DescribeArea(io, objective);
+        }
+
+        io.Minutes(TimeLimitKey, objective.TimeLimit, MCMissionLimit::ObjectiveMinutesLeast,
+                   MCMissionLimit::TimeLimitMinutes);
+        io.Number("reward", objective.Reward, 0, MCMissionLimit::ResourcePoints);
         io.Flag("primary", objective.Primary, true);
+        io.Flag(WithPrimariesKey, objective.EndsWithPrimaries);
         io.Flag("marker", objective.Marker);
         io.Flag("complete previous", objective.AfterPrevious);
     };
@@ -1186,7 +1259,7 @@ namespace
 
         io.Word("time of day", mission.TimeOfDay, MCMissionWords::TimesOfDay, MCNeed::May);
         io.Word("weather", mission.Weather, MCMissionWords::Weathers, MCNeed::May);
-        io.Minutes("time limit", mission.TimeLimit, MCMissionLimit::TimeLimitMinutesLeast,
+        io.Minutes(TimeLimitKey, mission.TimeLimit, MCMissionLimit::TimeLimitMinutesLeast,
                    MCMissionLimit::TimeLimitMinutes);
 
         // A match's two teams, a member each; a solo mission's player alone.
@@ -1310,7 +1383,7 @@ namespace
                 for (size_t i = 0; i < _mission.Objectives[team].size(); i++)
                 {
                     const std::string inTeam = match ? std::format("/{}", MCMissionWords::Teams[team]) : "";
-                    Objective(std::format("{}{}/{}", ObjectivesKey, inTeam, i + 1), _mission.Objectives[team][i], i);
+                    Objective(std::format("{}{}/{}", ObjectivesKey, inTeam, i + 1), _mission.Objectives[team], i);
                 }
             }
         }
@@ -1442,8 +1515,9 @@ namespace
             }
         }
 
-        void Objective(const std::string& path, const MCMissionObjective& objective, size_t place)
+        void Objective(const std::string& path, const std::vector<MCMissionObjective>& objectives, size_t place)
         {
+            const MCMissionObjective& objective = objectives[place];
             const std::string_view word = MCMissionWords::Objectives[static_cast<size_t>(objective.Do)];
             const bool units = ObjectiveHasUnits(objective.Do);
 
@@ -1466,6 +1540,110 @@ namespace
             if (objective.AfterPrevious && place == 0)
             {
                 Note(path, "the first objective has none before it to complete");
+            }
+
+            ObjectiveNumber(path, objective);
+
+            if (objective.ClearOfEnemies && objective.Who == MCObjectiveMover::OneUnit)
+            {
+                Note(std::format("{}/{}", path, ClearKey),
+                     std::format("{} needs {} {} or {}", Quoted(ClearKey), Quoted(WhoKey),
+                                 Quoted(MCMissionWords::Movers[MCObjectiveMover::AllUnits]),
+                                 Quoted(MCMissionWords::Movers[MCObjectiveMover::AllAllies])));
+            }
+
+            if (_mission.TimeLimit > 0 && objective.TimeLimit > _mission.TimeLimit)
+            {
+                Note(std::format("{}/{}", path, TimeLimitKey),
+                     std::format("{}: its time limit is longer than the mission's", Quoted(word)));
+            }
+
+            if (objective.EndsWithPrimaries &&
+                (objective.Primary || std::ranges::none_of(objectives, &MCMissionObjective::Primary)))
+            {
+                Note(std::format("{}/{}", path, WithPrimariesKey),
+                     std::format("{} is for an objective that isn't primary, with one that is",
+                                 Quoted(WithPrimariesKey)));
+            }
+
+            if (_mission.Kind == MCMissionKind::Match)
+            {
+                ObjectiveInMatch(path, objective);
+            }
+        }
+
+        /// <summary>The number an objective gives, against how many there are.</summary>
+        void ObjectiveNumber(const std::string& path, const MCMissionObjective& objective)
+        {
+            const std::string_view word = MCMissionWords::Objectives[static_cast<size_t>(objective.Do)];
+            const std::string at = std::format("{}/{}", path, NumberKey);
+
+            if (objective.Do == MCObjectiveKind::DestroyEnemies && objective.Number == 0 && objective.Type.empty())
+            {
+                Note(path, std::format("{} needs {} or {}; for every one there is {}", Quoted(word), Quoted(NumberKey),
+                                       Quoted(TypeKey), Quoted(MCMissionWords::Objectives.front())));
+            }
+
+            if (objective.WithdrawnCount && !objective.Type.empty())
+            {
+                Note(std::format("{}/{}", path, WithdrawnKey),
+                     std::format("{} doesn't go with {}", Quoted(WithdrawnKey), Quoted(TypeKey)));
+            }
+
+            if (ObjectiveHasTargets(objective.Do))
+            {
+                if (objective.Number > static_cast<int32_t>(objective.Targets.size()))
+                {
+                    Note(at, std::format("{}: {} is {}, and it has {} {}", Quoted(word), Quoted(NumberKey),
+                                         objective.Number, objective.Targets.size(), Quoted(TargetsKey)));
+                }
+
+                return;
+            }
+
+            // A match's players bring units of their own, and a solo mission's its player's force.
+            const bool ofEnemies = objective.Do == MCObjectiveKind::DestroyEnemies ||
+                                   objective.Do == MCObjectiveKind::KeepEnemies ||
+                                   objective.Force == MCObjectiveForce::Enemies;
+            const bool ofAllies =
+                objective.Do == MCObjectiveKind::GuardForce && objective.Force == MCObjectiveForce::Allies;
+
+            if (_mission.Kind == MCMissionKind::Match || !ObjectiveHasNumber(objective.Do) || (!ofEnemies && !ofAllies))
+            {
+                return;
+            }
+
+            const int32_t side = ofAllies ? MCMapSide::Team1 : MCMapSide::Team2;
+            const auto there =
+                static_cast<int32_t>(std::ranges::count(_mission.Units, side, &MCMissionUnitSource::Side));
+
+            if (std::max(objective.Number, 1) > there)
+            {
+                Note(objective.Number > 0 ? at : path,
+                     std::format("{}: there are {} {} units", Quoted(word), there,
+                                 MCMissionWords::SoloSides[static_cast<size_t>(side)]));
+            }
+        }
+
+        /// <summary>What only a solo mission has: allies, and units of types the map maker knows.</summary>
+        void ObjectiveInMatch(const std::string& path, const MCMissionObjective& objective)
+        {
+            if (objective.Do == MCObjectiveKind::GuardForce && objective.Force == MCObjectiveForce::Allies)
+            {
+                Note(std::format("{}/{}", path, ForceKey), "a match has no allies: a unit's side is one of its teams");
+            }
+
+            if (objective.Do == MCObjectiveKind::MoveToArea && objective.Who == MCObjectiveMover::AllAllies)
+            {
+                Note(std::format("{}/{}", path, WhoKey), "a match has no allies: a unit's side is one of its teams");
+            }
+
+            if (!objective.Type.empty())
+            {
+                Note(std::format("{}/{}", path, TypeKey),
+                     std::format("a match's players choose their units, so {} is a solo mission's; name the map's own "
+                                 "in {}",
+                                 Quoted(TypeKey), Quoted(TargetsKey)));
             }
         }
 
@@ -1511,6 +1689,28 @@ namespace
         writer.Object[std::string(KindKey)] = MCMissionWords::Kinds[static_cast<size_t>(mission.Kind)];
         DescribeMission(writer, mission);
         return std::move(writer.Object);
+    }
+
+    /// <summary>
+    /// <paramref name="mission"/> with its areas said as <paramref name="before"/>, the text it goes into, says them: an
+    /// area to keep clear is "enemies allowed" in a text of before (EB-173), until something of it changes.
+    /// </summary>
+    MCMissionSource InOldWords(MCMissionSource mission, const MCMissionSource& before)
+    {
+        for (size_t team = 0; team < mission.Objectives.size(); team++)
+        {
+            const size_t both = std::min(mission.Objectives[team].size(), before.Objectives[team].size());
+
+            for (size_t i = 0; i < both; i++)
+            {
+                MCMissionObjective& objective = mission.Objectives[team][i];
+                objective.SaysEnemiesAllowed = before.Objectives[team][i].SaysEnemiesAllowed &&
+                                               objective.Do == MCObjectiveKind::MoveToArea &&
+                                               objective.Who == MCObjectiveMover::AllUnits && objective.ClearOfEnemies;
+            }
+        }
+
+        return mission;
     }
 }
 
@@ -1629,14 +1829,12 @@ MCMissionReading MCReadMission(std::string_view text)
 
 std::string MCMissionText(const MCMissionSource& mission, std::string_view old)
 {
-    const MCOrderedJson after = JsonOf(mission);
-
     if (const MCMissionReading before = MCReadMission(old); before.Mistakes.empty())
     {
-        return MCJsonText::Changed(old, JsonOf(before.Mission), after);
+        return MCJsonText::Changed(old, JsonOf(before.Mission), JsonOf(InOldWords(mission, before.Mission)));
     }
 
-    return MCJsonText::Written(after);
+    return MCJsonText::Written(JsonOf(mission));
 }
 
 std::optional<std::string_view> MCNearestWord(std::string_view typed, const std::vector<std::string_view>& words)

@@ -636,8 +636,26 @@ namespace
                                       .Primary = objective.primary,
                                       .Marker = objective.hasMarker,
                                       .AfterPrevious = objective.afterLastAction != 0 && !objectives.empty()};
+            source.Number = within(objective.count, 0, MCMissionLimit::ForceUnits);
+            source.Type = missionTextOf(objective.unitType);
+            source.Force = objective.force;
+            source.WithdrawnCount = objective.withdrawnCount;
+            source.TimeLimit = objective.timeLimit;
+            source.Reward = within(objective.reward, 0, MCMissionLimit::ResourcePoints);
+            source.EndsWithPrimaries = objective.endsWithPrimaries;
 
-            if (objective.name != Objective(objective.type).name)
+            // 1998's box has a number of enemies in the kind for all of them.
+            if (objective.type == OBJECTIVE_DESTROY_ALL)
+            {
+                if (const auto& all = static_cast<const NumberParameter&>(*objective.parameters[0]);
+                    all.value != PARAMETER_ALL)
+                {
+                    source.Do = MCObjectiveKind::DestroyEnemies;
+                    source.Number = within(static_cast<int32_t>(all.value), 1, MCMissionLimit::ForceUnits);
+                }
+            }
+
+            if (objective.name != objectiveKindName(objective.type))
             {
                 source.Description = missionTextOf(objective.name);
             }
@@ -654,9 +672,10 @@ namespace
 
                 source.At = cellAt(_map, area);
                 source.Radius = within(area.radius, 1, MCMissionLimit::AreaRadius);
-                source.EnemiesAllowed = area.extractionZone;
+                source.Who = area.who;
+                source.ClearOfEnemies = area.clearOfEnemies;
             }
-            else if (objective.type != OBJECTIVE_DESTROY_ALL)
+            else if (objectiveTargetsUnits(objective.type) || objectiveTargetsBuildings(objective.type))
             {
                 for (const TargetParameter* target : targetsOf(objective))
                 {
@@ -1315,6 +1334,13 @@ namespace
             objective->primary = source.Primary;
             objective->hasMarker = source.Marker;
             objective->afterLastAction = source.AfterPrevious ? 1 : 0;
+            objective->count = source.Number;
+            objective->unitType = boxTextOf(source.Type);
+            objective->force = source.Force;
+            objective->withdrawnCount = source.WithdrawnCount;
+            objective->timeLimit = source.TimeLimit;
+            objective->reward = source.Reward;
+            objective->endsWithPrimaries = source.EndsWithPrimaries;
 
             if (!source.Description.empty())
             {
@@ -1331,7 +1357,8 @@ namespace
                 auto& area = static_cast<AreaParameter&>(*objective->parameters[0]);
                 putAt(_map, area, *source.At);
                 area.radius = source.Radius;
-                area.extractionZone = source.EnemiesAllowed;
+                area.who = source.Who;
+                area.clearOfEnemies = source.ClearOfEnemies;
                 putMarker(*source.At);
             }
 

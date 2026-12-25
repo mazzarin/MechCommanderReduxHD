@@ -323,6 +323,11 @@ public:
     /// it on <paramref name="side"/>, its force group as the save gives it (MCUnitPartIds); -1 when it would have none.
     /// </summary>
     int32_t unitPartId(const MoverObject& mover, int32_t side);
+    /// <summary>
+    /// Port-only (Redux HD): for the script's writer, by the objectives' numbers in the mission as <see cref="saveUnits"/>
+    /// gives them, the part ids of the targets it is to count (Objective::targetIds).
+    /// </summary>
+    std::vector<std::vector<int32_t>> objectiveTargetIds();
     /// <summary>Replaces the mission's DropZones rows with the drop zones, the other side's first.</summary>
     /// <returns>true.</returns>
     /// <remarks>0x0045ab80.</remarks>

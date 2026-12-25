@@ -102,7 +102,6 @@
 #define IDC_DROP_WEIGHT                1033
 #define IDC_OBJECTIVE_LABEL            1060
 #define IDC_OBJECTIVE_FIELDS           1066
-#define IDC_ENEMIES_ALLOWED_IN_AREA    1069
 #define IDC_BROWSE_FIELD_PICK          1070
 #define IDC_OBJECTIVE_AREA_PICK        1070
 #define IDC_OBJECTIVE                  1071
@@ -348,6 +347,10 @@
 #define IDS_MOVE_FIRE                                              2012
 #define IDS_AMBUSH                                                 2013
 #define IDS_ESCORT                                                 2014
+#define IDS_HOLD_BUILDINGS                                         2270
+#define IDS_DESTROY_ENEMIES                                        2271
+#define IDS_LET_NO_ENEMY_LEAVE                                     2272
+#define IDS_GUARD_FORCE                                            2273
 #define IDS_THE_SPECIFIED_FILE_WAS                                 3000
 #define IDS_DIRT                                                   8000
 #define IDS_GRASS                                                  8001

@@ -62,6 +62,9 @@ enum ParameterType : int32_t
     PARAMETER_DIRECTION = 10,
 };
 
+/// <summary>Adds a copy of <paramref name="record"/> (but its ActionEntry) to ObjectiveScripting.</summary>
+void addScriptRow(DaoDatabase& database, const ObjectiveRecord& record);
+
 /// <summary>A value of an order or objective: its kind and the name the editor shows for it.</summary>
 /// <remarks>0xc bytes with the virtual table (0x004fd990).</remarks>
 class Parameter
@@ -88,6 +91,12 @@ public:
     /// <remarks>Virtual table slot 3 (ParameterWrite.cpp).</remarks>
     virtual bool writeScripting(int32_t index, DaoDatabase& database, ObjectiveRecord& record, EditorMap& map,
                                 int32_t kind, int32_t sideSign);
+    /// <summary>
+    /// Port-only (Redux HD): writes only the rows the value implies (<see cref="writeScripting"/>), for an objective whose
+    /// script row counts its targets; nothing here.
+    /// </summary>
+    virtual void markForScript(DaoDatabase& database, const ObjectiveRecord& record, EditorMap& map, int32_t kind,
+                               int32_t sideSign);
     /// <summary>
     /// Reads the value from <paramref name="record"/>, an objective's <paramref name="index"/>th script row (finding
     /// a target on <paramref name="map"/> or in <paramref name="database"/>).
@@ -191,7 +200,7 @@ public:
     /// <summary>Whether <paramref name="other"/> is an area with the same name, centre, radius and zone flag.</summary>
     bool equals(const Parameter& other) const override;
     /// <summary>
-    /// The centre and radius as ActionParm1-3 (an extraction zone's action "Extraction Zone"), ActionParm4
+    /// The centre and radius as ActionParm1-3 (its action <see cref="action"/>), ActionParm4
     /// "Anytime" unless "After Last Action", ActionParm5 "ALL"; then a lookout point at the position (radius
     /// 10000, reveal radius 75) for <paramref name="sideSign"/>.
     /// </summary>
@@ -199,7 +208,7 @@ public:
     /// <remarks>0x0046d060.</remarks>
     bool writeScripting(int32_t index, DaoDatabase& database, ObjectiveRecord& record, EditorMap& map, int32_t kind,
                         int32_t sideSign) override;
-    /// <summary>The centre and radius from the row's first three values; an extraction zone when its action says so.</summary>
+    /// <summary>The centre and radius from the row's first three values, the rest from its action.</summary>
     /// <returns>true.</returns>
     bool load(ObjectiveRecord& record, EditorMap& map, DaoDatabase& database, int32_t index) override;
     /// <summary>Whether the centre lies on <paramref name="object"/>'s cell.</summary>
@@ -212,8 +221,19 @@ public:
 
     /// <summary>The radius in world units.</summary>
     int32_t radius = 0x4b;
-    /// <summary>Whether the area is an extraction zone.</summary>
-    bool extractionZone = false;
+    /// <summary>
+    /// Port-only (Redux HD): who must be in it (MCMissionWords::Movers), and whether no enemy may be near, within twice the
+    /// radius. 1998's editor had two of these: one unit, with enemies there or not, and all with none (its "Extraction
+    /// Zone").
+    /// </summary>
+    int32_t who = 0;
+    bool clearOfEnemies = false;
+
+    /// <summary>The action of its row.</summary>
+    const char* action() const;
+    /// <summary>Takes who and whether it must be clear of enemies from a row's <paramref name="action"/>.</summary>
+    /// <returns>Whether it is an area's.</returns>
+    bool setAction(const CString& action);
 };
 
 /// <summary>A number, or <see cref="PARAMETER_ALL"/>.</summary>
@@ -323,6 +343,9 @@ public:
     /// <remarks>0x0046c2c0.</remarks>
     bool writeScripting(int32_t index, DaoDatabase& database, ObjectiveRecord& record, EditorMap& map, int32_t kind,
                         int32_t sideSign) override;
+    /// <summary>A structure's mark as captureable, and a guard objective's lookout point.</summary>
+    void markForScript(DaoDatabase& database, const ObjectiveRecord& record, EditorMap& map, int32_t kind,
+                       int32_t sideSign) override;
     /// <summary>
     /// Finds the target the row names. A unit: the <paramref name="index"/>th role of the row's force group of the
     /// objective's side in MissionAssignments, at the mover on its cell; a structure: the row's numbered object of its
@@ -368,6 +391,10 @@ public:
     int32_t objectId = -1;
     /// <summary>Whether the target is a structure.</summary>
     bool structure;
+
+private:
+    /// <summary>Marks the structure on the target's cell captureable in its Structure row, added if it has none.</summary>
+    void markCaptureable(DaoDatabase& database, long missionId, EditorMap& map);
 };
 
 /// <summary>A path: the points a unit moves along.</summary>

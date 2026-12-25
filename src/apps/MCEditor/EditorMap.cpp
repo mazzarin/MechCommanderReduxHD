@@ -1571,6 +1571,9 @@ bool EditorMap::loadMissionData(DaoDatabase& database, long missionId)
                 {
                     objective->name = record.m_Description;
                     objective->primary = record.m_Priority != 1;
+                    // Whole seconds and no less than none: what the mission's text has.
+                    objective->timeLimit = static_cast<int32_t>((std::max)(record.m_TimeLeft, 0.0f));
+                    objective->reward = static_cast<int32_t>((std::max)(record.m_ResourcePoints, 0L));
                     objectives.push_back(objective);
                     objective->side = record.m_Alignment;
                 }

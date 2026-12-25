@@ -1,0 +1,273 @@
+// Port-only (Redux HD; the workspace's SPEC-mission-files.md): the objectives the map editor writes, each won and lost in
+// a match map's preview (main/MCPreviewMap.h), where the script runs as its match's host runs it. Built as
+// MissionFileTests.cpp is.
+#ifndef _WIN32
+
+#include "EditorPlayedMap.h"
+
+#include "gui/MCGuiGlobals.h"
+#include "main/MCMissionGlobals.h"
+#include "mission/MCScenario.h"
+#include "object/MCObjectType.h"
+
+#include <format>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace
+{
+    using namespace MCEditorPlay;
+
+    /// <summary>The time limit the tests' objectives have, and a little more than it.</summary>
+    constexpr int32_t PastTheMinute = 63;
+
+    /// <summary>A mission's objectives and what is there for them; the units stand where they are.</summary>
+    constexpr std::string_view Named = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Objectives",
+  "description": "What stands on the map.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "plant 1": { "type": "Processing Plant", "at": [160, 250] },
+    "plant 2": { "type": "Processing Plant", "at": [160, 230] },
+    "depot 1": { "type": "Processing Plant", "at": [160, 200] },
+    "depot 2": { "type": "Processing Plant", "at": [160, 180] },
+    "hill": { "type": "Processing Plant", "at": [110, 200] }
+  },
+  "units": {
+    "taker": { "type": "Bulldog", "at": [150, 200], "side": "team 1", "orders": { "do": "none" } },
+    "guard 1": { "type": "Bulldog", "at": [100, 165], "side": "team 1", "orders": { "do": "none" } },
+    "guard 2": { "type": "Bulldog", "at": [100, 185], "side": "team 1", "orders": { "do": "none" } },
+    "prey 1": { "type": "Sedan", "at": [250, 100], "side": "team 2", "orders": { "do": "none" } },
+    "prey 2": { "type": "Sedan", "at": [260, 100], "side": "team 2", "orders": { "do": "none" } },
+    "prey 3": { "type": "Sedan", "at": [270, 100], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "objectives": {
+    "team 1": [
+      { "do": "destroy all enemies" },
+      { "do": "destroy units", "targets": ["prey 1", "prey 2", "prey 3"], "number": 2, "time limit": 1, "primary": false },
+      { "do": "destroy buildings", "targets": ["plant 1", "plant 2"], "number": 1, "time limit": 1, "reward": 2500,
+        "primary": false },
+      { "do": "guard units", "targets": ["guard 1", "guard 2"], "number": 1, "time limit": 1, "primary": false },
+      { "do": "capture buildings", "targets": ["depot 1", "depot 2"], "number": 1, "time limit": 1, "primary": false },
+      { "do": "hold buildings", "targets": ["hill"], "time limit": 1, "primary": false },
+      { "do": "let no enemy leave", "time limit": 1, "primary": false }
+    ],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>
+    /// As <see cref="Named"/>, about forces: team 1's two units stand in an area with an enemy near it, and one of them has
+    /// an enemy's unit to take further off.
+    /// </summary>
+    constexpr std::string_view Forces = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Objectives",
+  "description": "What a force does.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "scout": { "type": "Bulldog", "at": [150, 200], "side": "team 1", "orders": { "do": "none" } },
+    "second": { "type": "Bulldog", "at": [154, 204], "side": "team 1", "orders": { "do": "none" } },
+    "prize": { "type": "Sedan", "at": [172, 200], "side": "team 2", "orders": { "do": "none" } },
+    "lurker": { "type": "Sedan", "at": [150, 212], "side": "team 2", "orders": { "do": "none" } },
+    "prey 1": { "type": "Sedan", "at": [250, 100], "side": "team 2", "orders": { "do": "none" } },
+    "prey 2": { "type": "Sedan", "at": [260, 100], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "objectives": {
+    "team 1": [
+      { "do": "destroy all enemies", "withdrawn count": true },
+      { "do": "destroy enemies", "number": 2, "withdrawn count": true, "time limit": 1, "primary": false },
+      { "do": "guard force", "number": 2, "withdrawn count": true, "time limit": 1, "primary": false },
+      { "do": "guard force", "force": "enemies", "number": 2, "time limit": 1, "primary": false },
+      { "do": "move to area", "at": [150, 200], "radius": 60, "who": "all units", "clear of enemies": true,
+        "time limit": 1, "primary": false },
+      { "do": "move to area", "at": [154, 204], "radius": 20, "complete previous": true, "time limit": 1, "primary": false },
+      { "do": "capture units", "targets": ["prize"], "primary": false, "lost once primaries are won": true }
+    ],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>How the objectives stand, a letter each in the mission's order: pending, won or lost.</summary>
+    std::string Stand()
+    {
+        std::string stand;
+
+        for (int32_t i = 0; i < Scenario()->Objectives.Count(); i++)
+        {
+            switch (Scenario()->Objectives[i].Status)
+            {
+                case MCScenarioObjective::Pending:
+                    stand += '.';
+                    break;
+                case MCScenarioObjective::Succeeded:
+                    stand += 'W';
+                    break;
+                case MCScenarioObjective::Failed:
+                    stand += 'L';
+                    break;
+                default:
+                    stand += '?';
+                    break;
+            }
+        }
+
+        return stand;
+    }
+
+    void Destroy(const std::shared_ptr<MCMover>& unit)
+    {
+        unit->GetObjectType()->HandleDestruction(*unit, 0);
+        REQUIRE(unit->IsDestroyed() != 0);
+    }
+
+    void Destroy(const std::shared_ptr<MCGameObject>& building)
+    {
+        constexpr int8_t DestroyedStatus = 2;
+        building->Status = DestroyedStatus;
+        REQUIRE(building->IsDestroyed() != 0);
+    }
+
+    /// <summary>The building taken by <paramref name="taker"/>, which goes to it and in.</summary>
+    void Capture(const PlayedMission& played, std::string_view taker, std::string_view building)
+    {
+        MCTacticalOrder order;
+        order.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::Capture, 0);
+        order.Target = played.Building(building);
+        order.MoveParams.WayPath.Mode[0] = 1;
+        REQUIRE_EQ(played.Unit(taker)->HandleTacticalOrder(order, 1, 0), 0);
+    }
+
+    /// <summary>Starts the mission of <paramref name="text"/>, its objectives all pending.</summary>
+    PlayedMission Start(std::string_view text)
+    {
+        const PlayedMission played = GiveMap(text);
+        REQUIRE(MCTestGame::StartPreview(PlayedMap));
+        GamePaused = false;
+        Play(1);
+        return played;
+    }
+}
+
+/// <summary>
+/// So many of what an objective names, a hill, and enemies kept in: each won in its own way, by the last one it takes or by
+/// the end of its own minute.
+/// </summary>
+TEST_CASE_ISOLATED("game: an editor's objectives about what they name are won")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = Start(Named);
+    CHECK_EQ(Stand(), "........");
+    CHECK_EQ(Scenario()->Objectives[2].Points, 2500);
+    Destroy(played.Unit("prey 1"));
+    Destroy(played.Unit("guard 1"));
+    Play(2);
+    CHECK_EQ(Stand(), "........");
+    Destroy(played.Unit("prey 3"));
+    Destroy(played.Building("plant 2"));
+    Capture(played, "taker", "depot 1");
+    Play(20);
+    CHECK(played.Building("depot 1")->IsCaptured() != 0);
+    CHECK_EQ(Stand(), ".WW.W...");
+    Capture(played, "guard 2", "hill");
+    Play(PastTheMinute - 23);
+    CHECK_EQ(Stand(), ".WWWWWW.");
+}
+
+/// <summary>
+/// The same lost: by the minute, by too few being left, or by a unit that leaves. The guards' second unit gone, both the
+/// buildings to take, and one enemy off the map.
+/// </summary>
+TEST_CASE_ISOLATED("game: an editor's objectives about what they name are lost")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = Start(Named);
+    Destroy(played.Unit("prey 1"));
+    Destroy(played.Unit("guard 1"));
+    Destroy(played.Building("depot 1"));
+    Play(2);
+    CHECK_EQ(Stand(), "........");
+    Destroy(played.Unit("guard 2"));
+    Destroy(played.Building("depot 2"));
+    played.Unit("prey 2")->WithdrawAsHost();
+    Play(2);
+    CHECK_EQ(Stand(), "...LL.L.");
+    Play(PastTheMinute - 5);
+    CHECK_EQ(Stand(), ".LLLLLL.");
+}
+
+/// <summary>
+/// Objectives about a force, an area and the objective before: enemies that withdrew counted, some of a force kept, all of
+/// it in an area with no enemy near, and one that waits its turn.
+/// </summary>
+TEST_CASE_ISOLATED("game: an editor's objectives about forces and areas are won")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = Start(Forces);
+    Play(2);
+    // The area to reach has been reached from the start, and waits for the one before it.
+    CHECK_EQ(Stand(), "........");
+    played.Unit("prey 1")->WithdrawAsHost();
+    Destroy(played.Unit("prey 2"));
+    Play(2);
+    CHECK_EQ(Stand(), ".W......");
+    Destroy(played.Unit("lurker"));
+    Play(2);
+    CHECK_EQ(Stand(), ".W..WW..");
+    Capture(played, "scout", "prize");
+    Play(25);
+    CHECK(played.Unit("prize")->IsCaptured() != 0);
+    CHECK_EQ(Stand(), ".W..WWW.");
+    Play(PastTheMinute - 32);
+    CHECK_EQ(Stand(), ".WWWWWW.");
+}
+
+/// <summary>The same lost, and one that is over once the primary objectives are won.</summary>
+TEST_CASE_ISOLATED("game: an editor's objectives about forces and areas are lost")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = Start(Forces);
+    // One of the two is left out of the area.
+    MCVector3D outside = played.Unit("prey 1")->Position;
+    played.Unit("second")->SetPosition(outside);
+    played.Unit("scout")->WithdrawAsHost();
+    Play(2);
+    CHECK_EQ(Stand(), "..L.....");
+
+    // Then the prize leaves too: nothing says it can't be taken any more but the primary objective, won with it.
+    for (const std::string_view enemy : {"prey 1", "prey 2", "lurker"})
+    {
+        Destroy(played.Unit(enemy));
+    }
+
+    Play(2);
+    CHECK_EQ(Stand(), ".WLL....");
+    played.Unit("prize")->WithdrawAsHost();
+    Play(2);
+    CHECK_EQ(Stand(), "WWLL..LL");
+    Play(PastTheMinute - 7);
+    CHECK_EQ(Stand(), "WWLLLLLL");
+}
+#endif
