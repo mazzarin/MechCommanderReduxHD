@@ -26,6 +26,7 @@
 #include "UnitRecord.h"
 #include "X87Extended.h"
 #include "lib/packet.h"
+#include "network/MCMapNeeds.h"
 #include "network/MCMapUnits.h"
 #include "vfx/vfxtile.h"
 #include "EditorFiles.h"
@@ -44,8 +45,14 @@ namespace
     inline constexpr double VIEW_RAY_START = 100.0;
     /// <summary>Added to a double to leave its value, rounded to the nearest integer, in the low word.</summary>
     inline constexpr double ROUNDING_MAGIC = 6755399441055744.0;
-    /// <summary>The single-player mission's most turrets, drop zones and players.</summary>
-    inline constexpr int32_t SINGLE_MAX_TURRETS = 200;
+    /// <summary>The map sides (in tiles, less one) from which a mission counts as large, and as the largest.</summary>
+    inline constexpr int32_t LARGE_MAP_ROWS = 0x78;
+    inline constexpr int32_t LARGEST_MAP_ROWS = 0xb4;
+    /// <summary>
+    /// The single-player mission's most turrets, drop zones and players. Port-only (Redux HD): a match's number of
+    /// turrets; 1998's was 200, which nothing in the game asks for.
+    /// </summary>
+    inline constexpr int32_t SINGLE_MAX_TURRETS = MCMapLimit::Turrets;
     inline constexpr int32_t SINGLE_MAX_DROP_ZONES = 3;
     inline constexpr int32_t SINGLE_MAX_PLAYERS = 1;
     /// <summary>The fallback step to a neighbour vertex outside the map.</summary>
@@ -1226,6 +1233,13 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
     tileWorldHeight = savedHeight;
     tileWorldWidth = savedWidth;
     return result;
+}
+
+uint8_t EditorMap::sizeStep() const
+{
+    // EB-168 (fixed): the original gave every map past the smallest 1, so a 240-tile map saved by the editor got a
+    // 180-tile one's collision grid (36 cells a side where the game's own have 48).
+    return maxRow >= LARGEST_MAP_ROWS ? 2 : maxRow >= LARGE_MAP_ROWS ? 1 : 0;
 }
 
 SingleMap::SingleMap(int32_t maxRow, int32_t maxCol) : EditorMap(maxRow, maxCol)

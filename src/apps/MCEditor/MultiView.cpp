@@ -423,6 +423,8 @@ void MultiView::OnFileWriteDistributionFileDpk()
         lines.Add("st BrainParameterFile = \"" + name + ORDERS_FILE_SUFFIX);
     }
 
+    const CString ordersScript = copyOrdersScript(name, guid, WARRIORS_FOLDER, map()->movers.size(), lines);
+
     rewriteMissionFile(name, guid, MISSIONS_FOLDER, ".FIT", lines);
 
     CStdioFile response;
@@ -449,6 +451,8 @@ void MultiView::OnFileWriteDistributionFileDpk()
     {
         response.WriteString(WARRIORS_FOLDER + guid + ordersSuffix + "\n");
     }
+
+    response.WriteString(ordersScript);
 
     // The list ends with an empty line.
     response.WriteString("\n");

@@ -39,7 +39,7 @@ namespace
     },
     "breacher": { "type": "Masakari W", "at": [30, 340], "side": "team 2", "comes in at": "3:00",
                   "orders": { "do": "destroy structure", "wall": [102, 69], "delay": 10 } },
-    "shadow": { "type": "Bulldog", "at": [31, 341], "side": "team 2", "orders": { "do": "escort", "target": "breacher", "direction": "west" } }
+    "shadow": { "type": "Bulldog", "at": [31, 341], "side": "team 2", "orders": { "do": "escort", "target": "breacher", "direction": "behind left" } }
   },
   "objectives": {
     "team 1": [
@@ -133,50 +133,81 @@ namespace
             unit.Pilot = pick(2) == 0 ? std::nullopt : std::optional(pick(MCMissionWords::Pilots.size()));
             unit.Color = pick(2) == 0 ? std::nullopt : std::optional(pick(MCMissionWords::Colors.size()));
             unit.Entry = pick(3) == 0 ? MCUnitEntry::OutOfPlay : pick(500);
-            MCMissionOrders& orders = unit.Orders;
-            orders.Do = static_cast<MCUnitOrder>(pick(MCMissionWords::Orders.size()));
-
-            // Only what those orders have; a second house or unit to be about.
-            switch (orders.Do)
+            const auto someOrders = [&](bool last)
             {
-                case MCUnitOrder::GoTo:
-                case MCUnitOrder::PatrolLoop:
-                case MCUnitOrder::PatrolLinear:
+                MCMissionOrders orders;
+                // The kinds from the first to none, or to the last of all, in turn.
+                orders.Do =
+                    static_cast<MCUnitOrder>(pick(static_cast<size_t>(MCUnitOrder::StartOver) + (last ? 1 : 0)));
+
+                // Only what those orders have; a second house or unit to be about.
+                switch (orders.Do)
                 {
-                    orders.Path.assign(static_cast<size_t>(pick(MCMissionLimit::Path)) + 1, cell());
-                    orders.Delay = pick(60);
-                    orders.MoveAndFire = pick(2) == 0;
-                    break;
-                }
-                case MCUnitOrder::DestroyStructure:
-                {
-                    if (pick(2) == 0)
+                    case MCUnitOrder::GoTo:
+                    case MCUnitOrder::PatrolLoop:
+                    case MCUnitOrder::PatrolLinear:
                     {
-                        orders.Wall = cell();
+                        orders.Path.assign(static_cast<size_t>(pick(MCMissionLimit::Path)) + 1, cell());
+                        orders.Delay = pick(60);
+                        orders.MoveAndFire = pick(2) == 0;
+                        break;
                     }
-                    break;
+                    case MCUnitOrder::DestroyStructure:
+                    {
+                        if (pick(2) == 0)
+                        {
+                            orders.Wall = cell();
+                        }
+                        break;
+                    }
+                    case MCUnitOrder::Guard:
+                        orders.Target = buildings > 0 ? "house 0" : "";
+                        break;
+                    case MCUnitOrder::DestroyUnit:
+                    case MCUnitOrder::Escort:
+                    {
+                        orders.Target = i > 0 ? "unit 0" : "";
+                        orders.Direction = orders.Do == MCUnitOrder::Escort ? pick(8) : 0;
+                        break;
+                    }
+                    default:
+                        break;
                 }
-                case MCUnitOrder::Guard:
-                    orders.Target = buildings > 0 ? "house 0" : "";
-                    break;
-                case MCUnitOrder::DestroyUnit:
-                case MCUnitOrder::Escort:
+
+                if (orders.Do < MCUnitOrder::None)
                 {
-                    orders.Target = i > 0 ? "unit 0" : "";
-                    orders.Direction = orders.Do == MCUnitOrder::Escort ? pick(8) : 0;
-                    break;
+                    orders.Engage =
+                        pick(2) == 0 ? pick(700) : MCMissionLimit::EngageRadii[static_cast<size_t>(pick(4))];
+                    orders.Tactic = pick(MCMissionWords::Tactics.size());
+                    orders.Run = pick(2) == 0;
                 }
-                default:
-                    break;
-            }
 
-            if (orders.Do != MCUnitOrder::None)
+                if (orders.Do == MCUnitOrder::PatrolLoop || orders.Do == MCUnitOrder::PatrolLinear)
+                {
+                    orders.Rounds = pick(3);
+                }
+
+                if (orders.Do != MCUnitOrder::StartOver && (pick(3) == 0 || (!last && !orders.Ends())))
+                {
+                    orders.Until = {.Seconds = 1 + pick(90),
+                                    .Hit = pick(2) == 0,
+                                    .EnemyWithin = pick(700),
+                                    .DamagedTo = pick(100),
+                                    .Destroyed = i > 0 ? "unit 0" : "",
+                                    .Captured = buildings > 0 && pick(2) == 0 ? "house 0" : ""};
+                }
+
+                return orders;
+            };
+
+            const size_t orders = static_cast<size_t>(pick(5));
+
+            for (size_t each = 0; each < orders; each++)
             {
-                orders.Engage = pick(2) == 0 ? pick(700) : MCMissionLimit::EngageRadii[static_cast<size_t>(pick(4))];
-                orders.Tactic = pick(MCMissionWords::Tactics.size());
-                orders.Run = pick(2) == 0;
+                unit.Then.push_back(someOrders(each + 1 == orders));
             }
 
+            unit.Orders = someOrders(false);
             mission.Units.push_back(unit);
         }
 
@@ -230,6 +261,22 @@ namespace
     }
 }
 
+TEST_CASE("an escort's side is the degrees the game turns from the way its unit faces")
+{
+    for (int32_t side = 0; side < static_cast<int32_t>(MCMissionWords::Directions.size()); side++)
+    {
+        CHECK_EQ(MCEscortDirection::Of(MCEscortDirection::Degrees(side)), side);
+    }
+
+    // What 1998's editor wrote, whichever of its eight was chosen.
+    for (int32_t place = 0; place < static_cast<int32_t>(MCMissionWords::Directions.size()); place++)
+    {
+        CHECK_EQ(MCMissionWords::Directions[static_cast<size_t>(MCEscortDirection::Of(place))], "ahead");
+    }
+
+    CHECK_EQ(MCEscortDirection::Degrees(2), 270);
+}
+
 TEST_CASE("a mission written by hand reads as what it says")
 {
     const MCMissionReading reading = MCReadMission(Hold);
@@ -259,7 +306,7 @@ TEST_CASE("a mission written by hand reads as what it says")
     CHECK_EQ(breacher->get().Entry, 180);
     CHECK((breacher->get().Orders.Wall == MCMapCell{.Col = 102, .Row = 69}));
     CHECK(!breacher->get().Pilot.has_value());
-    CHECK_EQ(mission.FindUnit("shadow")->get().Orders.Direction, 6);
+    CHECK_EQ(mission.FindUnit("shadow")->get().Orders.Direction, 5);
     REQUIRE_EQ(mission.Objectives[0].size(), size_t{2});
     CHECK(mission.Objectives[0][0].Marker);
     CHECK(!mission.Objectives[0][1].Primary);

@@ -450,25 +450,29 @@ BEGIN
     CONTROL "&Apply", IDC_APPLY, "Button", BS_PUSHBUTTON | WS_TABSTOP, 140, 38, 60, 14
 END
 
-IDD_NEW_MAP_DIALOG DIALOG 0, 0, 148, 218
+IDD_NEW_MAP_DIALOG DIALOG 0, 0, 148, 252
 STYLE DS_MODALFRAME | WS_POPUP | WS_SYSMENU
 CAPTION "New Map"
 FONT 9, "Segoe UI"
 BEGIN
-    CONTROL "Locale", IDC_STATIC, "Button", BS_GROUPBOX | WS_GROUP, 12, 12, 124, 22
-    CONTROL "&Port Arthur", IDC_PORT_ARTHUR, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 24, 60, 10
-    CONTROL "&Cermak", IDC_CERMAK, "Button", BS_AUTORADIOBUTTON, 76, 24, 60, 10
-    CONTROL "Terrain", IDC_STATIC, "Button", BS_GROUPBOX | WS_GROUP, 12, 46, 124, 22
-    CONTROL "&Grass", IDC_GRASS, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 58, 60, 10
-    CONTROL "&Dirt", IDC_DIRT, "Button", BS_AUTORADIOBUTTON, 76, 58, 60, 10
-    CONTROL "&Water Coverage", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 80, 124, 8
-    CONTROL "Slider1", IDC_WATER_COVERAGE, "msctls_trackbar32", TBS_HORZ | TBS_BOTH | TBS_NOTICKS | TBS_ENABLESELRANGE | WS_TABSTOP, 12, 92, 124, 14
-    CONTROL "&Forest Coverage", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 118, 124, 8
-    CONTROL "Slider1", IDC_FOREST_COVERAGE, "msctls_trackbar32", TBS_HORZ | TBS_BOTH | TBS_NOTICKS | TBS_ENABLESELRANGE | WS_TABSTOP, 12, 130, 124, 14
-    CONTROL "&Hill Coverage", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 156, 124, 8
-    CONTROL "Slider1", IDC_HILL_COVERAGE, "msctls_trackbar32", TBS_HORZ | TBS_BOTH | TBS_NOTICKS | TBS_ENABLESELRANGE | WS_TABSTOP, 12, 168, 124, 14
-    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 12, 192, 60, 14
-    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 76, 192, 60, 14
+    CONTROL "Size in Tiles", IDC_STATIC, "Button", BS_GROUPBOX | WS_GROUP, 12, 12, 124, 22
+    CONTROL "&120", IDC_MAP_SIZE_120, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 24, 38, 10
+    CONTROL "1&80", IDC_MAP_SIZE_180, "Button", BS_AUTORADIOBUTTON, 54, 24, 38, 10
+    CONTROL "&240", IDC_MAP_SIZE_240, "Button", BS_AUTORADIOBUTTON, 96, 24, 38, 10
+    CONTROL "Locale", IDC_STATIC, "Button", BS_GROUPBOX | WS_GROUP, 12, 46, 124, 22
+    CONTROL "&Port Arthur", IDC_PORT_ARTHUR, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 58, 60, 10
+    CONTROL "&Cermak", IDC_CERMAK, "Button", BS_AUTORADIOBUTTON, 76, 58, 60, 10
+    CONTROL "Terrain", IDC_STATIC, "Button", BS_GROUPBOX | WS_GROUP, 12, 80, 124, 22
+    CONTROL "&Grass", IDC_GRASS, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 92, 60, 10
+    CONTROL "&Dirt", IDC_DIRT, "Button", BS_AUTORADIOBUTTON, 76, 92, 60, 10
+    CONTROL "&Water Coverage", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 114, 124, 8
+    CONTROL "Slider1", IDC_WATER_COVERAGE, "msctls_trackbar32", TBS_HORZ | TBS_BOTH | TBS_NOTICKS | TBS_ENABLESELRANGE | WS_TABSTOP, 12, 126, 124, 14
+    CONTROL "&Forest Coverage", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 152, 124, 8
+    CONTROL "Slider1", IDC_FOREST_COVERAGE, "msctls_trackbar32", TBS_HORZ | TBS_BOTH | TBS_NOTICKS | TBS_ENABLESELRANGE | WS_TABSTOP, 12, 164, 124, 14
+    CONTROL "&Hill Coverage", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 190, 124, 8
+    CONTROL "Slider1", IDC_HILL_COVERAGE, "msctls_trackbar32", TBS_HORZ | TBS_BOTH | TBS_NOTICKS | TBS_ENABLESELRANGE | WS_TABSTOP, 12, 202, 124, 14
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 12, 226, 60, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 76, 226, 60, 14
 END
 
 IDD_CHOOSE_EDITOR_DIALOG DIALOG 0, 0, 220, 158
@@ -556,51 +560,67 @@ BEGIN
     CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 116, 92, 60, 14
 END
 
-IDD_UNIT_SETTINGS_DIALOG DIALOG 0, 0, 448, 244
+IDD_UNIT_SETTINGS_DIALOG DIALOG 0, 0, 544, 258
 STYLE DS_MODALFRAME | WS_POPUP | WS_SYSMENU
 CAPTION "Unit Settings"
 FONT 9, "Segoe UI"
 BEGIN
-    CONTROL "Alignment", IDC_STATIC, "Button", BS_GROUPBOX | WS_GROUP, 12, 12, 136, 22
-    CONTROL "&Allied", IDC_ALLIED, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 24, 44, 10
-    CONTROL "&Enemy", IDC_ENEMY, "Button", BS_AUTORADIOBUTTON, 58, 24, 44, 10
-    CONTROL "&Third side", IDC_THIRD_SIDE, "Button", BS_AUTORADIOBUTTON, 104, 24, 44, 10
-    CONTROL "Variant", IDC_STATIC, "Button", BS_GROUPBOX | WS_GROUP, 156, 12, 136, 22
-    CONTROL "A", IDC_VARIANT_A, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 156, 24, 44, 10
-    CONTROL "W", IDC_VARIANT_W, "Button", BS_AUTORADIOBUTTON, 202, 24, 44, 10
-    CONTROL "J", IDC_VARIANT_J, "Button", BS_AUTORADIOBUTTON, 248, 24, 44, 10
-    CONTROL "Color", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 46, 136, 8
-    CONTROL "", IDC_PAINT_SCHEME, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 12, 58, 136, 77
-    CONTROL "Pilot", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 156, 46, 136, 8
-    CONTROL "", IDC_PILOT, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 156, 58, 136, 82
-    CONTROL "Orders", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 300, 46, 136, 8
-    CONTROL "", IDC_ORDERS, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 300, 58, 136, 120
-    CONTROL "", IDC_UNIT_DESCRIPTION, "Static", SS_LEFT | WS_GROUP, 12, 76, 424, 32
-    CONTROL "", IDC_PARAMETERS, "Static", SS_LEFT | WS_GROUP | NOT WS_VISIBLE, 12, 120, 424, 60
-    CONTROL "In play from the &start", IDC_IN_PLAY, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 194, 88, 10
-    CONTROL "&Comes in at", IDC_COMES_IN, "Button", BS_AUTORADIOBUTTON, 104, 194, 56, 10
-    CONTROL "", IDC_ENTRY_TIME, "Edit", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 168, 192, 28, 14
-    CONTROL "&Out of play", IDC_OUT_OF_PLAY, "Button", BS_AUTORADIOBUTTON, 202, 194, 90, 10
-    CONTROL "", IDC_UNIT_NUMBER, "Static", SS_LEFT | WS_GROUP, 12, 221, 136, 8
-    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 312, 218, 60, 14
-    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 376, 218, 60, 14
+    CONTROL "Alignment", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 12, 136, 8
+    CONTROL "&Allied", IDC_ALLIED, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 26, 44, 10
+    CONTROL "&Enemy", IDC_ENEMY, "Button", BS_AUTORADIOBUTTON, 58, 26, 44, 10
+    CONTROL "&Third side", IDC_THIRD_SIDE, "Button", BS_AUTORADIOBUTTON, 104, 26, 44, 10
+    CONTROL "Variant", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 156, 12, 88, 8
+    CONTROL "A", IDC_VARIANT_A, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 156, 26, 24, 10
+    CONTROL "W", IDC_VARIANT_W, "Button", BS_AUTORADIOBUTTON, 186, 26, 24, 10
+    CONTROL "J", IDC_VARIANT_J, "Button", BS_AUTORADIOBUTTON, 216, 26, 24, 10
+    CONTROL "Color", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 252, 12, 88, 8
+    CONTROL "", IDC_PAINT_SCHEME, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 252, 24, 88, 146
+    CONTROL "Pilot", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 348, 12, 88, 8
+    CONTROL "", IDC_PILOT, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 348, 24, 88, 82
+    CONTROL "In play from the &start", IDC_IN_PLAY, "Button", BS_AUTORADIOBUTTON | WS_GROUP | WS_TABSTOP, 12, 48, 88, 10
+    CONTROL "&Comes in at", IDC_COMES_IN, "Button", BS_AUTORADIOBUTTON, 104, 48, 56, 10
+    CONTROL "", IDC_ENTRY_TIME, "Edit", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 168, 46, 28, 14
+    CONTROL "&Out of play", IDC_OUT_OF_PLAY, "Button", BS_AUTORADIOBUTTON, 204, 48, 90, 10
+    CONTROL "Orders", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 72, 136, 8
+    CONTROL "Orders", IDC_ORDER_LIST, "SysListView32", LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 12, 84, 136, 118
+    CONTROL "A&dd", IDC_ORDER_ADD, "Button", BS_PUSHBUTTON | WS_TABSTOP, 12, 206, 31, 14
+    CONTROL "&Remove", IDC_ORDER_REMOVE, "Button", BS_PUSHBUTTON | WS_TABSTOP, 47, 206, 31, 14
+    CONTROL "&Up", IDC_ORDER_UP, "Button", BS_PUSHBUTTON | WS_TABSTOP, 82, 206, 31, 14
+    CONTROL "Do&wn", IDC_ORDER_DOWN, "Button", BS_PUSHBUTTON | WS_TABSTOP, 117, 206, 31, 14
+    CONTROL "", IDC_PARAMETERS, "Static", SS_LEFT | WS_GROUP | NOT WS_VISIBLE, 156, 72, 376, 148
+    CONTROL "", IDC_UNIT_NUMBER, "Static", SS_LEFT | WS_GROUP, 12, 235, 136, 8
+    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 408, 232, 60, 14
+    CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 472, 232, 60, 14
 END
 
-IDD_UNIT_ORDERS_DIALOG DIALOGEX 0, 0, 424, 60
+IDD_UNIT_ORDERS_DIALOG DIALOGEX 0, 0, 376, 148
 STYLE WS_CHILD | WS_VISIBLE
-EXSTYLE WS_EX_TRANSPARENT
+EXSTYLE WS_EX_TRANSPARENT | WS_EX_CONTROLPARENT
 FONT 9, "Segoe UI", 0, 0, 0x1
 BEGIN
-    CONTROL "Engage Radius", IDC_ENGAGE_RADIUS_LABEL, "Static", SS_LEFT | WS_GROUP, 0, 0, 136, 8
-    CONTROL "", IDC_ENGAGE_RADIUS, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 0, 12, 136, 42
-    CONTROL "Tactic", IDC_TACTIC_LABEL, "Static", SS_LEFT | WS_GROUP, 144, 0, 136, 8
-    CONTROL "", IDC_TACTIC, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 144, 12, 136, 66
-    CONTROL "Move Speed", IDC_MOVE_SPEED_LABEL, "Static", SS_LEFT | WS_GROUP, 288, 0, 136, 8
-    CONTROL "", IDC_MOVE_SPEED, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 288, 12, 136, 35
+    CONTROL "Order", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 0, 0, 88, 8
+    CONTROL "", IDC_ORDERS, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 0, 12, 88, 146
+    CONTROL "Engage Radius", IDC_ENGAGE_RADIUS_LABEL, "Static", SS_LEFT | WS_GROUP, 96, 0, 88, 8
+    CONTROL "", IDC_ENGAGE_RADIUS, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 96, 12, 88, 56
+    CONTROL "Tactic", IDC_TACTIC_LABEL, "Static", SS_LEFT | WS_GROUP, 192, 0, 88, 8
+    CONTROL "", IDC_TACTIC, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 192, 12, 88, 146
+    CONTROL "Move Speed", IDC_MOVE_SPEED_LABEL, "Static", SS_LEFT | WS_GROUP, 288, 0, 88, 8
+    CONTROL "", IDC_MOVE_SPEED, "ComboBox", CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 288, 12, 88, 35
+    CONTROL "", IDC_UNIT_DESCRIPTION, "Static", SS_LEFT | WS_GROUP, 0, 30, 376, 16
+    CONTROL "Rounds (0 for no end)", IDC_ROUNDS_LABEL, "Static", SS_LEFT | WS_GROUP, 288, 54, 88, 8
+    CONTROL "", IDC_ROUNDS, "Edit", ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 288, 66, 88, 14
+    CONTROL "End After (sec)", IDC_END_AFTER_LABEL, "Static", SS_LEFT | WS_GROUP, 0, 88, 88, 8
+    CONTROL "", IDC_END_AFTER, "Edit", ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 0, 100, 88, 14
+    CONTROL "End When Hit", IDC_END_WHEN_HIT, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 96, 102, 88, 10
+    CONTROL "End at Enemy Within (m)", IDC_END_ENEMY_LABEL, "Static", SS_LEFT | WS_GROUP, 192, 88, 88, 8
+    CONTROL "", IDC_END_ENEMY, "Edit", ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 192, 100, 88, 14
+    CONTROL "End at Health (%)", IDC_END_HEALTH_LABEL, "Static", SS_LEFT | WS_GROUP, 288, 88, 88, 8
+    CONTROL "", IDC_END_HEALTH, "Edit", ES_NUMBER | ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 288, 100, 88, 14
 END
 
 IDD_BROWSE_FIELD_DIALOG DIALOGEX 0, 0, 72, 14
 STYLE WS_CHILD
+EXSTYLE WS_EX_CONTROLPARENT
 FONT 9, "Segoe UI", 0, 0, 0x1
 BEGIN
     CONTROL "", IDC_BROWSE_FIELD_TEXT, "Static", SS_SIMPLE | SS_CENTERIMAGE | WS_GROUP, 0, 0, 54, 14, WS_EX_CLIENTEDGE
@@ -817,7 +837,7 @@ END
 // Dialog Info
 //
 
-IDD_UNIT_SETTINGS_DIALOG DLGINIT
+IDD_UNIT_ORDERS_DIALOG DLGINIT
 BEGIN
     IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 7, 0, "Attack\000",
     IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 7, 0, "Sentry\000",
@@ -830,25 +850,12 @@ BEGIN
     IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 7, 0, "Ambush\000",
     IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 7, 0, "Escort\000",
     IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 5, 0, "None\000",
-    0
-END
-
-IDD_UNIT_ORDERS_DIALOG DLGINIT
-BEGIN
+    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 9, 0, "Withdraw\000",
+    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 11, 0, "Start Over\000",
     IDC_ENGAGE_RADIUS, 0x403 /* CB_ADDSTRING */, 5, 0, "Zero\000",
     IDC_ENGAGE_RADIUS, 0x403 /* CB_ADDSTRING */, 6, 0, "Short\000",
     IDC_ENGAGE_RADIUS, 0x403 /* CB_ADDSTRING */, 7, 0, "Medium\000",
     IDC_ENGAGE_RADIUS, 0x403 /* CB_ADDSTRING */, 5, 0, "Long\000",
-    IDC_TACTIC, 0x403 /* CB_ADDSTRING */, 8, 0, "Default\000",
-    IDC_TACTIC, 0x403 /* CB_ADDSTRING */, 6, 0, "Joust\000",
-    IDC_TACTIC, 0x403 /* CB_ADDSTRING */, 6, 0, "Swarm\000",
-    IDC_TACTIC, 0x403 /* CB_ADDSTRING */, 11, 0, "Flank Left\000",
-    IDC_TACTIC, 0x403 /* CB_ADDSTRING */, 12, 0, "Flank Right\000",
-    IDC_TACTIC, 0x403 /* CB_ADDSTRING */, 12, 0, "Attack Rear\000",
-    IDC_TACTIC, 0x403 /* CB_ADDSTRING */, 16, 0, "Fire from Short\000",
-    IDC_TACTIC, 0x403 /* CB_ADDSTRING */, 17, 0, "Fire from Medium\000",
-    IDC_TACTIC, 0x403 /* CB_ADDSTRING */, 15, 0, "Fire from Long\000",
-    IDC_TACTIC, 0x403 /* CB_ADDSTRING */, 13, 0, "Stop to Fire\000",
     IDC_MOVE_SPEED, 0x403 /* CB_ADDSTRING */, 5, 0, "Walk\000",
     IDC_MOVE_SPEED, 0x403 /* CB_ADDSTRING */, 4, 0, "Run\000",
     0
@@ -999,14 +1006,14 @@ END
 
 STRINGTABLE
 BEGIN
-    IDS_NORTH                                "North"
-    IDS_NORTHEAST                            "Northeast"
-    IDS_EAST                                 "East"
-    IDS_SOUTHEAST                            "Southeast"
-    IDS_SOUTH                                "South"
-    IDS_SOUTHWEST                            "Southwest"
-    IDS_WEST                                 "West"
-    IDS_NORTHWEST                            "Northwest"
+    IDS_NORTH                                "Ahead"
+    IDS_NORTHEAST                            "Ahead right"
+    IDS_EAST                                 "Right"
+    IDS_SOUTHEAST                            "Behind right"
+    IDS_SOUTH                                "Behind"
+    IDS_SOUTHWEST                            "Behind left"
+    IDS_WEST                                 "Left"
+    IDS_NORTHWEST                            "Ahead left"
 END
 
 STRINGTABLE
@@ -1177,16 +1184,18 @@ BEGIN
     IDS_CERMAK_ROCKS                         "Rocks"
     IDS_CERMAK_HEAVY_WALL                    "Heavy Wall"
     IDS_ORDERS_THE_UNIT_TO                   "Orders the unit to attack enemies within the engage radius of the unit. This is the default order."
-    IDS_ORDERS_THE_UNIT_TO_ATTACK_ENEMIES    "Orders the unit to attack enemies within the engage radius of the unit's starting position. If the enemy moves out of the unit's engage radius or there is no enemy, the unit moves to its starting position."
+    IDS_ORDERS_THE_UNIT_TO_ATTACK_ENEMIES    "Orders the unit to attack enemies within the engage radius of the place it starts from, and to go back there when none is left."
     IDS_ORDERS_THE_UNIT_TO_ATTACK_ANY        "Orders the unit to attack any enemies within the engage radius of the target structure."
-    IDS_ORDERS_THE_UNIT_TO_MOVE_ALONG        "Orders the unit to move along the specified path after the Delay time has elapsed. The unit will stop and attack enemies along its way. It remains at its final destination point for the rest of the game."
-    IDS_ORDERS_THE_UNIT_TO_MOVE_ALONG_THE_SPECIFIED "Orders the unit to move along the specified path after the Delay time has elapsed. The unit will stop to fight enemies within its given engage radius unless Move && Fire is selected. Once the unit reaches its final destination point, it will continue to its starting position and continue to loop."
-    IDS_ORDERS_THE_UNIT_TO_MOVE_ALONG_THE_SPECIFIED_PATH_AFTER "Orders the unit to move along the specified path after the Delay time has elapsed. The unit will stop to fight enemies within its given engage radius unless Move && Fire is selected. The unit will continuously move back and forth between its starting position and final destination point."
-    IDS_ORDERS_THE_UNIT_TO_MOVE_TO           "Orders the unit to move to the given structure after the Delay time has elapsed. Once the unit gets there, it will attack the given structure. The unit will stop along the way to attack any enemies it encounters."
-    IDS_ORDERS_THE_UNIT_TO_MOVE_TOWARD       "Orders the unit to move toward the given unit after the Delay time has elapsed. Once the unit reaches the given unit, it will attack. The unit will attack any other units that get within its given engage radius."
+    IDS_ORDERS_THE_UNIT_TO_MOVE_ALONG        "Orders the unit to move along the path after the Delay. It stops to fight the enemies it meets, unless Move && Fire is selected. At the end of the path it goes on to its next order, or attacks from there."
+    IDS_ORDERS_THE_UNIT_TO_MOVE_ALONG_THE_SPECIFIED "Orders the unit to move round the path after the Delay: from its last point to its first, and on again. It stops to fight the enemies it meets, unless Move && Fire is selected."
+    IDS_ORDERS_THE_UNIT_TO_MOVE_ALONG_THE_SPECIFIED_PATH_AFTER "Orders the unit to move along the path and back after the Delay, again and again. It stops to fight the enemies it meets, unless Move && Fire is selected."
+    IDS_ORDERS_THE_UNIT_TO_MOVE_TO           "Orders the unit to move to the structure after the Delay, and to attack it. It stops on the way to fight the enemies it meets."
+    IDS_ORDERS_THE_UNIT_TO_MOVE_TOWARD       "Orders the unit to move to the given unit after the Delay, and to attack it. It attacks any other unit that gets within the engage radius."
     IDS_ORDERS_THE_UNIT_TO_REMAIN_INVISIBLE  "Orders the unit to remain invisible to sensors until it is engaged."
     IDS_ORDERS_THE_UNIT_TO_FOLLOW_THE        "Orders the unit to follow the selected unit, staying to the side indicated by Relative Direction."
     IDS_ORDERS_THE_UNIT_TO_NOT_MOVE          "Orders the unit to not move or attack."
+    IDS_ORDERS_THE_UNIT_TO_WITHDRAW          "Orders the unit to withdraw from the battle and leave the map."
+    IDS_ORDERS_THE_UNIT_TO_START_OVER        "The unit does its orders again, from the first."
 END
 
 STRINGTABLE
@@ -1285,6 +1294,10 @@ BEGIN
     IDS_MAP_OF_SOLO "Solo mission"
     IDS_MAP_YOURS "Yours"
     IDS_MAP_OF_GAME "The game's"
+    IDS_END_WHEN_DESTROYED                   "End When Destroyed"
+    IDS_END_WHEN_CAPTURED                    "End When Captured"
+    IDS_ORDER_NEVER_ENDS                     "Order %d, %s, never ends, so the unit doesn't get to the orders after it. Set when it ends, or remove those after it."
+    IDS_ORDER_STARTS_OVER_FIRST              "Start Over needs an order before it."
     IDS_TACTICAL_MAP "Tactical Map"
     ID_VIEW_DARK_THEME "Dark or light windows.\nDark Theme"
 END

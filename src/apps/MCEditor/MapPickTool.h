@@ -31,6 +31,8 @@ enum MapPickKind : int32_t
     PICK_UNIT = 2,
     /// <summary>A path of up to 16 points, ended by Enter or Escape.</summary>
     PICK_PATH = 3,
+    /// <summary>Port-only (Redux HD): a mech or vehicle, or a structure where none stands.</summary>
+    PICK_UNIT_OR_STRUCTURE = 4,
 };
 
 /// <summary>The conditions a picked object must meet: the high word of a pick tool's mode.</summary>
@@ -133,6 +135,8 @@ public:
 private:
     /// <summary>The low word of <see cref="mode"/>.</summary>
     int32_t kind() const;
+    /// <summary>Port-only (Redux HD): what it picks on a cell: a unit or a structure, for one that picks either.</summary>
+    int32_t kindOn(EditorMap& map, int32_t col, int32_t row) const;
     /// <summary>
     /// Port-only (Redux HD): the kind of the wall or bridge on cell (<paramref name="col"/>, <paramref name="row"/>)'s
     /// tile when the filter takes them (<see cref="PICK_WALLS"/>) and no object covers the cell; else OVERLAY_NONE.

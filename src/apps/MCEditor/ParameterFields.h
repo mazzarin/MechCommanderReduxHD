@@ -189,8 +189,8 @@ class TargetField : public ParameterField
 {
 public:
     /// <summary>A field for <paramref name="target"/>, picking by <paramref name="filter"/> (MapPickFilter).</summary>
-    /// <remarks>0x00431930.</remarks>
-    TargetField(TargetParameter& target, int32_t filter);
+    /// <remarks>0x00431930. Port-only (Redux HD): <paramref name="either"/> picks a unit or a structure.</remarks>
+    TargetField(TargetParameter& target, int32_t filter, bool either = false);
 
     /// <summary>Makes the box (hidden without WS_VISIBLE in <paramref name="style"/>), then the label.</summary>
     /// <remarks>0x00431a30.</remarks>
@@ -236,6 +236,8 @@ protected:
     int32_t objectId = -1;
     /// <summary>The pick's filter (+0xc8).</summary>
     int32_t filter;
+    /// <summary>Port-only (Redux HD): whether a unit or a structure is picked, not the target's kind alone.</summary>
+    bool either;
 
     DECLARE_MESSAGE_MAP()
 };
@@ -271,7 +273,7 @@ public:
     /// <remarks>0x004197c0.</remarks>
     explicit DirectionField(DirectionParameter& direction);
 
-    /// <summary>Makes the label, then the list (North to Northwest) with the direction chosen.</summary>
+    /// <summary>Makes the label, then the list (ahead, and round by the right) with the direction chosen.</summary>
     /// <remarks>0x00419820.</remarks>
     BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) override;
     /// <summary>Takes the list's choice.</summary>

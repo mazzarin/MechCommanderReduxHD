@@ -321,6 +321,7 @@
     <ClCompile Include="mission\MCMissionResults.cpp" />
     <ClCompile Include="mission\MCMissionSource.cpp" />
     <ClCompile Include="mission\MCNightLights.cpp" />
+    <ClCompile Include="mission\MCOrdersScript.cpp" />
     <ClCompile Include="mission\MCResultsMenu.cpp" />
     <ClCompile Include="mission\MCResultsReads.cpp" />
     <ClCompile Include="mission\MCScenario.cpp" />
@@ -1031,6 +1032,7 @@
     <ClInclude Include="mission\MCMissionResults.h" />
     <ClInclude Include="mission\MCMissionSource.h" />
     <ClInclude Include="mission\MCNightLights.h" />
+    <ClInclude Include="mission\MCOrdersScript.h" />
     <ClInclude Include="mission\MCResultsMenu.h" />
     <ClInclude Include="mission\MCResultsReads.h" />
     <ClInclude Include="mission\MCScenario.h" />
