@@ -16,7 +16,7 @@ namespace
     {
         AttackBrain attack(BRAIN_ATTACK, DEFAULT_ENGAGE_RADIUS);
 
-        if (orders.type != attack.type || orders.parameterCount() != attack.parameterCount())
+        if (orders.type != attack.type || orders.parameterCount() != attack.parameterCount() || orders.isScripted())
         {
             return false;
         }

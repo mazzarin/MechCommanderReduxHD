@@ -24,6 +24,7 @@
 #include "UnitBrain.h"
 #include "UnitRecord.h"
 #include "lib/packet.h"
+#include "mission/MCOrdersScript.h"
 #include "resource.h"
 #include "EditorFiles.h"
 #include "network/MCMapNeeds.h"
@@ -56,6 +57,8 @@ namespace
     /// writes over it.
     /// </summary>
     const char* const NEW_FILE_SUFFIX = ".new";
+    /// <summary>Port-only (Redux HD): what a script's file ends in.</summary>
+    const char* const SCRIPT_EXTENSION = ".abl";
     /// <summary>What a mech's variant adds to its type's profile for its MechID (variants 0, 1 and 2).</summary>
     inline constexpr long VARIANT_OFFSETS[] = {100, 400, 300};
     /// <summary>A unit's facing in degrees: 90 a frame, from 45.</summary>
@@ -82,10 +85,56 @@ namespace
         return EditorDataPath();
     }
 
+    /// <summary>The folder of the units' orders and scripts.</summary>
+    CString warriorsFolder()
+    {
+        return dataPath() + "\\Data\\Missions\\Warriors\\";
+    }
+
     /// <summary>The file the orders of the units of the mission whose script is <paramref name="scriptName"/> are in.</summary>
     CString ordersPathOf(const CString& scriptName)
     {
-        return dataPath() + "\\Data\\Missions\\Warriors\\" + scriptName + ".fit";
+        return warriorsFolder() + scriptName + ".fit";
+    }
+
+    /// <summary>Port-only (Redux HD): the brain of the units of mission <paramref name="name"/>'s own script.</summary>
+    CString ordersScriptOf(const CString& name)
+    {
+        return name + CString(MCOrdersScriptSuffix.data());
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): writes the script of <paramref name="units"/> as <paramref name="path"/>; without any, the
+    /// one an earlier save wrote goes.
+    /// </summary>
+    void writeOrdersScript(const CString& path, const std::vector<MCScriptUnitOrders>& units)
+    {
+        if (!units.empty())
+        {
+            FileOut script(static_cast<LPCTSTR>(path));
+            script << MCOrdersScript(units);
+            script.close();
+
+            if (!script)
+            {
+                ThrowCannotWrite(path);
+            }
+
+            return;
+        }
+
+        std::string first;
+
+        {
+            FileIn script(static_cast<LPCTSTR>(path));
+            std::getline(script, first);
+        }
+
+        // One of the map maker's own by that name stays.
+        if (first.starts_with(MCOrdersScriptMark) && DeleteFileA(path) == FALSE)
+        {
+            ThrowCannotWrite(path);
+        }
     }
 
     /// <summary>A solo mission's dispatch text.</summary>
@@ -455,6 +504,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
     }
 
     int32_t warrior = 0;
+    std::vector<MCScriptUnitOrders> scripted;
 
     for (MoverObject* placed : ordered)
     {
@@ -508,12 +558,18 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
         unit.m_YCoordinate = y;
         unit.m_MWID = mover.findPilotId(database);
         unit.m_Rotation = static_cast<int32_t>(objectIdFrame(mover.id)) * FRAME_DEGREES + FIRST_FRAME_DEGREES;
-        unit.m_BrainFile = mover.brain != nullptr ? mover.brain->brainName() : "";
 
         // Original behaviour: the path of the brain's ABL file (the data path, the brain, ".abl") is built and not
-        // used.
-        if (mover.brain != nullptr)
+        // used. Port-only (Redux HD): orders no brain of 1998's can do are in the mission's own script.
+        if (mover.brain != nullptr && mover.brain->isScripted())
         {
+            unit.m_BrainFile = ordersScriptOf(mission.m_MissionFileName);
+            WriteScriptedWarrior(warriors, warrior);
+            scripted.push_back(mover.brain->scriptOrders(*this, mover, warrior));
+        }
+        else if (mover.brain != nullptr)
+        {
+            unit.m_BrainFile = mover.brain->brainName();
             mover.brain->write(warriors, *this, warrior);
         }
 
@@ -539,6 +595,11 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
     {
         // Said by saveUnits, and the save stops.
         ThrowCannotWrite(ordersPath);
+    }
+
+    if (save == MissionSave::Full)
+    {
+        writeOrdersScript(warriorsFolder() + ordersScriptOf(mission.m_MissionFileName) + SCRIPT_EXTENSION, scripted);
     }
 
     return true;
@@ -576,9 +637,16 @@ std::vector<EditorSaveFile> EditorMap::missionFiles(DaoDatabase& database, const
     }
 
     const CString quickOrders = QuickOrdersPath(script);
-    return {
+    std::vector<EditorSaveFile> files = {
         {save == MissionSave::Quick ? quickOrders + NEW_FILE_SUFFIX : ordersPathOf(script), EditorFileWrite::Shared},
         {quickOrders, EditorFileWrite::Replaced}};
+
+    if (save == MissionSave::Full)
+    {
+        files.push_back({warriorsFolder() + ordersScriptOf(name) + SCRIPT_EXTENSION, EditorFileWrite::Shared});
+    }
+
+    return files;
 }
 
 bool EditorMap::isMatchMap() const
@@ -939,9 +1007,8 @@ MoverObject* EditorMap::moverWithoutWall(const MCMapPiece& piece, std::span<Move
     for (EditorObject* const moverObject : movers)
     {
         auto* const mover = static_cast<MoverObject*>(moverObject);
-        const TargetParameter* const wall = mover->brain != nullptr ? mover->brain->wallTarget() : nullptr;
 
-        if (isPiece(*mover, piece) && wall != nullptr && !wall->wallStands(*this) &&
+        if (isPiece(*mover, piece) && mover->brain != nullptr && mover->brain->goneWall(*this) != nullptr &&
             std::ranges::find(asked, mover) == asked.end())
         {
             return mover;
@@ -957,7 +1024,7 @@ bool EditorMap::askOfGoneWall(const MoverObject& mover)
     format.LoadString(IDS_ORDERS_WALL_GONE);
     CString question;
     question.Format(format, objectLibrary->moverName(mover.id),
-                    targetName(static_cast<uint32_t>(mover.brain->wallTarget()->objectId)));
+                    targetName(static_cast<uint32_t>(mover.brain->goneWall(*this)->objectId)));
     CString caption;
     caption.LoadString(IDS_MCEDITOR);
     return showMessageBox(question, caption, MB_YESNO) == IDYES;

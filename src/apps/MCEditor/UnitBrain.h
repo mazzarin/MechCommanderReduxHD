@@ -1,6 +1,7 @@
 #pragma once
 
 #include <istream>
+#include <memory>
 #include <ostream>
 #include <vector>
 
@@ -8,11 +9,17 @@
 
 class EditorMap;
 class EditorObject;
+class MoverObject;
+struct MCScriptUnitOrders;
 
 // A unit's orders: the warrior brain it runs in the game ("DredAttack01" and so on) and the values the brain reads
 // from the mission's warrior FIT ([Warrior<n>Cell<i>] and [Warrior<n>Static<i>]). Each kind is a class with a 7-slot
 // virtual table (the base at 0x004fe4c8, the code at 0x00439b50-0x0043f6e0). Their source file name wasn't kept; the
 // names are the port's, after the brains. Slot 2, writing the orders to the warrior FIT, is in UnitBrainWrite.cpp.
+//
+// Port-only (Redux HD): a unit may have orders after these, each with what ends it, and orders no brain of 1998's has.
+// Those a brain can't do go in the mission's own script (mission/MCOrdersScript.h), and are read back from the mission's
+// text alone.
 
 /// <summary>The brain kinds (each order's <c>type</c>, the index into <see cref="BRAIN_NAMES"/>).</summary>
 enum BrainType : int32_t
@@ -28,15 +35,50 @@ enum BrainType : int32_t
     BRAIN_AMBUSH = 8,
     BRAIN_ESCORT = 9,
     BRAIN_NULL = 10,
-    /// <summary>The number of kinds.</summary>
-    BRAIN_COUNT = 11
+    /// <summary>The number of kinds that are a brain of 1998's.</summary>
+    BRAIN_COUNT = 11,
+    /// <summary>Port-only (Redux HD): orders of the mission's own script alone.</summary>
+    BRAIN_WITHDRAW = 11,
+    BRAIN_START_OVER = 12
 };
 
-/// <summary>The brains' ABL module names (0x00527f4c), by <see cref="BrainType"/>.</summary>
+/// <summary>The brains' ABL module names (0x00527f4c), by <see cref="BrainType"/>, those of 1998's.</summary>
 extern const char* const BRAIN_NAMES[BRAIN_COUNT];
 
 /// <summary>The engage radius a new unit's orders start with.</summary>
 inline constexpr long DEFAULT_ENGAGE_RADIUS = 0x96;
+
+/// <summary>
+/// Port-only (Redux HD): what ends an order before it ends by itself (MCOrderEnd): the first of these to happen; zero and
+/// unset for none.
+/// </summary>
+struct OrderEnd
+{
+    /// <summary>The seconds since the order began.</summary>
+    int32_t seconds = 0;
+    bool hit = false;
+    /// <summary>How near an enemy is, in metres.</summary>
+    int32_t enemyWithin = 0;
+    /// <summary>The percentage of itself the unit has left.</summary>
+    int32_t damagedTo = 0;
+    /// <summary>The structure or unit that is destroyed, and the one that is captured.</summary>
+    TargetParameter destroyed{PARAMETER_STRUCTURE, true};
+    TargetParameter captured{PARAMETER_STRUCTURE, true};
+
+    /// <summary>Whether anything ends it.</summary>
+    bool isSet() const;
+};
+
+class UnitBrain;
+
+/// <summary>Port-only (Redux HD): one of the values of a unit's orders, and the order it is of.</summary>
+struct OrderValue
+{
+    Parameter& value;
+    UnitBrain& order;
+    /// <summary>Whether it is what ends the order, not what the order is about.</summary>
+    bool ends = false;
+};
 
 /// <summary>
 /// A unit's orders: the brain kind, its description, and the values every order has (the order dialog's engage
@@ -48,7 +90,9 @@ class UnitBrain
 public:
     /// <summary>Orders of kind <paramref name="type"/> with no description and default values.</summary>
     explicit UnitBrain(int32_t type);
-    /// <summary>A copy of <paramref name="other"/>'s kind, description and common values.</summary>
+    /// <summary>
+    /// A copy of <paramref name="other"/>'s kind, description and common values, what ends it and the orders after it.
+    /// </summary>
     /// <remarks>0x00439b50; the derived classes build the table.</remarks>
     UnitBrain(const UnitBrain& other);
     UnitBrain& operator=(const UnitBrain&) = delete;
@@ -81,8 +125,28 @@ public:
     /// <summary>A new copy of the orders.</summary>
     /// <remarks>Virtual table slot 6.</remarks>
     virtual UnitBrain* clone() const = 0;
-    /// <summary>Port-only (Redux HD): the wall or bridge the orders are to destroy, null for others.</summary>
-    virtual const TargetParameter* wallTarget() const { return nullptr; }
+
+    // Port-only (Redux HD):
+
+    /// <summary>What this order is about, a structure or a unit; null for an order about neither.</summary>
+    TargetParameter* target();
+    /// <summary>This order's path, whether the unit fires as it moves, and its delay; null for an order without.</summary>
+    PathParameter* path();
+    BoolParameter* moveAndFireValue();
+    NumberParameter* delayValue();
+    /// <summary>
+    /// Every value of the unit's orders, in turn: this order's, what ends it, and those of the orders after it.
+    /// </summary>
+    std::vector<OrderValue> values();
+    /// <summary>The first wall or bridge the orders are to destroy that no longer stands; null when all do.</summary>
+    const TargetParameter* goneWall(EditorMap& map);
+    /// <summary>Whether the mission's own script plays them, no brain of 1998's being able to.</summary>
+    bool isScripted() const;
+    /// <summary>
+    /// The orders as the mission's script has them, for warrior <paramref name="warrior"/>, <paramref name="unit"/>.
+    /// </summary>
+    /// <remarks>UnitBrainWrite.cpp.</remarks>
+    MCScriptUnitOrders scriptOrders(EditorMap& map, const MoverObject& unit, int32_t warrior);
 
     /// <summary>
     /// Draws each value's marks (a path's flags) into <paramref name="buffer"/>, the view from
@@ -96,11 +160,11 @@ public:
     /// <remarks>0x0043a670.</remarks>
     bool referencesObject(const EditorObject& object, EditorMap& map);
     /// <summary>
-    /// Moves the first value that refers to <paramref name="object"/> to cell (<paramref name="col"/>,
+    /// Moves the values that refer to <paramref name="object"/> to cell (<paramref name="col"/>,
     /// <paramref name="row"/>).
     /// </summary>
     /// <returns>Whether it moved; false when no value refers to the object.</returns>
-    /// <remarks>0x0043a6c0. Only the first referring value moves.</remarks>
+    /// <remarks>0x0043a6c0. The original moves the first one only; no order of its own has two.</remarks>
     bool moveReferences(const EditorObject& object, EditorMap& map, int32_t col, int32_t row);
 
     /// <summary>The kind (<see cref="BrainType"/>).</summary>
@@ -113,8 +177,15 @@ public:
     NumberParameter engageRadius;
     /// <summary>Whether the unit runs (brain cell 9): the order dialog's Move Speed, Walk or Run.</summary>
     BoolParameter run;
-    /// <summary>The tactic (brain cell 28): the order dialog's Tactic, an index into its list.</summary>
+    /// <summary>The tactic (brain cell 28), by the game's numbers (MCMissionWords::Tactics).</summary>
     LongParameter tactic;
+
+    /// <summary>Port-only (Redux HD): what ends the order before it ends by itself.</summary>
+    OrderEnd until;
+    /// <summary>Port-only (Redux HD): the times a patrol goes round, or there and back; 0 for without end.</summary>
+    int32_t rounds = 0;
+    /// <summary>Port-only (Redux HD): the first order's: those the unit has after it, which have none themselves.</summary>
+    std::vector<std::unique_ptr<UnitBrain>> then;
 
 protected:
     /// <summary>Reads cells 1-3 into the common values.</summary>
@@ -266,9 +337,6 @@ public:
     /// <inheritdoc/>
     UnitBrain* clone() const override;
 
-    /// <inheritdoc/>
-    const TargetParameter* wallTarget() const override;
-
     /// <summary>Whether the unit keeps firing while it moves (brain cell 31).</summary>
     BoolParameter moveAndFire;
     /// <summary>The delay before it starts, in seconds.</summary>
@@ -364,6 +432,35 @@ public:
     /// <inheritdoc/>
     UnitBrain* clone() const override;
 };
+
+/// <summary>
+/// Port-only (Redux HD): an order the mission's own script alone has, with no values of its own: to leave the map, or to
+/// begin again from the first.
+/// </summary>
+class ScriptOnlyBrain : public UnitBrain
+{
+public:
+    /// <summary>Orders of kind <paramref name="type"/> (<see cref="BRAIN_WITHDRAW"/> or <see cref="BRAIN_START_OVER"/>).</summary>
+    explicit ScriptOnlyBrain(int32_t type);
+    /// <summary>A copy of <paramref name="other"/>.</summary>
+    ScriptOnlyBrain(const ScriptOnlyBrain& other) = default;
+
+    /// <summary>The warrior FIT has none.</summary>
+    /// <returns>false.</returns>
+    bool read(std::istream& stream, EditorMap& map, int32_t warrior) override;
+    /// <inheritdoc/>
+    bool write(std::ostream& stream, EditorMap& map, int32_t warrior) override;
+    /// <returns>0.</returns>
+    int32_t parameterCount() const override;
+    /// <inheritdoc/>
+    UnitBrain* clone() const override;
+};
+
+/// <summary>
+/// Port-only (Redux HD): the warrior FIT's section of warrior <paramref name="warrior"/>, whose orders are in the
+/// mission's own script: its number there.
+/// </summary>
+void WriteScriptedWarrior(std::ostream& stream, int32_t warrior);
 
 /// <summary>New orders of kind <paramref name="type"/>, their engage radius <see cref="DEFAULT_ENGAGE_RADIUS"/>.</summary>
 /// <returns>Null for a kind out of range.</returns>

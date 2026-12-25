@@ -216,6 +216,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
     lines.Add("st BriefingFile = \"" + name);
     lines.Add("st MapFile = \"" + name + "\"");
     lines.Add("st BrainParameterFile = \"" + name + "Params");
+    const CString ordersScript = copyOrdersScript(name, guid, WARRIORS_FOLDER, map()->movers.size(), lines);
     rewriteMissionFile(name, guid, MISSIONS_FOLDER, ".FIT", lines);
     lines.SetSize(0);
     lines.Add("st Scenario0 = \"" + name + "\"");
@@ -243,6 +244,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
     }
 
     response.WriteString(hdPictures);
+    response.WriteString(ordersScript);
     response.WriteString(WARRIORS_FOLDER + guid + "Params.fit\n\n");
     response.Close();
     buildFastFile(RESPONSE_FILE, name + ".fst");

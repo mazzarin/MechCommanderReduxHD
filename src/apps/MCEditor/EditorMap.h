@@ -846,7 +846,7 @@ protected:
     /// Port-only (Redux HD): asks whether <paramref name="mover"/>, a <see cref="moverWithoutWall"/>, is to be saved with
     /// its orders cleared.
     /// </summary>
-    static bool askOfGoneWall(const MoverObject& mover);
+    bool askOfGoneWall(const MoverObject& mover);
     /// <summary>The text of <paramref name="path"/> with a terminator after it.</summary>
     /// <remarks>
     /// Inline in the saves (0x00470a90, 0x00471990, 0x0046a0b0). EB-118 fixed: the original reads the file into a

@@ -1003,14 +1003,14 @@ END
 
 STRINGTABLE
 BEGIN
-    IDS_NORTH                                "North"
-    IDS_NORTHEAST                            "Northeast"
-    IDS_EAST                                 "East"
-    IDS_SOUTHEAST                            "Southeast"
-    IDS_SOUTH                                "South"
-    IDS_SOUTHWEST                            "Southwest"
-    IDS_WEST                                 "West"
-    IDS_NORTHWEST                            "Northwest"
+    IDS_NORTH                                "Ahead"
+    IDS_NORTHEAST                            "Ahead right"
+    IDS_EAST                                 "Right"
+    IDS_SOUTHEAST                            "Behind right"
+    IDS_SOUTH                                "Behind"
+    IDS_SOUTHWEST                            "Behind left"
+    IDS_WEST                                 "Left"
+    IDS_NORTHWEST                            "Ahead left"
 END
 
 STRINGTABLE
