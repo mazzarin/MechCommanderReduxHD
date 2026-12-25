@@ -1,0 +1,118 @@
+#include "stdafx.h"
+#include "MissionStock.h"
+
+#include "EditorFiles.h"
+#include "lib/MCFitText.h"
+#include "mission/MCMissionSource.h"
+#include "mission/MCUnitEquipment.h"
+
+#include <format>
+
+namespace
+{
+    constexpr std::string_view PARTS_TABLE = "data\\objects\\compbas.csv";
+    constexpr std::string_view PROFILES_FOLDER = "data\\missions\\profiles";
+    constexpr std::string_view PILOTS_FOLDER = "data\\missions\\warriors";
+    constexpr std::string_view PROFILE_EXTENSION = ".fit";
+    /// <summary>1998's two shops, under Teditor, by <see cref="MCShopStart"/>.</summary>
+    constexpr std::string_view SHOP_FILES[] = {"teditor\\issolo.pur", "teditor\\clansolo.pur"};
+}
+
+MissionStock::MissionStock() : _files(EditorDataPath())
+{
+}
+
+std::optional<std::string> MissionStock::read(std::string_view gamePath) const
+{
+    const std::optional<std::vector<uint8_t>> bytes = _files.read(gamePath);
+    return bytes.has_value() ? std::optional(std::string(bytes->begin(), bytes->end())) : std::nullopt;
+}
+
+MCRefitRules::MCComponents MissionStock::parts()
+{
+    if (!_parts.has_value())
+    {
+        const std::optional<std::string> table = read(PARTS_TABLE);
+        _parts = table.has_value() ? MCMasterComponentsOf(*table) : std::vector<MCMasterComponent>();
+    }
+
+    return *_parts;
+}
+
+std::vector<std::string> MissionStock::partNames()
+{
+    return MCPartNames(parts());
+}
+
+std::optional<std::string> MissionStock::profile(std::string_view name) const
+{
+    return read(std::format("{}\\{}{}", PROFILES_FOLDER, name, PROFILE_EXTENSION));
+}
+
+const std::vector<MissionStock::Pilot>& MissionStock::pilots()
+{
+    if (_pilots.has_value())
+    {
+        return *_pilots;
+    }
+
+    _pilots.emplace();
+
+    for (const MCShopStart start : {MCShopStart::InnerSphere, MCShopStart::Clan})
+    {
+        for (const std::string& profile : shop(start).Pilots)
+        {
+            const std::optional<std::string> text =
+                read(std::format("{}\\{}{}", PILOTS_FOLDER, profile, PROFILE_EXTENSION));
+            const std::string callsign =
+                text.has_value() ? MCFitText(*text).Value("General", "Callsign").value_or("") : "";
+
+            if (!callsign.empty() && !std::ranges::contains(*_pilots, callsign, &Pilot::callsign))
+            {
+                _pilots->push_back({.callsign = callsign, .profile = profile});
+            }
+        }
+    }
+
+    return *_pilots;
+}
+
+std::expected<std::string, std::string> MissionStock::pilotNamed(std::string_view callsign)
+{
+    std::vector<std::string_view> names;
+
+    for (const Pilot& pilot : pilots())
+    {
+        if (_strnicmp(pilot.callsign.c_str(), callsign.data(), callsign.size()) == 0 &&
+            pilot.callsign.size() == callsign.size())
+        {
+            return pilot.profile;
+        }
+
+        names.push_back(pilot.callsign);
+    }
+
+    const std::optional<std::string_view> near = MCNearestWord(callsign, names);
+    return std::unexpected(std::format("there is no pilot \"{}\"{}", callsign,
+                                       near.has_value() ? std::format("; did you mean \"{}\"?", *near) : ""));
+}
+
+MCShopFile MissionStock::shop(MCShopStart start) const
+{
+    if (start == MCShopStart::Nothing)
+    {
+        return {};
+    }
+
+    return MCShopOf(read(SHOP_FILES[static_cast<size_t>(start)]).value_or(""));
+}
+
+CString MissionStock::shopPath(MCShopStart start)
+{
+    return EditorDataPath() + "\\" + std::string(SHOP_FILES[static_cast<size_t>(start)]).c_str();
+}
+
+std::vector<std::string> MissionStock::looseProfiles() const
+{
+    return _files.looseNames(PROFILES_FOLDER, PROFILE_EXTENSION);
+}

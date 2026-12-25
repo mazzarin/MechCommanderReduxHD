@@ -342,7 +342,7 @@ foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile Dro
              EditorTile EditorTool EditorUtil FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase LookOutPtRecord
              MapDelete MapDocument MapDocumentMission MapDocumentSave MapFind MapOverlay MapPickFilter MapProblems MechRecord MissionFile
-             MissionRecordSet MissionSave MissionText MissionTextFile
+             MissionForce MissionRecordSet MissionSave MissionStock MissionText MissionTextFile
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
              ObjectiveMainRecord ObjectiveRecord OverlayTools Parameter ParameterWrite PieceCatalog PilotRecord
              PlaceObjectTool QuietSave SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary TilePaste
@@ -482,7 +482,8 @@ target_precompile_headers(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
 # The map editor's core's tests see its headers as the library builds them.
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorMapTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWriterTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp PROPERTIES
+                            ${MC_SRC}/apps/MCRedux/tests/MissionFileTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/MissionForceTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
 target_link_libraries(mc_tests PRIVATE mc_editor MCCore "-framework CoreGraphics" "-framework Foundation" "-framework IOKit"
                       "-framework Metal" "-framework Security")

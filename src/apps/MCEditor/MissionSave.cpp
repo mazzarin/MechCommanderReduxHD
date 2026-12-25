@@ -9,6 +9,7 @@
 #include "LookOutPtRecord.h"
 #include "MapOverlay.h"
 #include "MapProblems.h"
+#include "MissionForce.h"
 #include "MissionRecordSet.h"
 #include "MoverObject.h"
 #include "MultiMap.h"
@@ -56,8 +57,6 @@ namespace
     /// writes over it.
     /// </summary>
     const char* const NEW_FILE_SUFFIX = ".new";
-    /// <summary>What a mech's variant adds to its type's profile for its MechID (variants 0, 1 and 2).</summary>
-    inline constexpr long VARIANT_OFFSETS[] = {100, 400, 300};
     /// <summary>A unit's facing in degrees: 90 a frame, from 45.</summary>
     inline constexpr int32_t FRAME_DEGREES = 90;
     inline constexpr int32_t FIRST_FRAME_DEGREES = 45;
@@ -104,6 +103,13 @@ namespace
     CString soloSavePathOf(const CString& name)
     {
         return dataPath() + "\\Data\\Savegame\\" + name + ".sol";
+    }
+
+    /// <summary>Adds a mission's own files to those a save writes.</summary>
+    void addOwnFiles(std::vector<EditorSaveFile>& files, const std::vector<OwnFile>& own)
+    {
+        std::ranges::transform(own, std::back_inserter(files), [](const OwnFile& file)
+                               { return EditorSaveFile{.path = file.path, .how = EditorFileWrite::Shared}; });
     }
 
     /// <summary>The objectives of <paramref name="map"/> that refer to <paramref name="mover"/>, by their index, in order.</summary>
@@ -454,6 +460,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
                          { return std::pair(a->forceGroup, a->role) < std::pair(b->forceGroup, b->role); });
     }
 
+    unitsAsWritten.assign(ordered.begin(), ordered.end());
     int32_t warrior = 0;
 
     for (MoverObject* placed : ordered)
@@ -462,18 +469,9 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
 
         // The type's profile, and for a mech its variant's.
         const ObjectType& type = objectLibrary->moverGroups[objectIdGroup(mover.id)].types[objectIdType(mover.id)];
-        long profile = type.profile;
         const bool isMech = objectIdClass(mover.id) == OBJECT_CLASS_MECH;
-
-        if (isMech)
-        {
-            const int32_t variant = static_cast<MechObject&>(mover).variant;
-
-            if (variant >= 0 && variant < static_cast<int32_t>(std::size(VARIANT_OFFSETS)))
-            {
-                profile += VARIANT_OFFSETS[variant];
-            }
-        }
+        const long profile =
+            unitFileNumber(type, isMech ? std::optional(static_cast<MechObject&>(mover).variant) : std::nullopt);
 
         warrior++;
         UnitRecord unit(&database);
@@ -576,9 +574,22 @@ std::vector<EditorSaveFile> EditorMap::missionFiles(DaoDatabase& database, const
     }
 
     const CString quickOrders = QuickOrdersPath(script);
-    return {
+    std::vector<EditorSaveFile> files = {
         {save == MissionSave::Quick ? quickOrders + NEW_FILE_SUFFIX : ordersPathOf(script), EditorFileWrite::Shared},
         {quickOrders, EditorFileWrite::Replaced}};
+
+    // The units' own profiles go with the mission FIT that names them.
+    if (save == MissionSave::Full)
+    {
+        addOwnFiles(files, EditorMap::ownFiles(name));
+    }
+
+    return files;
+}
+
+std::vector<OwnFile> EditorMap::ownFiles(const CString& name) const
+{
+    return unitProfilesOf(*this, name).files;
 }
 
 bool EditorMap::isMatchMap() const
@@ -926,6 +937,13 @@ bool EditorMap::checkMission([[maybe_unused]] DaoDatabase& database, [[maybe_unu
         }
     }
 
+    // Port-only (Redux HD): what its units carry and its player starts with, which a change since the text was read may
+    // have made impossible.
+    if (const CString refusal = forceRefusal(*this); !refusal.IsEmpty())
+    {
+        return refuseMission(refusal);
+    }
+
     for (MoverObject* const mover : toClear)
     {
         mover->resetBrain();
@@ -1041,13 +1059,25 @@ std::vector<EditorSaveFile> SingleMap::missionFiles(DaoDatabase& database, const
     files.push_back({RESPONSE_FILE, EditorFileWrite::Alone});
     files.push_back({soloSavePathOf(name) + NEW_FILE_SUFFIX, EditorFileWrite::Alone});
     files.push_back({soloSavePathOf(name), EditorFileWrite::Replaced});
+    addOwnFiles(files, startFilesOf(name, "").files);
     return files;
+}
+
+std::vector<OwnFile> SingleMap::ownFiles(const CString& name) const
+{
+    std::vector<OwnFile> files = EditorMap::ownFiles(name);
+    std::ranges::move(startFilesOf(name, "").files, std::back_inserter(files));
+    return files;
+}
+
+SoloStartFiles SingleMap::startFilesOf(const CString& name, std::string_view start) const
+{
+    return soloStartFilesOf(force, shop, name, start, noUller ? MCShopStart::InnerSphere : MCShopStart::Clan);
 }
 
 void SingleMap::writeSave(const CString& name, const char* saveName)
 {
-    const CString path = dataPath();
-    const std::vector<char> save = readTemplate(path + "\\Teditor\\sol.txt");
+    const std::vector<char> save = readTemplate(dataPath() + "\\Teditor\\sol.txt");
     const SaveWorkFiles workFiles;
     FILE* file = openFile(SAVE_WORK_FILE, "w+b");
 
@@ -1058,9 +1088,14 @@ void SingleMap::writeSave(const CString& name, const char* saveName)
 
     // Original behaviour: the game state name is the save name, which the mission save leaves null; the C library
     // prints that as "(null)".
-    std::fprintf(file, save.data(), saveName != nullptr ? saveName : "(null)",
-                 static_cast<long>(tileSetStringOffset == GTILES_OFFSET ? 1 : 0), resourcePoints);
+    CString text;
+    text.Format(save.data(), saveName != nullptr ? saveName : "(null)",
+                static_cast<long>(tileSetStringOffset == GTILES_OFFSET ? 1 : 0), resourcePoints);
+    // Port-only (Redux HD): with the mission's own starting force, and its own shop below.
+    const SoloStartFiles start = startFilesOf(name, static_cast<LPCTSTR>(text));
+    std::fputs(start.start.c_str(), file);
     closeWritten(file, SAVE_WORK_FILE);
+    writeOwnFiles(start.files);
 
     // The packet file's list: the save, then the player's inventory (without an Uller or with it).
     {
@@ -1072,9 +1107,7 @@ void SingleMap::writeSave(const CString& name, const char* saveName)
         }
 
         response.WriteString(CString(SAVE_WORK_FILE) + "\n");
-        CString inventory = path + "\\teditor\\";
-        inventory += noUller ? "issolo.pur\n" : "clansolo.pur\n";
-        response.WriteString(inventory);
+        response.WriteString(start.shopPath + "\n");
         response.Close();
     }
 

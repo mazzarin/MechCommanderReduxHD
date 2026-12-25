@@ -9,6 +9,7 @@
 #include "FitAbl.h"
 #include "MapProblems.h"
 #include "MissionFile.h"
+#include "MissionForce.h"
 #include "MissionRecordSet.h"
 #include "ObjectLibrary.h"
 #include "QuietSave.h"
@@ -554,12 +555,23 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
             // The original creates FitAbl.WriteFitAbl through COM from its registered class id ("GuidFromString
             // failed", "LoadFitAbl.dll failed" when it can't); the port's FitAbl is built in.
             FitAbl writer;
+            const OwnProfiles own = unitProfilesOf(*map, name);
+            writeOwnFiles(own.files);
+            std::ranges::transform(map->unitsAsWritten, std::back_inserter(writer.ownProfiles),
+                                   [&own](const MoverObject* unit)
+                                   {
+                                       const auto found = own.ofUnits.find(unit);
+                                       return found != own.ofUnits.end() ? found->second : std::string();
+                                   });
 
             if (!writer.WriteMissionFITFile(missionsFolder, teditorFolder, FITABL_DATABASE, missionId) ||
                 !writer.WriteMissionScript(missionsFolder, teditorFolder, FITABL_DATABASE, missionId))
             {
                 return false;
             }
+
+            // Nothing names those of the save before any more.
+            deleteOwnFiles(name, map->ownFiles(name));
         }
     }
     catch (CException* exception)

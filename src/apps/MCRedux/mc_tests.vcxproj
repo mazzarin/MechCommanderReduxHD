@@ -1013,6 +1013,9 @@
     <ClCompile Include="tests\MissionFileTests.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="tests\MissionForceTests.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="tests\MissionSaveFieldTests.cpp" />
     <ClCompile Include="tests\MissionSaveFileTests.cpp" />
     <ClCompile Include="tests\MissionSaveTests.cpp" />

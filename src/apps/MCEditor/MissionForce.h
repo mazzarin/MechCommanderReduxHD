@@ -1,0 +1,96 @@
+#pragma once
+
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "mission/MCMissionSource.h"
+#include "mission/MCUnitEquipment.h"
+
+class EditorMap;
+class MissionStock;
+class MoverObject;
+
+// Port-only (Redux HD; the workspace's SPEC-mission-files.md): the equipment of a map's units, and what a solo mission's
+// player starts with and can buy (mission/MCMissionForce.h), by the names its text has: whether the game has them, and
+// the files a save writes for them. A unit with equipment of its own has a profile of the mission's own, which its part
+// names in place of 1998's; the starting force is in the mission's save game, and so is its shop.
+
+/// <summary>What's wrong with a mission's force, shop or units' equipment.</summary>
+struct ForceMistake
+{
+    /// <summary>Where, by the names down from the top of its text (MCMissionReading::Places).</summary>
+    std::string path;
+    std::string what;
+};
+
+/// <summary>
+/// What <paramref name="mission"/>'s force, shop and units' equipment name that the game hasn't, or a unit can't have; a
+/// unit on the map of a type there isn't is left out.
+/// </summary>
+std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission);
+
+/// <summary>What a save of <paramref name="map"/> says that <see cref="mistakesInForces"/> stop; empty for none.</summary>
+CString forceRefusal(EditorMap& map);
+
+/// <summary>
+/// A unit of <paramref name="type"/> ("Mad Cat A") with <paramref name="equipment"/>, as a box that asks for it checks it;
+/// none for a type there isn't.
+/// </summary>
+std::optional<MCEquippedUnit> equipUnit(MissionStock& stock, std::string_view type,
+                                        const std::vector<MCNamedCount>& equipment);
+/// <summary>What a unit of <paramref name="type"/> has as it comes; nothing for a type there isn't.</summary>
+std::vector<MCNamedCount> equipmentOfType(MissionStock& stock, std::string_view type);
+
+/// <summary>A file of a mission's own that a save writes.</summary>
+struct OwnFile
+{
+    CString path;
+    std::string text;
+};
+
+/// <summary>Profiles of a mission's own, each once however many units have it.</summary>
+struct OwnProfiles
+{
+    std::vector<OwnFile> files;
+    /// <summary>The profile of each unit that has one of its own, by its name.</summary>
+    std::map<const MoverObject*, std::string> ofUnits;
+};
+
+/// <summary>The profiles of the units of <paramref name="map"/>, the mission <paramref name="name"/>'s.</summary>
+OwnProfiles unitProfilesOf(const EditorMap& map, const CString& name);
+
+/// <summary>A solo mission's force and shop in the game's files.</summary>
+struct SoloStartFiles
+{
+    /// <summary>The start file's text, <paramref name="start"/> with the force in it.</summary>
+    std::string start;
+    /// <summary>The force's own profiles, and the mission's purchase file when its shop isn't one of 1998's.</summary>
+    std::vector<OwnFile> files;
+    /// <summary>The purchase file its save game takes: one of 1998's or its own.</summary>
+    CString shopPath;
+};
+
+/// <summary>
+/// The files of <paramref name="force"/> and <paramref name="shop"/> for the solo mission <paramref name="name"/>, whose
+/// start file's text is <paramref name="start"/>; <paramref name="base"/> is its technology base's shop.
+/// </summary>
+SoloStartFiles soloStartFilesOf(const MCMissionForce& force, const MCMissionShop& shop, const CString& name,
+                                std::string_view start, MCShopStart base);
+
+/// <summary>
+/// The profiles of the mission <paramref name="name"/>'s own, a line each as a FastFile's list names them: a player it's
+/// shared with needs them, and a match compares them.
+/// </summary>
+CString ownProfilesToPack(const EditorMap& map, const CString& name);
+
+/// <summary>Writes <paramref name="files"/>; throws, naming it, on one it can't write.</summary>
+void writeOwnFiles(const std::vector<OwnFile>& files);
+
+/// <summary>
+/// Deletes the profiles of the mission <paramref name="name"/>'s own that aren't one of <paramref name="kept"/>, and its
+/// purchase file unless that is: those of a save before.
+/// </summary>
+void deleteOwnFiles(const CString& name, const std::vector<OwnFile>& kept);

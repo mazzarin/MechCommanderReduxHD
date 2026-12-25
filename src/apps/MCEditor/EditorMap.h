@@ -8,6 +8,7 @@
 
 #include "EditorFiles.h"
 #include "EditorTile.h"
+#include "MissionForce.h"
 #include "MissionText.h"
 #include "MissionTimeOfDay.h"
 #include "MissionWeather.h"
@@ -149,6 +150,11 @@ public:
     /// document to check before its save writes any; the base's are the units' orders (<see cref="writeUnits"/>).
     /// </summary>
     virtual std::vector<EditorSaveFile> missionFiles(DaoDatabase& database, const CString& name, MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): the files of the mission <paramref name="name"/>'s own beside those every mission has
+    /// (MissionForce.h): its units' profiles.
+    /// </summary>
+    virtual std::vector<OwnFile> ownFiles(const CString& name) const;
     /// <summary>
     /// Draws the mission's marks (its drop zones and the like) on the tactical map picture <paramref name="image"/>
     /// (<paramref name="width"/> x <paramref name="height"/>, 3 bytes a pixel).
@@ -823,6 +829,11 @@ public:
     /// </summary>
     CString quickOrdersPath;
     /// <summary>
+    /// Port-only (Redux HD): the units in the order the last <see cref="writeUnits"/> wrote their rows, which is their
+    /// pilots' numbers'; for the save alone, as an edit may delete one since. Not in the original's layout.
+    /// </summary>
+    std::vector<const MoverObject*> unitsAsWritten;
+    /// <summary>
     /// Port-only (Redux HD): the marks on the briefing picture <see cref="writeTacticalImages"/> last wrote
     /// (<see cref="drawMissionMarks"/>'s), for its Redux HD one to name those it lacks; not in the original's
     /// layout.
@@ -965,6 +976,8 @@ public:
     bool saveMission(DaoDatabase& database, CString& name, MissionSave save) override;
     /// <summary>The orders, then the dispatch text, the campaign file and the save with its working files.</summary>
     std::vector<EditorSaveFile> missionFiles(DaoDatabase& database, const CString& name, MissionSave save) override;
+    /// <summary>The units' profiles, then the starting force's and the shop.</summary>
+    std::vector<OwnFile> ownFiles(const CString& name) const override;
     /// <summary>
     /// Writes the save game Data\Savegame\&lt;<paramref name="saveName"/> or <paramref name="name"/>&gt;.sol: Teditor\sol.txt
     /// filled with the save name, whether the map is on Garotte and the resource points, packed with the player's
@@ -972,6 +985,11 @@ public:
     /// </summary>
     /// <remarks>0x00471990. Port: throws as <see cref="saveMission"/> does.</remarks>
     void writeSave(const CString& name, const char* saveName);
+    /// <summary>
+    /// Port-only (Redux HD): the files of the mission <paramref name="name"/>'s starting force and shop, the force in
+    /// <paramref name="start"/>, its start file's text.
+    /// </summary>
+    SoloStartFiles startFilesOf(const CString& name, std::string_view start) const;
     /// <remarks>0x00471d40.</remarks>
     std::vector<std::string> drawMissionMarks(uint8_t* image, int32_t width, int32_t height) override;
 
@@ -991,4 +1009,10 @@ public:
     long resourcePoints = 100000;
     /// <summary>Whether the save's inventory has no Uller; constructed true.</summary>
     bool noUller = true;
+    /// <summary>
+    /// Port-only (Redux HD): what the player starts with and can buy, in the mission's text alone (MissionForce.h); not in
+    /// the original's layout.
+    /// </summary>
+    MCMissionForce force;
+    MCMissionShop shop;
 };

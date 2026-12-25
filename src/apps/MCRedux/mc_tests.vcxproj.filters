@@ -368,6 +368,9 @@
     <ClCompile Include="tests\MissionFileTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\MissionForceTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\MissionSaveFieldTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

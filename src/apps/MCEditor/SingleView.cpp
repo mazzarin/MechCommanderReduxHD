@@ -5,6 +5,7 @@
 #include "MainFrame.h"
 #include "ObjectivesTeamDialog.h"
 #include "DistributionFile.h"
+#include "MissionForce.h"
 #include "MissionRecordSet.h"
 #include "SettingsPlayerDialog.h"
 #include "ValueDialog.h"
@@ -243,6 +244,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
     }
 
     response.WriteString(hdPictures);
+    response.WriteString(ownProfilesToPack(*map(), name));
     response.WriteString(WARRIORS_FOLDER + guid + "Params.fit\n\n");
     response.Close();
     buildFastFile(RESPONSE_FILE, name + ".fst");
