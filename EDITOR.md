@@ -644,7 +644,7 @@ An objective tells a team what to do to win. A solo mission can have 8 objective
 | **Force** | The force to guard: **Own**, **Allies** or **Enemies**. A match map has no allies. |
 | **Who Must Be There** | The units that must be in the area: **One Unit**, **All Units** or **All Allies**. |
 | **Radius** | The radius of the area, in meters. |
-| **Time Limit** | The time for this objective, in minutes. At the end of the time, a guard or hold objective is complete. All other objectives fail. |
+| **Time Limit** | The time for this objective, in minutes. At the end of the time, the guard objectives and **Let No Enemy Leave** are complete. **Hold Buildings** is complete if the team has the buildings. All other objectives fail. |
 | **Reward** | The resource points that the player gets for this objective. This setting is only for a solo mission. |
 | **Withdrawn Count** | A unit that withdraws is the same as a destroyed unit. |
 | **Clear of Enemies** | The team cannot complete **Move to Area** when enemies are near. |
