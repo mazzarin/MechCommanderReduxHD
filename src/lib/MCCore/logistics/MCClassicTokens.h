@@ -1634,6 +1634,8 @@ namespace MCClassicTokens
         inline constexpr int ChoicesGap = 14;
         /// <summary>The least room a name is written in (three letters or so).</summary>
         inline constexpr int ChoiceNameLeast = 20;
+        /// The line round the button the keys are on.
+        inline constexpr int LitEdge = 1;
     }
 
     /// <summary>
@@ -1921,6 +1923,7 @@ namespace MCClassicTokens
         MCCssToken{"--k-results-button-top", Results::PanelTop + Results::ButtonTop},
         MCCssToken{"--k-results-button-width", Results::ButtonWidth},
         MCCssToken{"--k-results-button-height", Results::ButtonHeight},
+        MCCssToken{"--k-results-lit-edge", Results::LitEdge},
         MCCssToken{"--k-results-move-on-left", Results::PanelLeft + Results::MoveOnLeft},
         MCCssToken{"--k-results-rematch-left", Results::PanelLeft + Results::RematchLeft},
         MCCssToken{"--k-results-retry-left", Results::PanelLeft + Results::RetryLeft},
