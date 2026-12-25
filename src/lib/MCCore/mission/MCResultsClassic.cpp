@@ -556,7 +556,6 @@ namespace
         {
             const MCResultsScreen::MCChoiceRow& Row;
             std::string Name;
-            int Natural;
             int Least;
             int Word;
         };
@@ -569,9 +568,8 @@ namespace
         for (const MCResultsScreen::MCChoiceRow& row : screen.Choices())
         {
             std::string name = MCFontGlyphs::TextOf(row.Name);
-            const int natural = MCRmlGameFonts::WidthShown(*WhiteFont, name);
             const int word = row.Word.empty() ? 0 : ChoiceGap + MCRmlGameFonts::WidthShown(ChoiceFont(row), row.Word);
-            const int leastName = std::min(natural, ChoiceNameLeast);
+            const int leastName = std::min(MCRmlGameFonts::WidthShown(*WhiteFont, name), ChoiceNameLeast);
 
             if (least + leastName > room - word - ChoicesGap)
             {
@@ -580,7 +578,7 @@ namespace
 
             room -= word + ChoicesGap;
             least += leastName;
-            shown.push_back({row, std::move(name), natural, leastName, word});
+            shown.push_back({row, std::move(name), leastName, word});
         }
 
         // The room shared between them, what a short name leaves going to the rest.
