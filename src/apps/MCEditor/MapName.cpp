@@ -1,0 +1,58 @@
+#include "stdafx.h"
+#include "MapName.h"
+
+namespace
+{
+    /// <summary>The game's own maps and missions, which a map may not be saved as (any case) (0x0052f528).</summary>
+    inline constexpr const char* RESERVED_NAMES[] = {
+        "AceHunt",  "Achilles", "Bakwoods",  "brf0101",   "brf0102",   "brf0103",  "brf0104",  "brf0105",  "brf0106",
+        "brf0201",  "brf0202",  "brf0203",   "brf0204",   "brf0205",   "brf0206",  "brf0301",  "brf0302",  "brf0303",
+        "brf0304",  "brf0304c", "brf0304s",  "brf0305",   "brf0306",   "brf0401",  "brf0402",  "brf0403",  "brf0404",
+        "brf0405",  "brf0406",  "brf0501",   "brf0502",   "brf0503",   "brf0504",  "brf0505",  "brf0506",  "caldera",
+        "campaign", "CaptIsld", "Cbrf0701",  "Cbrf0702",  "Cbrf0703",  "Cbrf0704", "Cbrf0705", "Cbrf0706", "Cbrf0708",
+        "Cbrf0709", "Cbrf0712", "Cbrf0719",  "Cbrf0720",  "Cbrf0721",  "Cbrf0722", "Cbrf0723", "Cbrf0725", "Cbrf0726",
+        "Cbrf0727", "Cbrf0728", "Cbrf0729",  "Cbrf0730",  "ccaldera",  "cDValley", "cHvrDmmt", "clanpur",  "Cmxm0502",
+        "cUrbana",  "DValley",  "E3_0101",   "E3_0101a",  "E3_0101A",  "E3_0203",  "editscen", "EDITSCEN", "gamesys",
+        "HvrDmmt",  "ispur",    "isUrbana",  "KingIsle",  "MCX0101",   "MCX0102",  "MCX0103",  "MCX0104",  "MCX0201",
+        "MCX0202",  "MCX0203",  "MCX0204",   "MCX0301",   "MCX0302",   "MCX0303",  "MCX0304",  "MCXS0401", "MCXS0401",
+        "MCXS0402", "MCXS0402", "MCXS0404",  "mechcmdr1", "mechint",   "MIS0101",  "MIS0101",  "MIS0101c", "MIS0101n",
+        "MIS0101n", "MIS0101s", "MIS0102",   "MIS0102",   "mis0103",   "MIS0103",  "MIS0104",  "MIS0104",  "MIS0105",
+        "MIS0105",  "MIS0106",  "MIS0106",   "MIS0201",   "MIS0201",   "MIS0202",  "MIS0202",  "MIS0203",  "MIS0203",
+        "MIS0204",  "MIS0204",  "MIS0205",   "MIS0205",   "MIS0206",   "MIS0206",  "MIS0301",  "MIS0301",  "MIS0302",
+        "MIS0302",  "MIS0303",  "MIS0303",   "MIS0304",   "MIS0304",   "MIS0305",  "MIS0305",  "MIS0306",  "MIS0306",
+        "mis0401",  "MIS0401",  "MIS0402",   "MIS0402",   "MIS0403",   "MIS0403",  "MIS0403c", "MIS0403n", "MIS0403s",
+        "MIS0404",  "MIS0405",  "MIS0406",   "mis0501",   "MIS0501",   "MIS0502",  "MIS0503",  "MIS0504",  "MIS0505",
+        "MIS0506",  "mis0507",  "MIS0507",   "MIS0801",   "miscfunc",  "misconst", "MISE303",  "MouseTrp", "MP0304",
+        "MP0701",   "MP0702",   "MP0703",    "MP0705",    "MP0706",    "MP0707",   "MP0708",   "MP0709",   "MP0712",
+        "MP0714",   "MP0715",   "MP0716",    "MP0718",    "MP0719",    "MP0720",   "MP0721",   "MP0722",   "MP0723",
+        "MP0725",   "MP0726",   "MP0727",    "MP0728",    "MP0729",    "MP0730",   "MP0731",   "MP7_12MP", "MP7_14MP",
+        "MP7_15MP", "MP7_16MP", "MP7_18MP",  "MP7_19MP",  "MP7_1ACT",  "MP7_1CRE", "MP7_1LOP", "MP7_1MP",  "MP7_1STR",
+        "MP7_1VAR", "MP7_20MP", "MP7_21MP",  "MP7_22MP",  "MP7_23MP",  "MP7_25MP", "MP7_26MP", "MP7_27MP", "MP7_28MP",
+        "MP7_29MP", "MP7_2ACT", "MP7_2CRE",  "MP7_2LOP",  "MP7_2MP",   "MP7_2STR", "MP7_2VAR", "MP7_30MP", "MP7_31MP",
+        "MP7_3ACT", "MP7_3CRE", "MP7_3LOP",  "MP7_3MP",   "MP7_3STR",  "MP7_3VAR", "MP7_5ACT", "MP7_5CRE", "MP7_5LOP",
+        "MP7_5MP",  "MP7_5STR", "MP7_5VAR",  "MP7_6ACT",  "MP7_6CRE",  "MP7_6LOP", "MP7_6MP",  "MP7_6STR", "MP7_6VAR",
+        "MP7_7ACT", "MP7_7CRE", "MP7_7LOP",  "MP7_7MP",   "MP7_7STR",  "MP7_7VAR", "MP7_8ACT", "MP7_8CRE", "MP7_8LOP",
+        "MP7_8MP",  "MP7_8STR", "MP7_8VAR",  "MP7_9ACT",  "MP7_9CRE",  "MP7_9LOP", "MP7_9MP",  "MP7_9STR", "MP7_9VAR",
+        "mpmech",   "MXM0502",  "netpur",    "OConst",    "orders",    "OType",    "OVar",     "PARedux",  "purchase",
+        "std.h",    "testmis1", "TheGuns",   "UBInit",    "Urbana",    "WetNWild", "xbrf0101", "xbrf0102", "xbrf0103",
+        "xbrf0104", "xbrf0201", "xbrf0202",  "xbrf0203",  "xbrf0204",  "xbrf0301", "xbrf0302", "xbrf0303", "xbrf0304",
+        "xbrf0305", "xpur",     "xsbrf0401", "xsbrf0402", "xsbrf0404", "AceHunt",  "Achilles", "Arena",    "Bakwoods",
+        "BLOODGRW", "BRCHLINE", "BrcLinNA",  "CACHKILL",  "caldera",   "CaptIsld", "CPTBASNA", "CPTBSDEA", "CptrBase",
+        "CptrLOCK", "DValley",  "FORT",      "FortNA",    "GunBunk",   "HvrDmmt",  "IndStkNA", "INDYSTRK", "KingHill",
+        "KingIsle", "KingLOCK", "ManyBase",  "ManyLOCK",  "MNYBSENA",  "MouseTrp", "PARedux",  "PowrLOCK", "POWRSRG2",
+        "PowrSurg", "PwrSrgNA", "Random",    "start0",    "SWAMPNA",   "SWAMPRAT", "TheGuns",  "THREE",    "ThreeNA",
+        "Urbana",   "WetNWild", "xstart0",   "Achilles",  "Bakwoods",  "caldera",  "CaptIsld", "DValley",  "HvrDmmt",
+        "KingIsle", "m0101",    "m0102",     "M0103",     "m0103",     "M0103",    "m0104",    "m0105",    "m0106",
+        "m0201",    "m0202",    "M0203",     "m0204",     "m0205",     "m0206",    "m0301",    "m0302",    "m0303",
+        "m0304",    "m0305",    "m0306",     "m0401",     "m0402",     "m0403",    "m0404",    "m0405",    "m0406",
+        "m0501",    "m0502",    "m0503",     "m0504",     "m0505",     "m0506",    "m0506m",   "Map0101A", "MCXS0404",
+        "MouseTrp", "mp0701",   "MP0702",    "Mp0702",    "MP0702",    "Mp0702",   "mp0703",   "mp0704",   "mp0705",
+        "mp0706",   "mp0707",   "mp0708",    "MP0709",    "mp0712",    "MP0719",   "mp0720",   "MP0721",   "MP0722",
+        "MX0101",   "MX0102",   "mx0103",    "MX0104",    "mx0201",    "MX0202",   "mx0203",   "MX0204",   "MX0301",
+        "mx0302",   "MX0303",   "MX0305",    "MXS001",    "mxs0402",   "Random",   "Swamp",    "Urbana",   "WetNWild"};
+}
+
+bool isGameMapName(const char* name)
+{
+    return std::ranges::any_of(RESERVED_NAMES, [name](const char* reserved) { return _stricmp(name, reserved) == 0; });
+}

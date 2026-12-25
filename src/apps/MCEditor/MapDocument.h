@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DaoDatabase.h"
+#include "EditorFiles.h"
 #include "MapState.h"
 #include "MissionTextFile.h"
 #include "UndoList.h"
@@ -204,6 +205,11 @@ public:
     /// halfway through them; one that can't is named in a message box. Their missing folders are made.
     /// </summary>
     bool canWriteSave(const CString& path, bool withMission, MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): the files a save of kind <paramref name="save"/> to <paramref name="path"/> writes, with
+    /// <paramref name="withMission"/> the mission's too, but for the database and Redux HD's own pictures.
+    /// </summary>
+    std::vector<EditorSaveFile> filesOfSave(const CString& path, bool withMission, MissionSave save);
     /// <summary>
     /// Saves the map to <paramref name="path"/> (any 3-letter extension dropped), making its folder: the terrain
     /// (.elv), the objects (.obj) and the terrain's settings from Template.txt (.fit); with

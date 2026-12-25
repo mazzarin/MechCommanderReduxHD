@@ -1,0 +1,588 @@
+// Port-only (Redux HD; the workspace's SPEC-mission-files.md, "The command"): the map command (MCEditor/MapCommand.h), run
+// as the game's --map runs it, on the map editor's core without its windows. Built as MissionFileTests.cpp is.
+#ifndef _WIN32
+
+#include "EditorTestFiles.h"
+#include "EditorTestGame.h"
+
+#include "../../MCEditor/DaoDatabase.h"
+#include "../../MCEditor/MapCommand.h"
+#include "../../MCEditor/MapDocument.h"
+#include "../../MCEditor/MapEditList.h"
+#include "../../MCEditor/MissionFile.h"
+#include "../../MCEditor/MissionRecordSet.h"
+#include "../../MCEditor/PictureFont.h"
+
+#include <format>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace
+{
+    using namespace MCEditorTestFiles;
+
+    constexpr int Done = 0;
+    constexpr int HasMistakes = 1;
+    constexpr int NotRun = 2;
+
+    /// <summary>A map of the game's own, in its archive, and the one the tests make.</summary>
+    constexpr std::string_view StockMap = "achilles";
+    constexpr std::string_view OwnMap = "yard";
+
+    /// <summary>What a command said, and its exit code.</summary>
+    struct Ran
+    {
+        int Code = NotRun;
+        std::string Text;
+
+        nlohmann::json Json() const
+        {
+            nlohmann::json json = nlohmann::json::parse(Text, nullptr, false);
+            REQUIRE(json.is_object());
+            return json;
+        }
+    };
+
+    Ran Run(const std::vector<std::string>& arguments)
+    {
+        std::ostringstream out;
+        const int code = runMapCommand(arguments, out);
+        return {.Code = code, .Text = out.str()};
+    }
+
+    bool Has(std::string_view text, std::string_view part)
+    {
+        return text.find(part) != std::string_view::npos;
+    }
+
+    /// <summary>Runs edit on the map the tests make, with <paramref name="list"/> in a file.</summary>
+    Ran Edit(const MCEditorTestGame& game, std::string_view list, bool json = false)
+    {
+        const std::filesystem::path file = game.DataFolder() / "list.json";
+        WriteBytes(file, list);
+        std::vector<std::string> arguments = {"edit", std::string(OwnMap), file.string()};
+
+        if (json)
+        {
+            arguments.emplace_back("--json");
+        }
+
+        return Run(arguments);
+    }
+
+    /// <summary>A walled yard with a gate, its control, two hangars, a road to it and trees beside it.</summary>
+    constexpr std::string_view YardList = R"(// The yard
+[
+  { "flatten": [120, 180, 179, 230] },
+  { "remove": "Trees", "area": [90, 180, 200, 230] },
+  { "paint": "concrete", "area": [126, 186, 173, 224] },
+  { "lay": "Heavy Wall", "path": [[126, 186], [173, 186], [173, 224], [126, 224], [126, 186]] },
+  { "place": "Gate", "at": [148, 187] },
+  { "place": "Gate Control", "at": [140, 194] },
+  { "place": "hangar", "at": [135, 205] },
+  { "place": "Hangar", "at": [150, 205] },
+  { "place": "Air Control Tower", "at": [164, 212] },
+  { "lay": "Paved Road", "path": [[148, 180], [148, 150], [120, 150]] },
+  { "trees": "Spray Trees", "area": [96, 190, 110, 204] },
+  { "trees": "Forest", "area": [186, 190, 200, 204] },
+  { "raise": 3, "area": [60, 200, 71, 211] },
+  { "paint": "Water", "area": [180, 100, 197, 120] },
+  { "lay": "Bridge", "path": [[177, 110], [200, 110]] }
+])";
+
+    constexpr std::string_view YardMission = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "The Yard",
+  // The garrison holds the tower
+  "third side": { "name": "Garrison", "fights": "both teams" },
+  "drop zones": {
+    "team 1": [[150, 60], [160, 60], [170, 60]],
+    "team 2": [[150, 300], [160, 300], [170, 300]]
+  },
+  "buildings": {
+    "tower": { "type": "Air Control Tower", "at": [164, 212] },
+    "gate house": { "type": "Gate Control", "at": [140, 194], "side": "third side", "controls": ["north gate"] },
+    "north gate": { "type": "Gate", "at": [148, 187] }
+  },
+  "units": {
+    "guard": { "type": "Mad Cat A", "at": [150, 176], "side": "third side",
+               "orders": { "do": "destroy structure", "wall": [127, 199] } }
+  },
+  "objectives": {
+    "team 1": [{ "do": "capture buildings", "targets": ["tower"], "description": "Capture the tower" }],
+    "team 2": [{ "do": "destroy all enemies", "description": "Destroy all enemies" }]
+  }
+}
+)";
+}
+
+TEST_CASE("Map command: what it can't run is said, and its exit code is 2")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-refusals");
+    game.TakeMapArchive();
+    const auto refused = [](const std::vector<std::string>& arguments)
+    {
+        const Ran ran = Run(arguments);
+        CHECK_EQ(ran.Code, NotRun);
+        return ran.Text;
+    };
+
+    CHECK(Has(refused({}), "Say what to do with the map."));
+    CHECK(Has(refused({"chek", "yard"}), "\"chek\" isn't something --map does; did you mean check?\n"));
+    CHECK_EQ(refused({"check"}), "check needs a map's name.\n");
+    CHECK_EQ(refused({"check", "a", "b"}), "check doesn't take \"b\" as well. A name with a space goes in quotes.\n");
+    CHECK_EQ(refused({"edit", "yard"}), "edit needs a list of changes: a file, or - for the standard input.\n");
+    CHECK_EQ(refused({"picture", "yard", "--att", "3,3"}), "picture has no option --att; did you mean --at?\n");
+    CHECK_EQ(refused({"picture", "yard", "--at"}), "--at needs a value after it.\n");
+    CHECK_EQ(refused({"picture", "yard", "--at", "99999999999,3"}),
+             "--at's column must be a whole number from 0 to 719, not \"99999999999\".\n");
+    CHECK_EQ(refused({"picture", "yard", "--out", "yard.elv"}), "--out must be a .png file, not yard.elv.\n");
+    CHECK_EQ(refused({"check", "achiles"}), "There is no map called achiles; did you mean achilles?\n");
+    CHECK_EQ(refused({"check", "../achilles"}), "There is no map called ../achilles; did you mean achilles?\n");
+    CHECK_EQ(refused({"check", "x' or '1'='1"}), "There is no map called x' or '1'='1.\n");
+    CHECK_EQ(refused({"show", "achilles", "--at", "400,3"}), "[400, 3] isn't on the map: it goes to [356, 356].\n");
+    CHECK_EQ(refused({"show", "achilles", "--size", "30"}), "--size needs --at with it.\n");
+    CHECK_EQ(refused({"build", "achilles"}),
+             "achilles is a map of the game's own, which stays as it is. Make a copy to change: --map new NAME --from "
+             "achilles\n");
+    CHECK_EQ(refused({"new", "../yard"}), "A map's name is 1 to 8 letters, digits and underscores, and starts with a "
+                                          "letter: \"../yard\" isn't one.\n");
+    CHECK_EQ(refused({"new", "farmyards"}), "A map's name is 1 to 8 letters, digits and underscores, and starts with a "
+                                            "letter: \"farmyards\" isn't one.\n");
+    CHECK_EQ(refused({"new", "Achilles"}), "Achilles is a map of the game's own. Choose another name.\n");
+    CHECK_EQ(refused({"new", "yard", "--size", "130"}), "--size must be 120, 180 or 240 tiles, not 130.\n");
+    CHECK_EQ(refused({"new", "yard", "--ground", "gras"}),
+             "--ground must be grass, dirt, sand or ash, not \"gras\"; did you mean grass?\n");
+    CHECK_EQ(refused({"new", "yard", "--water", "60", "--forest", "60"}),
+             "--water with --forest, and --water with --hills, can't be more than 100.\n");
+    CHECK_EQ(refused({"new", "yard", "--from", "achilles", "--water", "10"}),
+             "--from copies a map as it is: it takes no --size, --ground, --water, --forest or --hills.\n");
+    CHECK(std::filesystem::is_empty(game.TerrainFolder()));
+
+    // In JSON, the one document is the reason.
+    CHECK_EQ(Run({"check", "nosuch", "--json"}).Json()["error"], "There is no map called nosuch.");
+
+    setMapCommandFolder(game.DataFolder());
+    CHECK(Has(refused({"check", "achilles"}), "isn't a MechCommander folder: it has no SYSTEM.CFG."));
+}
+
+TEST_CASE("Map command: a map of the game's own is checked, shown and drawn, and stays as it is")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-stock");
+    game.TakeMapArchive();
+    const std::string name(StockMap);
+    const Ran checked = Run({"check", name});
+    CHECK_EQ(checked.Code, Done);
+    CHECK_EQ(checked.Text, "achilles: nothing wrong.\n");
+
+    const nlohmann::json shown = Run({"show", "ACHILLES", "--json"}).Json();
+    CHECK_EQ(shown["map"], name);
+    CHECK_EQ(shown["own"], false);
+    CHECK(shown["kind"].is_null());
+    CHECK_EQ(shown["tile set"], "Cermak");
+    CHECK_EQ(shown["tiles"], 120);
+    CHECK_EQ(shown["cells"], 357);
+    CHECK_EQ(shown["others"]["Command Station"], nlohmann::json::parse("[[184, 115]]"));
+    CHECK_EQ(shown["laid"]["Heavy Wall"], 197);
+    // The game's ground is the map's middle, a square on its corner: the rest is off limits.
+    CHECK_EQ(shown["off limits"], 72183);
+    CHECK_EQ(Run({"show", name, "--at", "5,5", "--size", "6", "--json"}).Json()["off limits"], 36);
+
+    // An area, with its ground: a wall's corner and the road through its gate.
+    const Ran area = Run({"show", name, "--at", "142,106", "--size", "12"});
+    CHECK_EQ(area.Code, Done);
+    CHECK(Has(area.Text, "Shown: cells [136, 100] to [147, 111]."));
+    CHECK(Has(area.Text, "C Concrete, P Road, H Heavy Wall"));
+    CHECK(Has(area.Text, "   102  H  H  H  C  C \n"));
+    CHECK(Has(area.Text, "1 Large Gate: [142, 106]"));
+
+    const nlohmann::json types = Run({"show", name, "--types", "--json"}).Json();
+    CHECK(std::ranges::contains(types["paint"], "Rough Sand"));
+    CHECK(std::ranges::contains(types["lay"], "Bridge 2"));
+    CHECK(std::ranges::contains(types["place"]["Military Buildings II"], "Hangar"));
+
+    const std::filesystem::path file = game.DataFolder() / "achilles.png";
+    const nlohmann::json drawn = Run({"picture", name, "--out", file.string(), "--json"}).Json();
+    const std::string png = Bytes(file);
+    constexpr size_t LargestPicture = 2 * 1024 * 1024;
+    CHECK(png.starts_with("\x89PNG\r\n"));
+    CHECK(png.size() < LargestPicture);
+    CHECK_EQ(drawn["pixels a cell"], 4);
+    CHECK_EQ(drawn["area"], nlohmann::json::parse("[0, 0, 356, 356]"));
+
+    // An area at the map's edge is cut to the map, and drawn as large.
+    CHECK_EQ(Run({"picture", name, "--at", "0,356", "--size", "20", "--out", file.string(), "--json"}).Json()["area"],
+             nlohmann::json::parse("[0, 346, 9, 356]"));
+    CHECK(std::filesystem::is_empty(game.TerrainFolder()));
+}
+
+TEST_CASE("Map command: a new map, changed, given a mission and built, is the map its files say")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-yard");
+    const std::string name(OwnMap);
+    const Ran made = Run({"new", name, "--water", "5", "--forest", "10", "--hills", "20"});
+    CHECK_EQ(made.Code, Done);
+    CHECK(Has(made.Text, "yard: a match map of 120 tiles, 357 cells a side.\n"));
+    CHECK(std::filesystem::exists(game.TextPath(name)));
+    CHECK_EQ(Run({"new", name}).Text, "There is a map called yard already.\n");
+
+    // Its mission is empty yet: that stops a build, not a change.
+    const Ran empty = Run({"build", name});
+    CHECK_EQ(empty.Code, HasMistakes);
+    CHECK(Has(empty.Text, "Each team needs 3 drop zones: Team 1 has 0 and Team 2 has 0.\nNothing was written.\n"));
+
+    const Ran changed = Edit(game, YardList);
+    CHECK_EQ(changed.Code, Done);
+    CHECK(Has(changed.Text, "\n4. lay: 54 tiles of Heavy Wall\n"));
+    CHECK(Has(changed.Text, "\n7. place: Hangar [135, 205]\n"));
+    CHECK(Has(changed.Text, "\n13. raise: the ground is "));
+    CHECK(Has(changed.Text, "The mission's own files wait for it to be finished: build writes them.\n"));
+
+    // A mistake in the text is named by its line, and nothing is written.
+    std::string mistaken(YardMission);
+    mistaken.replace(mistaken.find("[164, 212]"), std::string_view("[164, 212]").size(), "[164, 213]");
+    WriteBytes(game.TextPath(name), mistaken);
+    const nlohmann::json wrong = Run({"check", name, "--json"}).Json();
+    CHECK_EQ(wrong["stops a save"], true);
+    CHECK_EQ(wrong["problems"][0]["line"], 12);
+    CHECK(Has(wrong["problems"][0]["what"].get<std::string>(), "the nearest is at [164, 212]"));
+    CHECK_EQ(Run({"build", name}).Code, HasMistakes);
+    CHECK_EQ(Run({"new", "copied", "--from", name}).Text,
+             "yard.mission.json has 1 mistake, so its mission can't be copied: check yard lists them.\n");
+    CHECK(!std::filesystem::exists(game.DataFolder() / "SaveGame" / "yard.mpk"));
+
+    WriteBytes(game.TextPath(name), YardMission);
+    const Ran built = Run({"build", name});
+    CHECK_EQ(built.Code, Done);
+    CHECK(Has(built.Text, "  Data/SaveGame/yard.mpk\n"));
+    CHECK(Has(built.Text, "  Data/Terrain/yard.elv\n"));
+    // Nothing the editor asks or says passes unseen: with the text it's opened by, it has nothing to.
+    CHECK(!Has(built.Text, "The editor said"));
+    CHECK_EQ(Bytes(game.TextPath(name)), YardMission);
+
+    // The files alone: the mission comes back out of the editor's database.
+    std::filesystem::rename(game.TextPath(name), game.DataFolder() / "kept.json");
+    {
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.openMission(CString(name.c_str()), true));
+        const MCMissionSource mission = missionOf(*document.map);
+        CHECK_EQ(mission.Title, "The Yard");
+        REQUIRE(mission.FindBuilding("tower").has_value() || !mission.Buildings.empty());
+        CHECK_EQ(mission.Units.size(), size_t{1});
+        CHECK_EQ(mission.DropZones[0].size(), size_t{3});
+        CHECK(mission.Units[0].Orders.Wall.has_value());
+    }
+
+    std::filesystem::rename(game.DataFolder() / "kept.json", game.TextPath(name));
+
+    const nlohmann::json shown = Run({"show", name, "--json"}).Json();
+    CHECK_EQ(shown["title"], "The Yard");
+    CHECK_EQ(shown["buildings"].size(), size_t{3});
+    CHECK_EQ(shown["units"][0]["name"], "guard");
+    CHECK_EQ(shown["units"][0]["wall"], nlohmann::json::parse("[127, 199]"));
+    CHECK_EQ(shown["others"]["Hangar"], nlohmann::json::parse("[[135, 205], [150, 205]]"));
+    CHECK_EQ(shown["objectives"]["team 1"][0]["targets"][0], "tower");
+
+    const std::filesystem::path file = game.DataFolder() / "yard.png";
+    const nlohmann::json drawn = Run({"picture", name, "--out", file.string(), "--json"}).Json();
+    CHECK_EQ(drawn["names left out"].size(), size_t{0});
+
+    // A copy's mission is the same, comments and all.
+    CHECK_EQ(Run({"new", "copied", "--from", name}).Code, Done);
+    CHECK_EQ(Bytes(game.TextPath("copied")), YardMission);
+    CHECK_EQ(Run({"build", "copied"}).Code, Done);
+
+    // What the mission names stays, whatever a change is about, and a list is made whole or not at all.
+    const std::map<std::string, std::string> before = FilesIn(game.TerrainFolder());
+    const auto refused = [&](std::string_view list)
+    {
+        const Ran ran = Edit(game, list);
+        CHECK_EQ(ran.Code, NotRun);
+        return ran.Text;
+    };
+
+    CHECK_EQ(
+        refused(
+            R"([{ "remove": "Hangar", "at": [150, 205] }, { "remove": "Everything", "area": [130, 180, 170, 220] }])"),
+        "Change 2 (line 1, remove Everything): it would take away the mission's building \"gate house\" (Gate "
+        "Control [140, 194]). Change the mission's text first. Nothing was changed.\n");
+    CHECK_EQ(
+        refused("[\n{ \"remove\": \"Heavy Wall\", \"area\": [120, 199, 130, 201] }]"),
+        "Change 1 (line 2, remove Heavy Wall): it would take away the wall [127, 199] that \"guard\" is ordered to "
+        "destroy. Change the mission's text first. Nothing was changed.\n");
+    CHECK_EQ(refused(R"([{ "paint": "Water", "area": [141, 171, 160, 180] }])"),
+             "Change 1 (line 1, paint Water): it would take away the mission's unit \"guard\" (Mad Cat A [150, 176]). "
+             "Change the mission's text first. Nothing was changed.\n");
+    CHECK_EQ(refused(R"([{ "place": "Hangar", "at": [141, 194] }])"),
+             "Change 1 (line 1, place Hangar): Gate Control [140, 194] is in the way. Nothing was changed.\n");
+    CHECK_EQ(refused(R"([{ "lay": "Paved Road", "path": [[176, 104], [200, 104]] }])"),
+             "Change 1 (line 1, lay Paved Road): there's water at [177, 102], and Paved Road can't be laid on it. Lay "
+             "Bridge there. Nothing was changed.\n");
+    CHECK_EQ(refused(R"([{ "place": "Hangar", "at": [2, 2] }])"),
+             "Change 1 (line 1, place Hangar): [2, 2] is too near the map's edge. Nothing was changed.\n");
+    CHECK(FilesIn(game.TerrainFolder()) == before);
+
+    // A change that keeps it is saved with the mission, whose text stays as its author wrote it.
+    const Ran kept =
+        Edit(game, R"([{ "remove": "hangar", "at": [150, 205] }, { "paint": "Water", "area": [133, 203, 137, 207] }])");
+    CHECK_EQ(kept.Code, Done);
+    CHECK(Has(kept.Text, "; gone, as it can't stand there now: Hangar [135, 205]\n"));
+    CHECK(Has(kept.Text, "  Data/SaveGame/yard.mpk\n"));
+    CHECK_EQ(Bytes(game.TextPath(name)), YardMission);
+}
+
+TEST_CASE("Map command: a save draws the HD pictures, and one that stops part way leaves all as it was")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-stops");
+    const std::string name(OwnMap);
+    REQUIRE_EQ(Run({"new", name, "--forest", "10"}).Code, Done);
+    const Ran changed = Edit(game, YardList);
+    REQUIRE_EQ(changed.Code, Done);
+    CHECK(!Has(changed.Text, "1998 pictures"));
+    WriteBytes(game.TextPath(name), YardMission);
+    REQUIRE_EQ(Run({"build", name}).Code, Done);
+    const std::string briefingMap = Bytes(game.TerrainFolder() / "yard.log.hd");
+    CHECK(!briefingMap.empty());
+    CHECK(!Bytes(game.TerrainFolder() / "yard.tga.hd").empty());
+
+    // A lake where the hangars were: the pictures follow the map.
+    const std::string_view lake = R"([{ "paint": "Water", "area": [133, 200, 155, 212] }])";
+    REQUIRE_EQ(Edit(game, lake).Code, Done);
+    CHECK(Bytes(game.TerrainFolder() / "yard.log.hd") != briefingMap);
+
+    // The mission's rows can't be written, once the map's files are.
+    {
+        DaoDatabase database;
+        database.Open(game.DatabasePath().string().c_str());
+        database.Execute("CREATE TRIGGER Stop BEFORE INSERT ON [Objectives] BEGIN SELECT RAISE(ABORT, 'Stopped'); END");
+        database.Close();
+    }
+
+    const std::string dirt = R"([{ "paint": "Dirt", "area": [133, 200, 155, 212] }])";
+    WriteBytes(game.DataFolder() / "list.json", dirt);
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    const Ran stopped = Edit(game, dirt);
+    CHECK_EQ(stopped.Code, NotRun);
+    CHECK(Has(stopped.Text, "Stopped"));
+    CHECK(Has(stopped.Text, " Its files are as they were.\n"));
+    CHECK(FilesIn(game.DataFolder()) == before);
+}
+
+TEST_CASE("Map command: a map's files made by hand are read whatever is in them, and the game's names aren't written")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-files");
+    const std::string name(OwnMap);
+    REQUIRE_EQ(Run({"new", name}).Code, Done);
+    const std::filesystem::path fit = game.TerrainFolder() / "yard.fit";
+    const std::string text = Bytes(fit);
+    REQUIRE(Has(text, "TerrainTileFile"));
+
+    // A line longer than 1998's buffer for one, and no tile set named.
+    WriteBytes(fit, "// " + std::string(1000, '-') + "\n" + text);
+    CHECK_EQ(Run({"show", name}).Code, Done);
+    WriteBytes(fit, "FITini\n");
+    CHECK_EQ(Run({"show", name}).Code, Done);
+    WriteBytes(fit, text);
+
+    for (const char* extension : {".fit", ".elv", ".obj"})
+    {
+        std::filesystem::copy_file(game.TerrainFolder() / (name + extension),
+                                   game.TerrainFolder() / (std::string(StockMap) + extension));
+    }
+
+    const std::map<std::string, std::string> before = FilesIn(game.TerrainFolder());
+    const std::string list = (game.DataFolder() / "list.json").string();
+    WriteBytes(list, R"([{ "paint": "Dirt", "area": [133, 200, 155, 212] }])");
+    CHECK(Has(Run({"edit", std::string(StockMap), list}).Text, "is a map of the game's own"));
+    CHECK(Has(Run({"build", std::string(StockMap)}).Text, "is a map of the game's own"));
+    CHECK(FilesIn(game.TerrainFolder()) == before);
+}
+
+TEST_CASE("Map command: new makes every size and ground, and a copy of a map of the game's own")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("map-command-new");
+    game.TakeMapArchive();
+    const auto tilesOf = [](const std::vector<std::string>& arguments)
+    {
+        std::vector<std::string> all = {"new"};
+        all.insert(all.end(), arguments.begin(), arguments.end());
+        all.emplace_back("--json");
+        const nlohmann::json made = Run(all).Json();
+        REQUIRE(made.contains("tiles"));
+        return made["tiles"].get<int32_t>();
+    };
+
+    CHECK_EQ(tilesOf({"small", "--ground", "Port Arthur"}), 120);
+    CHECK_EQ(tilesOf({"middle", "--size", "180", "--ground", "Cermak", "--hills", "10"}), 180);
+    CHECK_EQ(tilesOf({"large", "--size", "240", "--ground", "ash", "--water", "10", "--solo"}), 240);
+    CHECK_EQ(Run({"show", "middle", "--json"}).Json()["tile set"], "Cermak");
+    CHECK_EQ(Run({"show", "large", "--json"}).Json()["kind"], "solo");
+
+    // The same seed is the same map.
+    const std::string small = Bytes(game.TerrainFolder() / "small.elv");
+    CHECK_EQ(tilesOf({"small2", "--seed", "1"}), 120);
+    CHECK_EQ(tilesOf({"small3", "--seed", "2", "--forest", "10"}), 120);
+    CHECK_EQ(tilesOf({"small4", "--seed", "3", "--forest", "10"}), 120);
+    CHECK(Bytes(game.TerrainFolder() / "small2.elv") == small);
+    CHECK(Bytes(game.TerrainFolder() / "small3.elv") != Bytes(game.TerrainFolder() / "small4.elv"));
+
+    CHECK_EQ(tilesOf({"copied", "--from", "achilles"}), 120);
+    CHECK_EQ(tilesOf({"solo", "--from", "achilles", "--solo"}), 120);
+    CHECK_EQ(Run({"show", "solo", "--json"}).Json()["kind"], "solo");
+    CHECK_EQ(Run({"new", "again", "--from", "copied", "--solo"}).Text,
+             "copied is a match map, and its mission is one: a copy of it can't be --solo.\n");
+    CHECK_EQ(Run({"show", "copied", "--json"}).Json()["others"], Run({"show", "achilles", "--json"}).Json()["others"]);
+}
+
+TEST_CASE("Map command: every mistake of a list of changes is named with its line")
+{
+    const MapEditWords words = {
+        .paint = {"Grass", "Concrete 1", "Concrete 2"}, .lay = {"Bridge", "Paved Road"}, .place = {"Gate", "Hangar"}};
+    constexpr int32_t Cells = 357;
+    const auto mistakesIn = [&](std::string_view list)
+    {
+        std::string lines;
+
+        for (const MCTextMistake& mistake : readEditList(list, words, Cells).mistakes)
+        {
+            lines += std::format("{}: {}\n", mistake.At.Line, mistake.What);
+        }
+
+        return lines;
+    };
+
+    CHECK_EQ(
+        mistakesIn(R"([
+  { "paint": "Concret", "area": [1, 2, 3, 4] },
+  { "paint": "Grass", "area": [1, 2, 3] },
+  { "lay": "road", "path": [[1, 2]] },
+  { "lay": "Bridge", "path": [[1, 2], [3]] },
+  { "place": "Hangr", "at": [400, 3] },
+  { "height": 61, "area": [0, 0, 4, 4], "at": [1, 1] },
+  { "raise": 0, "area": [0, 0, 4, 4] },
+  { "flaten": [0, 0, 4, 4] },
+  { "paint": "Grass", "trees": "Forest", "area": [0, 0, 4, 4] },
+  { "remove": "Hangar" },
+  { "place": "Gate", "at": [1.5, -1], "look": 99 },
+  { },
+  7
+])"),
+        "2: \"Concret\" isn't something that can be painted on this map; did you mean \"Concrete\"?\n"
+        "3: \"area\" must be the area's corners, [column, row, column, row], each from 0 to 356\n"
+        "4: \"road\" isn't something that can be laid on this map; did you mean \"Paved Road\"?\n"
+        "5: a place in \"path\" must be [column, row], each from 0 to 356\n"
+        "6: \"Hangr\" isn't something that can be placed on this map; did you mean \"Hangar\"?\n"
+        "6: a place in \"at\" must be [column, row], each from 0 to 356\n"
+        "7: \"at\" doesn't go with \"height\"\n"
+        "7: \"height\" must be a whole number from 0 to 60\n"
+        "8: \"raise\" by 0 changes nothing\n"
+        "9: \"flaten\" isn't a change; did you mean \"flatten\"?\n"
+        "10: one change can't be both \"paint\" and \"trees\": make them two\n"
+        "11: \"remove\" needs one of \"at\" or \"area\"\n"
+        "12: a place in \"at\" must be [column, row], each from 0 to 356\n"
+        "12: \"look\" must be a whole number from 1 to 16\n"
+        "13: a change says one of \"paint\", \"lay\", \"trees\", \"height\", \"raise\", \"flatten\", \"place\" and "
+        "\"remove\"\n"
+        "14: a change is in { and }, as { \"paint\": \"Grass\", \"area\": [0, 0, 20, 20] }\n");
+
+    // Any corners make the area, a name goes in any case, and concrete without a number is the first.
+    const MapEditList read = readEditList(R"([{ "paint": "CONCRETE", "area": [9, 8, 3, 2] }])", words, Cells);
+    REQUIRE_EQ(read.edits.size(), size_t{1});
+    CHECK_EQ(read.edits[0].what, "Concrete 1");
+    const CellArea area{.left = 3, .top = 2, .right = 9, .bottom = 8};
+    CHECK(read.edits[0].area == area);
+
+    CHECK_EQ(mistakesIn(R"({ "paint": "Grass" })"), "1: a list of changes is in [ and ], each change in { and }\n");
+    CHECK_EQ(mistakesIn(std::string(EDIT_LIST_MOST + 1, ' ')),
+             "1: a list of changes may be 1 MB long, and this is longer\n");
+    std::string many = "[";
+
+    for (int i = 0; i <= 1000; i++)
+    {
+        many += std::format("{}{{}}", i == 0 ? "" : ",");
+    }
+
+    CHECK_EQ(mistakesIn(many + "]"), "1: a list may have 1000 changes, and this has 1001\n");
+    // The first hundred mistakes are enough, however many there are.
+    std::string unknown = R"([{ "paint": "Grass", "area": [0, 0, 4, 4])";
+
+    for (int i = 0; i < 60'000; i++)
+    {
+        unknown += std::format(R"(, "n{}": 0)", i);
+    }
+
+    CHECK_EQ(readEditList(unknown + "}]", words, Cells).mistakes.size(), size_t{100});
+    // Not JSON, cut short, or deeper than anything is.
+    CHECK(!mistakesIn("[{ \"paint\": ").empty());
+    CHECK(!mistakesIn(std::string(100'000, '[')).empty());
+    CHECK(!mistakesIn("\xff\xfe\x00").empty());
+}
+
+TEST_CASE("Map command: a damaged font isn't read past its end")
+{
+    CHECK(!PictureFont::read({}).has_value());
+
+    // A font of one character, 2 wide and 2 tall, its right half set.
+    std::vector<uint8_t> file = {1, 0, 0,  0, 1, 0, 0, 0, 2, 0, 0, 0, 255, 0,
+                                 0, 0, 20, 0, 0, 0, 2, 0, 0, 0, 0, 9, 255, 9};
+    const std::optional<PictureFont> font = PictureFont::read(file);
+    REQUIRE(font.has_value());
+    CHECK_EQ(font->width(std::string_view("\0\0", 2)), 4);
+    int set = 0;
+    font->draw(std::string_view("\0", 1),
+               [&set](int32_t across, int32_t)
+               {
+                   CHECK_EQ(across, 1);
+                   set++;
+               });
+    CHECK_EQ(set, 2);
+
+    // Cut anywhere, or with any byte of its numbers changed to the largest.
+    for (size_t size = 0; size < file.size(); size++)
+    {
+        CHECK(!PictureFont::read(std::span(file).first(size)).has_value());
+    }
+
+    constexpr size_t Numbers = 24;
+
+    for (size_t i = 0; i < Numbers; i++)
+    {
+        std::vector<uint8_t> damaged = file;
+        damaged[i] = 0xff;
+        static_cast<void>(PictureFont::read(damaged));
+    }
+}
+#endif

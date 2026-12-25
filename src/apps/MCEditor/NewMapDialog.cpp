@@ -59,15 +59,7 @@ void NewMapDialog::OnOK()
     UpdateData(TRUE);
     readSliders();
     UpdateData(TRUE);
-    const bool gTiles = locale != 0;
-    tileLibrary->setGTiles(gTiles);
-
-    if (objectLibrary->gTiles != gTiles)
-    {
-        objectLibrary->reloadNeeded = true;
-    }
-
-    objectLibrary->gTiles = gTiles;
+    useTileSet(locale != 0);
     CDialog::OnOK();
 }
 

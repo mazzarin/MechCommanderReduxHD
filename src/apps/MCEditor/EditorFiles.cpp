@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 
 namespace fs = std::filesystem;
 
@@ -67,7 +68,6 @@ namespace
         return filePath(folder);
     }
 
-#ifndef MC_EDITOR_PORTABLE
     /// <summary>Whether <paramref name="path"/> is a file.</summary>
     bool isFile(const fs::path& path)
     {
@@ -75,6 +75,13 @@ namespace
         return fs::is_regular_file(path, error);
     }
 
+    /// <summary>Whether <paramref name="folder"/> has the file <paramref name="name"/>, in any case.</summary>
+    bool hasFile(const fs::path& folder, const char* name)
+    {
+        return isFile(filePath(CString(folder.string().c_str()) + "\\" + name));
+    }
+
+#ifndef MC_EDITOR_PORTABLE
     /// <summary>Whether <paramref name="folder"/> has every Teditor file.</summary>
     bool hasEditorFiles(const fs::path& folder)
     {
@@ -349,6 +356,27 @@ std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files)
     return std::nullopt;
 }
 
+std::optional<std::vector<uint8_t>> FileBytes(LPCTSTR path)
+{
+    std::ifstream file(filePath(path), std::ios::binary);
+
+    if (!file)
+    {
+        return std::nullopt;
+    }
+
+    return std::vector<uint8_t>(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+}
+
+bool WriteFileBytes(LPCTSTR path, std::span<const uint8_t> bytes)
+{
+    std::ofstream file(filePath(path), std::ios::binary | std::ios::trunc);
+    file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    // What's still buffered is written as it closes, which may be what doesn't fit on the disk.
+    file.close();
+    return file.good();
+}
+
 std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)
 {
     if (file.seekPacket(packet) != NO_ERR || file.getPacketSize() <= 0)
@@ -360,12 +388,9 @@ std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet)
     return file.readPacket(packet, bytes.data()) == static_cast<int32_t>(bytes.size()) ? bytes : std::vector<uint8_t>{};
 }
 
-// Installing the editor's files from its setup or the Gold CD is the editor's own, not its core's (mc_editor).
-#ifndef MC_EDITOR_PORTABLE
-
 bool IsGameFolder(const CString& folder)
 {
-    return isFile(toPath(folder) / SYSTEM_CONFIG);
+    return hasFile(toPath(folder), SYSTEM_CONFIG);
 }
 
 std::vector<CString> MissingEditorFiles(const CString& folder)
@@ -375,7 +400,7 @@ std::vector<CString> MissingEditorFiles(const CString& folder)
 
     for (const char* name : TEDITOR_FILES)
     {
-        if (!isFile(teditor / name))
+        if (!hasFile(teditor, name))
         {
             missing.emplace_back(name);
         }
@@ -383,6 +408,9 @@ std::vector<CString> MissingEditorFiles(const CString& folder)
 
     return missing;
 }
+
+// Installing the editor's files from its setup or the Gold CD is the editor's own, not its core's (mc_editor).
+#ifndef MC_EDITOR_PORTABLE
 
 std::expected<void, std::string> InstallEditorFiles(const CString& source, const CString& folder)
 {

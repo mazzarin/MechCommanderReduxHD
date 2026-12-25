@@ -56,6 +56,7 @@
 #include "update/MCUpdateLock.h"
 
 #if defined(__APPLE__)
+#include "../MCEditor/MapCommand.h"
 #include "MCSparkleUpdater.h"
 
 #include <unistd.h>
@@ -163,6 +164,11 @@ namespace
         "                 - The internet games' trial: a link through the trial service\n"
         "  --mco-probe guest | sign-in | create [--name n] [--seconds n] [--user <folder>]\n"
         "                 - Signs in to MechCommander Online and lists its rooms\n"
+#if defined(__APPLE__)
+        "  --map check | build | show | picture | new | edit <map> [--json]\n"
+        "                 - Checks, builds, shows, pictures, makes or changes a map of the\n"
+        "                   --data folder's, with no window; --map alone says how\n"
+#endif
         "  --user         - Where saves, prefs and temp files go (default: the SDL pref path)\n"
         "  --campaign <id> - Start in the fan campaign the install's Campaigns\\<id> holds,\n"
         "                   its saves its own (without it, the game's own data)\n"
@@ -356,6 +362,63 @@ namespace
 
         return chosen;
     }
+
+#if defined(__APPLE__)
+    /// <summary>
+    /// Port-only (Redux HD): the game's folder for --map, where <see cref="FindGameData"/> looks for it but asking
+    /// nothing: a folder named is the one, a game's or not. Without any, the current folder, which the command then says
+    /// isn't one.
+    /// </summary>
+    std::filesystem::path MapFolder(const std::filesystem::path& named)
+    {
+        std::error_code error;
+        const std::filesystem::path current = std::filesystem::current_path(error);
+
+        if (!named.empty() || MCGameFolder::HasGameData(current))
+        {
+            return named.empty() ? current : named;
+        }
+
+        if (const auto player = PlayerFolder(); player.has_value())
+        {
+            if (const std::filesystem::path chosen = MCGameFolder::Remembered(*player);
+                !chosen.empty() && MCGameFolder::HasGameData(chosen))
+            {
+                return chosen;
+            }
+        }
+
+        const std::vector<std::filesystem::path> found = MCGameFolder::FindInUsualPlaces();
+        return found.size() == 1 ? found.front() : current;
+    }
+
+    /// <summary>
+    /// Runs the map command (MCEditor/MapCommand.h) with <paramref name="words"/>, the command line's without the program
+    /// and --map: --data is the game's, the rest its own.
+    /// </summary>
+    int RunMapCommand(std::span<const std::string_view> words)
+    {
+        std::vector<std::string> passed;
+        std::filesystem::path named;
+
+        for (size_t i = 0; i < words.size(); i++)
+        {
+            const bool isFolder = words[i] == "--data" || words[i] == "-d";
+
+            if (isFolder && i + 1 < words.size())
+            {
+                named = MCFileSystem::FromUtf8(words[++i]);
+            }
+            else if (words[i] != MAP_COMMAND_OPTION)
+            {
+                passed.emplace_back(words[i]);
+            }
+        }
+
+        setMapCommandFolder(MapFolder(named));
+        return runMapCommand(passed, std::cout);
+    }
+#endif
 
     /// <summary>The launch options in <paramref name="arguments"/> (the program's name first, as main gets them).</summary>
     std::expected<MCLaunchOptions, std::string> ParseArguments(std::span<const std::string_view> arguments)
@@ -777,8 +840,6 @@ int main(int argc, char** argv)
     MCCrashTrace::Install();
     MCCrashTrace::SetReporter(ReportAblState);
     MCCrashTrace::SetBoxAsk(MCShowsStopBox);
-    // Port-only: as many files open as the system lets the game have, before any opens (MCFastFileSet).
-    MCFileSystem::RaiseOpenFileLimit();
     std::vector<std::string> utf8Arguments;
 
     for (int i = 0; i < argc; i++)
@@ -788,6 +849,17 @@ int main(int argc, char** argv)
     }
 
     const std::vector<std::string_view> arguments(utf8Arguments.begin(), utf8Arguments.end());
+
+#if defined(__APPLE__)
+    // Wherever it stands: --data may come before it.
+    if (std::ranges::contains(arguments, MAP_COMMAND_OPTION))
+    {
+        return RunMapCommand(std::span(arguments).subspan(1));
+    }
+#endif
+
+    // Port-only: as many files open as the system lets the game have, before any opens (MCFastFileSet).
+    MCFileSystem::RaiseOpenFileLimit();
 
     if (arguments.size() > 1 && arguments[1] == MCIceTrial::Option)
     {
