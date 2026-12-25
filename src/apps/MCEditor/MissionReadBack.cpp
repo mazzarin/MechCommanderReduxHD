@@ -1235,14 +1235,49 @@ namespace
                 unit->entryTime = entryOf(part);
             }
 
-            // The map takes it, unless one stands there.
-            if (!_map.addMover(unit.get()))
+            if (!addNear(*unit))
             {
-                note("Unit {} ({}) is where another is, or where it can't stand.", part, inQuotes(profile));
+                note("Unit {} ({}) is where another is, or where it can't stand, at {}.", part, inQuotes(profile),
+                     placeName(*cell));
                 return nullptr;
             }
 
+            if (unit->cellCol != cell->Col || unit->cellRow != cell->Row)
+            {
+                note("Unit {} ({}) is where another is, or where it can't stand, at {}: it is put at {}.", part,
+                     inQuotes(profile), placeName(*cell), placeName(*unit));
+            }
+
             return unit.release();
+        }
+
+        /// <summary>
+        /// Puts <paramref name="unit"/> on its cell or, where the map doesn't take it (a second wave's unit starts where one
+        /// of the first stands), on the nearest that does.
+        /// </summary>
+        bool addNear(MoverObject& unit)
+        {
+            constexpr int32_t Furthest = 8;
+            const MCMapCell at{.Col = unit.cellCol, .Row = unit.cellRow};
+            std::vector<MCMapCell> cells;
+
+            for (int32_t col = -Furthest; col <= Furthest; col++)
+            {
+                for (int32_t row = -Furthest; row <= Furthest; row++)
+                {
+                    cells.push_back({.Col = col, .Row = row});
+                }
+            }
+
+            std::ranges::stable_sort(cells, {},
+                                     [](const MCMapCell& cell) { return cell.Col * cell.Col + cell.Row * cell.Row; });
+            return std::ranges::any_of(cells,
+                                       [&](const MCMapCell& cell)
+                                       {
+                                           unit.cellCol = at.Col + cell.Col;
+                                           unit.cellRow = at.Row + cell.Row;
+                                           return _map.isCellInGrid(unit.cellCol, unit.cellRow) && _map.addMover(&unit);
+                                       });
         }
 
         /// <summary>
