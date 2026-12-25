@@ -1695,6 +1695,8 @@ void DreditorView::OnUpdateEditDuplicate(CCmdUI* pCmdUI)
 
 void DreditorView::OnRButtonUp([[maybe_unused]] UINT nFlags, CPoint point)
 {
+    // Port-only (Redux HD): as OnLButtonDown, or the menu's Cut, Copy and Paste would go to the Find bar's text.
+    SetFocus();
     int32_t col = 0;
     int32_t row = 0;
     const CPoint onMap = toMapPixels(point);

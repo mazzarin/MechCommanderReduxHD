@@ -1213,6 +1213,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A drag that begins on empty ground no longer picks up and moves the first building or unit it crosses.
 - **Edit > Select All** selects the units too.
 - Redo waits while a unit's settings are open, as Undo does. Redoing the unit's removal then crashed the editor.
+- Changing a unit's side can remove an objective or another unit's orders at once, even if the settings are then cancelled.
+  The mission now counts as changed, so closing it asks to save.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from
