@@ -324,9 +324,10 @@ void EditorMap::setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorO
     for (const size_t cell : footprintCells(id, col, row))
     {
         // EB-146: the original's last outline takes every cell, so a click on an object under it, and an undo of one,
-        // got the other object.
+        // got the other object. An area's flag leaves its own cell too to what stands there.
         if (const EditorObject* there = cellGrid[cell];
-            there != nullptr && static_cast<int64_t>(cell) != own && isOwnCell(*there, cell))
+            there != nullptr && isOwnCell(*there, cell) &&
+            (static_cast<int64_t>(cell) != own || (isAreaFlag(id) && !isAreaFlag(there->id))))
         {
             continue;
         }
@@ -772,22 +773,22 @@ bool EditorMap::moveObject(EditorObject& object, int32_t col, int32_t row)
             }
         }
 
+        // EB-148 fixed: the original looks for a controller only when it has no links of its own, so a turret control
+        // moved left its power station's links.
+        for (ControlLink* link : controlLinks)
+        {
+            if (link != own && link->isLinked(*structure))
+            {
+                relink = link;
+                link->removeLinked(*structure);
+                break;
+            }
+        }
+
         if (own != nullptr)
         {
             own->cellCol = col;
             own->cellRow = row;
-        }
-        else
-        {
-            for (ControlLink* link : controlLinks)
-            {
-                if (link->isFor(*structure) || link->isLinked(*structure))
-                {
-                    relink = link;
-                    link->removeLinked(*structure);
-                    break;
-                }
-            }
         }
     }
 

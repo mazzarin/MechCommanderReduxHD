@@ -1194,7 +1194,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   after the map's own in the Buildings list. The original dropped them from any map it opened and saved.
 - An object whose spot another's outline covers, as a turret beside a turned gate control, shows, can be picked, and
   stays in the map. The original gave a click on it to the other, and dropped it from any map it opened.
-- Turning a building with a mech or vehicle just below it, or undoing its removal, keeps it. The original lost it.
+- Moving an objective's area, or deleting the objective, no longer moves or deletes a building at the area's centre. The
+  original took whatever stood there for the area's flag.
+- A turret control that is moved stays linked to its power station.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from

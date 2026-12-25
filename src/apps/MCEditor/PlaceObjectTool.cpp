@@ -602,6 +602,12 @@ bool PlaceObjectTool::canPlaceAt(EditorMap& map, int32_t col, int32_t row)
     // Original behaviour: the caller keeps the cell on the grid, so the tile exists.
     const EditorTile& tile = *map.getTile(tileCol, tileRow);
 
+    // Port: a gate is looked at where apply puts it. The original looked at the cell clicked.
+    if (objectClass == OBJECT_CLASS_GATE)
+    {
+        centreInTile(&col, &row);
+    }
+
     if (objectClass == OBJECT_CLASS_SPRAY_CAN && (tile.concIndex != -1 || tile.cropIndex != -1))
     {
         return false;

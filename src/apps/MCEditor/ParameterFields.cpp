@@ -128,15 +128,21 @@ bool AreaField::save(EditorMap& map)
 
     if (!area.isSet())
     {
-        // A new centre: the flag object goes on its cell.
+        // A new centre: the flag object goes on its cell, unless another area's is there.
         map.worldToCell(x, y, &col, &row);
-        map.addObject(new StaticObject(flagObjectId(), col, row, 0));
+        auto flag = std::make_unique<StaticObject>(flagObjectId(), col, row, 0);
+
+        if (map.addObject(flag.get()))
+        {
+            flag.release();
+        }
     }
     else
     {
         // The flag on the old centre's cell moves to the new one's.
         map.worldToCell(area.x, area.y, &col, &row);
-        EditorObject* flag = map.objectCoveringCell(col, row);
+        // EB-147 fixed: the original moves whatever stands there, a building too.
+        EditorObject* flag = map.areaFlagAt(col, row);
         map.worldToCell(x, y, &col, &row);
 
         // EB-093: the original moves no object (null) as well.

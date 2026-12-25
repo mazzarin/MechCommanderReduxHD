@@ -162,7 +162,8 @@ bool AreaParameter::release(EditorMap& map)
     int32_t col;
     int32_t row;
     map.worldToCell(x, y, &col, &row);
-    EditorObject* marker = map.objectAt(col, row);
+    // EB-147 fixed: the original removes whatever stands there, a building too.
+    EditorObject* marker = map.areaFlagAt(col, row);
 
     // Original behaviour: with no object on the cell, the objectives are asked about a null object (a crash once one
     // has a value that looks at it); the port asks nothing.

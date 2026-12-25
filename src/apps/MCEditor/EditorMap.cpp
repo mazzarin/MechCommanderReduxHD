@@ -1235,10 +1235,17 @@ bool EditorMap::canPlace(const EditorObject& object)
     // EB-146 fixed: the original refuses a cell another object's edge covers as well, though the game has any number of
     // objects there: a map opened lost what stood on one (a turret or unit by a turned gate control), and an area's flag
     // wasn't placed.
-    // EB-147 fixed: nor, in the original, a cell with a mech or vehicle one down-right, so what was turned there, or
-    // brought back by an undo, was lost. The tools keep off that cell themselves (footprintFree).
+    // Port: the original also refuses a cell with a mech or vehicle one down-right. The tools keep off that cell
+    // themselves (footprintFree); here it would only lose what is turned, or brought back by an undo.
+    // EB-147 fixed: an area's flag shares its cell with what stands there. In the original the area had no flag, or kept
+    // the building there from being placed again once turned.
+    if (isAreaFlag(object.id))
+    {
+        return areaFlagAt(col, row) == nullptr;
+    }
+
     const EditorObject* there = objectAtCell(col, row);
-    return there == nullptr || there->cellCol != col || there->cellRow != row;
+    return there == nullptr || there->cellCol != col || there->cellRow != row || isAreaFlag(there->id);
 }
 
 bool EditorMap::isCellInGrid(int32_t col, int32_t row) const
@@ -1699,6 +1706,14 @@ EditorObject* EditorMap::objectStandingAt(int32_t col, int32_t row) const
     }
 
     const auto found = std::ranges::find_if(objects, standsThere);
+    return found != objects.end() ? *found : nullptr;
+}
+
+EditorObject* EditorMap::areaFlagAt(int32_t col, int32_t row) const
+{
+    const auto found =
+        std::ranges::find_if(objects, [&](const EditorObject* object)
+                             { return object->cellCol == col && object->cellRow == row && isAreaFlag(object->id); });
     return found != objects.end() ? *found : nullptr;
 }
 
