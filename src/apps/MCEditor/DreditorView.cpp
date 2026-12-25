@@ -2099,6 +2099,9 @@ void DreditorView::OnLButtonDblClk([[maybe_unused]] UINT nFlags, CPoint point)
 
 void DreditorView::closeMapDialogs()
 {
+    // Port: the original keeps the object last right-clicked, which goes with its map.
+    clickedObject = nullptr;
+
     if (objectivesDialog == nullptr && pausingDialog == nullptr)
     {
         return;

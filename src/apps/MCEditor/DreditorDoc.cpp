@@ -59,6 +59,8 @@ namespace
     /// <summary>Port-only (Redux HD): what a map maker is told of the objects the editor doesn't know.</summary>
     inline constexpr const char* HIDDEN_OBJECTS = "The editor doesn't know %d of this map's objects, so they aren't "
                                                   "shown. They stay in the map when you save it.";
+    /// <summary>The size of one tile's record in a .elv file.</summary>
+    inline constexpr uint32_t ELV_RECORD_SIZE = 8;
     /// <summary>The size of one object record in a .obj file.</summary>
     inline constexpr uint32_t OBJ_RECORD_SIZE = 11;
     /// <summary>
@@ -765,10 +767,30 @@ bool DreditorDoc::openMap(const char* path, bool multiplayer)
     const int32_t first = openPacketArchive(elvFile, elvArchive, elvName);
     const auto blocks = static_cast<int32_t>(std::sqrt(static_cast<double>(first / 4 - 2)));
 
-    // Port: the movement map has room for no more, and the tactical map draws from it as soon as a map opens.
-    if (blocks < 1 || blocks * MAP_BLOCK_TILES > MAX_MAP_TILE_WIDTH)
+    // Port: the movement map has room for no more, and the tactical map draws from it as soon as a map opens. A file cut
+    // short is refused too.
+    if (blocks < 1 || blocks * MAP_BLOCK_TILES > MAX_MAP_TILE_WIDTH ||
+        elvFile.GetLength() < static_cast<ULONGLONG>(first) + static_cast<ULONGLONG>(blocks) * blocks *
+                                                                  MAP_BLOCK_TILES * MAP_BLOCK_TILES * ELV_RECORD_SIZE)
     {
         reportOpenFailure(elvName);
+        return false;
+    }
+
+    CFile objFile;
+
+    if (!objFile.Open(objName, CFile::modeRead))
+    {
+        reportOpenFailure(objName);
+        return false;
+    }
+
+    CArchive objArchive(&objFile, CArchive::load, MAP_ARCHIVE_BUFFER);
+    const int32_t firstObject = openPacketArchive(objFile, objArchive, objName);
+
+    if (firstObject < 0 || static_cast<ULONGLONG>(firstObject) > objFile.GetLength())
+    {
+        reportOpenFailure(objName);
         return false;
     }
 
@@ -831,17 +853,7 @@ bool DreditorDoc::openMap(const char* path, bool multiplayer)
     }
 
     const bool result = map->readElevations(elvArchive);
-    CFile objFile;
-
-    if (!objFile.Open(objName, CFile::modeRead))
-    {
-        reportOpenFailure(objName);
-        return false;
-    }
-
     const auto length = static_cast<uint32_t>(objFile.GetLength());
-    CArchive objArchive(&objFile, CArchive::load, MAP_ARCHIVE_BUFFER);
-    const int32_t firstObject = openPacketArchive(objFile, objArchive, objName);
     map->readObjects(static_cast<int32_t>((length - static_cast<uint32_t>(firstObject)) / OBJ_RECORD_SIZE), blocks,
                      objArchive);
     return result;

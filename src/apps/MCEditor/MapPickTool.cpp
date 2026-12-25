@@ -10,6 +10,7 @@
 #include "Parameter.h"
 #include "TileLibrary.h"
 #include "X87Extended.h"
+#include "network/MCMapUnits.h"
 #include "resource.h"
 
 namespace
@@ -36,20 +37,6 @@ namespace
     inline constexpr int32_t THIRD_SIDE = 3;
     /// <summary>No object id.</summary>
     inline constexpr uint32_t NO_ID = 0xffffffff;
-
-    /// <summary>The object of <paramref name="list"/> whose footprint covers cell (<paramref name="col"/>, <paramref name="row"/>), or null.</summary>
-    EditorObject* coveringObject(const std::list<EditorObject*>& list, int32_t col, int32_t row)
-    {
-        for (EditorObject* object : list)
-        {
-            if (object->coversCell(col, row))
-            {
-                return object;
-            }
-        }
-
-        return nullptr;
-    }
 }
 
 MapPickTool::MapPickTool(int32_t mode, CWnd* window)
@@ -154,17 +141,7 @@ bool MapPickTool::apply(EditorMap& map, int32_t viewX, int32_t viewY, [[maybe_un
                 return true;
             }
 
-            EditorObject* object = nullptr;
-
-            if (map.objectAtCell(col, row) != nullptr)
-            {
-                object = coveringObject(map.objects, col, row);
-
-                if (object == nullptr)
-                {
-                    object = coveringObject(map.dropZones, col, row);
-                }
-            }
+            const EditorObject* object = map.objectCoveringCell(col, row);
 
             if (object != nullptr)
             {
@@ -273,19 +250,9 @@ bool MapPickTool::canApply(EditorMap& map, int32_t viewX, int32_t viewY, ToolKey
                 return true;
             }
 
-            if (map.objectAtCell(col, row) == nullptr)
-            {
-                return false;
-            }
-
-            EditorObject* object = coveringObject(map.objects, col, row);
-
-            if (object == nullptr)
-            {
-                object = coveringObject(map.dropZones, col, row);
-            }
-
-            return object != nullptr && passesFilter(object);
+            // A mine has no number in play for the target to be written by.
+            const EditorObject* object = map.objectCoveringCell(col, row);
+            return object != nullptr && !MCIsPassedOverOnMap(objectFrame(object->id).fitId) && passesFilter(object);
         }
 
         case PICK_UNIT:

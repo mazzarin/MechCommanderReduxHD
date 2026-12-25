@@ -56,9 +56,6 @@ namespace
     inline constexpr double CORNER_HALF_TILE = 64.0;
     /// <summary>The tile width while objects are placed (the game's tile width).</summary>
     inline constexpr int32_t OBJECT_TILE_WIDTH = 0x9e;
-    /// <summary>A footprint is 8 x 8 cells with its object's cell at (4, 4).</summary>
-    inline constexpr int32_t FOOTPRINT_SIDE = 8;
-    inline constexpr int32_t FOOTPRINT_CENTRE = 4;
     /// <summary>The overlay number of no overlay in a .elv file.</summary>
     inline constexpr int16_t ELV_NO_OVERLAY = 0x29;
     /// <summary>The cell display's colours: blocked cells red, cells that block sight cyan, doors yellow.</summary>
@@ -1235,7 +1232,11 @@ bool EditorMap::canPlace(const EditorObject& object)
         return true;
     }
 
-    if (objectAtCell(col, row) != nullptr)
+    // EB-146 fixed: the original refuses a cell another object's edge covers as well, though the game has any number of
+    // objects there: a map opened lost those (75 of Starbase's), and an area's flag wasn't placed.
+    if (const EditorObject* there = objectAtCell(col, row);
+        there != nullptr &&
+        (!isTerrainObject(object) || !isTerrainObject(*there) || objectStandingAt(col, row) != nullptr))
     {
         return false;
     }
@@ -1247,39 +1248,6 @@ bool EditorMap::canPlace(const EditorObject& object)
 bool EditorMap::isCellInGrid(int32_t col, int32_t row) const
 {
     return col >= 0 && col < maxRow * MAP_CELLS_PER_TILE && row >= 0 && row < maxCol * MAP_CELLS_PER_TILE;
-}
-
-void EditorMap::markCells(EditorObject* object)
-{
-    const int32_t cellsPerRow = maxRow * MAP_CELLS_PER_TILE;
-    const int32_t col = object->cellCol;
-    const int32_t row = object->cellRow;
-    const uint64_t footprint = frameFootprint(objectFrame(object->id));
-
-    // Original behaviour (EB-037): an object outside the grid is not refused, and neither its cell nor its footprint
-    // is clipped, so it writes outside the grid.
-    if (isCellInGrid(col, row))
-    {
-        cellGrid[static_cast<size_t>(cellsPerRow * row + col)] = object;
-    }
-
-    for (int32_t r = 0; r < FOOTPRINT_SIDE; r++)
-    {
-        for (int32_t c = 0; c < FOOTPRINT_SIDE; c++)
-        {
-            if ((footprint >> (r * FOOTPRINT_SIDE + c) & 1) != 0 || (c == FOOTPRINT_CENTRE && r == FOOTPRINT_CENTRE))
-            {
-                const int32_t cellCol = col - FOOTPRINT_CENTRE + c;
-                const int32_t cellRow = row - FOOTPRINT_CENTRE + r;
-                const auto index = static_cast<int64_t>(cellRow) * cellsPerRow + cellCol;
-
-                if (index >= 0 && index < static_cast<int64_t>(cellGrid.size()))
-                {
-                    cellGrid[static_cast<size_t>(index)] = object;
-                }
-            }
-        }
-    }
 }
 
 void EditorMap::insertSorted(std::list<EditorObject*>& list, EditorObject* object, bool inOrder)
@@ -1315,7 +1283,7 @@ bool EditorMap::addMover(MoverObject* mover)
         return false;
     }
 
-    markCells(mover);
+    setFootprintCells(mover->id, mover->cellCol, mover->cellRow, mover);
     insertSorted(movers, mover);
     return true;
 }
@@ -1328,7 +1296,7 @@ bool EditorMap::addObject(EditorObject* object, bool reading)
     }
 
     const uint32_t id = object->id;
-    markCells(object);
+    setFootprintCells(id, object->cellCol, object->cellRow, object);
 
     if (objectIdClass(id) == OBJECT_CLASS_DROPZONE)
     {
@@ -1658,7 +1626,7 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
                                    .cellCol = cellCol,
                                    .cellRow = cellRow,
                                    .over = std::nullopt,
-                                   .first = !coverAt(cellCol, cellRow).has_value()});
+                                   .first = objectStandingAt(cellCol, cellRow) == nullptr});
         }
     }
 
@@ -1722,13 +1690,13 @@ EditorObject* EditorMap::objectAtCell(int32_t col, int32_t row) const
     return cellGrid[static_cast<size_t>(maxRow * MAP_CELLS_PER_TILE * row + col)];
 }
 
-const EditorObject* EditorMap::objectStandingAt(int32_t col, int32_t row) const
+EditorObject* EditorMap::objectStandingAt(int32_t col, int32_t row) const
 {
     const auto standsThere = [&](const EditorObject* object)
     { return object->cellCol == col && object->cellRow == row && isTerrainObject(*object); };
 
     // The grid has it, unless another object's footprint was marked over its cell.
-    if (const EditorObject* object = objectAtCell(col, row); object != nullptr && standsThere(object))
+    if (EditorObject* object = objectAtCell(col, row); object != nullptr && standsThere(object))
     {
         return object;
     }

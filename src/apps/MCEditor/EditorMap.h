@@ -500,7 +500,7 @@ public:
     void clearHighlight();
     /// <summary>
     /// The object (not a mover) whose cell or footprint covers cell (<paramref name="col"/>, <paramref name="row"/>):
-    /// the first such of <see cref="objects"/>, then of <see cref="dropZones"/>.
+    /// the one that stands on it, else the first such of <see cref="objects"/>, then of <see cref="dropZones"/>.
     /// </summary>
     /// <returns>Null when the cell is off the grid or empty.</returns>
     /// <remarks>0x00404990.</remarks>
@@ -594,7 +594,7 @@ public:
     /// <summary>
     /// Reads <paramref name="count"/> objects from a .obj file positioned at its first packet, places each at the cell
     /// under its view position and adds it (<see cref="addObject"/>); those of no known type, and those on a cell
-    /// another has, are kept as they are (<see cref="keptObjects"/>).
+    /// another stands on, are kept as they are (<see cref="keptObjects"/>).
     /// </summary>
     /// <param name="blocksPerRow">Terrain blocks per side of the map.</param>
     /// <returns>false when an object's type isn't known; otherwise what the original leaves in its result (true here).</returns>
@@ -646,7 +646,8 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): an object of the map's file the editor can't place: its type isn't known (TedIds.csv
-    /// and the rows ObjectLibrary adds), or another has its cell, which holds one in the editor and any number in the game.
+    /// and the rows ObjectLibrary adds), or another stands on its cell, which holds one in the editor and any number in
+    /// the game.
     /// </summary>
     struct KeptObject
     {
@@ -674,7 +675,7 @@ public:
     /// </summary>
     bool isStillThere(const KeptObject& kept) const;
     /// <summary>The object that stands on a cell (one of <see cref="objects"/>), or null.</summary>
-    const EditorObject* objectStandingAt(int32_t col, int32_t row) const;
+    EditorObject* objectStandingAt(int32_t col, int32_t row) const;
     /// <summary>The object of <see cref="objects"/> that covers a cell: the one that stands on it before another's edge.</summary>
     std::optional<Cover> coverAt(int32_t col, int32_t row) const;
     /// <summary>Whether the file has <paramref name="kept"/> before <paramref name="object"/> of its block.</summary>
@@ -781,13 +782,21 @@ protected:
 private:
     /// <summary>
     /// Whether <paramref name="object"/>'s cell is free, with no mech or vehicle one cell down-right (always for a cell
-    /// off the grid).
+    /// off the grid). For an object of the map's file another's edge may cover it, not for a unit or a drop zone.
     /// </summary>
     bool canPlace(const EditorObject& object);
     /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
     bool isCellInGrid(int32_t col, int32_t row) const;
-    /// <summary>Marks <paramref name="object"/>'s cell and the cells of its footprint in the cell grid.</summary>
-    void markCells(EditorObject* object);
+    /// <summary>
+    /// Where the cell grid has cell (<paramref name="col"/>, <paramref name="row"/>) and the cells of
+    /// <paramref name="id"/>'s footprint around it.
+    /// </summary>
+    std::vector<size_t> footprintCells(uint32_t id, int32_t col, int32_t row) const;
+    /// <summary>
+    /// Port-only (Redux HD): gives the empty cells around cell (<paramref name="col"/>, <paramref name="row"/>), where
+    /// an object was, back to the objects whose footprints cover them too.
+    /// </summary>
+    void refillCells(int32_t col, int32_t row);
     /// <summary>
     /// Sets cell (<paramref name="col"/>, <paramref name="row"/>) and the cells of <paramref name="id"/>'s footprint
     /// around it to <paramref name="value"/> (null to clear them).

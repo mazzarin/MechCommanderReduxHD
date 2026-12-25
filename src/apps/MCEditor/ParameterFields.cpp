@@ -45,28 +45,6 @@ namespace
         CFont* font = CFont::FromHandle(reinterpret_cast<HFONT>(window.SendMessage(WM_GETFONT, 0, 0)));
         return font != nullptr ? reinterpret_cast<WPARAM>(font->m_hObject) : 0;
     }
-
-    /// <summary>The object of the map's objects or drop zones whose footprint covers the cell, or null.</summary>
-    EditorObject* coveringObject(EditorMap& map, int32_t col, int32_t row)
-    {
-        if (map.objectAtCell(col, row) == nullptr)
-        {
-            return nullptr;
-        }
-
-        for (const std::list<EditorObject*>* list : {&map.objects, &map.dropZones})
-        {
-            for (EditorObject* object : *list)
-            {
-                if (object->coversCell(col, row))
-                {
-                    return object;
-                }
-            }
-        }
-
-        return nullptr;
-    }
 }
 
 BEGIN_MESSAGE_MAP(ParameterField, CWnd)
@@ -158,7 +136,7 @@ bool AreaField::save(EditorMap& map)
     {
         // The flag on the old centre's cell moves to the new one's.
         map.worldToCell(area.x, area.y, &col, &row);
-        EditorObject* flag = coveringObject(map, col, row);
+        EditorObject* flag = map.objectCoveringCell(col, row);
         map.worldToCell(x, y, &col, &row);
 
         // EB-093: the original moves no object (null) as well.
