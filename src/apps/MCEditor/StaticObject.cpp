@@ -23,6 +23,7 @@ StaticObject::StaticObject(const EditorObject& other)
     cellRow = other.cellRow;
     side = other.side;
     shapeSlot = other.shapeSlot;
+    name = other.name;
 }
 
 void StaticObject::draw(uint8_t* buffer, int32_t width, int32_t height, int32_t x, int32_t y, int32_t size)

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 struct ShapeSlot;
 
 // The base of the objects placed on the editor's map (its virtual table at 0x004fa9c8, methods 0x00403200-0x00403360).
@@ -59,4 +61,9 @@ public:
     int32_t side = 0;
     /// <summary>The shape slot of <see cref="id"/> in the object library.</summary>
     ShapeSlot* shapeSlot = nullptr;
+    /// <summary>
+    /// Port-only (Redux HD): the name of a building or a unit in the mission's text (MissionFile.h), in UTF-8; empty until it
+    /// is given one.
+    /// </summary>
+    std::string name;
 };

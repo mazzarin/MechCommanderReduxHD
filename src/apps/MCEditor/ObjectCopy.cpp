@@ -262,6 +262,8 @@ std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& off
         }
 
         std::unique_ptr<EditorObject> object(copied.object->clone());
+        // Its name in the mission's text is the copied one's.
+        object->name.clear();
         object->id = id;
         // The shapes of the library the object was copied with are gone once another terrain set's was loaded.
         object->shapeSlot = objectLibrary->getShapeSlot(id);
