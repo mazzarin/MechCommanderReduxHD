@@ -527,7 +527,7 @@ namespace MCMissionFields
                 {
                     if (const std::optional<std::string_view> nearest =
                             MCNearestWord(item.Key, {words.begin(), words.end()});
-                        near.has_value())
+                        nearest.has_value())
                     {
                         Mistake(item.KeyStart, std::format("{} isn't known here; did you mean {}?", Quoted(item.Key),
                                                            Quoted(*nearest)));
@@ -753,7 +753,7 @@ namespace MCMissionFields
         {
             const std::optional<std::string_view> nearest = MCNearestWord(item.Key, known);
             Mistake(item.KeyStart,
-                    near.has_value()
+                    nearest.has_value()
                         ? std::format("{} isn't known here; did you mean {}?", Quoted(item.Key), Quoted(*nearest))
                         : std::format("{} isn't known here; it may have {}", Quoted(item.Key), Listed(known)));
         }
@@ -872,9 +872,9 @@ namespace MCMissionFields
             }
 
             const std::optional<std::string_view> nearest = MCNearestWord(word, {words.begin(), words.end()});
-            Mistake(node.Start, near.has_value() ? std::format("{} can't be {}; did you mean {}?", Quoted(key),
-                                                               node.Value.dump(), Quoted(*nearest))
-                                                 : std::format("{} must be {}", Quoted(key), Listed(words)));
+            Mistake(node.Start, nearest.has_value() ? std::format("{} can't be {}; did you mean {}?", Quoted(key),
+                                                                  node.Value.dump(), Quoted(*nearest))
+                                                    : std::format("{} must be {}", Quoted(key), Listed(words)));
             return std::nullopt;
         }
 
@@ -1190,7 +1190,7 @@ namespace MCMissionFields
             std::ranges::transform(things, std::back_inserter(names), &T::Name);
             const std::optional<std::string_view> nearest = MCNearestWord(name, names);
             Note(path, std::format("no {} is named {}{}", kind, Quoted(name),
-                                   near.has_value() ? std::format("; did you mean {}?", Quoted(*nearest)) : ""));
+                                   nearest.has_value() ? std::format("; did you mean {}?", Quoted(*nearest)) : ""));
         }
 
         void Building(std::string_view path, std::string_view name)
@@ -1213,7 +1213,7 @@ namespace MCMissionFields
             std::ranges::transform(_mission.Units, std::back_inserter(names), &MCMissionUnitSource::Name);
             const std::optional<std::string_view> nearest = MCNearestWord(name, names);
             Note(path, std::format("no building or unit is named {}{}", Quoted(name),
-                                   near.has_value() ? std::format("; did you mean {}?", Quoted(*nearest)) : ""));
+                                   nearest.has_value() ? std::format("; did you mean {}?", Quoted(*nearest)) : ""));
         }
 
         MCMissionReading& _reading;
