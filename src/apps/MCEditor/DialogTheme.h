@@ -23,6 +23,11 @@ void themeDropDown(HWND list, int height);
 /// <returns>Whether it was such a message.</returns>
 bool answerDropDown(UINT message, LPARAM lParam);
 /// <summary>
+/// Whether <paramref name="message"/> is a key for a drop-down list of <paramref name="frame"/>'s that's open: the
+/// arrows and letters are the list's then, not the frame's shortcuts (a dialog box sees to its own).
+/// </summary>
+bool isKeyForOpenDropDown(const MSG& message, HWND frame);
+/// <summary>
 /// Draws a field that isn't typed in: <paramref name="text"/> in <paramref name="box"/> of <paramref name="window"/>,
 /// in the window's font, cut with dots where it's too long.
 /// </summary>

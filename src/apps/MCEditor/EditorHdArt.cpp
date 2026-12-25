@@ -71,16 +71,36 @@ void EditorHdArt::open(const CString& gameFolder)
     }
 }
 
-Thumbnail EditorHdArt::picture(const ObjectFrame& frame, bool mover) const
+Thumbnail EditorHdArt::picture(uint32_t id, const ObjectFrame& frame) const
 {
     if (_reader == nullptr)
     {
         return {};
     }
 
-    return thumbnailOf(_reader->Read(
-        std::format("{}/{}", mover ? MOVER_SHAPES : OBJECT_SHAPES, frame.appearance & APPEARANCE_NUMBER_MASK),
-        frame.packet));
+    const std::string archive = std::format("{}/{}", isMoverClass(objectIdClass(id)) ? MOVER_SHAPES : OBJECT_SHAPES,
+                                            frame.appearance & APPEARANCE_NUMBER_MASK);
+    std::expected<MCHdPicture, std::string> picture = _reader->Read(archive, frame.packet);
+
+    if (!picture.has_value())
+    {
+        return thumbnailOf(picture);
+    }
+
+    if (const std::optional<POINT> corner = objectLibrary->overShapeCorner(id))
+    {
+        const std::expected<MCHdPicture, std::string> over = _reader->Read(archive, frame.packet, 1);
+
+        // The original's picture has both: better that than half of this one.
+        if (!over.has_value())
+        {
+            return thumbnailOf(over);
+        }
+
+        LayPictureOver(*picture, *over, corner->x, corner->y);
+    }
+
+    return thumbnailOf(picture);
 }
 
 Thumbnail EditorHdArt::tile(int32_t tileId, bool overlay) const

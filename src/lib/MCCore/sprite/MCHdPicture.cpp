@@ -114,7 +114,8 @@ namespace
             return std::unexpected(std::string("an HD frame with nothing drawn"));
         }
 
-        MCHdPicture picture{.Width = right - left, .Height = bottom - top, .Scale = scale, .Rgba = {}};
+        MCHdPicture picture{
+            .Width = right - left, .Height = bottom - top, .Scale = scale, .Left = left, .Top = top, .Rgba = {}};
         picture.Rgba.reserve(static_cast<size_t>(picture.Width) * static_cast<size_t>(picture.Height) * Channels);
 
         for (int32_t y = top; y < bottom; ++y)
@@ -136,7 +137,12 @@ namespace
         const int32_t side = tile.Width * tile.Height / (tile.Width + tile.Height);
         const int32_t left = (tile.Width - side) / 2;
         const int32_t top = (tile.Height - side) / 2;
-        MCHdPicture middle{.Width = side, .Height = side, .Scale = tile.Scale, .Rgba = {}};
+        MCHdPicture middle{.Width = side,
+                           .Height = side,
+                           .Scale = tile.Scale,
+                           .Left = tile.Left + left,
+                           .Top = tile.Top + top,
+                           .Rgba = {}};
         middle.Rgba.reserve(static_cast<size_t>(side) * static_cast<size_t>(side) * Channels);
 
         for (int32_t y = top; y < top + side; ++y)
@@ -148,6 +154,55 @@ namespace
 
         return middle;
     }
+}
+
+void LayPictureOver(MCHdPicture& under, const MCHdPicture& over, int32_t x, int32_t y)
+{
+    if (over.Scale != under.Scale)
+    {
+        return;
+    }
+
+    constexpr int32_t Opaque = 255;
+    const int32_t overLeft = over.Left + x * over.Scale;
+    const int32_t overTop = over.Top + y * over.Scale;
+    const int32_t left = std::min(under.Left, overLeft);
+    const int32_t top = std::min(under.Top, overTop);
+    MCHdPicture both{.Width = std::max(under.Left + under.Width, overLeft + over.Width) - left,
+                     .Height = std::max(under.Top + under.Height, overTop + over.Height) - top,
+                     .Scale = under.Scale,
+                     .Left = left,
+                     .Top = top,
+                     .Rgba = {}};
+    both.Rgba.resize(static_cast<size_t>(both.Width) * static_cast<size_t>(both.Height) * Channels);
+    const auto rowOf = [&](int32_t pictureLeft, int32_t pictureTop, int32_t row)
+    {
+        return (static_cast<size_t>(pictureTop - top + row) * static_cast<size_t>(both.Width) +
+                static_cast<size_t>(pictureLeft - left)) *
+               Channels;
+    };
+
+    for (int32_t row = 0; row < under.Height; ++row)
+    {
+        const size_t rowBytes = static_cast<size_t>(under.Width) * Channels;
+        std::copy_n(under.Rgba.begin() + static_cast<ptrdiff_t>(static_cast<size_t>(row) * rowBytes), rowBytes,
+                    both.Rgba.begin() + static_cast<ptrdiff_t>(rowOf(under.Left, under.Top, row)));
+    }
+
+    for (int32_t row = 0; row < over.Height; ++row)
+    {
+        const size_t rowBytes = static_cast<size_t>(over.Width) * Channels;
+        const uint8_t* from = &over.Rgba[static_cast<size_t>(row) * rowBytes];
+        uint8_t* to = &both.Rgba[rowOf(overLeft, overTop, row)];
+
+        for (size_t at = 0; at < rowBytes; ++at)
+        {
+            const int32_t seenThrough = Opaque - from[at / Channels * Channels + AlphaAt];
+            to[at] = static_cast<uint8_t>(std::min(from[at] + (to[at] * seenThrough + Opaque / 2) / Opaque, Opaque));
+        }
+    }
+
+    under = std::move(both);
 }
 
 MCHdPictureReader::MCHdPictureReader(std::filesystem::path pack) : _Pack(std::move(pack))

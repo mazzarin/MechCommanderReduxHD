@@ -1261,6 +1261,22 @@ uint8_t* ObjectLibrary::getShape(uint32_t id)
     return slot.shape;
 }
 
+std::optional<POINT> ObjectLibrary::overShapeCorner(uint32_t id)
+{
+    // Reading the shapes finds a slot out whose appearance speaks of a second shape there isn't (getShape).
+    const ShapeSlot& slot = getFrame(id).slots[objectIdSlot(id)];
+    const uint8_t* table = slot.delta ? getShape(id) : nullptr;
+
+    if (table == nullptr || !slot.delta)
+    {
+        return std::nullopt;
+    }
+
+    const uint8_t* first = table + read32(table + 0x08);
+    const uint8_t* over = table + read32(table + 0x10);
+    return POINT{read32(over + 0x08) - read32(first + 0x08), read32(over + 0x0c) - read32(first + 0x0c)};
+}
+
 uint8_t* ObjectLibrary::getHalfShape(uint32_t id)
 {
     ObjectFrame& frame = getFrame(id);

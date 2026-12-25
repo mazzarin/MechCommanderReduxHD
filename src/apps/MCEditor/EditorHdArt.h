@@ -26,10 +26,10 @@ public:
     /// </summary>
     void open(const CString& gameFolder);
     /// <summary>
-    /// The picture of <paramref name="frame"/>, a unit's (<paramref name="mover"/>) or a building's; empty when the pack
-    /// has none.
+    /// The picture of <paramref name="frame"/>, the first of unit or building <paramref name="id"/>, with the shape the
+    /// game draws over it, if any; empty when the pack has none.
     /// </summary>
-    Thumbnail picture(const ObjectFrame& frame, bool mover) const;
+    Thumbnail picture(uint32_t id, const ObjectFrame& frame) const;
     /// <summary>
     /// The picture of tile <paramref name="tileId"/> of the tile library, an overlay's (<paramref name="overlay"/>) or a
     /// terrain's; empty when the pack has none.

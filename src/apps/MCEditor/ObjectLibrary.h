@@ -2,6 +2,7 @@
 
 #include <istream>
 #include <list>
+#include <optional>
 
 /// <summary>What the editor does with an object type: its "Type" column in TedIds.csv.</summary>
 /// <remarks>Stored in bits 1-7 of an <see cref="ObjectFrame"/> id. The names are the port's, after the column's text.</remarks>
@@ -226,6 +227,11 @@ public:
     /// <summary>Renders <paramref name="slot"/>'s full-size shape, as <see cref="drawTypeThumbnail"/>.</summary>
     HBITMAP drawSlotThumbnail(HDC dc, ShapeSlot* slot, BITMAPINFO* info, uint32_t id);
 
+    /// <summary>
+    /// Port-only (Redux HD): where the shape drawn over <paramref name="id"/>'s first (its slot's "Delta": a power
+    /// station's energy) has its corner, from the first's; none where there is no such shape.
+    /// </summary>
+    std::optional<POINT> overShapeCorner(uint32_t id);
     /// <summary>The full-size shape table of <paramref name="id"/>, unpacked from its shape file on first use.</summary>
     /// <returns>Null when it can't be read.</returns>
     uint8_t* getShape(uint32_t id);

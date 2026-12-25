@@ -1124,6 +1124,18 @@ void refreshDialogTheme()
     EnumThreadWindows(GetCurrentThreadId(), &refreshDialog, 0);
 }
 
+bool isKeyForOpenDropDown(const MSG& message, HWND frame)
+{
+    if (message.message < WM_KEYFIRST || message.message > WM_KEYLAST || GetAncestor(message.hwnd, GA_ROOT) != frame)
+    {
+        return false;
+    }
+
+    char name[CLASS_NAME_SIZE] = {};
+    GetClassNameA(message.hwnd, name, static_cast<int>(std::size(name)));
+    return lstrcmpiA(name, DROP_DOWN_CLASS) == 0 && SendMessageA(message.hwnd, CB_GETDROPPEDSTATE, 0, 0) != 0;
+}
+
 bool isDialogOpen()
 {
     bool found = false;

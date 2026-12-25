@@ -2,6 +2,7 @@
 #include "DreditorApp.h"
 #include "AboutDialog.h"
 #include "ChooseEditorDialog.h"
+#include "DialogTheme.h"
 #include "DreditorDoc.h"
 #include "DreditorView.h"
 #include "EditorFiles.h"
@@ -276,6 +277,11 @@ BOOL DreditorApp::PreTranslateMessage(MSG* pMsg)
     if (SplashDialog::PreTranslateAppMessage(pMsg))
     {
         return TRUE;
+    }
+
+    if (m_pMainWnd != nullptr && isKeyForOpenDropDown(*pMsg, m_pMainWnd->GetSafeHwnd()))
+    {
+        return FALSE;
     }
 
     return CWinAppEx::PreTranslateMessage(pMsg);

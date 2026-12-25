@@ -492,7 +492,7 @@ void MapFeaturesPane::addBuildings(HDC dc, BITMAPINFO* info)
     for (int32_t type = 0; type < static_cast<int32_t>(types.size()); type++)
     {
         const ObjectType& objectType = types[static_cast<size_t>(type)];
-        Thumbnail picture = EditorHdArt::get().picture(objectType.frames[0], false);
+        Thumbnail picture = EditorHdArt::get().picture(buildingId(_category, type), objectType.frames[0]);
 
         if (picture.isEmpty())
         {
@@ -523,7 +523,7 @@ void MapFeaturesPane::addUnits(HDC dc, BITMAPINFO* info)
     for (int32_t type = 0; type < static_cast<int32_t>(types.size()); type++)
     {
         const ObjectType& objectType = types[static_cast<size_t>(type)];
-        Thumbnail picture = EditorHdArt::get().picture(objectType.frames[0], true);
+        Thumbnail picture = EditorHdArt::get().picture(unitId(_category, type), objectType.frames[0]);
 
         if (picture.isEmpty())
         {
