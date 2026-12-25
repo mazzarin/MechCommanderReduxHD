@@ -84,7 +84,6 @@ BEGIN_MESSAGE_MAP(MultiView, DreditorView)
 ON_COMMAND(ID_MISSION_OBJECTIVES_TEAM_1, &MultiView::OnMissionObjectivesTeam1)
 ON_UPDATE_COMMAND_UI(ID_MISSION_DROP_ZONES_TEAM_2, &MultiView::OnUpdateMissionDropZonesTeam2)
 ON_COMMAND(ID_MISSION_OBJECTIVES_TEAM_2, &MultiView::OnMissionObjectivesTeam2)
-ON_COMMAND(ID_FILE_OPEN, &MultiView::OnFileOpen)
 ON_COMMAND(ID_MISSION_SETTINGS_TEAM_1, &MultiView::OnMissionSettingsTeam1)
 ON_COMMAND(ID_MISSION_SETTINGS_TEAM_2, &MultiView::OnMissionSettingsTeam2)
 ON_COMMAND(ID_MISSION_DROP_ZONES_TEAM_2, &MultiView::OnMissionDropZonesTeam2)
@@ -235,11 +234,6 @@ void MultiView::OnUpdateMissionDropZonesTeam2(CCmdUI* pCmdUI)
 void MultiView::OnMissionObjectivesTeam2()
 {
     openObjectives(true);
-}
-
-void MultiView::OnFileOpen()
-{
-    static_cast<DreditorDoc*>(m_pDocument)->openMission(true, false);
 }
 
 void MultiView::OnMissionSettingsTeam1()

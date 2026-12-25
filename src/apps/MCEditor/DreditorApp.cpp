@@ -7,6 +7,7 @@
 #include "DreditorView.h"
 #include "EditorFiles.h"
 #include "EditorHdArt.h"
+#include "EditorMap.h"
 #include "EditorSetupDialog.h"
 #include "EditorTheme.h"
 #include "MainFrame.h"
@@ -326,7 +327,12 @@ CView* DreditorApp::SwitchView(int viewType)
 
     if (view == active)
     {
-        frame->ActivateFrame(-1);
+        // Port-only (Redux HD): not over the program the map maker is in, when a map is opened again for what that wrote.
+        if (frame->IsTopParentActive())
+        {
+            frame->ActivateFrame(-1);
+        }
+
         view->OnInitialUpdate();
         return active;
     }
@@ -381,8 +387,10 @@ void DreditorApp::OnFileMruFirstRange(UINT nID)
         return;
     }
 
-    // Original behaviour (EB-133): the entry is always opened as a mission, map-only ones too.
-    if (!document.loadMission(name))
+    const CWaitCursor wait;
+
+    // EB-133 fixed: the original opens the entry as a mission of the database's, so not a map saved without one.
+    if (!document.openMission(name, document.map != nullptr && document.map->isMatchMap()))
     {
         m_pRecentFileList->Remove(index);
         return;

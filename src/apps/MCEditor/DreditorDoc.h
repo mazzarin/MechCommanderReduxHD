@@ -38,7 +38,7 @@ public:
     BOOL OnNewDocument() override;
     /// <summary>
     /// The solo or multiplayer editor's start: at startup, asks for a new or an existing mission; a new one asks for
-    /// the map's settings and makes it, an existing one goes through <see cref="openMission"/>. Shows the editor's
+    /// the map's settings and makes it, an existing one goes through <see cref="chooseMap"/>. Shows the editor's
     /// view when done.
     /// </summary>
     /// <param name="startup">The main window doesn't exist yet: ask new or existing, and show the splash screen.</param>
@@ -46,20 +46,13 @@ public:
     /// <remarks>0x00447ca0.</remarks>
     bool newOrOpen(bool multiplayer, bool startup);
     /// <summary>
-    /// File > Open: asks whether to load the map with its mission data or the map only, then which mission or map, and
-    /// whether to save the changes to the one open (EB-139), and opens it; asks again until one opens unless
-    /// <paramref name="retry"/> is false.
+    /// File > Open: asks which map to open, and its mission with it or not (<see cref="OpenMapDialog"/>), and whether to
+    /// save the changes to the one open (EB-139), and opens it; asks again until one opens if <paramref name="retry"/>. A
+    /// map without a mission opens in the editor <paramref name="multiplayer"/> says.
     /// </summary>
-    /// <returns>False when the first question is cancelled; else true.</returns>
-    /// <remarks>0x00448100.</remarks>
-    bool openMission(bool multiplayer, bool retry);
-    /// <summary>
-    /// The frame's File > Open (when no view takes the command): asks for a map and opens the mission of its name.
-    /// </summary>
-    /// <remarks>0x0044cea0.</remarks>
-    void openMissionByMap();
-    /// <summary>Begins a wait cursor it doesn't end, as the original does, and opens the mission.</summary>
-    bool loadMission(const CString& name);
+    /// <returns>False when the box is cancelled; else true.</returns>
+    /// <remarks>0x00448100, and 0x0044cea0, the frame's.</remarks>
+    bool chooseMap(bool multiplayer, bool retry);
     /// <summary>Goes back to the select tool, then opens the map.</summary>
     bool openMap(const char* path, bool multiplayer) override;
 
@@ -145,6 +138,10 @@ private:
     void letGoOfMap() override;
     void forgetRecoveryCopies() override;
     void showEditor(bool multiplayer) override;
+    /// <summary>
+    /// Opens the map <paramref name="name"/> under a wait cursor and, before the main window, the splash screen.
+    /// </summary>
+    bool openChosen(const CString& name, bool multiplayer, bool withMission);
     /// <summary>
     /// Port-only (Redux HD): has the map's own Redux HD briefing map and minimap drawn beside its 1998 pictures, from the
     /// files the save has just written beside <paramref name="base"/> (<see cref="OwnPictures"/>). The save doesn't wait

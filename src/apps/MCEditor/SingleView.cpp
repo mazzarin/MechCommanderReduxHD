@@ -62,7 +62,6 @@ CMenu* SingleView::popupMenu(EditorObject* object, CMenu& menu)
 
 BEGIN_MESSAGE_MAP(SingleView, DreditorView)
 ON_COMMAND(ID_MISSION_OBJECTIVES_TEAM_1, &SingleView::OnMissionObjectivesTeam1)
-ON_COMMAND(ID_FILE_OPEN, &SingleView::OnFileOpen)
 ON_COMMAND(ID_MISSION_SETTINGS_TEAM_1, &SingleView::OnMissionSettingsTeam1)
 ON_COMMAND(ID_FILE_WRITE_DISTRIBUTION_FILE_DPK, &SingleView::OnFileWriteDistributionFileDpk)
 END_MESSAGE_MAP()
@@ -78,11 +77,6 @@ void SingleView::OnMissionObjectivesTeam1()
     objectivesDialog->Create(ObjectivesTeamDialog::IDD, this);
     objectivesDialog->SetWindowText(title);
     pickingForUnit = false;
-}
-
-void SingleView::OnFileOpen()
-{
-    static_cast<DreditorDoc*>(m_pDocument)->openMission(false, false);
 }
 
 void SingleView::OnMissionSettingsTeam1()

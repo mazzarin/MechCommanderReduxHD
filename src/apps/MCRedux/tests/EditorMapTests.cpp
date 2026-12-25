@@ -189,7 +189,7 @@ TEST_CASE("Editor core: a new map's mission is saved and opened again")
 
     MapDocument again;
     REQUIRE(again.openMissions() != nullptr);
-    REQUIRE(again.loadMission(CString(std::string(CopyName).c_str())));
+    REQUIRE(again.openMission(CString(std::string(CopyName).c_str()), true));
     CheckSame("tile", ground, GroundOf(*again.map));
     CheckSame("object", objects, ObjectsOf(again.map->objects));
     CheckSame("drop zone", zones, ObjectsOf(again.map->dropZones));

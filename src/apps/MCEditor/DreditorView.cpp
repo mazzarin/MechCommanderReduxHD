@@ -86,14 +86,15 @@ namespace
     /// <summary>The click's map position's scale to the game's units (0x004fc140).</summary>
     const double MEASURE_SCALE = std::bit_cast<double>(0x3fe9ec8e951033d9ull);
     /// <summary>The status bar's panes.</summary>
-    inline constexpr int PANE_X = 2;
-    inline constexpr int PANE_Y = 3;
-    inline constexpr int PANE_Z = 4;
-    inline constexpr int PANE_BLOCK = 5;
-    inline constexpr int PANE_VERTEX = 6;
-    inline constexpr int PANE_DELTA = 7;
-    inline constexpr int PANE_RANGE = 8;
-    inline constexpr int PANE_AREA = 9;
+    inline constexpr int PANE_CELL = 2;
+    inline constexpr int PANE_X = 3;
+    inline constexpr int PANE_Y = 4;
+    inline constexpr int PANE_Z = 5;
+    inline constexpr int PANE_BLOCK = 6;
+    inline constexpr int PANE_VERTEX = 7;
+    inline constexpr int PANE_DELTA = 8;
+    inline constexpr int PANE_RANGE = 9;
+    inline constexpr int PANE_AREA = 10;
     /// <summary>The Undo and Redo items' formats and the failures' messages.</summary>
     inline constexpr UINT UNDO_FAILED = 0xe003;
     inline constexpr UINT REDO_FAILED = 0xe004;
@@ -1252,13 +1253,16 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
         const X cellSize = X(tileWorldWidth) / X(MAP_CELLS_PER_TILE);
         const auto cellCol = static_cast<int32_t>((X(mapX) / cellSize).truncate());
         const auto cellRow = static_cast<int32_t>((X(mapY) / cellSize).truncate());
+        // Port-only (Redux HD): as a mission's text says a place (SPEC-mission-files.md).
+        CString text;
+        text.Format(statusFormat(IDS_INDICATOR_CELL_FORMAT), cellCol, cellRow);
+        statusBar->showText(PANE_CELL, text);
         // The position in the game's units: x and y at its tile size, z at its elevation scale.
         const auto gameX =
             static_cast<int32_t>((X(GAME_TILE_SIZE) / X(tileWorldWidth) * X(static_cast<float>(mapX))).truncate());
         const auto gameY = static_cast<int32_t>(
             (X(static_cast<float>(GAME_TILE_SIZE)) / X(tileWorldHeight) * X(static_cast<float>(mapY))).truncate());
         const auto gameZ = static_cast<int32_t>((X(GAME_ELEVATION_SCALE) / X(elevationScale) * X(mapZ)).truncate());
-        CString text;
         // In metres from the map's centre (y up).
         const int32_t halfAcross = (editorMap->maxRow + 1) >> 1;
         text.Format(

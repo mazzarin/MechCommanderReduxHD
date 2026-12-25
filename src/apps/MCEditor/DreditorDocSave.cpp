@@ -7,6 +7,7 @@
 #include "EditorObject.h"
 #include "EditorHdPictures.h"
 #include "EditorPalette.h"
+#include "MissionFile.h"
 #include "MissionRecovery.h"
 #include "ObjectLibrary.h"
 #include "SaveDialog.h"
@@ -135,7 +136,8 @@ bool DreditorDoc::keepRecoveryCopy()
         rows.Open(EditorDataPath() + "\\" + TEDITOR_FOLDER + "\\" + FITABL_DATABASE);
 
         if (!writeMap(EditorDataPath() + "\\Data\\Terrain\\" + copy.name) ||
-            !writeMission(rows, copy.name, MissionSave::Quick) || !folder.complete(copy))
+            !writeMission(rows, copy.name, MissionSave::Quick) ||
+            !writeMissionText(copy.name, MCMissionText(missionOf(*map), missionText.text)) || !folder.complete(copy))
         {
             return false;
         }
@@ -202,8 +204,15 @@ bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
             DaoDatabase rows;
             rows.Open(EditorDataPath() + "\\" + TEDITOR_FOLDER + "\\" + FITABL_DATABASE);
 
-            if (!openMap(EditorDataPath() + "\\Data\\Terrain\\" + copy.name + FIT_EXTENSION, copy.multiplayer) ||
-                !map->loadMission(rows, copy.name))
+            if (!openMap(EditorDataPath() + "\\Data\\Terrain\\" + copy.name + FIT_EXTENSION, copy.multiplayer))
+            {
+                return false;
+            }
+
+            // The text says all of the mission; a copy an earlier version kept has the rows alone.
+            const std::optional<std::string> text = readMissionText(copy.name);
+
+            if ((!text.has_value() || !putText(MCReadMission(*text))) && !map->loadMission(rows, copy.name))
             {
                 return false;
             }
@@ -215,6 +224,8 @@ bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
             return false;
         }
     }
+
+    missionText = {};
 
     // Under the name it was open by, with its changes not saved yet.
     if (copy.path.IsEmpty())
@@ -231,6 +242,8 @@ bool DreditorDoc::openRecoveryCopy(const RecoveryCopy& copy)
         if (const CString game = EditorDataPath() + "\\"; copy.path.Left(game.GetLength()).CompareNoCase(game) == 0)
         {
             nameDocument(copy.path);
+            // A save writes over the mission's text as it is now.
+            keepOverDisk();
         }
     }
 

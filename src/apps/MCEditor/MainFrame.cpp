@@ -3,6 +3,7 @@
 #include "DialogTheme.h"
 #include "DreditorDoc.h"
 #include "DreditorView.h"
+#include "EditorMap.h"
 #include "EditorTheme.h"
 #include "EditorVisualManager.h"
 #include "ViewTools.h"
@@ -19,9 +20,9 @@ namespace
     /// what it needs, blank on a single-player map.
     /// </summary>
     constexpr UINT INDICATORS[] = {
-        ID_INDICATOR_PROBLEMS, ID_SEPARATOR,        ID_INDICATOR_X,       ID_INDICATOR_Y,     ID_INDICATOR_Z,
-        ID_INDICATOR_BLOCK,    ID_INDICATOR_VERTEX, ID_INDICATOR_DELTA,   ID_INDICATOR_RANGE, ID_INDICATOR_AREA,
-        ID_INDICATOR_SETTING,  ID_INDICATOR_UNITS,  ID_INDICATOR_TURRETS, ID_INDICATOR_NEEDS,
+        ID_INDICATOR_PROBLEMS, ID_SEPARATOR,         ID_INDICATOR_CELL,   ID_INDICATOR_X,       ID_INDICATOR_Y,
+        ID_INDICATOR_Z,        ID_INDICATOR_BLOCK,   ID_INDICATOR_VERTEX, ID_INDICATOR_DELTA,   ID_INDICATOR_RANGE,
+        ID_INDICATOR_AREA,     ID_INDICATOR_SETTING, ID_INDICATOR_UNITS,  ID_INDICATOR_TURRETS, ID_INDICATOR_NEEDS,
     };
 
     /// <summary>The tool bars' control ids.</summary>
@@ -245,6 +246,7 @@ void MainFrame::OnTimer(UINT_PTR nIDEvent)
         case PROBLEMS_TIMER:
         {
             checkPictures();
+            checkFiles();
             checkProblems();
             break;
         }
@@ -299,6 +301,47 @@ void MainFrame::checkPictures()
     if (idleView() != nullptr)
     {
         document->tellHdPictures();
+    }
+}
+
+void MainFrame::checkFiles()
+{
+    DreditorView* view = idleView();
+
+    if (view == nullptr)
+    {
+        return;
+    }
+
+    auto* document = static_cast<DreditorDoc*>(view->GetDocument());
+
+    if (!document->changedOnDisk())
+    {
+        return;
+    }
+
+    CString message;
+
+    if (document->IsModified())
+    {
+        message.Format(IDS_FILES_CHANGED, static_cast<LPCTSTR>(document->missionName()));
+
+        if (AfxMessageBox(message, MB_YESNO | MB_ICONQUESTION) != IDYES)
+        {
+            document->keepOverDisk();
+            return;
+        }
+    }
+
+    const CWaitCursor wait;
+    const POINT place = view->scrollPosition();
+
+    if (document->takeFromDisk())
+    {
+        // The view is another when the mission's kind changed.
+        static_cast<DreditorView*>(GetActiveView())->scrollTo(place);
+        message.Format(IDS_OPENED_AGAIN, static_cast<LPCTSTR>(document->missionName()));
+        SetMessageText(message);
     }
 }
 
@@ -443,8 +486,10 @@ BOOL MainFrame::OnQueryNewPalette()
 
 void MainFrame::OnFileOpen()
 {
-    // Both views take ID_FILE_OPEN themselves, so this runs only when neither is active (and has no view to ask).
-    static_cast<DreditorDoc*>(GetActiveView()->GetDocument())->openMissionByMap();
+    if (auto* document = dynamic_cast<DreditorDoc*>(GetActiveDocument()); document != nullptr)
+    {
+        document->chooseMap(document->map != nullptr && document->map->isMatchMap(), false);
+    }
 }
 
 void MainFrame::attachView(DreditorView* view, bool multiplayer)

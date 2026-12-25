@@ -2,9 +2,11 @@
 
 #include "DaoDatabase.h"
 #include "MapState.h"
+#include "MissionTextFile.h"
 #include "UndoList.h"
 #include "network/MCMapProblems.h"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -14,6 +16,18 @@ class EditorMap;
 class MissionRecordSet;
 class ScenarioMap;
 enum class MissionSave; // EditorMap.h
+struct MCMissionReading;
+
+/// <summary>Port-only (Redux HD): a map there is to open.</summary>
+struct MapListing
+{
+    /// <summary>Its files' name, in lower case.</summary>
+    CString name;
+    /// <summary>Whether it's loose in Data\Terrain, as a map maker's are, not in the game's archives.</summary>
+    bool own = false;
+    /// <summary>Whether its mission is a match's; none when there is no mission to open with it.</summary>
+    std::optional<bool> match;
+};
 
 /// <summary>Port-only (Redux HD): what the Problems pane shows of a map.</summary>
 struct MapProblems
@@ -72,23 +86,47 @@ public:
     /// <remarks>Part of 0x00447ca0 (<see cref="DreditorDoc::newOrOpen"/>).</remarks>
     std::optional<bool> makeMap(bool multiplayer, const NewMapSettings& settings);
     /// <summary>
-    /// Opens the mission named <paramref name="name"/> (<see cref="loadMissionRecord"/>), or says its file couldn't
-    /// be opened.
+    /// Port-only (Redux HD): the maps there are to open, the map maker's own first, each list in the order of names.
     /// </summary>
-    /// <remarks>0x0044d3d0. It begins a wait cursor it doesn't end.</remarks>
-    bool loadMission(const CString& name);
+    std::vector<MapListing> listMaps();
+    /// <summary>
+    /// Opens the map <paramref name="name"/> with its mission and shows its editor's view: the mission its text says
+    /// (MissionTextFile.h), or else the one the database keeps; without either the map alone, a match's when
+    /// <paramref name="match"/>. A map of the game's own takes no name, so a save asks for one. What can't be opened is
+    /// said in a message.
+    /// </summary>
+    /// <returns>Whether the map and what there is of a mission were opened.</returns>
+    /// <remarks>
+    /// 0x0044d3d0 and 0x0044ca30, which opened a mission from the database alone. A text with mistakes is left where it
+    /// is, <see cref="missionText"/> keeping them.
+    /// </remarks>
+    bool openMission(const CString& name, bool match);
+    /// <summary>
+    /// Opens the map <paramref name="name"/> without its mission, for a match when <paramref name="match"/>, and shows its
+    /// editor's view. It has no name yet: a save asks for one.
+    /// </summary>
+    bool openMapAlone(const CString& name, bool match);
+    /// <summary>Port-only (Redux HD): the name of the open map and its mission, its file's; empty without one.</summary>
+    CString missionName() const;
+    /// <summary>
+    /// Port-only (Redux HD): whether another program wrote the open map's files or its mission's text since the editor
+    /// last read or wrote them, and they're as they were when this was last asked: it has finished with them.
+    /// </summary>
+    bool changedOnDisk();
+    /// <summary>
+    /// Port-only (Redux HD): takes what another program wrote (<see cref="changedOnDisk"/>): opens the map again, or,
+    /// when the text has mistakes, keeps the map as it is with them listed.
+    /// </summary>
+    /// <returns>Whether the map was opened again.</returns>
+    bool takeFromDisk();
+    /// <summary>
+    /// Port-only (Redux HD): keeps the map as it is over what another program wrote, which the next save replaces.
+    /// </summary>
+    void keepOverDisk();
     /// <summary>
     /// Tells the map maker how many of the open map's objects, and of its mission's units, the editor doesn't know, if any.
     /// </summary>
     void tellOfHiddenObjects() const;
-    /// <summary>
-    /// Opens the mission <paramref name="missionId"/> of <paramref name="missions"/>: switches the libraries to the
-    /// terrain set its map's .fit names, opens the map, names the document after it, reads the mission data onto it and
-    /// shows its editor's view.
-    /// </summary>
-    /// <returns>Whether the mission was found and its map and data loaded; a database error says so in a message.</returns>
-    /// <remarks>0x0044ca30.</remarks>
-    bool loadMissionRecord(long missionId, MissionRecordSet& missions);
     /// <summary>
     /// Covers the new map with water, forests and hills (<paramref name="water"/>, <paramref name="forest"/> and
     /// <paramref name="hill"/> percent of it) at random.
@@ -110,7 +148,10 @@ public:
     /// <returns>
     /// What reading the tiles returned; false when <c>CDocument::OnOpenDocument</c> fails or a file doesn't open.
     /// </returns>
-    /// <remarks>0x004486f0, called by the Open dialog flow and when a mission is opened.</remarks>
+    /// <remarks>
+    /// 0x004486f0, called by the Open dialog flow and when a mission is opened. Port-only (Redux HD): from the game's
+    /// archives when it isn't loose.
+    /// </remarks>
     virtual bool openMap(const char* path, bool multiplayer);
     /// <summary>
     /// Opens <see cref="systemConfig"/> if it isn't open, finds the game's files through its paths, and loads the
@@ -261,8 +302,23 @@ public:
     /// when the first mission is chosen and kept open.
     /// </summary>
     DaoDatabase database;
+    /// <summary>Port-only (Redux HD): the open mission's text, as last read or written.</summary>
+    OpenMissionText missionText;
 
 protected:
+    /// <summary>
+    /// Port-only (Redux HD): puts the mission <paramref name="reading"/> says onto the open map, or keeps what's wrong
+    /// with it in <see cref="missionText"/>.
+    /// </summary>
+    /// <returns>Whether it was put.</returns>
+    bool putText(const MCMissionReading& reading);
+    /// <summary>
+    /// Port-only (Redux HD): whether a save as <paramref name="name"/> may replace the mission's text: asks when another
+    /// program changed it, or when it has mistakes and the map isn't what it says.
+    /// </summary>
+    bool mayReplaceText(const CString& name);
+    /// <summary>Port-only (Redux HD): notes the open map's files as they are on the disk now.</summary>
+    void noteFiles();
     /// <summary>What a save asks and refuses of the mission (EditorMap::checkMission).</summary>
     /// <returns>Whether the save goes on.</returns>
     bool checkMission(const CString& name);
@@ -280,4 +336,14 @@ protected:
     /// <summary>The last movement map made (<see cref="movementNow"/>), and the state it is of.</summary>
     std::unique_ptr<ScenarioMap, MovementMapDeleter> _movement;
     MapState _movementState;
+
+private:
+    /// <summary>
+    /// Port-only (Redux HD): the open map's elevations and objects and its mission's text, as they were on the disk when
+    /// last read or written.
+    /// </summary>
+    std::array<FileStamp, 3> fileStamps() const;
+    std::array<FileStamp, 3> _stamps;
+    /// <summary>Port-only (Redux HD): those last seen of files another program wrote.</summary>
+    std::array<FileStamp, 3> _changedStamps;
 };

@@ -14,6 +14,9 @@
 #include "network/MCMapUnits.h"
 
 #include <algorithm>
+#ifndef MC_EDITOR_PORTABLE
+#include <io.h>
+#endif
 #include <iterator>
 #include <string>
 

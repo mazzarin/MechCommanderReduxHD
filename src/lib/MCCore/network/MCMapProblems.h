@@ -95,6 +95,8 @@ struct MCMapFacts
 /// <summary>What a problem is.</summary>
 enum class MCMapProblemKind
 {
+    // The mission's text file says something the map can't have, so the map isn't what it says.
+    TextMistake,
     // A single-player mission has none of these.
     NoObjectives,
     NoDropZones,

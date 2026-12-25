@@ -64,6 +64,8 @@ public:
     /// </summary>
     /// <remarks>0x0041b1a0.</remarks>
     void scrollTo(const POINT& position);
+    /// <summary>The horizontal and vertical scroll positions.</summary>
+    POINT scrollPosition();
     /// <summary>
     /// Takes the window's new size (rounded up to a multiple of 4) for the bitmap, which is made again on the next
     /// draw, and scrolls to the current position again.
@@ -333,8 +335,6 @@ protected:
     /// </summary>
     /// <remarks>0x0041b000, also inlined in <see cref="scrollTo"/> and <see cref="OnInitialUpdate"/>.</remarks>
     void mapExtent(int32_t* left, int32_t* right, int32_t* top, int32_t* bottom);
-    /// <summary>The horizontal and vertical scroll positions.</summary>
-    POINT scrollPosition();
     /// <summary>The tile art level of <see cref="viewZoom"/>: 0 full size, 1 the middle, 2 the smallest.</summary>
     static int32_t zoomLevel();
 

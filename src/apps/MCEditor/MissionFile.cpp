@@ -801,8 +801,8 @@ namespace
     private:
         static std::string meantOf(std::string_view name, const std::vector<std::string>& names)
         {
-            const std::optional<std::string_view> near = MCNearestWord(name, {names.begin(), names.end()});
-            return near.has_value() ? std::format("; did you mean \"{}\"?", *near) : "";
+            const std::optional<std::string_view> meant = MCNearestWord(name, {names.begin(), names.end()});
+            return meant.has_value() ? std::format("; did you mean \"{}\"?", *meant) : "";
         }
 
         std::vector<UnitType> _types;

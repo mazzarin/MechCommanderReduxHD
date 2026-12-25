@@ -1637,7 +1637,7 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
 
             // EB-169 fixed: the original makes a unit of a type the library doesn't have, or that faces a way its art
             // doesn't, all the same, and stops working as it reads its art. The port leaves it out, and says so
-            // (MapDocument::loadMissionRecord).
+            // (MapDocument::openMission).
             if (frame == ObjectLibrary::NoFrame)
             {
                 unlistedUnits++;

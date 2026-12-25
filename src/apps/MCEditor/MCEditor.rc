@@ -481,16 +481,19 @@ BEGIN
     CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 12, 132, 196, 14
 END
 
-IDD_SELECT_MISSION_DIALOG DIALOGEX 0, 0, 372, 240
+IDD_OPEN_MAP_DIALOG DIALOGEX 0, 0, 372, 240
 STYLE WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN
 EXSTYLE WS_EX_DLGMODALFRAME
-CAPTION "Select Mission"
+CAPTION "Open Map"
 FONT 9, "Segoe UI", 0, 0, 0x1
 BEGIN
-    CONTROL "List1", IDC_MISSION_LIST, "SysListView32", LVS_LIST | LVS_SINGLESEL | LVS_SORTASCENDING | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 12, 12, 204, 190
-    CONTROL "", IDC_MISSION_PREVIEW, "Static", SS_BLACKFRAME, 224, 12, 136, 112
+    CONTROL "&Search", IDC_STATIC, "Static", SS_LEFT | WS_GROUP, 12, 12, 204, 8
+    CONTROL "", IDC_OPEN_SEARCH, "Edit", ES_AUTOHSCROLL | WS_BORDER | WS_TABSTOP, 12, 24, 204, 14
+    CONTROL "List1", IDC_MISSION_LIST, "SysListView32", LVS_REPORT | LVS_NOCOLUMNHEADER | LVS_SINGLESEL | LVS_SHOWSELALWAYS | LVS_ALIGNLEFT | WS_BORDER | WS_TABSTOP, 12, 42, 204, 160
+    CONTROL "", IDC_MISSION_PREVIEW, "Static", SS_BLACKFRAME, 224, 24, 136, 112
+    CONTROL "Open its &mission too", IDC_OPEN_MISSION, "Button", BS_AUTOCHECKBOX | WS_TABSTOP, 224, 148, 136, 10
     CONTROL "&Delete", IDC_DELETE, "Button", BS_PUSHBUTTON | WS_TABSTOP, 12, 214, 60, 14
-    CONTROL "OK", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 236, 214, 60, 14
+    CONTROL "Open", IDOK, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 236, 214, 60, 14
     CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 300, 214, 60, 14
 END
 
@@ -628,16 +631,6 @@ BEGIN
     CONTROL "&New Mission", IDC_NEW_MISSION, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 12, 12, 136, 14
     CONTROL "&Edit Mission", IDC_EDIT_MISSION, "Button", BS_PUSHBUTTON | WS_TABSTOP, 12, 30, 136, 14
     CONTROL "Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 12, 48, 136, 14
-END
-
-IDD_OPEN_DIALOG DIALOG 0, 0, 160, 74
-STYLE DS_MODALFRAME | WS_POPUP | WS_SYSMENU
-CAPTION "Open"
-FONT 9, "Segoe UI"
-BEGIN
-    CONTROL "Load &Map with Mission Data", IDC_LOAD_MAP_WITH_MISSION_DATA, "Button", BS_DEFPUSHBUTTON | WS_GROUP | WS_TABSTOP, 12, 12, 136, 14
-    CONTROL "Load Map &Only", IDC_LOAD_MAP_ONLY, "Button", BS_PUSHBUTTON | WS_TABSTOP, 12, 30, 136, 14
-    CONTROL "&Cancel", IDCANCEL, "Button", BS_PUSHBUTTON | WS_TABSTOP, 12, 48, 136, 14
 END
 
 IDD_SETTINGS_PLAYER_DIALOG DIALOG 0, 0, 276, 118
@@ -796,10 +789,13 @@ BEGIN
     100, 100, 0, 0
 END
 
-IDD_SELECT_MISSION_DIALOG AFX_DIALOG_LAYOUT
+IDD_OPEN_MAP_DIALOG AFX_DIALOG_LAYOUT
 BEGIN
     0,
+    0, 0, 0, 0,
+    0, 0, 100, 0,
     0, 0, 100, 100,
+    100, 0, 0, 0,
     100, 0, 0, 0,
     0, 100, 0, 0,
     100, 100, 0, 0,
@@ -1279,6 +1275,16 @@ BEGIN
     IDS_RECOVERY_OFFER   "The editor closed before %s was saved.\n\nOpen the copy it kept at %s?"
     IDS_RECOVERY_NOT_OPENED "The copy of %s couldn't be opened."
     IDS_RECOVERY_NOT_KEPT "Couldn't keep a copy of this mission. Save it to keep your changes."
+    IDS_MISSION_TEXT_CHANGED "Another program changed %s after you opened it.\n\nReplace its changes with yours?"
+    IDS_MISSION_TEXT_MISTAKEN "%s has mistakes, so the map doesn't show what it says.\n\nReplace it with the mission on the map?"
+    IDS_FILES_CHANGED "Another program changed %s.\n\nOpen it again and lose your changes?"
+    IDS_OPENED_AGAIN "Another program changed %s. The editor opened it again."
+    ID_INDICATOR_CELL "Cell 000, 000"
+    IDS_INDICATOR_CELL_FORMAT "Cell %ld, %ld"
+    IDS_MAP_OF_MATCH "Match"
+    IDS_MAP_OF_SOLO "Solo mission"
+    IDS_MAP_YOURS "Yours"
+    IDS_MAP_OF_GAME "The game's"
     IDS_TACTICAL_MAP "Tactical Map"
     ID_VIEW_DARK_THEME "Dark or light windows.\nDark Theme"
 END
