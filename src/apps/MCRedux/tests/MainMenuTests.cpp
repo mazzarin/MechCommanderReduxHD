@@ -4172,3 +4172,11 @@ TEST_CASE_ISOLATED("main menu: the graphics driver notice isn't asked about whil
     CHECK_EQ(driver.Asked, 0);
     CHECK(!MCRmlDialogs::Shown());
 }
+
+#ifdef _WIN32
+void MCDisplayDriverProbe();
+TEST_CASE("driver probe")
+{
+    MCDisplayDriverProbe();
+}
+#endif

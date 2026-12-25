@@ -11,6 +11,7 @@
 #pragma comment(lib, "dxgi.lib")
 
 #include <cstdint>
+#include <cstdio>
 
 namespace
 {
@@ -57,6 +58,44 @@ bool MCDisplayDriverMissing()
 
     return description.VendorId == MicrosoftVendor && description.DeviceId == BasicRenderDevice &&
            (description.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) == 0;
+}
+
+void MCDisplayDriverProbe()
+{
+    ComPtr<IDXGIFactory1> factory;
+    std::printf("PROBE remote %d missing %d\n", GetSystemMetrics(SM_REMOTESESSION), MCDisplayDriverMissing() ? 1 : 0);
+
+    if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))))
+    {
+        return;
+    }
+
+    for (UINT index = 0;; ++index)
+    {
+        ComPtr<IDXGIAdapter1> adapter;
+
+        if (FAILED(factory->EnumAdapters1(index, &adapter)))
+        {
+            break;
+        }
+
+        DXGI_ADAPTER_DESC1 d{};
+        adapter->GetDesc1(&d);
+        ComPtr<IDXGIOutput> output;
+        const bool screen = SUCCEEDED(adapter->EnumOutputs(0, &output));
+        std::printf("PROBE adapter %u \"%ls\" vendor %04x device %04x flags %x screen %d\n", index, d.Description,
+                    d.VendorId, d.DeviceId, d.Flags, screen ? 1 : 0);
+    }
+
+    DISPLAY_DEVICEW device{};
+    device.cb = sizeof(device);
+
+    for (DWORD index = 0; EnumDisplayDevicesW(nullptr, index, &device, 0); index++)
+    {
+        std::printf("PROBE display %lu \"%ls\" state %lx\n", index, device.DeviceString, device.StateFlags);
+    }
+
+    std::fflush(stdout);
 }
 
 #endif
