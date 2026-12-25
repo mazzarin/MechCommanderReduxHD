@@ -191,7 +191,7 @@ namespace
 
         const auto* unit = static_cast<const MoverObject*>(map.moverAt(target.cellCol, target.cellRow));
         // Of a unit in no force group, -1: it isn't in play.
-        return unit != nullptr ? std::max(map.unitPartId(*unit, unit->side), 0) : 0;
+        return unit != nullptr ? (std::max)(map.unitPartId(*unit, unit->side), 0) : 0;
     }
 
     /// <summary>One order as the mission's own script has it.</summary>

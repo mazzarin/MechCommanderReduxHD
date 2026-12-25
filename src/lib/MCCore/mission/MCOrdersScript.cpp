@@ -255,15 +255,15 @@ code
         /// <summary>Whether an enemy is within <paramref name="range"/> of the unit, as the script asks it.</summary>
         std::string EnemyWithin(int32_t range) const
         {
-            std::string near;
+            std::string anyNear;
 
             for (const std::string_view force : _unit.Enemies)
             {
-                near += std::format("{}(inHotSpot({}, CurrentX, CurrentY, {}.0))", near.empty() ? "" : " OR ", force,
-                                    range);
+                anyNear += std::format("{}(inHotSpot({}, CurrentX, CurrentY, {}.0))", anyNear.empty() ? "" : " OR ",
+                                       force, range);
             }
 
-            return near.empty() ? "FALSE" : near;
+            return anyNear.empty() ? "FALSE" : anyNear;
         }
 
         void Destroy(const MCScriptOrder& order, int32_t level)
