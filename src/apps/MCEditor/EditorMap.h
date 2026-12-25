@@ -12,6 +12,7 @@
 #include "MissionText.h"
 #include "MissionTimeOfDay.h"
 #include "MissionWeather.h"
+#include "mission/MCMissionEvents.h"
 
 class ControlLink;
 class DaoDatabase;
@@ -799,6 +800,11 @@ public:
     std::list<Objective*> objectives;
     /// <summary>The control structures' links (+0x70d4).</summary>
     std::list<ControlLink*> controlLinks;
+    /// <summary>
+    /// Port-only (Redux HD): the mission's events, in order, in its text alone (MissionEvents.h): they name its buildings,
+    /// units and objectives as the text does; not in the original's layout.
+    /// </summary>
+    std::vector<MCMissionEvent> events;
     /// <summary>The placed mechs and vehicles, sorted by cell row, then column (+0x70e0).</summary>
     std::list<EditorObject*> movers;
     /// <summary>Port-only (Redux HD): the next map's <see cref="serial"/>.</summary>

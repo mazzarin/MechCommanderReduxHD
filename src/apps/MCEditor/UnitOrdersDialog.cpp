@@ -175,7 +175,7 @@ void UnitOrdersDialog::showCommon()
     }
 
     // One a mission's text gives that the list hasn't is a line of its own.
-    constexpr const auto& RADII = MCMissionLimit::EngageRadii;
+    constexpr const auto& RADII = MCEngageRadii;
     const auto radii = static_cast<int>(RADII.size());
 
     while (engageRadiusList.GetCount() > radii)
@@ -370,9 +370,9 @@ void UnitOrdersDialog::take(EditorMap& map)
     {
         const int radius = engageRadiusList.GetCurSel();
 
-        if (radius >= 0 && radius < static_cast<int>(MCMissionLimit::EngageRadii.size()))
+        if (radius >= 0 && radius < static_cast<int>(MCEngageRadii.size()))
         {
-            brain->engageRadius.value = MCMissionLimit::EngageRadii[static_cast<size_t>(radius)];
+            brain->engageRadius.value = MCEngageRadii[static_cast<size_t>(radius)];
         }
 
         if (const int tactic = tacticList.GetCurSel(); tactic != CB_ERR)

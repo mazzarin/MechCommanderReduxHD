@@ -1,5 +1,7 @@
 #pragma once
 
+#include "mission/MCScriptPlace.h"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -13,13 +15,6 @@
 // has nothing of the editor in it.
 
 enum class MCUnitOrder : int32_t;
-
-/// <summary>A place on the map, in the game's units.</summary>
-struct MCScriptPlace
-{
-    int32_t X = 0;
-    int32_t Y = 0;
-};
 
 /// <summary>An order as the script plays it (MCMissionOrders, with the map's facts for its names).</summary>
 struct MCScriptOrder
@@ -58,14 +53,6 @@ struct MCScriptUnitOrders
     std::vector<std::string_view> Enemies;
     std::vector<MCScriptOrder> Orders;
 };
-
-/// <summary>The scripts' names for the forces (UnitConst.abi).</summary>
-namespace MCScriptForces
-{
-    inline constexpr std::string_view Player = "PLAYER_FORCE";
-    inline constexpr std::string_view Allied = "ALLIED_FORCE";
-    inline constexpr std::string_view Clan = "CLAN_FORCE";
-}
 
 /// <summary>How the script's file begins, which tells it from one of the map maker's own.</summary>
 inline constexpr std::string_view MCOrdersScriptMark = "//  The orders of the mission's units";

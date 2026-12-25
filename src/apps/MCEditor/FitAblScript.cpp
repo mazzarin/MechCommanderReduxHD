@@ -734,6 +734,14 @@ bool FitAbl::writeScript(short missionId)
         objectives->MoveNext();
     }
 
+    if (events.has_value())
+    {
+        for (const MCScriptVariable& variable : events->Variables())
+        {
+            addVariable(std::string(variable.Type).c_str(), variable.Name.c_str(), variable.Start.c_str());
+        }
+    }
+
     // The vehicles created or activated by the game when a unit comes close: their flags.
     COleVariant createdVehicles = Vb::Integer(0);
     assignments = std::make_unique<FitAblRecordset>(database);
@@ -832,6 +840,15 @@ bool FitAbl::writeScript(short missionId)
     script.Line("endfunction;");
     script.Line();
 
+    // Port-only (Redux HD): what the events do, for handleMessage and the main code, both after it.
+    if (events.has_value())
+    {
+        script.Line("//****************************");
+        script.Line("// Events");
+        script.Line("//****************************");
+        script.Text(events->Functions().c_str()).EndLine();
+    }
+
     if (multiplayer)
     {
         line = scriptName + "_MP.ABI";
@@ -871,6 +888,22 @@ bool FitAbl::writeScript(short missionId)
     script.Line("            endif;");
     script.Line("            PerimeterBreach = FALSE;");
     script.Line();
+
+    // Port-only (Redux HD): the events, which every game of a match follows.
+    if (events.has_value())
+    {
+        std::vector<int32_t> messages;
+
+        for (const std::string& message : events->Messages())
+        {
+            messages.push_back(addMultiplayerEvent(message.c_str(), true));
+        }
+
+        script.Line("            //---------------------------------------");
+        script.Line("            // Events");
+        script.Line("            //---------------------------------------");
+        script.Text(events->Checks(messages).c_str()).EndLine();
+    }
 
     if (multiplayer)
     {

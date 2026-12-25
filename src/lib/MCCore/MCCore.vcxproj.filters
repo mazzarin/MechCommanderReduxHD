@@ -880,6 +880,9 @@
     <ClCompile Include="mission\MCEarthquake.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="mission\MCEventsScript.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCMission.cpp">
       <Filter>mission</Filter>
     </ClCompile>
@@ -887,6 +890,9 @@
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCMissionEnding.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCMissionEvents.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCMissionForce.cpp">
@@ -920,6 +926,9 @@
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCScenarioPart.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCScriptPlace.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCStagedBattle.cpp">
@@ -2793,6 +2802,9 @@
     <ClInclude Include="mission\MCEarthquake.h">
       <Filter>mission</Filter>
     </ClInclude>
+    <ClInclude Include="mission\MCEventsScript.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCMission.h">
       <Filter>mission</Filter>
     </ClInclude>
@@ -2802,7 +2814,22 @@
     <ClInclude Include="mission\MCMissionEnding.h">
       <Filter>mission</Filter>
     </ClInclude>
+    <ClInclude Include="mission\MCMissionEventFields.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionEvents.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionFields.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCMissionForce.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionOrderFields.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionOrders.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCMissionResults.h">
@@ -2833,6 +2860,9 @@
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCScenarioReading.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCScriptPlace.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCStagedBattle.h">

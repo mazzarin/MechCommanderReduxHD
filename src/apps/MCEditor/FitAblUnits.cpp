@@ -176,7 +176,8 @@ bool FitAbl::readMissionUnits(short missionId, std::vector<MCMissionUnit>& units
         unit.Y = number(rows["YCoordinate"]);
         unit.Rotation = number(rows["Rotation"]);
         const COleVariant entryTime = rows["EntryTime"];
-        unit.Entry = MCUnitEntryOf(Vb::IsTrue(rows["Exists"]), Vb::IsNull(entryTime) ? 0 : Vb::CLng(entryTime));
+        unit.Entry = MCUnitEntryOf(Vb::IsTrue(rows["Exists"]), Vb::IsTrue(rows["Active"]),
+                                   Vb::IsNull(entryTime) ? 0 : Vb::CLng(entryTime));
         units.push_back(std::move(unit));
     }
 

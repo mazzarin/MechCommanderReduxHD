@@ -328,9 +328,11 @@
     <ClCompile Include="mission\MCCoopMission.cpp" />
     <ClCompile Include="mission\MCDifficultySettings.cpp" />
     <ClCompile Include="mission\MCEarthquake.cpp" />
+    <ClCompile Include="mission\MCEventsScript.cpp" />
     <ClCompile Include="mission\MCMission.cpp" />
     <ClCompile Include="mission\MCMissionEnd.cpp" />
     <ClCompile Include="mission\MCMissionEnding.cpp" />
+    <ClCompile Include="mission\MCMissionEvents.cpp" />
     <ClCompile Include="mission\MCMissionForce.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -345,6 +347,7 @@
     <ClCompile Include="mission\MCScenarioLoad.cpp" />
     <ClCompile Include="mission\MCScenarioObjectives.cpp" />
     <ClCompile Include="mission\MCScenarioPart.cpp" />
+    <ClCompile Include="mission\MCScriptPlace.cpp" />
     <ClCompile Include="mission\MCStagedBattle.cpp" />
     <ClCompile Include="mission\MCTrailerMission.cpp" />
     <ClCompile Include="mission\MCUnitEquipment.cpp">
@@ -1060,10 +1063,16 @@
     <ClInclude Include="mission\MCCoopMission.h" />
     <ClInclude Include="mission\MCDifficultySettings.h" />
     <ClInclude Include="mission\MCEarthquake.h" />
+    <ClInclude Include="mission\MCEventsScript.h" />
     <ClInclude Include="mission\MCMission.h" />
     <ClInclude Include="mission\MCMissionEnd.h" />
     <ClInclude Include="mission\MCMissionEnding.h" />
+    <ClInclude Include="mission\MCMissionEventFields.h" />
+    <ClInclude Include="mission\MCMissionEvents.h" />
+    <ClInclude Include="mission\MCMissionFields.h" />
     <ClInclude Include="mission\MCMissionForce.h" />
+    <ClInclude Include="mission\MCMissionOrderFields.h" />
+    <ClInclude Include="mission\MCMissionOrders.h" />
     <ClInclude Include="mission\MCMissionResults.h" />
     <ClInclude Include="mission\MCMissionSource.h" />
     <ClInclude Include="mission\MCNightLights.h" />
@@ -1074,6 +1083,7 @@
     <ClInclude Include="mission\MCScenarioObjectives.h" />
     <ClInclude Include="mission\MCScenarioPart.h" />
     <ClInclude Include="mission\MCScenarioReading.h" />
+    <ClInclude Include="mission\MCScriptPlace.h" />
     <ClInclude Include="mission\MCStagedBattle.h" />
     <ClInclude Include="mission\MCTrailerMission.h" />
     <ClInclude Include="mission\MCUnitEquipment.h" />

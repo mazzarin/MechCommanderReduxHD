@@ -1,0 +1,26 @@
+#pragma once
+
+#include "mission/MCEventsScript.h"
+#include "mission/MCMissionSource.h"
+
+#include <optional>
+#include <string>
+#include <vector>
+
+class EditorMap;
+
+// Port-only (Redux HD; the workspace's SPEC-mission-events.md): a mission's events on its map (EditorMap::events): what
+// they name there, and the script that plays them.
+
+/// <summary>
+/// What stops <paramref name="map"/>'s events from being played as they are, a sentence each with its event's name: a
+/// building that is there no more, a wall that is gone.
+/// </summary>
+std::vector<std::string> eventMistakes(EditorMap& map);
+
+/// <summary>What <paramref name="reading"/>'s events say that isn't so on <paramref name="map"/> (mistakesOnMap).</summary>
+std::vector<MCTextMistake> eventMistakesOnMap(EditorMap& map, const MCMissionReading& reading);
+
+/// <summary>The pieces of <paramref name="map"/>'s script that play its events; none without events.</summary>
+/// <remarks>Once its units have their force groups: the numbers are those the mission's files give them.</remarks>
+std::optional<MCEventsScript> eventsScriptOf(EditorMap& map);

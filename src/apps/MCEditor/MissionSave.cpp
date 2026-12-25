@@ -529,7 +529,7 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
         unit.AddNew();
         unit.m_ActivationDelay = 0.0;
         unit.m_ActivationRadius = 0.0;
-        unit.m_Active = TRUE;
+        unit.m_Active = MCUnitIsAwake(mover.entryTime) ? TRUE : FALSE;
         unit.m_Alignment = std::string(MCUnitAlignmentOf(mover.side)).c_str();
         unit.m_ForceGroup = mover.forceGroup + 1;
         // Port-only (Redux HD): a unit not in play from the start, and when it comes in (1998's editor's were all in

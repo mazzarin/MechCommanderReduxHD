@@ -3,8 +3,10 @@
 #include "DaoDatabase.h"
 #include "DaoRecordset.h"
 #include "VbRuntime.h"
+#include "mission/MCEventsScript.h"
 #include "network/MCScriptEvents.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -77,6 +79,11 @@ public:
     /// written: the database doesn't have them (MissionForce.h).
     /// </summary>
     std::vector<std::string> ownProfiles;
+    /// <summary>
+    /// Port-only (Redux HD): what plays the mission's events, for before the script is written: the database doesn't have
+    /// them (MissionEvents.h).
+    /// </summary>
+    std::optional<MCEventsScript> events;
 
 private:
     /// <summary>The profile of unit <paramref name="unit"/>, whose variant's is <paramref name="variants"/>.</summary>

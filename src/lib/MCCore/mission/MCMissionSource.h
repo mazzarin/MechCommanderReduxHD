@@ -8,7 +8,9 @@
 
 #include "lib/MCJsonText.h"
 #include "lib/MCOptionalRef.h"
+#include "mission/MCMissionEvents.h"
 #include "mission/MCMissionForce.h"
+#include "mission/MCMissionOrders.h"
 #include "network/MCMapPacket.h"
 #include "network/MCMapUnits.h"
 
@@ -30,28 +32,6 @@ enum class MCMissionKind : int32_t
 {
     Match = 0,
     Solo = 1,
-};
-
-/// <summary>
-/// A unit's orders, in the order of the map editor's brains and its Orders list; the last two are Redux HD's own, which
-/// no brain of 1998's has (mission/MCOrdersScript.h).
-/// </summary>
-enum class MCUnitOrder : int32_t
-{
-    Attack = 0,
-    Sentry = 1,
-    Guard = 2,
-    GoTo = 3,
-    PatrolLoop = 4,
-    PatrolLinear = 5,
-    DestroyStructure = 6,
-    DestroyUnit = 7,
-    Ambush = 8,
-    Escort = 9,
-    None = 10,
-    Withdraw = 11,
-    /// <summary>From the first again.</summary>
-    StartOver = 12,
 };
 
 /// <summary>What a team is to do, in the order of the map editor's list.</summary>
@@ -115,13 +95,14 @@ namespace MCMissionWords
         "guard buildings",     "capture units", "capture buildings", "move to area"};
     /// <summary>When a unit that only a script brings in comes in.</summary>
     inline constexpr std::string_view Never = "never";
+    /// <summary>Of a unit that stands on the map and does nothing until an event wakes it.</summary>
+    inline constexpr std::string_view Asleep = "asleep";
 }
 
 /// <summary>What a mission's text may hold.</summary>
 namespace MCMissionLimit
 {
-    /// <summary>The engage radius of each of <see cref="MCMissionWords::Engages"/>, and the most a number gives.</summary>
-    inline constexpr std::array<int32_t, 4> EngageRadii = {0, 150, 350, 650};
+    /// <summary>The most an engage radius given as a number is.</summary>
     inline constexpr int32_t EngageMost = 10000;
     inline constexpr size_t Name = 40;
     inline constexpr size_t Title = 128;
@@ -152,15 +133,6 @@ namespace MCMissionLimit
     /// <summary>The largest area to move to, in metres.</summary>
     inline constexpr int32_t AreaRadius = 5000;
 }
-
-/// <summary>A map cell: its column and row, from 0, three to a tile.</summary>
-struct MCMapCell
-{
-    int32_t Col = 0;
-    int32_t Row = 0;
-
-    bool operator==(const MCMapCell&) const = default;
-};
 
 /// <summary>What the player reads before the mission.</summary>
 struct MCMissionBriefing
@@ -202,69 +174,6 @@ struct MCMissionBuilding
     std::vector<std::string> Controls;
 
     bool operator==(const MCMissionBuilding&) const = default;
-};
-
-/// <summary>
-/// The side of the unit it follows that an escort keeps to, as its ready-made script takes it: in degrees from the way that
-/// unit faces, on by its left. EB-171 fixed: 1998's editor listed North to Northwest and wrote the place in the list, 0 to 7: whichever a
-/// map maker chose, the escort kept straight ahead. The number stays what the maps have, so they play as they did.
-/// </summary>
-namespace MCEscortDirection
-{
-    /// <summary>The side (MCMissionWords::Directions) nearest <paramref name="degrees"/>.</summary>
-    int32_t Of(int32_t degrees);
-    /// <summary>The degrees of <paramref name="direction"/>.</summary>
-    int32_t Degrees(int32_t direction);
-}
-
-/// <summary>What ends an order before it ends by itself: the first of these that happens. Zero and empty for none.</summary>
-struct MCOrderEnd
-{
-    /// <summary>The seconds since the order began.</summary>
-    int32_t Seconds = 0;
-    /// <summary>The unit is hit.</summary>
-    bool Hit = false;
-    /// <summary>An enemy is this near the unit, in metres.</summary>
-    int32_t EnemyWithin = 0;
-    /// <summary>The unit is damaged to this percentage of itself.</summary>
-    int32_t DamagedTo = 0;
-    /// <summary>The name of a building or unit that is destroyed, and of one that is captured.</summary>
-    std::string Destroyed;
-    std::string Captured;
-    /// <summary>A wall or bridge that is destroyed, in place of a building or unit.</summary>
-    std::optional<MCMapCell> WallDestroyed;
-
-    bool operator==(const MCOrderEnd&) const = default;
-};
-
-/// <summary>What a unit is to do.</summary>
-struct MCMissionOrders
-{
-    MCUnitOrder Do = MCUnitOrder::Attack;
-    /// <summary>How near an enemy draws it, in metres, and how it goes about it (MCMissionWords::Tactics).</summary>
-    int32_t Engage = MCMissionLimit::EngageRadii[1];
-    int32_t Tactic = 0;
-    bool Run = false;
-    /// <summary>
-    /// For orders that move: whether it fires as it goes, and the seconds it waits first (from the mission's start, or
-    /// from the end of the order before).
-    /// </summary>
-    bool MoveAndFire = false;
-    int32_t Delay = 0;
-    std::vector<MCMapCell> Path;
-    /// <summary>The name of the building or unit the orders are about, or the wall or bridge.</summary>
-    std::string Target;
-    std::optional<MCMapCell> Wall;
-    /// <summary>The side of the unit it escorts that it keeps to (MCMissionWords::Directions).</summary>
-    int32_t Direction = 0;
-    /// <summary>How many times a patrol goes round, or there and back; 0 for without end.</summary>
-    int32_t Rounds = 0;
-    MCOrderEnd Until;
-
-    bool operator==(const MCMissionOrders&) const = default;
-
-    /// <summary>Whether they end, so a unit goes on to those after them.</summary>
-    bool Ends() const;
 };
 
 /// <summary>A unit the computer controls.</summary>
@@ -337,6 +246,8 @@ struct MCMissionSource
     std::vector<MCMissionBuilding> Buildings;
     std::vector<MCMissionUnitSource> Units;
     std::array<std::vector<MCMissionObjective>, 2> Objectives;
+    /// <summary>In the order they're looked at (mission/MCMissionEvents.h).</summary>
+    std::vector<MCMissionEvent> Events;
     /// <summary>Extraction Markers no objective's area has: an area's own stands at its place.</summary>
     std::vector<MCMapCell> Markers;
 

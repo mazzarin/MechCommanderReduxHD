@@ -1,0 +1,156 @@
+#pragma once
+
+// Port-only (Redux HD; the workspace's SPEC-mission-events.md): a mission's events as its script plays them. An event
+// happens the moment its "when" becomes true, if its "only if" is then true too, and does its things in order, with waits
+// between. The map editor writes the pieces made here into the mission's script: variables, a function or three an event,
+// and the checks its main code runs every time.
+//
+// In a match every game follows the events, and the host's says when one happens: a message to every game, which then
+// does it and marks it the same way, so the game that becomes the host carries on from its own marks. What only the
+// host's game may do (damage, artillery) only it does; the game sends that by itself.
+//
+// It takes the map's facts as numbers and has nothing of the editor in it. Only the standard library: the map editor
+// builds it (MCEditor.vcxproj), and mc_tests tests it on every platform.
+
+#include "mission/MCMissionEvents.h"
+#include "mission/MCScriptPlace.h"
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+/// <summary>Everyone, where a team is asked for.</summary>
+inline constexpr int32_t MCEveryTeam = -1;
+/// <summary>Any side, where a condition may ask for one: the game's own numbers are 1, -1 and 3, and 0 for neutral.</summary>
+inline constexpr int32_t MCAnySide = -99;
+
+/// <summary>Units a script asks about: a force by its name (<see cref="MCScriptForces"/>), or each by its part number.</summary>
+struct MCScriptUnits
+{
+    std::string_view Force;
+    std::vector<int32_t> Parts;
+};
+
+/// <summary>A condition with the map's facts for its names. A part number of 0 is of something no longer on the map.</summary>
+struct MCScriptAsk
+{
+    MCEventAsk Ask{};
+    /// <summary>The seconds of a time, the time left, or since an event.</summary>
+    int32_t Seconds = 0;
+    /// <summary>What must be captured (one), destroyed, or damaged (one).</summary>
+    std::vector<int32_t> Parts;
+    /// <summary>The side it is captured by; <see cref="MCAnySide"/> for any.</summary>
+    int32_t Side = MCAnySide;
+    /// <summary>The place units are near, and how near, in metres.</summary>
+    MCScriptPlace At;
+    int32_t Within = 0;
+    MCScriptUnits Who;
+    /// <summary>
+    /// How many are destroyed or near at least (0 for all), or left at most; the damage or the chance in percent; the
+    /// place, from 0, of an objective among the mission's or of an event among the events.
+    /// </summary>
+    int32_t Number = 0;
+    /// <summary>Whether an objective is done, or failed.</summary>
+    bool IsDone = true;
+    /// <summary>What any of is needed, or the one that must not be.</summary>
+    std::vector<MCScriptAsk> Among;
+};
+
+/// <summary>A thing an event does, with the map's facts for its names.</summary>
+struct MCScriptAct
+{
+    MCEventAct Act{};
+    int32_t Seconds = 0;
+    std::vector<int32_t> Parts;
+    /// <summary>What is said, in the game's letters.</summary>
+    std::string Text;
+    /// <summary>The team it is for, or whose objective or strike it is: 0, 1 or <see cref="MCEveryTeam"/>.</summary>
+    int32_t Team = MCEveryTeam;
+    /// <summary>The spoken line, the damage in percent, or the objective's place among the mission's.</summary>
+    int32_t Number = 0;
+    /// <summary>Whether the alarm is on, a building may be captured, an objective is done, or a strike is a large one.</summary>
+    bool IsOn = true;
+    int32_t Side = 0;
+    MCGateState Gate = MCGateState::Free;
+    MCScriptPlace At;
+    int32_t Within = 0;
+};
+
+/// <summary>An event with the map's facts for its names.</summary>
+struct MCScriptEvent
+{
+    std::string Name;
+    /// <summary>All of them must be true, for it to happen or at that moment.</summary>
+    std::vector<MCScriptAsk> When;
+    std::vector<MCScriptAsk> OnlyIf;
+    std::vector<MCScriptAct> Do;
+    bool Again = false;
+};
+
+/// <summary>An objective as the events' script needs it: whose it is, and whether the team must reach it.</summary>
+struct MCScriptObjective
+{
+    int32_t Team = 0;
+    bool IsPrimary = true;
+};
+
+/// <summary>A variable of the mission's script.</summary>
+struct MCScriptVariable
+{
+    std::string_view Type;
+    std::string Name;
+    std::string Start;
+};
+
+/// <summary>The scripts' names of the numbers a test play reads for each event (<see cref="MCEventsScript::VariableOf"/>).</summary>
+namespace MCEventCount
+{
+    /// <summary>How often it happened.</summary>
+    inline constexpr std::string_view Times = "Times";
+    /// <summary>How often its "only if" stopped it, and which of them, from 1, the last time.</summary>
+    inline constexpr std::string_view Stops = "Stops";
+    inline constexpr std::string_view Why = "Why";
+    /// <summary>Which of its "when", from 1, was the first untrue one when last looked at; 0 for none.</summary>
+    inline constexpr std::string_view Unmet = "Unmet";
+}
+
+/// <summary>The pieces of a mission's script that play its events.</summary>
+class MCEventsScript
+{
+public:
+    /// <summary>
+    /// <paramref name="events"/> of a match's script or a solo mission's, whose objectives are
+    /// <paramref name="objectives"/>, in the script's order.
+    /// </summary>
+    MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MCScriptObjective> objectives, bool isMatch);
+
+    /// <summary>The variables the events need, each with the value it starts at (none for one that needs none).</summary>
+    std::vector<MCScriptVariable> Variables() const;
+
+    /// <summary>
+    /// In a match, the line handleMessage runs for each message the events send, in the order <see cref="Checks"/> takes
+    /// their codes; none in a solo mission.
+    /// </summary>
+    std::vector<std::string> Messages() const;
+
+    /// <summary>The functions, for before the script's handleMessage and its main code.</summary>
+    std::string Functions() const;
+
+    /// <summary>
+    /// The checks, for every run of the main code, outside what only the host runs. <paramref name="messages"/> are the
+    /// script's events (MCScriptEventSend) that run the lines of <see cref="Messages"/>.
+    /// </summary>
+    std::string Checks(std::span<const int32_t> messages) const;
+
+    /// <summary>The script's name of a number of the event at <paramref name="place"/>, from 0: "Event3Times".</summary>
+    static std::string VariableOf(size_t place, std::string_view count);
+
+private:
+    std::vector<MCScriptEvent> _events;
+    std::vector<MCScriptObjective> _objectives;
+    bool _isMatch = false;
+    /// <summary>In a match, the buildings whose capture an event asks about, each once.</summary>
+    std::vector<int32_t> _held;
+};

@@ -8,6 +8,7 @@
 #include "EditorPalette.h"
 #include "FitAbl.h"
 #include "MapProblems.h"
+#include "MissionEvents.h"
 #include "MissionFile.h"
 #include "MissionForce.h"
 #include "MissionRecordSet.h"
@@ -587,6 +588,8 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
                                        const auto found = own.ofUnits.find(unit);
                                        return found != own.ofUnits.end() ? found->second : std::string();
                                    });
+
+            writer.events = eventsScriptOf(*map);
 
             if (!writer.WriteMissionFITFile(missionsFolder, teditorFolder, FITABL_DATABASE, missionId) ||
                 !writer.WriteMissionScript(missionsFolder, teditorFolder, FITABL_DATABASE, missionId))

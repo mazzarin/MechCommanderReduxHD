@@ -250,8 +250,7 @@ namespace
 
                 if (orders.Do < MCUnitOrder::None)
                 {
-                    orders.Engage =
-                        pick(2) == 0 ? pick(700) : MCMissionLimit::EngageRadii[static_cast<size_t>(pick(4))];
+                    orders.Engage = pick(2) == 0 ? pick(700) : MCEngageRadii[static_cast<size_t>(pick(4))];
                     orders.Tactic = pick(MCMissionWords::Tactics.size());
                     orders.Run = pick(2) == 0;
                 }

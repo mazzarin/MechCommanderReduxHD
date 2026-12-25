@@ -150,29 +150,6 @@ code
     Over = FALSE;
 )";
 
-    /// <summary>A script's text, a line at a time, at four spaces a level.</summary>
-    class MCScriptText
-    {
-    public:
-        void Line(int32_t level, std::string_view text)
-        {
-            if (!text.empty())
-            {
-                _text.append(static_cast<size_t>(level) * SpacesALevel, ' ');
-                _text += text;
-            }
-
-            _text += '\n';
-        }
-
-        std::string Text() && { return std::move(_text); }
-
-    private:
-        static constexpr size_t SpacesALevel = 4;
-
-        std::string _text;
-    };
-
     std::string Flag(bool value)
     {
         return value ? "TRUE" : "FALSE";
@@ -417,13 +394,6 @@ code
         MCScriptText& _text;
         const MCScriptUnitOrders& _unit;
     };
-
-    /// <summary><paramref name="name"/> as a comment holds it: on one line.</summary>
-    std::string InComment(std::string name)
-    {
-        std::ranges::replace_if(name, [](char letter) { return static_cast<uint8_t>(letter) < ' '; }, ' ');
-        return name;
-    }
 }
 
 std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units)
@@ -443,7 +413,7 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units)
     for (const MCScriptUnitOrders& unit : units)
     {
         text.Line(0, "//----------------------------------------------------------------------------------------");
-        text.Line(0, std::format("//  {}", InComment(unit.Name)));
+        text.Line(0, std::format("//  {}", MCInScriptComment(unit.Name)));
         text.Line(0, "//----------------------------------------------------------------------------------------");
         text.Line(0, std::format("function Unit{};", unit.Number));
         text.Line(0, "");

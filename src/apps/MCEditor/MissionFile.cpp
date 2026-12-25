@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MissionFile.h"
+#include "MissionEvents.h"
 
 #include <format>
 #include <optional>
@@ -257,6 +258,7 @@ namespace
             }
 
             readMarkers();
+            _mission.Events = _map.events;
 
             return std::move(_mission);
         }
@@ -346,6 +348,16 @@ namespace
                     {
                         addBuilding(targetBuilding(*target));
                     }
+                }
+            }
+
+            const std::vector<std::string> ofEvents = MCBuildingsOfEvents(_map.events);
+
+            for (EditorObject* object : _map.objects)
+            {
+                if (!object->name.empty() && !isAreaFlag(object->id) && std::ranges::contains(ofEvents, object->name))
+                {
+                    addBuilding(object);
                 }
             }
         }
@@ -823,6 +835,7 @@ namespace
             checkMarkers();
             std::ranges::for_each(mistakesInForces(_mission),
                                   [this](const ForceMistake& mistake) { note(mistake.path, mistake.what); });
+            std::ranges::move(eventMistakesOnMap(_map, _reading), std::back_inserter(_mistakes));
             return std::move(_mistakes);
         }
 
@@ -1080,6 +1093,7 @@ namespace
             }
 
             std::ranges::for_each(_mission.Markers, [this](const MCMapCell& at) { putMarker(at); });
+            _map.events = _mission.Events;
         }
 
     private:
