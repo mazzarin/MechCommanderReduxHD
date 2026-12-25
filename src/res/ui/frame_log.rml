@@ -1,0 +1,12 @@
+<rml>
+<head>
+    <title>The frame log's time</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <link type="text/rcss" href="frame_log.rcss"/>
+</head>
+<!-- Port-only (Redux HD): while the player's frame log runs (main/MCFrameRecording), how long it has and the key that stops
+     it, over every screen, the menus' and the battle's; it takes no events. -->
+<body>
+<div class="place"><div class="plate"><span id="time"></span><span id="key"></span></div></div>
+</body>
+</rml>

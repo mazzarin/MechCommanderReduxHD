@@ -66,6 +66,12 @@ public:
     void ResetDisplay(int32_t width, int32_t height, int32_t bitDepth);
     void CloseDisplay();
     /// <summary>
+    /// Port-only (Redux HD): the player's VSYNC: whether frames wait for the screen's refresh from now on; off, they are
+    /// held to a few more than it shows (MCScreenPacing::Limit). Nothing for a run the command line's <c>-novsync</c>
+    /// started, but the choice is kept.
+    /// </summary>
+    void SetVSync(bool on);
+    /// <summary>
     /// Port-only: makes the screen the window's size in pixels (at least 640x480; no taller than PREFS "UIResolution",
     /// <see cref="GUiResolution"/>, at the window's aspect, and that many times fewer lines for PREFS "InterfaceSize",
     /// <see cref="GInterfaceSize"/>) when the window or the settings have changed: the display's

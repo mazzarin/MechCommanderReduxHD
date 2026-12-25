@@ -42,6 +42,7 @@
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "mission/MCMissionEnd.h"
+#include "mission/MCResultsClassic.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
 #include "network/MCCoopSeatMessages.h"
@@ -2057,7 +2058,25 @@ namespace
                     std::format("{}x{}, {}", windowWidth, windowHeight, chosen ? "chosen" : "none chosen"));
                 REQUIRE(MCMenusPictures::SetWindowPixels(display, windowWidth, windowHeight));
                 Settle();
-                Rml::Element* row = MCRemadeTest::Find(MCResultsMenu::Screen()->get(), "choices");
+                const MCResultsScreen& results = MCResultsMenu::Screen()->get();
+
+                if (MCTest::Option("shots").has_value())
+                {
+                    SaveWindowShot(std::format("results of six {} {} {}x{}{}", look, name, windowWidth, windowHeight,
+                                               chosen ? " chosen" : ""));
+                }
+
+                // CLASSIC paints it (each frame's own check: nothing cut, nothing over anything): the line whole, and the
+                // names there's room for.
+                if (const MCOptionalRef<MCResultsClassic> classic = results.Classic(); classic.has_value())
+                {
+                    const std::vector<std::string> words = classic->get().Seen().Words;
+                    CHECK(std::ranges::contains(words, results.ChoicesSaid()));
+                    CHECK((!fits || std::ranges::count(words, name) == PlayersMost - 1));
+                    continue;
+                }
+
+                Rml::Element* row = MCRemadeTest::Find(results, "choices");
                 REQUIRE(row != nullptr);
                 Rml::Element* line = row->QuerySelector(".said");
                 REQUIRE(line != nullptr);
@@ -2074,12 +2093,6 @@ namespace
                 CHECK_EQ(MCRmlChecks::BoxProblems(mission.Context()) +
                              MCRmlChecks::Illegible(mission.Context(), mission.Unit()),
                          "");
-
-                if (MCTest::Option("shots").has_value())
-                {
-                    SaveWindowShot(std::format("results of six {} {} {}x{}{}", look, name, windowWidth, windowHeight,
-                                               chosen ? " chosen" : ""));
-                }
             }
         }
 

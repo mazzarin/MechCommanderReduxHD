@@ -2,6 +2,7 @@
 
 #include "ui/MCRmlLettering.h"
 #include "ui/MCRmlRecorder.h"
+#include "vfx/MCVfx.h"
 
 class MCGuiFont;
 
@@ -59,6 +60,12 @@ namespace MCRmlGameFonts
     void Refresh(const MCLettering& stage, const MCLettering& pane);
     /// <summary>The same with nothing enlarged.</summary>
     void Refresh(const MCLettering& lettering);
+
+    /// <summary>
+    /// The palette as set now (8 bits a channel), the game's entries before the player's brightness; black when the
+    /// display isn't up.
+    /// </summary>
+    std::array<MCVfxRgb, 256> PaletteNow();
 
     /// <summary>How the words on <paramref name="part"/> are drawn (<see cref="Refresh"/>'s).</summary>
     const MCLettering& Lettering(MCPart part = MCPart::Stage);

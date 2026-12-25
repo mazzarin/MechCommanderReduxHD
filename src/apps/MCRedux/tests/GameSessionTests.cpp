@@ -71,6 +71,7 @@ namespace
             std::tie(UseSound, UseMusic, DebugGameSystem, AblDebuggerEnabled, GNoSound) = _Switches;
             std::tie(Use90PixelSprite, Only45Pixel, Force16MB, Force32MB, GFullScreen, GStretchToFit, GSoftwareCursor,
                      GShowFps, GShowFpsPreference, GRenderer, GRendererPreference) = _Display;
+            std::tie(GVSync, GVSyncPreference, GUnlimitedFrames) = _VSync;
             std::tie(DisplayWidth, DisplayHeight, LanguageOffset, GameDifficulty, MusicVolume, RadioVolume, SfxVolume,
                      InterfaceVolume) = _Numbers;
             GScrollSpeed = _ScrollSpeed;
@@ -86,6 +87,7 @@ namespace
         std::tuple<int, bool, bool, bool, int, int, int, int, int, int, int> _Display{
             Use90PixelSprite, Only45Pixel, Force16MB,          Force32MB, GFullScreen,        GStretchToFit,
             GSoftwareCursor,  GShowFps,    GShowFpsPreference, GRenderer, GRendererPreference};
+        std::tuple<bool, bool, bool> _VSync{GVSync, GVSyncPreference, GUnlimitedFrames};
         std::tuple<int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t, int32_t> _Numbers{
             DisplayWidth, DisplayHeight, LanguageOffset, GameDifficulty,
             MusicVolume,  RadioVolume,   SfxVolume,      InterfaceVolume};
@@ -248,6 +250,17 @@ TEST_CASE("system config: PREFS.CFG gives the display, difficulty and volumes, w
     CHECK_EQ(GRendererPreference, GRenderer);
     CHECK_EQ(GShowFps, 1);
     CHECK_EQ(LanguageOffset, 0);
+
+    // VSync (port-only, Redux HD): on without the key; the command line's -novsync wins for the run, the choice kept.
+    CHECK(GVSync);
+    ReadPrefsText("FITini\r\n[MechCommander]\r\nb VSync=FALSE\r\nFITend\r\n");
+    CHECK(!GVSync);
+    CHECK(!GVSyncPreference);
+    GUnlimitedFrames = true;
+    ReadPrefsText("FITini\r\n[MechCommander]\r\nb VSync=TRUE\r\nFITend\r\n");
+    CHECK(!GVSync);
+    CHECK(GVSyncPreference);
+    GUnlimitedFrames = false;
 
     ReadPrefsText("FITini\r\n[MechCommander]\r\nb Force32Mb=TRUE\r\nFITend\r\n");
     CHECK(!Force16MB);

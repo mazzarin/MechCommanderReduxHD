@@ -168,6 +168,12 @@ namespace MCFileSystem
     /// <returns>Whether the folder exists afterwards.</returns>
     bool MakeDirectory(std::string_view gamePath);
 
+    /// <summary>
+    /// Port-only (Redux HD): the folder <paramref name="folder"/> shown in the system's file browser (Explorer, Finder); one
+    /// that doesn't open is said in the log.
+    /// </summary>
+    void ShowFolder(const std::filesystem::path& folder);
+
     /// <summary>Deletes an empty folder (the CRT's <c>_rmdir</c>). Folders in the install are left alone.</summary>
     /// <returns>Whether the folder was deleted.</returns>
     bool RemoveDirectory(std::string_view gamePath);

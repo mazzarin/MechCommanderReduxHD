@@ -141,6 +141,7 @@ namespace MCSettingsModel
         int32_t Interface = 0;
         int32_t Difficulty = 0;
         int32_t Renderer = 0;
+        bool VSync = true;
         int32_t UiResolution = 0;
         int32_t InterfaceSize = 0;
         int32_t ScrollSpeed = 0;

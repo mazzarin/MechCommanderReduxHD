@@ -86,6 +86,7 @@ namespace
     {
         MCVulkanPresenter::ThirdImageEverywhere = true;
         GVSync = vsync;
+        GUnlimitedFrames = !vsync;
         MCRenderer::RequestGpuDrawing(MCGpuDrawing::On);
         REQUIRE(MCTestGame::StartMission(1));
         const std::shared_ptr<MCDisplay> display = MCInput::Display();

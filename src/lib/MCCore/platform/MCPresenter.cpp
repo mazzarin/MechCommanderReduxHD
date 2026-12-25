@@ -136,7 +136,7 @@ double MCScreenPacing::HoldMs() const
         return refreshMs;
     }
 
-    return _Unheld ? refreshMs * UnheldShare : 0.0;
+    return _Unheld || _Limited ? refreshMs * UnheldShare : 0.0;
 }
 
 uint32_t MCFrameQueuePacing::Worked(double workMs, double refreshHz, double takenGapMs)

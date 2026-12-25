@@ -185,6 +185,9 @@
     <ClCompile Include="tests\FrameHashTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\FrameRecordingTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\GameFolderTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

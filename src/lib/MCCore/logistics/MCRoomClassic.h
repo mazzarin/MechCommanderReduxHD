@@ -155,7 +155,7 @@ private:
         uint32_t NextMs = 0;
     };
 
-    template <typename T> void Keep(MCRmlModel& model, const char* name, T& value, T now);
+    template <typename T> static void Keep(MCRmlModel& model, const char* name, T& value, T now);
     /// <summary>A value changed from an event, the model told.</summary>
     template <typename T> void Set(const char* name, T& value, T now);
     void ShowTop(MCRmlModel& model, const std::vector<MCRoomModel::MCPlayer>& players);
@@ -244,15 +244,12 @@ private:
     std::vector<MCClassicMatch::MCHistoryRun> _ChatRuns;
     std::optional<MCClassicMatch::MCHistoryFrom> _ChatFrom;
     MCClassicParts::MCScroll _ChatScroll;
-    /// <summary>The mouse on the chat's scroll bar, in rows from its top.</summary>
-    int _ChatMouse = 0;
-    /// <summary>When the chat's held scroll arrow steps again (MCClassicParts::NowMs).</summary>
-    uint64_t _ChatRepeatAt = 0;
+    /// <summary>The mouse on the chat's scroll bar.</summary>
+    MCClassicParts::MCScrollHand _ChatHand{_ChatScroll};
     /// <summary>What's left of a notch of MATCH OPTIONS' wheel.</summary>
     float _OptWheel = 0.0f;
     /// <summary>Port-only: what's short of a slot, or past it, of the list moved by the pressed wheel or a finger.</summary>
     float _OptMoved = 0.0f;
-    float _ChatWheel = 0.0f;
     std::vector<MCDrawn> _ChatDrawn;
     bool _TeamChat = false;
     /// <summary>

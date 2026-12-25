@@ -87,6 +87,7 @@
 #include "mission/MCDifficultySettings.h"
 #include "mission/MCMission.h"
 #include "mission/MCMissionEnd.h"
+#include "mission/MCResultsClassic.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
 #include "network/MCCoopListing.h"
@@ -3621,6 +3622,19 @@ namespace
             lines.push_back(std::format("{}: {}, {}\n", whose, row.Name, row.Note));
         }
 
+        // CLASSIC's, wreck by wreck: what's whole aboard one is the same on every game.
+        for (const MCSalvageLines::MCLine& line : results->get().Wrecks())
+        {
+            if (line.Kind == MCSalvageLines::MCKind::Player)
+            {
+                whose = line.Text;
+            }
+            else if (line.Kind != MCSalvageLines::MCKind::Blank)
+            {
+                lines.push_back(std::format("{}: {}\n", whose, line.Text));
+            }
+        }
+
         std::ranges::sort(lines);
         std::string text;
 
@@ -3810,6 +3824,64 @@ namespace
         }
 
         return pages;
+    }
+
+    /// <summary>
+    /// NEXT MISSION right of DONE after a co-op mission, and the one main button, which Enter presses (the user's, 24 Dec).
+    /// </summary>
+    void CheckNextMissionLeads(const MCResultsScreen& results)
+    {
+        CHECK(results.RematchLeads());
+        Rml::Element* rematch = MCRemadeTest::Find(results, "rematch");
+        Rml::Element* done = MCRemadeTest::Find(results, "move-on");
+        REQUIRE(rematch != nullptr);
+        REQUIRE(done != nullptr);
+        CHECK(rematch->IsClassSet("main"));
+        CHECK(!done->IsClassSet("main"));
+        CHECK(rematch->GetAbsoluteLeft() > done->GetAbsoluteLeft());
+    }
+
+    /// <summary>
+    /// The same results in CLASSIC, by F7, and back: every player's name on a tab over the pilots' boxes, a tab's page its
+    /// player's MechWarriors; the salvage under each player's name (with <c>--shots</c> saved as <paramref name="shot"/>).
+    /// </summary>
+    void CheckClassicCoopResults(const MCCoopSession& session, const std::string& shot)
+    {
+        const MCTest::Scope scope(shot);
+        const MCOptionalRef<MCResultsScreen> shown = MCResultsMenu::Screen();
+        REQUIRE(shown.has_value());
+        MCResultsScreen& results = *shown;
+        const auto press = [](SDL_Scancode key)
+        {
+            MCScreenInput::RealKey(key);
+            MCTwoGames::PacedFrame();
+            MCTwoGames::PacedFrame();
+        };
+
+        const auto writes = [&results](std::string_view words)
+        {
+            const MCOptionalRef<MCResultsClassic> classic = results.Classic();
+            REQUIRE(classic.has_value());
+            return std::ranges::contains(classic->get().Seen().Words, words);
+        };
+
+        press(SDL_SCANCODE_F7);
+        CheckNextMissionLeads(results);
+        MCScreenInput::SaveWindowShot(shot);
+
+        for (size_t page = 0; page < results.Pages().size(); ++page)
+        {
+            CHECK_EQ(results.PageShown(), page);
+            CHECK(
+                std::ranges::all_of(session.Campaign.Seats, [&writes](const auto& seat) { return writes(seat.Name); }));
+            CHECK(std::ranges::all_of(results.Pages()[page].Cards, [&writes](const MCResultsScreen::MCPilotCard& card)
+                                      { return writes(card.Name); }));
+            press(SDL_SCANCODE_C);
+        }
+
+        CHECK_EQ(results.PageShown(), size_t{0});
+        press(SDL_SCANCODE_F7);
+        CHECK(!results.Classic().has_value());
     }
 
     /// <summary>The cards this game's results screen shows, its pages in order (PagesShown).</summary>
@@ -4301,10 +4373,12 @@ namespace
             MCResultsMenu::Screen()->get().Skip();
             MCTwoGames::PacedFrame();
             MCScreenInput::SaveWindowShot(std::format("coop_results_{}", round));
+            CheckClassicCoopResults(session, std::format("coop_results_classic_{}", round));
             CHECK(!MCRoomEnd::OffersRematchAll());
             const MCOptionalRef<MCResultsScreen> results = MCResultsMenu::Screen();
             REQUIRE(results.has_value());
             CHECK(results->get().RematchShown());
+            CheckNextMissionLeads(*results);
             CHECK_EQ(results->get().RematchWord(), std::string(MCMissionEnd::Lost() ? MCResultsMenu::ReplayMissionWord
                                                                                     : MCResultsMenu::NextMissionWord));
             const std::shared_ptr<MCFidpSession> matchRoom = manager.CurrentSession();

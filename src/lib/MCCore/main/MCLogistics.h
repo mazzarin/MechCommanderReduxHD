@@ -268,6 +268,9 @@ public:
     /// <paramref name="state"/> (-1: unhurt, its own), as DrawBodyLoc recolours it (the remade menus' HD diagrams too).
     /// </summary>
     static uint8_t DiagramColor(int32_t state, uint8_t color);
+    /// <summary>Port-only: a diagram's state of a location gone, and that of one gone as the battle's cards show it.</summary>
+    static constexpr int32_t GoneState = 3;
+    static constexpr int32_t CardGoneState = 4;
 
     /// <summary>Makes the multiplayer lists and drop slots and reads the net mech/warrior/vehicle lists.</summary>
     void InitializeMultiplayer();

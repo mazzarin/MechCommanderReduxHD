@@ -153,6 +153,7 @@ std::expected<std::unique_ptr<MCDisplay>, std::string> MCDisplay::Create(const M
     }
 
     display->_Presenter = std::move(*presenter);
+    display->_Presenter->LimitFrames(!options.VSync && options.LimitFrames);
     display->_Presenter->FrameLayout = [shown = display.get()] { return shown->LayoutFrame(); };
     SDL_Log("MCDisplay: renderer %s", display->_Presenter->Name().c_str());
     display->SetTitle(options.Title);
@@ -1085,9 +1086,10 @@ bool MCDisplay::IsMaximized() const
     return (SDL_GetWindowFlags(_Window.get()) & SDL_WINDOW_MAXIMIZED) != 0;
 }
 
-void MCDisplay::SetVSync(bool on)
+void MCDisplay::SetVSync(bool on, bool limited)
 {
     _Presenter->SetVSync(on);
+    _Presenter->LimitFrames(!on && limited);
 }
 
 std::expected<void, std::string> MCDisplay::SaveScreenshot(const std::filesystem::path& path) const

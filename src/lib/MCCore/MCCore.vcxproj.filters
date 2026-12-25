@@ -774,6 +774,9 @@
     <ClCompile Include="main\MCForceMessages.cpp">
       <Filter>main</Filter>
     </ClCompile>
+    <ClCompile Include="main\MCFrameRecording.cpp">
+      <Filter>main</Filter>
+    </ClCompile>
     <ClCompile Include="main\MCGameContext.cpp">
       <Filter>main</Filter>
     </ClCompile>
@@ -910,10 +913,16 @@
     <ClCompile Include="mission\MCOrdersScript.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="mission\MCResultsClassic.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCResultsMenu.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCResultsReads.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCSalvageLines.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCScenario.cpp">
@@ -2707,6 +2716,9 @@
     <ClInclude Include="main\MCForceMessages.h">
       <Filter>main</Filter>
     </ClInclude>
+    <ClInclude Include="main\MCFrameRecording.h">
+      <Filter>main</Filter>
+    </ClInclude>
     <ClInclude Include="main\MCGameContext.h">
       <Filter>main</Filter>
     </ClInclude>
@@ -2844,10 +2856,16 @@
     <ClInclude Include="mission\MCOrdersScript.h">
       <Filter>mission</Filter>
     </ClInclude>
+    <ClInclude Include="mission\MCResultsClassic.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCResultsMenu.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCResultsReads.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCSalvageLines.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCScenario.h">

@@ -122,6 +122,11 @@ public:
     MCRmlLayer& Mission() const { return *_Mission; }
     MCRmlLayer& Deck() const { return *_Deck; }
     /// <summary>
+    /// Port-only (Redux HD): the layer over the menus' and the mission's, for words alone (the frame log's time,
+    /// main/MCFrameRecording), at the mission's unit; no event is ever its.
+    /// </summary>
+    MCRmlLayer& Over() const { return *_Over; }
+    /// <summary>
     /// Port-only (Redux HD): whether the deck's layer narrows its unit to fit the deck's widest band across
     /// (<see cref="DeckUnit"/>: MODERN's deck) or keeps the mission's, a game pixel (CLASSIC):
     /// at once, so a screen made on it next is laid out and its letters made at its unit, not again in the next frame.
@@ -218,6 +223,7 @@ private:
     bool _DeckFits = false;
     std::unique_ptr<MCRmlLayer> _Mission;
     std::unique_ptr<MCRmlLayer> _Menus;
+    std::unique_ptr<MCRmlLayer> _Over;
     std::function<bool()> _InputHeld;
     std::function<void()> _PlayerInput;
     MCRmlArt::MCHd _Hd;
