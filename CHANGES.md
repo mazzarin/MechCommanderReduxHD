@@ -1188,6 +1188,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Closing the editor's window while a mission's briefing is open from its settings no longer crashes.
 - **Paved Road** can be picked in the Force list. It was past the end of the list the original opened.
 - An order on a building that shares its tile with a mine reaches that building. The original could number it one too high.
+- 45 objects of the shipped maps that the editor's list left out (tree variants, homes, silos, repair bays, runway lights)
+  show and can be placed. The original dropped them from any map it opened and saved.
+- A map can hold the objects of both terrain sets, Port Arthur's and Cermak's, as many fan maps do. The other set's come
+  after the map's own in the Buildings list. The original dropped them from any map it opened and saved.
+- Two objects on one cell, which the editor shows as one, both stay in the map when it's saved.
 - Thinning a forest no longer reads freed memory, and a dock's overlay no longer comes from leftover memory.
 - Every template texture is looked up when the cell map is built. In the original, the first texture missing from
   `Template.txt` broke every later lookup, so every template texture after it blocked all its cells. The cell maps now

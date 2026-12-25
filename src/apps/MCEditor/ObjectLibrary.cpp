@@ -393,13 +393,13 @@ bool ObjectLibrary::loadIds(const char* fileName)
     const UINT length = static_cast<UINT>(file.GetLength());
     std::string text(length, '\0');
     file.Read(text.data(), length);
-    std::istringstream stream(text);
-    char line[CSV_LINE_SIZE];
     // The first line holds the column names.
-    stream.getline(line, CSV_LINE_SIZE);
-    readIds(stream, false);
-    std::istringstream unlisted(UNLISTED_OBJECTS);
-    readIds(unlisted, true);
+    text.erase(0, text.find('\n') + 1);
+    readIds(text, IdRows::LISTED);
+    readIds(UNLISTED_OBJECTS, IdRows::ADDED);
+    // Many fan maps hold objects of both terrain sets, which the original dropped: a map's own set comes first.
+    readIds(text, IdRows::OTHER_SET);
+    readIds(UNLISTED_OBJECTS, IdRows::OTHER_SET);
     return true;
 }
 
@@ -414,8 +414,13 @@ bool ObjectLibrary::isListed(int32_t fitId) const
                                });
 }
 
-void ObjectLibrary::readIds(std::istream& stream, bool unlisted)
+void ObjectLibrary::readIds(const std::string& text, IdRows rows)
 {
+    std::istringstream stream(text);
+    const bool otherSet = rows == IdRows::OTHER_SET;
+    // The terrain set whose rows are read, and what its categories are marked with beside the map's own.
+    const char set = gTiles != otherSet ? 'g' : 'p';
+    const char* const mark = !otherSet ? "" : set == 'g' ? " (Cermak)" : " (Port Arthur)";
     char line[CSV_LINE_SIZE];
     // One frame record is reused for every row: what a row doesn't set (its id, the footprint) carries over.
     ObjectFrame frame{};
@@ -442,21 +447,7 @@ void ObjectLibrary::readIds(std::istream& stream, bool unlisted)
         int32_t step = 2;
         getCsvField(line, ',', terrainSet, &step);
 
-        if (terrainSet[0] == 'p')
-        {
-            if (gTiles)
-            {
-                continue;
-            }
-        }
-        else if (terrainSet[0] == 'g')
-        {
-            if (!gTiles)
-            {
-                continue;
-            }
-        }
-        else if (terrainSet[0] != 'b')
+        if (terrainSet[0] != set && (terrainSet[0] != 'b' || otherSet))
         {
             continue;
         }
@@ -477,7 +468,7 @@ void ObjectLibrary::readIds(std::istream& stream, bool unlisted)
         next(field);
         frame.fitId = std::atoi(field);
 
-        if (unlisted && isListed(frame.fitId))
+        if (rows != IdRows::LISTED && isListed(frame.fitId))
         {
             continue;
         }
@@ -572,7 +563,7 @@ void ObjectLibrary::readIds(std::istream& stream, bool unlisted)
             continue;
         }
 
-        const uint32_t groupIndex = findOrAddGroup(*groups, groupName);
+        const uint32_t groupIndex = findOrAddGroup(*groups, (std::string(groupName) + mark).c_str());
         std::vector<ObjectType>& types = (*groups)[groupIndex].types;
         const uint32_t typeIndex = findOrAddType(types, typeName);
         ObjectType& type = types[typeIndex];
@@ -592,8 +583,8 @@ void ObjectLibrary::readIds(std::istream& stream, bool unlisted)
         {
             type.objectClass = OBJECT_CLASS_SPRAY_CAN;
 
-            // The spray can and the forest tool plant 1998's trees alone.
-            if (!unlisted)
+            // The spray can plants 1998's trees of the map's own set.
+            if (rows == IdRows::LISTED)
             {
                 sprayCanIds.push_back(frame.slots[0].id | OBJECT_CLASS_SPRAY_CAN << 1);
             }
