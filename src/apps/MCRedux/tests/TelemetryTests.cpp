@@ -8,6 +8,7 @@
 #include "ScreenInput.h"
 #include "MCTestGuest.h"
 #include "TestGame.h"
+#include "ai/MCMoveGeometry.h"
 #include "fakes/MCFakeMemorySystem.h"
 #include "fakes/MCFakeReports.h"
 #include "fakes/MCManualClock.h"
@@ -1181,16 +1182,25 @@ TEST_CASE("reports: an error box is sent with the calls that led to it and the g
     CHECK(!Holds(report, "Jane"));
     CHECK(!Holds(report, "movie"));
 
-    // More calls than fit: whole ones, from the innermost.
-    constexpr size_t CallLength = 150;
+    // More calls than fit, each named longer than a report sends: twenty of them, whole as sent.
+    constexpr size_t CallLength = 900;
+    constexpr size_t SentLength = 200;
+    constexpr size_t CallsKept = 20;
     constexpr size_t MostFrames = 40;
-    const std::string longCall(CallLength, 'x');
-    reports.Log->Stack.assign(MostFrames, longCall);
+    const std::string sentCall(SentLength, 'x');
+    reports.Log->Stack.assign(MostFrames, std::string(CallLength, 'x'));
     StopsOn([&] { FatalMsg(words); });
     reports.Restart();
     MCTelemetry::Start();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
-    CHECK(Holds(reports.Log->Requests[0].second, std::format(R"("{}"],"driver")", longCall)));
+    std::string calls;
+
+    for (size_t at = 0; at < CallsKept; ++at)
+    {
+        calls += std::format(R"({}"{}")", at == 0 ? "" : ",", sentCall);
+    }
+
+    CHECK(Holds(reports.Log->Requests[0].second, std::format(R"("calls":[{}],"driver")", calls)));
 
     // A crash of the system's own has no error box's calls.
     reports.Log->Stack.clear();
@@ -1301,6 +1311,32 @@ TEST_CASE("reports: a crash says its campaign, a package only by an id the relea
         const std::string report = crash();
         CHECK(Holds(report, R"("phase":"loading")"));
         CHECK(Holds(report, R"("campaign":"another"})"));
+    }
+
+    {
+        const MCTest::Scope scope("the game's own, in a mission, which lets logistics go");
+        MCTestContextScope context;
+        const int32_t planet = std::exchange(CurPlanet, 1);
+        MCFanCampaign::Play(std::nullopt);
+        const auto logistics = std::make_shared<MCLogistics>();
+        logistics->CurrentMission = 1;
+        SetGlobalLog(logistics);
+        MCTelemetry::Frame(0.0);
+        SetGlobalLog({});
+        MCTelemetry::PlayLoading("mc2mp_03", false);
+        CHECK(Holds(crash(), R"("campaign":"expansion"})"));
+        CurPlanet = 0;
+        SetGlobalLog(logistics);
+        CHECK(Holds(crash(), R"("campaign":"original")"));
+        // The main menu again: no campaign loaded, then no logistics either.
+        logistics->CurrentMission = -1;
+        CHECK(!Holds(crash(), R"("campaign")"));
+        logistics->CurrentMission = 1;
+        MCTelemetry::Frame(0.0);
+        SetGlobalLog({});
+        CHECK(!Holds(crash(), R"("campaign")"));
+        CurPlanet = planet;
+        play(listed);
     }
 
     {

@@ -209,7 +209,7 @@ namespace
         /// The campaign whose data plays: the game's own two (OriginalCampaign, ExpansionCampaign), or a package's id.
         /// </summary>
         std::array<char, 40> Campaign;
-        /// <summary>The menus' screen shown (MCMenuScreens::ShownName), the last one before a mission.</summary>
+        /// <summary>The menus' screen shown (MCMenuScreens::ShownName); none in a mission.</summary>
         std::array<char, 24> Screen;
         /// <summary>The graphics driver's error the error box had (MCTelemetry::DriverError); empty with none.</summary>
         std::array<char, 80> StopDriver;
@@ -1140,21 +1140,23 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD): the black box says where the player is, the campaign whose data plays and the screen shown,
-    /// written only as either changes (each frame's, on the game's thread).
+    /// written only as either changes (each frame's, on the game's thread). A mission has no logistics, which it lets go
+    /// of as it starts: its campaign is the one it was started from.
     /// </summary>
     void NotePlace()
     {
         MCBlackBox& box = Box.get();
-        std::string_view campaign;
+        std::string_view campaign = InMenus(box.Phase) ? std::string_view() : FieldText(box.Campaign);
 
         if (const std::optional<MCFanCampaign::MCPlayed>& played = MCFanCampaign::InPlay(); played.has_value())
         {
             campaign = played->Id;
         }
-        else if (const std::shared_ptr<MCLogistics> logistics = GlobalLog();
-                 logistics != nullptr && logistics->CurrentMission != -1)
+        else if (const std::shared_ptr<MCLogistics> logistics = GlobalLog(); logistics != nullptr)
         {
-            campaign = CurPlanet == 0 ? OriginalCampaign : ExpansionCampaign;
+            campaign = logistics->CurrentMission == -1 ? std::string_view()
+                       : CurPlanet == 0                ? OriginalCampaign
+                                                       : ExpansionCampaign;
         }
 
         if (FieldText(box.Campaign) != campaign)
@@ -1853,7 +1855,7 @@ namespace
             state.Text("campaign", campaign);
         }
 
-        // In a mission the screen is the one it was started from.
+        // A mission's loading can still hold the one it was started from.
         if (const std::string_view screen = FieldText(box.Screen); !screen.empty() && InMenus(box.Phase))
         {
             state.Text("screen", screen);
@@ -2233,15 +2235,18 @@ auto MCTelemetry::GameStopped(uint32_t code, const std::source_location& where, 
     SetField(box.StopDriver, DriverError(report));
     std::string stack;
 
-    // Whole calls only, the innermost first.
+    // The innermost first, none cut by the box's end.
     for (const std::string& call : Backend != nullptr ? Backend->Stack() : std::vector<std::string>())
     {
-        if (stack.size() + call.size() + 1 >= box.StopStack.size())
+        // As much of it as a report sends (Quote): a long C++ name leaves room for the calls after it.
+        const std::string_view sent = std::string_view(call).substr(0, MaxTextLength);
+
+        if (stack.size() + sent.size() + 1 >= box.StopStack.size())
         {
             break;
         }
 
-        stack += call;
+        stack += sent;
         stack += StackLineEnd;
     }
 
