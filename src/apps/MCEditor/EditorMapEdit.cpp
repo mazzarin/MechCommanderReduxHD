@@ -351,9 +351,11 @@ void EditorMap::refillCells(int32_t col, int32_t row)
 
             for (const size_t cell : footprintCells(object->id, object->cellCol, object->cellRow))
             {
-                if (cellGrid[cell] == nullptr || isOwnCell(*object, cell))
+                EditorObject*& there = cellGrid[cell];
+
+                if (there == nullptr || (isOwnCell(*object, cell) && !isOwnCell(*there, cell)))
                 {
-                    cellGrid[cell] = object;
+                    there = object;
                 }
             }
         }
@@ -753,7 +755,9 @@ bool EditorMap::moveObject(EditorObject& object, int32_t col, int32_t row)
 
     // A control structure's links follow it; a linked structure is linked again on its new cell.
     ControlLink* relink = nullptr;
-    EditorObject* structure = objectCoveringCell(oldCol, oldRow);
+    const int32_t objectClass = objectIdClass(object.id);
+    // Port: not what covers its old cell, as in the original: a building's links went with a unit beside it.
+    EditorObject* structure = isMoverClass(objectClass) || objectClass == OBJECT_CLASS_DROPZONE ? nullptr : &object;
 
     if (structure != nullptr)
     {

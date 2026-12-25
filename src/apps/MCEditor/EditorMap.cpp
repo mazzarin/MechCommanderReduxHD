@@ -1235,14 +1235,10 @@ bool EditorMap::canPlace(const EditorObject& object)
     // EB-146 fixed: the original refuses a cell another object's edge covers as well, though the game has any number of
     // objects there: a map opened lost what stood on one (a turret or unit by a turned gate control), and an area's flag
     // wasn't placed.
-    if (const EditorObject* there = objectAtCell(col, row);
-        there != nullptr && there->cellCol == col && there->cellRow == row)
-    {
-        return false;
-    }
-
-    const EditorObject* below = objectAtCell(col + 1, row + 1);
-    return below == nullptr || !isMoverClass(objectIdClass(below->id));
+    // Port: the original also refuses a cell with a mech or vehicle one down-right. The tools keep off that cell
+    // themselves (footprintFree); here it would only lose what is turned, or brought back by an undo.
+    const EditorObject* there = objectAtCell(col, row);
+    return there == nullptr || there->cellCol != col || there->cellRow != row;
 }
 
 bool EditorMap::isCellInGrid(int32_t col, int32_t row) const

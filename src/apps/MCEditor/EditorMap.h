@@ -781,8 +781,8 @@ protected:
 
 private:
     /// <summary>
-    /// Whether nothing stands on <paramref name="object"/>'s cell, and no mech or vehicle one cell down-right (always for
-    /// a cell off the grid). Another object's edge may cover it: the tools see to their own outlines.
+    /// Whether nothing stands on <paramref name="object"/>'s cell (always for a cell off the grid). Another object's edge
+    /// may cover it: the tools see to their own outlines.
     /// </summary>
     bool canPlace(const EditorObject& object);
     /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
