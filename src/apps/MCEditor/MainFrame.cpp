@@ -259,8 +259,8 @@ void MainFrame::OnTimer(UINT_PTR nIDEvent)
 DreditorView* MainFrame::idleView() const
 {
     auto* view = dynamic_cast<DreditorView*>(GetActiveView());
-    // A save or an edit can be waiting on a message box, some of which leave this window enabled; a dialog is only hidden
-    // while its target is picked on the map.
+    // A save or an edit can be waiting on a message box; a dialog is only hidden while its target is picked on the map,
+    // and a box over it then leaves this window enabled.
     const bool busy = view == nullptr || view->isDragging() || view->isPicking() || !IsWindowEnabled() ||
                       ::GetCapture() != nullptr || isDialogOpen();
     return busy ? nullptr : view;

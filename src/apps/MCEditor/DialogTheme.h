@@ -12,6 +12,13 @@ void stopDialogTheme();
 void refreshDialogTheme();
 /// <summary>A dialog box or message box of this thread's is on the screen.</summary>
 bool isDialogOpen();
+/// <summary>
+/// EB-161 (fixed): a message box over the editor's window, or over the dialog box that's open. The original's have no
+/// owner: a click on the map puts one behind the window, where it waits unseen, and the autosave and the Problems list
+/// wait for it.
+/// </summary>
+/// <returns>The button chosen (IDOK, IDYES, ...).</returns>
+int showMessageBox(LPCSTR text, LPCSTR caption, UINT style);
 /// <summary>The style of every drop-down list: the theme draws its lines (<see cref="answerDropDown"/>).</summary>
 inline constexpr DWORD DROP_DOWN_STYLE = WS_VSCROLL | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS;
 /// <summary>Themes a drop-down list outside a dialog box, <paramref name="height"/> pixels high when closed.</summary>

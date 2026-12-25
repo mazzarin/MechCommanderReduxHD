@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "DreditorDoc.h"
+#include "DialogTheme.h"
 #include "EditorFiles.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
@@ -753,7 +754,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         message.Format(IDS_FAILED_TO_SAVE_S, static_cast<const char*>(path), error);
         CString caption;
         caption.LoadString(MESSAGE_CAPTION);
-        MessageBoxA(nullptr, message, caption, MB_OK);
+        showMessageBox(message, caption, MB_OK);
         return false;
     }
 
@@ -1019,6 +1020,6 @@ void DreditorDoc::OnFileSaveMapOnly()
         message.LoadString(AFX_IDP_FAILED_TO_SAVE_DOC);
         CString caption;
         caption.LoadString(MESSAGE_CAPTION);
-        MessageBoxA(nullptr, message, caption, MB_OK);
+        showMessageBox(message, caption, MB_OK);
     }
 }

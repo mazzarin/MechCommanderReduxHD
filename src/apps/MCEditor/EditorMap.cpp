@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "EditorMap.h"
+#include "DialogTheme.h"
 #include <algorithm>
 #include <climits>
 #include <fstream>
@@ -1972,7 +1973,7 @@ bool EditorMap::loadMissionData(DaoDatabase& database, long missionId)
         text.Format(format, static_cast<LPCTSTR>(e->m_strDescription));
         CString caption;
         caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, text, caption, MB_OK);
+        showMessageBox(text, caption, MB_OK);
         e->Delete();
     }
 

@@ -1224,6 +1224,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
 - A save draws the map's Redux HD briefing map and minimap several times faster, and leaves them as they are when nothing
   they show has changed.
+- The editor's messages stay in front of its window. A click on the map could put one behind it, and the autosave waited for
+  its OK.
 - Linking a turret, gate or turret control can be undone, one link at a time, and undoing it gives back its side. The
   original kept no undo step for it, so Undo took all of the control's links at once.
 - Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's

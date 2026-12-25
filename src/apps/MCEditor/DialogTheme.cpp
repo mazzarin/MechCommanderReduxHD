@@ -1140,6 +1140,13 @@ bool isKeyForOpenDropDown(const MSG& message, HWND frame)
     return lstrcmpiA(name, DROP_DOWN_CLASS) == 0 && SendMessageA(message.hwnd, CB_GETDROPPEDSTATE, 0, 0) != 0;
 }
 
+int showMessageBox(LPCSTR text, LPCSTR caption, UINT style)
+{
+    // None before the editor's window is made.
+    const CWnd* owner = CWnd::GetSafeOwner();
+    return MessageBoxA(owner != nullptr ? owner->m_hWnd : nullptr, text, caption, style);
+}
+
 bool isDialogOpen()
 {
     bool found = false;

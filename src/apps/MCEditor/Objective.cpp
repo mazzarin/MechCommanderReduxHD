@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "Objective.h"
+#include "DialogTheme.h"
 #include "DaoDatabase.h"
 #include "MissionRecordSet.h"
 #include "MissionRecovery.h"
@@ -387,7 +388,7 @@ Objective* loadObjective(DaoDatabase& database, long missionId, long objectiveNu
             text.LoadString(IDS_SOME_MISSION_DATA_MAY);
             CString caption;
             caption.LoadString(IDS_MCEDITOR);
-            MessageBoxA(nullptr, text, caption, MB_OK);
+            showMessageBox(text, caption, MB_OK);
             // Original behaviour: the objective isn't deleted (EB-069: the port deletes it).
             delete objective;
             return nullptr;
@@ -404,7 +405,7 @@ Objective* loadObjective(DaoDatabase& database, long missionId, long objectiveNu
         text.Format(format, static_cast<LPCTSTR>(e->m_strDescription));
         CString caption;
         caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, text, caption, MB_OK);
+        showMessageBox(text, caption, MB_OK);
         e->Delete();
         return nullptr;
     }

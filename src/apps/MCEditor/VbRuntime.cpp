@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "VbRuntime.h"
+#include "DialogTheme.h"
 
 namespace
 {
@@ -447,7 +448,7 @@ void Vb::MsgBox(const CString& prompt, UINT style, const CString& title)
         return;
     }
 
-    MessageBoxA(nullptr, prompt, title.IsEmpty() ? APP_TITLE : static_cast<LPCTSTR>(title), style);
+    showMessageBox(prompt, title.IsEmpty() ? APP_TITLE : static_cast<LPCTSTR>(title), style);
 }
 
 void Vb::SetMessageLog(std::vector<CString>* log)

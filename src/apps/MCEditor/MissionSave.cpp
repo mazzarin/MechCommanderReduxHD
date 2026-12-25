@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "EditorMap.h"
+#include "DialogTheme.h"
 #include "ControlLink.h"
 #include "DaoDatabase.h"
 #include "DropZoneRecord.h"
@@ -840,7 +841,7 @@ namespace
     {
         CString caption;
         caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, message, caption, MB_OK);
+        showMessageBox(message, caption, MB_OK);
         return false;
     }
 
@@ -938,7 +939,7 @@ bool EditorMap::askOfGoneWall(const MCMapPiece& unit)
         CString caption;
         caption.LoadString(IDS_MCEDITOR);
 
-        if (MessageBoxA(nullptr, question, caption, MB_YESNO) != IDYES)
+        if (showMessageBox(question, caption, MB_YESNO) != IDYES)
         {
             return false;
         }

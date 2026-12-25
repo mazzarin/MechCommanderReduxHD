@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MoverObject.h"
+#include "DialogTheme.h"
 #include "DaoDatabase.h"
 #include "EditorPalette.h"
 #include "EditorUtil.h"
@@ -87,7 +88,7 @@ void loadMoverTables(DaoDatabase& database)
     catch (DaoException* e)
     {
         // Original behaviour: the exception isn't deleted, and the searches below run on the closed recordset.
-        MessageBoxA(nullptr, e->m_strDescription, nullptr, MB_OK);
+        showMessageBox(e->m_strDescription, nullptr, MB_OK);
     }
 
     for (const ObjectGroup& group : objectLibrary->moverGroups)
