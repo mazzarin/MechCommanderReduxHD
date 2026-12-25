@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "DistributionFile.h"
+#include "DialogTheme.h"
 #include "lib/file.h"
 #include "lib/lzcomp.h"
 #include "resource.h"
@@ -86,7 +87,7 @@ bool rewriteMissionFile(CString& name, const CString& copyName, const char* fold
         format.LoadString(CANT_OPEN_MESSAGE);
         CString message;
         message.Format(format, static_cast<LPCTSTR>(copyPath));
-        MessageBoxA(nullptr, message, caption, MB_ICONERROR);
+        showMessageBox(message, caption, MB_ICONERROR);
         return false;
     }
 

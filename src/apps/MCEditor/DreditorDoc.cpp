@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "DreditorDoc.h"
+#include "DialogTheme.h"
 #include "ChooseEditorDialog.h"
 #include "DreditorApp.h"
 #include "DreditorView.h"
@@ -159,7 +160,7 @@ namespace
         message.Format(format, static_cast<const char*>(name));
         CString title;
         title.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, message, title, MB_OK);
+        showMessageBox(message, title, MB_OK);
     }
 }
 
@@ -267,7 +268,7 @@ BOOL DreditorDoc::OnNewDocument()
         message.Format(format, static_cast<const char*>(e->m_strDescription));
         CString title;
         title.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, message, title, MB_OK);
+        showMessageBox(message, title, MB_OK);
         e->Delete();
         return FALSE;
     }
@@ -532,7 +533,7 @@ bool DreditorDoc::loadMission(const CString& name)
     message.Format(format, static_cast<const char*>(name));
     CString title;
     title.LoadString(IDS_MCEDITOR);
-    MessageBoxA(nullptr, message, title, MB_OK);
+    showMessageBox(message, title, MB_OK);
     return false;
 }
 
@@ -577,7 +578,7 @@ bool DreditorDoc::loadMissionRecord(long missionId, MissionRecordSet& missions)
         message.Format(IDS_THE_MISSION_LOAD_FAILED, static_cast<const char*>(e->m_strDescription));
         CString title;
         title.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, message, title, MB_OK);
+        showMessageBox(message, title, MB_OK);
         result = false;
         e->Delete();
     }
@@ -877,7 +878,7 @@ bool DreditorDoc::loadLibraries()
         AfxFormatString1(message, IDS_COULDNT_OPEN_THE_SYSTEM, dataPath);
         CString title;
         title.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, message, title, MB_OK);
+        showMessageBox(message, title, MB_OK);
         return false;
     }
 
@@ -1078,7 +1079,7 @@ bool DreditorDoc::readConfigPath(CFile& config, const char* key, CString& value)
             message.Format(format, key, config.GetFilePath().GetString());
             CString title;
             title.LoadString(IDS_MCEDITOR);
-            MessageBoxA(nullptr, message, title, MB_OK);
+            showMessageBox(message, title, MB_OK);
             return false;
         }
     }
@@ -1145,7 +1146,7 @@ bool DreditorDoc::loadPalette(CFile& config)
             message.LoadString(IDS_YOU_CANNOT_OPEN_MECHCOMMANDER);
             CString title;
             title.LoadString(IDS_MCEDITOR);
-            MessageBoxA(nullptr, message, title, MB_OK);
+            showMessageBox(message, title, MB_OK);
             return false;
         }
 
