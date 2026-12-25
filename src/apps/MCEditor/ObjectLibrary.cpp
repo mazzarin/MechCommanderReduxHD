@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ObjectLibrary.h"
 #include "EditorUtil.h"
+#include "TileLibrary.h"
 #include "lib/lzdecomp.h"
 #include "vfx/vfx.h"
 
@@ -1670,4 +1671,16 @@ bool isAreaFlag(uint32_t id)
 uint64_t frameFootprint(const ObjectFrame& frame)
 {
     return static_cast<uint64_t>(frame.footprintHigh) << 32 | frame.footprintLow;
+}
+
+void useTileSet(bool gTiles)
+{
+    tileLibrary->setGTiles(gTiles);
+
+    if (objectLibrary->gTiles != gTiles)
+    {
+        objectLibrary->reloadNeeded = true;
+    }
+
+    objectLibrary->gTiles = gTiles;
 }

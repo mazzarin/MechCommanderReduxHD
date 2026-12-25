@@ -1,0 +1,490 @@
+#include "stdafx.h"
+#include "MapCommand.h"
+#include "MapCommandParts.h"
+#include "EditorFiles.h"
+#include "EditorMap.h"
+#include "EditorObject.h"
+#include "ObjectLibrary.h"
+#include "platform/MCWindows1252.h"
+
+#ifdef MC_EDITOR_PORTABLE
+#include "portable/PortableMessage.h"
+#endif
+
+#include <charconv>
+#include <format>
+#include <ostream>
+
+namespace
+{
+    constexpr std::string_view USAGE =
+        "--map <what> <NAME> [options] [--data <game folder>] [--json]\n"
+        "\n"
+        "  check NAME       what's wrong with the map and its mission's text, by its lines\n"
+        "  build NAME       check, then write every file the game needs, as the editor's save\n"
+        "  show NAME        what's on it; [--at c,r --size n] an area, with its ground;\n"
+        "                   [--types] what can be painted, laid and placed on it\n"
+        "  picture NAME     a picture from straight above; [--at c,r --size n] an area;\n"
+        "                   [--out file.png], or NAME.png in this folder\n"
+        "  new NAME         a new map, with an empty mission's text: --size 120, 180 or 240\n"
+        "                   --ground grass, dirt, sand or ash (sand and ash are Cermak's)\n"
+        "                   --water n --forest n --hills n (percent of the map) --seed n\n"
+        "                   [--solo] a single-player mission's\n"
+        "                   --from MAP: a copy of that map and its mission instead\n"
+        "  edit NAME <file> changes from a list, or - for the standard input: all or none\n"
+        "\n"
+        "Places are map cells, column then row, 3 to a tile. --at is the middle of an area,\n"
+        "--size its side in cells.\n"
+        "The exit code is 0 when it's done, 1 when the map has mistakes that stop a save, and\n"
+        "2 when it couldn't run.\n";
+
+    /// <summary>The size of the area --at shows without --size, and the smallest there is.</summary>
+    constexpr int32_t AREA_SIZE = 60;
+    constexpr int32_t SMALLEST_AREA = 3;
+    constexpr int32_t PERCENT_MOST = 100;
+    constexpr int32_t SEED_MOST = 1'000'000;
+    constexpr size_t DROPPED_LINE_ENDS = 1;
+
+    /// <summary>What a verb takes besides a map's name and --json: its options, and a list of changes.</summary>
+    struct Verb
+    {
+        std::string_view name;
+        CommandReport (*run)(const CommandOptions&);
+        std::vector<std::string_view> options;
+        bool takesList = false;
+    };
+
+    const std::vector<Verb>& verbs()
+    {
+        static const std::vector<Verb> ALL = {
+            {.name = "check", .run = checkCommand, .options = {}},
+            {.name = "build", .run = buildCommand, .options = {}},
+            {.name = "show", .run = showCommand, .options = {"--at", "--size", "--types"}},
+            {.name = "picture", .run = pictureCommand, .options = {"--at", "--size", "--out"}},
+            {.name = "new",
+             .run = newCommand,
+             .options = {"--size", "--ground", "--water", "--forest", "--hills", "--seed", "--solo", "--from"}},
+            {.name = "edit", .run = editCommand, .options = {}, .takesList = true}};
+        return ALL;
+    }
+
+#ifdef MC_EDITOR_PORTABLE
+    /// <summary>Whether <paramref name="text"/> is UTF-8 throughout.</summary>
+    bool isUtf8(std::string_view text)
+    {
+        constexpr uint8_t FIRST_FOLLOWING = 0x80;
+        constexpr uint8_t FOLLOWING_MASK = 0xc0;
+        // What a letter's first byte may be, for 2, 3 and 4 bytes.
+        constexpr std::array<std::pair<uint8_t, uint8_t>, 3> FIRSTS = {{{0xc2, 0xdf}, {0xe0, 0xef}, {0xf0, 0xf4}}};
+        const auto byteAt = [text](size_t place) { return static_cast<uint8_t>(text[place]); };
+
+        for (size_t i = 0; i < text.size(); i++)
+        {
+            if (byteAt(i) < FIRST_FOLLOWING)
+            {
+                continue;
+            }
+
+            const auto* const first =
+                std::ranges::find_if(FIRSTS, [&](const std::pair<uint8_t, uint8_t>& range)
+                                     { return byteAt(i) >= range.first && byteAt(i) <= range.second; });
+
+            if (first == FIRSTS.end())
+            {
+                return false;
+            }
+
+            for (auto following = first - FIRSTS.begin() + 1; following > 0; following--)
+            {
+                if (++i == text.size() || (byteAt(i) & FOLLOWING_MASK) != FIRST_FOLLOWING)
+                {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+#endif
+
+    CommandResult<int32_t> numberOf(std::string_view text, std::string_view option, int32_t least, int32_t most)
+    {
+        int32_t number = 0;
+        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
+
+        if (error != std::errc() || end != text.data() + text.size() || number < least || number > most)
+        {
+            return std::unexpected(
+                std::format("{} must be a whole number from {} to {}, not \"{}\".", option, least, most, text));
+        }
+
+        return number;
+    }
+
+    CommandResult<MCMapCell> cellOf(std::string_view text)
+    {
+        const size_t comma = text.find(',');
+        const int32_t most = MCMissionLimit::Cells - 1;
+
+        if (comma == std::string_view::npos)
+        {
+            return std::unexpected(
+                std::format("--at must be a column and a row with a comma between, as 120,88, not \"{}\".", text));
+        }
+
+        const CommandResult<int32_t> col = numberOf(text.substr(0, comma), "--at's column", 0, most);
+        const CommandResult<int32_t> row = numberOf(text.substr(comma + 1), "--at's row", 0, most);
+
+        if (!col || !row)
+        {
+            return std::unexpected(col ? row.error() : col.error());
+        }
+
+        return MCMapCell{.Col = *col, .Row = *row};
+    }
+
+    /// <summary>An option with a value put in its place among <paramref name="options"/>.</summary>
+    CommandResult<void> setOption(CommandOptions& options, const std::string& option, const std::string& value)
+    {
+        const auto setNumber = [&](int32_t& number, int32_t least, int32_t most) -> CommandResult<void>
+        {
+            const CommandResult<int32_t> read = numberOf(value, option, least, most);
+            number = read.value_or(number);
+            return read ? CommandResult<void>() : std::unexpected(read.error());
+        };
+
+        if (option == "--at")
+        {
+            const CommandResult<MCMapCell> at = cellOf(value);
+
+            if (!at)
+            {
+                return std::unexpected(at.error());
+            }
+
+            options.at = *at;
+            return {};
+        }
+
+        if (option == "--size")
+        {
+            return setNumber(options.size.emplace(), SMALLEST_AREA, MCMissionLimit::Cells);
+        }
+
+        if (option == "--water")
+        {
+            return setNumber(options.water, 0, PERCENT_MOST);
+        }
+
+        if (option == "--forest")
+        {
+            return setNumber(options.forest, 0, PERCENT_MOST);
+        }
+
+        if (option == "--hills")
+        {
+            return setNumber(options.hills, 0, PERCENT_MOST);
+        }
+
+        if (option == "--seed")
+        {
+            return setNumber(options.seed, 1, SEED_MOST);
+        }
+
+        (option == "--out" ? options.out : option == "--from" ? options.from : options.ground) = value;
+        return {};
+    }
+
+    /// <summary>The command line's words read, or what's wrong with them.</summary>
+    CommandResult<CommandOptions> readArguments(std::span<const std::string> arguments, const Verb& verb)
+    {
+        CommandOptions options{.verb = std::string(verb.name)};
+        std::vector<std::string> words;
+
+        for (size_t i = 1; i < arguments.size(); i++)
+        {
+            const std::string& word = arguments[i];
+
+            if (!word.starts_with("--"))
+            {
+                words.push_back(word);
+            }
+            else if (word == "--json")
+            {
+                options.json = true;
+            }
+            else if (!std::ranges::contains(verb.options, word))
+            {
+                return std::unexpected(
+                    std::format("{} has no option {}{}", verb.name, word,
+                                didYouMean(word, std::vector<std::string>(verb.options.begin(), verb.options.end()))));
+            }
+            else if (word == "--solo")
+            {
+                options.solo = true;
+            }
+            else if (word == "--types")
+            {
+                options.types = true;
+            }
+            else if (i + 1 == arguments.size())
+            {
+                return std::unexpected(std::format("{} needs a value after it.", word));
+            }
+            else if (const CommandResult<void> set = setOption(options, word, arguments[++i]); !set)
+            {
+                return std::unexpected(set.error());
+            }
+        }
+
+        const size_t wanted = verb.takesList ? 2 : 1;
+
+        if (words.size() < wanted)
+        {
+            return std::unexpected(words.empty() ? std::format("{} needs a map's name.", verb.name)
+                                                 : std::format("{} needs a list of changes: a file, or - for the "
+                                                               "standard input.",
+                                                               verb.name));
+        }
+
+        if (words.size() > wanted)
+        {
+            return std::unexpected(std::format("{} doesn't take \"{}\" as well. A name with a space goes in quotes.",
+                                               verb.name, words[wanted]));
+        }
+
+        options.name = words[0];
+        options.list = verb.takesList ? words[1] : "";
+        return options;
+    }
+
+    CommandReport run(std::span<const std::string> arguments)
+    {
+        const std::string first = arguments.empty() ? "" : arguments[0];
+        const auto verb = std::ranges::find(verbs(), first, &Verb::name);
+
+        if (verb == verbs().end())
+        {
+            std::vector<std::string> names;
+            std::ranges::transform(verbs(), std::back_inserter(names),
+                                   [](const Verb& known) { return std::string(known.name); });
+            CommandReport report = CommandReport::notRun(
+                first.empty() || first.starts_with("--")
+                    ? std::string("Say what to do with the map.")
+                    : std::format("\"{}\" isn't something --map does{}", first, didYouMean(first, names)));
+            report.text += "\n";
+            report.text += USAGE;
+            return report;
+        }
+
+        std::error_code error;
+        const std::filesystem::path startFolder = std::filesystem::current_path(error);
+        CommandResult<CommandOptions> options = readArguments(arguments, *verb);
+
+        if (!options)
+        {
+            return CommandReport::notRun(options.error());
+        }
+
+        options->startFolder = startFolder;
+        static_cast<void>(takeSaid());
+
+        try
+        {
+            CommandReport report = verb->run(*options);
+            // What the verb hasn't passed on itself.
+            addSaid(report, takeSaid());
+            return report;
+        }
+        catch (CException* exception)
+        {
+            constexpr UINT MESSAGE_SIZE = 0x200;
+            char message[MESSAGE_SIZE] = {};
+            exception->GetErrorMessage(message, MESSAGE_SIZE);
+            exception->Delete();
+            return CommandReport::notRun(std::format("The editor stopped: {}", utf8(message)));
+        }
+        catch (const std::exception& exception)
+        {
+            return CommandReport::notRun(std::format("The editor stopped: {}", exception.what()));
+        }
+    }
+}
+
+CommandReport CommandReport::notRun(const std::string& why)
+{
+    CommandReport report{.end = CommandEnd::NotRun, .text = why + "\n"};
+    report.json["error"] = why;
+    return report;
+}
+
+std::string_view mapCommandUsage()
+{
+    return USAGE;
+}
+
+void setMapCommandFolder(const std::filesystem::path& folder)
+{
+    // The editor makes the game's folder the current one: a folder named from here is the same one then.
+    std::error_code error;
+    const std::filesystem::path whole = std::filesystem::absolute(folder, error);
+    SetEditorDataPath((error ? folder : whole).string().c_str());
+}
+
+int runMapCommand(std::span<const std::string> arguments, std::ostream& out)
+{
+    const bool json = std::ranges::contains(arguments, "--json");
+    const CommandReport report = run(arguments);
+
+    if (json)
+    {
+        constexpr int INDENT = 1;
+        // A name or a message that isn't UTF-8 after all is shown with its odd bytes marked, not thrown over.
+        out << report.json.dump(INDENT, ' ', false, MCOrderedJson::error_handler_t::replace) << '\n';
+    }
+    else
+    {
+        out << report.text;
+    }
+
+    out.flush();
+    return static_cast<int>(report.end);
+}
+
+std::vector<SaidMessage> takeSaid()
+{
+    std::vector<SaidMessage> said;
+#ifdef MC_EDITOR_PORTABLE
+
+    for (const EditorMessage& message : takeEditorMessages())
+    {
+        const UINT buttons = message.style & MB_TYPEMASK;
+        const bool asks = buttons == MB_YESNO || buttons == MB_YESNOCANCEL;
+        std::string text = utf8(message.text);
+        std::erase(text, '\r');
+
+        while (text.ends_with('\n'))
+        {
+            text.resize(text.size() - DROPPED_LINE_ENDS);
+        }
+
+        said.push_back({.text = std::move(text), .answer = asks ? "Yes" : ""});
+    }
+#endif
+    return said;
+}
+
+void addSaid(CommandReport& report, const std::vector<SaidMessage>& said)
+{
+    for (const SaidMessage& message : said)
+    {
+        MCOrderedJson json = {{"text", message.text}};
+        report.text += std::format("The editor said: {}\n", message.text);
+
+        if (!message.answer.empty())
+        {
+            json["answered"] = message.answer;
+            report.text += std::format("  (answered {})\n", message.answer);
+        }
+
+        report.json["messages"].push_back(std::move(json));
+    }
+}
+
+CommandResult<CellArea> areaOf(const EditorMap& map, const CommandOptions& options)
+{
+    const int32_t cols = map.maxRow * MAP_CELLS_PER_TILE;
+    const int32_t rows = map.maxCol * MAP_CELLS_PER_TILE;
+
+    if (!options.at.has_value())
+    {
+        return options.size.has_value() ? CommandResult<CellArea>(std::unexpected("--size needs --at with it."))
+                                        : CellArea{.right = cols - 1, .bottom = rows - 1};
+    }
+
+    const auto [col, row] = *options.at;
+
+    if (!map.isCellInGrid(col, row))
+    {
+        return std::unexpected(
+            std::format("{} isn't on the map: it goes to {}.", cellText(col, row), cellText(cols - 1, rows - 1)));
+    }
+
+    const int32_t size = options.size.value_or(AREA_SIZE);
+    const int32_t left = (std::max)(0, col - size / 2);
+    const int32_t top = (std::max)(0, row - size / 2);
+    return CellArea{.left = left,
+                    .top = top,
+                    .right = (std::min)(cols - 1, col - size / 2 + size - 1),
+                    .bottom = (std::min)(rows - 1, row - size / 2 + size - 1)};
+}
+
+std::string utf8(const char* text)
+{
+#ifdef MC_EDITOR_PORTABLE
+
+    // A message may name a file, and here a folder's name is UTF-8 as it is.
+    if (isUtf8(text))
+    {
+        return text;
+    }
+#endif
+    return MCWindows1252::Utf8Of(text);
+}
+
+std::string cellText(int32_t col, int32_t row)
+{
+    return std::format("[{}, {}]", col, row);
+}
+
+MCOrderedJson cellJson(int32_t col, int32_t row)
+{
+    return MCOrderedJson::array({col, row});
+}
+
+std::string counted(size_t count, std::string_view one, std::string_view many)
+{
+    return std::format("{} {}", count, count == 1 ? one : many);
+}
+
+std::string_view sideName(const EditorMap& map, int32_t side)
+{
+    const auto place = static_cast<size_t>(side);
+
+    if (map.isMatchMap())
+    {
+        return place < MCMissionWords::MatchSides.size() ? MCMissionWords::MatchSides[place] : "neutral";
+    }
+
+    return place < MCMissionWords::SoloSides.size() ? MCMissionWords::SoloSides[place] : "neutral";
+}
+
+std::string didYouMean(std::string_view typed, const std::vector<std::string>& words)
+{
+    const std::optional<std::string_view> nearest =
+        MCNearestWord(typed, std::vector<std::string_view>(words.begin(), words.end()));
+    return nearest.has_value() ? std::format("; did you mean {}?", *nearest) : ".";
+}
+
+bool isSameName(std::string_view a, std::string_view b)
+{
+    const auto lower = [](char letter) { return std::tolower(static_cast<unsigned char>(letter)); };
+    return std::ranges::equal(a, b, {}, lower, lower);
+}
+
+std::string trimmedName(const char* name)
+{
+    std::string text = utf8(name);
+    text.erase(text.find_last_not_of(' ') + 1);
+    return text;
+}
+
+std::string typeName(uint32_t id)
+{
+    return trimmedName(objectTypeName(id));
+}
+
+bool isSingleTree(const EditorObject& object)
+{
+    return objectIdClass(object.id) == OBJECT_CLASS_SPRAY_CAN;
+}

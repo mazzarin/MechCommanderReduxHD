@@ -3,6 +3,7 @@
 // the core's own MC_EDITOR_PORTABLE. The core is no part of the Windows projects' tests.
 #ifndef _WIN32
 
+#include "EditorTestFiles.h"
 #include "../../MCEditor/stdafx.h"
 
 #include "../../MCEditor/DaoDatabase.h"
@@ -48,12 +49,7 @@ namespace
         return Statement(statement, &sqlite3_finalize);
     }
 
-    /// <summary>A file's bytes, empty when it isn't there.</summary>
-    std::string Bytes(const std::filesystem::path& path)
-    {
-        std::ifstream file(path, std::ios::binary);
-        return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-    }
+    using namespace MCEditorTestFiles;
 
     /// <summary>A text with its backslashes, tabs and line ends spelled out, as rows.txt holds it.</summary>
     std::string Escaped(std::string_view text)

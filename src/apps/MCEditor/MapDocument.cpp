@@ -481,14 +481,7 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
                 break;
             }
 
-            tileLibrary->setGTiles(gTiles);
-
-            if (objectLibrary->gTiles != gTiles)
-            {
-                objectLibrary->reloadNeeded = true;
-            }
-
-            objectLibrary->gTiles = gTiles;
+            useTileSet(gTiles);
             loadLibraries();
             break;
         }

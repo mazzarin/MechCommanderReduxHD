@@ -412,3 +412,9 @@ bool isAreaFlag(uint32_t id);
 
 /// <summary>The 8 x 8 footprint of <paramref name="frame"/>, bit row * 8 + column, its object's cell at (4, 4).</summary>
 uint64_t frameFootprint(const ObjectFrame& frame);
+
+/// <summary>
+/// Makes the next map made or opened one of Cermak's (<paramref name="gTiles"/>) or Port Arthur's: the tiles and objects
+/// loaded for it (MapDocument::loadLibraries).
+/// </summary>
+void useTileSet(bool gTiles);
