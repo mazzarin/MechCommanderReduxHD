@@ -135,16 +135,7 @@ namespace
     /// </summary>
     std::span<const uint8_t> GroundTile(MCTerrainTiles& tileCache, int32_t textureData)
     {
-        const std::span<const uint8_t> data = tileCache.Lookup(textureData);
-
-        if (data.empty() || !VfxTileFits(data))
-        {
-            return {};
-        }
-
-        uint32_t size = 0;
-        std::memcpy(&size, data.subspan(4 + static_cast<size_t>(data[2]) * 4, sizeof(size)).data(), sizeof(size));
-        return data.first(size);
+        return MCGroundTileData(tileCache.Lookup(textureData));
     }
 
     /// <summary>

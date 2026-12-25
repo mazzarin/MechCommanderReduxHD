@@ -1,15 +1,12 @@
 #include "stdafx.h"
 #include "lib/MCFastFile.h"
 #include "lib/MCFirstUse.h"
+#include "lib/MCPackArchive.h"
 #include "lib/MCInflate.h"
 #include "lib/MCLz.h"
 #include "lib/MCZstd.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCNeverDestroyed.h"
-
-// xxHash, header-only: its functions inline in this file alone.
-#define XXH_INLINE_ALL
-#include "xxhash.h"
 
 namespace
 {
@@ -29,32 +26,8 @@ namespace
         return key;
     }
 
-    /// <summary>Port-only: a version 2 archive's magic, its first 4 bytes (SPEC-pack-v2.md's header).</summary>
-    constexpr std::array<uint8_t, 4> Version2Magic = {'M', 'C', 'H', '2'};
-    constexpr uint16_t Version2Format = 2;
-    constexpr size_t Version2HeaderBytes = 64;
-    constexpr size_t FolderRowBytes = 16;
-    constexpr size_t StreamRowBytes = 24;
-    /// <summary>Port-only: where a stream's row holds its kind (MCFastFile::StreamKind).</summary>
-    constexpr size_t StreamRowKindAt = 17;
-    /// <summary>Port-only: where a stream's row holds the number of the dictionary it was packed against (0: none).</summary>
-    constexpr size_t StreamRowDictionaryAt = 18;
-    constexpr size_t EntryRowBytes = 20;
+    /// <summary>Port-only: the head of a facts record: its type and size.</summary>
     constexpr size_t RecordHeadBytes = 8;
-
-    /// <summary>Port-only: a stream's codec (SPEC-pack-v2.md's streams).</summary>
-    enum class Codec : uint8_t
-    {
-        Stored = 0,
-        Deflate = 1,
-        Zstd = 2,
-    };
-
-    /// <summary>
-    /// Port-only: the most bytes a version 2 table or stream may unpack to (a malformed pack can't make the game
-    /// allocate more); the builder cuts a packet's stream well below it.
-    /// </summary>
-    constexpr uint32_t MostUnpackedBytes = 256u << 20;
     /// <summary>The most bytes of a version 2 archive's names read (the menus' 1,478: about 45 KB, 19 Nov).</summary>
     constexpr uint64_t MostNamesBytes = 64u << 20;
 
@@ -64,34 +37,6 @@ namespace
         T value{};
         std::memcpy(&value, bytes.data() + at, sizeof(T));
         return value;
-    }
-
-    /// <summary>
-    /// Port-only: <paramref name="stored"/> unpacked by <paramref name="codec"/> to <paramref name="size"/> bytes,
-    /// against <paramref name="dictionary"/> (Zstandard's alone; the table's checks keep it from any other codec).
-    /// </summary>
-    std::expected<std::vector<uint8_t>, std::string> UnpackStream(
-        uint8_t codec, std::span<const uint8_t> stored, size_t size,
-        MCOptionalRef<const MCZstd::Dictionary> dictionary = std::nullopt)
-    {
-        switch (static_cast<Codec>(codec))
-        {
-            case Codec::Stored:
-            {
-                if (stored.size() != size)
-                {
-                    return std::unexpected(std::format("{} bytes stored where {} are said", stored.size(), size));
-                }
-
-                return std::vector<uint8_t>(stored.begin(), stored.end());
-            }
-            case Codec::Deflate:
-                return MCInflate::Inflate(stored, size);
-            case Codec::Zstd:
-                return MCZstd::Unpack(stored, size, dictionary);
-        }
-
-        return std::unexpected(std::format("codec {} isn't one this build reads", codec));
     }
 
     /// <summary>Port-only: an unpacked stream kept a while, by its archive's number and its own.</summary>
@@ -187,14 +132,6 @@ namespace
     /// <summary>Port-only: each archive's own number (KeptStream::Archive, HeldStreams::Runs).</summary>
     std::atomic<uint64_t> NextSerial{1};
 
-    /// <summary>Port-only: the index of <paramref name="key"/> in sorted <paramref name="keys"/>, if there.</summary>
-    std::optional<size_t> KeyIndex(std::span<const uint64_t> keys, uint64_t key)
-    {
-        const auto found = std::ranges::lower_bound(keys, key);
-        return found != keys.end() && *found == key ? std::optional<size_t>(static_cast<size_t>(found - keys.begin()))
-                                                    : std::nullopt;
-    }
-
     /// <summary><paramref name="entry"/>'s stored bytes, read through <paramref name="file"/>.</summary>
     std::vector<uint8_t> StoredBytes(const MCFileEntry& entry, MCDiskFile& file)
     {
@@ -243,7 +180,7 @@ std::expected<std::unique_ptr<MCFastFile>, std::string> MCFastFile::CreateAt(
         return std::unexpected(std::format("{}: no directory", fileName));
     }
 
-    if (countBytes == Version2Magic)
+    if (countBytes == MCPackArchive::Magic)
     {
         if (std::expected<void, std::string> read = fastFile->ReadVersion2(fileName); !read.has_value())
         {
@@ -409,148 +346,36 @@ void MCFastFile::ShareDirectory(const std::filesystem::path& path, uint32_t leng
 std::expected<void, std::string> MCFastFile::ReadVersion2(std::string_view fileName)
 {
     MCDiskFile& file = *_Handle;
-    const uint32_t length = file.Length();
-    _Length = length;
+    _Length = file.Length();
     std::error_code timeError;
     _Written = std::filesystem::last_write_time(_Path, timeError);
-    std::array<uint8_t, Version2HeaderBytes> head{};
+    std::expected<MCPackArchive::Table, std::string> table = MCPackArchive::ReadTable(
+        fileName, _Length, [&](uint64_t at, std::span<uint8_t> bytes)
+        { return file.ReadAt(static_cast<uint32_t>(at), bytes); }, MCOptionalOf(_Dictionaries));
 
-    if (file.ReadAt(0, head) != head.size())
+    if (!table.has_value())
     {
-        return std::unexpected(std::format("{}: a version 2 header cut short", fileName));
+        return std::unexpected(std::move(table.error()));
     }
 
-    const std::span<const uint8_t> header = head;
-    const auto format = ValueAt<uint16_t>(header, 4);
-    const auto tableStored = ValueAt<uint32_t>(header, 8);
-    const auto tableUnpacked = ValueAt<uint32_t>(header, 12);
-    const auto tableCodec = ValueAt<uint8_t>(header, 16);
-    const auto folders = ValueAt<uint32_t>(header, 20);
-    const auto streams = ValueAt<uint32_t>(header, 24);
-    const auto entries = ValueAt<uint32_t>(header, 28);
-    const auto factsBytes = ValueAt<uint32_t>(header, 32);
-    const auto dataAt = ValueAt<uint64_t>(header, 40);
-    const auto tableHash = ValueAt<uint64_t>(header, 48);
-    const auto namesAt = ValueAt<uint64_t>(header, 56);
-
-    if (format != Version2Format)
+    // Within the entries' 32-bit offsets (MCFileEntry), as a version 1 archive is.
+    for (size_t i = 0; i < table->Streams.size(); ++i)
     {
-        return std::unexpected(
-            std::format("{}: archive format {}, this build reads {}", fileName, format, Version2Format));
-    }
+        const Stream& stream = table->Streams[i];
 
-    const uint64_t rows = uint64_t{folders} * FolderRowBytes + uint64_t{streams} * StreamRowBytes +
-                          uint64_t{entries} * EntryRowBytes + factsBytes;
-
-    if (tableUnpacked > MostUnpackedBytes || rows != tableUnpacked ||
-        Version2HeaderBytes + uint64_t{tableStored} > length || dataAt < Version2HeaderBytes + uint64_t{tableStored} ||
-        dataAt > length)
-    {
-        return std::unexpected(
-            std::format("{}: a table of {} bytes ({} stored) that doesn't fit its counts or the file", fileName,
-                        tableUnpacked, tableStored));
-    }
-
-    std::vector<uint8_t> stored(tableStored);
-
-    if (file.ReadAt(static_cast<uint32_t>(Version2HeaderBytes), stored) != stored.size())
-    {
-        return std::unexpected(std::format("{}: its table cut short", fileName));
-    }
-
-    std::expected<std::vector<uint8_t>, std::string> unpacked = UnpackStream(tableCodec, stored, tableUnpacked);
-
-    if (!unpacked.has_value())
-    {
-        return std::unexpected(std::format("{}: its table: {}", fileName, unpacked.error()));
-    }
-
-    const std::span<const uint8_t> table = *unpacked;
-
-    if (XXH3_64bits(table.data(), table.size()) != tableHash)
-    {
-        return std::unexpected(std::format("{}: its table doesn't match its hash", fileName));
-    }
-
-    size_t at = 0;
-    _FolderKeys.reserve(folders);
-    _FolderFacts.reserve(folders);
-
-    for (uint32_t i = 0; i < folders; ++i, at += FolderRowBytes)
-    {
-        const auto start = ValueAt<uint32_t>(table, at + 8);
-        const auto bytes = ValueAt<uint32_t>(table, at + 12);
-
-        if (uint64_t{start} + bytes > factsBytes)
-        {
-            return std::unexpected(std::format("{}: folder {}'s facts lie outside the facts", fileName, i));
-        }
-
-        _FolderKeys.push_back(ValueAt<uint64_t>(table, at));
-        _FolderFacts.emplace_back(start, bytes);
-    }
-
-    _Streams.reserve(streams);
-
-    for (uint32_t i = 0; i < streams; ++i, at += StreamRowBytes)
-    {
-        const Stream stream{.At = ValueAt<uint64_t>(table, at),
-                            .Stored = ValueAt<uint32_t>(table, at + 8),
-                            .Unpacked = ValueAt<uint32_t>(table, at + 12),
-                            .Codec = ValueAt<uint8_t>(table, at + 16),
-                            .Kind = static_cast<StreamKind>(ValueAt<uint8_t>(table, at + StreamRowKindAt)),
-                            .Dictionary = ValueAt<uint16_t>(table, at + StreamRowDictionaryAt)};
-
-        // Within the file, and within the entries' 32-bit offsets (MCFileEntry), as a version 1 archive is.
-        if (stream.At < dataAt || stream.At + stream.Stored > length || stream.Unpacked > MostUnpackedBytes ||
-            stream.At + stream.Stored > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()))
+        if (stream.At + stream.Stored > static_cast<uint64_t>(std::numeric_limits<int32_t>::max()))
         {
             return std::unexpected(std::format("{}: stream {} lies outside the data", fileName, i));
         }
-
-        // A dictionary is Zstandard's alone, and must be one the pack's dicts.hdd holds: without it the stream can't
-        // be unpacked, so the archive is refused whole here rather than an entry at a time later.
-        if (stream.Dictionary != 0 && static_cast<Codec>(stream.Codec) != Codec::Zstd)
-        {
-            return std::unexpected(std::format("{}: stream {} names dictionary {} with codec {}, which takes none",
-                                               fileName, i, stream.Dictionary, stream.Codec));
-        }
-
-        if (stream.Dictionary != 0 && (_Dictionaries == nullptr || !_Dictionaries->Find(stream.Dictionary)))
-        {
-            return std::unexpected(
-                std::format("{}: stream {} is packed against dictionary {}, which the pack's dicts.hdd lacks", fileName,
-                            i, stream.Dictionary));
-        }
-
-        _Streams.push_back(stream);
     }
 
-    _EntryKeys.reserve(entries);
-    _Placed.reserve(entries);
-
-    for (uint32_t i = 0; i < entries; ++i, at += EntryRowBytes)
-    {
-        const Placed placed{.Stream = ValueAt<uint32_t>(table, at + 8),
-                            .At = ValueAt<uint32_t>(table, at + 12),
-                            .Bytes = ValueAt<uint32_t>(table, at + 16)};
-
-        if (placed.Stream >= _Streams.size() || uint64_t{placed.At} + placed.Bytes > _Streams[placed.Stream].Unpacked)
-        {
-            return std::unexpected(std::format("{}: entry {} lies outside its stream", fileName, i));
-        }
-
-        _EntryKeys.push_back(ValueAt<uint64_t>(table, at));
-        _Placed.push_back(placed);
-    }
-
-    if (!std::ranges::is_sorted(_EntryKeys) || !std::ranges::is_sorted(_FolderKeys))
-    {
-        return std::unexpected(std::format("{}: its keys aren't in order", fileName));
-    }
-
-    _Facts.assign(table.begin() + static_cast<ptrdiff_t>(at), table.end());
-    _NamesAt = namesAt;
+    _Streams = std::move(table->Streams);
+    _EntryKeys = std::move(table->EntryKeys);
+    _Placed = std::move(table->Entries);
+    _FolderKeys = std::move(table->FolderKeys);
+    _FolderFacts = std::move(table->FolderFacts);
+    _Facts = std::move(table->Facts);
+    _NamesAt = table->NamesAt;
     _Version2 = true;
     _Serial = NextSerial.fetch_add(1);
     return {};
@@ -579,7 +404,7 @@ std::expected<std::vector<std::string>, std::string> MCFastFile::Names() const
         return std::unexpected(std::format("{} keeps no names", name));
     }
 
-    if (_NamesAt < Version2HeaderBytes || _NamesAt >= _Length || _Length - _NamesAt > MostNamesBytes)
+    if (_NamesAt < MCPackArchive::HeaderBytes || _NamesAt >= _Length || _Length - _NamesAt > MostNamesBytes)
     {
         return std::unexpected(std::format("{}: its names at {} don't fit its {} bytes", name, _NamesAt, _Length));
     }
@@ -616,28 +441,18 @@ std::expected<std::vector<std::string>, std::string> MCFastFile::Names() const
 
 uint64_t MCFastFile::PathKey(std::string_view path)
 {
-    std::string lower(path);
-
-    for (char& c : lower)
-    {
-        if (c >= 'A' && c <= 'Z')
-        {
-            c = static_cast<char>(c - 'A' + 'a');
-        }
-    }
-
-    return XXH3_64bits(lower.data(), lower.size());
+    return MCPackArchive::PathKey(path);
 }
 
 bool MCFastFile::HasFolder(std::string_view path) const
 {
-    return _Version2 && KeyIndex(_FolderKeys, PathKey(path)).has_value();
+    return _Version2 && MCPackArchive::KeyIndex(_FolderKeys, PathKey(path)).has_value();
 }
 
 std::vector<std::pair<uint16_t, std::span<const uint8_t>>> MCFastFile::Facts(std::string_view path) const
 {
     std::vector<std::pair<uint16_t, std::span<const uint8_t>>> records;
-    const std::optional<size_t> folder = _Version2 ? KeyIndex(_FolderKeys, PathKey(path)) : std::nullopt;
+    const std::optional<size_t> folder = _Version2 ? MCPackArchive::KeyIndex(_FolderKeys, PathKey(path)) : std::nullopt;
 
     if (!folder.has_value())
     {
@@ -713,11 +528,8 @@ std::expected<std::shared_ptr<const std::vector<uint8_t>>, std::string> MCFastFi
 
     const Placed& placed = _Placed[static_cast<size_t>(index)];
     const Stream& stream = _Streams[placed.Stream];
-    // The table's read checked the dictionary is there.
-    const MCOptionalRef<const MCZstd::Dictionary> dictionary =
-        stream.Dictionary != 0 ? _Dictionaries->Find(stream.Dictionary) : std::nullopt;
     std::expected<std::vector<uint8_t>, std::string> unpacked =
-        UnpackStream(stream.Codec, stored, stream.Unpacked, dictionary);
+        MCPackArchive::Unpack(stream, stored, MCOptionalOf(_Dictionaries));
 
     if (!unpacked.has_value())
     {
@@ -1105,7 +917,7 @@ std::optional<int32_t> MCFastFile::Find(std::string_view gamePath) const
 {
     if (_Version2)
     {
-        const std::optional<size_t> found = KeyIndex(_EntryKeys, PathKey(gamePath));
+        const std::optional<size_t> found = MCPackArchive::KeyIndex(_EntryKeys, PathKey(gamePath));
         return found.has_value() ? std::optional<int32_t>(static_cast<int32_t>(*found)) : std::nullopt;
     }
 

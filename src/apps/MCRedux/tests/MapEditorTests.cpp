@@ -214,7 +214,7 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
 TEST_CASE("map editor: a match map any game can play fits 1998's object heap")
 {
     CHECK(MCMapFitOf({}) == MCMapFit::Fits);
-    // What 1998's editor stopped at, a million bytes: 2,631 objects and no more.
+    // One more than 1998's editor took, which stopped at a million bytes: 2,631 objects.
     CHECK(MCMapFitOf({.Objects = 2632}) == MCMapFit::Fits);
     CHECK(MCMapFitOf({.Objects = 4042}) == MCMapFit::Fits);
     CHECK(MCMapFitOf({.Objects = 4043}) == MCMapFit::TooManyObjects);
