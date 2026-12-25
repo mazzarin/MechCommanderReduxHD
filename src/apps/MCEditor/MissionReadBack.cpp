@@ -336,7 +336,9 @@ namespace
             };
 
             MCMissionTeam read;
-            read.ResourcePoints = limited(room.whole(POINTS_BLOCK, MCTeamPointsKeys[team], read.ResourcePoints), 0,
+            // A room without a team's own has one number for both, as the game reads it (MCReadMapPoints).
+            const int32_t both = room.whole(POINTS_BLOCK, "numPoints", read.ResourcePoints);
+            read.ResourcePoints = limited(room.whole(POINTS_BLOCK, MCTeamPointsKeys[team], both), 0,
                                           MCMissionLimit::ResourcePoints, std::format("{}'s resource points", name));
             read.DropWeight =
                 limited(_fit.whole(CAMPAIGN_BLOCK, "MaxTonnage", read.DropWeight), MCMissionLimit::DropWeightLeast,
@@ -366,6 +368,12 @@ namespace
                 note("It has no room file ({}), so its description, resource points and match options are the map "
                      "editor's own.",
                      inQuotes(_finished.RoomFile));
+            }
+
+            if (room.find("Side0Units", "Slot0UnitProfile").has_value() ||
+                room.find("Side1Units", "Slot0UnitProfile").has_value())
+            {
+                note("The room gives each team's players mechs of its own, which a mission's text doesn't.");
             }
 
             for (size_t team = 0; team < TEAMS; team++)
