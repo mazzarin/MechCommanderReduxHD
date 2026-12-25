@@ -38,6 +38,11 @@ public:
     /// <summary>Whether <paramref name="other"/> stands on the same cell with the same id.</summary>
     /// <remarks>0x0046ed40.</remarks>
     bool isSameAs(const EditorObject& other) const;
+    /// <summary>
+    /// Port-only (Redux HD): whether <paramref name="other"/> stands on the same cell and is of the same type, whichever way
+    /// it is turned.
+    /// </summary>
+    bool isLike(const EditorObject& other) const;
 
     /// <summary>The object id (<c>makeObjectId</c>): the library group, type, frame and class, and the look.</summary>
     uint32_t id = 0;

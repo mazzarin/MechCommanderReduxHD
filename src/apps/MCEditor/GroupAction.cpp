@@ -6,7 +6,9 @@
 #include "ObjectCopy.h"
 #include "ObjectLibrary.h"
 #include "Objective.h"
+#include "ObjectivesTeamDialog.h"
 #include "UnitBrain.h"
+#include "resource.h"
 
 namespace
 {
@@ -31,18 +33,28 @@ namespace
         return true;
     }
 
-    /// <summary>The object of <paramref name="id"/>'s type in <paramref name="list"/> on <paramref name="cell"/>, or null.</summary>
-    EditorObject* findIn(const std::list<EditorObject*>& list, uint32_t id, const POINT& cell)
+    /// <summary>How many of <paramref name="map"/>'s objectives are <paramref name="side"/>'s.</summary>
+    size_t objectivesOf(const EditorMap& map, int32_t side)
     {
-        const auto found = std::ranges::find_if(
-            list, [id, &cell](const EditorObject* object)
-            { return object->cellCol == cell.x && object->cellRow == cell.y && isSameObjectType(object->id, id); });
-        return found != list.end() ? *found : nullptr;
+        return static_cast<size_t>(
+            std::ranges::count_if(map.objectives, [side](const Objective* other) { return other->side == side; }));
+    }
+
+    /// <summary>Position <paramref name="place"/> of <paramref name="list"/>, its end when it is shorter.</summary>
+    template <typename Item> typename std::list<Item>::iterator positionOf(std::list<Item>& list, size_t place)
+    {
+        return std::next(list.begin(), static_cast<ptrdiff_t>((std::min)(place, list.size())));
+    }
+
+    /// <summary>Moves <paramref name="item"/> to position <paramref name="place"/> of <paramref name="list"/>.</summary>
+    template <typename Item> void moveTo(std::list<Item*>& list, Item* item, size_t place)
+    {
+        list.remove(item);
+        list.insert(positionOf(list, place), item);
     }
 }
 
-GroupAction::GroupAction(const std::string& name, EditorMap* map, bool erase)
-    : ObjectsAction(name, map, erase), _onMap(erase)
+GroupAction::GroupAction(const std::string& name, EditorMap* map, bool erase) : ObjectsAction(name, map, erase)
 {
 }
 
@@ -60,13 +72,14 @@ bool GroupAction::undo()
 
 bool GroupAction::takeOff()
 {
-    if (!_onMap)
+    std::vector<size_t> places;
+    const std::vector<EditorObject*> group = findOnMap(places);
+
+    if (group.size() != objects.size())
     {
-        return true;
+        return false;
     }
 
-    const std::vector<EditorObject*> group = findOnMap();
-    const bool allFound = group.size() == objects.size();
     std::vector<Objective*> objectives;
     std::vector<MoverObject*> units;
 
@@ -107,18 +120,14 @@ bool GroupAction::takeOff()
     }
 
     // The objects, as they are now: their sides, settings and orders may have changed since they were recorded.
-    for (EditorObject* recorded : objects)
-    {
-        delete recorded;
-    }
-
-    objects.clear();
+    forgetObjects();
 
     for (EditorObject* object : group)
     {
         objects.push_back(object->clone());
     }
 
+    _places = std::move(places);
     takeLinks(group);
     _orders.clear();
 
@@ -130,6 +139,13 @@ bool GroupAction::takeOff()
 
     // An objective that refers to an object has no area, whose flag it would have to let go of.
     _objectives.clear();
+    std::map<int32_t, size_t> ofSide;
+
+    for (const Objective* objective : objectives)
+    {
+        ofSide[objective->side] = objectivesOf(*objectMap, objective->side);
+    }
+
     size_t place = 0;
 
     for (auto objective = objectMap->objectives.begin(); objective != objectMap->objectives.end(); place++)
@@ -140,7 +156,7 @@ bool GroupAction::takeOff()
             continue;
         }
 
-        _objectives.push_back({place, std::unique_ptr<Objective>(*objective)});
+        _objectives.push_back({place, std::unique_ptr<Objective>(*objective), ofSide[(*objective)->side]});
         objective = objectMap->objectives.erase(objective);
     }
 
@@ -149,9 +165,7 @@ bool GroupAction::takeOff()
         objectMap->removeAnyObject(*recorded, false);
     }
 
-    TileAction::undo();
-    _onMap = false;
-    return allFound;
+    return TileAction::undo();
 }
 
 bool GroupAction::putDown(const CopiedGroup& group)
@@ -161,25 +175,44 @@ bool GroupAction::putDown(const CopiedGroup& group)
         recordObject(*object);
     }
 
-    _links = group.links;
-    return putBack();
+    // After the map's own.
+    for (const ControlLink& links : group.links)
+    {
+        _links.push_back({objectMap->controlLinks.size() + _links.size(), links});
+    }
+
+    if (!putBack())
+    {
+        // Nothing to undo then.
+        forgetObjects();
+        return false;
+    }
+
+    return true;
+}
+
+void GroupAction::forgetObjects()
+{
+    for (EditorObject* recorded : objects)
+    {
+        delete recorded;
+    }
+
+    objects.clear();
 }
 
 bool GroupAction::putBack()
 {
-    if (_onMap)
-    {
-        return true;
-    }
-
-    // Something else stands there when an undo between was refused (a No to a question). Nothing is put back then.
-    if (!std::ranges::all_of(objects, [this](const EditorObject* object) { return objectMap->canPlace(*object); }))
+    // All of it or nothing.
+    if (!std::ranges::all_of(objects, [this](const EditorObject* object) { return objectMap->canPlace(*object); }) ||
+        !objectivesFit())
     {
         return false;
     }
 
     TileAction::redo();
     objectMap->deselectAll();
+    size_t i = 0;
 
     for (EditorObject* recorded : objects)
     {
@@ -188,8 +221,16 @@ bool GroupAction::putBack()
 
         if (objectMap->placeAnyObject(object.get()))
         {
+            // The map sorts a new object in; one that was there goes back where it was.
+            if (i < _places.size())
+            {
+                moveTo(objectMap->listOf(*object), object.get(), _places[i]);
+            }
+
             object.release();
         }
+
+        i++;
     }
 
     restoreLinks();
@@ -198,29 +239,57 @@ bool GroupAction::putBack()
     for (TakenObjective& taken : _objectives)
     {
         std::list<Objective*>& objectives = objectMap->objectives;
-        const size_t place = (std::min)(taken.place, objectives.size());
-        objectives.insert(std::next(objectives.begin(), static_cast<ptrdiff_t>(place)), taken.objective.release());
+        objectives.insert(positionOf(objectives, taken.place), taken.objective.release());
     }
 
     _objectives.clear();
-    _onMap = true;
     return true;
 }
 
-std::vector<EditorObject*> GroupAction::findOnMap() const
+bool GroupAction::objectivesFit()
+{
+    refusal.Empty();
+
+    for (const TakenObjective& taken : _objectives)
+    {
+        const int32_t side = taken.objective->side;
+        const auto back = static_cast<size_t>(std::ranges::count_if(_objectives, [side](const TakenObjective& other)
+                                                                    { return other.objective->side == side; }));
+
+        // A map can be opened with more than a side may have.
+        if (objectivesOf(*objectMap, side) + back > (std::max)(ObjectivesTeamDialog::MAX_OBJECTIVES, taken.ofSide))
+        {
+            refusal.Format(IDS_OBJECTIVE_NO_ROOM, static_cast<LPCTSTR>(taken.objective->name),
+                           static_cast<int>(ObjectivesTeamDialog::MAX_OBJECTIVES));
+            return false;
+        }
+    }
+
+    return true;
+}
+
+std::vector<EditorObject*> GroupAction::findOnMap(std::vector<size_t>& places) const
 {
     std::vector<EditorObject*> found;
+    std::list<const EditorObject*> wanted(objects.begin(), objects.end());
 
-    for (const EditorObject* recorded : objects)
+    for (const std::list<EditorObject*>* list : {&objectMap->objects, &objectMap->dropZones, &objectMap->movers})
     {
-        for (const std::list<EditorObject*>* list : {&objectMap->objects, &objectMap->dropZones, &objectMap->movers})
+        size_t place = 0;
+
+        for (EditorObject* object : *list)
         {
-            if (EditorObject* object = findIn(*list, recorded->id, {recorded->cellCol, recorded->cellRow});
-                object != nullptr)
+            const auto recorded =
+                std::ranges::find_if(wanted, [object](const EditorObject* other) { return other->isLike(*object); });
+
+            if (recorded != wanted.end())
             {
+                wanted.erase(recorded);
                 found.push_back(object);
-                break;
+                places.push_back(place);
             }
+
+            place++;
         }
     }
 
@@ -232,33 +301,40 @@ void GroupAction::takeLinks(const std::vector<EditorObject*>& group)
     _links.clear();
     _linksFromOthers.clear();
     std::list<ControlLink*>& links = objectMap->controlLinks;
+    size_t place = 0;
 
-    for (auto it = links.begin(); it != links.end();)
+    for (auto it = links.begin(); it != links.end(); place++)
     {
         ControlLink& link = **it;
 
         if (std::ranges::any_of(group, [&link](const EditorObject* object) { return link.isFor(*object); }))
         {
-            _links.push_back(link);
+            _links.push_back({place, link});
             delete *it;
             it = links.erase(it);
             continue;
         }
 
-        ControlLink taken = link;
-        taken.linked.clear();
+        ControlLink controller = link;
+        controller.linked.clear();
+        size_t linkedPlace = 0;
 
-        for (const EditorObject* object : group)
+        for (auto linked = link.linked.begin(); linked != link.linked.end(); linkedPlace++)
         {
-            if (link.removeLinked(*object))
+            const auto isIt = [&linked](const EditorObject* object)
             {
-                taken.addLinked(*object);
-            }
-        }
+                return object->cellCol == linked->cellCol && object->cellRow == linked->cellRow &&
+                       isSameObjectType(object->id, linked->id);
+            };
 
-        if (!taken.linked.empty())
-        {
-            _linksFromOthers.push_back(std::move(taken));
+            if (std::ranges::none_of(group, isIt))
+            {
+                ++linked;
+                continue;
+            }
+
+            _linksFromOthers.push_back({controller, linkedPlace, *linked});
+            linked = link.linked.erase(linked);
         }
 
         ++it;
@@ -267,24 +343,25 @@ void GroupAction::takeLinks(const std::vector<EditorObject*>& group)
 
 void GroupAction::restoreLinks()
 {
-    for (const ControlLink& link : _links)
+    for (const TakenLinks& taken : _links)
     {
-        auto restored = std::make_unique<ControlLink>(link);
+        auto restored = std::make_unique<ControlLink>(taken.links);
 
         if (objectMap->addControlLink(restored.get()))
         {
-            restored.release();
+            moveTo(objectMap->controlLinks, restored.release(), taken.place);
         }
     }
 
-    for (const ControlLink& taken : _linksFromOthers)
+    for (const TakenLinked& taken : _linksFromOthers)
     {
         const auto link = std::ranges::find_if(objectMap->controlLinks, [&taken](const ControlLink* other)
-                                               { return other->hasSameController(taken); });
+                                               { return other->hasSameController(taken.controller); });
 
         if (link != objectMap->controlLinks.end())
         {
-            (*link)->linked.insert((*link)->linked.end(), taken.linked.begin(), taken.linked.end());
+            std::list<LinkedStructure>& linked = (*link)->linked;
+            linked.insert(positionOf(linked, taken.place), taken.linked);
         }
     }
 }
@@ -293,14 +370,20 @@ void GroupAction::restoreOrders()
 {
     for (TakenOrders& taken : _orders)
     {
-        EditorObject* unit = findIn(objectMap->movers, taken.id, taken.cell);
+        const auto unit = std::ranges::find_if(objectMap->movers,
+                                               [&taken](const EditorObject* other)
+                                               {
+                                                   return other->cellCol == taken.cell.x &&
+                                                          other->cellRow == taken.cell.y &&
+                                                          isSameObjectType(other->id, taken.id);
+                                               });
 
-        if (unit == nullptr)
+        if (unit == objectMap->movers.end())
         {
             continue;
         }
 
-        UnitBrain*& orders = static_cast<MoverObject*>(unit)->brain;
+        UnitBrain*& orders = static_cast<MoverObject*>(*unit)->brain;
 
         if (areDefault(*orders))
         {

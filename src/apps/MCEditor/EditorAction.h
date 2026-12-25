@@ -33,6 +33,8 @@ public:
 
     /// <summary>The action's name.</summary>
     std::string name;
+    /// <summary>Port-only (Redux HD): why it can't be undone or redone now, when the action can tell; else empty.</summary>
+    CString refusal;
 };
 
 /// <summary>A change to some of the map's tiles: each changed tile's state before the change, swapped in and out.</summary>

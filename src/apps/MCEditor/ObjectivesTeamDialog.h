@@ -19,6 +19,9 @@ public:
         IDD = IDD_OBJECTIVES_TEAM_DIALOG
     };
 
+    /// <summary>The objectives a side may have: the dialog's rows.</summary>
+    static constexpr size_t MAX_OBJECTIVES = 4;
+
     /// <summary>The objectives of side 1 on <paramref name="map"/> when <paramref name="otherSide"/>, else of side 2.</summary>
     /// <param name="noUnitObjectives">The rows leave out the kinds that target units.</param>
     /// <remarks>0x00428540.</remarks>
@@ -51,7 +54,7 @@ protected:
     /// <summary>The map (+0x98).</summary>
     EditorMap& map;
     /// <summary>The rows (+0x9c).</summary>
-    std::array<ObjectiveRowDialog*, 4> rows = {};
+    std::array<ObjectiveRowDialog*, MAX_OBJECTIVES> rows = {};
     /// <summary>Side 1's objectives, not side 2's (+0xa0).</summary>
     bool otherSide;
     /// <summary>Whether the rows leave out the unit kinds (+0xa1).</summary>

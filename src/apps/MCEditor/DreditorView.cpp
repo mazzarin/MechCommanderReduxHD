@@ -95,6 +95,13 @@ namespace
     /// <summary>The Undo and Redo items' formats and the failures' messages.</summary>
     inline constexpr UINT UNDO_FAILED = 0xe003;
     inline constexpr UINT REDO_FAILED = 0xe004;
+    /// <summary>
+    /// The commands taken while the button is held on the map: those the tools send themselves, and those that only change
+    /// how the map or the object to place looks.
+    /// </summary>
+    inline constexpr UINT COMMANDS_IN_USE[] = {ID_PAINT,        ID_ZOOM_IN,        ID_ZOOM_OUT,
+                                               ID_VIEW_ZOOM_IN, ID_VIEW_ZOOM_OUT,  ID_VIEW_GRIDLINES,
+                                               ID_TOGGLE_CELLS, ID_PREVIOUS_FRAME, ID_NEXT_FRAME};
     /// <summary>The message when a palette button couldn't paint all of the selection.</summary>
     inline constexpr UINT PAINT_FAILED = 0xe005;
     /// <summary>The caption of the views' message boxes ("MCEditor").</summary>
@@ -968,6 +975,18 @@ void DreditorView::selectTool(bool area, int32_t command)
     refreshEnabling = true;
 }
 
+BOOL DreditorView::OnCmdMsg(UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo)
+{
+    // EB-085: the original changes the tool in the middle of its use too, and the button's release then ends one that never
+    // began.
+    if (dragging && nCode == CN_COMMAND && !std::ranges::contains(COMMANDS_IN_USE, nID))
+    {
+        return TRUE;
+    }
+
+    return CView::OnCmdMsg(nID, nCode, pExtra, pHandlerInfo);
+}
+
 LRESULT DreditorView::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
     if (message == WM_MOUSELEAVE)
@@ -1318,19 +1337,31 @@ void DreditorView::OnWindowPosChanged(WINDOWPOS* lpwndpos)
     }
 }
 
+void DreditorView::showStepFailed(int32_t step, UINT failed)
+{
+    CString message = undoList->actions[static_cast<size_t>(step)]->refusal;
+
+    if (message.IsEmpty())
+    {
+        message.LoadString(failed);
+    }
+
+    CString caption;
+    caption.LoadString(MESSAGE_CAPTION);
+    MessageBox(message, caption, MB_OK);
+}
+
 void DreditorView::OnUndo()
 {
-    if (undoList->canUndo())
+    if (undoList->canUndo() && canEditObjects())
     {
         playClickSound();
+        // Port: the object last right-clicked may go.
+        clickedObject = nullptr;
 
         if (!undoList->undo())
         {
-            CString message;
-            message.LoadString(UNDO_FAILED);
-            CString caption;
-            caption.LoadString(MESSAGE_CAPTION);
-            MessageBox(message, caption, MB_OK);
+            showStepFailed(undoList->current, UNDO_FAILED);
         }
     }
 
@@ -1340,7 +1371,9 @@ void DreditorView::OnUndo()
 
 void DreditorView::OnUpdateUndo(CCmdUI* pCmdUI)
 {
-    if (!undoList->canUndo() || toolsPaused())
+    // Port: the original waits for a unit's settings only. The objectives, and a pick for either, hold on to the map's
+    // objects too.
+    if (!undoList->canUndo() || !canEditObjects())
     {
         pCmdUI->Enable(FALSE);
         return;
@@ -1359,17 +1392,14 @@ void DreditorView::OnUpdateUndo(CCmdUI* pCmdUI)
 
 void DreditorView::OnRedo()
 {
-    if (undoList->canRedo())
+    if (undoList->canRedo() && canEditObjects())
     {
         playClickSound();
+        clickedObject = nullptr;
 
         if (!undoList->redo())
         {
-            CString message;
-            message.LoadString(REDO_FAILED);
-            CString caption;
-            caption.LoadString(MESSAGE_CAPTION);
-            MessageBox(message, caption, MB_OK);
+            showStepFailed(undoList->current + 1, REDO_FAILED);
         }
     }
 
@@ -1381,7 +1411,7 @@ void DreditorView::OnUpdateRedo(CCmdUI* pCmdUI)
 {
     // EB-152 fixed: Redo waits for the dialog as Undo does. In the original it stays on, and redoing a unit's removal
     // with its settings open leaves them writing to a unit that is gone.
-    if (!undoList->canRedo() || toolsPaused())
+    if (!undoList->canRedo() || !canEditObjects())
     {
         pCmdUI->Enable(FALSE);
         return;
@@ -1451,6 +1481,13 @@ void DreditorView::OnToolsSelect()
 
 void DreditorView::OnPaint()
 {
+    // Port: a path's last point ends its pick with the button still down, so the use is over.
+    if (dragging)
+    {
+        dragging = false;
+        ReleaseCapture();
+    }
+
     selectTool(false, ID_TOOLS_SELECT);
 }
 
@@ -1601,24 +1638,24 @@ void DreditorView::OnDestroy()
 
 void DreditorView::OnSelectAll()
 {
-    if (!selectMode)
+    if (!canEditObjects())
     {
-        delete tool;
-        tool = new SelectTool(true);
+        return;
     }
 
-    // Original behaviour: in select mode the tool is taken as a select tool, whichever it is.
+    // EB-158 fixed: the original takes whichever tool is in use as a select tool in select mode, which a pick on the map and
+    // the drop zone tool are in too.
+    const bool arrow = toolCommand == ID_TOOLS_SELECT;
+    selectTool(!arrow, arrow ? ID_TOOLS_SELECT : ID_TOOLS_SELECT_AREA);
     auto* select = static_cast<SelectTool*>(tool);
     select->begin(*map());
     select->selectAll();
     select->end();
-    selectMode = true;
-    InvalidateRect(nullptr, TRUE);
 }
 
 void DreditorView::OnUpdateSelectAll(CCmdUI* pCmdUI)
 {
-    pCmdUI->Enable(TRUE);
+    pCmdUI->Enable(canEditObjects());
 }
 
 void DreditorView::OnEditCut()
@@ -1695,6 +1732,13 @@ void DreditorView::OnUpdateEditDuplicate(CCmdUI* pCmdUI)
 
 void DreditorView::OnRButtonUp([[maybe_unused]] UINT nFlags, CPoint point)
 {
+    // Port: the menu's commands aren't taken while a tool is in use (OnCmdMsg).
+    if (dragging)
+    {
+        Default();
+        return;
+    }
+
     // Port-only (Redux HD): as OnLButtonDown, or the menu's Cut, Copy and Paste would go to the Find bar's text.
     SetFocus();
     int32_t col = 0;
@@ -3067,12 +3111,13 @@ void DreditorView::OnUpdateToolsRotate(CCmdUI* pCmdUI)
 LRESULT DreditorView::OnPickOnMap(WPARAM wParam, LPARAM lParam)
 {
     // EB-085: the original deletes the tool during a drag too, and makes none.
-    if (!dragging)
+    if (dragging)
     {
-        delete tool;
-        tool = new MapPickTool(static_cast<int32_t>(wParam), reinterpret_cast<CWnd*>(lParam));
+        return 0;
     }
 
+    delete tool;
+    tool = new MapPickTool(static_cast<int32_t>(wParam), reinterpret_cast<CWnd*>(lParam));
     toolCommand = ORDERS_PATH_COMMAND;
 
     // The dialog that asked is hidden while the pick goes on; the flag tells which.
