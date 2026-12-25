@@ -102,7 +102,8 @@ protected:
 
     /// <summary>
     /// Handles ON_WM_TIMER(). Port-only (Redux HD): keeps a recovery copy of a mission with new changes
-    /// (DreditorDoc::keepRecoveryCopy) and lists its problems, not while a dialog is open or a tool is dragged.
+    /// (DreditorDoc::keepRecoveryCopy) and lists its problems, not while a dialog is open or a tool is dragged; writes the
+    /// saved maps' own HD pictures.
     /// </summary>
     afx_msg void OnTimer(UINT_PTR nIDEvent);
 
@@ -122,6 +123,11 @@ private:
     DreditorView* idleView() const;
     /// <summary>Keeps a recovery copy if the mission changed since the last.</summary>
     void keepRecoveryCopy();
+    /// <summary>
+    /// Writes the saved maps' own HD pictures once they're drawn, and says what went wrong when the map maker isn't in the
+    /// middle of something.
+    /// </summary>
+    void checkPictures();
     /// <summary>
     /// Lists the map's problems again once it has stayed as it is for one turn of the timer, if it changed since they were
     /// listed.

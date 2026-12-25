@@ -197,6 +197,8 @@ void SingleView::OnFileWriteDistributionFileDpk()
     }
 
     // Port-only (Redux HD): the map's own pictures, packed with its terrain files.
+    // The save's pictures may still be being drawn.
+    static_cast<DreditorDoc*>(m_pDocument)->finishHdPictures();
     const CString hdPictures = copyHdPictures(name, guid, TERRAIN_FOLDER);
     copyMissionFile(name, guid, WARRIORS_FOLDER, "Params.fit");
 

@@ -244,6 +244,7 @@ void MainFrame::OnTimer(UINT_PTR nIDEvent)
 
         case PROBLEMS_TIMER:
         {
+            checkPictures();
             checkProblems();
             break;
         }
@@ -281,6 +282,23 @@ void MainFrame::keepRecoveryCopy()
     if (document->changedSinceRecoveryCopy() && !document->keepRecoveryCopy())
     {
         SetMessageText(IDS_RECOVERY_NOT_KEPT);
+    }
+}
+
+void MainFrame::checkPictures()
+{
+    auto* document = dynamic_cast<DreditorDoc*>(GetActiveDocument());
+
+    if (document == nullptr)
+    {
+        return;
+    }
+
+    document->writeHdPictures();
+
+    if (idleView() != nullptr)
+    {
+        document->tellHdPictures();
     }
 }
 

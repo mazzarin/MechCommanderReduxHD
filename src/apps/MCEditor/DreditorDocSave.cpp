@@ -92,13 +92,31 @@ namespace
     /// <summary>Port-only (Redux HD): how much a map file kept in memory grows by.</summary>
     inline constexpr UINT MEMORY_FILE_GROWTH = 0x40000;
     /// <summary>Port-only (Redux HD): the editor's tile table under Teditor, and what the status bar and a message
-    /// say of the save's Redux HD pictures.</summary>
+    /// say of a saved map's Redux HD pictures.</summary>
     const char* const TILES_TABLE = "\\Tiles.csv";
     const char* const HD_PICTURES_DRAWING = "Drawing the Redux HD briefing map and minimap...";
-    const char* const HD_PICTURES_FAILED = "The Redux HD briefing map and minimap weren't drawn: %s";
-    const char* const HD_MARKS_LEFT_OUT =
-        "The Redux HD briefing map was saved without these marks. Marks that overlap or pass the map's edge can't be "
-        "drawn.\n%s";
+    const char* const HD_PICTURES_FAILED = "The Redux HD briefing map and minimap of %s weren't drawn: %s";
+    const char* const HD_MARKS_LEFT_OUT = "The Redux HD briefing map of %s was saved without these marks. Marks that "
+                                          "overlap or pass the map's edge can't "
+                                          "be drawn.\n%s";
+
+    /// <summary>Shows <paramref name="text"/> in the status bar.</summary>
+    void showStatus(const char* text)
+    {
+        if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
+        {
+            frame->SetMessageText(text);
+        }
+    }
+
+    /// <summary>Shows what the status bar says when nothing goes on.</summary>
+    void showIdleStatus()
+    {
+        if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
+        {
+            frame->SetMessageText(AFX_IDS_IDLEMESSAGE);
+        }
+    }
 
     /// <summary><paramref name="path"/> without a 3-letter extension.</summary>
     CString withoutExtension(const CString& path)
@@ -687,7 +705,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         }
 
         map->scenarioMap->write(&datFile);
-        // Port: closed here, not at the end of the block, so the map's own Redux HD pictures (writeHdPictures, below)
+        // Port: closed here, not at the end of the block, so the map's own Redux HD pictures (drawHdPictures, below)
         // can read it: the file is opened unshared.
         datFile.Close();
 
@@ -719,7 +737,7 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
         map->writePreload(preFile);
         map->writeTacticalImages(reinterpret_cast<const uint8_t*>(editorPalette->bitmapInfo->bmiColors), tgaName,
                                  nullptr, logisticName);
-        writeHdPictures(base);
+        drawHdPictures(base);
 
         if (withMission)
         {
@@ -772,43 +790,69 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
     return true;
 }
 
-void DreditorDoc::writeHdPictures(const CString& base)
+void DreditorDoc::drawHdPictures(const CString& base)
 {
     // Port-only (Redux HD): drawn from the files just written; a map they can't be drawn for still saves.
-    if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
+    _ownPictures.draw(base, objectTypesPath, tileTablePath(), tileSetStringOffset == GTILES_OFFSET, map->briefingMarks);
+
+    if (_ownPictures.isBusy())
     {
-        frame->SetMessageText(HD_PICTURES_DRAWING);
+        showStatus(HD_PICTURES_DRAWING);
+    }
+}
+
+void DreditorDoc::writeHdPictures()
+{
+    if (!_ownPictures.isBusy())
+    {
+        return;
     }
 
-    const std::expected<std::vector<std::string>, std::string> leftOut = writeOwnPictures(
-        base, objectTypesPath, tileTablePath(), tileSetStringOffset == GTILES_OFFSET, map->briefingMarks, _ownPictures);
+    _ownPictures.writeDrawn();
 
-    if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
+    if (!_ownPictures.isBusy())
     {
-        frame->SetMessageText(AFX_IDS_IDLEMESSAGE);
+        showIdleStatus();
+    }
+}
+
+void DreditorDoc::finishHdPictures()
+{
+    if (!_ownPictures.isBusy())
+    {
+        return;
     }
 
-    CString message;
+    const CWaitCursor wait;
+    showStatus(HD_PICTURES_DRAWING);
+    _ownPictures.finish();
+    showIdleStatus();
+}
 
-    if (!leftOut)
+void DreditorDoc::tellHdPictures()
+{
+    for (const OwnPictures::News& news : _ownPictures.takeNews())
     {
-        message.Format(HD_PICTURES_FAILED, leftOut.error().c_str());
-    }
-    else if (!leftOut->empty())
-    {
-        CString marks;
+        const CString name = mapNameOf(news.base.c_str());
+        CString message;
 
-        for (const std::string& mark : *leftOut)
+        if (!news.failure.empty())
         {
-            marks += "\n";
-            marks += mark.c_str();
+            message.Format(HD_PICTURES_FAILED, static_cast<LPCTSTR>(name), news.failure.c_str());
+        }
+        else
+        {
+            CString marks;
+
+            for (const std::string& mark : news.leftOut)
+            {
+                marks += "\n";
+                marks += mark.c_str();
+            }
+
+            message.Format(HD_MARKS_LEFT_OUT, static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(marks));
         }
 
-        message.Format(HD_MARKS_LEFT_OUT, static_cast<LPCTSTR>(marks));
-    }
-
-    if (!message.IsEmpty())
-    {
         AfxMessageBox(message, MB_OK | MB_ICONWARNING, 0);
     }
 }
