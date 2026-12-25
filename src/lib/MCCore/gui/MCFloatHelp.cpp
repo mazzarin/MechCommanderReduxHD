@@ -138,7 +138,7 @@ auto MCFloatHelp::SetHelpText(std::string_view text) -> void
     {
         std::string logged(text);
         std::ranges::replace(logged, '\n', '/');
-        MCFrameLog::Note(std::format("tag text now '{}'", logged));
+        MCFrameLog::Note(std::format("{} '{}'", MCFrameLog::LabelNote, logged));
     }
 
     HelpText = text;

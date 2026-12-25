@@ -59,9 +59,15 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** On a Windows PC drawing without its graphics card, a mission stays smooth beside a program that keeps
   the processor busy, such as OBS streaming it. Windows gave the game's core to the other program for 15-20 ms at a
   time; the threads that draw the mission now run a step above it while the game is in front.
+- **Redux HD.** ALT+L starts a frame log, in the menus or a battle, and ALT+L again stops it, or it ends by itself after
+  5 minutes. It records how long each frame took and why; its time shows at the top of the window while it runs. The
+  logs are kept in the saves folder's `frame logs` (Preferences' Display section opens it), and while anonymous reports
+  are on each is sent with them once the battle is over.
 
 ### Display
 
+- **Redux HD.** Preferences can turn VSync off, in a mission too. Without it a frame a little late shows at once, not a
+  whole refresh later, but the picture can tear. The game then draws a few more frames a second than the screen shows.
 - Missions render at your window's resolution (640x480 minimum) and follow the window live when it is resized. The
   `Resolution` setting in `PREFS.CFG` is no longer used, and the fan resolution patches aren't needed.
 - The terrain is built far enough to cover large screens. The original's terrain was sized for 640x480, so at higher
@@ -598,6 +604,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
   narrow strip of them was repeated across, or bands of them stopped short.
 - **Redux HD.** CLASSIC's slide between BRIEFING, PURCHASING and the 'MECH BAY draws each page once and moves it. On a PC
   drawing without its graphics card, it drew both again every frame.
+- **Redux HD.** CLASSIC has the original's mission results again: its panel, its pilots' boxes and its salvage list,
+  which now scrolls from the keys too. F7 or the button under the panel switches to MODERN's and back; both show the same
+  results. After a co-op mission each player's MechWarriors have a tab.
+- **Redux HD.** After a co-op mission NEXT MISSION is at the right, where a campaign's is, and Enter presses it. DONE is
+  beside it.
 - **Redux HD.** CLASSIC's lists scroll by pressing the mouse wheel and moving the mouse, and by a finger on a touch
   screen, as MODERN's do: BRIEFING's orders, chat, READY AREA and weapons, PURCHASING's, the 'MECH BAY's, the room's
   chat and MATCH OPTIONS, and LOAD MAP's. The wheel scrolled them only as it turned, and a finger only by the scroll

@@ -23,10 +23,12 @@
 #include "sound/MCSoundSystem.h"
 #include "ui/MCRmlArt.h"
 #include "ui/MCRmlGameFonts.h"
+#include "ui/MCRmlModel.h"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cmath>
 #include <format>
 
 namespace
@@ -732,6 +734,109 @@ bool MCClassicParts::MCScroll::Move(float rows)
 
     SetScrollPos(_ScrollPos + rows / _ScrollUnit);
     return true;
+}
+
+bool MCClassicParts::MCScroll::ScrollRows(int rows)
+{
+    if (!Scrolls() || _RowHeight == 0)
+    {
+        return false;
+    }
+
+    ScrollToRow(rows < 0 ? RowAbove() + rows + 1 : NextRow() + rows - 1);
+    return true;
+}
+
+void MCClassicParts::MCScrollHand::Bind(MCRmlModel& model, const std::string& name, std::function<int()> top,
+                                        std::function<void()> moved)
+{
+    const auto argument = [](const Rml::VariantList& arguments, size_t at)
+    { return arguments.size() > at ? arguments[at].Get<int>() : 0; };
+    const auto tell = [moved = std::move(moved)]
+    {
+        if (moved)
+        {
+            moved();
+        }
+    };
+
+    model.Event(name + "_press",
+                [this, argument, top, tell](const Rml::VariantList& arguments)
+                {
+                    // The left button alone, and only once there's a line to scroll (BRIEFING's panes' rule).
+                    if (argument(arguments, 1) == LeftButton && _Scroll.ContentHeight() > 0)
+                    {
+                        _Mouse = argument(arguments, 0) - top();
+                        _Scroll.Press(_Mouse);
+                        _RepeatAt = NowMs() + RepeatMs;
+                        tell();
+                    }
+                });
+    model.Event(name + "_drag",
+                [this, argument, top, tell](const Rml::VariantList& arguments)
+                {
+                    _Mouse = argument(arguments, 0) - top();
+
+                    if (_Scroll.Grabbed())
+                    {
+                        _Scroll.Drag(_Mouse);
+                        tell();
+                    }
+                });
+    model.Event(name + "_release",
+                [this, tell](const Rml::VariantList&)
+                {
+                    _Scroll.Release(true);
+                    tell();
+                });
+    model.Event(name + "_wheel",
+                [this, tell](const Rml::VariantList& arguments)
+                {
+                    const float delta = !arguments.empty() ? arguments[0].Get<float>() : 0.0f;
+                    // A trackpad's small turns add up to parts of a notch, as BRIEFING's panes take them.
+                    _Wheel += delta * static_cast<float>(WheelParts);
+                    const float parts = std::trunc(_Wheel);
+                    _Wheel -= parts;
+                    _Scroll.Wheel(static_cast<int>(parts));
+                    tell();
+                });
+}
+
+bool MCClassicParts::MCScrollHand::Repeat()
+{
+    if (_Scroll.HeldArrow() == 0 || NowMs() < _RepeatAt)
+    {
+        return false;
+    }
+
+    _RepeatAt = NowMs() + RepeatMs;
+    _Scroll.Repeat(_Mouse);
+    return true;
+}
+
+std::vector<std::string> MCClassicParts::WrapLines(std::string_view text, int32_t width)
+{
+    std::vector<std::string> lines;
+
+    while (!text.empty())
+    {
+        int32_t fits = WhiteFont->CharactersToWidth(text, width, true);
+
+        if (fits <= 0)
+        {
+            fits = std::max(WhiteFont->CharactersToWidth(text, width, false), 1);
+        }
+
+        lines.emplace_back(text.substr(0, static_cast<size_t>(fits)));
+        text.remove_prefix(static_cast<size_t>(fits));
+
+        while (text.starts_with(' '))
+        {
+            text.remove_prefix(1);
+        }
+    }
+
+    return lines;
 }
 
 std::optional<size_t> MCClassicParts::ListRowAt(const MCListPlace& list, const MCScroll& scroll, size_t rows, int x,

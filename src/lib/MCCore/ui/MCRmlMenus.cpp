@@ -24,6 +24,7 @@ namespace
     constexpr const char* MenusContext = "menus";
     constexpr const char* MissionContext = "mission";
     constexpr const char* DeckContext = "deck";
+    constexpr const char* OverContext = "over";
 
     /// <summary>
     /// Whether <paramref name="event"/> is the player pressing something (a key, a character, a button, the wheel), which
@@ -101,6 +102,7 @@ void MCRmlMenus::Shutdown()
         _Menus.reset();
         _Mission.reset();
         _Deck.reset();
+        _Over.reset();
         _NewArt.reset();
         MCRmlArt::Forget();
         MCRmlGameFonts::Forget();
@@ -173,12 +175,14 @@ std::expected<std::unique_ptr<MCRmlMenus>, std::string> MCRmlMenus::Create(const
     made._Width = std::max(options.Width, 1);
     made._Height = std::max(options.Height, 1);
     const Rml::Vector2i size(made._Width, made._Height);
-    // The deck's first, then the mission's, so the menus' draws go over both and the mission's over the deck.
+    // The deck's first, then the mission's, so the menus' draws go over both and the mission's over the deck; the words
+    // over every screen last.
     Rml::Context* deck = Rml::CreateContext(DeckContext, size);
     Rml::Context* mission = Rml::CreateContext(MissionContext, size);
     Rml::Context* menusContext = Rml::CreateContext(MenusContext, size);
+    Rml::Context* over = Rml::CreateContext(OverContext, size);
 
-    if (deck == nullptr || mission == nullptr || menusContext == nullptr)
+    if (deck == nullptr || mission == nullptr || menusContext == nullptr || over == nullptr)
     {
         return std::unexpected("RmlUi made no context");
     }
@@ -194,9 +198,8 @@ std::expected<std::unique_ptr<MCRmlMenus>, std::string> MCRmlMenus::Create(const
         *made._Kit);
     made._Mission = MCRmlLayer::Make(*mission, MCRmlLayer::MCKind::Mission, missionUnit, *made._Kit);
     made._Menus = MCRmlLayer::Make(*menusContext, MCRmlLayer::MCKind::Menus, MenusUnit, *made._Kit);
-    made._Deck->SetWindow(made._Width, made._Height);
-    made._Mission->SetWindow(made._Width, made._Height);
-    made._Menus->SetWindow(made._Width, made._Height);
+    made._Over = MCRmlLayer::Make(*over, MCRmlLayer::MCKind::Over, missionUnit, *made._Kit);
+    made.SetWindow(made._Width, made._Height);
     return menus;
 }
 
@@ -340,6 +343,7 @@ void MCRmlMenus::SetWindow(int32_t width, int32_t height)
     _Deck->SetWindow(_Width, _Height);
     _Mission->SetWindow(_Width, _Height);
     _Menus->SetWindow(_Width, _Height);
+    _Over->SetWindow(_Width, _Height);
 }
 
 void MCRmlMenus::FollowWindow(Rml::Vector2i window)
@@ -465,7 +469,7 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
     MCRmlArt::AdvanceAhead();
 
     // Nothing shown: nothing drawn over the game's picture.
-    if (!Showing() && !_Deck->Showing())
+    if (!Showing() && !_Deck->Showing() && !_Over->Showing())
     {
         _Last.reset();
         return nullptr;
@@ -473,7 +477,7 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
 
     // Port-only: a layer with nothing shown is left alone (the menus' screens, kept through a battle: walked every frame
     // of it before).
-    for (MCRmlLayer* const layer : {_Deck.get(), _Mission.get(), _Menus.get()})
+    for (MCRmlLayer* const layer : {_Deck.get(), _Mission.get(), _Menus.get(), _Over.get()})
     {
         if (layer->NeedsUpdate())
         {
@@ -496,6 +500,11 @@ std::shared_ptr<const MCUiDraws> MCRmlMenus::Frame()
     if (_Menus->Showing())
     {
         _Menus->Context().Render();
+    }
+
+    if (_Over->Showing())
+    {
+        _Over->Context().Render();
     }
 
     std::shared_ptr<const MCUiDraws> frame = _Recorder->Finish();

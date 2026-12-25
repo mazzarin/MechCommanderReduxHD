@@ -11,11 +11,15 @@
 // can have it) and DONE. What it shows is worked out once (mission/MCMissionEnd, as the 1998 screen's), what it reads of
 // the battle's interface through mission/MCResultsReads; its presses go the 1998 screen's ways
 // (MCMission::LeaveResults, MCRoomEnd::Rematch). The 1998 screen (mission/MCMissionResultsScreen) is no longer made.
+// Port-only (SPEC-menus.md's INTERFACE STYLE): in CLASSIC the same rows are drawn as release 12 drew its results
+// (mission/MCResultsClassic, ui/classic/results.rml); F7 or the switch turns one into the other where they stand.
 
 #include "mission/MCMissionEnd.h"
+#include "mission/MCSalvageLines.h"
 #include "ui/MCRmlPips.h"
 #include "ui/MCRmlScreen.h"
 
+class MCResultsClassic;
 class MCRmlModel;
 
 /// <summary>The results screen.</summary>
@@ -33,6 +37,22 @@ public:
         bool Shown = false;
     };
 
+    /// <summary>How an objective stood as the mission ended.</summary>
+    enum class MCObjectiveState : uint8_t
+    {
+        Open,
+        Done,
+        Failed
+    };
+
+    /// <summary>The group an objective's row starts.</summary>
+    enum class MCObjectiveGroup : uint8_t
+    {
+        None,
+        Secondary,
+        Bonus
+    };
+
     /// <summary>An objective's row (or the tonnage bonus's): its mark, name and RP, hidden until counted.</summary>
     struct MCObjectiveRow
     {
@@ -43,6 +63,10 @@ public:
         /// <summary>The heading over it, if it starts a group ("Secondary", "Bonus").</summary>
         std::string Head;
         bool Shown = false;
+        /// <summary>The same as the game has them, for CLASSIC's words.</summary>
+        MCObjectiveState Reached = MCObjectiveState::Open;
+        MCObjectiveGroup Group = MCObjectiveGroup::None;
+        int32_t Worth = 0;
     };
 
     /// <summary>What the mission salvaged for the campaign: a 'Mech, or a part from what was salvaged.</summary>
@@ -54,6 +78,8 @@ public:
         std::string Picture;
         std::string Name;
         std::string Note;
+        /// <summary>A 'Mech, not a part.</summary>
+        bool Mech = false;
     };
 
     /// <summary>A pilot's skill: its number, its gain, the meter filled to the old value and the gain beside it.</summary>
@@ -64,6 +90,16 @@ public:
         std::string Gain;
         float Fill = 0.0f;
         float Gained = 0.0f;
+        /// <summary>The skill before the mission and now.</summary>
+        int32_t Was = 0;
+        int32_t Now = 0;
+    };
+
+    enum class MCPilotState : uint8_t
+    {
+        Active,
+        Wounded,
+        Killed
     };
 
     /// <summary>
@@ -96,6 +132,25 @@ public:
         bool Gone = false;
         bool Shown = false;
         std::vector<MCSkill> Skills;
+        /// <summary>The same as the game has them, for CLASSIC's card: the pictures' sources, the condition (0 to 1).</summary>
+        std::string OutlineSource;
+        std::string FaceSource;
+        float Effect = 0.0f;
+        float Wounds = 0.0f;
+        MCPilotState State = MCPilotState::Active;
+        /// <summary>The lance its unit is in on the battle's bar; none for a unit not on it (another player's).</summary>
+        std::optional<int32_t> Lance;
+        /// <summary>A match's: its commander's name.</summary>
+        std::string Commander;
+    };
+
+    /// <summary>A match's best pilot: the card, whose it is, on which side ("Friendly"), and the kills.</summary>
+    struct MCBestPilot
+    {
+        MCPilotCard Card;
+        std::string Commander;
+        std::string Side;
+        int32_t Kills = 0;
     };
 
     /// <summary>
@@ -109,6 +164,7 @@ public:
         std::string Word;
         /// <summary>The word's class: REMATCH's in cream.</summary>
         std::string WordClass;
+        bool Rematch = false;
     };
 
     /// <summary>A match's commander by kills.</summary>
@@ -131,6 +187,8 @@ public:
     struct MCPilotPage
     {
         std::string Name;
+        /// <summary>A side's page past its first: its pilots' places alone ("13-24"), for tabs with no room for more.</summary>
+        std::string Places{};
         std::vector<MCPilotCard> Cards;
     };
 
@@ -168,6 +226,11 @@ public:
     const std::string& MoveOnWord() const { return _MoveOn; }
     bool RematchShown() const { return _RematchShown; }
     /// <summary>
+    /// Port-only (co-op; the user's, 24 Dec): the way on with everyone (NEXT MISSION, REPLAY MISSION) is the results' main
+    /// one while it's shown: at the right, blue in MODERN, what Enter does; DONE beside it. A match's REMATCH isn't.
+    /// </summary>
+    bool RematchLeads() const { return _RematchLeads; }
+    /// <summary>
     /// REMATCH's word: a match's; Port-only (Redux HD; the workspace's SPEC-coop.md, "After the mission"), a co-op
     /// mission's host's way on with everyone, to the campaign's next mission (NEXT MISSION) or the same again after a
     /// loss (REPLAY MISSION).
@@ -182,8 +245,13 @@ public:
     std::string ChoicesText() const;
     bool RetryShown() const { return _RetryShown; }
     const std::vector<MCFigure>& Figures() const { return _Figures; }
+    /// <summary>
+    /// The objectives' rows: a match's too (its team's, as release 12's results listed them), which CLASSIC alone draws.
+    /// </summary>
     const std::vector<MCObjectiveRow>& Objectives() const { return _Objectives; }
     const std::vector<MCSalvageRow>& Salvage() const { return _Salvage; }
+    /// <summary>The same salvage as 1998 listed it, wreck by wreck (CLASSIC's).</summary>
+    const std::vector<MCSalvageLines::MCLine>& Wrecks() const { return _Wrecks; }
     /// <summary>The shown page's cards (<see cref="Pages"/>).</summary>
     const std::vector<MCPilotCard>& Pilots() const;
     const std::vector<MCPlaceRow>& Places() const { return _Places; }
@@ -192,6 +260,18 @@ public:
     /// <summary>The boxes show page <paramref name="at"/> (<see cref="Pages"/>'s), as a match's switch does.</summary>
     void ShowPage(size_t at);
     const std::string& MatchTime() const { return _MatchTime; }
+    /// <summary>What CLASSIC draws from besides: the mission lost, a match's boxes, the RP counted so far (none: not yet, or a mission that pays none).</summary>
+    bool Lost() const { return _Lost; }
+    bool MatchBoxes() const { return _MatchBoxes; }
+    std::optional<int32_t> EarnedPoints() const { return _EarnedPoints; }
+    bool SalvageShown() const { return _SalvageShown; }
+    bool NoSalvage() const { return _NoSalvage; }
+    bool ChoicesShown() const { return _ChoicesShown; }
+    const std::vector<MCChoiceRow>& Choices() const { return _Choices; }
+    const std::string& ChoicesSaid() const { return _ChoicesSaid; }
+    MCOptionalRef<const MCBestPilot> Best() const;
+    /// <summary>Release 12's skin over these results; none in MODERN.</summary>
+    MCOptionalRef<MCResultsClassic> Classic() const;
     const MCMissionResults& Results() const { return _Results; }
 
     void OnFrame() override;
@@ -201,11 +281,18 @@ public:
     /// </summary>
     /// <returns>Whether anything shown changed.</returns>
     bool ShowChoices();
+    std::string StyleDocument() const override;
+    /// <summary>Port-only: CLASSIC's salvage.</summary>
+    std::optional<MCDrawnList> DrawnListAt(Rml::Vector2i point) override;
+    bool ScrollDrawnList(int which, float pixels) override;
     void OnDestroy() override;
 
 protected:
     void MakeModels(Rml::Context& context) override;
     void OnLoaded(Rml::ElementDocument& document) override;
+    void OnStyleLeft() override;
+    void OnStyleTaken(bool shown) override;
+    MCOptionalRef<Rml::Element> FirstFocus(Rml::ElementDocument& document) override;
 
 private:
     /// <summary>Single player's rows, and a match's.</summary>
@@ -218,8 +305,23 @@ private:
     void AddPages(const std::string& side, std::vector<MCPilotCard> cards);
     /// <summary>What the count has reached shown; whether anything changed.</summary>
     bool ShowCounted();
+    /// <summary>
+    /// The rows changed: the document told, the one way for both styles (MODERN's bindings all, CLASSIC's painted again
+    /// and only the parts that differ told). Nothing on a frame without a change.
+    /// </summary>
+    void Tell();
+    /// <summary>REMATCH's button shown or gone, and which way on is the main one then.</summary>
+    void ShowRematch(bool shown);
+    /// <summary>
+    /// Port-only (CLASSIC, which lights no button until the arrows do): a press of Enter or Space does the main way on
+    /// (<paramref name="press"/>), an arrow or Tab lights it; false with the keys on a button, which takes them itself.
+    /// </summary>
+    bool TakeMainWay(bool press);
 
     std::unique_ptr<MCRmlModel> _Model;
+    std::unique_ptr<MCResultsClassic> _Classic;
+    /// <summary>Port-only: CLASSIC's skin while the results show in MODERN, for the way back.</summary>
+    std::unique_ptr<MCResultsClassic> _ParkedClassic;
     /// <summary>The end begun (<see cref="SetUp"/>): ended as the screen goes.</summary>
     bool _Begun = false;
     MCMissionResults _Results;
@@ -241,9 +343,12 @@ private:
     std::string _Eyebrow;
     std::string _Title;
     std::string _Earned;
+    std::optional<int32_t> _EarnedPoints;
+    bool _Lost = false;
     std::string _MoveOn;
     std::string _RematchWord;
     bool _RematchShown = false;
+    bool _RematchLeads = false;
     /// <summary>Port-only (SPEC-rematch.md): this game chose REMATCH, its room not open yet: REMATCH shown off.</summary>
     bool _RematchChosen = false;
     /// <summary>Port-only (SPEC-rematch.md): the line of the others' choices, and what it says at its end.</summary>
@@ -260,6 +365,7 @@ private:
     /// <summary>Each objective row's place in the count (its step and index), as the 1998 screen lists them.</summary>
     std::vector<std::pair<MCResultsStep, int32_t>> _ObjectiveSteps;
     std::vector<MCSalvageRow> _Salvage;
+    std::vector<MCSalvageLines::MCLine> _Wrecks;
     /// <summary>The salvage shown (with the debriefing, the count's last step), and the words for none.</summary>
     bool _SalvageShown = false;
     /// <summary>What was salvaged is known: a co-op guest's once its host has said (MCCoopSession::Spoils).</summary>
@@ -277,6 +383,7 @@ private:
     std::string _MatchTime;
     /// <summary>A match's best pilot: the card's lines and pictures, the kills, and the side and commander.</summary>
     bool _Best = false;
+    std::optional<MCBestPilot> _BestPilot;
     std::string _BestWho;
     std::string _BestWhat;
     std::string _BestTons;

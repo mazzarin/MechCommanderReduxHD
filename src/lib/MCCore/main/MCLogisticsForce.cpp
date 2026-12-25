@@ -9,9 +9,11 @@ namespace
     /// <summary>
     /// The colours that replace the mech and vehicle diagram shapes' pixels 0xea, 0xe8 and 0xe7, per damage state (armor
     /// left: 0 under 76%, 1 under 51%, 2 under 26%, 3 armor and structure gone; above that the shape keeps its own).
+    /// Port-only (CLASSIC's results): then a location gone in the greys the battle's cards show it in (iface/MCMechIcon's
+    /// table; MCLogistics::CardGoneState).
     /// </summary>
-    constexpr std::array<std::array<uint8_t, 3>, 4> IconFade = {
-        {{242, 241, 240}, {245, 244, 243}, {239, 238, 237}, {19, 19, 19}}};
+    constexpr std::array<std::array<uint8_t, 3>, 5> IconFade = {
+        {{242, 241, 240}, {245, 244, 243}, {239, 238, 237}, {19, 19, 19}, {0x1a, 0x17, 0x12}}};
     /// <summary>The diagram shapes' pixels <see cref="IconFade"/> replaces, in its columns' order.</summary>
     constexpr std::array<uint8_t, 3> FadedColors = {0xea, 0xe8, 0xe7};
 
@@ -58,9 +60,9 @@ namespace
 
         // Built once and registered: a renderer reads translate tables only from registered blocks (the GPU drew an
         // unregistered one as the identity, so no damage showed).
-        static const auto& recolor = []() -> const std::array<std::array<uint8_t, 256>, 4>&
+        static const auto& recolor = []()->const std::array<std::array<uint8_t, 256>, IconFade.size()>&
         {
-            static std::array<std::array<uint8_t, 256>, 4> tables{};
+            static std::array<std::array<uint8_t, 256>, IconFade.size()> tables{};
 
             for (size_t fade = 0; fade < tables.size(); ++fade)
             {
@@ -73,7 +75,9 @@ namespace
 
             MCRenderer::RegisterData(std::span(tables[0].data(), sizeof(tables)), MCDataKind::Tables);
             return tables;
-        }();
+        }
+
+        ();
 
         MCAgDrawShape(diagram.Frame(), shapes, location, 0, 0, MCShapeOp::Xlat,
                       MCColorTable(recolor[static_cast<size_t>(state)]));

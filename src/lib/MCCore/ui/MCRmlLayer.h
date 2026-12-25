@@ -43,7 +43,9 @@ public:
         /// Port-only (Redux HD): the battle's own interface in MODERN (the deck), under the mission's; it takes only
         /// its own events (<see cref="HandleDeckEvent"/>).
         /// </summary>
-        Deck
+        Deck,
+        /// <summary>Port-only (Redux HD): words over every screen (the frame log's time); it takes no events.</summary>
+        Over
     };
 
     /// <summary>The layer's unit in window pixels for a window of a size (its dp ratio).</summary>

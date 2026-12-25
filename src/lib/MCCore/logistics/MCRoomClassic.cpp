@@ -119,35 +119,6 @@ namespace
     /// <summary>The foot's lines past the first stand this far apart, the box growing up from its place.</summary>
     constexpr int FootLineStep = 10;
 
-    /// <summary>
-    /// The lines <paramref name="text"/> wraps over at <paramref name="width"/> pixels in the white font: broken at
-    /// spaces, a word wider than a line cut where it fills one (release 12's WrapLines).
-    /// </summary>
-    std::vector<std::string> WrapLines(std::string_view text, int32_t width)
-    {
-        std::vector<std::string> lines;
-
-        while (!text.empty())
-        {
-            int32_t fits = WhiteFont->CharactersToWidth(text, width, true);
-
-            if (fits <= 0)
-            {
-                fits = std::max(WhiteFont->CharactersToWidth(text, width, false), 1);
-            }
-
-            lines.emplace_back(text.substr(0, static_cast<size_t>(fits)));
-            text.remove_prefix(static_cast<size_t>(fits));
-
-            while (text.starts_with(' '))
-            {
-                text.remove_prefix(1);
-            }
-        }
-
-        return lines;
-    }
-
     /// <summary><paramref name="text"/> as far as it fits <paramref name="width"/> pixels of the white font, for the document.</summary>
     std::string Fitted(std::string_view text, int32_t width)
     {
@@ -319,40 +290,7 @@ void MCRoomClassic::Bind(MCRmlModel& model)
                 });
     model.Event("c_opt_drop", [this](const Rml::VariantList&) { _ThumbHeld.reset(); });
     // The chat's scroll bar, as BRIEFING's: its arrows, its track and its slider.
-    const auto chatRow = [this, argument](const Rml::VariantList& arguments)
-    { return argument(arguments, 0) - ChatBarTop(); };
-    model.Event("c_chat_press",
-                [this, chatRow, argument](const Rml::VariantList& arguments)
-                {
-                    // The left button alone, and only once there's a line to scroll (BRIEFING's panes' rule).
-                    if (argument(arguments, 1) == 0 && _ChatScroll.ContentHeight() > 0)
-                    {
-                        _ChatMouse = chatRow(arguments);
-                        _ChatScroll.Press(_ChatMouse);
-                        _ChatRepeatAt = MCClassicParts::NowMs() + MCClassicTokens::Scroll::RepeatMs;
-                    }
-                });
-    model.Event("c_chat_drag",
-                [this, chatRow](const Rml::VariantList& arguments)
-                {
-                    _ChatMouse = chatRow(arguments);
-
-                    if (_ChatScroll.Grabbed())
-                    {
-                        _ChatScroll.Drag(_ChatMouse);
-                    }
-                });
-    model.Event("c_chat_release", [this](const Rml::VariantList&) { _ChatScroll.Release(true); });
-    model.Event("c_chat_wheel",
-                [this](const Rml::VariantList& arguments)
-                {
-                    const float delta = !arguments.empty() ? arguments[0].Get<float>() : 0.0f;
-                    // A trackpad's small turns add up to parts of a notch, as BRIEFING's panes take them.
-                    _ChatWheel += delta * static_cast<float>(MCClassicParts::WheelParts);
-                    const float parts = std::trunc(_ChatWheel);
-                    _ChatWheel -= parts;
-                    _ChatScroll.Wheel(static_cast<int>(parts));
-                });
+    _ChatHand.Bind(model, "c_chat", [this] { return ChatBarTop(); });
 }
 
 void MCRoomClassic::TypedPoints(int8_t team, const std::string& typed) const
@@ -369,7 +307,7 @@ void MCRoomClassic::Unbind()
     _Model.reset();
     _Spinning.reset();
     _ThumbHeld.reset();
-    _ChatScroll.Release(false);
+    _ChatHand.Release();
     _FocusedId.clear();
     // The mouse is over nothing of the next document it shows: no leaving to clear it.
     _Help.clear();
@@ -405,13 +343,12 @@ template <typename T> void MCRoomClassic::Keep(MCRmlModel& model, const char* na
 {
     if constexpr (std::is_same_v<T, std::vector<MCDrawn>>)
     {
-        if (!MCPainter::Finish(now, value))
-        {
-            return;
-        }
+        MCPainter::Keep(model, name, value, std::move(now));
     }
-
-    model.Keep(name, value, std::move(now));
+    else
+    {
+        model.Keep(name, value, std::move(now));
+    }
 }
 
 template <typename T> void MCRoomClassic::Set(const char* name, T& value, T now)
@@ -657,11 +594,7 @@ void MCRoomClassic::ShowChat(MCRmlModel& model)
     MCClassicMatch::FollowHistory(chat->get(), HistoryWidth + _Wide, _ChatFrom, _ChatRuns, _ChatScroll);
 
     // A scroll arrow held repeats, as BRIEFING's does.
-    if (_ChatScroll.HeldArrow() != 0 && MCClassicParts::NowMs() >= _ChatRepeatAt)
-    {
-        _ChatRepeatAt = MCClassicParts::NowMs() + MCClassicTokens::Scroll::RepeatMs;
-        _ChatScroll.Repeat(_ChatMouse);
-    }
+    _ChatHand.Repeat();
 
     // Port-only (release 12's MCMatchOptionsTab): MULTIPLAYER CHAT's tab blinks behind MATCH OPTIONS while a line
     // came that the chat hasn't shown.
@@ -691,7 +624,7 @@ void MCRoomClassic::ShowFoot(MCRmlModel& model, const MCFoot& foot)
     {
         _WaitsFrom = foot.Waits;
         _WaitsShare = share;
-        const std::vector<std::string> lines = WrapLines(foot.Waits, FootLineInside);
+        const std::vector<std::string> lines = MCClassicParts::WrapLines(foot.Waits, FootLineInside);
         const int more = std::max(static_cast<int>(lines.size()) - 1, 0) * FootLineStep;
         std::vector<MCFootRow> rows;
 
@@ -760,7 +693,7 @@ std::vector<MCRoomClassic::MCOptionSlot> MCRoomClassic::OptionSlots(const MCFoot
     {
         const MCOptionRow& row = rows[at];
         const auto option = static_cast<int32_t>(at);
-        const std::vector<std::string> why = WrapLines(held[at], lineWidth);
+        const std::vector<std::string> why = MCClassicParts::WrapLines(held[at], lineWidth);
         // A heading is on its slot's second line, its reason all under it; an option's reason starts on its second.
         size_t line = 0;
 

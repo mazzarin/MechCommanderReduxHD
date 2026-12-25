@@ -292,6 +292,7 @@
     <ClCompile Include="main\MCErrorReport.cpp" />
     <ClCompile Include="main\MCFanCampaign.cpp" />
     <ClCompile Include="main\MCForceMessages.cpp" />
+    <ClCompile Include="main\MCFrameRecording.cpp" />
     <ClCompile Include="main\MCGameContext.cpp" />
     <ClCompile Include="main\MCGamePaths.cpp" />
     <ClCompile Include="main\MCGameSession.cpp" />
@@ -348,8 +349,10 @@
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
+    <ClCompile Include="mission\MCResultsClassic.cpp" />
     <ClCompile Include="mission\MCResultsMenu.cpp" />
     <ClCompile Include="mission\MCResultsReads.cpp" />
+    <ClCompile Include="mission\MCSalvageLines.cpp" />
     <ClCompile Include="mission\MCScenario.cpp" />
     <ClCompile Include="mission\MCScenarioLoad.cpp" />
     <ClCompile Include="mission\MCScenarioObjectives.cpp" />
@@ -1039,6 +1042,7 @@
     <ClInclude Include="main\MCErrorReport.h" />
     <ClInclude Include="main\MCFanCampaign.h" />
     <ClInclude Include="main\MCForceMessages.h" />
+    <ClInclude Include="main\MCFrameRecording.h" />
     <ClInclude Include="main\MCGameContext.h" />
     <ClInclude Include="main\MCGamePaths.h" />
     <ClInclude Include="main\MCGameSession.h" />
@@ -1080,8 +1084,10 @@
     <ClInclude Include="mission\MCMissionSource.h" />
     <ClInclude Include="mission\MCNightLights.h" />
     <ClInclude Include="mission\MCOrdersScript.h" />
+    <ClInclude Include="mission\MCResultsClassic.h" />
     <ClInclude Include="mission\MCResultsMenu.h" />
     <ClInclude Include="mission\MCResultsReads.h" />
+    <ClInclude Include="mission\MCSalvageLines.h" />
     <ClInclude Include="mission\MCScenario.h" />
     <ClInclude Include="mission\MCScenarioObjectives.h" />
     <ClInclude Include="mission\MCScenarioPart.h" />

@@ -18,6 +18,12 @@ namespace MCFrameLog
     /// <summary>The clock the log reads, in ticks of SDL_GetPerformanceFrequency (the tests set their own).</summary>
     using MCClock = std::function<uint64_t()>;
 
+    /// <summary>
+    /// Port-only (Redux HD): how the note of the label under the mouse starts, which can name a player: left out of a log
+    /// that's sent (main/MCFrameRecording).
+    /// </summary>
+    inline constexpr std::string_view LabelNote = "tag text now";
+
     /// <summary>Starts logging into <paramref name="path"/> (replaced), ending a log already open.</summary>
     bool Open(const std::filesystem::path& path);
 

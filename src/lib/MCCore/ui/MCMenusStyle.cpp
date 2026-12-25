@@ -45,6 +45,8 @@ void MCMenusStyle::Tend()
     }
 
     std::vector<std::shared_ptr<MCRmlScreen>> shown = menus->get().Menus().ShownTopFirst();
+    // The mission's own (its results), under what stands over them.
+    std::ranges::copy(menus->get().Mission().ShownTopFirst(), std::back_inserter(shown));
 
     if (shown.empty() || !std::ranges::all_of(shown, [](const std::shared_ptr<MCRmlScreen>& screen)
                                               { return screen->SwitchesStyle() || screen->SwitchesSoon(); }))

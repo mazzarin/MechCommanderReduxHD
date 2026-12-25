@@ -120,23 +120,6 @@ namespace
         return state;
     }
 
-    /// <summary>
-    /// The palette as set now (8 bits a channel), the game's entries before the player's brightness; black when the
-    /// display isn't up.
-    /// </summary>
-    std::array<MCVfxRgb, Characters> PaletteNow()
-    {
-        std::array<MCVfxRgb, Characters> palette{};
-
-        if (HasGuiSystem() && GuiSystem().Display() != nullptr)
-        {
-            GuiSystem().Display()->GetPalette(0, palette);
-            GuiSystem().BeforeGamma(palette);
-        }
-
-        return palette;
-    }
-
     uint64_t PaletteKey(const std::array<MCVfxRgb, Characters>& palette)
     {
         // FNV-1a over the entries, a number for the picture's source.
@@ -462,7 +445,8 @@ namespace
         const bool ink = fields[2] == InkWord;
         // A picture in palette colours is made in the palette now: its source names the one it was asked in, and the
         // words are made again (Refresh) when the palette changes.
-        std::expected<MCState::MCPicture, std::string> made = MakePicture(fields[0], *lettering, ink, PaletteNow());
+        std::expected<MCState::MCPicture, std::string> made =
+            MakePicture(fields[0], *lettering, ink, MCRmlGameFonts::PaletteNow());
 
         if (!made)
         {
@@ -746,4 +730,17 @@ std::vector<uint8_t> MCRmlGameFonts::Characters(std::string_view utf8)
 {
     const std::string text = MCFontGlyphs::TextOf(utf8);
     return {text.begin(), text.end()};
+}
+
+std::array<MCVfxRgb, 256> MCRmlGameFonts::PaletteNow()
+{
+    std::array<MCVfxRgb, 256> palette{};
+
+    if (HasGuiSystem() && GuiSystem().Display() != nullptr)
+    {
+        GuiSystem().Display()->GetPalette(0, palette);
+        GuiSystem().BeforeGamma(palette);
+    }
+
+    return palette;
 }

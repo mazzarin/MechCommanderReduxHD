@@ -7,6 +7,7 @@
 #include "iface/MCRangeRings.h"
 #include "logistics/MCRegistrySettings.h"
 #include "main/MCArtModes.h"
+#include "main/MCFrameRecording.h"
 #include "main/MCHdSettings.h"
 #include "main/MCPrefs.h"
 #include "main/MCSystemConfig.h"
@@ -36,6 +37,8 @@ namespace
 
     /// <summary>FULL SCREEN's line: its key, which works on every screen and in a mission (not over a movie).</summary>
     constexpr std::string_view FullScreenLine = "Alt+Enter switches it too.";
+    constexpr std::string_view NeedsKeyLine = "Needs a key in Controls.";
+    constexpr std::string_view VSyncLine = "Off shows frames sooner, but the picture can tear.";
 
     /// <summary>
     /// WEATHER's line (Redux HD 0.9.1, the design review's "words that mislead"): the setting is what the player sees
@@ -603,6 +606,18 @@ namespace
                                                         : UiResolutions[static_cast<size_t>(choice - 1)];
                                 },
                                 .UseDefault = [] { GUiResolution = MCPrefsDefaults::UiResolution; }});
+        // Port-only (Redux HD): off, a frame a little late shows at once, not a whole refresh later (a PC that just misses
+        // its screen's refresh plays at half of it with vsync).
+        all.push_back(MCSetting{.Id = "vsync",
+                                .Section = MCSection::Display,
+                                .Group = PictureGroup,
+                                .Name = "VSync",
+                                .Control = MCControl::Switch,
+                                .Choices = Words(OffOn),
+                                .Get = [] { return GVSyncPreference ? 1 : 0; },
+                                .Set = [](int choice) { GuiSystem().SetVSync(choice == 1); },
+                                .Line = [] { return std::string(VSyncLine); },
+                                .UseDefault = [] { GuiSystem().SetVSync(MCPrefsDefaults::VSync); }});
         all.push_back(MCSetting{
             .Id = "renderer",
             .Section = MCSection::Display,
@@ -666,7 +681,7 @@ namespace
 
             if (key.empty())
             {
-                return std::string("Needs a key in Controls.");
+                return std::string(NeedsKeyLine);
             }
 
             return GRangeRings == RangeRingsToggle ? std::format("Press {} in a mission to show or hide them.", key)
@@ -682,6 +697,24 @@ namespace
                                  .Key = JumpRingKey,
                                  .Choices = OffOn,
                                  .Look = false}));
+
+        // Port-only (Redux HD): the frame log (main/MCFrameRecording): its key, and the folder its logs are in.
+        MCSetting frameLog{.Id = "frame-log",
+                           .Section = MCSection::Display,
+                           .Group = PictureGroup,
+                           .Name = "Frame log",
+                           .Control = MCControl::Button,
+                           .Press = [] { MCFrameRecording::OpenFolder(); },
+                           .Word = [] { return std::string("Open folder"); }};
+        frameLog.Line = []
+        {
+            const std::string key = MCFrameRecording::KeyLabel();
+            return key.empty() ? std::string(NeedsKeyLine)
+                               : std::format("{} records how smoothly the game runs, for up to {} minutes.", key,
+                                             MCFrameRecording::Longest.count());
+        };
+
+        all.push_back(std::move(frameLog));
 
         // HD: the pack (a game that manages its content), the art, lighting, effects and motion.
         if (managed)
@@ -1019,6 +1052,7 @@ auto MCSettingsModel::Save() -> MCSaved
                   .Brightness = GuiSystem().GammaLevel,
                   .Difficulty = GameDifficulty,
                   .Renderer = GRendererPreference,
+                  .VSync = GVSyncPreference,
                   .UiResolution = GUiResolution,
                   .InterfaceSize = GInterfaceSize,
                   .ScrollSpeed = GScrollSpeed,
@@ -1055,6 +1089,7 @@ void MCSettingsModel::Restore(const MCSaved& saved)
 
     GameDifficulty = saved.Difficulty;
     GRendererPreference = saved.Renderer;
+    GuiSystem().SetVSync(saved.VSync);
     GUiResolution = saved.UiResolution;
     GInterfaceSize = saved.InterfaceSize;
     GScrollSpeed = saved.ScrollSpeed;

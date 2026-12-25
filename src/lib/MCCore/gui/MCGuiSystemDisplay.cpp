@@ -119,6 +119,7 @@ auto MCGuiSystem::OpenDisplay() -> void
 
     options.Renderer = static_cast<MCRendererKind>(GRenderer);
     options.VSync = GVSync;
+    options.LimitFrames = !GUnlimitedFrames;
     auto display = MCDisplay::Create(options);
 
     if (!display)
@@ -137,6 +138,25 @@ auto MCGuiSystem::OpenDisplay() -> void
     MCInput::Attach(_Display);
     ShowPalette(0, 256);
     _DisplayReady = true;
+}
+
+auto MCGuiSystem::SetVSync(bool on) -> void
+{
+    GVSyncPreference = on;
+
+    // The command line's -novsync wins for the run.
+    if (GUnlimitedFrames || on == GVSync)
+    {
+        return;
+    }
+
+    GVSync = on;
+
+    if (_Display != nullptr)
+    {
+        constexpr bool Limited = true;
+        _Display->SetVSync(on, Limited);
+    }
 }
 
 auto MCGuiSystem::ResetDisplay(int32_t width, int32_t height, int32_t bitDepth) -> void

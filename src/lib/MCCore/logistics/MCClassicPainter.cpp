@@ -198,22 +198,22 @@ bool MCPainter::CutsContent(const MCDrawn& drawn, int drawnWidth, int drawnHeigh
 
 void MCPainter::Fill(int x, int y, int width, int height, uint8_t colour)
 {
-    if (width <= 0 || height <= 0)
-    {
-        return;
-    }
-
-    Add(MCDrawn{.Kind = FillKind, .Width = width, .Height = height, .Colour = ColourOf(colour)}, x, y, width, height);
+    Fill(x, y, width, height, ColourOf(colour));
 }
 
-void MCPainter::Shade(int x, int y, int width, int height)
+void MCPainter::Fill(int x, int y, int width, int height, std::string colour)
 {
     if (width <= 0 || height <= 0)
     {
         return;
     }
 
-    Add(MCDrawn{.Kind = FillKind, .Width = width, .Height = height, .Colour = FadeOverColour()}, x, y, width, height);
+    Add(MCDrawn{.Kind = FillKind, .Width = width, .Height = height, .Colour = std::move(colour)}, x, y, width, height);
+}
+
+void MCPainter::Shade(int x, int y, int width, int height)
+{
+    Fill(x, y, width, height, FadeOverColour());
 }
 
 void MCPainter::Line(int x0, int y0, int x1, int y1, uint8_t colour)
@@ -278,6 +278,17 @@ void MCPainter::Picture(int x, int y, int width, int height, std::string_view so
                 .Colour = std::string(NoColour),
                 .Source = std::string(source)},
         x, y, cutWidth > 0 ? cutWidth : width, cutHeight > 0 ? cutHeight : height, width, height);
+}
+
+void MCPainter::PictureTinted(int x, int y, int width, int height, std::string_view source, std::string tint)
+{
+    Add(MCDrawn{.Kind = PictureKind,
+                .Width = width,
+                .Height = height,
+                .Colour = std::string(NoColour),
+                .Source = std::string(source),
+                .Tint = std::move(tint)},
+        x, y, width, height, width, height);
 }
 
 void MCPainter::PictureWidened(int x, int y, int width, int height, std::string_view source, int extra,
@@ -432,29 +443,27 @@ std::string MCPainter::ColourOf(uint8_t index)
 
 const std::string& MCPainter::FadeOverColour()
 {
-    static const std::string colour = []
-    {
-        const std::array<uint8_t, PaletteSize>& fade = MCRmlArt::LogisticsFade();
-        const MCTableFit fit = FitColorTable(
-            [](int32_t index)
-            {
-                const SDL_Color& colour = PaletteColours()[static_cast<size_t>(index)];
-                return std::array<uint8_t, 3>{colour.r, colour.g, colour.b};
-            },
-            fade);
-        // Drawn as C over the pixel with coverage 1 - k: its colour C / (1 - k) at that alpha, both in bytes (RmlUi's
-        // colours: an rgba()'s alpha is a byte too).
-        const int alpha = static_cast<int>(std::lround(std::clamp(1.0 - fit.Slope, 0.0, 1.0) * ByteMax));
-        const auto channel = [alpha](double offset)
+    static const std::string colour = OverColour(
+        [](int32_t index)
         {
-            return alpha > 0 ? static_cast<int>(std::lround(std::clamp(offset * ByteMax / alpha, 0.0, 1.0) * ByteMax))
-                             : 0;
-        };
-
-        return std::format("#{:02x}{:02x}{:02x}{:02x}", channel(fit.Offset[0]), channel(fit.Offset[1]),
-                           channel(fit.Offset[2]), alpha);
-    }();
+            const SDL_Color& entry = PaletteColours()[static_cast<size_t>(index)];
+            return std::array<uint8_t, 3>{entry.r, entry.g, entry.b};
+        },
+        MCRmlArt::LogisticsFade());
     return colour;
+}
+
+std::string MCPainter::OverColour(const std::function<std::array<uint8_t, 3>(int32_t)>& colourOf, MCColorTable table)
+{
+    const MCTableFit fit = FitColorTable(colourOf, table);
+    // Drawn as C over the pixel with coverage 1 - k: its colour C / (1 - k) at that alpha, both in bytes (RmlUi's
+    // colours: an rgba()'s alpha is a byte too).
+    const int alpha = static_cast<int>(std::lround(std::clamp(1.0 - fit.Slope, 0.0, 1.0) * ByteMax));
+    const auto channel = [alpha](double offset)
+    { return alpha > 0 ? static_cast<int>(std::lround(std::clamp(offset * ByteMax / alpha, 0.0, 1.0) * ByteMax)) : 0; };
+
+    return std::format("#{:02x}{:02x}{:02x}{:02x}", channel(fit.Offset[0]), channel(fit.Offset[1]),
+                       channel(fit.Offset[2]), alpha);
 }
 
 void MCPainter::PadTo(std::vector<MCDrawn>& drawn, size_t size)
@@ -478,8 +487,9 @@ bool MCPainter::Shows(const std::vector<MCDrawn>& shown, const std::vector<MCDra
         return false;
     }
 
-    return std::ranges::equal(drawn, std::span(shown).first(drawn.size()), [](const MCDrawn& a, const MCDrawn& b)
-                              { return StyledAlike(a, b) && a.Source == b.Source && a.Text == b.Text; });
+    return std::ranges::equal(
+        drawn, std::span(shown).first(drawn.size()), [](const MCDrawn& a, const MCDrawn& b)
+        { return StyledAlike(a, b) && a.Source == b.Source && a.Tint == b.Tint && a.Text == b.Text; });
 }
 
 void MCPainter::Style(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& shown)
@@ -536,9 +546,21 @@ bool MCPainter::Finish(std::vector<MCDrawn>& drawn, const std::vector<MCDrawn>& 
     return true;
 }
 
+bool MCPainter::Keep(MCRmlModel& model, const std::string& name, std::vector<MCDrawn>& shown, std::vector<MCDrawn> now)
+{
+    if (!Finish(now, shown))
+    {
+        return false;
+    }
+
+    shown = std::move(now);
+    model.Changed(name);
+    return true;
+}
+
 void MCPainter::Bind(MCRmlModel& model, const std::string& name, std::vector<MCDrawn>& drawn)
 {
     model.List(name, drawn, std::pair{"box", &MCDrawn::BoxStyle}, std::pair{"picture", &MCDrawn::PictureStyle},
                std::pair{"words", &MCDrawn::TextStyle}, std::pair{"source", &MCDrawn::Source},
-               std::pair{"text", &MCDrawn::Text});
+               std::pair{"text", &MCDrawn::Text}, std::pair{"tint", &MCDrawn::Tint});
 }

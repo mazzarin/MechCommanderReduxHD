@@ -40,6 +40,8 @@ namespace
     constexpr std::string_view RegionPath = "region";
     constexpr std::string_view ReportPath = "report";
     constexpr int32_t HttpOk = 200;
+    constexpr int32_t HttpBadRequest = 400;
+    constexpr int32_t HttpTooLarge = 413;
 
     /// <summary>The frame times' histogram: half-millisecond buckets to 250 ms, the last holding the longer frames.</summary>
     constexpr double BucketMilliseconds = 0.5;
@@ -387,6 +389,8 @@ namespace
         int32_t MoviesBehind = 0;
         /// <summary>The seconds the HD weather threw fewer of its pieces to keep up.</summary>
         double WeatherThinnedSeconds = 0.0;
+        /// <summary>Port-only (Redux HD): the seconds a frame log was being written (MCFrameParts::Logged).</summary>
+        double LoggedSeconds = 0.0;
         /// <summary>The least share of the HD weather's pieces thrown: 1 never thinned.</summary>
         float WeatherLeast = 1.0f;
         int32_t Thermal = 0;
@@ -410,6 +414,7 @@ namespace
             FramesKnown = FramesKnown && other.FramesKnown;
             MoviesBehind += other.MoviesBehind;
             WeatherThinnedSeconds += other.WeatherThinnedSeconds;
+            LoggedSeconds += other.LoggedSeconds;
             WeatherLeast = std::min(WeatherLeast, other.WeatherLeast);
             Thermal = std::max(Thermal, other.Thermal);
             Battery = Battery || other.Battery;
@@ -747,6 +752,7 @@ namespace
         tally.Histogram[Bucket(milliseconds)]++;
         tally.Seconds += milliseconds / MillisecondsPerSecond;
         tally.WorstMilliseconds = std::max(tally.WorstMilliseconds, milliseconds);
+        tally.LoggedSeconds += parts.Logged ? milliseconds / MillisecondsPerSecond : 0.0;
         tally.Freezes.Count(milliseconds, parts, now);
 
         if (tally.Late.Is(milliseconds))
@@ -992,6 +998,7 @@ namespace
         tally.Freezes.Capacity = ReadSum(file, "FreezesCapacityMs", froze);
         tally.MoviesBehind = file.Read<int32_t>("MoviesBehind").value_or(0);
         tally.WeatherThinnedSeconds = file.Read<float>("WeatherThinned").value_or(0.0f);
+        tally.LoggedSeconds = file.Read<float>("Logged").value_or(0.0f);
         tally.WeatherLeast = file.Read<float>("WeatherLeast").value_or(1.0f);
         tally.Thermal = file.Read<int32_t>("Thermal").value_or(0);
         tally.Battery = file.Read<bool>("Battery").value_or(false);
@@ -1070,6 +1077,7 @@ namespace
 
         file.WriteIdLong("MoviesBehind", tally.MoviesBehind);
         file.WriteIdFloat("WeatherThinned", static_cast<float>(tally.WeatherThinnedSeconds));
+        file.WriteIdFloat("Logged", static_cast<float>(tally.LoggedSeconds));
         file.WriteIdFloat("WeatherLeast", tally.WeatherLeast);
         file.WriteIdLong("Thermal", tally.Thermal);
         file.WriteIdBoolean("Battery", tally.Battery);
@@ -1234,6 +1242,7 @@ namespace
             .Number("scale", pointWidth > 0 ? static_cast<double>(pixelWidth) / pointWidth : 1.0)
             .Flag("fullScreen", (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0)
             .Number("refresh", mode != nullptr ? mode->refresh_rate : 0.0)
+            .Flag("vsync", GVSync)
             .Text("renderer", display->RendererName())
             // The GPU was asked for but couldn't start: the CPU draws (MCDisplay's fallback).
             .Flag("gpuFailed", GpuFellBack())
@@ -1356,7 +1365,8 @@ namespace
     /// <summary>
     /// A tally's frame times, added to <paramref name="json"/>: how long, the percentiles, the worst, and the frames as
     /// long as a hitch and a stall; and those stalls' "freezes" (MCFreezes) and the "late" frames (MCLate), with none too,
-    /// so a report without them is one that can't say: then only how long and the worst (MCTally::FramesKnown).
+    /// so a report without them is one that can't say: then only how long and the worst (MCTally::FramesKnown); and
+    /// "loggedMinutes", how long a frame log was being written, whose own work is in the frames' times.
     /// </summary>
     MCJsonObject& FrameTimes(MCJsonObject& json, const MCTally& tally)
     {
@@ -1377,7 +1387,8 @@ namespace
             .Raw("late", MCJsonObject()
                              .Integer("count", static_cast<int64_t>(Total(tally.Late.Slices)))
                              .Raw("slices", CountsJson(tally.Late.Slices))
-                             .Close());
+                             .Close())
+            .Number("loggedMinutes", tally.LoggedSeconds / SecondsPerMinute);
     }
 
     /// <summary>
@@ -2293,6 +2304,39 @@ auto MCTelemetry::Reporting() -> bool
     return Backend != nullptr && Started && GReports != 0 && Decided() && !State.Id.empty();
 }
 
+auto MCTelemetry::ReportingId() -> std::string
+{
+    return Reporting() ? State.Id : std::string();
+}
+
+auto MCTelemetry::SendFrameLog(std::string_view log, std::function<void(MCTaken)> done) -> void
+{
+    if (!Reporting())
+    {
+        done(MCTaken::NotNow);
+        return;
+    }
+
+    Request(ReportPath,
+            ReportStart("frames", Machine.AppVersion)
+                .Raw("display", DisplayJson())
+                .Raw("settings", SettingsJson())
+                // Base64 needs no escaping, and Text cuts what's long.
+                .Raw("log", std::format("\"{}\"", log))
+                .Close(),
+            [done = std::move(done)](int32_t status, const std::string&)
+            {
+                if (status != HttpOk)
+                {
+                    SDL_Log("Reports: the server didn't take a frame log (status %d)", status);
+                }
+
+                done(status == HttpOk                                     ? MCTaken::Taken
+                     : status == HttpBadRequest || status == HttpTooLarge ? MCTaken::Refused
+                                                                          : MCTaken::NotNow);
+            });
+}
+
 auto MCTelemetry::MCProcessorTimes::Since(const MCProcessorTimes& start) const -> MCProcessorTimes
 {
     // Never less than none: the computer's idle time and its whole aren't read at one instant.
@@ -2335,6 +2379,7 @@ auto MCTelemetry::Frame() -> void
               {.ShowMilliseconds = waits.ShowMilliseconds,
                .WaitTimeouts = waits.Timeouts,
                .HeldMilliseconds = waits.HeldMilliseconds,
+               .Logged = MCFrameLog::Enabled(),
                .Used = now.Used.Since(last->Used)});
     }
     else

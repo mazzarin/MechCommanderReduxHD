@@ -12,6 +12,7 @@
 #include "main/MCMissionGlobals.h"
 #include "main/MCGameStrings.h"
 #include "mission/MCMission.h"
+#include "mission/MCSalvageLines.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
@@ -332,80 +333,47 @@ auto MCTacticalMap::DrawMapPage() -> void
     Minimap().Draw(DisplayPort->Frame());
 }
 
+namespace
+{
+    /// <summary>1998's colours of the SALVAGE page's lines: a wreck's name, a weapon aboard it, the rest.</summary>
+    constexpr uint8_t WreckColour = 0xb;
+    constexpr uint8_t WeaponColour = 0xc;
+    constexpr uint8_t PartColour = 0x1f;
+    /// <summary>The most letters a line held.</summary>
+    constexpr size_t MostLineLetters = 63;
+
+    uint8_t SalvageColour(MCSalvageLines::MCKind kind)
+    {
+        switch (kind)
+        {
+            case MCSalvageLines::MCKind::Wreck:
+                return WreckColour;
+            case MCSalvageLines::MCKind::Weapon:
+                return WeaponColour;
+            default:
+                return PartColour;
+        }
+    }
+}
+
 auto MCTacticalMap::AddSalvageString(MCGameObject& obj) const -> void
 {
     MCGuiScrollTextObject& text = *SalvageText;
-    // The original's lines held 63 characters.
-    const auto print = [&text](std::string line, uint8_t color)
+
+    for (MCSalvageLines::MCLine& line : MCSalvageLines::Of(obj))
     {
-        line.resize(std::min<size_t>(line.size(), 63));
-        text.Print(line.data(), color);
-    };
+        const uint8_t colour = SalvageColour(line.Kind);
 
-    if (obj.ObjectClass == MCObjectClass::BattleMech)
-    {
-        // A mech: its name, its undamaged weapons, and its sensor if undamaged.
-        auto& mech = static_cast<MCMover&>(obj);
-        print(std::string(mech.GetIfaceName()), 0xb);
-        const uint32_t first = mech.NumOther;
-        const uint32_t end = mech.NumWeapons + first;
-
-        for (uint32_t i = first; i < end; i++)
+        if (line.Kind == MCSalvageLines::MCKind::Blank)
         {
-            const MCInventoryItem& item = mech.Inventory[i];
-
-            if (item.Health == static_cast<int8_t>(MasterComponentList[item.MasterID].Health))
-            {
-                print(std::format("    {}", MasterComponentList[item.MasterID].Abbreviation), 0xc);
-            }
+            text.PrintBlank(colour);
+            continue;
         }
 
-        const MCInventoryItem& sensor = mech.Inventory[mech.Sensor];
-
-        if (sensor.Health == static_cast<int8_t>(MasterComponentList[sensor.MasterID].Health))
-        {
-            print(std::format("    {}", MasterComponentList[sensor.MasterID].Abbreviation), 0x1f);
-        }
-    }
-    else if (obj.ObjectClass == MCObjectClass::GroundVehicle)
-    {
-        // A vehicle: its name and its salvage.
-        print(std::string(static_cast<MCMover&>(obj).GetIfaceName()), 0xb);
-
-        for (const MCSalvageItem& item : obj.GetSalvage())
-        {
-            print(std::format("    {} {}", item.NumItems, MasterComponentList[item.ItemId].Abbreviation), 0x1f);
-        }
-    }
-    else
-    {
-        if (obj.IsBuilding() == 0)
-        {
-            SalvageText->ResetPortSize();
-            return;
-        }
-
-        // A building or tree building: its name, its salvage.
-        std::string name;
-
-        if (obj.ObjectClass == MCObjectClass::Building)
-        {
-            name = static_cast<MCBuilding&>(obj).Name;
-        }
-        else if (obj.ObjectClass == MCObjectClass::TreeBuilding)
-        {
-            name = static_cast<MCTreeBuilding&>(obj).Name;
-        }
-
-        print(name, 0xb);
-
-        for (const MCSalvageItem& item : obj.GetSalvage())
-        {
-            print(std::format("    {} {}", item.NumItems, MasterComponentList[item.ItemId].Abbreviation), 0x1f);
-        }
+        line.Text.resize(std::min(line.Text.size(), MostLineLetters));
+        text.Print(line.Text.data(), colour);
     }
 
-    text.PrintBlank(0x1f);
     SalvageText->ResetPortSize();
 }
 

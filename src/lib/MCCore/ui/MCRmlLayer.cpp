@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "ui/MCRmlLayer.h"
+#include "main/MCFrameRecording.h"
 #include "ui/MCMenusStyle.h"
 #include "ui/MCRmlKit.h"
 #include "platform/MCInput.h"
@@ -572,6 +573,12 @@ bool MCRmlLayer::HandleEvent(const SDL_Event& event)
             // A screen waiting for a key (CONTROLS' PRESS A KEY) has it first, whatever it is; then a screen reading what's
             // typed (the campaign screen's 1998 cheat codes) any key, those the menus don't use too.
             if (GiveRawKey(*this, event.key) || GiveTyped(event.key))
+            {
+                return true;
+            }
+
+            // Port-only (Redux HD): FRAME LOG's key, while typing too.
+            if (MCFrameRecording::TakeKey(event.key))
             {
                 return true;
             }
