@@ -395,6 +395,7 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
             // The edited copy takes the original's place; adding it first keeps the marks both refer to.
             Objective* old = original;
             original = new Objective(*objective);
+            original->side = old->side;
             map.addObjective(original);
             map.removeObjective(old);
         }
@@ -412,5 +413,7 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
 
     result = new Objective(*objective);
     added = true;
+    // EB-166 fixed: the row's from here on. In the original, OK pressed again after a later row was refused adds it twice.
+    original = result;
     return 2;
 }

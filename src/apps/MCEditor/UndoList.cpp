@@ -89,26 +89,28 @@ bool UndoList::undo()
 {
     // EB-157 fixed: a step that wasn't undone, as after a No to its question, stays the one to undo. The original goes past
     // it, so it couldn't be undone any more.
+    // The list goes on through a save (EB-165), so a step undone after one is a change to save, even one undone in part.
+    document->SetModifiedFlag(TRUE);
+
     if (!actions[static_cast<size_t>(current)]->undo())
     {
         return false;
     }
 
     current--;
-    // The list goes on through a save (EB-165), so a step undone after one is a change to save.
-    document->SetModifiedFlag(TRUE);
     return true;
 }
 
 bool UndoList::redo()
 {
     // EB-157 fixed: as for undo.
+    document->SetModifiedFlag(TRUE);
+
     if (!actions[static_cast<size_t>(current + 1)]->redo())
     {
         return false;
     }
 
     current++;
-    document->SetModifiedFlag(TRUE);
     return true;
 }
