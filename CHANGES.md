@@ -1220,6 +1220,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Answering No to a question Undo or Redo asks leaves the map as it was and keeps that step, to undo or redo it later. The
   original took some of the step's objects away and went on past it.
 - Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
+- A save draws the map's Redux HD briefing map and minimap several times faster, and leaves them as they are when nothing
+  they show has changed.
 - Linking a turret, gate or turret control can be undone, one link at a time, and undoing it gives back its side. The
   original kept no undo step for it, so Undo took all of the control's links at once.
 - Two objects on one spot, mostly trees, which the editor shows as one, both stay in the map when it's saved.

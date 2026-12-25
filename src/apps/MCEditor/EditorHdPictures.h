@@ -2,7 +2,9 @@
 
 #include "terrain/MCMapPictures.h"
 
+#include <cstdint>
 #include <expected>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -17,6 +19,22 @@ struct MapFileBytes
     std::vector<std::vector<uint8_t>> objectBlocks;
     /// <summary>The map uses the GTiles terrain set, whose missions take the palettex palette.</summary>
     bool gTiles = false;
+
+    bool operator==(const MapFileBytes&) const = default;
+};
+
+/// <summary>Port-only (Redux HD): what a map's own HD pictures are drawn from.</summary>
+struct PictureInputs
+{
+    MapFileBytes map;
+    /// <summary>Its 1998 pictures, and the editor's tile table.</summary>
+    std::vector<uint8_t> briefingTga;
+    std::vector<uint8_t> tacticalTga;
+    std::vector<uint8_t> tilesCsv;
+    /// <summary>The marks drawn on the 1998 briefing picture (EditorMap::briefingMarks).</summary>
+    std::vector<std::string> marks;
+
+    bool operator==(const PictureInputs&) const = default;
 };
 
 /// <summary>
@@ -24,6 +42,19 @@ struct MapFileBytes
 /// <paramref name="objectFile"/> (object2.pak); what went wrong otherwise. For the editor's own thread.
 /// </summary>
 std::expected<MCMapPictures::MCMapData, std::string> mapDataOf(const MapFileBytes& files, const char* objectFile);
+
+/// <summary>
+/// Port-only (Redux HD): the pictures a save last drew, and from what: the next save leaves them as they are when
+/// nothing they show has changed (only a unit's orders, say).
+/// </summary>
+struct DrawnPictures
+{
+    /// <summary>The map's path without its extension.</summary>
+    std::string base;
+    PictureInputs inputs;
+    /// <summary>The marks left out, as <see cref="writeOwnPictures"/> gives them.</summary>
+    std::vector<std::string> leftOut;
+};
 
 /// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-editor.md, "The new-style briefing map and minimap"): draws the map's own
@@ -36,6 +67,9 @@ std::expected<MCMapPictures::MCMapData, std::string> mapDataOf(const MapFileByte
 /// <param name="tilesFile">The editor's tile table (Teditor\Tiles.csv).</param>
 /// <param name="gTiles">The map uses the GTiles terrain set, whose missions take the palettex palette.</param>
 /// <param name="marks">The marks drawn on the 1998 briefing picture (EditorMap::briefingMarks).</param>
+/// <param name="last">
+/// The pictures this last drew: not drawn again when they are there and would come out the same. Becomes these.
+/// </param>
 /// <returns>
 /// Those of <paramref name="marks"/> the new briefing map leaves out, a line each (none: all drawn), when both pictures
 /// were written; otherwise what went wrong and what the game shows for the map now, in sentences: the 1998 pictures, its
@@ -43,4 +77,5 @@ std::expected<MCMapPictures::MCMapData, std::string> mapDataOf(const MapFileByte
 /// </returns>
 std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char* base, const char* objectFile,
                                                                       const char* tilesFile, bool gTiles,
-                                                                      std::span<const std::string> marks);
+                                                                      std::span<const std::string> marks,
+                                                                      std::optional<DrawnPictures>& last);

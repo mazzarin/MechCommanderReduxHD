@@ -780,7 +780,7 @@ void DreditorDoc::writeHdPictures(const CString& base)
     }
 
     const std::expected<std::vector<std::string>, std::string> leftOut = writeOwnPictures(
-        base, objectTypesPath, tileTablePath(), tileSetStringOffset == GTILES_OFFSET, map->briefingMarks);
+        base, objectTypesPath, tileTablePath(), tileSetStringOffset == GTILES_OFFSET, map->briefingMarks, _ownPictures);
 
     if (CFrameWnd* frame = dynamic_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
     {

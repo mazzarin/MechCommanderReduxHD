@@ -3,6 +3,7 @@
 #include "EditorFiles.h"
 #include "lib/packet.h"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <expected>
@@ -100,11 +101,9 @@ namespace
                             : std::format("Redux HD may show an earlier save's picture, as {} can't be deleted.", left);
     }
 
-    /// <summary>The pictures, drawn from the map's files; what went wrong otherwise.</summary>
-    std::expected<MCMapPictures::MCOwnPictures, std::string> drawnPictures(const std::string& base,
-                                                                           const char* objectFile,
-                                                                           const char* tilesFile, bool gTiles,
-                                                                           std::span<const std::string> marks)
+    /// <summary>The files of the map at <paramref name="base"/>; what went wrong otherwise.</summary>
+    std::expected<PictureInputs, std::string> pictureInputs(const std::string& base, const char* tilesFile, bool gTiles,
+                                                            std::span<const std::string> marks)
     {
         constexpr size_t MAP_FILES = 5;
         const std::array<std::string, MAP_FILES> names = {
@@ -123,15 +122,7 @@ namespace
             files[i] = std::move(*bytes);
         }
 
-        const auto& [dat, elv, briefingTga, tacticalTga, tilesCsv] = files;
-        const MCMapPictures::MCTileTable tiles = MCMapPictures::MCTileTable::Read(
-            std::string_view(reinterpret_cast<const char*>(tilesCsv.data()), tilesCsv.size()));
-
-        if (tiles.Empty())
-        {
-            return std::unexpected(std::format("{} lists no tiles", tilesFile));
-        }
-
+        auto& [dat, elv, briefingTga, tacticalTga, tilesCsv] = files;
         const std::string objName = base + OBJ_EXTENSION;
         PacketFile objects;
 
@@ -148,17 +139,41 @@ namespace
         }
 
         objects.close();
-        const std::expected<MCMapPictures::MCMapData, std::string> read =
-            mapDataOf({.dat = dat, .elv = elv, .objectBlocks = std::move(blocks), .gTiles = gTiles}, objectFile);
+        return PictureInputs{
+            .map = {.dat = std::move(dat), .elv = std::move(elv), .objectBlocks = std::move(blocks), .gTiles = gTiles},
+            .briefingTga = std::move(briefingTga),
+            .tacticalTga = std::move(tacticalTga),
+            .tilesCsv = std::move(tilesCsv),
+            .marks = {marks.begin(), marks.end()}};
+    }
+
+    /// <summary>The pictures, drawn from <paramref name="inputs"/>; what went wrong otherwise.</summary>
+    std::expected<MCMapPictures::MCOwnPictures, std::string> drawnPictures(const PictureInputs& inputs,
+                                                                           const char* objectFile,
+                                                                           const char* tilesFile)
+    {
+        const MCMapPictures::MCTileTable tiles = MCMapPictures::MCTileTable::Read(
+            std::string_view(reinterpret_cast<const char*>(inputs.tilesCsv.data()), inputs.tilesCsv.size()));
+
+        if (tiles.Empty())
+        {
+            return std::unexpected(std::format("{} lists no tiles", tilesFile));
+        }
+
+        const std::expected<MCMapPictures::MCMapData, std::string> read = mapDataOf(inputs.map, objectFile);
 
         if (!read)
         {
             return std::unexpected(read.error());
         }
 
-        // Seconds of work on an old computer, by far the most of a save.
+        // The most of a save on an old computer.
         return whileWindowsDraw(
-            [&] { return MCMapPictures::DrawOwnPictures(*read, tiles, briefingTga, tacticalTga, marks); });
+            [&]
+            {
+                return MCMapPictures::DrawOwnPictures(*read, tiles, inputs.briefingTga, inputs.tacticalTga,
+                                                      inputs.marks);
+            });
     }
 }
 
@@ -233,14 +248,24 @@ std::expected<MCMapPictures::MCMapData, std::string> mapDataOf(const MapFileByte
 
 std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char* base, const char* objectFile,
                                                                       const char* tilesFile, bool gTiles,
-                                                                      std::span<const std::string> marks)
+                                                                      std::span<const std::string> marks,
+                                                                      std::optional<DrawnPictures>& last)
 {
     const std::string path = base;
     // The briefing map, then the minimap.
     const std::array<std::string, 2> names = {MCMapPictures::OwnPictureFile(path + LOGISTIC_TGA_EXTENSION),
                                               MCMapPictures::OwnPictureFile(path + TGA_EXTENSION)};
+    std::expected<PictureInputs, std::string> inputs = pictureInputs(path, tilesFile, gTiles, marks);
+
+    if (inputs.has_value() && last.has_value() && last->base == path && last->inputs == *inputs &&
+        std::ranges::all_of(names, [](const std::string& name) { return fileBytes(name).has_value(); }))
+    {
+        return last->leftOut;
+    }
+
+    last.reset();
     const std::expected<MCMapPictures::MCOwnPictures, std::string> pictures =
-        drawnPictures(path, objectFile, tilesFile, gTiles, marks);
+        inputs.has_value() ? drawnPictures(*inputs, objectFile, tilesFile) : std::unexpected(inputs.error());
     std::string problem;
 
     if (!pictures)
@@ -257,5 +282,6 @@ std::expected<std::vector<std::string>, std::string> writeOwnPictures(const char
         return std::unexpected(std::format("{}. {}", problem, withoutOldPictures(names)));
     }
 
+    last = DrawnPictures{.base = path, .inputs = std::move(*inputs), .leftOut = pictures->Notes};
     return pictures->Notes;
 }
