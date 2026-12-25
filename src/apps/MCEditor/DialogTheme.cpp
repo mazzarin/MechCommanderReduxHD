@@ -35,6 +35,8 @@ namespace
     constexpr int MARK_GAP = 6;
     constexpr int FIELD_PADDING = 6;
     constexpr int CHEVRON_WIDTH = 22;
+    /// <summary>Before the text of a list's column, as the system draws it: the same at any scale.</summary>
+    constexpr int LIST_TEXT_PADDING = 6;
     /// <summary>A line picked in a dark list, while the list has the keys and while it hasn't.</summary>
     constexpr COLORREF DARK_PICKED = RGB(0x3c, 0x60, 0x7a);
     constexpr COLORREF DARK_PICKED_IDLE = RGB(0x4d, 0x4d, 0x4d);
@@ -772,7 +774,7 @@ namespace
                              }
 
                              // Over the column's own text.
-                             text.left += scaled(FIELD_PADDING);
+                             text.left += LIST_TEXT_PADDING;
                              DrawTextA(dc, title, -1, &text,
                                        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
                          }
@@ -1122,6 +1124,39 @@ namespace
         }
     }
 
+    /// <summary>Keeps a dialog box at least as large as it opened, <paramref name="leastSize"/>.</summary>
+    LRESULT CALLBACK leastSizeProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+                                   [[maybe_unused]] UINT_PTR id, DWORD_PTR leastSize)
+    {
+        if (message == WM_NCDESTROY)
+        {
+            RemoveWindowSubclass(window, &leastSizeProc, SUBCLASS_ID);
+        }
+
+        const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
+
+        if (message == WM_GETMINMAXINFO)
+        {
+            const auto size = static_cast<DWORD>(leastSize);
+            reinterpret_cast<MINMAXINFO*>(lParam)->ptMinTrackSize = {LOWORD(size), HIWORD(size)};
+        }
+
+        return result;
+    }
+
+    /// <summary>A box that can be resized can't be made smaller than it opened: its controls would be cut off.</summary>
+    void keepLeastSize(HWND dialog)
+    {
+        const LONG style = GetWindowLongA(dialog, GWL_STYLE);
+        RECT rect;
+
+        if ((style & WS_THICKFRAME) != 0 && (style & WS_CHILD) == 0 && GetWindowRect(dialog, &rect))
+        {
+            SetWindowSubclass(dialog, &leastSizeProc, SUBCLASS_ID,
+                              static_cast<DWORD_PTR>(MAKELONG(rect.right - rect.left, rect.bottom - rect.top)));
+        }
+    }
+
     /// <summary>A dialog box has been set up: it is themed when it is the editor's own or a message box.</summary>
     void onDialogReady(HWND dialog)
     {
@@ -1132,6 +1167,7 @@ namespace
         if (isOwn || isInThemedDialog(dialog))
         {
             themeDialog(dialog, false);
+            keepLeastSize(dialog);
         }
         else if (window == nullptr && GetDlgItem(dialog, MESSAGE_TEXT_ID) != nullptr &&
                  FindWindowExA(dialog, nullptr, DIRECT_UI_CLASS, nullptr) == nullptr)
