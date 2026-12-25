@@ -368,9 +368,13 @@ adds are in the [README](README.md#what-redux-hd-adds).
   holds.
 - **Redux HD.** 20 more objects can be placed, which the game's files held and the editor never offered: large rocks, more
   dead forest, a seismic sensor, and versions of listed buildings that were missing.
-- **Redux HD.** Cut, copy, paste and duplicate buildings, units and Drop Zones (**Edit**, or right-click them): Ctrl+X, C,
-  V and D. What you paste follows the pointer, green where it fits, until you click. Units keep their settings and
-  orders, control buildings their links to what was copied with them, and a copy can be pasted into another map.
+- **Redux HD.** Cut, copy, paste and duplicate part of a map (**Edit**, or right-click it): Ctrl+X, C, V and D. Drag a
+  box over it, and its buildings, units, walls, roads and ground go together. What you paste follows the pointer, green
+  where it fits, until you click; the ground around slopes to it and blends in. **Paste Without Ground** (Ctrl+Shift+V)
+  puts the rest on the ground that's there. Units keep their settings and orders, control buildings their links to what
+  was copied with them, and a copy can be pasted into another map.
+- **Redux HD.** Saving a big map takes a second or two on an old laptop, where it took most of a minute, and says it's
+  done in the status bar instead of a box to click away.
 - **Redux HD.** Right-clicking a building or unit selects it.
 - **Redux HD.** Every two minutes a mission with new changes is kept in `Teditor\Recovery`. If the editor closes before
   it's saved, the next start offers it back.

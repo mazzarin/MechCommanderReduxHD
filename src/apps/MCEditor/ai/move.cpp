@@ -7,7 +7,6 @@
 #include "ai/MCAreaSteps.h"
 #include "lib/pqueue.h"
 
-#include <system_error>
 #include <fstream>
 #include <unordered_map>
 
@@ -662,7 +661,7 @@ float tileRowToWorldCoord[MAX_MAP_TILE_WIDTH] = {};
 float tileColToWorldCoord[MAX_MAP_TILE_WIDTH] = {};
 float worldUnitsMapSide = 0.0f;
 int ClearBridgeTiles = 0;
-thread_local PriorityQueue* openList = nullptr;
+PriorityQueue* openList = nullptr;
 int JumpOnBlocked = 0;
 int FindingEscapePath = 0;
 ScenarioMap* GameMap = nullptr;

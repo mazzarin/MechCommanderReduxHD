@@ -114,13 +114,13 @@ namespace
 TilePaste::TilePaste(std::shared_ptr<const ObjectCopy> copy, bool withGround)
     : _copy(std::move(copy)), _withGround(withGround)
 {
-}
-
-TilePaste::~TilePaste() = default;
-
-POINT TilePaste::middle() const
-{
     const std::vector<CopiedTile>& tiles = _copy->tiles();
+
+    if (tiles.empty())
+    {
+        return;
+    }
+
     const auto [west, east] =
         std::ranges::minmax(tiles | std::views::transform([](const CopiedTile& tile) { return tile.at.x; }));
     const auto [north, south] =
@@ -133,8 +133,21 @@ POINT TilePaste::middle() const
         return across * across + down * down;
     };
 
-    return std::ranges::min_element(tiles, {}, distance)->at;
+    const CopiedTile& middle = *std::ranges::min_element(tiles, {}, distance);
+    _middle = middle.at;
+    _middleLowest = (std::ranges::min)(middle.ground.Elevations);
+    _lowest = _middleLowest;
+    _highest = _middleLowest;
+
+    for (const CopiedTile& tile : tiles)
+    {
+        const auto [low, high] = std::ranges::minmax(tile.ground.Elevations);
+        _lowest = (std::min)(_lowest, low);
+        _highest = (std::max)(_highest, high);
+    }
 }
+
+TilePaste::~TilePaste() = default;
 
 const CopiedTile* TilePaste::goingTo(const POINT& at, const POINT& offset) const
 {
@@ -162,33 +175,16 @@ bool TilePaste::fitsGround(EditorMap& map, const CopiedTile& tile, const POINT& 
 
 int32_t TilePaste::liftAt(EditorMap& map, const POINT& offset) const
 {
-    const POINT from = middle();
-    const EditorTile* there = map.getTile(from.x + offset.x, from.y + offset.y);
+    const EditorTile* there = map.getTile(_middle.x + offset.x, _middle.y + offset.y);
 
-    if (!_withGround || there == nullptr)
+    if (!_withGround || there == nullptr || _lowest == 0)
     {
         return 0;
     }
 
-    int32_t lowest = EditorTile::MAX_ELEVATION;
-    int32_t highest = 0;
-
-    for (const CopiedTile& tile : _copy->tiles())
-    {
-        const auto [low, high] = std::ranges::minmax(tile.ground.Elevations);
-        lowest = (std::min)(lowest, low);
-        highest = (std::max)(highest, high);
-    }
-
-    if (lowest == 0)
-    {
-        return 0;
-    }
-
-    const int32_t up =
-        (std::ranges::min)(there->elevations) - (std::ranges::min)(_copy->tileAt(from)->ground.Elevations);
     // The lowest ground is at 1, over water.
-    return std::clamp(up, 1 - lowest, EditorTile::MAX_ELEVATION - highest);
+    return std::clamp((std::ranges::min)(there->elevations) - _middleLowest, 1 - _lowest,
+                      EditorTile::MAX_ELEVATION - _highest);
 }
 
 std::vector<TileAction::TileRecord> TilePaste::changesAt(EditorMap& map, const POINT& offset) const

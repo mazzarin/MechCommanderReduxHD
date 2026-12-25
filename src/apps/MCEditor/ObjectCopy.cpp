@@ -248,7 +248,7 @@ uint32_t ObjectCopy::idNow(const CopiedObject& copied) const
     return now != NO_OBJECT_ID ? now | objectIdSlot(id) : NO_OBJECT_ID;
 }
 
-std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& offset, const TilePlace& tiles) const
+std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& offset, const Changes& changes) const
 {
     CopiedGroup group;
 
@@ -274,7 +274,7 @@ std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& off
     {
         EditorObject& object = *group.objects[i];
 
-        if (isMoverClass(objectIdClass(object.id)) && !aimOrders(_objects[i], object, group, map, offset, tiles))
+        if (isMoverClass(objectIdClass(object.id)) && !aimOrders(_objects[i], object, group, map, offset, changes))
         {
             static_cast<MoverObject&>(object).resetBrain();
             group.unitsWithoutOrders.push_back(object.id);
@@ -296,22 +296,23 @@ std::optional<CopiedGroup> ObjectCopy::groupFor(EditorMap& map, const POINT& off
     return group;
 }
 
-bool ObjectCopy::wallWillStand(const TargetParameter& target, EditorMap& map, const TilePlace& tiles) const
+bool ObjectCopy::wallWillStand(const TargetParameter& target, EditorMap& map, const Changes& changes)
 {
     const POINT at = tileOf(target);
-    const CopiedTile* over = tileAt({at.x - tiles.offset.x, at.y - tiles.offset.y});
+    const auto change = std::ranges::find_if(changes.tiles, [&at](const TileAction::TileRecord& record)
+                                             { return record.col == at.x && record.row == at.y; });
 
-    if (over == nullptr || (!tiles.withGround && !over->hasOverlay()))
+    if (change == changes.tiles.end())
     {
         return target.wallStands(map);
     }
 
-    return over->hasOverlay() && target.isWallOf(EditorMap::standingWallKind(
-                                     MapOverlay(over->overlayKinds.data(), over->overlayTileId, over->overlayDamaged)));
+    const MapOverlay* overlay = change->tile.overlay;
+    return overlay != nullptr && target.isWallOf(EditorMap::standingWallKind(*overlay));
 }
 
 bool ObjectCopy::aimOrders(const CopiedObject& copied, EditorObject& unit, const CopiedGroup& group, EditorMap& map,
-                           const POINT& offset, const TilePlace& tiles) const
+                           const POINT& offset, const Changes& changes) const
 {
     const auto& mover = static_cast<const MoverObject&>(unit);
     UnitBrain& orders = *mover.brain;
@@ -349,7 +350,7 @@ bool ObjectCopy::aimOrders(const CopiedObject& copied, EditorObject& unit, const
 
         if (target->isWall())
         {
-            if (!wallWillStand(*target, map, tiles) || isClearedByGate(*target, group))
+            if (!wallWillStand(*target, map, changes) || isClearedByGate(*target, group))
             {
                 return false;
             }
@@ -360,7 +361,8 @@ bool ObjectCopy::aimOrders(const CopiedObject& copied, EditorObject& unit, const
         // Another terrain set's ids say nothing of this map's objects: the target was another map's.
         const EditorObject* there = _gTiles == objectLibrary->gTiles ? objectAimedAt(map, *target) : nullptr;
 
-        if (there == nullptr || !isSameObjectType(there->id, static_cast<uint32_t>(target->objectId)))
+        if (there == nullptr || std::ranges::contains(changes.stranded, there) ||
+            !isSameObjectType(there->id, static_cast<uint32_t>(target->objectId)))
         {
             return false;
         }

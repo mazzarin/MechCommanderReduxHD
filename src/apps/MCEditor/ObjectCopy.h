@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "ControlLink.h"
+#include "EditorAction.h"
 #include "terrain/MCGroundStamp.h"
 
 class EditorMap;
@@ -55,13 +56,13 @@ struct CopiedGroup
 class ObjectCopy
 {
 public:
-    /// <summary>What a copy's tiles do to the map's where it is pasted.</summary>
-    struct TilePlace
+    /// <summary>What a copy's tiles do to the map where it is pasted.</summary>
+    struct Changes
     {
-        /// <summary>How far they go from where they were copied, in tiles.</summary>
-        POINT offset = {};
-        /// <summary>They bring their ground, so nothing that was painted there stays.</summary>
-        bool withGround = false;
+        /// <summary>The map's tiles that change, as they are then.</summary>
+        std::vector<TileAction::TileRecord> tiles;
+        /// <summary>The map's objects that can't stay on them.</summary>
+        std::vector<EditorObject*> stranded;
     };
 
     /// <summary>
@@ -97,11 +98,11 @@ public:
     /// <summary>
     /// The copy's objects made for <paramref name="map"/>, <paramref name="offset"/> cells from where they were copied.
     /// An order aimed at one of them aims at the new one; an order aimed at something else keeps it, or is cleared when
-    /// it isn't on the map, once the copy's tiles are where <paramref name="tiles"/> says. On another map than the copied
-    /// one it is kept only for what the orders could be given there.
+    /// it isn't on the map once <paramref name="changes"/> are made. On another map than the copied one it is kept only for
+    /// what the orders could be given there.
     /// </summary>
     /// <returns>None when the map's object library lacks one of them.</returns>
-    std::optional<CopiedGroup> groupFor(EditorMap& map, const POINT& offset, const TilePlace& tiles) const;
+    std::optional<CopiedGroup> groupFor(EditorMap& map, const POINT& offset, const Changes& changes) const;
 
 private:
     /// <summary>An order of a copied unit that aims at another copied object.</summary>
@@ -141,9 +142,9 @@ private:
     /// </summary>
     /// <returns>Whether all they aim at is there.</returns>
     bool aimOrders(const CopiedObject& copied, EditorObject& unit, const CopiedGroup& group, EditorMap& map,
-                   const POINT& offset, const TilePlace& tiles) const;
-    /// <summary>Whether the wall <paramref name="target"/> aims at stands once the copy's tiles are on the map.</summary>
-    bool wallWillStand(const TargetParameter& target, EditorMap& map, const TilePlace& tiles) const;
+                   const POINT& offset, const Changes& changes) const;
+    /// <summary>Whether the wall <paramref name="target"/> aims at stands once <paramref name="changes"/> are made.</summary>
+    static bool wallWillStand(const TargetParameter& target, EditorMap& map, const Changes& changes);
 
     std::vector<CopiedObject> _objects;
     std::vector<CopiedTile> _tiles;

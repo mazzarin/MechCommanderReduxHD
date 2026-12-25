@@ -41,6 +41,7 @@
 #include <bit>
 #include <mmsystem.h>
 #include <optional>
+#include <utility>
 
 float viewZoom = 0.5f;
 
@@ -755,8 +756,33 @@ void DreditorView::finishPaste(const CString& message)
     }
 }
 
+void DreditorView::useTool(EditorMap& editorMap, int32_t x, int32_t y, UINT keys)
+{
+    _usingTool = true;
+    canApply = tool->canApply(editorMap, x, y, keys);
+
+    if (canApply)
+    {
+        tool->apply(editorMap, x, y, keys);
+    }
+
+    _usingTool = false;
+
+    if (std::exchange(_endAfterUse, false) && dragging)
+    {
+        endDrag();
+    }
+}
+
 void DreditorView::endDrag()
 {
+    if (_usingTool)
+    {
+        ReleaseCapture();
+        _endAfterUse = true;
+        return;
+    }
+
     EditorAction* action = tool->end();
 
     if (action != nullptr)
@@ -1180,13 +1206,7 @@ void DreditorView::OnLButtonDown(UINT nFlags, CPoint point)
         SetCapture();
         tool->begin(*editorMap);
         dragging = true;
-        canApply = tool->canApply(*editorMap, viewX, viewY, nFlags);
-
-        if (canApply)
-        {
-            tool->apply(*editorMap, viewX, viewY, nFlags);
-        }
-
+        useTool(*editorMap, viewX, viewY, nFlags);
         InvalidateRect(nullptr, TRUE);
     }
 
@@ -1294,12 +1314,7 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
     {
         if (tool != nullptr)
         {
-            canApply = tool->canApply(*editorMap, viewX, viewY, nFlags);
-
-            if (canApply)
-            {
-                tool->apply(*editorMap, viewX, viewY, nFlags);
-            }
+            useTool(*editorMap, viewX, viewY, nFlags);
         }
 
         RedrawWindow(nullptr, nullptr, REDRAW_NOW);
@@ -1315,12 +1330,7 @@ void DreditorView::OnMouseMove(UINT nFlags, CPoint point)
             {
                 if (tool != nullptr)
                 {
-                    canApply = tool->canApply(*editorMap, viewX, viewY, nFlags);
-
-                    if (canApply)
-                    {
-                        tool->apply(*editorMap, viewX, viewY, nFlags);
-                    }
+                    useTool(*editorMap, viewX, viewY, nFlags);
                 }
 
                 RedrawWindow(nullptr, nullptr, REDRAW_NOW);

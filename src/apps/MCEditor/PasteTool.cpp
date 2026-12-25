@@ -101,7 +101,7 @@ PasteTool::PasteTool(EditorMap& map, std::shared_ptr<const ObjectCopy> copy, con
     , _copy(std::move(copy))
     , _tiles(_copy, withGround)
     , _name(name)
-    , _pieces(_copy->groupFor(map, {0, 0}, {{0, 0}, withGround}))
+    , _pieces(_copy->groupFor(map, {0, 0}, {}))
 {
     id = NO_OBJECT_ID;
 
@@ -143,7 +143,15 @@ bool PasteTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] Too
 
     active = false;
     const POINT tilesOffset = inTiles(offset);
-    const std::optional<CopiedGroup> group = _copy->groupFor(map, offset, {tilesOffset, _tiles.hasGround()});
+    ObjectCopy::Changes changes;
+
+    if (!_tiles.isEmpty())
+    {
+        changes.tiles = _tiles.changesAt(map, tilesOffset);
+        changes.stranded = strandedBy(map, changes.tiles);
+    }
+
+    const std::optional<CopiedGroup> group = _copy->groupFor(map, offset, changes);
 
     if (!group)
     {
@@ -154,13 +162,12 @@ bool PasteTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] Too
 
     if (!_tiles.isEmpty())
     {
-        const std::vector<TileAction::TileRecord> changes = _tiles.changesAt(map, tilesOffset);
         std::vector<POINT> pasted;
         std::ranges::transform(_copy->tiles(), std::back_inserter(pasted),
                                [&tilesOffset](const CopiedTile& tile) -> POINT
                                { return {tile.at.x + tilesOffset.x, tile.at.y + tilesOffset.y}; });
-        paste.setStranded(strandedBy(map, changes));
-        paste.setTiles(changes, std::move(pasted));
+        paste.setStranded(changes.stranded);
+        paste.setTiles(changes.tiles, std::move(pasted));
     }
 
     // Not after a No to losing what refers to something that can't stay there.

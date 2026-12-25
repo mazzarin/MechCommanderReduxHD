@@ -26,7 +26,7 @@ public:
     /// <summary>Whether the tiles bring their ground.</summary>
     bool hasGround() const { return _withGround && !isEmpty(); }
     /// <summary>The tile nearest the middle of them all, where it was copied: the one under the pointer.</summary>
-    POINT middle() const;
+    const POINT& middle() const { return _middle; }
 
     /// <summary>The copied tile that goes to tile <paramref name="at"/>; null for none.</summary>
     const CopiedTile* goingTo(const POINT& at, const POINT& offset) const;
@@ -58,6 +58,11 @@ public:
 private:
     std::shared_ptr<const ObjectCopy> _copy;
     bool _withGround;
+    POINT _middle = {};
+    /// <summary>The lowest corner of the middle tile, and the lowest and highest of all, as they were copied.</summary>
+    int32_t _middleLowest = 0;
+    int32_t _lowest = 0;
+    int32_t _highest = 0;
     /// <summary>The copied tiles as the map has tiles, for their art; made when they are first drawn.</summary>
     std::vector<EditorTile> _drawn;
 };

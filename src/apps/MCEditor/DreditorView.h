@@ -110,6 +110,9 @@ protected:
     /// The left button is down on the map and the tool in use (+0x58); the view scrolls when the cursor nears an edge.
     /// </summary>
     bool dragging = false;
+    /// <summary>Port-only (Redux HD): the tool is being applied, and the drag was to end meanwhile.</summary>
+    bool _usingTool = false;
+    bool _endAfterUse = false;
     /// <summary>The tool can be applied where the cursor is (+0x59): its cursor or its "not allowed" one is drawn.</summary>
     bool canApply = false;
     /// <summary>The command that made the current tool (+0x5c).</summary>
@@ -202,8 +205,16 @@ protected:
     /// Ends the use of the tool: its action goes on the undo list. Port-only (Redux HD): once a copy is put down, the
     /// arrow tool is back (<see cref="finishPaste"/>).
     /// </summary>
-    /// <remarks>Inlined in <see cref="OnLButtonUp"/> and <see cref="WindowProc"/>.</remarks>
+    /// <remarks>
+    /// Inlined in <see cref="OnLButtonUp"/> and <see cref="WindowProc"/>. EB-154 fixed: a question the tool asks ends the
+    /// drag, and the original took its action from under it. It ends once the tool is done.
+    /// </remarks>
     void endDrag();
+    /// <summary>
+    /// Port-only (Redux HD): applies the tool at view position (<paramref name="x"/>, <paramref name="y"/>) in a drag, if it
+    /// can be there.
+    /// </summary>
+    void useTool(EditorMap& editorMap, int32_t x, int32_t y, UINT keys);
 
     // Port-only (Redux HD): Cut, Copy, Paste and Duplicate.
 

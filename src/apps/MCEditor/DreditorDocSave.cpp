@@ -788,9 +788,8 @@ bool DreditorDoc::saveAll(const CString& path, bool withMission)
     }
 
     // Port-only (Redux HD): said in the status bar, where the original's message box had to be answered after every save.
-    CString saved;
-    saved.Format(IDS_MISSION_SUCCESSFULLY_SAVED, static_cast<LPCTSTR>(mapNameOf(withoutExtension(path))));
-    showStatus(_ownPictures.isBusy() ? saved + " " + HD_PICTURES_DRAWING : saved);
+    _savedText.Format(IDS_MISSION_SUCCESSFULLY_SAVED, static_cast<LPCTSTR>(mapNameOf(withoutExtension(path))));
+    showStatus(_ownPictures.isBusy() ? _savedText + " " + HD_PICTURES_DRAWING : _savedText);
     EndWaitCursor();
     return true;
 }
@@ -812,7 +811,7 @@ void DreditorDoc::writeHdPictures()
 
     if (!_ownPictures.isBusy())
     {
-        showIdleStatus();
+        showStatus(_savedText);
     }
 }
 

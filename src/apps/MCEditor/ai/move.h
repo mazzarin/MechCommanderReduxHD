@@ -515,9 +515,8 @@ extern float tileColToWorldCoord[MAX_MAP_TILE_WIDTH];
 extern float worldUnitsMapSide;
 /// <summary>When set, the bridges' middle cells are made cheap for the search (GlobalMap::calcLinkCost).</summary>
 extern int ClearBridgeTiles;
-/// <summary>The A* open list both path finders share: one a thread (GlobalMap::calcPathCostTable's threads search
-/// with their own).</summary>
-extern thread_local PriorityQueue* openList;
+/// <summary>The A* open list both path finders share.</summary>
+extern PriorityQueue* openList;
 /// <summary>Never set in the editor.</summary>
 extern int JumpOnBlocked;
 /// <summary>Never set in the editor.</summary>

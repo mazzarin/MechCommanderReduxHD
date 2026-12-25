@@ -365,6 +365,8 @@ private:
 
     /// <summary>Draws the saved maps' own HD pictures.</summary>
     OwnPictures _ownPictures;
+    /// <summary>What the status bar said of the last save, said again once its pictures are drawn.</summary>
+    CString _savedText;
     /// <summary>The changes since the editor started, for <see cref="mapState"/>.</summary>
     int32_t _edits = 0;
     /// <summary>The last movement map made (<see cref="movementNow"/>), and the state it is of.</summary>
