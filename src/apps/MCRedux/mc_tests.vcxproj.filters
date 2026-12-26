@@ -155,6 +155,9 @@
     <ClCompile Include="tests\EditorWindowFileTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\EditorWindowPaneTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\EditorWindowTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>

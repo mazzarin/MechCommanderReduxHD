@@ -2,6 +2,7 @@
 
 #include "EditorPane.h"
 #include "MapFeaturesModel.h"
+#include "MarkedMatch.h"
 #include "SearchBox.h"
 
 #include <optional>
@@ -187,7 +188,7 @@ private:
 
     SearchBox _search;
     /// <summary>The match the arrows marked, which Enter picks.</summary>
-    std::optional<size_t> _marked;
+    MarkedMatch _marked;
 
     /// <summary>
     /// The layout: each tab, the grid, the shown pictures' groups in it, its columns and a picture's width; the line over

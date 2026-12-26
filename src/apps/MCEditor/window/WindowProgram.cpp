@@ -220,7 +220,7 @@ int runEditorWindow(const WindowOptions& options, std::ostream& out)
         return notOpened(ALREADY_OPEN, isScript, out);
     }
 
-    const auto lock = holdGameUpdates(std::filesystem::path(folder.GetString()));
+    const auto lock = holdGameUpdates(filePath(folder));
 
     if (!lock)
     {

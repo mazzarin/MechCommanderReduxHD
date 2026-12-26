@@ -141,6 +141,8 @@
     <ClCompile Include="GroundTools.cpp" />
     <ClCompile Include="GroupAction.cpp" />
     <ClCompile Include="HdMapDrawer.cpp" />
+    <ClCompile Include="HdTacticalMap.cpp" />
+    <ClCompile Include="HeightEdit.cpp" />
     <ClCompile Include="HillTool.cpp" />
     <ClCompile Include="IconPaths.cpp" />
     <ClCompile Include="InstallShieldCabinet.cpp" />
@@ -189,6 +191,7 @@
     <ClCompile Include="MapProblems.cpp" />
     <ClCompile Include="MapThumbnail.cpp" />
     <ClCompile Include="MapView.cpp" />
+    <ClCompile Include="MarkedMatch.cpp" />
     <ClCompile Include="MatchMapDialogs.cpp" />
     <ClCompile Include="MechRecord.cpp" />
     <ClCompile Include="MissionDescriptionDialog.cpp" />
@@ -327,6 +330,7 @@
     <ClCompile Include="TileLibrary.cpp" />
     <ClCompile Include="TilePaste.cpp" />
     <ClCompile Include="ToolFactory.cpp" />
+    <ClCompile Include="TypedNumber.cpp" />
     <ClCompile Include="UndoList.cpp" />
     <ClCompile Include="UnitBrain.cpp" />
     <ClCompile Include="UnitBrainWrite.cpp" />
@@ -363,6 +367,10 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="window\FormBox.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\HeightBox.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
@@ -403,6 +411,14 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="window\ObjectiveBoxes.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\PaneFrame.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\PaneLayout.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
@@ -506,6 +522,8 @@
     <ClInclude Include="GroundTools.h" />
     <ClInclude Include="GroupAction.h" />
     <ClInclude Include="HdMapDrawer.h" />
+    <ClInclude Include="HdTacticalMap.h" />
+    <ClInclude Include="HeightEdit.h" />
     <ClInclude Include="HillTool.h" />
     <ClInclude Include="IconPaths.h" />
     <ClInclude Include="InstallShieldCabinet.h" />
@@ -545,6 +563,7 @@
     <ClInclude Include="MapState.h" />
     <ClInclude Include="MapThumbnail.h" />
     <ClInclude Include="MapView.h" />
+    <ClInclude Include="MarkedMatch.h" />
     <ClInclude Include="MatchMapDialogs.h" />
     <ClInclude Include="MechRecord.h" />
     <ClInclude Include="MissionDescriptionDialog.h" />
@@ -645,6 +664,7 @@
     <ClInclude Include="TileLibrary.h" />
     <ClInclude Include="TilePaste.h" />
     <ClInclude Include="ToolFactory.h" />
+    <ClInclude Include="TypedNumber.h" />
     <ClInclude Include="UndoList.h" />
     <ClInclude Include="UnitBrain.h" />
     <ClInclude Include="UnitOrdersDialog.h" />
@@ -665,6 +685,7 @@
     <ClInclude Include="window\FindPanel.h" />
     <ClInclude Include="window\ForceBoxes.h" />
     <ClInclude Include="window\FormBox.h" />
+    <ClInclude Include="window\HeightBox.h" />
     <ClInclude Include="window\IconPicture.h" />
     <ClInclude Include="window\LibraryPanel.h" />
     <ClInclude Include="window\MainWindow.h" />
@@ -675,6 +696,8 @@
     <ClInclude Include="window\MissionBoxes.h" />
     <ClInclude Include="window\NumberField.h" />
     <ClInclude Include="window\ObjectiveBoxes.h" />
+    <ClInclude Include="window\PaneFrame.h" />
+    <ClInclude Include="window\PaneLayout.h" />
     <ClInclude Include="window\PickList.h" />
     <ClInclude Include="window\ProblemsPanel.h" />
     <ClInclude Include="window\ScrollArea.h" />

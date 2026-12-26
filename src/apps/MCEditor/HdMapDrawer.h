@@ -2,6 +2,8 @@
 
 #include "terrain/MCMapPictures.h"
 
+#include <atomic>
+#include <functional>
 #include <thread>
 
 /// <summary>A tactical map in Redux HD's look: 32-bit pixels (0x00RRGGBB) from the top; none when it couldn't be drawn.</summary>
@@ -26,22 +28,25 @@ public:
 
     /// <summary>A drawing is under way, or done and not taken yet.</summary>
     bool isBusy() const { return _thread.joinable(); }
+    /// <summary>One is done and not taken yet.</summary>
+    bool isDone() const { return _isDone; }
     /// <summary>
-    /// Starts drawing <paramref name="map"/>, with the tiles of table <paramref name="tilesFile"/>, over a tactical
-    /// picture of <paramref name="size"/>, and posts <paramref name="message"/> to <paramref name="window"/> once it is
-    /// done. Not while one is under way.
+    /// Starts drawing <paramref name="map"/>, whose tiles are <paramref name="tiles"/>' (readTileTable), over a tactical
+    /// picture of <paramref name="size"/>; its thread calls <paramref name="whenDone"/> once it is done. Not while one is
+    /// under way.
     /// </summary>
-    void start(MCMapPictures::MCMapData map, std::string tilesFile, MCMapPictures::MCPictureSize size, HWND window,
-               UINT message);
+    void start(MCMapPictures::MCMapData map, MCMapPictures::MCTileTable tiles, MCMapPictures::MCPictureSize size,
+               std::function<void()> whenDone);
     /// <summary>Waits for the drawing under way, if any, and takes it.</summary>
     HdMap take();
 
 private:
     /// <summary>Draws the map: the thread's work.</summary>
-    static HdMap draw(const MCMapPictures::MCMapData& map, const std::string& tilesFile,
+    static HdMap draw(const MCMapPictures::MCMapData& map, const MCMapPictures::MCTileTable& tiles,
                       MCMapPictures::MCPictureSize size);
 
     std::thread _thread;
     /// <summary>What the thread drew: its own until it has ended.</summary>
     HdMap _drawn;
+    std::atomic<bool> _isDone = false;
 };

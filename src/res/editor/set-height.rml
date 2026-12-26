@@ -1,0 +1,31 @@
+<rml>
+<head>
+    <title>Set Height</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        /* Beside its button on the bar and without the shade: the map shows what Apply does. */
+        .shade { background-color: transparent; align-items: flex-start; justify-content: flex-start; }
+        .box { width: 330dp; margin: 48dp 0 0 12dp; }
+        .row { display: flex; flex-direction: row; align-items: center; }
+        .row .name { flex: 1 1 0; }
+        .row input { flex: 0 0 96dp; }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption">Set Height</div>
+            <div class="inside">
+                <div class="row"><div class="name">Height</div><input type="text" id="height" act="height"/></div>
+            </div>
+            <div class="foot">
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">OK</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+                <button id="apply" class="push" act="apply">Apply</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

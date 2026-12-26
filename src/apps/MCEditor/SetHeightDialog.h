@@ -1,7 +1,6 @@
 #pragma once
 
-class EditorMap;
-class VertexTool;
+#include "HeightEdit.h"
 
 /// <summary>
 /// The IDD_SET_HEIGHT_DIALOG dialog (Assign a Specific Height): sets the selected vertices to the height typed, at
@@ -17,17 +16,13 @@ public:
         IDD = IDD_SET_HEIGHT_DIALOG
     };
 
-    /// <summary>
-    /// The dialog for <paramref name="map"/>'s selected vertices (at least one), moved by <paramref name="tool"/>,
-    /// which it begins.
-    /// </summary>
+    /// <summary>The dialog for <paramref name="map"/>'s selected vertices (at least one).</summary>
     /// <remarks>0x00423b30.</remarks>
-    SetHeightDialog(EditorMap& map, VertexTool& tool, CWnd* pParent = nullptr);
+    explicit SetHeightDialog(EditorMap& map, CWnd* pParent = nullptr);
 
 protected:
-    /// <summary>The height box, from 0 to 128.</summary>
-    /// <remarks>Virtual table slot 33 (0x00423c20).</remarks>
-    void DoDataExchange(CDataExchange* pDX) override;
+    /// <summary>Handles WM_INITDIALOG: shows the height.</summary>
+    BOOL OnInitDialog() override;
     /// <summary>Sets the selected vertices to the height, puts the tool's action on the undo list and closes.</summary>
     /// <remarks>Virtual table slot 49 (0x00423d00).</remarks>
     void OnOK() override;
@@ -42,14 +37,14 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
-    /// <summary>Sets the selected vertices to <see cref="height"/> and redraws the view.</summary>
-    /// <returns>false after a No to losing what refers to an object: the ground is as it was when the box opened.</returns>
+    /// <summary>
+    /// Sets the selected vertices to the height typed (0x00423c20: from 0 to 128) and redraws the view. One it can't be is
+    /// said, changes nothing, and the box gets the keys.
+    /// </summary>
+    /// <returns>
+    /// false then, and after a No to losing what refers to an object: the ground is as it was when the box opened.
+    /// </returns>
     bool applyHeight();
 
-    /// <summary>The height (+0x5c).</summary>
-    int height = 0;
-    /// <summary>The tool that moves the vertices (+0x60).</summary>
-    VertexTool& tool;
-    /// <summary>The map (+0x64).</summary>
-    EditorMap& map;
+    HeightEdit edit;
 };

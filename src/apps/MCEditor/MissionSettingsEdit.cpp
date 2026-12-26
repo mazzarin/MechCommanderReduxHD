@@ -3,12 +3,11 @@
 
 #include "EditorText.h"
 #include "MultiMap.h"
+#include "TypedNumber.h"
 #include "resource.h"
 
 #include <algorithm>
 #include <cctype>
-#include <cerrno>
-#include <cstdlib>
 #include <format>
 #include <string>
 #include <string_view>
@@ -70,22 +69,8 @@ namespace
         }
     }
 
-    // What MFC says of a number that isn't one, or is out of its range (its DDX_Text and DDV_MinMaxInt).
-    constexpr char NOT_A_NUMBER[] = "Enter an integer.";
+    // What MFC says of a time limit that isn't one.
     constexpr char NOT_A_POSITIVE_NUMBER[] = "Enter a positive integer.";
-    constexpr char NOT_IN_RANGE[] = "Enter an integer between %d and %d.";
-
-    /// <summary>The number <paramref name="typed"/> is, blanks round it aside; none for anything else.</summary>
-    std::optional<int32_t> numberOf(CString typed)
-    {
-        constexpr int DECIMAL = 10;
-        typed.Trim();
-        char* end = nullptr;
-        errno = 0;
-        const long number = std::strtol(typed, &end, DECIMAL);
-        const bool isNumber = !typed.IsEmpty() && *end == '\0' && errno == 0;
-        return isNumber && std::in_range<int32_t>(number) ? std::optional(static_cast<int32_t>(number)) : std::nullopt;
-    }
 
     /// <summary>The first choice of every row of Match Options: its value left to the host.</summary>
     constexpr char HOSTS_CHOICE[] = "HOST'S CHOICE";
@@ -134,18 +119,12 @@ std::optional<CString> SettingsEdit::take(SettingNumber number, const CString& t
         return seconds.has_value() ? std::nullopt : std::optional(seconds.error());
     }
 
-    const std::optional<int32_t> now = numberOf(typed);
+    const Range range = rangeOf(number, _isMatch);
+    const std::expected<int32_t, CString> now = checkedNumber(typed, range.least, range.most);
 
     if (!now.has_value())
     {
-        return NOT_A_NUMBER;
-    }
-
-    if (const Range range = rangeOf(number, _isMatch); *now < range.least || *now > range.most)
-    {
-        CString why;
-        why.Format(NOT_IN_RANGE, range.least, range.most);
-        return why;
+        return now.error();
     }
 
     value = *now;
@@ -218,7 +197,7 @@ CString timeLimitText(long seconds)
 
 std::expected<long, CString> timeLimitTyped(const CString& typed, long before)
 {
-    const std::optional<int32_t> minutes = numberOf(typed);
+    const std::optional<int32_t> minutes = checkedNumber(typed);
 
     if (!minutes.has_value() || *minutes < 0)
     {

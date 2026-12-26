@@ -10,6 +10,7 @@
 #include "../../MCEditor/MapFeaturesModel.h"
 #include "../../MCEditor/MapListText.h"
 #include "../../MCEditor/MapView.h"
+#include "../../MCEditor/MarkedMatch.h"
 #include "../../MCEditor/MissionSettingsEdit.h"
 #include "../../MCEditor/PlaceObjectTool.h"
 #include "../../MCEditor/RotateTool.h"
@@ -18,6 +19,7 @@
 #include "../../MCEditor/window/MenuModel.h"
 
 #include <algorithm>
+#include <array>
 #include <filesystem>
 #include <format>
 #include <map>
@@ -515,6 +517,113 @@ TEST_CASE_ISOLATED(
 
     CHECK_EQ(different, "");
     CHECK_EQ(byWindow.size(), byTools.size());
+}
+
+/// <summary>
+/// The mark that the arrows move over the matches goes to the nearest picture of the next row, stays at the ends, and is
+/// gone over the first row.
+/// </summary>
+TEST_CASE("Editor window: the arrows mark the nearest match of the next row")
+{
+    // Three in a row, one under them, then two under another heading.
+    constexpr std::array<MarkedMatch::Place, 6> Places = {{{0, 0}, {72, 0}, {144, 0}, {0, 82}, {0, 199}, {72, 199}}};
+    const auto placeOf = [&](size_t match) { return Places[match]; };
+    MarkedMatch marked;
+    const auto move = [&](bool isDown)
+    {
+        marked.moveRow(isDown, Places.size(), placeOf);
+        return marked.index();
+    };
+
+    CHECK_EQ(marked.picked(), 0U);
+    CHECK(!move(false).has_value());
+    marked.moveNext(true, Places.size());
+    CHECK(!marked.index().has_value());
+    marked.moveRow(true, 0, placeOf);
+    CHECK(!marked.index().has_value());
+
+    CHECK(move(true) == 0U);
+    marked.moveNext(false, Places.size());
+    CHECK(marked.index() == 0U);
+    marked.moveNext(true, Places.size());
+    marked.moveNext(true, Places.size());
+    CHECK_EQ(marked.picked(), 2U);
+    CHECK(move(true) == 3U);
+    marked.moveNext(true, Places.size());
+    marked.moveNext(true, Places.size());
+    marked.moveNext(true, Places.size());
+    CHECK(marked.index() == 5U);
+    CHECK(move(true) == 5U);
+    CHECK(move(false) == 3U);
+    CHECK(move(false) == 0U);
+    CHECK(!move(false).has_value());
+}
+
+/// <summary>
+/// Map Features' search plays from the keys as Windows' does and EDITOR.md says: the arrows and Page Down mark a match and
+/// scroll to it, Enter picks it and gives the keys back to the map, and Esc empties the search.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: a match of Map Features' search is marked and picked by the keys")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Search = "wall";
+    const MCEditorTestGame game("window-search-keys");
+    MakeOwnMap(game);
+    std::vector<std::string> names;
+
+    {
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.openMission(CString(std::string(OwnMap).c_str()), true));
+        PickedPieces taker;
+        MapFeaturesModel model(taker);
+        taker.Model = &model;
+        model.start(true);
+        model.search(CString(std::string(Search).c_str()));
+
+        for (size_t match = 0; match < model.found().size(); match++)
+        {
+            names.emplace_back(model.found()[match].piece.name.GetString());
+        }
+    }
+
+    REQUIRE(names.size() > 60);
+    const auto expectMarked = [](const std::string& name) { return std::format("expect tile marked {}\n", name); };
+    std::string script = std::format("menu File > Open...\ntype {}\nkey Enter\nkey Cmd+Shift+F\nkey Down Arrow\n"
+                                     "expect tile marked\ntype {}\nexpect tile marked\n",
+                                     OwnMap, Search);
+    script += "key Down Arrow\n" + expectMarked(names[0]) + "key Right Arrow\n" + expectMarked(names[1]) +
+              "key Left Arrow\n" + expectMarked(names[0]) + "key Up Arrow\nexpect tile marked\n";
+
+    // To the end by pages: the last match shows. Then a letter more takes the mark away.
+    for (size_t page = 0; page < names.size(); page++)
+    {
+        script += "key PageDown\n";
+    }
+
+    for (size_t match = 0; match < names.size(); match++)
+    {
+        script += "key Right Arrow\n";
+    }
+
+    script +=
+        expectMarked(names.back()) +
+        "type s\nexpect tile marked\nkey Backspace\nexpect tile marked\n"
+        "key Down Arrow\nkey Right Arrow\nkey Enter\n" +
+        std::format("expect tile on {}\nexpect value #library-search {}\n", names[1], Search) +
+        // The keys are the map's again: Esc puts the piece away and leaves the search, then empties it from the box.
+        "key Esc\nexpect tile on\n" + std::format("expect value #library-search {}\n", Search) +
+        // Without a mark Enter picks the first, and a second Enter doesn't put it back.
+        "key Cmd+Shift+F\nkey Up Arrow\n" +
+        std::format("key Up Arrow\nkey Enter\nexpect tile on {0}\nkey Cmd+Shift+F\nkey Enter\n"
+                    "expect tile on {0}\n",
+                    names[0]) +
+        "key Cmd+Shift+F\nkey Esc\nexpect class #library-clear hidden\n";
+    RunWindow(game, script);
 }
 
 /// <summary>

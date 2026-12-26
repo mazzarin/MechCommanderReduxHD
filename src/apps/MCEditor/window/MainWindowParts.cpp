@@ -167,6 +167,12 @@ void MainWindow::update()
 {
     // Laid out first, as the lists make what's in view, and then with what they made.
     _ui->update();
+
+    if (_panes->update())
+    {
+        _ui->update();
+    }
+
     layOut();
     _library->update();
     _find->update();
@@ -521,13 +527,17 @@ void MainWindow::togglePane(uint32_t command)
 {
     Rml::Element& pane = part(paneOf(command)->id);
     pane.SetClass(HIDDEN, !pane.IsClassSet(HIDDEN));
-    updatePanes();
     keepSettings();
 }
 
-void MainWindow::updatePanes()
+void MainWindow::closePane(std::string_view id)
 {
-    part("panes").SetClass(HIDDEN, part("tactical").IsClassSet(HIDDEN) && part("features").IsClassSet(HIDDEN));
+    const auto* pane = std::ranges::find(PANES, id, &Pane::id);
+
+    if (pane != std::end(PANES) && stateOf(pane->command).isChecked)
+    {
+        togglePane(pane->command);
+    }
 }
 
 void MainWindow::restorePanes()
@@ -540,7 +550,7 @@ void MainWindow::restorePanes()
         }
     }
 
-    updatePanes();
+    _panes = std::make_unique<PaneFrame>(*_main, _settings.layout);
 }
 
 void MainWindow::keepSettings()
@@ -554,6 +564,8 @@ void MainWindow::keepSettings()
     {
         _settings.panes.insert_or_assign(pane.id, !part(pane.id).IsClassSet(HIDDEN));
     }
+
+    _settings.layout = _panes->layout();
 
     const SDL_WindowFlags flags = SDL_GetWindowFlags(_window.get());
     _settings.isMaximized = (flags & SDL_WINDOW_MAXIMIZED) != 0;

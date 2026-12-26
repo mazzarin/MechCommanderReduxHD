@@ -18,18 +18,18 @@ set(MC_EDITOR_SOURCES)
 foreach(name BrushTool ControlLink DamageTool DaoDatabase DaoRecordset DistributionFile DistributionWrite DropZoneRecord EditorAction EditorFiles EditorGuide
              EditorHdArt EditorMessage EditorHdPictures EditorMap EditorMapDraw EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
              EditorTile EditorTool EditorUtil EventFindings EventPartEdit FindModel FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
-             FitAblScript FitAblStructures FitAblUnits GameFiles GameUpdate GroundTools GroupAction HillTool IconPaths JetDatabase KeptMovement LibraryThumbnails LinkTool LookOutPtRecord
+             FitAblScript FitAblStructures FitAblUnits GameFiles GameUpdate GroundTools GroupAction HdMapDrawer HdTacticalMap HeightEdit HillTool IconPaths JetDatabase KeptMovement LibraryThumbnails LinkTool LookOutPtRecord
              MapCommand MapCommandCampaign MapCommandEdit MapCommandFiles MapCommandPack MapCommandPicture MapCommandPlay
              MapCommandShow MapDelete MapDocument
              MapDocumentMission MapDocumentRecovery MapDocumentSave MapEditList MapEditor MapEditorGround MapFeaturesModel MapFind MapFindDraw MapListText MapName MapOverlay
-             MapPack MapPickFilter MapPickTool MapPicture MapPictureGround MapProblems MapThumbnail MapView MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce
+             MapPack MapPickFilter MapPickTool MapPicture MapPictureGround MapProblems MapThumbnail MapView MarkedMatch MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce
              MissionForceAction
              OwnScript MissionForceEdit MissionForceText MissionKind MissionReadBack MissionRecordSet MissionRecovery MissionSave MissionScriptMeaning MissionScriptText MissionSettingsEdit
              MissionStock MissionText MissionTextFile MissionWriteBack
              MoverObject MultiMap NewMapModel ObjectCopy ObjectLibrary Objective
              ObjectiveEdit ObjectiveMainRecord ObjectiveMarks ObjectiveRecord ObjectiveSettings OverlayTools Parameter ParameterEdit ParameterWrite PasteTool PictureCanvas PictureFont
              PieceCatalog PieceCatalogPictures PilotRecord PlaceMoverTool PlaceObjectTool QuietSave RotateTool SalvageRecord SaveBackup SaveName SelectTool SprayTreesTool StaticObject StructureLink StructureRecord TacticalMapShape Thumbnail TileLibrary
-             TilePaste ToolFactory UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool ViewTools WaysOut X87Extended ai/move lib/aerror
+             TilePaste ToolFactory TypedNumber UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool ViewTools WaysOut X87Extended ai/move lib/aerror
              lib/fastfile lib/ffile lib/file lib/lzcomp lib/lzdecomp lib/packet lib/pqueue portable/PortableWindow
              vfx/alphapalette vfx/vfxa_shape vfx/vfxnshape vfx/vfxtile)
   list(APPEND MC_EDITOR_SOURCES ${MC_EDITOR_DIR}/${name}.cpp)

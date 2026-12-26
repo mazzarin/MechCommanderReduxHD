@@ -86,6 +86,8 @@
     <ClCompile Include="GroundTools.cpp" />
     <ClCompile Include="GroupAction.cpp" />
     <ClCompile Include="HdMapDrawer.cpp" />
+    <ClCompile Include="HdTacticalMap.cpp" />
+    <ClCompile Include="HeightEdit.cpp" />
     <ClCompile Include="HillTool.cpp" />
     <ClCompile Include="IconPaths.cpp" />
     <ClCompile Include="InstallShieldCabinet.cpp" />
@@ -150,6 +152,7 @@
     <ClCompile Include="MapProblems.cpp" />
     <ClCompile Include="MapThumbnail.cpp" />
     <ClCompile Include="MapView.cpp" />
+    <ClCompile Include="MarkedMatch.cpp" />
     <ClCompile Include="MatchMapDialogs.cpp" />
     <ClCompile Include="MechRecord.cpp" />
     <ClCompile Include="MissionDescriptionDialog.cpp" />
@@ -273,6 +276,7 @@
     <ClCompile Include="TileLibrary.cpp" />
     <ClCompile Include="TilePaste.cpp" />
     <ClCompile Include="ToolFactory.cpp" />
+    <ClCompile Include="TypedNumber.cpp" />
     <ClCompile Include="UndoList.cpp" />
     <ClCompile Include="UnitBrain.cpp" />
     <ClCompile Include="UnitBrainWrite.cpp" />
@@ -314,6 +318,9 @@
     <ClCompile Include="window\FormBox.cpp">
       <Filter>window</Filter>
     </ClCompile>
+    <ClCompile Include="window\HeightBox.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
     <ClCompile Include="window\IconPicture.cpp">
       <Filter>window</Filter>
     </ClCompile>
@@ -342,6 +349,12 @@
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\ObjectiveBoxes.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\PaneFrame.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\PaneLayout.cpp">
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\PickList.cpp">
@@ -438,6 +451,8 @@
     <ClInclude Include="GroundTools.h" />
     <ClInclude Include="GroupAction.h" />
     <ClInclude Include="HdMapDrawer.h" />
+    <ClInclude Include="HdTacticalMap.h" />
+    <ClInclude Include="HeightEdit.h" />
     <ClInclude Include="HillTool.h" />
     <ClInclude Include="IconPaths.h" />
     <ClInclude Include="InstallShieldCabinet.h" />
@@ -495,6 +510,7 @@
     <ClInclude Include="MapState.h" />
     <ClInclude Include="MapThumbnail.h" />
     <ClInclude Include="MapView.h" />
+    <ClInclude Include="MarkedMatch.h" />
     <ClInclude Include="MatchMapDialogs.h" />
     <ClInclude Include="MechRecord.h" />
     <ClInclude Include="MissionDescriptionDialog.h" />
@@ -627,6 +643,7 @@
     <ClInclude Include="TileLibrary.h" />
     <ClInclude Include="TilePaste.h" />
     <ClInclude Include="ToolFactory.h" />
+    <ClInclude Include="TypedNumber.h" />
     <ClInclude Include="UndoList.h" />
     <ClInclude Include="UnitBrain.h" />
     <ClInclude Include="UnitOrdersDialog.h" />
@@ -667,6 +684,9 @@
     <ClInclude Include="window\FormBox.h">
       <Filter>window</Filter>
     </ClInclude>
+    <ClInclude Include="window\HeightBox.h">
+      <Filter>window</Filter>
+    </ClInclude>
     <ClInclude Include="window\IconPicture.h">
       <Filter>window</Filter>
     </ClInclude>
@@ -695,6 +715,12 @@
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\ObjectiveBoxes.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\PaneFrame.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\PaneLayout.h">
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\PickList.h">

@@ -19,6 +19,12 @@ namespace
     constexpr char DARK[] = "dark";
     constexpr char LIGHT[] = "light";
     constexpr char PANES[] = "panes";
+    constexpr char PLACES[] = "panePlaces";
+    constexpr char SIZE[] = "size";
+    constexpr char PANE[] = "pane";
+    /// <summary>The sides' members, by <see cref="PaneSide"/>.</summary>
+    constexpr const char* SIDES[] = {"left", "right", "top", "bottom"};
+    static_assert(std::size(SIDES) == PANE_SIDES);
     constexpr char RECENT[] = "recentMaps";
     constexpr char DISTRIBUTION[] = "distributionFolder";
 
@@ -65,6 +71,56 @@ namespace
 
         return EditorSettings::Size{width.get<int32_t>(), height.get<int32_t>()};
     }
+
+    /// <summary>A side's or a pane's size; 0, which none can be, for anything else.</summary>
+    int32_t paneSizeOf(const MCOrderedJson& object)
+    {
+        const MCOrderedJson& size = member(object, SIZE);
+        return size.is_number_integer() && size.get<int64_t>() <= PaneLayout::LARGEST && size.get<int64_t>() > 0
+                   ? size.get<int32_t>()
+                   : 0;
+    }
+
+    /// <summary>The panes' places; none unless they're all as they must be.</summary>
+    std::optional<PaneLayout> layoutOf(const MCOrderedJson& places)
+    {
+        PaneLayout::Sides sides;
+
+        for (size_t i = 0; i < PANE_SIDES; i++)
+        {
+            const MCOrderedJson& side = member(places, SIDES[i]);
+            sides[i].breadth = paneSizeOf(side);
+
+            for (const MCOrderedJson& pane : member(side, PANES))
+            {
+                const MCOrderedJson& id = member(pane, PANE);
+                sides[i].panes.push_back(
+                    {.id = id.is_string() ? id.get<std::string>() : std::string(), .length = paneSizeOf(pane)});
+            }
+        }
+
+        return PaneLayout::of(std::move(sides));
+    }
+
+    MCOrderedJson writtenLayout(const PaneLayout& layout)
+    {
+        MCOrderedJson places = MCOrderedJson::object();
+
+        for (size_t i = 0; i < PANE_SIDES; i++)
+        {
+            const PaneLayout::Side& side = layout.sides()[i];
+            MCOrderedJson panes = MCOrderedJson::array();
+
+            for (const PaneLayout::Pane& pane : side.panes)
+            {
+                panes.push_back({{PANE, pane.id}, {SIZE, pane.length}});
+            }
+
+            places[SIDES[i]] = {{SIZE, side.breadth}, {PANES, std::move(panes)}};
+        }
+
+        return places;
+    }
 }
 
 EditorSettings EditorSettings::read(const std::filesystem::path& file)
@@ -106,6 +162,8 @@ EditorSettings EditorSettings::read(const std::filesystem::path& file)
         }
     }
 
+    settings.layout = layoutOf(member(all, PLACES)).value_or(PaneLayout());
+
     if (const MCOrderedJson& recent = member(all, RECENT); recent.is_array())
     {
         for (const MCOrderedJson& map : recent)
@@ -145,6 +203,7 @@ std::expected<void, std::string> EditorSettings::write(const std::filesystem::pa
         all[PANES][id] = isShown;
     }
 
+    all[PLACES] = writtenLayout(layout);
     all[RECENT] = MCOrderedJson::array();
 
     for (const std::filesystem::path& map : recentMaps)

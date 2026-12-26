@@ -28,6 +28,11 @@ float ScrollArea::width() const
     return _element->GetClientWidth() / scale();
 }
 
+float ScrollArea::height() const
+{
+    return _element->GetClientHeight() / scale();
+}
+
 void ScrollArea::setPlaces(std::vector<ScrollPlace> places, float height)
 {
     _places = std::move(places);
@@ -151,15 +156,15 @@ void ScrollArea::show(size_t index)
 {
     const ScrollPlace& place = _places[index];
     const float top = _element->GetScrollTop() / scale();
-    const float height = _element->GetClientHeight() / scale();
+    const float shown = height();
 
     if (place.top < top)
     {
         _element->SetScrollTop(place.top * scale());
     }
-    else if (place.top + place.height > top + height)
+    else if (place.top + place.height > top + shown)
     {
-        _element->SetScrollTop((place.top + place.height - height) * scale());
+        _element->SetScrollTop((place.top + place.height - shown) * scale());
     }
 }
 

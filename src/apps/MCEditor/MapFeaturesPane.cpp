@@ -116,7 +116,7 @@ void MapFeaturesPane::cyclePage(int32_t delta)
 
 void MapFeaturesPane::searchChanged()
 {
-    _marked.reset();
+    _marked.clear();
     _scroll = 0;
     _pieces.search(_search.text());
     showListed();
@@ -154,7 +154,7 @@ bool MapFeaturesPane::searchKey(UINT key, [[maybe_unused]] bool shift)
             if (!_pieces.found().empty())
             {
                 // One already picked stays picked.
-                if (const size_t index = _marked.value_or(0); !_pieces.found()[index].isPicked)
+                if (const size_t index = _marked.picked(); !_pieces.found()[index].isPicked)
                 {
                     _pieces.pickFound(index);
                     showPicked();
@@ -203,13 +203,12 @@ bool MapFeaturesPane::searchKey(UINT key, [[maybe_unused]] bool shift)
         case VK_RIGHT:
         {
             // The text's own until a match is marked.
-            if (!_marked.has_value())
+            if (!_marked.index().has_value())
             {
                 return false;
             }
 
-            _marked = key == VK_LEFT ? *_marked - (*_marked > 0 ? 1 : 0)
-                                     : (std::min)(*_marked + 1, _pieces.found().size() - 1);
+            _marked.moveNext(key == VK_RIGHT, _pieces.found().size());
             showMarked();
             return true;
         }
@@ -221,53 +220,29 @@ bool MapFeaturesPane::searchKey(UINT key, [[maybe_unused]] bool shift)
 
 void MapFeaturesPane::markRow(bool down)
 {
-    if (!_marked.has_value())
-    {
-        if (down && !_pieces.found().empty())
-        {
-            _marked = 0;
-        }
-
-        return;
-    }
-
-    // The nearest row that way, then the nearest picture in it.
-    const CRect from = tileRect(*_marked);
-    std::optional<size_t> best;
-    std::pair<int, int> bestDistance;
-
-    for (size_t i = 0; i < _pieces.found().size(); i++)
-    {
-        const CRect rect = tileRect(i);
-        const int rows = down ? rect.top - from.top : from.top - rect.top;
-        const std::pair<int, int> distance(rows, std::abs(rect.left - from.left));
-
-        if (rows > 0 && (!best.has_value() || distance < bestDistance))
-        {
-            best = i;
-            bestDistance = distance;
-        }
-    }
-
-    if (best.has_value() || !down)
-    {
-        _marked = best;
-    }
+    _marked.moveRow(down, _pieces.found().size(),
+                    [this](size_t match)
+                    {
+                        const CRect rect = tileRect(match);
+                        return MarkedMatch::Place{.left = rect.left, .top = rect.top};
+                    });
 }
 
 void MapFeaturesPane::showMarked()
 {
-    if (!_marked.has_value())
+    const std::optional<size_t> marked = _marked.index();
+
+    if (!marked.has_value())
     {
         scrollTo(0);
         Invalidate(FALSE);
         return;
     }
 
-    const CRect rect = tileRect(*_marked);
+    const CRect rect = tileRect(*marked);
 
     // A group's first row shows with its name.
-    const int above = *_marked - groupOf(*_marked).first < static_cast<size_t>(_columns)
+    const int above = *marked - groupOf(*marked).first < static_cast<size_t>(_columns)
                           ? scaled(HEADING_TOP + HEADING_HEIGHT + HEADING_BOTTOM)
                           : 0;
 
@@ -405,7 +380,7 @@ void MapFeaturesPane::OnUpdateCmdUI([[maybe_unused]] CFrameWnd* pTarget, [[maybe
         [&](size_t match)
         {
             CRect visible;
-            return visible.IntersectRect(tileRect(match), _grid) != FALSE || match == _marked.value_or(0);
+            return visible.IntersectRect(tileRect(match), _grid) != FALSE || match == _marked.picked();
         });
 
     if (_pieces.isSearching() && _pieces.showsChoices() != (_choicesLine > 0))
@@ -696,7 +671,7 @@ void MapFeaturesPane::OnLButtonDown([[maybe_unused]] UINT nFlags, CPoint point)
 
         case Part::Tile:
         {
-            _marked.reset();
+            _marked.clear();
             _pieces.isSearching() ? _pieces.pickFound(hit.index) : _pieces.pick(hit.index);
             showPicked();
 
@@ -958,7 +933,7 @@ void MapFeaturesPane::drawTile(CDC& dc, size_t index)
     }
 
     const Tile& tile = shownTiles()[index];
-    const bool marked = _pieces.isSearching() && _marked == index;
+    const bool marked = _pieces.isSearching() && _marked.index() == index;
     const bool hot = _hot == Hit{Part::Tile, index} && tile.isEnabled;
     CRect box = rect;
     box.bottom = rect.top + scaled(TILE_BOX_HEIGHT);

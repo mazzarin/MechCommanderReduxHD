@@ -2,6 +2,7 @@
 #include "window/TacticalPanel.h"
 #include "EditorMap.h"
 #include "EditorPalette.h"
+#include "MapDocument.h"
 #include "TacticalMapShape.h"
 
 #include <cmath>
@@ -9,7 +10,6 @@
 
 namespace
 {
-    constexpr uint32_t OPAQUE_PIXEL = 0xff000000;
     constexpr int32_t PIXEL_BYTES = 4;
 
     std::unexpected<std::string> failed(std::string_view what)
@@ -31,26 +31,86 @@ void TacticalPanel::setView(const RECT& view)
     _view = tacticalViewRect(view);
 }
 
-std::expected<void, std::string> TacticalPanel::paint(EditorMap& map)
+void TacticalPanel::refresh()
 {
-    _size = tacticalMapSize(map);
-    _shown = tacticalMapPlace(_size, _area);
+    _hd.mapChanged();
+    // Each change starts the wait again, and the HD map stays until the next is drawn.
+    _hdAt.reset();
+    _isStale = _isStale || !_hd.isDrawn();
+}
+
+void TacticalPanel::drop()
+{
+    _hd.drop();
+    refresh();
+}
+
+void TacticalPanel::tick(MapDocument& document, uint64_t now, bool isDragging)
+{
+    if (_hd.isDone() && _hd.take())
+    {
+        _isStale = true;
+    }
+
+    if (!_hd.isStale() || document.map == nullptr)
+    {
+        return;
+    }
+
+    if (!_hdAt.has_value())
+    {
+        _hdAt = now + HdTacticalMap::DELAY;
+    }
+
+    if (now < *_hdAt || isDragging || _hd.isBusy())
+    {
+        return;
+    }
+
+    _hdAt.reset();
+    // Its thread wakes the window, which may be waiting for something to happen.
+    const auto wake = []
+    {
+        SDL_Event event{};
+        event.type = SDL_EVENT_USER;
+        SDL_PushEvent(&event);
+    };
+
+    if (!_hd.start(document, tacticalMapSize(*document.map), wake))
+    {
+        _isStale = true;
+    }
+}
+
+HdMap TacticalPanel::classicMap(EditorMap& map) const
+{
     const auto width = static_cast<int32_t>(_size.cx);
     const auto height = static_cast<int32_t>(_size.cy);
     std::vector<uint8_t> pixels(static_cast<size_t>(width) * static_cast<size_t>(height), TACTICAL_CORNER_COLOR);
     const RGBQUAD* colors = editorPalette->bitmapInfo->bmiColors;
     map.drawTacticalMap(pixels.data(), width, height, reinterpret_cast<const uint8_t*>(colors));
-    std::vector<uint32_t> shown(pixels.size());
-    std::ranges::transform(pixels, shown.begin(),
+    HdMap drawn{.size = CSize(width, height), .pixels = std::vector<uint32_t>(pixels.size())};
+    std::ranges::transform(pixels, drawn.pixels.begin(),
                            [colors](uint8_t pixel)
                            {
                                const RGBQUAD& color = colors[pixel];
-                               return OPAQUE_PIXEL | static_cast<uint32_t>(color.rgbRed) << 16 |
+                               return static_cast<uint32_t>(color.rgbRed) << 16 |
                                       static_cast<uint32_t>(color.rgbGreen) << 8 | color.rgbBlue;
                            });
+    return drawn;
+}
+
+std::expected<void, std::string> TacticalPanel::paint(EditorMap& map)
+{
+    _size = tacticalMapSize(map);
+    _shown = tacticalMapPlace(_size, _area);
+    const HdMap classic = _hd.isDrawn() ? HdMap() : classicMap(map);
+    const HdMap& drawn = _hd.isDrawn() ? _hd.picture() : classic;
+    const auto width = static_cast<int>(drawn.size.cx);
+    const auto height = static_cast<int>(drawn.size.cy);
     _texture.reset(SDL_CreateTexture(&_renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STATIC, width, height));
 
-    if (_texture == nullptr || !SDL_UpdateTexture(_texture.get(), nullptr, shown.data(), width * PIXEL_BYTES))
+    if (_texture == nullptr || !SDL_UpdateTexture(_texture.get(), nullptr, drawn.pixels.data(), width * PIXEL_BYTES))
     {
         return failed("made");
     }

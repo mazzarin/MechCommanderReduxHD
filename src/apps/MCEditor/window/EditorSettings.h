@@ -1,5 +1,8 @@
 #pragma once
 
+// By its own folder: the tests read the settings too.
+#include "PaneLayout.h"
+
 #include <cstdint>
 #include <expected>
 #include <filesystem>
@@ -38,6 +41,8 @@ struct EditorSettings
     std::optional<bool> isDark;
     /// <summary>Whether each pane and bar is shown, by its element.</summary>
     std::map<std::string, bool> panes;
+    /// <summary>Where the panes are, shown or not.</summary>
+    PaneLayout layout;
     /// <summary>The maps last opened and saved, their .fit files, the last first.</summary>
     std::vector<std::filesystem::path> recentMaps;
     /// <summary>The folder the last distribution file was written to.</summary>

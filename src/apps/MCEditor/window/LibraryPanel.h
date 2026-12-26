@@ -1,6 +1,7 @@
 #pragma once
 
 #include "MapFeaturesModel.h"
+#include "MarkedMatch.h"
 #include "window/ScrollArea.h"
 
 // Port-only (Redux HD): Map Features in the editor's window on the systems without MFC: the ground's and the objects'
@@ -21,8 +22,13 @@ public:
     std::optional<WindowUi::Picture> picture(std::string_view name) const;
     /// <summary>Edit > Search Map Features: the search takes the keys.</summary>
     void startSearch();
-    /// <summary>Empties the search, as Esc in it does.</summary>
-    void endSearch();
+    /// <summary>Whether what is typed goes to the search.</summary>
+    bool isFocused() const;
+    /// <summary>
+    /// Takes a key of the search: the arrows and Page Up and Page Down mark a match, Enter picks it (the first without a
+    /// mark), Escape empties the search, and Tab goes back to the map.
+    /// </summary>
+    bool key(SDL_Keycode key);
     /// <summary>The place of the piece named <paramref name="name"/> among those shown; none when none is.</summary>
     std::optional<size_t> indexOf(std::string_view name) const;
     /// <summary>Its element, scrolled into view.</summary>
@@ -37,6 +43,15 @@ private:
     };
 
     const std::vector<MapFeaturesModel::Tile>& shown() const;
+    void endSearch();
+    void leaveSearch() const;
+    /// <summary>Marks the match a row under the marked one, or over it, and so on for <paramref name="rows"/>.</summary>
+    void markRows(bool isDown, int32_t rows);
+    /// <summary>The rows of matches that the grid has room for.</summary>
+    int32_t rowsInView() const;
+    /// <summary>Shows the match marked; the top without one.</summary>
+    void showMarked();
+    void pickMarked();
     void showPages();
     void showKinds();
     void showChoices();
@@ -54,6 +69,10 @@ private:
     Rml::ElementDocument& _document;
     ScrollArea _grid;
     std::vector<Cell> _cells;
+    /// <summary>Each piece's place in the grid.</summary>
+    std::vector<size_t> _pieceCells;
+    /// <summary>The match the arrows marked, which Enter picks.</summary>
+    MarkedMatch _marked;
     std::unordered_map<uint64_t, std::shared_ptr<Thumbnail>> _pictures;
     std::unordered_map<const Thumbnail*, uint64_t> _numbers;
     uint64_t _lastNumber = 0;

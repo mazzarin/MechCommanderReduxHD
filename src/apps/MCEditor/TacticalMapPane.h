@@ -1,7 +1,7 @@
 #pragma once
 
 #include "EditorPane.h"
-#include "HdMapDrawer.h"
+#include "HdTacticalMap.h"
 
 class DreditorDoc;
 
@@ -64,14 +64,10 @@ private:
     CRect _viewRect = CRect(0, 0, 0, 0);
     /// <summary>The map's size in tactical map pixels.</summary>
     CSize _size = CSize(0, 0);
-    /// <summary>The map in HD, none before it's drawn; behind the map while <see cref="_hdStale"/>.</summary>
-    HdMap _hd;
-    HdMapDrawer _drawer;
-    bool _hdStale = false;
+    /// <summary>The map in HD, none before it's drawn.</summary>
+    HdTacticalMap _hd;
     /// <summary>The timer that starts the next drawing runs.</summary>
     bool _hdAwaited = false;
-    /// <summary>The drawing under way is of a map no longer shown.</summary>
-    bool _drawingDropped = false;
     /// <summary>The map as the pane shows it, at the pane's size; no size when it's to be drawn again.</summary>
     CBitmap _shown;
     CSize _shownSize = CSize(0, 0);

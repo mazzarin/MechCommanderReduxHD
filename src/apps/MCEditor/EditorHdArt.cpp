@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "EditorHdArt.h"
+#include "EditorPath.h"
 #include "ObjectLibrary.h"
 #include "TileLibrary.h"
 #include "sprite/MCHdPicture.h"
@@ -83,8 +84,7 @@ EditorHdArt& EditorHdArt::get()
 void EditorHdArt::open(const CString& gameFolder)
 {
     // The editor is multibyte: the path is in the system's code page, as std::filesystem reads a char string.
-    for (const std::filesystem::path& folder :
-         {playerFolder(), std::filesystem::path(static_cast<LPCTSTR>(gameFolder))})
+    for (const std::filesystem::path& folder : {playerFolder(), filePath(gameFolder)})
     {
         std::error_code error;
 

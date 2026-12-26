@@ -1,4 +1,4 @@
-/* The map editor's window: the tool bars, the map with its scroll bars, the panes at the right and the status bar. The map
+/* The map editor's window: the tool bars, the map with its scroll bars, the panes round it and the status bar. The map
    and the tactical map are drawn by the editor under the two places left open for them. */
 
 body { width: 100%; height: 100%; }
@@ -17,9 +17,9 @@ body { width: 100%; height: 100%; }
 .tool.off img { image-color: var(--disabled); }
 .group { flex: 0 0 1dp; height: 20dp; margin: 0 5dp 0 3dp; background-color: var(--line); }
 
-#middle { flex: 1 1 0; display: flex; flex-direction: row; }
-#centre { flex: 1 1 0; display: flex; flex-direction: column; }
-#map { flex: 1 1 0; position: relative; }
+/* The map and the panes, which PaneFrame puts in their places. */
+#middle { flex: 1 1 0; position: relative; }
+#map { position: absolute; }
 #map-view { position: absolute; left: 0; top: 0; right: 12dp; bottom: 12dp; }
 .scroll { position: absolute; background-color: var(--bar); }
 #scroll-across { left: 0; right: 12dp; bottom: 0; height: 12dp; }
@@ -44,7 +44,7 @@ body { width: 100%; height: 100%; }
 #find button.off { background-color: transparent; }
 #find button.off img { image-color: var(--disabled); }
 
-#problems { flex: 0 0 167dp; background-color: var(--pane); border-top: 1dp var(--line); }
+#problems { background-color: var(--pane); }
 #problems-list { flex: 1 1 0; overflow: auto; tab-index: auto; }
 #problems-list .content { position: relative; display: block; width: 100%; }
 #problems-list .line { padding: 0 12dp; border-radius: 0; }
@@ -56,17 +56,28 @@ body { width: 100%; height: 100%; }
 #problems-list .line.on { background-color: var(--on); color: var(--text); }
 #problems-empty { position: absolute; padding: 35dp 12dp 0 12dp; color: var(--dim); }
 
-#panes { flex: 0 0 320dp; display: flex; flex-direction: column; border-left: 1dp var(--line); }
-.pane { display: flex; flex-direction: column; }
-.pane > .caption { flex: 0 0 auto; height: 28dp; line-height: 28dp; padding: 0 12dp; background-color: var(--title);
-                   border-bottom: 1dp var(--line); }
-#tactical { flex: 0 0 250dp; border-bottom: 1dp var(--line); }
+.pane { position: absolute; display: flex; flex-direction: column; }
+.pane > .caption { flex: 0 0 auto; display: flex; flex-direction: row; align-items: center; height: 28dp; line-height: 28dp;
+                   padding: 0 4dp 0 12dp; background-color: var(--title); border-bottom: 1dp var(--line); }
+.caption > div { flex: 1 1 0; height: 28dp; white-space: nowrap; overflow: hidden; }
+.caption button { flex: 0 0 22dp; height: 22dp; border-radius: 4dp; tab-index: none; }
+.caption button img { display: block; width: 14dp; height: 14dp; margin: 4dp; image-color: var(--dim); }
+.caption button:hover { background-color: var(--hover); }
+.caption button:hover img { image-color: var(--text); }
 #tactical-view { flex: 1 1 0; }
-#features { flex: 1 1 0; background-color: var(--pane); }
+#features { background-color: var(--pane); }
+
+/* An edge between the panes: a line in a wider place to take, whose sizes PaneFrame.cpp has too. */
+#dividers { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 2; }
+.divider { position: absolute; }
+.divider > div { position: absolute; left: 0; top: 3dp; width: 100%; height: 1dp; background-color: var(--line); }
+.divider.across > div { left: 3dp; top: 0; width: 1dp; height: 100%; }
+#pane-mark { position: absolute; box-sizing: border-box; z-index: 3; background-color: var(--accent); opacity: 0.35;
+             pointer-events: none; }
 
 #library { flex: 1 1 0; display: flex; flex-direction: column; }
 #library-pages { flex: 0 0 auto; display: flex; flex-direction: row; height: 32dp; border-bottom: 1dp var(--line); }
-.tab { flex: 1 1 0; height: 32dp; line-height: 30dp; text-align: center; color: var(--dim); }
+.tab { flex: 1 1 auto; padding: 0 4dp; height: 32dp; line-height: 30dp; text-align: center; color: var(--dim); }
 .tab:hover { color: var(--text); }
 .tab.on { color: var(--text); border-bottom: 2dp var(--accent); }
 #library-find { flex: 0 0 auto; position: relative; margin: 10dp 12dp 0 12dp; }
@@ -88,6 +99,8 @@ body { width: 100%; height: 100%; }
 .tile .picture img { position: absolute; margin: -1dp 0 0 -1dp; }
 .tile .name { line-height: 14dp; margin-top: 3dp; text-align: center; overflow: hidden; }
 .tile:hover .picture { border-color: var(--under-edge); }
+.tile.marked .picture { border-color: var(--accent); }
+.tile.marked .name { color: var(--text); }
 .tile.on .picture { border: 2dp var(--accent); }
 .tile.on .picture img { margin: -2dp 0 0 -2dp; }
 .tile.on .name { color: var(--accent); }
@@ -107,6 +120,9 @@ body { width: 100%; height: 100%; }
 #place-block { width: 66dp; }
 #place-vertex { width: 74dp; }
 #place-range { width: 62dp; }
+/* A pick's prompt comes first: of the place, what fits beside it, piece by piece. */
+#status.picking #status-text { flex: 1 0 auto; }
+#status.picking #place { flex: 0 1 auto; flex-wrap: wrap; height: 24dp; overflow: hidden; }
 
 #popup { position: absolute; z-index: 10; box-sizing: border-box; min-width: 220dp; padding: 4dp; background-color: var(--bar);
          border: 1dp var(--edge); border-radius: 8dp; }

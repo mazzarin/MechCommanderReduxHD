@@ -1,26 +1,25 @@
 #include "stdafx.h"
 #include "HdMapDrawer.h"
 
-#include <fstream>
-#include <iterator>
-
 HdMapDrawer::~HdMapDrawer()
 {
     take();
 }
 
-void HdMapDrawer::start(MCMapPictures::MCMapData map, std::string tilesFile, MCMapPictures::MCPictureSize size,
-                        HWND window, UINT message)
+void HdMapDrawer::start(MCMapPictures::MCMapData map, MCMapPictures::MCTileTable tiles,
+                        MCMapPictures::MCPictureSize size, std::function<void()> whenDone)
 {
     ASSERT(!isBusy());
     _thread = std::thread(
-        [this, map = std::move(map), tilesFile = std::move(tilesFile), size, window, message]
+        [this, map = std::move(map), tiles = std::move(tiles), size, whenDone = std::move(whenDone)]
         {
+#ifndef MC_EDITOR_PORTABLE
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
 
             try
             {
-                _drawn = draw(map, tilesFile, size);
+                _drawn = draw(map, tiles, size);
             }
             catch (const std::exception& error)
             {
@@ -29,7 +28,8 @@ void HdMapDrawer::start(MCMapPictures::MCMapData map, std::string tilesFile, MCM
                 _drawn = {};
             }
 
-            ::PostMessage(window, message, 0, 0);
+            _isDone = true;
+            whenDone();
         });
 }
 
@@ -38,18 +38,16 @@ HdMap HdMapDrawer::take()
     if (_thread.joinable())
     {
         _thread.join();
+        _isDone = false;
     }
 
     return std::exchange(_drawn, {});
 }
 
-HdMap HdMapDrawer::draw(const MCMapPictures::MCMapData& map, const std::string& tilesFile,
+HdMap HdMapDrawer::draw(const MCMapPictures::MCMapData& map, const MCMapPictures::MCTileTable& tiles,
                         MCMapPictures::MCPictureSize size)
 {
-    std::ifstream file(tilesFile, std::ios::binary);
-    const std::string table((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    const std::expected<MCMapPictures::MCDrawn, std::string> drawn =
-        MCMapPictures::DrawMinimap(map, MCMapPictures::MCTileTable::Read(table), size);
+    const std::expected<MCMapPictures::MCDrawn, std::string> drawn = MCMapPictures::DrawMinimap(map, tiles, size);
 
     if (!drawn.has_value())
     {

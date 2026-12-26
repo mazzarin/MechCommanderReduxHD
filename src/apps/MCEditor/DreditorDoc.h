@@ -50,11 +50,6 @@ public:
     bool openMap(const char* path, bool multiplayer) override;
 
     /// <summary>
-    /// Port-only (Redux HD): the map as it is now, as its HD tactical map is drawn from it: what a save would write,
-    /// kept in memory; what went wrong otherwise.
-    /// </summary>
-    std::expected<MCMapPictures::MCMapData, std::string> mapNow();
-    /// <summary>
     /// The full save (<see cref="MapDocument::saveAll"/>) under the wait cursor; the status bar says when it's done.
     /// </summary>
     /// <returns>Whether all of it was written.</returns>

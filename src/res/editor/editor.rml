@@ -11,7 +11,6 @@
             <div id="main-bar" class="bar"></div>
         </div>
         <div id="middle">
-            <div id="centre">
             <div id="map">
                 <div id="map-view"></div>
                 <div id="scroll-across" class="scroll"><div id="thumb-across" class="thumb"></div></div>
@@ -29,31 +28,31 @@
                 </div>
             </div>
             <div id="problems" class="pane hidden">
-                <div class="caption">Problems</div>
+                <div id="problems-caption" class="caption"><div>Problems</div><button id="problems-close" act="close-pane" value="problems" title="Close"><img src="sign:1"/></button></div>
                 <div id="problems-list"></div>
                 <div id="problems-empty" class="hidden"></div>
             </div>
+            <div id="tactical" class="pane">
+                <div id="tactical-caption" class="caption"><div>Tactical Map</div><button id="tactical-close" act="close-pane" value="tactical" title="Close"><img src="sign:1"/></button></div>
+                <div id="tactical-view"></div>
             </div>
-            <div id="panes">
-                <div id="tactical" class="pane">
-                    <div class="caption">Tactical Map</div>
-                    <div id="tactical-view"></div>
-                </div>
-                <div id="features" class="pane">
-                    <div class="caption">Map Features</div>
-                    <div id="library" class="hidden">
-                        <div id="library-pages"></div>
-                        <div id="library-find">
-                            <input type="text" id="library-search" act="library-search"/>
-                            <img class="sign" src="sign:0"/>
-                            <button id="library-clear" act="library-clear"><img src="sign:1"/></button>
-                        </div>
-                        <select id="library-kinds" act="library-kinds"></select>
-                        <div id="library-choices"></div>
-                        <div id="library-tiles"></div>
+            <div id="features" class="pane">
+                <div id="features-caption" class="caption"><div>Map Features</div><button id="features-close" act="close-pane" value="features" title="Close"><img src="sign:1"/></button></div>
+                <div id="library" class="hidden">
+                    <div id="library-pages"></div>
+                    <div id="library-find">
+                        <input type="text" id="library-search" act="library-search"/>
+                        <img class="sign" src="sign:0"/>
+                        <button id="library-clear" act="library-clear"><img src="sign:1"/></button>
                     </div>
+                    <select id="library-kinds" act="library-kinds"></select>
+                    <div id="library-choices"></div>
+                    <div id="library-tiles"></div>
                 </div>
             </div>
+            <!-- The panes' edges, made by PaneFrame, and where a pane dragged goes. -->
+            <div id="dividers"></div>
+            <div id="pane-mark" class="hidden"></div>
         </div>
         <div id="status">
             <div id="status-text"></div>

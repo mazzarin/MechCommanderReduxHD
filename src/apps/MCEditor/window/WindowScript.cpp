@@ -101,6 +101,32 @@ namespace
         return line != lines.end() ? *line : nullptr;
     }
 
+    /// <summary>The names of Map Features' pictures of style class <paramref name="style"/> that are wholly in view.</summary>
+    std::string tilesOf(MainWindow& window, const std::string& style)
+    {
+        const auto topOf = [](Rml::Element& element) { return element.GetAbsoluteOffset(Rml::BoxArea::Border).y; };
+        const auto bottomOf = [&](Rml::Element& element)
+        { return topOf(element) + element.GetBox().GetSize(Rml::BoxArea::Border).y; };
+        Rml::Element* grid = window.find("library-tiles");
+        Rml::ElementList tiles;
+        std::string names;
+
+        if (grid != nullptr)
+        {
+            grid->QuerySelectorAll(tiles, std::format(".tile.{}", style));
+        }
+
+        for (Rml::Element* tile : tiles)
+        {
+            if (topOf(*tile) >= topOf(*grid) && bottomOf(*tile) <= bottomOf(*grid))
+            {
+                names += (names.empty() ? "" : ", ") + tile->GetAttribute<Rml::String>("title", "");
+            }
+        }
+
+        return names;
+    }
+
     /// <summary>The file <paramref name="name"/>, of the game's folder unless it says another.</summary>
     std::filesystem::path gameFile(const std::string& name)
     {
@@ -389,6 +415,20 @@ WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
         return {};
     }
 
+    if (const bool isPress = step.verb == "press"; isPress || step.verb == "release")
+    {
+        const auto point = pointOf(window, step.rest);
+
+        if (!point)
+        {
+            return std::unexpected(point.error());
+        }
+
+        moveTo(*point);
+        pressAt(*point, SDL_BUTTON_LEFT, isPress);
+        return {};
+    }
+
     if (step.verb == "choose")
     {
         return choose(window, step.rest);
@@ -453,6 +493,11 @@ WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
         return expect(window, step.rest);
     }
 
+    if (step.verb == "wait")
+    {
+        return wait(window, step.rest);
+    }
+
     if (step.verb == "picture")
     {
         return window.writePicture(step.rest);
@@ -465,6 +510,34 @@ WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
     }
 
     return std::unexpected(std::format("there is no step {}", step.verb));
+}
+
+WindowScript::Done WindowScript::wait(MainWindow& window, const std::string& rest)
+{
+    constexpr uint64_t LONGEST_WAIT = 30000;
+
+    if (rest != "tactical")
+    {
+        return std::unexpected(std::format("there is nothing to wait for named {}", rest));
+    }
+
+    if (window.tactical().isHd())
+    {
+        _waitEnds.reset();
+        return {};
+    }
+
+    const uint64_t now = SDL_GetTicks();
+    _waitEnds = _waitEnds.value_or(now + LONGEST_WAIT);
+
+    if (now >= *_waitEnds)
+    {
+        return std::unexpected("the tactical map isn't drawn in HD");
+    }
+
+    // The same step comes next.
+    _next--;
+    return {};
 }
 
 WindowScript::Done WindowScript::click(MainWindow& window, std::string rest)
@@ -607,6 +680,16 @@ WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& r
                    : std::unexpected(std::format("the game's folder has {} {}", isThere ? "a" : "no", text));
     }
 
+    if (what == "tile")
+    {
+        const std::string style = takeWord(text);
+        shown = tilesOf(window, style);
+        return shown == uiText(std::string_view(text))
+                   ? Done()
+                   : std::unexpected(
+                         std::format("the pictures that are {} are \"{}\", not \"{}\"", style, shown, text));
+    }
+
     if (what == "title")
     {
         shown = window.title();
@@ -619,14 +702,21 @@ WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& r
     {
         shown = _lastMessage;
     }
-    else if (what == "text" || what == "value" || what == "class")
+    else if (what == "text" || what == "value" || what == "class" || what == "whole")
     {
         const std::string id = takeWord(text);
-        const Rml::Element* element = window.find(id.substr((std::min)(id.size(), size_t{1})));
+        Rml::Element* element = window.find(id.substr((std::min)(id.size(), size_t{1})));
 
         if (element == nullptr)
         {
             return std::unexpected(std::format("the window has no {}", id));
+        }
+
+        if (what == "whole")
+        {
+            return element->GetScrollWidth() <= element->GetClientWidth()
+                       ? Done()
+                       : std::unexpected(std::format("{} is cut: \"{}\"", id, element->GetInnerRML()));
         }
 
         shown = what == "text"    ? element->GetInnerRML()

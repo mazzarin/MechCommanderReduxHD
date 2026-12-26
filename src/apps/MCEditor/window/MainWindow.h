@@ -6,6 +6,7 @@
 #include "window/LibraryPanel.h"
 #include "window/MapPanel.h"
 #include "window/MenuBar.h"
+#include "window/PaneFrame.h"
 #include "window/ProblemsPanel.h"
 #include "window/TacticalPanel.h"
 #include "window/WindowBox.h"
@@ -84,6 +85,7 @@ public:
     WindowDocument& mapDocument() { return _document; }
     WindowBoxHost& boxHost() { return *this; }
     MapPanel& mapPanel() { return *_map; }
+    const TacticalPanel& tactical() const { return *_tactical; }
     LibraryPanel& library() { return *_library; }
     /// <summary>The element with the id <paramref name="id"/> in the box shown, else in the window; null for none.</summary>
     Rml::Element* find(const std::string& id);
@@ -143,6 +145,8 @@ private:
     bool takeListKey(const SDL_KeyboardEvent& key);
     /// <summary>Shows the editor's guide in the browser.</summary>
     void showGuide();
+    /// <summary>Set Height of the bar: the box for the vertices selected.</summary>
+    void setHeight();
     /// <summary>Mission > Objectives: the box of the side <paramref name="command"/> is about.</summary>
     void showObjectives(uint32_t command);
     /// <summary>A box put another mission's part on the map: the map shows it, and is to be saved.</summary>
@@ -187,8 +191,6 @@ private:
 
     /// <summary>Shows the panes as they were the last time.</summary>
     void restorePanes();
-    /// <summary>The column of the panes goes with the last of them.</summary>
-    void updatePanes();
     /// <summary>Writes the settings when they aren't as they were.</summary>
     void keepSettings();
 
@@ -209,6 +211,8 @@ private:
     void closePopup();
     void updateTip();
     void togglePane(uint32_t command);
+    /// <summary>Closes the pane <paramref name="id"/>, by the button in its corner.</summary>
+    void closePane(std::string_view id);
     bool isOverMap() const;
     void dragScrollBar();
     int showSystemMessage(const EditorMessage& message);
@@ -258,6 +262,7 @@ private:
     std::unique_ptr<LibraryPanel> _library;
     std::unique_ptr<FindPanel> _find;
     std::unique_ptr<ProblemsPanel> _problems;
+    std::unique_ptr<PaneFrame> _panes;
     std::unique_ptr<MenuBar> _menuBar;
     std::vector<MenuEntry> _menus;
     /// <summary>The boxes open, the last over the others, and their documents.</summary>
