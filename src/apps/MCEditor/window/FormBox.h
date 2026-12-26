@@ -35,6 +35,8 @@ protected:
     /// <summary>Has the element <paramref name="id"/> say <paramref name="text"/>.</summary>
     void say(const char* id, const CString& text) const { find(id).SetInnerRML(uiText(text)); }
     void enable(const char* id, bool isEnabled) const { find(id).SetClass("off", !isEnabled); }
+    /// <summary>Whether the field <paramref name="id"/> can be typed in.</summary>
+    void allow(const char* id, bool isAllowed) const;
     void hide(const char* id, bool isHidden) const { find(id).SetClass("hidden", isHidden); }
 
     /// <summary>Puts <paramref name="text"/> in a field that takes <paramref name="most"/> letters.</summary>

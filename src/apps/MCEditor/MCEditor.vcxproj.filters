@@ -193,6 +193,7 @@
     <ClCompile Include="ObjectivesTeamDialog.cpp" />
     <ClCompile Include="ObjectLibrary.cpp" />
     <ClCompile Include="OpenMapDialog.cpp" />
+    <ClCompile Include="OrderEdit.cpp" />
     <ClCompile Include="OverlayTools.cpp" />
     <ClCompile Include="OwnScript.cpp" />
     <ClCompile Include="Parameter.cpp" />
@@ -282,6 +283,7 @@
     <ClCompile Include="UnitOrdersDialog.cpp" />
     <ClCompile Include="UnitRecord.cpp" />
     <ClCompile Include="UnitSettingsDialog.cpp" />
+    <ClCompile Include="UnitSettingsEdit.cpp" />
     <ClCompile Include="ValueDialog.cpp" />
     <ClCompile Include="VbRuntime.cpp" />
     <ClCompile Include="VertexTool.cpp" />
@@ -369,6 +371,9 @@
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\TacticalPanel.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\UnitBoxes.cpp">
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\WindowBox.cpp">
@@ -550,6 +555,7 @@
     <ClInclude Include="ObjectivesTeamDialog.h" />
     <ClInclude Include="ObjectLibrary.h" />
     <ClInclude Include="OpenMapDialog.h" />
+    <ClInclude Include="OrderEdit.h" />
     <ClInclude Include="OverlayTools.h" />
     <ClInclude Include="OwnScript.h" />
     <ClInclude Include="Parameter.h" />
@@ -647,6 +653,7 @@
     <ClInclude Include="UnitOrdersDialog.h" />
     <ClInclude Include="UnitRecord.h" />
     <ClInclude Include="UnitSettingsDialog.h" />
+    <ClInclude Include="UnitSettingsEdit.h" />
     <ClInclude Include="ValueDialog.h" />
     <ClInclude Include="VbRuntime.h" />
     <ClInclude Include="VertexTool.h" />
@@ -734,6 +741,9 @@
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\TacticalPanel.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\UnitBoxes.h">
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\WindowBox.h">

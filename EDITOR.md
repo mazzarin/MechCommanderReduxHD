@@ -150,6 +150,7 @@ On a Mac, you can do these tasks in the window of the editor:
 - Change the ground: paint terrain, put roads, walls and bridges, and change the height.
 - Put buildings, units and drop zones on the map. Select, move, turn, copy and delete them.
 - Link and damage buildings.
+- Change the [settings of a unit](#unit-settings), with its [orders](#orders) and its [equipment](#equipment).
 - Set the [objectives](#objectives) of each team.
 - Set the time of day and the weather.
 - Write the description of a match map and the briefings.
@@ -172,9 +173,8 @@ The window on a Mac has these differences:
 - **Write Distribution File...** asks for **Made by**, **Version** and the type of the file first. Then it asks for the
   folder and the name. There is no sound. The status bar shows "Wrote" and the name of the file.
 
-The window on a Mac does not have the other commands and boxes of this guide, such as **Events** and the settings of a
-unit. For these tasks, use the editor on Windows, the [text file](#the-text-file-of-a-mission) of the mission and [the
-map command](#the-map-command).
+The window on a Mac does not have the other commands and boxes of this guide, such as **Events**. For these tasks, use the
+editor on Windows, the [text file](#the-text-file-of-a-mission) of the mission and [the map command](#the-map-command).
 
 ## The Window
 

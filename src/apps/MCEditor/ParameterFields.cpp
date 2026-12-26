@@ -110,10 +110,6 @@ ON_COMMAND(IDC_OBJECTIVE_AREA_PICK, &AreaField::OnPickButton)
 ON_MESSAGE(WM_EDITOR_PICKED, &AreaField::OnPicked)
 END_MESSAGE_MAP()
 
-AreaField::AreaField(AreaParameter& area) : AreaField(std::make_shared<AreaEdit>(area))
-{
-}
-
 AreaField::AreaField(std::shared_ptr<ParameterEdit> edit) : ParameterField(std::move(edit)), text(_edit->text())
 {
 }
@@ -147,10 +143,6 @@ LRESULT AreaField::OnPicked(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
-NumberField::NumberField(NumberParameter& number) : ParameterField(std::make_shared<NumberEdit>(number))
-{
-}
-
 BOOL NumberField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT id)
 {
     // The edge of the dialogs' own edit boxes; WS_BORDER's is drawn by the box itself, inside the theme's.
@@ -162,12 +154,11 @@ BOOL NumberField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT 
     return createLabel(rect, parent);
 }
 
-bool NumberField::save(EditorMap& map)
+void NumberField::read()
 {
     CString typed;
     GetWindowText(typed);
     _edit->setText(typed);
-    return ParameterField::save(map);
 }
 
 BEGIN_MESSAGE_MAP(PathField, ParameterField)
@@ -175,7 +166,7 @@ ON_COMMAND(IDC_BROWSE_FIELD_PICK, &PathField::OnPickButton)
 ON_MESSAGE(WM_EDITOR_PICKED, &PathField::OnPicked)
 END_MESSAGE_MAP()
 
-PathField::PathField(PathParameter& path) : ParameterField(std::make_shared<PathEdit>(path)), text(_edit->text())
+PathField::PathField(std::shared_ptr<ParameterEdit> edit) : ParameterField(std::move(edit)), text(_edit->text())
 {
 }
 
@@ -219,15 +210,6 @@ ON_WM_PAINT()
 ON_WM_ERASEBKGND()
 ON_MESSAGE(WM_SETTEXT, &TargetField::OnSetText)
 END_MESSAGE_MAP()
-
-TargetField::TargetField(TargetParameter& target, int32_t filter, bool either)
-    : TargetField(std::make_shared<TargetEdit>(target, filter, either))
-{
-}
-
-TargetField::TargetField(std::shared_ptr<ParameterEdit> edit) : ParameterField(std::move(edit))
-{
-}
 
 BOOL TargetField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT id)
 {
@@ -331,10 +313,6 @@ void TargetField::OnRButtonDown(UINT nFlags, CPoint point)
     ParameterField::OnRButtonDown(nFlags, point);
 }
 
-BoolField::BoolField(BoolParameter& value) : ParameterField(std::make_shared<BoolEdit>(value))
-{
-}
-
 BOOL BoolField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT id)
 {
     // The original passes the box's style to the label too, which doesn't use it.
@@ -345,15 +323,9 @@ BOOL BoolField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT id
     return created;
 }
 
-bool BoolField::save(EditorMap& map)
+void BoolField::read()
 {
     _edit->choose(SendMessage(BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
-    return ParameterField::save(map);
-}
-
-DirectionField::DirectionField(DirectionParameter& direction)
-    : ParameterField(std::make_shared<DirectionEdit>(direction))
-{
 }
 
 BOOL DirectionField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT id)
@@ -374,8 +346,7 @@ BOOL DirectionField::createField(DWORD style, const RECT& rect, CWnd* parent, UI
     return created;
 }
 
-bool DirectionField::save(EditorMap& map)
+void DirectionField::read()
 {
     _edit->choose(static_cast<int32_t>(SendMessage(CB_GETCURSEL, 0, 0)));
-    return ParameterField::save(map);
 }

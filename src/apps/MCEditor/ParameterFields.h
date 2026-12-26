@@ -25,10 +25,12 @@ public:
     /// </summary>
     /// <remarks>Virtual table slot 46.</remarks>
     virtual BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) = 0;
-    /// <summary>Takes the field's value into the value.</summary>
-    /// <returns>Whether the field holds a value.</returns>
+    /// <summary>
+    /// Puts what the field's window has in its edit, which is saved in the value (the original does both); one picked is
+    /// there already.
+    /// </summary>
     /// <remarks>Virtual table slot 47.</remarks>
-    virtual bool save(EditorMap& map) { return _edit->save(map); }
+    virtual void read() {}
 
 protected:
     /// <summary>
@@ -70,10 +72,8 @@ protected:
 class AreaField : public ParameterField
 {
 public:
-    /// <summary>A field for <paramref name="area"/>.</summary>
-    /// <remarks>0x004183a0; the second argument isn't used.</remarks>
-    explicit AreaField(AreaParameter& area);
     /// <summary>A field for the area of <paramref name="edit"/>, an <see cref="AreaEdit"/>.</summary>
+    /// <remarks>0x004183a0; the second argument isn't used.</remarks>
     explicit AreaField(std::shared_ptr<ParameterEdit> edit);
 
     /// <summary>Makes the field's dialog at <paramref name="rect"/>'s top-left, then the label.</summary>
@@ -104,19 +104,18 @@ protected:
 class NumberField : public ParameterField
 {
 public:
-    /// <summary>A field for <paramref name="number"/>.</summary>
+    /// <summary>A field for the number of the edit, a <see cref="NumberEdit"/>.</summary>
     /// <remarks>0x0042bfd0.</remarks>
-    explicit NumberField(NumberParameter& number);
+    using ParameterField::ParameterField;
 
     /// <summary>
     /// Makes the box with the value (an edit box shows "All" as its number), then the label.
     /// </summary>
     /// <remarks>0x0042c030.</remarks>
     BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) override;
-    /// <summary>Takes the box's text: "All" or a number; an empty box leaves the value.</summary>
-    /// <returns>true.</returns>
+    /// <summary>Takes the box's text.</summary>
     /// <remarks>0x0042c290.</remarks>
-    bool save(EditorMap& map) override;
+    void read() override;
 };
 
 /// <summary>
@@ -126,9 +125,9 @@ public:
 class PathField : public ParameterField
 {
 public:
-    /// <summary>A field for <paramref name="path"/>, showing its points.</summary>
+    /// <summary>A field for the path of <paramref name="edit"/>, a <see cref="PathEdit"/>, showing its points.</summary>
     /// <remarks>0x0042e1a0; the second argument isn't used.</remarks>
-    explicit PathField(PathParameter& path);
+    explicit PathField(std::shared_ptr<ParameterEdit> edit);
 
     /// <summary>Makes the field's dialog at <paramref name="rect"/>'s top-left, then the label.</summary>
     /// <remarks>0x0042e400.</remarks>
@@ -158,11 +157,9 @@ protected:
 class TargetField : public ParameterField
 {
 public:
-    /// <summary>A field for <paramref name="target"/>, picking by <paramref name="filter"/> (MapPickFilter).</summary>
-    /// <remarks>0x00431930. Port-only (Redux HD): <paramref name="either"/> picks a unit or a structure.</remarks>
-    TargetField(TargetParameter& target, int32_t filter, bool either = false);
-    /// <summary>A field for the target of <paramref name="edit"/>, a <see cref="TargetEdit"/>.</summary>
-    explicit TargetField(std::shared_ptr<ParameterEdit> edit);
+    /// <summary>A field for the target of the edit, a <see cref="TargetEdit"/>.</summary>
+    /// <remarks>0x00431930.</remarks>
+    using ParameterField::ParameterField;
 
     /// <summary>Makes the box (hidden without WS_VISIBLE in <paramref name="style"/>), then the label.</summary>
     /// <remarks>0x00431a30.</remarks>
@@ -203,17 +200,16 @@ protected:
 class BoolField : public ParameterField
 {
 public:
-    /// <summary>A field for <paramref name="value"/>.</summary>
+    /// <summary>A field for the value of the edit, a <see cref="BoolEdit"/>.</summary>
     /// <remarks>0x00418a40.</remarks>
-    explicit BoolField(BoolParameter& value);
+    using ParameterField::ParameterField;
 
     /// <summary>Makes the label, then the check box (checked as the value).</summary>
     /// <remarks>0x00418aa0.</remarks>
     BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) override;
     /// <summary>Takes the box's check.</summary>
-    /// <returns>true.</returns>
     /// <remarks>0x00418b30.</remarks>
-    bool save(EditorMap& map) override;
+    void read() override;
 };
 
 /// <summary>A direction's field: a list of the eight directions.</summary>
@@ -221,15 +217,14 @@ public:
 class DirectionField : public ParameterField
 {
 public:
-    /// <summary>A field for <paramref name="direction"/>.</summary>
+    /// <summary>A field for the direction of the edit, a <see cref="DirectionEdit"/>.</summary>
     /// <remarks>0x004197c0.</remarks>
-    explicit DirectionField(DirectionParameter& direction);
+    using ParameterField::ParameterField;
 
     /// <summary>Makes the label, then the list (ahead, and round by the right) with the direction chosen.</summary>
     /// <remarks>0x00419820.</remarks>
     BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) override;
     /// <summary>Takes the list's choice.</summary>
-    /// <returns>true.</returns>
     /// <remarks>0x00419940.</remarks>
-    bool save(EditorMap& map) override;
+    void read() override;
 };
