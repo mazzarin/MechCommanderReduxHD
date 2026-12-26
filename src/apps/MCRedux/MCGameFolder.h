@@ -77,6 +77,16 @@ namespace MCGameFolder
             return true;
         }
 
+        /// <summary>
+        /// Whether one more may still be read, asked before a folder is so much as looked for: with none left, it's left
+        /// unread.
+        /// </summary>
+        bool HasMore()
+        {
+            _RanOut = _RanOut || _Left <= 0;
+            return _Left > 0;
+        }
+
         /// <summary>Whether a folder was left unread, so there may be installs the search didn't find.</summary>
         bool RanOut() const { return _RanOut; }
 
@@ -95,7 +105,8 @@ namespace MCGameFolder
 
     /// <summary>
     /// The same for Linux's search, within what <paramref name="allowance"/> leaves, and never in the updater's own
-    /// folders: what a download has staged there looks like an install, but is part of one.
+    /// folders, <paramref name="root"/> among them: what a download has staged there looks like an install, but is part
+    /// of one.
     /// </summary>
     std::vector<std::filesystem::path> FindInstalls(const std::filesystem::path& root, int depth,
                                                     MCSearchAllowance& allowance);
@@ -143,6 +154,13 @@ namespace MCGameFolder
                         const MCProgramSwap::MCSetupOwns& setupOwns);
 
     /// <summary>
+    /// Linux: whether <paramref name="folder"/> is the game's own download, one begun there
+    /// (MCContentUpdater::InstallBegun) or with content recorded installed (a record that can't be read counts), so the
+    /// updater may fill it. A copy of the player's own isn't, whatever else the updater keeps in it.
+    /// </summary>
+    bool HoldsDownload(MCUpdateDisk& disk, const std::filesystem::path& folder);
+
+    /// <summary>
     /// Linux, looked at as the question's download is chosen: whether it can go into <paramref name="install"/>. A new
     /// one needs a folder of its own, absent or empty and no link; one begun or installed there before goes on in it.
     /// </summary>
@@ -150,12 +168,15 @@ namespace MCGameFolder
     std::expected<void, std::string> DownloadReady(MCUpdateDisk& disk, const std::filesystem::path& install);
 
     /// <summary>
-    /// Linux, --get-content's: <paramref name="folder"/> made ready for a new download, which its start then gets as a
-    /// first start does, where it's fit for one (<see cref="DownloadReady"/>). A folder with a game, or with a download
-    /// begun or installed there before, stays as it is.
+    /// Linux: the question's download chosen, or --get-content's: <paramref name="folder"/> made ready for a new download,
+    /// which its start then gets as a first start does, where it's fit for one (<see cref="DownloadReady"/>). A folder
+    /// with a game, or with a download begun or installed there before, stays as it is.
     /// </summary>
-    /// <returns>Nothing, or what's in the way, for the player.</returns>
-    std::expected<void, std::string> BeginDownload(MCUpdateDisk& disk, const std::filesystem::path& folder);
+    /// <returns>
+    /// Whether there may be anything to get or put in place: not in a copy of the player's own, no update under way in
+    /// it. Or what's in the way, for the player.
+    /// </returns>
+    std::expected<bool, std::string> BeginDownload(MCUpdateDisk& disk, const std::filesystem::path& folder);
 
     /// <summary>The folders a start plays (<see cref="Played"/>).</summary>
     struct MCPlayed
@@ -228,12 +249,11 @@ namespace MCGameFolder
     std::string Remember(const std::filesystem::path& userFolder, const std::filesystem::path& folder);
 
     /// <summary>
-    /// Remembers <paramref name="folder"/>, which a start came to by itself, not the player's choice: only while what's
-    /// remembered is still <paramref name="known"/> (empty: nothing), so a choice stays.
+    /// Remembers <paramref name="folder"/>, which a start came to by itself, not the player's choice: only while nothing is
+    /// remembered, so a choice stays, its disk away or not.
     /// </summary>
     /// <returns>Empty, or what went wrong.</returns>
-    std::string RememberFound(const std::filesystem::path& userFolder, const std::filesystem::path& folder,
-                              const std::filesystem::path& known);
+    std::string RememberFound(const std::filesystem::path& userFolder, const std::filesystem::path& folder);
 
     /// <summary>
     /// A short name for <paramref name="install"/> to tell copies apart: its Wine wrapper's app name ("MechCommander
@@ -264,7 +284,8 @@ namespace MCGameFolder
     /// <summary>
     /// How the question is asked on a system that may have no message box or folder dialog for it (Linux: some desktops
     /// show neither without another package), and what it says besides. With <see cref="OwnWindow"/> it also looks closer
-    /// at what's picked: a listed copy must still be there, and a search cut short takes no copy for the only one.
+    /// at what's picked: a listed copy must still be there, a search cut short takes no copy for the only one, and what's
+    /// in the updater's own folders is no copy.
     /// </summary>
     struct MCAskOptions
     {

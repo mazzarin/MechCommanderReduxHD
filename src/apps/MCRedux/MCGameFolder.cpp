@@ -145,6 +145,13 @@ namespace
         return name.starts_with('.') || IsOneOf(name, SkippedFolders);
     }
 
+    /// <summary>Whether <paramref name="folder"/> is one of UpdaterFolders, or in one.</summary>
+    bool InUpdaterFolder(const std::filesystem::path& folder)
+    {
+        return std::any_of(folder.begin(), folder.end(),
+                           [](const std::filesystem::path& part) { return IsOneOf(ToUtf8(part), UpdaterFolders); });
+    }
+
     /// <summary>Whether <paramref name="folder"/> holds a file named <paramref name="name"/>, in any case.</summary>
     bool HasFile(const std::filesystem::path& folder, std::string_view name)
     {
@@ -241,6 +248,12 @@ namespace
         {
             for (const std::string_view drive : WrapperDrives)
             {
+                // Not even looked for with none left to read: the disk may be a slow network folder.
+                if (!_Allowance.HasMore())
+                {
+                    return;
+                }
+
                 // In the platform's separators, so a path found inside reads as one built part by part.
                 const std::filesystem::path path = app / std::filesystem::path(drive).make_preferred();
                 std::error_code error;
@@ -263,6 +276,12 @@ namespace
                                                   MCGameFolder::MCSearchAllowance& allowance, bool intoUpdaters)
     {
         std::vector<std::filesystem::path> found;
+
+        if (!intoUpdaters && InUpdaterFolder(root))
+        {
+            return found;
+        }
+
         MCInstallSearch search(found, allowance, intoUpdaters);
 
         if (EqualsIgnoringCase(ToUtf8(root.extension()), AppExtension))
@@ -683,12 +702,18 @@ bool MCGameFolder::OffersDownload(MCUpdateDisk& disk, const std::filesystem::pat
            setupOwns(install);
 }
 
+bool MCGameFolder::HoldsDownload(MCUpdateDisk& disk, const std::filesystem::path& folder)
+{
+    const auto record = MCInstalled::Read(disk, folder);
+    return !record || record->Release != 0 || MCContentUpdater::InstallBegun(disk, folder);
+}
+
 std::expected<void, std::string> MCGameFolder::DownloadReady(MCUpdateDisk& disk, const std::filesystem::path& install)
 {
     const auto notReady = [](std::string_view why)
     { return std::unexpected(std::format("The game can't be downloaded: {}.", why)); };
 
-    if (MCContentUpdater::SetupInstallOf(disk, install) == MCContentUpdater::MCSetupInstall::Kept)
+    if (HoldsDownload(disk, install))
     {
         if (const auto record = MCInstalled::Read(disk, install); !record)
         {
@@ -710,7 +735,7 @@ std::expected<void, std::string> MCGameFolder::DownloadReady(MCUpdateDisk& disk,
             const std::filesystem::path own = FromUtf8(MCContentList::UpdateFolder);
             std::filesystem::directory_iterator entry(install, error);
 
-            // (The updater's own folder, from a download that never began, holds nothing of anyone's.)
+            // (The updater's own folder, from a download that never began, holds nothing of anyone's but an HD choice.)
             while (!error && entry != std::filesystem::directory_iterator() && entry->path().filename() == own)
             {
                 entry.increment(error);
@@ -736,19 +761,29 @@ std::expected<void, std::string> MCGameFolder::DownloadReady(MCUpdateDisk& disk,
     return {};
 }
 
-std::expected<void, std::string> MCGameFolder::BeginDownload(MCUpdateDisk& disk, const std::filesystem::path& folder)
+std::expected<bool, std::string> MCGameFolder::BeginDownload(MCUpdateDisk& disk, const std::filesystem::path& folder)
 {
-    if (HasGameData(folder) || MCContentUpdater::SetupInstallOf(disk, folder) == MCContentUpdater::MCSetupInstall::Kept)
+    if (HoldsDownload(disk, folder))
     {
-        return {};
+        return true;
     }
 
-    if (auto ready = DownloadReady(disk, folder); !ready)
+    if (HasGameData(folder))
     {
-        return ready;
+        return MCContentSwap::UnderWay(disk, folder).value_or(true);
     }
 
-    return MCContentUpdater::Choose(disk, folder, {});
+    if (const auto ready = DownloadReady(disk, folder); !ready)
+    {
+        return std::unexpected(ready.error());
+    }
+
+    if (const auto begun = MCContentUpdater::BeginInstall(disk, folder); !begun)
+    {
+        return std::unexpected(begun.error());
+    }
+
+    return true;
 }
 
 MCGameFolder::MCPlayed MCGameFolder::Played(MCUpdateDisk& disk, const std::filesystem::path& found, bool named,
@@ -1037,10 +1072,9 @@ std::string MCGameFolder::Remember(const std::filesystem::path& userFolder, cons
     return WritePathFile(userFolder, RememberedFile, folder);
 }
 
-std::string MCGameFolder::RememberFound(const std::filesystem::path& userFolder, const std::filesystem::path& folder,
-                                        const std::filesystem::path& known)
+std::string MCGameFolder::RememberFound(const std::filesystem::path& userFolder, const std::filesystem::path& folder)
 {
-    if (const std::filesystem::path now = Remembered(userFolder); now != known)
+    if (const std::filesystem::path now = Remembered(userFolder); !now.empty())
     {
         SDL_Log("Game folder: %s stays the one remembered, not %s", ToUtf8(now).c_str(), ToUtf8(folder).c_str());
         return {};
@@ -1161,7 +1195,8 @@ std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<co
             continue;
         }
 
-        if (HasGameData(*picked) || (options.Unfinished && options.Unfinished(*picked)))
+        if (!(looksCloser && InUpdaterFolder(*picked)) &&
+            (HasGameData(*picked) || (options.Unfinished && options.Unfinished(*picked))))
         {
             return *picked;
         }
