@@ -1042,6 +1042,69 @@ TEST_CASE("Map package: what a map's own scripts include goes with it, but for t
                                "package: a map's scripts may include files in data/missions/warriors/.");
 }
 
+TEST_CASE("Added maps: a new version keeps the place its map had before another map of its name")
+{
+    const MCGameToAddTo game("keeps-place");
+    REQUIRE(
+        MCAddedMaps::Add(game.Places, game.Sent("1.mcgmap", Packed(FactsFor(MapFile), FilesFor(MapFile)))).has_value());
+    CHECK_EQ(MCAddedMaps::Start(game.Places).Files.size(), FilesFor(MapFile).size());
+    const std::filesystem::path other = game.Maps() / "another.mcgmap";
+    Write(other, Text(Packed(FactsFor(MapFile, "9", "starfall-other"), FilesFor(MapFile, " other"))));
+    std::filesystem::last_write_time(other, std::filesystem::file_time_type::clock::now() - std::chrono::hours(48));
+    const auto second = game.Sent("2.mcgmap", Packed(FactsFor(MapFile, "2"), FilesFor(MapFile, " two")));
+    REQUIRE(MCAddedMaps::Add(game.Places, second).has_value());
+    const MCAddedMaps::MCStarted started = MCAddedMaps::Start(game.Places);
+    CHECK_EQ(Played(game, started, "data\\terrain\\starfall.elv"), "data/terrain/starfall.elv two");
+}
+
+TEST_CASE("Added maps: an older version left beside the new one isn't read again at each start")
+{
+    const MCGameToAddTo game("superseded");
+    const std::filesystem::path older = game.Maps() / "1.mcgmap";
+    Write(older, Text(Packed(FactsFor(MapFile), FilesFor(MapFile))));
+    CHECK_EQ(MCAddedMaps::Start(game.Places).Files.size(), FilesFor(MapFile).size());
+    Write(game.Maps() / "2.mcgmap", Text(Packed(FactsFor(MapFile, "2"), FilesFor(MapFile, " two"))));
+    CHECK_EQ(Played(game, MCAddedMaps::Start(game.Places), "data\\terrain\\starfall.elv"),
+             "data/terrain/starfall.elv two");
+
+    // Its size and time as they were, only reading it would tell that it's spoiled.
+    const std::filesystem::file_time_type written = std::filesystem::last_write_time(older);
+    Write(older, std::string(std::filesystem::file_size(older), ' '));
+    std::filesystem::last_write_time(older, written);
+    CHECK(std::ranges::contains(MCAddedMaps::Start(game.Places).Notes,
+                                "1.mcgmap is left out. Another package of the same map takes its place: 2.mcgmap."));
+
+    // With it gone, so is its copy.
+    std::filesystem::remove(older);
+    MCAddedMaps::Start(game.Places);
+    CHECK_EQ(std::ranges::distance(std::filesystem::directory_iterator(game.Unpacked())), 1);
+}
+
+#ifndef _WIN32
+// A folder Windows doesn't let be written to is still written in, and a link there needs a right of its own.
+TEST_CASE("Added maps: a version that can't be unpacked leaves the one before it in the game")
+{
+    const MCGameToAddTo game("no-room");
+    Write(game.Maps() / "1.mcgmap", Text(Packed(FactsFor(MapFile), FilesFor(MapFile))));
+    const MCAddedMaps::MCStarted first = MCAddedMaps::Start(game.Places);
+    REQUIRE_EQ(first.Files.size(), FilesFor(MapFile).size());
+    Write(game.Maps() / "2.mcgmap", Text(Packed(FactsFor(MapFile, "2"), FilesFor(MapFile, " two"))));
+    std::filesystem::permissions(game.Unpacked(),
+                                 std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+    const MCAddedMaps::MCStarted started = MCAddedMaps::Start(game.Places);
+    std::filesystem::permissions(game.Unpacked(), std::filesystem::perms::owner_all);
+    CHECK_EQ(Played(game, started, "data\\terrain\\starfall.elv"), "data/terrain/starfall.elv");
+    CHECK(std::ranges::any_of(started.Notes, [](const std::string& note)
+                              { return Has(note, "2.mcgmap is left out. It can't be unpacked to"); }));
+    CHECK(std::ranges::any_of(started.Notes,
+                              [](const std::string& note) { return Has(note, "1.mcgmap is in the game"); }));
+    // With room again, the new one.
+    CHECK_EQ(Played(game, MCAddedMaps::Start(game.Places), "data\\terrain\\starfall.elv"),
+             "data/terrain/starfall.elv two");
+}
+
+#endif
+
 TEST_CASE("Added maps: an unpacked folder and a .dpk are added too")
 {
     const MCGameToAddTo game("others");
