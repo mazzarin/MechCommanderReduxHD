@@ -32,6 +32,8 @@ inline constexpr VARIANT_BOOL VARIANT_TRUE = -1;
 inline constexpr VARIANT_BOOL VARIANT_FALSE = 0;
 /// <summary>VariantChangeTypeEx's flag: a Boolean's text is True or False, not -1 or 0.</summary>
 inline constexpr USHORT VARIANT_ALPHABOOL = 0x02;
+/// <summary>VariantChangeTypeEx's flag: the locale's own formats, not those the user chose for it.</summary>
+inline constexpr USHORT VARIANT_NOUSEROVERRIDE = 0x04;
 
 // VarCmp's answers.
 inline constexpr HRESULT VARCMP_LT = 0;

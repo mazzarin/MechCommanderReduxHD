@@ -8,6 +8,8 @@ namespace
     const char* const APP_TITLE = "FitAbl";
     /// <summary>The line end Print # writes.</summary>
     const char* const LINE_END = "\r\n";
+    /// <summary>The locale of the United States' English.</summary>
+    constexpr LCID LOCALE_AMERICAN = 0x0409;
 
     /// <summary>The date Date returns, or 0 for the system clock's.</summary>
     DATE fixedToday = 0;
@@ -510,7 +512,9 @@ VbFile& VbFile::Value(const COleVariant& value)
         case VT_BOOL:
             return Text(value.boolVal != VARIANT_FALSE ? "True" : "False");
         case VT_DATE:
-            return Text(Vb::CStr(value) + " ");
+            // Port: Print writes it as the system's own settings do. The day in a mission's files is in a comment, which
+            // nothing reads, and is written the same everywhere: the month first.
+            return Text(text(changeType(value, VT_BSTR, LOCALE_AMERICAN, VARIANT_NOUSEROVERRIDE)) + " ");
         case VT_BSTR:
             return Text(text(value));
         default:
