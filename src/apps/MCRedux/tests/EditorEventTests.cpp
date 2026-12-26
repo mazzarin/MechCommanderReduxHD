@@ -7,8 +7,10 @@
 #include "MCWavesMap.h"
 #include "../../MCEditor/MultiMap.h"
 
+#include "abl/MCAblEffects.h"
 #include "abl/MCAblModule.h"
 #include "ai/MCMoveGeometry.h"
+#include "ai/MCTacticalOrder.h"
 #include "engine/MCByteFlag.h"
 #include "iface/MCBattleNotice.h"
 #include "mission/MCEarthquake.h"
@@ -18,6 +20,7 @@
 #include "object/MCArtillery.h"
 #include "object/MCGate.h"
 #include "object/MCGateType.h"
+#include "object/MCMechWarrior.h"
 #include "terrain/MCTerrain.h"
 
 #include <algorithm>
@@ -308,6 +311,31 @@ namespace
 }
 )";
     /// <summary>
+    /// A building an event lets nobody capture while a unit is on its way to it, and one the events leave alone.
+    /// </summary>
+    constexpr std::string_view Refused = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Events refused",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "plant": { "type": "Processing Plant", "at": [160, 200] },
+    "mill": { "type": "Processing Plant", "at": [130, 225] }
+  },
+  "units": {
+    "taker": { "type": "Bulldog", "at": [120, 200], "side": "team 1", "orders": { "do": "none" } },
+    "foe": { "type": "Harasser", "at": [230, 100], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "events": { "shut": { "when": { "time": "0:05" }, "do": { "capture": "plant", "is": "refused" } } },
+  "objectives": {
+    "team 1": [
+      { "do": "destroy all enemies" }, { "do": "capture buildings", "targets": ["mill"], "primary": false }
+    ],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+    /// <summary>
     /// When an event is judged, and what is so then: a success that waits for the objective above it, given at once or by
     /// its deadline; an "only if" as the "when" is true again; a unit that withdrew; and a side without units.
     /// </summary>
@@ -339,6 +367,11 @@ namespace
     "visit": {
       "when": { "near": [110, 230], "within": 50, "who": ["visitor"] },
       "only if": { "time": "0:10" },
+      "do": { "voice": "objective complete" }
+    },
+    "call": {
+      "when": { "near": [60, 230], "within": 50, "who": ["visitor"] },
+      "only if": { "time": "0:15" },
       "do": { "voice": "objective complete" }
     },
     "gone": { "when": { "units left": ["leaver"], "at most": 0 }, "do": { "voice": "objective complete" } },
@@ -686,6 +719,66 @@ TEST_CASE_ISOLATED("game: a mission's events, its objectives and its units comin
 }
 
 /// <summary>
+/// A unit on its way to capture what an event then lets nobody capture walks up to it, its order is over there, and what
+/// was queued after it runs. What any other script closes, as 1998's match maps do their artillery crates, it may open
+/// again: the unit waits there for that, and takes it.
+/// </summary>
+TEST_CASE_ISOLATED("game: an event's refusal ends a capture on its way, and another script's holds it as in 1998")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    // The most a walk here takes, and long past it.
+    constexpr int32_t WalkSeconds = 60;
+    const PlayedMission played = Start(Refused);
+    const std::shared_ptr<MCMover> taker = played.Unit("taker");
+    const std::shared_ptr<MCGameObject> plant = played.Building("plant");
+    const std::shared_ptr<MCGameObject> mill = played.Building("mill");
+    const auto captures = [&taker] { return taker->GetPilot()->CurTacOrder.Code == MCTacticalOrderCode::Capture; };
+
+    const auto playUntil = [](int32_t most, const auto& isSo)
+    {
+        for (int32_t second = 0; second < most && !isSo(); second++)
+        {
+            Play(1);
+        }
+
+        return isSo();
+    };
+
+    const Place home = played.At("taker");
+    MCTacticalOrder back;
+    back.Reset(MCOrderOrigin::Player, MCTacticalOrderCode::MoveToPoint, 0);
+    back.SetWayPoint(0, taker->GetPosition());
+    back.MoveParams.Wait = 0;
+    CHECK(plant->IsCaptureable() != 0);
+    Capture(played, "taker", "plant");
+    REQUIRE_EQ(taker->HandleTacticalOrder(back, 1, 1), 0);
+    Play(6);
+    CHECK_EQ(Happened(1), "1");
+    CHECK(plant->IsCaptureable() == 0);
+    CHECK(captures());
+    CHECK(playUntil(WalkSeconds, [&captures] { return !captures(); }));
+    CHECK(!played.IsAt("taker", home.Col, home.Row));
+    CHECK(plant->IsCaptured() == 0);
+    CHECK(playUntil(WalkSeconds, [&] { return played.IsAt("taker", home.Col, home.Row); }));
+
+    const auto setCaptureable = [&played](int32_t isOn)
+    { MCAblEffects::Make({.Routine = MCAblRoutineKey::SetCaptureable, .Integers = {played.Parts.at("mill"), isOn}}); };
+
+    Capture(played, "taker", "mill");
+    Play(2);
+    CHECK(captures());
+    setCaptureable(0);
+    CHECK(!playUntil(WalkSeconds, [&captures] { return !captures(); }));
+    CHECK(mill->IsCaptured() == 0);
+    setCaptureable(1);
+    CHECK(playUntil(WalkSeconds, [&mill] { return mill->IsCaptured() != 0; }));
+}
+
+/// <summary>
 /// An event is judged the moment its "when" is true, by what is so then: a success before it counts at once if the
 /// objective above is decided, and by that objective's deadline if it isn't; and a unit that withdrew is neither left nor
 /// near.
@@ -704,6 +797,7 @@ TEST_CASE_ISOLATED("game: a mission's events are judged the moment they come, an
         Second,
         WithIt,
         Visit,
+        Call,
         Gone,
         NotNear,
         Nobody,
@@ -757,6 +851,20 @@ TEST_CASE_ISOLATED("game: a mission's events are judged the moment they come, an
     putVisitor(110.0f, 230.0f);
     playUntil(13.0f);
     CHECK_EQ(times(Visit), 1);
+
+    // Before its time, then in time, but gone again within the second an event rests after it was judged: it happens.
+    playUntil(14.6f);
+    putVisitor(60.0f, 230.0f);
+    playUntil(14.8f);
+    CHECK_EQ(CountOf(Call, MCEventCount::Stops), 1);
+    putVisitor(150.0f, 120.0f);
+    playUntil(15.1f);
+    putVisitor(60.0f, 230.0f);
+    playUntil(15.4f);
+    putVisitor(150.0f, 120.0f);
+    playUntil(16.5f);
+    CHECK_EQ(times(Call), 1);
+    CHECK_EQ(CountOf(Call, MCEventCount::Stops), 1);
 
     playUntil(19.0f);
     CHECK(played.Unit("leaver")->HasWithdrawn());
@@ -911,8 +1019,9 @@ bool MCWavesMap::CanMake()
 MCWavesMap::MCGiven MCWavesMap::Give()
 {
     // The depot beside team 1's drop zones, which nobody can take again; the second wave 12 seconds after the first, with
-    // a strike and an earthquake apart from each other. The mill, which only a refusal at the end is about. The second
-    // objective is won before the first, which it waits for, and lost by an event as soon as the first is won.
+    // a strike and an earthquake apart from each other. The mill, which only a refusal at the end is about, and the yard,
+    // which only an objective is. The second objective is won before the first, which it waits for, and lost by an event
+    // as soon as the first is won.
     const std::string mission = std::format(R"({{
   "format": 1,
   "kind": "match",
@@ -921,6 +1030,7 @@ MCWavesMap::MCGiven MCWavesMap::Give()
   "buildings": {{
     "depot": {{ "type": "Processing Plant", "at": [182, 80] }},
     "mill": {{ "type": "Processing Plant", "at": [200, 80] }},
+    "yard": {{ "type": "Processing Plant", "at": [164, 80] }},
     "shed": {{ "type": "Farmhouse", "at": [150, 110] }},
     "barn": {{ "type": "Processing Plant", "at": [200, 150] }}
   }},
@@ -959,7 +1069,8 @@ MCWavesMap::MCGiven MCWavesMap::Give()
     "team 1": [
       {{ "do": "capture buildings", "targets": ["depot"], "primary": false }},
       {{ "do": "decided by events", "primary": false, "complete previous": true }},
-      {{ "do": "decided by events" }}
+      {{ "do": "decided by events" }},
+      {{ "do": "capture buildings", "targets": ["yard"], "primary": false }}
     ],
     "team 2": [{{ "do": "destroy all enemies" }}]
   }}
@@ -970,6 +1081,7 @@ MCWavesMap::MCGiven MCWavesMap::Give()
     return {.Files = std::shared_ptr<GivenFiles>(std::move(played.Files)),
             .Depot = played.Parts.at("depot"),
             .Mill = played.Parts.at("mill"),
+            .Yard = played.Parts.at("yard"),
             .First = played.Parts.at("first"),
             .Second = played.Parts.at("second"),
             .Leaver = played.Parts.at("leaver"),
