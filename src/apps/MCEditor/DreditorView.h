@@ -48,6 +48,12 @@ public:
     BOOL OnCmdMsg(UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo) override;
     /// <summary>Port-only: closes the dialog boxes left open on the map's units and objectives, and what they were picking.</summary>
     void closeMapDialogs();
+    /// <summary>
+    /// Port-only (Redux HD): brings the Events box back when it is away for a pick on the map, with the changes made in it,
+    /// for what would close it or another box in its place.
+    /// </summary>
+    /// <returns>Whether it was open; what asked waits for it to be closed.</returns>
+    bool returnToEvents();
     /// <summary>Makes the view without the border MFC gives it.</summary>
     BOOL PreCreateWindow(CREATESTRUCT& cs) override;
     /// <summary>
@@ -333,7 +339,7 @@ protected:
     void openUnitSettings(MoverObject& mover);
     /// <summary>
     /// Shows <paramref name="dialog"/>, of template <paramref name="id"/>, centred, in the place of the
-    /// <see cref="pausingDialog"/> there was; the view owns it.
+    /// <see cref="pausingDialog"/> there was; the view owns it. An Events box still open comes back instead.
     /// </summary>
     void openPausing(std::unique_ptr<CDialog> dialog, UINT id);
 

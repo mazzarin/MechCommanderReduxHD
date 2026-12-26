@@ -69,8 +69,13 @@ protected:
     afx_msg void OnLineKey(UINT nID, NMHDR* pNMHDR, LRESULT* pResult);
     /// <summary>Places the settings anew, asked by a message: the control that changed them may go too.</summary>
     afx_msg LRESULT OnPlaceSettings(WPARAM wParam, LPARAM lParam);
-    /// <summary>Opens the box of one of "any of these" again after a pick on the map.</summary>
+    /// <summary>
+    /// Opens the box of the draft of one of "any of these" over this one's: asked by a message for the same reason, and
+    /// after a pick on the map.
+    /// </summary>
     afx_msg LRESULT OnOpenAmong(WPARAM wParam, LPARAM lParam);
+    /// <summary>Removes the condition picked in "any of these", asked by a message too.</summary>
+    afx_msg LRESULT OnRemoveAmong(WPARAM wParam, LPARAM lParam);
 
     DECLARE_MESSAGE_MAP()
 
@@ -118,10 +123,8 @@ private:
     SearchList* amongList();
     /// <summary>Enables what can be done with the condition picked in it.</summary>
     void enableAmong();
+    /// <summary>Has the box of a condition of it opened; of a new one without <paramref name="line"/>.</summary>
     void editAmong(std::optional<size_t> line);
-    void removeAmong();
-    /// <summary>Opens the box of the draft over this one's.</summary>
-    void openAmong();
     void showNumber(const EventSetting& setting, UINT id);
 
     EventPartDraft& _draft;

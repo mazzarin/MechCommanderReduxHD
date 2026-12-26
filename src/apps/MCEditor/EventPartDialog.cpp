@@ -18,6 +18,7 @@ namespace
 
     constexpr UINT WM_PLACE_SETTINGS = WM_APP + 1;
     constexpr UINT WM_OPEN_AMONG = WM_APP + 2;
+    constexpr UINT WM_REMOVE_AMONG = WM_APP + 3;
 
     /// <summary>The settings' columns, as the unit orders' are.</summary>
     constexpr int COLUMNS = 4;
@@ -110,6 +111,7 @@ ON_NOTIFY_RANGE(NM_DBLCLK, IDC_EVENT_SETTING_FIRST, IDC_EVENT_SETTING_LAST, &Eve
 ON_NOTIFY_RANGE(LVN_KEYDOWN, IDC_EVENT_SETTING_FIRST, IDC_EVENT_SETTING_LAST, &EventPartDialog::OnLineKey)
 ON_MESSAGE(WM_PLACE_SETTINGS, &EventPartDialog::OnPlaceSettings)
 ON_MESSAGE(WM_OPEN_AMONG, &EventPartDialog::OnOpenAmong)
+ON_MESSAGE(WM_REMOVE_AMONG, &EventPartDialog::OnRemoveAmong)
 END_MESSAGE_MAP()
 
 void EventPartDialog::DoDataExchange(CDataExchange* pDX)
@@ -695,7 +697,7 @@ void EventPartDialog::OnSettingButton(UINT nID)
             editAmong(amongList()->picked());
             break;
         case REMOVE_PART:
-            removeAmong();
+            PostMessage(WM_REMOVE_AMONG);
             break;
         default:
             break;
@@ -745,7 +747,7 @@ void EventPartDialog::OnLineKey(UINT nID, NMHDR* pNMHDR, LRESULT* pResult)
     if (_settings[settingOf(nID)].kind == EventSettingKind::Parts &&
         reinterpret_cast<const NMLVKEYDOWN*>(pNMHDR)->wVKey == VK_DELETE)
     {
-        removeAmong();
+        PostMessage(WM_REMOVE_AMONG);
     }
 
     *pResult = 0;
@@ -782,10 +784,10 @@ void EventPartDialog::editAmong(std::optional<size_t> line)
 
     _draft.among = std::make_unique<EventPartDraft>(edit.editAmong(line));
     _draft.amongLine = line;
-    openAmong();
+    PostMessage(WM_OPEN_AMONG);
 }
 
-void EventPartDialog::removeAmong()
+LRESULT EventPartDialog::OnRemoveAmong([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
     if (const std::optional<size_t> line = amongList()->picked(); line.has_value())
     {
@@ -798,15 +800,11 @@ void EventPartDialog::removeAmong()
             amongList()->pick((std::min)(*line, left - 1));
         }
     }
-}
 
-LRESULT EventPartDialog::OnOpenAmong([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
-{
-    openAmong();
     return 0;
 }
 
-void EventPartDialog::openAmong()
+LRESULT EventPartDialog::OnOpenAmong([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
     EventPartDialog dialog(*_draft.among, resourceText(IDS_EVENT_ANY_OF), this);
     const INT_PTR answer = dialog.DoModal();
@@ -814,7 +812,7 @@ void EventPartDialog::openAmong()
     if (answer == PICKING)
     {
         EndDialog(PICKING);
-        return;
+        return 0;
     }
 
     std::optional<size_t> line = _draft.amongLine;
@@ -833,4 +831,6 @@ void EventPartDialog::openAmong()
         list->pick(*line);
         list->SetFocus();
     }
+
+    return 0;
 }

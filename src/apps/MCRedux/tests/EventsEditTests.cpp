@@ -390,6 +390,17 @@ TEST_CASE("Events box: events are added, copied, named, moved and taken out")
     CHECK_EQ(edit.sentences(0, EventList::OnlyIf)[1], "None of these: (any of these: the mission has run for 1:00; 5 % "
                                                       "of the time); \"the tower falls\" has happened");
 
+    // A name an event still waits for isn't given to another once its own is gone; a copy's cut name keeps whole letters.
+    {
+        EventsEdit other(map.Get());
+        other.rename(1, "event 2");
+        other.remove(1);
+        other.add(std::nullopt);
+        CHECK_EQ(other.events().back().Name, "event 3");
+        other.rename(1, std::string(37, 'x') + "\u00e9");
+        CHECK_EQ(other.events()[other.copy(1)].Name, std::string(37, 'x') + " 2");
+    }
+
     CHECK_EQ(edit.summary(2), "Wake the sleeper (and 14 more)");
     CHECK_EQ(edit.summary(0), "Sound the alarm");
     CHECK_EQ(edit.summary(1), "Nothing yet");

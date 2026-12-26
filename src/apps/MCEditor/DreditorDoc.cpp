@@ -66,6 +66,19 @@ DreditorDoc::DreditorDoc()
     // Dropped (EB-002): EnableAutomation and AfxOleLockApp.
 }
 
+BOOL DreditorDoc::SaveModified()
+{
+    for (POSITION place = GetFirstViewPosition(); place != nullptr;)
+    {
+        if (static_cast<DreditorView*>(GetNextView(place))->returnToEvents())
+        {
+            return FALSE;
+        }
+    }
+
+    return MapDocument::SaveModified();
+}
+
 void DreditorDoc::letGoOfMap()
 {
     MapDocument::letGoOfMap();
