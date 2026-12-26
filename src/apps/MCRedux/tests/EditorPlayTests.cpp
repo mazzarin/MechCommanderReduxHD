@@ -17,6 +17,7 @@
 #include "network/MCMultiPlayer.h"
 #include "network/MCMultiPlayerHandlers.h"
 #include "network/MCWorldStateChunk.h"
+#include "object/MCMechGameSystem.h"
 #include "object/MCMechWarrior.h"
 
 #include <array>
@@ -286,6 +287,24 @@ namespace
 }
 )";
 
+    /// <summary>A unit at a bay's way in, where one that comes to be mended stops.</summary>
+    constexpr std::string_view AtTheDoor = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "At the Door",
+  "description": "A unit that has no way to go to its bay.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": { "mech bay": { "type": "Mech Repair Bay", "at": [160, 120], "side": "team 1" } },
+  "units": {
+    "cat": { "type": "Mad Cat W", "at": [160, 125], "side": "team 1", "repairs at": 90, "orders": { "do": "sentry" } }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
     /// <summary>Takes half of its armor.</summary>
     void Hurt(MCMover& unit)
     {
@@ -367,6 +386,37 @@ TEST_CASE_ISOLATED("game: a map maker's damaged units walk out of their repair b
     {
         CheckRepairs(true);
     }
+}
+
+/// <summary>One that stands at the bay's way in already is mended as one that comes there is.</summary>
+TEST_CASE_ISOLATED("game: a map maker's damaged unit that stands at its repair bay's way in is mended")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(AtTheDoor);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    // Where a repair order sends a unit (MCTacticalOrder::Execute).
+    int32_t row = 0;
+    int32_t col = 0;
+    WorldCoordToMapTile(played.Building("mech bay")->GetPosition(), row, col);
+    MCVector3D wayIn = MapTileCellToWorldPos(row, col, 2, 1);
+    const std::shared_ptr<MCMover> cat = played.Unit("cat");
+    cat->SetPosition(wayIn);
+    REQUIRE(static_cast<float>(cat->DistanceFrom(wayIn)) < MoveMarginOfError[1]);
+    Hurt(*cat);
+
+    constexpr int32_t MostSeconds = 90;
+
+    for (int32_t second = 0; second < MostSeconds && !IsWhole(*cat); second++)
+    {
+        Play(1);
+    }
+
+    CHECK(IsWhole(*cat));
 }
 
 namespace

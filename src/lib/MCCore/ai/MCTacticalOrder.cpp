@@ -950,6 +950,14 @@ auto MCTacticalOrder::Execute(MCMechWarrior& pilot, int32_t& message) -> int32_t
                                                 SelectionIndex, MoveParams.WayPath.Mode[0] == 1 ? 5 : 4);
                 Time = 0.0f;
 
+                // Port-only (Redux HD): there already. The original's order is over then, and the unit isn't mended; a
+                // map maker's script would ask again for ever.
+                if (result == 1 && MoveParams.Wait != 0)
+                {
+                    pilot.ClearMoveOrders();
+                    result = 0;
+                }
+
                 if (result == 0)
                 {
                     message = 0xe;
