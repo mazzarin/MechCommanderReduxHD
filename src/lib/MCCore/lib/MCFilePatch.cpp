@@ -3,7 +3,8 @@
 #include "platform/MCFileSystem.h"
 #include "update/MCUpdateDisk.h"
 
-// HDiffPatch's patcher is built single-threaded (MCCore.vcxproj, src/mac/CMakeLists.txt); its headers are read the same.
+// HDiffPatch's patcher is built single-threaded (MCCore.vcxproj, src/cmake/libraries.cmake); its headers are read the
+// same.
 #define _IS_USED_MULTITHREAD 0
 #include "libHDiffPatch/HPatch/patch.h"
 

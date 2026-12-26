@@ -13,4 +13,4 @@ It unpacks the pack's frames 1.7 to 2.4 times as fast as miniz's inflate, which 
 in 25 us, not 43, on an M4 Pro; a large effect's in 131 us, not 311), the bulk of reading a frame the first time it is
 drawn. miniz stays for the editor's cabinets.
 
-Builds list its three C files in `src/lib/MCCore/MCCore.vcxproj` (their own ItemGroup) and `src/mac/CMakeLists.txt`.
+Builds list its three C files in `src/lib/MCCore/MCCore.vcxproj` (their own ItemGroup) and `src/cmake/libraries.cmake`.

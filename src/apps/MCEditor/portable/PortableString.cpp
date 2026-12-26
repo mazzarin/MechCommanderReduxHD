@@ -21,7 +21,7 @@ namespace
         const char* text;
     };
 
-    /// <summary>The string table (src/mac/editor_resources.cmake makes the list from MCEditor.rc).</summary>
+    /// <summary>The string table (src/cmake/editor_resources.cmake makes the list from MCEditor.rc).</summary>
     const StringResource STRINGS[] = {
 #include "EditorStrings.inc"
         // MFC's own that the core shows.

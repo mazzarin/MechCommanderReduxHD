@@ -33,7 +33,7 @@ target_include_directories(MCCore PRIVATE ${MC_SRC}/lib/xxHash-0.8.4)
 set_source_files_properties(${MC_SRC}/lib/MCCore/platform/MCGpuLimits.cpp
                             PROPERTIES INCLUDE_DIRECTORIES ${MC_SRC}/lib/SDL-release-3.4.22/src/video/khronos)
 # libdeflate's decompressor (lib/MCInflate's DEFLATE), in C as on Windows, so a library of its own outside MCCore's C++
-# options; the x86 file builds to nothing here.
+# options; the x86 file builds to nothing on an arm64 Mac.
 set(MC_LIBDEFLATE_DIR ${MC_SRC}/lib/libdeflate-1.26)
 add_library(mc_libdeflate STATIC ${MC_LIBDEFLATE_DIR}/lib/deflate_decompress.c ${MC_LIBDEFLATE_DIR}/lib/utils.c
                                  ${MC_LIBDEFLATE_DIR}/lib/x86/cpu_features.c)
@@ -75,7 +75,7 @@ target_include_directories(mc_sodium PRIVATE ${MC_SODIUM_DIR}/include/sodium PUB
 target_link_libraries(MCCore PUBLIC mc_sodium)
 # The internet games' networking (SPEC-in-game-lobby.md): libdatachannel's data channels over Mbed TLS, usrsctp and
 # libjuice, with plog's header-only logging. Each a library of its own, of every file MCCore.vcxproj lists
-# (tools/vendor/ice_itemgroups.py writes them), with the settings its own CMake gives it on the Mac under
+# (tools/vendor/ice_itemgroups.py writes them), with the settings its own CMake gives it under
 # libdatachannel's (their README.md files).
 function(mc_vendored_items out folder extension)
   string(REPLACE "." "\\." pattern "${folder}")
@@ -205,7 +205,7 @@ set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/abl/MCAblIncludes.cpp ${MC_SRC}/lib/MCCo
                    ${MC_SRC}/lib/MCCore/terrain/MCMapPictureRaster.cpp ${MC_SRC}/lib/MCCore/terrain/MCMapPictures.cpp)
 set_source_files_properties(${MC_CORE_NO_PCH} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 target_link_libraries(MCCore PUBLIC SDL3::SDL3-static mimalloc-static)
-# Apple's clang fuses a*b+c into one rounding where MSVC rounds twice; off, the game computes what it does on Windows
-# (the tests' recorded runs, and multiplayer with Windows players).
+# Clang fuses a*b+c into one rounding where MSVC rounds twice, and so may GCC; off, the game computes what it does on
+# Windows (the tests' recorded runs, and multiplayer with Windows players).
 target_compile_options(MCCore PUBLIC -ffp-contract=off ${MC_EXPERIMENTAL_LIBRARY})
 target_link_options(MCCore PUBLIC ${MC_EXPERIMENTAL_LIBRARY})

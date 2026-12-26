@@ -1,6 +1,7 @@
 # The macOS build of MechCommander Redux (Windows builds with src/MCRedux.slnx): SDL3 and mimalloc from src/lib,
 # MCCore as a static library, the game (MechCommander Redux.app) and the test suite (mc_tests), with the sources the
 # Visual Studio projects list. The GPU renderer runs on SDL GPU's Metal driver, with the HLSL shaders compiled to MSL.
+# What isn't the Mac's own is in src/cmake: the source lists, the libraries, the map editor's core and the version.
 #
 #   brew install cmake glslang spirv-cross
 #   cmake -S src/mac -B src/mac/build && cmake --build src/mac/build --parallel "$(sysctl -n hw.ncpu)"

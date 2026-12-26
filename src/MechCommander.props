@@ -72,7 +72,7 @@
   </ItemDefinitionGroup>
 
   <!-- Version (personal build): version.json's major.minor.patch and the branch's count of commits as the build, the
-       same on every platform ("0.2.1 (518)"; src/mac/version.cmake on the Mac). The updaters (Sparkle, WinSparkle)
+       same on every platform ("0.2.1 (518)"; src/cmake/version.cmake on the Mac). The updaters (Sparkle, WinSparkle)
        install only a higher build, and the count rises with every commit; nbgv's build (upstream's) counts only the
        commits since version.json's version changed, so it starts over at each version and differs between branches.
        MCCore (which every app references, so it builds first) writes it to build\generated\MCVersion.h; the file is

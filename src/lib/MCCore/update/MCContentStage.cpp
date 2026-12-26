@@ -4,7 +4,7 @@
 #include "platform/MCFileSystem.h"
 #include "update/MCUpdateDisk.h"
 
-// miniz is built without stdio or time (MCCore.vcxproj, src/mac/CMakeLists.txt); its header is read the same.
+// miniz is built without stdio or time (MCCore.vcxproj, src/cmake/libraries.cmake); its header is read the same.
 #define MINIZ_NO_STDIO
 #define MINIZ_NO_TIME
 #include "miniz.h"

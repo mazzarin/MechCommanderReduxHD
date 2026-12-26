@@ -1,6 +1,6 @@
 #pragma once
 
-// Port-only (Redux HD): a game folder for the tests of the map editor's core (src/mac/CMakeLists.txt's mc_editor). The
+// Port-only (Redux HD): a game folder for the tests of the map editor's core (src/cmake/editor.cmake's mc_editor). The
 // core's stdafx.h comes first, so a test that includes this is built without the tests' precompiled header, with
 // MC_EDITOR_PORTABLE, and no part of the Windows projects' tests (as EditorMapTests.cpp is).
 

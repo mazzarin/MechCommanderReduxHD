@@ -1,5 +1,5 @@
-// Plain C++, built without the precompiled header (MCCore.vcxproj, src/mac's MC_CORE_NO_PCH): the map editor builds it
-// too (MCEditor.vcxproj).
+// Plain C++, built without the precompiled header (MCCore.vcxproj, src/cmake's MC_CORE_NO_PCH): the map editor builds
+// it too (MCEditor.vcxproj).
 
 #include "ai/MCAreaSteps.h"
 
