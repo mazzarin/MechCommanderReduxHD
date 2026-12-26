@@ -70,9 +70,11 @@ namespace
     /// the socket's lock, and wake it. Shared by the socket and its thread, which finishes the close after the socket is
     /// destroyed.
     ///
-    /// A close is one more entry in the queue, after all that was sent before it, and the thread looks at the queue and
-    /// at whether the socket is closed together, under the one lock (<see cref="SendQueued"/>): closed with nothing
-    /// queued, its close has gone. So a player's leave can't fall between the two.
+    /// A close takes the place of what's queued and hasn't started to go, as Windows' socket drops it: behind a link's
+    /// long queue it wouldn't go in the time it has, and the service would keep the player's place. The message under way
+    /// is finished first, as a frame can't be left partway. The thread looks at the queue and at whether the socket is
+    /// closed together, under the one lock (<see cref="SendQueued"/>): closed with nothing queued, its close has gone. So
+    /// a player's leave can't fall between the two.
     /// </summary>
     class MCSocketWork final
     {
@@ -481,7 +483,7 @@ namespace
 
         /// <summary>
         /// The service's close, <paramref name="farewell"/> its code and reason: answered with its code, as one is
-        /// (RFC 6455's 5.5.1), in place of what still waited: the service reads no more messages.
+        /// (RFC 6455's 5.5.1).
         /// </summary>
         void AnswerClose(std::string_view farewell)
         {
@@ -491,12 +493,6 @@ namespace
             const unsigned code = coded ? byte(0) << ByteBits | byte(1) : NoCodeGiven;
             const std::string_view reason = coded ? farewell.substr(CodeBytes) : std::string_view();
             const std::scoped_lock lock(_Lock);
-
-            if (_State == State::Open)
-            {
-                _Outbox.clear();
-            }
-
             // (Closed already, the game's own close is on its way, and is the answer.)
             Close(std::string(farewell.substr(0, coded ? CodeBytes : 0)),
                   std::format("closed ({}){}{}", code, reason.empty() ? "" : ": ", reason));
@@ -539,13 +535,14 @@ namespace
         }
 
         /// <summary>
-        /// Closes it, under the lock, with <paramref name="close"/> (its code and reason) queued after all that waits, if
-        /// it's open: once, with the first reason given.
+        /// Closes it, under the lock, with <paramref name="close"/> (its code and reason) to go in place of all that waits,
+        /// if it's open: once, with the first reason given.
         /// </summary>
         void Close(std::string close, std::string why)
         {
             if (_State == State::Open)
             {
+                _Outbox.clear();
                 _Outbox.push_back({.Type = CURLWS_CLOSE, .Data = std::move(close)});
             }
 

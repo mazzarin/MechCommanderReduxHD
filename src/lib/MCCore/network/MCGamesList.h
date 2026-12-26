@@ -171,6 +171,11 @@ public:
     bool Update();
 
     MCGamesState State() const;
+    /// <summary>
+    /// INTERNET: the service has turned this game away for good (it must update, or its copy is blocked): nothing is
+    /// played from here, so no room of MCO's is listed or joined either.
+    /// </summary>
+    bool TurnedAway() const;
     /// <summary>The games, open ones first; none while <see cref="State"/> isn't Listed.</summary>
     std::span<const MCListedGame> Games() const { return _Games; }
     /// <summary>The game with <paramref name="key"/>, while listed.</summary>
@@ -192,7 +197,8 @@ private:
     bool ReadInternetGames();
     /// <summary>
     /// MCO's rooms as the list shows them, when it has listed them; those of the service's games (the same id and name
-    /// passed on in its list) left out, as listed already.
+    /// passed on in its list) left out, as listed already. None once the service has turned this game away
+    /// (<see cref="TurnedAway"/>).
     /// </summary>
     std::vector<MCListedGame> McoGames() const;
     /// <summary>
@@ -203,7 +209,7 @@ private:
     /// <summary>
     /// Port-only (Redux HD; SPEC-mco-hosting.md's "The switch"): INTERNET in MCO's lobby while the switch shows MCO's
     /// rooms (MCMcoSwitch::RoomsOn), once the service's list has said it or <see cref="McoListWait"/> has passed without
-    /// a list (never before), out of it otherwise; whether that changed.
+    /// a list (never before), out of it otherwise, and once the service has turned this game away; whether that changed.
     /// </summary>
     bool KeepMcoLobby();
 

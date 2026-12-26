@@ -356,6 +356,11 @@ private:
     void ShowMcoRoom(const MCMcoSeen& seen);
     /// <summary>A wait over the list (<paramref name="text"/>) whose CANCEL leaves MCO's room.</summary>
     void ShowMcoWait(std::string text);
+    /// <summary>
+    /// The service has turned this game away (MCGamesList::TurnedAway) while a room of MCO's was being joined: the join is
+    /// called off, as CANCEL does. A player in the room already stays, as when INTERNET closes.
+    /// </summary>
+    void CallOffMcoJoin();
     /// <summary>MCO's match: the game joins it through the guest's bridge (its join's wait over the room).</summary>
     void TendMcoMatch(const MCMcoSeen& seen);
     /// <summary>

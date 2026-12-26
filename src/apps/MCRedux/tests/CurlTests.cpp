@@ -257,6 +257,35 @@ TEST_CASE("curl: a POST whose connection ends with no answer isn't sent again, t
     CHECK_EQ(paths, std::vector<std::string>({"GET /check", "POST /create", "GET /after", "GET /again", "GET /again"}));
 }
 
+TEST_CASE("curl: a POST that may be sent twice goes on the connection kept from before, and again when that one ends "
+          "with no answer; any other opens its own")
+{
+    constexpr std::string_view Kept = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n";
+    MCPostServer server(
+        {std::string(Kept), std::string(Kept), std::string(Kept), "", std::string(Kept), std::string(Kept)});
+    const auto transfer = MCMakeCurlGet();
+    const auto post = [&](bool repeatable)
+    {
+        MCGathered reply;
+        const auto posted = transfer->Post(server.Address("/poll"),
+                                           {.ContentType = "text/plain", .Body = "x", .Repeatable = repeatable}, reply);
+        return posted.has_value() && reply.Statuses == 1;
+    };
+
+    CHECK(post(true));
+    CHECK(post(true));
+    CHECK(post(true));
+    CHECK_EQ(server.Connections(), size_t{1});
+
+    // The kept one ends with no answer: sent again, on a new one.
+    CHECK(post(true));
+    CHECK_EQ(server.Requests().size(), size_t{5});
+    CHECK_EQ(server.Connections(), size_t{2});
+
+    CHECK(post(false));
+    CHECK_EQ(server.Connections(), size_t{3});
+}
+
 TEST_CASE("curl: a host whose headers come slowly isn't given up on while they come")
 {
     // Longer in all than the wait for each step, each line a tenth of it.

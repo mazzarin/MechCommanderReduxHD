@@ -115,7 +115,8 @@ namespace MCUpdater
         Files,
         /// <summary>
         /// Nothing by itself: the version's program is one this copy can't install (update/MCContentUpdater.h's
-        /// MCOffer::ByHand), so the player downloads it from its page. It's shown Found, and can only be skipped.
+        /// MCOffer::ByHand), so the player downloads it from its page. It's shown Found, and can only be skipped (not
+        /// one that's <see cref="MCStatus::Required"/>).
         /// </summary>
         ByHand,
     };
@@ -266,7 +267,9 @@ namespace MCUpdater
         std::string Version;
         /// <summary>What it puts in (the program's backend alone: a program).</summary>
         MCBrings Brings = MCBrings::Version;
-        /// <summary>No copy may stay below it: no SKIP (it came by itself, and didn't run here).</summary>
+        /// <summary>
+        /// No copy may stay below it: no SKIP (it came by itself and didn't run here, or the player downloads it by hand).
+        /// </summary>
         bool Required = false;
         /// <summary>What it brings, as plain text (lines apart by newlines).</summary>
         std::string Notes;

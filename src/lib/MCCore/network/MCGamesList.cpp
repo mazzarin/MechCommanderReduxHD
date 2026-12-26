@@ -301,7 +301,7 @@ bool MCGamesList::KeepMcoLobby()
     // list has said its switch, or the wait for the list has passed without one: a switch turned off is never crossed.
     // Once heard, a drop of the list's socket leaves MCO's lobby as the switch last said.
     _McoHeard = _McoHeard || _McoSwitch.has_value() || McoWaitOver();
-    const bool wanted = _Open && MCMcoRooms::Available() && MCMcoSwitch::RoomsOn() && _McoHeard;
+    const bool wanted = _Open && MCMcoRooms::Available() && MCMcoSwitch::RoomsOn() && _McoHeard && !TurnedAway();
 
     if (wanted == _McoLobby)
     {
@@ -532,7 +532,7 @@ std::vector<MCListedGame> MCGamesList::McoGames() const
 {
     std::vector<MCListedGame> games;
 
-    if (!MCMcoRooms::Available() || !MCMcoSwitch::RoomsOn() || !McoWaitOver())
+    if (!MCMcoRooms::Available() || !MCMcoSwitch::RoomsOn() || !McoWaitOver() || TurnedAway())
     {
         return games;
     }
@@ -576,6 +576,11 @@ bool MCGamesList::McoWaitOver() const
     // rooms show anyway, and the copies go as the list comes.
     return (_List != nullptr && _List->Listing().has_value()) ||
            (!_ListHeard && Clock::now() - _OpenedAt >= McoListWait);
+}
+
+bool MCGamesList::TurnedAway() const
+{
+    return _List != nullptr && _List->Refusal().has_value();
 }
 
 MCGamesState MCGamesList::State() const

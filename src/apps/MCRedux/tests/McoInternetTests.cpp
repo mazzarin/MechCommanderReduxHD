@@ -961,6 +961,101 @@ TEST_CASE_ISOLATED("game: INTERNET's MechCommander Online rooms wait for the ser
 }
 
 /// <summary>
+/// Port-only (Redux HD): the service turning this game away for good (it must update, or its copy is blocked) with MCO's
+/// rooms listed already, as after a list slow to come: they go, the pick and JOIN GAME with them, and the room whose
+/// password was being typed isn't joined; the player reads why instead.
+/// </summary>
+TEST_CASE_ISOLATED("game: INTERNET lists and joins no MechCommander Online room once the service has turned this game "
+                   "away")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    struct MCTurnedAway
+    {
+        std::string_view Said;
+        std::string_view Reads;
+    };
+
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+
+    for (const MCTurnedAway& turned :
+         {MCTurnedAway{"update", "Update to play online."}, {"banned", "This copy is blocked from online games."}})
+    {
+        const MCTest::Scope scope(std::format("the service says \"{}\"", turned.Said));
+        MCGamesScreen& screen = OpenInternet();
+        // The wait for the list over: MCO's rooms alone, one's password asked.
+        REQUIRE(SettleUntil([&] { return screen.Seen().Rows.size() == 3; }));
+        PickNamed(screen, "Bunker");
+        CHECK(screen.Seen().CanJoin);
+        screen.PressJoin();
+        Settle();
+        REQUIRE(screen.PasswordWindow());
+
+        standIns.List.Send(Json{{"t", turned.Said}});
+        REQUIRE(SettleUntil([&] { return screen.Seen().Empty == turned.Reads; }));
+        CHECK(screen.Seen().Rows.empty());
+        CHECK(screen.List().Games().empty());
+        CHECK(screen.Seen().PickName.empty());
+        CHECK(!screen.Seen().CanJoin);
+
+        // Its password typed all the same: MCO isn't asked.
+        const size_t joins = standIns.Mco.Asked("register_peer");
+        screen.PasswordWindow()->SetTyped(std::string(BunkerPassword));
+        screen.PasswordWindow()->PressJoin();
+        Settle();
+        CHECK(!MCMcoRooms::Now().Seen().Room.has_value());
+        CHECK_EQ(standIns.Mco.Asked("register_peer"), joins);
+        // Nor its lobby any longer.
+        REQUIRE(SettleUntil([] { return !MCMcoRooms::Now().Seen().Listed; }));
+
+        screen.Back();
+        REQUIRE(SettleUntil([] { return !OnInternet(); }));
+    }
+}
+
+/// <summary>
+/// Port-only (Redux HD): the service turning this game away while MCO's room is being joined, MCO slow to answer: the join
+/// is called off, its wait gone from over the list, and MCO's late answer seats no one.
+/// </summary>
+TEST_CASE_ISOLATED("game: a join of a MechCommander Online room under way is called off as the service turns this game "
+                   "away")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCStandIns standIns;
+    REQUIRE(MCTestGame::StartLogistics());
+    MCGamesScreen& screen = OpenInternet();
+    REQUIRE(SettleUntil([&] { return screen.Seen().Rows.size() == 3; }));
+    PickNamed(screen, "Solaris Night");
+    const size_t registered = standIns.Mco.Asked("register_peer");
+    standIns.Mco.Hold("register_peer");
+    screen.PressJoin();
+    REQUIRE(SettleUntil([] { return MCMcoRooms::Now().Seen().Busy; }));
+    CHECK_EQ(DialogText(), std::string("Joining Solaris Night..."));
+
+    standIns.List.Send(Json{{"t", "update"}});
+    REQUIRE(SettleUntil([&] { return screen.Seen().Empty == "Update to play online."; }));
+    CHECK(DialogText().empty());
+
+    const size_t left = standIns.Mco.Asked("unregister_peer");
+    standIns.Mco.LetGo();
+    // Out of the room, then of the lobby.
+    REQUIRE(SettleUntil([&] { return standIns.Mco.Asked("unregister_peer") > left; }));
+    CHECK(standIns.Mco.Asked("register_peer") > registered);
+    Settle();
+    CHECK(!MCMcoRooms::Now().Seen().Room.has_value());
+    CHECK(!screen.Seen().InRoom);
+    CHECK(DialogText().empty());
+}
+
+/// <summary>
 /// SPEC-mco-hosting.md's "The switch": its rooms part heard off before (kept in the user folder) keeps MCO's rooms hidden
 /// past the wait; the list's switch on shows them.
 /// </summary>

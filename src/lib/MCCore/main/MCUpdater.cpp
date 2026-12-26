@@ -1418,6 +1418,7 @@ namespace
         Current = {.Stage = MCStage::Found,
                    .Version = Printable(ByHand->ShownVersion(Content->RunningBuild), MaxVersionLength, false),
                    .Brings = MCBrings::ByHand,
+                   .Required = ByHand->RequiredByHand,
                    .Notes = Printable(ByHand->Release.Notes, MaxNotesLength, true)};
         SDL_Log("Updater: %s is out, for the player to download", Current.Version.c_str());
         Changed();
@@ -1662,7 +1663,7 @@ namespace
         {
             InstallAfterFailure();
         }
-        else if (ByHand && answer == MCAnswer::Skip)
+        else if (ByHand && !ByHand->RequiredByHand && answer == MCAnswer::Skip)
         {
             KeepSkip(*ByHand);
             ByHand.reset();

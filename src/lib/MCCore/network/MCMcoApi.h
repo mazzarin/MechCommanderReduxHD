@@ -594,7 +594,12 @@ namespace MCMcoApi
         /// <summary>Renews <paramref name="peer"/>'s lapsed token (recover_peer).</summary>
         MCResult<void> Recover(MCPeer& peer);
 
-        MCResult<MCAnswer> Post(const std::string& address, std::string_view contentType, std::string& body);
+        /// <summary>
+        /// Posts <paramref name="body"/>, wiped after; <paramref name="repeatable"/> for a question that changes nothing
+        /// (MCHttpSource::MCPost::Repeatable).
+        /// </summary>
+        MCResult<MCAnswer> Post(const std::string& address, std::string_view contentType, std::string& body,
+                                bool repeatable = false);
 
         MCHttpSource::MCGet& _Transfer;
         MCClient _Client;

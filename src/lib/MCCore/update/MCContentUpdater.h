@@ -174,6 +174,11 @@ namespace MCContentUpdater
         /// </summary>
         bool ByHand = false;
         /// <summary>
+        /// By hand, and the program running is below release.json's lowest release a copy may stay on: it can't be
+        /// skipped.
+        /// </summary>
+        bool RequiredByHand = false;
+        /// <summary>
         /// An update armed at an earlier start whose setup still waits for one of the player's own
         /// (MCSetupBackend::Waiting): nothing to fetch or ask, no content, only said, as nothing else would. By the version
         /// armed, whatever the host has since, with no notes; armed with none kept, only while its release is the one out.

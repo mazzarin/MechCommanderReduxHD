@@ -17,8 +17,8 @@ struct MCCurlSocketWaits
     /// </summary>
     std::chrono::milliseconds Silence = std::chrono::seconds(90);
     /// <summary>
-    /// Closed, how long what's still to go (the close last) waits for a network that takes none of it; and then how long
-    /// the service has to end its side.
+    /// Closed, how long what's still to go (the message under way, then the close) waits for a network that takes none of
+    /// it; and then how long the service has to end its side.
     /// </summary>
     std::chrono::milliseconds Leave = std::chrono::seconds(1);
     /// <summary>The most a close takes to go on a network that takes a little at a time: the game's quit waits for it.</summary>
