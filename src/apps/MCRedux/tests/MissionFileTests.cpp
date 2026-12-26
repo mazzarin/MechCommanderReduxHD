@@ -1182,6 +1182,9 @@ TEST_CASE("Mission file: a save that stops part way leaves the files as they wer
     MakeSolo(document);
     REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
     document.nameDocument(game.MapPath("mine"));
+    // Its campaign file by its whole path: one in the current folder isn't put back once the program has ended.
+    CHECK(std::ranges::contains(document.filesOfSave(game.MapPath("mine"), true, MissionSave::Full),
+                                EditorDataPath() + "\\Data\\Missions\\campaignmine.fit", &EditorSaveFile::path));
     const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
     const std::map<std::string, std::filesystem::file_time_type> written = TimesIn(game.DataFolder());
 

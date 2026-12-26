@@ -163,10 +163,13 @@ namespace
         return dataPath() + "\\Data\\Missions\\" + briefingFilesOf(name, false).front();
     }
 
-    /// <summary>A solo mission's campaign file. Original behaviour: under the current folder, not the data path.</summary>
+    /// <summary>
+    /// A solo mission's campaign file. Port: in the game's folder, as the save's others; the original's is in the current
+    /// one, which is the same unless something changed it.
+    /// </summary>
     CString campaignPathOf(const CString& name)
     {
-        return "data\\missions\\campaign" + name + ".fit";
+        return dataPath() + "\\Data\\Missions\\campaign" + name + ".fit";
     }
 
     /// <summary>A solo mission's save game, <paramref name="name"/>.sol.</summary>
