@@ -69,7 +69,9 @@
     <ClCompile Include="EventFindings.cpp" />
     <ClCompile Include="EventPartDialog.cpp" />
     <ClCompile Include="EventPartEdit.cpp" />
+    <ClCompile Include="EventsBoxEdit.cpp" />
     <ClCompile Include="EventsDialog.cpp" />
+    <ClCompile Include="EventSettingsLayout.cpp" />
     <ClCompile Include="FindBar.cpp" />
     <ClCompile Include="FindingText.cpp" />
     <ClCompile Include="FindModel.cpp" />
@@ -194,6 +196,7 @@
     <ClCompile Include="ObjectivesTeamDialog.cpp" />
     <ClCompile Include="ObjectLibrary.cpp" />
     <ClCompile Include="OpenMapDialog.cpp" />
+    <ClCompile Include="OrderEdit.cpp" />
     <ClCompile Include="OverlayTools.cpp" />
     <ClCompile Include="OwnScript.cpp" />
     <ClCompile Include="Parameter.cpp" />
@@ -283,6 +286,7 @@
     <ClCompile Include="UnitOrdersDialog.cpp" />
     <ClCompile Include="UnitRecord.cpp" />
     <ClCompile Include="UnitSettingsDialog.cpp" />
+    <ClCompile Include="UnitSettingsEdit.cpp" />
     <ClCompile Include="ValueDialog.cpp" />
     <ClCompile Include="VbRuntime.cpp" />
     <ClCompile Include="VertexTool.cpp" />
@@ -304,6 +308,9 @@
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\EditorSettings.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\EventBoxes.cpp">
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\FileBoxes.cpp">
@@ -370,6 +377,9 @@
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\TacticalPanel.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\UnitBoxes.cpp">
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\WindowBox.cpp">
@@ -439,9 +449,12 @@
     <ClInclude Include="EventFindings.h" />
     <ClInclude Include="EventPartDialog.h" />
     <ClInclude Include="EventPartEdit.h" />
+    <ClInclude Include="EventsBoxEdit.h" />
     <ClInclude Include="EventsDialog.h" />
+    <ClInclude Include="EventSettingsLayout.h" />
     <ClInclude Include="FindBar.h" />
     <ClInclude Include="FindingText.h" />
+    <ClInclude Include="FindingTone.h" />
     <ClInclude Include="FindModel.h" />
     <ClInclude Include="FinishedMaps.h" />
     <ClInclude Include="FitAbl.h" />
@@ -552,6 +565,7 @@
     <ClInclude Include="ObjectivesTeamDialog.h" />
     <ClInclude Include="ObjectLibrary.h" />
     <ClInclude Include="OpenMapDialog.h" />
+    <ClInclude Include="OrderEdit.h" />
     <ClInclude Include="OverlayTools.h" />
     <ClInclude Include="OwnScript.h" />
     <ClInclude Include="Parameter.h" />
@@ -649,6 +663,7 @@
     <ClInclude Include="UnitOrdersDialog.h" />
     <ClInclude Include="UnitRecord.h" />
     <ClInclude Include="UnitSettingsDialog.h" />
+    <ClInclude Include="UnitSettingsEdit.h" />
     <ClInclude Include="ValueDialog.h" />
     <ClInclude Include="VbRuntime.h" />
     <ClInclude Include="VertexTool.h" />
@@ -670,6 +685,9 @@
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\EditorSettings.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\EventBoxes.h">
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\FileBoxes.h">
@@ -736,6 +754,9 @@
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\TacticalPanel.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\UnitBoxes.h">
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\WindowBox.h">

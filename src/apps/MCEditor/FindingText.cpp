@@ -17,7 +17,7 @@ ON_WM_ERASEBKGND()
 ON_MESSAGE(WM_SETTEXT, &FindingText::OnSetText)
 END_MESSAGE_MAP()
 
-void FindingText::show(const CString& text, Tone tone)
+void FindingText::show(const CString& text, FindingTone tone)
 {
     _tone = tone;
     SetWindowText(text);
@@ -55,20 +55,20 @@ void FindingText::OnPaint()
     CFont* before = drawn.SelectObject(GetFont());
     CRect line = client;
 
-    if (_tone != Tone::Plain)
+    if (_tone != FindingTone::Plain)
     {
         // Beside the first line's middle.
         const int size = theme.scaled(SIGN_SIZE);
         const int height = drawn.GetTextExtent(text).cy;
         const CRect sign(CPoint(client.left, client.top + (height - size) / 2), CSize(size, size));
-        const bool isMistake = _tone == Tone::Mistake;
+        const bool isMistake = _tone == FindingTone::Mistake;
         drawIcon(buffer.dc(), isMistake ? EditorIcon::Stop : EditorIcon::Warning, sign, size,
                  isMistake ? colors.stop : colors.warning);
         line.left = sign.right + theme.scaled(SIGN_GAP);
     }
 
     drawn.SetBkMode(TRANSPARENT);
-    drawn.SetTextColor(_tone == Tone::Warning ? colors.dimText : colors.text);
+    drawn.SetTextColor(_tone == FindingTone::Warning ? colors.dimText : colors.text);
     drawn.DrawText(text, line, DT_LEFT | DT_TOP | DT_WORDBREAK | DT_EDITCONTROL | DT_END_ELLIPSIS | DT_NOPREFIX);
     drawn.SelectObject(before);
 }

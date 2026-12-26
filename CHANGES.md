@@ -1312,6 +1312,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Set Height** on the whole map, applied more than once, is undone to the ground there was before the first.
 - **Set Height** on the whole map and **Make Hilly** take off what they put in the water, and ask first if an objective or an
   order names it, as every other change of height does. The original left units and buildings under water.
+- **Apply** in **Set Height** changes nothing when no number is typed. The original said so, then set the ground to the last
+  height it had taken.
 - A change of height leaves a bridge and concrete alone where the ground stays as high as it was. The original took a bridge
   off the water there, and Undo didn't bring it back.
 - Concrete and crops lowered to height 0 become water. The original left them there, and the units on them.
@@ -1409,6 +1411,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A quotation mark in an objective's name no longer cuts the name short in the game, which shows it as '.
 - Undo takes back a new variant chosen in a 'Mech's settings.
 - A map opened after one with the other set of tiles no longer shows in that one's colours (green water).
+- **Redux HD.** In the dark theme, a greyed line of an objective's **More** reads clearly, and the map's scroll bars stay
+  dark when a match map is opened after a single-player mission.
 - Fixed several memory, file and handle leaks.
 
 ---

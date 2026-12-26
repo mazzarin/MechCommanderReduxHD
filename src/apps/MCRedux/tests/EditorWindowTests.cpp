@@ -570,7 +570,9 @@ TEST_CASE_ISOLATED("Editor window: a match of Map Features' search is marked and
         return;
     }
 
-    constexpr std::string_view Search = "wall";
+    // More matches than show at once, each of another name.
+    constexpr std::string_view Search = "tank";
+    constexpr size_t FewestMatches = 20;
     const MCEditorTestGame game("window-search-keys");
     MakeOwnMap(game);
     std::vector<std::string> names;
@@ -591,7 +593,7 @@ TEST_CASE_ISOLATED("Editor window: a match of Map Features' search is marked and
         }
     }
 
-    REQUIRE(names.size() > 60);
+    REQUIRE(names.size() >= FewestMatches);
     const auto expectMarked = [](const std::string& name) { return std::format("expect tile marked {}\n", name); };
     std::string script = std::format("menu File > Open...\ntype {}\nkey Enter\nkey Cmd+Shift+F\nkey Down Arrow\n"
                                      "expect tile marked\ntype {}\nexpect tile marked\n",
@@ -782,82 +784,6 @@ namespace
   "objectives": [{ "do": "destroy all enemies" }]
 }
 )";
-
-    /// <summary>What the window does with <see cref="OwnMap"/> between opening and saving it.</summary>
-    std::string OpenedAndSaved(std::string_view steps)
-    {
-        return std::format("menu File > Open...\n"
-                           "type {0}\n"
-                           "key Enter\n"
-                           "expect title {0}\n"
-                           "{1}"
-                           "key Cmd+S\n",
-                           OwnMap, steps);
-    }
-
-    /// <summary>The part of <paramref name="bytes"/> round <paramref name="at"/> on one line, to be read in a failed check.</summary>
-    std::string PartAt(const std::string& bytes, size_t at)
-    {
-        constexpr size_t Before = 40;
-        constexpr size_t Length = 100;
-        const size_t begin = at - (std::min)(at, Before);
-        std::string part = bytes.substr(begin, Length);
-        std::ranges::replace(part, '\n', '|');
-        return part;
-    }
-
-    /// <summary>The files that aren't in both, or not the same, a line each, with where a file's bytes part.</summary>
-    std::string DifferentFiles(const std::map<std::string, std::string>& ones,
-                               const std::map<std::string, std::string>& others)
-    {
-        std::string different;
-
-        for (const auto& [name, bytes] : ones)
-        {
-            const auto other = others.find(name);
-
-            if (other == others.end())
-            {
-                different += name + "\n";
-            }
-            else if (other->second != bytes)
-            {
-                const auto at = static_cast<size_t>(std::ranges::mismatch(bytes, other->second).in1 - bytes.begin());
-                different += std::format("{}: {} / {}\n", name, PartAt(bytes, at), PartAt(other->second, at));
-            }
-        }
-
-        for (const auto& [name, bytes] : others)
-        {
-            different += ones.contains(name) ? "" : name + "\n";
-        }
-
-        return different;
-    }
-
-    /// <summary>
-    /// Runs <paramref name="steps"/> on the map of <paramref name="mission"/> in the window, and checks that it's saved as
-    /// the map of <paramref name="changed"/> is by the editor's own tools, with <paramref name="messages"/> alone said.
-    /// </summary>
-    void CheckSavedAs(std::string_view mission, std::string_view steps, std::string_view changed,
-                      std::string_view messages = {})
-    {
-        MCTestGame::OpenFastFiles();
-        std::map<std::string, std::string> byWindow;
-
-        {
-            const MCEditorTestGame game("window-boxes");
-            game.TakeUnitArchive();
-            MakeOwnMap(game, mission);
-            RunWindow(game, OpenedAndSaved(steps), messages);
-            byWindow = FilesOf(game);
-        }
-
-        const MCEditorTestGame game("window-boxes-tools");
-        game.TakeUnitArchive();
-        MakeOwnMap(game, changed);
-        CHECK_EQ(DifferentFiles(byWindow, FilesOf(game)), "");
-    }
 }
 
 /// <summary>

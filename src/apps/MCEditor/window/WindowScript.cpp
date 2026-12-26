@@ -219,13 +219,13 @@ namespace
         push(event);
     }
 
-    void pressAt(SDL_FPoint point, uint8_t button, bool isDown)
+    void pressAt(SDL_FPoint point, uint8_t button, bool isDown, uint8_t clicks = 1)
     {
         SDL_Event event{};
         event.button = {.type = isDown ? SDL_EVENT_MOUSE_BUTTON_DOWN : SDL_EVENT_MOUSE_BUTTON_UP,
                         .button = button,
                         .down = isDown,
-                        .clicks = 1,
+                        .clicks = clicks,
                         .x = point.x,
                         .y = point.y};
         push(event);
@@ -554,10 +554,10 @@ WindowScript::Done WindowScript::click(MainWindow& window, std::string rest)
     const auto button = static_cast<uint8_t>(isRight ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT);
     moveTo(*point);
 
-    for (int i = 0; i < (isDouble ? 2 : 1); i++)
+    for (uint8_t clicks = 1; clicks <= (isDouble ? 2 : 1); clicks++)
     {
-        pressAt(*point, button, true);
-        pressAt(*point, button, false);
+        pressAt(*point, button, true, clicks);
+        pressAt(*point, button, false, clicks);
     }
 
     return {};

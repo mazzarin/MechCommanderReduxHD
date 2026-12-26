@@ -124,6 +124,15 @@ std::string uiText(std::string_view text)
     return Rml::StringUtilities::EncodeRml(std::string(text));
 }
 
+std::string signRml(FindingTone tone)
+{
+    const bool isMistake = tone == FindingTone::Mistake;
+    return tone == FindingTone::Plain
+               ? std::string()
+               : std::format("<img class=\"{}\" src=\"{}{}\"/>", isMistake ? "stop" : "warning", SIGN_PICTURE,
+                             static_cast<int>(isMistake ? EditorIcon::Stop : EditorIcon::Warning));
+}
+
 void pickTextOf(Rml::Element& field)
 {
     if (auto* input = rmlui_dynamic_cast<Rml::ElementFormControlInput*>(&field); input != nullptr)

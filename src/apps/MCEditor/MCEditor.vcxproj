@@ -124,7 +124,9 @@
     <ClCompile Include="EventFindings.cpp" />
     <ClCompile Include="EventPartDialog.cpp" />
     <ClCompile Include="EventPartEdit.cpp" />
+    <ClCompile Include="EventsBoxEdit.cpp" />
     <ClCompile Include="EventsDialog.cpp" />
+    <ClCompile Include="EventSettingsLayout.cpp" />
     <ClCompile Include="FindBar.cpp" />
     <ClCompile Include="FindingText.cpp" />
     <ClCompile Include="FindModel.cpp" />
@@ -233,6 +235,7 @@
     <ClCompile Include="ObjectivesTeamDialog.cpp" />
     <ClCompile Include="ObjectLibrary.cpp" />
     <ClCompile Include="OpenMapDialog.cpp" />
+    <ClCompile Include="OrderEdit.cpp" />
     <ClCompile Include="OverlayTools.cpp" />
     <ClCompile Include="OwnScript.cpp" />
     <ClCompile Include="Parameter.cpp" />
@@ -337,6 +340,7 @@
     <ClCompile Include="UnitOrdersDialog.cpp" />
     <ClCompile Include="UnitRecord.cpp" />
     <ClCompile Include="UnitSettingsDialog.cpp" />
+    <ClCompile Include="UnitSettingsEdit.cpp" />
     <ClCompile Include="ValueDialog.cpp" />
     <ClCompile Include="VbRuntime.cpp" />
     <ClCompile Include="VertexTool.cpp" />
@@ -351,6 +355,10 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="window\EditorSettings.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\EventBoxes.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
@@ -442,6 +450,10 @@
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
+    <ClCompile Include="window\UnitBoxes.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="window\WindowBox.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
@@ -510,9 +522,12 @@
     <ClInclude Include="EventFindings.h" />
     <ClInclude Include="EventPartDialog.h" />
     <ClInclude Include="EventPartEdit.h" />
+    <ClInclude Include="EventsBoxEdit.h" />
     <ClInclude Include="EventsDialog.h" />
+    <ClInclude Include="EventSettingsLayout.h" />
     <ClInclude Include="FindBar.h" />
     <ClInclude Include="FindingText.h" />
+    <ClInclude Include="FindingTone.h" />
     <ClInclude Include="FindModel.h" />
     <ClInclude Include="FinishedMaps.h" />
     <ClInclude Include="FitAbl.h" />
@@ -605,6 +620,7 @@
     <ClInclude Include="ObjectivesTeamDialog.h" />
     <ClInclude Include="ObjectLibrary.h" />
     <ClInclude Include="OpenMapDialog.h" />
+    <ClInclude Include="OrderEdit.h" />
     <ClInclude Include="OverlayTools.h" />
     <ClInclude Include="OwnScript.h" />
     <ClInclude Include="Parameter.h" />
@@ -670,6 +686,7 @@
     <ClInclude Include="UnitOrdersDialog.h" />
     <ClInclude Include="UnitRecord.h" />
     <ClInclude Include="UnitSettingsDialog.h" />
+    <ClInclude Include="UnitSettingsEdit.h" />
     <ClInclude Include="ValueDialog.h" />
     <ClInclude Include="VbRuntime.h" />
     <ClInclude Include="VertexTool.h" />
@@ -681,6 +698,7 @@
     <ClInclude Include="WaysOut.h" />
     <ClInclude Include="window\BoxFields.h" />
     <ClInclude Include="window\EditorSettings.h" />
+    <ClInclude Include="window\EventBoxes.h" />
     <ClInclude Include="window\FileBoxes.h" />
     <ClInclude Include="window\FindPanel.h" />
     <ClInclude Include="window\ForceBoxes.h" />
@@ -703,6 +721,7 @@
     <ClInclude Include="window\ScrollArea.h" />
     <ClInclude Include="window\StartBoxes.h" />
     <ClInclude Include="window\TacticalPanel.h" />
+    <ClInclude Include="window\UnitBoxes.h" />
     <ClInclude Include="window\WindowBox.h" />
     <ClInclude Include="window\WindowDocument.h" />
     <ClInclude Include="window\WindowNumbers.h" />

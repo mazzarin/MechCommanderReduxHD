@@ -2,6 +2,7 @@
 #include "window/BoxFields.h"
 #include "EditorText.h"
 #include "IconPaths.h"
+#include "window/FormBox.h"
 #include "window/WindowNumbers.h"
 
 #include <RmlUi/Core/Elements/ElementFormControl.h>
@@ -28,14 +29,6 @@ namespace
     bool isTyped(BoxField::Kind kind)
     {
         return kind == BoxField::Kind::Text || kind == BoxField::Kind::Number;
-    }
-
-    std::string digitsOf(std::string_view text)
-    {
-        std::string digits;
-        std::ranges::copy_if(text, std::back_inserter(digits),
-                             [](char letter) { return letter >= '0' && letter <= '9'; });
-        return digits;
     }
 
     std::string choicesRml(const BoxField& field)
@@ -198,13 +191,12 @@ std::optional<BoxFieldChange> BoxFields::take(const UiAct& act)
 
     if (isTyped(field.kind) && act.kind == Rml::EventId::Change)
     {
-        const std::string typed = field.kind == BoxField::Kind::Number ? digitsOf(act.typed) : act.typed;
-        const CString text = shownText(typed);
+        const CString text = windowsText(field.kind == BoxField::Kind::Number ? digitsOf(act.typed) : act.typed);
         const bool isOther = text != field.text;
         field.text = text;
 
-        // What isn't a digit doesn't stay in a number's.
-        if (typed != act.typed)
+        // What isn't a digit doesn't stay in a number's, nor a letter the game hasn't in any.
+        if (MCWindows1252::Utf8Of(text.GetString()) != act.typed)
         {
             setText(field);
         }

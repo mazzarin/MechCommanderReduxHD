@@ -40,6 +40,8 @@ public:
     virtual bool key([[maybe_unused]] SDL_Keycode key) { return false; }
     /// <summary>Its first button: checks what's in the box, and ends it when that's all right.</summary>
     virtual void accept() { end(true); }
+    /// <summary>Its Cancel button, or Escape.</summary>
+    virtual void cancel() { end(false); }
     /// <summary>Enter, but on a button or in a field of several lines.</summary>
     virtual void enter() { accept(); }
     /// <summary>Shows what changed, before each drawing.</summary>
@@ -50,8 +52,6 @@ public:
         return std::nullopt;
     }
 
-    /// <summary>Its Cancel button, and Escape.</summary>
-    virtual void cancel() { end(false); }
     bool isDone() const { return _isDone; }
     bool isAccepted() const { return _isAccepted; }
 

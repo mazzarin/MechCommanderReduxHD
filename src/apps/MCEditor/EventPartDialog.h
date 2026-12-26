@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "EventPartEdit.h"
+#include "EventSettingsLayout.h"
 #include "FindingText.h"
 #include "SearchList.h"
 
@@ -80,27 +81,13 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
-    /// <summary>A setting's place, in dialog units from the settings' top left corner.</summary>
-    struct Place
-    {
-        int left = 0;
-        int top = 0;
-        /// <summary>Its caption's width, and its field's.</summary>
-        int captionWidth = 0;
-        int width = 0;
-        /// <summary>Where its button is; none for no button.</summary>
-        std::optional<int> button;
-    };
-
-    /// <summary>The places of the settings, and how high they are together.</summary>
-    std::pair<std::vector<Place>, int> places();
-    /// <summary>How many columns a drop-down list of <paramref name="choices"/> takes.</summary>
-    int columnsOf(const std::vector<std::string>& choices);
+    /// <summary>Whether a drop-down list <paramref name="width"/> units wide has room for each of <paramref name="choices"/>.</summary>
+    bool hasRoom(const std::vector<std::string>& choices, int width);
     /// <summary>Makes the controls of the settings the kind has now, and the box as high as they need.</summary>
     void placeSettings();
-    void placeSetting(size_t index, const Place& place);
-    void placeNames(size_t index, const Place& place);
-    void placeAmong(size_t index, const Place& place);
+    void placeSetting(size_t index, const EventSettingPlace& place);
+    void placeNames(size_t index, const EventSettingPlace& place);
+    void placeAmong(size_t index, const EventSettingPlace& place);
     /// <summary>
     /// Makes a control of the window class <paramref name="windowClass"/> at <paramref name="place"/>, in dialog units from
     /// the settings' top left corner.
@@ -109,7 +96,7 @@ private:
                      DWORD exStyle, const CRect& place, UINT id);
     CWnd& addButton(const CString& text, int left, int top, UINT id);
     CWnd& addField(const CString& text, int left, int top, int width, DWORD style, UINT most, UINT id);
-    SearchList& addList(size_t index, const Place& place);
+    SearchList& addList(size_t index, const EventSettingPlace& place);
     /// <summary>Moves what's under the settings, and the box's foot, for settings <paramref name="height"/> units high.</summary>
     void fitTo(int height);
     /// <summary>
@@ -117,15 +104,12 @@ private:
     /// shown any more.
     /// </summary>
     void showChange();
-    /// <summary>What the edit has of a setting besides its value: what its controls are made for.</summary>
-    static std::vector<EventSetting> shapesOf(std::vector<EventSetting> settings);
     /// <summary>The list of the conditions of "any of these"; null while the kind isn't that.</summary>
     SearchList* amongList();
     /// <summary>Enables what can be done with the condition picked in it.</summary>
     void enableAmong();
     /// <summary>Has the box of a condition of it opened; of a new one without <paramref name="line"/>.</summary>
     void editAmong(std::optional<size_t> line);
-    void showNumber(const EventSetting& setting, UINT id);
 
     EventPartDraft& _draft;
     CString _title;

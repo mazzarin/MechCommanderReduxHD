@@ -75,6 +75,9 @@ enum MapPickKind : int32_t
     PICK_UNIT_OR_STRUCTURE = 4,
 };
 
+/// <summary>Where a pick tool's mode has its filter: in its high word.</summary>
+inline constexpr int32_t PICK_FILTER_SHIFT = 0x10;
+
 /// <summary>The conditions a picked object must meet: the high word of a pick tool's mode.</summary>
 enum MapPickFilter : int32_t
 {

@@ -81,6 +81,7 @@ public:
     bool doCommand(UINT id);
     /// <summary>Whether <paramref name="id"/> is one of the view's.</summary>
     static bool hasCommand(UINT id);
+    using MapView::canEditObjects;
     CommandState stateOfCommand(UINT id);
     void pickBuilding(int32_t id, int32_t side) { pickObject(id, side); }
     void pickUnit(int32_t id, int32_t sideAndVariant) { pickMover(id, sideAndVariant); }
@@ -93,6 +94,9 @@ public:
     /// <returns>Whether it's on: not in the middle of a drag.</returns>
     bool startPicking(int32_t mode, std::unique_ptr<MapPickAsker> asker) { return startPick(mode, std::move(asker)); }
     void endPicking() { doneCommand(); }
+    /// <summary>The unit at <paramref name="point"/> of the window's pixels, and the one last clicked for its menu; null for none.</summary>
+    MoverObject* unitAt(SDL_FPoint point) const;
+    MoverObject* unitOfMenu() const;
     bool popupHas(UINT id) const { return popupEnables(id); }
     CString settingText() const { return missionSetting(); }
     /// <summary>The middle of cell <paramref name="col"/>, <paramref name="row"/> in the window's pixels.</summary>

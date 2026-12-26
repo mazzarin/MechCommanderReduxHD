@@ -12,8 +12,6 @@ namespace
     /// <summary>A place's text and a number's.</summary>
     constexpr char POINT_FORMAT[] = "(%ld, %ld)";
     constexpr char NUMBER_FORMAT[] = "%ld";
-    /// <summary>Where a pick tool's mode has its filter.</summary>
-    constexpr int32_t FILTER_SHIFT = 0x10;
     constexpr int32_t DIRECTION_COUNT = 8;
 
     CString pointText(const POINT& point)
@@ -149,7 +147,7 @@ int32_t TargetEdit::pickMode() const
 {
     // A structure target picks a structure, a unit target a unit.
     const int32_t own = _target.structure ? PICK_STRUCTURE : PICK_UNIT;
-    return (_either ? PICK_UNIT_OR_STRUCTURE : own) | _filter << FILTER_SHIFT;
+    return (_either ? PICK_UNIT_OR_STRUCTURE : own) | _filter << PICK_FILTER_SHIFT;
 }
 
 void TargetEdit::setPicked(const MapPick& pick)

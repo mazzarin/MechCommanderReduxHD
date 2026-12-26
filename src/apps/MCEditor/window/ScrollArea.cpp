@@ -156,15 +156,20 @@ void ScrollArea::show(size_t index)
 {
     const ScrollPlace& place = _places[index];
     const float top = _element->GetScrollTop() / scale();
+    // What the area keeps free above its first thing and under its last, which stays round this one too.
+    const Rml::Box& box = _element->GetBox();
+    const float above = box.GetEdge(Rml::BoxArea::Padding, Rml::BoxEdge::Top) / scale();
+    const float under = box.GetEdge(Rml::BoxArea::Padding, Rml::BoxEdge::Bottom) / scale();
+    const float bottom = above + place.top + place.height + under;
     const float shown = height();
 
     if (place.top < top)
     {
         _element->SetScrollTop(place.top * scale());
     }
-    else if (place.top + place.height > top + shown)
+    else if (bottom > top + shown)
     {
-        _element->SetScrollTop((place.top + place.height - shown) * scale());
+        _element->SetScrollTop((bottom - shown) * scale());
     }
 }
 

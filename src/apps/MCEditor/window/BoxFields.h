@@ -81,6 +81,8 @@ public:
     void showAll(const std::string& parent, const std::vector<BoxField>& fields);
     /// <summary>What <paramref name="act"/> changes in a field; none when it's not a field's, or changes nothing.</summary>
     std::optional<BoxFieldChange> take(const UiAct& act);
+    /// <summary>What the field <paramref name="id"/>, one to type in, has in it now.</summary>
+    const CString& text(const std::string& id) const { return _shown.at(id).text; }
     /// <summary>Gives the keys to the field <paramref name="id"/>.</summary>
     void focus(const std::string& id) const;
 

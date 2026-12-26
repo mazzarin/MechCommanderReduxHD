@@ -3,6 +3,8 @@
 #include "PlaceObjectTool.h"
 #include "EditorPalette.h"
 #include "MapDocument.h"
+#include "MoverObject.h"
+#include "ObjectLibrary.h"
 #include "resource.h"
 
 #include <cmath>
@@ -343,6 +345,18 @@ bool MapPanel::doCommand(UINT id)
     }
 
     return command(id);
+}
+
+MoverObject* MapPanel::unitAt(SDL_FPoint point) const
+{
+    return map() != nullptr ? static_cast<MoverObject*>(unitNear(toMap(point))) : nullptr;
+}
+
+MoverObject* MapPanel::unitOfMenu() const
+{
+    return clickedObject != nullptr && isMoverClass(objectIdClass(clickedObject->id))
+               ? static_cast<MoverObject*>(clickedObject)
+               : nullptr;
 }
 
 bool MapPanel::hasCommand(UINT id)

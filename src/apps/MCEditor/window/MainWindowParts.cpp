@@ -321,6 +321,8 @@ MenuItemState MainWindow::stateOf(uint32_t command)
             return {.isEnabled = hasMap};
         case ID_MISSION_PREVIEW:
             return {.isEnabled = hasMap && _isMatch};
+        case ID_MISSION_EVENTS:
+            return {.isEnabled = _map->canEditObjects()};
         default:
             break;
     }

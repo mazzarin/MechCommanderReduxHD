@@ -1075,36 +1075,6 @@ END
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //
-// Dialog Info
-//
-
-IDD_UNIT_ORDERS_DIALOG DLGINIT
-BEGIN
-    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 7, 0, "Attack\000",
-    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 7, 0, "Sentry\000",
-    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 6, 0, "Guard\000",
-    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 6, 0, "Go To\000",
-    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 14, 0, "Patrol (loop)\000",
-    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 16, 0, "Patrol (linear)\000",
-    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 18, 0, "Destroy Structure\000",
-    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 13, 0, "Destroy Unit\000",
-    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 7, 0, "Ambush\000",
-    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 7, 0, "Escort\000",
-    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 5, 0, "None\000",
-    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 9, 0, "Withdraw\000",
-    IDC_ORDERS, 0x403 /* CB_ADDSTRING */, 11, 0, "Start Over\000",
-    IDC_ENGAGE_RADIUS, 0x403 /* CB_ADDSTRING */, 5, 0, "Zero\000",
-    IDC_ENGAGE_RADIUS, 0x403 /* CB_ADDSTRING */, 6, 0, "Short\000",
-    IDC_ENGAGE_RADIUS, 0x403 /* CB_ADDSTRING */, 7, 0, "Medium\000",
-    IDC_ENGAGE_RADIUS, 0x403 /* CB_ADDSTRING */, 5, 0, "Long\000",
-    IDC_MOVE_SPEED, 0x403 /* CB_ADDSTRING */, 5, 0, "Walk\000",
-    IDC_MOVE_SPEED, 0x403 /* CB_ADDSTRING */, 4, 0, "Run\000",
-    0
-END
-
-
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-//
 // Version
 //
 

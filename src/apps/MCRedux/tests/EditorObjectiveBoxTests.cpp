@@ -391,19 +391,7 @@ TEST_CASE_ISOLATED("Objectives box: objectives made in the window are saved as t
 
     REQUIRE(side.put());
     REQUIRE(open.Document.saveAll(open.Game.MapPath(OwnMap), true));
-    const std::map<std::string, std::string> byRows = FilesOf(open.Game);
-    std::string different;
-
-    for (const auto& [name, bytes] : byRows)
-    {
-        if (!byWindow.contains(name) || byWindow[name] != bytes)
-        {
-            different += name + "\n";
-        }
-    }
-
-    CHECK_EQ(different, "");
-    CHECK_EQ(byWindow.size(), byRows.size());
+    CHECK_EQ(DifferentFiles(byWindow, FilesOf(open.Game)), "");
 }
 
 #endif

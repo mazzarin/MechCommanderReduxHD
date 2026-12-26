@@ -20,7 +20,6 @@ namespace
     inline constexpr int32_t PICK_HOT_Y = 0x10;
     /// <summary>The low word of the mode: the kind.</summary>
     inline constexpr int32_t KIND_MASK = 0xffff;
-    inline constexpr int32_t FILTER_SHIFT = 0x10;
     /// <summary>Where the flag's hot spot is in the cursor image.</summary>
     inline constexpr int32_t IMAGE_HOT_X = 0xa0;
     inline constexpr int32_t IMAGE_HOT_Y = 0x78;
@@ -59,8 +58,9 @@ const char* MapPickTool::prompt() const
     switch (kind())
     {
         case PICK_STRUCTURE:
-            return (mode >> FILTER_SHIFT & PICK_WALLS) != 0 ? "Click a building, a wall or a bridge. Escape goes back."
-                                                            : "Click a building. Escape goes back.";
+            return (mode >> PICK_FILTER_SHIFT & PICK_WALLS) != 0
+                       ? "Click a building, a wall or a bridge. Escape goes back."
+                       : "Click a building. Escape goes back.";
         case PICK_UNIT:
             return "Click a unit. Escape goes back.";
         case PICK_UNIT_OR_STRUCTURE:
@@ -275,12 +275,12 @@ bool MapPickTool::canApply(EditorMap& map, int32_t viewX, int32_t viewY, ToolKey
         case PICK_STRUCTURE:
         {
             return pickableWall(map, col, row) != OVERLAY_NONE ||
-                   accepts(map.objectCoveringCell(col, row), PICK_STRUCTURE, mode >> FILTER_SHIFT);
+                   accepts(map.objectCoveringCell(col, row), PICK_STRUCTURE, mode >> PICK_FILTER_SHIFT);
         }
 
         case PICK_UNIT:
         {
-            return accepts(map.moverAt(col, row), PICK_UNIT, mode >> FILTER_SHIFT);
+            return accepts(map.moverAt(col, row), PICK_UNIT, mode >> PICK_FILTER_SHIFT);
         }
 
         case PICK_PATH:
@@ -306,8 +306,9 @@ bool MapPickTool::canApply(EditorMap& map, int32_t viewX, int32_t viewY, ToolKey
 
 int32_t MapPickTool::pickableWall(EditorMap& map, int32_t col, int32_t row) const
 {
-    return (mode >> FILTER_SHIFT & PICK_WALLS) != 0 && map.objectAtCell(col, row) == nullptr ? map.wallAtCell(col, row)
-                                                                                             : OVERLAY_NONE;
+    return (mode >> PICK_FILTER_SHIFT & PICK_WALLS) != 0 && map.objectAtCell(col, row) == nullptr
+               ? map.wallAtCell(col, row)
+               : OVERLAY_NONE;
 }
 
 const uint8_t* MapPickTool::cursorImage(EditorMap& map, const POINT& position, POINT* topLeft, SIZE* size, int32_t zoom)

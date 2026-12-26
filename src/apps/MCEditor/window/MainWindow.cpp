@@ -8,11 +8,13 @@
 #include "MissionRecovery.h"
 #include "resource.h"
 #include "ui/MCRmlInput.h"
+#include "window/EventBoxes.h"
 #include "window/HeightBox.h"
 #include "window/MapBoxes.h"
 #include "window/MissionBoxes.h"
 #include "window/ObjectiveBoxes.h"
 #include "window/StartBoxes.h"
+#include "window/UnitBoxes.h"
 #include "window/WindowNumbers.h"
 
 #include <RmlUi/Core/Element.h>
@@ -39,6 +41,8 @@ namespace
     /// <summary>How far a step of the wheel scrolls the map, in points.</summary>
     constexpr float WHEEL_STEP = 24.0f;
     constexpr int MILLISECONDS = 1000;
+    /// <summary>How many clicks one after another SDL counts for a double click.</summary>
+    constexpr uint8_t DOUBLE_CLICK = 2;
     constexpr char TACTICAL_PANE[] = "tactical";
 
     // The documents' acts that are the window's (the boxes' and the library's are theirs).
@@ -518,6 +522,20 @@ void MainWindow::takePress(const SDL_MouseButtonEvent& button)
 
     if (isOverMap())
     {
+        const bool isDouble = button.clicks == DOUBLE_CLICK;
+
+        // While something is picked on the map for a box, a double click picks once, and opens no other box.
+        if (isDouble && _isPicking)
+        {
+            return;
+        }
+
+        if (MoverObject* const unit = isDouble ? _map->unitAt(_pointer) : nullptr; unit != nullptr)
+        {
+            showUnitSettings(*unit);
+            return;
+        }
+
         _map->pressed(_pointer, SDL_GetModState());
         return;
     }
@@ -1175,6 +1193,34 @@ void MainWindow::showObjectives(uint32_t command)
     }
 }
 
+void MainWindow::showEvents()
+{
+    EventsBox box(*_document.map, *this);
+
+    if (runBox(box) && box.isMapChanged())
+    {
+        boxChangedMap();
+    }
+}
+
+void MainWindow::showUnitSettings(MoverObject& unit)
+{
+    UnitSettingsBox box(*this, *_document.map, unit);
+
+    if (!runBox(box))
+    {
+        return;
+    }
+
+    if (box.isChanged())
+    {
+        boxChangedMap();
+    }
+
+    // Its equipment and variant are a step to undo, which marks the map itself.
+    _map->showChanges();
+}
+
 void MainWindow::boxChangedMap()
 {
     _document.SetModifiedFlag(TRUE);
@@ -1201,11 +1247,13 @@ bool MainWindow::hasCommand(uint32_t command)
         ID_HELP,
         ID_MISSION_OBJECTIVES_TEAM_1,
         ID_MISSION_OBJECTIVES_TEAM_2,
+        ID_MISSION_EVENTS,
         ID_FILE_WRITE_DISTRIBUTION_FILE_DPK,
         ID_EDIT_FIND,
         ID_VIEW_PROBLEMS,
         ID_MISSION_PREVIEW,
         IDS_ASSIGN_A_SPECIFIC_HEIGHT,
+        ID_UNIT_SETTINGS,
     };
 
     return std::ranges::contains(OWN_COMMANDS, command) || isMissionBox(command) || MapPanel::hasCommand(command);
@@ -1315,6 +1363,18 @@ void MainWindow::doCommand(uint32_t command)
         case ID_MISSION_OBJECTIVES_TEAM_2:
             showObjectives(command);
             break;
+        case ID_MISSION_EVENTS:
+            showEvents();
+            break;
+        case ID_UNIT_SETTINGS:
+        {
+            if (MoverObject* const unit = _map->unitOfMenu(); unit != nullptr)
+            {
+                showUnitSettings(*unit);
+            }
+
+            break;
+        }
         case ID_VIEW_TACTICAL_MAP:
         case ID_VIEW_MAP_FEATURES_PALETTE:
         case ID_VIEW_PROBLEMS:

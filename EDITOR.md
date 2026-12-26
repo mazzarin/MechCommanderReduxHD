@@ -1,8 +1,8 @@
 # MechCommander Redux HD: the Map Editor
 
 With the map editor, you make maps and missions for MechCommander Redux HD ("Redux HD"). The editor is the program
-`MCEditor.exe` on Windows. Its title bar shows "MechCommander Mission Editor". On a Mac, the editor does only a part of
-this guide. Refer to [The Editor on a Mac](#the-editor-on-a-mac). You can play the game without the editor.
+`MCEditor.exe` on Windows. Its title bar shows "MechCommander Mission Editor". On a Mac, the editor has some
+differences. Refer to [The Editor on a Mac](#the-editor-on-a-mac). You can play the game without the editor.
 
 **Start here**
 
@@ -150,7 +150,9 @@ On a Mac, you can do these tasks in the window of the editor:
 - Change the ground: paint terrain, put roads, walls and bridges, and change the height.
 - Put buildings, units and drop zones on the map. Select, move, turn, copy and delete them.
 - Link and damage buildings.
+- Change the [settings of a unit](#unit-settings), with its [orders](#orders) and its [equipment](#equipment).
 - Set the [objectives](#objectives) of each team.
+- Make the [events](#events) of a mission.
 - Set the time of day and the weather.
 - Write the description of a match map and the briefings.
 - Change the settings of each team or of a solo mission, the third side, the time limit and the match options.
@@ -172,9 +174,11 @@ The window on a Mac has these differences:
 - **Write Distribution File...** asks for **Made by**, **Version** and the type of the file first. Then it asks for the
   folder and the name. There is no sound. The status bar shows "Wrote" and the name of the file.
 
-The window on a Mac does not have the other commands and boxes of this guide, such as **Events** and the settings of a
-unit. For these tasks, use the editor on Windows, the [text file](#the-text-file-of-a-mission) of the mission and [the
-map command](#the-map-command).
+The window on a Mac does not have these functions of this guide:
+
+- The **Mission Editor Setup** box
+- The keys F7 and F8, which change the brightness of the picture
+- **Help** in the menu of the right button and the keys Shift+F1. To open this guide, push F1.
 
 ## The Window
 

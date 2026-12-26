@@ -48,6 +48,11 @@ void FormBox::put(const char* id, const CString& text) const
     rmlui_dynamic_cast<Rml::ElementFormControl*>(&find(id))->SetValue(MCWindows1252::Utf8Of(lines.GetString()));
 }
 
+void FormBox::allow(const char* id, bool isAllowed) const
+{
+    rmlui_dynamic_cast<Rml::ElementFormControl*>(&find(id))->SetDisabled(!isAllowed);
+}
+
 std::string FormBox::typed(const char* id) const
 {
     return rmlui_dynamic_cast<const Rml::ElementFormControl*>(&find(id))->GetValue();

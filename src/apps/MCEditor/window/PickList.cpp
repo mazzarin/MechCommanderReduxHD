@@ -77,6 +77,11 @@ ScrollThing PickList::thingOf(size_t at) const
                           *line.tick ? " on" : "", _act, TICK_ACT, line.key);
     }
 
+    if (line.sign.has_value())
+    {
+        rml += std::format("<div class=\"sign\">{}</div>", signRml(*line.sign));
+    }
+
     for (size_t column = 0; column < line.texts.size(); column++)
     {
         rml += cellOf(column, uiText(line.texts[column]));

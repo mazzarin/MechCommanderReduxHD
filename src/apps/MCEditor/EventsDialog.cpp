@@ -7,8 +7,6 @@
 #include "EditorText.h"
 #include "EventPartDialog.h"
 #include "MapPickTool.h"
-#include "MissionForceEdit.h"
-#include "UndoList.h"
 #include "mission/MCMissionSource.h"
 #include "resource.h"
 
@@ -25,46 +23,27 @@ namespace
     constexpr int MISTAKE_SIGN = 0;
     constexpr int WARNING_SIGN = 1;
 
-    /// <summary>The filter of a pick (the high word of its mode).</summary>
-    constexpr int PICK_FILTER_SHIFT = 16;
-
-    /// <summary>The pick tool's mode (WM_EDITOR_PICK) for setting <paramref name="id"/> of <paramref name="edit"/>.</summary>
-    int32_t pickModeOf(const EventPartEdit& edit, EventSettingId id)
+    /// <summary>The image of a line's sign.</summary>
+    int iconOf(FindingTone sign)
     {
-        const std::vector<EventSetting> settings = edit.settings();
-        const auto setting = std::ranges::find(settings, id, &EventSetting::id);
-
-        switch (setting != settings.end() ? setting->pick : EventPick::None)
-        {
-            case EventPick::Building:
-                return PICK_STRUCTURE;
-            case EventPick::BuildingOrWall:
-                return PICK_STRUCTURE | (PICK_DESTROYABLE | PICK_WALLS) << PICK_FILTER_SHIFT;
-            case EventPick::Capturable:
-                return PICK_STRUCTURE | PICK_CAPTURABLE << PICK_FILTER_SHIFT;
-            case EventPick::Unit:
-                return PICK_UNIT;
-            default:
-                return PICK_LOCATION;
-        }
+        return sign == FindingTone::Plain ? I_IMAGENONE : sign == FindingTone::Mistake ? MISTAKE_SIGN : WARNING_SIGN;
     }
 
-    /// <summary>What the lists' controls are for, in their order.</summary>
-    struct ListControls
+    std::vector<SearchList::Line> searchLinesOf(std::vector<EventListLine> lines)
     {
-        EventList list;
-        UINT add;
-        UINT title;
-        UINT empty;
-    };
+        std::vector<SearchList::Line> listed;
 
-    constexpr ListControls LIST_CONTROLS[] = {
-        {EventList::When, IDC_EVENT_WHEN_ADD, IDS_EVENT_WHEN, IDS_EVENT_WHEN_NONE},
-        {EventList::OnlyIf, IDC_EVENT_ONLY_IF_ADD, IDS_EVENT_ONLY_IF, IDS_EVENT_ONLY_IF_NONE},
-        {EventList::Do, IDC_EVENT_DO_ADD, IDS_EVENT_DO, IDS_EVENT_DO_NONE}};
+        for (EventListLine& line : lines)
+        {
+            listed.push_back(
+                {.key = listed.size(), .texts = std::move(line.texts), .kind = {}, .icon = iconOf(line.sign)});
+        }
+
+        return listed;
+    }
 }
 
-EventsDialog::EventsDialog(EditorMap& map, CWnd* pParent) : CDialog(IDD, pParent), _map(map), _edit(map)
+EventsDialog::EventsDialog(EditorMap& map, CWnd* pParent) : CDialog(IDD, pParent), _map(map), _box(map)
 {
     makeFindingIcons(_signs);
 }
@@ -116,17 +95,16 @@ BOOL EventsDialog::OnInitDialog()
     _events.start(EVENT_COLUMNS);
     _events.setEmptyText(resourceText(IDS_EVENTS_NONE));
 
-    for (const ListControls& controls : LIST_CONTROLS)
+    for (SearchList& list : _lines)
     {
-        SearchList& list = listOf(controls.list);
         list.SetImageList(&_signs, LVSIL_SMALL);
         list.start(LINE_COLUMNS);
     }
 
-    showEvents(_edit.events().empty() ? std::nullopt : std::optional(size_t{0}));
+    showEvents();
     holdEditor(true);
     // The first thing to do: the list, or adding to an empty one.
-    CWnd* const first = _edit.events().empty() ? GetDlgItem(IDC_EVENT_ADD) : &_events;
+    CWnd* const first = _box.event().has_value() ? static_cast<CWnd*>(&_events) : GetDlgItem(IDC_EVENT_ADD);
     GotoDlgCtrl(first);
     return FALSE;
 }
@@ -143,7 +121,7 @@ BOOL EventsDialog::PreTranslateMessage(MSG* pMsg)
     // Enter does what a double-click does, rather than closing the box.
     if (_events.isEnter(*pMsg))
     {
-        if (_event.has_value())
+        if (_box.event().has_value())
         {
             GotoDlgCtrl(&_name);
         }
@@ -151,11 +129,11 @@ BOOL EventsDialog::PreTranslateMessage(MSG* pMsg)
         return TRUE;
     }
 
-    for (const ListControls& controls : LIST_CONTROLS)
+    for (const EventListWords& words : EVENT_LISTS)
     {
-        if (listOf(controls.list).isEnter(*pMsg))
+        if (listOf(words.list).isEnter(*pMsg))
         {
-            openLine(controls.list, listOf(controls.list).picked());
+            openLine(words.list, listOf(words.list).picked());
             return TRUE;
         }
     }
@@ -163,35 +141,23 @@ BOOL EventsDialog::PreTranslateMessage(MSG* pMsg)
     return CDialog::PreTranslateMessage(pMsg);
 }
 
-int EventsDialog::iconOf(const std::vector<EventFinding>& findings)
+void EventsDialog::pickLine(const EventLine& at)
 {
-    return findings.empty()                                                   ? I_IMAGENONE
-           : std::ranges::contains(findings, false, &EventFinding::isWarning) ? MISTAKE_SIGN
-                                                                              : WARNING_SIGN;
+    _box.pickLine(at);
+    showPickedLine();
+    showState();
 }
 
-std::optional<EventLine> EventsDialog::pickedLine() const
-{
-    for (const ListControls& controls : LIST_CONTROLS)
-    {
-        if (const std::optional<size_t> line = _lines[static_cast<size_t>(controls.list)].picked(); line.has_value())
-        {
-            return EventLine{.list = controls.list, .line = *line};
-        }
-    }
-
-    return std::nullopt;
-}
-
-void EventsDialog::pickLine(const std::optional<EventLine>& at)
+void EventsDialog::showPickedLine()
 {
     const bool wasShowing = std::exchange(_isShowing, true);
+    const std::optional<EventLine>& at = _box.line();
 
-    for (const ListControls& controls : LIST_CONTROLS)
+    for (const EventListWords& words : EVENT_LISTS)
     {
-        SearchList& list = listOf(controls.list);
+        SearchList& list = listOf(words.list);
 
-        if (at.has_value() && at->list == controls.list)
+        if (at.has_value() && at->list == words.list)
         {
             list.pick(at->line);
         }
@@ -202,15 +168,13 @@ void EventsDialog::pickLine(const std::optional<EventLine>& at)
     }
 
     _isShowing = wasShowing;
-    showState();
 }
 
-void EventsDialog::showEvents(std::optional<size_t> event)
+void EventsDialog::showEvents()
 {
-    _event = event;
     showLines();
 
-    if (event.has_value())
+    if (const std::optional<size_t> event = _box.event(); event.has_value())
     {
         const bool wasShowing = std::exchange(_isShowing, true);
         _events.pick(*event);
@@ -223,36 +187,13 @@ void EventsDialog::showEvents(std::optional<size_t> event)
 void EventsDialog::showLines()
 {
     const bool wasShowing = std::exchange(_isShowing, true);
-    std::vector<SearchList::Line> events;
+    _events.setLines(searchLinesOf(_box.events()));
 
-    for (size_t event = 0; event < _edit.events().size(); event++)
+    for (const EventListWords& words : EVENT_LISTS)
     {
-        events.push_back({.key = event,
-                          .texts = {shownText(_edit.events()[event].Name), shownText(_edit.summary(event))},
-                          .kind = {},
-                          .icon = iconOf(_edit.findingsOf(event))});
-    }
-
-    _events.setLines(std::move(events));
-
-    for (const ListControls& controls : LIST_CONTROLS)
-    {
-        std::vector<SearchList::Line> lines;
-
-        if (_event.has_value())
-        {
-            for (const std::string& sentence : _edit.sentences(*_event, controls.list))
-            {
-                const EventLine at{.list = controls.list, .line = lines.size()};
-                lines.push_back({.key = at.line,
-                                 .texts = {shownText(sentence)},
-                                 .kind = {},
-                                 .icon = iconOf(_edit.findingsOf(*_event, at))});
-            }
-        }
-
-        listOf(controls.list).setEmptyText(_event.has_value() ? resourceText(controls.empty) : CString());
-        listOf(controls.list).setLines(std::move(lines));
+        SearchList& list = listOf(words.list);
+        list.setEmptyText(_box.emptyText(words.list));
+        list.setLines(searchLinesOf(_box.lines(words.list)));
     }
 
     _isShowing = wasShowing;
@@ -261,14 +202,9 @@ void EventsDialog::showLines()
 void EventsDialog::showEvent()
 {
     const bool wasShowing = std::exchange(_isShowing, true);
-    _nameMistake.clear();
-    const std::string name = _event.has_value() ? _edit.events()[*_event].Name : std::string();
-    SetDlgItemText(IDC_EVENT_NAME, shownText(name));
-    _name.GetWindowText(_shownName);
-    // A name with letters that aren't in Windows-1252 shows as its bytes: what's typed among them would save them as
-    // letters of their own.
-    _name.SetReadOnly(MCWindows1252::BytesOf(name).has_value() ? FALSE : TRUE);
-    CheckDlgButton(IDC_EVENT_AGAIN, _event.has_value() && _edit.events()[*_event].Again ? BST_CHECKED : BST_UNCHECKED);
+    SetDlgItemText(IDC_EVENT_NAME, _box.name());
+    _name.SetReadOnly(_box.canRename() ? FALSE : TRUE);
+    CheckDlgButton(IDC_EVENT_AGAIN, _box.isAgain() ? BST_CHECKED : BST_UNCHECKED);
     _isShowing = wasShowing;
     showState();
 }
@@ -276,83 +212,30 @@ void EventsDialog::showEvent()
 void EventsDialog::showState()
 {
     using DialogLayout::enableButton;
-    const size_t count = _edit.events().size();
-    const std::optional<EventLine> at = pickedLine();
-    enableButton(*this, IDC_EVENT_ADD, _edit.canAdd(), _events);
-    enableButton(*this, IDC_EVENT_COPY, _event.has_value() && _edit.canAdd(), _events);
-    enableButton(*this, IDC_EVENT_DELETE, _event.has_value(), _events);
-    enableButton(*this, IDC_EVENT_UP, _event.has_value() && *_event > 0, _events);
-    enableButton(*this, IDC_EVENT_DOWN, _event.has_value() && *_event + 1 < count, _events);
-    _name.EnableWindow(_event.has_value() ? TRUE : FALSE);
-    GetDlgItem(IDC_EVENT_AGAIN)->EnableWindow(_event.has_value() ? TRUE : FALSE);
+    const bool hasEvent = _box.event().has_value();
+    const std::optional<EventLine>& at = _box.line();
+    enableButton(*this, IDC_EVENT_ADD, _box.canAdd(), _events);
+    enableButton(*this, IDC_EVENT_COPY, _box.canCopy(), _events);
+    enableButton(*this, IDC_EVENT_DELETE, hasEvent, _events);
+    enableButton(*this, IDC_EVENT_UP, _box.canMoveEvent(-1), _events);
+    enableButton(*this, IDC_EVENT_DOWN, _box.canMoveEvent(1), _events);
+    _name.EnableWindow(hasEvent ? TRUE : FALSE);
+    GetDlgItem(IDC_EVENT_AGAIN)->EnableWindow(hasEvent ? TRUE : FALSE);
 
-    for (const ListControls& controls : LIST_CONTROLS)
+    for (const EventListWords& words : EVENT_LISTS)
     {
-        enableButton(*this, static_cast<int>(controls.add),
-                     _event.has_value() && _edit.canAddLine(*_event, controls.list), listOf(controls.list));
+        enableButton(*this, IDC_EVENT_WHEN_ADD + static_cast<int>(words.list), _box.canAddLine(words.list),
+                     listOf(words.list));
     }
 
     SearchList& used = listOf(at.has_value() ? at->list : EventList::When);
-    const size_t lines = static_cast<size_t>(used.GetItemCount());
-    enableButton(*this, IDC_EVENT_LINE_EDIT, at.has_value() && _edit.canEditLine(*_event, *at), used);
+    enableButton(*this, IDC_EVENT_LINE_EDIT, _box.canEditLine(), used);
     enableButton(*this, IDC_EVENT_LINE_REMOVE, at.has_value(), used);
-    enableButton(*this, IDC_EVENT_LINE_UP, at.has_value() && at->line > 0, used);
-    enableButton(*this, IDC_EVENT_LINE_DOWN, at.has_value() && at->line + 1 < lines, used);
-    showFinding();
-    enableButton(*this, IDOK, _nameMistake.empty() && !_edit.unfinished().has_value(), _events);
-}
-
-void EventsDialog::showFinding()
-{
-    const auto show = [this](const std::string& what, bool isWarning)
-    { _finding.show(shownText(what), isWarning ? FindingText::Tone::Warning : FindingText::Tone::Mistake); };
-
-    if (!_nameMistake.empty())
-    {
-        show(_nameMistake, false);
-        return;
-    }
-
-    if (_event.has_value())
-    {
-        const std::optional<EventLine> at = pickedLine();
-        std::vector<EventFinding> found = at.has_value() ? _edit.findingsOf(*_event, at) : std::vector<EventFinding>();
-
-        if (found.empty() && at.has_value() && !_edit.canEditLine(*_event, *at))
-        {
-            _finding.show(resourceText(IDS_EVENT_IN_TEXT), FindingText::Tone::Plain);
-            return;
-        }
-
-        // What's wrong with the line picked, else with any of the event's.
-        if (found.empty())
-        {
-            found = _edit.findingsOf(*_event);
-        }
-
-        if (!found.empty())
-        {
-            show(sentenceOf(found.front().what), found.front().isWarning);
-            return;
-        }
-    }
-
-    // Else with another: first the one that keeps OK from being pressed.
-    std::optional<EventFinding> other = _edit.unfinished();
-
-    if (!other.has_value() && !_edit.findings().empty())
-    {
-        other = _edit.findings().front();
-    }
-
-    if (other.has_value())
-    {
-        show(sentenceOf(eventFindingText(_edit.mission(), *other)), other->isWarning);
-    }
-    else
-    {
-        _finding.show(CString(), FindingText::Tone::Plain);
-    }
+    enableButton(*this, IDC_EVENT_LINE_UP, _box.canMoveLine(-1), used);
+    enableButton(*this, IDC_EVENT_LINE_DOWN, _box.canMoveLine(1), used);
+    const EventRemark remark = _box.remark();
+    _finding.show(remark.text, remark.tone);
+    enableButton(*this, IDOK, _box.canAccept(), _events);
 }
 
 void EventsDialog::OnEventPicked(NMHDR* pNMHDR, LRESULT* pResult)
@@ -360,10 +243,12 @@ void EventsDialog::OnEventPicked(NMHDR* pNMHDR, LRESULT* pResult)
     const auto& change = *reinterpret_cast<const NMLISTVIEW*>(pNMHDR);
 
     // One picked no more is followed by the one picked, or by a click that picks it again.
-    if (!_isShowing && SearchList::isPickChanged(pNMHDR) && (change.uNewState & LVIS_SELECTED) != 0)
+    if (const std::optional<size_t> event = _events.picked(); !_isShowing && SearchList::isPickChanged(pNMHDR) &&
+                                                              (change.uNewState & LVIS_SELECTED) != 0 &&
+                                                              event.has_value())
     {
-        _event = _events.picked();
-        pickLine(std::nullopt);
+        _box.pickEvent(*event);
+        showPickedLine();
         showLines();
         showEvent();
     }
@@ -373,10 +258,10 @@ void EventsDialog::OnEventPicked(NMHDR* pNMHDR, LRESULT* pResult)
 
 void EventsDialog::OnEventsClicked([[maybe_unused]] NMHDR* pNMHDR, LRESULT* pResult)
 {
-    if (_event.has_value() && !_events.picked().has_value())
+    if (const std::optional<size_t> event = _box.event(); event.has_value() && !_events.picked().has_value())
     {
         const bool wasShowing = std::exchange(_isShowing, true);
-        _events.pick(*_event);
+        _events.pick(*event);
         _isShowing = wasShowing;
     }
 
@@ -385,7 +270,7 @@ void EventsDialog::OnEventsClicked([[maybe_unused]] NMHDR* pNMHDR, LRESULT* pRes
 
 void EventsDialog::OnEventDoubleClicked([[maybe_unused]] NMHDR* pNMHDR, LRESULT* pResult)
 {
-    if (_event.has_value())
+    if (_box.event().has_value())
     {
         GotoDlgCtrl(&_name);
     }
@@ -405,9 +290,10 @@ void EventsDialog::OnEventKey(NMHDR* pNMHDR, LRESULT* pResult)
 
 void EventsDialog::OnAdd()
 {
-    if (_edit.canAdd())
+    if (_box.canAdd())
     {
-        showEvents(_edit.add(_event));
+        _box.add();
+        showEvents();
         // Its name is a number until it's given one.
         GotoDlgCtrl(&_name);
     }
@@ -415,31 +301,24 @@ void EventsDialog::OnAdd()
 
 void EventsDialog::OnCopy()
 {
-    if (_event.has_value() && _edit.canAdd())
+    if (_box.canCopy())
     {
-        showEvents(_edit.copy(*_event));
+        _box.copy();
+        showEvents();
         GotoDlgCtrl(&_name);
     }
 }
 
 void EventsDialog::OnDelete()
 {
-    if (_event.has_value())
-    {
-        const size_t event = *_event;
-        _edit.remove(event);
-        const size_t left = _edit.events().size();
-        // The one after it takes its place, picked.
-        showEvents(left == 0 ? std::nullopt : std::optional((std::min)(event, left - 1)));
-    }
+    _box.remove();
+    showEvents();
 }
 
 void EventsDialog::moveEvent(int32_t step)
 {
-    if (_event.has_value())
-    {
-        showEvents(_edit.move(*_event, step));
-    }
+    _box.moveEvent(step);
+    showEvents();
 }
 
 void EventsDialog::OnUp()
@@ -454,59 +333,38 @@ void EventsDialog::OnDown()
 
 void EventsDialog::OnNameChanged()
 {
-    if (_isShowing || !_event.has_value())
+    if (!_isShowing)
     {
-        return;
-    }
-
-    const std::optional<std::string> typed = typedName();
-    _nameMistake = typed.has_value() ? _edit.nameMistake(*_event, *typed) : std::string();
-    showState();
-}
-
-std::optional<std::string> EventsDialog::typedName() const
-{
-    CString name;
-    _name.GetWindowText(name);
-    return name != _shownName ? std::optional(typedText(*this, IDC_EVENT_NAME)) : std::nullopt;
-}
-
-void EventsDialog::takeName()
-{
-    if (_isShowing || !_event.has_value() || !_nameMistake.empty())
-    {
-        return;
-    }
-
-    if (const std::optional<std::string> typed = typedName(); typed.has_value())
-    {
-        _edit.rename(*_event, *typed);
-        _name.GetWindowText(_shownName);
-        showLines();
+        CString name;
+        _name.GetWindowText(name);
+        _box.typeName(name);
         showState();
     }
 }
 
 void EventsDialog::OnNameLeft()
 {
-    if (!_nameMistake.empty())
+    if (!_isShowing && _box.leaveName())
     {
+        showLines();
         showEvent();
     }
-    else
+}
+
+void EventsDialog::takeName()
+{
+    if (_box.takeName())
     {
-        takeName();
+        showLines();
+        showState();
     }
 }
 
 void EventsDialog::OnAgain()
 {
-    if (_event.has_value())
-    {
-        _edit.setAgain(*_event, IsDlgButtonChecked(IDC_EVENT_AGAIN) == BST_CHECKED);
-        showLines();
-        showState();
-    }
+    _box.setAgain(IsDlgButtonChecked(IDC_EVENT_AGAIN) == BST_CHECKED);
+    showLines();
+    showState();
 }
 
 void EventsDialog::OnLinePicked(UINT nID, NMHDR* pNMHDR, LRESULT* pResult)
@@ -521,6 +379,8 @@ void EventsDialog::OnLinePicked(UINT nID, NMHDR* pNMHDR, LRESULT* pResult)
         }
         else
         {
+            // One picked no more is followed by the one picked: the lists stay as they are till then.
+            _box.pickLine(std::nullopt);
             showState();
         }
     }
@@ -555,7 +415,7 @@ void EventsDialog::OnAddLine(UINT nID)
 
 void EventsDialog::OnEditLine()
 {
-    if (const std::optional<EventLine> at = pickedLine(); at.has_value())
+    if (const std::optional<EventLine> at = _box.line(); at.has_value())
     {
         openLine(at->list, at->line);
     }
@@ -563,29 +423,18 @@ void EventsDialog::OnEditLine()
 
 void EventsDialog::OnRemoveLine()
 {
-    const std::optional<EventLine> at = pickedLine();
-
-    if (!at.has_value())
-    {
-        return;
-    }
-
-    _edit.removeLine(*_event, *at);
+    _box.removeLine();
     showLines();
-    // The one after it takes its place, picked.
-    const auto left = static_cast<size_t>(listOf(at->list).GetItemCount());
-    pickLine(left == 0 ? std::nullopt
-                       : std::optional(EventLine{.list = at->list, .line = (std::min)(at->line, left - 1)}));
+    showPickedLine();
+    showState();
 }
 
 void EventsDialog::moveLine(int32_t step)
 {
-    if (const std::optional<EventLine> at = pickedLine(); at.has_value())
-    {
-        const size_t line = _edit.moveLine(*_event, *at, step);
-        showLines();
-        pickLine(EventLine{.list = at->list, .line = line});
-    }
+    _box.moveLine(step);
+    showLines();
+    showPickedLine();
+    showState();
 }
 
 void EventsDialog::OnLineUp()
@@ -600,23 +449,18 @@ void EventsDialog::OnLineDown()
 
 void EventsDialog::openLine(EventList list, std::optional<size_t> line)
 {
-    if (!_event.has_value() || (line.has_value() ? !_edit.canEditLine(*_event, {.list = list, .line = *line})
-                                                 : !_edit.canAddLine(*_event, list)))
+    if (std::optional<EventPartEdit> edit = _box.editLine(list, line); edit.has_value())
     {
-        return;
+        _draft = std::make_unique<EventPartDraft>(*std::move(edit));
+        _draftList = list;
+        _draftLine = line;
+        openDraft();
     }
-
-    _draft = std::make_unique<EventPartDraft>(_edit.editLine(*_event, list, line));
-    _draftPlace = {.list = list, .line = line.value_or(0)};
-    _isDraftNew = !line.has_value();
-    openDraft();
 }
 
 void EventsDialog::openDraft()
 {
-    const EventList list = _draftPlace.list;
-    const auto controls = std::ranges::find(LIST_CONTROLS, list, &ListControls::list);
-    EventPartDialog dialog(*_draft, resourceText(controls->title), this);
+    EventPartDialog dialog(*_draft, resourceText(wordsOf(_draftList).title), this);
     const INT_PTR answer = dialog.DoModal();
 
     if (answer == EventPartDialog::PICKING)
@@ -625,18 +469,12 @@ void EventsDialog::openDraft()
         return;
     }
 
-    std::optional<EventLine> picked = _isDraftNew ? std::nullopt : std::optional(_draftPlace);
-
-    if (answer == IDOK)
-    {
-        const std::optional<size_t> line = _isDraftNew ? std::nullopt : std::optional(_draftPlace.line);
-        picked = {.list = list, .line = _edit.setLine(*_event, list, line, _draft->edit.part())};
-    }
-
+    _box.endLine(_draftList, _draftLine, answer == IDOK ? std::optional(_draft->edit.part()) : std::nullopt);
     _draft.reset();
     showLines();
-    pickLine(picked);
-    GotoDlgCtrl(&listOf(list));
+    showPickedLine();
+    showState();
+    GotoDlgCtrl(&listOf(_draftList));
 }
 
 LRESULT EventsDialog::OnOpenDraft([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
@@ -656,7 +494,7 @@ void EventsDialog::pickOnMap()
     // Before the box is hidden: another program would come to the front if there were no window of the editor's to.
     holdEditor(false);
     // The view hides the box and makes the pick its tool.
-    view->SendMessage(WM_EDITOR_PICK, static_cast<WPARAM>(pickModeOf(asking.edit, *asking.picking)),
+    view->SendMessage(WM_EDITOR_PICK, static_cast<WPARAM>(eventPickMode(asking.edit, *asking.picking)),
                       reinterpret_cast<LPARAM>(static_cast<CWnd*>(this)));
     view->SetFocus();
 }
@@ -668,14 +506,7 @@ LRESULT EventsDialog::OnPicked([[maybe_unused]] WPARAM wParam, LPARAM lParam)
     if (_draft != nullptr && point.x != NOTHING_PICKED)
     {
         EventPartDraft& asking = _draft->top();
-        MCMapCell cell{.Col = point.x, .Row = point.y};
-
-        if (pickModeOf(asking.edit, *asking.picking) == PICK_LOCATION)
-        {
-            _map.worldToCell(point.x, point.y, &cell.Col, &cell.Row);
-        }
-
-        asking.edit.setPicked(*asking.picking, cell);
+        setEventPick(asking.edit, *asking.picking, _map, point);
     }
 
     comeBack();
@@ -696,7 +527,7 @@ LRESULT EventsDialog::OnPickLeft([[maybe_unused]] WPARAM wParam, [[maybe_unused]
 void EventsDialog::comeBack()
 {
     // The map may have changed since the pick was asked for.
-    _edit.refresh();
+    _box.refresh();
     showLines();
     showState();
     holdEditor(true);
@@ -743,18 +574,12 @@ void EventsDialog::OnOK()
     // The Enter key leaves the field as it is.
     takeName();
 
-    if (!_nameMistake.empty() || _edit.unfinished().has_value())
+    if (!_box.canAccept())
     {
         return;
     }
 
-    if (_edit.isChanged())
-    {
-        auto action = std::make_unique<EventsAction>(static_cast<LPCTSTR>(resourceText(IDS_EVENTS)), _map);
-        _map.events = _edit.events();
-        undoList->push(action.release());
-    }
-
+    _box.put();
     close();
     CDialog::OnOK();
 }
@@ -763,7 +588,7 @@ void EventsDialog::OnCancel()
 {
     takeName();
 
-    if (_edit.isChanged() &&
+    if (_box.isChanged() &&
         MessageBox(resourceText(IDS_EVENTS_LEAVE), resourceText(IDS_EVENTS), MB_YESNO | MB_DEFBUTTON2) != IDYES)
     {
         return;

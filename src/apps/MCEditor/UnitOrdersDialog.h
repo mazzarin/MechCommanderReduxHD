@@ -4,14 +4,12 @@
 #include <memory>
 #include <vector>
 
-class EditorMap;
-class Parameter;
+class OrderEdit;
 class ParameterField;
-class UnitBrain;
 
 /// <summary>
-/// The IDD_UNIT_ORDERS_DIALOG dialog: the part of the Unit Settings dialog that edits one order: its kind, the engage
-/// radius, tactic and move speed, a field for each of its own values, and (Redux HD) what ends it.
+/// The IDD_UNIT_ORDERS_DIALOG dialog: the part of the Unit Settings dialog that edits one order (an <see cref="OrderEdit"/>):
+/// its kind, the engage radius, tactic and move speed, a field for each of its own values, and (Redux HD) what ends it.
 /// </summary>
 /// <remarks>
 /// 0x1d4 bytes, virtual table 0x004fb180. The original's has the values alone: the kind and its description are in the
@@ -27,34 +25,30 @@ public:
     };
 
     /// <summary>
-    /// The order <paramref name="brain"/> (which the dialog doesn't own) of a unit of <paramref name="side"/>, in
-    /// <paramref name="pParent"/>, which <paramref name="kindChosen"/> tells of another kind (BrainType) chosen for it.
+    /// The part of <paramref name="pParent"/> that shows <paramref name="order"/>, which the dialog doesn't own, and tells
+    /// <paramref name="kindChosen"/> of another kind (BrainType) chosen for it.
     /// </summary>
     /// <remarks>0x00418b80.</remarks>
-    UnitOrdersDialog(UnitBrain* brain, int32_t side, CWnd* pParent, std::function<void(int32_t)> kindChosen);
+    UnitOrdersDialog(OrderEdit& order, CWnd* pParent, std::function<void(int32_t)> kindChosen);
     /// <summary>Destroys and deletes the fields.</summary>
     /// <remarks>0x00418ca0.</remarks>
     ~UnitOrdersDialog() override;
 
     /// <summary>
-    /// Shows <paramref name="newBrain"/>'s values: the old fields go, a field is made for each of its own values in a
+    /// Shows <paramref name="newOrder"/>'s values: the old fields go, a field is made for each of its own values in a
     /// row below the engage radius, and the common lists take its values; orders with no values hide them.
     /// </summary>
     /// <remarks>0x00418e70.</remarks>
-    void setBrain(UnitBrain* newBrain);
+    void show(OrderEdit& newOrder);
+    /// <summary>Puts what the lists and the fields have in the order's edit, which takes it from there.</summary>
+    /// <remarks>0x004193b0.</remarks>
+    void read();
     /// <summary>
-    /// Takes the lists' and the fields' values into the order. An engage radius or a tactic with no line chosen keeps the
-    /// order's (the original writes the list's -1).
+    /// Destroys and deletes the fields: before the order they are of goes, which another is then shown for.
     /// </summary>
-    /// <remarks>0x004193b0, which then names the values left unset, as <see cref="check"/>.</remarks>
-    void take(EditorMap& map);
-    /// <summary>Whether every value of the order is set: names the first that isn't in a message box.</summary>
-    bool check();
-    /// <summary>The name of the orders of kind <paramref name="type"/> (BrainType), as the list has it.</summary>
-    CString kindName(int32_t type);
-
-    /// <summary>The unit's side (+0x1d0), whose targets the fields made from now on pick.</summary>
-    int32_t side;
+    void deleteFields();
+    /// <summary>Gives the keys to the field of the order's value <paramref name="field"/>.</summary>
+    void focusField(size_t field);
 
     /// <summary>
     /// Port-only (Redux HD): leaves the keys to the dialog this is a part of, so that Tab goes through both and their
@@ -81,12 +75,8 @@ protected:
     /// <summary>Handles ON_CBN_SELCHANGE(IDC_ORDERS): the dialog this is a part of gives the order's place to another.</summary>
     afx_msg void OnSelchangeOrders();
 
-    /// <summary>Destroys and deletes the fields.</summary>
-    void deleteFields();
     /// <summary>Makes the fields of the order's own values.</summary>
     void makeFields();
-    /// <summary>Makes the field of <paramref name="value"/>; null for a kind that has none.</summary>
-    std::unique_ptr<ParameterField> fieldOf(Parameter& value) const;
     /// <summary>Shows the order's engage radius, tactic and move speed.</summary>
     void showCommon();
     /// <summary>Shows what ends the order, and a patrol's rounds.</summary>
@@ -105,10 +95,10 @@ protected:
     CComboBox kindList;
     CStatic description;
     /// <summary>The order shown (+0x1c4).</summary>
-    UnitBrain* brain;
+    OrderEdit* order;
     /// <summary>
-    /// A field per value of the order; the common three (and any value missing) have none (+0x1c8, +0x1cc). Then
-    /// (Redux HD) those of what is to be destroyed or captured for it to end.
+    /// A field per own value of the order, null for a value that has none (+0x1c8, +0x1cc). Then (Redux HD) those of what
+    /// is to be destroyed or captured for it to end.
     /// </summary>
     std::vector<std::unique_ptr<ParameterField>> fields;
     std::vector<std::unique_ptr<ParameterField>> endFields;
