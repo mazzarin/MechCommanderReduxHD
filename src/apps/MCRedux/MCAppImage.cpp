@@ -6,6 +6,7 @@
 #include <SDL3/SDL_log.h>
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <csignal>
@@ -15,6 +16,7 @@
 #include <format>
 #include <optional>
 #include <spawn.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <system_error>
@@ -46,6 +48,11 @@ namespace
     /// <summary>An AppImage's starter unpacks it with this set, and mounts nothing.</summary>
     constexpr std::string_view UnpackVariable = "APPIMAGE_EXTRACT_AND_RUN";
     constexpr std::string_view VariableOn = "=1";
+    /// <summary>Set, the starter keeps what it unpacks.</summary>
+    constexpr const char* KeepVariable = "NO_CLEANUP";
+    /// <summary>The folder a starter unpacks into, in the temporary one: this and the AppImage's MD5 in hex.</summary>
+    constexpr std::string_view UnpackedPrefix = "appimage_extracted_";
+    constexpr size_t UnpackedDigits = 32;
 
     /// <summary>A download's name beside the AppImage: hidden, its build between the AppImage's name and this.</summary>
     constexpr std::string_view PartSuffix = ".part";
@@ -79,6 +86,44 @@ namespace
 #else
         return false;
 #endif
+    }
+
+    /// <summary>
+    /// Where the AppImage <paramref name="program"/> lies in is open, mounted or unpacked, links resolved. None, and
+    /// why, when it lies in none.
+    /// </summary>
+    std::expected<std::filesystem::path, std::string> OpenFolder(const std::filesystem::path& program)
+    {
+        const char* const named = std::getenv(AppImageVariable);
+        const char* const opened = std::getenv(AppDirVariable);
+
+        if (named == nullptr || *named == '\0' || opened == nullptr || *opened == '\0')
+        {
+            return std::unexpected("this copy doesn't run from an AppImage");
+        }
+
+        // Links resolved: the program's path, its folder's and the file's are the real ones, whatever they were started
+        // by.
+        std::error_code error;
+        std::filesystem::path folder = std::filesystem::canonical(opened, error);
+        const std::filesystem::path running =
+            error ? std::filesystem::path() : std::filesystem::canonical(program, error);
+
+        if (error || std::ranges::mismatch(folder, running).in1 != folder.end())
+        {
+            return std::unexpected(std::format("the AppImage {} is another program's", named));
+        }
+
+        return folder;
+    }
+
+    /// <summary>Whether <paramref name="folder"/>'s name is one a starter gives what it unpacks.</summary>
+    bool NamedByStarter(const std::filesystem::path& folder)
+    {
+        const std::string name = folder.filename().string();
+        return name.starts_with(UnpackedPrefix) && name.size() == UnpackedPrefix.size() + UnpackedDigits &&
+               std::ranges::all_of(std::string_view(name).substr(UnpackedPrefix.size()),
+                                   [](unsigned char digit) { return std::isxdigit(digit) != 0; });
     }
 
     /// <summary>This process's variables, as the new file is to have them.</summary>
@@ -437,25 +482,16 @@ std::optional<MCAppImage::MCMark> MCAppImage::Look(const std::filesystem::path& 
 
 std::expected<MCAppImage::MCFile, std::string> MCAppImage::Of(const std::filesystem::path& program)
 {
+    const auto folder = OpenFolder(program);
+
+    if (!folder)
+    {
+        return std::unexpected(folder.error());
+    }
+
     const char* const named = std::getenv(AppImageVariable);
-    const char* const opened = std::getenv(AppDirVariable);
-
-    if (named == nullptr || *named == '\0' || opened == nullptr || *opened == '\0')
-    {
-        return std::unexpected("this copy doesn't run from an AppImage");
-    }
-
-    // Links resolved: the program's path, its folder's and the file's are the real ones, whatever they were started by.
     std::error_code error;
-    const std::filesystem::path folder = std::filesystem::canonical(opened, error);
-    const std::filesystem::path running = error ? std::filesystem::path() : std::filesystem::canonical(program, error);
-
-    if (error || std::ranges::mismatch(folder, running).in1 != folder.end())
-    {
-        return std::unexpected(std::format("the AppImage {} is another program's", named));
-    }
-
-    MCFile file{.Path = std::filesystem::canonical(named, error), .Mark = {}, .Unpacked = !Mounted(folder)};
+    MCFile file{.Path = std::filesystem::canonical(named, error), .Mark = {}, .Unpacked = !Mounted(*folder)};
 
     if (error)
     {
@@ -484,6 +520,65 @@ std::expected<MCAppImage::MCFile, std::string> MCAppImage::Running(const std::fi
     }
 
     return file;
+}
+
+MCAppImage::MCUnpackedCopy::MCUnpackedCopy(const std::filesystem::path& program)
+{
+    const auto folder = OpenFolder(program);
+
+    if (!folder || Mounted(*folder) || !NamedByStarter(*folder) || std::getenv(KeepVariable) != nullptr)
+    {
+        return;
+    }
+
+    const int held = open(folder->c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    struct stat at{};
+
+    if (held < 0 || fstat(held, &at) != 0 || at.st_uid != getuid() || flock(held, LOCK_SH | LOCK_NB) != 0)
+    {
+        SDL_Log("The game's unpacked copy, %s, isn't this game's to delete", MCFileSystem::ToUtf8(*folder).c_str());
+
+        if (held >= 0)
+        {
+            close(held);
+        }
+
+        return;
+    }
+
+    _Folder = *folder;
+    _Held = held;
+}
+
+void MCAppImage::MCUnpackedCopy::Clear()
+{
+    if (_Held < 0)
+    {
+        return;
+    }
+
+    if (flock(_Held, LOCK_EX | LOCK_NB) == 0)
+    {
+        // Under another name first: the same version started now unpacks anew, not into what's being deleted.
+        std::filesystem::path going = _Folder;
+        going += std::format(".{}", getpid());
+        std::error_code error;
+        std::filesystem::rename(_Folder, going, error);
+
+        if (!error)
+        {
+            std::filesystem::remove_all(going, error);
+        }
+
+        if (error)
+        {
+            SDL_Log("The game's unpacked copy, %s, isn't deleted (%s)", MCFileSystem::ToUtf8(_Folder).c_str(),
+                    error.message().c_str());
+        }
+    }
+
+    close(_Held);
+    _Held = -1;
 }
 
 MCAppImage::MCThere MCAppImage::There(MCUpdateDisk& disk, const MCFile& file, const MCNew& wanted, const MCLooks& look)

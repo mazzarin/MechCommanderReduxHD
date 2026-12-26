@@ -427,6 +427,87 @@ TEST_CASE("AppImage: a copy updates the file APPIMAGE names, links resolved, onl
     CHECK(!MCAppImage::Running(program).has_value());
 }
 
+TEST_CASE("AppImage: the copy a starter unpacked goes with the last program that ran from it, and no other folder does")
+{
+    const MCInstall install("unpacked");
+    const MCScratchFolder temporary(Group, "unpacked-temporary");
+    const std::string name = "appimage_extracted_0123456789abcdef0123456789abcdef";
+    const std::string program = "usr/bin/MCRedux";
+    const MCVariable file("APPIMAGE", install.Path().string());
+    const MCVariable keep("NO_CLEANUP", std::nullopt);
+    // Makes the folder, with the program in it, and says it's where the AppImage is open.
+    const auto unpack = [&](std::string_view folder)
+    {
+        std::filesystem::path made = temporary.Path() / folder;
+        Write(made / program, "the game");
+        Write(made / "usr/bin/ui/menu.rml", "a menu");
+        return made;
+    };
+
+    const std::filesystem::path copy = unpack(name);
+    const auto left = [&]
+    {
+        return std::distance(std::filesystem::directory_iterator(temporary.Path()),
+                             std::filesystem::directory_iterator());
+    };
+
+    {
+        const MCVariable opened("APPDIR", copy.string());
+
+        {
+            MCAppImage::MCUnpackedCopy editor(copy / program);
+
+            {
+                const MCAppImage::MCUnpackedCopy game(copy / program);
+            }
+
+            CHECK(std::filesystem::exists(copy / program));
+            editor.Clear();
+            CHECK_EQ(left(), 0);
+            // Unpacked again meanwhile, by the program this one becomes: it's no longer this one's.
+            unpack(name);
+        }
+
+        CHECK(std::filesystem::exists(copy / program));
+
+        {
+            const MCVariable kept("NO_CLEANUP", "1");
+            const MCAppImage::MCUnpackedCopy game(copy / program);
+        }
+
+        CHECK(std::filesystem::exists(copy / program));
+        // A program of another folder's, started by one from the AppImage.
+        const std::filesystem::path elsewhere = install.Folder.Path() / "MCRedux";
+        Write(elsewhere, "the game");
+
+        {
+            const MCAppImage::MCUnpackedCopy game(elsewhere);
+        }
+
+        CHECK(std::filesystem::exists(copy / program));
+
+        {
+            const MCAppImage::MCUnpackedCopy game(copy / program);
+        }
+
+        CHECK_EQ(left(), 0);
+    }
+
+    // Unpacked by hand (--appimage-extract), or under a name that only begins as a starter's: the player's own.
+    for (const std::string_view own :
+         {"squashfs-root", "appimage_extracted_mine", "appimage_extracted_0123456789abcdef0123456789abcdef.old"})
+    {
+        const std::filesystem::path folder = unpack(own);
+        const MCVariable opened("APPDIR", folder.string());
+
+        {
+            const MCAppImage::MCUnpackedCopy game(folder / program);
+        }
+
+        CHECK(std::filesystem::exists(folder / program));
+    }
+}
+
 TEST_CASE("AppImage: a new file is tried as the old one runs: its permissions, no helper's variables, unpacked when "
           "the old one was")
 {
