@@ -1,13 +1,13 @@
 # MechCommander Redux HD: the Map Editor
 
 With the map editor, you make maps and missions for MechCommander Redux HD ("Redux HD"). The editor is the program
-`MCEditor.exe`. Its title bar shows "MechCommander Mission Editor". It operates only on Windows. You can play the game
-without it.
+`MCEditor.exe` on Windows. Its title bar shows "MechCommander Mission Editor". On a Mac, the editor does only a part of
+this guide. Refer to [The Editor on a Mac](#the-editor-on-a-mac). You can play the game without the editor.
 
 **Start here**
 
 - [What You Can Make](#what-you-can-make)
-- [Install the Editor](#install-the-editor)
+- [Install the Editor](#install-the-editor): [The Editor on a Mac](#the-editor-on-a-mac)
 - [The Window](#the-window)
 - [Make a Match Map](#make-a-match-map)
 - [Make a Solo Mission](#make-a-solo-mission)
@@ -129,6 +129,33 @@ copy of the game folder before you make maps.
 3. Click **New Mission** or **Edit Mission**.
 
 Only one editor can be open. If you start the editor again, Windows shows the editor that is open.
+
+### The Editor on a Mac
+
+The editor is the program `MCEditor` in `Contents/MacOS` of the app of the game. The game folder must contain the folder
+`Teditor` from an [installed editor](#do-the-setup). To start the editor, write this in a Terminal:
+
+```
+"/Applications/MechCommander Redux HD/MechCommander Redux HD.app/Contents/MacOS/MCEditor"
+```
+
+If the editor does not find the game folder, give the folder with [`--data`](#command-line-options). The menus are in the
+menu bar of the Mac. For a shortcut with Ctrl, push Command. To zoom, hold Command and turn the wheel of the mouse.
+
+On a Mac, you can do these tasks in the window of the editor:
+
+- Open a map of the game or a map of yours, with its mission or without it.
+- Look at the map and the **Tactical Map**.
+- Change the ground: paint terrain, put roads, walls and bridges, and change the height with the tools.
+- Put buildings, units and drop zones on the map. Select, move, turn, copy and delete them.
+- Link and damage buildings.
+- Set the time of day and the weather.
+- Undo and redo.
+- Save the map and its mission.
+
+The window on a Mac does not have the other commands and boxes of this guide, such as **New**, **Find**, **Problems**,
+**Objectives**, **Events** and the settings of a unit. For these tasks, use the editor on Windows, the
+[text file](#the-text-file-of-a-mission) of the mission and [the map command](#the-map-command).
 
 ## The Window
 
