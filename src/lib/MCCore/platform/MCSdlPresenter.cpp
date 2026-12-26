@@ -4,6 +4,63 @@
 
 namespace
 {
+    /// <summary>
+    /// A probe's, never merged: MC_PROBE_OLD_SHOW=1 shows frames by the renderer's vsync, as 0.9.5 does, and
+    /// MC_PROBE_WORK_MS spins that long each frame before its show.
+    /// </summary>
+    struct MCProbe
+    {
+        bool OldShow = false;
+        double WorkMs = 0.0;
+    };
+
+    const MCProbe& Probe()
+    {
+        static const MCProbe probe = []
+        {
+            const char* const oldShow = SDL_getenv("MC_PROBE_OLD_SHOW");
+            const char* const workMs = SDL_getenv("MC_PROBE_WORK_MS");
+            return MCProbe{.OldShow = oldShow != nullptr && std::string_view(oldShow) == "1",
+                           .WorkMs = workMs != nullptr ? SDL_atof(workMs) : 0.0};
+        }();
+        return probe;
+    }
+
+    /// <summary>The probe's settings, once in each frame log.</summary>
+    void NoteProbe()
+    {
+        static bool noted = false;
+
+        if (!MCFrameLog::Enabled())
+        {
+            noted = false;
+        }
+        else if (!std::exchange(noted, true))
+        {
+            MCFrameLog::Note(std::format("probe: frames shown {}, {:.1f} ms of work added to each",
+                                         Probe().OldShow ? "the old way (MC_PROBE_OLD_SHOW=1)" : "the new way",
+                                         Probe().WorkMs));
+        }
+    }
+
+    /// <summary>The probe's work: the processor kept busy, as a frame's own work would.</summary>
+    void ProbeWork()
+    {
+        if (Probe().WorkMs <= 0.0)
+        {
+            return;
+        }
+
+        const MCFrameLog::Scope part("probe.work");
+        constexpr double NsPerMs = 1e6;
+        const uint64_t endNs = SDL_GetTicksNS() + static_cast<uint64_t>(Probe().WorkMs * NsPerMs);
+
+        while (SDL_GetTicksNS() < endNs)
+        {
+            SDL_CPUPauseInstruction();
+        }
+    }
+
     std::string SdlError(std::string_view what)
     {
         return std::format("{}: {}", what, SDL_GetError());
@@ -56,7 +113,7 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
 
     presenter->_VSync = vsync;
     const char* const name = SDL_GetRendererName(presenter->_Renderer.get());
-    presenter->_MayPace = MCRefreshPacing::Suits(name != nullptr ? name : "", WindowsComposes());
+    presenter->_MayPace = MCRefreshPacing::Suits(name != nullptr ? name : "", WindowsComposes()) && !Probe().OldShow;
     presenter->ApplyVSync(presenter->_MayPace);
     presenter->_TakesIndexed = TakesIndexed(*presenter->_Renderer);
     presenter->_Direct3D = std::make_unique<MCSdlDirect3D>(*presenter->_Renderer);
@@ -464,8 +521,10 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
         ForgetOverlay();
     }
 
-    PaceQueue();
     part.reset();
+    NoteProbe();
+    ProbeWork();
+    PaceQueue();
 
     // Port-only: a frame shown with no input read since the last (a load's pictures) waits for the screen here, as it
     // would have before the input (ShowBeforeInput); counted in the screen's hold below.
