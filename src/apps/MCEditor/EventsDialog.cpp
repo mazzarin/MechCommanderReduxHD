@@ -716,7 +716,8 @@ void EventsDialog::OnOK()
 
 void EventsDialog::OnCancel()
 {
-    if (_edit.isChanged() && MessageBox(resourceText(IDS_EVENTS_LEAVE), resourceText(IDS_EVENTS), MB_YESNO) != IDYES)
+    if (_edit.isChanged() &&
+        MessageBox(resourceText(IDS_EVENTS_LEAVE), resourceText(IDS_EVENTS), MB_YESNO | MB_DEFBUTTON2) != IDYES)
     {
         return;
     }
