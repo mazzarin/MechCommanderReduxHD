@@ -889,7 +889,10 @@ namespace
   "title": "Rollover",
   "description": "Units another game takes over.",
   "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
-  "buildings": { "bay": { "type": "Mech Repair Bay", "at": [150, 150], "side": "team 1" } },
+  "buildings": {
+    "bay": { "type": "Mech Repair Bay", "at": [150, 150], "side": "team 1" },
+    "plant": { "type": "Processing Plant", "at": [240, 150] }
+  },
   "units": {
     "holder": {
       "type": "Bulldog", "at": [100, 110], "side": "team 1",
@@ -903,6 +906,13 @@ namespace
       "type": "Bulldog", "at": [100, 150], "side": "team 1", "repairs at": 10, "orders": { "do": "sentry" }
     },
     "missed": { "type": "Bulldog", "at": [145, 270], "side": "team 1", "orders": { "do": "sentry" } },
+    "waiter": {
+      "type": "Bulldog", "at": [160, 210], "side": "team 1",
+      "orders": [
+        { "do": "none", "until": { "captured": "plant" } },
+        { "do": "go to", "path": [[160, 225]], "speed": "run" }
+      ]
+    },
     "mended": {
       "type": "Mad Cat W", "at": [150, 180], "side": "team 1", "repairs at": 90,
       "orders": [
@@ -962,8 +972,8 @@ namespace
 
 /// <summary>
 /// A game that becomes the host has the computer units go on with the orders they are on, the time each has had counted:
-/// the host before told every game which one each began. A unit still to come in begins its orders as it comes, and one
-/// that an event gave orders the host left too soon to begin begins them.
+/// the host before told every game which one each began. A unit still to come in begins its orders as it comes, one that an
+/// event gave orders the host left too soon to begin begins them, and one that waits for a capture knows of it.
 /// </summary>
 TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders they are on")
 {
@@ -984,7 +994,7 @@ TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders
     constexpr uint32_t OwnControlData = 0xffffffff;
     std::map<std::string_view, int32_t> numbers;
 
-    for (const std::string_view name : {"holder", "sent", "missed", "mended", "starter", "late"})
+    for (const std::string_view name : {"holder", "sent", "missed", "waiter", "mended", "starter", "late"})
     {
         const std::shared_ptr<MCMover> unit = played.Unit(name);
         game->AddToMoverRoster(unit);
@@ -1013,15 +1023,18 @@ TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders
 
     GamePaused = false;
 
-    for (const std::string_view name : {"starter", "missed", "mended"})
+    for (const std::string_view name : {"starter", "missed", "waiter", "mended"})
     {
         HearFromHost(*game, MCOrdersTold::Code, valueOf(name, 1));
     }
 
     Play(8);
     HearFromHost(*game, MCOrdersTold::Code, valueOf("holder", 2));
-    // The event's own message is the next; its orders come after the unit's one and the end of that list.
-    constexpr int32_t EventCode = MCOrdersTold::Code + 1;
+    // The next message is of the plant, which team 1 takes, then the event's own; its orders come after the unit's one and
+    // the end of that list.
+    constexpr int32_t PlantCode = MCOrdersTold::Code + 1;
+    constexpr int32_t EventCode = PlantCode + 1;
+    HearFromHost(*game, PlantCode, 1);
     HearFromHost(*game, EventCode, 1);
     HearFromHost(*game, MCOrdersTold::Code, valueOf("sent", 4));
     Play(15);
@@ -1064,6 +1077,7 @@ TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders
     CHECK(played.IsAt("starter", 115.0f, 230.0f));
     CHECK(played.IsAt("late", 100.0f, 190.0f));
     CHECK(played.IsAt("missed", 145.0f, 255.0f));
+    CHECK(played.IsAt("waiter", 160.0f, 225.0f));
 
     Play(24);
     CHECK(played.IsAt("late", 115.0f, 190.0f));

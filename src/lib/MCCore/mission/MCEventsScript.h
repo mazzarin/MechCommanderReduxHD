@@ -159,9 +159,11 @@ class MCEventsScript
 public:
     /// <summary>
     /// <paramref name="events"/> of a match's script or a solo mission's, whose objectives are
-    /// <paramref name="objectives"/>, in the script's order.
+    /// <paramref name="objectives"/>, in the script's order; <paramref name="awaited"/> are the buildings whose capture its
+    /// units' orders wait for.
     /// </summary>
-    MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MCScriptObjective> objectives, bool isMatch);
+    MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MCScriptObjective> objectives,
+                   const std::vector<int32_t>& awaited, bool isMatch);
 
     /// <summary>The variables the events need, each with the value it starts at (none for one that needs none).</summary>
     std::vector<MCScriptVariable> Variables() const;
@@ -202,7 +204,8 @@ private:
     std::vector<MCScriptObjective> _objectives;
     bool _isMatch = false;
     /// <summary>
-    /// In a match, the buildings whose capture an event asks about, allows or refuses, or an objective asks for, each once.
+    /// In a match, the buildings whose capture an event asks about, allows or refuses, an objective asks for, or a unit's
+    /// order waits for, each once.
     /// </summary>
     std::vector<int32_t> _held;
     /// <summary>

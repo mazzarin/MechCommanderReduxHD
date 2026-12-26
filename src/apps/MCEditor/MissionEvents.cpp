@@ -69,12 +69,41 @@ namespace
         }
 
         /// <summary>
+        /// The part numbers of what the units' orders, their own and those an event gives them, wait to see captured; 0 for
+        /// each that waits for nothing.
+        /// </summary>
+        std::vector<int32_t> awaitedByOrders() const
+        {
+            std::vector<int32_t> parts;
+
+            for (const MCMissionEvent& event : _mission.Events)
+            {
+                for (const MCEventAction& act : event.Do)
+                {
+                    std::ranges::transform(act.Orders, std::back_inserter(parts), [this](const MCMissionOrders& orders)
+                                           { return partOf({.Name = orders.Until.Captured, .Cell = std::nullopt}); });
+                }
+            }
+
+            for (const EditorObject* object : _map.movers)
+            {
+                const UnitBrain& first = *static_cast<const MoverObject&>(*object).brain;
+                parts.push_back(targetPart(_map, first.until.captured));
+                std::ranges::transform(first.then, std::back_inserter(parts),
+                                       [this](const std::unique_ptr<UnitBrain>& order)
+                                       { return targetPart(_map, order->until.captured); });
+            }
+
+            return parts;
+        }
+
+        /// <summary>
         /// The part numbers of what the events and the units' orders wait to see captured, and of what an event refuses
         /// (partsToCapture): that may be captured until then.
         /// </summary>
         std::vector<int32_t> toCapture() const
         {
-            std::vector<int32_t> parts;
+            std::vector<int32_t> parts = awaitedByOrders();
             const std::vector<int32_t> later = allowedLater();
 
             for (const MCMissionEvent& event : _mission.Events)
@@ -88,19 +117,7 @@ namespace
                     {
                         std::ranges::copy(partsOf(act.Things), std::back_inserter(parts));
                     }
-
-                    std::ranges::transform(act.Orders, std::back_inserter(parts), [this](const MCMissionOrders& orders)
-                                           { return partOf({.Name = orders.Until.Captured, .Cell = std::nullopt}); });
                 }
-            }
-
-            for (const EditorObject* object : _map.movers)
-            {
-                const UnitBrain& first = *static_cast<const MoverObject&>(*object).brain;
-                parts.push_back(targetPart(_map, first.until.captured));
-                std::ranges::transform(first.then, std::back_inserter(parts),
-                                       [this](const std::unique_ptr<UnitBrain>& order)
-                                       { return targetPart(_map, order->until.captured); });
             }
 
             std::erase_if(parts, [&later](int32_t part) { return std::ranges::contains(later, part); });
@@ -748,7 +765,8 @@ std::optional<MCEventsScript> eventsScriptOf(EditorMap& map)
     std::vector<MCScriptEvent> events;
     std::ranges::transform(mission.Events, std::back_inserter(events),
                            [&numbers](const MCMissionEvent& event) { return numbers.event(event); });
-    return MCEventsScript(std::move(events), numbers.objectives(), mission.Kind == MCMissionKind::Match);
+    return MCEventsScript(std::move(events), numbers.objectives(), numbers.awaitedByOrders(),
+                          mission.Kind == MCMissionKind::Match);
 }
 
 std::vector<MCScriptGivenOrders> ordersGivenTo(EditorMap& map, const MoverObject& unit)
