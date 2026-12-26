@@ -421,6 +421,7 @@ function GoesForRepairs(real Share) : boolean;
         endif;
 
         if (isDead(Bays[Bay])) then
+            orderPowerUp;           // it may have been in it, shut down
             Bay = -1;               // is there another?
             Asked = 0.0;
             return(FALSE);
@@ -475,6 +476,7 @@ function GoesForRepairs(real Share) : boolean;
             endif;
         endif;
 
+        orderPowerUp;               // taken while it was mended there, a bay leaves it shut down
         Bay = -1;
         return(FALSE);
 

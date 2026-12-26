@@ -746,6 +746,84 @@ TEST_CASE_ISOLATED("game: a map maker's unit without ammunition goes on from the
 
 namespace
 {
+    /// <summary>A unit with two bays to go to, both lost while it is in them.</summary>
+    constexpr std::string_view LostBays = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Lost Bays",
+  "description": "Repair bays lost while they mend.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "near bay": { "type": "Mech Repair Bay", "at": [100, 120], "side": "team 1" },
+    "other bay": { "type": "Mech Repair Bay", "at": [150, 120], "side": "team 1" }
+  },
+  "units": {
+    "cat": {
+      "type": "Mad Cat W", "at": [100, 140], "side": "team 1", "repairs at": 90, "orders": { "do": "sentry", "speed": "run" }
+    },
+    "taker": { "type": "Bulldog", "at": [170, 270], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+}
+
+/// <summary>
+/// A unit whose bay the enemy takes, or destroys, while it is mended there powers up: it goes to another of its side's
+/// with what was mended, or without one back to its order.
+/// </summary>
+TEST_CASE_ISOLATED("game: a map maker's unit whose repair bay is lost while it is mended powers up and goes on")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t MostSeconds = 120;
+    constexpr uint8_t MendingStage = 3;
+    constexpr int8_t ShutDown = 5;
+    const PlayedMission played = GiveMap(LostBays);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    GamePaused = false;
+    const std::shared_ptr<MCMover> cat = played.Unit("cat");
+    Hurt(*cat);
+    const auto isMendedAt = [&](std::string_view bay)
+    {
+        const MCTacticalOrder& order = cat->GetPilot()->CurTacOrder;
+        return order.Code == MCTacticalOrderCode::GetFixed && order.Stage == MendingStage &&
+               LockObject(cat->RefitBuddy) == played.Building(bay);
+    };
+
+    const auto armor = [&cat]
+    {
+        float sum = 0.0f;
+
+        for (int32_t location = 0; location < cat->NumArmorLocations(); location++)
+        {
+            sum += cat->Armor[location].CurArmor;
+        }
+
+        return sum;
+    };
+
+    const float hurt = armor();
+    REQUIRE(PlayUntil(MostSeconds, [&] { return isMendedAt("near bay") && armor() > hurt; }));
+    const float mended = armor();
+    played.Building("near bay")->SetAlignment(played.Unit("taker")->GetAlignment());
+    CHECK(PlayUntil(MostSeconds, [&] { return isMendedAt("other bay"); }));
+    CHECK(armor() >= mended);
+
+    Destroy(played.Building("other bay"));
+    CHECK(PlayUntil(MostSeconds, [&] { return played.IsAt("cat", 100.0f, 140.0f); }));
+    CHECK(static_cast<int8_t>(cat->Status) != ShutDown);
+    CHECK(!IsWhole(*cat));
+}
+
+namespace
+{
     /// <summary>
     /// A unit two objectives are about, which the editor puts in a group of its own: the mission numbers the groups after
     /// it without the gap that leaves.
