@@ -496,15 +496,42 @@ namespace
     constexpr int32_t HostSide = 1;
     constexpr int32_t GuestSide = -1;
     /// <summary>
-    /// The brains (their MechWarriors' "Brain") of the Renegades' groups the hold is about: the pad's garrison, the
-    /// patrols at the teams' landings (four groups, their brains' names so begun: the map's own copies of m0506's, as all
-    /// its Renegades' brains focusing their fire, SPEC-unit-ai.md 2c), the three groups the alarm sends to the pad, and
-    /// the two waves.
+    /// The Renegades' groups the hold is about, told by where they stand as it begins, so that a Starbase made again in
+    /// the map editor is played too, whatever its scripts' names: the pad's garrison, the patrols at the teams' landings,
+    /// the three groups the alarm sends to the pad (the vehicles, the south gate's 'Mechs and the north's), and the two
+    /// waves, which aren't in play yet.
     /// </summary>
-    constexpr std::string_view GarrisonBrain = "sbpad";
-    constexpr std::string_view PatrolBrain = "sbpat";
-    constexpr std::array<std::string_view, 3> AlarmBrains = {"sbveh", "sbgate", "sbnorth"};
-    constexpr std::string_view WaveBrain = "sbwave";
+    enum class MCHoldGroup : int32_t
+    {
+        None = 0,
+        Garrison = 1,
+        Patrols = 2,
+        Vehicles = 3,
+        SouthGate = 4,
+        North = 5,
+        Waves = 6,
+    };
+
+    constexpr std::array AlarmGroups = {MCHoldGroup::Vehicles, MCHoldGroup::SouthGate, MCHoldGroup::North};
+
+    /// <summary>Where a group of the hold's 'Mechs stands as it begins, in world units.</summary>
+    struct MCHoldPlace
+    {
+        MCHoldGroup Group = MCHoldGroup::None;
+        float X = 0.0f;
+        float Y = 0.0f;
+    };
+
+    constexpr std::array HoldPlaces = {
+        MCHoldPlace{.Group = MCHoldGroup::Garrison, .X = PadX, .Y = PadY},
+        MCHoldPlace{.Group = MCHoldGroup::Patrols, .X = -9792.0f, .Y = -3776.0f},
+        MCHoldPlace{.Group = MCHoldGroup::Patrols, .X = 8554.0f, .Y = -5611.0f},
+        MCHoldPlace{.Group = MCHoldGroup::SouthGate, .X = -320.0f, .Y = -14600.0f},
+        MCHoldPlace{.Group = MCHoldGroup::North, .X = 2026.0f, .Y = 7104.0f},
+    };
+
+    /// <summary>How far from its place a group's 'Mech may stand, some of them on their way already, in world units.</summary>
+    constexpr float HoldPlaceRadius = 1500.0f;
     /// <summary>The 'Mechs in each of the two waves.</summary>
     constexpr size_t WaveUnits = 4;
     /// <summary>The script's lines on the chat page: a team took the tower (its own, the other's); a wave comes.</summary>
@@ -2387,20 +2414,41 @@ namespace
         return std::hypot(at.X - PadX, at.Y - PadY);
     }
 
+    /// <summary>Port-only (Redux HD): the hold's groups by their units' part ids, as they stood when it began.</summary>
+    std::map<int32_t, MCHoldGroup> HoldGroups;
+
+    /// <summary>Port-only (Redux HD): the group of <paramref name="unit"/> by where it stands (<see cref="HoldPlaces"/>).</summary>
+    MCHoldGroup HoldGroupOf(MCMover& unit)
+    {
+        if (unit.GetExists() == 0)
+        {
+            return MCHoldGroup::Waves;
+        }
+
+        if (unit.ObjectClass != MCObjectClass::BattleMech)
+        {
+            return MCHoldGroup::Vehicles;
+        }
+
+        const MCVector3D at = unit.GetPosition();
+        const auto place = std::ranges::find_if(HoldPlaces, [&at](const MCHoldPlace& one)
+                                                { return std::hypot(at.X - one.X, at.Y - one.Y) < HoldPlaceRadius; });
+        return place != HoldPlaces.end() ? place->Group : MCHoldGroup::None;
+    }
+
     /// <summary>
-    /// Port-only (Redux HD): the Renegades' standing units whose MechWarriors' brains are named <paramref name="brain"/> (or
-    /// begin so), by part id; a wave's too before the script brings it into play.
+    /// Port-only (Redux HD): the Renegades' standing units of <paramref name="group"/>, by part id; a wave's too before the
+    /// script brings it into play.
     /// </summary>
-    std::vector<std::shared_ptr<MCMover>> RenegadesBy(std::string_view brain)
+    std::vector<std::shared_ptr<MCMover>> RenegadesOf(MCHoldGroup group)
     {
         std::vector<std::shared_ptr<MCMover>> units;
 
         for (const std::shared_ptr<MCMover>& unit : ComputerUnits())
         {
-            const std::shared_ptr<MCMechWarrior> pilot = unit->GetPilot();
+            const auto found = HoldGroups.find(unit->PartId);
 
-            if (unit->GetTeam() == RenegadesTeam() && unit->IsDisabled() == 0 && pilot != nullptr &&
-                pilot->BrainStr.starts_with(brain))
+            if (unit->IsDisabled() == 0 && found != HoldGroups.end() && found->second == group)
             {
                 units.push_back(unit);
             }
@@ -2559,18 +2607,28 @@ namespace
             "within {:.0f} meters\n",
             tower->PartId, std::hypot(tower->GetPosition().X - TowerX, tower->GetPosition().Y - TowerY),
             BlockCaptureRange);
-        const std::vector<std::shared_ptr<MCMover>> waves = RenegadesBy(WaveBrain);
+        HoldGroups.clear();
+
+        for (const std::shared_ptr<MCMover>& unit : ComputerUnits())
+        {
+            if (unit->GetTeam() == RenegadesTeam())
+            {
+                HoldGroups.emplace(unit->PartId, HoldGroupOf(*unit));
+            }
+        }
+
+        std::vector<std::shared_ptr<MCMover>> waves = RenegadesOf(MCHoldGroup::Waves);
         REQUIRE_EQ(waves.size(), WaveUnits * 2);
         const std::span<const std::shared_ptr<MCMover>> waveOne(waves.data(), WaveUnits);
         const std::span<const std::shared_ptr<MCMover>> waveTwo(waves.data() + WaveUnits, WaveUnits);
-        CHECK(!InPlay(waveOne));
-        CHECK(!InPlay(waveTwo));
+        const auto isInPlay = [](const std::shared_ptr<MCMover>& unit) { return unit->GetExists() != 0; };
+        CHECK(std::ranges::none_of(waves, isInPlay));
         const std::vector<MCUnit> start = Units();
 
         if (server)
         {
-            Destroy(RenegadesBy(GarrisonBrain));
-            Destroy(RenegadesBy(PatrolBrain));
+            Destroy(RenegadesOf(MCHoldGroup::Garrison));
+            Destroy(RenegadesOf(MCHoldGroup::Patrols));
             SetDownByTower(Side(true), CapturersMeters);
 
             if (const std::shared_ptr<MCGameObject> blocker = tower->GetCaptureBlocker(HostSide); blocker != nullptr)
@@ -2588,11 +2646,11 @@ namespace
         }
 
         PlayToTowerHeld(*tower, HostSide, mine);
-        std::array<std::map<int32_t, float>, AlarmBrains.size()> alarm;
+        std::array<std::map<int32_t, float>, AlarmGroups.size()> alarm;
 
-        for (size_t group = 0; group < AlarmBrains.size(); ++group)
+        for (size_t group = 0; group < AlarmGroups.size(); ++group)
         {
-            alarm[group] = FromPadByPart(RenegadesBy(AlarmBrains[group]));
+            alarm[group] = FromPadByPart(RenegadesOf(AlarmGroups[group]));
             CHECK(!alarm[group].empty());
         }
 
@@ -2601,16 +2659,19 @@ namespace
             SetBack(Side(true), start);
         }
 
-        PlayToInHold("the first wave", [&waveOne] { return InPlay(waveOne); });
+        PlayToInHold("the first wave", [&waves, &isInPlay] { return std::ranges::any_of(waves, isInPlay); });
+        // Whichever of the units it is, by the map's script: the rest are the second.
+        std::ranges::stable_partition(waves, isInPlay);
+        CHECK(InPlay(waveOne));
         std::cout << std::format("  the first wave at the match's second {:.0f}\n", Scenario()->RunningTime);
         CHECK(!InPlay(waveTwo));
         CHECK(LastChatLine().ends_with(WaveLine));
 
-        for (size_t group = 0; group < AlarmBrains.size(); ++group)
+        for (size_t group = 0; group < AlarmGroups.size(); ++group)
         {
             const size_t nearer = CameNearer(alarm[group]);
-            std::cout << std::format("  the alarm's {} group: {} of {} came nearer the pad\n", AlarmBrains[group],
-                                     nearer, alarm[group].size());
+            std::cout << std::format("  the alarm's group {}: {} of {} came nearer the pad\n", group + 1, nearer,
+                                     alarm[group].size());
             CHECK(nearer > 0);
         }
 
@@ -2619,9 +2680,9 @@ namespace
         if (server)
         {
             // The alarm's groups destroyed, as the team holding the pad would, before the guest's team comes at it.
-            for (const std::string_view brain : AlarmBrains)
+            for (const MCHoldGroup group : AlarmGroups)
             {
-                Destroy(RenegadesBy(brain));
+                Destroy(RenegadesOf(group));
             }
 
             SetDownByTower({waveOne.front()}, BlockCaptureRange * GuardShare);
