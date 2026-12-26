@@ -12,9 +12,11 @@
 #include "../../MCEditor/GameFiles.h"
 #include "../../MCEditor/MapCommand.h"
 #include "../../MCEditor/MapDocument.h"
+#include "../../MCEditor/MapDocumentFiles.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/TileLibrary.h"
+#include "../../MCEditor/VertexTool.h"
 #include "logistics/MCMapPackage.h"
 
 #include <algorithm>
@@ -289,6 +291,81 @@ TEST_CASE("Finished map: units move in a copy as in the game's map, but where th
     CHECK(tileOf(after, paved) == tileOf(remade, paved));
     CHECK(tileOf(after, paved) != tileOf(original, paved));
     CHECK_EQ(differing(after, original).size(), size_t{1});
+}
+
+/// <summary>
+/// A tile's height is told over the map's lowest: lowering that gives every other tile another word, and loses nothing the
+/// map's own file has of them.
+/// </summary>
+TEST_CASE("Finished map: a new lowest ground leaves the other tiles' own movement")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* MovementEnd = ".dat";
+    constexpr size_t Header = 3 * sizeof(int32_t);
+    constexpr size_t TileSize = 2 * sizeof(uint32_t);
+    // A bit of a tile's first word for a cell that units can pass, past its type and height.
+    constexpr size_t PassByte = 2;
+    constexpr char PassBit = 0x10;
+    constexpr POINT Own = {40, 60};
+    constexpr POINT Raised = {80, 60};
+    constexpr POINT Lowered = {60, 30};
+    const MCEditorTestGame game("finished-lowest");
+    const std::filesystem::path movement = game.TerrainFolder() / (std::string(OwnMap) + MovementEnd);
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(
+        document.makeMap(false, NewMapSettings{.size = 0, .texture = TEXTURE_GRASS, .water = 0, .forest = 0, .hill = 0})
+            .value_or(false));
+    const auto saved = [&]
+    {
+        REQUIRE(document.saveAll(game.MapPath(OwnMap), false));
+        return Bytes(movement);
+    };
+
+    const auto width = static_cast<size_t>(document.map->maxCol + 1);
+    const auto placeOf = [width](const POINT& tile)
+    { return Header + (static_cast<size_t>(tile.y) * width + static_cast<size_t>(tile.x)) * TileSize; };
+
+    // The file of a map that wasn't made here: two of its tiles aren't as the editor makes them.
+    std::string file = saved();
+    const std::string plain = file;
+
+    for (const POINT& tile : {Own, Raised})
+    {
+        file[placeOf(tile) + PassByte] = static_cast<char>(file[placeOf(tile) + PassByte] ^ PassBit);
+    }
+
+    WriteBytes(movement, file);
+    const std::filesystem::path settings = game.TerrainFolder() / (std::string(OwnMap) + ".fit");
+    WriteBytes(settings, Bytes(settings) + KEPT_MOVEMENT_LINE);
+    REQUIRE(document.openMap(game.MapPath(OwnMap), false));
+    CHECK(saved() == file);
+
+    // The lowest ground goes down, and one of the two up.
+    VertexTool heights(1, TEXTURE_NONE, true, 0);
+
+    for (const auto& [tile, step] : {std::pair(Lowered, -1), std::pair(Raised, 1)})
+    {
+        heights.begin(*document.map);
+        document.map->selectedVertices.clear();
+        document.map->setVertexSelected(tile.x, tile.y, true);
+        heights.applyToSelection(*document.map, step);
+        document.map->selectedVertices.clear();
+        delete heights.end();
+    }
+
+    document.SetModifiedFlag();
+    const std::string after = saved();
+    document.map->keptMovement = {};
+    document.SetModifiedFlag();
+    std::string expected = saved();
+    CHECK(expected.substr(placeOf(Own), TileSize) != plain.substr(placeOf(Own), TileSize));
+    expected[placeOf(Own) + PassByte] = static_cast<char>(expected[placeOf(Own) + PassByte] ^ PassBit);
+    CHECK(after == expected);
 }
 
 TEST_CASE("Finished map: no map is saved under the name of one the game brings")
