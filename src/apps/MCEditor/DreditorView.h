@@ -1,13 +1,19 @@
 #pragma once
 
+#include "EditorGuide.h"
+#include "EditorMap.h"
 #include "EditorTool.h"
 
 class BrushTool;
-class EditorMap;
 class EditorObject;
+class EditorStatusBar;
+class FindBar;
 class MapFeaturesPane;
 class MoverObject;
+class ObjectCopy;
 class ObjectivesTeamDialog;
+struct MCMapPiece;
+struct ViewPlace;
 
 /// <summary>
 /// The zoom the views draw at (0x00527524): above 0.99 the full-size tiles, above 0.49 the middle ones, else the
@@ -37,8 +43,21 @@ public:
     /// when the gridlines are on, and copies it to the window.
     /// </summary>
     void OnDraw(CDC* pDC) override;
+    /// <summary>
+    /// Port-only: while a tool is in use (the button held on the map), only the commands that leave it be are taken; none
+    /// of the view's or the document's while no map is open.
+    /// </summary>
+    BOOL OnCmdMsg(UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo) override;
     /// <summary>Port-only: closes the dialog boxes left open on the map's units and objectives, and what they were picking.</summary>
     void closeMapDialogs();
+    /// <summary>Whether the Events box is open: shown, or away for a pick on the map.</summary>
+    bool hasEventsOpen() const;
+    /// <summary>
+    /// Port-only (Redux HD): brings the Events box back when it is away for a pick on the map, with the changes made in it,
+    /// for what would close it or another box in its place.
+    /// </summary>
+    /// <returns>Whether it was open; what asked waits for it to be closed.</returns>
+    bool returnToEvents();
     /// <summary>Makes the view without the border MFC gives it.</summary>
     BOOL PreCreateWindow(CREATESTRUCT& cs) override;
     /// <summary>
@@ -55,6 +74,8 @@ public:
     /// </summary>
     /// <remarks>0x0041b1a0.</remarks>
     void scrollTo(const POINT& position);
+    /// <summary>The horizontal and vertical scroll positions.</summary>
+    POINT scrollPosition();
     /// <summary>
     /// Takes the window's new size (rounded up to a multiple of 4) for the bitmap, which is made again on the next
     /// draw, and scrolls to the current position again.
@@ -63,11 +84,28 @@ public:
     void resize(const CSize& size, float zoom);
     /// <summary>Port-only (Redux HD): whether the left button is down on the map, a tool in use.</summary>
     bool isDragging() const { return dragging; }
+    /// <summary>
+    /// Port-only (Redux HD): whether a target or path is being picked on the map for a dialog, hidden meanwhile.
+    /// </summary>
+    bool isPicking() const;
+
+    /// <summary>Port-only (Redux HD): what the view shows, for the Find bar.</summary>
+    ViewPlace viewPlace() const;
+    /// <summary>Port-only (Redux HD): scrolls <paramref name="position"/>, a view position, to the window's middle.</summary>
+    void centreOn(POINT position);
+    /// <summary>
+    /// Port-only (Redux HD): selects <paramref name="piece"/> and centres on it, if it's still on the map. A tool in use is
+    /// put down first, except while a unit's settings hold the tools off or a dialog's pick is on: then it's only centred
+    /// on.
+    /// </summary>
+    void showPiece(const MCMapPiece& piece);
 
     /// <summary>The frame's status bar (+0x90), set by the frame.</summary>
-    CMFCStatusBar* statusBar = nullptr;
+    EditorStatusBar* statusBar = nullptr;
     /// <summary>The frame's Map Features palette (+0x9c), set by the frame.</summary>
     MapFeaturesPane* mapFeatures = nullptr;
+    /// <summary>Port-only (Redux HD): the frame's Find bar, set by the frame.</summary>
+    FindBar* findBar = nullptr;
 
 protected:
     /// <summary>The cursor is over the window: the tool's cursor is drawn (+0x40).</summary>
@@ -85,6 +123,9 @@ protected:
     /// The left button is down on the map and the tool in use (+0x58); the view scrolls when the cursor nears an edge.
     /// </summary>
     bool dragging = false;
+    /// <summary>Port-only (Redux HD): the tool is being applied, and the drag was to end meanwhile.</summary>
+    bool _usingTool = false;
+    bool _endAfterUse = false;
     /// <summary>The tool can be applied where the cursor is (+0x59): its cursor or its "not allowed" one is drawn.</summary>
     bool canApply = false;
     /// <summary>The command that made the current tool (+0x5c).</summary>
@@ -99,7 +140,7 @@ protected:
     bool showCells = false;
     /// <summary>
     /// The select tool is in use (+0x6e): the palette's terrain and overlay buttons paint the selection instead of
-    /// picking a tool.
+    /// picking a tool. Not during a pick on the map.
     /// </summary>
     bool selectMode = false;
     /// <summary>The window position of the last mouse message (+0x70).</summary>
@@ -114,12 +155,19 @@ protected:
     bool scrolled = false;
     /// <summary>The objectives dialog, since it was last opened (+0x94).</summary>
     ObjectivesTeamDialog* objectivesDialog = nullptr;
-    /// <summary>The unit settings dialog, while it is open (+0x98): the tools are held off while it is shown.</summary>
+    /// <summary>
+    /// The unit settings dialog, while it is open (+0x98), or (Redux HD) the Events box: the tools are held off while it is
+    /// shown.
+    /// </summary>
     CWnd* pausingDialog = nullptr;
     /// <summary>The last pick was asked for by the unit settings dialog, not the objectives one (+0xa0).</summary>
     bool pickingForUnit = false;
+    /// <summary>Port-only (Redux HD): what was selected as the pick on the map began, for its end.</summary>
+    MapSelection _selectedBeforePick;
     /// <summary>The object the last right click was on (+0xa8), for its popup menu.</summary>
     EditorObject* clickedObject = nullptr;
+    /// <summary>Port-only (Redux HD): what Help tells of after that click, also once the object is gone.</summary>
+    GuideTopic clickedTopic = GuideTopic::Select;
     /// <summary>The cursor drawn when there is no tool (+0xac).</summary>
     CursorTool defaultCursor;
     /// <summary>The cached enablings below are worked out again on the next update (+0x8bc).</summary>
@@ -173,6 +221,52 @@ protected:
     bool anyObjectSelected() const;
     /// <summary>Whether <see cref="pausingDialog"/> is shown, which holds the tools off.</summary>
     bool toolsPaused() const;
+    /// <summary>
+    /// Ends the use of the tool: its action goes on the undo list. Port-only (Redux HD): once a copy is put down, the
+    /// arrow tool is back (<see cref="finishPaste"/>).
+    /// </summary>
+    /// <remarks>
+    /// Inlined in <see cref="OnLButtonUp"/> and <see cref="WindowProc"/>. EB-154 fixed: a question the tool asks ends the
+    /// drag, and the original took its action from under it. It ends once the tool is done.
+    /// </remarks>
+    void endDrag();
+    /// <summary>
+    /// Port-only (Redux HD): applies the tool at view position (<paramref name="x"/>, <paramref name="y"/>) in a drag, if it
+    /// can be there.
+    /// </summary>
+    void useTool(EditorMap& editorMap, int32_t x, int32_t y, UINT keys);
+
+    // Port-only (Redux HD): Cut, Copy, Paste and Duplicate.
+
+    /// <summary>
+    /// Whether objects can be cut, copied and pasted now, and steps undone and redone: no drag, unit settings, objectives
+    /// or pick for them is going on.
+    /// </summary>
+    bool canEditObjects() const;
+    /// <summary>
+    /// Says why step <paramref name="step"/> of the undo list wasn't undone or redone, with message
+    /// <paramref name="failed"/> when the step can't tell.
+    /// </summary>
+    void showStepFailed(int32_t step, UINT failed);
+    /// <summary>Whether that is so and something is selected that can be copied.</summary>
+    bool canCopyObjects() const;
+    /// <summary>Whether that is so and there is a copy.</summary>
+    bool canPasteObjects() const;
+    /// <summary>Whether that is so and the copy has ground, and more than ground.</summary>
+    bool canPasteWithoutGround() const;
+    /// <summary>
+    /// Greys the Cut, Copy, Paste, Duplicate and Rotate items of <paramref name="popup"/>, the menu of
+    /// <see cref="clickedObject"/>, that can't act.
+    /// </summary>
+    void enableEditItems(CMenu& popup) const;
+    /// <summary>Makes the paste tool, with <paramref name="copy"/>, the tool.</summary>
+    /// <param name="command">Paste, Paste Without Ground or Duplicate, whose name its step to undo gets.</param>
+    void startPaste(std::shared_ptr<const ObjectCopy> copy, UINT command);
+    /// <summary>
+    /// Makes the arrow tool the tool, what was pasted still selected, and shows <paramref name="message"/> unless it is
+    /// empty.
+    /// </summary>
+    void finishPaste(const CString& message);
     /// <summary>
     /// The Raise and Lower Vertex commands: a second press goes back to the select tool; in select mode with vertices
     /// selected they move by <paramref name="step"/> at once, otherwise a vertex tool of that step is the tool.
@@ -251,6 +345,11 @@ protected:
     /// </summary>
     /// <remarks>Inlined in 0x00422d90 and 0x00423610.</remarks>
     void openUnitSettings(MoverObject& mover);
+    /// <summary>
+    /// Shows <paramref name="dialog"/>, of template <paramref name="id"/>, centred, in the place of the
+    /// <see cref="pausingDialog"/> there was; the view owns it. An Events box still open comes back instead.
+    /// </summary>
+    void openPausing(std::unique_ptr<CDialog> dialog, UINT id);
 
     /// <summary>
     /// The map's extent in the view: the leftmost and rightmost view x and the top and bottom view y of its edges'
@@ -258,12 +357,16 @@ protected:
     /// </summary>
     /// <remarks>0x0041b000, also inlined in <see cref="scrollTo"/> and <see cref="OnInitialUpdate"/>.</remarks>
     void mapExtent(int32_t* left, int32_t* right, int32_t* top, int32_t* bottom);
-    /// <summary>The horizontal and vertical scroll positions.</summary>
-    POINT scrollPosition();
     /// <summary>The tile art level of <see cref="viewZoom"/>: 0 full size, 1 the middle, 2 the smallest.</summary>
     static int32_t zoomLevel();
 
 protected:
+    /// <summary>Port-only (Redux HD): Mission > Events; the box again where a pick on the map for it was left.</summary>
+    afx_msg void OnMissionEvents();
+    afx_msg void OnUpdateMissionEvents(CCmdUI* pCmdUI);
+    /// <summary>Port-only (Redux HD): Mission > Objectives waits while a box does for a pick on the map.</summary>
+    afx_msg void OnUpdateMissionObjectives(CCmdUI* pCmdUI);
+
     /// <summary>Handles ON_WM_LBUTTONDOWN().</summary>
     afx_msg void OnLButtonDown(UINT nFlags, CPoint point);
 
@@ -366,8 +469,44 @@ protected:
     /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_SELECT_ALL).</summary>
     afx_msg void OnUpdateSelectAll(CCmdUI* pCmdUI);
 
-    /// <summary>Handles ON_WM_RBUTTONUP().</summary>
+    /// <summary>
+    /// Handles ON_WM_RBUTTONUP(): the menu of the object under the pointer, or the mission's. Port: the object is
+    /// selected, alone unless it already was, for the menu's Cut, Copy and Duplicate.
+    /// </summary>
     afx_msg void OnRButtonUp(UINT nFlags, CPoint point);
+
+    // Port-only (Redux HD): the Edit menu's Cut, Copy, Paste and Duplicate. While a text box has the keyboard, the first
+    // three are its own.
+
+    /// <summary>Handles ON_COMMAND(ID_EDIT_CUT).</summary>
+    afx_msg void OnEditCut();
+
+    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_CUT).</summary>
+    afx_msg void OnUpdateEditCut(CCmdUI* pCmdUI);
+
+    /// <summary>Handles ON_COMMAND(ID_EDIT_COPY).</summary>
+    afx_msg void OnEditCopy();
+
+    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_COPY).</summary>
+    afx_msg void OnUpdateEditCopy(CCmdUI* pCmdUI);
+
+    /// <summary>Handles ON_COMMAND(ID_EDIT_PASTE).</summary>
+    afx_msg void OnEditPaste();
+
+    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE).</summary>
+    afx_msg void OnUpdateEditPaste(CCmdUI* pCmdUI);
+
+    /// <summary>Handles ON_COMMAND(ID_EDIT_PASTE_NO_GROUND).</summary>
+    afx_msg void OnEditPasteWithoutGround();
+
+    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_PASTE_NO_GROUND).</summary>
+    afx_msg void OnUpdateEditPasteWithoutGround(CCmdUI* pCmdUI);
+
+    /// <summary>Handles ON_COMMAND(ID_EDIT_DUPLICATE).</summary>
+    afx_msg void OnEditDuplicate();
+
+    /// <summary>Handles ON_UPDATE_COMMAND_UI(ID_EDIT_DUPLICATE).</summary>
+    afx_msg void OnUpdateEditDuplicate(CCmdUI* pCmdUI);
 
     /// <summary>Handles ON_COMMAND(ID_TOOLS_MAKE_HILLY).</summary>
     afx_msg void OnToolsMakeHilly();

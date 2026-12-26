@@ -2,6 +2,10 @@
 
 #include "Thumbnail.h"
 
+#include <cstdint>
+#include <optional>
+#include <vector>
+
 // The Select Mission dialog's picture of the chosen map (0x00431fe0-0x00432540, its virtual table at 0x004fe110). Its
 // source file name wasn't kept; the names are the port's.
 
@@ -14,11 +18,13 @@ class MissionPreview : public CStatic
 {
 public:
     /// <summary>
-    /// Takes the minimap at <paramref name="path"/>, an 8-bit colour-mapped TGA of 256 colours, or its Redux HD one, for
-    /// the next paint; no picture when neither can be read.
+    /// Takes a map's minimap for the next paint: <paramref name="bytes"/>, an 8-bit colour-mapped TGA of 256 colours, or
+    /// the Redux HD one beside <paramref name="path"/>, its file; no picture when neither can be read.
     /// </summary>
     /// <remarks>0x00432190. The caller redraws the control.</remarks>
-    void load(const CString& path);
+    void load(const CString& path, const std::optional<std::vector<uint8_t>>& bytes);
+    /// <summary>Has no picture.</summary>
+    void clear() { _picture = {}; }
 
 protected:
     /// <summary>Draws the picture in the control's middle.</summary>

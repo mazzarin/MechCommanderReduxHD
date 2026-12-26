@@ -2489,6 +2489,56 @@ namespace
     }
 
     /// <summary>
+    /// With <c>--solo-carried yes</c>, a line for each of a side's units in play: its weapons (by their master ids, with
+    /// their body locations and ammunition left), how many have fired, and its other sensors.
+    /// </summary>
+    void PrintCarried(std::string_view label, std::string_view when)
+    {
+        if (MCTest::Option("solo-carried") != "yes")
+        {
+            return;
+        }
+
+        for (const std::shared_ptr<MCTeam>& team : {HomeTeam(), MCBusyBattle::EnemyTeam()})
+        {
+            for (const std::shared_ptr<MCMover>& mover : team->GetRoster())
+            {
+                if (mover == nullptr)
+                {
+                    continue;
+                }
+
+                std::string carried;
+                int32_t fired = 0;
+
+                for (size_t item = 0; item < mover->Inventory.size(); item++)
+                {
+                    const MCInventoryItem& part = mover->Inventory[item];
+                    const MCMasterComponent& component = MasterComponentList[part.MasterID];
+
+                    if (IsWeapon(component.Form))
+                    {
+                        const int32_t rounds = UsesAmmo(part.MasterID)
+                                                   ? mover->AmmoTypeTotal[static_cast<size_t>(part.AmmoIndex)].CurAmount
+                                                   : 0;
+                        carried += std::format(" {}@{}{}", component.Name, part.BodyLocation,
+                                               UsesAmmo(part.MasterID) ? std::format("({})", rounds) : "");
+                        fired += part.ReadyTime > 0.0f ? 1 : 0;
+                    }
+                    else if (IsEquipment(component.Form))
+                    {
+                        carried += std::format(" +{}", component.Name);
+                    }
+                }
+
+                std::cout << std::format("  {}: {}: {} {}:{}; {} weapons fired\n", label, when,
+                                         team == HomeTeam() ? "player's" : "enemy's", mover->GetIfaceName(), carried,
+                                         fired);
+            }
+        }
+    }
+
+    /// <summary>
     /// With HD on, the mission's fill on the GPU <paramref name="when"/> (MCHdArt::GpuFillNow): whether the whole mission
     /// fits, its frames asked for and up, those waiting in the slots, the opening's walk, and the HD pictures' bytes on
     /// the GPU (the memory ledger's).
@@ -3366,7 +3416,8 @@ TEST_CASE_ISOLATED("tool: --mission-saves-load loads the saves kept in a folder,
 /// <c>--campaign-briefing-hold yes</c> the briefing waits for the hold before BEGIN MISSION, with
 /// <c>--campaign-first-uses &lt;file&gt;</c> its first uses in play are appended there (its read-ahead lists' recording
 /// and check, tools/campaigns/hold_lists.py), and the load's time from BEGIN MISSION to play is printed; and
-/// <c>--campaign-hz</c>, <c>--campaign-framelog</c> and <c>--campaign-trace</c> as there.
+/// <c>--campaign-hz</c>, <c>--campaign-framelog</c> and <c>--campaign-trace</c> as there. With <c>--solo-carried yes</c>
+/// each unit's weapons are printed, as play starts and ends.
 /// </summary>
 TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' PLAY, its force in the drop, ended won")
 {
@@ -3454,7 +3505,9 @@ TEST_CASE_ISOLATED("tool: --solo-walk plays a solo mission from SOLO MISSIONS' P
     WaitAsBriefingRead(label);
     LaunchToPlay(label);
     PrintScenario(label);
+    PrintCarried(label, "at the start");
     const bool played = PlayFor(seconds, label);
+    PrintCarried(label, "after play");
     const bool lost = !played && ScenarioResult < WonResult;
     ReportFirstUses(label, mission);
     REQUIRE(WinToResults());

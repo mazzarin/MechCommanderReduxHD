@@ -43,6 +43,8 @@ namespace MCReleaseHosts
     /// </summary>
     constexpr std::array<std::string_view, 1> RootKeys = {"XRHmDBox9rew2PKwZEWSV7OygkHBplwIC4Ugl1Dvll0="};
 
+    /// <summary>The map editor's guide, the newest release's, which its Help opens (MCEditor's EditorGuide.h).</summary>
+    constexpr std::string_view EditorGuide = "https://github.com/mazzarin/MechCommanderReduxHD/blob/HD/EDITOR.md";
     /// <summary>
     /// The lowest key list issue this build takes, even on a fresh install with none kept (Signing keys' "Each build's
     /// floor"): a release fixing a security bug comes with a key list raising its lowest release, and raises this to

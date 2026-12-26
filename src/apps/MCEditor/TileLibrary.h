@@ -244,6 +244,11 @@ public:
     /// </summary>
     /// <returns>The tile id; <see cref="NO_TILE"/> when there is none (more than two textures, or no such tile).</returns>
     int32_t pickTile(const uint8_t* textures, const uint8_t* heights, int32_t variant);
+    /// <summary>
+    /// Port-only (Redux HD): whether <see cref="pickTile"/> has a tile for <paramref name="textures"/> and
+    /// <paramref name="heights"/>, without drawing one or counting a use.
+    /// </summary>
+    bool hasTile(const uint8_t* textures, const uint8_t* heights) const;
 
     /// <summary>
     /// An overlay tile for <paramref name="kinds"/> (per corner) and <paramref name="heights"/>, random among the

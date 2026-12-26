@@ -71,6 +71,22 @@ inline uint32_t objectIdSlot(uint32_t id)
     return id & 1;
 }
 
+/// <summary>Port-only (Redux HD): whether two object ids are of one type, whatever their frames and looks.</summary>
+inline bool isSameObjectType(uint32_t a, uint32_t b)
+{
+    return objectIdGroup(a) == objectIdGroup(b) && objectIdType(a) == objectIdType(b);
+}
+
+/// <summary>
+/// Whether a mission keeps a building of <paramref name="objectClass"/> by itself, with its side: a control, a power
+/// station, an alarm, a repair bay, a crate or a turret. A turret that has a control takes its side.
+/// </summary>
+inline bool isMissionStructure(int32_t objectClass)
+{
+    return (objectClass >= OBJECT_CLASS_TURRET_CONTROL && objectClass <= OBJECT_CLASS_ARTILLERY_CRATE) ||
+           objectClass == OBJECT_CLASS_TURRET;
+}
+
 /// <summary>Whether an object id's class keeps its types in <see cref="ObjectLibrary::moverGroups"/>.</summary>
 inline bool isMoverClass(int32_t objectClass)
 {
@@ -159,6 +175,10 @@ struct ObjectType
     bool destroyable;
     /// <summary>"Show on Tac map".</summary>
     bool showOnTacMap;
+    /// <summary>Port-only (Redux HD): the "Type" column says "Vehicle Bay" (<see cref="ObjectLibrary::isVehicleBay"/>).</summary>
+    bool isVehicleBay = false;
+    /// <summary>Port-only (Redux HD): the "Type" column says "Infantry" (<see cref="ObjectLibrary::isInfantry"/>).</summary>
+    bool isInfantry = false;
 };
 
 /// <summary>A TedIds.csv "Category" and its types.</summary>
@@ -176,7 +196,7 @@ struct ObjectGroup
 /// </summary>
 /// <remarks>
 /// The editor's own code (0x00441fb0-0x00445c90; its source file name wasn't kept, the names are the port's). 0x50
-/// bytes. One instance, <c>objectLibraryInstance</c> in DreditorDoc.cpp; <see cref="objectLibrary"/> points to it.
+/// bytes. One instance, <c>objectLibraryInstance</c> in MapDocument.cpp; <see cref="objectLibrary"/> points to it.
 /// The editor reloads it (<see cref="init"/>) when the terrain set changes.
 /// </remarks>
 class ObjectLibrary
@@ -266,6 +286,12 @@ public:
     /// <summary>The shape slot of <paramref name="id"/> (for a drop zone, its frame).</summary>
     ShapeSlot* getShapeSlot(uint32_t id);
     /// <summary>
+    /// Port-only (Redux HD): <paramref name="slot"/>'s shape table at zoom level <paramref name="zoom"/> (full size, half
+    /// size, icon), unpacked on first use.
+    /// </summary>
+    /// <returns>Null when it can't be read.</returns>
+    const uint8_t* slotShape(ShapeSlot& slot, int32_t zoom);
+    /// <summary>
     /// Moves <paramref name="id"/> <paramref name="delta"/> frames on in its type, wrapping around (past the last to the
     /// first, before the first to the last).
     /// </summary>
@@ -283,13 +309,37 @@ public:
     /// and turrets), true for the rest.
     /// </summary>
     static bool isUnlinkedClass(int32_t objectClass);
+    /// <summary>The slot id of no frame.</summary>
+    static constexpr uint32_t NoFrame = 0xffffffff;
     /// <summary>
-    /// The intact slot id of the mover whose "Profile" is <paramref name="profileSource"/> with its fourth digit
-    /// zeroed, in the frame for <paramref name="facing"/> degrees (45-134 the first, and so on); -1 when none.
+    /// The intact slot id of the mover whose "Profile" is <paramref name="profileSource"/>, or that with its fourth digit
+    /// zeroed (a mech's variant), in the frame for <paramref name="facing"/> degrees (45-134 the first, and so on);
+    /// <see cref="NoFrame"/> when none.
     /// </summary>
     uint32_t findMoverFrame(int32_t profileSource, int32_t facing);
     /// <summary>The type of <paramref name="id"/> is "Capturable".</summary>
     bool isCapturable(uint32_t id);
+    /// <summary>
+    /// Port-only (Redux HD): the building of type <paramref name="id"/> mends vehicles. 1998's list lacks them, so no class
+    /// is theirs: a script of the mission's puts one on its side (sidesOfTaken).
+    /// </summary>
+    bool isVehicleBay(uint32_t id);
+    /// <summary>
+    /// Port-only (Redux HD): the unit of type <paramref name="id"/> is on foot, an Elemental, which 1998's list lacks. The
+    /// editor treats it as a vehicle, but it fights only in solo missions (a match doesn't send its moves), always has the
+    /// same weapons, and no repair bay takes it.
+    /// </summary>
+    bool isInfantry(uint32_t id);
+    /// <summary>
+    /// Port-only (Redux HD): whether the building of type <paramref name="id"/> mends units of
+    /// <paramref name="moverClass"/>: 'Mechs (OBJECT_CLASS_MECH) or vehicles.
+    /// </summary>
+    bool isRepairBayFor(uint32_t id, int32_t moverClass);
+    /// <summary>
+    /// Port-only (Redux HD): whether a building of type <paramref name="id"/> can be put on a side by itself: one that
+    /// takes part in links, or a vehicle bay.
+    /// </summary>
+    bool canHaveSide(uint32_t id);
     /// <summary>The name of the mech or vehicle type of <paramref name="id"/>.</summary>
     const char* moverName(uint32_t id) const;
     /// <summary>The type of <paramref name="id"/> shows on the tactical map.</summary>
@@ -362,6 +412,16 @@ const ObjectFrame& objectFrame(uint32_t id);
 /// <remarks>The editor looks this up inline wherever it names an object.</remarks>
 const char* objectTypeName(uint32_t id);
 
+/// <summary>No object's id.</summary>
+inline constexpr uint32_t NO_OBJECT_ID = 0xffffffff;
+
+/// <summary>
+/// Port-only (Redux HD): the id of the object, other than a unit or a drop zone, with FIT id <paramref name="fitId"/>: in
+/// each type the first frame, the last type's winning. A map's objects are read so.
+/// </summary>
+/// <returns><see cref="NO_OBJECT_ID"/> when the library has none.</returns>
+uint32_t objectIdOfFitId(int32_t fitId);
+
 /// <summary>The FIT id of the flag object that marks an area's centre and is a location pick's cursor.</summary>
 inline constexpr int32_t FLAG_FIT_ID = 0x28e;
 
@@ -377,3 +437,15 @@ bool isAreaFlag(uint32_t id);
 
 /// <summary>The 8 x 8 footprint of <paramref name="frame"/>, bit row * 8 + column, its object's cell at (4, 4).</summary>
 uint64_t frameFootprint(const ObjectFrame& frame);
+
+/// <summary>
+/// Port-only (Redux HD): the cells <paramref name="frame"/> covers with its object on cell (<paramref name="col"/>,
+/// <paramref name="row"/>), that one first.
+/// </summary>
+std::vector<POINT> footprintCells(const ObjectFrame& frame, int32_t col, int32_t row);
+
+/// <summary>
+/// Makes the next map made or opened one of Cermak's (<paramref name="gTiles"/>) or Port Arthur's: the tiles and objects
+/// loaded for it (MapDocument::loadLibraries).
+/// </summary>
+void useTileSet(bool gTiles);

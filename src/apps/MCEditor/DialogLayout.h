@@ -1,5 +1,9 @@
 #pragma once
 
+#include <algorithm>
+#include <cstdint>
+#include <string>
+
 // The layout of the editor's dialog boxes (Redux HD), for what the program places in them itself. Their templates follow
 // it too, which scripts/ci/dialog_layout.py checks. In dialog units, so that it grows with the font.
 
@@ -29,5 +33,33 @@ namespace DialogLayout
         RECT rect = {0, 0, 0, units};
         ::MapDialogRect(dialog.m_hWnd, &rect);
         return rect.bottom;
+    }
+
+    /// <summary>The number typed in <paramref name="control"/>, <paramref name="most"/> at most; 0 for none.</summary>
+    inline int32_t numberIn(const CWnd& dialog, int control, int32_t most)
+    {
+        return (std::min)(static_cast<int32_t>(dialog.GetDlgItemInt(control, nullptr, FALSE)), most);
+    }
+
+    /// <summary>Shows <paramref name="number"/> in <paramref name="control"/>, nothing for 0.</summary>
+    inline void showNumber(CWnd& dialog, int control, int32_t number)
+    {
+        dialog.SetDlgItemText(control, number > 0 ? std::to_string(number).c_str() : "");
+    }
+
+    /// <summary>
+    /// Enables the button <paramref name="id"/> of <paramref name="dialog"/>, or not: one that has the keys hands them to
+    /// <paramref name="next"/> first, as a disabled one would keep them.
+    /// </summary>
+    inline void enableButton(const CWnd& dialog, int id, bool enabled, CWnd& next)
+    {
+        CWnd* button = dialog.GetDlgItem(id);
+
+        if (!enabled && CWnd::GetFocus() == button)
+        {
+            next.SetFocus();
+        }
+
+        button->EnableWindow(enabled ? TRUE : FALSE);
     }
 }

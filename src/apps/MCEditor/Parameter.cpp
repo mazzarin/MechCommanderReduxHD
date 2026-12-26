@@ -12,9 +12,18 @@
 #include "TileLibrary.h"
 #include "UnitRecord.h"
 #include "X87Extended.h"
+#include "mission/MCMissionSource.h"
+
+#include <array>
 
 namespace
 {
+    /// <summary>The action of an area's row: for each who (MCMissionWords::Movers), without and with it clear of enemies.</summary>
+    constexpr std::array<std::array<const char*, 2>, MCMissionWords::Movers.size()> AREA_ACTIONS = {
+        {{"Move to Area", "Extraction Zone"},
+         {"Move All to Area", "Extraction Zone"},
+         {"Move All Allied to Area", "Allied Extraction Zone"}}};
+
     /// <summary>The objective side value of the second player (ObjectiveMainRecord's Alignment).</summary>
     inline constexpr long SIDE_OTHER = 2;
     /// <summary>The path flag bitmap's side in pixels.</summary>
@@ -208,7 +217,32 @@ bool AreaParameter::equals(const Parameter& other) const
     }
 
     const auto& area = static_cast<const AreaParameter&>(other);
-    return area.x == x && area.y == y && area.extractionZone == extractionZone && area.radius == radius;
+    return area.x == x && area.y == y && area.who == who && area.clearOfEnemies == clearOfEnemies &&
+           area.radius == radius;
+}
+
+const char* AreaParameter::action() const
+{
+    return AREA_ACTIONS.at(static_cast<size_t>(who))[clearOfEnemies ? 1 : 0];
+}
+
+bool AreaParameter::setAction(const CString& action)
+{
+    for (size_t mover = 0; mover < AREA_ACTIONS.size(); mover++)
+    {
+        for (size_t clear = 0; clear < AREA_ACTIONS[mover].size(); clear++)
+        {
+            // One unit's with the area clear is all units', which has the action first.
+            if (action == AREA_ACTIONS[mover][clear] && (clear == 0 || mover != MCObjectiveMover::OneUnit))
+            {
+                who = static_cast<int32_t>(mover);
+                clearOfEnemies = clear != 0;
+                return true;
+            }
+        }
+    }
+
+    return false;
 }
 
 bool AreaParameter::load(ObjectiveRecord& record, [[maybe_unused]] EditorMap& map,
@@ -218,14 +252,9 @@ bool AreaParameter::load(ObjectiveRecord& record, [[maybe_unused]] EditorMap& ma
     const long centreY = std::atol(record.m_ActionParm2);
     radius = std::atol(record.m_ActionParm3);
 
-    if (record.m_Action == "Extraction Zone")
-    {
-        extractionZone = true;
-    }
-
     x = centreX;
     y = centreY;
-    return true;
+    return setAction(record.m_Action);
 }
 
 NumberParameter::NumberParameter(long value) : Parameter(PARAMETER_NUMBER), value(value)
@@ -463,7 +492,11 @@ bool TargetParameter::isWall() const
 
 bool TargetParameter::wallStands(EditorMap& map) const
 {
-    const int32_t kind = map.wallAtCell(cellCol, cellRow);
+    return isWallOf(map.wallAtCell(cellCol, cellRow));
+}
+
+bool TargetParameter::isWallOf(int32_t kind) const
+{
     return kind != OVERLAY_NONE && (WALL_TARGET_ID | static_cast<uint32_t>(kind)) == static_cast<uint32_t>(objectId);
 }
 
@@ -484,24 +517,6 @@ bool TargetParameter::moveReference([[maybe_unused]] const EditorObject& object,
 {
     cellCol = col;
     cellRow = row;
-    return true;
-}
-
-bool TargetParameter::drawMarks(EditorMap& map, const POINT& origin, HDC dc, [[maybe_unused]] int32_t width,
-                                [[maybe_unused]] int32_t height, int32_t zoom)
-{
-    if (isWall())
-    {
-        if (wallStands(map))
-        {
-            map.drawTileBox(origin, dc, cellCol, cellRow, zoom, TARGET_BOX_COLOR, TARGET_BOX_SIZE, TARGET_BOX_MARGIN);
-        }
-    }
-    else if (const EditorObject* target = map.objectAt(cellCol, cellRow); target != nullptr)
-    {
-        map.drawObjectBox(origin, dc, *target, zoom, TARGET_BOX_COLOR, TARGET_BOX_SIZE, TARGET_BOX_MARGIN);
-    }
-
     return true;
 }
 

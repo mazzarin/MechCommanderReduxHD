@@ -3,6 +3,7 @@
 #include "abl/MCAblEffects.h"
 #include "abl/MCAblDebugger.h"
 #include "ai/MCMoveSystem.h"
+#include "ai/MCRefit.h"
 #include "gui/MCGuiSystem.h"
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCDice.h"
@@ -12,6 +13,8 @@
 #include "lib/MCVector2D.h"
 #include "main/MCGameStrings.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCEventsScript.h"
+#include "mission/MCOrdersScript.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
@@ -29,6 +32,7 @@
 #include "object/MCForces.h"
 #include "object/MCContactSystem.h"
 #include "object/MCBigGameObject.h"
+#include "object/MCElemental.h"
 #include "object/MCGate.h"
 #include "object/MCGateType.h"
 #include "object/MCMoverGroup.h"
@@ -550,14 +554,6 @@ auto ExecHbCallStrike(MCAblRuntime& abl) -> void
 auto ExecHbCallStrikeEx(MCAblRuntime& abl) -> void
 {
     abl.GetCodeToken();
-
-    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op mission's script calls its strikes on
-    // the host's game, which runs it alone and sends each strike.
-    if (MultiPlayer() && !MCCoopIds::InForce())
-    {
-        Fatal(0, " ABL: Calling ArtilleryStrike in Multiplayer game ");
-    }
-
     abl.GetCodeToken();
     abl.ExecExpression();
     int32_t strikeType = abl.Top().Integer;
@@ -573,6 +569,24 @@ auto ExecHbCallStrikeEx(MCAblRuntime& abl) -> void
     if (delay < 0.0f)
     {
         delay = 0.0f;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-mission-events.md): the map's own strike or earthquake, by an event. In a
+    // match every game runs the event and makes it; in co-op the host's game tells its guests.
+    if (targetId == MCMapStrikeTarget)
+    {
+        MCAblEffects::Make({.Routine = MCAblRoutineKey::CallStrikeEx,
+                            .Integers = {strikeType},
+                            .Reals = {position.X, position.Y, position.Z, delay}});
+        abl.GetCodeToken();
+        return;
+    }
+
+    // Port-only (Redux HD; the workspace's SPEC-coop.md, "The script"): a co-op mission's script calls its strikes on
+    // the host's game, which runs it alone and sends each strike.
+    if (MultiPlayer() && !MCCoopIds::InForce())
+    {
+        Fatal(0, " ABL: Calling ArtilleryStrike in Multiplayer game ");
     }
 
     CallStrike(strikeType, targetId, position, forClans, forClans, delay);
@@ -796,6 +810,43 @@ namespace
                                   ArmorFactor(armor[3]));
     }
 
+    /// <summary>
+    /// getunitstatus of a 'Mech or ground vehicle, <paramref name="weaponShare"/> of its weapons' effect left.
+    /// </summary>
+    auto MoverStatus(MCMover& mover, float weaponShare) -> double
+    {
+        const float armorStatus =
+            mover.ObjectClass == MCObjectClass::BattleMech ? MechStatus(mover) : VehicleStatus(mover);
+        // Port fix: wounds past 6 index past the table in the original.
+        const int32_t wounds = std::clamp(X87Ftol(mover.GetPilot()->Wounds), 0, 6);
+        const float pilotShare = mover.IsDestroyed() || mover.IsDisabled() ? 0.0f : WoundEffectiveness[wounds];
+        return pilotShare * armorStatus * weaponShare;
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD): what the unit whose script runs has left of itself (MCOwnStrength), which
+    /// <see cref="ExecHbGetUnitStatus"/> can't say of an Elemental, nor of a 'Mech without weapons.
+    /// </summary>
+    auto OwnStrength(MCGameObject& unit) -> double
+    {
+        switch (unit.ObjectClass)
+        {
+            case MCObjectClass::BattleMech:
+            case MCObjectClass::GroundVehicle:
+            {
+                auto& mover = static_cast<MCMover&>(unit);
+                return MoverStatus(mover, mover.WeaponsLeft());
+            }
+            case MCObjectClass::Elemental:
+            {
+                const auto& elemental = static_cast<const MCElemental&>(unit);
+                return static_cast<double>(std::max(elemental.CurHealth, 0)) / std::max(elemental.MaxHealth, 1);
+            }
+            default:
+                return 0.0;
+        }
+    }
+
     /// <summary>The share of <paramref name="damageLevel"/> the damage leaves (at least 0).</summary>
     auto HealthLeft(MCGameObject& object, uint32_t damageLevel) -> double
     {
@@ -829,6 +880,15 @@ auto ExecHbGetUnitStatus(MCAblRuntime& abl) -> MCAblTypeId
     abl.GetCodeToken();
     abl.GetCodeToken();
     abl.ExecExpression();
+
+    if (abl.Top().Integer == MCOwnStrength)
+    {
+        const std::shared_ptr<MCGameObject> self = abl.Brain.Object();
+        abl.Top().Real = self != nullptr ? static_cast<float>(OwnStrength(*self) * 100.0) : 0.0f;
+        abl.GetCodeToken();
+        return MCAblTypeId::Real;
+    }
+
     std::shared_ptr<MCBaseObject> baseObject = ScriptObject(abl.Top().Integer);
     abl.Top().Integer = 0;
 
@@ -843,35 +903,11 @@ auto ExecHbGetUnitStatus(MCAblRuntime& abl) -> MCAblTypeId
             case MCObjectClass::BattleMech:
             case MCObjectClass::GroundVehicle:
             {
-                const auto mover = std::static_pointer_cast<MCMover>(object);
-                float weaponShare;
-                float armorStatus;
-
-                if (object->ObjectClass == MCObjectClass::BattleMech)
-                {
-                    weaponShare = mover->WeaponEffectiveness / mover->MaxWeaponEffectiveness;
-                    armorStatus = MechStatus(*mover);
-                }
-                else
-                {
-                    weaponShare = mover->MaxWeaponEffectiveness == 0.0f
-                                      ? 1.0f
-                                      : mover->WeaponEffectiveness / mover->MaxWeaponEffectiveness;
-                    armorStatus = VehicleStatus(*mover);
-                }
-
-                // Port fix: wounds past 6 index past the table in the original.
-                int32_t wounds = std::clamp(X87Ftol(object->GetPilot()->Wounds), 0, 6);
-                float pilotShare = WoundEffectiveness[wounds];
-
-                if (object->IsDestroyed() || object->IsDisabled())
-                {
-                    status = 0.0f * armorStatus * weaponShare;
-                }
-                else
-                {
-                    status = pilotShare * armorStatus * weaponShare;
-                }
+                auto& mover = static_cast<MCMover&>(*object);
+                // Original behaviour: a 'Mech without weapons divides 0 by 0 (the scripts rate their targets by it).
+                status = MoverStatus(mover, object->ObjectClass == MCObjectClass::BattleMech
+                                                ? mover.WeaponEffectiveness / mover.MaxWeaponEffectiveness
+                                                : mover.WeaponsLeft());
                 break;
             }
 
@@ -1125,7 +1161,7 @@ auto ExecHbGetFixed(MCAblRuntime& abl) -> MCAblTypeId
     int32_t bayId = abl.NextInteger();
     uint32_t params = static_cast<uint32_t>(abl.NextInteger());
 
-    // -1 ordered, 0 order refused, 1 bay out of points, 2 wrong kind of bay, 3 already this bay's, 4 bay busy,
+    // -1 order refused, 0 ordered, 1 bay out of points, 2 wrong kind of bay, 3 already this bay's, 4 bay busy,
     // 5 already being fixed, 6 needs nothing, 7 not a mech or vehicle, 8 not a repair bay, 9 other side.
     int32_t result = -1;
     std::shared_ptr<MCBaseObject> bayObject = ScriptObject(bayId);
@@ -1151,12 +1187,16 @@ auto ExecHbGetFixed(MCAblRuntime& abl) -> MCAblTypeId
             else
             {
                 const auto mover = std::static_pointer_cast<MCMover>(moverObject);
+                // Port-only (Redux HD): the original's bay keeps a unit whose way in or out was blocked, which has no
+                // order left, until it gets another; a map maker's script waits on the bay's answer, for ever.
+                const bool isLeftThere = (params & MCMendsVehicles) != 0 && LockObject(bay->RefitBuddy) == mover &&
+                                         mover->GetPilot()->CurTacOrder.Code == MCTacticalOrderCode::None;
 
                 if (bay->GetAlignment() != mover->GetAlignment())
                 {
                     result = 9;
                 }
-                else if (LockObject(bay->RefitBuddy))
+                else if (LockObject(bay->RefitBuddy) && !isLeftThere)
                 {
                     result = (LockObject(bay->RefitBuddy) != mover) ? 4 : 3;
                 }
@@ -1169,11 +1209,14 @@ auto ExecHbGetFixed(MCAblRuntime& abl) -> MCAblTypeId
                     {
                         result = 2;
                     }
-                    else if (LockObject(mover->RefitBuddy))
+                    else if (LockObject(mover->RefitBuddy) && !isLeftThere)
                     {
                         result = 5;
                     }
-                    else if (mover->NeedsRefit(0) == 0)
+
+                    // Port-only (Redux HD): the original says a vehicle needs nothing, so its vehicle bays never mended
+                    // any; a map maker's script asks for it.
+                    else if ((params & MCMendsVehicles) != 0 ? !MCNeedsRefit(*mover, false) : mover->NeedsRefit(0) == 0)
                     {
                         result = 6;
                     }

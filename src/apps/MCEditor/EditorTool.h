@@ -10,6 +10,19 @@ class EditorMap;
 /// <summary>The view's message keys (MK_ flags) as the tools get them.</summary>
 using ToolKeys = UINT;
 
+/// <summary>Port-only (Redux HD): the bitmap the view draws the map into, for a tool that draws on it itself.</summary>
+struct ToolCanvas
+{
+    /// <summary>Its 8-bit pixels, <see cref="width"/> to a row.</summary>
+    uint8_t* bits;
+    int32_t width;
+    int32_t height;
+    /// <summary>The view position of its top-left corner.</summary>
+    POINT origin;
+    /// <summary>The level the map is drawn at: 0 full size, 1 the middle, 2 the smallest.</summary>
+    int32_t zoom;
+};
+
 /// <summary>A view tool.</summary>
 /// <remarks>Virtual table 0x004fa970 (11 slots).</remarks>
 class EditorTool
@@ -56,6 +69,12 @@ public:
     /// <remarks>Virtual table slot 9 (0x00401da0).</remarks>
     virtual const uint8_t* notAllowedImage(EditorMap& map, const POINT& position, POINT* topLeft, SIZE* size,
                                            int32_t zoom);
+    /// <summary>
+    /// Port-only (Redux HD): draws what the tool shows with the cursor at view position <paramref name="position"/>,
+    /// where that is more than one image.
+    /// </summary>
+    /// <returns>Whether it did; else the view draws the tool's cursor image.</returns>
+    virtual bool drawOnMap(EditorMap& map, const POINT& position, const ToolCanvas& canvas);
     /// <summary>
     /// Follows the cursor at view position (<paramref name="x"/>, <paramref name="y"/>) between uses (the link tools'
     /// line); nothing here.

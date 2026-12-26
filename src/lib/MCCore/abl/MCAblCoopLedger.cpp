@@ -183,7 +183,8 @@ namespace
     constexpr MCCarried CarriedEffects[] = {
         // A hit the server applies (HandleWeaponHit's multiplayer half) goes out as a weapon hit.
         {Key::SetObjectDamage, MCCoopCarrier::WeaponHits},
-        // A strike from the server: the artillery chunk.
+        // A strike from the server: the artillery chunk; the map's own, by an event, goes as an effect of co-op's own
+        // (MCAblEffects).
         {Key::CallStrike, MCCoopCarrier::ArtilleryChunk},
         {Key::CallStrikeEx, MCCoopCarrier::ArtilleryChunk},
         // The script's message to every game's handleMessage.

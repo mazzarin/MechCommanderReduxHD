@@ -3,6 +3,7 @@
 #include "iface/MCTacticalInterface.h"
 #include "iface/MCBattleDeck.h"
 #include "iface/MCBattleModel.h"
+#include "iface/MCBattleNotice.h"
 #include "iface/MCTouchpadNotice.h"
 #include "camera/MCCamera.h"
 #include "camera/MCViewWindow.h"
@@ -38,6 +39,7 @@
 #include "object/MCObjectSystem.h"
 #include "platform/MCFrameLog.h"
 #include "platform/MCSmacker.h"
+#include "platform/MCWindows1252.h"
 #include "sound/MCRadioMessage.h"
 #include "sound/MCSoundSystem.h"
 #include "terrain/MCTacticalMap.h"
@@ -794,6 +796,7 @@ auto MCTacticalInterface::ShowScriptLine(std::string_view text) -> void
 
     if (game == nullptr)
     {
+        MCBattleNotice::Tell(MCWindows1252::Utf8Of(text));
         return;
     }
 

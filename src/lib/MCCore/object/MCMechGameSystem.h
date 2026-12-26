@@ -1,32 +1,17 @@
 #pragma once
 
+#include "object/MCMechLocations.h"
+
 class MCFitIniFile;
 class MCGameObject;
 
 // The mechs' settings from the game system file (gamesys.fit) and their fixed tables, with MCX.EXE's values until it
 // is read.
 
-/// <summary>A mech's body locations, in the mech file's order (indices into the mover's body).</summary>
-enum MCMechBodyLocation : int32_t
-{
-    MechHead = 0,
-    MechCenterTorso = 1,
-    MechLeftTorso = 2,
-    MechRightTorso = 3,
-    MechLeftArm = 4,
-    MechRightArm = 5,
-    MechLeftLeg = 6,
-    MechRightLeg = 7,
-};
-
-/// <summary>Body locations of a mech (the mech file's format).</summary>
-inline constexpr int32_t NumMechBodyLocations = 8;
 /// <summary>Armor locations of a mech: the body locations plus the three rear torso ones (the mech file's
 /// format).</summary>
 inline constexpr int32_t NumMechArmorLocations = 11;
 
-/// <summary>Critical spaces of each body location.</summary>
-extern int32_t NumLocationCriticalSpaces[NumMechBodyLocations];
 /// <summary>Percent chance a disabled enemy mech leaves salvage (100 by default; the scenario may set it).</summary>
 extern int32_t MechSalvageChance;
 /// <summary>"MoveMarginOfError" (5, 10), read by loadMoverGameSystem.</summary>

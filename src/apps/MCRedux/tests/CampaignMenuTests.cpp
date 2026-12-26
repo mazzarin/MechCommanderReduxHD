@@ -7,7 +7,7 @@
 #include "RemadeScreens.h"
 #include "ScreenInput.h"
 #include "TestGame.h"
-#include "fakes/MCManualClock.h"
+#include "platform/MCManualClock.h"
 #include "gui/MCGuiPort.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"

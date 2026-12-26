@@ -10,7 +10,7 @@
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
-#include "fakes/MCManualClock.h"
+#include "platform/MCManualClock.h"
 #include "camera/MCCamera.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSmackerWindow.h"

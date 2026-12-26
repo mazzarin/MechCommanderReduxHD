@@ -8,6 +8,7 @@
 #include "terrain/MCMapPictures.h"
 #include <expected>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -38,6 +39,13 @@ inline constexpr const char* EDITOR_MAP_FILE_EXTENSIONS[] = {".elv",
 inline constexpr const char* EDITOR_MISSION_FILE_SUFFIXES[] = {".abl",      ".fit",     "_MP.abi", "_LOP.abi",
                                                                "_INIT.abi", "_STR.abi", "_Var.abi"};
 
+/// <summary>
+/// Port-only (Redux HD): what a file that replaces another is called until it does: a mission's text and a save game until
+/// they're whole, a Quick Save's orders until the save's rows are kept. One left by a save that failed is never read, and
+/// the next writes over it.
+/// </summary>
+inline constexpr const char* NEW_FILE_SUFFIX = ".new";
+
 /// <summary>Port-only (Redux HD): how a save writes a file, so whether another program having it open stops it.</summary>
 enum class EditorFileWrite
 {
@@ -56,14 +64,28 @@ struct EditorSaveFile
     EditorFileWrite how = EditorFileWrite::Alone;
 };
 
+#ifndef MC_EDITOR_PORTABLE
+/// <summary>Port-only (Redux HD): the game's program, beside the editor's (MCRedux.exe).</summary>
+CString GameProgram();
+#endif
+
 /// <summary>
 /// The game folder the editor works in, without a trailing backslash: the one <see cref="SetEditorDataPath"/> set, else
 /// the exe's own folder.
 /// </summary>
 CString EditorDataPath();
 
-/// <summary>Makes <paramref name="folder"/> (-d/--data on the command line) the folder the editor works in.</summary>
-void SetEditorDataPath(const CString& folder);
+/// <summary>
+/// Port-only (Redux HD): the folder with the game's own files, as <see cref="EditorDataPath"/> gives it: that one, but
+/// while a recovery copy is written or opened in a folder of its own.
+/// </summary>
+CString EditorGamePath();
+
+/// <summary>
+/// Makes <paramref name="folder"/> (-d/--data on the command line) the folder the editor works in; the game's own files
+/// are in <paramref name="game"/>, or there when it's empty.
+/// </summary>
+void SetEditorDataPath(const CString& folder, const CString& game = CString());
 
 /// <summary>
 /// Port-only (Redux HD): the file a Quick Save keeps the units' orders in, for the mission whose script is
@@ -79,6 +101,24 @@ CString QuickOrdersPath(const CString& scriptName);
 /// write.
 /// </summary>
 std::optional<CString> FirstUnwritable(const std::vector<EditorSaveFile>& files);
+
+/// <summary>
+/// Port-only (Redux HD): the bytes of the file at <paramref name="path"/>, or none when it can't be read whole.
+/// </summary>
+std::optional<std::vector<uint8_t>> FileBytes(LPCTSTR path);
+/// <summary>
+/// Port-only (Redux HD): writes <paramref name="bytes"/> to the file at <paramref name="path"/>, over what is there.
+/// </summary>
+/// <returns>Whether they were all written.</returns>
+bool WriteFileBytes(LPCTSTR path, std::span<const uint8_t> bytes);
+/// <summary>
+/// Port-only (Redux HD): writes <paramref name="bytes"/> beside the file at <paramref name="path"/> (NEW_FILE_SUFFIX) and
+/// moves them into its place, so that one that can't be written whole, as on a full disk, leaves it as it was.
+/// </summary>
+/// <returns>Whether it holds them.</returns>
+bool ReplaceFileBytes(const CString& path, std::span<const uint8_t> bytes);
+/// <summary>Port-only (Redux HD): whether the file at <paramref name="path"/> is there and can't be read.</summary>
+bool isFileUnread(const CString& path);
 
 /// <summary>Packet <paramref name="packet"/> of <paramref name="file"/>, unpacked; empty for one it can't read.</summary>
 std::vector<uint8_t> PacketBytes(PacketFile& file, int32_t packet);

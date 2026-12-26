@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "SprayTreesTool.h"
 #include "EditorMap.h"
+#include "EditorUtil.h"
 #include "EditorTile.h"
 #include "ObjectLibrary.h"
 #include "StaticObject.h"
@@ -87,7 +88,7 @@ bool SprayTreesTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]
         for (int32_t dy = -SPRAY_REACH; dy <= SPRAY_REACH; dy++)
         {
             const int32_t chance = std::abs(dx) > SPRAY_CORE || std::abs(dy) > SPRAY_CORE ? OUTER_CHANCE : CORE_CHANCE;
-            const auto draw = static_cast<uint32_t>(std::rand());
+            const auto draw = static_cast<uint32_t>(nextRandom());
 
             if (static_cast<int32_t>(draw) % CHANCE_SCALE < chance)
             {
@@ -145,7 +146,7 @@ bool SprayTreesTool::spraySelection(EditorMap& map)
             {
                 for (int32_t j = 0; j < MAP_CELLS_PER_TILE; j++)
                 {
-                    const auto draw = static_cast<uint32_t>(std::rand());
+                    const auto draw = static_cast<uint32_t>(nextRandom());
 
                     if (static_cast<int32_t>(draw) % CHANCE_SCALE < SELECTION_CHANCE)
                     {

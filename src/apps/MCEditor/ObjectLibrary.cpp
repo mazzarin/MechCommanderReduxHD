@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "ObjectLibrary.h"
 #include "EditorUtil.h"
+#include "TileLibrary.h"
 #include "lib/lzdecomp.h"
 #include "vfx/vfx.h"
 
@@ -18,6 +19,11 @@ namespace
     /// EB-145 fixed: rows as TedIds.csv's for the objects of the shipped maps it leaves out, which the original dropped
     /// from a map it opened. Their names are the game's own where it has one. The mines have the listed ones' effect
     /// (their MineType), which the game reads from the movement map.
+    /// Port-only (Redux HD): the rows after the mines are what the game's files hold and no shipped map uses, each with
+    /// art of its own in 1998's drawings and the HD pack's. The vehicles are those the mission database knows and
+    /// TedIds.csv doesn't (EB-169), by its names; the cars, which it calls Car and Sports Car, by their bodies (a unit's
+    /// paint scheme changes their colours). The towed turret's art is broken, so it isn't among them. The Elemental is the
+    /// campaigns' own; its kind stays the last, as a match map's palette leaves it out (kindsOf).
     /// </summary>
     constexpr const char* UNLISTED_OBJECTS = R"(p,209,181,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
 p,210,182,Large Tree A,Landscape,NULL,1,2,l,NULL,0,0,0,0
@@ -59,8 +65,8 @@ p,263,256,Covered Nest,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,311,325,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
 p,258,251,Camouflage Net,Military Buildings I,NULL,0,2,l,NULL,0,0,0,1
 p,492,453,Small Sensor Tower,BaseMaker,NULL,0,2,l,Sensor Tower,0,1,1,1
-p,401,371,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,NULL,0,1,1,1
-b,993,878,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,NULL,0,1,1,1
+p,401,371,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,Vehicle Bay,0,1,1,1
+b,993,878,Vehicle Repair Bay,BaseMaker,NULL,0,2,l,Vehicle Bay,0,1,1,1
 p,483,445,Auxiliary Power (Off),BaseMaker,NULL,0,2,l,NULL,0,1,1,1
 b,638,594,Main Power (Off),BaseMaker,NULL,0,2,l,NULL,0,1,1,1
 g,763,720,Engine Drill,Mission Objectives,NULL,0,2,l,NULL,0,1,1,1
@@ -72,6 +78,60 @@ b,251,244,Team 2 (Enemy) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
 b,521,477,Team 2 (Enemy) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
 b,610,566,Team 1 (Allied) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
 b,612,568,Team 1 (Allied) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
+p,777,734,Large Rock,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,777,734,Large Rock,Rocks,NULL,0,2,l,NULL,0,0,0,1
+p,778,735,Large Rock,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,778,735,Large Rock,Rocks,NULL,0,2,l,NULL,0,0,0,1
+p,779,736,Large Rock,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,779,736,Large Rock,Rocks,NULL,0,2,l,NULL,0,0,0,1
+p,780,737,Large Rock,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,780,737,Large Rock,Rocks,NULL,0,2,l,NULL,0,0,0,1
+p,787,744,Dead Forest,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,787,744,Dead Forest,Trees,NULL,0,2,l,NULL,0,0,0,1
+p,790,747,Dead Forest,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,790,747,Dead Forest,Trees,NULL,0,2,l,NULL,0,0,0,1
+p,791,748,Dead Forest,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,791,748,Dead Forest,Trees,NULL,0,2,l,NULL,0,0,0,1
+p,792,749,Dead Forest,Landscape,NULL,0,2,l,NULL,0,0,0,1
+g,792,749,Dead Forest,Trees,NULL,0,2,l,NULL,0,0,0,1
+p,758,715,Seismic Sensor,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+g,758,715,Seismic Sensor,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,493,454,Small Sensor Tower,BaseMaker,NULL,0,2,l,Sensor Tower,0,1,1,1
+g,762,719,Engine Drill,Mission Objectives,NULL,0,2,l,NULL,0,1,1,1
+p,90,75,Field Storage,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,105,90,Pumping Station,Urban,NULL,0,2,l,NULL,0,1,1,1
+p,346,340,Purification Plant,Urban,NULL,0,2,l,NULL,0,1,1,1
+p,119,104,Heavy Industrial,Industrial,NULL,0,2,l,NULL,0,1,1,1
+p,147,132,Small Office Building,Offices,NULL,0,2,l,NULL,0,1,1,1
+p,154,139,Modern Office Building,Offices,NULL,0,2,l,NULL,0,1,1,1
+p,312,326,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,313,327,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+p,314,328,Observation Tower,Military Buildings I,NULL,0,2,l,NULL,0,1,1,1
+b,419,389,Elemental Carrier,Vehicles: Small Tanks,NULL,0,2,l,Vehicle,20400,0,1,0
+b,404,374,Artillery Loader,Vehicles: Other,NULL,0,2,l,Vehicle,21200,1,1,0
+b,420,390,Aerospace Spotter,Vehicles: Other,NULL,0,2,l,Vehicle,21600,1,1,0
+b,477,439,Salvage Rig (Clan),Vehicles: Other,NULL,0,2,l,Vehicle,22400,1,1,0
+b,415,385,Light Transport,Vehicles: Other,NULL,0,2,l,Vehicle,22700,1,1,0
+b,505,466,Mine Sweeper,Vehicles: Other,NULL,0,2,l,Vehicle,22800,1,1,0
+b,609,565,Mine Layer,Vehicles: Other,NULL,0,2,l,Vehicle,22900,1,1,0
+b,423,393,Flatbed,Vehicles: Other,NULL,0,2,l,Vehicle,30500,1,1,0
+b,423,393,Armed Flatbed,Vehicles: Other,NULL,0,2,l,Vehicle,30501,1,1,0
+b,411,381,Farm Truck,Vehicles: Other,NULL,0,2,l,Vehicle,30600,1,1,0
+b,411,381,Armed Farm Truck,Vehicles: Other,NULL,0,2,l,Vehicle,30601,1,1,0
+b,434,404,Old Car,Vehicles: Other,NULL,0,2,l,Vehicle,30700,1,1,0
+b,435,405,Racing Car,Vehicles: Other,NULL,0,2,l,Vehicle,30800,1,1,0
+b,436,406,Coupe,Vehicles: Other,NULL,0,2,l,Vehicle,30900,1,1,0
+b,437,407,Twin-Nose Car,Vehicles: Other,NULL,0,2,l,Vehicle,31000,1,1,0
+b,439,409,Limo,Vehicles: Other,NULL,0,2,l,Vehicle,31200,1,1,0
+b,440,410,Hot Rod,Vehicles: Other,NULL,0,2,l,Vehicle,31300,1,1,0
+b,441,411,Compact Car,Vehicles: Other,NULL,0,2,l,Vehicle,31400,1,1,0
+b,442,412,Sedan,Vehicles: Other,NULL,0,2,l,Vehicle,31500,1,1,0
+b,443,413,Sports Coupe,Vehicles: Other,NULL,0,2,l,Vehicle,31600,1,1,0
+b,444,414,Pickup,Vehicles: Other,NULL,0,2,l,Vehicle,31700,1,1,0
+b,445,415,Van,Vehicles: Other,NULL,0,2,l,Vehicle,31800,1,1,0
+b,479,441,Refit Truck,Vehicles: Other,NULL,0,2,l,Vehicle,32300,1,1,0
+b,908,941,Ammo Truck,Vehicles: Other,NULL,0,2,l,Vehicle,33800,1,1,0
+b,400,368,Elemental,Infantry,NULL,0,2,l,Infantry,215102,0,1,0
 )";
 
     /// <summary>A line of TedIds.csv.</summary>
@@ -104,10 +164,6 @@ b,612,568,Team 1 (Allied) Mines,Explosive Objects,NULL,0,2,l,NULL,0,0,1,0
     inline constexpr int32_t ICON_HEIGHT = 0x7c;
     /// <summary>The colour <see cref="ObjectLibrary::makeScaledShape"/> leaves transparent.</summary>
     inline constexpr uint8_t TRANSPARENT_INDEX = 0xff;
-    /// <summary>The colour a thumbnail's background is filled with.</summary>
-    inline constexpr uint8_t THUMBNAIL_BACKGROUND = 0xe7;
-    /// <summary>The size of a BITMAPINFO with a 256-colour table, as the thumbnail code copies it.</summary>
-    inline constexpr size_t BITMAPINFO_256_SIZE = 0x428;
 
     /// <summary>A little-endian 32-bit value of a mapped file or shape.</summary>
     int32_t read32(const uint8_t* p)
@@ -390,7 +446,7 @@ bool ObjectLibrary::loadIds(const char* fileName)
 {
     CFile file;
 
-    if (!file.Open(fileName, CFile::modeRead))
+    if (!file.Open(fileName, CFile::modeRead | CFile::shareDenyNone))
     {
         return false;
     }
@@ -548,12 +604,16 @@ void ObjectLibrary::readIds(const std::string& text, IdRows rows)
             groups = &moverGroups;
             objectClass = OBJECT_CLASS_MECH;
         }
-        else if (std::strcmp(field, "Vehicle") == 0)
+
+        const bool isInfantry = std::strcmp(field, "Infantry") == 0;
+
+        if (std::strcmp(field, "Vehicle") == 0 || isInfantry)
         {
             groups = &moverGroups;
             objectClass = OBJECT_CLASS_VEHICLE;
         }
 
+        const bool isVehicleBay = std::strcmp(field, "Vehicle Bay") == 0;
         next(field);
         const int32_t profile = std::atoi(field);
         next(field);
@@ -578,6 +638,8 @@ void ObjectLibrary::readIds(const std::string& text, IdRows rows)
         type.capturable = capturable;
         type.destroyable = destroyable;
         type.showOnTacMap = showOnTacMap;
+        type.isVehicleBay = isVehicleBay;
+        type.isInfantry = isInfantry;
         // The ids are worked out after the frame was stored, so they only reach the next row's frame (and the spray
         // can list); loadShapes sets the real ones.
         const uint32_t frameIndex = static_cast<uint32_t>(type.frames.size()) - 1;
@@ -1132,150 +1194,6 @@ bool ObjectLibrary::loadVehicleFacings(ObjectType& type, ObjectFrame& frame, con
     return true;
 }
 
-HBITMAP ObjectLibrary::drawTypeThumbnail(HDC dc, int32_t group, int32_t type, BITMAPINFO* info)
-{
-    ObjectFrame& frame = objectGroups[group].types[type].frames[0];
-    return drawSlotThumbnail(dc, &frame.slots[0], info,
-                             (static_cast<uint32_t>(group) << 8 | static_cast<uint32_t>(type)) << 16);
-}
-
-HBITMAP ObjectLibrary::drawMoverThumbnail(HDC dc, uint32_t id, BITMAPINFO* info)
-{
-    ObjectFrame& frame = moverGroups[objectIdGroup(id)].types[objectIdType(id)].frames[0];
-    return drawSlotThumbnail(dc, &frame.slots[0], info, id);
-}
-
-HBITMAP ObjectLibrary::drawSlotThumbnail(HDC dc, ShapeSlot* slot, BITMAPINFO* info, uint32_t id)
-{
-    const uint8_t* table = slot->shape;
-
-    if (table == nullptr)
-    {
-        table = getShape(id);
-    }
-
-    // Original behaviour (EB-024): no check that the shape could be read.
-    if (table == nullptr)
-    {
-        return nullptr;
-    }
-
-    const uint8_t* shape = table + read32(table + 8);
-    const int32_t shapeX0 = read32(shape + 0x08);
-    const int32_t shapeY0 = read32(shape + 0x0c);
-    int32_t width = read32(shape + 0x10) - shapeX0 + 1;
-    int32_t height = read32(shape + 0x14) - shapeY0 + 1;
-
-    if (width == 0 || height == 0)
-    {
-        return nullptr;
-    }
-
-    // The shape is drawn at its own size (at least the thumbnail's width), then copied or shrunk into the thumbnail.
-    if (width < info->bmiHeader.biWidth)
-    {
-        width = info->bmiHeader.biWidth;
-    }
-    else if (height < info->bmiHeader.biHeight)
-    {
-        height = info->bmiHeader.biHeight;
-    }
-
-    auto* drawn = reinterpret_cast<BITMAPINFO*>(new uint8_t[BITMAPINFO_256_SIZE]);
-    std::memcpy(drawn, info, BITMAPINFO_256_SIZE);
-    drawn->bmiHeader.biHeight = -4 - height / 4 * 4;
-    drawn->bmiHeader.biWidth = width / 4 * 4 + 4;
-    drawn->bmiHeader.biSizeImage = 0;
-    void* thumbnailBits = nullptr;
-    void* drawnBits = nullptr;
-    const HBITMAP thumbnail = CreateDIBSection(dc, info, DIB_RGB_COLORS, &thumbnailBits, nullptr, 0);
-    const HBITMAP drawnBitmap = CreateDIBSection(dc, drawn, DIB_RGB_COLORS, &drawnBits, nullptr, 0);
-
-    if (thumbnail == nullptr || drawnBitmap == nullptr)
-    {
-        DeleteObject(thumbnail);
-        DeleteObject(drawnBitmap);
-        delete[] reinterpret_cast<uint8_t*>(drawn);
-        return nullptr;
-    }
-
-    std::memset(drawnBits, THUMBNAIL_BACKGROUND,
-                static_cast<size_t>(-(drawn->bmiHeader.biHeight * drawn->bmiHeader.biWidth)));
-    std::memset(thumbnailBits, THUMBNAIL_BACKGROUND,
-                static_cast<size_t>(-(info->bmiHeader.biHeight * info->bmiHeader.biWidth)));
-    const int32_t pitch = drawn->bmiHeader.biWidth;
-    const int32_t rows = -drawn->bmiHeader.biHeight;
-
-    if (slot->shape == nullptr)
-    {
-        slot->shape = objectLibrary->getShape(slot->id);
-    }
-
-    drawShape(static_cast<uint8_t*>(drawnBits), pitch, rows, slot->shape, 0, -shapeX0, -shapeY0);
-
-    if (slot->delta)
-    {
-        drawShape(static_cast<uint8_t*>(drawnBits), pitch, rows, slot->shape, 1, -shapeX0, -shapeY0);
-    }
-
-    // Original behaviour (EB-024): the early returns below leave the bitmaps, the memory DC and the copy of the
-    // header behind.
-    const HGDIOBJ oldThumbnailObject = SelectObject(dc, thumbnail);
-
-    if (oldThumbnailObject == nullptr)
-    {
-        return nullptr;
-    }
-
-    const HDC drawnDC = CreateCompatibleDC(dc);
-    const HGDIOBJ oldDrawnObject = SelectObject(drawnDC, drawnBitmap);
-
-    if (oldDrawnObject == nullptr)
-    {
-        return nullptr;
-    }
-
-    const LONG thumbnailWidth = info->bmiHeader.biWidth;
-
-    if (drawn->bmiHeader.biWidth <= thumbnailWidth && drawn->bmiHeader.biHeight >= info->bmiHeader.biHeight)
-    {
-        int32_t x = (thumbnailWidth - drawn->bmiHeader.biWidth) >> 1;
-        int32_t y = (drawn->bmiHeader.biHeight - info->bmiHeader.biHeight) >> 1;
-
-        if (x < 0)
-        {
-            x = 0;
-        }
-
-        if (y < 0)
-        {
-            y = 0;
-        }
-
-        if (!BitBlt(dc, x, y, thumbnailWidth, -info->bmiHeader.biHeight, drawnDC, 0, 0, SRCCOPY))
-        {
-            return nullptr;
-        }
-    }
-    else
-    {
-        SetStretchBltMode(dc, COLORONCOLOR);
-
-        if (!StretchBlt(dc, 0, 0, thumbnailWidth, -info->bmiHeader.biHeight, drawnDC, 0, 0, drawn->bmiHeader.biWidth,
-                        -drawn->bmiHeader.biHeight, SRCCOPY))
-        {
-            return nullptr;
-        }
-    }
-
-    SelectObject(dc, oldThumbnailObject);
-    SelectObject(drawnDC, oldDrawnObject);
-    DeleteObject(drawnBitmap);
-    DeleteDC(drawnDC);
-    delete[] reinterpret_cast<uint8_t*>(drawn);
-    return thumbnail;
-}
-
 ObjectFrame& ObjectLibrary::getFrame(uint32_t id)
 {
     const int32_t objectClass = objectIdClass(id);
@@ -1512,6 +1430,38 @@ ShapeSlot* ObjectLibrary::getShapeSlot(uint32_t id)
     return &getFrame(id).slots[objectIdSlot(id)];
 }
 
+const uint8_t* ObjectLibrary::slotShape(ShapeSlot& slot, int32_t zoom)
+{
+    switch (zoom)
+    {
+        case 0:
+        {
+            if (slot.shape == nullptr)
+            {
+                slot.shape = getShape(slot.id);
+            }
+
+            return slot.shape;
+        }
+
+        case 1:
+        {
+            if (slot.halfShape == nullptr)
+            {
+                slot.halfShape = getHalfShape(slot.id);
+            }
+
+            return slot.halfShape;
+        }
+
+        default:
+        {
+            makeIcon(slot.id);
+            return slot.icon;
+        }
+    }
+}
+
 int32_t ObjectLibrary::freeShapes(uint32_t id)
 {
     ShapeSlot* slot = getShapeSlot(id);
@@ -1574,19 +1524,21 @@ uint32_t ObjectLibrary::findMoverFrame(int32_t profileSource, int32_t facing)
         digits[3] = '0';
     }
 
-    const int32_t profile = std::atoi(digits);
+    const int32_t mechProfile = std::atoi(digits);
     const int32_t frameIndex = (facing - 45) / 90;
 
     for (ObjectGroup& group : moverGroups)
     {
         for (ObjectType& type : group.types)
         {
-            if (type.profile == profile)
+            // Port-only (Redux HD): the fourth digit is a mech's variant, but a vehicle's own, as the Elemental's 215102. The
+            // original takes a number it doesn't list for the one with a 0 there.
+            if (type.profile == (type.objectClass == OBJECT_CLASS_MECH ? mechProfile : profileSource))
             {
                 // EB-027: the frame isn't checked against the type's frames.
                 if (frameIndex < 0 || static_cast<size_t>(frameIndex) >= type.frames.size())
                 {
-                    return 0xffffffff;
+                    return NoFrame;
                 }
 
                 return type.frames[frameIndex].slots[0].id;
@@ -1594,13 +1546,33 @@ uint32_t ObjectLibrary::findMoverFrame(int32_t profileSource, int32_t facing)
         }
     }
 
-    return 0xffffffff;
+    return NoFrame;
 }
 
 bool ObjectLibrary::isCapturable(uint32_t id)
 {
     std::vector<ObjectGroup>& groups = isMoverClass(objectIdClass(id)) ? moverGroups : objectGroups;
     return groups[objectIdGroup(id)].types[objectIdType(id)].capturable;
+}
+
+bool ObjectLibrary::isVehicleBay(uint32_t id)
+{
+    return !isMoverClass(objectIdClass(id)) && objectGroups[objectIdGroup(id)].types[objectIdType(id)].isVehicleBay;
+}
+
+bool ObjectLibrary::isInfantry(uint32_t id)
+{
+    return isMoverClass(objectIdClass(id)) && moverGroups[objectIdGroup(id)].types[objectIdType(id)].isInfantry;
+}
+
+bool ObjectLibrary::isRepairBayFor(uint32_t id, int32_t moverClass)
+{
+    return moverClass == OBJECT_CLASS_MECH ? objectIdClass(id) == OBJECT_CLASS_REPAIR_BAY : isVehicleBay(id);
+}
+
+bool ObjectLibrary::canHaveSide(uint32_t id)
+{
+    return !isUnlinkedClass(objectIdClass(id)) || isVehicleBay(id);
 }
 
 const char* ObjectLibrary::moverName(uint32_t id) const
@@ -1691,7 +1663,12 @@ const char* objectTypeName(uint32_t id)
 
 uint32_t flagObjectId()
 {
-    uint32_t id = 0xffffffff;
+    return objectIdOfFitId(FLAG_FIT_ID);
+}
+
+uint32_t objectIdOfFitId(int32_t fitId)
+{
+    uint32_t id = NO_OBJECT_ID;
     const std::vector<ObjectGroup>& groups = objectLibrary->objectGroups;
 
     for (size_t group = 0; group < groups.size(); group++)
@@ -1702,7 +1679,7 @@ uint32_t flagObjectId()
 
             for (size_t frame = 0; frame < objectType.frames.size(); frame++)
             {
-                if (objectType.frames[frame].fitId == FLAG_FIT_ID)
+                if (objectType.frames[frame].fitId == fitId)
                 {
                     id = makeObjectId(static_cast<uint32_t>(group), static_cast<uint32_t>(type),
                                       static_cast<uint32_t>(frame), static_cast<uint32_t>(objectType.objectClass));
@@ -1724,4 +1701,39 @@ bool isAreaFlag(uint32_t id)
 uint64_t frameFootprint(const ObjectFrame& frame)
 {
     return static_cast<uint64_t>(frame.footprintHigh) << 32 | frame.footprintLow;
+}
+
+std::vector<POINT> footprintCells(const ObjectFrame& frame, int32_t col, int32_t row)
+{
+    constexpr int32_t FOOTPRINT_SIDE = 8;
+    constexpr int32_t FOOTPRINT_CENTRE = 4;
+    const uint64_t footprint = frameFootprint(frame);
+    std::vector<POINT> cells = {{col, row}};
+
+    for (int32_t r = 0; r < FOOTPRINT_SIDE; r++)
+    {
+        for (int32_t c = 0; c < FOOTPRINT_SIDE; c++)
+        {
+            const bool centre = c == FOOTPRINT_CENTRE && r == FOOTPRINT_CENTRE;
+
+            if (!centre && (footprint >> (r * FOOTPRINT_SIDE + c) & 1) != 0)
+            {
+                cells.push_back({col + c - FOOTPRINT_CENTRE, row + r - FOOTPRINT_CENTRE});
+            }
+        }
+    }
+
+    return cells;
+}
+
+void useTileSet(bool gTiles)
+{
+    tileLibrary->setGTiles(gTiles);
+
+    if (objectLibrary->gTiles != gTiles)
+    {
+        objectLibrary->reloadNeeded = true;
+    }
+
+    objectLibrary->gTiles = gTiles;
 }

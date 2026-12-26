@@ -185,7 +185,8 @@ public:
 
     /// <summary>
     /// Port-only (Redux HD): a mission script's printed <paramref name="text"/> in a match, kept and shown as the game's
-    /// own line (the original showed it as from "?") and announced as a message; no chat (single player), nothing.
+    /// own line (the original showed it as from "?") and announced as a message; in single player, which has no chat, over
+    /// the battlefield (<see cref="MCBattleNotice::Tell"/>; the original showed nothing).
     /// </summary>
     void ShowScriptLine(std::string_view text);
     /// <summary>
@@ -232,7 +233,8 @@ public:
     /// <summary>
     /// Calls an artillery strike of <paramref name="strikeType"/> at <paramref name="position"/> (or at
     /// <paramref name="target"/>'s): for the home commander's team when <paramref name="forCommander"/>, else for the
-    /// Inner Sphere (or the clans with <paramref name="forClans"/>); in multiplayer it goes over the network.
+    /// Inner Sphere (or the clans with <paramref name="forClans"/>); in multiplayer it goes over the network. One that
+    /// does damage is called only where that team sees.
     /// </summary>
     static void CallStrike(int32_t strikeType, std::optional<MCVector3D> position, std::shared_ptr<MCGameObject> target,
                            bool forCommander, bool forClans, float delay);

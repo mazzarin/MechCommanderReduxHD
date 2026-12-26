@@ -19,7 +19,7 @@ auto MCRepairWalkOutInForce() -> bool
 
 namespace
 {
-    /// <summary>The arms (locations 4 and 5) aren't repaired once destroyed.</summary>
+    /// <summary>The arms (locations 4 and 5), and a vehicle's turret (4), aren't repaired once destroyed.</summary>
     bool SkipLocation(MCMover& mover, int32_t location)
     {
         return (location == 4 || location == 5) && mover.BodyAt(location).DamageState == 2;
@@ -33,6 +33,30 @@ namespace
                     static_cast<float>(mover.BodyAt(location).MaxInternalStructure)) ||
                mover.Armor[location].CurArmor < static_cast<float>(mover.Armor[location].MaxArmor);
     }
+}
+
+auto MCNeedsRefit(MCMover& mover, bool ammoOnly) -> bool
+{
+    if (!ammoOnly)
+    {
+        for (int32_t location = 0; location < mover.NumArmorLocations(); location++)
+        {
+            if (!SkipLocation(mover, location) && LocationNeedsRepair(mover, location))
+            {
+                return true;
+            }
+        }
+    }
+
+    for (int32_t i = 0; i < mover.NumAmmoTypes(); i++)
+    {
+        if (mover.AmmoTypeTotal[i].CurAmount < mover.AmmoTypeTotal[i].StartAmount)
+        {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 auto DoRefit(MCMover& mover, float refitPoints, float& pointsUsed, int ammoOnly, MCOptionalRef<float> pointsToTell)
@@ -207,22 +231,7 @@ auto DoRefit(MCMover& mover, float refitPoints, float& pointsUsed, int ammoOnly,
         }
 
         // Finished once nothing is left to fix.
-        bool needsMore = false;
-
-        if (ammoOnly == 0)
-        {
-            for (int32_t location = 0; location < mover.NumArmorLocations() && !needsMore; location++)
-            {
-                needsMore = !SkipLocation(mover, location) && LocationNeedsRepair(mover, location);
-            }
-        }
-
-        for (int32_t i = 0; i < mover.NumAmmoTypes() && !needsMore; i++)
-        {
-            needsMore = mover.AmmoTypeTotal[i].CurAmount < mover.AmmoTypeTotal[i].StartAmount;
-        }
-
-        if (!needsMore)
+        if (!MCNeedsRefit(mover, ammoOnly != 0))
         {
             if (mover.NetPlayerId != -1)
             {

@@ -8,6 +8,11 @@ namespace
 {
     /// <summary>FitAbl.mdb's code page (its text columns say 0x4e4).</summary>
     constexpr UINT JET_CODE_PAGE = 1252;
+    /// <summary>
+    /// How long a statement waits for another program, a second command or the editor's window, to finish writing, in
+    /// milliseconds: as long as one command waits for another on the same map.
+    /// </summary>
+    constexpr int WRITER_WAIT = 10'000;
 
     /// <summary>The SQLite file for the database named <paramref name="name"/>: "X.mdb" becomes "X.db".</summary>
     CString databaseFile(const CString& name)
@@ -20,6 +25,17 @@ namespace
         }
 
         return path + ".db";
+    }
+
+    /// <summary>The name SQLite opens the file at <paramref name="path"/> by, in UTF-8.</summary>
+    std::string sqliteName(const CString& path)
+    {
+#ifdef MC_EDITOR_PORTABLE
+        const std::u8string name = portablePath(path).u8string();
+        return std::string(name.begin(), name.end());
+#else
+        return ToUtf8(path);
+#endif
     }
 
     /// <summary>SQLite's message for the last error on <paramref name="db"/>.</summary>
@@ -307,7 +323,7 @@ bool DaoDatabase::Import(const CString& mdbPath, const CString& dbPath, CString&
     DeleteFile(building);
     sqlite3* db = nullptr;
 
-    if (sqlite3_open_v2(ToUtf8(building).c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) !=
+    if (sqlite3_open_v2(sqliteName(building).c_str(), &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) !=
         SQLITE_OK)
     {
         error.Format("%s can't be made: %s", (LPCTSTR)building, db != nullptr ? (LPCTSTR)lastError(db) : "");
@@ -377,7 +393,7 @@ void DaoDatabase::Open(LPCTSTR lpszName, BOOL bExclusive, BOOL bReadOnly, LPCTST
 
     const int flags = bReadOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE;
 
-    if (sqlite3_open_v2(ToUtf8(path).c_str(), &m_pConnection, flags, nullptr) != SQLITE_OK)
+    if (sqlite3_open_v2(sqliteName(path).c_str(), &m_pConnection, flags, nullptr) != SQLITE_OK)
     {
         const CString error = m_pConnection != nullptr ? lastError(m_pConnection) : CString("out of memory");
         const int code = m_pConnection != nullptr ? sqlite3_errcode(m_pConnection) : SQLITE_NOMEM;
@@ -386,6 +402,7 @@ void DaoDatabase::Open(LPCTSTR lpszName, BOOL bExclusive, BOOL bReadOnly, LPCTST
         ThrowDaoException(path + ": " + error, code);
     }
 
+    sqlite3_busy_timeout(m_pConnection, WRITER_WAIT);
     // Jet enforced the relationships; SQLite does when asked, on each connection.
     sqlite3_exec(m_pConnection, "PRAGMA foreign_keys = ON;", nullptr, nullptr, nullptr);
 
@@ -443,9 +460,11 @@ sqlite3* DaoDatabase::GetHandle() const
     return m_pConnection;
 }
 
-DaoTransaction::DaoTransaction(DaoDatabase& database) : m_pConnection(database.GetHandle())
+DaoTransaction::DaoTransaction(DaoDatabase& database, DaoAccess access) : m_pConnection(database.GetHandle())
 {
-    if (CString error; m_pConnection == nullptr || !execute(m_pConnection, "BEGIN;", error))
+    const char* const begin = access == DaoAccess::Write ? "BEGIN IMMEDIATE;" : "BEGIN;";
+
+    if (CString error; m_pConnection == nullptr || !execute(m_pConnection, begin, error))
     {
         const int code = m_pConnection != nullptr ? sqlite3_errcode(m_pConnection) : 0;
         m_pConnection = nullptr;

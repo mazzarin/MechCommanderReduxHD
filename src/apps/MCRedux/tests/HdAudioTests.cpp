@@ -1,6 +1,6 @@
 #include "stdafx.h"
 #include "MCTest.h"
-#include "fakes/MCManualClock.h"
+#include "platform/MCManualClock.h"
 #include "fakes/MCNullAudioDevice.h"
 #include "gameos/MCSoundChannel.h"
 #include "gameos/MCSoundRenderer.h"

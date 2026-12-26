@@ -964,7 +964,7 @@ void MCResultsClassic::PaintTabs(MCPainter strip, const std::vector<int>& widths
     }
 
     const auto times = [](uint8_t channel, double by)
-    { return static_cast<uint8_t>(std::min(std::lround(channel * by), long{SDL_ALPHA_OPAQUE})); };
+    { return static_cast<uint8_t>(std::min(std::round(channel * by), static_cast<double>(SDL_ALPHA_OPAQUE))); };
     const auto shade = [&](double red, double green, double blue)
     {
         return Hex(

@@ -514,7 +514,7 @@ auto MCBattleMech::HandleStatusChunk(int32_t updateAge, uint32_t chunk) -> int32
     StatusChunk.Data = chunk;
     StatusChunk.Unpack();
 
-    if (StatusChunkUnpackErr != 0)
+    if (StatusChunkUnpackErr != 0 || TakeWithdrawal())
     {
         return 0;
     }

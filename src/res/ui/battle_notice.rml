@@ -3,10 +3,11 @@
     <title>A word over the battlefield</title>
     <link type="text/rcss" href="look.rcss"/>
     <link type="text/rcss" href="coop_banner.rcss"/>
+    <style>.plate { max-width: 60%; white-space: normal; }</style>
 </head>
 <!-- Port-only (Redux HD; the workspace's SPEC-mission-save.md): a word to the player in a single-player battle (QUICK
-     SAVE's "Saved."), for a moment, on the co-op pause's plate (iface/MCBattleNotice). Both styles show it, on the
-     battle's own layer; it takes no events. -->
+     SAVE's "Saved."), for a moment, on the co-op pause's plate (iface/MCBattleNotice); and the mission's own lines,
+     which may take more than one. Both styles show it, on the battle's own layer; it takes no events. -->
 <body>
 <div class="place"><div id="plate" class="plate"><span id="words"></span></div></div>
 </body>

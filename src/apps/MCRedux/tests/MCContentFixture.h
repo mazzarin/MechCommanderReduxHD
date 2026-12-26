@@ -14,6 +14,8 @@
 #include "update/MCSignedFile.h"
 #include "update/MCUpdateDisk.h"
 
+#include <algorithm>
+
 #define MINIZ_NO_STDIO
 #define MINIZ_NO_TIME
 #include "miniz.h"
@@ -62,7 +64,9 @@ namespace MCContentFixture
 
         for (const auto& entry : std::filesystem::recursive_directory_iterator(folder))
         {
-            const std::string path = MCFileSystem::ToUtf8(entry.path().lexically_relative(folder));
+            std::string path = MCFileSystem::ToUtf8(entry.path().lexically_relative(folder));
+            // The same names on Windows as on a Mac.
+            std::ranges::replace(path, '\\', '/');
             contents[entry.is_directory() ? path + '/' : path] =
                 entry.is_directory() ? std::string() : Read(entry.path());
         }

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "FitAbl.h"
+#include "QuietSave.h"
 #include "network/MCMapUnits.h"
 
 // FitAbl's ABL script writer (0x11026c80-0x11027ef0, 0x11038e50-0x11039c20, 0x11052a40-0x110593d0): the mission's
@@ -115,23 +116,12 @@ bool FitAbl::WriteMissionScript(const CString& outputPath, const CString& databa
     {
         missionNumber = missionId;
 
-        if (!openDatabase(databasePath, databaseName) || !setOutputPath(outputPath) || !openMission(missionId))
+        if (!openDatabase(databasePath, databaseName) || !setOutputPath(outputPath))
         {
             return false;
         }
 
-        openVariableIncludes();
-        openMultiplayerInclude();
-
-        if (!writeScript(missionId))
-        {
-            return false;
-        }
-
-        writeStructures(missionId);
-        closeVariableIncludes();
-        closeMultiplayerInclude();
-        return true;
+        return SayAfter([this, missionId] { return writeScriptFiles(missionId); });
     }
     catch (const VbError& error)
     {
@@ -146,6 +136,36 @@ bool FitAbl::WriteMissionScript(const CString& outputPath, const CString& databa
     }
 
     return false;
+}
+
+bool FitAbl::writeScriptFiles(short missionId)
+{
+    const std::optional<DaoTransaction> held = reading();
+
+    if (!openMission(missionId))
+    {
+        return false;
+    }
+
+    openVariableIncludes();
+    openMultiplayerInclude();
+
+    if (!writeScript(missionId))
+    {
+        return false;
+    }
+
+    writeStructures(missionId);
+
+    // Port-only (Redux HD): after what the objectives make capturable.
+    for (const int32_t part : allowedLater)
+    {
+        addInitialization("setCaptureable(" + CString(std::to_string(part).c_str()) + ", FALSE)", "");
+    }
+
+    closeVariableIncludes();
+    closeMultiplayerInclude();
+    return true;
 }
 
 bool FitAbl::openMission(short missionId)
@@ -633,6 +653,12 @@ bool FitAbl::writeScript(short missionId)
     line = scriptName + "_VAR.ABI";
     script.Line("            #include_ " + quote + line + quote);
     script.Line();
+
+    if (ownScript.starts)
+    {
+        script.Line("            static boolean      OwnStarted;");
+    }
+
     script.Line("            static integer      ScenarioResult;");
     script.Line("            eternal boolean     ExitTimerSet;");
     script.Line("            static integer      VictoryLevel;");
@@ -725,6 +751,36 @@ bool FitAbl::writeScript(short missionId)
         objectives->MoveNext();
     }
 
+    if (events.has_value())
+    {
+        for (const MCScriptVariable& variable : events->Variables())
+        {
+            addVariable(std::string(variable.Type).c_str(), variable.Name.c_str(), variable.Start.c_str());
+        }
+    }
+
+    // The units' own script reads these too; each is 0 until a message comes.
+    if (ordersTold.has_value())
+    {
+        const std::string units = std::format("[{}]", ordersTold->Units);
+        addVariable(("eternal integer" + units).c_str(), std::string(MCOrdersTold::OrderName).c_str(), "");
+        addVariable(("eternal real" + units).c_str(), std::string(MCOrdersTold::SinceName).c_str(), "");
+    }
+
+    for (const int32_t part : capturable)
+    {
+        CString allow;
+        allow.Format("setCaptureable(%d,TRUE)", part);
+        addInitialization(allow, "");
+    }
+
+    for (const auto& [part, side] : takenSides)
+    {
+        CString put;
+        put.Format("objectChangeSides(%d,%d)", part, side);
+        addInitialization(put, "");
+    }
+
     // The vehicles created or activated by the game when a unit comes close: their flags.
     COleVariant createdVehicles = Vb::Integer(0);
     assignments = std::make_unique<FitAblRecordset>(database);
@@ -771,6 +827,12 @@ bool FitAbl::writeScript(short missionId)
     script.Line();
     script.Line("       code");
     script.Line();
+
+    if (ownScript.starts)
+    {
+        script.Line("            OwnStarted = FALSE;");
+    }
+
     script.Line("            ScenarioResult = PLAYING;");
     script.Line("            PlayerForceDead = FALSE;");
     script.Line("            ClanForceDead = FALSE;");
@@ -823,6 +885,26 @@ bool FitAbl::writeScript(short missionId)
     script.Line("endfunction;");
     script.Line();
 
+    // Port-only (Redux HD): what the events do, for handleMessage and the main code, both after it.
+    if (events.has_value())
+    {
+        script.Line("//****************************");
+        script.Line("// Events");
+        script.Line("//****************************");
+        script.Text(events->Functions().c_str()).EndLine();
+    }
+
+    // Port-only (Redux HD): the map maker's own functions, which its two are called from below.
+    if (ownScript.isThere)
+    {
+        line = scriptName + OWN_SCRIPT_SUFFIX;
+        script.Line("//****************************");
+        script.Line("// The map maker's own part");
+        script.Line("//****************************");
+        script.Line("#include_ " + quote + line + quote);
+        script.Line();
+    }
+
     if (multiplayer)
     {
         line = scriptName + "_MP.ABI";
@@ -863,6 +945,57 @@ bool FitAbl::writeScript(short missionId)
     script.Line("            PerimeterBreach = FALSE;");
     script.Line();
 
+    // Port-only (Redux HD): before any other message, for its code (MCOrdersTold::Code).
+    if (ordersTold.has_value())
+    {
+        addMultiplayerEvent(ordersTold->Message().c_str(), true);
+    }
+
+    std::vector<int32_t> eventMessages;
+
+    // Port-only (Redux HD): the events, which every game of a match follows.
+    if (events.has_value())
+    {
+        for (const std::string& message : events->Messages())
+        {
+            eventMessages.push_back(addMultiplayerEvent(message.c_str(), true));
+        }
+
+        // An event at the time a unit comes in is about the battle with it in.
+        if (!writeUnitEntries(missionId, multiplayer, UnitEntriesIn::EveryGame))
+        {
+            return false;
+        }
+
+        script.Line("            //---------------------------------------");
+        script.Line("            // Events");
+        script.Line("            //---------------------------------------");
+        script.Text(events->Checks(eventMessages).c_str()).EndLine();
+    }
+
+    // Port-only (Redux HD): in every game of a match too.
+    if (ownScript.starts || ownScript.passes)
+    {
+        script.Line("            //---------------------------------------");
+        script.Line("            // The map maker's own part");
+        script.Line("            //---------------------------------------");
+
+        if (ownScript.starts)
+        {
+            script.Line("            if (NOT OwnStarted) then");
+            script.Line("                  OwnStarted = TRUE;");
+            script.Line(CString("                  ") + OWN_START_FUNCTION + ";");
+            script.Line("            endif;");
+        }
+
+        if (ownScript.passes)
+        {
+            script.Line(CString("            ") + OWN_PASS_FUNCTION + ";");
+        }
+
+        script.Line();
+    }
+
     if (multiplayer)
     {
         script.Line("         //*********************");
@@ -885,8 +1018,8 @@ bool FitAbl::writeScript(short missionId)
     script.Line("            #include_ " + quote + line + quote);
     script.Line();
 
-    // Port-only (Redux HD): the units that come in at a time (FitAblUnits.cpp).
-    if (!writeUnitEntries(missionId, multiplayer))
+    // Port-only (Redux HD): the units that come in at a time (FitAblUnits.cpp); with events, before those.
+    if (!events.has_value() && !writeUnitEntries(missionId, multiplayer, UnitEntriesIn::ServerCode))
     {
         return false;
     }
@@ -1006,6 +1139,13 @@ bool FitAbl::writeScript(short missionId)
     {
         objective = Vb::Add(objective, Vb::Integer(1));
         bool delayed = false;
+
+        // Port-only (Redux HD): an event's success that waited for the objective above, which may be decided just now,
+        // comes before the end of this one's own time.
+        if (events.has_value())
+        {
+            script.Text(events->GiveWaiting(Vb::CInt(objective), eventMessages).c_str());
+        }
 
         if (!Vb::Eq((*objectives)["DelayDetermination"], Vb::Boolean(false)))
         {
@@ -1241,19 +1381,21 @@ bool FitAbl::writeScript(short missionId)
         script.Line(line);
         script.Line("                       ScenarioResult = INNER_SPHERE_VICTORY;");
         script.Line("                  else");
-        line = Vb::CStr(Vb::Cat(
-            Vb::Cat(Vb::Cat(Vb::Cat(literal("                       if ((ClanVictoryLevel >= "), innerSpherePrimaries),
-                            literal(") AND (VictoryLevel < ")),
-                    Vb::Integer(clanPrimaries)),
-            literal(")) then")));
+        // EB-167 (fixed): here and in the next test the original asked each team for the other's number of primary
+        // objectives, so with 3 for team 1 and 1 for team 2, team 2 reached all of its own and no one won.
+        line = Vb::CStr(Vb::Cat(Vb::Cat(Vb::Cat(Vb::Cat(literal("                       if ((ClanVictoryLevel >= "),
+                                                        Vb::Integer(clanPrimaries)),
+                                                literal(") AND (VictoryLevel < ")),
+                                        innerSpherePrimaries),
+                                literal(")) then")));
         script.Line(line);
         script.Line("                            ScenarioResult = CLAN_VICTORY;");
         script.Line("                       else");
         line =
             Vb::CStr(Vb::Cat(Vb::Cat(Vb::Cat(Vb::Cat(literal("                            if ((ClanVictoryLevel >= "),
-                                                     innerSpherePrimaries),
+                                                     Vb::Integer(clanPrimaries)),
                                              literal(") AND (VictoryLevel >= ")),
-                                     Vb::Integer(clanPrimaries)),
+                                     innerSpherePrimaries),
                              literal(")) then")));
         script.Line(line);
         script.Line("                                 ScenarioResult = JOINT_VICTORY;");

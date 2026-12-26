@@ -32,6 +32,13 @@ inline constexpr int32_t CameraDroneType = 0x205;
 void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location, int32_t seconds, int randomOffset);
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-mission-events.md): the map's own strike, by an event: no commander's, so it
+/// spends none and has no side. Each game makes it by itself; in a match the host's blast counts, as for any strike.
+/// </summary>
+/// <param name="seconds">Seconds until impact, as <see cref="CallArtillery"/> has them.</param>
+void CallMapStrike(bool isLarge, const MCVector3D& location, int32_t seconds);
+
+/// <summary>
 /// Whether commander <paramref name="commanderId"/> is in the game with a team, so a strike it calls has a side.
 /// Port-only: a room mixing releases after a takeover can give a player's commander strikes here without a team
 /// (the releases number the next joiner's seat differently), and its strike would crash this game.

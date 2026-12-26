@@ -2,7 +2,9 @@
 #include "X87Extended.h"
 
 #include <bit>
+#ifndef MC_EDITOR_PORTABLE
 #include <intrin.h>
+#endif
 
 namespace
 {

@@ -27,7 +27,10 @@ public:
     int forestCoverage = 0;
     /// <summary>The hill coverage, 0-100 (+0x120).</summary>
     int hillCoverage = 0;
-    /// <summary>The map's size: 6 + 3 times this many blocks a side (+0x124); nothing sets it, so 0.</summary>
+    /// <summary>
+    /// The map's size: 6 + 3 times this many blocks of 20 tiles a side (+0x124): 120, 180 or 240 tiles. Port-only (Redux
+    /// HD): the box asks for it; 1998's had no control for it, so every new map was the smallest.
+    /// </summary>
     int mapSize = 0;
     /// <summary>Not used (+0x128).</summary>
     CString name;

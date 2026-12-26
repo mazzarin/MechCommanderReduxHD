@@ -2,6 +2,8 @@
 #include "VertexTool.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "EditorUtil.h"
+#include "EditorWindow.h"
 #include "MapOverlay.h"
 #include "ObjectLibrary.h"
 #include "PlaceObjectTool.h"
@@ -9,8 +11,6 @@
 
 namespace
 {
-    /// <summary>The highest elevation a vertex may have.</summary>
-    inline constexpr int32_t MAX_ELEVATION = 0x80;
     /// <summary>The most two corners of a tile may differ (1 when the tile touches water).</summary>
     inline constexpr int32_t TILE_REACH = 2;
     /// <summary>The elevation a lowered vertex is taken 2 down from when a selected neighbour is at 1.</summary>
@@ -78,6 +78,7 @@ bool VertexTool::begin(EditorMap& map)
 {
     lastX = MARK_ANYWHERE;
     lastY = MARK_ANYWHERE;
+    isRefused = false;
 
     if (!ownAction)
     {
@@ -115,14 +116,40 @@ EditorAction* VertexTool::end()
 
     ObjectsAction* result = heightAction;
 
-    if (result != nullptr && result->records.empty())
+    // EB-164 fixed: the original drops a use that only took objects off, as painting water on ground that is level
+    // already, so they couldn't be brought back.
+    if (result != nullptr && result->records.empty() && result->objects.empty())
     {
         delete result;
         result = nullptr;
     }
 
     heightAction = nullptr;
+
+    // Port: as the water tool's use is (abandonUse). The original keeps the new ground, and leaves the object in the water.
+    if (isRefused && result != nullptr)
+    {
+        result->undo();
+        delete result;
+        result = nullptr;
+    }
+
     return result;
+}
+
+bool VertexTool::takeRefusal(EditorMap& map)
+{
+    return std::exchange(isRefused, false) || removeStrandedObjects(map) == -1;
+}
+
+bool VertexTool::endIfRefused() const
+{
+    if (isRefused)
+    {
+        endViewDrag();
+    }
+
+    return isRefused;
 }
 
 bool VertexTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)
@@ -139,7 +166,7 @@ bool VertexTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] To
 
     const bool result = applyToSelection(map, step);
     map.selectedVertices.clear();
-    return result;
+    return !endIfRefused() && result;
 }
 
 bool VertexTool::applyAgain(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)
@@ -156,7 +183,7 @@ bool VertexTool::applyAgain(EditorMap& map, int32_t x, int32_t y, [[maybe_unused
 
     const bool result = applyToSelection(map, -1);
     map.selectedVertices.clear();
-    return result;
+    return !endIfRefused() && result;
 }
 
 bool VertexTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
@@ -172,7 +199,7 @@ bool VertexTool::canApply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         return signedKeys >= 0;
     }
 
-    return elevation != MAX_ELEVATION || signedKeys <= 0;
+    return elevation != EditorTile::MAX_ELEVATION || signedKeys <= 0;
 }
 
 bool VertexTool::canApplyAgain(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] ToolKeys keys)
@@ -188,7 +215,7 @@ bool VertexTool::canApplyAgain(EditorMap& map, int32_t x, int32_t y, [[maybe_unu
         }
 
         // Original behaviour (EB-082): lowering asks for more than the highest elevation.
-        if (map.vertexElevation(col, row) > MAX_ELEVATION && step == -1)
+        if (map.vertexElevation(col, row) > EditorTile::MAX_ELEVATION && step == -1)
         {
             return true;
         }
@@ -213,7 +240,7 @@ bool VertexTool::applyToSelection(EditorMap& map, int32_t step)
             {
                 if (heightAction != nullptr)
                 {
-                    heightAction->appendRecord(col, row, *map.getTile(col, row));
+                    heightAction->recordTile(col, row, *map.getTile(col, row));
                 }
             }
         }
@@ -276,7 +303,7 @@ bool VertexTool::applyToSelection(EditorMap& map, int32_t step)
     }
 
     repair(map, work);
-    removeStrandedObjects(map);
+    isRefused = removeStrandedObjects(map) == -1 || isRefused;
 
     if (map.selectedVertices.size() == static_cast<size_t>((map.maxCol + 1) * (map.maxRow + 1)))
     {
@@ -288,32 +315,36 @@ bool VertexTool::applyToSelection(EditorMap& map, int32_t step)
 
 bool VertexTool::setSelectedElevation(EditorMap& map, int32_t elevation)
 {
+    bool result = true;
+
     if (map.selectedVertices.size() == static_cast<size_t>((map.maxCol + 1) * (map.maxRow + 1)))
     {
         setAllElevations(map, elevation);
-        return true;
     }
-
-    Work work;
-    bool result = true;
-
-    for (const POINT& vertex : map.selectedVertices)
+    else
     {
-        adjustVertex(map, vertex.x, vertex.y, elevation - map.vertexElevation(vertex.x, vertex.y), work);
-        result = processChanges(map, work, result);
-        work.changes.clear();
+        Work work;
+
+        for (const POINT& vertex : map.selectedVertices)
+        {
+            adjustVertex(map, vertex.x, vertex.y, elevation - map.vertexElevation(vertex.x, vertex.y), work);
+            result = processChanges(map, work, result);
+            work.changes.clear();
+        }
+
+        repair(map, work);
     }
 
-    repair(map, work);
-    removeStrandedObjects(map);
+    // Port: the whole map's too, whose units and buildings the original leaves in the water.
+    isRefused = removeStrandedObjects(map) == -1 || isRefused;
     return result;
 }
 
 bool VertexTool::makeHilly(EditorMap& map)
 {
     Work work;
-    auto up = static_cast<uint32_t>(std::rand());
-    auto down = static_cast<uint32_t>(std::rand());
+    auto up = static_cast<uint32_t>(nextRandom());
+    auto down = static_cast<uint32_t>(nextRandom());
     int32_t bit = 0;
 
     for (const POINT& vertex : map.selectedVertices)
@@ -330,8 +361,8 @@ bool VertexTool::makeHilly(EditorMap& map)
 
         if (bit >= HILL_BITS)
         {
-            up = static_cast<uint32_t>(std::rand());
-            down = static_cast<uint32_t>(std::rand());
+            up = static_cast<uint32_t>(nextRandom());
+            down = static_cast<uint32_t>(nextRandom());
             bit = 0;
         }
 
@@ -340,6 +371,8 @@ bool VertexTool::makeHilly(EditorMap& map)
     }
 
     repair(map, work);
+    // Port: as after any other change of height. The original leaves what stands there in the water.
+    isRefused = removeStrandedObjects(map) == -1 || isRefused;
     return true;
 }
 
@@ -380,76 +413,50 @@ bool VertexTool::moveVertex(EditorMap& map, int32_t col, int32_t row, int32_t de
     return result;
 }
 
+bool VertexTool::isStranded(uint32_t id, const EditorTile& tile)
+{
+    const ObjectFrame& frame = objectFrame(id);
+
+    if ((!frame.airTerrain && tile.hasTexture(TEXTURE_WATER)) || tile.hasTexture(TEXTURE_CLIFF))
+    {
+        return true;
+    }
+
+    if (isMoverClass(objectIdClass(id)))
+    {
+        return false;
+    }
+
+    uint8_t heights[4];
+    tile.getHeights(heights);
+    return std::ranges::any_of(heights, [&frame](uint8_t height) { return frame.slope < height; });
+}
+
 int32_t VertexTool::removeStrandedObjects(EditorMap& map)
 {
-    int32_t removed = 0;
+    std::vector<EditorObject*> stranded;
 
-    for (std::list<EditorObject*>* list : {&map.objects, &map.dropZones})
+    for (const std::list<EditorObject*>* list : {&map.objects, &map.dropZones, &map.movers})
     {
-        for (auto it = list->begin(); it != list->end();)
-        {
-            EditorObject* object = *it;
-            ++it;
-            const ObjectFrame& frame = objectFrame(object->id);
-            const EditorTile* tile =
-                map.getTile(object->cellCol / MAP_CELLS_PER_TILE, object->cellRow / MAP_CELLS_PER_TILE);
-
-            if (tile == nullptr)
-            {
-                continue;
-            }
-
-            bool stranded = (!frame.airTerrain && tile->hasTexture(TEXTURE_WATER)) || tile->hasTexture(TEXTURE_CLIFF);
-
-            if (!stranded)
-            {
-                uint8_t heights[4];
-                tile->getHeights(heights);
-                stranded = std::any_of(std::begin(heights), std::end(heights),
-                                       [&frame](uint8_t height) { return frame.slope < height; });
-            }
-
-            if (stranded)
-            {
-                if (heightAction != nullptr)
-                {
-                    heightAction->recordObject(*object);
-                }
-
-                if (!map.removeObject(*object, true))
-                {
-                    return -1;
-                }
-
-                removed++;
-            }
-        }
+        std::ranges::copy_if(*list, std::back_inserter(stranded),
+                             [&map](const EditorObject* object)
+                             {
+                                 const EditorTile* tile = map.getTile(object->cellCol / MAP_CELLS_PER_TILE,
+                                                                      object->cellRow / MAP_CELLS_PER_TILE);
+                                 return tile != nullptr && isStranded(object->id, *tile);
+                             });
     }
 
-    for (auto it = map.movers.begin(); it != map.movers.end();)
+    if (stranded.empty())
     {
-        EditorObject* mover = *it;
-        ++it;
-        const EditorTile* tile = map.getTile(mover->cellCol / MAP_CELLS_PER_TILE, mover->cellRow / MAP_CELLS_PER_TILE);
-
-        if (tile == nullptr)
-        {
-            continue;
-        }
-
-        if ((!objectFrame(mover->id).airTerrain && tile->hasTexture(TEXTURE_WATER)) || tile->hasTexture(TEXTURE_CLIFF))
-        {
-            if (heightAction != nullptr)
-            {
-                heightAction->recordObject(*mover);
-            }
-
-            map.removeMover(*mover, true);
-            removed++;
-        }
+        return 0;
     }
 
-    return removed;
+    // Port: all of them together, so that a No, about a unit too, keeps every one. The original asks about each as it goes,
+    // and takes no notice of a No about a unit.
+    HeightAction unrecorded("", &map);
+    HeightAction& taker = heightAction != nullptr ? *heightAction : unrecorded;
+    return taker.takeOff(stranded) ? static_cast<int32_t>(stranded.size()) : -1;
 }
 
 bool VertexTool::adjustVertex(EditorMap& map, int32_t col, int32_t row, int32_t delta, Work& work)
@@ -461,7 +468,7 @@ bool VertexTool::adjustVertex(EditorMap& map, int32_t col, int32_t row, int32_t 
     {
         reach = 1;
     }
-    else if (elevation < 0 || elevation > MAX_ELEVATION)
+    else if (elevation < 0 || elevation > EditorTile::MAX_ELEVATION)
     {
         return false;
     }
@@ -493,6 +500,15 @@ bool VertexTool::adjustVertex(EditorMap& map, int32_t col, int32_t row, int32_t 
         }
 
         noteTile(*tile, at.col, at.row, work);
+
+        // Port: a corner that stays where it is leaves its tiles as they are. The original picks their look again and lays
+        // their road or concrete again all the same, which takes a bridge off water; and with no record of the tile, no
+        // undo brings it back. (A new map is made without records, and stays the one its seed always made.)
+        if (delta != 0)
+        {
+            noteLaid(*tile, at.col, at.row, work);
+        }
+
         int32_t elevations[4];
         std::copy(std::begin(tile->elevations), std::end(tile->elevations), elevations);
         int32_t tileReach = reach;
@@ -523,7 +539,11 @@ bool VertexTool::adjustVertex(EditorMap& map, int32_t col, int32_t row, int32_t 
         }
 
         elevations[at.corner] += delta;
-        tile->setElevations(elevations);
+
+        if (delta != 0 || !ownAction)
+        {
+            tile->setElevations(elevations);
+        }
     }
 
     return true;
@@ -565,7 +585,7 @@ void VertexTool::setAllElevations(EditorMap& map, int32_t elevation)
 
             if (ownAction && heightAction != nullptr)
             {
-                heightAction->appendRecord(col, row, *tile);
+                heightAction->recordTile(col, row, *tile);
             }
 
             if (tile->setElevations(elevations))
@@ -600,11 +620,6 @@ void VertexTool::setAllElevations(EditorMap& map, int32_t elevation)
 
 void VertexTool::noteTile(const EditorTile& tile, int32_t col, int32_t row, Work& work)
 {
-    if (tile.overlay != nullptr)
-    {
-        addTile(work.overlays, col, row);
-    }
-
     if (tile.hasTexture(TEXTURE_CLIFF) || tile.hasTexture(TEXTURE_WATER))
     {
         addTile(work.cliffWater, col, row);
@@ -613,6 +628,14 @@ void VertexTool::noteTile(const EditorTile& tile, int32_t col, int32_t row, Work
     if (tile.hasTexture(TEXTURE_MOUN))
     {
         addTile(work.mountains, col, row);
+    }
+}
+
+void VertexTool::noteLaid(const EditorTile& tile, int32_t col, int32_t row, Work& work)
+{
+    if (tile.overlay != nullptr)
+    {
+        addTile(work.overlays, col, row);
     }
 
     if (tile.cropIndex != -1)
@@ -738,36 +761,9 @@ void VertexTool::repairOverlays(EditorMap& map, std::list<POINT>& tiles)
         EditorTile* tile = map.getTile(at.x, at.y);
 
         // The original reads the overlay unchecked.
-        if (tile == nullptr || tile->overlay == nullptr)
+        if (tile != nullptr)
         {
-            continue;
-        }
-
-        uint8_t heights[4];
-        tile->getHeights(heights);
-        int32_t kinds[4];
-        std::copy(std::begin(tile->overlay->kinds), std::end(tile->overlay->kinds), kinds);
-        const bool damaged = tile->overlay->damaged;
-
-        if (tile->hasTexture(TEXTURE_WATER))
-        {
-            for (const int32_t kind : kinds)
-            {
-                if (kind != OVERLAY_ROUGH)
-                {
-                    delete tile->overlay;
-                    tile->overlay = nullptr;
-                }
-            }
-        }
-        else if (tileLibrary->findOverlayTile(kinds, heights, damaged) == nullptr)
-        {
-            delete tile->overlay;
-            tile->overlay = nullptr;
-        }
-        else
-        {
-            tile->setOverlay(kinds, damaged);
+            tile->refitOverlay();
         }
     }
 }
@@ -811,7 +807,9 @@ void VertexTool::repairConcCrop(EditorMap& map, std::list<VertexChange>& tiles)
         uint8_t heights[4];
         tile->getHeights(heights);
 
-        if (!std::all_of(std::begin(heights), std::end(heights), [](uint8_t height) { return height == 0; }))
+        // Port: nor under water, which the original lays it on, hiding the water from what stands there.
+        if (tile->elevations[0] == 0 ||
+            !std::all_of(std::begin(heights), std::end(heights), [](uint8_t height) { return height == 0; }))
         {
             continue;
         }

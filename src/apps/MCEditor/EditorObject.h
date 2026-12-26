@@ -1,5 +1,10 @@
 #pragma once
 
+#include "mission/MCMissionForce.h"
+
+#include <string>
+#include <vector>
+
 struct ShapeSlot;
 
 // The base of the objects placed on the editor's map (its virtual table at 0x004fa9c8, methods 0x00403200-0x00403360).
@@ -38,6 +43,11 @@ public:
     /// <summary>Whether <paramref name="other"/> stands on the same cell with the same id.</summary>
     /// <remarks>0x0046ed40.</remarks>
     bool isSameAs(const EditorObject& other) const;
+    /// <summary>
+    /// Port-only (Redux HD): whether <paramref name="other"/> stands on the same cell and is of the same type, whichever way
+    /// it is turned.
+    /// </summary>
+    bool isLike(const EditorObject& other) const;
 
     /// <summary>The object id (<c>makeObjectId</c>): the library group, type, frame and class, and the look.</summary>
     uint32_t id = 0;
@@ -54,4 +64,19 @@ public:
     int32_t side = 0;
     /// <summary>The shape slot of <see cref="id"/> in the object library.</summary>
     ShapeSlot* shapeSlot = nullptr;
+    /// <summary>
+    /// Port-only (Redux HD): the name of a building or a unit in the mission's text (MissionFile.h), in UTF-8; empty until it
+    /// is given one.
+    /// </summary>
+    std::string name;
+    /// <summary>
+    /// Port-only (Redux HD): the mission's text names the building though nothing in the mission is about it: the name is its
+    /// author's, and stays however like one of the editor's own it is ("Processing Plant 7").
+    /// </summary>
+    bool isNamedByAuthor = false;
+    /// <summary>
+    /// Port-only (Redux HD): the parts a solo mission's player gets for capturing it, a building's, by the names
+    /// MCPartNamed knows. In the mission's text alone: a save writes the database's rows from it.
+    /// </summary>
+    std::vector<MCNamedCount> salvage;
 };

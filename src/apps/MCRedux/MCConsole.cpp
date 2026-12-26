@@ -2,6 +2,7 @@
 #include "MCConsole.h"
 
 #include <cstdio>
+#include <format>
 #include <iostream>
 
 #ifdef _WIN32
@@ -86,6 +87,42 @@ std::optional<std::string> MCConsole::ReadLine(std::string_view prompt, bool hid
 
     SecureZeroMemory(line.data(), line.size() * sizeof(wchar_t));
     return text;
+}
+
+std::expected<int, uint32_t> MCConsole::RunInPlace(const std::filesystem::path& program)
+{
+    std::wstring_view words = GetCommandLineW();
+    // The program is in quotes, or ends at a blank.
+    const bool isQuoted = words.starts_with(L'"');
+    const size_t end = isQuoted ? words.find(L'"', 1) : words.find_first_of(L" \t");
+    words.remove_prefix(end == std::wstring_view::npos ? words.size() : end + (isQuoted ? 1 : 0));
+    std::wstring line = std::format(L"\"{}\"{}", program.wstring(), words);
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    PROCESS_INFORMATION process{};
+
+    if (!CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, TRUE, 0, nullptr, nullptr, &startup, &process))
+    {
+        return std::unexpected(static_cast<uint32_t>(GetLastError()));
+    }
+
+    CloseHandle(process.hThread);
+    WaitForSingleObject(process.hProcess, INFINITE);
+    DWORD result = 0;
+    const bool isKnown = GetExitCodeProcess(process.hProcess, &result) != FALSE;
+    const DWORD error = GetLastError();
+    CloseHandle(process.hProcess);
+
+    if (!isKnown)
+    {
+        return std::unexpected(static_cast<uint32_t>(error));
+    }
+
+    return static_cast<int>(result);
 }
 
 #else

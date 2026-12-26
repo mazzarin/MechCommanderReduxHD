@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "DialogTheme.h"
+#include "EditorMessage.h"
 #include "DialogLayout.h"
 #include "EditorTheme.h"
 
@@ -15,6 +16,7 @@ namespace
     constexpr char LIST_CLASS[] = "ListBox";
     constexpr char DROP_DOWN_CLASS[] = "ComboBox";
     constexpr char LIST_VIEW_CLASS[] = "SysListView32";
+    constexpr char LIST_TITLES_CLASS[] = "SysHeader32";
     constexpr char STATIC_CLASS[] = "Static";
     constexpr char SLIDER_CLASS[] = "msctls_trackbar32";
     /// <summary>The window that fills the system's own newer dialogs, as the file dialogs.</summary>
@@ -33,6 +35,11 @@ namespace
     constexpr int MARK_GAP = 6;
     constexpr int FIELD_PADDING = 6;
     constexpr int CHEVRON_WIDTH = 22;
+    /// <summary>Before the text of a list's column, as the system draws it: the same at any scale.</summary>
+    constexpr int LIST_TEXT_PADDING = 6;
+    /// <summary>A line picked in a dark list, while the list has the keys and while it hasn't.</summary>
+    constexpr COLORREF DARK_PICKED = RGB(0x3c, 0x60, 0x7a);
+    constexpr COLORREF DARK_PICKED_IDLE = RGB(0x4d, 0x4d, 0x4d);
     /// <summary>A line of an open drop-down list, and the space around what marks the one the cursor is on.</summary>
     constexpr int LIST_LINE_HEIGHT = 24;
     constexpr int LIST_MARK_INSET = 2;
@@ -144,6 +151,36 @@ namespace
         FrameRect(dc, &rect, static_cast<HBRUSH>(GetStockObject(DC_BRUSH)));
     }
 
+    /// <summary>
+    /// Whether the cursor is over the control and it can be used. Windows keeps this for its own buttons alone, and not in
+    /// high contrast.
+    /// </summary>
+    bool isHot(HWND control)
+    {
+        POINT cursor;
+        return IsWindowEnabled(control) && GetCursorPos(&cursor) && WindowFromPoint(cursor) == control;
+    }
+
+    /// <summary>Has <paramref name="control"/> painted again as the cursor comes over it and as it leaves.</summary>
+    void trackCursor(HWND control, UINT message)
+    {
+        // The control the cursor is over.
+        static HWND over = nullptr;
+
+        if (message == WM_MOUSEMOVE && over != control)
+        {
+            over = control;
+            TRACKMOUSEEVENT leave = {sizeof(leave), TME_LEAVE, control, 0};
+            TrackMouseEvent(&leave);
+            InvalidateRect(control, nullptr, FALSE);
+        }
+        else if ((message == WM_MOUSELEAVE || message == WM_NCDESTROY) && over == control)
+        {
+            over = nullptr;
+            InvalidateRect(control, nullptr, FALSE);
+        }
+    }
+
     /// <summary>The messages after which a button or drop-down list looks different.</summary>
     bool changesLook(UINT message)
     {
@@ -174,6 +211,8 @@ namespace
     LRESULT paintedProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, SUBCLASSPROC proc,
                         void (*paint)(HWND window))
     {
+        trackCursor(window, message);
+
         switch (message)
         {
             case WM_PAINT:
@@ -210,24 +249,26 @@ namespace
         paintControl(button,
                      [button](HDC dc, const RECT& client)
                      {
-                         const ThemeColors& colors = EditorTheme::get().colors();
+                         const EditorTheme& theme = EditorTheme::get();
+                         const ThemeColors& colors = theme.colors();
                          const LRESULT state = SendMessageA(button, BM_GETSTATE, 0, 0);
                          const bool enabled = IsWindowEnabled(button) != FALSE;
                          const bool isDefault = (GetWindowLongA(button, GWL_STYLE) & BS_TYPEMASK) == BS_DEFPUSHBUTTON;
                          COLORREF fill = colors.field;
+                         const bool accented = isDefault && enabled;
+                         COLORREF edge = accented ? colors.accent : colors.edge;
 
                          if ((state & BST_PUSHED) != 0)
                          {
                              fill = colors.on;
                          }
-                         else if (enabled && (state & BST_HOT) != 0)
+                         else if (isHot(button))
                          {
                              fill = colors.hover;
+                             edge = theme.hotEdge(edge);
                          }
 
-                         const bool accented = isDefault && enabled;
-                         fillRounded(dc, client, scaled(CORNER_RADIUS), fill, accented ? colors.accent : colors.edge,
-                                     accented ? DEFAULT_EDGE : 1.0f);
+                         fillRounded(dc, client, scaled(CORNER_RADIUS), fill, edge, accented ? DEFAULT_EDGE : 1.0f);
                          SetTextColor(dc, enabled ? colors.text : colors.disabledText);
                          RECT text = client;
                          DrawTextA(dc, textOf(button), -1, &text,
@@ -255,10 +296,9 @@ namespace
                          const ThemeColors& colors = EditorTheme::get().colors();
                          const auto style = static_cast<DWORD>(GetWindowLongA(button, GWL_STYLE));
                          const DWORD type = style & BS_TYPEMASK;
-                         const LRESULT state = SendMessageA(button, BM_GETSTATE, 0, 0);
                          const bool enabled = IsWindowEnabled(button) != FALSE;
                          const bool chosen = SendMessageA(button, BM_GETCHECK, 0, 0) == BST_CHECKED;
-                         const bool hot = (state & BST_HOT) != 0;
+                         const bool hot = isHot(button);
                          const int size = (std::min)(scaled(MARK_SIZE), static_cast<int>(client.bottom));
                          const bool markRight = (style & BS_LEFTTEXT) != 0;
                          const int left = markRight ? client.right - size : 0;
@@ -328,13 +368,14 @@ namespace
         paintControl(list,
                      [list](HDC dc, const RECT& client)
                      {
-                         const ThemeColors& colors = EditorTheme::get().colors();
+                         const EditorTheme& theme = EditorTheme::get();
+                         const ThemeColors& colors = theme.colors();
                          const bool enabled = IsWindowEnabled(list) != FALSE;
-                         POINT cursor;
-                         const bool hot = enabled && GetCursorPos(&cursor) && WindowFromPoint(cursor) == list;
                          const bool open = SendMessageA(list, CB_GETDROPPEDSTATE, 0, 0) != FALSE;
-                         fillRounded(dc, client, scaled(CORNER_RADIUS), hot || open ? colors.hover : colors.field,
-                                     GetFocus() == list ? colors.accent : colors.edge);
+                         const bool lit = isHot(list) || open;
+                         const COLORREF edge = lit ? theme.hotEdge(colors.edge) : colors.edge;
+                         fillRounded(dc, client, scaled(CORNER_RADIUS), lit ? colors.hover : colors.field,
+                                     GetFocus() == list ? colors.accent : edge);
                          RECT chevron = client;
                          chevron.left = client.right - scaled(CHEVRON_WIDTH);
                          drawChevron(dc, chevron, enabled ? colors.dimText : colors.disabledText);
@@ -702,6 +743,50 @@ namespace
         return result;
     }
 
+    /// <summary>Draws the titles of a list's columns, over a line.</summary>
+    void paintListTitles(HWND titles)
+    {
+        paintControl(titles,
+                     [titles](HDC dc, const RECT& client)
+                     {
+                         // Longer than any title.
+                         constexpr int TITLE_SIZE = 64;
+                         const ThemeColors& colors = EditorTheme::get().colors();
+                         RECT line = client;
+                         line.top = line.bottom - 1;
+                         fillRect(dc, line, colors.edge);
+                         SetTextColor(dc, colors.text);
+
+                         for (int column = 0; column < Header_GetItemCount(titles); column++)
+                         {
+                             char title[TITLE_SIZE] = {};
+                             HDITEMA item = {};
+                             item.mask = HDI_TEXT;
+                             item.pszText = title;
+                             item.cchTextMax = TITLE_SIZE;
+                             RECT text;
+
+                             if (SendMessageA(titles, HDM_GETITEMA, static_cast<WPARAM>(column),
+                                              reinterpret_cast<LPARAM>(&item)) == FALSE ||
+                                 !Header_GetItemRect(titles, column, &text))
+                             {
+                                 continue;
+                             }
+
+                             // Over the column's own text.
+                             text.left += LIST_TEXT_PADDING;
+                             DrawTextA(dc, title, -1, &text,
+                                       DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+                         }
+                     });
+    }
+
+    LRESULT CALLBACK listTitlesProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+                                    [[maybe_unused]] UINT_PTR id, [[maybe_unused]] DWORD_PTR data)
+    {
+        return paintedProc(window, message, wParam, lParam, &listTitlesProc, &paintListTitles);
+    }
+
     /// <summary>Paints a message box's ground: its text's, and the strip its buttons are on.</summary>
     void paintMessageBox(HWND box)
     {
@@ -761,6 +846,47 @@ namespace
         return CDRF_DODEFAULT;
     }
 
+    /// <summary>
+    /// Answers a list's custom drawing. In dark colours the lines picked are the theme's: the system draws them near white,
+    /// as its dark theme has no list's.
+    /// </summary>
+    LRESULT drawListView(NMLVCUSTOMDRAW& draw)
+    {
+        if (!EditorTheme::get().usesDarkControls())
+        {
+            return CDRF_DODEFAULT;
+        }
+
+        if (draw.nmcd.dwDrawStage == CDDS_PREPAINT)
+        {
+            return CDRF_NOTIFYITEMDRAW;
+        }
+
+        const HWND list = draw.nmcd.hdr.hwndFrom;
+        const auto item = static_cast<int>(draw.nmcd.dwItemSpec);
+
+        // The state the drawing comes with says every line is picked in a list that always shows them.
+        if (draw.nmcd.dwDrawStage != CDDS_ITEMPREPAINT ||
+            (ListView_GetItemState(list, item, LVIS_SELECTED) & LVIS_SELECTED) == 0)
+        {
+            return CDRF_DODEFAULT;
+        }
+
+        const COLORREF ground = GetFocus() == list ? DARK_PICKED : DARK_PICKED_IDLE;
+        RECT line;
+
+        // Between the columns' texts too.
+        if (ListView_GetItemRect(list, item, &line, LVIR_BOUNDS))
+        {
+            fillRect(draw.nmcd.hdc, line, ground);
+        }
+
+        draw.clrText = EditorTheme::get().colors().text;
+        draw.clrTextBk = ground;
+        draw.nmcd.uItemState &= ~static_cast<UINT>(CDIS_SELECTED | CDIS_FOCUS);
+        return CDRF_NEWFONT;
+    }
+
     /// <summary>The dialog boxes and, with <paramref name="isMessageBox"/>, the system's message boxes.</summary>
     LRESULT CALLBACK dialogProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, [[maybe_unused]] UINT_PTR id,
                                 DWORD_PTR isMessageBox)
@@ -804,6 +930,11 @@ namespace
                 if (header.code == NM_CUSTOMDRAW && isClass(header.hwndFrom, SLIDER_CLASS))
                 {
                     return drawSlider(*reinterpret_cast<const NMCUSTOMDRAW*>(lParam));
+                }
+
+                if (header.code == NM_CUSTOMDRAW && isClass(header.hwndFrom, LIST_VIEW_CLASS))
+                {
+                    return drawListView(*reinterpret_cast<NMLVCUSTOMDRAW*>(lParam));
                 }
 
                 break;
@@ -950,6 +1081,10 @@ namespace
                 themeDropDown(control, 0);
             }
         }
+        else if (isClass(control, LIST_TITLES_CLASS))
+        {
+            SetWindowSubclass(control, &listTitlesProc, SUBCLASS_ID, 0);
+        }
         else if (isClass(control, EDIT_CLASS) || isClass(control, LIST_CLASS) || isClass(control, LIST_VIEW_CLASS))
         {
             theme.themeScrollBars(control);
@@ -989,6 +1124,39 @@ namespace
         }
     }
 
+    /// <summary>Keeps a dialog box at least as large as it opened, <paramref name="leastSize"/>.</summary>
+    LRESULT CALLBACK leastSizeProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam,
+                                   [[maybe_unused]] UINT_PTR id, DWORD_PTR leastSize)
+    {
+        if (message == WM_NCDESTROY)
+        {
+            RemoveWindowSubclass(window, &leastSizeProc, SUBCLASS_ID);
+        }
+
+        const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
+
+        if (message == WM_GETMINMAXINFO)
+        {
+            const auto size = static_cast<DWORD>(leastSize);
+            reinterpret_cast<MINMAXINFO*>(lParam)->ptMinTrackSize = {LOWORD(size), HIWORD(size)};
+        }
+
+        return result;
+    }
+
+    /// <summary>A box that can be resized can't be made smaller than it opened: its controls would be cut off.</summary>
+    void keepLeastSize(HWND dialog)
+    {
+        const LONG style = GetWindowLongA(dialog, GWL_STYLE);
+        RECT rect;
+
+        if ((style & WS_THICKFRAME) != 0 && (style & WS_CHILD) == 0 && GetWindowRect(dialog, &rect))
+        {
+            SetWindowSubclass(dialog, &leastSizeProc, SUBCLASS_ID,
+                              static_cast<DWORD_PTR>(MAKELONG(rect.right - rect.left, rect.bottom - rect.top)));
+        }
+    }
+
     /// <summary>A dialog box has been set up: it is themed when it is the editor's own or a message box.</summary>
     void onDialogReady(HWND dialog)
     {
@@ -999,6 +1167,7 @@ namespace
         if (isOwn || isInThemedDialog(dialog))
         {
             themeDialog(dialog, false);
+            keepLeastSize(dialog);
         }
         else if (window == nullptr && GetDlgItem(dialog, MESSAGE_TEXT_ID) != nullptr &&
                  FindWindowExA(dialog, nullptr, DIRECT_UI_CLASS, nullptr) == nullptr)
@@ -1138,6 +1307,18 @@ bool isKeyForOpenDropDown(const MSG& message, HWND frame)
     char name[CLASS_NAME_SIZE] = {};
     GetClassNameA(message.hwnd, name, static_cast<int>(std::size(name)));
     return lstrcmpiA(name, DROP_DOWN_CLASS) == 0 && SendMessageA(message.hwnd, CB_GETDROPPEDSTATE, 0, 0) != 0;
+}
+
+int showMessageBox(LPCSTR text, LPCSTR caption, UINT style)
+{
+    if (areEditorMessagesCollected())
+    {
+        return collectEditorMessage(text, caption, style);
+    }
+
+    // None before the editor's window is made.
+    const CWnd* owner = CWnd::GetSafeOwner();
+    return MessageBoxA(owner != nullptr ? owner->m_hWnd : nullptr, text, caption, style);
 }
 
 bool isDialogOpen()

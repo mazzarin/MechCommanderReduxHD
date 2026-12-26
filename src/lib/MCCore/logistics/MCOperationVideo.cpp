@@ -722,7 +722,7 @@ std::vector<MCVideoMenu::MCScanTable> MCVideoMenu::ScanTables(std::span<const fl
         for (size_t value = 0; value < tables[row].size(); ++value)
         {
             tables[row][value] =
-                static_cast<uint8_t>(std::min(std::lround(static_cast<int>(value) * rows[row]), long{Opaque}));
+                static_cast<uint8_t>(std::min<int64_t>(std::lround(static_cast<int>(value) * rows[row]), Opaque));
         }
     }
 

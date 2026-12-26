@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdint>
+#include <expected>
+#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,4 +26,13 @@ namespace MCConsole
     /// </summary>
     /// <returns>The line, without its end; none without a terminal, or once its input has ended.</returns>
     std::optional<std::string> ReadLine(std::string_view prompt, bool hidden);
+
+#ifdef _WIN32
+    /// <summary>
+    /// Runs <paramref name="program"/> with this command line's words after the program's and this program's console,
+    /// input and output, and waits for it.
+    /// </summary>
+    /// <returns>Its exit code, or Windows' error if it couldn't be started.</returns>
+    std::expected<int, uint32_t> RunInPlace(const std::filesystem::path& program);
+#endif
 }

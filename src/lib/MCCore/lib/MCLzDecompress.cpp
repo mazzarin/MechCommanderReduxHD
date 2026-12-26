@@ -71,7 +71,9 @@ int32_t LZDecomp(std::span<uint8_t> dest, std::span<const uint8_t> packed)
         ++written;
     };
 
-    while (src <= srcEnd)
+    // Port fix: once dest is full there's nothing to unpack for: a map's archive may be made to go on and on
+    // (logistics/MCMapPackage.h).
+    while (src <= srcEnd && written < dest.size())
     {
         const uint32_t code = readCode(bits) & codeMask;
 

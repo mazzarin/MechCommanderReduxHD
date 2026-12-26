@@ -199,6 +199,10 @@ bool EditorPalette::init(const uint8_t* rgb)
         redTint[i] = findNearestColor(palette, bgr);
     }
 
+    // Port-only (Redux HD): a tinted overlay's clear pixels stay clear (VFX_nShape_draw).
+    greenTint[TRANSPARENT_INDEX] = TRANSPARENT_INDEX;
+    redTint[TRANSPARENT_INDEX] = TRANSPARENT_INDEX;
+
     for (int32_t i = FIRST_FREE_COLOR; i < END_FREE_COLOR; i++)
     {
         const RGBQUAD& color = colors[i];

@@ -53,6 +53,23 @@ auto QuarterPoints(float damage) -> float
     return static_cast<float>(static_cast<int32_t>(static_cast<double>(damage) * 4.0) * 0.25);
 }
 
+void HitByNoOne(MCGameObject& object, float damage)
+{
+    constexpr float Most = 255.0f;
+
+    if (MultiPlayer() != nullptr && MultiPlayer()->IsServer == 0)
+    {
+        return;
+    }
+
+    for (float left = QuarterPoints(damage); left > 0.0f; left -= Most)
+    {
+        MCWeaponShotInfo shot;
+        shot.Init(nullptr, -1, std::min(left, Most), 0, 0.0f);
+        object.HandleWeaponHit(shot, MultiPlayer() != nullptr ? 1 : 0);
+    }
+}
+
 auto MCWeaponShotInfo::Init(std::shared_ptr<MCGameObject> shooter, int32_t weaponMasterId, float shotDamage,
                             int32_t shotHitLocation, float shotEntryAngle) -> void
 {

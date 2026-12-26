@@ -55,9 +55,11 @@
 #include "main/MCGameSession.h"
 #include "main/MCLogistics.h"
 #include "main/MCMissionGlobals.h"
+#include "main/MCMapTrial.h"
 #include "main/MCPreviewMap.h"
 #include "main/MCGameStrings.h"
 #include "mission/MCCoopIds.h"
+#include "mission/MCEarthquake.h"
 #include "mission/MCMissionEnd.h"
 #include "mission/MCResultsMenu.h"
 #include "mission/MCScenario.h"
@@ -314,8 +316,14 @@ auto PlayScenario() -> void
         ScenarioResult = static_cast<uint32_t>(Scenario()->Run());
 
         // Port-only (Redux HD): a benchmark's battle plays on past the mission's end (main/MCBenchmark.h), and so does a
-        // map's preview (main/MCPreviewMap.h), whose player has no units to lose.
-        if (MCBenchmark::Running() || MCPreviewMap::Running())
+        // map's preview (main/MCPreviewMap.h), whose player has no units to lose, and a map's trial (main/MCMapTrial.h),
+        // which only reports how its script ended it.
+        if (MCMapTrial::Running())
+        {
+            MCMapTrial::TakeResult(ScenarioResult);
+        }
+
+        if (MCBenchmark::Running() || MCPreviewMap::Running() || MCMapTrial::Running())
         {
             ScenarioResult = 0;
         }
@@ -506,8 +514,8 @@ auto LoadComponentListIfSwitched() -> void
     gameSystemFile.Close();
 
     std::string componentName = GamePath(ObjectPath, "compbas", ".csv");
-    const int32_t loadResult =
-        InitMasterComponentListExcel(componentName.data(), 0xff, maxVisualRange / maxWeaponRange, baseSensorRange);
+    const int32_t loadResult = InitMasterComponentListExcel(componentName.data(), GameComponentRows,
+                                                            maxVisualRange / maxWeaponRange, baseSensorRange);
     Assert(loadResult == 0, static_cast<uint32_t>(loadResult), " Could not load compBas.csv ");
 }
 
@@ -1368,7 +1376,7 @@ auto MCMission::LoadScenario(std::string_view name) -> void
 
     if (GlobalGameSegment == 0)
     {
-        scenarioName = "bridge";
+        scenarioName = MissionStartFile;
     }
 
     // Port: the scenario's windows are made at the window's size.
@@ -1462,7 +1470,9 @@ auto MCMission::LoadSaved(std::string_view battle) -> std::expected<MCSaveKeys, 
 auto MCMission::ReadBattle(std::string_view battle) -> std::expected<MCSaveKeys, MCSaveFailure>
 {
     _ScriptsBefore = std::make_unique<MCScriptsAside>();
-    return MCBattleSave::Read(battle);
+    std::expected<MCSaveKeys, MCSaveFailure> keys = MCBattleSave::Read(battle);
+    MCEarthquake::Resume();
+    return keys;
 }
 
 auto MCMission::EnterSaved(std::string_view battle, const std::expected<MCSaveKeys, MCSaveFailure>& keys)
@@ -2221,7 +2231,7 @@ auto MCMission::PrepareStart(const std::string& scenarioName) -> int32_t
         }
     }
 
-    const int32_t written = GlobalLog()->PrepareScenario(scenarioName, "bridge");
+    const int32_t written = GlobalLog()->PrepareScenario(scenarioName, MissionStartFile);
 
     if (written == 0 && _Launch != nullptr && !_Launch->TakeFiles())
     {
@@ -2646,7 +2656,7 @@ auto MCMission::ReadCampaignOn(MCLogistics& logistics) -> int32_t
     logistics.CurrentMission = CurrentScenario;
     logistics.GetCurrentMission();
     const std::string startName =
-        std::format("start{}", replay ? logistics.CurrentMission + 1 : logistics.CurrentMission);
+        std::format("{}{}", CampaignStateFile, replay ? logistics.CurrentMission + 1 : logistics.CurrentMission);
     const MCFrameLog::Scope part("menus.campaign");
     return logistics.LoadCampaign(startName, StartFileExtension, replay, false);
 }

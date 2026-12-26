@@ -690,6 +690,11 @@ private:
         int32_t Operation = 0;
         int32_t Mission = 0;
         /// <summary>
+        /// Port-only (Redux HD): its operation's name, in UTF-8, where the master file gives one, as a map maker's campaign's
+        /// does (logistics/MCCampaignFiles.h); empty for its briefing's.
+        /// </summary>
+        std::string OperationName;
+        /// <summary>
         /// Whether the campaign plays it: up to its <c>LastScenario</c>, where the campaign ends (the original's master
         /// file lists 71 scenarios and plays 30).
         /// </summary>

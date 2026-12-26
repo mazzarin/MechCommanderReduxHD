@@ -235,6 +235,32 @@ auto MCAblModule::SetStaticReal(std::string_view staticName, float value) -> MCA
     return MCAblStaticResult::Set;
 }
 
+template <typename TValue>
+auto MCAblModule::StaticValue(std::string_view staticName, MCAblTypeId type) const -> std::optional<TValue>
+{
+    const MCAblSymbolId id = FindSymbol(staticName);
+
+    if (id == MCAblSymbolId::None)
+    {
+        return std::nullopt;
+    }
+
+    const std::shared_ptr<MCAblRuntime> runtime = AblRuntime();
+    const MCAblSymbol& symbol = runtime->Symbol(id);
+    const bool isStatic = symbol.Type == type && symbol.Defn.Info.Data.VarType == MCAblStorage::Static;
+    return isStatic ? std::optional(runtime->Load<TValue>(StaticItem(symbol))) : std::nullopt;
+}
+
+auto MCAblModule::StaticInteger(std::string_view staticName) const -> std::optional<int32_t>
+{
+    return StaticValue<int32_t>(staticName, MCAblTypeId::Integer);
+}
+
+auto MCAblModule::StaticReal(std::string_view staticName) const -> std::optional<float>
+{
+    return StaticValue<float>(staticName, MCAblTypeId::Real);
+}
+
 auto MCAblModule::SetStaticIntegerArray(std::string_view staticName, std::span<const int32_t> values)
     -> MCAblStaticResult
 {

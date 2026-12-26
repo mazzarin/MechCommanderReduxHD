@@ -111,6 +111,9 @@
     <ClCompile Include="abl\MCAblExpressions.cpp">
       <Filter>abl</Filter>
     </ClCompile>
+    <ClCompile Include="abl\MCAblIncludes.cpp">
+      <Filter>abl</Filter>
+    </ClCompile>
     <ClCompile Include="abl\MCAblMissionRoutines.cpp">
       <Filter>abl</Filter>
     </ClCompile>
@@ -149,6 +152,9 @@
     </ClCompile>
     <ClCompile Include="abl\MCScrollingTextWindow.cpp">
       <Filter>abl</Filter>
+    </ClCompile>
+    <ClCompile Include="ai\MCAreaSteps.cpp">
+      <Filter>ai</Filter>
     </ClCompile>
     <ClCompile Include="ai\MCGlobalMap.cpp">
       <Filter>ai</Filter>
@@ -465,7 +471,13 @@
     <ClCompile Include="lib\MCFitIniFile.cpp">
       <Filter>lib</Filter>
     </ClCompile>
+    <ClCompile Include="lib\MCFitText.cpp">
+      <Filter>lib</Filter>
+    </ClCompile>
     <ClCompile Include="lib\MCInflate.cpp">
+      <Filter>lib</Filter>
+    </ClCompile>
+    <ClCompile Include="lib\MCJsonText.cpp">
       <Filter>lib</Filter>
     </ClCompile>
     <ClCompile Include="lib\MCLzCompress.cpp">
@@ -525,10 +537,16 @@
     <ClCompile Include="linkup\MCSessionManagerSend.cpp">
       <Filter>linkup</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCAddedMaps.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCBriefingText.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCCampaignClassic.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCCampaignFiles.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCCampaignMenu.cpp">
@@ -636,6 +654,9 @@
     <ClCompile Include="logistics\MCMainMenuScreen.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
+    <ClCompile Include="logistics\MCMapPackage.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
     <ClCompile Include="logistics\MCMatchMaps.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
@@ -694,6 +715,9 @@
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCReadAtResults.cpp">
+      <Filter>logistics</Filter>
+    </ClCompile>
+    <ClCompile Include="logistics\MCRefitRules.cpp">
       <Filter>logistics</Filter>
     </ClCompile>
     <ClCompile Include="logistics\MCRegistrySettings.cpp">
@@ -828,6 +852,9 @@
     <ClCompile Include="main\MCLogWarriorList.cpp">
       <Filter>main</Filter>
     </ClCompile>
+    <ClCompile Include="main\MCMapTrial.cpp">
+      <Filter>main</Filter>
+    </ClCompile>
     <ClCompile Include="main\MCMatchComputerUnits.cpp">
       <Filter>main</Filter>
     </ClCompile>
@@ -849,6 +876,9 @@
     <ClCompile Include="main\MCTelemetry.cpp">
       <Filter>main</Filter>
     </ClCompile>
+    <ClCompile Include="main\MCTrialReport.cpp">
+      <Filter>main</Filter>
+    </ClCompile>
     <ClCompile Include="main\MCUpdater.cpp">
       <Filter>main</Filter>
     </ClCompile>
@@ -856,6 +886,9 @@
       <Filter>main</Filter>
     </ClCompile>
     <ClCompile Include="MCPort.cpp" />
+    <ClCompile Include="mission\MCCampaignSource.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCCoopIds.cpp">
       <Filter>mission</Filter>
     </ClCompile>
@@ -863,6 +896,15 @@
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCDifficultySettings.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCEarthquake.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCEventSentence.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCEventsScript.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCMission.cpp">
@@ -874,10 +916,22 @@
     <ClCompile Include="mission\MCMissionEnding.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="mission\MCMissionEvents.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCMissionForce.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCMissionResults.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="mission\MCMissionSource.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCNightLights.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCOrdersScript.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCResultsClassic.cpp">
@@ -904,10 +958,16 @@
     <ClCompile Include="mission\MCScenarioPart.cpp">
       <Filter>mission</Filter>
     </ClCompile>
+    <ClCompile Include="mission\MCScriptPlace.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
     <ClCompile Include="mission\MCStagedBattle.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCTrailerMission.cpp">
+      <Filter>mission</Filter>
+    </ClCompile>
+    <ClCompile Include="mission\MCUnitEquipment.cpp">
       <Filter>mission</Filter>
     </ClCompile>
     <ClCompile Include="mission\MCWeatherPlay.cpp">
@@ -953,6 +1013,9 @@
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCMapPacket.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCMapProblems.cpp">
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCMapSettings.cpp">
@@ -1009,6 +1072,9 @@
     <ClCompile Include="network\MCNameFilter.cpp">
       <Filter>network</Filter>
     </ClCompile>
+    <ClCompile Include="network\MCNameSearch.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
     <ClCompile Include="network\MCNameWords.cpp">
       <Filter>network</Filter>
     </ClCompile>
@@ -1028,6 +1094,9 @@
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCScriptEvents.cpp">
+      <Filter>network</Filter>
+    </ClCompile>
+    <ClCompile Include="network\MCTileRuns.cpp">
       <Filter>network</Filter>
     </ClCompile>
     <ClCompile Include="network\MCWideMoverMessages.cpp">
@@ -1211,6 +1280,9 @@
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCMasterComponent.cpp">
+      <Filter>object</Filter>
+    </ClCompile>
+    <ClCompile Include="object\MCMasterComponentRow.cpp">
       <Filter>object</Filter>
     </ClCompile>
     <ClCompile Include="object\MCMechDynamics.cpp">
@@ -1417,6 +1489,9 @@
     <ClCompile Include="platform\MCFrameLog.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCGameCopy.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCGpuCounted.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -1438,6 +1513,9 @@
     <ClCompile Include="platform\MCKeptWorld.cpp">
       <Filter>platform</Filter>
     </ClCompile>
+    <ClCompile Include="platform\MCManualClock.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
     <ClCompile Include="platform\MCMemoryLedger.cpp">
       <Filter>platform</Filter>
     </ClCompile>
@@ -1457,6 +1535,9 @@
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCRenderer.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\MCSafePath.cpp">
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCSavedUnder.cpp">
@@ -1544,6 +1625,9 @@
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCVulkanShaders.cpp">
+      <Filter>platform</Filter>
+    </ClCompile>
+    <ClCompile Include="platform\MCWindows1252.cpp">
       <Filter>platform</Filter>
     </ClCompile>
     <ClCompile Include="platform\MCWindowShade.cpp">
@@ -1728,6 +1812,9 @@
       <Filter>terrain</Filter>
     </ClCompile>
     <ClCompile Include="terrain\MCGroundNames.cpp">
+      <Filter>terrain</Filter>
+    </ClCompile>
+    <ClCompile Include="terrain\MCGroundStamp.cpp">
       <Filter>terrain</Filter>
     </ClCompile>
     <ClCompile Include="terrain\MCKeptGround.cpp">
@@ -1981,6 +2068,9 @@
     <ClInclude Include="abl\MCAblErrors.h">
       <Filter>abl</Filter>
     </ClInclude>
+    <ClInclude Include="abl\MCAblIncludes.h">
+      <Filter>abl</Filter>
+    </ClInclude>
     <ClInclude Include="abl\MCAblModule.h">
       <Filter>abl</Filter>
     </ClInclude>
@@ -2010,6 +2100,9 @@
     </ClInclude>
     <ClInclude Include="abl\MCScrollingTextWindow.h">
       <Filter>abl</Filter>
+    </ClInclude>
+    <ClInclude Include="ai\MCAreaSteps.h">
+      <Filter>ai</Filter>
     </ClInclude>
     <ClInclude Include="ai\MCGlobalMap.h">
       <Filter>ai</Filter>
@@ -2314,6 +2407,9 @@
     <ClInclude Include="lib\MCFitIniFile.h">
       <Filter>lib</Filter>
     </ClInclude>
+    <ClInclude Include="lib\MCFitText.h">
+      <Filter>lib</Filter>
+    </ClInclude>
     <ClInclude Include="lib\MCFnvHash.h">
       <Filter>lib</Filter>
     </ClInclude>
@@ -2324,6 +2420,9 @@
       <Filter>lib</Filter>
     </ClInclude>
     <ClInclude Include="lib\MCInflate.h">
+      <Filter>lib</Filter>
+    </ClInclude>
+    <ClInclude Include="lib\MCJsonText.h">
       <Filter>lib</Filter>
     </ClInclude>
     <ClInclude Include="lib\MCKeptReads.h">
@@ -2398,10 +2497,16 @@
     <ClInclude Include="linkup\MCSessionManager.h">
       <Filter>linkup</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCAddedMaps.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCBriefingText.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCCampaignClassic.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCCampaignFiles.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCCampaignMenu.h">
@@ -2512,6 +2617,9 @@
     <ClInclude Include="logistics\MCMainMenuScreen.h">
       <Filter>logistics</Filter>
     </ClInclude>
+    <ClInclude Include="logistics\MCMapPackage.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
     <ClInclude Include="logistics\MCMatchMaps.h">
       <Filter>logistics</Filter>
     </ClInclude>
@@ -2573,6 +2681,9 @@
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCReadAtResults.h">
+      <Filter>logistics</Filter>
+    </ClInclude>
+    <ClInclude Include="logistics\MCRefitRules.h">
       <Filter>logistics</Filter>
     </ClInclude>
     <ClInclude Include="logistics\MCRegistrySettings.h">
@@ -2695,6 +2806,9 @@
     <ClInclude Include="main\MCLogWarriorList.h">
       <Filter>main</Filter>
     </ClInclude>
+    <ClInclude Include="main\MCMapTrial.h">
+      <Filter>main</Filter>
+    </ClInclude>
     <ClInclude Include="main\MCMatchComputerUnits.h">
       <Filter>main</Filter>
     </ClInclude>
@@ -2719,6 +2833,9 @@
     <ClInclude Include="main\MCTelemetry.h">
       <Filter>main</Filter>
     </ClInclude>
+    <ClInclude Include="main\MCTrialReport.h">
+      <Filter>main</Filter>
+    </ClInclude>
     <ClInclude Include="main\MCUpdater.h">
       <Filter>main</Filter>
     </ClInclude>
@@ -2727,6 +2844,9 @@
     </ClInclude>
     <ClInclude Include="MCCore.h" />
     <ClInclude Include="MCPort.h" />
+    <ClInclude Include="mission\MCCampaignSource.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCCoopIds.h">
       <Filter>mission</Filter>
     </ClInclude>
@@ -2734,6 +2854,15 @@
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCDifficultySettings.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCEarthquake.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCEventSentence.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCEventsScript.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCMission.h">
@@ -2745,10 +2874,34 @@
     <ClInclude Include="mission\MCMissionEnding.h">
       <Filter>mission</Filter>
     </ClInclude>
+    <ClInclude Include="mission\MCMissionEventFields.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionEvents.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionFields.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionForce.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionOrderFields.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCMissionOrders.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCMissionResults.h">
       <Filter>mission</Filter>
     </ClInclude>
+    <ClInclude Include="mission\MCMissionSource.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCNightLights.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCOrdersScript.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCResultsClassic.h">
@@ -2775,10 +2928,16 @@
     <ClInclude Include="mission\MCScenarioReading.h">
       <Filter>mission</Filter>
     </ClInclude>
+    <ClInclude Include="mission\MCScriptPlace.h">
+      <Filter>mission</Filter>
+    </ClInclude>
     <ClInclude Include="mission\MCStagedBattle.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCTrailerMission.h">
+      <Filter>mission</Filter>
+    </ClInclude>
+    <ClInclude Include="mission\MCUnitEquipment.h">
       <Filter>mission</Filter>
     </ClInclude>
     <ClInclude Include="mission\MCWeatherPlay.h">
@@ -2827,6 +2986,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCMapPacket.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCMapProblems.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCMapSettings.h">
@@ -2883,6 +3045,9 @@
     <ClInclude Include="network\MCNameFilter.h">
       <Filter>network</Filter>
     </ClInclude>
+    <ClInclude Include="network\MCNameSearch.h">
+      <Filter>network</Filter>
+    </ClInclude>
     <ClInclude Include="network\MCNameWords.h">
       <Filter>network</Filter>
     </ClInclude>
@@ -2902,6 +3067,9 @@
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCScriptEvents.h">
+      <Filter>network</Filter>
+    </ClInclude>
+    <ClInclude Include="network\MCTileRuns.h">
       <Filter>network</Filter>
     </ClInclude>
     <ClInclude Include="network\MCWideMoverMessages.h">
@@ -3082,6 +3250,9 @@
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCMechGameSystem.h">
+      <Filter>object</Filter>
+    </ClInclude>
+    <ClInclude Include="object\MCMechLocations.h">
       <Filter>object</Filter>
     </ClInclude>
     <ClInclude Include="object\MCMechWarrior.h">
@@ -3282,6 +3453,9 @@
     <ClInclude Include="platform\MCFrameLog.h">
       <Filter>platform</Filter>
     </ClInclude>
+    <ClInclude Include="platform\MCGameCopy.h">
+      <Filter>platform</Filter>
+    </ClInclude>
     <ClInclude Include="platform\MCGpuCounted.h">
       <Filter>platform</Filter>
     </ClInclude>
@@ -3301,6 +3475,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCKeptWorld.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCManualClock.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCMemoryLedger.h">
@@ -3325,6 +3502,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCRenderer.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCSafePath.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCSavedUnder.h">
@@ -3418,6 +3598,9 @@
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCWin32Defs.h">
+      <Filter>platform</Filter>
+    </ClInclude>
+    <ClInclude Include="platform\MCWindows1252.h">
       <Filter>platform</Filter>
     </ClInclude>
     <ClInclude Include="platform\MCWindowShade.h">
@@ -3597,6 +3780,9 @@
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCGroundNamesKnown.h">
+      <Filter>terrain</Filter>
+    </ClInclude>
+    <ClInclude Include="terrain\MCGroundStamp.h">
       <Filter>terrain</Filter>
     </ClInclude>
     <ClInclude Include="terrain\MCKeptGround.h">

@@ -72,7 +72,7 @@
 #include "ui/MCRmlArt.h"
 #include "MCScratchFolder.h"
 #include "MCTestArchive.h"
-#include "fakes/MCManualClock.h"
+#include "platform/MCManualClock.h"
 #include "platform/MCFileSystem.h"
 #include "sprite/MCShapeFile.h"
 

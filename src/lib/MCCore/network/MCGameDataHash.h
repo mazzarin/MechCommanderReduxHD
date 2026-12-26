@@ -19,7 +19,8 @@
 //   and the map editor's Redux HD copies, .hd). In a match on a map the release's own copy holds, a file beside the
 //   copy's own counts only when it's of a kind the game reads (port-only, Redux HD): one left by the editor or an old
 //   mod, which nothing reads, no longer keeps two players apart.
-// - With every script among them (.abl, .abx, .abi), the files it includes (#include, #include_), as ABL opens them.
+// - With every script among them (.abl, .abx, .abi), the files it includes (#include, #include_), as ABL opens them, and
+//   theirs, whatever their endings.
 // In a match with the release's own copy of the data (lib/MCReleaseData.h), every match's files are those the copy
 // holds, read from it; a file the game folder adds beside them (a mod's new pilot) counts only as a mission's own.
 // Editors' backups (.bak) are left out. The art, sounds, movies, fonts, palettes, the HD pack and the player's own

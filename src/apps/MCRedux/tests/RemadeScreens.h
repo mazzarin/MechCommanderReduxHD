@@ -472,48 +472,9 @@ namespace MCRemadeTest
     /// <returns>How many MechWarriors went aboard.</returns>
     inline size_t CrewForce(MCCampaignScreen& screen)
     {
-        const std::shared_ptr<MCLogistics> logistics = GlobalLog();
         screen.ChooseTab(MCCampaignScreen::MCTab::MechBay);
         MCTestGame::RunFrame(FrameSeconds);
-
-        // Copies of the lists: a 'Mech joining leaves the spares, a MechWarrior boarding leaves them too.
-        for (const std::shared_ptr<MCLogMech>& mech : std::vector(logistics->MechList->Mechs))
-        {
-            if (!MCMechBay::JoinForce(*mech))
-            {
-                break;
-            }
-        }
-
-        logistics->NumberMechs();
-
-        size_t boarded = 0;
-
-        for (const std::shared_ptr<MCLogMech>& mech : std::vector(logistics->ForceMechList->Mechs))
-        {
-            if (mech->PilotIndex >= 0 || !MCMechBay::CanBoard(*mech))
-            {
-                continue;
-            }
-
-            const std::vector<std::shared_ptr<MCLogWarrior>>& spares = logistics->WarriorList->Warriors;
-            const auto fit = std::ranges::find_if(
-                spares, [](const std::shared_ptr<MCLogWarrior>& warrior)
-                { return warrior->WarriorStatus != MCLogWarrior::StatusKilled && warrior->Health > 0; });
-
-            if (fit == spares.end())
-            {
-                break;
-            }
-
-            // The 'MECH BAY's boarding (MCLogisticsTabs::BoardPilot): assigned, then aboard.
-            const std::shared_ptr<MCLogWarrior> warrior = *fit;
-            MCMechBay::Assign(*warrior);
-            MCMechBay::Board(*warrior, *mech, mech->SlotIndex);
-            logistics->NumberPilots();
-            boarded += mech->PilotIndex >= 0 ? 1 : 0;
-        }
-
+        const size_t boarded = MCMechBay::CrewSpares();
         MCTestGame::RunFrame(FrameSeconds);
         return boarded;
     }

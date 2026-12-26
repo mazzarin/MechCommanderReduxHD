@@ -16,8 +16,8 @@ inline constexpr int32_t NOT_ALLOWED_SIZE = 32;
 /// </summary>
 /// <remarks>
 /// The editor's own code (0x0046e220-0x0046ebc0, after MapOverlay; the source file name wasn't kept, the names are the
-/// port's). 0x918 bytes. One instance, <c>editorPaletteInstance</c> in DreditorDoc.cpp; <see cref="editorPalette"/>
-/// points to it. Filled by <c>DreditorDoc::loadPalette</c>. The remap tables cover entries 10-245 (the brighter one
+/// port's). 0x918 bytes. One instance, <c>editorPaletteInstance</c> in MapDocument.cpp; <see cref="editorPalette"/>
+/// points to it. Filled by <c>MapDocument::loadPalette</c>. The remap tables cover entries 10-245 (the brighter one
 /// all 256); their names describe the colours they give, the views that use them aren't translated yet.
 /// </remarks>
 class EditorPalette

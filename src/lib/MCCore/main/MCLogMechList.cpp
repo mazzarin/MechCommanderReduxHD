@@ -398,8 +398,7 @@ auto MCLogMechList::AddMech(MCFitIniFile& file, bool required, bool sorted, bool
 
     mech->FreeTonnage = 0.0f;
     mech->WeaponTonnage = 0.0f;
-    mech->UsedTonnage =
-        static_cast<float>(static_cast<double>(mech->CurTonnage) * 0.1f + mech->ArmorTonnage + mech->EngineTonnage);
+    mech->UsedTonnage = MCRefitRules::FrameTons(mech->CurTonnage, mech->ArmorTonnage, mech->EngineTonnage);
     MCInventoryList& inventory = *mech->Inventory;
     int32_t item = 0;
     const int32_t numOther = mech->NumOther;

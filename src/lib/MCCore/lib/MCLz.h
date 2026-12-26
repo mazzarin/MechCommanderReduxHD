@@ -1,5 +1,9 @@
 #pragma once
 
+#include <cstdint>
+#include <span>
+#include <vector>
+
 // FASA's LZW stream, used for FastFile entries and compressed packets: codes of 9 to 12 bits packed little-endian,
 // 256 = clear the dictionary, 257 = end of data, new entries from 258. Hand-written assembly in the original.
 
