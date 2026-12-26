@@ -1125,13 +1125,14 @@ TEST_CASE("Map package: a unit's script that not every player has goes with the 
     archive("Old.FST", "Lookout.abl");
     archive("Older.FST", "Rules.abi");
 
-    // The names of the units' scripts packed with a map whose second unit runs a script, or why it can't be packed.
+    // The names of the units' files packed with a map whose second unit runs a script, or why it can't be packed.
+    std::string orders;
     const auto packed = [&](std::string_view script)
     {
-        Write(missions / "starfall.fit", std::format("FITini\n[Warriors]\nul NumWarriors = 2\n[Warrior1]\nst Brain = "
-                                                     "\"GUARD\"\n[Warrior2]\nst Brain = \"{}\"\n[Warrior3]\n"
-                                                     "st Brain = \"past its number\"\nFITend\n",
-                                                     script));
+        Write(missions / "starfall.fit",
+              std::format("FITini\n[Warriors]\nul NumWarriors = 2\n{}[Warrior1]\nst Brain = \"GUARD\"\n[Warrior2]\n"
+                          "st Brain = \"{}\"\n[Warrior3]\nst Brain = \"past its number\"\nFITend\n",
+                          orders, script));
         const MCResult<std::vector<MCMapFile>> files =
             MCAddedMaps::MCMapsThere(maker.Places).FilesOf(MapFile, MCKind::Match, {});
 
@@ -1182,6 +1183,19 @@ TEST_CASE("Map package: a unit's script that not every player has goes with the 
     CHECK_EQ(packed("StarfallOrders"), "Its save's StarfallOrders.abl is missing. Save it again.");
     Write(missions / "warriors" / "StarfallOrders.abl", "module StarfallOrders : integer;\n");
     CHECK_EQ(packed("StarfallOrders"), "starfallorders.abl ");
+
+    // And the file of their orders: a solo mission doesn't start without it, and a match's units have none.
+    orders = "st BrainParameterFile = \"StarfallParams\"\n";
+    CHECK_EQ(packed("Guard"), "Its save's StarfallParams.fit is missing. Save it again.");
+    Write(missions / "warriors" / "StarfallParams.fit", "FITini\nFITend\n");
+    CHECK_EQ(packed("Guard"), "starfallparams.fit ");
+
+    // For a .dpk, one that two units have in other letters goes once: a map with a file twice doesn't open.
+    const MCResult<std::vector<MCMapFile>> scripts =
+        MCAddedMaps::MCMapsThere(maker.Places).ScriptsOf({"Lookout", "lookout"}, "");
+    REQUIRE(scripts.has_value());
+    CHECK_EQ(scripts->size(), 2U);
+    CHECK_EQ(std::ranges::count(*scripts, "data/missions/warriors/lookout.abl", &MCMapFile::Path), 1);
 }
 
 TEST_CASE("Added maps: a new version keeps the place its map had before another map of its name")

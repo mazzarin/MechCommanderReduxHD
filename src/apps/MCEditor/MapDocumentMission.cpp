@@ -511,7 +511,8 @@ std::expected<std::optional<std::vector<uint8_t>>, CString> MapDocument::ownScri
         return std::unexpected(path);
     }
 
-    return script;
+    // Save Map Only and Quick Save name the map without writing its script, which its next full save then does.
+    return script.has_value() ? script : _scriptAsOpened;
 }
 
 bool MapDocument::mayTakeOwnScript(const CString& name)

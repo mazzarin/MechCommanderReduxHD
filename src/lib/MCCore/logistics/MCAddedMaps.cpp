@@ -50,6 +50,9 @@ namespace
     constexpr std::string_view SaveFolder = "data/savegame/";
     constexpr std::string_view WarriorFolder = "data/missions/warriors/";
     constexpr std::string_view ScriptExtension = ".abl";
+    constexpr std::string_view FitExtension = ".fit";
+    /// <summary>The block of a mission's FIT that counts its units and names the file of their orders.</summary>
+    constexpr std::string_view WarriorsBlock = "Warriors";
     /// <summary>What an unpacked map's folder says of the package it was unpacked from.</summary>
     constexpr std::string_view RecordName = "unpacked.json";
     constexpr std::string_view FromMember = "from";
@@ -585,15 +588,14 @@ namespace
     /// The scripts that the units of <paramref name="mission"/>, a mission's FIT, run, as it names them: the files'
     /// names without extensions.
     /// </summary>
-    std::vector<std::string> UnitScriptsIn(std::string_view mission)
+    std::vector<std::string> UnitScriptsIn(const MCFitText& mission)
     {
-        const MCFitText fit(mission);
-        const double units = fit.Number("Warriors", "NumWarriors").value_or(0);
+        const double units = mission.Number(WarriorsBlock, "NumWarriors").value_or(0);
         std::vector<std::string> scripts;
 
-        for (int32_t unit = 1; unit <= units && fit.HasBlock(std::format("Warrior{}", unit)); unit++)
+        for (int32_t unit = 1; unit <= units && mission.HasBlock(std::format("Warrior{}", unit)); unit++)
         {
-            if (std::optional<std::string> script = fit.Value(std::format("Warrior{}", unit), "Brain");
+            if (std::optional<std::string> script = mission.Value(std::format("Warrior{}", unit), "Brain");
                 script.has_value() && !script->empty())
             {
                 scripts.push_back(std::move(*script));
@@ -613,6 +615,11 @@ namespace
         return std::format("A unit runs the script \"{}\", which isn't in Data\\Missions\\Warriors. If another map "
                            "brought it, copy it there first.",
                            script);
+    }
+
+    std::string LacksSavedFile(std::string_view name, std::string_view extension)
+    {
+        return std::format("Its save's {}{} is missing. Save it again.", name, extension);
     }
 }
 
@@ -888,18 +895,26 @@ MCResult<std::vector<MCMapFile>> MCMapsThere::FilesOf(std::string_view file, MCK
         }
     }
 
-    // The game can't start a mission with a unit whose script isn't there, and whoever gets the map has these files and
-    // the game's own alone.
-    for (const std::string& script : UnitScriptsIn(text))
-    {
-        const std::string path = UnitScriptPath(script);
+    // The game can't start a mission with a unit whose script isn't there, nor without the file it names for its units'
+    // orders, and whoever gets the map has these files and the game's own alone.
+    const auto lacks = [&unread, &games, &files](const std::string& path)
+    { return !unread.has_value() && !games.contains(path) && !std::ranges::contains(files, path, &MCMapFile::Path); };
+    const MCFitText fit(text);
 
-        if (!unread.has_value() && !games.contains(path) && !std::ranges::contains(files, path, &MCMapFile::Path))
+    for (const std::string& script : UnitScriptsIn(fit))
+    {
+        if (lacks(UnitScriptPath(script)))
         {
             const bool isSaves = MCMapPackage::Lowered(script) == lowered + MCMapPackage::Lowered(MCOrdersScriptSuffix);
-            unread = isSaves ? std::format("Its save's {}{} is missing. Save it again.", script, ScriptExtension)
-                             : LacksUnitScript(script);
+            unread = isSaves ? LacksSavedFile(script, ScriptExtension) : LacksUnitScript(script);
         }
+    }
+
+    if (const std::optional<std::string> orders = fit.Value(WarriorsBlock, "BrainParameterFile");
+        orders.has_value() && !orders->empty() &&
+        lacks(std::format("{}{}{}", WarriorFolder, MCMapPackage::Lowered(*orders), FitExtension)))
+    {
+        unread = LacksSavedFile(*orders, FitExtension);
     }
 
     unread = unread.has_value() ? unread : AddIncluded(files, roots, games);
@@ -922,7 +937,11 @@ MCResult<std::vector<MCMapFile>> MCMapsThere::ScriptsOf(const std::set<std::stri
             return std::unexpected(LacksUnitScript(script));
         }
 
-        paths.push_back(path);
+        // Two units may have it in other letters, and a map with a file twice doesn't open.
+        if (!std::ranges::contains(paths, path))
+        {
+            paths.push_back(path);
+        }
     }
 
     paths.push_back(missions);

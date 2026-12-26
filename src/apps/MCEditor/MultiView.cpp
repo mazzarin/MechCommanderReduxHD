@@ -27,8 +27,6 @@ namespace
     inline constexpr int32_t MAX_TEAM_2_DROP_ZONES = 2;
     /// <summary>The object id of team 2's drop zone: the drop zone's frame 1.</summary>
     inline constexpr uint32_t TEAM_2_DROP_ZONE_ID = 1 << 16 | 2;
-    /// <summary>The distribution file's extension and the save dialog's filter.</summary>
-    const char* const DPK_EXTENSION = ".dpk";
     /// <summary>The folders the mission's files are in, from the editor's current folder.</summary>
     const char* const MISSIONS_FOLDER = "data\\missions\\";
     const char* const TERRAIN_FOLDER = "data\\terrain\\";
@@ -330,17 +328,12 @@ void MultiView::OnFileWriteDistributionFileDpk()
     }
 
     // Port-only (Redux HD): its own package is written there; the rest is the original's .dpk.
-    CString folder = askDistributionFile(*this, *static_cast<DreditorDoc*>(m_pDocument), name);
+    const CString dpk = askDistributionFile(*this, *static_cast<DreditorDoc*>(m_pDocument), name);
 
-    if (folder.IsEmpty())
+    if (dpk.IsEmpty())
     {
         return;
     }
-
-    const int slash = folder.ReverseFind('\\');
-    CString dpkName = folder.Mid(slash + 1);
-    dpkName.Replace(DPK_EXTENSION, "");
-    folder = folder.Left(slash + 1);
 
     BeginWaitCursor();
 
@@ -472,7 +465,6 @@ void MultiView::OnFileWriteDistributionFileDpk()
     CFile::Rename(name + ".MPK", SAVE_HOLDER);
     CFile::Rename(guid + ".MPK", name + ".MPK");
     _chdir("..\\..");
-    const CString dpk = folder + dpkName + ".DPK";
     const bool isWritten =
         isPacked && buildFastFile(RESPONSE_FILE, dpk, ListedElsewhere{.name = archiveName, .path = archive});
     DeleteFileA(RESPONSE_FILE);
