@@ -2918,7 +2918,9 @@ namespace
         CHECK(network.contains(R"("roundTrips":[{"count":)"));
         CHECK_EQ(network.contains(R"("route":"launcher")"), !server);
         CHECK_EQ(network.contains(R"("orderAnswers":{"count":)"), !server);
-        CHECK_EQ(network.contains(R"("orderMoves":{"count":)"), !server);
+        const bool moves = network.contains(R"("orderMoves":{"count":)");
+        // Another map's units may stand where they drop (Arty Land's, among its crates): no move order to time.
+        CHECK(server ? !moves : moves || MCTest::Option(MapOption).has_value());
         CHECK(!report.contains(HostName));
         CHECK(!report.contains(GuestName));
         CHECK(!report.contains("127.0.0.1"));
