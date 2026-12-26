@@ -4,7 +4,9 @@
 
 #include "EditorTestFiles.h"
 #include "EditorTestGame.h"
+#include "MCScratchFolder.h"
 
+#include "../MCConsole.h"
 #include "../../MCEditor/DaoDatabase.h"
 #include "../../MCEditor/EditorGuide.h"
 #include "../../MCEditor/MapCommand.h"
@@ -25,14 +27,20 @@
 #include "main/MCGamePaths.h"
 #include "update/MCUpdateLock.h"
 
+#include <array>
+#include <cerrno>
 #include <chrono>
+#include <cstdio>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <map>
+#include <memory>
 #include <sstream>
 #include <string>
+#include <sys/wait.h>
 #include <thread>
+#include <unistd.h>
 #include <vector>
 
 namespace
@@ -106,6 +114,27 @@ namespace
     bool Has(std::string_view text, std::string_view part)
     {
         return text.find(part) != std::string_view::npos;
+    }
+
+    /// <summary>This process's command line after its program, a space between each word, as ps says it.</summary>
+    std::string OwnWords()
+    {
+        constexpr size_t PieceBytes = 4096;
+        const std::string command = std::format("ps -ww -o args= -p {}", getpid());
+        const std::unique_ptr<FILE, int (*)(FILE*)> ps(popen(command.c_str(), "r"), &pclose);
+        REQUIRE(ps != nullptr);
+        std::string said;
+        std::array<char, PieceBytes> piece{};
+
+        while (std::fgets(piece.data(), static_cast<int>(piece.size()), ps.get()) != nullptr)
+        {
+            said += piece.data();
+        }
+
+        REQUIRE(said.starts_with(MCTest::Program()));
+        said.erase(said.find_last_not_of(" \n") + 1);
+        said.erase(0, std::min(said.size(), MCTest::Program().size() + 1));
+        return said;
     }
 
     /// <summary>Runs edit on the map the tests make, with <paramref name="list"/> in a file.</summary>
@@ -1697,5 +1726,36 @@ TEST_CASE("Map command: a damaged font isn't read past its end")
         damaged[i] = 0xff;
         static_cast<void>(PictureFont::read(damaged));
     }
+}
+
+TEST_CASE("Map command: the game's --map becomes the map editor's program, every word of the command line with it")
+{
+    const MCScratchFolder scratch("mc_map_command_tests", "in place");
+    const std::filesystem::path editor = scratch.Path() / "the editor";
+    const std::filesystem::path seen = scratch.Path() / "seen";
+    constexpr int EditorsCode = 7;
+    constexpr int NotStarted = 9;
+    WriteBytes(editor,
+               std::format("#!/bin/sh\nprintf '%s:%s' \"$$\" \"$*\" > '{}'\nexit {}\n", seen.string(), EditorsCode));
+    std::filesystem::permissions(editor, std::filesystem::perms::owner_all);
+    const std::string words = OwnWords();
+    const pid_t game = fork();
+    REQUIRE(game >= 0);
+
+    if (game == 0)
+    {
+        static_cast<void>(MCConsole::RunInPlace(editor));
+        _exit(NotStarted);
+    }
+
+    int status = 0;
+    REQUIRE(waitpid(game, &status, 0) == game);
+    REQUIRE(WIFEXITED(status));
+    CHECK_EQ(WEXITSTATUS(status), EditorsCode);
+    CHECK_EQ(Bytes(seen), std::format("{}:{}", game, words));
+
+    const auto gone = MCConsole::RunInPlace(scratch.Path() / "gone");
+    REQUIRE(!gone.has_value());
+    CHECK_EQ(gone.error(), static_cast<uint32_t>(ENOENT));
 }
 #endif

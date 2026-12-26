@@ -9,13 +9,18 @@
 #include <system_error>
 #include <vector>
 
-// Port-only (Redux HD): the Mac's MCEditor, beside the game's program in the app: the map editor without its windows, which
-// are Windows' only. It does what Windows' MCEditor.exe does from a command line: the map command (MapCommand.h).
+// Port-only (Redux HD): the Mac's and Linux's MCEditor, beside the game's program (in the app, in the AppImage): the map
+// editor without its windows, which are Windows' only. It does what Windows' MCEditor.exe does from a command line: the map
+// command (MapCommand.h).
 
 namespace
 {
     /// <summary>The game beside it, which plays a map for the command.</summary>
+#ifdef __APPLE__
     constexpr std::string_view GAME_PROGRAM = "MechCommander Redux";
+#else
+    constexpr std::string_view GAME_PROGRAM = "MCRedux";
+#endif
 
     /// <summary>
     /// The game's folder: <paramref name="named"/>, a game's or not; else the one the game would find, asking nothing;
@@ -29,6 +34,12 @@ namespace
         if (!named.empty() || MCGameFolder::HasGameData(current))
         {
             return named.empty() ? current : named;
+        }
+
+        if (const std::filesystem::path beside = MCGameFolder::ProgramFolder();
+            !beside.empty() && MCGameFolder::HasGameData(beside))
+        {
+            return beside;
         }
 
         if (const auto player = MCGameFolder::PlayerFolder(); player.has_value())
