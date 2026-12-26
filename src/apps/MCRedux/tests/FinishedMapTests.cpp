@@ -724,7 +724,7 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     // One that CHOOSE MAP leaves out has the ground its mission names too.
     {
         const std::filesystem::path table = game.DataFolder() / "savegame" / "fan_maps.json";
-        WriteBytes(table, std::format("{{\"{}.mpk\": {{\"listed\": false}}}}", OwnMap));
+        WriteBytes(table, std::format("{{\"maps\": {{\"{}.mpk\": {{\"listed\": false}}}}}}", OwnMap));
         MapDocument document;
         REQUIRE(document.openMissions() != nullptr);
         const std::vector<MapListing> listed = document.listMaps();
