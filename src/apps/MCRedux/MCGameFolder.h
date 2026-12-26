@@ -34,6 +34,9 @@ namespace MCGameFolder
     /// </summary>
     bool HasGameData(const std::filesystem::path& folder);
 
+    /// <summary>Whether <paramref name="folder"/> has its SYSTEM.CFG itself, whatever update is under way.</summary>
+    bool HasGameConfig(const std::filesystem::path& folder);
+
     /// <summary>
     /// Whether <paramref name="folder"/> is a MechCommander Gold install: SYSTEM.CFG beside MCX.EXE. Stricter than
     /// <see cref="HasGameData"/>, for folders the player didn't name (other games have a SYSTEM.CFG too).
@@ -90,7 +93,10 @@ namespace MCGameFolder
     /// </summary>
     std::vector<std::filesystem::path> FindInstalls(const std::filesystem::path& root, int depth);
 
-    /// <summary>The same, within what <paramref name="allowance"/> leaves.</summary>
+    /// <summary>
+    /// The same for Linux's search, within what <paramref name="allowance"/> leaves, and never in the updater's own
+    /// folders: what a download has staged there looks like an install, but is part of one.
+    /// </summary>
     std::vector<std::filesystem::path> FindInstalls(const std::filesystem::path& root, int depth,
                                                     MCSearchAllowance& allowance);
 
@@ -142,6 +148,14 @@ namespace MCGameFolder
     /// </summary>
     /// <returns>Nothing, or what's in the way, for the player.</returns>
     std::expected<void, std::string> DownloadReady(MCUpdateDisk& disk, const std::filesystem::path& install);
+
+    /// <summary>
+    /// Linux, --get-content's: <paramref name="folder"/> made ready for a new download, which its start then gets as a
+    /// first start does, where it's fit for one (<see cref="DownloadReady"/>). A folder with a game, or with a download
+    /// begun or installed there before, stays as it is.
+    /// </summary>
+    /// <returns>Nothing, or what's in the way, for the player.</returns>
+    std::expected<void, std::string> BeginDownload(MCUpdateDisk& disk, const std::filesystem::path& folder);
 
     /// <summary>The folders a start plays (<see cref="Played"/>).</summary>
     struct MCPlayed
@@ -214,6 +228,14 @@ namespace MCGameFolder
     std::string Remember(const std::filesystem::path& userFolder, const std::filesystem::path& folder);
 
     /// <summary>
+    /// Remembers <paramref name="folder"/>, which a start came to by itself, not the player's choice: only while what's
+    /// remembered is still <paramref name="known"/> (empty: nothing), so a choice stays.
+    /// </summary>
+    /// <returns>Empty, or what went wrong.</returns>
+    std::string RememberFound(const std::filesystem::path& userFolder, const std::filesystem::path& folder,
+                              const std::filesystem::path& known);
+
+    /// <summary>
     /// A short name for <paramref name="install"/> to tell copies apart: its Wine wrapper's app name ("MechCommander
     /// Gold.app"), else its CrossOver bottle's ("MCG bottle"), else its folder's.
     /// </summary>
@@ -241,7 +263,8 @@ namespace MCGameFolder
 
     /// <summary>
     /// How the question is asked on a system that may have no message box or folder dialog for it (Linux: some desktops
-    /// show neither without another package), and what it says besides.
+    /// show neither without another package), and what it says besides. With <see cref="OwnWindow"/> it also looks closer
+    /// at what's picked: a listed copy must still be there, and a search cut short takes no copy for the only one.
     /// </summary>
     struct MCAskOptions
     {
@@ -249,18 +272,23 @@ namespace MCGameFolder
         std::string Notice;
         /// <summary>
         /// Asks in a window of the game's own when no message box can be shown: the text and the buttons, giving the one
-        /// pressed, or none when it's closed. Without it that ends the question, as a folder dialog that can't be shown
-        /// does.
+        /// pressed, none when it's closed, or why it can't be shown either. Without it that ends the question, as a
+        /// folder dialog that can't be shown does.
         /// </summary>
-        std::function<std::optional<size_t>(std::string_view text, std::span<const std::string_view> buttons)>
+        std::function<std::expected<std::optional<size_t>, std::string>(std::string_view text,
+                                                                        std::span<const std::string_view> buttons)>
             OwnWindow;
         /// <summary>
         /// Whether the download can begin, looked at as it's chosen: what's in the way is said, and the question asked
         /// again.
         /// </summary>
         std::function<std::expected<void, std::string>()> Ready;
+        /// <summary>Whether a folder picked holds a download that isn't finished, which then goes on there.</summary>
+        std::function<bool(const std::filesystem::path& folder)> Unfinished;
         /// <summary>The tests': as on a system with no message box and no folder dialog.</summary>
         bool NoSystemWindows = false;
+        /// <summary>The tests', without those: the folder picked all the same (empty: there's no dialog).</summary>
+        std::filesystem::path Picked;
     };
 
     /// <summary>

@@ -72,6 +72,9 @@ namespace
     /// Desktop, Documents and Downloads, which macOS asks the player before letting the app read).
     /// </summary>
     constexpr std::array<std::string_view, 2> SkippedFolders = {"windows", "users"};
+    /// <summary>The updater's own folders in a game folder, which Linux's search never goes into.</summary>
+    constexpr std::array<std::string_view, 2> UpdaterFolders = {MCContentList::UpdateFolder,
+                                                                MCContentList::BackupFolder};
     constexpr const char* DialogTitle = "MechCommander Redux";
     constexpr const char* QuitText = "Quit";
     constexpr const char* OtherFolderText = "Other Folder\xE2\x80\xA6";
@@ -130,23 +133,16 @@ namespace
         return true;
     }
 
+    /// <summary>Whether <paramref name="name"/> is one of <paramref name="names"/>, in any case.</summary>
+    bool IsOneOf(std::string_view name, std::span<const std::string_view> names)
+    {
+        return std::ranges::any_of(names, [&](std::string_view other) { return EqualsIgnoringCase(name, other); });
+    }
+
     /// <summary>Whether a folder named <paramref name="name"/> is never searched (hidden, or in SkippedFolders).</summary>
     bool IsSkipped(std::string_view name)
     {
-        if (name.starts_with('.'))
-        {
-            return true;
-        }
-
-        for (const std::string_view skipped : SkippedFolders)
-        {
-            if (EqualsIgnoringCase(name, skipped))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        return name.starts_with('.') || IsOneOf(name, SkippedFolders);
     }
 
     /// <summary>Whether <paramref name="folder"/> holds a file named <paramref name="name"/>, in any case.</summary>
@@ -171,8 +167,10 @@ namespace
     class MCInstallSearch
     {
     public:
-        MCInstallSearch(std::vector<std::filesystem::path>& found, MCGameFolder::MCSearchAllowance& allowance)
-            : _Found(found), _Allowance(allowance)
+        /// <summary>Its finds go to <paramref name="found"/>; <paramref name="intoUpdaters"/>: UpdaterFolders too.</summary>
+        MCInstallSearch(std::vector<std::filesystem::path>& found, MCGameFolder::MCSearchAllowance& allowance,
+                        bool intoUpdaters)
+            : _Found(found), _Allowance(allowance), _IntoUpdaters(intoUpdaters)
         {
         }
 
@@ -220,7 +218,9 @@ namespace
 
             for (const std::filesystem::path& subfolder : subfolders)
             {
-                if (IsSkipped(ToUtf8(subfolder.filename())))
+                const std::string name = ToUtf8(subfolder.filename());
+
+                if (IsSkipped(name) || (!_IntoUpdaters && IsOneOf(name, UpdaterFolders)))
                 {
                     continue;
                 }
@@ -255,7 +255,28 @@ namespace
     private:
         std::vector<std::filesystem::path>& _Found;
         MCGameFolder::MCSearchAllowance& _Allowance;
+        bool _IntoUpdaters;
     };
+
+    /// <summary>MCGameFolder::FindInstalls, going into UpdaterFolders too or not (<paramref name="intoUpdaters"/>).</summary>
+    std::vector<std::filesystem::path> InstallsIn(const std::filesystem::path& root, int depth,
+                                                  MCGameFolder::MCSearchAllowance& allowance, bool intoUpdaters)
+    {
+        std::vector<std::filesystem::path> found;
+        MCInstallSearch search(found, allowance, intoUpdaters);
+
+        if (EqualsIgnoringCase(ToUtf8(root.extension()), AppExtension))
+        {
+            search.SearchWrapper(root);
+        }
+        else
+        {
+            search.Search(root, depth);
+        }
+
+        std::ranges::sort(found);
+        return found;
+    }
 
     /// <summary>Writes <paramref name="folder"/>, UTF-8, as the one line of the user folder's file <paramref name="name"/>.</summary>
     /// <returns>Empty, or what went wrong.</returns>
@@ -455,8 +476,14 @@ namespace
         }
 
         const std::vector<std::string_view> shown(words.begin(), words.end());
-        const std::optional<size_t> answer = options.OwnWindow(text, shown);
-        return answer && *answer < buttons.size() ? buttons[*answer].buttonID : QuitButton;
+        const auto answer = options.OwnWindow(text, shown);
+
+        if (!answer)
+        {
+            return std::unexpected(std::format("Couldn't ask where MechCommander Gold is: {}", answer.error()));
+        }
+
+        return *answer && **answer < buttons.size() ? buttons[**answer].buttonID : QuitButton;
     }
 
     /// <summary>The folder dialog's answer, set by its callback (on Windows, from another thread).</summary>
@@ -525,15 +552,18 @@ namespace
         return answer.Folder;
     }
 
-    /// <summary>Says that <paramref name="folder"/> holds no copy of the game.</summary>
+    /// <summary>
+    /// Says that <paramref name="folder"/> holds no copy of the game, in a message box unless there are none (<paramref
+    /// name="noBoxes"/>, the tests').
+    /// </summary>
     /// <returns>Empty once said, or what the question says as it's asked again where no message box can be shown.</returns>
-    std::string ReportNoneIn(const std::filesystem::path& folder)
+    std::string ReportNoneIn(const std::filesystem::path& folder, bool noBoxes)
     {
         const std::string none = std::format("There's no MechCommander Gold in {}.", ToUtf8(folder));
         const std::string text =
             std::format("{}\n\nChoose the folder it's installed in: the one with SYSTEM.CFG and MCX.EXE.", none);
 
-        if (SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, DialogTitle, text.c_str(), nullptr))
+        if (!noBoxes && SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, DialogTitle, text.c_str(), nullptr))
         {
             return {};
         }
@@ -547,7 +577,7 @@ bool MCGameFolder::HasGameData(const std::filesystem::path& folder)
 {
     // An update stopped midway may have set SYSTEM.CFG aside: the folder is still the game's, so the start finishes the
     // swap, or shows the recovery screen.
-    if (HasFile(folder, GameDataFile))
+    if (HasGameConfig(folder))
     {
         return true;
     }
@@ -561,6 +591,11 @@ bool MCGameFolder::HasGameData(const std::filesystem::path& folder)
     }
 
     return underWay.value_or(true);
+}
+
+bool MCGameFolder::HasGameConfig(const std::filesystem::path& folder)
+{
+    return HasFile(folder, GameDataFile);
 }
 
 bool MCGameFolder::IsInstall(const std::filesystem::path& folder)
@@ -610,26 +645,13 @@ void MCGameFolder::AddNew(std::vector<std::filesystem::path>& found, const std::
 std::vector<std::filesystem::path> MCGameFolder::FindInstalls(const std::filesystem::path& root, int depth)
 {
     MCSearchAllowance allowance;
-    return FindInstalls(root, depth, allowance);
+    return InstallsIn(root, depth, allowance, true);
 }
 
 std::vector<std::filesystem::path> MCGameFolder::FindInstalls(const std::filesystem::path& root, int depth,
                                                               MCSearchAllowance& allowance)
 {
-    std::vector<std::filesystem::path> found;
-    MCInstallSearch search(found, allowance);
-
-    if (EqualsIgnoringCase(ToUtf8(root.extension()), AppExtension))
-    {
-        search.SearchWrapper(root);
-    }
-    else
-    {
-        search.Search(root, depth);
-    }
-
-    std::ranges::sort(found);
-    return found;
+    return InstallsIn(root, depth, allowance, false);
 }
 
 std::filesystem::path MCGameFolder::InstallFolder()
@@ -712,6 +734,21 @@ std::expected<void, std::string> MCGameFolder::DownloadReady(MCUpdateDisk& disk,
     }
 
     return {};
+}
+
+std::expected<void, std::string> MCGameFolder::BeginDownload(MCUpdateDisk& disk, const std::filesystem::path& folder)
+{
+    if (HasGameData(folder) || MCContentUpdater::SetupInstallOf(disk, folder) == MCContentUpdater::MCSetupInstall::Kept)
+    {
+        return {};
+    }
+
+    if (auto ready = DownloadReady(disk, folder); !ready)
+    {
+        return ready;
+    }
+
+    return MCContentUpdater::Choose(disk, folder, {});
 }
 
 MCGameFolder::MCPlayed MCGameFolder::Played(MCUpdateDisk& disk, const std::filesystem::path& found, bool named,
@@ -864,7 +901,7 @@ MCGameFolder::MCFound MCGameFolder::FindInUsualPlaces()
         AddNew(found, FindInstalls(folder, 1, allowance));
     }
 
-    // The game downloaded before.
+    // The game downloaded before: one folder of the player's own, looked at even once the allowance has run out.
     if (const std::filesystem::path install = InstallFolder(); !install.empty() && IsInstall(install))
     {
         AddNew(found, {install});
@@ -1000,6 +1037,18 @@ std::string MCGameFolder::Remember(const std::filesystem::path& userFolder, cons
     return WritePathFile(userFolder, RememberedFile, folder);
 }
 
+std::string MCGameFolder::RememberFound(const std::filesystem::path& userFolder, const std::filesystem::path& folder,
+                                        const std::filesystem::path& known)
+{
+    if (const std::filesystem::path now = Remembered(userFolder); now != known)
+    {
+        SDL_Log("Game folder: %s stays the one remembered, not %s", ToUtf8(now).c_str(), ToUtf8(folder).c_str());
+        return {};
+    }
+
+    return Remember(userFolder, folder);
+}
+
 std::string MCGameFolder::Label(const std::filesystem::path& install)
 {
     for (std::filesystem::path folder = install; folder.has_relative_path(); folder = folder.parent_path())
@@ -1040,6 +1089,8 @@ std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<co
     std::vector<std::filesystem::path> listed(found.begin(), found.end());
     listed.resize(std::min(listed.size(), MaxListed));
     std::string notice = options.Notice;
+    // Linux's question looks closer at what's picked (MCAskOptions); the Mac's and Windows' answers stay as they were.
+    const bool looksCloser = static_cast<bool>(options.OwnWindow);
 
     for (;;)
     {
@@ -1070,12 +1121,28 @@ std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<co
 
         if (*pressed >= 0 && static_cast<size_t>(*pressed) < listed.size())
         {
-            return listed[static_cast<size_t>(*pressed)];
+            const std::filesystem::path& copy = listed[static_cast<size_t>(*pressed)];
+
+            // The question may have stood for long: a copy gone since is none to start, nor a place for a download.
+            if (looksCloser && !HasGameData(copy))
+            {
+                notice = ReportNoneIn(copy, options.NoSystemWindows);
+                continue;
+            }
+
+            return copy;
         }
 
-        const auto picked = options.NoSystemWindows
-                                ? std::expected<std::filesystem::path, std::string>(std::unexpect, "there's none")
-                                : PickFolder();
+        std::expected<std::filesystem::path, std::string> picked = options.Picked;
+
+        if (!options.NoSystemWindows)
+        {
+            picked = PickFolder();
+        }
+        else if (options.Picked.empty())
+        {
+            picked = std::unexpected("there's none");
+        }
 
         if (!picked)
         {
@@ -1094,21 +1161,23 @@ std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<co
             continue;
         }
 
-        if (HasGameData(*picked))
+        if (HasGameData(*picked) || (options.Unfinished && options.Unfinished(*picked)))
         {
             return *picked;
         }
 
-        std::vector<std::filesystem::path> inside = FindInstalls(*picked, ChosenFolderDepth);
+        MCSearchAllowance allowance;
+        std::vector<std::filesystem::path> inside = InstallsIn(*picked, ChosenFolderDepth, allowance, !looksCloser);
 
-        if (inside.size() == 1)
+        // The one copy found in a search cut short may not be the only one: it's asked about.
+        if (inside.size() == 1 && !(looksCloser && allowance.RanOut()))
         {
             return inside.front();
         }
 
         if (inside.empty())
         {
-            notice = ReportNoneIn(*picked);
+            notice = ReportNoneIn(*picked, options.NoSystemWindows);
             continue;
         }
 

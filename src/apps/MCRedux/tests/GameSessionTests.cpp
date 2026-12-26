@@ -10,6 +10,7 @@
 #include "iface/MCTacticalInterface.h"
 #include "lib/MCFastFile.h"
 #include "lib/MCFastFileSet.h"
+#include "lib/MCFatal.h"
 #include "lib/MCFilesAhead.h"
 #include "lib/MCFitIniFile.h"
 #include "linkup/MCFidpMessage.h"
@@ -215,6 +216,37 @@ TEST_CASE("system config: SYSTEM.CFG gives the sound switches, the ABL debugger 
     ReadSystemText(SystemConfigText("[UseSound]\r\n\r\n[UseMusic]\r\n\r\n", "0"));
     CHECK_EQ(UseSound, 0);
     CHECK_EQ(UseMusic, 0);
+}
+
+/// <summary>
+/// Port-only (Redux HD): the start is told once SYSTEM.CFG has been read whole, which is when a folder its search found is
+/// remembered: not for a file without all the game needs, and once only.
+/// </summary>
+TEST_CASE("system config: the start is told, once, of a SYSTEM.CFG read whole, and not of a broken one")
+{
+    SavedSettings saved;
+    int32_t told = 0;
+    MCSystemConfigRead = [&] { ++told; };
+    MCFatalHook = [](std::string_view report) { throw std::runtime_error(std::string(report)); };
+    bool stopped = false;
+
+    try
+    {
+        ReadSystemText("FITini\r\n[UseSound]\r\nFITend\r\n");
+    }
+    catch (const std::runtime_error&)
+    {
+        stopped = true;
+    }
+
+    MCFatalHook = nullptr;
+    CHECK(stopped);
+    CHECK_EQ(told, 0);
+
+    ReadSystemText(SystemConfigText("", "0"));
+    CHECK_EQ(told, 1);
+    ReadSystemText(SystemConfigText("", "0"));
+    CHECK_EQ(told, 1);
 }
 
 /// <summary>

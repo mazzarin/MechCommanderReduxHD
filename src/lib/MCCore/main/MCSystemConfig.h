@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <string>
 #include <string_view>
 
@@ -114,6 +115,12 @@ void OpenGameFastFiles();
 /// temporary folder under the save path). A missing ABL entry or path is fatal.
 /// </summary>
 void ReadSystemConfig(MCFitIniFile& file);
+
+/// <summary>
+/// Port-only (Redux HD): when set (by the program's start), called once, as <see cref="ReadSystemConfig"/> has read all
+/// it needs: the folder holds a game that starts. One that can't be read never gets there.
+/// </summary>
+extern std::function<void()> MCSystemConfigRead;
 
 /// <summary>
 /// Reads PREFS.CFG's "MechCommander" block from <paramref name="file"/>: palette cycling, gamma (which "Brightness"

@@ -332,6 +332,12 @@ namespace
                                                      MCGameFolder::MCSearchAllowance& allowance)
     {
         std::vector<std::filesystem::path> entries;
+
+        if (allowance.RanOut())
+        {
+            return entries;
+        }
+
         std::error_code error;
 
         // Most of the places aren't there: each is another program's.
@@ -361,11 +367,16 @@ namespace
         explicit MCSearch(MCGameFolder::MCSearchAllowance& allowance) : _Allowance(allowance) {}
 
         /// <summary>
-        /// Adds the installs in <paramref name="folder"/>, unless it was searched as deep before or is named through one
-        /// of Wine's drive links.
+        /// Adds the installs in <paramref name="folder"/>, unless it was searched as deep before, is named through one of
+        /// Wine's drive links, or the allowance has run out: then the disk isn't asked about it at all.
         /// </summary>
         void Search(const std::filesystem::path& folder, int depth)
         {
+            if (_Allowance.RanOut())
+            {
+                return;
+            }
+
             if (std::any_of(folder.begin(), folder.end(),
                             [](const std::filesystem::path& part) { return part == DriveLinksFolder; }))
             {
@@ -450,6 +461,12 @@ std::vector<std::filesystem::path> MCHomeSearch::Find(const std::filesystem::pat
     {
         for (const std::filesystem::path& file : SortedEntries(home / name, allowance))
         {
+            // (Nothing more is read once the allowance has run out: a file's game couldn't be searched for.)
+            if (allowance.RanOut())
+            {
+                break;
+            }
+
             std::error_code error;
 
             if (file.extension() == LutrisExtension && std::filesystem::is_regular_file(file, error))

@@ -163,4 +163,10 @@ namespace MCFirstStart
     /// <returns>The button pressed; none when the window is closed, or can't open (logged).</returns>
     std::optional<size_t> Ask(std::string_view heading, std::string_view text,
                               std::span<const std::string_view> buttons, const MCWindowOptions& options = {});
+
+    /// <summary>As <see cref="Ask"/>, for a caller that must tell a question closed from one that couldn't be asked.</summary>
+    /// <returns>The button pressed, none when the window is closed; or why the question can't be shown (logged too).</returns>
+    std::expected<std::optional<size_t>, std::string> TryAsk(std::string_view heading, std::string_view text,
+                                                             std::span<const std::string_view> buttons,
+                                                             const MCWindowOptions& options = {});
 }

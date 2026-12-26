@@ -5316,9 +5316,31 @@ TEST_CASE_ISOLATED("first start: --get-content gets what a first start gets and 
     SDL_Quit();
 }
 
+namespace
+{
+    /// <summary>The SYSTEM.CFG of the release's game (<see cref="HostConfig"/>).</summary>
+    constexpr std::string_view HostedConfig = "FITini\nFITend\n";
+
+    /// <summary>The release's list has a SYSTEM.CFG too, in a zip of its own.</summary>
+    void HostConfig(MCHostedRelease& release)
+    {
+        constexpr std::string_view ZipName = "config-2.zip";
+        const std::string zip = StoredZip({{"SYSTEM.CFG", std::string(HostedConfig)}});
+        Write(release.Host.Path() / ZipName, zip);
+        MCContentList::MCList list = release.List;
+        list.Zips.push_back({std::string(ZipName), zip.size(), MCSha256::Of(zip)});
+        list.Files.push_back({.Path = "SYSTEM.CFG",
+                              .Set = "game",
+                              .Size = HostedConfig.size(),
+                              .Sha256 = MCSha256::Of(HostedConfig),
+                              .Zip = std::string(ZipName)});
+        release.SetList(std::move(list));
+    }
+}
+
 TEST_CASE_ISOLATED(
     "first start: an install whose game is lost gets what's missing where the start asks for it (Linux's "
-    "question), nothing it still has; elsewhere its record is taken as it is")
+    "question), nothing it still has; elsewhere its record is taken as it is; the player's own copy gets nothing")
 {
     if (!WindowsOpen())
     {
@@ -5327,17 +5349,7 @@ TEST_CASE_ISOLATED(
 
     MCHostedRelease release("lost-game");
     const std::filesystem::path& game = release.Game.Path();
-    constexpr std::string_view Config = "FITini\nFITend\n";
-    const std::string zip = StoredZip({{"SYSTEM.CFG", std::string(Config)}});
-    Write(release.Host.Path() / "config-2.zip", zip);
-    MCContentList::MCList list = release.List;
-    list.Zips.push_back({"config-2.zip", zip.size(), MCSha256::Of(zip)});
-    list.Files.push_back({.Path = "SYSTEM.CFG",
-                          .Set = "game",
-                          .Size = Config.size(),
-                          .Sha256 = MCSha256::Of(Config),
-                          .Zip = "config-2.zip"});
-    release.SetList(std::move(list));
+    HostConfig(release);
     std::deque<MCFolderSource> made;
     MCContentAtStart::MCStart start{.GameFolder = game,
                                     .RunningBuild = RunningBuild,
@@ -5351,7 +5363,7 @@ TEST_CASE_ISOLATED(
                                     .Window = TestWindow(1)};
     PrepareFirstStart(release);
     REQUIRE_EQ(MCContentAtStart::GetContentOnly(start), 0);
-    REQUIRE_EQ(Read(game / "SYSTEM.CFG"), std::string(Config));
+    REQUIRE_EQ(Read(game / "SYSTEM.CFG"), std::string(HostedConfig));
     made.clear();
 
     // Its game there, it needs nothing.
@@ -5370,10 +5382,78 @@ TEST_CASE_ISOLATED(
 
     start.GetsLostGame = true;
     CHECK(MCContentAtStart::BeforeOpening(start, {}, std::nullopt, *record) == MCContentAtStart::MCOutcome::Play);
-    CHECK_EQ(Read(game / "SYSTEM.CFG"), std::string(Config));
+    CHECK_EQ(Read(game / "SYSTEM.CFG"), std::string(HostedConfig));
     CHECK_EQ(Read(game / "data" / "same.fit"), std::string("same in both"));
     REQUIRE_EQ(made.size(), size_t{1});
     CHECK_EQ(std::ranges::count(made.front().Asked(), std::string("update-2.zip")), 0);
+    made.clear();
+
+    // A copy of the player's own, which no download made, has lost its SYSTEM.CFG too: nothing is put into it.
+    std::filesystem::remove_all(game);
+    Write(game / "data" / "same.fit", "the player's own");
+    const std::map<std::string, std::string> own = FolderContents(game);
+    auto noRecord = MCInstalled::Read(game);
+    REQUIRE(noRecord.has_value());
+    CHECK(MCContentAtStart::BeforeOpening(start, {}, std::nullopt, *noRecord) == MCContentAtStart::MCOutcome::Play);
+    CHECK(made.empty());
+    CHECK(FolderContents(game) == own);
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED(
+    "first start: a lost game's files kept out by another copy of the game aren't taken for in place: the "
+    "window says so, and once that copy closes they go in, nothing downloaded again")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    MCHostedRelease release("lost-game-held");
+    const std::filesystem::path& game = release.Game.Path();
+    HostConfig(release);
+    std::deque<MCFolderSource> made;
+    // (A lobby's start with no time to wait, so the other copy isn't waited for.)
+    constexpr std::string_view AtOnce = "-host";
+    const MCContentAtStart::MCStart start{.GameFolder = game,
+                                          .RunningBuild = RunningBuild,
+                                          .Content = release.Setup(),
+                                          .Source = [&]() -> std::unique_ptr<MCContentStage::MCSource>
+                                          {
+                                              made.emplace_back(release.Host.Path());
+                                              return std::make_unique<MCBorrowedSource>(made.back());
+                                          },
+                                          .GetsLostGame = true,
+                                          .Window = TestWindow(1),
+                                          .LobbyTime = {}};
+    PrepareFirstStart(release);
+    REQUIRE_EQ(MCContentAtStart::GetContentOnly(start), 0);
+    std::filesystem::remove(game / "SYSTEM.CFG");
+    auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    const std::unique_ptr<MCUpdateLock> own = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    std::unique_ptr<MCUpdateLock> other = MCUpdateLock::Open(game, MCUpdateLock::GameLock);
+    REQUIRE(own != nullptr);
+    REQUIRE(other != nullptr);
+    REQUIRE(other->TryShared());
+
+    // Downloaded, then kept out; QUIT. The next start, that copy still open, asks again without the network.
+    for (const size_t downloads : {size_t{1}, size_t{0}})
+    {
+        made.clear();
+        MCFirstStart::MCStartLog log;
+        CHECK(MCContentAtStart::BeforeOpening(start, AtOnce, *own, *record) == MCContentAtStart::MCOutcome::Quit);
+        CHECK(log.Text().contains("another copy of the game holds the folder"));
+        CHECK_EQ(made.size(), downloads);
+        CHECK(release.Armed());
+        CHECK(!std::filesystem::exists(game / "SYSTEM.CFG"));
+    }
+
+    // It closes: they go in.
+    other.reset();
+    CHECK_EQ(MCContentAtStart::GetContentOnly(start, *own), 0);
+    CHECK(made.empty());
+    CHECK_EQ(Read(game / "SYSTEM.CFG"), std::string(HostedConfig));
     SDL_Quit();
 }
 
@@ -5704,6 +5784,36 @@ TEST_CASE_ISOLATED(
     const auto none = MCGameFolder::Ask({}, install, question);
     REQUIRE(none.has_value());
     CHECK(none->empty());
+    SDL_Quit();
+}
+
+TEST_CASE_ISOLATED("first start: a question whose window can't open is an error, one the player closes isn't")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    constexpr std::array<std::string_view, 1> Buttons = {"QUIT"};
+    const auto asked = [&]
+    { return MCFirstStart::TryAsk("MECHCOMMANDER GOLD", "ONE LINE.", Buttons, {.Hidden = true}); };
+    const MCGameFolder::MCAskOptions question{.OwnWindow = [&](std::string_view, std::span<const std::string_view>)
+                                              { return asked(); },
+                                              .NoSystemWindows = true};
+    SDL_Event quit{};
+    quit.type = SDL_EVENT_QUIT;
+    REQUIRE(SDL_PushEvent(&quit));
+    const auto closed = MCGameFolder::Ask({}, std::nullopt, question);
+    REQUIRE(closed.has_value());
+    CHECK(closed->empty());
+
+    // A renderer the machine doesn't have, as SDL_RENDER_DRIVER may name.
+    REQUIRE(SDL_SetHintWithPriority(SDL_HINT_RENDER_DRIVER, "none such", SDL_HINT_OVERRIDE));
+    CHECK(!asked().has_value());
+    CHECK(!MCFirstStart::Ask("MECHCOMMANDER GOLD", "ONE LINE.", Buttons, {.Hidden = true}).has_value());
+    const auto failed = MCGameFolder::Ask({}, std::nullopt, question);
+    REQUIRE(!failed.has_value());
+    CHECK(failed.error().starts_with("Couldn't ask where MechCommander Gold is: its window can't open"));
     SDL_Quit();
 }
 

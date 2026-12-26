@@ -182,7 +182,8 @@ namespace
     /// </summary>
     MCInstalled::MCStartNeed NeedOf(const MCStart& start, const MCInstalled::MCRecord& record)
     {
-        if (start.GetsLostGame && !MCGameFolder::HasGameData(start.GameFolder))
+        // The file itself: an update that waits to go in isn't the game yet.
+        if (start.GetsLostGame && record.Release != 0 && !MCGameFolder::HasGameConfig(start.GameFolder))
         {
             return MCInstalled::MCStartNeed::Needed;
         }
@@ -320,9 +321,16 @@ namespace
         const bool needed = need == MCInstalled::MCStartNeed::Needed;
         SDL_Log("Updates: the start gets the game's content%s", needed ? "" : ", which its program was installed for");
 
-        if (const std::optional<MCOutcome> ended = Download(start); ended)
+        // Linux's repair, downloaded before but kept out by another copy of the game, only has to go in.
+        const bool downloaded =
+            needed && start.GetsLostGame && MCContentSwap::Waiting(*MakeDisk(), start.GameFolder) == true;
+
+        if (!downloaded)
         {
-            return *ended;
+            if (const std::optional<MCOutcome> ended = Download(start); ended)
+            {
+                return *ended;
+            }
         }
 
         for (;;)

@@ -30,6 +30,7 @@ std::string MissionName = "MechCmdr1.fit";
 bool AblDebuggerEnabled = false;
 bool DebugGameSystem = false;
 bool GNoSound = false;
+std::function<void()> MCSystemConfigRead;
 
 namespace
 {
@@ -164,6 +165,11 @@ void ReadSystemConfig(MCFitIniFile& file)
     ReadPath(file, "CDsoundPath", CDsoundPath, " Could not find CD sound path ");
     ReadPath(file, "CDspritePath", CDspritePath, " Could not find CD sprite path ");
     ReadPath(file, "CDmoviePath", CDmoviePath, " Could not find CD movie path ");
+
+    if (const std::function<void()> read = std::exchange(MCSystemConfigRead, nullptr))
+    {
+        read();
+    }
 }
 
 void ReadPreferences(MCFitIniFile& file)

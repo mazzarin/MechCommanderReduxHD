@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "../MCGameFolder.h"
 #ifndef _WIN32
+#include "../MCFirstStart.h"
 #include "../MCHomeSearch.h"
 #endif
 #include "MCContentFixture.h"
@@ -43,6 +44,40 @@ namespace
 
     /// <summary>The whole of a small file, or empty when it can't be read (the content fixture's).</summary>
     constexpr auto& ReadAll = MCContentFixture::Read;
+
+    /// <summary>
+    /// The question where there's no message box and no folder dialog, its own window played: a button pressed each time
+    /// it's asked, the window closed once there are none.
+    /// </summary>
+    struct MCPlayedQuestion
+    {
+        using Words = std::vector<std::string>;
+        std::deque<std::string> Presses;
+        /// <summary>What it said, and its buttons, each time.</summary>
+        Words Texts;
+        std::vector<Words> Buttons;
+
+        MCGameFolder::MCAskOptions Options()
+        {
+            return {.OwnWindow = [this](std::string_view text,
+                                        std::span<const std::string_view> buttons) -> std::optional<size_t>
+                    {
+                        Texts.emplace_back(text);
+                        Buttons.emplace_back(buttons.begin(), buttons.end());
+
+                        if (Presses.empty())
+                        {
+                            return std::nullopt;
+                        }
+
+                        const auto pressed = std::ranges::find(buttons, Presses.front());
+                        Presses.pop_front();
+                        REQUIRE(pressed != buttons.end());
+                        return pressed - buttons.begin();
+                    },
+                    .NoSystemWindows = true};
+        }
+    };
 
 #ifndef _WIN32
     /// <summary>Where the original's installer puts the game on a Wine drive, from the prefix's folder.</summary>
@@ -426,38 +461,58 @@ TEST_CASE("launcher: a new download needs an empty folder of its own; one begun 
 }
 
 /// <summary>
+/// Linux's --get-content on a folder no download is known in: one that's fit for a new one then awaits it, as a first
+/// start's does; the player's own copy that has lost its SYSTEM.CFG is refused, nothing written into it. One with a game,
+/// or with content installed before, stays as it is.
+/// </summary>
+TEST_CASE("launcher: --get-content begins a download only in a folder of its own, never in the player's own copy")
+{
+    const ScratchFolder scratch("begin-download");
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    constexpr auto& Contents = MCContentFixture::FolderContents;
+
+    const std::filesystem::path own = MakeInstall(scratch.Path() / "own");
+    WriteIn(own, "data/mine.fit", "the player's own");
+    const auto whole = Contents(own);
+    CHECK(MCGameFolder::BeginDownload(*disk, own).has_value());
+    CHECK(Contents(own) == whole);
+
+    std::filesystem::remove(own / "SYSTEM.CFG");
+    const auto lost = Contents(own);
+    const auto refused = MCGameFolder::BeginDownload(*disk, own);
+    REQUIRE(!refused.has_value());
+    CHECK(refused.error().contains("own has other files in it."));
+    CHECK(Contents(own) == lost);
+    CHECK(!MCContentUpdater::AwaitsInstall(*disk, own));
+
+    const std::filesystem::path fresh = scratch.Path() / "fresh";
+    REQUIRE(MCGameFolder::BeginDownload(*disk, fresh).has_value());
+    CHECK(MCContentUpdater::AwaitsInstall(*disk, fresh));
+
+    const std::filesystem::path installed = scratch.Path() / "installed";
+    MCInstalled::MCRecord record;
+    record.Release = 1;
+    WriteIn(installed, MCInstalled::RecordPath, MCInstalled::Text(record));
+    const auto before = Contents(installed);
+    CHECK(MCGameFolder::BeginDownload(*disk, installed).has_value());
+    CHECK(Contents(installed) == before);
+}
+
+/// <summary>
 /// Linux's desktops may show no message box (Wayland without zenity) and no folder dialog: the question is then asked in
 /// the game's own window, and what's in the way of an answer is said there as it's asked again.
 /// </summary>
 TEST_CASE("launcher: with no message box or folder dialog the game's own window asks which copy to play, and says "
           "what's in the way")
 {
-    using Words = std::vector<std::string>;
+    using Words = MCPlayedQuestion::Words;
     const ScratchFolder scratch("own-window");
     const std::filesystem::path install = scratch.Path() / "MechCommander Gold";
-    Words texts;
-    std::vector<Words> buttonsShown;
-    // The buttons pressed, a question each; the window is closed once there are none.
-    std::deque<std::string> presses;
-    const MCGameFolder::MCAskOptions options{
-        .Notice = "Some of it is lost.",
-        .OwnWindow = [&](std::string_view text, std::span<const std::string_view> buttons) -> std::optional<size_t>
-        {
-            texts.emplace_back(text);
-            buttonsShown.emplace_back(buttons.begin(), buttons.end());
-
-            if (presses.empty())
-            {
-                return std::nullopt;
-            }
-
-            const auto pressed = std::ranges::find(buttons, presses.front());
-            presses.pop_front();
-            REQUIRE(pressed != buttons.end());
-            return pressed - buttons.begin();
-        },
-        .Ready = [&] { return MCGameFolder::DownloadReady(*MakeDisk(), install); },
-        .NoSystemWindows = true};
+    MCPlayedQuestion question;
+    auto& [presses, texts, buttonsShown] = question;
+    MCGameFolder::MCAskOptions options = question.Options();
+    options.Notice = "Some of it is lost.";
+    options.Ready = [&] { return MCGameFolder::DownloadReady(*MakeDisk(), install); };
 
     // The download refused, then no folder dialog, then the window closed: the player quits.
     MCContentFixture::Write(install / "notes.txt", "the player's own");
@@ -480,17 +535,99 @@ TEST_CASE("launcher: with no message box or folder dialog the game's own window 
     CHECK(*downloaded == install);
 
     // Copies found: each by its number and its folder's name.
-    const std::vector<std::filesystem::path> found = {scratch.Path() / "One", scratch.Path() / "Two"};
+    const std::vector<std::filesystem::path> found = {MakeInstall(scratch.Path() / "One"),
+                                                      MakeInstall(scratch.Path() / "Two")};
     presses = {"2. Two"};
     const auto chosen = MCGameFolder::Ask(found, std::nullopt, options);
     REQUIRE(chosen.has_value());
     CHECK(*chosen == found[1]);
     CHECK((buttonsShown.back() == Words{"1. One", "2. Two", "OTHER FOLDER...", "QUIT"}));
 
+    // One gone by the time it's picked isn't the answer: it's said, and the question asked again.
+    std::filesystem::remove(found[1] / "SYSTEM.CFG");
+    presses = {"2. Two", "1. One"};
+    const auto other = MCGameFolder::Ask(found, std::nullopt, options);
+    REQUIRE(other.has_value());
+    CHECK(*other == found[0]);
+    CHECK(
+        texts.back().starts_with(std::format("There's no MechCommander Gold in {}.", MCFileSystem::ToUtf8(found[1]))));
+
     // With no window of its own (the Mac, Windows) it can't be asked, and says so.
     const auto unasked = MCGameFolder::Ask(found, std::nullopt, {.NoSystemWindows = true});
     REQUIRE(!unasked.has_value());
     CHECK(unasked.error().starts_with("Couldn't ask where MechCommander Gold is"));
+}
+
+/// <summary>
+/// A first download stopped partway has MCX.EXE and SYSTEM.CFG in the updater's own folder, which looks like an install.
+/// Linux's search never takes it for one, and its question goes on with the download in the folder picked.
+/// </summary>
+TEST_CASE("launcher: an unfinished download is gone on with in the folder picked, and its staged files are no copy of "
+          "the game")
+{
+    const ScratchFolder scratch("unfinished");
+    const std::filesystem::path begun = scratch.Path() / "Games" / "MCG";
+    REQUIRE(MCContentUpdater::Choose(*MakeDisk(), begun, {}));
+    const std::filesystem::path staged =
+        MakeInstall(begun / std::filesystem::path(MCContentSwap::StagedFolder).make_preferred());
+    MakeInstall(begun / std::filesystem::path(MCContentList::BackupFolder) / "old");
+    constexpr int Depth = 4;
+    MCGameFolder::MCSearchAllowance allowance;
+    CHECK(MCGameFolder::FindInstalls(scratch.Path(), Depth, allowance).empty());
+    CHECK(!allowance.RanOut());
+    // (The Mac's own search is as it was.)
+    CHECK(std::ranges::contains(MCGameFolder::FindInstalls(scratch.Path(), Depth), staged));
+
+    MCPlayedQuestion question;
+    MCGameFolder::MCAskOptions options = question.Options();
+    options.Unfinished = [](const std::filesystem::path& folder)
+    { return MCContentUpdater::AwaitsInstall(*MakeDisk(), folder); };
+    options.Picked = begun;
+    question.Presses = {"CHOOSE FOLDER..."};
+    const auto goesOn = MCGameFolder::Ask({}, std::nullopt, options);
+    REQUIRE(goesOn.has_value());
+    CHECK_EQ(MCFileSystem::ToUtf8(*goesOn), MCFileSystem::ToUtf8(begun));
+
+    // In a build that gets no content there's nothing to go on with, nor a game.
+    options.Unfinished = nullptr;
+    question.Presses = {"CHOOSE FOLDER..."};
+    const auto none = MCGameFolder::Ask({}, std::nullopt, options);
+    REQUIRE(none.has_value());
+    CHECK(none->empty());
+    CHECK(question.Texts.back().starts_with("There's no MechCommander Gold in "));
+}
+
+/// <summary>
+/// A folder picked with more folders in it than a search reads: the one copy found so far may not be the only one, so the
+/// question lists it rather than taking it.
+/// </summary>
+TEST_CASE("launcher: the one copy found in a folder too large to search whole is asked about, not taken")
+{
+    const ScratchFolder scratch("large");
+    const std::filesystem::path first = MakeInstall(scratch.Path() / "0000");
+    MCPlayedQuestion question;
+    MCGameFolder::MCAskOptions options = question.Options();
+    options.Picked = scratch.Path();
+
+    question.Presses = {"CHOOSE FOLDER..."};
+    const auto only = MCGameFolder::Ask({}, std::nullopt, options);
+    REQUIRE(only.has_value());
+    CHECK(*only == first);
+    CHECK_EQ(question.Texts.size(), size_t{1});
+
+    for (int i = 0; i < MCGameFolder::MaxFoldersSearched; i++)
+    {
+        std::filesystem::create_directory(scratch.Path() / std::format("between {}", i));
+    }
+
+    MakeInstall(scratch.Path() / "zzzz");
+    question.Texts.clear();
+    question.Presses = {"CHOOSE FOLDER...", "1. 0000"};
+    const auto asked = MCGameFolder::Ask({}, std::nullopt, options);
+    REQUIRE(asked.has_value());
+    CHECK(*asked == first);
+    REQUIRE_EQ(question.Texts.size(), size_t{2});
+    CHECK(question.Texts.back().starts_with("Which copy of MechCommander Gold"));
 }
 
 // Linux's search of the home folder (MCHomeSearch.h) and what else its start does to find the game, the first tests from
@@ -550,6 +687,39 @@ TEST_CASE("launcher: on Linux the whole search shares one allowance; the one cop
     CHECK((MCGameFolder::MCFound{.Installs = {first}, .CutShort = true}.Only().empty()));
     CHECK((MCGameFolder::MCFound{.Installs = {first, second}}.Only().empty()));
     CHECK(MCGameFolder::MCFound().Only().empty());
+}
+
+/// <summary>
+/// Once the allowance has run out nothing more is asked of the disk, which may be a slow network folder: here the file of
+/// a Lutris game that can't be read, which the log would name.
+/// </summary>
+TEST_CASE("launcher: on Linux the search asks nothing more of the disk once its allowance has run out")
+{
+    const ScratchFolder scratch("ran-out");
+    const std::filesystem::path& home = scratch.Path();
+    const std::filesystem::path games = home / ".config/lutris/games";
+    constexpr std::string_view Unread = "Lutris's ";
+    const std::filesystem::path first = MakeInstall(home / "A");
+    MakeInstall(home / "B");
+    MCContentFixture::Write(games / "a.yml", "game:\n  exe: ~/A/MCX.EXE\n");
+    MCContentFixture::Write(games / "b.yml", "game:\n  exe: ~/B/MCX.EXE\n");
+    MCContentFixture::Write(games / "c.yml", "game:\n  exe: ~/A/MCX.EXE\n");
+    std::filesystem::permissions(games / "c.yml", std::filesystem::perms::none);
+
+    // Lutris's folder and A: B is one too many, and c.yml comes after it.
+    const MCFirstStart::MCStartLog log;
+    MCGameFolder::MCSearchAllowance two(2);
+    CheckFound(MCHomeSearch::Find(home, two), {first});
+    CHECK(two.RanOut());
+    CHECK(!log.Text().contains(Unread));
+
+    // (An account that reads every file, a container's root, has nothing in the log either way.)
+    if (std::ifstream(games / "c.yml").fail())
+    {
+        MCGameFolder::MCSearchAllowance plenty;
+        CHECK_EQ(MCHomeSearch::Find(home, plenty).size(), size_t{2});
+        CHECK(log.Text().contains(Unread));
+    }
 }
 
 /// <summary>
@@ -732,6 +902,33 @@ TEST_CASE("launcher: the chosen game folder is remembered for the next start")
     const std::filesystem::path other = scratch.Path() / "MCG";
     CHECK(MCGameFolder::Remember(user, other).empty());
     CHECK(MCGameFolder::Remembered(user) == other);
+}
+
+/// <summary>
+/// A folder the start came to by itself is remembered only while nothing else has been: not over the choice another start
+/// made as this one ran, nor (an unfinished download gone on with) over a copy chosen before, whose disk may be away.
+/// </summary>
+TEST_CASE("launcher: a game folder the start came to by itself never takes a choice's place")
+{
+    const ScratchFolder scratch("remember-found");
+    const std::filesystem::path user = scratch.Path() / "user";
+    const std::filesystem::path found = scratch.Path() / "found";
+    const std::filesystem::path choice = scratch.Path() / "choice";
+
+    // Nothing remembered: it is.
+    CHECK(MCGameFolder::RememberFound(user, found, {}).empty());
+    CHECK(MCGameFolder::Remembered(user) == found);
+
+    // Chosen since the start looked, or before a download went on.
+    CHECK(MCGameFolder::Remember(user, choice).empty());
+    CHECK(MCGameFolder::RememberFound(user, found, found).empty());
+    CHECK(MCGameFolder::Remembered(user) == choice);
+    CHECK(MCGameFolder::RememberFound(user, found, {}).empty());
+    CHECK(MCGameFolder::Remembered(user) == choice);
+
+    // Still the one remembered as the start looked, its game gone: the one found takes its place.
+    CHECK(MCGameFolder::RememberFound(user, found, choice).empty());
+    CHECK(MCGameFolder::Remembered(user) == found);
 }
 
 /// <summary>

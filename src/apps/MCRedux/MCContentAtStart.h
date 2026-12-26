@@ -32,8 +32,8 @@ namespace MCContentAtStart
         /// <summary>The lowest content release the program plays (0: any).</summary>
         uint64_t LowestContentRelease = 0;
         /// <summary>
-        /// Whether a copy whose record says its content is in, but whose game is gone (MCGameFolder::HasGameData), gets
-        /// what's missing as a first start gets it all.
+        /// Whether a copy whose record says its content is in, but whose SYSTEM.CFG is gone, gets what's missing as a first
+        /// start gets it all. Never one with no such record: a copy of the player's own, which nothing is put into.
         /// </summary>
         bool GetsLostGame = false;
         /// <summary>How the first start's windows open (the tests': hidden, their answer given).</summary>

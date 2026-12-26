@@ -295,15 +295,19 @@ namespace
     /// Linux's question of which copy to play (MCGameFolder::Ask), with the game's download offered into <paramref
     /// name="install"/>, where <paramref name="offersDownload"/>: in the game's own window where the desktop shows no
     /// message box. An install there that has lost its game is told of: there's no setup to run again, and the download
-    /// gets what's missing.
+    /// gets what's missing. A folder picked where a download isn't finished goes on with it, in a build that updates its
+    /// content (<paramref name="contentUpdates"/>).
     /// </summary>
-    MCGameFolder::MCAskOptions LinuxQuestion(const std::filesystem::path& install, bool offersDownload)
+    MCGameFolder::MCAskOptions LinuxQuestion(const std::filesystem::path& install, bool offersDownload,
+                                             bool contentUpdates)
     {
         using MCContentUpdater::MCSetupInstall;
         MCGameFolder::MCAskOptions options{
             .OwnWindow = [](std::string_view text, std::span<const std::string_view> buttons)
-            { return MCFirstStart::Ask(WhichGameHeading, text, buttons, {.MostLines = MostQuestionLines}); },
-            .Ready = [install] { return MCGameFolder::DownloadReady(*MakeDisk(), install); }};
+            { return MCFirstStart::TryAsk(WhichGameHeading, text, buttons, {.MostLines = MostQuestionLines}); },
+            .Ready = [install] { return MCGameFolder::DownloadReady(*MakeDisk(), install); },
+            .Unfinished = [contentUpdates](const std::filesystem::path& folder)
+            { return AwaitsInstall(folder, contentUpdates); }};
 
         if (offersDownload && MCContentUpdater::SetupInstallOf(*MakeDisk(), install) == MCSetupInstall::Kept &&
             !MCContentUpdater::AwaitsInstall(*MakeDisk(), install))
@@ -324,9 +328,10 @@ namespace
         std::filesystem::path Folder;
         /// <summary>
         /// Linux: the search found it, and it's to be remembered once the game has read its SYSTEM.CFG: a copy the game
-        /// can't play isn't kept to.
+        /// can't play isn't kept to. What was remembered as it searched (empty: nothing): a choice made in another start
+        /// since stays (MCGameFolder::RememberFound).
         /// </summary>
-        bool RememberOnceRead = false;
+        std::optional<std::filesystem::path> RememberedBefore;
     };
 
     /// <summary>
@@ -335,8 +340,9 @@ namespace
     /// installer prepared for its first start (in a build that updates its content, <paramref name="contentUpdates"/>),
     /// the folder chosen last time, the one copy in the usual places (MCGameFolder), or the player's choice, remembered
     /// for next time. On Linux, where the question chose the download, the folder chosen last time comes before one a
-    /// download waits in, and MCREDUX_CHOOSE_FOLDER before both. The folder is empty when the player quits; an error
-    /// naming every folder tried when --data names no game (a script gets no questions).
+    /// download waits in, the current and the program's folder too, and MCREDUX_CHOOSE_FOLDER before both. The folder is
+    /// empty when the player quits; an error naming every folder tried when --data names no game (a script gets no
+    /// questions), or why the question can't be asked.
     /// </summary>
     std::expected<MCGameFound, std::string> FindGameData(const std::filesystem::path& dataArgument,
                                                          const std::filesystem::path& userFolder, bool contentUpdates)
@@ -356,11 +362,30 @@ namespace
             candidates.push_back(std::move(folder));
         }
 
+        const bool choose = MCGameFolder::ChoiceRequested();
+        const std::filesystem::path remembered = MCGameFolder::Remembered(userFolder);
+#ifdef __linux__
+        // (An unfinished download picked where the question was asked is remembered too, and goes on.)
+        const auto playsRemembered = [&]
+        {
+            return !choose && !remembered.empty() &&
+                   (MCGameFolder::HasGameData(remembered) || AwaitsInstall(remembered, contentUpdates));
+        };
+
+        // The download was chosen where the question is asked: asked again, or another copy chosen since, it waits.
+        const auto installFirst = [&] { return !choose && !playsRemembered(); };
+#else
+        const auto playsRemembered = [&]
+        { return !choose && !remembered.empty() && MCGameFolder::HasGameData(remembered); };
+        // The copy the player just installed is the one they mean to play, whatever was chosen before.
+        constexpr auto installFirst = [] { return true; };
+#endif
         std::string tried;
 
         for (const std::filesystem::path& folder : candidates)
         {
-            if (!folder.empty() && (MCGameFolder::HasGameData(folder) || AwaitsInstall(folder, contentUpdates)))
+            if (!folder.empty() && (MCGameFolder::HasGameData(folder) || (AwaitsInstall(folder, contentUpdates) &&
+                                                                          (!dataArgument.empty() || installFirst()))))
             {
                 return MCGameFound{.Folder = folder};
             }
@@ -375,22 +400,17 @@ namespace
                                                tried));
         }
 
-        const bool choose = MCGameFolder::ChoiceRequested();
-        const std::filesystem::path remembered = MCGameFolder::Remembered(userFolder);
-        const auto playsRemembered = [&]
-        { return !choose && !remembered.empty() && MCGameFolder::HasGameData(remembered); };
+        if (const std::filesystem::path installed = MCGameFolder::InstallFolder();
+            installFirst() && AwaitsInstall(installed, contentUpdates))
+        {
 #ifdef __linux__
-        // The download was chosen where the question is asked: asked again, or another copy chosen since, it waits.
-        const bool installFirst = !choose && !playsRemembered();
+            // Gone on with by itself, it's no new choice: a copy chosen before stays remembered, its disk perhaps away.
+            const std::string error = MCGameFolder::RememberFound(userFolder, installed, {});
 #else
-        // The copy the player just installed is the one they mean to play, whatever was chosen before.
-        constexpr bool installFirst = true;
+            const std::string error = MCGameFolder::Remember(userFolder, installed);
 #endif
 
-        if (const std::filesystem::path installed = MCGameFolder::InstallFolder();
-            installFirst && AwaitsInstall(installed, contentUpdates))
-        {
-            if (const std::string error = MCGameFolder::Remember(userFolder, installed); !error.empty())
+            if (!error.empty())
             {
                 SDL_Log("Game folder not remembered: %s", error.c_str());
             }
@@ -409,7 +429,7 @@ namespace
 #ifdef __linux__
         if (!chosen.empty())
         {
-            return MCGameFound{.Folder = std::move(chosen), .RememberOnceRead = true};
+            return MCGameFound{.Folder = std::move(chosen), .RememberedBefore = remembered};
         }
 #endif
 
@@ -426,7 +446,7 @@ namespace
             // There's no setup to own the folder, nor to run again: it's the game's own, kept for the download, which goes
             // on where one stopped and gets what an install there has lost.
             const bool offersDownload = contentUpdates && !install.empty() && !MCGameFolder::HasGameData(install);
-            question = LinuxQuestion(install, offersDownload);
+            question = LinuxQuestion(install, offersDownload, contentUpdates);
 #else
             const bool offersDownload = false;
 #endif
@@ -793,6 +813,20 @@ namespace
 
         const MCFirstStart::MCStartLog log;
         const std::vector<MCSignedFile::MCPublicKey> rootKeys = BuildRootKeys();
+
+#ifdef __linux__
+        // No setup made the folder: a new download goes only where the question's would, looked at before the lock is made
+        // in it.
+        if (!rootKeys.empty())
+        {
+            if (const auto begun = MCGameFolder::BeginDownload(*MakeDisk(), options.DataFolder); !begun)
+            {
+                SDL_Log("Getting the content: %s", begun.error().c_str());
+                return 1;
+            }
+        }
+#endif
+
         const std::unique_ptr<MCUpdateLock> gameLock =
             rootKeys.empty() ? nullptr : MCUpdateLock::Open(options.DataFolder, MCUpdateLock::GameLock);
         SDL_Log("Getting the content for %s", MCFileSystem::ToUtf8(options.DataFolder).c_str());
@@ -1367,17 +1401,22 @@ int main(int argc, char** argv)
 #endif
     MCInternetGame::Setup({.Open = MCOpenWebSocket, .Get = MCMakeHttpGet, .Version = MC_VERSION_SHOWN});
     SetupMco(*options);
+
+    if (gameFound->RememberedBefore)
+    {
+        MCSystemConfigRead = [&]
+        {
+            if (const std::string error =
+                    MCGameFolder::RememberFound(options->UserFolder, dataFolder, *gameFound->RememberedBefore);
+                !error.empty())
+            {
+                SDL_Log("Game folder not remembered: %s", error.c_str());
+            }
+        };
+    }
+
     // An internet game's leaving reaches the service before the GUI stops (RunGame ends it, waiting up to this).
     const int result = RunGame(options->GameCommandLine, InternetLeaveWait);
-
-    // A game that can't read its SYSTEM.CFG has ended before here.
-    if (gameFound->RememberOnceRead)
-    {
-        if (const std::string error = MCGameFolder::Remember(options->UserFolder, dataFolder); !error.empty())
-        {
-            SDL_Log("Game folder not remembered: %s", error.c_str());
-        }
-    }
 
     // Port-only (Redux HD; SPEC-mco-hosting.md's "Seats"): a quit as asked lets go of a seat still held in an MCO room,
     // a moment at most (MCMcoRooms::QuitSeatWait).

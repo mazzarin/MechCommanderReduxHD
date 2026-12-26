@@ -662,9 +662,11 @@ namespace
         return question;
     }
 
-    /// <summary><see cref="MCFirstStart::Ask"/> in a window open already, made the question's height.</summary>
-    std::optional<size_t> AskIn(MCOpenWindow& window, std::string_view heading, std::string_view text,
-                                std::span<const std::string_view> buttons, const MCFirstStart::MCWindowOptions& options)
+    /// <summary><see cref="MCFirstStart::TryAsk"/> in a window open already, made the question's height.</summary>
+    std::expected<std::optional<size_t>, std::string> AskIn(MCOpenWindow& window, std::string_view heading,
+                                                            std::string_view text,
+                                                            std::span<const std::string_view> buttons,
+                                                            const MCFirstStart::MCWindowOptions& options)
     {
         const MCQuestion question = LaidOutQuestion(text, buttons, options.MostLines);
         const std::vector<std::string>& lines = question.Lines;
@@ -703,8 +705,9 @@ namespace
             }
             else if (!SDL_WaitEvent(&event))
             {
-                SDL_Log("First start: the question's window gets no events: %s", SDL_GetError());
-                return std::nullopt;
+                const std::string error = SDL_GetError();
+                SDL_Log("First start: the question's window gets no events: %s", error.c_str());
+                return std::unexpected(std::format("its window gets no events ({})", error));
             }
 
             do
@@ -790,6 +793,13 @@ namespace
 std::optional<size_t> MCFirstStart::Ask(std::string_view heading, std::string_view text,
                                         std::span<const std::string_view> buttons, const MCWindowOptions& options)
 {
+    return TryAsk(heading, text, buttons, options).value_or(std::nullopt);
+}
+
+std::expected<std::optional<size_t>, std::string> MCFirstStart::TryAsk(std::string_view heading, std::string_view text,
+                                                                       std::span<const std::string_view> buttons,
+                                                                       const MCWindowOptions& options)
+{
     if (buttons.empty())
     {
         return std::nullopt;
@@ -801,7 +811,7 @@ std::optional<size_t> MCFirstStart::Ask(std::string_view heading, std::string_vi
     {
         SDL_Log("First start: the question \"%.*s\" can't be asked: %s", static_cast<int>(heading.size()),
                 heading.data(), open.error().c_str());
-        return std::nullopt;
+        return std::unexpected(open.error());
     }
 
     return AskIn(**open, heading, text, buttons, options);
@@ -838,7 +848,8 @@ std::expected<bool, std::string> MCFirstStart::RunAsking(std::string_view headin
 
         // Last, as Escape presses it.
         buttons.push_back(QuitButton);
-        const std::optional<size_t> answer = AskIn(**open, ProblemHeading, ProblemText(done.error()), buttons, options);
+        const std::optional<size_t> answer =
+            AskIn(**open, ProblemHeading, ProblemText(done.error()), buttons, options).value_or(std::nullopt);
 
         if (!answer || buttons[*answer] == QuitButton)
         {
