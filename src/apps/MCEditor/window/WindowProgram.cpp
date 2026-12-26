@@ -101,6 +101,8 @@ namespace
     };
 
     constexpr char ALREADY_OPEN[] = "The map editor is already open.";
+    constexpr char NO_GAME[] = "The map editor didn't find MechCommander Gold.\n\nStart the game first, then open the "
+                               "editor again.";
 
     /// <summary>Tells the map maker why the editor doesn't open.</summary>
     int notOpened(const std::string& why, bool isScript, std::ostream& out)
@@ -204,6 +206,11 @@ int runEditorWindow(const WindowOptions& options, std::ostream& out)
     {
         out << "The editor's window can't be opened: " << SDL_GetError() << '\n';
         return WENT_WRONG;
+    }
+
+    if (!options.isGameKnown)
+    {
+        return notOpened(NO_GAME, isScript, out);
     }
 
     const CString folder = EditorDataPath();

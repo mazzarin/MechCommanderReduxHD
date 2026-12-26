@@ -430,6 +430,26 @@ TEST_CASE_ISOLATED("Editor window: only one editor is open on a game's folder")
 }
 
 /// <summary>
+/// An editor opened by a double click that found no game tells the map maker what to do, and names no folder: it was
+/// told none.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: a start that finds no game says to start the game first")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-no-game");
+    const std::filesystem::path script = Folder(game) / "window.txt";
+    MCEditorTestFiles::WriteBytes(script, "menu File > Exit\n");
+    std::ostringstream said;
+    CHECK_EQ(runEditorWindow({.isGameKnown = false, .script = script}, said), 1);
+    CHECK_EQ(said.str(), "The map editor didn't find MechCommander Gold.\n\nStart the game first, then open the editor "
+                         "again.\n");
+}
+
+/// <summary>
 /// A map's files for other players: Redux HD's own package and the original game's have what the editor's own code packs.
 /// The map's files stay as they are, with nothing left beside them, and a place that can't be written to is said.
 /// </summary>

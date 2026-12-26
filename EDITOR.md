@@ -2319,6 +2319,7 @@ To use `--data` each time, make a shortcut:
 | Problem | Solution |
 |---|---|
 | "...isn't a MechCommander Gold folder: it has no SYSTEM.CFG." | Move `MCEditor.exe` into the game folder. As an alternative, use the option `--data`. |
+| "The map editor didn't find MechCommander Gold." (on a Mac) | Start the game. Then open the editor again. As an alternative, use the option `--data`. |
 | "...has neither the Mission Editor's files (a Teditor folder) nor its setup..." | Click **Browse...**. Then select the drive of the CD or the folder that contains `Teditor`. |
 | "Couldn't make...", "Couldn't copy..." or "Couldn't write..." during setup | Windows does not let the editor write in the game folder. Move the game out of `C:\Program Files` to a different folder, such as `C:\Games`. |
 | You clicked **Exit** in the **Mission Editor Setup** box | Start the editor again. The box opens again. |
