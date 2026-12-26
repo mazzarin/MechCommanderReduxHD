@@ -6,7 +6,7 @@ set(MC_EDITOR_WINDOW_DIR ${MC_EDITOR_DIR}/window)
 set(MC_EDITOR_WINDOW_SOURCES)
 
 foreach(name BoxFields EditorSettings EventBoxes FileBoxes FindPanel ForceBoxes FormBox HeightBox IconPicture LibraryPanel MainWindow MainWindowParts MapBoxes MapPanel MenuModel
-             MissionBoxes NumberField ObjectiveBoxes PaneFrame PaneLayout PickList ProblemsPanel ScrollArea StartBoxes TacticalPanel
+             MissionBoxes NumberField ObjectiveBoxes PaneFrame PaneLayout PickList ProblemsPanel ScrollArea StartBoxes TacticalPanel UnitBoxes
              WindowBox WindowDocument WindowProgram WindowScript WindowUi)
   list(APPEND MC_EDITOR_WINDOW_SOURCES ${MC_EDITOR_WINDOW_DIR}/${name}.cpp)
 endforeach()
@@ -56,6 +56,7 @@ add_dependencies(MCEditor mc_editor_ui)
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorFieldTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveBoxTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorUnitBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWindowFileTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWindowPaneTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWindowTests.cpp PROPERTIES
@@ -63,7 +64,8 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
 # Its boxes' headers include each other from the editor's folder.
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorFieldTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveBoxTests.cpp PROPERTIES
+                            ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveBoxTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorUnitBoxTests.cpp PROPERTIES
                             INCLUDE_DIRECTORIES ${MC_EDITOR_DIR})
 target_link_libraries(mc_tests PRIVATE mc_editor_window)
 add_dependencies(mc_tests mc_editor_ui)

@@ -1,0 +1,101 @@
+<rml>
+<head>
+    <title>Unit Settings</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 900dp; max-width: 97%; }
+        .band { display: flex; flex-direction: row; align-items: flex-end; margin-bottom: 18dp; }
+        .band .label { height: 18dp; }
+        .radios { display: flex; flex-direction: row; align-items: center; height: 26dp; }
+        /* One grid for the box: the orders' list, then four columns. */
+        .beside { flex: 0 0 250dp; }
+        .column { flex: 0 0 144dp; margin-right: 12dp; }
+        .column.last { margin-right: 0; }
+        .column input, .column select { width: 100%; }
+        #equipment { width: 100%; height: 26dp; padding-top: 3dp; margin: 0; }
+        #entries { align-items: center; margin-bottom: 20dp; }
+        #entries input { flex: 0 0 58dp; }
+        #entry-time { margin: 0 22dp 0 -8dp; }
+        #repairs-name { margin-right: 8dp; white-space: nowrap; }
+        #repairs-name.off { color: var(--disabled); }
+        #order-parts { display: flex; flex-direction: row; justify-content: space-between; }
+        #order-list { flex: 0 0 232dp; }
+        #orders { height: 226dp; }
+        #order-buttons { display: flex; flex-direction: row; justify-content: space-between; margin-top: 8dp; }
+        #order-buttons .push { flex: 0 0 55dp; min-width: 0; padding: 4dp 0; margin: 0; }
+        #order { flex: 0 0 612dp; }
+        .cells { display: flex; flex-direction: row; height: 48dp; margin-bottom: 14dp; }
+        .cells .field { white-space: nowrap; }
+        .cells .check { margin-top: 24dp; }
+        #order-description { height: 36dp; margin-bottom: 14dp; color: var(--dim); }
+        #script { width: 210dp; margin: 0 0 0 10dp; }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div id="title" class="caption"></div>
+            <div class="inside">
+                <div class="band">
+                    <div class="beside"><div class="label">Alignment</div><div id="sides" class="radios"></div></div>
+                    <div class="column"><div class="label">Variant</div><div id="variants" class="radios"></div></div>
+                    <div id="color" class="field column"></div>
+                    <div id="pilot" class="field column"></div>
+                    <div class="column last">
+                        <div class="label">Equipment</div>
+                        <button id="equipment" class="push" act="equipment"></button>
+                    </div>
+                </div>
+                <div id="entries" class="band">
+                    <button id="entry-0" class="radio" act="entry" value="0"><div class="mark"><div class="dot"></div></div><div>In play from the start</div></button>
+                    <button id="entry-1" class="radio" act="entry" value="1"><div class="mark"><div class="dot"></div></div><div>Comes in at</div></button>
+                    <input type="text" id="entry-time" act="entry-time"/>
+                    <button id="entry-2" class="radio" act="entry" value="2"><div class="mark"><div class="dot"></div></div><div>Out of play</div></button>
+                    <button id="entry-3" class="radio" act="entry" value="3"><div class="mark"><div class="dot"></div></div><div>Asleep until woken</div></button>
+                    <div class="space"></div>
+                    <div id="repairs-name">Goes for repairs at (%)</div>
+                    <input type="text" id="repairs-at" act="repairs-at"/>
+                </div>
+                <div id="order-parts">
+                    <div id="order-list">
+                        <div class="label">Orders</div>
+                        <div id="orders" class="table"></div>
+                        <div id="order-buttons">
+                            <button id="order-add" class="push" act="order-add">Add</button>
+                            <button id="order-remove" class="push" act="order-remove">Remove</button>
+                            <button id="order-up" class="push" act="order-up">Up</button>
+                            <button id="order-down" class="push" act="order-down">Down</button>
+                        </div>
+                    </div>
+                    <div id="order">
+                        <div class="cells">
+                            <div id="kind" class="field column"></div><div id="engage-radius" class="field column"></div>
+                            <div id="tactic" class="field column"></div><div id="move-speed" class="field column last"></div>
+                        </div>
+                        <div id="order-description"></div>
+                        <div class="cells">
+                            <div id="value-0" class="field column"></div><div id="value-1" class="field column"></div>
+                            <div id="value-2" class="field column"></div><div id="rounds" class="field column last"></div>
+                        </div>
+                        <div class="cells">
+                            <div id="end-after" class="field column"></div><div id="end-when-hit" class="field column"></div>
+                            <div id="end-at-enemy" class="field column"></div><div id="end-at-health" class="field column last"></div>
+                        </div>
+                        <div class="cells">
+                            <div id="end-destroyed" class="field column"></div><div id="end-captured" class="field column"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="foot">
+                <div id="unit-number" class="beside"></div>
+                <div>Own script</div><input type="text" id="script" act="script"/>
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">OK</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>
