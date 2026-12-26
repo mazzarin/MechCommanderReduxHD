@@ -90,6 +90,8 @@ namespace
     constexpr uint64_t RunningBuild = 500;
     constexpr uint64_t NewerBuild = 600;
     constexpr uint64_t ProgramSize = 7'000'000;
+    /// <summary>The lowest release a Mac's copy may stay on: release 2, whose build is the newer one.</summary>
+    const MCReleaseFile::MCRequired RequiredRelease2{.Release = 2, .Builds = {{"mac", NewerBuild}}};
     constexpr std::string_view RunningShown = "0.2.1 (500)";
     constexpr std::string_view ReleaseVersion = "0.2.2";
     /// <summary>A system no release has a program for.</summary>
@@ -1312,16 +1314,17 @@ TEST_CASE(
 }
 
 TEST_CASE("content updater: a Mac copy below the lowest release whose program release.json gives no signature for "
-          "isn't forced: it's the player's to download, skipped or not, none of its files taken")
+          "isn't forced: it's the player's to download, required, skipped or not, none of its files taken")
 {
     MCHostedRelease release("forced-unsigned");
-    release.Publish(1, 2, NewerBuild, false, MCReleaseFile::MCRequired{.Release = 2, .Builds = {{"mac", NewerBuild}}});
+    release.Publish(1, 2, NewerBuild, false, RequiredRelease2);
     MCFolderSource source(release.Host.Path());
     const auto offer = MCContentUpdater::Check(release.Setup(), *MakeDisk(), source);
     REQUIRE(offer.has_value());
     REQUIRE(offer->has_value());
     CHECK(!(*offer)->Forced);
     CHECK((*offer)->ByHand);
+    CHECK((*offer)->RequiredByHand);
     CHECK(!(*offer)->ProgramBuild.has_value());
     CHECK((*offer)->Content == nullptr);
 
@@ -1331,6 +1334,23 @@ TEST_CASE("content updater: a Mac copy below the lowest release whose program re
     REQUIRE(again.has_value());
     REQUIRE(again->has_value());
     CHECK((*again)->ByHand);
+}
+
+TEST_CASE("updater: below the lowest release a copy may stay on, a release to download by hand can't be skipped")
+{
+    MCHostedRelease release("by-hand-required");
+    release.Publish(1, 2, NewerBuild, false, RequiredRelease2);
+    MCUpdaterScope scope(release, false);
+    MCUpdater::CheckAtStart();
+    REQUIRE(FramesUntilIdle());
+    REQUIRE(Stage() == MCStage::Found);
+    CHECK(MCUpdater::Status().Brings == MCUpdater::MCBrings::ByHand);
+    CHECK(MCUpdater::Status().Required);
+
+    MCUpdater::Answer(MCAnswer::Skip);
+    CHECK(Stage() == MCStage::Found);
+    CHECK(MCUpdater::Status().Required);
+    CHECK_EQ(MCUpdater::Status().Version, std::string(ReleaseVersion));
 }
 
 TEST_CASE("updater: below the lowest release a copy may stay on, the program downloads by itself and goes in as the "
@@ -2864,6 +2884,7 @@ TEST_CASE(
         REQUIRE(FramesUntilIdle());
         CHECK(Stage() == MCStage::Found);
         CHECK(MCUpdater::Status().Brings == MCUpdater::MCBrings::ByHand);
+        CHECK(!MCUpdater::Status().Required);
         CHECK_EQ(MCUpdater::Status().Version, std::string(ReleaseVersion));
         CHECK_EQ(MCUpdater::Status().Notes, std::string(ReleaseNotes));
         CHECK_EQ(MCUpdater::Status().Expected, uint64_t{0});
@@ -6454,6 +6475,24 @@ TEST_CASE_ISOLATED(
     REQUIRE(MCMainMenuScreens::MainOnTop());
     CHECK_EQ(FootWords("update"), "");
     CHECK_EQ(browser.Asked.size(), size_t{2});
+}
+
+TEST_CASE_ISOLATED("game: a version to download in the browser that no copy may stay below has no SKIP on its page")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCHostedRelease release("by-hand-required-page");
+    release.Publish(1, 2, NewerBuild, false, RequiredRelease2);
+    MCFakeBrowser browser;
+    MCUpdaterScope scope(release, false);
+    StartWithUpdateFound();
+    const std::shared_ptr<MCUpdateScreen> page = OpenUpdatePage();
+    CHECK_EQ(MCRemadeTest::Words(*page, "act"), "Download in browser");
+    CHECK(!MCRemadeTest::Visible(*page, "second"));
+    CheckLaidOutForPlayers("update", "by_hand_required");
 }
 
 TEST_CASE_ISOLATED("game: the main menu's version line, a fan campaign's long name in it, is cut short of UPDATE")

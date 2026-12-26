@@ -707,6 +707,7 @@ std::expected<std::optional<MCOffer>, std::string> MCContentUpdater::Check(const
             static_cast<unsigned long long>(release.Number), static_cast<unsigned long long>(offer.ReleaseBuild),
             static_cast<unsigned long long>(setup.RunningBuild));
         offer.ByHand = true;
+        offer.RequiredByHand = chosen->BelowRequired;
         return offer;
     }
 
