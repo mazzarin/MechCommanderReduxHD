@@ -22,7 +22,8 @@ select { display: block; box-sizing: border-box; height: 26dp; background-color:
 select:hover { background-color: var(--hover); }
 select:focus-visible { border-color: var(--accent); }
 select selectvalue { width: auto; margin-right: 24dp; padding: 3dp 8dp; height: 18dp; }
-select selectarrow { width: 12dp; height: 24dp; margin-right: 8dp; decorator: image("sign:3" contain center center); }
+select selectarrow { width: 12dp; height: 24dp; margin-right: 8dp; image-color: var(--dim);
+                     decorator: image("sign:3" contain center center); }
 select selectbox { box-sizing: border-box; padding: 3dp; margin-top: 2dp; background-color: var(--bar); border: 1dp var(--edge);
                    border-radius: 6dp; max-height: 420dp; overflow: auto; }
 select option { display: block; padding: 4dp 7dp; border-radius: 4dp; }
@@ -56,7 +57,7 @@ scrollbarcorner { width: 0; height: 0; }
          border: 1dp var(--edge); border-radius: 4dp; }
 .table > .heads { flex: 0 0 auto; box-sizing: border-box; display: flex; flex-direction: row; height: 26dp; line-height: 26dp;
                   padding: 0 10dp; color: var(--dim); white-space: nowrap; }
-.table > .heads > div { padding-right: 8dp; overflow: hidden; height: 26dp; }
+.table > .heads > div { box-sizing: border-box; padding-right: 8dp; overflow: hidden; height: 26dp; }
 .table > .list { flex: 1 1 0; border-width: 0; border-radius: 0; background-color: transparent; tab-index: auto; focus: auto; }
 .table > .heads.hidden { display: none; }
 .table > .heads + .list { border-top: 1dp var(--line); }

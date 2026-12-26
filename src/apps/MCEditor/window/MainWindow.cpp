@@ -594,11 +594,13 @@ void MainWindow::takeBoxKey(const SDL_KeyboardEvent& key)
     {
         if (_ui->isTypingLines())
         {
-            giveKey(key);
+            // RmlUi leaves a line's end to the letters typed.
+            _ui->context().ProcessTextInput('\n');
         }
         else
         {
-            isOnButton ? focus->Click() : box.enter();
+            // On a check box or a radio button, Enter is the box's own, as in Windows' boxes.
+            isOnButton && focus->IsClassSet("push") ? focus->Click() : box.enter();
         }
     }
     else if (key.key == SDLK_SPACE && isOnButton)
@@ -608,6 +610,12 @@ void MainWindow::takeBoxKey(const SDL_KeyboardEvent& key)
     else if (!box.key(key.key))
     {
         giveKey(key);
+
+        // What's typed in the field that Tab went to replaces its text.
+        if (Rml::Element* const next = _ui->context().GetFocusElement(); key.key == SDLK_TAB && next != nullptr)
+        {
+            pickTextOf(*next);
+        }
     }
 }
 

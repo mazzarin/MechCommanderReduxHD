@@ -23,7 +23,7 @@ public:
     /// Whether it's empty or 0, where a number is to be: what its box closes with is the number before.
     /// </summary>
     bool lacksNumber() const;
-    void takeKeys() { _field->Focus(); }
+    void takeKeys() { giveKeysTo(*_field); }
 
 private:
     void put(const std::string& text);
