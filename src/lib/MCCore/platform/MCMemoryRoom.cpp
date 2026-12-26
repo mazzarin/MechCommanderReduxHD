@@ -188,8 +188,8 @@ namespace
     /// Port-only (SPEC-memory.md's "When the system says memory is short"): the most the art may take (MCRoomState::ArtMost)
     /// by how the system's memory stands at <paramref name="now"/>, the art taking <paramref name="art"/> bytes: with
     /// plenty, as much more as the system says it has to spare (<paramref name="spare"/>; where it can't say, a step more
-    /// each PlentyStepInterval, up to <paramref name="ceiling"/>); between plenty and low, what it takes; and low, a step
-    /// less each LowStepInterval; never less than <paramref name="least"/>. Call with the state's lock held.
+    /// each PlentyStepInterval, up to <paramref name="ceiling"/>); between plenty and low, what it takes, or what there is
+    /// to spare past it; and low, a step less each LowStepInterval; never less than <paramref name="least"/>. Call with the state's lock held.
     /// </summary>
     void FollowMemory(MCRoomState& state, MCMemoryRoom::MCStanding standing, std::optional<uint64_t> spare,
                       uint64_t art, uint64_t least, uint64_t ceiling, std::chrono::steady_clock::time_point now)
@@ -226,6 +226,11 @@ namespace
                 if (changed)
                 {
                     state.ArtMost = std::max(taken, least);
+                }
+
+                if (spare.value_or(0) > 0)
+                {
+                    state.ArtMost = std::max(state.ArtMost.value_or(0), art + *spare);
                 }
 
                 break;
@@ -407,7 +412,7 @@ MCMemoryRoom::MCFrameRoom MCMemoryRoom::MCReader::Frame(uint64_t held)
     const uint64_t machine = TotalBytes();
     const uint64_t ceiling = MCMemoryLedger::Ceiling(MCMemoryLedger::MCRoom{.MachineBytes = machine, .Shared = shares});
     const std::optional<uint64_t> spare =
-        system != nullptr && standing == MCStanding::Plenty ? system->SpareBytes() : std::nullopt;
+        system != nullptr && standing != MCStanding::Low ? system->SpareBytes() : std::nullopt;
     const uint64_t art = HeldBytes(shares, true);
     bool changed = false;
     uint64_t most = 0;

@@ -343,8 +343,9 @@ TEST_CASE("hd caches: the art's room follows how the system's memory stands, a s
     CHECK(!MCMemoryRoom::ArtRoom().Scarce);
     CHECK(art >= static_cast<uint64_t>(Held));
 
-    // Between: what it takes, however much it would take after.
+    // Between, none to spare: what it takes, however much it would take after.
     system->Stands = Standing::Between;
+    system->Spare = 0;
     CHECK_EQ(room().Bytes, art);
     CHECK(MCMemoryRoom::ArtRoom().Scarce);
     holds(2 * Held);
@@ -363,6 +364,11 @@ TEST_CASE("hd caches: the art's room follows how the system's memory stands, a s
     system->Stands = Standing::Between;
     clock.Now += MCMemoryRoom::LowStepInterval;
     CHECK_EQ(room().Bytes, art - 2 * Step);
+
+    // Between, with some to spare: that much more.
+    system->Spare = Step;
+    CHECK_EQ(room().Bytes, art + Step);
+    CHECK(MCMemoryRoom::ArtRoom().Scarce);
 
     // Low for good: never below the least.
     system->Stands = Standing::Low;

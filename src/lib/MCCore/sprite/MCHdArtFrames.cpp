@@ -220,7 +220,7 @@ namespace
                 return std::optional<MCHdArt::Frame>();
             }
 
-            auto decoded = ReadEntry(*archive, *index, name, width, height);
+            auto decoded = ReadEntry(archive, *index, name, width, height);
 
             if (!decoded)
             {
@@ -246,12 +246,13 @@ namespace MCHdArtParts
     /// Entry <paramref name="index"/> of <paramref name="archive"/> (named <paramref name="name"/>, for what is wrong),
     /// a <c>.hdf</c> file, inflated when packed, as a frame for a shape of <paramref name="width"/> x
     /// <paramref name="height"/> (0 x 0: any): read through a reader's handle <paramref name="own"/>, else the archive's
-    /// own, under State::ArchiveFiles.
+    /// own, under State::ArchiveFiles; what's read from the disk the hold keeps (KeepRead). Call without ReadAhead::Lock.
     /// </summary>
-    std::expected<MCHdArt::Frame, std::string> ReadEntry(const MCHdArchive& archive, int32_t index,
+    std::expected<MCHdArt::Frame, std::string> ReadEntry(const std::shared_ptr<MCHdArchive>& from, int32_t index,
                                                          std::string_view name, int32_t width, int32_t height,
                                                          MCOptionalRef<MCDiskFile> own)
     {
+        const MCHdArchive& archive = *from;
         const MCFileEntry& entry = archive.File->EntryAt(index);
         // Port-only (lib/MCFirstUse.h): an HD frame the game's thread reads in play (or unpacks, below), not a reader.
         MCFirstUseScope use(
@@ -296,7 +297,17 @@ namespace MCHdArtParts
             KeepOpen(archive.File);
         }
 
-        return DecodeEntry(*archive.File, index, stored, name, width, height);
+        std::expected<MCHdArt::Frame, std::string> frame =
+            DecodeEntry(*archive.File, index, stored, name, width, height);
+
+        if (frame.has_value())
+        {
+            ReadAhead& ahead = TheState().Ahead;
+            std::scoped_lock lock(ahead.Lock);
+            KeepRead(ahead, from, index, index, std::move(stored));
+        }
+
+        return frame;
     }
 
     /// <summary>

@@ -1007,7 +1007,7 @@ namespace
         {
             const AheadEntry& entry = run.front().Entry;
 
-            if (auto read = ReadEntry(*archive, entry.Index, entry.Entry, entry.Width, entry.Height,
+            if (auto read = ReadEntry(archive, entry.Index, entry.Entry, entry.Width, entry.Height,
                                       MCOptionalRef<MCDiskFile>(handle->File));
                 read.has_value())
             {
@@ -1088,6 +1088,14 @@ namespace
             // The next reader's room takes the largest of them (it waits for that much rather than miss it again).
             ahead.GpuRoomNeed = std::max(ahead.GpuRoomNeed, roomNeed);
             QueueReads(ahead, AheadKind::Gpu, std::move(requeue));
+        }
+
+        // Port-only (SPEC-memory.md): what was read is kept as stored, so it's read from the disk once.
+        if (toRead && current && !alone && readWhole && ahead.Generation == generation)
+        {
+            const auto [first, last] =
+                std::ranges::minmax_element(run, {}, [](const AheadRead& read) { return EntryOf(read).Offset; });
+            KeepRead(ahead, archive, first->Entry.Index, last->Entry.Index, std::move(bytes));
         }
 
         // A handle is borrowed only for a read.

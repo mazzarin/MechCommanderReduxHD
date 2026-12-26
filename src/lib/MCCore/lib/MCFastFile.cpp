@@ -120,19 +120,39 @@ namespace
     /// <summary>
     /// Port-only (the hold): keeps <paramref name="run"/>, an archive's stored bytes from <paramref name="start"/>, among
     /// archive <paramref name="serial"/>'s runs held, its pieces <paramref name="first"/> to <paramref name="end"/> (one
-    /// past the last); a run already held there stays.
+    /// past the last): those held that lie whole in it go, the latest of their uses its own (now, when it was read as
+    /// <paramref name="asked"/> for; before every use, when read ahead of any), and one that lies whole in one held
+    /// isn't kept. So of the runs held none lies in another, and the last that starts at or before an entry is the one
+    /// that has it, if any does (MCFastFile::HeldOf).
     /// </summary>
-    void KeepRun(uint64_t serial, uint64_t start, uint32_t first, uint32_t end, std::vector<uint8_t>&& run)
+    void KeepRun(uint64_t serial, uint64_t start, uint32_t first, uint32_t end, std::vector<uint8_t>&& run,
+                 bool asked = false)
     {
         auto bytes = std::make_shared<const std::vector<uint8_t>>(std::move(run));
         HeldStreams& held = TheHeldStreams();
         std::scoped_lock lock(held.Lock);
+        HeldRuns& runs = held.Runs[serial];
+        const uint64_t stop = start + bytes->size();
+        const auto stopOf = [](const HeldRuns::value_type& one) { return one.first + one.second.Bytes->size(); };
+        const auto after = runs.upper_bound(start);
 
-        if (held.Runs[serial].try_emplace(start, HeldRun{bytes, first, end, ++held.Uses}).second)
+        if (after != runs.begin() && stopOf(*std::prev(after)) >= stop)
         {
-            held.Bytes += bytes->size();
-            held.Ledger.SetBytes(held.Bytes);
+            return;
         }
+
+        uint64_t lastUse = asked ? ++held.Uses : 0;
+
+        for (auto inside = runs.lower_bound(start); inside != runs.end() && stopOf(*inside) <= stop;)
+        {
+            lastUse = std::max(lastUse, inside->second.LastUse);
+            held.Bytes -= inside->second.Bytes->size();
+            inside = runs.erase(inside);
+        }
+
+        held.Bytes += bytes->size();
+        runs.insert_or_assign(start, HeldRun{std::move(bytes), first, end, lastUse});
+        held.Ledger.SetBytes(held.Bytes);
     }
 
     /// <summary>Port-only: each archive's own number (KeptStream::Archive, HeldStreams::Runs).</summary>
@@ -657,7 +677,7 @@ std::optional<uint32_t> MCFastFile::PieceOf(int32_t index) const
     return static_cast<uint32_t>(at - byOffset.begin());
 }
 
-bool MCFastFile::HoldPieces(uint32_t first, uint32_t end, uint64_t start, std::vector<uint8_t>&& run) const
+bool MCFastFile::HoldPieces(uint32_t first, uint32_t end, uint64_t start, std::vector<uint8_t>&& run, bool asked) const
 {
     if (first >= end || end > HoldPieceCount())
     {
@@ -675,8 +695,31 @@ bool MCFastFile::HoldPieces(uint32_t first, uint32_t end, uint64_t start, std::v
         }
     }
 
-    KeepRun(_Serial, start, first, end, std::move(run));
+    KeepRun(_Serial, start, first, end, std::move(run), asked);
     return true;
+}
+
+uint32_t MCFastFile::HeldPiecesEnd(uint32_t piece) const
+{
+    const HoldPiece facts = HoldPieceAt(piece);
+    HeldStreams& held = TheHeldStreams();
+    std::scoped_lock lock(held.Lock);
+    const auto runs = held.Runs.find(_Serial);
+
+    if (runs == held.Runs.end())
+    {
+        return piece;
+    }
+
+    const auto after = runs->second.upper_bound(facts.At);
+
+    if (after == runs->second.begin())
+    {
+        return piece;
+    }
+
+    const auto& [start, run] = *std::prev(after);
+    return facts.At + facts.Stored <= start + run.Bytes->size() ? std::max(run.End, piece + 1) : piece;
 }
 
 std::optional<MCFastFile::Held> MCFastFile::HeldOf(int32_t index) const
@@ -714,9 +757,8 @@ std::optional<MCFastFile::Held> MCFastFile::HeldOf(int32_t index) const
     return Held{run->second.Bytes, std::span<const uint8_t>(bytes).subspan(offset - run->first, size)};
 }
 
-std::vector<MCFastFile::GivenBack> MCFastFile::GiveBackHeld(size_t bytes)
+size_t MCFastFile::GiveBackHeld(size_t bytes)
 {
-    std::vector<GivenBack> given;
     // Freed outside the lock.
     std::vector<std::shared_ptr<const std::vector<uint8_t>>> going;
     HeldStreams& held = TheHeldStreams();
@@ -745,7 +787,6 @@ std::vector<MCFastFile::GivenBack> MCFastFile::GiveBackHeld(size_t bytes)
         HeldRuns& archive = held.Runs.at(serial);
         const auto run = archive.find(start);
         freed += run->second.Bytes->size();
-        given.push_back(GivenBack{serial, run->second.First, run->second.End, run->second.Bytes->size()});
         going.push_back(std::move(run->second.Bytes));
         archive.erase(run);
 
@@ -757,7 +798,25 @@ std::vector<MCFastFile::GivenBack> MCFastFile::GiveBackHeld(size_t bytes)
 
     held.Bytes -= freed;
     held.Ledger.SetBytes(held.Bytes);
-    return given;
+    return freed;
+}
+
+size_t MCFastFile::OwnHeldBytes() const
+{
+    HeldStreams& held = TheHeldStreams();
+    std::scoped_lock lock(held.Lock);
+    const auto runs = held.Runs.find(_Serial);
+    size_t bytes = 0;
+
+    if (runs != held.Runs.end())
+    {
+        for (const auto& [start, run] : runs->second)
+        {
+            bytes += run.Bytes->size();
+        }
+    }
+
+    return bytes;
 }
 
 size_t MCFastFile::LetGoOwnHeld() const

@@ -68,17 +68,24 @@ namespace
     }
 
     /// <summary>
-    /// What Windows wants available before it says there's plenty: an eighth of the machine's memory, 2 GB at most, and
+    /// What Windows wants available before it says there's plenty: an eighth of the machine's memory, 2.5 GB at most, and
     /// half of that before it says it's low (measured on 26 Dec, as its documents say less: on 8 GB, Windows 10, plenty
-    /// from 946 MB and low under 471; on 55 GB, Windows Server 2022, low at about 1.3 GB).
+    /// from 946 MB and low under 471; on 55 GB, Windows Server 2022, plenty from 2,528 MB and low by 1,212).
     /// </summary>
     constexpr uint64_t PlentyShare = 8;
-    constexpr uint64_t MostPlentyMark = uint64_t{2} << 30;
+    constexpr uint64_t MostPlentyMark = uint64_t{2560} << 20;
+
+    /// <summary>
+    /// What the art leaves available, of the mark for plenty: halfway to the mark for low, so what other programs take
+    /// from one moment to the next doesn't make memory low.
+    /// </summary>
+    constexpr uint64_t LeftOfPlentyNumerator = 3;
+    constexpr uint64_t LeftOfPlentyDenominator = 4;
 
     /// <summary>
     /// Windows' answers: its low-memory notification, its high-memory one and neither, as they stand (either missing: the
-    /// other alone); and to spare, the memory available (its file cache's among it, given to whoever asks) past its mark
-    /// for plenty. On the card, DXGI's video memory budget for this process on the adapter SDL's Vulkan device runs on,
+    /// other alone); and to spare, the memory available (its file cache's among it, given to whoever asks) past halfway
+    /// between its marks. On the card, DXGI's video memory budget for this process on the adapter SDL's Vulkan device runs on,
     /// against what the process uses there (Vulkan's allocations among it).
     /// </summary>
     class MCWinMemory final : public MCMemoryRoom::MCSystem
@@ -118,8 +125,9 @@ namespace
                 return std::nullopt;
             }
 
-            const uint64_t mark = std::min<uint64_t>(memory.ullTotalPhys / PlentyShare, MostPlentyMark);
-            return memory.ullAvailPhys > mark ? memory.ullAvailPhys - mark : 0;
+            const uint64_t plenty = std::min<uint64_t>(memory.ullTotalPhys / PlentyShare, MostPlentyMark);
+            const uint64_t left = plenty / LeftOfPlentyDenominator * LeftOfPlentyNumerator;
+            return memory.ullAvailPhys > left ? memory.ullAvailPhys - left : 0;
         }
 
         std::optional<MCMemoryRoom::MCCard> Card(std::string_view deviceName) override

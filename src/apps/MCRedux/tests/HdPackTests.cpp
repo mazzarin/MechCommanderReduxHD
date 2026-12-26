@@ -1174,6 +1174,88 @@ TEST_CASE("hd art: a version 2 stream packed against a dictionary opens with the
 }
 
 /// <summary>
+/// Port-only (SPEC-memory.md's "When the system says memory is short"): of the runs held none lies whole in another
+/// (MCFastFile::HoldPieces): one that lies in one held isn't kept, and those that lie in a new one go; and each entry is
+/// found in the run that has it, whichever order they came in, two that overlap among them.
+/// </summary>
+TEST_CASE("hd art: a run held that lies in another is kept once, and each entry is found in the run that has it")
+{
+    const ScratchFolder scratch("held-runs");
+    constexpr uint32_t Pieces = 4;
+    constexpr size_t PieceBytes = 1024;
+    std::vector<ArchiveEntry> entries;
+    std::vector<Version2Stream> streams;
+
+    for (uint32_t piece = 0; piece < Pieces; ++piece)
+    {
+        entries.push_back(
+            Raw(std::format("r\\{}.hdf", piece), std::vector<uint8_t>(PieceBytes, static_cast<uint8_t>(piece + 1))));
+        streams.push_back(Version2Stream{.Entries = {entries.back()}});
+    }
+
+    const std::filesystem::path path = scratch.Path() / "r.hda";
+    WriteBytes(path, BuildVersion2Streams(streams));
+    const auto opened = MCFastFile::Create(MCFileSystem::ToUtf8(path));
+    REQUIRE(opened.has_value());
+    const MCFastFile& archive = **opened;
+    const size_t earlier = MCFastFile::HeldBytes();
+
+    // Pieces first to last kept as one run, as the archive has them.
+    const auto keep = [&archive, &entries](uint32_t first, uint32_t last)
+    {
+        const uint64_t start = archive.HoldPieceAt(first).At;
+        const MCFastFile::HoldPiece end = archive.HoldPieceAt(last);
+        std::vector<uint8_t> run(end.At + end.Stored - start);
+
+        for (uint32_t piece = first; piece <= last; ++piece)
+        {
+            std::ranges::copy(entries[piece].Stored,
+                              run.begin() + static_cast<ptrdiff_t>(archive.HoldPieceAt(piece).At - start));
+        }
+
+        return archive.HoldPieces(first, last + 1, start, std::move(run));
+    };
+
+    // Each piece held or not, and an entry held as its own bytes.
+    const auto check = [&archive, &entries](std::initializer_list<bool> held)
+    {
+        uint32_t piece = 0;
+
+        for (const bool expected : held)
+        {
+            MCTest::Scope scope(std::format("piece {}", piece));
+            const std::optional<int32_t> index = archive.Find(entries[piece].Name);
+            REQUIRE(index.has_value());
+            const std::optional<MCFastFile::Held> found = archive.HeldOf(*index);
+            CHECK_EQ(found.has_value(), expected);
+            CHECK_EQ(archive.HeldPiecesEnd(piece) != piece, expected);
+            CHECK(!found.has_value() || std::ranges::equal(found->Stored, entries[piece].Stored));
+            ++piece;
+        }
+    };
+
+    check({false, false, false, false});
+    REQUIRE(keep(2, 2));
+    check({false, false, true, false});
+    REQUIRE(keep(1, 3));
+    check({false, true, true, true});
+    const size_t three = archive.OwnHeldBytes();
+    CHECK(three >= 3 * PieceBytes);
+    CHECK_EQ(archive.HeldPiecesEnd(1), Pieces);
+    REQUIRE(keep(2, 3));
+    CHECK_EQ(archive.OwnHeldBytes(), three);
+    REQUIRE(keep(0, 1));
+    check({true, true, true, true});
+    CHECK_EQ(MCFastFile::HeldBytes(), earlier + archive.OwnHeldBytes());
+    REQUIRE(keep(0, 3));
+    check({true, true, true, true});
+    CHECK_EQ(archive.HeldPiecesEnd(0), Pieces);
+    CHECK_EQ(archive.LetGoOwnHeld(),
+             static_cast<size_t>(archive.HoldPieceAt(3).At + PieceBytes - archive.HoldPieceAt(0).At));
+    CHECK_EQ(MCFastFile::HeldBytes(), earlier);
+}
+
+/// <summary>
 /// The unpacked version 2 streams kept for their neighbours' reads stay within MCFastFile::KeepStreamsUpTo, the latest
 /// kept whatever its size, and the plan keeps from KeptStreamsLeast to KeptStreamsMost of them: the least while memory
 /// is short.
@@ -7114,6 +7196,70 @@ TEST_CASE("hd art: the hold gives back what's past its share as the room shrinks
     pack.CutShapes();
     pack.CheckDrawnFromTheHold();
     MCHdArt::LetGoHold();
+    GHdArt = previous;
+}
+
+/// <summary>
+/// Port-only (SPEC-memory.md's "When the system says memory is short"): art the hold has no room for is read from the
+/// disk once: what the game's thread or a reader reads is kept as stored, in place of what was used least recently; with
+/// room again the hold reads only what it lacks.
+/// </summary>
+TEST_CASE("hd art: art read from the disk while the hold lacks room is kept in place of what was used least recently")
+{
+    constexpr uint64_t EightGb = uint64_t{8} << 30;
+    const ReaderScope readers({.Readers = 1});
+    const auto system = std::make_shared<MCFakeMemorySystem>();
+    const MCFakeMemoryScope memory(system);
+    system->Total = EightGb;
+    const int previous = GHdArt;
+    GHdArt = 1;
+    const size_t kept = MCFastFile::KeptStreamsUpTo();
+    MCFastFile::KeepStreamsUpTo(1);
+    const std::vector<HoldPiece> pieces(3, HoldPiece{StreamKind::Packet, MCHdArt::HoldRunBytes});
+
+    for (const bool reader : {false, true})
+    {
+        MCTest::Scope scope(reader ? "a reader's read" : "the game's thread's");
+        const HoldPack pack(reader ? "kept-reader" : "kept-thread", pieces);
+        const size_t run = pack.HeldBytes() / pieces.size();
+        pack.Open();
+        // Drawn from the file before the hold begins, so a stream as large is kept unpacked from here on.
+        REQUIRE(pack.FindStream(0) != nullptr);
+        system->Total = EightGb;
+        const uint64_t most = 5 * uint64_t{run} / 2;
+        const std::optional<uint64_t> room = MCHdArt::HoldRoom();
+        REQUIRE((room.has_value() && *room > most));
+        // Room for two of the three runs: the plan's is half the machine's memory less the game's.
+        system->Total = EightGb - 2 * (*room - most);
+        const uint64_t reads = MCHdArt::HeldReads();
+        HoldAndWait();
+        CHECK_EQ(MCHdArt::HeldBytes(), 2 * run);
+        CHECK_EQ(MCHdArt::HeldReads(), reads + 2);
+
+        // The third, which has no room: kept in place of the first, used least recently.
+        if (reader)
+        {
+            pack.Ask(2, MCHdArt::ReadAs::Load);
+            MCHdArt::WaitForReadAhead();
+        }
+
+        REQUIRE(pack.FindStream(2) != nullptr);
+        CHECK_EQ(MCHdArt::HeldBytes(), 2 * run);
+        CHECK_EQ(MCHdArt::HeldReads(), reads + 2);
+
+        // With room for all, the hold reads the first alone.
+        system->Total = EightGb;
+        MCHdArt::NextFrame(false);
+        MCHdArt::WaitForHold();
+        CHECK_EQ(MCHdArt::HeldBytes(), 3 * run);
+        CHECK_EQ(MCHdArt::HeldReads(), reads + 3);
+        pack.CutShapes();
+        pack.CheckDrawnFromTheHold();
+        MCHdArt::LetGoHold();
+        MCFastFile::KeepStreamsUpTo(1);
+    }
+
+    MCFastFile::KeepStreamsUpTo(kept);
     GHdArt = previous;
 }
 

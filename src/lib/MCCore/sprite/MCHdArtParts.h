@@ -551,9 +551,11 @@ namespace MCHdArtParts
         uint64_t InFlightBytes = 0;
         /// <summary>
         /// Port-only (SPEC-memory.md's fill, as much as fits): the hold has met its room (MCHdArt::HoldRoom), gave some
-        /// back, or memory is low: it reads no more until there's room (ReadOnWithRoom), what's left to read waiting.
+        /// back, or memory is low: it reads no more until there's room (ReadOnWithRoom).
         /// </summary>
         bool Full = false;
+        /// <summary>Port-only: with room again there's some to read past Archives: a run given back, or not kept.</summary>
+        bool Missing = false;
         /// <summary>Port-only: it has read on since (ReadOnWithRoom): in play, in runs of MCHdArt::BriefingRunBytes.</summary>
         bool InPlay = false;
         /// <summary>
@@ -1320,7 +1322,7 @@ namespace MCHdArtParts
 
     // MCHdArtFrames.cpp: a frame from its bytes to a picture
     bool FitsFrameFile(const MCFileEntry& entry);
-    std::expected<MCHdArt::Frame, std::string> ReadEntry(const MCHdArchive& archive, int32_t index,
+    std::expected<MCHdArt::Frame, std::string> ReadEntry(const std::shared_ptr<MCHdArchive>& from, int32_t index,
                                                          std::string_view name, int32_t width, int32_t height,
                                                          MCOptionalRef<MCDiskFile> own = std::nullopt);
     std::shared_ptr<MCHdArt::Frame> Finished(MCHdArt::Frame&& frame, bool bakedShadows, uint64_t id);
@@ -1425,6 +1427,8 @@ namespace MCHdArtParts
     void BeginHolding(HoldQueue& holding);
     void LetGoTakenOff(State& state);
     void StopHolding(ReadAhead& ahead);
+    void KeepRead(ReadAhead& ahead, const std::shared_ptr<MCHdArchive>& archive, int32_t first, int32_t last,
+                  std::vector<uint8_t>&& stored);
     void GiveBackHold(size_t bytes);
     void ReadOnWithRoom();
 
