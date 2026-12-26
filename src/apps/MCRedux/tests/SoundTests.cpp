@@ -541,8 +541,10 @@ TEST_CASE_ISOLATED("sound: without a playback device Betty's line still ends, as
 
     const std::filesystem::path nowhere = std::filesystem::temp_directory_path() / "mc_tests no folder" / "sound.raw";
     REQUIRE(!std::filesystem::exists(nowhere.parent_path()));
-    SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "disk");
-    SDL_SetHint(SDL_HINT_AUDIO_DISK_OUTPUT_FILE, MCFileSystem::ToUtf8(nowhere).c_str());
+    // Over the environment's (a build machine's run names a driver there, SDL_AUDIO_DRIVER).
+    REQUIRE(SDL_SetHintWithPriority(SDL_HINT_AUDIO_DRIVER, "disk", SDL_HINT_OVERRIDE));
+    REQUIRE(SDL_SetHintWithPriority(SDL_HINT_AUDIO_DISK_OUTPUT_FILE, MCFileSystem::ToUtf8(nowhere).c_str(),
+                                    SDL_HINT_OVERRIDE));
     REQUIRE(!MCAudio::Open().has_value());
 
     {

@@ -1,8 +1,9 @@
 #pragma once
 
+#ifndef _WIN32
+
 #include "../MCCertificates.h"
 #include "MCScratchFolder.h"
-#include "MCTest.h"
 #include "MCTestVariable.h"
 #include "platform/MCUtf8Path.h"
 
@@ -12,8 +13,8 @@
 #include <string_view>
 
 /// <summary>
-/// Which authorities curl trusts in a test (CurlTests.cpp, WebSocketTests.cpp), told as a player tells it, by the
-/// environment. Not for Windows, which has no curl.
+/// Which authorities a test's program trusts, told as a player tells it, by the environment (MCCertificates.h). Not for
+/// Windows, whose system has its own.
 /// </summary>
 namespace MCTestTls
 {
@@ -39,3 +40,5 @@ namespace MCTestTls
         MCVariable _Variable;
     };
 }
+
+#endif

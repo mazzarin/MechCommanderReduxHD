@@ -93,12 +93,14 @@ jobs:
       - name: Build the libraries and the map editor
         run: cmake --build src/linux/build --target MCCore mc_editor MCEditor -- -k 0 2>&1 | tee build.log
 
-      # Without a game it says what it can do, and that it did nothing (its exit code).
+      # Without a game it says what it can do, and that it did nothing (its exit code, 2: MapCommand.h).
       - name: Start the map editor's program
         run: |
-          said=$(src/linux/build/MCEditor --map) || true
+          code=0
+          said=$(src/linux/build/MCEditor --map) || code=$?
           echo "$said"
-          grep -q "Say what to do with the map." <<< "$said"
+          echo "Exit code $code"
+          grep -q "Say what to do with the map." <<< "$said" && [ "$code" -eq 2 ]
 
       - name: Build the game and the tests
         if: ${{ !cancelled() }}

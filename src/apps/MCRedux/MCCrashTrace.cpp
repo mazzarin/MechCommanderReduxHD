@@ -683,7 +683,9 @@ void MCCrashTrace::SetRecordPath(const std::filesystem::path& path)
     RecordPath[text.size()] = L'\0';
 }
 
-#else
+#elifndef __linux__
+
+// The Mac's system keeps its own reports of a crash. (Linux's is MCCrashTraceLinux.cpp.)
 
 void MCCrashTrace::Install()
 {

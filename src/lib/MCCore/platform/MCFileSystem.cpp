@@ -1144,13 +1144,14 @@ namespace MCFileSystem
     std::filesystem::path AsOnDisk(std::filesystem::path path)
     {
 #ifdef __linux__
-        // Whole, as Resolve takes a relative path from the game's folder (--data may have given that as a relative one).
+        // Whole (--data may have given the game's folder as a relative one), so it's looked for from the disk's root and
+        // never by way of Resolve: the read-ahead's threads ask while the game's changes the campaign's folders.
         std::error_code error;
         const std::filesystem::path whole = std::filesystem::absolute(path, error);
 
         if (!error)
         {
-            return Resolve(ToUtf8(whole));
+            return ResolveFrom({}, ToUtf8(whole));
         }
 #endif
 

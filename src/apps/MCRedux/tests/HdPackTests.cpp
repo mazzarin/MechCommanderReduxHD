@@ -6113,6 +6113,45 @@ TEST_CASE("hd art: a briefing holds its mission's art in short runs, and the mis
     GHdArt = previous;
 }
 
+namespace
+{
+    /// <summary>The name of a ground frame's file, from the key it's kept by.</summary>
+    std::string GroundName(uint64_t key)
+    {
+        return std::format("{:016x}", key);
+    }
+
+    /// <summary>An archive of ground frames, and the bytes of each frame's stream in it.</summary>
+    struct GroundArchive
+    {
+        std::vector<uint8_t> Bytes;
+        std::vector<size_t> Stored;
+    };
+
+    /// <summary>
+    /// An archive with a frame for each of <paramref name="keys"/>, each in a stream with a filler past the gap a run
+    /// reads across, so no run takes a stream not asked for.
+    /// </summary>
+    GroundArchive GroundArchiveOf(std::span<const uint64_t> keys)
+    {
+        constexpr size_t Filler = MCHdArt::ReaderRunGap + 1;
+        std::vector<size_t> stored;
+        std::vector<Version2Stream> streams;
+
+        for (size_t at = 0; at < keys.size(); ++at)
+        {
+            Version2Stream& stream = streams.emplace_back(Version2Stream{{}, MCFastFile::StreamKind::Tiles});
+            const std::vector<uint8_t> frame =
+                FrameFile(RunArchive::Side, RunArchive::Side, static_cast<int32_t>(at) + 1);
+            stream.Entries.push_back(Raw(GroundName(keys[at]) + ".hdf", frame));
+            stream.Entries.push_back(Raw(std::format("filler{}.bin", at), std::vector<uint8_t>(Filler)));
+            stored.push_back(frame.size() + Filler);
+        }
+
+        return {.Bytes = BuildVersion2Streams(streams), .Stored = std::move(stored)};
+    }
+}
+
 /// <summary>
 /// Port-only (SPEC-memory.md's ground by name): a load notes the ground's frames it asks for among the folders it hands
 /// the hold (MCHdArt::LoadFolders: <c>terrain/&lt;hash&gt;</c>, <c>overlays/&lt;hash&gt;</c>), and a briefing given them
@@ -6124,8 +6163,6 @@ TEST_CASE("hd art: a briefing holds the ground its list names, only those frames
     constexpr std::string_view Mission = "mis0101";
     constexpr std::string_view ReliefFolder = "relief";
     constexpr int32_t Side = RunArchive::Side;
-    // Each stream a frame and a filler past the gap a run reads across, so no run takes a stream not asked for.
-    constexpr size_t Filler = MCHdArt::ReaderRunGap + 1;
     constexpr std::array<uint64_t, 4> Keys{0x1111, 0x2222, 0x3333, 0x4444};
     constexpr size_t TerrainRuns = 2;
     constexpr size_t ReliefRuns = 2;
@@ -6134,20 +6171,8 @@ TEST_CASE("hd art: a briefing holds the ground its list names, only those frames
     const int previous = GHdArt;
     GHdArt = 1;
     const ScratchFolder pack("ground-hold");
-    const auto name = [](uint64_t key) { return std::format("{:016x}", key); };
-    std::vector<size_t> stored;
-    std::vector<Version2Stream> streams;
-
-    for (size_t at = 0; at < Keys.size(); ++at)
-    {
-        Version2Stream& stream = streams.emplace_back(Version2Stream{{}, MCFastFile::StreamKind::Tiles});
-        const std::vector<uint8_t> frame = FrameFile(Side, Side, static_cast<int32_t>(at) + 1);
-        stream.Entries.push_back(Raw(name(Keys[at]) + ".hdf", frame));
-        stream.Entries.push_back(Raw(std::format("filler{}.bin", at), std::vector<uint8_t>(Filler)));
-        stored.push_back(frame.size() + Filler);
-    }
-
-    const std::vector<uint8_t> archive = BuildVersion2Streams(streams);
+    const auto name = &GroundName;
+    const auto [archive, stored] = GroundArchiveOf(Keys);
 
     for (const std::string_view folder : {MCHdArt::TerrainFolder, ReliefFolder, MCHdArt::OverlayFolder})
     {
@@ -6233,6 +6258,60 @@ TEST_CASE("hd art: a briefing holds the ground its list names, only those frames
     CHECK_EQ(MCHdArt::HeldBytes(), 0u);
     CHECK(MCHdArt::Manifest().Entries.empty());
     MCHdArt::SetPackFolder({});
+    GHdArt = previous;
+}
+
+/// <summary>
+/// Port-only (Linux, whose disks tell names' case apart): a briefing holds the ground of an archive it's the first to
+/// open, though the disk spells the archive's name another way or the pack is given from the current folder: the frames
+/// asked for are kept by the archive's path as asked for (QueueHold), not as the disk has it.
+/// </summary>
+TEST_CASE("hd art: a briefing holds the ground of an archive it opens first, whatever its name's case and wherever its "
+          "pack is given from")
+{
+    constexpr std::string_view Mission = "mis0101";
+    constexpr std::array<uint64_t, 2> Keys{0x1111, 0x2222};
+    const ReaderScope readers({.Readers = 2, .Hold = true});
+    const int previous = GHdArt;
+    GHdArt = 1;
+    const GroundArchive archive = GroundArchiveOf(Keys);
+    const std::array<std::filesystem::path, 1> list{std::filesystem::path(MCHdArt::TerrainFolder) /
+                                                    GroundName(Keys[0])};
+
+    struct MCGivenPack
+    {
+        std::string_view What;
+        std::string_view Archive;
+        bool FromHere;
+    };
+
+    for (const MCGivenPack& given :
+         {MCGivenPack{"capitals", "TERRAIN.HDA", false}, MCGivenPack{"from the current folder", "terrain.hda", true}})
+    {
+        const MCTest::Scope scope(given.What);
+        const ScratchFolder pack("ground-hold-first");
+        WriteBytes(pack.Path() / given.Archive, archive.Bytes);
+        // (None from a folder on another drive.)
+        const std::filesystem::path folder =
+            given.FromHere ? std::filesystem::relative(pack.Path()) : std::filesystem::path(pack.Path());
+
+        if (folder.empty())
+        {
+            continue;
+        }
+
+        MCHdArt::SetPackFolder(folder);
+        MCHdArt::StartBriefingHold(Mission, list, false);
+        MCHdArt::WaitForReadAhead();
+        MCHdArt::WaitForHold();
+        CHECK_EQ(MCHdArt::HeldBytes(), archive.Stored[0]);
+        MCHdArt::StartLoadFill();
+        CHECK(MCHdArt::Manifest().Complete);
+        MCHdArt::FinishLoadFill([] {});
+        MCHdArt::LetGoHold();
+        MCHdArt::SetPackFolder({});
+    }
+
     GHdArt = previous;
 }
 

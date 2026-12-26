@@ -114,11 +114,15 @@ set_source_files_properties(${MC_SRC}/lib/bc7enc_rdo/ert.cpp PROPERTIES COMPILE_
 
 include(${MC_SRC}/cmake/game.cmake)
 
-# What Linux does for the game where Windows has its *Win.cpp files and the Mac its *Mac.mm: the downloads over curl, and
-# the AppImage's updates.
-# TODO: the rooms over curl, the memory, the system's certificates and the reports. MCRedux and mc_tests compile without
-# them and don't link; each file is added here as it's written.
-set(MC_LINUX_BACKEND ${MC_CURL_SOURCES} ${MC_APPIMAGE_SOURCES})
+# What Linux does for the game where Windows has its *Win.cpp files and the Mac its *Mac.mm: the downloads, the internet
+# games and the relay's trust (MC_CURL_SOURCES), the AppImage's updates, the memory, the reports and the crashes' trace.
+set(MC_LINUX_OWN ${MC_SRC}/apps/MCRedux/MCMemorySystemLinux.cpp ${MC_SRC}/apps/MCRedux/MCTelemetryLinux.cpp
+                 ${MC_SRC}/apps/MCRedux/MCCrashTraceLinux.cpp)
+set_source_files_properties(${MC_LINUX_OWN} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+# Vulkan's types, for the cards' memory: from SDL's copy of Khronos' headers, for that file alone.
+set_source_files_properties(${MC_SRC}/apps/MCRedux/MCMemorySystemLinux.cpp PROPERTIES
+                            INCLUDE_DIRECTORIES ${MC_SRC}/lib/SDL-release-3.4.22/src/video/khronos)
+set(MC_LINUX_BACKEND ${MC_CURL_SOURCES} ${MC_APPIMAGE_SOURCES} ${MC_LINUX_OWN})
 
 add_executable(MCRedux ${MCREDUX_SOURCES} ${MC_LINUX_BACKEND})
 target_include_directories(MCRedux PRIVATE ${MC_SRC}/apps/MCRedux)

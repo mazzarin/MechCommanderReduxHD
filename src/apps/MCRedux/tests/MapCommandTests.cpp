@@ -190,7 +190,18 @@ namespace
 
 TEST_CASE("Map editor: the pages Help opens are parts of the guide")
 {
-    std::ifstream guide(std::filesystem::path(__FILE__).parent_path() / "../../../../EDITOR.md");
+    constexpr std::string_view GuideName = "EDITOR.md";
+    std::filesystem::path path = std::filesystem::path(__FILE__).parent_path() / "../../../.." / GuideName;
+
+    // A build may have the source's path from the checkout alone (-ffile-prefix-map), so good only when run there: the
+    // program is in the checkout too, some folders down.
+    for (std::filesystem::path folder = std::filesystem::absolute(MCTest::Program());
+         !std::filesystem::exists(path) && folder.has_relative_path(); folder = folder.parent_path())
+    {
+        path = folder.parent_path() / GuideName;
+    }
+
+    std::ifstream guide(path);
     REQUIRE(guide.is_open());
     std::map<std::string, int> headings;
 

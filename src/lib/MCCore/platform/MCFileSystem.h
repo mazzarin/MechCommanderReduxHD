@@ -165,7 +165,7 @@ namespace MCFileSystem
     /// <summary>
     /// Port-only: <paramref name="path"/>, a file named by one of the game's lists (the read-ahead's pieces, the HD
     /// pack's archives), as the disk spells it: a list's case isn't every install's. Only Linux's disks tell names' case
-    /// apart: elsewhere it's the path as it is. (From Lukas-tek-no-logic's Linux build, pull request 7.)
+    /// apart: elsewhere it's the path as it is. From any thread. (From Lukas-tek-no-logic's Linux build, pull request 7.)
     /// </summary>
     std::filesystem::path AsOnDisk(std::filesystem::path path);
 
