@@ -20,7 +20,7 @@
 #include <thread>
 
 #ifdef __linux__
-#include <sys/resource.h>
+#include <sys/prctl.h>
 #endif
 
 // Port-only (the personal build): this platform's real reports backend (MCTelemetryMac.mm, MCTelemetryWin.cpp,
@@ -343,9 +343,8 @@ namespace
     /// <summary>The crashing run: its backend points the crash handler at the user folder, as the game's does.</summary>
     void CrashAs(std::string_view kind, const std::filesystem::path& folder)
     {
-        // No core dump of a crash that's meant.
-        const rlimit none{};
-        REQUIRE(setrlimit(RLIMIT_CORE, &none) == 0);
+        // No core dump of a crash that's meant, nor a system's report of it (which a limit of none doesn't stop).
+        REQUIRE(prctl(PR_SET_DUMPABLE, 0) == 0);
         const auto backend = MCMakeTelemetryBackend(folder, UnusedServer);
         MCCrashTrace::SetReporter([folder] { std::ofstream(folder / ReportedName) << "reported"; });
         const auto found = std::ranges::find(CrashKinds, kind, &MCCrashKind::Name);

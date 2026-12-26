@@ -201,7 +201,8 @@ namespace
         /// <summary>
         /// The card named so, as its driver says it now: its own memory's budget for the game and the game's use there
         /// (VK_EXT_memory_budget), or none when it says neither. Of several of one name, the first of the best type, as
-        /// SDL picks.
+        /// SDL picks. None for the processor drawing in a card's place (Mesa's llvmpipe), as Windows says none of one: its
+        /// use is the whole computer's, not the game's.
         /// </summary>
         std::optional<MCMemoryRoom::MCCard> Card(std::string_view name) const
         {
@@ -215,7 +216,7 @@ namespace
                 }
             }
 
-            if (found == nullptr || !found->SaysBudget)
+            if (found == nullptr || !found->SaysBudget || found->Type == VK_PHYSICAL_DEVICE_TYPE_CPU)
             {
                 return std::nullopt;
             }
