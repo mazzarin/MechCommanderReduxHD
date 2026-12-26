@@ -206,6 +206,22 @@ public:
     void SetMaxHeight(int height) { _MaxHeight = std::max(height, 0); }
 
     /// <summary>
+    /// Port-only (PREFS "BattleResolution"): sets the lines the world view is drawn at where the GPU draws (0, or no
+    /// fewer than it's shown at: the window's pixels), as wide as its shape makes it, enlarged to the size it's shown at
+    /// with the screen over it as sharp as ever. As much of the map shows, whatever the lines.
+    /// </summary>
+    void SetWorldHeight(int height) { _WorldHeight = std::max(height, 0); }
+
+    /// <summary>
+    /// Port-only: the world view's drawn lines over the lines it's shown at (<see cref="SetWorldHeight"/>): 1 when it's
+    /// drawn at the window's pixels.
+    /// </summary>
+    float WorldScale() const;
+
+    /// <summary>The window's size in pixels; false (and nothing set) when it is minimised or has none.</summary>
+    bool WindowPixelSize(int& pixelWidth, int& pixelHeight) const;
+
+    /// <summary>
     /// Sets whether a window-following screen is also held to the window's height in points
     /// (<see cref="MCDisplayOptions::FollowDisplayScale"/>), from the next <see cref="WindowScreenSize"/> on.
     /// </summary>
@@ -629,8 +645,6 @@ private:
     /// would cover when the screen follows the window and is shown scaled up; false (and nothing set) otherwise.
     /// </summary>
     bool WholeScreenOutput(int& width, int& height) const;
-    /// <summary>The window's size in pixels; false (and nothing set) when it is minimised or has none.</summary>
-    bool WindowPixelSize(int& pixelWidth, int& pixelHeight) const;
     /// <summary>The limits the setters give a window-following screen.</summary>
     MCScreenFit ScreenFit() const;
     /// <summary>
@@ -666,6 +680,8 @@ private:
     int _MinHeight = 0;
     /// <summary>The tallest a window-following screen gets (0: no limit).</summary>
     int _MaxHeight = 0;
+    /// <summary>Port-only: the lines the world view is drawn at (<see cref="SetWorldHeight"/>); 0: the window's.</summary>
+    int _WorldHeight = 0;
     bool _FollowDisplayScale = false;
     float _InterfaceScale = 1.0f;
     bool _FollowWindow = false;

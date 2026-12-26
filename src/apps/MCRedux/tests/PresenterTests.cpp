@@ -1579,6 +1579,51 @@ TEST_CASE("presenter: a world's drawn grid moves its picture by the camera's fra
 }
 
 /// <summary>
+/// Port-only (PREFS "BattleResolution"): what the enlarging undoes. The drawn place MCDrawnGrid::Whole puts a point on,
+/// moved back by MCDrawnGrid::Moved (at most half a drawn pixel), is the camera's own, unrounded; and with
+/// MCDrawnGrid::UnmovedOffset a shown place reads the window place the camera has there, its own plus the fraction.
+/// </summary>
+TEST_CASE("presenter: an enlarged world is put back where the camera has it")
+{
+    constexpr int32_t FractionStep = 23;
+    constexpr int32_t OriginStep = 13;
+    constexpr int32_t Steps = MCDrawnGrid::FractionSteps;
+    constexpr double Near = 1e-3;
+
+    for (const GridSizes sizes : {GridSizes{960, 1280}, GridSizes{764, 720}, GridSizes{640, 1600}, GridSizes{640, 640}})
+    {
+        MCTest::Scope scope(std::format("{} window pixels drawn at {}", sizes.Window, sizes.Drawn));
+        const double scale = static_cast<double>(sizes.Drawn) / static_cast<double>(sizes.Window);
+        const auto window = static_cast<int32_t>(sizes.Window);
+        double mostMoved = 0.0;
+        double mostApart = 0.0;
+        double mostMisread = 0.0;
+
+        for (int32_t origin = -window; origin <= window; origin += OriginStep)
+        {
+            for (int32_t fraction = sizes.Window == sizes.Drawn ? 0 : 1 - Steps; fraction < Steps;
+                 fraction += sizes.Window == sizes.Drawn ? Steps : FractionStep)
+            {
+                const int32_t offset = MCDrawnGrid::Offset(origin, sizes.Window, sizes.Drawn, fraction);
+                const auto whole = static_cast<double>(MCDrawnGrid::Whole(origin, sizes.Window, sizes.Drawn, fraction));
+                const double moved = MCDrawnGrid::Moved(offset, sizes.Window, sizes.Drawn, fraction);
+                const double camera = origin - static_cast<double>(fraction) / Steps;
+                mostMoved = std::max(mostMoved, std::fabs(moved));
+                mostApart = std::max(mostApart, std::fabs(whole - moved - camera * scale));
+                const double read = MCDrawnGrid::WindowPlace(camera * scale, sizes.Window, sizes.Drawn,
+                                                             MCDrawnGrid::UnmovedOffset(sizes.Drawn, fraction));
+                mostMisread = std::max(mostMisread, std::fabs(read - origin));
+            }
+        }
+
+        CHECK(mostMoved <= 0.5 + Near);
+        CHECK(mostApart < Near);
+        // A whole number of the grid's steps: under one drawn pixel's.
+        CHECK(mostMisread < 1.0 / static_cast<double>(sizes.Drawn) + Near);
+    }
+}
+
+/// <summary>
 /// Port-only (HDSmoothCamera): the drawn pixels that show a window pixel (MCDrawnGrid::Showing, which the composite
 /// shows the world within, its edge past them) are exactly those whose window pixel is in [0, W): all of them without a
 /// fraction; with one, every drawn pixel but a strip past the edge the picture moved off, under one window pixel wide
@@ -2555,6 +2600,65 @@ TEST_CASE_ISOLATED("game: INTERFACE SIZE on the preferences screen is saved in P
     CHECK_EQ(display->Height(), lines);
     CHECK_EQ(display->Width(), lines * MCTestGame::LargeWindowWidth / MCTestGame::LargeWindowHeight);
     CHECK_EQ(GuiSystem().Height(), lines);
+}
+
+/// <summary>
+/// BATTLE RESOLUTION on the preferences screen offers the window's own size and the sizes of the same shape with fewer
+/// lines (none the window hasn't more of); CANCEL puts it back, ACCEPT saves it, and lines a smaller window hasn't are
+/// native there while PREFS keeps them.
+/// </summary>
+TEST_CASE_ISOLATED("game: BATTLE RESOLUTION offers the sizes below the window's and is saved in PREFS")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::BootInLargeWindow(LargeWindowLines, OriginalInterfaceSize);
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCKeptPrefs keptPrefs;
+    const std::string id = "battle-resolution";
+    constexpr std::string_view Native = "Native (1600x1200)";
+    constexpr std::array<std::pair<int, std::string_view>, 3> Offered = {
+        {{1080, "1440x1080"}, {900, "1200x900"}, {720, "960x720"}}};
+
+    std::shared_ptr<MCPrefsScreen> prefs = MCRemadeTest::OpenPreferences(MCSettingsModel::MCSection::Display);
+    REQUIRE(prefs != nullptr);
+    CHECK_EQ(MCRemadeTest::StepWords(*prefs, id), Native);
+
+    for (const auto& [lines, words] : Offered)
+    {
+        REQUIRE(MCRemadeTest::KeyOn(*prefs, id, SDL_SCANCODE_RIGHT));
+        CHECK_EQ(GBattleResolution, lines);
+        CHECK_EQ(MCRemadeTest::StepWords(*prefs, id), words);
+    }
+
+    MCScreenInput::SaveWindowShot("battle_resolution");
+
+    REQUIRE(MCRemadeTest::LeavePreferences(*prefs, "cancel"));
+    CHECK_EQ(GBattleResolution, 0);
+
+    prefs = MCRemadeTest::OpenPreferences(MCSettingsModel::MCSection::Display);
+    REQUIRE(prefs != nullptr);
+    REQUIRE(MCRemadeTest::KeyOn(*prefs, id, SDL_SCANCODE_RIGHT));
+    REQUIRE(MCRemadeTest::LeavePreferences(*prefs, "accept"));
+    CHECK_EQ(GBattleResolution, Offered[0].first);
+    MCFitIniFile saved;
+    REQUIRE_EQ(saved.Open(UserPrefsPath().string()), 0);
+    REQUIRE_EQ(saved.SeekBlock("MechCommander"), 0);
+    CHECK_EQ(saved.Read<int32_t>("BattleResolution"), MCFitResult<int32_t>(Offered[0].first));
+
+    // A window of 960 lines: 1080 isn't offered, and plays as native.
+    const std::shared_ptr<MCDisplay> display = GuiSystem().Display();
+    REQUIRE(display != nullptr);
+    REQUIRE(SDL_SetWindowSize(&display->Window(), 1280, 960));
+    SDL_SyncWindow(&display->Window());
+    CHECK(!GuiSystem().BattleSize(GBattleResolution).has_value());
+    prefs = MCRemadeTest::OpenPreferences(MCSettingsModel::MCSection::Display);
+    REQUIRE(prefs != nullptr);
+    CHECK_EQ(MCRemadeTest::StepWords(*prefs, id), "Native (1280x960)");
+    REQUIRE(MCRemadeTest::LeavePreferences(*prefs, "accept"));
+    CHECK_EQ(GBattleResolution, Offered[0].first);
 }
 
 /// <summary>The renderer's name in PREFS "Renderer" and on the command line (-renderer), any case.</summary>

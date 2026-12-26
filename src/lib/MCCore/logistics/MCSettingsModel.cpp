@@ -148,6 +148,15 @@ namespace
         return GRendererPreference == static_cast<int>(MCRendererKind::Software) || GpuFellBack();
     }
 
+    /// <summary>Port-only: the battlefield's lines the window has more of (<see cref="GBattleResolution"/>'s choices), most first.</summary>
+    std::vector<int> BattleLinesOffered()
+    {
+        std::vector<int> offered;
+        std::ranges::copy_if(BattleResolutions, std::back_inserter(offered),
+                             [](int lines) { return GuiSystem().BattleSize(lines).has_value(); });
+        return offered;
+    }
+
     /// <summary>"VULKAN" as a line writes it: "Vulkan".</summary>
     std::string SentenceCaseWord(std::string_view word)
     {
@@ -159,6 +168,12 @@ namespace
         }
 
         return written;
+    }
+
+    /// <summary>Why a row the GPU alone draws is held while the CPU draws, as its line.</summary>
+    std::string GpuNeeded()
+    {
+        return std::format("Needs {}.", SentenceCaseWord(MCGpuRendererChoice));
     }
 
     /// <summary>A row of an HD setting (main/MCHdSettings): its choices by index from the setting's least.</summary>
@@ -208,7 +223,7 @@ namespace
             {
                 if (gpu && CpuDrawsAsSet())
                 {
-                    return std::format("Needs {}.", SentenceCaseWord(MCGpuRendererChoice));
+                    return GpuNeeded();
                 }
 
                 if (!needs.empty() && MCHdSettings::Find(needs).Value.get() == 0)
@@ -606,6 +621,47 @@ namespace
                                                         : UiResolutions[static_cast<size_t>(choice - 1)];
                                 },
                                 .UseDefault = [] { GUiResolution = MCPrefsDefaults::UiResolution; }});
+        // Port-only (Redux HD): a slow graphics card's battles, faster and softer. Most of its work is the battlefield's
+        // pixels; the processor's drawing hardly follows them (it draws at the map's scale), so it's held there.
+        all.push_back(MCSetting{.Id = "battle-resolution",
+                                .Section = MCSection::Display,
+                                .Group = PictureGroup,
+                                .Name = "Battle resolution",
+                                .Control = MCControl::Stepper,
+                                .Choices =
+                                    []
+                                {
+                                    const std::optional<SDL_Point> native = GuiSystem().BattleSize(0);
+                                    std::vector<std::string> choices = {
+                                        native ? std::format("Native ({}x{})", native->x, native->y) : "Native"};
+
+                                    for (const int lines : BattleLinesOffered())
+                                    {
+                                        const SDL_Point size = GuiSystem().BattleSize(lines).value_or(SDL_Point{});
+                                        choices.push_back(std::format("{}x{}", size.x, size.y));
+                                    }
+
+                                    return choices;
+                                },
+                                .Get =
+                                    []
+                                {
+                                    const std::vector<int> offered = BattleLinesOffered();
+                                    const auto set = std::ranges::find(offered, GBattleResolution);
+                                    return set == offered.end() ? 0 : static_cast<int>(set - offered.begin()) + 1;
+                                },
+                                .Set =
+                                    [](int choice)
+                                {
+                                    const std::vector<int> offered = BattleLinesOffered();
+                                    GBattleResolution = choice <= 0 || std::cmp_greater(choice, offered.size())
+                                                            ? 0
+                                                            : offered[static_cast<size_t>(choice - 1)];
+                                },
+                                .Held = [] { return CpuDrawsAsSet() ? GpuNeeded() : std::string(); },
+                                .UseDefault = [] { GBattleResolution = MCPrefsDefaults::BattleResolution; },
+                                // The sizes are the window's, which can change while the page is open.
+                                .Live = true});
         // Port-only (Redux HD): off, a frame a little late shows at once, not a whole refresh later (a PC that just misses
         // its screen's refresh plays at half of it with vsync).
         all.push_back(MCSetting{.Id = "vsync",
@@ -1054,6 +1110,7 @@ auto MCSettingsModel::Save() -> MCSaved
                   .Renderer = GRendererPreference,
                   .VSync = GVSyncPreference,
                   .UiResolution = GUiResolution,
+                  .BattleResolution = GBattleResolution,
                   .InterfaceSize = GInterfaceSize,
                   .ScrollSpeed = GScrollSpeed,
                   .Hd = MCHdSettings::Now()};
@@ -1091,6 +1148,7 @@ void MCSettingsModel::Restore(const MCSaved& saved)
     GRendererPreference = saved.Renderer;
     GuiSystem().SetVSync(saved.VSync);
     GUiResolution = saved.UiResolution;
+    GBattleResolution = saved.BattleResolution;
     GInterfaceSize = saved.InterfaceSize;
     GScrollSpeed = saved.ScrollSpeed;
     MCHdSettings::Restore(saved.Hd);

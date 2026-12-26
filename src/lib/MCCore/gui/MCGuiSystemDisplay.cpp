@@ -215,6 +215,7 @@ auto MCGuiSystem::FollowWindowSize() -> bool
     _Display->SetMaxHeight(MaxScreenHeight());
     _Display->SetFollowDisplayScale(GUiResolution == 0);
     _Display->SetInterfaceScale(InterfaceScale());
+    _Display->SetWorldHeight(GBattleResolution);
     _Display->WindowScreenSize(width, height);
 
     if (width == _Display->Width() && height == _Display->Height())
@@ -269,6 +270,29 @@ auto MCGuiSystem::FollowWindowSize() -> bool
     }
 
     return true;
+}
+
+auto MCGuiSystem::BattleSize(int lines) const -> std::optional<SDL_Point>
+{
+    SDL_Point window{};
+
+    if (_Display == nullptr || !_Display->WindowPixelSize(window.x, window.y))
+    {
+        return std::nullopt;
+    }
+
+    if (lines <= 0)
+    {
+        return window;
+    }
+
+    if (lines >= window.y)
+    {
+        return std::nullopt;
+    }
+
+    const float width = static_cast<float>(window.x) * static_cast<float>(lines) / static_cast<float>(window.y);
+    return SDL_Point{static_cast<int>(std::lround(width)), lines};
 }
 
 auto MCGuiSystem::AutoInterfaceSizeNow() const -> int

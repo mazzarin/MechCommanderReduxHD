@@ -29,7 +29,9 @@
 // built without them (COMPOSITE_SPECKS 0, composite_unspecked.pshader): their lattices' loops held registers enough to
 // slow every pixel of it. Port-only (HDSway): the forest's crowns' points and sways are a pass of their own too
 // (composite_crowns.pshader, CrownsPass), one texel a crown, read by the canopy's sway (SwayedAt): worked out there,
-// each canopy pixel took the composite 69 hashes and the gusts' noise.
+// each canopy pixel took the composite 69 hashes and the gusts' noise. Port-only (PREFS "BattleResolution"): a world
+// drawn smaller than it's shown is composited at its own size with nothing over it, then enlarged under the screen by a
+// pass of its own (composite_over.pshader, Over).
 //
 // HLSL's ?: works out both of its sides, so a choice between texture reads or a light's sums is an if. The textures
 // have one level each but the bloom's (its mips), so their reads take level 0 rather than the quad's derivatives.
@@ -39,6 +41,7 @@
 #define COMPOSITE_FIELD_PASS 2
 #define COMPOSITE_PUDDLE_PASS 3
 #define COMPOSITE_CROWNS_PASS 4
+#define COMPOSITE_OVER_PASS 5
 
 #ifndef COMPOSITE_PASS
 #define COMPOSITE_PASS COMPOSITE_SCREEN
@@ -2310,15 +2313,59 @@ float4 SpecksAt(float2 texel, float sheets, float caught, out float4 round, out 
     return laid;
 }
 
-// The composite's pixel `pixel`: the screen over its underlay's world, or alone.
-float4 Composed(float2 pixel)
+// The screen's texel shown at the target's pixel `pixel`, and the screen pixel it's of.
+float4 ScreenAt(float2 pixel, out float2 screenPixel)
 {
-    const float2 screenPixel = screenMap.xy + floor((pixel + 0.5) * screenMap.zw);
+    screenPixel = screenMap.xy + floor((pixel + 0.5) * screenMap.zw);
     // A sharp screen's texel holding this pixel's centre; else the screen pixel's.
     const float2 drawn = max(mode.zw, float2(1.0, 1.0));
     const float2 screenTexel =
         any(drawn != float2(1.0, 1.0)) ? floor((screenMap.xy + (pixel + 0.5) * screenMap.zw) * drawn) : screenPixel;
-    const float4 screen = TexelAt(screenTex, screenSampler, screenTexel, screenSize.zw);
+    return TexelAt(screenTex, screenSampler, screenTexel, screenSize.zw);
+}
+
+// Port-only (PREFS "BattleResolution"): the world composited at its own size (worldTex, read by the linear sampler),
+// enlarged by Catmull-Rom's curve at `at` (its texels): the 4x4 texels around in nine reads, the two middle columns and
+// rows taken together.
+float3 Enlarged(float2 at)
+{
+    const float2 first = floor(at - 0.5) + 0.5;
+    const float2 t = at - first;
+    const float2 before = t * (-0.5 + t * (1.0 - 0.5 * t));
+    const float2 left = 1.0 + t * t * (-2.5 + 1.5 * t);
+    const float2 right = t * (0.5 + t * (2.0 - 1.5 * t));
+    const float2 after = t * t * (-0.5 + 0.5 * t);
+    const float2 middle = left + right;
+    const float2 columns[3] = {first - 1.0, first + right / middle, first + 2.0};
+    const float2 weights[3] = {before, middle, after};
+    float3 color = float3(0.0, 0.0, 0.0);
+
+    for (int y = 0; y < 3; ++y)
+    {
+        for (int x = 0; x < 3; ++x)
+        {
+            const float2 texel = float2(columns[x].x, columns[y].y);
+            color += worldTex.SampleLevel(worldSampler, texel / worldSize.zw, 0).rgb * weights[x].x * weights[y].y;
+        }
+    }
+
+    return color;
+}
+
+// Port-only (PREFS "BattleResolution"): the screen over a world composited smaller than it's shown, enlarged.
+float4 Over(float2 pixel)
+{
+    float2 screenPixel;
+    const float4 screen = ScreenAt(pixel, screenPixel);
+    const float3 under = Enlarged((pixel - shown.xy + 0.5) * worldSize.xy / shown.zw);
+    return Faded(saturate(screen.rgb + saturate(under) * (1.0 - screen.a)));
+}
+
+// The composite's pixel `pixel`: the screen over its underlay's world, or alone.
+float4 Composed(float2 pixel)
+{
+    float2 screenPixel;
+    const float4 screen = ScreenAt(pixel, screenPixel);
     // The world pixel under this pixel's centre: (2 * offset + 1) * surface / (2 * shown), as the CPU picks it.
     const float2 offset = pixel - shown.xy;
     const float2 world = clamp(floor((2.0 * offset + 1.0) * worldSize.xy / (2.0 * shown.zw)) - shake.xy,
@@ -2464,6 +2511,8 @@ float4 main(float4 position : SV_Position) : SV_Target
     return float4(PuddleCell(pixel - PuddleBorder), 0.0, 0.0, 0.0);
 #elif COMPOSITE_PASS == COMPOSITE_CROWNS_PASS
     return CrownsPass(pixel);
+#elif COMPOSITE_PASS == COMPOSITE_OVER_PASS
+    return Over(pixel);
 #else
     return Composed(pixel);
 #endif

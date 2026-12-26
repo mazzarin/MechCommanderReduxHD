@@ -222,6 +222,10 @@ void ReadPreferences(MCFitIniFile& file)
     const int32_t uiResolution = file.Read<int32_t>("UIResolution").value_or(MCPrefsDefaults::UiResolution);
     GUiResolution = std::ranges::contains(UiResolutions, uiResolution) ? uiResolution : 0;
 
+    // Port-only (Redux HD): the battlefield's lines (0 native, else one of BattleResolutions).
+    const int32_t battleResolution = file.Read<int32_t>("BattleResolution").value_or(MCPrefsDefaults::BattleResolution);
+    GBattleResolution = std::ranges::contains(BattleResolutions, battleResolution) ? battleResolution : 0;
+
     // Port-only: the battlefield's scroll speed, in percent of the original's pace (one of ScrollSpeeds, else AUTO).
     const int32_t scrollSpeed = file.Read<int32_t>("ScrollSpeed").value_or(AutoScrollSpeed);
     GScrollSpeed = std::ranges::contains(ScrollSpeeds, scrollSpeed) ? scrollSpeed : AutoScrollSpeed;

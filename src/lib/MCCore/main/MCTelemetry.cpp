@@ -1311,7 +1311,8 @@ namespace
             .Text("renderer", display->RendererName())
             // The GPU was asked for but couldn't start: the CPU draws (MCDisplay's fallback).
             .Flag("gpuFailed", GpuFellBack())
-            .Integer("interfaceSize", GInterfaceSize);
+            .Integer("interfaceSize", GInterfaceSize)
+            .Integer("battleLines", GBattleResolution);
 
         // Port-only (Redux HD): the CPU draws, so the renderer names no graphics chip: the one that shows its pictures,
         // where the system says.

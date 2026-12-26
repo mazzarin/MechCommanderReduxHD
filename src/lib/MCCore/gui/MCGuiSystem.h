@@ -87,6 +87,12 @@ public:
     /// it; the original's size before the display opens.
     /// </summary>
     int AutoInterfaceSizeNow() const;
+    /// <summary>
+    /// Port-only (Redux HD): the size in pixels a battlefield of <paramref name="lines"/> lines is drawn at in the window
+    /// as it is now, or the window's own for 0 (<see cref="GBattleResolution"/>); none for lines the window hasn't more
+    /// of, which play as native does.
+    /// </summary>
+    std::optional<SDL_Point> BattleSize(int lines) const;
     /// <summary>The display, or null before it opens; the caller keeps it as its pin.</summary>
     std::shared_ptr<MCDisplay> Display() const { return _Display; }
     /// <summary>Whether the display is up (palette changes and repaints wait for it).</summary>

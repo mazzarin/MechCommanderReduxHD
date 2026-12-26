@@ -88,6 +88,16 @@ inline constexpr int MaxUiResolution = 1080;
 /// <summary>Port-only: the choices of <see cref="GUiResolution"/> other than native.</summary>
 inline constexpr std::array<int, 5> UiResolutions = {480, 600, 720, 900, 1080};
 /// <summary>
+/// Port-only (Redux HD): the lines the battlefield is drawn at by the graphics card (PREFS "BattleResolution", the
+/// preferences screen's Battle resolution): one of <see cref="BattleResolutions"/>, or 0 for native (the window's
+/// pixels), as any no fewer than the window's lines is. As wide as the window's shape makes it, it's enlarged to the
+/// window under the interface, which keeps its own size and sharpness; as much of the map shows. The game never lowers
+/// it by itself.
+/// </summary>
+extern int GBattleResolution;
+/// <summary>Port-only: the choices of <see cref="GBattleResolution"/> other than native.</summary>
+inline constexpr std::array<int, 4> BattleResolutions = {1440, 1080, 900, 720};
+/// <summary>
 /// Port-only: how fast the battlefield scrolls, at the screen's edges and by the scroll keys, in percent of the
 /// original's pace across the screen (PREFS "ScrollSpeed", the preferences screen's SCROLL SPEED box): one of
 /// <see cref="ScrollSpeeds"/>. The pace is the original's at 640x480 at any UI resolution (the screen's lines over the

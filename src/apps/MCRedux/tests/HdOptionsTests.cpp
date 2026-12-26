@@ -369,6 +369,7 @@ TEST_CASE_ISOLATED("game: PREFS keeps only what differs from the defaults, so a 
     GSoftwareCursor = MCPrefsDefaults::SoftwareCursor ? 1 : 0;
     GRendererPreference = static_cast<int>(MCRendererKind::Vulkan);
     GUiResolution = MCPrefsDefaults::UiResolution;
+    GBattleResolution = MCPrefsDefaults::BattleResolution;
     GScrollSpeed = AutoScrollSpeed;
     GInterfaceSize = AutoInterfaceSize;
     GShowFpsPreference = MCPrefsDefaults::ShowFps ? 1 : 0;
@@ -444,6 +445,7 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
     constexpr uint8_t Interface = 0x24;
     constexpr int32_t Hard = 2;
     constexpr int32_t UiResolutionChoice = 720;
+    constexpr int32_t BattleResolutionChoice = 900;
     constexpr int32_t ScrollSpeedChoice = 200;
     constexpr int32_t InterfaceSizeChoice = 150;
     constexpr uint32_t JumpKey = 0x25;
@@ -463,6 +465,7 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
     GSoftwareCursor = MCPrefsDefaults::SoftwareCursor ? 0 : 1;
     GRendererPreference = static_cast<int>(MCRendererKind::Software);
     GUiResolution = UiResolutionChoice;
+    GBattleResolution = BattleResolutionChoice;
     GScrollSpeed = ScrollSpeedChoice;
     GInterfaceSize = InterfaceSizeChoice;
     GShowFpsPreference = MCPrefsDefaults::ShowFps ? 0 : 1;
@@ -503,6 +506,7 @@ TEST_CASE_ISOLATED("game: PREFS is written byte for byte as the 1998 preferences
                                          "b SoftwareCursor=TRUE\r\n"
                                          "st Renderer=\"software\"\r\n"
                                          "l UIResolution=720\r\n"
+                                         "l BattleResolution=900\r\n"
                                          "l ScrollSpeed=200\r\n"
                                          "l InterfaceSize=150\r\n"
                                          "b VSync=FALSE\r\n"

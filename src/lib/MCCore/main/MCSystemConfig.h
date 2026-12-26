@@ -74,6 +74,8 @@ namespace MCPrefsDefaults
     inline constexpr bool GraphicsDriverNoticeSeen = false;
     /// <summary>"UIResolution": native.</summary>
     inline constexpr int32_t UiResolution = 0;
+    /// <summary>"BattleResolution": native.</summary>
+    inline constexpr int32_t BattleResolution = 0;
     inline constexpr int32_t Difficulty = 1;
     inline constexpr int32_t MusicVolume = 0x40;
     inline constexpr int32_t RadioVolume = 0x40;

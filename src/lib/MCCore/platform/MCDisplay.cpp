@@ -635,6 +635,20 @@ float MCDisplay::UnderlayScale() const
     return ScaledOutput(width, height) ? static_cast<float>(height) / static_cast<float>(_View.h) : 1.0f;
 }
 
+float MCDisplay::WorldScale() const
+{
+    if (_WorldHeight <= 0 || _Presenter == nullptr || _Presenter->Kind() != MCRendererKind::Vulkan ||
+        MCRenderer::GpuDrawing() != MCGpuDrawing::On)
+    {
+        return 1.0f;
+    }
+
+    int width = 0;
+    int height = 0;
+    const int shown = ScaledOutput(width, height) ? height : _View.h;
+    return _WorldHeight < shown ? static_cast<float>(_WorldHeight) / static_cast<float>(shown) : 1.0f;
+}
+
 float MCDisplay::ScreenScale() const
 {
     int width = 0;
@@ -732,6 +746,7 @@ MCFrame MCDisplay::LayoutFrame() const
     frame.Ops = *_Ops;
     ScaledOutput(frame.OutputWidth, frame.OutputHeight);
     frame.SharpScreen = frame.ScaledOutput() && SharpScreen();
+    frame.WorldScale = WorldScale();
     frame.Surround = _Surround;
     return frame;
 }
@@ -851,6 +866,7 @@ std::expected<std::vector<SDL_Color>, std::string> MCDisplay::ReadFrame()
     MCFrame frame = BuildFrame(true);
     frame.OutputWidth = 0;
     frame.OutputHeight = 0;
+    frame.WorldScale = 1.0f;
     return _Presenter->ReadFrame(frame);
 }
 

@@ -842,6 +842,12 @@ namespace
         std::array<uint32_t, 2> Size{};
         /// <summary>Port-only: its GPU surface's drawn grid as sealed (MCDrawnGrid; none drawn by the CPU).</summary>
         std::optional<MCShownGrid> Grid;
+        /// <summary>
+        /// Port-only (PREFS "BattleResolution"): how far, in its texels, its drawn grid moved a world that is enlarged,
+        /// which the enlarging undoes (MCDrawnGrid::Moved): its texels are larger than the window's pixels, so a pan by
+        /// whole texels would step unevenly under the screen.
+        /// </summary>
+        std::array<float, 2> Moved{};
         /// <summary>Its uniforms' lighting (<see cref="SetLighting"/>), and the lights it set.</summary>
         CompositeUniforms Uniforms{};
         size_t Lights = 0;
@@ -883,6 +889,8 @@ struct MCVulkanPresenter::PlannedFrame
     MCAddressKey ScreenKey;
     /// <summary>The renderer's commands for the frame (none: nothing recorded).</summary>
     MCVulkanRenderer::SealedFrame Run;
+    /// <summary>Port-only: how much of the size they're shown at the worlds are drawn at (<see cref="MCFrame::WorldScale"/>).</summary>
+    float WorldScale = 1.0f;
     /// <summary>Port-only (HD lighting): the bloom's brightness it starts from; none without a bloom.</summary>
     std::optional<float> BloomFrom;
     std::vector<PlannedWorld> Worlds;
@@ -962,6 +970,7 @@ std::expected<std::unique_ptr<MCVulkanPresenter>, std::string> MCVulkanPresenter
                    PuddleFormat, !Slow},
         std::tuple{&MCVulkanShaders::CompositeCrowns, &presenter->_CrownsShader, &presenter->_CrownsPipeline,
                    CrownsFormat, !Slow},
+        std::tuple{&MCVulkanShaders::CompositeOver, &presenter->_OverShader, &presenter->_OverPipeline, Rgba, !Slow},
     };
 
     // Port-only: each composite's pipeline a job, made with the renderer's all at once (MCVulkanRenderer::MakePipelines)
@@ -1151,13 +1160,14 @@ MCVulkanPresenter::~MCVulkanPresenter()
     _Renderer.reset();
 
     for (Texture& texture : {std::ref(_Screen), std::ref(_Ops), std::ref(_Tables), std::ref(_Palette), std::ref(_Frame),
-                             std::ref(_NoLightTiles), std::ref(_NothingStands)})
+                             std::ref(_NoLightTiles), std::ref(_NothingStands), std::ref(_NoScreen)})
     {
         Release(texture);
     }
 
-    for (std::vector<Texture>& textures : {std::ref(_Underlays), std::ref(_Blooms), std::ref(_Fields),
-                                           std::ref(_Puddles), std::ref(_Crowns), std::ref(_LightTiles)})
+    for (std::vector<Texture>& textures :
+         {std::ref(_Underlays), std::ref(_Blooms), std::ref(_Fields), std::ref(_Puddles), std::ref(_Crowns),
+          std::ref(_WorldFrames), std::ref(_LightTiles)})
     {
         for (Texture& texture : textures)
         {
@@ -1175,6 +1185,7 @@ MCVulkanPresenter::~MCVulkanPresenter()
     _FieldPipeline.reset();
     _PuddlePipeline.reset();
     _CrownsPipeline.reset();
+    _OverPipeline.reset();
     _QuadShader.reset();
     _CompositeShader.reset();
     _DryShader.reset();
@@ -1183,6 +1194,7 @@ MCVulkanPresenter::~MCVulkanPresenter()
     _FieldShader.reset();
     _PuddleShader.reset();
     _CrownsShader.reset();
+    _OverShader.reset();
 
     if (_Claimed)
     {
@@ -1343,6 +1355,7 @@ auto MCVulkanPresenter::Plan(const MCFrame& frame, bool read)
     planned->Cycle = frame.Cycle;
     planned->Fade = frame.Fade;
     planned->FadeScales = frame.FadeScales;
+    planned->WorldScale = frame.WorldScale;
     std::ranges::copy(frame.PaletteColors.first(std::min(frame.PaletteColors.size(), planned->Palette.size())),
                       planned->Palette.begin());
     planned->PaletteChanged = frame.PaletteChanged;
@@ -1419,6 +1432,17 @@ void MCVulkanPresenter::PlanComposite(const MCFrame& frame, PlannedFrame& planne
             world.Size = {place->Width, place->Height};
             world.Grid =
                 MCShownGrid{underlay.Rect, {place->MappedWidth, place->MappedHeight}, world.Size, place->Offset};
+
+            if (planned.WorldScale < 1.0f)
+            {
+                for (size_t axis = 0; axis < world.Moved.size(); ++axis)
+                {
+                    world.Moved[axis] = MCDrawnGrid::Moved(place->Offset[axis], world.Grid->Window[axis],
+                                                           world.Size[axis], place->Fraction[axis]);
+                    world.Grid->Offset[axis] = MCDrawnGrid::UnmovedOffset(world.Size[axis], place->Fraction[axis]);
+                }
+            }
+
             const std::array<int64_t, 2> across =
                 MCDrawnGrid::Showing(place->MappedWidth, place->Width, place->Offset[0]);
             const std::array<int64_t, 2> down =
@@ -1642,9 +1666,12 @@ void MCVulkanPresenter::Composite(SDL_GPUCommandBuffer& commands, PlannedFrame& 
     // drawn without a fold, a world the CPU drew, the screen).
     const bool noLightTilesNew = _NoLightTiles.Handle == nullptr;
     const bool nothingStandsNew = _NothingStands.Handle == nullptr;
+    // Port-only (PREFS "BattleResolution"): the same for the screen where a world is composited alone.
+    const bool noScreenNew = _NoScreen.Handle == nullptr;
 
     for (auto [texture, format, wide] : {std::tuple{&_NoLightTiles, LightTileFormat, LightTileTexelsWide},
-                                         std::tuple{&_NothingStands, NothingStandsFormat, 1u}})
+                                         std::tuple{&_NothingStands, NothingStandsFormat, 1u},
+                                         std::tuple{&_NoScreen, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, 1u}})
     {
         if (auto made = Ensure(*texture, format, SDL_GPU_TEXTUREUSAGE_SAMPLER, wide, 1, true); !made)
         {
@@ -1778,6 +1805,11 @@ void MCVulkanPresenter::Composite(SDL_GPUCommandBuffer& commands, PlannedFrame& 
         SDL_GPUTexture* Puddles = nullptr;
         /// <summary>Port-only (HDSway): the GPU world's crowns (null: none, while nothing sways).</summary>
         SDL_GPUTexture* Crowns = nullptr;
+        /// <summary>
+        /// Port-only (PREFS "BattleResolution"): the GPU world composited alone at the size it's drawn at (null: it's
+        /// composited where it's shown).
+        /// </summary>
+        SDL_GPUTexture* Alone = nullptr;
     };
 
     std::vector<std::optional<UnderlayDraw>> underlayDraws(planned.Worlds.size());
@@ -1844,6 +1876,13 @@ void MCVulkanPresenter::Composite(SDL_GPUCommandBuffer& commands, PlannedFrame& 
     {
         tileParts.push_back(
             {std::as_bytes(std::span(&NothingStands, 1)), *_NothingStands.Handle, 1, 1, sizeof(NothingStands)});
+    }
+
+    static constexpr std::array<uint8_t, 4> NoScreen{};
+
+    if (noScreenNew)
+    {
+        tileParts.push_back({std::as_bytes(std::span(NoScreen)), *_NoScreen.Handle, 1, 1, sizeof(NoScreen)});
     }
 
     for (size_t i = 0; i < underlayDraws.size(); ++i)
@@ -2099,18 +2138,41 @@ void MCVulkanPresenter::Composite(SDL_GPUCommandBuffer& commands, PlannedFrame& 
         drawn.Crowns = crowns.Handle.get();
     }
 
-    SDL_GPUColorTargetInfo target{};
-    target.texture = _Frame.Handle.get();
-    // The first quad covers every pixel.
-    target.load_op = SDL_GPU_LOADOP_DONT_CARE;
-    target.store_op = SDL_GPU_STOREOP_STORE;
-    SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(&commands, &target, 1, nullptr);
-    const SDL_GPUViewport viewport{0.0f, 0.0f, width, height, 0.0f, 1.0f};
-    SDL_SetGPUViewport(pass, &viewport);
+    SDL_GPURenderPass* pass = nullptr;
     SDL_GPUGraphicsPipeline* bound = nullptr;
+    std::array<float, 2> passSize{};
 
-    auto draw = [&](const std::array<float, 4>& rect, SDL_GPUTexture& world, SDL_GPUTexture& bloom,
-                    SDL_GPUTexture& indices, SDL_GPUTexture& glints, SDL_GPUTexture& lightTiles,
+    // Starts a pass whose quads cover every pixel of its target.
+    auto begin = [&](SDL_GPUTexture& texture, float passWidth, float passHeight)
+    {
+        SDL_GPUColorTargetInfo target{};
+        target.texture = &texture;
+        target.load_op = SDL_GPU_LOADOP_DONT_CARE;
+        target.store_op = SDL_GPU_STOREOP_STORE;
+        pass = SDL_BeginGPURenderPass(&commands, &target, 1, nullptr);
+        const SDL_GPUViewport viewport{0.0f, 0.0f, passWidth, passHeight, 0.0f, 1.0f};
+        SDL_SetGPUViewport(pass, &viewport);
+        bound = nullptr;
+        passSize = {passWidth, passHeight};
+    };
+
+    auto bind = [&](SDL_GPUGraphicsPipeline& pipeline)
+    {
+        if (&pipeline != bound)
+        {
+            SDL_BindGPUGraphicsPipeline(pass, &pipeline);
+            bound = &pipeline;
+        }
+    };
+
+    auto fade = [&](CompositeUniforms& uniforms)
+    {
+        uniforms.Fade[0] = static_cast<float>(planned.Fade) / 255.0f;
+        uniforms.Fade[1] = planned.FadeScales ? 1.0f : 0.0f;
+    };
+
+    auto draw = [&](const std::array<float, 4>& rect, SDL_GPUTexture& over, SDL_GPUTexture& world,
+                    SDL_GPUTexture& bloom, SDL_GPUTexture& indices, SDL_GPUTexture& glints, SDL_GPUTexture& lightTiles,
                     SDL_GPUTexture& puddles, SDL_GPUTexture& stands, SDL_GPUTexture& crowns, CompositeUniforms uniforms)
     {
         uniforms.Cycle[0] = planned.Cycle.First;
@@ -2121,11 +2183,8 @@ void MCVulkanPresenter::Composite(SDL_GPUCommandBuffer& commands, PlannedFrame& 
             uniforms.CycleSources[i] = planned.Cycle.Sources[i];
         }
 
-        uniforms.Fade[0] = static_cast<float>(planned.Fade) / 255.0f;
-        uniforms.Fade[1] = planned.FadeScales ? 1.0f : 0.0f;
-
         const CompositeBindings bindings{{
-            {screen, _Nearest.get()},
+            {&over, _Nearest.get()},
             {&indices, _Nearest.get()},
             {&world, _Nearest.get()},
             {tables, _Nearest.get()},
@@ -2144,29 +2203,73 @@ void MCVulkanPresenter::Composite(SDL_GPUCommandBuffer& commands, PlannedFrame& 
         const bool specked = std::ranges::any_of(uniforms.Specks, [](float specks) { return specks > 0.0f; });
         const bool weathered =
             specked || uniforms.WetLook[0] > 0.0f || uniforms.Weather[3] > 0.0f || uniforms.Snow[2] > 0.0f;
-        SDL_GPUGraphicsPipeline* const pipeline = specked     ? _CompositePipeline.get()
-                                                  : weathered ? _UnspeckedPipeline.get()
-                                                              : _DryPipeline.get();
-
-        if (pipeline != bound)
-        {
-            SDL_BindGPUGraphicsPipeline(pass, pipeline);
-            bound = pipeline;
-        }
-
-        DrawComposite(commands, *pass, bindings, {{rect[0], rect[1], rect[2], rect[3]}, {width, height, 0.0f, 0.0f}},
-                      uniforms);
+        bind(specked ? *_CompositePipeline : weathered ? *_UnspeckedPipeline : *_DryPipeline);
+        DrawComposite(commands, *pass, bindings,
+                      {{rect[0], rect[1], rect[2], rect[3]}, {passSize[0], passSize[1], 0.0f, 0.0f}}, uniforms);
     };
 
-    // The screen alone, then each underlay's rectangle with its surface (the screen bound for a field it hasn't, and no
-    // light tiles' texture for puddles or crowns it hasn't).
-    draw({0.0f, 0.0f, width, height}, *screen, *screen, *ops, *screen, *_NoLightTiles.Handle, *_NoLightTiles.Handle,
-         *_NothingStands.Handle, *_NoLightTiles.Handle,
-         CompositeUniforms{{screenSize[0], screenSize[1], screenSize[2], screenSize[3]},
-                           {screenMap[0], screenMap[1], screenMap[2], screenMap[3]},
-                           {0.0f, 0.0f, 1.0f, 1.0f},
-                           {1.0f, 1.0f, 1.0f, 1.0f},
-                           {0.0f, source, drawnX, drawnY}});
+    // An underlay's rectangle with its surface (the screen bound for a field it hasn't, and no light tiles' texture for
+    // puddles or crowns it hasn't), `over` over it.
+    auto drawWorld = [&](const std::array<float, 4>& rect, SDL_GPUTexture& over, const UnderlayDraw& drawn,
+                         const World& world, const CompositeUniforms& uniforms)
+    {
+        draw(rect, over, *world.Texture, drawn.Field != nullptr ? *drawn.Field : *screen, *world.Indices, *world.Glints,
+             drawn.LightTileTexture != nullptr ? *drawn.LightTileTexture : *_NoLightTiles.Handle,
+             drawn.Puddles != nullptr ? *drawn.Puddles : *_NoLightTiles.Handle, *world.Stands,
+             drawn.Crowns != nullptr ? *drawn.Crowns : *_NoLightTiles.Handle, uniforms);
+    };
+
+    // Port-only (PREFS "BattleResolution"): each world drawn smaller than it's shown composited alone first, a pixel a
+    // pixel, unfaded, to be enlarged under the screen below. One that can't be is shown as it is, its pixels larger.
+    if (gpuSurfaces && planned.WorldScale < 1.0f)
+    {
+        _WorldFrames.resize(std::max(_WorldFrames.size(), underlayDraws.size()));
+    }
+    else
+    {
+        _WorldFrames.clear();
+    }
+
+    for (size_t i = 0; i < std::min(_WorldFrames.size(), underlayDraws.size()); ++i)
+    {
+        if (!underlayDraws[i].has_value())
+        {
+            continue;
+        }
+
+        UnderlayDraw& drawn = *underlayDraws[i];
+        const World& world = worlds[i];
+
+        if (auto made = Ensure(_WorldFrames[i], SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
+                               SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER,
+                               planned.Worlds[i].Size[0], planned.Worlds[i].Size[1], true);
+            !made)
+        {
+            SDL_Log("MCVulkanPresenter: underlay %zu shown with larger pixels: %s", i, made.error().c_str());
+            continue;
+        }
+
+        CompositeUniforms uniforms = drawn.Uniforms;
+        std::ranges::copy(std::array{1.0f, 1.0f, 1.0f, 1.0f}, uniforms.ScreenSize);
+        std::ranges::fill(uniforms.ScreenMap, 0.0f);
+        std::ranges::copy(std::array{0.0f, 0.0f, world.Size[0], world.Size[1]}, uniforms.Shown);
+        std::ranges::copy(std::array{1.0f, source, 1.0f, 1.0f}, uniforms.Mode);
+        begin(*_WorldFrames[i].Handle, world.Size[0], world.Size[1]);
+        drawWorld({0.0f, 0.0f, world.Size[0], world.Size[1]}, *_NoScreen.Handle, drawn, world, uniforms);
+        SDL_EndGPURenderPass(pass);
+        drawn.Alone = _WorldFrames[i].Handle.get();
+    }
+
+    // The screen alone, then each underlay's rectangle.
+    begin(*_Frame.Handle, width, height);
+    CompositeUniforms alone{{screenSize[0], screenSize[1], screenSize[2], screenSize[3]},
+                            {screenMap[0], screenMap[1], screenMap[2], screenMap[3]},
+                            {0.0f, 0.0f, 1.0f, 1.0f},
+                            {1.0f, 1.0f, 1.0f, 1.0f},
+                            {0.0f, source, drawnX, drawnY}};
+    fade(alone);
+    draw({0.0f, 0.0f, width, height}, *screen, *screen, *screen, *ops, *screen, *_NoLightTiles.Handle,
+         *_NoLightTiles.Handle, *_NothingStands.Handle, *_NoLightTiles.Handle, alone);
 
     for (size_t i = 0; i < underlayDraws.size(); ++i)
     {
@@ -2175,12 +2278,43 @@ void MCVulkanPresenter::Composite(SDL_GPUCommandBuffer& commands, PlannedFrame& 
             continue;
         }
 
-        const UnderlayDraw& drawn = *underlayDraws[i];
-        const World& world = worlds[i];
-        draw(drawn.Rect, *world.Texture, drawn.Field != nullptr ? *drawn.Field : *screen, *world.Indices, *world.Glints,
-             drawn.LightTileTexture != nullptr ? *drawn.LightTileTexture : *_NoLightTiles.Handle,
-             drawn.Puddles != nullptr ? *drawn.Puddles : *_NoLightTiles.Handle, *world.Stands,
-             drawn.Crowns != nullptr ? *drawn.Crowns : *_NoLightTiles.Handle, drawn.Uniforms);
+        UnderlayDraw& drawn = *underlayDraws[i];
+        fade(drawn.Uniforms);
+
+        if (drawn.Alone == nullptr)
+        {
+            drawWorld(drawn.Rect, *screen, drawn, worlds[i], drawn.Uniforms);
+            continue;
+        }
+
+        // The pass reads the screen and the world composited alone: the others are bound for their places.
+        const CompositeBindings bindings{{
+            {screen, _Nearest.get()},
+            {screen, _Nearest.get()},
+            {drawn.Alone, _Linear.get()},
+            {screen, _Nearest.get()},
+            {screen, _Nearest.get()},
+            {screen, _Linear.get()},
+            {screen, _Nearest.get()},
+            {_NoLightTiles.Handle.get(), _Nearest.get()},
+            {_NoLightTiles.Handle.get(), _Nearest.get()},
+            {_NothingStands.Handle.get(), _Nearest.get()},
+            {_NoLightTiles.Handle.get(), _Nearest.get()},
+        }};
+        const PlannedWorld& world = planned.Worlds[i];
+
+        // The world put back by its grid's move (its texels, in the target's pixels).
+        for (size_t axis = 0; axis < world.Moved.size(); ++axis)
+        {
+            drawn.Uniforms.Shown[axis] -=
+                world.Moved[axis] * drawn.Uniforms.Shown[axis + 2] / static_cast<float>(world.Size[axis]);
+        }
+
+        bind(*_OverPipeline);
+        DrawComposite(
+            commands, *pass, bindings,
+            {{drawn.Rect[0], drawn.Rect[1], drawn.Rect[2], drawn.Rect[3]}, {passSize[0], passSize[1], 0.0f, 0.0f}},
+            drawn.Uniforms);
     }
 
     SDL_EndGPURenderPass(pass);
@@ -3120,11 +3254,12 @@ void MCVulkanPresenter::RenderThread::Loop(std::stop_token stop)
 
 void MCVulkanPresenter::PlaceUnderlays(const MCFrame& frame)
 {
+    // Port-only: and smaller than that, at the player's BATTLE RESOLUTION (MCFrame::WorldScale).
     if (frame.ScaledOutput() && frame.View.w > 0 && frame.View.h > 0)
     {
         const float scaleX = static_cast<float>(frame.OutputWidth) / static_cast<float>(frame.View.w);
         const float scaleY = static_cast<float>(frame.OutputHeight) / static_cast<float>(frame.View.h);
-        _Renderer->SetUnderlayScale(scaleX, scaleY);
+        _Renderer->SetUnderlayScale(scaleX * frame.WorldScale, scaleY * frame.WorldScale);
 
         // Port-only: a sharp screen is drawn at the same scale, as far as the view reaches.
         if (frame.SharpScreen)
@@ -3136,7 +3271,7 @@ void MCVulkanPresenter::PlaceUnderlays(const MCFrame& frame)
     }
     else
     {
-        _Renderer->SetUnderlayScale(1.0f, 1.0f);
+        _Renderer->SetUnderlayScale(frame.WorldScale, frame.WorldScale);
     }
 
     _Renderer->SetScreenScale(std::nullopt, 1.0f, 1.0f, 0, 0);

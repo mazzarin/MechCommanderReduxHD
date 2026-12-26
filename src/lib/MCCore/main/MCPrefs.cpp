@@ -83,6 +83,7 @@ namespace
         }
 
         WriteChanged(prefs, "UIResolution", GUiResolution, MCPrefsDefaults::UiResolution);
+        WriteChanged(prefs, "BattleResolution", GBattleResolution, MCPrefsDefaults::BattleResolution);
         WriteChanged(prefs, "ScrollSpeed", GScrollSpeed, AutoScrollSpeed);
         WriteChanged(prefs, "InterfaceSize", GInterfaceSize, AutoInterfaceSize);
         WriteChanged(prefs, "VSync", GVSyncPreference, MCPrefsDefaults::VSync);
