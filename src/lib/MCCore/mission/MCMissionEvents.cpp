@@ -391,7 +391,55 @@ namespace
             return why.has_value() ? why : WhyNotAll(event.OnlyIf);
         }
 
+        /// <summary>
+        /// Whether an event that can happen decides the objective <paramref name="number"/> (from 1) of
+        /// <paramref name="team"/>.
+        /// </summary>
+        bool IsDecided(int32_t team, int32_t number) const
+        {
+            return IsDone(
+                [team, number](const MCEventAction& act)
+                { return act.Act == MCEventAct::Objective && act.Number == number && act.Team.value_or(0) == team; });
+        }
+
     private:
+        /// <summary>Whether an event that can happen does what <paramref name="wanted"/> says yes to.</summary>
+        template <typename Wanted> bool IsDone(Wanted&& wanted) const
+        {
+            for (size_t i = 0; i < _canHappen.size(); i++)
+            {
+                if (_canHappen[i] && std::ranges::any_of(_mission.Events[i].Do, wanted))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        /// <summary>Whether the unit <paramref name="name"/> is in play at some time.</summary>
+        bool ComesIn(const std::string& name) const
+        {
+            const auto unit = std::ranges::find(_mission.Units, name, &MCMissionUnitSource::Name);
+            return unit == _mission.Units.end() || unit->Entry != MCUnitEntry::OutOfPlay ||
+                   IsDone([&name](const MCEventAction& act)
+                          { return act.Act == MCEventAct::BringIn && std::ranges::contains(act.Units, name); });
+        }
+
+        /// <summary>Why too few of the units <paramref name="ask"/> names are ever in play to be near; none if they may be.</summary>
+        std::optional<std::string> WhyNotNear(const MCEventCondition& ask) const
+        {
+            const auto missing =
+                std::ranges::find_if(ask.Units, [this](const std::string& name) { return !ComesIn(name); });
+            const auto there =
+                std::ranges::count_if(ask.Units, [this](const std::string& name) { return ComesIn(name); });
+            const auto wanted = ask.Number > 0 ? ask.Number : static_cast<int32_t>(ask.Units.size());
+            return missing == ask.Units.end() || there >= wanted
+                       ? std::nullopt
+                       : std::optional(
+                             std::format("no event brings in {} (only a script of your own could)", Quoted(*missing)));
+        }
+
         std::optional<std::string> WhyNotAll(const std::vector<MCEventCondition>& asks) const
         {
             for (const MCEventCondition& ask : asks)
@@ -440,6 +488,8 @@ namespace
 
                     return why;
                 }
+                case MCEventAsk::Near:
+                    return WhyNotNear(ask);
                 default:
                     return std::nullopt;
             }
@@ -448,15 +498,6 @@ namespace
         const MCMissionSource& _mission;
         std::vector<bool> _canHappen;
     };
-
-    /// <summary>Whether an event decides the objective <paramref name="number"/> (from 1) of <paramref name="team"/>.</summary>
-    bool IsDecided(const MCMissionSource& mission, int32_t team, int32_t number)
-    {
-        const auto decides = [team, number](const MCEventAction& act)
-        { return act.Act == MCEventAct::Objective && act.Number == number && act.Team.value_or(0) == team; };
-        return std::ranges::any_of(mission.Events, [&decides](const MCMissionEvent& event)
-                                   { return std::ranges::any_of(event.Do, decides); });
-    }
 }
 
 bool MCEventCondition::operator==(const MCEventCondition& other) const = default;
@@ -552,7 +593,7 @@ std::vector<std::string> MCEventWarnings(const MCMissionSource& mission)
             const MCMissionObjective& objective = mission.Objectives[team][i];
 
             if (const auto number = static_cast<int32_t>(i) + 1;
-                objective.Do == MCObjectiveKind::ByEvents && !IsDecided(mission, static_cast<int32_t>(team), number))
+                objective.Do == MCObjectiveKind::ByEvents && !reach.IsDecided(static_cast<int32_t>(team), number))
             {
                 const std::string whose = mission.Kind == MCMissionKind::Match
                                               ? std::format(" of {}", MCMissionWords::Teams[team])

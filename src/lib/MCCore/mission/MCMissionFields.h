@@ -1088,6 +1088,13 @@ namespace MCMissionFields
                 return;
             }
 
+            // In a list a name that is one of the words is a name still.
+            if (names.size() == 1 && std::ranges::contains(words, Lower(names.front())))
+            {
+                Put(key, MCOrderedJson(names), true);
+                return;
+            }
+
             NameOrNames(key, names, most);
         }
 

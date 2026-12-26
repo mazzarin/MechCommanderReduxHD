@@ -138,6 +138,13 @@ bool FitAbl::WriteMissionScript(const CString& outputPath, const CString& databa
         }
 
         writeStructures(missionId);
+
+        // Port-only (Redux HD): after what the objectives make capturable.
+        for (const int32_t part : allowedLater)
+        {
+            addInitialization("setCaptureable(" + CString(std::to_string(part).c_str()) + ", FALSE)", "");
+        }
+
         closeVariableIncludes();
         closeMultiplayerInclude();
         return true;
@@ -936,6 +943,12 @@ bool FitAbl::writeScript(short missionId)
             messages.push_back(addMultiplayerEvent(message.c_str(), true));
         }
 
+        // An event at the time a unit comes in is about the battle with it in.
+        if (!writeUnitEntries(missionId, multiplayer, UnitEntriesIn::EveryGame))
+        {
+            return false;
+        }
+
         script.Line("            //---------------------------------------");
         script.Line("            // Events");
         script.Line("            //---------------------------------------");
@@ -987,8 +1000,8 @@ bool FitAbl::writeScript(short missionId)
     script.Line("            #include_ " + quote + line + quote);
     script.Line();
 
-    // Port-only (Redux HD): the units that come in at a time (FitAblUnits.cpp).
-    if (!writeUnitEntries(missionId, multiplayer))
+    // Port-only (Redux HD): the units that come in at a time (FitAblUnits.cpp); with events, before those.
+    if (!events.has_value() && !writeUnitEntries(missionId, multiplayer, UnitEntriesIn::ServerCode))
     {
         return false;
     }

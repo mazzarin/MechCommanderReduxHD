@@ -1761,8 +1761,11 @@ the table shows a building, you can also write the position of a wall or a bridg
   left"`, `"thirty seconds left"`, `"artillery available"` and `"sensor probe available"`.
 - The game gives the usual warning before a strike. A strike and an earthquake are not from a team.
 - The strength of an earthquake is in percent, from 1 to 100.
-- If an event waits for the capture of a building, units can capture the building from the start of the battle. To
-  prevent this, use `"capture"` with `"allowed"` in a different event.
+- If an event or an objective is about the capture of a building, units can capture the building from the start of the
+  battle. To prevent this, use `"capture"` with `"allowed"` in a different event. Units cannot capture the building before
+  that event occurs.
+- If an objective has `"complete previous"`, its success counts only after the objective above it is a success or a
+  failure. An event can occur before that, and the game keeps its result.
 
 If only events can make an objective a success, write `"do": "decided by events"` for the objective. Without a success
 before the end of the mission, it is a failure.

@@ -224,6 +224,19 @@ TEST_CASE_ISOLATED("an event's earthquake damages what is near it, and a battle 
     const std::string mission = Mission()->Scenarios[static_cast<size_t>(Mission()->CurrentScenario)];
     REQUIRE(Mission()->RestoreBattle(mission, saved).has_value());
     CHECK_EQ(MCEarthquake::Unfinished().size(), 1);
+
+    // As many as three events may start at one moment, of fifty actions each: the save has them all, and is read.
+    constexpr size_t AtOnce = 150;
+
+    while (MCEarthquake::Unfinished().size() < AtOnce)
+    {
+        MCEarthquake::Start({.Time = ScenarioTime, .Strength = 0.0f, .Centre = centre, .Radius = 0.0f});
+    }
+
+    REQUIRE(Mission()->RestoreBattle(mission, MCBattleSave::Write()).has_value());
+    CHECK_EQ(MCEarthquake::Unfinished().size(), AtOnce);
+    REQUIRE(Mission()->RestoreBattle(mission, saved).has_value());
+    CHECK_EQ(MCEarthquake::Unfinished().size(), 1);
     MCTestGame::RunFrame(FrameSeconds);
     CHECK(MCEarthquake::Shaking() > 0.2f);
     const float first = structures().front().Damage;

@@ -955,6 +955,31 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
              "29: events, taken, do, 2: \"wiat\" isn't known here; did you mean \"wait\"?");
 }
 
+TEST_CASE("a unit named as a force stays that unit in a mission's text")
+{
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "solo",
+  "units": {
+    "Enemy": { "type": "Bulldog", "at": [31, 341], "side": "enemy" },
+    "scout": { "type": "Bulldog", "at": [41, 341], "side": "enemy" }
+  },
+  "events": {
+    "near": { "when": { "near": [100, 100], "who": ["Enemy"] }, "do": { "alarm": "on" } },
+    "left": { "when": { "units left": ["Enemy"], "at most": 0 }, "do": { "alarm": "off" } },
+    "scouted": { "when": { "near": [100, 100], "who": ["scout"] }, "do": { "alarm": "on" } },
+    "force": { "when": { "near": [100, 100], "who": "enemy" }, "do": { "alarm": "on" } }
+  }
+}
+)";
+    const MCMissionReading reading = MCReadMission(Text);
+    REQUIRE_EQ(reading.Mission.Events.size(), 4);
+    const std::string written = MCMissionText(reading.Mission);
+    CHECK(MCReadMission(written).Mission.Events == reading.Mission.Events);
+    // One no force is named as is written without its list, as before.
+    CHECK(written.contains("\"who\": \"scout\""));
+}
+
 TEST_CASE("a mission's events that can't happen are told of, and an objective no event decides")
 {
     constexpr std::string_view Text = R"({
@@ -1009,7 +1034,44 @@ TEST_CASE("a mission's events that can't happen are told of, and an objective no
                                 "\"b\" can't happen: it waits for \"a\", which can't\n"
                                 "\"either\" can't happen: it waits for \"b\", which can't\n"
                                 "\"not then\" can't happen: it waits for \"either\", which can't\n"
-                                "No event decides objective 1 of team 1\n");
+                                "No event decides objective 1 of team 1\n"
+                                "No event decides objective 2 of team 1\n");
+
+    // A unit that nothing brings in is near no place, unless enough of the others are.
+    constexpr std::string_view Waits = R"({
+  "format": 1,
+  "kind": "match",
+  "units": {
+    "guard": { "type": "Bulldog", "at": [31, 341], "side": "team 2" },
+    "relief": { "type": "Bulldog", "at": [41, 341], "side": "team 2", "comes in at": "never" }
+  },
+  "events": {
+    "held": {
+      "when": { "near": [100, 100], "who": ["guard", "relief"], "at least": "all" },
+      "do": { "objective": 1, "of": "team 1", "is": "done" }
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "decided by events" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+    CHECK_EQ(warnings(std::string(Waits)),
+             "\"held\" can't happen: no event brings in \"relief\" (only a script of your own could)\n"
+             "No event decides objective 1 of team 1\n");
+    const auto with = [&Waits](std::string_view from, std::string_view to)
+    {
+        std::string changed(Waits);
+        return changed.replace(changed.find(from), from.size(), to);
+    };
+
+    CHECK_EQ(warnings(with("\"at least\": \"all\"", "\"at least\": 1")), "");
+    CHECK_EQ(
+        warnings(with(
+            "\"events\": {",
+            "\"events\": { \"help\": { \"when\": { \"time\": \"1:00\" }, \"do\": { \"bring in\": \"relief\" } },")),
+        "");
 }
 
 TEST_CASE("a mission's text written again changes only what changed")
