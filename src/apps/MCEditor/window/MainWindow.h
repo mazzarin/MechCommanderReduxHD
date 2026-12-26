@@ -8,6 +8,7 @@
 #include "window/MenuBar.h"
 #include "window/PaneFrame.h"
 #include "window/ProblemsPanel.h"
+#include "window/ProblemsWatch.h"
 #include "window/TacticalPanel.h"
 #include "window/WindowBox.h"
 #include "window/WindowDocument.h"
@@ -211,6 +212,8 @@ private:
     void updateScrollBars();
     void updateStatus();
     void updateProblems();
+    /// <summary>Does what <see cref="showStatus"/> does, with a text in UTF-8, as a file's name is.</summary>
+    void showStatusUtf8(const std::string& text);
     void setIndicator(const char* id, const CString& text);
     void openPopup(const PopupMenu& popup, SDL_FPoint point);
     void closePopup();
@@ -240,6 +243,7 @@ private:
     void mapWasChanged() override { _tactical->refresh(); }
     void tellOfMap(const CString& message) override;
     void drawFindMarks(const POINT& viewOrigin, HDC dc, const SIZE& size, int32_t zoom) override;
+    void addFindMarks(DrawnState& state) override;
 
     // WindowDocumentOwner.
     void showStatus(const CString& text) override;
@@ -297,8 +301,7 @@ private:
     std::vector<uint32_t> _chosen;
     std::string _status;
     std::string _title;
-    ProblemsState _problemsState;
-    uint64_t _problemsAt = 0;
+    ProblemsWatch _problemsWatch;
     /// <summary>When the next recovery copy is kept, and the map's files are looked at next.</summary>
     uint64_t _recoveryAt = 0;
     uint64_t _filesAt = 0;

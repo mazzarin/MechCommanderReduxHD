@@ -54,9 +54,9 @@ target_link_libraries(MCEditor PRIVATE ${MC_EDITOR_PROGRAM_LIBRARIES})
 add_dependencies(MCEditor mc_editor_ui)
 
 if(APPLE)
-  # The players' is an app, "MechCommander Mission Editor.app": the window's documents and the Windows editor's icon at the
-  # Mac's sizes (src/res/MCEditor.icns: its one picture, 32 pixels a side, each pixel kept square) in its resources. Built
-  # as MCEditorApp; MCEditorMac finishes it on every build, as MCRedux does the game's: the Info.plist version.cmake wrote,
+  # The players' is an app, "MechCommander Mission Editor.app": the window's documents and the editor's icon
+  # (src/res/MCEditor.icns, which tools/editor_icon.sh makes with Windows' mainframe.ico) in its resources. Built as
+  # MCEditorApp; MCEditorMac finishes it on every build, as MCRedux does the game's: the Info.plist version.cmake wrote,
   # then the ad-hoc signature. MCRedux then puts it in the game's app, whose start links it beside that one
   # (apps/MCRedux/MCEditorApp.h): so not made there, where the link goes.
   set(MC_EDITOR_ICON ${MC_SRC}/res/MCEditor.icns)
@@ -90,7 +90,8 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorUnitBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWindowFileTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/EditorWindowInputTests.cpp PROPERTIES
+                            ${MC_SRC}/apps/MCRedux/tests/EditorWindowInputTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorWindowPaneTests.cpp PROPERTIES
                             INCLUDE_DIRECTORIES ${MC_EDITOR_DIR})
 target_link_libraries(mc_tests PRIVATE mc_editor_window)
 add_dependencies(mc_tests mc_editor_ui)

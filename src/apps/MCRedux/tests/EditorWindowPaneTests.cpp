@@ -15,7 +15,12 @@
 #include "../../MCEditor/TacticalMapShape.h"
 #include "../../MCEditor/TypedNumber.h"
 #include "../../MCEditor/window/EditorSettings.h"
+#include "../../MCEditor/window/MainWindow.h"
 #include "terrain/MCMapPictureParts.h"
+
+#include <RmlUi/Core/ElementDocument.h>
+#include <RmlUi/Core/ElementInstancer.h>
+#include <RmlUi/Core/Factory.h>
 
 #include <atomic>
 #include <chrono>
@@ -702,5 +707,56 @@ TEST_CASE("Editor window: a pick in Map Features asks of each piece once")
     taker.Asked = 0;
     model.update(isFirst);
     CHECK_EQ(taker.Asked, model.tiles().size() + 1);
+}
+
+namespace
+{
+    /// <summary>An element that counts how often its window is laid out.</summary>
+    class LaidOut final : public Rml::Element
+    {
+    public:
+        static constexpr char Tag[] = "laid-out";
+        static inline int32_t Times = 0;
+
+        explicit LaidOut(const Rml::String& tag) : Rml::Element(tag) {}
+
+    protected:
+        void OnLayout() override { Times++; }
+    };
+}
+
+/// <summary>
+/// With a map open and nothing happening the window's text and boxes stay as they are: nothing sets a place or size again
+/// that has the whole window laid out for it.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: nothing is laid out again while nothing happens")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t Rounds = 100;
+    const MCEditorTestGame game("window-idle");
+    MakeOwnMap(game);
+    std::string script = std::format("menu File > Open...\ntype {0}\nkey Enter\nexpect title {0}\n", OwnMap);
+
+    for (int32_t i = 0; i < Rounds; i++)
+    {
+        script += "hold none\n";
+    }
+
+    // The library asks for it until it ends, after the window.
+    static Rml::ElementInstancerGeneric<LaidOut> instancer;
+    RunWindow(game, script, {},
+              [](MainWindow& window)
+              {
+                  Rml::Factory::RegisterElementInstancer(LaidOut::Tag, &instancer);
+                  Rml::ElementDocument* document = window.find("status-text")->GetOwnerDocument();
+                  document->AppendChild(document->CreateElement(LaidOut::Tag));
+              });
+    CHECK(LaidOut::Times > 0);
+    // Opening the map does it some times, and what comes in its own time, as the problems found.
+    CHECK(LaidOut::Times < Rounds);
 }
 #endif

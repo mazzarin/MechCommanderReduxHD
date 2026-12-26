@@ -17,7 +17,8 @@ namespace
     /// <summary>The target box's styles and the pick button's.</summary>
     inline constexpr DWORD TARGET_EX_STYLE = WS_EX_NOPARENTNOTIFY | WS_EX_CONTROLPARENT;
     inline constexpr DWORD TARGET_STYLE = WS_TABSTOP | WS_CLIPCHILDREN | SS_NOPREFIX;
-    inline constexpr DWORD BUTTON_STYLE = WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON;
+    // Port: Tab gets to it, which the original's went past.
+    inline constexpr DWORD BUTTON_STYLE = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON;
     /// <summary>The target's pick button's id.</summary>
     inline constexpr UINT TARGET_BUTTON_ID = 0x75;
     /// <summary>The check box, under its label.</summary>

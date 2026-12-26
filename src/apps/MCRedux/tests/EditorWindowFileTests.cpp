@@ -11,16 +11,20 @@
 #include "../../MCEditor/window/EditorSettings.h"
 #include "../../MCEditor/window/MainWindow.h"
 #include "../../MCEditor/window/MessageButtons.h"
+#include "../../MCEditor/window/ProblemsWatch.h"
 #include "logistics/MCMapPackage.h"
 
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <format>
+#include <functional>
 #include <optional>
 #include <regex>
 #include <set>
+#include <thread>
 
 namespace
 {
@@ -495,6 +499,53 @@ TEST_CASE("Editor window: the maps last opened are four, the last first")
     CHECK_EQ(MCEditorTestFiles::FilesIn(folder.Path()).size(), size_t{1});
 }
 
+/// <summary>
+/// The editors of two games' folders keep their settings in one file: each writes it whole, and neither spoils the other's.
+/// </summary>
+TEST_CASE("Editor window: two editors that write their settings at once leave one's, whole")
+{
+    constexpr int32_t Times = 500;
+    const MCScratchFolder folder("mc_editor", "settings-twice");
+    const std::filesystem::path file = folder.Path() / EditorSettings::FILE_NAME;
+    EditorSettings one;
+    one.distributionFolder = "/maps";
+    EditorSettings other = one;
+
+    for (const char* map : {"/a.fit", "/b.fit", "/c.fit", "/d.fit"})
+    {
+        other.addRecent(map);
+    }
+
+    REQUIRE(one.write(file).has_value());
+    std::atomic<int32_t> notWritten = 0;
+    std::atomic<int32_t> writers = 2;
+    const auto writeOften = [&](const EditorSettings& settings)
+    {
+        for (int32_t time = 0; time < Times; ++time)
+        {
+            notWritten += settings.write(file).has_value() ? 0 : 1;
+        }
+
+        --writers;
+    };
+
+    int32_t spoiled = 0;
+    std::thread first(writeOften, std::cref(one));
+    std::thread second(writeOften, std::cref(other));
+
+    while (writers > 0)
+    {
+        const EditorSettings read = EditorSettings::read(file);
+        spoiled += read == one || read == other ? 0 : 1;
+    }
+
+    first.join();
+    second.join();
+    CHECK_EQ(notWritten.load(), 0);
+    CHECK_EQ(spoiled, 0);
+    CHECK_EQ(MCEditorTestFiles::FilesIn(folder.Path()).size(), size_t{1});
+}
+
 /// <summary>A second editor on a game's folder doesn't open: each would write over the other's maps.</summary>
 TEST_CASE_ISOLATED("Editor window: only one editor is open on a game's folder")
 {
@@ -539,6 +590,26 @@ TEST_CASE_ISOLATED("Editor window: a start that finds no game says to start the 
 }
 
 /// <summary>
+/// A script whose editor can't start, as its database can't be read, tells the message. An empty one has
+/// no step at all to blame for the answer it doesn't have.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: a script tells why the editor can't start before its first step")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-no-database");
+    MCEditorTestFiles::WriteBytes(Folder(game) / "Teditor" / "FitAbl.db", "not a database");
+    const std::filesystem::path script = Folder(game) / "window.txt";
+    MCEditorTestFiles::WriteBytes(script, "");
+    std::ostringstream said;
+    CHECK_EQ(runEditorWindow({.script = script}, said), 1);
+    CHECK(said.str().starts_with("message: "));
+}
+
+/// <summary>
 /// A map's files for other players: Redux HD's own package and the original game's have what the editor's own code packs.
 /// The map's files stay as they are, with nothing left beside them, and a place that can't be written to is said.
 /// </summary>
@@ -565,6 +636,10 @@ TEST_CASE_ISOLATED("Editor window: a map is written for other players, and its o
                                                        "file mine.mcgmap\n"
                                                        "click #ok\n"
                                                        "expect status Wrote mine.mcgmap.\n"
+                                                       "menu File > Write Distribution File...\n"
+                                                       "file \xce\xa9.mcgmap\n"
+                                                       "click #ok\n"
+                                                       "expect status Wrote \xce\xa9.mcgmap.\n"
                                                        "menu File > Write Distribution File...\n"
                                                        "click #distribution-kind\n"
                                                        "key Down\n"
@@ -619,6 +694,65 @@ TEST_CASE_ISOLATED("Editor window: a map is written for other players, and its o
 
     CHECK_EQ(MCEditorTestFiles::Bytes(Folder(game) / "tools.dpk"), written);
     CHECK_EQ(Different(packed, MCEditorTestFiles::FilesIn(Folder(game))), "tools.dpk\n");
+}
+
+/// <summary>
+/// The disk is searched for the units' own scripts once a while, however often the window asks, and at once for a map that
+/// changed; the problems are due a while after the map or its scripts change.
+/// </summary>
+TEST_CASE("Editor window: the units' scripts are looked for now and then, not with every movement of the mouse")
+{
+    constexpr uint64_t Start = 5000;
+    constexpr uint64_t Round = 15;
+    constexpr uint64_t Rounds = 400;
+    ProblemsWatch watch;
+    ProblemsState there{.map = {.changes = 1}};
+    int32_t looks = 0;
+    const auto isDue = [&](uint64_t now)
+    {
+        return watch.isDue(now, there.map,
+                           [&]
+                           {
+                               ++looks;
+                               return there;
+                           });
+    };
+
+    // The times it was due, over the rounds from `start`.
+    const auto dueFrom = [&](uint64_t start)
+    {
+        std::vector<uint64_t> due;
+
+        for (uint64_t round = 0; round < Rounds; ++round)
+        {
+            if (const uint64_t now = start + round * Round; isDue(now))
+            {
+                due.push_back(now);
+            }
+        }
+
+        return due;
+    };
+
+    CHECK(dueFrom(Start) == std::vector<uint64_t>{Start + ProblemsWatch::INTERVAL});
+    CHECK_EQ(looks, static_cast<int32_t>(Rounds * Round / ProblemsWatch::INTERVAL));
+
+    // Another program adds a script: seen at the next look.
+    const uint64_t added = Start + Rounds * Round;
+    there.scripts = {"lookout.abl"};
+    const std::vector<uint64_t> due = dueFrom(added);
+    REQUIRE_EQ(due.size(), size_t{1});
+    CHECK(due.front() <= added + 2 * ProblemsWatch::INTERVAL);
+
+    // A change of the map is seen at once.
+    const uint64_t edited = added + Rounds * Round;
+    looks = 0;
+    CHECK(!isDue(edited));
+    ++there.map.changes;
+    CHECK(!isDue(edited + 1));
+    CHECK(looks >= 1);
+    CHECK(!isDue(edited + ProblemsWatch::INTERVAL));
+    CHECK(isDue(edited + 1 + ProblemsWatch::INTERVAL));
 }
 
 /// <summary>

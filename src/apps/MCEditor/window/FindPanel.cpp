@@ -146,10 +146,15 @@ void FindPanel::redraw() const
     _map->get().drawAgain();
 }
 
-void FindPanel::drawMarks(const POINT& origin, HDC dc, const SIZE& size, int32_t zoom)
+void FindPanel::drawMarks(const POINT& origin, HDC dc, const SIZE& size, int32_t zoom) const
+{
+    _model.drawMarks(origin, dc, size, zoom);
+}
+
+void FindPanel::addMarks(DrawnState& state)
 {
     _model.update();
-    _model.drawMarks(origin, dc, size, zoom);
+    _model.addMarks(state);
 }
 
 void FindPanel::update()

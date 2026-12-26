@@ -35,6 +35,8 @@ public:
     /// position <paramref name="origin"/>, at zoom level <paramref name="zoom"/>.
     /// </summary>
     void drawMarks(const POINT& origin, HDC dc, const SIZE& size, int32_t zoom) const;
+    /// <summary>Adds to <paramref name="state"/> what <see cref="drawMarks"/> would mark now.</summary>
+    void addMarks(DrawnState& state) const;
     /// <summary>"4 of 10", "No matches", or empty with nothing typed.</summary>
     CString countText() const { return _find.countText(); }
     bool hasFound() const { return _find.shown() != nullptr; }

@@ -111,6 +111,12 @@ CRect ObjectivesTeamDialog::screenArea() const
         SystemParametersInfo(SPI_GETWORKAREA, 0, &area, 0);
     }
 
+    // PROBE, not for a release: a screen as high as asked for.
+    if (char height[16]{}; GetEnvironmentVariableA("MC_PROBE_SCREEN_HEIGHT", height, sizeof(height)) > 0)
+    {
+        area.bottom = area.top + atoi(height);
+    }
+
     return area;
 }
 

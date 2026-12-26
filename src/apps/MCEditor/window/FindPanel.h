@@ -30,7 +30,9 @@ public:
     /// </summary>
     bool key(SDL_Keycode key, bool withShift);
     /// <summary>Marks the pieces found on the map as it's drawn.</summary>
-    void drawMarks(const POINT& origin, HDC dc, const SIZE& size, int32_t zoom);
+    void drawMarks(const POINT& origin, HDC dc, const SIZE& size, int32_t zoom) const;
+    /// <summary>Adds to <paramref name="state"/> what's marked now, looked for again first if the map changed.</summary>
+    void addMarks(DrawnState& state);
     /// <summary>To call before each drawing: shows what changed.</summary>
     void update();
 

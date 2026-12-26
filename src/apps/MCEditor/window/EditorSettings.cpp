@@ -6,6 +6,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <random>
 #include <system_error>
 
 namespace
@@ -28,7 +29,7 @@ namespace
     constexpr char RECENT[] = "recentMaps";
     constexpr char DISTRIBUTION[] = "distributionFolder";
 
-    /// <summary>What the file is written as before it takes the last one's place.</summary>
+    /// <summary>What ends the name the file is written as before it takes the last one's place.</summary>
     constexpr char UNFINISHED[] = ".new";
 
     std::string utf8Of(const std::filesystem::path& path)
@@ -216,9 +217,11 @@ std::expected<void, std::string> EditorSettings::write(const std::filesystem::pa
         all[DISTRIBUTION] = utf8Of(distributionFolder);
     }
 
-    // Beside the last one, which stays when this can't be written whole.
+    // Beside the last one, which stays when this can't be written whole. Another editor may write the file now too: each
+    // has a name of its own.
+    std::random_device random;
     std::filesystem::path unfinished = file;
-    unfinished += UNFINISHED;
+    unfinished += std::format(".{:08x}{}", random(), UNFINISHED);
     std::ofstream stream(unfinished, std::ios::binary | std::ios::trunc);
     stream << MCJsonText::Written(all);
     stream.close();
