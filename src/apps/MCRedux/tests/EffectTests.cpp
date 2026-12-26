@@ -16,6 +16,8 @@
 #include "object/MCFireType.h"
 #include "object/MCObjectSystem.h"
 #include "object/MCProjectileLaser.h"
+#include "object/MCProjectileLaserType.h"
+#include "object/MCSmoke.h"
 #include "object/MCTree.h"
 #include "object/MCTrain.h"
 #include "object/MCTrainManager.h"
@@ -535,6 +537,80 @@ TEST_CASE_ISOLATED("shots: a Rail Gun's shot lands at its target at any frame ra
 
                 CHECK(flying.expired());
             }
+        }
+    }
+}
+
+/// <summary>
+/// OB-318 (fixed): a PPC's first streak is drawn where it was at 15 frames a second, just clear of its gun, at any frame
+/// rate; at more it lay half back over the 'Mech. None is drawn past the target, and the shot flies as it did.
+/// </summary>
+TEST_CASE_ISOLATED("shots: a PPC's bolt is drawn clear of its gun at any frame rate")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr int32_t Ppc = 467;
+    constexpr int32_t ErPpc = 468;
+    constexpr int32_t RailGun = 888;
+    constexpr float Distance = 250.0f;
+    constexpr float MostSeconds = 1.0f;
+    // The trail's own scatter (its type's RandomPos) and the 'Mech's bob as it stands.
+    constexpr float Slack = 4.0f;
+    REQUIRE(MCTestGame::StartMission(1));
+    const auto shooter = std::dynamic_pointer_cast<MCBattleMech>(ObjectList()->FindObjectFromPart(0x200));
+    REQUIRE(shooter != nullptr);
+    MCVector3D place = shooter->GetPosition();
+    place.X += Distance;
+
+    for (const int32_t type : {Ppc, ErPpc, RailGun})
+    {
+        for (const float rate : {15.0f, 30.0f, 60.0f, 120.0f, 240.0f})
+        {
+            MCTest::Scope scope(std::format("type {} at {} frames a second", type, rate));
+            auto shot = CreateObjectAs<MCProjectileLaser>(type);
+            REQUIRE(shot != nullptr);
+            REQUIRE(shot->Smoke != nullptr);
+            const float velocity = shot->TypeAs<MCProjectileLaserType>().Velocity;
+            MCWeaponShotInfo info;
+            info.Init(shooter, -1, 0.0f, 1, 0.0f);
+            shot->Connect(shooter, place, info, 0);
+            WeaponList()->Add(shot);
+            MCTestGame::RunFrame(1.0f / rate);
+            const MCVector3D gun = shot->Position;
+            const MCVector3D way = place - gun;
+            const auto length = static_cast<float>(way.Magnitude());
+            // How far along the way from the gun to the target a place is.
+            const auto along = [&](const MCVector3D& at) { return ((at - gun) | way) / length; };
+
+            if (type == RailGun)
+            {
+                // Its bolt has a length, drawn from the gun on: left as it was.
+                CHECK_EQ(shot->Drawn.AtGun.Magnitude(), 0.0);
+            }
+            else
+            {
+                CHECK(std::fabs(along(shot->Smoke->Spheres.front().Position) - velocity * LockedFrameLength) <= Slack);
+                CHECK(std::fabs(along(shot->HeadPosition) - velocity / rate) <= 1.0f);
+            }
+
+            const std::weak_ptr<MCProjectileLaser> flying = shot;
+            // Held by the game alone from here.
+            shot.reset();
+
+            for (float flown = 0.0f; !flying.expired() && flown < MostSeconds; flown += 1.0f / rate)
+            {
+                for (const MCSmokeSphere& streak : flying.lock()->Smoke->Spheres)
+                {
+                    CHECK((!streak.Active || along(streak.Position) <= length + Slack));
+                }
+
+                MCTestGame::RunFrame(1.0f / rate);
+            }
+
+            CHECK(flying.expired());
         }
     }
 }

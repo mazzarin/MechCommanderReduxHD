@@ -691,6 +691,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
   a Hollander's arm, 310 billion units up, is put right too.
 - An aiming JagerMech's shots leave from its gun barrels (OB-306). The original raised its arms to aim but showed its shots
   coming from where they hang, at its knees. Only what you see moves: every shot still lands when and where it did.
+- A PPC's bolt leaves from the end of its gun at any frame rate (OB-318). It is drawn as a string of streaks, the first
+  after a frame's flight: clear of the gun at the original's 15 frames a second, half back over the 'Mech at 60 or 120.
+  Only what you see moves.
 - A prison filled by a script in a mission without pilots is left empty instead of holding an invalid pilot.
 - Pilot wounds past 6 no longer read past the wound table.
 - An unterminated string, or a character above 127, no longer runs past the script compiler's buffers.

@@ -80,6 +80,14 @@ auto MCProjectileLaser::DrawnMuzzle() const -> MCVector3D
     return shooter != nullptr ? Position + MCDrawnGunShift(*shooter, OwnerHotSpot).value_or(NullVector3d) : Position;
 }
 
+auto MCProjectileLaser::TrailLead() const -> float
+{
+    const auto& laserType = TypeAs<MCProjectileLaserType>();
+    return Smoke != nullptr && laserType.ProjectileLength <= 0.0f
+               ? laserType.Velocity * std::max(LockedFrameLength - FrameLength, 0.0f)
+               : 0.0f;
+}
+
 auto MCProjectileLaser::IsVisible() -> bool
 {
     const std::shared_ptr<MCCamera> camera = ActiveMainCamera();
@@ -148,7 +156,7 @@ auto MCProjectileLaser::Update() -> int32_t
         HeadPosition.X = dx * laserType.ProjectileLength + HeadPosition.X;
         HeadPosition.Y = dy * laserType.ProjectileLength + HeadPosition.Y;
         HeadPosition.Z = dz * laserType.ProjectileLength + HeadPosition.Z;
-        Drawn.Leave(DrawnMuzzle() - Position, HeadPosition, to);
+        Drawn.Leave(DrawnMuzzle() - Position, HeadPosition, to, TrailLead());
     }
 
     std::shared_ptr<MCGameObject> shooter = LockObject(Owner);
