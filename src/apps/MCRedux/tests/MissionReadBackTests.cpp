@@ -98,10 +98,8 @@ namespace
     {
         return [root = game.DataFolder().parent_path()](std::string_view path)
         {
-            // The save's folders are "Data/Missions" and "Data/Savegame": APFS doesn't mind the letters' size.
-            std::string name(path);
-            std::ranges::replace(name, '\\', '/');
-            return LooseBytes(root / name);
+            // The save's names aren't spelled as the game asks for them, and Linux's disks mind.
+            return LooseBytes(MCEditorTestGame::Found(root / path));
         };
     }
 
@@ -1144,7 +1142,7 @@ TEST_CASE("Mission read back: an escort's direction and tactic keep their number
         std::string text = LinesOf(*after);
         text.replace(text.find(direction.To), direction.To.size(), direction.From);
         text.replace(text.find(tactics.To), tactics.To.size(), tactics.From);
-        std::ofstream(game.DataFolder() / "Missions" / "WARRIORS" / std::format("{}Params.fit", YardMap),
+        std::ofstream(game.DataFolder() / "Missions" / "Warriors" / std::format("{}Params.fit", YardMap),
                       std::ios::binary)
             << text;
     }
@@ -1293,7 +1291,7 @@ TEST_CASE("Mission read back: a folder's finished maps (MC_EDITOR_FINISHED)")
             const std::filesystem::path kept = std::filesystem::path(out) / name;
             std::filesystem::create_directories(kept);
 
-            for (const std::string_view saved : {"Missions", "Savegame", "Terrain"})
+            for (const std::string_view saved : {"Missions", "SaveGame", "Terrain"})
             {
                 std::filesystem::copy(game.DataFolder() / saved, kept / lowerOf(saved),
                                       std::filesystem::copy_options::recursive |

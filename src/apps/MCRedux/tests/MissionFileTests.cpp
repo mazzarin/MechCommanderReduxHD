@@ -990,7 +990,7 @@ TEST_CASE("Mission file: a save keeps another mission's briefing, and takes the 
     const MCEditorTestGame game("save-kinds");
     game.TakeStockMap(YardMap);
     const std::filesystem::path missions = game.DataFolder() / "Missions";
-    const std::filesystem::path saves = game.DataFolder() / "SaveGame";
+    const std::filesystem::path saves = game.SavesFolder();
     MapDocument document;
     REQUIRE(document.openMissions() != nullptr);
     MakeSolo(document);
@@ -1174,7 +1174,7 @@ TEST_CASE("Mission file: a save that stops part way leaves the files as they wer
     MCTestGame::OpenFastFiles();
     const MCEditorTestGame game("save-late");
     game.TakeStockMap(YardMap);
-    const std::filesystem::path saves = game.DataFolder() / "SaveGame";
+    const std::filesystem::path saves = game.SavesFolder();
     MapDocument document;
     OpenYard(document, game);
     putMission(*document.map, MCReadMission(Yard).Mission);
@@ -1445,7 +1445,7 @@ TEST_CASE("Mission file: a save that was cut short is put back when a map is nex
         WriteBytes(elevations, "cut sh");
         WriteBytes(game.TextPath("mine"), Ours);
         WriteBytes(added, "//  The orders");
-        std::filesystem::remove(game.DataFolder() / "SaveGame" / "mine.mpk");
+        std::filesystem::remove(game.SavesFolder() / "mine.mpk");
     };
 
     constexpr std::string_view PutBack =
@@ -1678,7 +1678,7 @@ TEST_CASE("Mission file: a map with a file that can't be deleted stays whole, an
     const auto isListed = [&document]
     { return std::ranges::contains(document.listMaps(), CString("mine"), &MapListing::name); };
     {
-        const WithoutRights sealed(game.DataFolder() / "SaveGame" / "mine.mpk", std::filesystem::perms::owner_write);
+        const WithoutRights sealed(game.SavesFolder() / "mine.mpk", std::filesystem::perms::owner_write);
         CHECK(!deleteMap(document.database, "mine"));
     }
 
@@ -1980,7 +1980,8 @@ TEST_CASE("Mission file: the third side's name keeps its accents, and so does a 
     static_cast<MoverObject&>(*document.map->movers.back()).script.clear();
     text = MCMissionText(missionOf(*document.map));
     REQUIRE_EQ(SavedAndSaid(document, game.MapPath(YardMap)), "saved\n");
-    CHECK(Bytes(game.DataFolder() / "Missions" / std::format("{}.fit", YardMap)).contains("\"L\xe9gion\""));
+    CHECK(Bytes(MCEditorTestGame::Found(game.DataFolder() / "Missions" / std::format("{}.fit", YardMap)))
+              .contains("\"L\xe9gion\""));
 
     MapDocument again;
     REQUIRE(again.openMissions() != nullptr);

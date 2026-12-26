@@ -276,7 +276,8 @@ namespace MCEditorPlay
     /// <summary>The file <paramref name="name"/> of the mission given to the game last.</summary>
     inline std::string Written(std::string_view name)
     {
-        std::ifstream file(MCTestGame::UserFolder() / "data" / "Missions" / name, std::ios::binary);
+        std::ifstream file(MCEditorTestGame::Found(MCTestGame::UserFolder() / "data" / "Missions" / name),
+                           std::ios::binary);
         REQUIRE(file.is_open());
         return {std::istreambuf_iterator<char>(file), {}};
     }

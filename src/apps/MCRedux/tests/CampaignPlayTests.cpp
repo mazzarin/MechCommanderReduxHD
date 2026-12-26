@@ -377,7 +377,7 @@ TEST_CASE(
         CHECK(Run({"campaign", "frontier", "--build"}).Text.starts_with("frontier: nothing wrong.\n"));
 
         // One whose script has gone isn't built, whatever else is there.
-        std::filesystem::remove(maker.DataFolder() / "Missions" / "patrol.abl");
+        REQUIRE(std::filesystem::remove(MCEditorTestGame::Found(maker.DataFolder() / "Missions" / "patrol.abl")));
         CHECK(Has(Run({"campaign", "frontier"}).Text, "line 5: patrol hasn't been built yet"));
         // To play it is refused as its first mission is.
         const Ran unplayed = Run({"play", "frontier", "--json"});

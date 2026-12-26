@@ -7,6 +7,7 @@
 #include "../../MCEditor/stdafx.h"
 
 #include "../../MCEditor/EditorFiles.h"
+#include "../../MCEditor/EditorPath.h"
 #include "../../MCEditor/ObjectLibrary.h"
 #include "MCCore.h"
 #include "MCScratchFolder.h"
@@ -21,6 +22,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -41,6 +43,7 @@ public:
         const std::filesystem::path game = MCFileSystem::GameRoot();
         const std::filesystem::path& folder = _Folder.Path();
         std::filesystem::create_directories(TerrainFolder());
+        std::filesystem::create_directories(SavesFolder());
 
         for (const char* art : {"tiles", "sprites", "objects"})
         {
@@ -78,6 +81,17 @@ public:
 
     std::filesystem::path DataFolder() const { return _Folder.Path() / "Data"; }
     std::filesystem::path TerrainFolder() const { return DataFolder() / "Terrain"; }
+    /// <summary>
+    /// The folder of rooms and saves, there from the start: Linux's disks tell its spellings apart, and the editor, which
+    /// has several, takes the one that's there.
+    /// </summary>
+    std::filesystem::path SavesFolder() const { return DataFolder() / "SaveGame"; }
+    /// <summary>
+    /// <paramref name="file"/> as the disk spells it, whatever its case: the editor writes yard.FIT, and Linux's disks have
+    /// no yard.fit then.
+    /// </summary>
+    static std::filesystem::path Found(const std::filesystem::path& file) { return filePath(CString(file.c_str())); }
+
     /// <summary>The editor's database of missions.</summary>
     std::filesystem::path DatabasePath() const { return _Folder.Path() / EditorFolderName / DatabaseName; }
 
@@ -102,16 +116,14 @@ public:
     /// <summary>Gives the folder the room files of the game's match maps.</summary>
     void TakeRoomFiles() const
     {
-        constexpr std::string_view RoomExtension = ".MPK";
-        const std::filesystem::path rooms = DataFolder() / "savegame";
-        std::filesystem::create_directories(rooms);
+        constexpr std::string_view RoomExtension = ".mpk";
 
         for (const std::filesystem::directory_entry& entry :
              std::filesystem::directory_iterator(MCFileSystem::GameRoot() / "data" / "savegame"))
         {
-            if (entry.path().extension() == RoomExtension)
+            if (Lower(entry.path().extension().string()) == RoomExtension)
             {
-                std::filesystem::copy_file(entry.path(), rooms / entry.path().filename());
+                std::filesystem::copy_file(entry.path(), SavesFolder() / entry.path().filename());
             }
         }
     }
@@ -125,7 +137,7 @@ public:
         constexpr std::string_view Data = "data";
         constexpr std::string_view Saves = "savegame";
         const std::filesystem::path game = MCFileSystem::GameRoot();
-        std::filesystem::copy(game / Data / Saves, DataFolder() / Saves, std::filesystem::copy_options::recursive);
+        std::filesystem::copy(game / Data / Saves, SavesFolder(), std::filesystem::copy_options::recursive);
         LinkMissing(game, _Folder.Path());
         LinkMissing(game / Data, DataFolder());
     }
@@ -158,12 +170,8 @@ public:
 
         for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(folder))
         {
-            std::string name = entry.path().filename().string();
-            std::ranges::transform(name, name.begin(),
-                                   [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
-
             // SQLite's own files beside the database are named after it.
-            if (name.starts_with(MadeDatabaseName))
+            if (Lower(entry.path().filename().string()).starts_with(MadeDatabaseName))
             {
                 made.push_back(entry.path());
             }
@@ -178,14 +186,28 @@ public:
     }
 
 private:
+    static std::string Lower(std::string name)
+    {
+        std::ranges::transform(name, name.begin(),
+                               [](unsigned char letter) { return static_cast<char>(std::tolower(letter)); });
+        return name;
+    }
+
     /// <summary>Links in <paramref name="to"/> what <paramref name="from"/> holds and it doesn't, in any case.</summary>
     static void LinkMissing(const std::filesystem::path& from, const std::filesystem::path& to)
     {
+        std::set<std::string> there;
+
+        for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(to))
+        {
+            there.insert(Lower(entry.path().filename().string()));
+        }
+
         for (const std::filesystem::directory_entry& entry : std::filesystem::directory_iterator(from))
         {
-            if (const std::filesystem::path place = to / entry.path().filename(); !std::filesystem::exists(place))
+            if (!there.contains(Lower(entry.path().filename().string())))
             {
-                std::filesystem::create_symlink(entry.path(), place);
+                std::filesystem::create_symlink(entry.path(), to / entry.path().filename());
             }
         }
     }

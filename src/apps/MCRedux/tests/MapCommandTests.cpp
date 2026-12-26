@@ -416,7 +416,7 @@ TEST_CASE("Map command: a new map, changed, given a mission and built, is the ma
     CHECK_EQ(Run({"build", name}).Code, HasMistakes);
     CHECK_EQ(Run({"new", "copied", "--from", name}).Text,
              "yard.mission.json has 1 mistake, so its mission can't be copied: check yard lists them.\n");
-    CHECK(!std::filesystem::exists(game.DataFolder() / "SaveGame" / "yard.mpk"));
+    CHECK(!std::filesystem::exists(game.SavesFolder() / "yard.mpk"));
 
     // A warning is said, and the mission is built.
     constexpr std::string_view Last = "\"description\": \"Destroy all enemies\"";
@@ -820,7 +820,7 @@ TEST_CASE("Map command: a new map isn't called as a mission that is there, whate
 
     const MCEditorTestGame game("map-command-taken");
     // A player's old map: its room file and its mission have names of their own.
-    WriteBytes(game.DataFolder() / "SaveGame" / "harbor.mpk", "a room file");
+    WriteBytes(game.SavesFolder() / "harbor.mpk", "a room file");
     WriteBytes(game.DataFolder() / "Missions" / "quay.fit", "a mission");
     CHECK_EQ(Run({"new", "Harbor"}).Text,
              "There is a mission called harbor already: Data/SaveGame/harbor.mpk. A new map needs another name.\n");

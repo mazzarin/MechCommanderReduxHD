@@ -505,7 +505,7 @@ TEST_CASE("Editor core: a new map of each size is saved with its own collision g
         const bool saved = document.saveAll(game.MapPath(name), true);
         CHECK_EQ(MCEditorTestGame::Said(), std::string());
         REQUIRE(saved);
-        std::ifstream file(game.DataFolder() / "Missions" / std::format("{}.fit", name));
+        std::ifstream file(MCEditorTestGame::Found(game.DataFolder() / "Missions" / std::format("{}.fit", name)));
         const std::string mission(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>{});
         CHECK_EQ(std::format("{}: {}", name, mission.contains(size.Grid)), std::format("{}: true", name));
 

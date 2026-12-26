@@ -88,7 +88,7 @@ namespace
 
     /// <summary>The folder under the game folder the mission's files go to, and the pilots' orders' in it.</summary>
     const char* const MISSIONS_FOLDER = "Data\\Missions";
-    const char* const WARRIORS_FOLDER = "\\WARRIORS";
+    const char* const WARRIORS_FOLDER = "\\Warriors";
     /// <summary>The size of the buffer an exception's message is read into.</summary>
     inline constexpr UINT ERROR_TEXT_SIZE = 0x100;
     /// <summary>Port-only (Redux HD): what a text begins with whose mission was read from a finished map's files.</summary>

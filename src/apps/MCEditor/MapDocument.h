@@ -349,7 +349,7 @@ public:
     /// <summary>Port-only (Redux HD): the editor's tile table (Teditor\Tiles.csv).</summary>
     CString tileTablePath() const;
     /// <summary>
-    /// The full save: makes Data\Missions and its WARRIORS folder, checks its files can be written
+    /// The full save: makes Data\Missions and its Warriors folder, checks its files can be written
     /// (<see cref="canWriteSave"/>), saves the map (<see cref="saveMap"/>), then writes beside it the buildings (.bdg),
     /// the scenario and global maps rebuilt (.dat, .gmm), the tiles to preload (.pre) and the tactical map pictures
     /// (.tga, .log.tga). With <paramref name="withMission"/>, warns of units placed where they can't move and writes the
