@@ -1344,7 +1344,6 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Tab goes through every row of the objectives. It went round in one.
 - Without the HD art, small units and buildings keep their proportions in the lists. Their pictures were stretched, and a
   windmill's had no sails.
-- A second editor can be opened beside the first. It had no tiles, and crashed when it saved.
 - Saving no longer empties the undo list: what you did before a save can still be undone.
 - Opening a side's objectives, or cancelling its settings, no longer marks the mission as changed.
 - Pressing OK again after one of the objectives was refused no longer adds a new objective twice, or reads one that was
