@@ -224,6 +224,12 @@ function DestroyAt(integer Building, real X, real Y);
             endif;
         endif;
 
+        if ((Stage > 1) AND (getWeaponShots({WorkingWeapons}) == 0)) then
+            Over = TRUE;                // it has come to it, with nothing left to fire
+            {Impossible}
+            return;
+        endif;
+
         if (Stage > 1) then
             if (AttackObject(Building, FALSE, FALSE) <> FAILED) then
                 Stage = 3;
@@ -1069,9 +1075,11 @@ code
         PutIn(head, "{SoughtRating}", std::format("{}.0", SoughtRating));
         PutIn(head, "{HasLeft}", std::to_string(MCHasLeft));
         PutIn(head, "{OwnStrength}", std::to_string(MCOwnStrength));
-        // Of a unit it goes after, and of a building.
+        // As an order begins, of a unit it goes after, and of a building.
         PutIn(head, "{WorkingWeapons}", std::to_string(MCWorkingWeapons));
         PutIn(head, "{WorkingWeapons}", std::to_string(MCWorkingWeapons));
+        PutIn(head, "{WorkingWeapons}", std::to_string(MCWorkingWeapons));
+        PutIn(head, "{Impossible}", CauseIs(MCOrderCause::Impossible));
         PutIn(head, "{Impossible}", CauseIs(MCOrderCause::Impossible));
         PutIn(head, "{Impossible}", CauseIs(MCOrderCause::Impossible));
         PutIn(head, "{Impossible}", CauseIs(MCOrderCause::Impossible));

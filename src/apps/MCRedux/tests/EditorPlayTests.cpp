@@ -680,13 +680,14 @@ TEST_CASE_ISOLATED("game: a map maker's units take up their orders again after r
 
 namespace
 {
-    /// <summary>Two units told to destroy another, for one to run out of ammunition.</summary>
+    /// <summary>Units told to destroy a unit or a building, for all but one to run out of ammunition.</summary>
     constexpr std::string_view Spent = R"({
   "format": 1,
   "kind": "match",
   "title": "Spent",
   "description": "A unit without ammunition.",
   "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": { "plant": { "type": "Processing Plant", "at": [230, 250] } },
   "units": {
     "idle": { "type": "Sedan", "at": [178, 110], "side": "team 2", "orders": { "do": "none" } },
     "spent": {
@@ -694,6 +695,13 @@ namespace
       "orders": [
         { "do": "destroy unit", "target": "idle", "speed": "run" },
         { "do": "go to", "path": [[160, 125]], "speed": "run" }
+      ]
+    },
+    "breaker": {
+      "type": "Mad Cat W", "at": [205, 250], "side": "team 1", "equipment": { "Machine Gun": 2 },
+      "orders": [
+        { "do": "destroy structure", "target": "plant", "speed": "run" },
+        { "do": "go to", "path": [[205, 235]], "speed": "run" }
       ]
     },
     "rock": { "type": "Mad Cat W", "at": [178, 210], "side": "team 2", "orders": { "do": "none" } },
@@ -714,8 +722,8 @@ namespace
 }
 
 /// <summary>
-/// A unit that comes to its target with nothing left to fire goes on to its next order; one that can still fire stays with
-/// it until it is destroyed, though its weapons reload between shots.
+/// A unit that comes to its target, a unit or a building, with nothing left to fire goes on to its next order; one that can
+/// still fire stays with it until it is destroyed, though its weapons reload between shots.
 /// </summary>
 TEST_CASE_ISOLATED("game: a map maker's unit without ammunition goes on from the one it was to destroy")
 {
@@ -728,14 +736,19 @@ TEST_CASE_ISOLATED("game: a map maker's unit without ammunition goes on from the
     REQUIRE(MCTestGame::StartPreview(PlayedMap));
     GamePaused = false;
 
-    for (MCAmmoTally& ammo : played.Unit("spent")->AmmoTypeTotal)
+    for (const std::string_view name : {"spent", "breaker"})
     {
-        ammo.CurAmount = 0;
+        for (MCAmmoTally& ammo : played.Unit(name)->AmmoTypeTotal)
+        {
+            ammo.CurAmount = 0;
+        }
     }
 
     Play(45);
     CHECK(played.IsAt("spent", 160.0f, 125.0f));
     CHECK_EQ(played.Unit("idle")->IsDestroyed(), 0);
+    CHECK(played.IsAt("breaker", 205.0f, 235.0f));
+    CHECK_EQ(played.Building("plant")->IsDestroyed(), 0);
 
     constexpr int32_t MostSeconds = 180;
     const auto goesOn = [&]
