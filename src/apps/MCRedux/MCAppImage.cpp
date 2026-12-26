@@ -15,6 +15,7 @@
 #include <format>
 #include <optional>
 #include <spawn.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <system_error>
 #include <thread>
@@ -56,6 +57,9 @@ namespace
     constexpr std::chrono::milliseconds HelpersEnd{200};
     /// <summary>The end of what a try's program says that's kept.</summary>
     constexpr size_t MostSaid = 4096;
+    /// <summary>A file's mode without its kind: what chmod sets.</summary>
+    constexpr mode_t Permissions = 07777;
+    constexpr int64_t NanosecondsPerSecond = 1'000'000'000;
     /// <summary>The first file that isn't the standard input, output or error.</summary>
     constexpr int FirstFile = STDERR_FILENO + 1;
 
@@ -137,6 +141,68 @@ namespace
             std::this_thread::sleep_for(LookEvery);
         }
     }
+
+    int64_t Nanoseconds(const timespec& time)
+    {
+        return static_cast<int64_t>(time.tv_sec) * NanosecondsPerSecond + time.tv_nsec;
+    }
+
+    /// <summary>Deletes the file or link at <paramref name="path"/>, never a folder; whether none is left.</summary>
+    bool DeleteFile(const std::filesystem::path& path)
+    {
+        if (unlink(path.c_str()) == 0 || errno == ENOENT)
+        {
+            return true;
+        }
+
+        SDL_Log("Updater: %s can't be deleted (%s)", MCFileSystem::ToUtf8(path).c_str(), std::strerror(errno));
+        return false;
+    }
+
+    /// <summary>
+    /// The download at <paramref name="part"/> isn't the one checked any more: a file there goes, to be fetched whole.
+    /// </summary>
+    std::string Changed(MCUpdateDisk& disk, const std::filesystem::path& part, const MCAppImage::MCLooks& look)
+    {
+        const bool left = look(part) && !disk.Remove(part);
+        SDL_Log("Updater: %s isn't as downloaded%s", MCFileSystem::ToUtf8(part).c_str(),
+                left ? ", nor can it be deleted" : "");
+        return std::string(MCAppImage::ChangedText);
+    }
+
+    /// <summary>
+    /// For as long as this lasts, programs this process starts can be waited for: started by a program that ignored
+    /// SIGCHLD the game ignores it too, and the system then clears away the ended with no word of how.
+    /// </summary>
+    class MCWaitedFor
+    {
+    public:
+        MCWaitedFor()
+        {
+            if (sigaction(SIGCHLD, nullptr, &_Before) == 0 &&
+                (_Before.sa_handler == SIG_IGN || (_Before.sa_flags & SA_NOCLDWAIT) != 0))
+            {
+                struct sigaction usual{};
+                usual.sa_handler = SIG_DFL;
+                _Changed = sigaction(SIGCHLD, &usual, nullptr) == 0;
+            }
+        }
+
+        ~MCWaitedFor()
+        {
+            if (_Changed)
+            {
+                sigaction(SIGCHLD, &_Before, nullptr);
+            }
+        }
+
+        MCWaitedFor(const MCWaitedFor&) = delete;
+        MCWaitedFor& operator=(const MCWaitedFor&) = delete;
+
+    private:
+        struct sigaction _Before{};
+        bool _Changed = false;
+    };
 
     /// <summary>The pipe a try's program says its build through; both ends close with it.</summary>
     class MCPipe
@@ -291,8 +357,8 @@ namespace
     }
 
     /// <summary>
-    /// Ends <paramref name="child"/>, a try's program still running, and what it started: told to first, which lets a
-    /// mounted AppImage unmount, then by force.
+    /// Ends <paramref name="child"/>, a try's program, if it still runs, and all it started: told to first, which lets
+    /// a mounted AppImage unmount, then by force. It's still to be reaped, so its group's number is no other's.
     /// </summary>
     void End(pid_t child, std::chrono::milliseconds wait)
     {
@@ -344,7 +410,32 @@ std::string MCAppImage::StartsText(uint64_t build)
     return std::format("{}\n", build);
 }
 
-std::expected<MCAppImage::MCFile, std::string> MCAppImage::Running(MCUpdateDisk& disk,
+std::optional<MCAppImage::MCMark> MCAppImage::Look(const std::filesystem::path& path)
+{
+    struct stat at{};
+
+    if (lstat(path.c_str(), &at) != 0 || !S_ISREG(at.st_mode))
+    {
+        return std::nullopt;
+    }
+
+#ifdef __APPLE__
+    const timespec written = at.st_mtimespec;
+    const timespec changed = at.st_ctimespec;
+#else
+    const timespec written = at.st_mtim;
+    const timespec changed = at.st_ctim;
+#endif
+    return MCMark{.Device = static_cast<uint64_t>(at.st_dev),
+                  .Number = static_cast<uint64_t>(at.st_ino),
+                  .Size = static_cast<uint64_t>(at.st_size),
+                  .Written = Nanoseconds(written),
+                  .Changed = Nanoseconds(changed),
+                  .Mode = static_cast<uint32_t>(at.st_mode),
+                  .Runs = access(path.c_str(), X_OK) == 0};
+}
+
+std::expected<MCAppImage::MCFile, std::string> MCAppImage::Running([[maybe_unused]] MCUpdateDisk& disk,
                                                                    const std::filesystem::path& program)
 {
     const char* const named = std::getenv(AppImageVariable);
@@ -365,16 +456,16 @@ std::expected<MCAppImage::MCFile, std::string> MCAppImage::Running(MCUpdateDisk&
         return std::unexpected(std::format("the AppImage {} is another program's", named));
     }
 
-    MCFile file{.Path = std::filesystem::canonical(named, error), .Unpacked = !Mounted(folder)};
+    MCFile file{.Path = std::filesystem::canonical(named, error), .Mark = {}, .Unpacked = !Mounted(folder)};
 
     if (error)
     {
         return std::unexpected(std::format("the AppImage {} isn't there ({})", named, error.message()));
     }
 
-    const MCUpdateDisk::MCStat at = disk.Stat(file.Path);
+    const std::optional<MCMark> mark = Look(file.Path);
 
-    if (!at.Exists || at.Folder)
+    if (!mark)
     {
         return std::unexpected(std::format("the AppImage {} can't be looked at", named));
     }
@@ -384,26 +475,21 @@ std::expected<MCAppImage::MCFile, std::string> MCAppImage::Running(MCUpdateDisk&
         return std::unexpected(std::format("the folder of {} can't be written to ({})", named, std::strerror(errno)));
     }
 
-    file.Size = at.Size;
-    file.Written = at.Written;
+    file.Mark = *mark;
     return file;
 }
 
-MCAppImage::MCThere MCAppImage::There(MCUpdateDisk& disk, const MCFile& file, const MCNew& wanted)
+MCAppImage::MCThere MCAppImage::There(MCUpdateDisk& disk, const MCFile& file, const MCNew& wanted, const MCLooks& look)
 {
-    const MCUpdateDisk::MCStat at = disk.Stat(file.Path);
+    const std::optional<MCMark> at = look(file.Path);
 
-    if (!at.Exists || at.Folder || disk.IsLink(file.Path).value_or(true))
-    {
-        return MCThere::Other;
-    }
-
-    if (at.Size == file.Size && at.Written == file.Written)
+    // Not by its number, which some disks (exFAT) give anew while the game runs: no other file has all three.
+    if (at && at->Size == file.Mark.Size && at->Written == file.Mark.Written && at->Changed == file.Mark.Changed)
     {
         return MCThere::Started;
     }
 
-    if (at.Size != wanted.Size)
+    if (!at || at->Size != wanted.Size || !at->Runs)
     {
         return MCThere::Other;
     }
@@ -424,7 +510,7 @@ std::string MCAppImage::LockName(const MCFile& file)
     return name + std::string(LockSuffix);
 }
 
-void MCAppImage::ClearParts(MCUpdateDisk& disk, const MCFile& file, uint64_t build)
+std::expected<void, std::string> MCAppImage::ClearParts(const MCFile& file, uint64_t build)
 {
     const std::string prefix = HiddenName(file);
     std::vector<std::filesystem::path> others;
@@ -443,9 +529,11 @@ void MCAppImage::ClearParts(MCUpdateDisk& disk, const MCFile& file, uint64_t bui
         const char* const digits = name.data() + prefix.size();
         const char* const last = name.data() + name.size() - PartSuffix.size();
         uint64_t other = 0;
+        std::error_code unseen;
 
         if (const auto [read, failed] = std::from_chars(digits, last, other);
-            failed == std::errc() && read == last && other != build)
+            failed == std::errc() && read == last && other != build &&
+            !std::filesystem::is_directory(entry->symlink_status(unseen)))
         {
             others.push_back(entry->path());
         }
@@ -459,47 +547,76 @@ void MCAppImage::ClearParts(MCUpdateDisk& disk, const MCFile& file, uint64_t bui
     for (const std::filesystem::path& path : others)
     {
         SDL_Log("Updater: %s, another build's download, goes", MCFileSystem::ToUtf8(path).c_str());
-
-        if (!disk.Remove(path))
-        {
-            SDL_Log("Updater: %s can't be deleted", MCFileSystem::ToUtf8(path).c_str());
-        }
+        DeleteFile(path);
     }
+
+    if (const std::filesystem::path part = PartPath(file, build); !Look(part) && !DeleteFile(part))
+    {
+        return std::unexpected(std::format("{} is in the way", MCFileSystem::ToUtf8(part.filename())));
+    }
+
+    return {};
 }
 
-MCAppImage::MCTried MCAppImage::Try(const std::filesystem::path& program, const MCFile& file, uint64_t build,
-                                    const MCWaits& waits, const std::stop_token& stop)
+void MCAppImage::DropPart(const MCFile& file, uint64_t build)
 {
-    const std::string name = MCFileSystem::ToUtf8(program);
-    std::error_code error;
-    const std::filesystem::file_status old = std::filesystem::status(file.Path, error);
+    DeleteFile(PartPath(file, build));
+}
 
-    if (!error)
+std::expected<MCAppImage::MCMark, MCAppImage::MCFailedTry> MCAppImage::Try(MCUpdateDisk& disk, const MCFile& file,
+                                                                           const MCNew& wanted, const MCWaits& waits,
+                                                                           const std::stop_token& stop)
+{
+    using MCKind = MCFailedTry::MCKind;
+    const std::filesystem::path program = PartPath(file, wanted.Build);
+    const std::string name = MCFileSystem::ToUtf8(program);
+    const auto untried = [&](std::string_view why)
     {
-        std::filesystem::permissions(program, old.permissions(), error);
+        SDL_Log("Updater: %s can't be tried (%.*s)", name.c_str(), static_cast<int>(why.size()), why.data());
+        return std::unexpected(MCFailedTry{MCKind::Failed, std::format(UntriedFormat, why)});
+    };
+
+    if (chmod(program.c_str(), static_cast<mode_t>(file.Mark.Mode) & Permissions) != 0)
+    {
+        return untried(std::strerror(errno));
     }
 
-    if (error)
+    // The file itself, not what was hashed as it arrived: nothing runs whose bytes on the disk weren't checked, nor one
+    // changed while they were.
+    const std::optional<MCMark> mark = Look(program);
+    const auto hash = disk.Hash(program);
+
+    if (!hash)
     {
-        SDL_Log("Updater: %s can't be given the AppImage's permissions (%s)", name.c_str(), error.message().c_str());
-        return MCTried::Refused;
+        return untried(hash.error());
+    }
+
+    if (!mark || *hash != wanted.Sha256 || Look(program) != mark)
+    {
+        return std::unexpected(MCFailedTry{MCKind::Failed, Changed(disk, program, Look)});
     }
 
     MCPipe pipe;
 
     if (!pipe.Made())
     {
-        SDL_Log("Updater: %s can't be tried: no pipe (%s)", name.c_str(), std::strerror(errno));
-        return MCTried::Refused;
+        return untried(std::strerror(errno));
     }
 
+    const MCWaitedFor waited;
     pid_t child = 0;
 
     if (const int failed = WhileBusy(waits.Busy, [&] { return Spawn(program, file.Unpacked, pipe.WriteEnd(), child); });
         failed != 0)
     {
+        // Not a program this system can run, or what runs it isn't here; any other reason is this moment's.
+        if ((failed != ENOEXEC && failed != ENOENT) || Look(program) != mark)
+        {
+            return untried(std::strerror(failed));
+        }
+
         SDL_Log("Updater: %s doesn't start (%s)", name.c_str(), std::strerror(failed));
-        return MCTried::Refused;
+        return std::unexpected(MCFailedTry{});
     }
 
     pipe.CloseWriteEnd();
@@ -513,85 +630,92 @@ MCAppImage::MCTried MCAppImage::Try(const std::filesystem::path& program, const 
         std::this_thread::sleep_for(LookEvery);
     }
 
-    if (ended)
-    {
-        // What it left behind in its group is told to end too.
-        kill(-child, SIGTERM);
-    }
-    else
-    {
-        End(child, waits.End);
-    }
-
+    End(child, waits.End);
     const std::optional<int> status = Reap(child);
     pipe.ReadInto(said);
 
+    if (!ended && stop.stop_requested())
+    {
+        return std::unexpected(MCFailedTry{MCKind::Stopped, {}});
+    }
+
+    // Changed as it ran, how it ended says nothing of the file checked.
+    if (Look(program) != mark)
+    {
+        return std::unexpected(MCFailedTry{MCKind::Failed, Changed(disk, program, Look)});
+    }
+
+    if (!status)
+    {
+        return untried("how it ended isn't known");
+    }
+
     if (!ended)
     {
-        if (stop.stop_requested())
-        {
-            return MCTried::Stopped;
-        }
-
         SDL_Log("Updater: %s didn't say its build in %lld ms: it was ended", name.c_str(),
                 static_cast<long long>(waits.Answer.count()));
-        return MCTried::Refused;
+        return std::unexpected(MCFailedTry{});
     }
 
-    if (!status || !WIFEXITED(*status) || WEXITSTATUS(*status) != 0)
+    if (!WIFEXITED(*status) || WEXITSTATUS(*status) != 0)
     {
-        SDL_Log("Updater: %s failed (%s %d)", name.c_str(),
-                status && WIFSIGNALED(*status) ? "ended by signal" : "its code",
-                status ? (WIFSIGNALED(*status) ? WTERMSIG(*status) : WEXITSTATUS(*status)) : -1);
-        return MCTried::Refused;
+        SDL_Log("Updater: %s failed (%s %d)", name.c_str(), WIFSIGNALED(*status) ? "ended by signal" : "its code",
+                WIFSIGNALED(*status) ? WTERMSIG(*status) : WEXITSTATUS(*status));
+        return std::unexpected(MCFailedTry{});
     }
 
-    if (const std::string_view line = LastLine(said); line != std::to_string(build))
+    if (const std::string_view line = LastLine(said); line != std::to_string(wanted.Build))
     {
         SDL_Log("Updater: %s says it's \"%.*s\", not build %llu", name.c_str(), static_cast<int>(line.size()),
-                line.data(), static_cast<unsigned long long>(build));
-        return MCTried::Refused;
+                line.data(), static_cast<unsigned long long>(wanted.Build));
+        return std::unexpected(MCFailedTry{});
     }
 
-    return MCTried::Starts;
+    return *mark;
 }
 
-std::expected<void, std::string> MCAppImage::PutInPlace(MCUpdateDisk& disk, const MCFile& file, const MCNew& wanted)
+std::expected<void, std::string> MCAppImage::PutInPlace(MCUpdateDisk& disk, const MCFile& file, const MCNew& wanted,
+                                                        const std::optional<MCMark>& tried, const MCLooks& look)
 {
-    const std::filesystem::path part = PartPath(file, wanted.Build);
+    const MCThere there = There(disk, file, wanted, look);
 
-    switch (There(disk, file, wanted))
+    if (there == MCThere::Other)
     {
-        case MCThere::Started:
-            break;
-        case MCThere::New:
-            return {};
-        case MCThere::Other:
-            return std::unexpected(std::string(MovedText));
+        return std::unexpected(std::string(MovedText));
     }
+
+    const std::filesystem::path part = PartPath(file, wanted.Build);
+    const bool isIn = there == MCThere::New;
 
     // Checked again: a match's mission may have kept it waiting since it was tried.
-    if (const auto hash = disk.Hash(part); !hash || *hash != wanted.Sha256)
+    if (!isIn && disk.Hash(part) != wanted.Sha256)
     {
-        SDL_Log("Updater: %s isn't as downloaded%s%s", MCFileSystem::ToUtf8(part).c_str(), hash ? "" : ": ",
-                hash ? "" : hash.error().c_str());
+        return std::unexpected(Changed(disk, part, look));
+    }
 
-        if (disk.Stat(part).Exists && !disk.Remove(part))
+    // One in already too: the copy that put it in may have ended, or failed, before its flush.
+    if (const std::filesystem::path& next = isIn ? file.Path : part; !disk.FlushFile(next))
+    {
+        return std::unexpected(std::format("{} can't be flushed", MCFileSystem::ToUtf8(next)));
+    }
+
+    if (!isIn)
+    {
+        // Last, after all that takes time: the file that goes in is the one tried, over the one started from.
+        if (!tried || look(part) != tried)
         {
-            SDL_Log("Updater: %s can't be deleted", MCFileSystem::ToUtf8(part).c_str());
+            return std::unexpected(Changed(disk, part, look));
         }
 
-        return std::unexpected("the program's download isn't the one release.json names");
-    }
+        if (There(disk, file, wanted, look) != MCThere::Started)
+        {
+            return std::unexpected(std::string(MovedText));
+        }
 
-    if (!disk.FlushFile(part))
-    {
-        return std::unexpected(std::format("{} can't be flushed", MCFileSystem::ToUtf8(part)));
-    }
-
-    if (!disk.Rename(part, file.Path))
-    {
-        return std::unexpected(std::format("{} can't be replaced", MCFileSystem::ToUtf8(file.Path)));
+        if (!disk.Rename(part, file.Path))
+        {
+            return std::unexpected(std::format("{} can't be replaced", MCFileSystem::ToUtf8(file.Path)));
+        }
     }
 
     // Until this, a machine that stops may come back with the old file, whole: the game's files aren't armed for it.

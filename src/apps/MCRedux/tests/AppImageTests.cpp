@@ -12,7 +12,10 @@
 #include "MCCrashDisk.h"
 #include "MCFakeUpdaterBackend.h"
 #include "MCTest.h"
+#include "MCTestMenus.h"
 #include "MCTestVariable.h"
+#include "RemadeScreens.h"
+#include "TestGame.h"
 #include "logistics/MCUpdateModel.h"
 #include "logistics/MCUpdateScreen.h"
 #include "main/MCUpdater.h"
@@ -22,6 +25,8 @@
 #include <cerrno>
 #include <csignal>
 #include <fcntl.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <thread>
 #include <unistd.h>
@@ -31,7 +36,7 @@ namespace
     using namespace MCContentFixture;
     using namespace std::chrono_literals;
     using MCAppImage::MCThere;
-    using MCAppImage::MCTried;
+    using MCTriedKind = MCAppImage::MCFailedTry::MCKind;
     using MCTestUpdater::FramesUntil;
     using MCUpdater::MCAnswer;
     using MCUpdater::MCStage;
@@ -116,8 +121,9 @@ namespace
         /// <summary>The file as noted at a start, unpacked (as the Mac's always is).</summary>
         MCAppImage::MCFile File() const
         {
-            const auto at = MakeDisk()->Stat(Path());
-            return {.Path = Path(), .Size = at.Size, .Written = at.Written, .Unpacked = true};
+            const auto mark = MCAppImage::Look(Path());
+            REQUIRE(mark.has_value());
+            return {.Path = Path(), .Mark = *mark, .Unpacked = true};
         }
 
         /// <summary>The names beside the AppImage, itself among them.</summary>
@@ -139,6 +145,67 @@ namespace
     MCAppImage::MCNew Named(uint64_t build, std::string_view bytes)
     {
         return {.Build = build, .Size = bytes.size(), .Sha256 = MCSha256::Of(bytes)};
+    }
+
+    /// <summary>
+    /// The download of <see cref="NewBuild"/> beside <paramref name="install"/>'s AppImage is <paramref name="bytes"/>,
+    /// and tried: none when it starts, else why not.
+    /// </summary>
+    std::optional<MCAppImage::MCFailedTry> Tried(const MCInstall& install, std::string_view bytes,
+                                                 const MCAppImage::MCWaits& waits = ShortWaits,
+                                                 const std::stop_token& stop = {})
+    {
+        Write(MCAppImage::PartPath(install.File(), NewBuild), bytes);
+        const auto tried = MCAppImage::Try(*MakeDisk(), install.File(), Named(NewBuild, bytes), waits, stop);
+        return tried ? std::nullopt : std::optional(tried.error());
+    }
+
+    /// <summary>This process held to fewer of <paramref name="what"/> (setrlimit's) while this lasts.</summary>
+    class MCFewer
+    {
+    public:
+        MCFewer(int what, rlim_t most) : _What(what)
+        {
+            rlimit now{};
+            REQUIRE(getrlimit(_What, &now) == 0);
+            _Before = now.rlim_cur;
+            now.rlim_cur = most;
+            REQUIRE(setrlimit(_What, &now) == 0);
+        }
+
+        ~MCFewer()
+        {
+            // The Mac lowers a limit's own limit to the system's as it's set: no more than that comes back.
+            rlimit now{};
+            CHECK(getrlimit(_What, &now) == 0);
+            now.rlim_cur = std::min(_Before, now.rlim_max);
+            CHECK(setrlimit(_What, &now) == 0);
+        }
+
+        MCFewer(const MCFewer&) = delete;
+        MCFewer& operator=(const MCFewer&) = delete;
+
+    private:
+        int _What;
+        rlim_t _Before = 0;
+    };
+
+    /// <summary>A mark as the disk in memory has it: the AppImage's, or the download's as it was tried.</summary>
+    MCAppImage::MCMark MarkInMemory(uint64_t size, int64_t written)
+    {
+        return {.Size = size, .Written = written, .Changed = written, .Runs = true};
+    }
+
+    /// <summary>MCAppImage::Look on the disk in memory, whose files may all be run.</summary>
+    MCAppImage::MCLooks LooksAt(MCCrashDisk& disk)
+    {
+        return [&disk](const std::filesystem::path& path) -> std::optional<MCAppImage::MCMark>
+        {
+            const auto at = disk.Stat(path);
+            return !at.Exists || at.Folder || disk.IsLink(path).value_or(true)
+                       ? std::nullopt
+                       : std::optional(MarkInMemory(at.Size, at.Written));
+        };
     }
 
     /// <summary>Release 2 with a Linux program, hosted, and the AppImage that plays the copy of release 1.</summary>
@@ -312,7 +379,7 @@ TEST_CASE("AppImage: a copy updates the file APPIMAGE names, links resolved, onl
         const auto running = MCAppImage::Running(*disk, program);
         REQUIRE(running.has_value());
         CHECK(running->Path == install.Path());
-        CHECK_EQ(running->Size, uint64_t{Script(OldBuild).size()});
+        CHECK_EQ(running->Mark.Size, uint64_t{Script(OldBuild).size()});
         CHECK(MCAppImage::There(*disk, *running, Named(NewBuild, "new")) == MCThere::Started);
 
         // A launcher that is an AppImage hands its own name down: it would be the launcher that's replaced.
@@ -343,10 +410,11 @@ TEST_CASE("AppImage: a new file is tried as the old one runs: its permissions, n
     const MCVariable launcher("APPIMAGELAUNCHER_DISABLE", std::nullopt);
     const std::filesystem::path part = MCAppImage::PartPath(install.File(), NewBuild);
     const std::filesystem::path seen = install.Folder.Path() / "seen";
-    Write(part, Script(NewBuild, std::format("echo \"$#:${{TARGET_APPIMAGE-none}}:$APPIMAGELAUNCHER_DISABLE:"
-                                             "$APPIMAGE_EXTRACT_AND_RUN\" > '{}'\necho first words",
-                                             seen.string())));
-    CHECK(MCAppImage::Try(part, install.File(), NewBuild, {}, {}) == MCTried::Starts);
+    const std::string program = Script(NewBuild, std::format("echo \"$#:${{TARGET_APPIMAGE-none}}:"
+                                                             "$APPIMAGELAUNCHER_DISABLE:$APPIMAGE_EXTRACT_AND_RUN\""
+                                                             " > '{}'\necho first words",
+                                                             seen.string()));
+    CHECK(!Tried(install, program, {}).has_value());
     CHECK_EQ(Read(seen), std::string("1:none:1:1\n"));
     CHECK(std::filesystem::status(part).permissions() == OwnersOwn);
 
@@ -354,7 +422,9 @@ TEST_CASE("AppImage: a new file is tried as the old one runs: its permissions, n
     MCAppImage::MCFile mounted = install.File();
     mounted.Unpacked = false;
     const MCVariable unpack("APPIMAGE_EXTRACT_AND_RUN", std::nullopt);
-    CHECK(MCAppImage::Try(part, mounted, NewBuild, {}, {}) == MCTried::Starts);
+    const auto tried = MCAppImage::Try(*MakeDisk(), mounted, Named(NewBuild, program), {}, {});
+    REQUIRE(tried.has_value());
+    CHECK(MCAppImage::Look(part) == *tried);
     CHECK_EQ(Read(seen), std::string("1:none:1:\n"));
     CHECK_EQ(MCAppImage::StartsText(NewBuild), std::string("600\n"));
 }
@@ -363,7 +433,6 @@ TEST_CASE("AppImage: a new file that isn't a program, fails, or is another build
           "with what it started, as it is when the game quits")
 {
     const MCInstall install("refused");
-    const std::filesystem::path part = MCAppImage::PartPath(install.File(), NewBuild);
     const std::filesystem::path numbers = install.Folder.Path() / "numbers";
 
     for (const std::string& bytes : {std::string("\x7f"
@@ -371,12 +440,14 @@ TEST_CASE("AppImage: a new file that isn't a program, fails, or is another build
                                      Script(NewBuild, "exit 1"), Script(NewBuild, "kill -9 $$"), Script(OldBuild),
                                      Script(NewBuild, "exit 0"), std::string("#!/nowhere/at/all\n")})
     {
-        Write(part, bytes);
-        CHECK(MCAppImage::Try(part, install.File(), NewBuild, ShortWaits, {}) == MCTried::Refused);
+        const auto refused = Tried(install, bytes);
+        REQUIRE(refused.has_value());
+        CHECK(refused->Kind == MCTriedKind::Refused);
     }
 
-    Write(part, HangingScript(numbers));
-    CHECK(MCAppImage::Try(part, install.File(), NewBuild, ShortWaits, {}) == MCTried::Refused);
+    const auto hung = Tried(install, HangingScript(numbers));
+    REQUIRE(hung.has_value());
+    CHECK(hung->Kind == MCTriedKind::Refused);
 
     for (const pid_t id : Numbers(numbers))
     {
@@ -397,8 +468,9 @@ TEST_CASE("AppImage: a new file that isn't a program, fails, or is another build
             quitting.request_stop();
         });
     const auto start = std::chrono::steady_clock::now();
-    CHECK(MCAppImage::Try(part, install.File(), NewBuild, {.Answer = 60s, .End = 200ms}, quitting.get_token()) ==
-          MCTried::Stopped);
+    const auto stopped = Tried(install, HangingScript(numbers), {.Answer = 60s, .End = 200ms}, quitting.get_token());
+    REQUIRE(stopped.has_value());
+    CHECK(stopped->Kind == MCTriedKind::Stopped);
     CHECK(std::chrono::steady_clock::now() - start < 30s);
 
     for (const pid_t id : Numbers(numbers))
@@ -407,10 +479,85 @@ TEST_CASE("AppImage: a new file that isn't a program, fails, or is another build
     }
 }
 
+TEST_CASE("AppImage: a new file that starts leaves nothing it started running, even what won't end when told to")
+{
+    const MCInstall install("helpers");
+    const std::filesystem::path numbers = install.Folder.Path() / "numbers";
+    CHECK(!Tried(install,
+                 Script(NewBuild, std::format("sh -c 'trap \"\" TERM; echo \"$$ $$\" > \"{}\"; sleep 100' "
+                                              ">/dev/null &\nwhile [ ! -s '{}' ]; do sleep 0.01; done",
+                                              numbers.string(), numbers.string())),
+                 {})
+               .has_value());
+
+    for (const pid_t id : Numbers(numbers))
+    {
+        CHECK(Gone(id));
+    }
+}
+
+TEST_CASE("AppImage: a new file whose bytes on the disk aren't release.json's is never run")
+{
+    const MCInstall install("unchecked");
+    const std::filesystem::path part = MCAppImage::PartPath(install.File(), NewBuild);
+    const std::filesystem::path seen = install.Folder.Path() / "seen";
+    Write(part, Script(NewBuild, std::format("echo run > '{}'", seen.string())));
+    const auto tried = MCAppImage::Try(*MakeDisk(), install.File(), Named(NewBuild, Script(NewBuild)), ShortWaits, {});
+    REQUIRE(!tried.has_value());
+    CHECK(tried.error().Kind == MCTriedKind::Failed);
+    CHECK_EQ(tried.error().Why, std::string(MCAppImage::ChangedText));
+    CHECK(!std::filesystem::exists(seen));
+    CHECK(!std::filesystem::exists(part));
+}
+
+TEST_CASE("AppImage: a try is waited for though the game was started with its programs' ends ignored")
+{
+    const MCInstall install("ignored");
+    struct sigaction ignored{};
+    struct sigaction before{};
+    struct sigaction after{};
+    ignored.sa_handler = SIG_IGN;
+    REQUIRE(sigaction(SIGCHLD, &ignored, &before) == 0);
+    const auto starts = Tried(install, Script(NewBuild));
+    const auto fails = Tried(install, Script(NewBuild, "exit 1"));
+    REQUIRE(sigaction(SIGCHLD, &before, &after) == 0);
+    CHECK(!starts.has_value());
+    REQUIRE(fails.has_value());
+    CHECK(fails->Kind == MCTriedKind::Refused);
+    // As it was once the try is over.
+    CHECK(after.sa_handler == SIG_IGN);
+}
+
+TEST_CASE("AppImage: a try the system can't make just then says so, and isn't the new file's fault")
+{
+    const MCInstall install("untried");
+    const auto failed = [&]
+    {
+        const auto tried = Tried(install, Script(NewBuild));
+        return tried && tried->Kind == MCTriedKind::Failed ? tried->Why : std::string();
+    };
+
+    {
+        const MCFewer programs(RLIMIT_NPROC, 1);
+        CHECK_EQ(failed(), std::format(MCAppImage::UntriedFormat, std::strerror(EAGAIN)));
+    }
+
+    {
+        // Room for one more file, as its hash needs, but not for a pipe's two.
+        const int next = open("/dev/null", O_RDONLY);
+        REQUIRE(next >= 0);
+        close(next);
+        const MCFewer files(RLIMIT_NOFILE, static_cast<rlim_t>(next) + 1);
+        CHECK_EQ(failed(), std::format(MCAppImage::UntriedFormat, std::strerror(EMFILE)));
+    }
+
+    CHECK(!Tried(install, Script(NewBuild)).has_value());
+}
+
 TEST_CASE("AppImage: the machine stopping at any step of the rename leaves the AppImage the old one or the new, whole; "
           "once it's said to be in, the new")
 {
-    const MCAppImage::MCFile file{.Path = "/apps/Redux HD.AppImage", .Size = 3, .Written = 7};
+    const MCAppImage::MCFile file{.Path = "/apps/Redux HD.AppImage", .Mark = MarkInMemory(3, 7)};
     const std::string next = "the new program, longer than the old";
     const MCAppImage::MCNew wanted = Named(NewBuild, next);
     const std::string part = MCAppImage::PartPath(file, NewBuild).generic_string();
@@ -431,7 +578,8 @@ TEST_CASE("AppImage: the machine stopping at any step of the rename leaves the A
 
             try
             {
-                in = MCAppImage::PutInPlace(disk, file, wanted).has_value();
+                in =
+                    MCAppImage::PutInPlace(disk, file, wanted, MarkInMemory(next.size(), 9), LooksAt(disk)).has_value();
                 finished = true;
             }
             catch (const MCPowerCut&)
@@ -448,49 +596,194 @@ TEST_CASE("AppImage: the machine stopping at any step of the rename leaves the A
     }
 
     CHECK(stops > 0);
+
+    // Put in by another copy, which stopped before it flushed it: in only once this one has.
+    MCCrashDisk already({{file.Path.generic_string(), {next, 9}}});
+    already.Unflushed(file.Path.generic_string());
+    CHECK(MCAppImage::PutInPlace(already, file, wanted, std::nullopt, LooksAt(already)).has_value());
+    already.Cut([](size_t) { return false; });
+    CHECK_EQ(already.Files().at(file.Path.generic_string()).Bytes, next);
 }
 
 TEST_CASE("AppImage: a rename that fails, a folder that can't be flushed or a download changed since it was checked is "
           "no update; a file that isn't the one started from is never replaced")
 {
-    const MCAppImage::MCFile file{.Path = "/apps/Redux HD.AppImage", .Size = 3, .Written = 7};
+    const MCAppImage::MCFile file{.Path = "/apps/Redux HD.AppImage", .Mark = MarkInMemory(3, 7)};
     const std::string app = file.Path.generic_string();
     const std::string next = "the new program";
     const MCAppImage::MCNew wanted = Named(NewBuild, next);
     const std::string part = MCAppImage::PartPath(file, NewBuild).generic_string();
     const MCCrashDisk::MCFiles files = {{app, {"old", 7}}, {part, {next, 9}}};
+    const auto putInPlace = [&](MCCrashDisk& disk)
+    { return MCAppImage::PutInPlace(disk, file, wanted, MarkInMemory(next.size(), 9), LooksAt(disk)); };
 
     MCCrashDisk held(files);
     held.HoldOpen(app);
-    CHECK(!MCAppImage::PutInPlace(held, file, wanted).has_value());
+    CHECK(!putInPlace(held).has_value());
     CHECK_EQ(held.Files().at(app).Bytes, std::string("old"));
 
     MCCrashDisk unflushed(files);
     unflushed.FailFlushAfterMoveTo(app);
-    CHECK(!MCAppImage::PutInPlace(unflushed, file, wanted).has_value());
+    CHECK(!putInPlace(unflushed).has_value());
 
     MCCrashDisk changed({{app, {"old", 7}}, {part, {"the new progran", 9}}});
-    CHECK(!MCAppImage::PutInPlace(changed, file, wanted).has_value());
+    CHECK(!putInPlace(changed).has_value());
     CHECK_EQ(changed.Files().at(app).Bytes, std::string("old"));
     CHECK(!changed.Files().contains(part));
 
     // Another build there, newer maybe; the same one put in by another copy; and none.
     MCCrashDisk other({{app, {"a newer one", 8}}, {part, {next, 9}}});
-    const auto refused = MCAppImage::PutInPlace(other, file, wanted);
+    const auto refused = putInPlace(other);
     REQUIRE(!refused.has_value());
     CHECK_EQ(refused.error(), std::string(MCAppImage::MovedText));
     CHECK_EQ(other.Files().at(app).Bytes, std::string("a newer one"));
 
     MCCrashDisk already({{app, {next, 8}}});
-    CHECK(MCAppImage::PutInPlace(already, file, wanted).has_value());
+    CHECK(putInPlace(already).has_value());
 
     MCCrashDisk moved({{part, {next, 9}}});
-    CHECK(!MCAppImage::PutInPlace(moved, file, wanted).has_value());
+    CHECK(!putInPlace(moved).has_value());
     CHECK(!moved.Files().contains(app));
 
     MCCrashDisk linked(files);
     linked.MakeLink(app);
-    CHECK(!MCAppImage::PutInPlace(linked, file, wanted).has_value());
+    CHECK(!putInPlace(linked).has_value());
+}
+
+TEST_CASE(
+    "AppImage: right before the rename the download is still the file that was tried, one that may be run, over the "
+    "file started from; the new one in already may be run too")
+{
+    const std::string next = Script(NewBuild);
+    const MCAppImage::MCNew wanted = Named(NewBuild, next);
+    constexpr std::filesystem::perms NotRun = std::filesystem::perms::owner_read | std::filesystem::perms::owner_write;
+    const auto putInPlace =
+        [&](const MCInstall& install, std::string_view bytes, const std::function<void()>& meanwhile)
+    {
+        const MCAppImage::MCFile file = install.File();
+        Write(MCAppImage::PartPath(file, NewBuild), bytes);
+        MCTestDisk disk;
+        const auto tried = MCAppImage::Try(disk, file, wanted, ShortWaits, {});
+        REQUIRE(tried.has_value());
+        disk.OnFlush = meanwhile;
+        const auto placed = MCAppImage::PutInPlace(disk, file, wanted, *tried);
+        return placed ? std::string() : placed.error();
+    };
+
+    {
+        const MCInstall install("swapped");
+        const std::filesystem::path part = MCAppImage::PartPath(install.File(), NewBuild);
+        const std::filesystem::path another = install.Folder.Path() / "another";
+        Write(another, Script(NewerBuild));
+        std::filesystem::permissions(another, OwnersOwn);
+        CHECK_EQ(putInPlace(install, next, [&] { std::filesystem::rename(another, part); }),
+                 std::string(MCAppImage::ChangedText));
+        CHECK_EQ(Read(install.Path()), Script(OldBuild));
+    }
+
+    {
+        const MCInstall install("unrunnable");
+        const std::filesystem::path part = MCAppImage::PartPath(install.File(), NewBuild);
+        CHECK_EQ(putInPlace(install, next, [&] { std::filesystem::permissions(part, NotRun); }),
+                 std::string(MCAppImage::ChangedText));
+        CHECK_EQ(Read(install.Path()), Script(OldBuild));
+    }
+
+    {
+        // As long as the old one, and its time put back: another file all the same.
+        const MCInstall install("overwritten");
+        const auto written = std::filesystem::last_write_time(install.Path());
+        CHECK_EQ(putInPlace(install, next,
+                            [&]
+                            {
+                                Write(install.Path(), Script(NewerBuild));
+                                std::filesystem::last_write_time(install.Path(), written);
+                            }),
+                 std::string(MCAppImage::MovedText));
+        CHECK_EQ(Read(install.Path()), Script(NewerBuild));
+    }
+
+    const MCInstall install("in-already");
+    const MCAppImage::MCFile file = install.File();
+    Write(install.Path(), next);
+    CHECK(MCAppImage::There(*MakeDisk(), file, wanted) == MCThere::New);
+    std::filesystem::permissions(install.Path(), NotRun);
+    CHECK(MCAppImage::There(*MakeDisk(), file, wanted) == MCThere::Other);
+    CHECK(!MCAppImage::PutInPlace(*MakeDisk(), file, wanted, std::nullopt).has_value());
+}
+
+TEST_CASE("AppImage: only files are cleared beside it, never a folder; what isn't a file at the download's place isn't "
+          "gone on from")
+{
+    MCHostedAppImage release("in-the-way");
+    const MCAppImage::MCFile file = release.Install.File();
+    const std::filesystem::path part = MCAppImage::PartPath(file, NewBuild);
+    const std::filesystem::path older = MCAppImage::PartPath(file, OldBuild + 1);
+    const std::filesystem::path kept = release.User.Path() / "kept";
+    Write(older / "kept", "the player's own");
+    Write(part / "kept", "the player's own");
+    Write(kept, "the player's own");
+    const MCStart start(release);
+    FindAndInstall();
+    REQUIRE(UntilDone());
+    CHECK_EQ(PageText(), std::string("The update failed: .Redux HD.AppImage.600.part is in the way."));
+    CHECK_EQ(Read(part / "kept"), std::string("the player's own"));
+    CHECK_EQ(Read(older / "kept"), std::string("the player's own"));
+
+    // A link there goes, not the file it leads to.
+    std::filesystem::remove_all(part);
+    std::filesystem::create_symlink(kept, part);
+    MCUpdater::Answer(MCAnswer::Install);
+    REQUIRE(UntilDone());
+    CHECK_EQ(PageText(), std::string(InText));
+    CHECK_EQ(Read(kept), std::string("the player's own"));
+    CHECK(!std::filesystem::is_symlink(release.Install.Path()));
+}
+
+TEST_CASE("AppImage: a try that can't be made just then fails the update in its own words, and RETRY does it; a lock "
+          "that can't be taken at all isn't waited for")
+{
+    {
+        // Its file touched as it's tried the first time.
+        MCHostedAppImage release("touched");
+        const std::string once = (release.User.Path() / "once").string();
+        release.Publish(
+            Script(NewBuild, std::format("if [ ! -e '{}' ]; then touch '{}' \"$0\"; exit 1; fi", once, once)));
+        const MCStart start(release);
+        FindAndInstall();
+        REQUIRE(UntilDone());
+        CHECK_EQ(PageText(), std::format("The update failed: {}.", MCAppImage::ChangedText));
+        CHECK_EQ(Read(release.Install.Path()), Script(OldBuild));
+        CHECK(!std::filesystem::exists(release.Game.Path() / MCAppImageBackend::RefusedFile));
+        MCUpdater::Answer(MCAnswer::Install);
+        REQUIRE(UntilDone());
+        CHECK_EQ(PageText(), std::string(InText));
+    }
+
+    {
+        // The whole folder moved by the time it's tried: what failed is the move, not the new version.
+        MCHostedAppImage release("moved-meanwhile");
+        const std::filesystem::path folder = std::filesystem::canonical(release.Install.Folder.Path());
+        const std::filesystem::path away = folder.parent_path() / "moved-meanwhile-away";
+        release.Publish(Script(NewBuild, std::format("mv '{}' '{}'\nexit 1", folder.string(), away.string())));
+        const MCStart start(release);
+        FindAndInstall();
+        REQUIRE(UntilDone());
+        std::filesystem::rename(away, folder);
+        CHECK_EQ(PageText(), std::string(MovedText));
+        CHECK(!std::filesystem::exists(release.Game.Path() / MCAppImageBackend::RefusedFile));
+    }
+
+#ifdef __APPLE__
+    // A pipe with a name: a file the Mac has no locks for (Linux locks any but some network folders').
+    MCHostedAppImage release("no-locks");
+    const std::filesystem::path lock = release.Install.Folder.Path() / MCAppImage::LockName(release.Install.File());
+    REQUIRE(mkfifo(lock.c_str(), S_IRUSR | S_IWUSR) == 0);
+    const MCStart start(release);
+    FindAndInstall();
+    REQUIRE(UntilDone());
+    CHECK_EQ(PageText(), std::string("The update failed: .Redux HD.AppImage.lock can't be locked."));
+#endif
 }
 
 TEST_CASE(
@@ -600,6 +893,40 @@ TEST_CASE("AppImage: a new version that doesn't run here leaves the old one play
     CHECK(!std::filesystem::exists(release.Game.Path() / MCAppImageBackend::RefusedFile));
 }
 
+TEST_CASE_ISOLATED(
+    "game: UPDATE offers a required version that didn't run here to be installed again, not to be skipped")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCHostedAppImage release("required");
+    release.Publish(Script(OldBuild), 1, NewBuild, true);
+
+    {
+        const MCStart start(release);
+        MCUpdater::CheckAtStart();
+        REQUIRE(UntilDone());
+        CHECK_EQ(PageText(), std::string(RefusedText));
+    }
+
+    const MCStart start(release);
+    REQUIRE(MCTestGame::StartLogistics());
+    constexpr float FrameSeconds = 1.0f / 15.0f;
+    MCTestGame::RunWhileChanging(FrameSeconds);
+    MCUpdater::CheckAtStart();
+    REQUIRE(FramesUntil([] { return Stage() == MCStage::Found; }));
+    MCTestGame::RunFrame(FrameSeconds);
+    MCTestGuest::ClickOn(MCMainPanel::Main, "update");
+    MCTestGame::RunWhileChanging(FrameSeconds);
+    const std::shared_ptr<MCUpdateScreen> update = MCRemadeTest::OnTop<MCUpdateScreen>();
+    REQUIRE(update != nullptr);
+    CHECK_EQ(MCRemadeTest::Words(*update, "act"), "Install");
+    CHECK(MCRemadeTest::Visible(*update, "act"));
+    CHECK(!MCRemadeTest::Visible(*update, "second"));
+}
+
 TEST_CASE("AppImage: the game quitting while the new version hangs ends it, and the old one plays on")
 {
     MCHostedAppImage release("hangs");
@@ -667,6 +994,7 @@ TEST_CASE("AppImage: a second copy waits for the first's download, then finds th
         {
             const std::filesystem::path part = MCAppImage::PartPath(release.Install.File(), NewBuild);
             Write(part, Script(NewBuild));
+            std::filesystem::permissions(part, OwnersOwn);
             std::filesystem::rename(part, app);
         }
 
