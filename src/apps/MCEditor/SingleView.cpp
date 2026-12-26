@@ -248,9 +248,10 @@ void SingleView::OnFileWriteDistributionFileDpk()
     lines.Add("st Scenario0 = \"" + name + "\"");
     rewriteMissionFile(name, guid, CAMPAIGN_PREFIX, ".FIT", lines);
 
-    // The campaign file is kept aside while the copy takes the .dpk's name.
+    // The campaign file is kept aside while the copy takes its name: the save's, which the game finds it by. (The
+    // original gave it the .dpk's, so a mission sent under another name couldn't be played.)
     CFile::Rename(CAMPAIGN_PREFIX + name + ".FIT", CAMPAIGN_HOLDER);
-    CFile::Rename(CAMPAIGN_PREFIX + guid + ".FIT", CAMPAIGN_PREFIX + dpkName + ".FIT");
+    CFile::Rename(CAMPAIGN_PREFIX + guid + ".FIT", CAMPAIGN_PREFIX + name + ".FIT");
 
     CStdioFile response;
     response.Open(RESPONSE_FILE, CFile::modeCreate | CFile::modeWrite);
@@ -261,7 +262,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
         response.WriteString(MISSIONS_FOLDER + guid + extension);
     }
 
-    response.WriteString(CAMPAIGN_PREFIX + dpkName + ".FIT\n");
+    response.WriteString(CAMPAIGN_PREFIX + name + ".FIT\n");
 
     for (const char* extension :
          {".BDG\n", ".DAT\n", ".ELV\n", ".FIT\n", ".GMM\n", ".OBJ\n", ".PRE\n", ".TGA\n", ".LOG.TGA\n"})
@@ -273,7 +274,8 @@ void SingleView::OnFileWriteDistributionFileDpk()
     response.WriteString(ordersScript);
     response.WriteString(ownScript);
     response.WriteString(ownProfilesToPack(*map(), name));
-    response.WriteString(unitScriptsToPack(*map()));
+    // Asked before the file was: they can go along.
+    response.WriteString(unitScriptsToPack(*map(), name).value_or(CString()));
     response.WriteString(WARRIORS_FOLDER + guid + "Params.fit\n\n");
     response.Close();
     // Under the copies' name: NAME.FST can be the game's own, or one MCXTRACT.EXE put there.
@@ -301,7 +303,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
     }
 
     _chdir("..\\..\\..");
-    DeleteFileA(CAMPAIGN_PREFIX + dpkName + ".FIT");
+    DeleteFileA(CAMPAIGN_PREFIX + name + ".FIT");
     CFile::Rename(CAMPAIGN_HOLDER, CAMPAIGN_PREFIX + name + ".Fit");
 
     // The .dpk: the mission's save and the FastFile of its files.

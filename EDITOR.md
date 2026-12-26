@@ -2336,8 +2336,9 @@ endfunction;
    `"script": "lookout"`.
 5. Save the map.
 
-If your script includes files that you wrote, put them in `Data\Missions\Warriors` also. The map package then contains
-them.
+If your script includes files that you wrote, put them in `Data\Missions\Warriors` also. The map package or the `.dpk`
+file then contains them. If the script came with a map from a different person, also put a copy of it in that folder. If you
+do not, the editor cannot write the package.
 
 The unit then does only what its script tells it to do. Its orders, the orders from an event and **Goes for repairs at
 (%)** have no function. More than one unit can use the same script.

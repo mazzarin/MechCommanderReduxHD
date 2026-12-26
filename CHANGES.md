@@ -1334,6 +1334,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A copy of one of the game's maps lets units move where the game's own does. Saving it closed ground that the original
   leaves open.
 - A distribution file no longer holds the name of a folder on your computer.
+- A solo mission in a `.dpk` with another name than the mission's can be played. The game looked for a file the `.dpk`
+  had by its own name.
 - The status bar says what the objectives' and settings' menu lines do. It showed words of other boxes for seven of them.
 - While you pick something on the map for a box, the status bar says what to click and how to go back. Esc then brings the
   box back as it was. The original emptied the field, and before a path's first point the unit's settings didn't come back.

@@ -1295,6 +1295,47 @@ TEST_CASE(
     CHECK_EQ(moved, text);
 }
 
+TEST_CASE("what a thing of another kind drops, no other thing does")
+{
+    const std::string text = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Pad",
+  // By day, for the shadows.
+  "time of day": "day",
+  "units": {
+    // The guard.
+    "guard": { "type": "Bulldog", "at": [203, 300], "side": "team 1", /* the pad */ "orders": { "do": "go to", "path": [[90, 90]], "delay": 0 } }
+  },
+  "objectives": { "team 1": [{ "do": "destroy all enemies", "reward": 0 /* none in a match */ }] }
+}
+)";
+    const MCMissionReading reading = MCReadMission(text);
+    REQUIRE_EQ(reading.Mistakes.empty() ? "" : reading.Mistakes.front().What, "");
+    MCMissionSource mission = reading.Mission;
+    mission.Title = "The Pad";
+    mission.Units[0].At.Col = 204;
+    mission.Units[0].Orders = {.Do = MCUnitOrder::Sentry};
+    mission.Objectives[0][0].Description = "Win";
+    std::string wanted = text;
+    const auto put = [&wanted](std::string_view was, std::string_view now)
+    { wanted.replace(wanted.find(was), was.size(), now); };
+    put("Pad", "The Pad");
+    put("203", "204");
+    put(R"("do": "go to", "path": [[90, 90]], "delay": 0)", R"("do": "sentry")");
+    put(R"(enemies", )", R"(enemies", "description": "Win", )");
+    CHECK_EQ(MCMissionText(mission, text), wanted);
+}
+
+TEST_CASE("a text that can't be changed to say its mission is written anew")
+{
+    // What only a match has, spelled out though it's empty, in the text of what is now a solo mission.
+    const std::string text = "{\n  \"format\": 1,\n  \"kind\": \"match\",\n  \"match options\": {}\n}\n";
+    REQUIRE(MCReadMission(text).Mistakes.empty());
+    const MCMissionSource mission{.Kind = MCMissionKind::Solo};
+    CHECK_EQ(MCMissionText(mission, text), MCMissionText(mission));
+}
+
 TEST_CASE("a match option written in capitals changes and goes as any other")
 {
     std::string text(Hold);

@@ -1351,14 +1351,43 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
 
         // The map maker has the files already: the package beside them is no matter.
         CHECK_EQ(Run({"add", package.string()}).Code, Done);
+        // A unit runs a script that came with another map, as this one's does with its loose copy gone; whoever has this
+        // map alone would lack it.
+        std::filesystem::remove(lookout);
+        const std::string lacking =
+            "A unit runs the script \"LookoutOrders\", which isn't in Data\\Missions\\Warriors. "
+            "If another map brought it, copy it there first.";
+        CHECK_EQ(Run({"pack", name, "--out", (sent.Path() / "lacking.mcgmap").string()}).Text,
+                 std::format("yard can't be packed. {}\n", lacking));
         CHECK_EQ(Run({"remove", name}).Code, Done);
         // The Save box takes a name that a package can't have.
         {
             MapDocument document;
             document.openMissions();
             REQUIRE(document.openMission(CString(name.c_str()), true));
-            // A distribution file for the original game has the unit's script too.
-            CHECK_EQ(std::string(unitScriptsToPack(*document.map)), "data\\missions\\warriors\\lookoutorders.abl\n");
+            // A distribution file for the original game has the unit's script too, and what that and the map maker's own
+            // part include; but the map's own files go by another name there.
+            const auto listed = [&]
+            {
+                const std::expected<CString, std::string> scripts = unitScriptsToPack(*document.map, name.c_str());
+                return scripts.has_value() ? std::string(*scripts) : scripts.error();
+            };
+
+            CHECK_EQ(listed(), lacking);
+            WriteBytes(lookout, "module Lookout : integer;\n#include_ \"Watch.abi\"\n");
+            CHECK_EQ(listed(),
+                     "data/missions/warriors/lookoutorders.abl includes data/missions/warriors/watch.abi, which "
+                     "isn't there.");
+            WriteBytes(lookout.parent_path() / "Watch.abi", "");
+            WriteBytes(lookout.parent_path() / "Shared.abi", "");
+            WriteBytes(ownPart, "#include \"data\\missions\\warriors\\Shared.abi\"\n" + std::string(OwnPart));
+            CHECK_EQ(listed(), "data\\missions\\warriors\\lookoutorders.abl\n"
+                               "data\\missions\\warriors\\watch.abi\n"
+                               "data\\missions\\warriors\\shared.abi\n");
+            WriteBytes(ownPart, "#include_ \"yard_VAR.abi\"\n" + std::string(OwnPart));
+            CHECK_EQ(listed(), "data/missions/yard_own.abi includes data/missions/yard_var.abi, which can't go in a "
+                               "package: a map's scripts may include files in data/missions/warriors/.");
+            WriteBytes(ownPart, OwnPart);
             CHECK(Has(packMap(*document.map, "my yard", {.author = "Wren", .version = "1"}, package).error(),
                       "save my yard under another name first"));
         }

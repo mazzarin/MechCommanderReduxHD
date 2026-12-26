@@ -541,6 +541,28 @@ namespace
     }
 
     /// <summary>
+    /// What says which members <paramref name="thing"/> of a mission's text may have: the "do" of orders or an objective, or
+    /// the word a condition or an action of an event begins with. Empty for anything else.
+    /// </summary>
+    std::string_view KindIn(const MCOrderedJson& thing)
+    {
+        if (const auto what = thing.find(DoKey); what != thing.end() && what->is_string())
+        {
+            return what->get_ref<const std::string&>();
+        }
+
+        const std::string_view first = thing.empty() ? std::string_view() : thing.begin().key();
+        const bool isWord =
+            std::ranges::contains(MCEventWords::Asks, first) || std::ranges::contains(MCEventWords::Acts, first);
+        return isWord ? first : std::string_view();
+    }
+
+    bool IsAnotherKind(const MCOrderedJson& before, const MCOrderedJson& after)
+    {
+        return KindIn(before) != KindIn(after);
+    }
+
+    /// <summary>
     /// <paramref name="mission"/> with its areas said as <paramref name="before"/>, the text it goes into, says them: an
     /// area to keep clear is "enemies allowed" in a text of before (EB-173), until something of it changes.
     /// </summary>
@@ -718,19 +740,25 @@ std::string MCMissionText(const MCMissionSource& mission, std::string_view old)
         // text's order.
         const MCOrderedJson was = JsonOf(before.Mission);
         const MCOrderedJson now = JsonOf(InOldWords(mission, before.Mission));
+        const auto says = [&now](const std::string& text)
+        {
+            const MCMissionReading reading = MCReadMission(text);
+            return reading.Mistakes.empty() && MCJsonText::Same(JsonOf(reading.Mission), now);
+        };
+
         std::string text = MCJsonText::Changed(old, was, now, {.Ordered = EventsKey});
 
-        if (text == old)
+        if (text == old || says(text))
         {
             return text;
         }
 
         // A thing that is another kind now mayn't have what the text spelled out of the old one, as "delay": 0 of an order
         // to stay, or reads it as another value than its own.
-        const MCMissionReading after = MCReadMission(text);
-        return after.Mistakes.empty() && MCJsonText::Same(JsonOf(after.Mission), now)
-                   ? text
-                   : MCJsonText::Changed(old, was, now, {.Ordered = EventsKey, .DropsSpelledOut = true});
+        text = MCJsonText::Changed(old, was, now, {.Ordered = EventsKey, .IsAnother = IsAnotherKind});
+        std::string fresh = says(text) ? std::string() : MCJsonText::Written(now);
+        // A mission with mistakes of its own keeps its text's comments: a new text would have them too.
+        return fresh.empty() || !says(fresh) ? text : fresh;
     }
 
     return MCJsonText::Written(JsonOf(mission));
