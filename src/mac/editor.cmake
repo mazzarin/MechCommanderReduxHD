@@ -53,13 +53,15 @@ target_link_libraries(MCEditor PRIVATE mc_editor_window mc_editor MCCore "-frame
 add_dependencies(MCEditor mc_editor_ui)
 
 # The window's tests run it unseen, by a script.
-set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorFieldTests.cpp
+set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorFieldTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWindowFileTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWindowTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
 # Its boxes' headers include each other from the editor's folder.
-set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorFieldTests.cpp
+set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorFieldTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveBoxTests.cpp PROPERTIES
                             INCLUDE_DIRECTORIES ${MC_EDITOR_DIR})
 target_link_libraries(mc_tests PRIVATE mc_editor_window)

@@ -19,6 +19,7 @@ namespace DialogLayout
     /// <summary>The "..." button beside a field picked on the map.</summary>
     inline constexpr int PICK_BUTTON_WIDTH = 14;
 
+#ifndef MC_EDITOR_PORTABLE
     /// <summary><paramref name="units"/> across in <paramref name="dialog"/>, in pixels.</summary>
     inline int across(const CWnd& dialog, int units)
     {
@@ -64,4 +65,5 @@ namespace DialogLayout
 
         button->EnableWindow(enabled ? TRUE : FALSE);
     }
+#endif
 }

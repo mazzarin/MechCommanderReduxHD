@@ -17,7 +17,7 @@ set(MC_EDITOR_SOURCES)
 
 foreach(name BrushTool ControlLink DamageTool DaoDatabase DaoRecordset DistributionFile DistributionWrite DropZoneRecord EditorAction EditorFiles EditorGuide
              EditorHdArt EditorMessage EditorHdPictures EditorMap EditorMapDraw EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
-             EditorTile EditorTool EditorUtil EventFindings EventPartEdit FindModel FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
+             EditorTile EditorTool EditorUtil EventFindings EventPartEdit EventSettingsLayout EventsBoxEdit FindModel FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GameFiles GameUpdate GroundTools GroupAction HillTool IconPaths JetDatabase KeptMovement LibraryThumbnails LinkTool LookOutPtRecord
              MapCommand MapCommandCampaign MapCommandEdit MapCommandFiles MapCommandPack MapCommandPicture MapCommandPlay
              MapCommandShow MapDelete MapDocument
