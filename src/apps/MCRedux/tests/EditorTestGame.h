@@ -7,6 +7,7 @@
 #include "../../MCEditor/stdafx.h"
 
 #include "../../MCEditor/EditorFiles.h"
+#include "../../MCEditor/ObjectLibrary.h"
 #include "MCCore.h"
 #include "MCScratchFolder.h"
 #include "MCTest.h"
@@ -50,8 +51,9 @@ public:
         std::filesystem::copy_file(game / "system.cfg", folder / "system.cfg");
         std::filesystem::copy(game / EditorFolderName, folder / EditorFolderName);
         SetEditorDataPath(folder.c_str());
-        // Another test's messages aren't this one's.
+        // Another test's messages aren't this one's, nor is the terrain set of the last map it opened.
         static_cast<void>(takeEditorMessages());
+        useTileSet(false);
     }
 
     /// <summary>Whether the game folder has the editor's own files, without which these tests have nothing to do.</summary>

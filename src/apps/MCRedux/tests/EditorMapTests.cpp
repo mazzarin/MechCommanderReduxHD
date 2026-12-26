@@ -81,8 +81,9 @@ namespace
 
             for (size_t corner = 0; corner < std::size(tile.elevations); corner++)
             {
-                line += std::format(" {}/{}", static_cast<int32_t>(tile.elevations[corner]),
-                                    static_cast<int32_t>(tile.textures[corner]));
+                // A corner at height 0 is water, whatever was there before it was lowered; a file has it so.
+                const int32_t texture = tile.elevations[corner] == 0 ? TEXTURE_WATER : tile.textures[corner];
+                line += std::format(" {}/{}", static_cast<int32_t>(tile.elevations[corner]), texture);
             }
 
             if (tile.overlay != nullptr)
