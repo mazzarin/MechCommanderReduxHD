@@ -312,8 +312,8 @@ public:
     /// <summary>The slot id of no frame.</summary>
     static constexpr uint32_t NoFrame = 0xffffffff;
     /// <summary>
-    /// The intact slot id of the mover whose "Profile" is <paramref name="profileSource"/> with its fourth digit
-    /// zeroed, in the frame for <paramref name="facing"/> degrees (45-134 the first, and so on);
+    /// The intact slot id of the mover whose "Profile" is <paramref name="profileSource"/>, or that with its fourth digit
+    /// zeroed (a mech's variant), in the frame for <paramref name="facing"/> degrees (45-134 the first, and so on);
     /// <see cref="NoFrame"/> when none.
     /// </summary>
     uint32_t findMoverFrame(int32_t profileSource, int32_t facing);

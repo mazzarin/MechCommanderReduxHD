@@ -1677,6 +1677,9 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
         unit.MoveFirst();
         // The variant of the last mech read, for a mech whose id doesn't give one.
         int32_t variant = 1;
+        // Port: the unit each row made, null for none, as the orders are read in a second pass. The original looks for it on
+        // the row's cell, where another may stand.
+        std::vector<MoverObject*> made;
 
         while (!unit.IsEOF())
         {
@@ -1695,6 +1698,7 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             if (frame == ObjectLibrary::NoFrame)
             {
                 unlistedUnits++;
+                made.push_back(nullptr);
                 unit.MoveNext();
                 continue;
             }
@@ -1739,20 +1743,18 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             if (!addMover(mover))
             {
                 delete mover;
+                mover = nullptr;
             }
 
+            made.push_back(mover);
             unit.MoveNext();
         }
 
         unit.MoveFirst();
         int32_t warrior = 1;
 
-        while (!unit.IsEOF())
+        for (MoverObject* const mover : made)
         {
-            int32_t col;
-            int32_t row;
-            unitCell(&col, &row);
-            auto* mover = static_cast<MoverObject*>(moverAt(col, row));
             UnitBrain* brain = readBrain(unit.m_BrainFile, warriors, *this, warrior);
 
             // EB-073 fixed: the original stores the orders in the unit on the record's cell without checking there is

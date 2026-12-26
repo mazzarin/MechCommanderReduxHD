@@ -799,4 +799,87 @@ TEST_CASE("Editor tools: a paste without its ground fits where only bare ground 
     CHECK_EQ(MCEditorTestGame::Said(), "");
 }
 
+/// <summary>
+/// A mission without its text, read from the editor's database: an Elemental is there, and a unit of a type the editor
+/// doesn't have is left out without its orders going to the unit beside it.
+/// </summary>
+TEST_CASE("Editor core: a unit the database names wrongly leaves the others as they are")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    // The enemy's rows are read after the allies', and the cell of one that isn't there is looked for one further on too.
+    constexpr std::string_view Text = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Units",
+  "drop zones": [[60, 60]],
+  "units": {
+    "friend": { "type": "Bulldog", "at": [101, 101], "side": "allied", "orders": { "do": "none" } },
+    "jumper": { "type": "Elemental", "at": [150, 101], "side": "allied", "orders": { "do": "none" } },
+    "stranger": { "type": "Bulldog", "at": [100, 100], "side": "enemy", "orders": { "do": "go to", "path": [[120, 120]] } }
+  },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)";
+    constexpr double NoSuchVehicle = 999;
+    const MCEditorTestGame game("wrong-unit");
+    {
+        const MCMissionReading reading = MCReadMission(Text);
+        REQUIRE_EQ(MCEditorPlay::LinesOf(reading.Mistakes), "");
+        MapDocument document;
+        MCEditorPlay::MakeMap(document, reading.Mission);
+        REQUIRE_EQ(MCEditorPlay::LinesOf(mistakesOnMap(*document.map, reading)), "");
+        putMission(*document.map, reading.Mission);
+        REQUIRE(document.saveAll(game.MapPath(CopyName), true));
+        CHECK_EQ(MCEditorTestGame::Said(), "");
+    }
+
+    std::filesystem::remove(game.TextPath(CopyName));
+    const auto opened = [&game](MapDocument& document)
+    {
+        REQUIRE(document.openMissions() != nullptr);
+        REQUIRE(document.openMission(CString(std::string(CopyName).c_str()), true));
+        static_cast<void>(MCEditorTestGame::Said());
+        return document.map;
+    };
+
+    {
+        MapDocument document;
+        CHECK_EQ(opened(document)->movers.size(), size_t{3});
+        CHECK(std::ranges::any_of(document.map->movers, [](const EditorObject* unit)
+                                  { return std::string_view(objectTypeName(unit->id)) == "Elemental"; }));
+
+        // The mission saved last has the highest number; the database has the game's own too.
+        long mission = 0;
+        MissionRecordSet missions(&document.database);
+        missions.Open(dbOpenDynaset, "SELECT * FROM [NewMissions]", 0);
+
+        for (; !missions.IsEOF(); missions.MoveNext())
+        {
+            mission = (std::max)(mission, missions.m_MissionID);
+        }
+
+        CString stranger;
+        stranger.Format("SELECT * FROM [MissionAssignments] WHERE [MissionID] = %ld AND [Alignment] = 'Clan'", mission);
+        UnitRecord rows(&document.database);
+        rows.Open(dbOpenDynaset, stranger, 0);
+        REQUIRE(!rows.IsEOF());
+        rows.Edit();
+        rows.m_VehicleID = NoSuchVehicle;
+        rows.Update();
+    }
+
+    MapDocument document;
+    const EditorMap& map = *opened(document);
+    CHECK_EQ(map.movers.size(), size_t{2});
+    CHECK_EQ(map.unlistedUnits, 1);
+
+    for (const EditorObject* unit : map.movers)
+    {
+        CHECK_EQ(static_cast<const MoverObject*>(unit)->brain->type, int32_t{BRAIN_NULL});
+    }
+}
 #endif
