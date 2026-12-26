@@ -34,7 +34,12 @@ namespace
             }
 
             section += line;
-            file.ReadString(line, LINE_SIZE);
+
+            // Port: the original goes on with the same line when there is no other to read.
+            if (file.ReadString(line, LINE_SIZE) == nullptr)
+            {
+                break;
+            }
         }
     }
 

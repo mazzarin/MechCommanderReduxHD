@@ -867,9 +867,8 @@ bool MapDocument::loadPalette(CFile& config)
     }
     else
     {
-        // Original behaviour (EB-041): findDataFile's path is already complete, and the data path goes before it a
-        // second time, so a loose palette never opens and the reads throw.
-        palettePath = dataPath + palettePath;
+        // EB-041 (fixed): findDataFile's path is already complete, and the original puts the data path before it a second
+        // time, so a loose palette never opens and the reads throw.
         file.Open(palettePath, CFile::modeRead | CFile::shareDenyNone);
         uint16_t header[2];
         file.Read(&header[0], sizeof(header[0]));

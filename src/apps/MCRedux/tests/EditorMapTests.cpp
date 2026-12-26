@@ -452,4 +452,51 @@ TEST_CASE("Editor core: Find finds a unit by its name in the mission")
     CHECK_EQ(find.shown()->piece.Col, 120);
     CHECK_EQ(std::string(find.countText().GetString()), "1 of 1");
 }
+
+/// <summary>
+/// EB-041 (fixed): the palette loose in the game's folder is read there; the original put the game's folder before its
+/// path a second time, and then opened no map.
+/// </summary>
+TEST_CASE("Editor core: a palette loose in the game's folder is the one used")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("loose-palette");
+    // A header of four bytes, and 256 colours of six bits a part.
+    constexpr size_t HeaderSize = 4;
+    constexpr size_t ColorBytes = 0x300;
+    constexpr char Part = 21;
+    MCEditorTestFiles::WriteBytes(game.DataFolder() / "palette" / "hb.pal",
+                                  std::string(HeaderSize, '\0') + std::string(ColorBytes, Part));
+    MapDocument document;
+    CHECK_EQ(ThrownBy([&document] { MakeEmptyMap(document, false); }), CFileException::none);
+    REQUIRE(editorPalette->bitmapInfo != nullptr);
+    const RGBQUAD& color = editorPalette->bitmapInfo->bmiColors[100];
+    CHECK_EQ(color.rgbRed, color.rgbGreen);
+    CHECK_EQ(color.rgbRed, color.rgbBlue);
+    CHECK(color.rgbRed != 0);
+    CHECK_EQ(MCEditorTestGame::Said(), std::string());
+}
+
+TEST_CASE("Editor core: a file that's closed or can't be read throws, as MFC's does")
+{
+    std::byte byte{};
+    CFile closed;
+    CHECK_EQ(ThrownBy([&] { closed.Read(&byte, sizeof(byte)); }), CFileException::invalidFile);
+    CHECK_EQ(ThrownBy([&] { closed.Write(&byte, sizeof(byte)); }), CFileException::invalidFile);
+    CHECK_EQ(ThrownBy([&] { static_cast<void>(closed.GetLength()); }), CFileException::invalidFile);
+    // Closing it again is nothing.
+    CHECK_EQ(ThrownBy([&] { closed.Close(); }), CFileException::none);
+
+    // The C library opens a folder to read, and reads nothing of it.
+    const std::unique_ptr<std::FILE, decltype(&std::fclose)> folder(
+        std::fopen(std::filesystem::temp_directory_path().c_str(), "rb"), &std::fclose);
+    REQUIRE(folder != nullptr);
+    CStdioFile unreadable(folder.get());
+    CString line;
+    CHECK_EQ(ThrownBy([&] { static_cast<void>(unreadable.ReadString(line)); }), CFileException::hardIO);
+}
 #endif
