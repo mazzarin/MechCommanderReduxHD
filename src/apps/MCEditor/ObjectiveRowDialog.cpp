@@ -329,10 +329,8 @@ void ObjectiveRowDialog::showFields()
     markerBox.RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
 }
 
-int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed, EditorMap& map)
+bool ObjectiveRowDialog::take(EditorMap& map)
 {
-    removed = false;
-    added = false;
     UpdateData(TRUE);
     const int32_t count = parameterCount(*objective);
     CString caption;
@@ -357,7 +355,7 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
             }
 
             MessageBox(message, caption, MB_OK);
-            return 0;
+            return false;
         }
     }
 
@@ -366,7 +364,7 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
         CString message;
         message.Format(IDS_THE_S_PARAMETER_IS, static_cast<LPCTSTR>(objective->parameters[0]->name));
         MessageBox(message, caption, MB_OK);
-        return 0;
+        return false;
     }
 
     for (int32_t i = 0; i < count; i++)
@@ -381,7 +379,7 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
                 CString message;
                 message.Format(IDS_NO_TWO_PARAMETERS_CAN, i + 1, j + 1, static_cast<LPCTSTR>(objective->name));
                 MessageBox(message, caption, MB_OK);
-                return 0;
+                return false;
             }
         }
     }
@@ -390,44 +388,18 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
     objective->hasMarker = marker != 0;
     objective->name = description;
     objective->primary = primary != 0;
-    // Settled as it is kept, not here: a later row may be refused, and this one's targets changed before OK again.
-    Objective kept(*objective);
-    settleObjective(kept, isNew);
+    return true;
+}
 
-    if (original != nullptr)
-    {
-        if (objective->type == OBJECTIVE_NONE)
-        {
-            removed = true;
-            result = original;
-            // EB-166 fixed: the caller deletes it. When a later row is refused and OK pressed again, the original's row
-            // still names the deleted objective.
-            original = nullptr;
-        }
-        else
-        {
-            // The edited copy takes the original's place; adding it first keeps the marks both refer to.
-            Objective* old = original;
-            original = new Objective(kept);
-            original->side = old->side;
-            map.addObjective(original);
-            map.removeObjective(old);
-        }
-
-        return 2;
-    }
-
+ObjectiveRow ObjectiveRowDialog::result() const
+{
     if (objective->type == OBJECTIVE_NONE)
     {
-        result = nullptr;
-        removed = false;
-        added = false;
-        return 1;
+        return {.was = original, .now = nullptr};
     }
 
-    result = new Objective(kept);
-    added = true;
-    // EB-166 fixed: the row's from here on. In the original, OK pressed again after a later row was refused adds it twice.
-    original = result;
-    return 2;
+    // Settled as it is kept, not here: a later row may be refused, and this one's targets changed before OK again.
+    auto kept = std::make_unique<Objective>(*objective);
+    settleObjective(*kept, isNew);
+    return {.was = original, .now = std::move(kept)};
 }

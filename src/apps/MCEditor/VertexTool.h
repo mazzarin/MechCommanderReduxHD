@@ -53,7 +53,8 @@ public:
     /// <remarks>0x004139a0.</remarks>
     bool begin(EditorMap& map) override;
     /// <summary>
-    /// With its own action: moves the painting's records into the height action and gives that (null when empty).
+    /// With its own action: moves the painting's records into the height action and gives that (null when empty). After a No
+    /// (<see cref="isRefused"/>) the map is as it was before the use, and there is none.
     /// </summary>
     /// <returns>The action, or null.</returns>
     /// <remarks>0x00413d80.</remarks>
@@ -119,7 +120,7 @@ public:
     /// Removes the objects, drop zones and mechs and vehicles left on water (unless their type allows it) or cliff,
     /// and the objects and drop zones on tiles steeper than their type's slope, recording them in the height action.
     /// </summary>
-    /// <returns>How many objects and drop zones were removed; -1 when one couldn't be.</returns>
+    /// <returns>How many were removed; -1, and none was, after a No to losing what refers to one.</returns>
     /// <remarks>0x00416020.</remarks>
     int32_t removeStrandedObjects(EditorMap& map);
 
@@ -129,10 +130,25 @@ public:
     /// </summary>
     static bool isStranded(uint32_t id, const EditorTile& tile);
 
+    /// <summary>
+    /// Port-only (Redux HD): since the use began, a No kept an object that the change of the ground, now made, takes off.
+    /// </summary>
+    bool isRefused = false;
+    /// <summary>
+    /// Port-only (Redux HD): for a tool that shapes the ground with this one and has the use to take back (abandonUse), once
+    /// it has painted: <see cref="removeStrandedObjects"/>, but for a No already given.
+    /// </summary>
+    /// <returns>Whether there was a No. It is the tool's then, and this one ends as ever.</returns>
+    bool takeRefusal(EditorMap& map);
+
     /// <summary>How far a vertex may be from the cursor to be picked (0x00527dec, doubled where used).</summary>
     static constexpr int32_t VERTEX_REACH = 48;
 
 protected:
+    /// <summary>Port-only (Redux HD): ends the drag after a No (<see cref="isRefused"/>).</summary>
+    /// <returns>Whether there was one.</returns>
+    bool endIfRefused() const;
+
     /// <summary>The tiles and vertices a move touched, for the repairs after it.</summary>
     struct Work
     {

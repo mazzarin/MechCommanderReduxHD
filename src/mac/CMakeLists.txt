@@ -347,7 +347,7 @@ set(MC_EDITOR_SOURCES)
 foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles EditorGuide
              EditorMessage EditorHdPictures EditorMap EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
              EditorTile EditorTool EditorUtil EventFindings EventPartEdit FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
-             FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase KeptMovement LookOutPtRecord
+             FitAblScript FitAblStructures FitAblUnits GameFiles GroundTools GroupAction HillTool JetDatabase KeptMovement LinkTool LookOutPtRecord
              MapCommand MapCommandCampaign MapCommandEdit MapCommandFiles MapCommandPack MapCommandPicture MapCommandPlay
              MapCommandShow MapDelete MapDocument
              MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFind MapName MapOverlay
@@ -356,8 +356,8 @@ foreach(name BrushTool ControlLink DaoDatabase DaoRecordset DistributionFile Dro
              OwnScript MissionForceEdit MissionKind MissionReadBack MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText
              MissionStock MissionText MissionTextFile MissionWriteBack
              MoverObject MultiMap ObjectCopy ObjectLibrary Objective
-             ObjectiveMainRecord ObjectiveRecord ObjectiveSettings OverlayTools Parameter ParameterWrite PictureCanvas PictureFont
-             PieceCatalog PilotRecord PlaceObjectTool QuietSave SalvageRecord SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary
+             ObjectiveMainRecord ObjectiveRecord ObjectiveSettings OverlayTools Parameter ParameterWrite PasteTool PictureCanvas PictureFont
+             PieceCatalog PilotRecord PlaceObjectTool QuietSave RotateTool SalvageRecord SprayTreesTool StaticObject StructureLink StructureRecord TileLibrary
              TilePaste ToolFactory UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool WaysOut X87Extended ai/move lib/aerror
              lib/fastfile lib/ffile lib/file lib/lzcomp lib/lzdecomp lib/packet lib/pqueue portable/PortableWindow
              vfx/alphapalette vfx/vfxa_shape vfx/vfxnshape vfx/vfxtile)

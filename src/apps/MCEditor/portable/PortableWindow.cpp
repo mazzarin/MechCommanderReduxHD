@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "EditorWindow.h"
 #include "EditorMap.h"
+#include "LinkTool.h"
 #include "PlaceObjectTool.h"
 #include "resource.h"
 
@@ -36,4 +37,11 @@ void PlaceObjectTool::showError(const CString& text)
     CString caption;
     caption.LoadString(IDS_MCEDITOR);
     showMessageBox(text, caption, MB_OK);
+}
+
+bool LinkMarker::draw([[maybe_unused]] HDC dc, [[maybe_unused]] int32_t width, [[maybe_unused]] int32_t height,
+                      [[maybe_unused]] int32_t x, [[maybe_unused]] int32_t y, [[maybe_unused]] int32_t zoom)
+{
+    // Nothing to draw on.
+    return true;
 }

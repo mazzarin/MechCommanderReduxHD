@@ -56,7 +56,7 @@ bool HillTool::flattenAt(EditorMap& map, int32_t x, int32_t y)
     selectTileVertices(map, col, row);
     const bool result = setSelectedElevation(map, lowest);
     map.selectedVertices.clear();
-    return result;
+    return !endIfRefused() && result;
 }
 
 bool HillTool::makeHillyAt(EditorMap& map, int32_t x, int32_t y)

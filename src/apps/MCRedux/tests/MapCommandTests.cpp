@@ -409,6 +409,21 @@ TEST_CASE("Map command: a new map, changed, given a mission and built, is the ma
     CHECK(Has(kept.Text, "; gone, as it can't stand there now: Hangar [135, 205]\n"));
     CHECK(Has(kept.Text, "  Data/SaveGame/yard.mpk\n"));
     CHECK_EQ(Bytes(game.TextPath(name)), YardMission);
+
+    // A wall that only an event names stays too.
+    std::string watched(YardMission);
+    constexpr std::string_view WallOrders = R"("orders": { "do": "destroy structure", "wall": [127, 199] })";
+    watched.replace(watched.find(WallOrders), WallOrders.size(), R"("orders": { "do": "none" })");
+    constexpr std::string_view Objectives = "  \"objectives\": {";
+    watched.insert(watched.find(Objectives),
+                   R"(  "events": { "breach": { "when": { "destroyed": [[127, 199]] }, "do": { "alarm": "on" } } },
+)");
+    WriteBytes(game.TextPath(name), watched);
+    REQUIRE_EQ(Run({"build", name}).Code, Done);
+    CHECK_EQ(refused(R"([{ "remove": "Everything", "at": [127, 199] }])"),
+             "Change 1 (line 1, remove Everything): it would take away what an event names. \"breach\": there is "
+             "no wall or bridge at [127, 199]. Change the mission's text first. Nothing was changed.\n");
+    CHECK_EQ(Edit(game, R"([{ "remove": "Everything", "at": [160, 187] }])").Code, Done);
 }
 
 TEST_CASE("Map command: a save draws the HD pictures, and one that stops part way leaves all as it was")

@@ -319,8 +319,8 @@ namespace
             MCGroundTile& tile = _tiles[index];
             const MCGroundTile& before = _map.Tiles[index];
 
-            // Concrete and crops lie on flat ground, whatever is beside them.
-            if (tile.Whole && IsFlat(tile))
+            // Concrete and crops lie on flat ground, whatever is beside them, but not under water.
+            if (tile.Whole && IsFlat(tile) && tile.Elevations[0] != 0)
             {
                 return {};
             }

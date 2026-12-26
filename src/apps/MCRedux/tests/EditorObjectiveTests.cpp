@@ -5,7 +5,10 @@
 
 #include "EditorPlayedMap.h"
 
+#include "../../MCEditor/GroupAction.h"
 #include "../../MCEditor/MapDelete.h"
+#include "../../MCEditor/MissionEvents.h"
+#include "../../MCEditor/MissionEventsEdit.h"
 #include "../../MCEditor/Objective.h"
 #include "../../MCEditor/ObjectiveSettings.h"
 #include "../../MCEditor/Parameter.h"
@@ -13,13 +16,16 @@
 
 #include "gui/MCGuiGlobals.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCEventSentence.h"
 #include "mission/MCScenario.h"
 #include "object/MCObjectType.h"
 
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <optional>
+#include <regex>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -152,6 +158,49 @@ namespace
   ]
 }
 )";
+
+    /// <summary>An event that names two of its mission's three objectives, in every way one can.</summary>
+    constexpr std::string_view Numbered = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Objectives",
+  "drop zones": [[176, 66], [182, 66], [188, 66]],
+  "buildings": { "store": { "type": "Farmhouse", "at": [160, 200] } },
+  "events": {
+    "over": {
+      "when": [{ "objective": 3, "is": "done" }, { "any of": [{ "not": { "objective": 2, "is": "failed" } }] }],
+      "only if": { "objective": 3, "is": "failed" },
+      "do": [{ "objective": 3, "is": "done" }, { "marker": 2, "at": [180, 180] }]
+    }
+  },
+  "objectives": [
+    { "do": "destroy buildings", "targets": ["store"] },
+    { "do": "move to area", "at": [150, 150] },
+    { "do": "decided by events", "primary": false }
+  ]
+}
+)";
+
+    /// <summary>The numbers <paramref name="map"/>'s events have for its objectives, in the order of its text.</summary>
+    std::vector<int32_t> NumbersOf(EditorMap& map)
+    {
+        static const std::regex Number(R"re("(?:objective|marker)": (\d+))re");
+        const std::string text = MCMissionText(missionOf(map));
+        std::vector<int32_t> numbers;
+        std::ranges::transform(std::sregex_iterator(text.begin(), text.end(), Number), std::sregex_iterator(),
+                               std::back_inserter(numbers),
+                               [](const std::smatch& found) { return std::stoi(found[1]); });
+        return numbers;
+    }
+
+    /// <summary>The objectives of <paramref name="map"/> as its box's rows, none of them changed.</summary>
+    std::vector<ObjectiveRow> RowsOf(const EditorMap& map)
+    {
+        std::vector<ObjectiveRow> rows;
+        std::ranges::transform(map.objectives, std::back_inserter(rows), [](Objective* objective) -> ObjectiveRow
+                               { return {.was = objective, .now = std::make_unique<Objective>(*objective)}; });
+        return rows;
+    }
 }
 
 /// <summary>
@@ -541,5 +590,122 @@ TEST_CASE("Editor: an objective's settings that don't go together are settled")
     enemies.unitType = "Mad Cat";
     settleObjective(enemies, false);
     CHECK(!enemies.withdrawnCount);
+}
+
+/// <summary>
+/// A building cut with the objective about it: the events stay about the objectives they were about, whose numbers are lower
+/// now, and an undo brings the numbers back.
+/// </summary>
+TEST_CASE("Editor: a cut that takes an objective leaves the events about the others")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("editor-numbered");
+    const MCMissionReading reading = MCReadMission(Numbered);
+    MapDocument document;
+    MakeMap(document, reading.Mission);
+    REQUIRE_EQ(LinesOf(reading.Mistakes) + LinesOf(mistakesOnMap(*document.map, reading)), "");
+    putMission(*document.map, reading.Mission);
+    EditorMap& map = *document.map;
+    const std::vector<int32_t> before = {3, 2, 3, 3, 2};
+    const std::vector<int32_t> lower = {2, 1, 2, 2, 1};
+    CHECK(NumbersOf(map) == before);
+    EditorObject* const store = map.objectCoveringCell(160, 200);
+    REQUIRE(store != nullptr);
+    GroupAction cut("Cut", &map, true);
+    cut.recordObject(*store);
+    REQUIRE(cut.takeOff());
+    CHECK_EQ(map.objectives.size(), size_t{2});
+    CHECK(NumbersOf(map) == lower);
+
+    // The box's events changed meanwhile and that undone: their old numbers are for the objectives there were.
+    EventsAction change("Events", map);
+    REQUIRE(cut.undo());
+    CHECK(NumbersOf(map) == before);
+    REQUIRE(change.undo());
+    CHECK(NumbersOf(map) == before);
+    REQUIRE(cut.redo());
+    CHECK(NumbersOf(map) == lower);
+    CHECK(eventMistakes(map).empty());
+    static_cast<void>(MCEditorTestGame::Said());
+}
+
+/// <summary>
+/// What the Objectives box's OK does to a mission with events: a row emptied before those they name moves the numbers with
+/// them, one they name is said to be gone, and a box left as it was changes nothing.
+/// </summary>
+TEST_CASE("Editor: the objectives box's rows keep the events about their objectives")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("editor-rows");
+    const MCMissionReading reading = MCReadMission(Numbered);
+    MapDocument document;
+    MakeMap(document, reading.Mission);
+    REQUIRE_EQ(LinesOf(reading.Mistakes) + LinesOf(mistakesOnMap(*document.map, reading)), "");
+    putMission(*document.map, reading.Mission);
+    EditorMap& map = *document.map;
+    const std::string written = MCMissionText(missionOf(map));
+    CHECK(!putObjectives(map, RowsOf(map)));
+    CHECK_EQ(MCMissionText(missionOf(map)), written);
+
+    // Its settings changed, each stays in its place.
+    std::vector<ObjectiveRow> rows = RowsOf(map);
+    rows[1].now->timeLimit = 60;
+    CHECK(putObjectives(map, std::move(rows)));
+    CHECK((NumbersOf(map) == std::vector<int32_t>{3, 2, 3, 3, 2}));
+    CHECK_EQ((*std::next(map.objectives.begin()))->timeLimit, 60);
+
+    rows = RowsOf(map);
+    rows[0].now = nullptr;
+    rows.push_back({.now = std::make_unique<Objective>(OBJECTIVE_DESTROY_ALL)});
+    rows.back().now->side = map.objectives.front()->side;
+    CHECK(putObjectives(map, std::move(rows)));
+    CHECK_EQ(map.objectives.size(), size_t{3});
+    CHECK((NumbersOf(map) == std::vector<int32_t>{2, 1, 2, 2, 1}));
+    CHECK(eventMistakes(map).empty());
+
+    rows = RowsOf(map);
+    rows[1].now = nullptr;
+    CHECK(putObjectives(map, std::move(rows)));
+    const std::vector<std::string> mistakes = eventMistakes(map);
+    CHECK_EQ(mistakes.size(), size_t{3});
+    CHECK(std::ranges::all_of(mistakes,
+                              [](const std::string& mistake) { return mistake.contains("its objective is gone"); }));
+}
+
+/// <summary>
+/// Two objectives that name one unit: 1998's row for the first asks for a lance the unit isn't in, so it was won with the
+/// unit alive. Both ask for their units now; one that shares none has its lance as ever.
+/// </summary>
+TEST_CASE_ISOLATED("Editor: solo objectives that name the same unit each ask for all of theirs")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view First = R"("do": "destroy enemies", "type": "Mad Cat", "number": 1, "reward": 700)";
+    constexpr std::string_view Third = R"("do": "destroy enemies", "type": "Harasser", "primary": false)";
+    constexpr std::string_view Lance = "ClanStar(";
+    const auto script = [&](std::string_view second)
+    {
+        const std::string text =
+            With(With(SoloKinds, First, R"("do": "destroy units", "targets": ["mech", "truck"])"), Third, second);
+        const PlayedMission given = GiveMap(text);
+        return Written("zzorders.ABL");
+    };
+
+    const std::string shared = script(R"("do": "destroy units", "targets": ["truck"], "number": 1, "primary": false)");
+    CHECK(!shared.contains(Lance));
+    CHECK(shared.contains("if (x >= 2) then"));
+    CHECK(shared.contains("if (x >= 1) then"));
+    CHECK(script(R"("do": "destroy enemies", "number": 1, "primary": false)").contains(Lance));
 }
 #endif

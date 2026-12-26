@@ -50,8 +50,8 @@ protected:
     /// </remarks>
     BOOL OnInitDialog() override;
     /// <summary>
-    /// Saves each row: a new objective joins the map on this side, one set to "None" leaves it. A refused row keeps the
-    /// dialog open (the rows before it are saved). What a row saves marks the document changed.
+    /// Saves the rows: a new objective joins the map on this side, one set to "None" leaves it. A refused row keeps the
+    /// dialog open, and the map as it was. What is changed marks the document changed.
     /// </summary>
     /// <remarks>0x00428910.</remarks>
     void OnOK() override;

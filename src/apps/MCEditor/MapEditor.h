@@ -29,7 +29,7 @@ struct EditPalette
 
 /// <summary>
 /// Makes the changes of the map command's list (MapEditList.h) on a map, each with the editor's own tool, and keeps the
-/// mission's buildings, units and walls: a change that would take one is refused.
+/// mission's buildings, units and walls, its events' too: a change that would take one is refused.
 /// </summary>
 class MapEditor
 {
@@ -79,6 +79,8 @@ private:
     const EditPalette& _palette;
     /// <summary>The mission before the changes.</summary>
     MCMissionSource _mission;
+    /// <summary>What was wrong with its events then: a wall they name that isn't there, say.</summary>
+    std::vector<std::string> _eventMistakes;
     std::vector<NamedBuilding> _named;
 };
 

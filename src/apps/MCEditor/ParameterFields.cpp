@@ -8,7 +8,6 @@
 #include "MapPickTool.h"
 #include "ObjectLibrary.h"
 #include "Parameter.h"
-#include "StaticObject.h"
 #include "mission/MCMissionSource.h"
 #include "resource.h"
 
@@ -121,42 +120,13 @@ BOOL AreaField::createField([[maybe_unused]] DWORD style, const RECT& rect, CWnd
     return createLabel(rect, parent);
 }
 
-bool AreaField::save(EditorMap& map)
+bool AreaField::save([[maybe_unused]] EditorMap& map)
 {
     UpdateData(TRUE);
 
     if (x == -1 && y == -1)
     {
         return false;
-    }
-
-    int32_t col = 0;
-    int32_t row = 0;
-
-    if (!area.isSet())
-    {
-        // A new centre: the flag object goes on its cell, unless another area's is there.
-        map.worldToCell(x, y, &col, &row);
-        auto flag = std::make_unique<StaticObject>(flagObjectId(), col, row, 0);
-
-        if (map.addObject(flag.get()))
-        {
-            flag.release();
-        }
-    }
-    else
-    {
-        // The flag on the old centre's cell moves to the new one's.
-        map.worldToCell(area.x, area.y, &col, &row);
-        // EB-147 fixed: the original moves whatever stands there, a building too.
-        EditorObject* flag = map.areaFlagAt(col, row);
-        map.worldToCell(x, y, &col, &row);
-
-        // EB-093: the original moves no object (null) as well.
-        if (flag != nullptr)
-        {
-            map.moveObject(*flag, col, row);
-        }
     }
 
     area.x = x;

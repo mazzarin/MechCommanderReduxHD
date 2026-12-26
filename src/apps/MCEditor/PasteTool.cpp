@@ -163,9 +163,17 @@ bool PasteTool::apply(EditorMap& map, int32_t x, int32_t y, [[maybe_unused]] Too
     if (!_tiles.isEmpty())
     {
         std::vector<POINT> pasted;
-        std::ranges::transform(_copy->tiles(), std::back_inserter(pasted),
-                               [&tilesOffset](const CopiedTile& tile) -> POINT
-                               { return {tile.at.x + tilesOffset.x, tile.at.y + tilesOffset.y}; });
+
+        for (const CopiedTile& tile : _copy->tiles())
+        {
+            // Bare ground pasted without itself can be off the map.
+            if (const POINT at = {tile.at.x + tilesOffset.x, tile.at.y + tilesOffset.y};
+                map.getTile(at.x, at.y) != nullptr)
+            {
+                pasted.push_back(at);
+            }
+        }
+
         paste.setStranded(changes.stranded);
         paste.setTiles(changes.tiles, std::move(pasted));
     }
@@ -397,6 +405,12 @@ std::vector<PasteTool::Refusal> PasteTool::tileRefusalsAt(EditorMap& map, const 
 
     const auto refusalOf = [&](const CopiedTile& tile)
     {
+        // Without its ground, bare ground changes nothing: it may be off the map.
+        if (!_tiles.hasGround() && !tile.hasOverlay())
+        {
+            return Refusal::None;
+        }
+
         const POINT at = {tile.at.x + tilesOffset.x, tile.at.y + tilesOffset.y};
 
         if (map.getTile(at.x, at.y) == nullptr)
@@ -424,6 +438,13 @@ bool PasteTool::groundTakesPiece(EditorMap& map, const EditorObject& piece, cons
     const POINT at = tileOf(piece.cellCol + offset.x, piece.cellRow + offset.y);
     const CopiedTile* copied = _tiles.goingTo(at, inTiles(offset));
     const EditorTile& there = *map.getTile(at.x, at.y);
+
+    // The other terrain set's dirt roads are cracks in the ground, which take nothing.
+    if (copied != nullptr && copied->hasOverlay() && !_copy->isOfSetLoaded() &&
+        !overlayTakes(copied->overlayKinds, piece.id))
+    {
+        return false;
+    }
 
     if (copied != nullptr && _tiles.hasGround())
     {
