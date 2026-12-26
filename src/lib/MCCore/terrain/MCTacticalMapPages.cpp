@@ -173,13 +173,14 @@ auto MCTacticalMap::Draw() -> void
             break;
         }
         case MCTacmapPage::Mission:
+        case MCTacmapPage::Salvage:
         {
             MissionBackground->CopyTo(DisplayPort->Frame(), 0, 0, true);
             break;
         }
-        case MCTacmapPage::Salvage:
+        case MCTacmapPage::Chat:
         {
-            SalvageBackground().CopyTo(DisplayPort->Frame(), 0, 0, true);
+            ChatBackground->CopyTo(DisplayPort->Frame(), 0, 0, true);
             break;
         }
     }

@@ -5,7 +5,9 @@
 #include "lib/MCFile.h"
 #include "main/MCGamePaths.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCCoopIds.h"
 #include "mission/MCScenario.h"
+#include "network/MCMultiPlayer.h"
 #include "object/MCCommander.h"
 #include "object/MCForces.h"
 #include "object/MCGameObject.h"
@@ -125,8 +127,24 @@ auto MCBattleModel::StrikesLeft(int32_t commandId) -> std::optional<int32_t>
     }
 }
 
+auto MCBattleModel::HasSalvagePage() -> bool
+{
+    return MultiPlayer() == nullptr || MCCoopIds::InForce();
+}
+
+auto MCBattleModel::HasChatPage() -> bool
+{
+    return MultiPlayer() != nullptr;
+}
+
 auto MCBattleModel::DropWreckedSalvage() -> void
 {
+    // Port-only (Redux HD): co-op's host deals from this list, so an open page mustn't change it.
+    if (MultiPlayer() != nullptr)
+    {
+        return;
+    }
+
     Salvage.RemoveIf([](const std::shared_ptr<MCGameObject>& obj)
                      { return obj != nullptr && IsMoverClass(obj->ObjectClass) && obj->IsDestroyed() != 0; });
 }
