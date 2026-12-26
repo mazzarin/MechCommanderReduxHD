@@ -78,6 +78,14 @@ std::string unitProfileOf(const MoverObject& unit);
 void putMission(EditorMap& map, const MCMissionSource& mission);
 
 /// <summary>
+/// Puts the mission of <paramref name="text"/>, one the editor kept for itself (a recovery copy's), onto
+/// <paramref name="map"/>, unless something other than its events is mistaken: an event may be half made when the editor
+/// closes, and is put as it was.
+/// </summary>
+/// <returns>Whether it was put.</returns>
+bool putKeptMission(EditorMap& map, const std::string& text);
+
+/// <summary>
 /// Gives <paramref name="control"/> of <paramref name="map"/> the buildings <paramref name="controlled"/>, which take its
 /// side, but for a power station's.
 /// </summary>

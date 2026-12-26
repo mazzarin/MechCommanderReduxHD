@@ -2,6 +2,7 @@
 #include "MissionFile.h"
 #include "MissionEvents.h"
 
+#include <expected>
 #include <format>
 #include <optional>
 #include <set>
@@ -18,6 +19,7 @@
 #include "StaticObject.h"
 #include "TileLibrary.h"
 #include "UnitBrain.h"
+#include "mission/MCMissionEventFields.h"
 #include "platform/MCWindows1252.h"
 #include "resource.h"
 
@@ -1603,4 +1605,25 @@ std::string unitProfileOf(const MoverObject& unit)
 void putMission(EditorMap& map, const MCMissionSource& mission)
 {
     MissionPlacer(map, mission).put();
+}
+
+bool putKeptMission(EditorMap& map, const std::string& text)
+{
+    std::expected<MCJsonNode, MCTextMistake> root = MCJsonText::Read(text);
+
+    if (!root.has_value() || !root->Value.is_object())
+    {
+        return false;
+    }
+
+    root->Value.erase(MCMissionFields::EventsKey);
+    const MCMissionReading others = MCReadMission(MCJsonText::Written(root->Value));
+
+    if (!others.Mistakes.empty() || !mistakesOnMap(map, others).empty())
+    {
+        return false;
+    }
+
+    putMission(map, MCReadMission(text).Mission);
+    return true;
 }
