@@ -288,6 +288,7 @@ bool MapDocument::writeMovement(const CString& datName)
     }
 
     movement->write(&datFile);
+    datFile.Close();
     return true;
 }
 
@@ -599,6 +600,8 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
         }
 
         map->globalMap->write(&gmmFile);
+        // Port: closed here, as the ones below, for the last of it to be written, or the save to fail.
+        gmmFile.Close();
         CFile preFile;
 
         if (!preFile.Open(preName, CFile::modeCreate | CFile::modeWrite))
@@ -609,6 +612,7 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
 
         useTiles(*map);
         map->writePreload(preFile);
+        preFile.Close();
         map->writeTacticalImages(reinterpret_cast<const uint8_t*>(editorPalette->bitmapInfo->bmiColors), tgaName,
                                  nullptr, logisticName);
         drawHdPictures(base);

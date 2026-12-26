@@ -499,4 +499,25 @@ TEST_CASE("Editor core: a file that's closed or can't be read throws, as MFC's d
     CString line;
     CHECK_EQ(ThrownBy([&] { static_cast<void>(unreadable.ReadString(line)); }), CFileException::hardIO);
 }
+
+/// <summary>A dispatch too short to be written before it's closed fails its save on a full disk (MCFileSizeLimit).</summary>
+TEST_CASE_ISOLATED("Editor core: a dispatch the disk has no room for fails its save as it's closed")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("full-disk");
+    const std::filesystem::path file = game.DataFolder() / "dispatch.txt";
+    constexpr rlim_t FullAt = 64;
+    MissionText text;
+    text.title = "A valley of our own";
+    const auto write = [&] { REQUIRE(text.write(CString(file.c_str()), 0, 0, 0, 0)); };
+    CHECK_EQ(ThrownBy(write), CFileException::none);
+    REQUIRE(std::filesystem::file_size(file) > FullAt);
+    const MCFileSizeLimit full(FullAt);
+    REQUIRE(full.Set());
+    CHECK(ThrownBy(write) != CFileException::none);
+}
 #endif
