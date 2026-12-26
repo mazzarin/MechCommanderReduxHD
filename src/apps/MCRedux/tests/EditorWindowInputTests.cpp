@@ -459,6 +459,35 @@ TEST_CASE_ISOLATED("Editor window: a number pasted with a comma keeps its size")
                                         "key Esc\n");
 }
 
+/// <summary>A delay that no order can have is the longest there is, not what's left of it in a smaller number.</summary>
+TEST_CASE("Editor window: an order's delay is at most the longest there is")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-delay");
+    MapDocument document;
+    const MCMissionReading reading = MCReadMission(Mission);
+    MCEditorPlay::MakeMap(document, reading.Mission);
+    NumberParameter delay;
+
+    const auto saved = [&](const char* typed)
+    {
+        NumberEdit edit(delay);
+        edit.setText(typed);
+        REQUIRE(edit.save(*document.map));
+        return static_cast<int64_t>(delay.value);
+    };
+
+    CHECK_EQ(saved("60"), int64_t{60});
+    CHECK_EQ(saved("9999"), int64_t{MCMissionLimit::DelaySeconds});
+    CHECK_EQ(saved("10000"), int64_t{MCMissionLimit::DelaySeconds});
+    CHECK_EQ(saved("4294967296"), int64_t{MCMissionLimit::DelaySeconds});
+    CHECK_EQ(saved("99999999999999999999"), int64_t{MCMissionLimit::DelaySeconds});
+}
+
 /// <summary>The Open box shows the picture of the map it names, whatever the box before it showed.</summary>
 TEST_CASE_ISOLATED("Editor window: the Open box shows its own map's picture after one that was cancelled")
 {

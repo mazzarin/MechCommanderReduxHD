@@ -28,8 +28,9 @@ inline CString numberFieldText(int32_t number)
 }
 
 /// <summary>
-/// The number typed in a field, <paramref name="most"/> at most; 0 for none. As GetDlgItemInt reads one without a sign: the
-/// spaces before it, which a number copied from elsewhere can have, are skipped, and it ends at the first that is no digit.
+/// The number typed in a field, <paramref name="most"/> at most, also for more digits than a number here has; 0 for none.
+/// As GetDlgItemInt reads one without a sign: the spaces before it, which a number copied from elsewhere can have, are
+/// skipped, and it ends at the first that is no digit.
 /// </summary>
 inline int32_t typedNumber(const CString& typed, int32_t most)
 {
@@ -38,6 +39,12 @@ inline int32_t typedNumber(const CString& typed, int32_t most)
     const char* const start = text.data() + (std::min)(text.find_first_not_of(" \t"), text.size());
     uint32_t number = 0;
     const std::from_chars_result read = std::from_chars(start, end, number);
+
+    if (read.ec == std::errc::result_out_of_range)
+    {
+        return most;
+    }
+
     return read.ec == std::errc() ? static_cast<int32_t>((std::min)(number, static_cast<uint32_t>(most))) : 0;
 }
 
