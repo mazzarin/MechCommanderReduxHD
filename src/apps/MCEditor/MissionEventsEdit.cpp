@@ -217,7 +217,7 @@ bool EventsEdit::canEditLine(size_t event, const EventLine& at) const
                     });
 }
 
-EventPartEdit EventsEdit::editLine(size_t event, EventList list, std::optional<size_t> line) const
+EventPartEdit EventsEdit::editLine(size_t event, EventList list, std::optional<size_t> line) const&
 {
     std::optional<EventPart> part;
 

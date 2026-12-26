@@ -59,8 +59,10 @@ public:
     /// <summary>Whether one more line fits in it.</summary>
     bool canAddLine(size_t event, EventList list) const;
     bool canEditLine(size_t event, const EventLine& at) const;
-    /// <summary>The edit of <paramref name="event"/>'s <paramref name="line"/> of a list, or of a new one.</summary>
-    EventPartEdit editLine(size_t event, EventList list, std::optional<size_t> line) const;
+    /// <summary>The edit of <paramref name="event"/>'s <paramref name="line"/> of a list, or of a new one. It reads this edit's
+    /// mission as it goes, so it can't be of one that is gone by the next line.</summary>
+    EventPartEdit editLine(size_t event, EventList list, std::optional<size_t> line) const&;
+    EventPartEdit editLine(size_t event, EventList list, std::optional<size_t> line) const&& = delete;
     /// <summary>Puts <paramref name="part"/> in the place of <paramref name="line"/>, or as the last.</summary>
     /// <returns>Its place.</returns>
     size_t setLine(size_t event, EventList list, std::optional<size_t> line, const EventPart& part);

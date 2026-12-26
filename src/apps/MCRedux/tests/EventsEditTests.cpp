@@ -517,8 +517,14 @@ TEST_CASE("Events box: a mission the editor kept comes back with its events, a m
     sided.replace(sided.find(Depot), Depot.size(), std::string(Depot) + R"(, "side": "team 2")");
     const MCMissionReading reading = MCReadMission(sided);
     CHECK_EQ(LinesOf(reading.Mistakes), "");
-    REQUIRE(putKeptMission(edited, sided));
-    CHECK(missionOf(edited) == reading.Mission);
+    putMission(edited, reading.Mission);
+    const MCMissionSource withSide = missionOf(edited);
+    putMission(edited, MCReadMission(MatchText).Mission);
+    REQUIRE(putKeptMission(edited, MCMissionText(withSide)));
+    CHECK_EQ(MCMissionText(missionOf(edited)), MCMissionText(withSide));
+    const auto depot = std::ranges::find(withSide.Buildings, "depot", &MCMissionBuilding::Name);
+    REQUIRE(depot != withSide.Buildings.end());
+    CHECK(depot->Side.has_value());
     CHECK_EQ(edited.events.size(), 2U);
 }
 
@@ -726,10 +732,12 @@ TEST_CASE("Events box: a thing without a name is never given one that an event h
     MCEventCondition gone{.Ask = MCEventAsk::Destroyed};
     gone.Things.push_back({.Name = std::string(Gone), .Cell = std::nullopt});
     edited.events.front().When.push_back(gone);
+    PutBuilding(edited, "Processing Plant", 60, 60);
     EditorObject* const plant = buildingOn(edited, {.Col = 60, .Row = 60});
     REQUIRE(plant != nullptr);
     CHECK_EQ(plant->name, "");
-    EventPartEdit destroyed = EventsEdit(edited).editLine(0, EventList::When, std::nullopt);
+    const EventsEdit edit(edited);
+    EventPartEdit destroyed = edit.editLine(0, EventList::When, std::nullopt);
     destroyed.setKind(KindNamed(destroyed, "Buildings are destroyed"));
     destroyed.setPicked(EventSettingId::Things, {60, 60});
     CHECK_EQ(destroyed.mistake(), "");
