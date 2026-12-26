@@ -3808,8 +3808,7 @@ void MCCoopSession::MissionGone()
     }
 }
 
-std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopAfterMission& after,
-                                                      std::set<int32_t>& killed)
+std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopAfterMission& after, MCPilotsGone& gone)
 {
     if (seat >= _SeatImages.size() || seat >= after.ResultsFiles.size() || after.ResultsFiles[seat].empty())
     {
@@ -3861,7 +3860,14 @@ std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopA
         // The MechWarriors the mission handed over join its spare pilots.
         for (size_t spare = 0; spare < after.Spares[seat]; spare++)
         {
+            const int32_t id = logistics->NextWarriorID;
             logistics->WarriorList->AddWarrior(results, after.FirstSpare[seat] + static_cast<int32_t>(spare), true);
+
+            if (const auto joined = std::ranges::find(logistics->WarriorList->Warriors, id, &MCLogWarrior::Id);
+                joined != logistics->WarriorList->Warriors.end())
+            {
+                gone.HandedOver.insert((*joined)->DescIndex);
+            }
         }
 
         // The shop's MechWarriors killed here, marked so in the campaign's shop after the last seat's load.
@@ -3869,7 +3875,7 @@ std::optional<MCCoopCompany> MCCoopSession::SeatAfter(size_t seat, const MCCoopA
         {
             if (pilot->Status == MCPurPilotData::Killed)
             {
-                killed.insert(pilot->DescIndex);
+                gone.Killed.insert(pilot->DescIndex);
             }
         }
 
@@ -3977,13 +3983,13 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
     // mission played (MCLogistics::ReadCampaignShopEnd), as it does after single player's mission start set it.
     const int32_t lastState = std::exchange(LastLogisticsMissionState, after.Mission);
     const size_t seats = Campaign.Seats.size();
-    std::set<int32_t> killed;
+    MCPilotsGone gone;
     std::vector<MCCoopCompany> companies;
 
     // Each beside the campaign's own, which takes them once every seat's are read.
     while (companies.size() < seats)
     {
-        std::optional<MCCoopCompany> company = SeatAfter(companies.size(), after, killed);
+        std::optional<MCCoopCompany> company = SeatAfter(companies.size(), after, gone);
 
         if (!company.has_value())
         {
@@ -4012,7 +4018,14 @@ bool MCCoopSession::Apply(MCCoopAfterMission& after)
         Campaign.Seats[seat].Company = std::move(companies[seat]);
     }
 
-    for (const int32_t pilot : killed)
+    // A MechWarrior handed over to one seat is hired, as one a player hires: the others' shops offered him still, and a
+    // second of him was hired.
+    for (const int32_t pilot : gone.HandedOver)
+    {
+        logistics->PurPilotList->SetPilotStatus(pilot, MCPurPilotData::Hired);
+    }
+
+    for (const int32_t pilot : gone.Killed)
     {
         logistics->PurPilotList->SetPilotStatus(pilot, MCPurPilotData::Killed);
     }

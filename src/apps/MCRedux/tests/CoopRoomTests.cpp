@@ -74,6 +74,7 @@
 #include "network/MCRoomEnd.h"
 #include "object/MCGroupMoves.h"
 #include "object/MCMasterComponent.h"
+#include "object/MCMechWarrior.h"
 #include "object/MCForces.h"
 #include "object/MCMover.h"
 #include "object/MCMoverGroup.h"
@@ -246,6 +247,7 @@ namespace
     constexpr std::string_view HostsRosterPort = "29112";
     constexpr std::string_view EscortLeftPort = "29920";
     constexpr std::string_view LeftForMatchPort = "29233";
+    constexpr std::string_view HandedOverPort = "29234";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
     constexpr int32_t GuestDropTons = 20;
     /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
@@ -3075,6 +3077,53 @@ TEST_CASE_ISOLATED("game: a co-op win is every seat's or none's, and once when i
     CHECK(PointsOfSeats() == won);
     CHECK_EQ(Session().Campaign.Mission, mission + 1);
     CHECK_EQ(Session().Campaign.Serial, serial + 1);
+}
+
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Salvage and shares"): a MechWarrior a won mission hands over to
+/// one seat (some fan missions'; 1998's hand over none) is hired in the one shop every seat's store shows, as one a
+/// player hires. Red before: for hire still, and another seat hired a second of him.
+/// </summary>
+TEST_CASE_ISOLATED("game: a MechWarrior a co-op win hands over to a seat is for hire to none")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(HandedOverPort, TwoSeats);
+    const auto offered =
+        std::ranges::find(GlobalLog()->PurPilotList->Pilots, MCPurPilotData::OffShop, &MCPurPilotData::Status);
+    REQUIRE(offered != GlobalLog()->PurPilotList->Pilots.end());
+    (*offered)->Status = MCPurPilotData::ForHire;
+    Session().SeatChanged(0);
+    Session().SeatChanged(IronsideSeat);
+    const int32_t him = (*offered)->DescIndex;
+    MCFitIniFile profile;
+    REQUIRE_EQ(profile.Open(GamePath(WarriorPath, (*offered)->FileName, ".fit")), 0);
+    const auto pilot = std::make_shared<MCMechWarrior>();
+    REQUIRE_EQ(pilot->Load(profile), 0);
+    REQUIRE_EQ(pilot->DescIndex, him);
+
+    // Ironside's results hand him over.
+    MCCoopAfterMission after = WinFor(0);
+    REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(after.ResultsFiles[IronsideSeat], {.Spares = {pilot}},
+                                                               after.FirstSpare[IronsideSeat]),
+               0);
+    after.Spares[IronsideSeat] = 1;
+    const int32_t mission = Session().Campaign.Mission;
+    Session().AfterMission = std::move(after);
+    MCCoopSession::ApplyResults();
+    REQUIRE_EQ(Session().Campaign.Mission, mission + 1);
+    CHECK_EQ(std::ranges::count(CompanyOf(IronsideSeat).WarriorList->Warriors, him, &MCLogWarrior::DescIndex), 1);
+    CHECK_EQ(std::ranges::count(CompanyOf(0).WarriorList->Warriors, him, &MCLogWarrior::DescIndex), 0);
+    const std::vector<std::shared_ptr<MCPurPilotData>>& pilots = GlobalLog()->PurPilotList->Pilots;
+    const auto now = std::ranges::find(pilots, him, &MCPurPilotData::DescIndex);
+    REQUIRE(now != pilots.end());
+    CHECK_EQ((*now)->Status, MCPurPilotData::Hired);
 }
 
 /// <summary>
