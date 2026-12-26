@@ -12,11 +12,9 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#else
+#elifdef __APPLE__
 #include <cstring>
-#ifdef __APPLE__
 #include <mach-o/dyld.h>
-#endif
 #include <spawn.h>
 
 extern char** environ;
@@ -27,7 +25,7 @@ namespace
 #ifdef _WIN32
     /// <summary>The first try at the program's path, doubled until it fits.</summary>
     constexpr DWORD FirstPathLength = MAX_PATH;
-#else
+#elifdef __APPLE__
     /// <summary>
     /// LaunchServices' tool, which starts an app as the Finder does, focused; its switches for a new copy even while
     /// one runs, and for the words passed on to the app.
@@ -75,6 +73,7 @@ std::filesystem::path MCProgramPath()
 #endif
 }
 
+#ifndef __linux__
 bool MCStartAgain([[maybe_unused]] std::span<const std::string> arguments, std::span<const std::string> added)
 {
 #ifdef _WIN32
@@ -161,3 +160,4 @@ bool MCStartAgain([[maybe_unused]] std::span<const std::string> arguments, std::
     return true;
 #endif
 }
+#endif
