@@ -131,6 +131,8 @@ private:
     void keepRecoveryCopy();
     /// <summary>Asks about the open map, or opens it again, when another program changed its files.</summary>
     void checkFiles();
+    /// <summary>Whether what waits for a box or a pick on the map can go on: neither takes any more input.</summary>
+    bool isWaitOver() const;
     /// <summary>Does what the events, the shortcuts and the menus since the last round ask.</summary>
     void takeEvents();
     int32_t waitTime() const;

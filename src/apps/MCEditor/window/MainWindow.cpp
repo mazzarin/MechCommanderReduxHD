@@ -349,12 +349,15 @@ void MainWindow::round()
     }
 
     // A box or a pick that's done goes first.
-    const bool isWaitOver = _isPickDone || (isBoxShown() && _boxes.back().box.get().isDone());
-
-    if (_options.whenIdle && !_isClosed && !_failure.has_value() && !isWaitOver)
+    if (_options.whenIdle && !_isClosed && !_failure.has_value() && !isWaitOver())
     {
         _options.whenIdle();
     }
+}
+
+bool MainWindow::isWaitOver() const
+{
+    return _isPickDone || (isBoxShown() && _boxes.back().box.get().isDone());
 }
 
 void MainWindow::takeEvents()
@@ -376,11 +379,22 @@ void MainWindow::takeEvents()
             takeMotion();
             take(event);
             takeActs();
+
+            // What's left is for what comes after the box or the pick, as in Windows' boxes.
+            if (isWaitOver())
+            {
+                return;
+            }
         } while (SDL_PollEvent(&event));
     }
 
     takeMotion();
     takeActs();
+
+    if (isWaitOver())
+    {
+        return;
+    }
 
     for (const uint32_t command : std::exchange(_chosen, {}))
     {
@@ -803,6 +817,11 @@ void MainWindow::takeActs()
     for (const UiAct& act : _listener.take())
     {
         takeAct(act);
+
+        if (isWaitOver())
+        {
+            return;
+        }
     }
 }
 
