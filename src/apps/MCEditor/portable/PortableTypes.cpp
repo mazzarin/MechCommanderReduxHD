@@ -180,6 +180,25 @@ namespace
         return std::fclose(static_cast<std::FILE*>(file));
     }
 
+    /// <summary>
+    /// What's written to <paramref name="file"/> in text mode, as a file of its own that owns it; null, and errno, when
+    /// it can't be made.
+    /// </summary>
+    std::FILE* textFileOver(std::FILE* file)
+    {
+#ifdef __APPLE__
+        return funopen(file, nullptr, writeText, nullptr, closeText);
+#else
+        // funopen under glibc's name; its write says 0, never less, for one that failed.
+        const cookie_io_functions_t functions{.read = nullptr,
+                                              .write = [](void* out, const char* text, size_t size) -> ssize_t
+                                              { return std::max(writeText(out, text, static_cast<int>(size)), 0); },
+                                              .seek = nullptr,
+                                              .close = closeText};
+        return fopencookie(file, "w", functions);
+#endif
+    }
+
     /// <summary>Digits in every radix up to 36.</summary>
     constexpr char DIGITS[] = "0123456789abcdefghijklmnopqrstuvwxyz";
     constexpr int DECIMAL = 10;
@@ -400,7 +419,7 @@ int fopen_s(std::FILE** file, const char* path, const char* mode)
 
     if (how.starts_with('w') && how.find('b') == std::string_view::npos)
     {
-        std::FILE* const text = funopen(*file, nullptr, writeText, nullptr, closeText);
+        std::FILE* const text = textFileOver(*file);
 
         if (text == nullptr)
         {
