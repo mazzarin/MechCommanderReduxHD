@@ -508,6 +508,8 @@ void MainFrame::attachView(DreditorView* view, bool multiplayer)
     _findBar.close();
     view->findBar = &_findBar;
     _multiplayer = multiplayer;
+    // applyTheme reaches the shown view alone.
+    EditorTheme::get().themeScrollBars(view->m_hWnd);
 }
 
 bool MainFrame::setMissionMenu(HMENU mission)
