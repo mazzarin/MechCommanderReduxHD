@@ -738,6 +738,13 @@ auto MCGuiSystem::Run() -> void
                 MCFrameLog::Scope logic("logic");
                 RunFrameCallbacks();
             }
+            else
+            {
+                // Port-only (Redux HD): a full-screen movie runs no callbacks: the player's frame log still ends at its
+                // time, and none is sent meanwhile.
+                constexpr bool SendsNone = true;
+                MCFrameRecording::Tend(SendsNone);
+            }
 
             int32_t staticNoise = 0;
             int32_t noiseChance = 0;

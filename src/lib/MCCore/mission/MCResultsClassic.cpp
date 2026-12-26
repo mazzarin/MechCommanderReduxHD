@@ -162,12 +162,17 @@ namespace
     }
 
     /// <summary>
-    /// As much of <paramref name="text"/> (the fonts' characters) as fits <paramref name="width"/>, in whole letters.
+    /// As much of <paramref name="text"/> (the fonts' characters) as fits <paramref name="width"/>, in whole letters, as
+    /// wide as they're drawn (with HD art they can be smaller than their places).
     /// </summary>
     std::string Fitted(const MCGuiFont& font, std::string_view text, int width)
     {
-        return std::string(
-            text.substr(0, static_cast<size_t>(std::max(font.CharactersToWidth(text, width, false), 0))));
+        while (!text.empty() && MCRmlGameFonts::WidthShown(font, text) > width)
+        {
+            text.remove_suffix(1);
+        }
+
+        return std::string(text);
     }
 
     /// <summary>A player's name (UTF-8) written with its left end at <paramref name="x"/>, as much as fits <paramref name="width"/>.</summary>

@@ -256,7 +256,8 @@ namespace
     /// timer set while another of its number runs is a second one, and checktimer finds the first: a bay taken soon after
     /// the turrets' power went brought the ambush within seconds, not two minutes, and the turrets stayed off until its
     /// countdown ended. The turrets' is one of its own now; the ambush's keeps its number, so a battle saved in its
-    /// countdown goes on with it.
+    /// countdown goes on with it, and one saved in the turrets' outage has theirs numbered as it's loaded (MCSaveScripts'
+    /// OwnTimers).
     /// </summary>
     constexpr auto Slips = std::to_array<MCAblSlip>({
         {"mx0202escort", "getVehicleID(CLAN_FORCE,CLAN_STAR1,", "getVehicleID(CLAN_FORCE,1,"},

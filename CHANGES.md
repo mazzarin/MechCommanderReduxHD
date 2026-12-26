@@ -650,6 +650,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A button that turns gray while you hold the mouse on it, as an order's does when its unit is lost, lets go of the mouse
   (OB-315). In the original, and in 0.9.4, it kept the mouse, and you could click nothing else for the rest of the
   battle.
+- **Redux HD.** A click just under a short scroll thumb, as a long chat's in CLASSIC's menus, scrolls down (OB-320). In
+  the original, and in 0.9.5, it scrolled up. The thumb dragged to the foot of its track shows the last line, however long
+  the list. Before, a very long one stopped short of it.
 - **Redux HD.** A mouse button you hold in the battle as MENU, a question or another program comes up does nothing there.
   Before, and in 0.9.4, your selected units set off for the spot under the mouse, a box you were drawing picked its units,
   and a strike you were aiming was called. The strike waits for you to pick its target again.
