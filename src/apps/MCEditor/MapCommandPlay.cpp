@@ -368,13 +368,14 @@ namespace
             }
         }
 
-        void addEvent(const MCTrialLine& line, const std::string& what, const MCOrderedJson& said)
+        /// <param name="isTold">Whether the text says it too, and not --json alone.</param>
+        void addEvent(const MCTrialLine& line, const std::string& what, const MCOrderedJson& said, bool isTold = true)
         {
             MCOrderedJson json = {{"at", line.At}};
             json.update(said);
             _report.json["events"].push_back(std::move(json));
 
-            if (++_events <= EVENTS_SHOWN)
+            if (isTold && ++_events <= EVENTS_SHOWN)
             {
                 _lines += std::format("{}  {}\n", clockText(line.At), what);
             }
@@ -410,8 +411,8 @@ namespace
         }
 
         /// <summary>
-        /// A unit that went on to another of its orders, and why: each once, as one that starts over goes through them again
-        /// and again.
+        /// A unit that went on to another of its orders, and why. The text says each once, as a unit that starts over goes
+        /// through them again and again.
         /// </summary>
         void tellNextOrder(const MCTrialLine& line)
         {
@@ -435,7 +436,7 @@ namespace
             unit.now = line.Number.value_or(0);
 
             // The game plays the mission as it was built, and its text may have changed since.
-            if (!from.has_value() || !to.has_value() || !unit.told.insert(unit.now).second)
+            if (!from.has_value() || !to.has_value())
             {
                 return;
             }
@@ -476,7 +477,7 @@ namespace
                 json["as"] = why;
             }
 
-            addEvent(line, std::format("{} {}", name, what), json);
+            addEvent(line, std::format("{} {}", name, what), json, unit.told.insert(unit.now).second);
         }
 
         /// <summary>

@@ -123,8 +123,10 @@ CommandReport pictureCommand(const CommandOptions& options)
         return CommandReport::notRun("The game's folder has no font for the picture's names (WHITE10.FNT).");
     }
 
-    // Without a mission, a map's own is only what the editor starts one with.
-    const MCMissionSource mission = (*open)->hasMission() ? missionOf((*open)->map()) : MCMissionSource{};
+    const size_t mistakes = (*open)->mistakes();
+    // Without a mission, a map's own is only what the editor starts one with; with mistakes in its text, the last saved.
+    const MCMissionSource mission =
+        (*open)->hasMission() && mistakes == 0 ? missionOf((*open)->map()) : MCMissionSource{};
     const MapPicture picture = drawMap((*open)->map(), mission, *area, offLimitsOf(**open), *font);
 
     if (const CommandResult<void> written = writePicture(path, picture); !written)
@@ -146,6 +148,12 @@ CommandReport pictureCommand(const CommandOptions& options)
     report.text =
         std::format("{}: {} by {} pixels, cells {} to {}, {} pixels a cell.\n", fileName, picture.width, picture.height,
                     cellText(area->left, area->top), cellText(area->right, area->bottom), picture.cellSize);
+
+    if (mistakes > 0)
+    {
+        report.json["mistakes"] = mistakes;
+        report.text += (*open)->whyMissionIsnt("drawn") + "\n";
+    }
 
     if (!picture.namesLeftOut.empty())
     {

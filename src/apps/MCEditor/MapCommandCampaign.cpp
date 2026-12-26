@@ -198,7 +198,17 @@ namespace
         // Closed first: a build opens it itself.
         open->reset();
 
-        if (const CommandReport built = buildCommand({.verb = "build", .name = name}); built.end != CommandEnd::Done)
+        const CommandReport built = buildCommand({.verb = "build", .name = name});
+
+        if (built.end == CommandEnd::NotRun)
+        {
+            const std::string stopped =
+                std::format("{} couldn't be built. {}", name, built.json["error"].get<std::string>());
+            campaign.notRun = campaign.notRun.value_or(stopped);
+            return std::unexpected(stopped);
+        }
+
+        if (built.end != CommandEnd::Done)
         {
             return std::unexpected(
                 std::format("{} can't be built: --map check {} lists what's wrong with it", name, name));
@@ -354,7 +364,15 @@ void openCampaignMissions(CommandCampaign& campaign, bool build,
 
 CommandReport campaignReport(const CommandCampaign& campaign)
 {
-    CommandReport report{.end = campaign.mistakes.empty() ? CommandEnd::Done : CommandEnd::Mistakes};
+    CommandReport report{.end = campaign.notRun.has_value() ? CommandEnd::NotRun
+                                : campaign.mistakes.empty() ? CommandEnd::Done
+                                                            : CommandEnd::Mistakes};
+
+    if (campaign.notRun.has_value())
+    {
+        report.json["error"] = *campaign.notRun;
+    }
+
     report.json["campaign"] = campaign.name;
     report.json["name"] = campaign.source.Name;
     report.json["operations"] = operationsJson(campaign.source);

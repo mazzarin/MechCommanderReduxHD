@@ -9,9 +9,10 @@
 // solo mission plays as from SOLO MISSIONS: its own force, crewed and dropped as it comes, to stand where it lands or to
 // be sent at the nearest enemy over and over; a force that can't drop gets a 'Mech of the game's, and the report says so.
 //
-// Each second of play the units, buildings and objectives are looked at, and what changed is written: a trial ends at its
-// time, or when a solo mission is over; a match's script may end it at once, as no players are there to lose it, so that
-// is only noted. Nothing of the player's is read or kept: the command gives the game a user folder of its own.
+// The units, buildings and objectives are looked at before the script's first turn, then as each second of the mission's own
+// time ends, and what changed is written with that second: a trial ends at its time, or when a solo mission is over; a
+// match's script may end it at once, as no players are there to lose it, so that is only noted. Nothing of the player's is
+// read or kept: the command gives the game a user folder of its own.
 
 #include "main/MCTrialReport.h"
 
@@ -36,6 +37,12 @@ namespace MCMapTrial
     /// preview armed, the work of each frame begun.
     /// </summary>
     void Arm();
+
+    /// <summary>
+    /// The mission's first turn, its map and units in place and its script yet to run (MCScenario::Run): the trial begins,
+    /// so what the script does at once is told of too.
+    /// </summary>
+    void Begin();
 
     /// <summary>What the mission's script made of its turn (PlayScenario): the first result but 0 is reported.</summary>
     void TakeResult(uint32_t result);

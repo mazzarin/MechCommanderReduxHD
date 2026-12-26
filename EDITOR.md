@@ -1964,7 +1964,7 @@ folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for
 | `show NAME --types` | Shows the names of all the things that you can put on the map. If you do not have a map, use one of the game, such as `starbase`. |
 | `picture NAME` | Makes a picture of the map from above, with positions and names. The file is `NAME.png` in the current folder. |
 | `play NAME` | [Plays the map](#play-without-a-player) and shows what occurred. For a campaign, it plays the first mission. |
-| `new NAME` | Makes a new map with an empty mission. It does not replace a map. |
+| `new NAME` | Makes a new map with an empty mission. It does not replace a map or a mission. |
 | `new NAME --from MAP` | Makes a copy of a map and its mission. The map can be one of the maps of the game. |
 | `edit NAME FILE` | Changes the map with a [list of changes](#the-list-of-changes). |
 | `read NAME` | Writes the text file of a map that does not have one, such as a map from a different person. |
@@ -1974,6 +1974,8 @@ folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for
 
 `NAME` is the name of the files of the map. For a map of the game, you can also use the name that the game shows. Put a
 name with spaces in quotation marks. You cannot change a map of the game. Make a copy of it first.
+
+If the text file of the map has mistakes, `show` and `picture` do not show the mission. `check` shows the mistakes.
 
 | Option | Commands | Function |
 |---|---|---|
@@ -2123,11 +2125,16 @@ The result shows these things:
 
 - When a unit came in, withdrew, or was damaged too much to continue
 - When a unit started the next of its orders, and the cause
-- Which units and buildings the weapons destroyed, and which side captured a building
+- Which units, buildings, walls and bridges were destroyed, and which side captured a building
 - Which objectives are complete, and which failed
 - Which side won
 - The position of each unit at the end
 - Which units did not move
+
+The times in the result are the times that the [events](#events) use. The first second is 0:00.
+
+If a unit starts the same order again, the text does not show it again. With `--json`, the result shows each start of an
+order.
 
 ## Keyboard Shortcuts
 
