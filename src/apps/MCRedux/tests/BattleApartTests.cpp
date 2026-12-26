@@ -292,8 +292,7 @@ namespace
 /// Port-only (Redux HD): a fight of four minutes between many units, sent at each other over and over (BusyBattle's
 /// LongFight), comes out the recorded one on every system: the Mac, Windows and Linux, whose compilers and libraries
 /// aren't the same. It reaches what the short battle doesn't: units crowded on the way to one another, salvos of missiles
-/// from both sides, jumps, strikes and fires by the dozen, and units lost. It's never drawn, nor held to the display's
-/// rate, which change nothing of it.
+/// from both sides, jumps, strikes and fires by the dozen, and units lost. It's never drawn, which changes nothing of it.
 /// </summary>
 TEST_CASE_ISOLATED("battle apart: a long fight of many units is the recorded one on every system")
 {
@@ -303,6 +302,7 @@ TEST_CASE_ISOLATED("battle apart: a long fight of many units is the recorded one
     }
 
     constexpr int32_t ManyUnits = 50;
+    // Quicker where a window can go without the display's rate; a Mac's waits for it all the same (half a minute here).
     MCTestGame::BootOptions.Started = [] { MCInput::Display()->SetVSync(false); };
     MCSeen seen;
     const MCFight fight{.Segment = LongFightSegment,
