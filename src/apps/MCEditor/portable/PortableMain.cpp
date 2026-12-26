@@ -36,11 +36,13 @@ namespace
             return named.empty() ? current : named;
         }
 
+#ifdef __linux__
         if (const std::filesystem::path beside = MCGameFolder::ProgramFolder();
             !beside.empty() && MCGameFolder::HasGameData(beside))
         {
             return beside;
         }
+#endif
 
         if (const auto player = MCGameFolder::PlayerFolder(); player.has_value())
         {
@@ -51,8 +53,8 @@ namespace
             }
         }
 
-        const std::vector<std::filesystem::path> found = MCGameFolder::FindInUsualPlaces();
-        return found.size() == 1 ? found.front() : current;
+        const std::filesystem::path only = MCGameFolder::FindInUsualPlaces().Only();
+        return only.empty() ? current : only;
     }
 }
 

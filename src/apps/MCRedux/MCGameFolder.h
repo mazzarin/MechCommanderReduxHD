@@ -7,6 +7,7 @@
 
 #include <expected>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -51,6 +52,36 @@ namespace MCGameFolder
     /// </summary>
     constexpr int WineDriveDepth = 4;
 
+    /// <summary>The most folders one search reads, so a vast folder (a whole disk) can't stall the start.</summary>
+    constexpr int MaxFoldersSearched = 5000;
+
+    /// <summary>The folders a search may still read, shared by all its parts.</summary>
+    class MCSearchAllowance
+    {
+    public:
+        explicit MCSearchAllowance(int folders = MaxFoldersSearched) : _Left(folders) {}
+
+        /// <summary>Whether one more folder may be read, which then counts.</summary>
+        bool Take()
+        {
+            if (_Left <= 0)
+            {
+                _RanOut = true;
+                return false;
+            }
+
+            --_Left;
+            return true;
+        }
+
+        /// <summary>Whether a folder was left unread, so there may be installs the search didn't find.</summary>
+        bool RanOut() const { return _RanOut; }
+
+    private:
+        int _Left;
+        bool _RanOut = false;
+    };
+
     /// <summary>
     /// The installs in <paramref name="root"/> and the folders under it, at most <paramref name="depth"/> levels down,
     /// sorted. An install's own subfolders (mods) aren't searched. An app bundle is searched only as a Wine wrapper
@@ -59,14 +90,32 @@ namespace MCGameFolder
     /// </summary>
     std::vector<std::filesystem::path> FindInstalls(const std::filesystem::path& root, int depth);
 
+    /// <summary>The same, within what <paramref name="allowance"/> leaves.</summary>
+    std::vector<std::filesystem::path> FindInstalls(const std::filesystem::path& root, int depth,
+                                                    MCSearchAllowance& allowance);
+
     /// <summary>
     /// Adds the installs of <paramref name="more"/> that <paramref name="found"/> lacks, in order; one reached by another
     /// path (a link) is the same.
     /// </summary>
     void AddNew(std::vector<std::filesystem::path>& found, const std::vector<std::filesystem::path>& more);
 
+    /// <summary>What a search of the usual places found.</summary>
+    struct MCFound
+    {
+        std::vector<std::filesystem::path> Installs;
+        /// <summary>
+        /// Linux: the search ended before every place was read (<see cref="MaxFoldersSearched"/> for them all), so the one
+        /// copy found may not be the only one.
+        /// </summary>
+        bool CutShort = false;
+
+        /// <summary>The one copy there is; empty with none, several, or a search cut short.</summary>
+        std::filesystem::path Only() const;
+    };
+
     /// <summary>The installs in the usual places (see the namespace), nearest first, each once.</summary>
-    std::vector<std::filesystem::path> FindInUsualPlaces();
+    MCFound FindInUsualPlaces();
 
     /// <summary>
     /// The folder an installer prepares for the game's content, which the game downloads at its first start: on
@@ -86,6 +135,13 @@ namespace MCGameFolder
     /// </summary>
     bool OffersDownload(MCUpdateDisk& disk, const std::filesystem::path& install,
                         const MCProgramSwap::MCSetupOwns& setupOwns);
+
+    /// <summary>
+    /// Linux, looked at as the question's download is chosen: whether it can go into <paramref name="install"/>. A new
+    /// one needs a folder of its own, absent or empty and no link; one begun or installed there before goes on in it.
+    /// </summary>
+    /// <returns>Nothing, or what's in the way, for the player.</returns>
+    std::expected<void, std::string> DownloadReady(MCUpdateDisk& disk, const std::filesystem::path& install);
 
     /// <summary>The folders a start plays (<see cref="Played"/>).</summary>
     struct MCPlayed
@@ -184,9 +240,33 @@ namespace MCGameFolder
     bool ChoiceRequested();
 
     /// <summary>
+    /// How the question is asked on a system that may have no message box or folder dialog for it (Linux: some desktops
+    /// show neither without another package), and what it says besides.
+    /// </summary>
+    struct MCAskOptions
+    {
+        /// <summary>Said above the question the first time it's asked.</summary>
+        std::string Notice;
+        /// <summary>
+        /// Asks in a window of the game's own when no message box can be shown: the text and the buttons, giving the one
+        /// pressed, or none when it's closed. Without it that ends the question, as a folder dialog that can't be shown
+        /// does.
+        /// </summary>
+        std::function<std::optional<size_t>(std::string_view text, std::span<const std::string_view> buttons)>
+            OwnWindow;
+        /// <summary>
+        /// Whether the download can begin, looked at as it's chosen: what's in the way is said, and the question asked
+        /// again.
+        /// </summary>
+        std::function<std::expected<void, std::string>()> Ready;
+        /// <summary>The tests': as on a system with no message box and no folder dialog.</summary>
+        bool NoSystemWindows = false;
+    };
+
+    /// <summary>
     /// Asks the player which copy to play: one of <paramref name="found"/>, or another folder from a folder dialog
     /// (searched like <see cref="FindInstalls"/> when it isn't an install itself), or, given <paramref name="download"/>
-    /// (an install <see cref="OffersDownload"/> names), the game downloaded into it. Needs SDL's video subsystem.
+    /// (the install folder, where its download is offered), the game downloaded into it. Needs SDL's video subsystem.
     /// </summary>
     /// <returns>
     /// The chosen folder (<paramref name="download"/> when the download is chosen), empty when the player quits, or why
@@ -194,5 +274,5 @@ namespace MCGameFolder
     /// </returns>
     std::expected<std::filesystem::path, std::string> Ask(
         std::span<const std::filesystem::path> found,
-        MCOptionalRef<const std::filesystem::path> download = std::nullopt);
+        MCOptionalRef<const std::filesystem::path> download = std::nullopt, const MCAskOptions& options = {});
 }

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MCContentAtStart.h"
+#include "MCGameFolder.h"
 #include "gui/MCGuiStartup.h"
 #include "main/MCUpdater.h"
 #include "platform/MCFileSystem.h"
@@ -175,11 +176,19 @@ namespace
         }
     }
 
-    /// <summary>Whether the start must still get <paramref name="record"/>'s copy's content (MCInstalled::AtStart).</summary>
-    bool StillNeeded(const MCStart& start, const MCInstalled::MCRecord& record)
+    /// <summary>
+    /// What the start needs of <paramref name="record"/>'s copy's content (MCInstalled::AtStart; <see
+    /// cref="MCStart::GetsLostGame"/>).
+    /// </summary>
+    MCInstalled::MCStartNeed NeedOf(const MCStart& start, const MCInstalled::MCRecord& record)
     {
+        if (start.GetsLostGame && !MCGameFolder::HasGameData(start.GameFolder))
+        {
+            return MCInstalled::MCStartNeed::Needed;
+        }
+
         return MCInstalled::AtStart(*MakeDisk(), start.GameFolder, record, start.RunningBuild,
-                                    start.LowestContentRelease) == MCInstalled::MCStartNeed::Needed;
+                                    start.LowestContentRelease);
     }
 }
 
@@ -335,7 +344,7 @@ namespace
 
             record = std::move(*swapped);
 
-            if (!needed || !StillNeeded(start, record))
+            if (!needed || NeedOf(start, record) != MCInstalled::MCStartNeed::Needed)
             {
                 return MCOutcome::Play;
             }
@@ -371,7 +380,7 @@ namespace
 MCOutcome MCContentAtStart::BeforeOpening(const MCStart& start, std::string_view commandLine,
                                           MCOptionalRef<MCUpdateLock> lock, MCInstalled::MCRecord& record)
 {
-    switch (MCInstalled::AtStart(*MakeDisk(), start.GameFolder, record, start.RunningBuild, start.LowestContentRelease))
+    switch (NeedOf(start, record))
     {
         case MCInstalled::MCStartNeed::Nothing:
             return MCOutcome::Play;
@@ -409,8 +418,7 @@ int MCContentAtStart::GetContentOnly(const MCStart& start, MCOptionalRef<MCUpdat
         return 1;
     }
 
-    const MCInstalled::MCStartNeed need =
-        MCInstalled::AtStart(*MakeDisk(), start.GameFolder, *installed, start.RunningBuild, start.LowestContentRelease);
+    const MCInstalled::MCStartNeed need = NeedOf(start, *installed);
 
     if (need == MCInstalled::MCStartNeed::Nothing)
     {

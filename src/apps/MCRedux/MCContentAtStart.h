@@ -31,6 +31,11 @@ namespace MCContentAtStart
         MCUpdateWork::MCSourceMaker Source;
         /// <summary>The lowest content release the program plays (0: any).</summary>
         uint64_t LowestContentRelease = 0;
+        /// <summary>
+        /// Whether a copy whose record says its content is in, but whose game is gone (MCGameFolder::HasGameData), gets
+        /// what's missing as a first start gets it all.
+        /// </summary>
+        bool GetsLostGame = false;
         /// <summary>How the first start's windows open (the tests': hidden, their answer given).</summary>
         MCFirstStart::MCWindowOptions Window;
         /// <summary>How long a lobby's start means the swap to take, at most (the tests': no time at all).</summary>

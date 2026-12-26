@@ -71,6 +71,15 @@ namespace
 
         return paths;
     }
+
+    /// <summary>The installs in <paramref name="home"/>'s places, with as many folders to read as a start has.</summary>
+    std::vector<std::filesystem::path> FindIn(const std::filesystem::path& home)
+    {
+        MCGameFolder::MCSearchAllowance allowance;
+        const std::vector<std::filesystem::path> found = MCHomeSearch::Find(home, allowance);
+        CHECK(!allowance.RanOut());
+        return found;
+    }
 #endif
 
 #ifdef __linux__
@@ -354,6 +363,136 @@ TEST_CASE("launcher: a setup's install is kept by its answers or content, unaske
     CHECK(!played.Updates);
 }
 
+/// <summary>
+/// Linux's download goes into a folder of its own: absent, or empty but for the updater's folder, not a link and one that
+/// can be written to. One begun or installed there before goes on in it, whatever it holds, unless its record can't be
+/// read.
+/// </summary>
+TEST_CASE("launcher: a new download needs an empty folder of its own; one begun or installed before goes on in it")
+{
+    const ScratchFolder scratch("download-ready");
+    const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
+    const std::filesystem::path install = scratch.Path() / "MechCommander Gold";
+    constexpr auto& Write = MCContentFixture::Write;
+    const auto refused = [&](const std::filesystem::path& folder, std::string_view why)
+    {
+        const auto ready = MCGameFolder::DownloadReady(*disk, folder);
+        REQUIRE(!ready.has_value());
+        CHECK(ready.error().starts_with("The game can't be downloaded: "));
+        CHECK(ready.error().contains(why));
+    };
+
+    // Absent; then with the updater's own folder alone, which the first look made.
+    CHECK(MCGameFolder::DownloadReady(*disk, install).has_value());
+    CHECK(std::filesystem::is_directory(install / MCFileSystem::FromUtf8(MCContentList::UpdateFolder)));
+    CHECK(MCGameFolder::DownloadReady(*disk, install).has_value());
+
+    Write(install / "notes.txt", "the player's own");
+    refused(install, "MechCommander Gold has other files in it.");
+    CHECK_EQ(ReadAll(install / "notes.txt"), std::string("the player's own"));
+    Write(scratch.Path() / "file", "a file");
+    refused(scratch.Path() / "file", "can't be read");
+
+    const std::filesystem::path empty = scratch.Path() / "empty";
+    std::filesystem::create_directories(empty);
+    std::error_code linkError;
+    std::filesystem::create_directory_symlink(empty, scratch.Path() / "link", linkError);
+
+    if (!linkError)
+    {
+        refused(scratch.Path() / "link", "link is a link to another folder.");
+        CHECK(std::filesystem::is_empty(empty));
+    }
+
+#ifndef _WIN32
+    const std::filesystem::path kept = scratch.Path() / "kept";
+    std::filesystem::create_directories(kept);
+    std::filesystem::permissions(kept, std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
+    refused(kept, "can't write to");
+    std::filesystem::permissions(kept, std::filesystem::perms::owner_all);
+#endif
+
+    // Begun: what it holds is the download's.
+    REQUIRE(MCContentUpdater::Choose(*disk, install, {}));
+    CHECK(MCGameFolder::DownloadReady(*disk, install).has_value());
+
+    // Installed, its game lost since; and with a record that can't be read, which nothing can be planned from.
+    MCInstalled::MCRecord record;
+    record.Release = 1;
+    WriteIn(install, MCInstalled::RecordPath, MCInstalled::Text(record));
+    CHECK(MCGameFolder::DownloadReady(*disk, install).has_value());
+    WriteIn(install, MCInstalled::RecordPath, "not a record");
+    refused(install, "installed.json");
+}
+
+/// <summary>
+/// Linux's desktops may show no message box (Wayland without zenity) and no folder dialog: the question is then asked in
+/// the game's own window, and what's in the way of an answer is said there as it's asked again.
+/// </summary>
+TEST_CASE("launcher: with no message box or folder dialog the game's own window asks which copy to play, and says "
+          "what's in the way")
+{
+    using Words = std::vector<std::string>;
+    const ScratchFolder scratch("own-window");
+    const std::filesystem::path install = scratch.Path() / "MechCommander Gold";
+    Words texts;
+    std::vector<Words> buttonsShown;
+    // The buttons pressed, a question each; the window is closed once there are none.
+    std::deque<std::string> presses;
+    const MCGameFolder::MCAskOptions options{
+        .Notice = "Some of it is lost.",
+        .OwnWindow = [&](std::string_view text, std::span<const std::string_view> buttons) -> std::optional<size_t>
+        {
+            texts.emplace_back(text);
+            buttonsShown.emplace_back(buttons.begin(), buttons.end());
+
+            if (presses.empty())
+            {
+                return std::nullopt;
+            }
+
+            const auto pressed = std::ranges::find(buttons, presses.front());
+            presses.pop_front();
+            REQUIRE(pressed != buttons.end());
+            return pressed - buttons.begin();
+        },
+        .Ready = [&] { return MCGameFolder::DownloadReady(*MakeDisk(), install); },
+        .NoSystemWindows = true};
+
+    // The download refused, then no folder dialog, then the window closed: the player quits.
+    MCContentFixture::Write(install / "notes.txt", "the player's own");
+    presses = {"DOWNLOAD", "CHOOSE FOLDER..."};
+    const auto closed = MCGameFolder::Ask({}, install, options);
+    REQUIRE(closed.has_value());
+    CHECK(closed->empty());
+    REQUIRE_EQ(texts.size(), size_t{3});
+    CHECK((buttonsShown.front() == Words{"DOWNLOAD", "CHOOSE FOLDER...", "QUIT"}));
+    CHECK(texts[0].starts_with("Some of it is lost.\n\nMechCommander Redux plays your copy"));
+    CHECK(texts[1].starts_with("The game can't be downloaded: "));
+    CHECK(texts[1].contains("has other files in it.\n\nMechCommander Redux plays your copy"));
+    CHECK(texts[2].starts_with("This desktop can't show a folder dialog."));
+
+    // Out of the way, the download is the answer.
+    std::filesystem::remove(install / "notes.txt");
+    presses = {"DOWNLOAD"};
+    const auto downloaded = MCGameFolder::Ask({}, install, options);
+    REQUIRE(downloaded.has_value());
+    CHECK(*downloaded == install);
+
+    // Copies found: each by its number and its folder's name.
+    const std::vector<std::filesystem::path> found = {scratch.Path() / "One", scratch.Path() / "Two"};
+    presses = {"2. Two"};
+    const auto chosen = MCGameFolder::Ask(found, std::nullopt, options);
+    REQUIRE(chosen.has_value());
+    CHECK(*chosen == found[1]);
+    CHECK((buttonsShown.back() == Words{"1. One", "2. Two", "OTHER FOLDER...", "QUIT"}));
+
+    // With no window of its own (the Mac, Windows) it can't be asked, and says so.
+    const auto unasked = MCGameFolder::Ask(found, std::nullopt, {.NoSystemWindows = true});
+    REQUIRE(!unasked.has_value());
+    CHECK(unasked.error().starts_with("Couldn't ask where MechCommander Gold is"));
+}
+
 // Linux's search of the home folder (MCHomeSearch.h) and what else its start does to find the game, the first tests from
 // Lukas-tek-no-logic's Linux build, pull request 7. The Mac's tests have the search too, in folders made for it.
 #ifndef _WIN32
@@ -366,7 +505,7 @@ TEST_CASE("launcher: on Linux the game is found in ~/Games, Wine prefixes and Pr
     const ScratchFolder scratch("home");
     const std::filesystem::path& home = scratch.Path();
     const std::filesystem::path steam = home / ".local/share/Steam";
-    CHECK(MCHomeSearch::Find(home).empty());
+    CHECK(FindIn(home).empty());
 
     const std::vector<std::filesystem::path> expected = {
         MakeInstall(home / "Games" / "MechCommander Gold", true, "system.cfg", "mcx.exe"),
@@ -382,11 +521,35 @@ TEST_CASE("launcher: on Linux the game is found in ~/Games, Wine prefixes and Pr
     MakeInstall(steam / "steamapps/compatdata/1/pfx/drive_c/windows/MCX");
     std::filesystem::create_directories(home / ".steam");
     std::filesystem::create_directory_symlink(steam, home / ".steam" / "steam");
-    CheckFound(Resolved(MCHomeSearch::Find(home)), Resolved(expected));
+    CheckFound(Resolved(FindIn(home)), Resolved(expected));
 
     // One prefix alone, as WINEPREFIX names it.
-    CheckFound(MCHomeSearch::FindInPrefix(home / ".wine"), {home / ".wine" / OnDrive});
-    CHECK(MCHomeSearch::FindInPrefix(home / "Documents").empty());
+    MCGameFolder::MCSearchAllowance allowance;
+    CheckFound(MCHomeSearch::FindInPrefix(home / ".wine", allowance), {home / ".wine" / OnDrive});
+    CHECK(MCHomeSearch::FindInPrefix(home / "Documents", allowance).empty());
+}
+
+/// <summary>
+/// The whole search has one allowance of folders to read, its parts sharing it. Once it runs out, the one copy found may
+/// not be the only one, so it isn't taken unasked.
+/// </summary>
+TEST_CASE("launcher: on Linux the whole search shares one allowance; the one copy found before it ran out isn't taken")
+{
+    const ScratchFolder scratch("allowance");
+    const std::filesystem::path& home = scratch.Path();
+    const std::filesystem::path first = MakeInstall(home / "Games" / "A");
+    const std::filesystem::path second = MakeInstall(home / ".wine" / OnDrive);
+    CheckFound(FindIn(home), {first, second});
+
+    // ~/Games and A: nothing's left for Wine's prefix.
+    MCGameFolder::MCSearchAllowance two(2);
+    CheckFound(MCHomeSearch::Find(home, two), {first});
+    CHECK(two.RanOut());
+
+    CHECK(MCGameFolder::MCFound{.Installs = {first}}.Only() == first);
+    CHECK((MCGameFolder::MCFound{.Installs = {first}, .CutShort = true}.Only().empty()));
+    CHECK((MCGameFolder::MCFound{.Installs = {first, second}}.Only().empty()));
+    CHECK(MCGameFolder::MCFound().Only().empty());
 }
 
 /// <summary>
@@ -442,7 +605,13 @@ TEST_CASE("launcher: on Linux the game is found where Lutris's games are")
     Write(games / "missing.yml", "game:\n  exe: " + root + "/Gone/MCX.EXE\n  prefix: " + root + "/Gone\n");
     std::filesystem::create_directories(games / "folder.yml");
     std::filesystem::create_symlink(games / "nowhere", games / "link.yml");
-    CheckFound(MCHomeSearch::Find(home), expected);
+
+    // Wine's link to the whole disk, z:, is never gone through.
+    std::filesystem::create_directories(other / "prefix" / "dosdevices");
+    std::filesystem::create_directory_symlink(other, other / "prefix" / "dosdevices" / "z:");
+    Write(games / "drive.yml", "game:\n  exe: " + root + "/prefix/dosdevices/z:/Unnamed/MCX.EXE\n");
+    Write(games / "relativedrive.yml", "game:\n  exe: dosdevices/z:/launcher.exe\n  prefix: " + root + "/prefix\n");
+    CheckFound(FindIn(home), expected);
 }
 
 /// <summary>
@@ -465,7 +634,7 @@ TEST_CASE("launcher: copies in folders that differ only by case are each found, 
         expected.insert(expected.end(), lower.begin(), lower.end());
     }
 
-    CheckFound(MCHomeSearch::Find(home), expected);
+    CheckFound(FindIn(home), expected);
 }
 #endif
 
@@ -536,13 +705,13 @@ TEST_CASE(
     const std::filesystem::path install = MCGameFolder::InstallFolder();
     CHECK(install == scratch.Path() / "data" / "MechCommander Redux" / "MechCommander Gold");
     CHECK(MCGameFolder::OffersDownload(*disk, install, anyones));
-    const size_t before = MCGameFolder::FindInUsualPlaces().size();
+    const size_t before = MCGameFolder::FindInUsualPlaces().Installs.size();
 
     MakeInstall(install);
     const std::filesystem::path wine = MakeInstall(scratch.Path() / "prefix" / OnDrive);
     const std::filesystem::path games = MakeInstall(scratch.Path() / "home" / "Games" / "MCG");
     CHECK(!MCGameFolder::OffersDownload(*disk, install, anyones));
-    const std::vector<std::filesystem::path> found = MCGameFolder::FindInUsualPlaces();
+    const std::vector<std::filesystem::path> found = MCGameFolder::FindInUsualPlaces().Installs;
     REQUIRE_EQ(found.size(), before + 3);
     // (The tests' own folder may hold a game: it comes first.)
     CheckFound({found.end() - 3, found.end()}, {install, wine, games});

@@ -301,3 +301,12 @@ std::unique_ptr<MCUpdater::MCBackend> MCAppImageBackend::Make(MCAppImage::MCFile
     return std::make_unique<MCBackend>(std::move(file), std::move(gameFolder), std::move(runningVersion),
                                        std::move(sources), waits);
 }
+
+std::string MCAppImageBackend::NotStartedText(const MCUpdater::MCStatus& update)
+{
+    // Ready until the update's own RESTART, which makes it Installing.
+    const bool isIn = update.Stage == MCUpdater::MCStage::Ready || update.Stage == MCUpdater::MCStage::Installing;
+    return isIn && update.Brings == MCUpdater::MCBrings::Version
+               ? std::format(MCAppImage::NotStartedFormat, ReleaseOf(update.Version))
+               : std::string(MCAppImage::NotStartedText);
+}

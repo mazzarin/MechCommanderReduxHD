@@ -25,4 +25,10 @@ namespace MCAppImageBackend
     std::unique_ptr<MCUpdater::MCBackend> Make(MCAppImage::MCFile file, std::filesystem::path gameFolder,
                                                std::string runningVersion, MCProgramDownload::MCSourceFor sources,
                                                MCAppImage::MCWaits waits = {});
+
+    /// <summary>
+    /// What the player is told when the game can't start again after RESTART: with a version in place (<paramref
+    /// name="update"/>, MCUpdater::Status as the game ends), that it's in.
+    /// </summary>
+    std::string NotStartedText(const MCUpdater::MCStatus& update);
 }

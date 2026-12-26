@@ -59,8 +59,6 @@ namespace
     constexpr int ChosenFolderDepth = 4;
     /// <summary>How deep /Applications and ~/Applications are searched: a folder of games in them is 2.</summary>
     constexpr int ApplicationsDepth = 2;
-    /// <summary>The most folders one search reads, so a vast folder (a whole disk) can't stall the start.</summary>
-    constexpr int MaxFoldersSearched = 5000;
     /// <summary>The copies the question names; the rest are reached with "Other Folder...".</summary>
     constexpr size_t MaxListed = 4;
     /// <summary>How often the folder dialog's answer is looked for (on Windows it comes from another thread).</summary>
@@ -78,11 +76,18 @@ namespace
     constexpr const char* QuitText = "Quit";
     constexpr const char* OtherFolderText = "Other Folder\xE2\x80\xA6";
     constexpr const char* ChooseFolderText = "Choose Folder\xE2\x80\xA6";
+    /// <summary>What ends those two, and what stands for it in the game's own window, whose letters lack it.</summary>
+    constexpr std::string_view Ellipsis = "\xE2\x80\xA6";
+    constexpr std::string_view PlainEllipsis = "...";
     /// <summary>
     /// Port-only (Redux HD): the button that downloads the game into a setup's install (OffersDownload). One word, so it
     /// fits SDL's own Windows box too, every button one fixed width (where Windows' TaskDialog isn't there).
     /// </summary>
     constexpr const char* DownloadText = "Download";
+    /// <summary>What the question says once the folder dialog it needs can't be shown (MCAskOptions::OwnWindow).</summary>
+    constexpr std::string_view NoFolderDialogText =
+        "This desktop can't show a folder dialog. Put the game's folder in the Games folder of your home folder, or "
+        "start MechCommander Redux from a terminal with --data and the folder.";
 #if defined(_WIN32)
     /// <summary>
     /// Where the original's installer (32-bit, so in the registry's 32-bit view) recorded the game folder: its own
@@ -162,21 +167,22 @@ namespace
         return false;
     }
 
-    /// <summary>A search of folders for installs, with its count of folders read (see MaxFoldersSearched).</summary>
+    /// <summary>A search of folders for installs, each folder read counted (see MaxFoldersSearched).</summary>
     class MCInstallSearch
     {
     public:
-        explicit MCInstallSearch(std::vector<std::filesystem::path>& found) : _Found(found) {}
+        MCInstallSearch(std::vector<std::filesystem::path>& found, MCGameFolder::MCSearchAllowance& allowance)
+            : _Found(found), _Allowance(allowance)
+        {
+        }
 
         /// <summary>Adds the installs in <paramref name="folder"/> and under it, <paramref name="depth"/> down.</summary>
         void Search(const std::filesystem::path& folder, int depth)
         {
-            if (_Read >= MaxFoldersSearched)
+            if (!_Allowance.Take())
             {
                 return;
             }
-
-            _Read++;
 
             if (MCGameFolder::IsInstall(folder))
             {
@@ -248,7 +254,7 @@ namespace
 
     private:
         std::vector<std::filesystem::path>& _Found;
-        int _Read = 0;
+        MCGameFolder::MCSearchAllowance& _Allowance;
     };
 
     /// <summary>Writes <paramref name="folder"/>, UTF-8, as the one line of the user folder's file <paramref name="name"/>.</summary>
@@ -369,11 +375,29 @@ namespace
         return text;
     }
 
+    /// <summary>A button's word as the game's own window letters it: upper case, and nothing its letters lack.</summary>
+    std::string OwnWindowLabel(std::string label)
+    {
+        if (const size_t dots = label.find(Ellipsis); dots != std::string::npos)
+        {
+            label.replace(dots, Ellipsis.size(), PlainEllipsis);
+        }
+
+        for (char& letter : label)
+        {
+            letter = static_cast<char>(std::toupper(static_cast<unsigned char>(letter)));
+        }
+
+        return label;
+    }
+
     /// <summary>
     /// Asks which of <paramref name="listed"/> to play: its index, OtherFolderButton or QuitButton, or DownloadButton
-    /// where the download is offered (<paramref name="offersDownload"/>), the default when no copy is listed.
+    /// where the download is offered (<paramref name="offersDownload"/>), the default when no copy is listed. <paramref
+    /// name="notice"/> is said first, when there's one.
     /// </summary>
-    std::expected<int, std::string> AskWhich(std::span<const std::filesystem::path> listed, bool offersDownload)
+    std::expected<int, std::string> AskWhich(std::span<const std::filesystem::path> listed, bool offersDownload,
+                                             std::string_view notice, const MCGameFolder::MCAskOptions& options)
     {
         std::vector<std::string> labels;
         std::vector<SDL_MessageBoxButtonData> buttons;
@@ -401,7 +425,8 @@ namespace
                            OtherFolderButton, listed.empty() ? ChooseFolderText : OtherFolderText});
         buttons.push_back({SDL_MESSAGEBOX_BUTTON_ESCAPEKEY_DEFAULT, QuitButton, QuitText});
 
-        const std::string text = QuestionText(listed, offersDownload);
+        const std::string question = QuestionText(listed, offersDownload);
+        const std::string text = notice.empty() ? question : std::format("{}\n\n{}", notice, question);
         SDL_MessageBoxData box{};
         box.flags = SDL_MESSAGEBOX_INFORMATION;
         box.title = DialogTitle;
@@ -410,12 +435,28 @@ namespace
         box.buttons = buttons.data();
         int pressed = QuitButton;
 
-        if (!SDL_ShowMessageBox(&box, &pressed))
+        if (!options.NoSystemWindows && SDL_ShowMessageBox(&box, &pressed))
+        {
+            return pressed;
+        }
+
+        if (!options.OwnWindow)
         {
             return std::unexpected(std::format("Couldn't ask where MechCommander Gold is: {}", SDL_GetError()));
         }
 
-        return pressed;
+        SDL_Log("No message box can ask where MechCommander Gold is (%s): the game's own window does", SDL_GetError());
+        std::vector<std::string> words;
+
+        for (const SDL_MessageBoxButtonData& button : buttons)
+        {
+            // (A copy's name stays as its folder's.)
+            words.push_back(button.buttonID >= 0 ? button.text : OwnWindowLabel(button.text));
+        }
+
+        const std::vector<std::string_view> shown(words.begin(), words.end());
+        const std::optional<size_t> answer = options.OwnWindow(text, shown);
+        return answer && *answer < buttons.size() ? buttons[*answer].buttonID : QuitButton;
     }
 
     /// <summary>The folder dialog's answer, set by its callback (on Windows, from another thread).</summary>
@@ -485,16 +526,20 @@ namespace
     }
 
     /// <summary>Says that <paramref name="folder"/> holds no copy of the game.</summary>
-    void ReportNoneIn(const std::filesystem::path& folder)
+    /// <returns>Empty once said, or what the question says as it's asked again where no message box can be shown.</returns>
+    std::string ReportNoneIn(const std::filesystem::path& folder)
     {
-        const std::string text = std::format("There's no MechCommander Gold in {}.\n\nChoose the folder it's installed "
-                                             "in: the one with SYSTEM.CFG and MCX.EXE.",
-                                             ToUtf8(folder));
+        const std::string none = std::format("There's no MechCommander Gold in {}.", ToUtf8(folder));
+        const std::string text =
+            std::format("{}\n\nChoose the folder it's installed in: the one with SYSTEM.CFG and MCX.EXE.", none);
 
-        if (!SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, DialogTitle, text.c_str(), nullptr))
+        if (SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_WARNING, DialogTitle, text.c_str(), nullptr))
         {
-            SDL_Log("%s (and no message box: %s)", text.c_str(), SDL_GetError());
+            return {};
         }
+
+        SDL_Log("%s (and no message box: %s)", text.c_str(), SDL_GetError());
+        return none;
     }
 }
 
@@ -564,8 +609,15 @@ void MCGameFolder::AddNew(std::vector<std::filesystem::path>& found, const std::
 
 std::vector<std::filesystem::path> MCGameFolder::FindInstalls(const std::filesystem::path& root, int depth)
 {
+    MCSearchAllowance allowance;
+    return FindInstalls(root, depth, allowance);
+}
+
+std::vector<std::filesystem::path> MCGameFolder::FindInstalls(const std::filesystem::path& root, int depth,
+                                                              MCSearchAllowance& allowance)
+{
     std::vector<std::filesystem::path> found;
-    MCInstallSearch search(found);
+    MCInstallSearch search(found, allowance);
 
     if (EqualsIgnoringCase(ToUtf8(root.extension()), AppExtension))
     {
@@ -607,6 +659,59 @@ bool MCGameFolder::OffersDownload(MCUpdateDisk& disk, const std::filesystem::pat
     return !install.empty() && !HasGameData(install) &&
            MCContentUpdater::SetupInstallOf(disk, install) != MCContentUpdater::MCSetupInstall::Kept &&
            setupOwns(install);
+}
+
+std::expected<void, std::string> MCGameFolder::DownloadReady(MCUpdateDisk& disk, const std::filesystem::path& install)
+{
+    const auto notReady = [](std::string_view why)
+    { return std::unexpected(std::format("The game can't be downloaded: {}.", why)); };
+
+    if (MCContentUpdater::SetupInstallOf(disk, install) == MCContentUpdater::MCSetupInstall::Kept)
+    {
+        if (const auto record = MCInstalled::Read(disk, install); !record)
+        {
+            return notReady(record.error());
+        }
+    }
+    else
+    {
+        std::error_code error;
+        const std::filesystem::file_type type = std::filesystem::symlink_status(install, error).type();
+
+        if (type == std::filesystem::file_type::symlink)
+        {
+            return notReady(std::format("{} is a link to another folder", ToUtf8(install)));
+        }
+
+        if (type != std::filesystem::file_type::not_found)
+        {
+            const std::filesystem::path own = FromUtf8(MCContentList::UpdateFolder);
+            std::filesystem::directory_iterator entry(install, error);
+
+            // (The updater's own folder, from a download that never began, holds nothing of anyone's.)
+            while (!error && entry != std::filesystem::directory_iterator() && entry->path().filename() == own)
+            {
+                entry.increment(error);
+            }
+
+            if (error)
+            {
+                return notReady(std::format("{} can't be read ({})", ToUtf8(install), error.message()));
+            }
+
+            if (entry != std::filesystem::directory_iterator())
+            {
+                return notReady(std::format("{} has other files in it", ToUtf8(install)));
+            }
+        }
+    }
+
+    if (const auto writable = MCContentUpdater::Writable(install); !writable)
+    {
+        return notReady(writable.error());
+    }
+
+    return {};
 }
 
 MCGameFolder::MCPlayed MCGameFolder::Played(MCUpdateDisk& disk, const std::filesystem::path& found, bool named,
@@ -701,9 +806,15 @@ std::optional<MCGameFolder::MCHdInstall> MCGameFolder::HdInstall(MCUpdateDisk& d
     return MCHdInstall{.Folder = install, .Lock = std::move(lock)};
 }
 
-std::vector<std::filesystem::path> MCGameFolder::FindInUsualPlaces()
+std::filesystem::path MCGameFolder::MCFound::Only() const
 {
-    std::vector<std::filesystem::path> found;
+    return !CutShort && Installs.size() == 1 ? Installs.front() : std::filesystem::path();
+}
+
+MCGameFolder::MCFound MCGameFolder::FindInUsualPlaces()
+{
+    MCFound places;
+    std::vector<std::filesystem::path>& found = places.Installs;
 
 #if defined(__APPLE__)
     // Beside the app (in its folder, or a folder or Wine wrapper next to it), then in the Applications folders.
@@ -717,7 +828,7 @@ std::vector<std::filesystem::path> MCGameFolder::FindInUsualPlaces()
 
     if (home == nullptr)
     {
-        return found;
+        return places;
     }
 
     const std::filesystem::path homeFolder = FromUtf8(home);
@@ -745,10 +856,12 @@ std::vector<std::filesystem::path> MCGameFolder::FindInUsualPlaces()
         }
     }
 #elif defined(__linux__)
+    MCSearchAllowance allowance;
+
     // The program's own folder and those in it.
     if (const std::filesystem::path folder = ProgramFolder(); !folder.empty())
     {
-        AddNew(found, FindInstalls(folder, 1));
+        AddNew(found, FindInstalls(folder, 1, allowance));
     }
 
     // The game downloaded before.
@@ -759,16 +872,23 @@ std::vector<std::filesystem::path> MCGameFolder::FindInUsualPlaces()
 
     if (const char* prefix = SDL_getenv("WINEPREFIX"); prefix != nullptr && *prefix != '\0')
     {
-        AddNew(found, MCHomeSearch::FindInPrefix(FromUtf8(prefix)));
+        AddNew(found, MCHomeSearch::FindInPrefix(FromUtf8(prefix), allowance));
     }
 
     if (const char* home = SDL_getenv("HOME"); home != nullptr && *home != '\0')
     {
-        AddNew(found, MCHomeSearch::Find(FromUtf8(home)));
+        AddNew(found, MCHomeSearch::Find(FromUtf8(home), allowance));
+    }
+
+    places.CutShort = allowance.RanOut();
+
+    if (places.CutShort)
+    {
+        SDL_Log("Game search: it ended at %d folders: a copy past them isn't found", MaxFoldersSearched);
     }
 #endif
 
-    return found;
+    return places;
 }
 
 std::filesystem::path MCGameFolder::VirtualStore(const std::filesystem::path& folder)
@@ -914,14 +1034,17 @@ bool MCGameFolder::ChoiceRequested()
 }
 
 std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<const std::filesystem::path> found,
-                                                                    MCOptionalRef<const std::filesystem::path> download)
+                                                                    MCOptionalRef<const std::filesystem::path> download,
+                                                                    const MCAskOptions& options)
 {
     std::vector<std::filesystem::path> listed(found.begin(), found.end());
     listed.resize(std::min(listed.size(), MaxListed));
+    std::string notice = options.Notice;
 
     for (;;)
     {
-        const auto pressed = AskWhich(listed, download.has_value());
+        const auto pressed = AskWhich(listed, download.has_value(), notice, options);
+        notice.clear();
 
         if (!pressed)
         {
@@ -935,6 +1058,13 @@ std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<co
 
         if (*pressed == DownloadButton && download)
         {
+            if (const auto ready = options.Ready ? options.Ready() : std::expected<void, std::string>(); !ready)
+            {
+                SDL_Log("%s", ready.error().c_str());
+                notice = ready.error();
+                continue;
+            }
+
             return download->get();
         }
 
@@ -943,11 +1073,20 @@ std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<co
             return listed[static_cast<size_t>(*pressed)];
         }
 
-        const auto picked = PickFolder();
+        const auto picked = options.NoSystemWindows
+                                ? std::expected<std::filesystem::path, std::string>(std::unexpect, "there's none")
+                                : PickFolder();
 
         if (!picked)
         {
-            return std::unexpected(picked.error());
+            if (!options.OwnWindow)
+            {
+                return std::unexpected(picked.error());
+            }
+
+            SDL_Log("The folder can't be chosen: %s", picked.error().c_str());
+            notice = NoFolderDialogText;
+            continue;
         }
 
         if (picked->empty())
@@ -969,7 +1108,7 @@ std::expected<std::filesystem::path, std::string> MCGameFolder::Ask(std::span<co
 
         if (inside.empty())
         {
-            ReportNoneIn(*picked);
+            notice = ReportNoneIn(*picked);
             continue;
         }
 

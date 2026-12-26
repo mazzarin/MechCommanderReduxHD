@@ -51,6 +51,7 @@ namespace
     constexpr std::string_view RunningShown = "0.2.1 (500)";
     constexpr std::string_view NewVersion = "0.2.2";
     constexpr std::string_view InText = "Version 0.2.2 is in. Restart to play it.";
+    constexpr std::string_view NotStartedText = "Version 0.2.2 is in. Start the game again to play it.";
     constexpr std::string_view RefusedText =
         "The update failed: Version 0.2.2 doesn't run on this Linux. You can still play 0.2.1.";
     constexpr std::string_view WaitingText = "Waiting for another download to finish.";
@@ -815,6 +816,7 @@ TEST_CASE(
     MCUpdater::Answer(MCAnswer::Install);
     REQUIRE(UntilDone());
     CHECK_EQ(PageText(), std::string(InText));
+    CHECK_EQ(MCAppImageBackend::NotStartedText(MCUpdater::Status()), std::string(NotStartedText));
     // The old one was still in its place as the new one was tried.
     CHECK_EQ(Read(release.User.Path() / "seen"), Script(OldBuild));
     CHECK_EQ(Read(release.Install.Path()), program);
@@ -827,6 +829,10 @@ TEST_CASE(
     CHECK(Stage() == MCStage::Installing);
     CHECK_EQ(start.Log->Quits, 1);
     CHECK(MCUpdater::RestartWanted());
+    // What the player is told should the game not start again, as it ends: the version is in. Nothing new in, it says none.
+    MCUpdater::Quit();
+    CHECK_EQ(MCAppImageBackend::NotStartedText(MCUpdater::Status()), std::string(NotStartedText));
+    CHECK_EQ(MCAppImageBackend::NotStartedText({}), std::string(MCAppImage::NotStartedText));
 }
 
 TEST_CASE("AppImage: a download cut off goes on from where it was; one that isn't release.json's is dropped, the old "

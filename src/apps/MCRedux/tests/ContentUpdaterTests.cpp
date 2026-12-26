@@ -5316,6 +5316,67 @@ TEST_CASE_ISOLATED("first start: --get-content gets what a first start gets and 
     SDL_Quit();
 }
 
+TEST_CASE_ISOLATED(
+    "first start: an install whose game is lost gets what's missing where the start asks for it (Linux's "
+    "question), nothing it still has; elsewhere its record is taken as it is")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    MCHostedRelease release("lost-game");
+    const std::filesystem::path& game = release.Game.Path();
+    constexpr std::string_view Config = "FITini\nFITend\n";
+    const std::string zip = StoredZip({{"SYSTEM.CFG", std::string(Config)}});
+    Write(release.Host.Path() / "config-2.zip", zip);
+    MCContentList::MCList list = release.List;
+    list.Zips.push_back({"config-2.zip", zip.size(), MCSha256::Of(zip)});
+    list.Files.push_back({.Path = "SYSTEM.CFG",
+                          .Set = "game",
+                          .Size = Config.size(),
+                          .Sha256 = MCSha256::Of(Config),
+                          .Zip = "config-2.zip"});
+    release.SetList(std::move(list));
+    std::deque<MCFolderSource> made;
+    MCContentAtStart::MCStart start{.GameFolder = game,
+                                    .RunningBuild = RunningBuild,
+                                    .Content = release.Setup(),
+                                    .Source = [&]() -> std::unique_ptr<MCContentStage::MCSource>
+                                    {
+                                        made.emplace_back(release.Host.Path());
+                                        return std::make_unique<MCBorrowedSource>(made.back());
+                                    },
+                                    .GetsLostGame = true,
+                                    .Window = TestWindow(1)};
+    PrepareFirstStart(release);
+    REQUIRE_EQ(MCContentAtStart::GetContentOnly(start), 0);
+    REQUIRE_EQ(Read(game / "SYSTEM.CFG"), std::string(Config));
+    made.clear();
+
+    // Its game there, it needs nothing.
+    auto record = MCInstalled::Read(game);
+    REQUIRE(record.has_value());
+    REQUIRE_EQ(record->Release, uint64_t{2});
+    CHECK(MCContentAtStart::BeforeOpening(start, {}, std::nullopt, *record) == MCContentAtStart::MCOutcome::Play);
+    CHECK(made.empty());
+
+    // Lost, with another file: a start that doesn't get it (Windows', the Mac's) leaves the copy as its record says.
+    std::filesystem::remove(game / "SYSTEM.CFG");
+    std::filesystem::remove(game / "data" / "same.fit");
+    start.GetsLostGame = false;
+    CHECK(MCContentAtStart::BeforeOpening(start, {}, std::nullopt, *record) == MCContentAtStart::MCOutcome::Play);
+    CHECK(made.empty());
+
+    start.GetsLostGame = true;
+    CHECK(MCContentAtStart::BeforeOpening(start, {}, std::nullopt, *record) == MCContentAtStart::MCOutcome::Play);
+    CHECK_EQ(Read(game / "SYSTEM.CFG"), std::string(Config));
+    CHECK_EQ(Read(game / "data" / "same.fit"), std::string("same in both"));
+    REQUIRE_EQ(made.size(), size_t{1});
+    CHECK_EQ(std::ranges::count(made.front().Asked(), std::string("update-2.zip")), 0);
+    SDL_Quit();
+}
+
 TEST_CASE_ISOLATED("first start: a file downloaded and then lost before it goes in: the window says something went "
                    "wrong, not that another copy runs; TRY AGAIN or the next start gets it again and the game is in")
 {
@@ -5575,6 +5636,75 @@ TEST_CASE("recovery screen: its text wraps between words, a word too long within
     const std::vector<std::string> one = MCFirstStart::Wrapped(text.substr(0, 20 * 9), Width);
     REQUIRE_EQ(one.size(), size_t{12});
     CHECK_EQ(one.back(), std::string("ABCDEFG..."));
+
+    // A question that asks for more lines has them.
+    CHECK_EQ(MCFirstStart::Wrapped(text, Width, 24).size(), size_t{24});
+}
+
+TEST_CASE_ISOLATED(
+    "first start: a question's buttons that don't fit a row go on in the next, where the mouse finds them; "
+    "Linux's question of which copy to play shows whole")
+{
+    if (!WindowsOpen())
+    {
+        return;
+    }
+
+    // Six buttons: OTHER FOLDER... begins the second row, its middle 160 across and QUIT's 352, 168 down under a line of
+    // text.
+    constexpr std::array<std::string_view, 6> Buttons = {"1. MCX",   "2. MCX",          "3. MCX",
+                                                         "DOWNLOAD", "OTHER FOLDER...", "QUIT"};
+    constexpr float SecondRow = 168;
+    const auto clicked = [&](float across)
+    {
+        for (const SDL_EventType type : {SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_EVENT_MOUSE_BUTTON_UP})
+        {
+            SDL_Event event{};
+            event.type = type;
+            event.button.button = SDL_BUTTON_LEFT;
+            event.button.x = across;
+            event.button.y = SecondRow;
+            REQUIRE(SDL_PushEvent(&event));
+        }
+
+        return MCFirstStart::Ask("MECHCOMMANDER GOLD", "ONE LINE.", Buttons, {.Hidden = true});
+    };
+
+    CHECK(clicked(160) == std::optional<size_t>(4));
+    CHECK(clicked(352) == std::optional<size_t>(5));
+
+    // The question itself, of four copies deep in Bottles' folders and of none, saved as shots with --shots.
+    const std::filesystem::path bottles = "/home/player/.var/app/com.usebottles.bottles/data/bottles/bottles";
+    std::vector<std::filesystem::path> found;
+
+    for (const std::string_view bottle : {"MCG", "Expansion", "Mods", "Old"})
+    {
+        found.push_back(bottles / bottle / "drive_c/Program Files/MicroProse/MCX");
+    }
+
+    constexpr size_t MostLines = 24;
+    MCFirstStart::MCWindowOptions window = TestWindow(4, "first start which copy");
+    window.MostLines = MostLines;
+    const std::filesystem::path install = "/home/player/.local/share/MechCommander Redux/MechCommander Gold";
+    std::string shown;
+    const MCGameFolder::MCAskOptions question{.OwnWindow =
+                                                  [&](std::string_view text, std::span<const std::string_view> buttons)
+                                              {
+                                                  shown = text;
+                                                  return MCFirstStart::Ask("MECHCOMMANDER GOLD", text, buttons, window);
+                                              },
+                                              .NoSystemWindows = true};
+    const auto asked = MCGameFolder::Ask(found, install, question);
+    REQUIRE(asked.has_value());
+    CHECK(*asked == install);
+    CHECK(MCFirstStart::Wrapped(shown, 36, 100).size() <= MostLines);
+
+    window = TestWindow(2, "first start no copy");
+    window.MostLines = MostLines;
+    const auto none = MCGameFolder::Ask({}, install, question);
+    REQUIRE(none.has_value());
+    CHECK(none->empty());
+    SDL_Quit();
 }
 
 TEST_CASE_ISOLATED("recovery screen: the question wraps its text over its buttons; Enter, the arrows, Escape and the "

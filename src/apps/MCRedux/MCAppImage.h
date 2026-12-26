@@ -41,8 +41,9 @@ namespace MCAppImage
     constexpr std::string_view MovedText = "Redux HD's file has moved. Start the game again to update it.";
     /// <summary>The new version doesn't start here: it, and the version that goes on.</summary>
     constexpr std::string_view RefusedFormat = "Version {} doesn't run on this Linux. You can still play {}.";
-    /// <summary>RESTART didn't start the version that's in (<see cref="StartAgain"/>).</summary>
+    /// <summary>RESTART didn't start the game (<see cref="StartAgain"/>): a new version in, or none.</summary>
     constexpr std::string_view NotStartedFormat = "Version {} is in. Start the game again to play it.";
+    constexpr std::string_view NotStartedText = "Start the game again to play.";
     /// <summary>
     /// What isn't the new version's fault, so RETRY may do: another program changed its file, or the system couldn't
     /// run it just then (and why).

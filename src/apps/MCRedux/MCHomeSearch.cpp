@@ -1,7 +1,6 @@
 // Built without the precompiled header, as MCGameFolder.cpp is.
 // From Lukas-tek-no-logic's Linux build, pull request 7.
 #include "MCHomeSearch.h"
-#include "MCGameFolder.h"
 #include "lib/MCOptionalRef.h"
 #include "platform/MCUtf8Path.h"
 
@@ -52,6 +51,8 @@ namespace
 
     /// <summary>Where a prefix keeps its C: drive: Wine, and Proton (in the game's folder in compatdata).</summary>
     constexpr std::array<std::string_view, 2> PrefixDrives = {"drive_c", "pfx/drive_c"};
+    /// <summary>The folder in a prefix of Wine's links to its drives, never searched: z: is the whole disk.</summary>
+    constexpr std::string_view DriveLinksFolder = "dosdevices";
     /// <summary>
     /// The folders in the home folder where Lutris keeps a file for each game: ~/.config, or ~/.local/share when it has
     /// no folder in ~/.config, then the same for Lutris from Flathub.
@@ -323,19 +324,28 @@ namespace
         return text.starts_with(InHome) ? home / FromUtf8(text.substr(InHome.size())) : FromUtf8(text);
     }
 
-    /// <summary>The entries of <paramref name="folder"/>, sorted; none when there's no such folder or it can't be read.</summary>
-    std::vector<std::filesystem::path> SortedEntries(const std::filesystem::path& folder)
+    /// <summary>
+    /// The entries of <paramref name="folder"/>, sorted; none when there's no such folder, it can't be read, or <paramref
+    /// name="allowance"/> has run out.
+    /// </summary>
+    std::vector<std::filesystem::path> SortedEntries(const std::filesystem::path& folder,
+                                                     MCGameFolder::MCSearchAllowance& allowance)
     {
         std::vector<std::filesystem::path> entries;
         std::error_code error;
+
+        // Most of the places aren't there: each is another program's.
+        if (const bool there = std::filesystem::exists(folder, error); (!there && !error) || !allowance.Take())
+        {
+            return entries;
+        }
 
         for (std::filesystem::directory_iterator it(folder, error), end; !error && it != end; it.increment(error))
         {
             entries.push_back(it->path());
         }
 
-        // Most of the places aren't there: each is another program's.
-        if (error && error != std::errc::no_such_file_or_directory)
+        if (error)
         {
             SDL_Log("Game search: can't read %s: %s", ToUtf8(folder).c_str(), error.message().c_str());
         }
@@ -348,9 +358,20 @@ namespace
     class MCSearch
     {
     public:
-        /// <summary>Adds the installs in <paramref name="folder"/>, unless it was searched as deep before.</summary>
+        explicit MCSearch(MCGameFolder::MCSearchAllowance& allowance) : _Allowance(allowance) {}
+
+        /// <summary>
+        /// Adds the installs in <paramref name="folder"/>, unless it was searched as deep before or is named through one
+        /// of Wine's drive links.
+        /// </summary>
         void Search(const std::filesystem::path& folder, int depth)
         {
+            if (std::any_of(folder.begin(), folder.end(),
+                            [](const std::filesystem::path& part) { return part == DriveLinksFolder; }))
+            {
+                return;
+            }
+
             std::error_code error;
             const std::filesystem::path canonical = std::filesystem::canonical(folder, error);
 
@@ -368,7 +389,7 @@ namespace
             }
 
             _Searched.push_back(place);
-            MCGameFolder::AddNew(Found, MCGameFolder::FindInstalls(folder, depth));
+            MCGameFolder::AddNew(Found, MCGameFolder::FindInstalls(folder, depth, _Allowance));
         }
 
         /// <summary>Adds the installs on the C: drive of the Wine or Proton prefix <paramref name="prefix"/>.</summary>
@@ -405,19 +426,21 @@ namespace
         std::vector<std::filesystem::path> Found;
 
     private:
+        MCGameFolder::MCSearchAllowance& _Allowance;
         std::vector<std::pair<std::filesystem::path, int>> _Searched;
     };
 }
 
-std::vector<std::filesystem::path> MCHomeSearch::Find(const std::filesystem::path& home)
+std::vector<std::filesystem::path> MCHomeSearch::Find(const std::filesystem::path& home,
+                                                      MCGameFolder::MCSearchAllowance& allowance)
 {
-    MCSearch search;
+    MCSearch search(allowance);
     search.Search(home / GamesFolder, GamesDepth);
     search.SearchPrefix(home / WinePrefix);
 
     for (const std::string_view name : PrefixFolders)
     {
-        for (const std::filesystem::path& prefix : SortedEntries(home / name))
+        for (const std::filesystem::path& prefix : SortedEntries(home / name, allowance))
         {
             search.SearchPrefix(prefix);
         }
@@ -425,7 +448,7 @@ std::vector<std::filesystem::path> MCHomeSearch::Find(const std::filesystem::pat
 
     for (const std::string_view name : LutrisGameFolders)
     {
-        for (const std::filesystem::path& file : SortedEntries(home / name))
+        for (const std::filesystem::path& file : SortedEntries(home / name, allowance))
         {
             std::error_code error;
 
@@ -439,9 +462,10 @@ std::vector<std::filesystem::path> MCHomeSearch::Find(const std::filesystem::pat
     return std::move(search.Found);
 }
 
-std::vector<std::filesystem::path> MCHomeSearch::FindInPrefix(const std::filesystem::path& prefix)
+std::vector<std::filesystem::path> MCHomeSearch::FindInPrefix(const std::filesystem::path& prefix,
+                                                              MCGameFolder::MCSearchAllowance& allowance)
 {
-    MCSearch search;
+    MCSearch search(allowance);
     search.SearchPrefix(prefix);
     return std::move(search.Found);
 }
