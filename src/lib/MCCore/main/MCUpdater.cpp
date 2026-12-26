@@ -574,6 +574,17 @@ namespace
     void StartSetsChange();
 
     /// <summary>
+    /// Whether the update found comes by itself, with no INSTALL: a program below the lowest release a copy may stay
+    /// on, or the art a program installed alone came for, unless its program didn't run here before
+    /// (MCBackend::ComesByItself).
+    /// </summary>
+    bool OfferComesByItself()
+    {
+        return (Offer->Forced || Offer->Due) &&
+               (!Offer->ProgramBuild || Backend == nullptr || Backend->ComesByItself());
+    }
+
+    /// <summary>
     /// The update found is shown. One that comes by itself (a program below the lowest release a copy may stay on, the
     /// art a program installed alone came for) shows its download at once, with no question and no SKIP, and starts at
     /// the next frame (never from inside the backend's own report), as after INSTALL again.
@@ -583,21 +594,22 @@ namespace
         // Port-only (Redux HD): a package the player got and the copy lacks (got as the check ran, or its download
         // stopped as the game last quit) comes first, from the release installed; the update is looked for again once
         // it's in (SPEC-campaigns.md's GET). One that comes by itself, or INSTALL again, doesn't wait.
-        if (!Offer->Forced && !Offer->Due && InstallAgain == MCAgain::No && PackagesChangeWanted() &&
-            !SetsFailure.has_value())
+        const bool byItself = OfferComesByItself();
+
+        if (!byItself && InstallAgain == MCAgain::No && PackagesChangeWanted() && !SetsFailure.has_value())
         {
             SetAsideOffer();
             StartSetsChange();
             return;
         }
 
-        if (Offer->Forced)
+        if (byItself && Offer->Forced)
         {
             SDL_Log("Updater: build %llu downloads by itself: this one is below the lowest release a copy may stay on",
                     static_cast<unsigned long long>(Offer->ProgramBuild.value_or(0)));
             InstallAgain = MCAgain::Looking;
         }
-        else if (Offer->Due)
+        else if (byItself)
         {
             SDL_Log("Updater: release %llu downloads by itself: it brings files this program went in without",
                     static_cast<unsigned long long>(Offer->Release.Number));
@@ -2123,7 +2135,7 @@ namespace
                 {
                     LookAgain();
                 }
-                else if (!Offer->Forced && !Offer->Due && InstallAgain == MCAgain::No)
+                else if (!OfferComesByItself() && InstallAgain == MCAgain::No)
                 {
                     // Port-only (Redux HD): the package comes from the release installed, at once (SPEC-campaigns.md's
                     // GET); one that comes by itself, or INSTALL again, comes first.
@@ -2760,6 +2772,15 @@ auto MCUpdater::Downloading(uint64_t received, uint64_t expected) -> void
     Current.Received = received;
     Current.Expected = expected;
     Changed();
+}
+
+auto MCUpdater::AfterAnother(bool waits) -> void
+{
+    if (Current.AfterAnother != waits)
+    {
+        Current.AfterAnother = waits;
+        Changed();
+    }
 }
 
 auto MCUpdater::Ready() -> void

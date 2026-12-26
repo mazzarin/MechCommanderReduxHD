@@ -77,6 +77,9 @@
 namespace
 {
     using namespace MCContentFixture;
+    using MCTestUpdater::FramesUntil;
+    using MCTestUpdater::LookAgain;
+    using MCTestUpdater::WorkWait;
     using MCUpdater::MCAnswer;
     using MCUpdater::MCLook;
     using MCUpdater::MCStage;
@@ -92,10 +95,6 @@ namespace
     /// <summary>A system no release has a program for.</summary>
     constexpr std::string_view OtherPlatform = "linux";
     constexpr std::string_view ReleaseNotes = "New missions.";
-
-    /// <summary>How long a test waits for the updater's work, and how often it looks.</summary>
-    constexpr std::chrono::seconds WorkWait{30};
-    constexpr std::chrono::milliseconds LookAgain{5};
 
     /// <summary>The Mac archive's signature the hosted release.json gives (Sparkle's own checks are the backend's).</summary>
     constexpr MCReleaseFile::MCEdSignature MacSignature = []
@@ -429,28 +428,6 @@ namespace
         std::shared_ptr<MCTestUpdater::MCBackendLog> Program = std::make_shared<MCTestUpdater::MCBackendLog>();
         std::shared_ptr<int32_t> Quits = std::make_shared<int32_t>(0);
     };
-
-    /// <summary>
-    /// Runs the updater's frames until <paramref name="done"/>, as the game does; false if it isn't within
-    /// <paramref name="wait"/>.
-    /// </summary>
-    bool FramesUntil(const std::function<bool()>& done, std::chrono::seconds wait = WorkWait)
-    {
-        const auto until = std::chrono::steady_clock::now() + wait;
-
-        while (!done())
-        {
-            if (std::chrono::steady_clock::now() > until)
-            {
-                return false;
-            }
-
-            MCUpdater::Frame();
-            std::this_thread::sleep_for(LookAgain);
-        }
-
-        return true;
-    }
 
     /// <summary>Runs the updater's frames until its work is done.</summary>
     bool FramesUntilIdle()

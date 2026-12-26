@@ -788,8 +788,8 @@ void MCFilesAhead::ReadPiecesAhead(std::vector<MCFilePiece> pieces)
                     if (!open.has_value() || open->get() != piece.File)
                     {
                         open = piece.File;
-                        file = MCDiskFile::Open(root / MCFileSystem::FromUtf8(piece.File), MCDiskFileMode::Read,
-                                                MCDiskFileReads::Direct);
+                        file = MCDiskFile::Open(MCFileSystem::AsOnDisk(root / MCFileSystem::FromUtf8(piece.File)),
+                                                MCDiskFileMode::Read, MCDiskFileReads::Direct);
                     }
 
                     if (file.has_value())

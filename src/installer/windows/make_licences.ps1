@@ -31,7 +31,8 @@ $lines.Add('The open-source code in MechCommander Redux, and its licences.')
 $lines.Add('')
 
 foreach ($library in $manifest.Libraries) {
-    if ($library.Only -and $library.Only -ne $platform) {
+    # One platform, or a list of them: -notcontains takes either.
+    if ($library.Only -and $library.Only -notcontains $platform) {
         continue
     }
 

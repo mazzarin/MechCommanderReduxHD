@@ -142,28 +142,14 @@ include(${MC_SRC}/cmake/editor.cmake)
 # Linux's curl and the game's files over it, for the tests alone (mc_tests): the app goes through NSURLSession.
 include(${MC_SRC}/cmake/curl.cmake)
 
-# The files Visual Studio builds without the precompiled header, because Windows.h (or here CoreGraphics) and MCCore's
-# Win32 stand-ins can't meet.
-set(MC_APP_NO_PCH ${MC_SRC}/apps/MCRedux/MCConsole.cpp ${MC_SRC}/apps/MCRedux/MCCrashTrace.cpp
-                  ${MC_SRC}/apps/MCRedux/MCGameFolder.cpp ${MC_SRC}/apps/MCRedux/MCTelemetryWin.cpp
-                  ${MC_SRC}/apps/MCRedux/MCHttpGetWin.cpp ${MC_SRC}/apps/MCRedux/MCRestart.cpp
-                  ${MC_SRC}/apps/MCRedux/MCSetupRunWin.cpp ${MC_SRC}/apps/MCRedux/MCWebSocketWin.cpp
-                  ${MC_SRC}/apps/MCRedux/MCMemorySystemWin.cpp ${MC_SRC}/apps/MCRedux/MCSystemTrustWin.cpp
-                  ${MC_SRC}/apps/MCRedux/MCTouchpadWatchWin.cpp ${MC_SRC}/apps/MCRedux/MCDisplayDriverWin.cpp
-                  ${MC_SRC}/apps/MCRedux/tests/IceChannelTests.cpp)
-set_source_files_properties(${MC_APP_NO_PCH} PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+include(${MC_SRC}/cmake/game.cmake)
 
 # The game, as "MechCommander Redux.app": upstream's icon at the Mac's sizes (src/res/MCRedux.icns), and the
 # Info.plist version.cmake writes, put in once the app is built and sealed with an ad-hoc signature, which Apple silicon
 # needs to run it at all.
 set(MC_ICON ${MC_SRC}/res/MCRedux.icns)
 set_source_files_properties(${MC_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-# Port-only (SPEC-menus.md): the remade menus' documents and style sheets (src/res/ui), in the app's resources' ui
-# folder, where SDL's base path finds them (ui/MCRmlSystem.h); the tests' beside mc_tests.
-# The face's files and their licence in its fonts folder, the new art in its art folder (each kept in its own folder),
-# and the menus' data (missions.json: the missions' names).
-file(GLOB_RECURSE MC_UI_FILES CONFIGURE_DEPENDS ${MC_SRC}/res/ui/*.rml ${MC_SRC}/res/ui/*.rcss ${MC_SRC}/res/ui/*.ttf
-     ${MC_SRC}/res/ui/*.txt ${MC_SRC}/res/ui/*.png ${MC_SRC}/res/ui/*.json)
+# The remade menus' files in the app's resources' ui folder, each in its own folder there; the tests' beside mc_tests.
 foreach(ui_file ${MC_UI_FILES})
   file(RELATIVE_PATH ui_relative ${MC_SRC}/res/ui ${ui_file})
   get_filename_component(ui_folder "${ui_relative}" DIRECTORY)
@@ -251,7 +237,7 @@ add_dependencies(MCInstallerMac MCInstallerMacApp)
 # The Mac's shared installer's download too (InstallerTests.cpp), POSIX alone, without the precompiled header.
 set_source_files_properties(${MC_SRC}/apps/MCInstaller/MCSetupPlaceMac.mm PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 add_executable(mc_tests ${MCTESTS_SOURCES} ${MC_TELEMETRY_BACKEND} ${MC_SRC}/apps/MCInstaller/MCSetupPlaceMac.mm
-                        ${MC_CURL_SOURCES})
+                        ${MC_CURL_SOURCES} ${MC_APPIMAGE_SOURCES})
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/apps/MCRedux)
 # xxHash, as every Windows project has it (MechCommander.props): the tests' version 2 archives' table hashes.
 target_include_directories(mc_tests PRIVATE ${MC_SRC}/lib/xxHash-0.8.4)

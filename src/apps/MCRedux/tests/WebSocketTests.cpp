@@ -34,8 +34,8 @@
 #include <vector>
 
 // Port-only (the personal build): this platform's own WebSocket (MCWebSocketMac.mm, MCWebSocketWin.cpp,
-// MCWebSocketCurl.cpp), which the internet games reach their service through because it checks the service's certificate against the system's roots
-// (libdatachannel's checks none on Windows). With --websocket-service <wss address> (the fork's Windows build passes
+// MCWebSocketCurl.cpp), which the internet games reach their service through because it checks the service's certificate
+// against the system's roots (libdatachannel's checks none on Windows). With --websocket-service <wss address> (the fork's Windows build passes
 // the games service's list), it opens that service, and refuses hosts whose certificates are bad: badssl.com's, kept
 // broken on purpose by its maintainers, each a TLS server that a socket must leave before any WebSocket is asked for
 // (one left unjudged is tried once more; then one that can't be reached at all, by name or TCP, or that timed out

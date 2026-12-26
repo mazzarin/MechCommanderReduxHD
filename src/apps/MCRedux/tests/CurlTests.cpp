@@ -13,6 +13,7 @@
 #include "MCTestHost.h"
 #include "MCTestTlsServer.h"
 #include "MCTestTrust.h"
+#include "MCTestVariable.h"
 #include "platform/MCUtf8Path.h"
 #include "update/MCHttpSource.h"
 

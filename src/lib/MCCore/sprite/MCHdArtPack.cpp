@@ -385,7 +385,8 @@ namespace MCHdArtParts
     std::expected<std::shared_ptr<MCHdArchive>, std::string> OpenArchive(
         const std::filesystem::path& folder, std::shared_ptr<const MCZstd::Dictionaries> dictionaries)
     {
-        const std::filesystem::path path = std::filesystem::path(folder).concat(ArchiveExtension);
+        const std::filesystem::path path =
+            MCFileSystem::AsOnDisk(std::filesystem::path(folder).concat(ArchiveExtension));
         std::error_code error;
 
         if (!std::filesystem::is_regular_file(path, error))

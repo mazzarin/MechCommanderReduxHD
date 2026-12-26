@@ -412,8 +412,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   for scripts and AI assistants. See the [map editor's guide](EDITOR.md).
 - **Redux HD.** Give a map to other players as one file: **File > Write Distribution File** writes `NAME.mcgmap`, with its
   author and version. Put it in the game's `Maps` folder to play it, and take it out to remove it. The game checks it
-  first, and it can't replace the game's own files. Old `.dpk` files work there too, and the map editor opens what's
-  there.
+  first, and it can't replace the game's own files. Old `.dpk` files work there too. The map editor opens what's there:
+  of a `.dpk`'s single-player mission, its map alone.
 - **Redux HD.** A match map with more than 64 turrets plays whichever editor made it: the game counts them itself. One
   made with the original's editor stopped the match as it loaded ("Too many turrets for multiplay").
 - **Redux HD.** Make a campaign of your own missions: a short text lists them in order, and it's given to players as one
@@ -1405,6 +1405,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   orders. The one before was gone, and a `.dpk` that lacked a file passed for a good one.
 - A quotation mark in an objective's name no longer cuts the name short in the game, which shows it as '.
 - Undo takes back a new variant chosen in a 'Mech's settings.
+- A map opened after one with the other set of tiles no longer shows in that one's colours (green water).
 - Fixed several memory, file and handle leaks.
 
 ---

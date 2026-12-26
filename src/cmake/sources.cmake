@@ -32,6 +32,10 @@ mc_vcxproj_sources(MCCORE_SOURCES ${MC_SRC}/lib/MCCore/MCCore.vcxproj ${MC_SRC}/
 mc_vcxproj_sources(MCREDUX_SOURCES ${MC_SRC}/apps/MCRedux/MCRedux.vcxproj ${MC_SRC}/apps/MCRedux)
 mc_vcxproj_sources(MCTESTS_SOURCES ${MC_SRC}/apps/MCRedux/mc_tests.vcxproj ${MC_SRC}/apps/MCRedux)
 
+# The AppImage's own update, plain C++: a Linux build puts it in the game; the Mac's in its tests alone.
+set(MC_APPIMAGE_SOURCES ${MC_SRC}/apps/MCRedux/MCAppImage.cpp ${MC_SRC}/apps/MCRedux/MCAppImageBackend.cpp)
+set_source_files_properties(${MC_SRC}/apps/MCRedux/MCAppImage.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+
 # The GPU renderer's HLSL shaders, which MCCore.vcxproj compiles with dxc.
 mc_vcxproj_items(MCCORE_SHADERS ${MC_SRC}/lib/MCCore/MCCore.vcxproj ${MC_SRC}/lib/MCCore CustomBuild
                  "shaders\\\\[^\"]+\\.[pv]shader")

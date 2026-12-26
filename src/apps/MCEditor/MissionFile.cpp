@@ -455,7 +455,7 @@ namespace
             std::ranges::for_each(_buildings, keep);
             std::ranges::for_each(_map.movers, keep);
             // Nor one an event has for a thing that is gone: the event would be about this one then.
-            taken.insert_range(MCNamesInEvents(_map.events));
+            std::ranges::copy(MCNamesInEvents(_map.events), std::inserter(taken, taken.end()));
             std::map<std::string, int32_t> numbers;
 
             for (EditorObject* object : unnamed)
@@ -1759,6 +1759,12 @@ std::vector<MCTextMistake> givenOrdersMistakesOnMap(EditorMap& map, const MCMiss
 
 std::vector<MCScriptOrder> scriptOrdersOf(EditorMap& map, const std::vector<MCMissionOrders>& orders)
 {
+    // Every event's action asks, and most give none: the names of a whole map aren't gathered for those.
+    if (orders.empty())
+    {
+        return {};
+    }
+
     const OrdersMaker maker = OrdersMaker::ofNamed(map);
     std::vector<MCScriptOrder> script;
     std::ranges::transform(orders, std::back_inserter(script),

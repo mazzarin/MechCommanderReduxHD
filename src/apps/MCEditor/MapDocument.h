@@ -31,7 +31,8 @@ struct MapListing
     CString name;
     /// <summary>
     /// What the game calls its mission, "Starbase", and that mission's room file, "starbase", when the mission is read from
-    /// the game's files (FinishedMaps.h); empty for another. A campaign's ground has the name of its mission alone.
+    /// the game's files (FinishedMaps.h); empty for another. A campaign's ground has the name of its mission alone, and an
+    /// added map whose ground is called something else, as 1998's .dpk does, has its own name for its room file's.
     /// </summary>
     std::string title;
     std::string room;

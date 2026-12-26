@@ -163,6 +163,13 @@ namespace MCFileSystem
     std::filesystem::path Resolve(std::string_view gamePath);
 
     /// <summary>
+    /// Port-only: <paramref name="path"/>, a file named by one of the game's lists (the read-ahead's pieces, the HD
+    /// pack's archives), as the disk spells it: a list's case isn't every install's. Only Linux's disks tell names' case
+    /// apart: elsewhere it's the path as it is. (From Lukas-tek-no-logic's Linux build, pull request 7.)
+    /// </summary>
+    std::filesystem::path AsOnDisk(std::filesystem::path path);
+
+    /// <summary>
     /// Maps a path to where the game may write it: under the user folder for a relative path (its folders are
     /// created). When <paramref name="copyExisting"/> is set and the file exists only in a fan campaign's packages, the
     /// launcher's folder or the install (as <see cref="Resolve"/> finds it), it is copied over first, so opening it for

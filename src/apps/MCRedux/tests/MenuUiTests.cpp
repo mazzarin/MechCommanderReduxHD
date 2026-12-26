@@ -3254,10 +3254,15 @@ TEST_CASE_ISOLATED("game: the probe screen shows on the GPU renderer's window an
     // Port-only (the WIP 13 review): nothing changes, the menus' vertices aren't uploaded again; something does, they
     // are.
     const uint64_t uploads = display->OverlayRedraws();
+    // Recorded meanwhile: a hidden window may have no image to draw them on (Linux's). (From Lukas-tek-no-logic's
+    // Linux build, pull request 7.)
+    REQUIRE(display->RecordWindow([](MCWindowFrame&&) {}));
     RunFrames(SettleFrames);
     CHECK_EQ(display->OverlayRedraws(), uploads);
     probe.Probe->SetGames(MCRmlProbe::SampleGames(2));
     RunFrames(SettleFrames);
+    display->ShowPresented();
+    display->RecordWindow({});
     CHECK(display->OverlayRedraws() > uploads);
 }
 

@@ -1134,7 +1134,7 @@ namespace
                                        return MCVector2D((at.X - Eye()->ScreenUL.X) + Eye()->HalfWidth,
                                                          (at.Y - Eye()->ScreenUL.Y) + Eye()->HalfHeight);
                                    });
-            lines.append_range(LinesOf(edge));
+            std::ranges::copy(LinesOf(edge), std::back_inserter(lines));
         }
 
         return lines;
