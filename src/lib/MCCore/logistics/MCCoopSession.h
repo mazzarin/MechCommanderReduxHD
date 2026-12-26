@@ -1173,6 +1173,8 @@ private:
     /// </summary>
     std::shared_ptr<MCCoopLine> _Line = std::make_shared<MCCoopLine>();
     bool _LineJudged = false;
+    /// <summary>The key of the host it was last judged against.</summary>
+    std::string _LineHost;
     /// <summary>A save on its way to the disk, and the serial a guest's host waits to hear it took (none: no one waits).</summary>
     struct MCKeeping
     {

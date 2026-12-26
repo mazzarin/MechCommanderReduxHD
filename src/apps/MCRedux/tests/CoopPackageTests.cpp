@@ -1035,17 +1035,27 @@ TEST_CASE_ISOLATED("game: a fan campaign's room left to a guest as its host aske
     const std::string id = Session().Campaign.Id;
     const std::vector<uint8_t> save = MCCoopCampaign::ReadCopy(id).value_or(std::vector<uint8_t>());
     REQUIRE(!save.empty());
-    MCCoopHostSide::AsGuestTold(Session().TableShown(), save);
-    CHECK(!MCCoopRoom::Provide(GamePath(SavePath, "ARENA", Extension)).has_value());
-    REQUIRE(OwnDataPlay());
-    MCCoopHostSide::HostGone(GuestName);
-    REQUIRE(MCCoopSession::Current().has_value());
-    CHECK(Session().Hosting);
-    CHECK_EQ(Session().Campaign.Id, id);
-    CHECK(PackPlays());
-    Settle();
-    CHECK(MCTestGuest::InRoom());
-    CHECK_EQ(MCTestGuest::DialogText(), std::string());
+    const std::string packet = PacketPath(PackFirst, PackHere());
+
+    // The packet the room last loaded: the campaign's, or 1998's of the mission of the same name, the campaign's own not
+    // here yet (red before: that one stayed the room's).
+    for (const std::string& loaded : {packet, PacketPath(PackFirst, std::nullopt)})
+    {
+        const MCTest::Scope scope{loaded};
+        MCCoopHostSide::AsGuestTold(Session().TableShown(), save);
+        CHECK(!MCCoopRoom::Provide(GamePath(SavePath, "ARENA", Extension)).has_value());
+        REQUIRE(OwnDataPlay());
+        GlobalLog()->Room.LoadedMission = loaded;
+        MCCoopHostSide::HostGone(GuestName);
+        REQUIRE(MCCoopSession::Current().has_value());
+        CHECK(Session().Hosting);
+        CHECK_EQ(Session().Campaign.Id, id);
+        CHECK(PackPlays());
+        Settle();
+        CHECK(MCTestGuest::InRoom());
+        CHECK_EQ(MCTestGuest::DialogText(), std::string());
+        CHECK((MCCoopRoom::Named(GlobalLog()->Room.LoadedMission) == MCCoopRoom::Named(packet)));
+    }
 }
 
 /// <summary>
@@ -1470,6 +1480,10 @@ namespace
 
         for (const MCCoopCompany& seat : *dealt)
         {
+            // Everyone has something to field in the first mission.
+            CHECK(seat.MechList->Mechs.size() + seat.ForceMechList->Mechs.size() + seat.VehicleList->Vehicles.size() +
+                      seat.ForceVehicleList->Vehicles.size() >
+                  size_t{0});
             text += std::format("{}{} 'Mechs, {} vehicles, {} pilots, {} RP", text.empty() ? "" : "; ",
                                 seat.MechList->Mechs.size() + seat.ForceMechList->Mechs.size(),
                                 seat.VehicleList->Vehicles.size() + seat.ForceVehicleList->Vehicles.size(),
@@ -1480,10 +1494,6 @@ namespace
         return text;
     }
 }
-            // Everyone has something to field in the first mission.
-            CHECK(seat.MechList->Mechs.size() + seat.ForceMechList->Mechs.size() + seat.VehicleList->Vehicles.size() +
-                      seat.ForceVehicleList->Vehicles.size() >
-                  size_t{0});
 
 /// <summary>
 /// Tool (Redux HD; the workspace's SPEC-coop.md, "Done means"): with <c>--coop-packages 1</c>, as the ledger's test for

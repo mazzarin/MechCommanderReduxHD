@@ -1915,25 +1915,28 @@ void MCCoopSession::KeepHosts(std::string_view id, std::span<const uint8_t> save
 {
     TendKeeping();
 
-    // The room's first save from the host judges the copy kept: one that isn't it, nor the last this game took from a
-    // host, may have been played on apart, whatever its serial (which counts saves: a campaign further on may have had
+    // The room's first save from the host judges the copy kept: one that isn't it, nor the last this game took from this
+    // host (or from the one before it, where this host's save is a later one), may have been played on apart, whatever its serial (which counts saves: a campaign further on may have had
     // fewer than one replayed and shopped in), so it's taken as this game's own line and backed up.
     if (!_LineJudged)
     {
         // (Read once the copies asked for are written: the line is this thread's then.)
         const std::expected<std::vector<uint8_t>, std::string> kept = MCCoopCampaign::ReadCopy(id);
-        _Line->Own = kept.has_value() && !std::ranges::equal(*kept, save) && !std::ranges::equal(*kept, _Line->Kept);
+        const auto serial = [](std::span<const uint8_t> copy)
+        {
+            return MCCoopCampaign::Facts(copy)
+                .transform([](const MCCoopCopy& facts) { return facts.Serial; })
+                .value_or(0);
+        };
+
+        const bool sameHost = std::exchange(_LineHost, _Table.HostKey) == _Table.HostKey;
+        const auto isHosts = [this, sameHost, &serial, save](std::span<const uint8_t> copy)
+        { return std::ranges::equal(copy, _Line->Kept) && (sameHost || MCSerialBefore(serial(copy), serial(save))); };
+        _Line->Own = kept.has_value() && !std::ranges::equal(*kept, save) && !isHosts(*kept);
         _LineJudged = true;
 
         if (_Line->Own)
         {
-            const auto serial = [](std::span<const uint8_t> copy)
-            {
-                return MCCoopCampaign::Facts(copy)
-                    .transform([](const MCCoopCopy& facts) { return facts.Serial; })
-                    .value_or(0);
-            };
-
             SDL_Log("Co-op: this game's copy of campaign %s (serial %u) isn't the host's (serial %u): the room plays "
                     "the host's, this copy backed up before the host's takes its place",
                     std::string(id).c_str(), serial(*kept), serial(save));
@@ -4210,6 +4213,11 @@ bool MCCoopSession::TakeOverRoom()
     // (One before the table's, the last seating's still on its way, is the room's campaign all the same.)
     std::vector<uint8_t> save = std::exchange(session._HostsSave, {});
 
+    // (Its data first, which its save is read with: off where its host had asked about another map, which this game's
+    // room never came to play.)
+    static_cast<void>(
+        MCCoopPackages::Lay(table.Package.transform([](const MCCoopPackage& package) { return package.Id; })));
+
     if (save.empty() || !MCCoopCampaign::Keeps(save, MCCoopSeatKey(table.CampaignId)))
     {
         SDL_Log(
@@ -4218,10 +4226,6 @@ bool MCCoopSession::TakeOverRoom()
             table.CampaignId.c_str());
         return false;
     }
-
-    // (Its data again, where its host had asked about another map, which this game's room never came to play.)
-    static_cast<void>(
-        MCCoopPackages::Lay(table.Package.transform([](const MCCoopPackage& package) { return package.Id; })));
 
     if (std::expected<MCCoopCampaign, std::string> campaign = MCCoopCampaign::FromImage(save);
         !campaign.has_value() || !session.TakeCampaign(std::move(*campaign), save))
@@ -4250,8 +4254,9 @@ bool MCCoopSession::TakeOverRoom()
     session._SaveBehind.reset();
     session._SaveUnkept = MCCoopCampaign::ReadCopy(session.Campaign.Id) != session._Save;
     session._CopySaved = table.CopySaved;
-    // A new campaign's table names no copy: its first planning hasn't begun.
-    session._Fresh = table.CopyPlayer == 0;
+    // A new campaign's table names no copy: its first planning hasn't begun. (Unless this game has planned in it since: a
+    // first mission lost gives no save, so no table after it, and what the planning bought isn't dealt again.)
+    session._Fresh = table.CopyPlayer == 0 && !session._Played;
     session._StartFile = MCSaves::StartFileOf(MCCoopRows::CampaignOf(MCCoopCopy{.Planet = session.Campaign.Planet}));
     // (Its own seat is there: looked for above.)
     static_cast<void>(session.OpenAnew());
@@ -4276,8 +4281,10 @@ void MCCoopSession::RoomTakenOver()
     const std::vector<std::string>& missions = Mission()->Scenarios;
     const auto mission = static_cast<size_t>(std::max(session.Campaign.Mission, 0));
 
-    if (const std::optional<std::string> shown = MCCoopRoom::MissionOf(logistics->Room.LoadedMission);
-        !shown.has_value() || mission >= missions.size() || MCPort::StrICmp(*shown, missions[mission]) != 0)
+    // (Its package's: another campaign's packet for a mission of the same name isn't this one's.)
+    if (const std::optional<MCCoopRoom::MCNamed> shown = MCCoopRoom::Named(logistics->Room.LoadedMission);
+        !shown.has_value() || mission >= missions.size() || MCPort::StrICmp(shown->Mission, missions[mission]) != 0 ||
+        shown->Package != session._Table.Package)
     {
         session.ChooseMission();
     }

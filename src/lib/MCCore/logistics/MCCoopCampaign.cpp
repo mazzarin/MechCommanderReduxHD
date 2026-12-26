@@ -1139,7 +1139,10 @@ namespace
 
         if (!file.has_value())
         {
-            return std::unexpected(MCCopyUnread{.None = true, .Reason = "it doesn't open"});
+            // One there that this game may not read is a copy all the same: never written over as if none were kept.
+            std::error_code error;
+            const bool isThere = std::filesystem::exists(place.Read, error) || error;
+            return std::unexpected(MCCopyUnread{.None = !isThere, .Reason = "it doesn't open"});
         }
 
         const uint32_t size = file->Length();
@@ -1295,9 +1298,6 @@ std::vector<MCCoopCompany> MCCoopCompany::Deal(MCCoopCompany& start, size_t seat
     return shares;
 }
 
-std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
-{
-    return Parts().and_then([](const MCCoopParts& parts) { return MCCoopImageOf(parts); });
 namespace
 {
     /// <summary>The 'Mechs and vehicles <paramref name="company"/> has, in the force and spare.</summary>
@@ -1344,6 +1344,9 @@ std::optional<std::vector<MCCoopCompany>> MCCoopCompany::DealFor(size_t seats, c
     return Deal(*start, seats);
 }
 
+std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
+{
+    return Parts().and_then([](const MCCoopParts& parts) { return MCCoopImageOf(parts); });
 }
 
 std::expected<MCCoopParts, std::string> MCCoopCompany::Parts()

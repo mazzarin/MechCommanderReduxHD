@@ -1153,6 +1153,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** When the host of a co-op room hosted from the menus leaves as the next mission's room opens, or just
   before it does, the room goes on with its campaign. Before, everyone was sent back to their games, or was left in a room
   that couldn't start. A room hosted from a launcher doesn't go on like this.
+- **Redux HD.** A new co-op campaign whose host leaves after its first mission was lost keeps each player's 'Mechs and
+  purchases under the next host. Before, a player who joined then had everything dealt out again.
+- **Redux HD.** A co-op player's copy of the campaign that is further on than the next host's is backed up before the
+  host's takes its place, and one that is there but can't be opened is never written over.
+- **Redux HD.** A co-op script that takes strikes away does so on every player's game after the strikes called before it.
 - **Redux HD.** A weapon a co-op host drags off a 'Mech in MODERN's 'MECH BAY goes where it's let go, even if the campaign
   is saved meanwhile. Before, nothing happened.
 - **Redux HD.** In CLASSIC's PURCHASING and 'MECH BAY, what a co-op guest picks up stays in hand even if another player's

@@ -1356,6 +1356,25 @@ TEST_CASE_ISOLATED("game: co-op save: a copy kept that doesn't read is backed up
     CHECK(MCCoopCampaign::KeepCopy(*image) == MCCoopKept::NotWritten);
     CHECK(std::filesystem::is_directory(MCFileSystem::Resolve(copy)));
     MCTestGuest::UnblockCoopCopy(campaign.Id);
+
+    // One this game may not read stays too: red before, taken for none and written over. (Windows' permissions here only
+    // stop a file being written.)
+    REQUIRE(MCCoopCampaign::KeepHostsCopy(*image, true) == MCCoopKept::Kept);
+    const std::filesystem::path locked = MCFileSystem::Resolve(copy);
+    const std::filesystem::perms readable = std::filesystem::status(locked).permissions();
+    std::filesystem::permissions(locked, std::filesystem::perms::none);
+
+    if (!std::ifstream(locked, std::ios::binary).is_open())
+    {
+        campaign.Serial++;
+        const std::expected<std::vector<uint8_t>, std::string> later = campaign.Image();
+        REQUIRE(later.has_value());
+        CHECK(MCCoopCampaign::KeepHostsCopy(*later, false) == MCCoopKept::NotWritten);
+        CHECK(MCCoopCampaign::KeepCopy(*later) == MCCoopKept::NotWritten);
+    }
+
+    std::filesystem::permissions(locked, readable);
+    CHECK_EQ(FirstDifference(MCCoopCampaign::ReadCopy(campaign.Id), image), std::optional<size_t>());
 }
 
 /// <summary>

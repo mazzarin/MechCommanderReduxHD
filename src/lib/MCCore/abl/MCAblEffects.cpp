@@ -663,8 +663,8 @@ auto MCAblEffects::Tell(const MCAblEffect& effect) -> void
     }
 
     // What's held goes with the effects first (MCMultiPlayer::SendHeldUpdates): a guest would set the count, then spend
-    // the strike called before it, or find none left to call.
-    if (effect.Routine == Key::SetStrikes && MultiPlayer()->HoldsStrikes())
+    // the strike called before it, or find none left to call (as after one that takes strikes away).
+    if ((effect.Routine == Key::SetStrikes || effect.Routine == Key::AddStrikes) && MultiPlayer()->HoldsStrikes())
     {
         MultiPlayer()->SendHeldUpdates();
     }
