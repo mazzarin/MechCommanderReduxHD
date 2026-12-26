@@ -385,16 +385,18 @@ namespace MCHdArtParts
     std::expected<std::shared_ptr<MCHdArchive>, std::string> OpenArchive(
         const std::filesystem::path& folder, std::shared_ptr<const MCZstd::Dictionaries> dictionaries)
     {
-        const std::filesystem::path path =
-            MCFileSystem::AsOnDisk(std::filesystem::path(folder).concat(ArchiveExtension));
+        // The archive goes by the path it's asked for by, as the hold's requests are kept (QueueHold): the disk's own
+        // spelling of it is for the disk alone.
+        const std::filesystem::path path = std::filesystem::path(folder).concat(ArchiveExtension);
+        const std::filesystem::path onDisk = MCFileSystem::AsOnDisk(path);
         std::error_code error;
 
-        if (!std::filesystem::is_regular_file(path, error))
+        if (!std::filesystem::is_regular_file(onDisk, error))
         {
             return nullptr;
         }
 
-        auto file = MCFastFile::Create(MCFileSystem::ToUtf8(path), std::move(dictionaries));
+        auto file = MCFastFile::CreateAt(onDisk, MCFileSystem::ToUtf8(path), std::move(dictionaries));
 
         if (!file)
         {
