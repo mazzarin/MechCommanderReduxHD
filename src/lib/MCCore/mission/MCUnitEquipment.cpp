@@ -26,6 +26,8 @@ namespace
     constexpr uint8_t FitsBoth = 1;
     /// <summary>The name index of a unit that is none of MCRefitRules::RestrictedMechs: a vehicle's are others' numbers.</summary>
     constexpr int32_t NoMechIndex = -1;
+    /// <summary>The number of no part of the game's.</summary>
+    constexpr uint8_t NoPart = UINT8_MAX;
 
     /// <summary>A name to compare: in lower case, its runs of blanks one space ("C Pulse  Laser" has two).</summary>
     std::string Plain(std::string_view name)
@@ -69,8 +71,6 @@ namespace
         uint8_t MasterID = 0;
         /// <summary>The file's FacesForward.</summary>
         int32_t Facing = 1;
-
-        auto operator<=>(const MCFittedWeapon&) const = default;
     };
 
     /// <summary>A unit's items as its profile has them, in its order.</summary>
@@ -80,8 +80,6 @@ namespace
         std::vector<uint8_t> Others;
         std::vector<MCFittedWeapon> Weapons;
         std::vector<uint8_t> Ammo;
-
-        bool operator==(const MCItems&) const = default;
     };
 
     std::string ItemName(size_t item)
@@ -131,53 +129,6 @@ namespace
                                }) &&
                           each("NumAmmo", [&](uint8_t id, const std::string&) { items.Ammo.push_back(id); });
         return read ? std::optional(std::move(items)) : std::nullopt;
-    }
-
-    /// <summary>The items of a profile in the parts' order, to compare; none when they don't read.</summary>
-    std::optional<MCItems> SortedItemsOf(std::string_view profile, MCComponents components)
-    {
-        std::optional<MCItems> items = ItemsOf(MCFitText(profile), components);
-
-        if (items.has_value())
-        {
-            std::ranges::sort(items->Others);
-            std::ranges::sort(items->Weapons);
-            std::ranges::sort(items->Ammo);
-        }
-
-        return items;
-    }
-
-    /// <summary>Writes how many items a profile has, and for a 'Mech which are in its critical slots.</summary>
-    void SetItems(MCFitText& fit, const MCItems& items, const MCRefitRules::MCItemSlots& slots, bool isMech)
-    {
-        fit.Set(InventoryInfo, "uc", "NumOther", std::to_string(items.Others.size()));
-        fit.Set(InventoryInfo, "uc", "NumWeapons", std::to_string(items.Weapons.size()));
-        fit.Set(InventoryInfo, "uc", "NumAmmo", std::to_string(items.Ammo.size()));
-
-        for (size_t location = 0; isMech && location < slots.size(); location++)
-        {
-            for (size_t slot = 0; slot < static_cast<size_t>(NumLocationCriticalSpaces[location]); slot++)
-            {
-                const MCRefitRules::MCItemSlot& entry = slots[location][slot];
-                fit.Set(MechLocationNames[location], "uc[2]", std::format("Component:{}", slot),
-                        std::format("{},{}", entry.Row, entry.Column));
-            }
-        }
-
-        fit.RemoveBlocks([](std::string_view block) { return block.starts_with(ItemBlock); });
-    }
-
-    /// <summary>What a profile says of its unit but for its items: the same for a variant's and one made of it.</summary>
-    std::string WithoutItems(std::string_view profile)
-    {
-        MCFitText fit(profile);
-        MCRefitRules::MCItemSlots slots{};
-        MCRefitRules::EmptySlots(slots);
-        SetItems(fit, {}, slots, fit.Value("Header", "FileType") == MechProfile);
-        std::string text = fit.Text();
-        std::erase(text, '\r');
-        return text;
     }
 
     /// <summary>A named part and how many of it a unit is to have.</summary>
@@ -473,7 +424,21 @@ namespace
             }
 
             std::ranges::for_each(_items.Ammo, [&](uint8_t masterID) { add(masterID, "l Amount = -1\n"); });
-            SetItems(_fit, _items, slots, _isMech);
+            _fit.Set(InventoryInfo, "uc", "NumOther", std::to_string(_items.Others.size()));
+            _fit.Set(InventoryInfo, "uc", "NumWeapons", std::to_string(_items.Weapons.size()));
+            _fit.Set(InventoryInfo, "uc", "NumAmmo", std::to_string(_items.Ammo.size()));
+
+            for (size_t location = 0; _isMech && location < slots.size(); location++)
+            {
+                for (size_t slot = 0; slot < static_cast<size_t>(NumLocationCriticalSpaces[location]); slot++)
+                {
+                    const MCRefitRules::MCItemSlot& entry = slots[location][slot];
+                    _fit.Set(MechLocationNames[location], "uc[2]", std::format("Component:{}", slot),
+                             std::format("{},{}", entry.Row, entry.Column));
+                }
+            }
+
+            _fit.RemoveBlocks([](std::string_view block) { return block.starts_with(ItemBlock); });
             _fit.Add(blocks);
             _unit.Profile = _fit.Text();
         }
@@ -597,12 +562,23 @@ std::vector<MCNamedCount> MCEquipmentOf(std::string_view profile, MCComponents c
 std::optional<std::vector<MCNamedCount>> MCEquipmentFrom(std::string_view profile, std::string_view equipped,
                                                          MCComponents components)
 {
-    if (WithoutItems(profile) != WithoutItems(equipped))
+    const std::optional<MCItems> items = ItemsOf(MCFitText(equipped), components);
+
+    if (!items.has_value())
     {
         return std::nullopt;
     }
 
     std::vector<MCNamedCount> equipment = MCEquipmentOf(equipped, components);
+
+    // The weapons a variant hasn't come after those it keeps, in the list's order: that of each one's last place.
+    const auto lastPlace = [&](const MCNamedCount& part)
+    {
+        const uint8_t id = MCPartNamed(components, part.Name).value_or(NoPart);
+        return std::ranges::find_last(items->Weapons, id, &MCFittedWeapon::MasterID).begin() - items->Weapons.begin();
+    };
+
+    std::ranges::stable_sort(equipment, {}, lastPlace);
 
     // A sensor, ECM or probe is said only where it isn't the variant's: another in its place, or 0 for none.
     for (const MCNamedCount& has : MCEquipmentOf(profile, components))
@@ -626,9 +602,14 @@ std::optional<std::vector<MCNamedCount>> MCEquipmentFrom(std::string_view profil
         }
     }
 
-    const MCEquippedUnit made = MCEquipUnit(profile, equipment, components);
-    const std::optional<MCItems> items = SortedItemsOf(equipped, components);
-    const bool isMade = made.Mistakes.empty() && items.has_value() &&
-                        SortedItemsOf(made.Profile.value_or(std::string(profile)), components) == items;
-    return isMade ? std::optional(std::move(equipment)) : std::nullopt;
+    // All of it is the same, but for the ends of its lines: each item, its slots and its ammunition too.
+    const auto textOf = [](std::string_view file)
+    {
+        std::string text(file);
+        std::erase(text, '\r');
+        return text;
+    };
+
+    const std::optional<std::string> made = MCEquipUnit(profile, equipment, components).Profile;
+    return made.has_value() && textOf(*made) == textOf(equipped) ? std::optional(std::move(equipment)) : std::nullopt;
 }

@@ -396,8 +396,7 @@ namespace
         MissionReadBack Back;
     };
 
-    PostsRead ReadPosts(const MCEditorTestGame& game, const std::vector<std::string>& objectives,
-                        std::string text = std::string(Posts))
+    std::string PostsWith(const std::vector<std::string>& objectives, std::string text = std::string(Posts))
     {
         std::string others;
 
@@ -407,8 +406,14 @@ namespace
         }
 
         text.replace(text.find(OthersPlace), OthersPlace.size(), others);
+        return text;
+    }
+
+    PostsRead ReadPosts(const MCEditorTestGame& game, const std::vector<std::string>& objectives,
+                        const std::string& text = std::string(Posts))
+    {
         MapDocument document;
-        SaveOnYard(game, document, text);
+        SaveOnYard(game, document, PostsWith(objectives, text));
 
         for (const std::list<EditorObject*>* const list : {&document.map->objects, &document.map->movers})
         {
@@ -554,6 +559,54 @@ TEST_CASE("Mission read back: an objective that isn't read is noted")
     const std::string withPrimaries =
         R"({ "do": "destroy buildings", "targets": ["plant"], "primary": false, "lost once primaries are won": true })";
     CHECK(LinesOf(ReadPosts(game, {withPrimaries}).Back.Notes) != "");
+
+    // One that waits for it would wait for another once it's gone.
+    const PostsRead waits = ReadPosts(game, {R"({ "do": "destroy units", "targets": ["prey 1"] })",
+                                             R"({ "do": "destroy enemies", "number": 2, "complete previous": true })",
+                                             R"({ "do": "let no enemy leave" })"});
+    CHECK(
+        LinesOf(waits.Back.Notes)
+            .contains("team 1's objective 3, \"Destroy Enemies\", is left out: it waits for objective 2, which is left "
+                      "out too."));
+    const std::string left = MCMissionText(waits.Back.Mission);
+    CHECK(!left.contains("complete previous"));
+    CHECK(!left.contains("destroy enemies"));
+    CHECK(left.contains("let no enemy leave"));
+}
+
+/// <summary>A profile more units have is read and looked up once, one that isn't there too.</summary>
+TEST_CASE("Mission read back: the profile of units of a kind is read once")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_profiles");
+    game.TakeUnitArchive();
+    std::string text = PostsWith({});
+
+    for (const std::string_view unit : {R"("type": "Mad Cat A", )", R"("type": "Mad Cat W", )"})
+    {
+        text.replace(text.find(unit), unit.size(), R"("type": "Mad Cat A", "equipment": { "C ER PPC": 1 }, )");
+    }
+
+    MapDocument document;
+    SaveOnYard(game, document, text);
+
+    for (const bool isThere : {true, false})
+    {
+        int32_t asked = 0;
+        const GameFileReader read = [&, saved = SavedReader(game)](std::string_view path)
+        {
+            const bool isOwn = lowerOf(path).starts_with("data\\missions\\profiles\\x");
+            asked += isOwn ? 1 : 0;
+            return isOwn && !isThere ? std::optional<std::vector<uint8_t>>() : saved(path);
+        };
+
+        REQUIRE(readMissionBack(*document.map, document.database, SavedMap(YardMap), read).has_value());
+        CHECK_EQ(asked, 1);
+    }
 }
 
 namespace
@@ -723,10 +776,11 @@ namespace
     }
 
     /// <summary>Reads the Yard with each of <paramref name="changes"/>, and checks what is noted and that its text is right.</summary>
-    void CheckChanges(const MCEditorTestGame& game, const std::vector<ChangedFile>& changes)
+    void CheckChanges(const MCEditorTestGame& game, const std::vector<ChangedFile>& changes,
+                      std::string_view mission = Yard)
     {
         MapDocument document;
-        SaveYard(game, document);
+        SaveOnYard(game, document, mission);
         const GameFileReader read = SavedReader(game);
         const std::optional<MissionReadBack> whole =
             readMissionBack(*document.map, document.database, SavedMap(YardMap), read);
@@ -759,6 +813,40 @@ namespace
     {
         return std::format("data\\missions\\{}{}{}", folder, YardMap, ending);
     }
+}
+
+/// <summary>
+/// What an objective's messages make of it settles whether its building is to stand or to go, in the game's words or its
+/// numbers for them; and buildings that don't agree on the time or on the wait are no objective of the map editor's.
+/// </summary>
+TEST_CASE("Mission read back: an objective whose outcome or whose buildings' times don't settle it is left out")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_outcomes");
+    const std::string script = YardFile("", ".abl");
+    const std::string messages = YardFile("", "_mp.abi");
+    constexpr std::string_view Lost = "SetObjectiveStatus(1,FAILED)";
+    constexpr std::string_view GuardLeftOut = "team 1's objective 2, \"Guard Buildings\", is left out";
+    constexpr std::string_view DestroyLeftOut = "team 1's objective 3, \"Destroy Buildings\", is left out";
+    CheckChanges(
+        game,
+        {{"a building lost by the number of it", messages, std::string(Lost), "SetObjectiveStatus(1,2)", ""},
+         {"a building won by the number of it", messages, "SetObjectiveStatus(1,SUCCESS)", "SetObjectiveStatus(1,1)",
+          ""},
+         {"a building neither won nor lost", messages, std::string(Lost), "SetObjectiveStatus(1,3)", GuardLeftOut},
+         {"a building won and lost", messages, std::string(Lost),
+          std::format("SetObjectiveStatus(1,SUCCESS);\n{}", Lost), GuardLeftOut},
+         {"buildings with times of their own", script, "if (gametime > 300) then", "if (gametime > 240) then",
+          DestroyLeftOut},
+         {"one building that waits and one that doesn't", script, "if ((Objective_1_Decided) AND (isDead(x))) then",
+          "if (isDead(x)) then", DestroyLeftOut}},
+        PostsWith({R"({ "do": "guard buildings", "targets": ["plant"], "time limit": 10 })",
+                   R"({ "do": "destroy buildings", "targets": ["left turret", "right turret"], "time limit": 5,
+        "complete previous": true })"}));
 }
 
 /// <summary>A stranger's numbers, names and lengths, none of which a save writes: each is noted, and none stops the reading.</summary>

@@ -125,6 +125,21 @@ namespace
 
         return isNameLetter(line[at]) ? pastAll(at, isNameLetter) : at + 1;
     }
+
+    /// <summary>
+    /// <paramref name="text"/> with what it makes of an objective in the game's word for it (misconst.abi):
+    /// "setobjectivestatus(0,2)" is "setobjectivestatus(0,failed)".
+    /// </summary>
+    std::string withOutcomeNamed(std::string text)
+    {
+        constexpr std::array<std::string_view, 3> Outcomes = {"incomplete", "success", "failed"};
+        const auto parts = partsOf(text, "setobjectivestatus(?,?)");
+        const int32_t outcome = parts.has_value() ? wholeNumberOf(parts->back()).value_or(-1) : -1;
+        const bool isNamed = outcome >= 0 && static_cast<size_t>(outcome) < Outcomes.size();
+        return isNamed
+                   ? std::format("setobjectivestatus({},{})", parts->front(), Outcomes[static_cast<size_t>(outcome)])
+                   : text;
+    }
 }
 
 std::string_view trimmed(std::string_view text)
@@ -293,6 +308,7 @@ void MissionScript::addText(const std::string& text, size_t file)
     {
         if (!current.text.empty())
         {
+            current.text = withOutcomeNamed(std::move(current.text));
             addLine(std::move(current));
         }
 

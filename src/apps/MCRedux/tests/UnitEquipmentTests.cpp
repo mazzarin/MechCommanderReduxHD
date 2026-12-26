@@ -211,6 +211,8 @@ TEST_CASE("equipment: a profile of its own reads back as its variant and its lis
         for (const MCNamedCount& has : MCEquipmentOf(stock, Parts()))
         {
             lists.push_back({{has.Name, 0}});
+            // One more of what it has, after another's part: the first ones stay where they are.
+            lists.push_back({{"Laser", 1}, {has.Name, has.Count + 1}});
         }
 
         for (const std::vector<MCNamedCount>& list : lists)
@@ -228,6 +230,7 @@ TEST_CASE("equipment: a profile of its own reads back as its variant and its lis
             const MCEquippedUnit again = MCEquipUnit(stock, *read, Parts());
             CHECK_EQ(std::format("{}: {}", profile, EquipmentText(again.Profile.value_or(stock))),
                      std::format("{}: {}", profile, EquipmentText(*unit.Profile)));
+            CHECK(again.Profile == unit.Profile);
         }
 
         // One without a weapon is no other unit's.
@@ -263,8 +266,9 @@ TEST_CASE("equipment: a profile of its own reads back as its variant and its lis
     CHECK_EQ(listed({{"C ER PPC", 1}}), "C ER PPC 1");
     CHECK_EQ(listed({{"C ER PPC", 1}, {"C Sensor - Adv", 1}}), "C ER PPC 1, C Sensor - Adv 1");
     CHECK_EQ(listed({{"C ER PPC", 1}, {"C Sensor - Basic", 0}}), "C ER PPC 1, C Sensor - Basic 0");
+    CHECK_EQ(listed({{"Laser", 1}, {"C Heavy Flamer", 2}}), "Laser 1, C Heavy Flamer 2");
 
-    // One changed by hand: another armor, or a gun without its ammunition.
+    // One changed by hand: another armor, a gun without its ammunition or with an empty bin, or one in another place.
     const std::string own =
         MCEquipUnit(stock, std::vector<MCNamedCount>{{"C Gauss Rifle", 1}}, Parts()).Profile.value();
     MCFitText armor(own);
@@ -273,6 +277,15 @@ TEST_CASE("equipment: a profile of its own reads back as its variant and its lis
     MCFitText ammo(own);
     ammo.Set("InventoryInfo", "uc", "NumAmmo", "0");
     CHECK(!MCEquipmentFrom(stock, ammo.Text(), Parts()).has_value());
+
+    std::string emptied = own;
+    constexpr std::string_view Full = "l Amount = -1";
+    REQUIRE(emptied.contains(Full));
+    emptied.replace(emptied.find(Full), Full.size(), "l Amount = 0");
+    CHECK(!MCEquipmentFrom(stock, emptied, Parts()).has_value());
+    MCFitText moved(own);
+    moved.Set(MechLocationNames[0], "uc[2]", "Component:0", "9,9");
+    CHECK(!MCEquipmentFrom(stock, moved.Text(), Parts()).has_value());
 }
 
 TEST_CASE("force and shop: 1998's shops read and write again as themselves, and a starting force goes in its file")
