@@ -6,6 +6,8 @@
 #include "TypedNumber.h"
 #include "resource.h"
 
+#include "mission/MCMissionSource.h"
+
 #include <algorithm>
 #include <cctype>
 #include <format>
@@ -30,16 +32,15 @@ namespace
     /// <summary>The strikes, probes and drones a side can have.</summary>
     constexpr Range SUPPORT = {.least = 0, .most = 5, .digits = 1};
     constexpr Range RESOURCE_POINTS = {.least = 0, .most = 9999999, .digits = 7};
-    /// <summary>The drop weight of a match's team, and of a solo mission's player.</summary>
-    constexpr Range MATCH_DROP_WEIGHT = {.least = 5, .most = 0x3de, .digits = 3};
-    constexpr Range SOLO_DROP_WEIGHT = {.least = 5, .most = 0x4b0, .digits = 4};
+    constexpr Range DROP_WEIGHT = {
+        .least = MCMissionLimit::DropWeightLeast, .most = MCMissionLimit::DropWeight, .digits = 4};
 
-    Range rangeOf(SettingNumber number, bool isMatch)
+    Range rangeOf(SettingNumber number)
     {
         switch (number)
         {
             case SettingNumber::DropWeight:
-                return isMatch ? MATCH_DROP_WEIGHT : SOLO_DROP_WEIGHT;
+                return DROP_WEIGHT;
             case SettingNumber::ResourcePoints:
                 return RESOURCE_POINTS;
             default:
@@ -105,7 +106,7 @@ CString SettingsEdit::text(SettingNumber number) const
 
 UINT SettingsEdit::digits(SettingNumber number) const
 {
-    return number == SettingNumber::TimeLimit ? TIME_LIMIT_DIGITS : rangeOf(number, _isMatch).digits;
+    return number == SettingNumber::TimeLimit ? TIME_LIMIT_DIGITS : rangeOf(number).digits;
 }
 
 std::optional<CString> SettingsEdit::take(SettingNumber number, const CString& typed)
@@ -119,7 +120,7 @@ std::optional<CString> SettingsEdit::take(SettingNumber number, const CString& t
         return seconds.has_value() ? std::nullopt : std::optional(seconds.error());
     }
 
-    const Range range = rangeOf(number, _isMatch);
+    const Range range = rangeOf(number);
     const std::expected<int32_t, CString> now = checkedNumber(typed, range.least, range.most);
 
     if (!now.has_value())

@@ -962,7 +962,7 @@ Settings**.
 | **Sensor Probes** | 0 to 5 probes | 0 to 5 probes |
 | **Camera Drones** | Not available | 0 to 5 drones |
 | **Resource Points** | 0 to 9,999,999 | 0 to 9,999,999 |
-| **Drop Weight** | 5 to 990 tons | 5 to 1,200 tons |
+| **Drop Weight** | 5 to 1,200 tons | 5 to 1,200 tons |
 | **Technology Base** | Not available | **IS** or **Clan** |
 | **Time Limit (min)** | Refer to [Time Limit](#time-limit). | 0 for no limit, or 3 to 999 |
 | **Player Briefing...** | Not available | The texts of the briefing |
@@ -1654,7 +1654,7 @@ Each team in `"teams"` can have these parts:
 | Part | Value | Start value |
 |---|---|---|
 | `"resource points"` | 0 to 9,999,999. Write the number without commas. | `100000` |
-| `"drop weight"` | 5 to 990 tons | `990` |
+| `"drop weight"` | 5 to 1,200 tons | `990` |
 | `"small artillery"`, `"large artillery"`, `"sensor probes"` | 0 to 5 | `0` |
 | `"briefing"` | The texts `"objectives"`, `"description"`, `"tactical warnings"` and `"tactical notices"`. Team 2 can also have a `"title"`. | Empty |
 

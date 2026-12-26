@@ -426,9 +426,8 @@ namespace
             const int32_t both = room.whole(POINTS_BLOCK, "numPoints", read.ResourcePoints);
             read.ResourcePoints = limited(room.whole(POINTS_BLOCK, MCTeamPointsKeys[team], both), 0,
                                           MCMissionLimit::ResourcePoints, std::format("{}'s resource points", name));
-            read.DropWeight =
-                limited(_fit.whole(CAMPAIGN_BLOCK, "MaxTonnage", read.DropWeight), MCMissionLimit::DropWeightLeast,
-                        MCMissionLimit::DropWeightMatch, "The drop weight");
+            read.DropWeight = limited(_fit.whole(CAMPAIGN_BLOCK, "MaxTonnage", read.DropWeight),
+                                      MCMissionLimit::DropWeightLeast, MCMissionLimit::DropWeight, "The drop weight");
             read.SmallArtillery = strikes("NumSmallStrikes", "small artillery strikes");
             read.LargeArtillery = strikes("NumLargeStrikes", "large artillery strikes");
             read.SensorProbes = strikes("NumSensorStrikes", "sensor probes");

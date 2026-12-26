@@ -54,8 +54,8 @@ namespace
         const bool solo = kind == MCMissionKind::Solo;
         const MCMissionTeam start;
         io.Number("resource points", team.ResourcePoints, 0, MCMissionLimit::ResourcePoints, start.ResourcePoints);
-        io.Number("drop weight", team.DropWeight, MCMissionLimit::DropWeightLeast,
-                  solo ? MCMissionLimit::DropWeightSolo : MCMissionLimit::DropWeightMatch, start.DropWeight);
+        io.Number("drop weight", team.DropWeight, MCMissionLimit::DropWeightLeast, MCMissionLimit::DropWeight,
+                  start.DropWeight);
         io.Number("small artillery", team.SmallArtillery, 0, MCMissionLimit::Strikes);
         io.Number("large artillery", team.LargeArtillery, 0, MCMissionLimit::Strikes);
         io.Number("sensor probes", team.SensorProbes, 0, MCMissionLimit::Strikes);

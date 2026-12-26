@@ -766,7 +766,8 @@ TEST_CASE("Editor window: a mission's settings take what their boxes can have, a
     CHECK(!match.hasTechnologyBase());
     CHECK_EQ(said(solo.take(SettingNumber::DropWeight, "1200")), "");
     CHECK_EQ(said(solo.take(SettingNumber::DropWeight, "1201")), "Enter an integer between 5 and 1200.");
-    CHECK_EQ(said(match.take(SettingNumber::DropWeight, "991")), "Enter an integer between 5 and 990.");
+    CHECK_EQ(said(match.take(SettingNumber::DropWeight, "1200")), "");
+    CHECK_EQ(said(match.take(SettingNumber::DropWeight, "1201")), "Enter an integer between 5 and 1200.");
     CHECK_EQ(said(solo.take(SettingNumber::SensorProbes, "6")), "Enter an integer between 0 and 5.");
     CHECK_EQ(said(solo.take(SettingNumber::SensorProbes, "")), "Enter an integer.");
     CHECK_EQ(said(solo.take(SettingNumber::SensorProbes, "a")), "Enter an integer.");

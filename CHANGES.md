@@ -415,6 +415,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** A mission has up to eight objectives, each with its number, time limit, marker and reward, and more
   kinds of them: hold buildings, guard or destroy so many units, or decided by events. Each target of an objective has a
   line of its own, and the box is as high as its rows need.
+- **Redux HD.** A match map's drop weight goes up to 1,200 tons, as a solo mission's does. The original stopped at 990.
 - **Redux HD.** **Mission > Events** makes things happen in a mission: when something is captured, destroyed or damaged, a
   unit comes near, a time is reached or an objective is done, the game shows a message, wakes or brings in units, gives
   them new orders, opens a gate, changes a building's side, calls an artillery strike, makes an earthquake or decides an

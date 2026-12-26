@@ -207,8 +207,8 @@ namespace MCMissionLimit
     inline constexpr int32_t Strikes = 5;
     inline constexpr int32_t ResourcePoints = 9'999'999;
     inline constexpr int32_t DropWeightLeast = 5;
-    inline constexpr int32_t DropWeightMatch = 990;
-    inline constexpr int32_t DropWeightSolo = 1200;
+    /// <summary>1998's editor let a solo mission have it, and a match 990; the game takes it for both (the Starbase).</summary>
+    inline constexpr int32_t DropWeight = 1200;
     /// <summary>The least and the most a time limit is, when there is one.</summary>
     inline constexpr int32_t TimeLimitMinutesLeast = 3;
     inline constexpr int32_t ObjectiveMinutesLeast = 1;

@@ -520,8 +520,8 @@ namespace
             const bool match = _mission.Kind == MCMissionKind::Match;
             MCMissionTeam team;
             team.ResourcePoints = within(settings.resourcePoints, 0, MCMissionLimit::ResourcePoints);
-            team.DropWeight = within(settings.playerForceLimit, MCMissionLimit::DropWeightLeast,
-                                     match ? MCMissionLimit::DropWeightMatch : MCMissionLimit::DropWeightSolo);
+            team.DropWeight =
+                within(settings.playerForceLimit, MCMissionLimit::DropWeightLeast, MCMissionLimit::DropWeight);
             team.SmallArtillery = within(settings.artillerySmall, 0, MCMissionLimit::Strikes);
             team.LargeArtillery = within(settings.artilleryLarge, 0, MCMissionLimit::Strikes);
             team.SensorProbes = within(settings.artillerySensor, 0, MCMissionLimit::Strikes);
