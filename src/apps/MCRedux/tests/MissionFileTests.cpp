@@ -1246,12 +1246,24 @@ TEST_CASE("Mission file: a save that was cut short is put back when a map is nex
     CHECK(FilesIn(game.DataFolder()) == asItIs);
     CHECK(!std::filesystem::exists(BackupOf(game, "mine")));
 
-    // A list that came with a copied game folder is of files in it.
+    // A list that came with a copied game folder is of files in it, and of the backup's own copies.
     const std::filesystem::path outside = game.DataFolder().parent_path() / ".." / "save-cut-outside.txt";
     WriteBytes(outside, "somebody's");
-    WriteBytes(BackupOf(game, "mine") / "files.txt", "mine\n- ../save-cut-outside.txt\n");
-    CHECK(document.openMap(game.MapPath(YardMap), true));
-    CHECK_EQ(Bytes(outside), "somebody's");
+    const std::filesystem::path taken = game.TerrainFolder() / "taken.elv";
+
+    for (const std::string_view line :
+         {"- ../save-cut-outside.txt", "- ..\\save-cut-outside.txt", "- Data\\..\\..\\save-cut-outside.txt",
+          "../../../../save-cut-outside.txt Data/Terrain/taken.elv",
+          "..\\..\\..\\..\\save-cut-outside.txt Data\\Terrain\\taken.elv"})
+    {
+        WriteBytes(BackupOf(game, "mine") / "files.txt", std::format("mine\n{}\n", line));
+        CHECK(document.openMap(game.MapPath(YardMap), true));
+        CHECK_EQ(Bytes(outside), "somebody's");
+        CHECK(!std::filesystem::exists(taken));
+        WriteBytes(outside, "somebody's");
+        std::filesystem::remove(taken);
+    }
+
     std::filesystem::remove(outside);
 }
 

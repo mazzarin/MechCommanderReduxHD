@@ -1222,7 +1222,7 @@ start shows a question about the copy.
 If another program changed the files of the map after the editor made the copy, the editor asks you a question. **Yes**
 opens the files, and you lose the copy. **No** keeps the copy. Your next save then replaces the files.
 
-If the editor stops during a save, the files of the map can be incomplete. The next start puts back the files from before
+If the editor stops during a save, the files of the map can be incomplete. The next start restores the files from before
 the save, and a message tells you this. A recovery copy can have your last changes.
 
 ## Preview in Redux HD
@@ -2036,8 +2036,8 @@ Two commands do not change the same map at the same time. The second command wai
 first command does not stop in that time, the second command changes nothing, and its text tells you this. The editor also
 does not save or delete a map while a command changes it.
 
-If you stop a command while it writes a map, the next command puts back the files from before it, and its text tells you
-this.
+If you stop a command while it writes a map, the files of the map can be incomplete. The next command restores them, and
+its text tells you this.
 
 ### Commands for a Full Map
 
@@ -2276,7 +2276,7 @@ To use `--data` each time, make a shortcut:
 | "Not all of the copy of...could be read..." | Examine the units, the objectives and the events. Then save the map. |
 | "The editor doesn't know 3 of this mission's units..." | A save removes these units from the mission. To keep them, save the map with a different name. |
 | "Order 2, Attack, never ends..." | Set a condition that ends this order. As an alternative, remove the orders after it. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
-| "The editor stopped before it had written all of..." | The last save of the map stopped before its end. The files of the map are as they were before it. Make your last changes again, or open the recovery copy. |
+| "The editor stopped before it had written all of..." | The last save of the map stopped before its end. The files of the map are as they were before it. If there is a recovery copy, open it. If there is none, make your last changes again. |
 | "Couldn't put...back as it was..." | Make sure that the file is not read-only and that no other program uses it. Then start the editor again. |
 | "Another program is writing..." | The map command changes this map now. Wait until it stops. Then save again. |
 | "Another program changed..." | Refer to [Change the File](#change-the-file). |

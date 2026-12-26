@@ -220,8 +220,9 @@ std::vector<EditorSaveFile> MapDocument::filesOfSave(const CString& path, bool w
                 files.push_back({dataPath + MISSIONS_FOLDER + "\\" + name + suffix, EditorFileWrite::Alone});
             }
 
-            // The map maker's own script comes with the mission to another name.
-            if (missionName().CompareNoCase(name) != 0 && ownScript().value_or(std::nullopt).has_value())
+            // The map maker's own script comes with the mission to a name that doesn't have it yet.
+            if (const std::optional<std::vector<uint8_t>> script = ownScript().value_or(std::nullopt);
+                script.has_value() && FileBytes(ownScriptPath(name)) != script)
             {
                 files.push_back({ownScriptPath(name) + NEW_FILE_SUFFIX, EditorFileWrite::Alone});
                 files.push_back({ownScriptPath(name), EditorFileWrite::Replaced});

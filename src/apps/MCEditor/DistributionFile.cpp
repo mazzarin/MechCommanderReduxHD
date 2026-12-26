@@ -46,12 +46,11 @@ namespace
 
     static_assert(sizeof(FastFileEntry) == 0x106);
 
-    /// <summary>Reads the whole of <paramref name="file"/>.</summary>
-    std::vector<uint8_t> readAll(File& file, int32_t size)
+    /// <summary>The <paramref name="size"/> bytes of <paramref name="file"/>, or none when it's read short.</summary>
+    std::optional<std::vector<uint8_t>> readAll(File& file, int32_t size)
     {
         std::vector<uint8_t> data(static_cast<size_t>(size));
-        file.read(data.data(), size);
-        return data;
+        return file.read(data.data(), size) == size ? std::optional(std::move(data)) : std::nullopt;
     }
 
     /// <summary>
@@ -253,9 +252,15 @@ static bool writeFastFile(const char* responseName, const char* fastFileName,
                 return false;
             }
 
-            const std::vector<uint8_t> bytes = readAll(data, entry.size);
+            const std::optional<std::vector<uint8_t>> bytes = readAll(data, entry.size);
+
+            if (!bytes.has_value())
+            {
+                return false;
+            }
+
             std::vector<uint8_t> packed(LZCompressBound(entry.size));
-            const int32_t packedSize = LZCompress(packed.data(), bytes.data(), entry.size);
+            const int32_t packedSize = LZCompress(packed.data(), bytes->data(), entry.size);
 
             if (packedSize < entry.size)
             {
@@ -281,16 +286,21 @@ static bool writeFastFile(const char* responseName, const char* fastFileName,
 
         if (entry.realSize != 0)
         {
-            const std::vector<uint8_t> bytes = readAll(source, entry.realSize);
+            const std::optional<std::vector<uint8_t>> bytes = readAll(source, entry.realSize);
+
+            if (!bytes.has_value())
+            {
+                return false;
+            }
 
             if (entry.realSize == entry.size)
             {
-                write(bytes.data(), entry.realSize);
+                write(bytes->data(), entry.realSize);
             }
             else
             {
                 std::vector<uint8_t> packed(LZCompressBound(entry.realSize));
-                const int32_t packedSize = LZCompress(packed.data(), bytes.data(), entry.realSize);
+                const int32_t packedSize = LZCompress(packed.data(), bytes->data(), entry.realSize);
                 write(packed.data(), packedSize);
             }
         }
