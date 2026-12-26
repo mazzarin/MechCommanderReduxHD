@@ -183,6 +183,8 @@ namespace MCMapPackage
     bool IsName(std::string_view text);
     /// <summary>"Ronin", "Ronin and magicX"; empty without any.</summary>
     std::string AuthorsOf(const MCFacts& facts);
+    /// <summary>Names in a sentence: "Ronin, magicX and NimoStar".</summary>
+    std::string NamesOf(std::span<const std::string> names);
 
     /// <summary><paramref name="text"/> in small letters, a to z.</summary>
     std::string Lowered(std::string_view text);

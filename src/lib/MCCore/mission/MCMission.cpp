@@ -1373,7 +1373,7 @@ auto MCMission::LoadScenario(std::string_view name) -> void
 
     if (GlobalGameSegment == 0)
     {
-        scenarioName = "bridge";
+        scenarioName = MissionStartFile;
     }
 
     // Port: the scenario's windows are made at the window's size.
@@ -2228,7 +2228,7 @@ auto MCMission::PrepareStart(const std::string& scenarioName) -> int32_t
         }
     }
 
-    const int32_t written = GlobalLog()->PrepareScenario(scenarioName, "bridge");
+    const int32_t written = GlobalLog()->PrepareScenario(scenarioName, MissionStartFile);
 
     if (written == 0 && _Launch != nullptr && !_Launch->TakeFiles())
     {

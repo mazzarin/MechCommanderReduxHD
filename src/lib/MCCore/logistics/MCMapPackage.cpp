@@ -5,6 +5,7 @@
 
 #include "lib/MCJsonText.h"
 #include "lib/MCLz.h"
+#include "main/MCGamePaths.h"
 #include "mission/MCMissionSource.h"
 #include "network/MCMatchFeatures.h"
 #include "platform/MCSafePath.h"
@@ -159,6 +160,25 @@ namespace
                                          : std::optional(static_cast<size_t>(found - MapFolders.begin()));
     }
 
+    bool IsDigit(char c)
+    {
+        return c >= '0' && c <= '9';
+    }
+
+    /// <summary>
+    /// Whether a launch writes a file called <paramref name="name"/> for the mission to load, as if it were in
+    /// <paramref name="folder"/> (main/MCGamePaths.h): a map's own there would be loaded in its place.
+    /// </summary>
+    bool IsLaunchs(std::string_view folder, std::string_view name)
+    {
+        const auto isNumbered = [name](std::string_view before)
+        { return name.starts_with(before) && std::ranges::all_of(name.substr(before.size()), IsDigit); };
+
+        return (folder == MissionFolder && name == MissionStartFile) ||
+               (folder == ProfileFolder && (isNumbered(LaunchedUnitFile) || isNumbered(LaunchedMatchUnitFile))) ||
+               (folder == WarriorFolder && isNumbered(LaunchedPilotFile));
+    }
+
     /// <summary>What's wrong with <paramref name="path"/> as any map's file, a sentence.</summary>
     std::optional<std::string> PathMistake(std::string_view path)
     {
@@ -185,6 +205,11 @@ namespace
         if (type.size() == name.size() || !std::ranges::contains(FolderTypes[*folder], type))
         {
             return std::format("{} isn't a kind of file a map has there.", path);
+        }
+
+        if (IsLaunchs(MapFolders[*folder], name.substr(0, name.size() - type.size())))
+        {
+            return std::format("{} has a name the game keeps for itself.", path);
         }
 
         return std::nullopt;
@@ -238,11 +263,6 @@ namespace
     bool IsWhole(std::string_view text, bool (*fits)(char))
     {
         return !text.empty() && std::ranges::all_of(text, fits);
-    }
-
-    bool IsDigit(char c)
-    {
-        return c >= '0' && c <= '9';
     }
 
     bool IsId(std::string_view text)
@@ -1279,12 +1299,17 @@ bool MCMapPackage::IsName(std::string_view text)
 
 std::string MCMapPackage::AuthorsOf(const MCFacts& facts)
 {
+    return NamesOf(facts.Authors);
+}
+
+std::string MCMapPackage::NamesOf(std::span<const std::string> names)
+{
     std::string all;
 
-    for (size_t i = 0; i < facts.Authors.size(); i++)
+    for (size_t i = 0; i < names.size(); i++)
     {
-        const bool isLast = i + 1 == facts.Authors.size();
-        all += std::format("{}{}", i == 0 ? "" : isLast ? " and " : ", ", facts.Authors[i]);
+        const bool isLast = i + 1 == names.size();
+        all += std::format("{}{}", i == 0 ? "" : isLast ? " and " : ", ", names[i]);
     }
 
     return all;

@@ -102,7 +102,7 @@ namespace
         facts.Kind = MCKind::Campaign;
         facts.Campaign = {
             .Summary = "Three days on the border, with one company.",
-            .Operations = {{.Name = "", .Missions = {"patrol", "bridge"}}, {.Name = "Relief", .Missions = {"convoy"}}}};
+            .Operations = {{.Name = "", .Missions = {"patrol", "river"}}, {.Name = "Relief", .Missions = {"convoy"}}}};
         return facts;
     }
 
@@ -964,6 +964,35 @@ TEST_CASE("Added maps: an unpacked folder and a .dpk are added too")
     CHECK_EQ(game.InMaps(), std::vector<std::string>{"Starfall unpacked"});
 }
 
+TEST_CASE("Map package: a name the game writes a launch's files by is refused")
+{
+    // A mission called so would be played in place of every mission, and a unit so in place of the player's.
+    const auto refused = [](const MCFacts& facts, std::vector<MCMapFile> files)
+    {
+        const MCResult<std::vector<uint8_t>> zip = Zip(facts, std::move(files));
+        return zip.has_value() ? std::string() : zip.error();
+    };
+
+    CHECK_EQ(refused(FactsFor("bridge"), FilesFor("bridge")),
+             "data/missions/bridge.abl has a name the game keeps for itself.");
+    MCForged forged = MCForged::Right();
+    forged.Add("data/missions/profiles/mech0000.fit", "x");
+    CHECK_EQ(forged.Refused(), "data/missions/profiles/mech0000.fit has a name the game keeps for itself.");
+
+    for (const std::string_view path : {"data/missions/profiles/mech0000.fit", "data/missions/profiles/part12.fit",
+                                        "data/missions/warriors/warr0011.fit"})
+    {
+        std::vector<MCMapFile> files = FilesFor(MapFile);
+        files.push_back({.Path = std::string(path), .Bytes = BytesOf("a weaker unit")});
+        CHECK_EQ(refused(FactsFor(MapFile), files), std::format("{} has a name the game keeps for itself.", path));
+    }
+
+    std::vector<MCMapFile> files = FilesFor(MapFile);
+    files.push_back({.Path = "data/missions/profiles/mechanic.fit", .Bytes = BytesOf("a unit")});
+    files.push_back({.Path = "data/missions/warriors/bridge.fit", .Bytes = BytesOf("a pilot")});
+    CHECK_EQ(refused(FactsFor(MapFile), files), "");
+}
+
 TEST_CASE("Campaign package: a campaign packed is read back as it was, and a map's list says nothing of one")
 {
     const MCFacts facts = CampaignFacts();
@@ -1011,7 +1040,7 @@ TEST_CASE("Campaign package: one that isn't right is refused")
 
     for (const std::string_view path :
          {"campaign.json", "data/missions/mechcmdr1.fit", "data/missions/xpur.fit", "data/savegame/start0.pkk",
-          "data/savegame/bridge.sol", "data/missions/stranger.fit", "data/art/logo.tga"})
+          "data/savegame/river.sol", "data/missions/stranger.fit", "data/art/logo.tga"})
     {
         CHECK(Has(spoiled([&path](MCForged& it) { it.Add(std::string(path), "x"); }), path));
     }
@@ -1033,7 +1062,7 @@ TEST_CASE("Campaign package: one that isn't right is refused")
     CHECK(Has(listed("name", "A \" quote"), "\"name\""));
     CHECK(Has(listed("operations", MCOrderedJson::array()), "\"operations\""));
     CHECK(Has(listed("operations", {{{"name", ""}, {"missions", MCOrderedJson::array()}}}), "\"operations\""));
-    CHECK(Has(listed("operations", {{{"name", ""}, {"missions", {"patrol", "bridge", "patrol"}}}}), "\"operations\""));
+    CHECK(Has(listed("operations", {{{"name", ""}, {"missions", {"patrol", "river", "patrol"}}}}), "\"operations\""));
     CHECK(Has(listed("operations", {{{"name", ""}, {"missions", {"../patrol"}}}}), "\"operations\""));
     CHECK(Has(listed("operations", {{{"name", "A \"\r\nl Scenario0Operation"}, {"missions", {"patrol"}}}}),
               "\"operations\""));
@@ -1064,13 +1093,13 @@ TEST_CASE("Added campaigns: one is unpacked for the game to play, beside maps wi
     const std::filesystem::path sent = game.Sent("frontier.mcgmap", Packed(facts, CampaignFiles(facts)));
     REQUIRE(MCAddedMaps::Add(game.Places, sent).has_value());
 
-    MCFacts bridge = FactsFor("bridge", "1", "bridge-00000009");
-    bridge.Kind = MCKind::Solo;
-    Write(game.Maps() / "bridge.mcgmap", Text(Packed(bridge, FilesFor("bridge", "alone", MCKind::Solo))));
+    MCFacts river = FactsFor("river", "1", "river-00000009");
+    river.Kind = MCKind::Solo;
+    Write(game.Maps() / "river.mcgmap", Text(Packed(river, FilesFor("river", "alone", MCKind::Solo))));
     MCAddedMaps::MCStarted started = MCAddedMaps::Start(game.Places);
     REQUIRE_EQ(started.Campaigns.size(), 1);
     CHECK_EQ(started.Campaigns[0].Id, facts.Id);
-    CHECK_EQ(Played(game, started, "data\\terrain\\bridge.elv"), "data/terrain/bridge.elvalone");
+    CHECK_EQ(Played(game, started, "data\\terrain\\river.elv"), "data/terrain/river.elvalone");
     CHECK_EQ(Played(game, started, "data\\terrain\\patrol.elv"), "the player's own");
     CHECK(!started.Files.contains("data\\missions\\mechcmdr1.fit"));
 

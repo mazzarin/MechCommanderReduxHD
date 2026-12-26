@@ -27,7 +27,7 @@ namespace
     /// <summary>A campaign's text of two missions, with <paramref name="more"/> after them.</summary>
     std::string TextWith(std::string_view more)
     {
-        return std::format("{{ \"format\": 1, \"name\": \"Frontier\",\n\"missions\": [\"patrol\", \"bridge\"],\n{} }}",
+        return std::format("{{ \"format\": 1, \"name\": \"Frontier\",\n\"missions\": [\"patrol\", \"river\"],\n{} }}",
                            more);
     }
 }
@@ -35,20 +35,20 @@ namespace
 TEST_CASE("Campaign text: its missions are read in order, and its operations")
 {
     // The smallest there is: every mission in one operation, which has only its number.
-    MCCampaignReading read = MCReadCampaign(R"({ "format": 1, "name": "Frontier", "missions": ["Patrol", "bridge"] })");
+    MCCampaignReading read = MCReadCampaign(R"({ "format": 1, "name": "Frontier", "missions": ["Patrol", "river"] })");
     CHECK(read.Mistakes.empty());
     CHECK_EQ(read.Campaign.Name, "Frontier");
     CHECK_EQ(read.Campaign.Summary, "");
     REQUIRE_EQ(read.Campaign.Operations.size(), 1);
     CHECK_EQ(read.Campaign.Operations[0].Name, "");
-    CHECK_EQ(read.Campaign.Operations[0].Missions, (std::vector<std::string>{"patrol", "bridge"}));
+    CHECK_EQ(read.Campaign.Operations[0].Missions, (std::vector<std::string>{"patrol", "river"}));
 
     read = MCReadCampaign(R"({
         "format": 1,
         "name": "Frontier",
         "summary": "Three days on the border.",
         "missions": [
-            "patrol", "bridge",
+            "patrol", "river",
             ["relief", "convoy"],
             "siege"
         ],
@@ -57,11 +57,11 @@ TEST_CASE("Campaign text: its missions are read in order, and its operations")
     CHECK(read.Mistakes.empty());
     CHECK_EQ(read.Campaign.Summary, "Three days on the border.");
     CHECK(read.Campaign.Operations ==
-          (std::vector<MCCampaignOperation>{{.Name = "Border", .Missions = {"patrol", "bridge"}},
+          (std::vector<MCCampaignOperation>{{.Name = "Border", .Missions = {"patrol", "river"}},
                                             {.Name = "Relief", .Missions = {"relief", "convoy"}},
                                             {.Name = "", .Missions = {"siege"}}}));
     CHECK_EQ(MCCampaignMissions(read.Campaign.Operations),
-             (std::vector<std::string>{"patrol", "bridge", "relief", "convoy", "siege"}));
+             (std::vector<std::string>{"patrol", "river", "relief", "convoy", "siege"}));
     REQUIRE_EQ(read.MissionPlaces.size(), 5);
     CHECK_EQ(read.MissionPlaces[4].Line, 8);
     CHECK_EQ(read.NamePlace.Line, 3);
@@ -94,14 +94,13 @@ TEST_CASE("Campaign text: a mistake is told with its line and what to write")
     const auto withMissions = [](std::string_view missions)
     { return MistakesIn(std::format("{{ \"format\": 1, \"name\": \"Frontier\",\n\"missions\": {} }}", missions)); };
 
-    CHECK_EQ(withMissions("[\"patrol\",\n\"bridge\",\n\"Patrol\"]"),
+    CHECK_EQ(withMissions("[\"patrol\",\n\"river\",\n\"Patrol\"]"),
              "4: \"patrol\" is in the campaign twice: it's in line 2 too\n");
     CHECK(withMissions("[]").starts_with("2: \"missions\" is empty: write "));
     CHECK(withMissions("\"patrol\"").starts_with("2: \"missions\" must be a list in [ ]: write "));
     CHECK_EQ(withMissions("[\"patrol\", []]"), "2: an operation, a list in [ ], has no missions\n");
-    CHECK_EQ(withMissions("[\"patrol\", 7, [[\"bridge\"]]]"),
-             "2: \"missions\" must hold the names of missions in \"\n"
-             "2: \"missions\" must hold the names of missions in \"\n");
+    CHECK_EQ(withMissions("[\"patrol\", 7, [[\"river\"]]]"), "2: \"missions\" must hold the names of missions in \"\n"
+                                                             "2: \"missions\" must hold the names of missions in \"\n");
 
     std::string many = "[\"m0\"";
 
