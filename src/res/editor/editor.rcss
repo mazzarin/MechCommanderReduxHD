@@ -18,6 +18,7 @@ body { width: 100%; height: 100%; }
 .group { flex: 0 0 1dp; height: 20dp; margin: 0 5dp 0 3dp; background-color: var(--line); }
 
 #middle { flex: 1 1 0; display: flex; flex-direction: row; }
+#centre { flex: 1 1 0; display: flex; flex-direction: column; }
 #map { flex: 1 1 0; position: relative; }
 #map-view { position: absolute; left: 0; top: 0; right: 12dp; bottom: 12dp; }
 .scroll { position: absolute; background-color: var(--bar); }
@@ -28,6 +29,32 @@ body { width: 100%; height: 100%; }
 #thumb-across { top: 3dp; height: 6dp; }
 #thumb-down { left: 3dp; width: 6dp; }
 #corner { position: absolute; right: 0; bottom: 0; width: 12dp; height: 12dp; background-color: var(--bar); }
+
+/* Find on the map, over its top right corner. */
+#find { position: absolute; top: 10dp; right: 28dp; box-sizing: border-box; height: 40dp; padding: 0 2dp 0 7dp; display: flex;
+        flex-direction: row; align-items: center; background-color: var(--bar); border: 1dp var(--edge); border-radius: 6dp; }
+#find-box { flex: 0 0 190dp; position: relative; }
+#find-box .sign { position: absolute; left: 7dp; top: 5dp; width: 16dp; height: 16dp; image-color: var(--dim); }
+#find-text { width: 100%; padding-left: 28dp; }
+#find-text:placeholder-shown { color: var(--dim); }
+#find-count { flex: 0 0 64dp; margin: 0 6dp; height: 18dp; text-align: center; white-space: nowrap; color: var(--dim); }
+#find button { flex: 0 0 28dp; height: 28dp; margin-right: 6dp; border-radius: 4dp; tab-index: none; }
+#find button img { display: block; width: 16dp; height: 16dp; margin: 6dp; image-color: var(--text); }
+#find button:hover { background-color: var(--hover); }
+#find button.off { background-color: transparent; }
+#find button.off img { image-color: var(--disabled); }
+
+#problems { flex: 0 0 167dp; background-color: var(--pane); border-top: 1dp var(--line); }
+#problems-list { flex: 1 1 0; overflow: auto; tab-index: auto; }
+#problems-list .content { position: relative; display: block; width: 100%; }
+#problems-list .line { padding: 0 12dp; border-radius: 0; }
+#problems-list .line img { flex: 0 0 16dp; width: 16dp; height: 16dp; margin-right: 10dp; }
+#problems-list .line div { flex: 1 1 0; }
+#problems-list .stop { image-color: var(--stop); }
+#problems-list .warning { image-color: var(--warning); }
+#problems-list .line:hover { background-color: var(--hover); }
+#problems-list .line.on { background-color: var(--on); color: var(--text); }
+#problems-empty { position: absolute; padding: 35dp 12dp 0 12dp; color: var(--dim); }
 
 #panes { flex: 0 0 320dp; display: flex; flex-direction: column; border-left: 1dp var(--line); }
 .pane { display: flex; flex-direction: column; }
@@ -69,7 +96,7 @@ body { width: 100%; height: 100%; }
 #status { flex: 0 0 24dp; display: flex; flex-direction: row; background-color: var(--bar); border-top: 1dp var(--line);
           font-size: 12dp; line-height: 24dp; white-space: nowrap; overflow: hidden; }
 #status-text { flex: 1 1 0; padding: 0 10dp; overflow: hidden; height: 24dp; }
-#map-problems { flex: 0 0 auto; padding: 0 10dp; color: var(--warning); }
+#map-problems { flex: 0 0 auto; padding: 0 10dp; color: var(--warning); cursor: pointer; }
 #place { flex: 0 0 auto; display: flex; flex-direction: row; color: var(--dim); }
 #place > div { flex: 0 0 auto; padding: 0 8dp; border-left: 1dp var(--line); height: 24dp; }
 #place > div:empty { display: none; }

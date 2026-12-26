@@ -1382,6 +1382,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - More than six objectives no longer draw garbage marks, and marks near the picture's edges are clipped.
 - A `.dpk` is written under the whole name you choose. The editor took each `.dpk` out of the name first: `YARD.DPK`
   became `YARD.DPK.DPK`, and `yard.dpk.v2.dpk` replaced `yard.v2.dpk` without asking.
+- **Redux HD.** On a disk that is nearly full, a `.dpk` is no longer written without the map's Redux HD pictures. The editor
+  says that it can't be written.
 - Writing a `.dpk` of a map called Terrain, Mission, Art, Shapes or Misc no longer deletes the game's archive of that name
   (`TERRAIN.FST`). The original made its own under the map's name in the game's folder, and deleted it when it was done.
 - Deleting or saving a map no longer takes another mission's briefing. The original names a match map's briefings by a

@@ -11,11 +11,28 @@
             <div id="main-bar" class="bar"></div>
         </div>
         <div id="middle">
+            <div id="centre">
             <div id="map">
                 <div id="map-view"></div>
                 <div id="scroll-across" class="scroll"><div id="thumb-across" class="thumb"></div></div>
                 <div id="scroll-down" class="scroll"><div id="thumb-down" class="thumb"></div></div>
                 <div id="corner"></div>
+                <div id="find" class="hidden">
+                    <div id="find-box">
+                        <input type="text" id="find-text" act="find-text" placeholder="Find on the map"/>
+                        <img class="sign" src="sign:0"/>
+                    </div>
+                    <div id="find-count"></div>
+                    <button id="find-previous" act="find-previous" title="Previous (Shift+Enter)"><img src="sign:2"/></button>
+                    <button id="find-next" act="find-next" title="Next (Enter)"><img src="sign:3"/></button>
+                    <button id="find-close" act="find-close" title="Close (Esc)"><img src="sign:1"/></button>
+                </div>
+            </div>
+            <div id="problems" class="pane hidden">
+                <div class="caption">Problems</div>
+                <div id="problems-list"></div>
+                <div id="problems-empty" class="hidden"></div>
+            </div>
             </div>
             <div id="panes">
                 <div id="tactical" class="pane">
@@ -40,7 +57,7 @@
         </div>
         <div id="status">
             <div id="status-text"></div>
-            <div id="map-problems"></div>
+            <div id="map-problems" act="map-problems"></div>
             <div id="place">
                 <div id="place-cell"></div>
                 <div id="place-x"></div>

@@ -91,6 +91,8 @@ public:
 
     /// <summary>Loads the document <paramref name="file"/>; it's shown by the caller.</summary>
     std::expected<std::reference_wrapper<Rml::ElementDocument>, std::string> load(const std::string& file);
+    /// <summary>The folder of the documents and their pictures.</summary>
+    static std::filesystem::path folder();
     /// <summary>Has the documents ask for the picture <paramref name="name"/> again: it's another now.</summary>
     static void forgetPicture(const std::string& name);
 

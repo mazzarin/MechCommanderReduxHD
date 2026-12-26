@@ -1,5 +1,7 @@
 #include "stdafx.h"
 #include "window/MainWindow.h"
+#include "EditorFiles.h"
+#include "EditorPath.h"
 #include "EditorText.h"
 #include "IconPaths.h"
 #include "MultiMap.h"
@@ -52,13 +54,13 @@ namespace
     };
 
     constexpr Pane PANES[] = {
-        {ID_VIEW_TACTICAL_MAP, "tactical"},
-        {ID_VIEW_MAP_FEATURES_PALETTE, "features"},
-        {ID_VIEW_MAIN_TOOLBAR, "main-bar"},
-        {ID_VIEW_STANDARD_TOOLBAR, "standard-bar"},
+        {ID_VIEW_TACTICAL_MAP, "tactical"}, {ID_VIEW_MAP_FEATURES_PALETTE, "features"}, {ID_VIEW_PROBLEMS, "problems"},
+        {ID_VIEW_MAIN_TOOLBAR, "main-bar"}, {ID_VIEW_STANDARD_TOOLBAR, "standard-bar"},
     };
 
     constexpr char HIDDEN[] = "hidden";
+    /// <summary>The map makers' maps, in the game's folder.</summary>
+    constexpr char MAPS_FOLDER[] = "\\Data\\Terrain";
 
     /// <summary>How long the map's problems wait for the edits to stop, in milliseconds.</summary>
     constexpr uint64_t PROBLEMS_DELAY = 600;
@@ -135,7 +137,8 @@ void MainWindow::measure()
 
 void MainWindow::useTheme()
 {
-    _ui->setDark(_options.isDark.value_or(SDL_GetSystemTheme() == SDL_SYSTEM_THEME_DARK));
+    const std::optional<bool> isChosen = _options.isDark.has_value() ? _options.isDark : _settings.isDark;
+    _ui->setDark(isChosen.value_or(SDL_GetSystemTheme() == SDL_SYSTEM_THEME_DARK));
 }
 
 void MainWindow::layOut()
@@ -156,6 +159,9 @@ void MainWindow::update()
     layOut();
     _pieces.update();
     _library->update();
+    _find->update();
+    updateProblems();
+    _problems->update();
 
     if (!_boxes.empty())
     {
@@ -166,7 +172,6 @@ void MainWindow::update()
     updateTitle();
     updateScrollBars();
     updateStatus();
-    updateProblems();
     updateTip();
     _ui->update();
 }
@@ -221,6 +226,21 @@ std::expected<void, std::string> MainWindow::writePicture(const std::filesystem:
 void MainWindow::showMenus()
 {
     _menus = menuBarOf(_isMatch, hasCommand);
+    const std::filesystem::path here = filePath(EditorDataPath() + MAPS_FOLDER);
+    std::vector<std::string> names;
+    _recentHere.clear();
+
+    for (const std::filesystem::path& map : _settings.recentMaps)
+    {
+        // The maps of a copy of the game are only that copy's.
+        if (std::error_code error; std::filesystem::equivalent(map.parent_path(), here, error))
+        {
+            _recentHere.push_back(map);
+            names.push_back(map.stem().string());
+        }
+    }
+
+    addRecentMaps(_menus, names);
 
     if (_menuBar != nullptr)
     {
@@ -234,7 +254,8 @@ MenuItemState MainWindow::stateOf(uint32_t command)
 
     if (!_boxes.empty())
     {
-        return {.isEnabled = false};
+        // Quit at the start's boxes loses nothing.
+        return {.isEnabled = command == ID_APP_EXIT && !hasMap};
     }
 
     if (isFieldCommand(command))
@@ -247,6 +268,11 @@ MenuItemState MainWindow::stateOf(uint32_t command)
         return {.isChecked = !part(pane->id).IsClassSet(HIDDEN)};
     }
 
+    if (command - ID_FILE_MRU_FIRST < _recentHere.size())
+    {
+        return {};
+    }
+
     if (isMissionBox(command))
     {
         return {.isEnabled = hasMap};
@@ -254,7 +280,9 @@ MenuItemState MainWindow::stateOf(uint32_t command)
 
     switch (command)
     {
+        case ID_FILE_NEW:
         case ID_FILE_OPEN:
+        case ID_APP_ABOUT:
         case ID_APP_EXIT:
         case ID_EDIT_SEARCH_FEATURES:
         case ID_HELP:
@@ -264,7 +292,11 @@ MenuItemState MainWindow::stateOf(uint32_t command)
         case ID_FILE_SAVE:
         case ID_FILE_SAVE_AS:
         case ID_FILE_SAVE_MAP_ONLY:
+        case ID_FILE_WRITE_DISTRIBUTION_FILE_DPK:
+        case ID_EDIT_FIND:
             return {.isEnabled = hasMap};
+        case ID_MISSION_PREVIEW:
+            return {.isEnabled = hasMap && _isMatch};
         default:
             break;
     }
@@ -440,6 +472,7 @@ void MainWindow::updateProblems()
     if (_document.map == nullptr)
     {
         setIndicator("map-problems", CString());
+        _problems->setProblems({}, CString());
         return;
     }
 
@@ -449,18 +482,20 @@ void MainWindow::updateProblems()
     }
 
     const ProblemsState state = _document.problemsState();
-    const uint64_t now = SDL_GetTicks();
 
     if (state != _problemsState)
     {
         _problemsState = state;
-        _problemsAt = now + PROBLEMS_DELAY;
+        _problemsAt = now() + PROBLEMS_DELAY;
     }
 
-    if (_problemsAt != 0 && now >= _problemsAt)
+    if (_problemsAt != 0 && now() >= _problemsAt)
     {
         _problemsAt = 0;
-        setIndicator("map-problems", MCProblemCount(_document.findProblems().list.size()).c_str());
+        MapProblems problems = _document.findProblems();
+        setIndicator("map-problems", MCProblemCount(problems.list.size()).c_str());
+        _problems->setProblems(std::move(problems.list),
+                               resourceText(problems.hasMission ? IDS_NO_PROBLEMS : IDS_NO_MISSION));
     }
 }
 
@@ -468,8 +503,66 @@ void MainWindow::togglePane(uint32_t command)
 {
     Rml::Element& pane = part(paneOf(command)->id);
     pane.SetClass(HIDDEN, !pane.IsClassSet(HIDDEN));
-    // The column goes with the last of its panes.
+    updatePanes();
+    keepSettings();
+}
+
+void MainWindow::updatePanes()
+{
     part("panes").SetClass(HIDDEN, part("tactical").IsClassSet(HIDDEN) && part("features").IsClassSet(HIDDEN));
+}
+
+void MainWindow::restorePanes()
+{
+    for (const Pane& pane : PANES)
+    {
+        if (const auto kept = _settings.panes.find(pane.id); kept != _settings.panes.end())
+        {
+            part(pane.id).SetClass(HIDDEN, !kept->second);
+        }
+    }
+
+    updatePanes();
+}
+
+void MainWindow::keepSettings()
+{
+    if (_options.settings.empty())
+    {
+        return;
+    }
+
+    for (const Pane& pane : PANES)
+    {
+        _settings.panes.insert_or_assign(pane.id, !part(pane.id).IsClassSet(HIDDEN));
+    }
+
+    const SDL_WindowFlags flags = SDL_GetWindowFlags(_window.get());
+    _settings.isMaximized = (flags & SDL_WINDOW_MAXIMIZED) != 0;
+
+    if ((flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_FULLSCREEN)) == 0)
+    {
+        int width = 0;
+        int height = 0;
+        SDL_GetWindowSize(_window.get(), &width, &height);
+        const float scale = _options.scale.value_or(1.0f);
+        const auto points = [scale](int size) { return static_cast<int32_t>(static_cast<float>(size) / scale); };
+        _settings.size = EditorSettings::Size{points(width), points(height)};
+    }
+
+    if (_settings == _settingsKept)
+    {
+        return;
+    }
+
+    if (const auto written = _settings.write(_options.settings); !written)
+    {
+        // Nothing of a map is lost with them.
+        SDL_Log("%s", written.error().c_str());
+        return;
+    }
+
+    _settingsKept = _settings;
 }
 
 void MainWindow::openPopup(const PopupMenu& popup, SDL_FPoint point)
@@ -601,9 +694,9 @@ int MainWindow::showSystemMessage(const EditorMessage& message)
 
     if (!SDL_ShowMessageBox(&data, &answer) || answer <= 0)
     {
-        // Not shown, or closed without a button: what loses nothing.
+        // Not shown, or closed without a button: what loses nothing, and to a question of yes or no neither.
         SDL_Log("A message of the map editor wasn't answered (%s): %s", SDL_GetError(), text.c_str());
-        return shown.back().buttonID;
+        return buttons == MB_YESNO ? 0 : shown.back().buttonID;
     }
 
     return answer;

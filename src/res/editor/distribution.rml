@@ -1,0 +1,43 @@
+<rml>
+<head>
+    <title>Write Distribution File</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 460dp; }
+        .field { margin-bottom: 14dp; }
+        #distribution-author, #distribution-kind { width: 100%; }
+        #distribution-version { width: 120dp; }
+        .field.last { margin-bottom: 0; }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption">Write Distribution File</div>
+            <div class="inside">
+                <div class="field">
+                    <div class="label">Made by</div>
+                    <input type="text" id="distribution-author" act="distribution-author"/>
+                </div>
+                <div class="field">
+                    <div class="label">Version</div>
+                    <input type="text" id="distribution-version" act="distribution-version"/>
+                </div>
+                <div class="field last">
+                    <div class="label">Save as type</div>
+                    <select id="distribution-kind" act="distribution-kind">
+                        <option value="mcgmap" selected>Redux HD Maps (*.mcgmap)</option>
+                        <option value="dpk">MCX Distribution Files, for the original game (*.dpk)</option>
+                    </select>
+                </div>
+            </div>
+            <div class="foot">
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">OK</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

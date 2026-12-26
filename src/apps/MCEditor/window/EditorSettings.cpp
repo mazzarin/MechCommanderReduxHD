@@ -1,0 +1,189 @@
+#include "stdafx.h"
+#include "window/EditorSettings.h"
+#include "lib/MCJsonText.h"
+#include "window/WindowSdl.h"
+
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <system_error>
+
+namespace
+{
+    // The file's members.
+    constexpr char WINDOW[] = "window";
+    constexpr char WIDTH[] = "width";
+    constexpr char HEIGHT[] = "height";
+    constexpr char MAXIMIZED[] = "maximized";
+    constexpr char THEME[] = "theme";
+    constexpr char DARK[] = "dark";
+    constexpr char LIGHT[] = "light";
+    constexpr char PANES[] = "panes";
+    constexpr char RECENT[] = "recentMaps";
+    constexpr char DISTRIBUTION[] = "distributionFolder";
+
+    /// <summary>What the file is written as before it takes the last one's place.</summary>
+    constexpr char UNFINISHED[] = ".new";
+
+    std::string utf8Of(const std::filesystem::path& path)
+    {
+        const std::u8string text = path.u8string();
+        return {text.begin(), text.end()};
+    }
+
+    /// <summary>The member <paramref name="name"/> of <paramref name="object"/>; null without one.</summary>
+    const MCOrderedJson& member(const MCOrderedJson& object, const char* name)
+    {
+        static const MCOrderedJson none;
+        const auto found = object.is_object() ? object.find(name) : object.end();
+        return object.is_object() && found != object.end() ? *found : none;
+    }
+
+    /// <summary>The whole path <paramref name="value"/> says; empty for anything else.</summary>
+    std::filesystem::path pathOf(const MCOrderedJson& value)
+    {
+        if (!value.is_string())
+        {
+            return {};
+        }
+
+        const auto& text = value.get_ref<const std::string&>();
+        std::filesystem::path path(std::u8string(text.begin(), text.end()));
+        return path.is_absolute() ? path : std::filesystem::path();
+    }
+
+    std::optional<EditorSettings::Size> sizeOf(const MCOrderedJson& window)
+    {
+        const MCOrderedJson& width = member(window, WIDTH);
+        const MCOrderedJson& height = member(window, HEIGHT);
+
+        if (!width.is_number_integer() || !height.is_number_integer() ||
+            !EditorSettings::isSide(width.get<int64_t>()) || !EditorSettings::isSide(height.get<int64_t>()))
+        {
+            return std::nullopt;
+        }
+
+        return EditorSettings::Size{width.get<int32_t>(), height.get<int32_t>()};
+    }
+}
+
+EditorSettings EditorSettings::read(const std::filesystem::path& file)
+{
+    EditorSettings settings;
+    std::ifstream stream(file, std::ios::binary);
+
+    if (!stream)
+    {
+        return settings;
+    }
+
+    const std::string text{std::istreambuf_iterator<char>(stream), std::istreambuf_iterator<char>()};
+    const MCOrderedJson all = MCOrderedJson::parse(text, nullptr, false);
+
+    if (!all.is_object())
+    {
+        SDL_Log("The map editor's settings %s aren't as they must be: it starts without them", utf8Of(file).c_str());
+        return settings;
+    }
+
+    const MCOrderedJson& window = member(all, WINDOW);
+    settings.size = sizeOf(window);
+    settings.isMaximized = member(window, MAXIMIZED) == true;
+
+    if (const MCOrderedJson& theme = member(all, THEME); theme == DARK || theme == LIGHT)
+    {
+        settings.isDark = theme == DARK;
+    }
+
+    if (const MCOrderedJson& panes = member(all, PANES); panes.is_object())
+    {
+        for (const auto& [id, isShown] : panes.items())
+        {
+            if (isShown.is_boolean())
+            {
+                settings.panes.emplace(id, isShown.get<bool>());
+            }
+        }
+    }
+
+    if (const MCOrderedJson& recent = member(all, RECENT); recent.is_array())
+    {
+        for (const MCOrderedJson& map : recent)
+        {
+            if (std::filesystem::path path = pathOf(map); !path.empty() && settings.recentMaps.size() < MOST_RECENT)
+            {
+                settings.recentMaps.push_back(std::move(path));
+            }
+        }
+    }
+
+    settings.distributionFolder = pathOf(member(all, DISTRIBUTION));
+    return settings;
+}
+
+std::expected<void, std::string> EditorSettings::write(const std::filesystem::path& file) const
+{
+    MCOrderedJson all = MCOrderedJson::object();
+
+    all[WINDOW] = {{MAXIMIZED, isMaximized}};
+
+    if (size.has_value())
+    {
+        all[WINDOW][WIDTH] = size->width;
+        all[WINDOW][HEIGHT] = size->height;
+    }
+
+    if (isDark.has_value())
+    {
+        all[THEME] = *isDark ? DARK : LIGHT;
+    }
+
+    all[PANES] = MCOrderedJson::object();
+
+    for (const auto& [id, isShown] : panes)
+    {
+        all[PANES][id] = isShown;
+    }
+
+    all[RECENT] = MCOrderedJson::array();
+
+    for (const std::filesystem::path& map : recentMaps)
+    {
+        all[RECENT].push_back(utf8Of(map));
+    }
+
+    if (!distributionFolder.empty())
+    {
+        all[DISTRIBUTION] = utf8Of(distributionFolder);
+    }
+
+    // Beside the last one, which stays when this can't be written whole.
+    std::filesystem::path unfinished = file;
+    unfinished += UNFINISHED;
+    std::ofstream stream(unfinished, std::ios::binary | std::ios::trunc);
+    stream << MCJsonText::Written(all);
+    stream.close();
+    std::error_code error;
+
+    if (stream)
+    {
+        std::filesystem::rename(unfinished, file, error);
+    }
+
+    if (!stream || error)
+    {
+        std::error_code ignored;
+        std::filesystem::remove(unfinished, ignored);
+        return std::unexpected(std::format("The map editor's settings {} can't be written{}{}", utf8Of(file),
+                                           error ? ": " : "", error ? error.message() : std::string()));
+    }
+
+    return {};
+}
+
+void EditorSettings::addRecent(const std::filesystem::path& map)
+{
+    std::erase(recentMaps, map);
+    recentMaps.insert(recentMaps.begin(), map);
+    recentMaps.resize((std::min)(recentMaps.size(), MOST_RECENT));
+}

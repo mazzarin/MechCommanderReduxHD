@@ -109,3 +109,12 @@ scrollbarcorner { width: 0; height: 0; }
 .radio.on .dot { display: block; }
 .radio.off { color: var(--disabled); }
 .radio.off .mark { border-color: var(--disabled); }
+
+/* A slider: a line with a round thumb, which the arrow keys move too. */
+input.range { display: block; box-sizing: border-box; width: 100%; height: 20dp; tab-index: auto; focus: auto; }
+input.range slidertrack { height: 4dp; margin-top: 8dp; border-radius: 2dp; background-color: var(--under-edge); }
+input.range sliderprogress { height: 4dp; border-radius: 2dp; background-color: var(--accent); }
+input.range sliderbar { width: 16dp; height: 16dp; margin-top: 2dp; border-radius: 8dp; background-color: var(--accent);
+                        cursor: pointer; }
+input.range:focus-visible sliderbar { background-color: var(--text); }
+input.range sliderarrowdec, input.range sliderarrowinc { width: 0; height: 0; }

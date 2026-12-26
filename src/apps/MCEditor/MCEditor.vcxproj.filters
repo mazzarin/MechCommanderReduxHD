@@ -33,6 +33,7 @@
     <ClCompile Include="DialogTheme.cpp" />
     <ClCompile Include="DistributionDialog.cpp" />
     <ClCompile Include="DistributionFile.cpp" />
+    <ClCompile Include="DistributionWrite.cpp" />
     <ClCompile Include="DreditorApp.cpp" />
     <ClCompile Include="DreditorDoc.cpp" />
     <ClCompile Include="DreditorDocSave.cpp" />
@@ -71,6 +72,7 @@
     <ClCompile Include="EventsDialog.cpp" />
     <ClCompile Include="FindBar.cpp" />
     <ClCompile Include="FindingText.cpp" />
+    <ClCompile Include="FindModel.cpp" />
     <ClCompile Include="FinishedMaps.cpp" />
     <ClCompile Include="FitAbl.cpp" />
     <ClCompile Include="FitAblFit.cpp" />
@@ -128,6 +130,7 @@
     <ClCompile Include="MapDelete.cpp" />
     <ClCompile Include="MapDocument.cpp" />
     <ClCompile Include="MapDocumentMission.cpp" />
+    <ClCompile Include="MapDocumentRecovery.cpp" />
     <ClCompile Include="MapDocumentSave.cpp" />
     <ClCompile Include="MapEditList.cpp" />
     <ClCompile Include="MapEditor.cpp" />
@@ -175,6 +178,7 @@
     <ClCompile Include="MultiMap.cpp" />
     <ClCompile Include="MultiView.cpp" />
     <ClCompile Include="NewMapDialog.cpp" />
+    <ClCompile Include="NewMapModel.cpp" />
     <ClCompile Include="ObjectCopy.cpp" />
     <ClCompile Include="Objective.cpp" />
     <ClCompile Include="ObjectiveMainRecord.cpp" />
@@ -290,6 +294,15 @@
     </ClCompile>
     <ClCompile Include="ViewTools.cpp" />
     <ClCompile Include="WaysOut.cpp" />
+    <ClCompile Include="window\EditorSettings.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\FileBoxes.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\FindPanel.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
     <ClCompile Include="window\ForceBoxes.cpp">
       <Filter>window</Filter>
     </ClCompile>
@@ -326,7 +339,13 @@
     <ClCompile Include="window\PickList.cpp">
       <Filter>window</Filter>
     </ClCompile>
+    <ClCompile Include="window\ProblemsPanel.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
     <ClCompile Include="window\ScrollArea.cpp">
+      <Filter>window</Filter>
+    </ClCompile>
+    <ClCompile Include="window\StartBoxes.cpp">
       <Filter>window</Filter>
     </ClCompile>
     <ClCompile Include="window\TacticalPanel.cpp">
@@ -366,6 +385,7 @@
     <ClInclude Include="DialogTheme.h" />
     <ClInclude Include="DistributionDialog.h" />
     <ClInclude Include="DistributionFile.h" />
+    <ClInclude Include="DistributionWrite.h" />
     <ClInclude Include="DreditorApp.h" />
     <ClInclude Include="DreditorDoc.h" />
     <ClInclude Include="DreditorView.h" />
@@ -401,6 +421,7 @@
     <ClInclude Include="EventsDialog.h" />
     <ClInclude Include="FindBar.h" />
     <ClInclude Include="FindingText.h" />
+    <ClInclude Include="FindModel.h" />
     <ClInclude Include="FinishedMaps.h" />
     <ClInclude Include="FitAbl.h" />
     <ClInclude Include="FitAblSchema.h" />
@@ -495,6 +516,7 @@
     <ClInclude Include="MultiMap.h" />
     <ClInclude Include="MultiView.h" />
     <ClInclude Include="NewMapDialog.h" />
+    <ClInclude Include="NewMapModel.h" />
     <ClInclude Include="ObjectCopy.h" />
     <ClInclude Include="Objective.h" />
     <ClInclude Include="ObjectiveMainRecord.h" />
@@ -617,6 +639,15 @@
     </ClInclude>
     <ClInclude Include="ViewTools.h" />
     <ClInclude Include="WaysOut.h" />
+    <ClInclude Include="window\EditorSettings.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\FileBoxes.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\FindPanel.h">
+      <Filter>window</Filter>
+    </ClInclude>
     <ClInclude Include="window\ForceBoxes.h">
       <Filter>window</Filter>
     </ClInclude>
@@ -653,7 +684,13 @@
     <ClInclude Include="window\PickList.h">
       <Filter>window</Filter>
     </ClInclude>
+    <ClInclude Include="window\ProblemsPanel.h">
+      <Filter>window</Filter>
+    </ClInclude>
     <ClInclude Include="window\ScrollArea.h">
+      <Filter>window</Filter>
+    </ClInclude>
+    <ClInclude Include="window\StartBoxes.h">
       <Filter>window</Filter>
     </ClInclude>
     <ClInclude Include="window\TacticalPanel.h">

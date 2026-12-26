@@ -1,5 +1,7 @@
 #pragma once
 
+#include "NewMapModel.h"
+
 /// <summary>
 /// A new map's settings: the locale (Port Arthur, or Cermak with the GTiles terrain set), the base terrain, and the
 /// water, forest and hill coverage in percent (water and forest, and water and hills, add up to at most 100).
@@ -17,21 +19,10 @@ public:
     /// <remarks>0x00424990.</remarks>
     explicit NewMapDialog(CWnd* pParent = nullptr);
 
-    /// <summary>The locale: 0 Port Arthur, 1 Cermak (GTiles) (+0x110).</summary>
-    int locale = 0;
-    /// <summary>The base terrain: 0 grass (sand in Cermak), 1 dirt (ash) (+0x114).</summary>
-    int terrain = 0;
-    /// <summary>The water coverage, 0-100 (+0x118).</summary>
-    int waterCoverage = 0;
-    /// <summary>The forest coverage, 0-100 (+0x11c).</summary>
-    int forestCoverage = 0;
-    /// <summary>The hill coverage, 0-100 (+0x120).</summary>
-    int hillCoverage = 0;
     /// <summary>
-    /// The map's size: 6 + 3 times this many blocks of 20 tiles a side (+0x124): 120, 180 or 240 tiles. Port-only (Redux
-    /// HD): the box asks for it; 1998's had no control for it, so every new map was the smallest.
+    /// What it asks for (+0x110 to +0x124). Port-only (Redux HD): with the map's size; 1998's box had no control for it.
     /// </summary>
-    int mapSize = 0;
+    NewMapModel model;
     /// <summary>Not used (+0x128).</summary>
     CString name;
 
@@ -44,13 +35,6 @@ protected:
     /// </summary>
     /// <remarks>0x00424c20.</remarks>
     BOOL OnInitDialog() override;
-    /// <summary>
-    /// Reads the settings and switches the tile library and the object library to the locale's terrain set (the
-    /// object library reloads on its next load when that changed).
-    /// </summary>
-    /// <remarks>0x00424b60.</remarks>
-    void OnOK() override;
-
     /// <summary>Keeps water and forest, and water and hills, at most 100 together, moving the other slider.</summary>
     afx_msg void OnHScroll(UINT nSBCode, UINT nPos, CScrollBar* pScrollBar);
 
@@ -63,8 +47,8 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
-    /// <summary>Reads the three sliders' positions.</summary>
-    void readSliders();
+    /// <summary>Shows how much of each there is in the sliders.</summary>
+    void showCoverages();
 
     /// <summary>The hill coverage slider (+0x5c).</summary>
     CSliderCtrl _hillSlider;

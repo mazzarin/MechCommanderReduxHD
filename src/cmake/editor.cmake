@@ -15,18 +15,18 @@ endforeach()
 
 set(MC_EDITOR_SOURCES)
 
-foreach(name BrushTool ControlLink DamageTool DaoDatabase DaoRecordset DistributionFile DropZoneRecord EditorAction EditorFiles EditorGuide
+foreach(name BrushTool ControlLink DamageTool DaoDatabase DaoRecordset DistributionFile DistributionWrite DropZoneRecord EditorAction EditorFiles EditorGuide
              EditorHdArt EditorMessage EditorHdPictures EditorMap EditorMapDraw EditorMapEdit EditorMapSave EditorObject EditorPalette EditorTacticalImages EditorTacticalMap
-             EditorTile EditorTool EditorUtil EventFindings EventPartEdit FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
+             EditorTile EditorTool EditorUtil EventFindings EventPartEdit FindModel FinishedMaps FitAbl FitAblFit FitAblObjectives FitAblSchema
              FitAblScript FitAblStructures FitAblUnits GameFiles GameUpdate GroundTools GroupAction HillTool IconPaths JetDatabase KeptMovement LibraryThumbnails LinkTool LookOutPtRecord
              MapCommand MapCommandCampaign MapCommandEdit MapCommandFiles MapCommandPack MapCommandPicture MapCommandPlay
              MapCommandShow MapDelete MapDocument
-             MapDocumentMission MapDocumentSave MapEditList MapEditor MapEditorGround MapFeaturesModel MapFind MapFindDraw MapListText MapName MapOverlay
+             MapDocumentMission MapDocumentRecovery MapDocumentSave MapEditList MapEditor MapEditorGround MapFeaturesModel MapFind MapFindDraw MapListText MapName MapOverlay
              MapPack MapPickFilter MapPicture MapPictureGround MapProblems MapThumbnail MapView MechRecord MissionEvents MissionEventsEdit MissionFile MissionForce
              MissionForceAction
-             OwnScript MissionForceEdit MissionForceText MissionKind MissionReadBack MissionRecordSet MissionSave MissionScriptMeaning MissionScriptText MissionSettingsEdit
+             OwnScript MissionForceEdit MissionForceText MissionKind MissionReadBack MissionRecordSet MissionRecovery MissionSave MissionScriptMeaning MissionScriptText MissionSettingsEdit
              MissionStock MissionText MissionTextFile MissionWriteBack
-             MoverObject MultiMap ObjectCopy ObjectLibrary Objective
+             MoverObject MultiMap NewMapModel ObjectCopy ObjectLibrary Objective
              ObjectiveMainRecord ObjectiveMarks ObjectiveRecord ObjectiveSettings OverlayTools Parameter ParameterWrite PasteTool PictureCanvas PictureFont
              PieceCatalog PieceCatalogPictures PilotRecord PlaceMoverTool PlaceObjectTool QuietSave RotateTool SalvageRecord SaveBackup SaveName SelectTool SprayTreesTool StaticObject StructureLink StructureRecord TacticalMapShape Thumbnail TileLibrary
              TilePaste ToolFactory UndoList UnitBrain UnitBrainWrite UnitRecord VbRuntime VertexTool ViewTools WaysOut X87Extended ai/move lib/aerror

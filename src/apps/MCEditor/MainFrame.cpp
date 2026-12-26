@@ -6,6 +6,7 @@
 #include "EditorMap.h"
 #include "EditorTheme.h"
 #include "EditorVisualManager.h"
+#include "MissionRecovery.h"
 #include "ViewTools.h"
 #include "resource.h"
 
@@ -65,13 +66,8 @@ namespace
     /// <summary>The Mission menu's position in the menu bar.</summary>
     constexpr UINT MISSION_MENU_POSITION = 3;
 
-    /// <summary>
-    /// Port-only (Redux HD): the timer that keeps a recovery copy, how often one is kept while the mission changes, and
-    /// how soon it's tried again when the map maker is in the middle of something, in milliseconds.
-    /// </summary>
+    /// <summary>Port-only (Redux HD): the timer that keeps a recovery copy.</summary>
     constexpr UINT_PTR RECOVERY_TIMER = 1;
-    constexpr UINT RECOVERY_INTERVAL = 2 * 60 * 1000;
-    constexpr UINT RECOVERY_RETRY = 5 * 1000;
     /// <summary>
     /// Port-only (Redux HD): the timer that lists the map's problems once it has stopped changing, in milliseconds.
     /// </summary>

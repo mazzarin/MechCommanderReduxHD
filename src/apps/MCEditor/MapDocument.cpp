@@ -10,6 +10,7 @@
 #include "GameFiles.h"
 #include "MapDocumentFiles.h"
 #include "MissionRecordSet.h"
+#include "MissionRecovery.h"
 #include "MultiMap.h"
 #include "ObjectLibrary.h"
 #include "OverlayTools.h"
@@ -222,6 +223,11 @@ MapDocument::MapDocument()
 
 MapDocument::~MapDocument()
 {
+    if (_copyKept)
+    {
+        ForgetRecoveryCopies();
+    }
+
     // Made from the map, before it goes.
     _movement.reset();
     delete map;
@@ -269,6 +275,14 @@ void MapDocument::SetModifiedFlag(BOOL bModified)
 {
     CDocument::SetModifiedFlag(bModified);
     _edits++;
+    _changes = bModified != FALSE ? _changes + 1 : 0;
+
+    // The count starts again, so the last copy's says nothing of it.
+    if (bModified == FALSE)
+    {
+        _changesInCopy = 0;
+        _actionInCopy = -1;
+    }
 }
 
 std::unique_ptr<MissionRecordSet> MapDocument::openMissions()

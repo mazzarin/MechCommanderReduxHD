@@ -290,6 +290,14 @@ BOOL CopyFileA(const char* from, const char* to, BOOL failIfExists)
     const auto options =
         failIfExists != FALSE ? std::filesystem::copy_options::none : std::filesystem::copy_options::overwrite_existing;
     std::filesystem::copy_file(place(from), place(to), options, error);
+
+    // Windows leaves no part of a copy there was no room for.
+    if (error == std::errc::no_space_on_device || error == std::errc::file_too_large || error == std::errc::io_error)
+    {
+        std::error_code ignored;
+        std::filesystem::remove(place(to), ignored);
+    }
+
     return answer(error);
 }
 
@@ -304,7 +312,7 @@ BOOL CreateDirectoryA(const char* path, void*)
 
     if (!std::filesystem::create_directory(place(path), error) && !error)
     {
-        SetLastError(ERROR_FILE_EXISTS);
+        SetLastError(ERROR_ALREADY_EXISTS);
         return FALSE;
     }
 

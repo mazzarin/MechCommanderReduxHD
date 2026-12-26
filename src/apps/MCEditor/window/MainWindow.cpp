@@ -1,11 +1,16 @@
 #include "stdafx.h"
 #include "window/MainWindow.h"
+#include "DistributionWrite.h"
+#include "EditorFiles.h"
 #include "EditorGuide.h"
+#include "EditorPath.h"
 #include "EditorText.h"
+#include "MissionRecovery.h"
 #include "resource.h"
 #include "ui/MCRmlInput.h"
 #include "window/MapBoxes.h"
 #include "window/MissionBoxes.h"
+#include "window/StartBoxes.h"
 #include "window/WindowNumbers.h"
 
 #include <RmlUi/Core/Element.h>
@@ -19,6 +24,12 @@
 namespace
 {
     constexpr char MAIN_DOCUMENT[] = "editor.rml";
+    /// <summary>The window's size the first time, in points.</summary>
+    constexpr EditorSettings::Size FIRST_SIZE = {1440, 900};
+    /// <summary>The game, as a message that it doesn't start calls it.</summary>
+    constexpr char GAME_NAME[] = "MechCommander Redux HD";
+    /// <summary>How often the open map's files are looked at, in milliseconds.</summary>
+    constexpr uint64_t FILES_INTERVAL = 600;
     constexpr int VSYNC = 1;
     /// <summary>How long the window waits for something to happen, in milliseconds: as it scrolls, and with nothing on.</summary>
     constexpr int32_t MOVING_WAIT = 15;
@@ -30,6 +41,7 @@ namespace
     // The documents' acts that are the window's (the boxes' and the library's are theirs).
     constexpr std::string_view COMMAND_ACT = "command";
     constexpr std::string_view POPUP_ACT = "popup";
+    constexpr std::string_view PROBLEMS_ACT = "map-problems";
     constexpr std::string_view ACCEPT_ACT = "ok";
     constexpr std::string_view CANCEL_ACT = "cancel";
 
@@ -83,6 +95,12 @@ std::expected<std::unique_ptr<MainWindow>, std::string> MainWindow::make(Options
 {
     std::unique_ptr<MainWindow> made(new MainWindow(std::move(options)));
 
+    if (!made->_options.settings.empty())
+    {
+        made->_settings = EditorSettings::read(made->_options.settings);
+        made->_settingsKept = made->_settings;
+    }
+
     if (auto started = made->start(); !started)
     {
         return std::unexpected(started.error());
@@ -128,11 +146,21 @@ std::expected<void, std::string> MainWindow::openWindow()
     // Where the scale is given the window's points are pixels.
     const float scale = _options.scale.value_or(1.0f);
     const auto size = [scale](int32_t points) { return static_cast<int>(static_cast<float>(points) * scale); };
+    EditorSettings::Size points = _options.size.value_or(_settings.size.value_or(FIRST_SIZE));
+
+    // The screen may be another than the last time's.
+    if (SDL_Rect screen{}; !_options.isHidden && SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &screen))
+    {
+        points = {(std::min)(points.width, screen.w), (std::min)(points.height, screen.h)};
+    }
+
     const SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE |
                                   (_options.scale.has_value() ? 0 : SDL_WINDOW_HIGH_PIXEL_DENSITY) |
-                                  (_options.isHidden ? SDL_WINDOW_HIDDEN : 0);
-    _window.reset(SDL_CreateWindow(static_cast<LPCTSTR>(resourceText(AFX_IDS_APP_TITLE)), size(_options.width),
-                                   size(_options.height), flags));
+                                  (_options.isHidden       ? SDL_WINDOW_HIDDEN
+                                   : _settings.isMaximized ? SDL_WINDOW_MAXIMIZED
+                                                           : 0);
+    _window.reset(SDL_CreateWindow(static_cast<LPCTSTR>(resourceText(AFX_IDS_APP_TITLE)), size(points.width),
+                                   size(points.height), flags));
 
     if (_window == nullptr)
     {
@@ -192,7 +220,10 @@ std::expected<void, std::string> MainWindow::openDocuments()
     _map = std::make_unique<MapPanel>(*_renderer, static_cast<MapPanelOwner&>(*this));
     _tactical = std::make_unique<TacticalPanel>(*_renderer);
     _library = std::make_unique<LibraryPanel>(_pieces, *_main);
+    _find = std::make_unique<FindPanel>(*_main);
+    _problems = std::make_unique<ProblemsPanel>(*_main, [this](const MCMapPiece& piece) { _map->showPiece(piece); });
     showToolbars();
+    restorePanes();
     showStatus(CString());
     _main->Show();
     return {};
@@ -200,10 +231,13 @@ std::expected<void, std::string> MainWindow::openDocuments()
 
 std::expected<void, std::string> MainWindow::run()
 {
+    _recoveryAt = now() + RECOVERY_INTERVAL;
+
     if (!_options.isHidden)
     {
-        // There's nothing to do without a map.
-        open();
+        // The window shows behind the first question.
+        round();
+        attempt([this] { startUp(); });
     }
 
     while (!_isClosed && !_failure.has_value())
@@ -211,8 +245,20 @@ std::expected<void, std::string> MainWindow::run()
         round();
     }
 
+    keepSettings();
+
     if (_failure.has_value())
     {
+        // Nobody was asked about the map's changes: the next start does.
+        attempt(
+            [this]
+            {
+                if (_document.changedSinceRecoveryCopy())
+                {
+                    _document.keepRecoveryCopy();
+                }
+            });
+        _document.leaveRecoveryCopies();
         return std::unexpected(*_failure);
     }
 
@@ -243,12 +289,12 @@ int32_t MainWindow::waitTime() const
     return static_cast<int32_t>(std::clamp(next, static_cast<double>(MOVING_WAIT), static_cast<double>(IDLE_WAIT)));
 }
 
-void MainWindow::round()
+void MainWindow::attempt(const std::function<void()>& work)
 {
     // One that nothing took ends what was being done, not the program and the map's changes with it, as MFC has it.
     try
     {
-        takeEvents();
+        work();
     }
     catch (CException* exception)
     {
@@ -262,13 +308,24 @@ void MainWindow::round()
     {
         showMessageBox(exception.what(), resourceText(IDS_MCEDITOR), MB_OK | MB_ICONWARNING);
     }
+}
+
+void MainWindow::round()
+{
+    attempt([this] { takeEvents(); });
 
     if (_isClosed)
     {
         return;
     }
 
-    _document.tick();
+    attempt(
+        [this]
+        {
+            _document.tick();
+            keepRecoveryCopy();
+            checkFiles();
+        });
     update();
     draw();
 
@@ -320,8 +377,8 @@ void MainWindow::takeEvents()
     {
         _isClosing = false;
 
-        // As with MFC a box is answered first.
-        if (_boxes.empty() && _document.mayGo())
+        // As with MFC a box is answered first, but for one without a map to lose.
+        if (_document.map == nullptr || (_boxes.empty() && _document.mayGo()))
         {
             _document.finishPictures();
             _isClosed = true;
@@ -648,6 +705,12 @@ void MainWindow::takeKey(const SDL_KeyboardEvent& key)
 
     const bool withCommand = isCommandHeld(key.mod);
 
+    if (!withCommand && ((_find->isFocused() && _find->key(key.key, (key.mod & SDL_KMOD_SHIFT) != 0)) ||
+                         (_problems->isFocused() && _problems->key(key.key))))
+    {
+        return;
+    }
+
     if (_ui->isTyping() && !withCommand)
     {
         if (key.key == SDLK_ESCAPE)
@@ -713,12 +776,16 @@ void MainWindow::takeAct(const UiAct& act)
         return;
     }
 
-    if (_library->act(act) || act.kind != Rml::EventId::Click)
+    if (_library->act(act) || _find->act(act) || _problems->act(act) || act.kind != Rml::EventId::Click)
     {
         return;
     }
 
-    if (act.name == POPUP_ACT)
+    if (act.name == PROBLEMS_ACT)
+    {
+        showProblems();
+    }
+    else if (act.name == POPUP_ACT)
     {
         closePopup();
         doCommand(wholeNumberOf<uint32_t>(act.value).value_or(0));
@@ -770,14 +837,212 @@ void MainWindow::close()
     _isClosing = true;
 }
 
-void MainWindow::open()
+void MainWindow::startUp()
 {
-    OpenBox box(_document);
-
-    if (runBox(box) && _document.mayGo())
+    if (!_document.openRecovered() && !chooseEditor(true))
     {
-        _document.openChosen(box.chosen(), box.withMission());
+        _isClosed = true;
     }
+}
+
+bool MainWindow::chooseEditor(bool isStart)
+{
+    for (;;)
+    {
+        ChooseEditorBox box;
+
+        if (!runBox(box))
+        {
+            return false;
+        }
+
+        if (isStart ? chooseMission(box.isMatch()) : makeNew(box.isMatch()))
+        {
+            return true;
+        }
+    }
+}
+
+bool MainWindow::chooseMission(bool isMatch)
+{
+    for (;;)
+    {
+        ChooseMissionBox box(isMatch);
+
+        if (!runBox(box))
+        {
+            return false;
+        }
+
+        if (box.isNew() ? makeNew(isMatch) : open(isMatch, true))
+        {
+            return true;
+        }
+    }
+}
+
+bool MainWindow::makeNew(bool isMatch)
+{
+    NewMapBox box;
+    return runBox(box) && _document.makeNew(isMatch, box.model().accept());
+}
+
+bool MainWindow::open(bool isMatch, bool isStart)
+{
+    do
+    {
+        OpenBox box(_document);
+
+        if (!runBox(box))
+        {
+            return false;
+        }
+
+        if (_document.mayGo() && _document.openChosen(box.chosen(), box.withMission(), isMatch))
+        {
+            return true;
+        }
+    } while (isStart);
+
+    return false;
+}
+
+void MainWindow::openRecent(size_t index)
+{
+    const std::filesystem::path file = _recentHere[index];
+
+    if (_document.mayGo() && !_document.openNamed(file.stem().string().c_str()))
+    {
+        std::erase(_settings.recentMaps, file);
+        keepSettings();
+        showMenus();
+    }
+}
+
+bool MainWindow::isBusy() const
+{
+    return !_boxes.empty() || _map->isDragging() || _map->isPicking() || _heldBar.has_value() || _isTacticalHeld;
+}
+
+void MainWindow::keepRecoveryCopy()
+{
+    if (now() < _recoveryAt)
+    {
+        return;
+    }
+
+    _recoveryAt = now() + (isBusy() ? RECOVERY_RETRY : RECOVERY_INTERVAL);
+
+    if (!isBusy() && _document.changedSinceRecoveryCopy() && !_document.keepRecoveryCopy())
+    {
+        showStatus(resourceText(IDS_RECOVERY_NOT_KEPT));
+    }
+}
+
+void MainWindow::checkFiles()
+{
+    if (now() < _filesAt || isBusy())
+    {
+        return;
+    }
+
+    _filesAt = now() + FILES_INTERVAL;
+
+    if (_document.map == nullptr || !_document.changedOnDisk())
+    {
+        return;
+    }
+
+    CString message;
+
+    if (_document.IsModified())
+    {
+        message.Format(IDS_FILES_CHANGED, static_cast<LPCTSTR>(_document.missionName()));
+
+        if (AfxMessageBox(message, MB_YESNO | MB_ICONQUESTION) != IDYES)
+        {
+            _document.keepOverDisk();
+            return;
+        }
+    }
+
+    const POINT place = _map->scrollPosition();
+
+    if (_document.takeFromDisk())
+    {
+        _map->scrollTo(place);
+        message.Format(IDS_OPENED_AGAIN, static_cast<LPCTSTR>(_document.missionName()));
+        showStatus(message);
+    }
+}
+
+std::optional<std::filesystem::path> MainWindow::askFile(const SaveAsked& asked)
+{
+    if (_options.askFile)
+    {
+        return _options.askFile(asked);
+    }
+
+    SavePanel panel(*_window, asked);
+    return runBox(panel) ? std::optional(panel.chosen()) : std::nullopt;
+}
+
+void MainWindow::writeDistributionFile()
+{
+    // Saved in full first, as Windows' editor does, so the files packed are the map's as it is now.
+    if (!_document.save())
+    {
+        return;
+    }
+
+    const CString name = distributionNameOf(_document);
+
+    if (name.IsEmpty())
+    {
+        AfxMessageBox(resourceText(IDS_THE_MISSION_MUST_BE), MB_OK | MB_ICONERROR);
+        return;
+    }
+
+    // The system's box starts somewhere of the program's own without a folder.
+    std::error_code error;
+    const char* documents = SDL_GetUserFolder(SDL_FOLDER_DOCUMENTS);
+    const std::filesystem::path folder = std::filesystem::is_directory(_settings.distributionFolder, error)
+                                             ? _settings.distributionFolder
+                                             : std::filesystem::path(documents != nullptr ? documents : "");
+    DistributionBox box(_document, name, folder, [this](const SaveAsked& asked) { return askFile(asked); });
+
+    if (runBox(box))
+    {
+        _settings.distributionFolder = box.written().parent_path();
+        keepSettings();
+        showStatus("Wrote " + shownText(box.written().filename().string()) + ".");
+    }
+}
+
+void MainWindow::preview()
+{
+    if (!_document.save())
+    {
+        return;
+    }
+
+    const std::vector<std::string> words = {"--data", filePath(EditorDataPath()).string(), "--preview-map",
+                                            MCWindows1252::Utf8Of(_document.missionName().GetString())};
+
+    if (!_options.startGame || !_options.startGame(words))
+    {
+        CString message;
+        message.Format(IDS_PREVIEW_NOT_STARTED, GAME_NAME);
+        AfxMessageBox(message, MB_OK | MB_ICONERROR);
+    }
+}
+
+void MainWindow::showProblems()
+{
+    part("problems").SetClass("hidden", false);
+    _ui->update();
+    _problems->focus();
+    keepSettings();
 }
 
 std::optional<CString> MainWindow::askPath()
@@ -789,12 +1054,24 @@ std::optional<CString> MainWindow::askPath()
 bool MainWindow::hasCommand(uint32_t command)
 {
     constexpr uint32_t OWN_COMMANDS[] = {
-        ID_FILE_OPEN,         ID_FILE_SAVE,
-        ID_FILE_SAVE_AS,      ID_FILE_SAVE_MAP_ONLY,
-        ID_APP_EXIT,          ID_EDIT_SEARCH_FEATURES,
-        ID_VIEW_TACTICAL_MAP, ID_VIEW_MAP_FEATURES_PALETTE,
-        ID_VIEW_MAIN_TOOLBAR, ID_VIEW_STANDARD_TOOLBAR,
-        ID_VIEW_DARK_THEME,   ID_HELP,
+        ID_FILE_NEW,
+        ID_APP_ABOUT,
+        ID_FILE_OPEN,
+        ID_FILE_SAVE,
+        ID_FILE_SAVE_AS,
+        ID_FILE_SAVE_MAP_ONLY,
+        ID_APP_EXIT,
+        ID_EDIT_SEARCH_FEATURES,
+        ID_VIEW_TACTICAL_MAP,
+        ID_VIEW_MAP_FEATURES_PALETTE,
+        ID_VIEW_MAIN_TOOLBAR,
+        ID_VIEW_STANDARD_TOOLBAR,
+        ID_VIEW_DARK_THEME,
+        ID_HELP,
+        ID_FILE_WRITE_DISTRIBUTION_FILE_DPK,
+        ID_EDIT_FIND,
+        ID_VIEW_PROBLEMS,
+        ID_MISSION_PREVIEW,
     };
 
     return std::ranges::contains(OWN_COMMANDS, command) || isMissionBox(command) || MapPanel::hasCommand(command);
@@ -823,8 +1100,14 @@ void MainWindow::doCommand(uint32_t command)
         return;
     }
 
-    if (!_boxes.empty() || !stateOf(command).isEnabled)
+    if (!stateOf(command).isEnabled)
     {
+        return;
+    }
+
+    if (command - ID_FILE_MRU_FIRST < _recentHere.size())
+    {
+        openRecent(command - ID_FILE_MRU_FIRST);
         return;
     }
 
@@ -836,9 +1119,24 @@ void MainWindow::doCommand(uint32_t command)
 
     switch (command)
     {
-        case ID_FILE_OPEN:
-            open();
+        case ID_FILE_NEW:
+        {
+            if (_document.mayGo())
+            {
+                chooseEditor(false);
+            }
+
             break;
+        }
+        case ID_FILE_OPEN:
+            open(_isMatch, false);
+            break;
+        case ID_APP_ABOUT:
+        {
+            AboutBox box;
+            runBox(box);
+            break;
+        }
         case ID_FILE_SAVE:
             _document.save();
             break;
@@ -848,12 +1146,22 @@ void MainWindow::doCommand(uint32_t command)
         case ID_FILE_SAVE_MAP_ONLY:
             _document.saveGround();
             break;
+        case ID_FILE_WRITE_DISTRIBUTION_FILE_DPK:
+            writeDistributionFile();
+            break;
+        case ID_MISSION_PREVIEW:
+            preview();
+            break;
         case ID_APP_EXIT:
             close();
+            break;
+        case ID_EDIT_FIND:
+            _find->open(*_map, _document);
             break;
         case ID_EDIT_SEARCH_FEATURES:
         {
             part("features").SetClass("hidden", false);
+            updatePanes();
             _library->startSearch();
             break;
         }
@@ -862,14 +1170,17 @@ void MainWindow::doCommand(uint32_t command)
             break;
         case ID_VIEW_TACTICAL_MAP:
         case ID_VIEW_MAP_FEATURES_PALETTE:
+        case ID_VIEW_PROBLEMS:
         case ID_VIEW_MAIN_TOOLBAR:
         case ID_VIEW_STANDARD_TOOLBAR:
             togglePane(command);
             break;
         case ID_VIEW_DARK_THEME:
         {
-            _options.isDark = !_ui->isDark();
+            _settings.isDark = !_ui->isDark();
+            _options.isDark.reset();
             useTheme();
+            keepSettings();
             break;
         }
         default:
@@ -890,7 +1201,16 @@ void MainWindow::mapOpened(bool isMatch)
     _pieces.start(isMatch);
     _map->start();
     _tactical->refresh();
+    // Find starts again with another map.
+    _find->close();
     _problemsState = {};
+    showMenus();
+}
+
+void MainWindow::mapNamed(const std::filesystem::path& file)
+{
+    _settings.addRecent(file);
+    keepSettings();
     showMenus();
 }
 
@@ -908,6 +1228,11 @@ void MainWindow::takeUnit(int32_t id, int32_t sideAndVariant)
     {
         _map->pickUnit(id, sideAndVariant);
     }
+}
+
+void MainWindow::drawFindMarks(const POINT& viewOrigin, HDC dc, const SIZE& size, int32_t zoom)
+{
+    _find->drawMarks(viewOrigin, dc, size, zoom);
 }
 
 void MainWindow::tellOfMap(const CString& message)

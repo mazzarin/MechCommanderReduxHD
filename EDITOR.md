@@ -144,6 +144,7 @@ menu bar of the Mac. For a shortcut with Ctrl, push Command. To zoom, hold Comma
 
 On a Mac, you can do these tasks in the window of the editor:
 
+- Make a [new map](#the-new-map-box) for a match or for a solo mission.
 - Open a map of the game or a map of yours, with its mission or without it.
 - Look at the map and the **Tactical Map**.
 - Change the ground: paint terrain, put roads, walls and bridges, and change the height with the tools.
@@ -154,11 +155,23 @@ On a Mac, you can do these tasks in the window of the editor:
 - Change the settings of each team or of a solo mission, the third side, the time limit and the match options.
 - Set the starting force and the shop of a solo mission, with the equipment of each unit.
 - Undo and redo.
-- Save the map and its mission.
+- [Find](#search-and-find) a thing on the map, and examine the [problems](#the-problems-pane).
+- Save the map and its mission, and [recover](#recover-a-map) a mission after the editor stops.
+- Look at a match map [in the game](#preview-in-redux-hd).
+- Write a file of the map [for other players](#give-a-map-to-other-players).
 
-The window on a Mac does not have the other commands and boxes of this guide, such as **New**, **Find**, **Problems**,
-**Objectives**, **Events** and the settings of a unit. For these tasks, use the editor on Windows, the
-[text file](#the-text-file-of-a-mission) of the mission and [the map command](#the-map-command).
+The window on a Mac has these differences:
+
+- **File > Open Recent** shows the last 4 maps.
+- The editor keeps the size of the window, the theme and the open panes for the next start. You cannot move the panes.
+  Use the **View** menu to open and close them.
+- If you start the editor again for the same game folder, a message tells you that the editor is open.
+- **Write Distribution File...** asks for **Made by**, **Version** and the type of the file first. Then it asks for the
+  folder and the name. There is no sound. The status bar shows "Wrote" and the name of the file.
+
+The window on a Mac does not have the other commands and boxes of this guide, such as **Objectives**, **Events** and the
+settings of a unit. For these tasks, use the editor on Windows, the [text file](#the-text-file-of-a-mission) of the
+mission and [the map command](#the-map-command).
 
 ## The Window
 
@@ -284,7 +297,8 @@ The editor keeps the positions for the next start. It keeps different positions 
 ### Light and Dark Themes
 
 The editor starts with the light or dark mode of Windows. To change the theme, click **View > Dark Theme**. The editor
-keeps this change until you close it. If a Windows contrast theme is on, the editor uses the colors of that theme.
+keeps this change until you close it. On a Mac, it also keeps the change for the next start. If a Windows contrast theme
+is on, the editor uses the colors of that theme.
 
 ## Make a Match Map
 
@@ -1268,7 +1282,8 @@ The preview shows a match map in the game. It is not available for a solo missio
 3. Click RESUME to start the battle. The computer units then obey their orders.
 4. Click ABORT MISSION to close the game.
 
-The game file `MCRedux.exe` must be in the same folder as `MCEditor.exe`.
+On Windows, the game file `MCRedux.exe` must be in the same folder as `MCEditor.exe`. On a Mac, the editor starts the
+app that it is in.
 
 ## Give a Map to Other Players
 

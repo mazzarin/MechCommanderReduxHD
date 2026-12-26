@@ -8,8 +8,6 @@
 #include <string>
 #include <vector>
 
-struct RecoveryCopy;
-
 /// <summary>The mission being edited: <see cref="MapDocument"/> with the editor's windows.</summary>
 class DreditorDoc : public MapDocument
 {
@@ -23,10 +21,6 @@ protected:
     DECLARE_DYNCREATE(DreditorDoc)
 
 public:
-    /// <summary>
-    /// Port-only (Redux HD): the mission was closed, saved or not as the map maker chose, so its recovery copy goes.
-    /// </summary>
-    ~DreditorDoc() override;
     /// <summary>
     /// Starts a document: after the splash screen (at startup) or with the select tool, opens the mission database and
     /// asks for the solo or the multiplayer editor, then for a new or an existing mission, until one is made or
@@ -61,22 +55,6 @@ public:
     /// </summary>
     std::expected<MCMapPictures::MCMapData, std::string> mapNow();
     /// <summary>
-    /// Port-only (Redux HD): whether the mission has changes neither saved nor in the last recovery copy.
-    /// </summary>
-    bool changedSinceRecoveryCopy() const;
-    /// <summary>
-    /// Port-only (Redux HD): keeps a copy of the mission to open after a crash (MissionRecovery.h), in place of the
-    /// original's autosave (0x0044aa60), which nothing started and which wrote the terrain alone.
-    /// </summary>
-    /// <returns>Whether it was kept; nothing is said of one that wasn't.</returns>
-    bool keepRecoveryCopy();
-    /// <summary>
-    /// Port-only (Redux HD): at the start, asks whether to open the copy of a mission the editor closed on before it was
-    /// saved, and opens it; where it doesn't open, the one before it.
-    /// </summary>
-    /// <returns>Whether one was opened.</returns>
-    bool offerRecoveryCopy();
-    /// <summary>
     /// The full save (<see cref="MapDocument::saveAll"/>) under the wait cursor; the status bar says when it's done.
     /// </summary>
     /// <returns>Whether all of it was written.</returns>
@@ -89,8 +67,6 @@ public:
     /// before writing anything. A save names it once written (EB-140).
     /// </remarks>
     void nameDocument(const CString& path) override;
-    /// <summary>Port-only (Redux HD): counts the changes too, for <see cref="changedSinceRecoveryCopy"/>.</summary>
-    void SetModifiedFlag(BOOL bModified = TRUE) override;
     /// <summary>
     /// Port-only (Redux HD): asks about the map's changes before it goes; an Events box away for a pick on the map comes
     /// back first, and the map stays.
@@ -149,9 +125,6 @@ private:
     /// for them.
     /// </summary>
     void drawHdPictures(const CString& base) override;
-    /// <summary>Opens <paramref name="copy"/>, its changes not saved yet.</summary>
-    /// <returns>Whether it opened; the caller says so when it didn't.</returns>
-    bool openRecoveryCopy(const RecoveryCopy& copy);
 
     /// <summary>Draws the saved maps' own HD pictures.</summary>
     OwnPictures _ownPictures;
@@ -159,13 +132,6 @@ private:
     CString _savedText;
     /// <summary>They have been drawn since, and the status bar hasn't said it again yet.</summary>
     bool _picturesDone = false;
-    /// <summary>The changes since the mission was opened or saved, and those the last recovery copy has.</summary>
-    int32_t _changes = 0;
-    int32_t _changesInCopy = 0;
-    /// <summary>The undo list's current action when that copy was kept: an undo or redo is a change too.</summary>
-    int32_t _actionInCopy = -1;
-    /// <summary>This mission has a recovery copy, which goes when the mission closes.</summary>
-    bool _copyKept = false;
 
 protected:
     /// <summary>Handles ON_COMMAND(ID_QUICK_SAVE).</summary>

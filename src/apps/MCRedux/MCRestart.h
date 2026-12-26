@@ -15,5 +15,14 @@
 /// <returns>Whether it started (why not is logged).</returns>
 bool MCStartAgain(std::span<const std::string> arguments, std::span<const std::string> added = {});
 
+#ifndef _WIN32
+/// <summary>
+/// Starts <paramref name="program"/> with <paramref name="words"/> of its command line: its app, where it's an app's, as
+/// the Finder does.
+/// </summary>
+/// <returns>Whether it started (why not is logged).</returns>
+bool MCStartProgram(const std::filesystem::path& program, std::span<const std::string> words);
+#endif
+
 /// <summary>This program's path, or empty when the system won't say.</summary>
 std::filesystem::path MCProgramPath();

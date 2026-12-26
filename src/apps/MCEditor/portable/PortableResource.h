@@ -9,17 +9,19 @@
 #define ID_FILE_CLOSE   0xe102
 #define ID_FILE_SAVE    0xe103
 #define ID_FILE_SAVE_AS 0xe104
-#define ID_EDIT_COPY    0xe122
-#define ID_EDIT_CUT     0xe123
-#define ID_EDIT_FIND    0xe124
-#define ID_EDIT_PASTE   0xe125
-#define ID_APP_ABOUT    0xe140
-#define ID_APP_EXIT     0xe141
-#define ID_HELP_INDEX   0xe142
-#define ID_HELP_FINDER  0xe143
-#define ID_HELP_USING   0xe144
-#define ID_CONTEXT_HELP 0xe145
-#define ID_HELP         0xe146
+/// The recent files' commands, one after another.
+#define ID_FILE_MRU_FIRST 0xe110
+#define ID_EDIT_COPY      0xe122
+#define ID_EDIT_CUT       0xe123
+#define ID_EDIT_FIND      0xe124
+#define ID_EDIT_PASTE     0xe125
+#define ID_APP_ABOUT      0xe140
+#define ID_APP_EXIT       0xe141
+#define ID_HELP_INDEX     0xe142
+#define ID_HELP_FINDER    0xe143
+#define ID_HELP_USING     0xe144
+#define ID_CONTEXT_HELP   0xe145
+#define ID_HELP           0xe146
 
 #define AFX_IDS_APP_TITLE           0xe000
 #define AFX_IDS_APP_TITLE_EMBEDDING 0xe003

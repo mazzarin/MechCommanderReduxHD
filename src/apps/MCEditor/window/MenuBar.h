@@ -24,8 +24,9 @@ public:
 
 #ifdef __APPLE__
 /// <summary>
-/// The Mac's menu bar, after SDL has started its video. <paramref name="exitCommand"/> is in the menu with the program's
-/// name, where the Mac's programs have it.
+/// The Mac's menu bar, after SDL has started its video. <paramref name="aboutCommand"/> and <paramref name="exitCommand"/>
+/// are in the menu with the program's name, where the Mac's programs have them.
 /// </summary>
-std::unique_ptr<MenuBar> makeMacMenuBar(MenuBar::State state, MenuBar::Chosen chosen, uint32_t exitCommand);
+std::unique_ptr<MenuBar> makeMacMenuBar(MenuBar::State state, MenuBar::Chosen chosen, uint32_t aboutCommand,
+                                        uint32_t exitCommand);
 #endif

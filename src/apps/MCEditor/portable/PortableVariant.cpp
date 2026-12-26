@@ -1,5 +1,7 @@
 #include "PortableVariant.h"
 
+#include <SDL3/SDL_time.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cfloat>
@@ -7,6 +9,7 @@
 #include <cstdlib>
 #include <ctime>
 #include <cwchar>
+#include <limits>
 #include <optional>
 #include <utility>
 
@@ -23,6 +26,30 @@ namespace
     /// <summary>VT_BOOL's texts.</summary>
     const char* const TRUE_TEXT = "True";
     const char* const FALSE_TEXT = "False";
+
+    /// <summary>A FILETIME's units, and the seconds from its start, 1601, to 1970's.</summary>
+    constexpr int64_t TIME_UNITS_A_SECOND = 10'000'000;
+    constexpr int64_t SECONDS_TO_1970 = 11'644'473'600;
+
+    std::time_t secondsOf(const FILETIME& time)
+    {
+        const uint64_t units =
+            static_cast<uint64_t>(time.dwHighDateTime) << std::numeric_limits<DWORD>::digits | time.dwLowDateTime;
+        return static_cast<std::time_t>(static_cast<int64_t>(units) / TIME_UNITS_A_SECOND - SECONDS_TO_1970);
+    }
+
+    /// <summary>The local date and time <paramref name="time"/> is.</summary>
+    COleDateTime localTime(std::time_t time)
+    {
+        std::tm local{};
+#ifdef _WIN32
+        localtime_s(&local, &time);
+#else
+        localtime_r(&time, &local);
+#endif
+        return COleDateTime(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min,
+                            (std::min)(local.tm_sec, 59));
+    }
 
     /// <summary>A copy of <paramref name="text"/> for a variant to hold.</summary>
     BSTR newString(const wchar_t* text)
@@ -688,17 +715,54 @@ COleDateTime::COleDateTime(int year, int month, int day, int hour, int minute, i
     m_dt = days < 0 ? days - time : days + time;
 }
 
+COleDateTime::COleDateTime(const FILETIME& time) : COleDateTime(localTime(secondsOf(time)))
+{
+}
+
 COleDateTime COleDateTime::GetCurrentTime()
 {
-    const std::time_t now = std::time(nullptr);
-    std::tm local{};
-#ifdef _WIN32
-    localtime_s(&local, &now);
-#else
-    localtime_r(&now, &local);
-#endif
-    return COleDateTime(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday, local.tm_hour, local.tm_min,
-                        (std::min)(local.tm_sec, 59));
+    return localTime(std::time(nullptr));
+}
+
+CString COleDateTime::Format(DWORD, LCID) const
+{
+    SDL_DateFormat dates = SDL_DATE_FORMAT_YYYYMMDD;
+    SDL_TimeFormat times = SDL_TIME_FORMAT_24HR;
+    // Without the computer's settings, the plainest.
+    SDL_GetDateTimeLocalePreferences(&dates, &times);
+    const auto secondOfDay = static_cast<int>(std::lround(std::abs(m_dt - std::trunc(m_dt)) * SECONDS_A_DAY));
+    const std::chrono::hh_mm_ss time{std::chrono::seconds(secondOfDay)};
+    const auto hour = static_cast<int>(time.hours().count());
+    const auto minute = static_cast<int>(time.minutes().count());
+    const auto second = static_cast<int>(time.seconds().count());
+    CString text;
+
+    switch (dates)
+    {
+        case SDL_DATE_FORMAT_DDMMYYYY:
+            text.Format("%d/%d/%d ", GetDay(), GetMonth(), GetYear());
+            break;
+        case SDL_DATE_FORMAT_MMDDYYYY:
+            text.Format("%d/%d/%d ", GetMonth(), GetDay(), GetYear());
+            break;
+        default:
+            text.Format("%d-%02d-%02d ", GetYear(), GetMonth(), GetDay());
+            break;
+    }
+
+    CString clock;
+
+    if (times == SDL_TIME_FORMAT_12HR)
+    {
+        const int hourOfHalf = static_cast<int>(std::chrono::make12(time.hours()).count());
+        clock.Format("%d:%02d:%02d %s", hourOfHalf, minute, second, std::chrono::is_pm(time.hours()) ? "PM" : "AM");
+    }
+    else
+    {
+        clock.Format("%02d:%02d:%02d", hour, minute, second);
+    }
+
+    return text + clock;
 }
 
 int COleDateTime::GetYear() const

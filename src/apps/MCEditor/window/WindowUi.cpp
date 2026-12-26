@@ -64,11 +64,6 @@ namespace
     constexpr auto REGULAR = static_cast<Rml::Style::FontWeight>(400);
     constexpr auto BOLD = static_cast<Rml::Style::FontWeight>(600);
 
-    std::filesystem::path documentsFolder()
-    {
-        return MCRmlFiles::AppFolder().parent_path() / DOCUMENTS_FOLDER;
-    }
-
     std::string hexOf(COLORREF color)
     {
         return std::format("#{:02x}{:02x}{:02x}", GetRValue(color), GetGValue(color), GetBValue(color));
@@ -177,7 +172,7 @@ WindowUi::WindowUi(SDL_Window& window, SDL_Renderer& renderer, PictureSource pic
     : _renderer(renderer)
     , _pictures(std::move(pictures))
     , _system(window)
-    , _files(documentsFolder())
+    , _files(folder())
     , _recorder(
           [this](std::string_view name) -> std::expected<MCRmlRecorder::MCLoaded, std::string>
           {
@@ -322,6 +317,11 @@ std::expected<std::reference_wrapper<Rml::ElementDocument>, std::string> WindowU
     }
 
     return *document;
+}
+
+std::filesystem::path WindowUi::folder()
+{
+    return MCRmlFiles::AppFolder().parent_path() / DOCUMENTS_FOLDER;
 }
 
 void WindowUi::forgetPicture(const std::string& name)

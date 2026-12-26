@@ -2,44 +2,18 @@
 #include "MultiView.h"
 #include "DreditorDoc.h"
 #include "DistributionDialog.h"
-#include "DistributionFile.h"
 #include "MatchMapDialogs.h"
 #include "MissionDescriptionDialog.h"
 #include "MissionForce.h"
 #include "MissionSettingsEdit.h"
 #include "MultiMap.h"
 #include "ObjectivesTeamDialog.h"
-#include "OwnScript.h"
 #include "ValueDialog.h"
 #include "resource.h"
 #include "EditorFiles.h"
 
-#include <direct.h>
-#include <rpc.h>
-
 namespace
 {
-    /// <summary>The folders the mission's files are in, from the editor's current folder.</summary>
-    const char* const MISSIONS_FOLDER = "data\\missions\\";
-    const char* const TERRAIN_FOLDER = "data\\terrain\\";
-    /// <summary>
-    /// Port-only (Redux HD): the folder of a match map's orders file, which its units' [Warriors] block names
-    /// (BrainParameterFile), and the file's suffix after the mission's name, as the save writes it (MissionSave.cpp).
-    /// </summary>
-    const char* const WARRIORS_FOLDER = "data\\missions\\warriors\\";
-    const char* const ORDERS_FILE_SUFFIX = "Params";
-    const char* const ORDERS_FILE_EXTENSION = ".fit";
-    /// <summary>The teams' dispatches: the Clans' (team 2) and the Inner Sphere's (team 1), before the mission's name.</summary>
-    const char* const CLAN_TEXT_PREFIX = "data\\missions\\C";
-    const char* const IS_TEXT_PREFIX = "data\\missions\\IS";
-    /// <summary>Where the mission's save is kept while the new one takes its name.</summary>
-    const char* const SAVE_HOLDER = "holder.MPK";
-    /// <summary>The list of files for the FastFile packer.</summary>
-    const char* const RESPONSE_FILE = "work.rsp";
-    /// <summary>The mission's files in the missions and terrain folders.</summary>
-    const char* const MISSION_EXTENSIONS[] = {"_VAR.ABI", "_STR.ABI", "_MP.ABI", "_INIT.ABI", "_LOP.ABI"};
-    const char* const TERRAIN_EXTENSIONS[] = {".BDG", ".DAT", ".ELV", ".FIT",    ".GMM",
-                                              ".OBJ", ".PRE", ".TGA", ".LOG.TGA"};
     /// <summary>Port-only (Redux HD): how the preview starts the game beside the editor.</summary>
     const char* const PREVIEW_COMMAND = "\"%s\" --data \"%s\" --preview-map \"%s\"";
 }
@@ -235,184 +209,5 @@ void MultiView::OnMissionDescription()
 
 void MultiView::OnFileWriteDistributionFileDpk()
 {
-    // Port-only (Redux HD): saved in full first, as Preview is, so the mission FIT the .dpk carries from disk is the
-    // map's as it is now, as the save written beside it from the map is (a Quick Save or edits since would leave them
-    // apart: a save needing computer units over a FIT without them).
-    if (!static_cast<DreditorDoc*>(m_pDocument)->saveChecked())
-    {
-        return;
-    }
-
-    CString name = m_pDocument->GetTitle();
-
-    if (name.IsEmpty())
-    {
-        CString message;
-        message.LoadString(IDS_THE_MISSION_MUST_BE);
-        CString caption;
-        caption.LoadString(IDS_MCEDITOR);
-        MessageBox(message, caption, MB_ICONERROR);
-        return;
-    }
-
-    // The mission's name without its folder and extension.
-    if (const int slash = name.ReverseFind('\\'); slash != -1)
-    {
-        name = name.Right(name.GetLength() - slash - 1);
-    }
-
-    if (name.GetLength() > 3 && name[name.GetLength() - 4] == '.')
-    {
-        name = name.Left(name.GetLength() - 4);
-    }
-
-    // Port-only (Redux HD): its own package is written there; the rest is the original's .dpk.
-    const CString dpk = askDistributionFile(*this, *static_cast<DreditorDoc*>(m_pDocument), name);
-
-    if (dpk.IsEmpty())
-    {
-        return;
-    }
-
-    BeginWaitCursor();
-
-    // The files are copied under a GUID, so the mission's own stay as they are.
-    UUID uuid;
-    UuidCreate(&uuid);
-    RPC_CSTR uuidText = nullptr;
-    UuidToStringA(&uuid, &uuidText);
-    CString guid = reinterpret_cast<const char*>(uuidText);
-    guid.Replace('-', '_');
-    RpcStringFreeA(&uuidText);
-
-    for (const char* extension : MISSION_EXTENSIONS)
-    {
-        copyMissionFile(name, guid, MISSIONS_FOLDER, extension);
-    }
-
-    copyMissionFile(name, guid, CLAN_TEXT_PREFIX, ".TXT");
-    copyMissionFile(name, guid, IS_TEXT_PREFIX, ".TXT");
-
-    for (const char* extension : TERRAIN_EXTENSIONS)
-    {
-        copyMissionFile(name, guid, TERRAIN_FOLDER, extension);
-    }
-
-    // Port-only (Redux HD): the map's own pictures, packed with its terrain files; and its units' orders, which a map
-    // with units has (every game of its match reads them: the match stops on a mission naming a file it lacks).
-    // The save's pictures may still be being drawn.
-    static_cast<DreditorDoc*>(m_pDocument)->finishHdPictures();
-    const CString hdPictures = copyHdPictures(name, guid, TERRAIN_FOLDER);
-    const CString ordersSuffix = CString(ORDERS_FILE_SUFFIX) + ORDERS_FILE_EXTENSION;
-    // The FIT of a map with units names it: one that can't be copied is listed all the same, and no file is made.
-    const bool orders = copyMissionFile(name, guid, WARRIORS_FOLDER, ordersSuffix) || !map()->movers.empty();
-
-    // The copies' script and FIT file name the copies. The first rewrite lower-cases the name.
-    CStringArray lines;
-    lines.SetSize(0);
-    lines.Add("#include_ \"" + name + "_VAR.ABI\"");
-    lines.Add("#include_ \"" + name + "_INIT.ABI\"");
-    const CString ownScript = copyOwnScriptToPack(name, guid, MISSIONS_FOLDER, lines);
-    lines.Add("#include_ \"" + name + "_MP.ABI\"");
-    lines.Add("#include_ \"" + name + "_STR.ABI\"");
-    lines.Add("#include_ \"" + name + "_LOP.ABI\"");
-    rewriteMissionFile(name, guid, MISSIONS_FOLDER, ".ABL", lines);
-    lines.SetSize(0);
-    lines.Add("st TerrainFileName = \"" + name + "\"");
-    lines.Add("st TacMapGifName = \"" + name + "\"");
-    lines.Add("st ScenarioScript = \"" + name + "\"");
-    lines.Add("st ISBriefingFile = \"IS" + name + ".TXT\"");
-    lines.Add("st ClanBriefingFile = \"C" + name + ".TXT\"");
-    lines.Add("st MapFile = \"" + name + "\"");
-
-    if (orders)
-    {
-        lines.Add("st BrainParameterFile = \"" + name + ORDERS_FILE_SUFFIX);
-    }
-
-    const CString ordersScript = copyOrdersScript(name, guid, WARRIORS_FOLDER, map()->movers.size(), lines);
-
-    rewriteMissionFile(name, guid, MISSIONS_FOLDER, ".FIT", lines);
-
-    CStdioFile response;
-    response.Open(RESPONSE_FILE, CFile::modeCreate | CFile::modeWrite);
-    response.WriteString(MISSIONS_FOLDER + guid + "_VAR.ABI\n");
-    response.WriteString(MISSIONS_FOLDER + guid + "_STR.ABI\n");
-    response.WriteString(CLAN_TEXT_PREFIX + guid + ".TXT\n");
-    response.WriteString(IS_TEXT_PREFIX + guid + ".TXT\n");
-
-    for (const char* extension : {"_MP.ABI\n", "_INIT.ABI\n", "_LOP.ABI\n", ".ABL\n", ".FIT\n"})
-    {
-        response.WriteString(MISSIONS_FOLDER + guid + extension);
-    }
-
-    for (const char* extension :
-         {".BDG\n", ".DAT\n", ".ELV\n", ".FIT\n", ".GMM\n", ".OBJ\n", ".PRE\n", ".TGA\n", ".LOG.TGA\n"})
-    {
-        response.WriteString(TERRAIN_FOLDER + guid + extension);
-    }
-
-    response.WriteString(hdPictures);
-    response.WriteString(ownProfilesToPack(*map(), name));
-    // Asked before the file was: they can go along.
-    response.WriteString(unitScriptsToPack(*map(), name).value_or(CString()));
-
-    if (orders)
-    {
-        response.WriteString(WARRIORS_FOLDER + guid + ordersSuffix + "\n");
-    }
-
-    response.WriteString(ordersScript);
-    response.WriteString(ownScript);
-
-    // The list ends with an empty line.
-    response.WriteString("\n");
-    response.Close();
-    // Under the copies' name: NAME.FST can be the game's own, or one MCXTRACT.EXE put there.
-    const CString archive = guid + ".FST";
-    const CString archiveName = distributionArchiveName(name);
-    const bool isPacked = buildFastFile(RESPONSE_FILE, archive);
-
-    // The copies go, from the missions, warriors and terrain folders.
-    const CString copies = "*" + guid + "*.*";
-
-    for (const char* subfolder : {"data\\missions", "warriors", "..\\..\\terrain"})
-    {
-        _chdir(subfolder);
-        CFileFind find;
-        BOOL more = find.FindFile(copies);
-
-        while (more)
-        {
-            more = find.FindNextFile();
-            DeleteFileA(find.GetFilePath());
-            GetLastError();
-        }
-
-        find.Close();
-    }
-
-    _chdir("..\\..");
-
-    // The .dpk: a save of the mission as it is now, under the save's name, and the FastFile of its files.
-    response.Open(RESPONSE_FILE, CFile::modeCreate | CFile::modeWrite);
-    response.WriteString("data\\savegame\\" + name + ".MPK\n");
-    response.WriteString(archiveName + "\n\n");
-    response.Close();
-    multiMap().writeSave(name, guid);
-    _chdir("data\\savegame");
-    CFile::Rename(name + ".MPK", SAVE_HOLDER);
-    CFile::Rename(guid + ".MPK", name + ".MPK");
-    _chdir("..\\..");
-    const bool isWritten =
-        isPacked && buildFastFile(RESPONSE_FILE, dpk, ListedElsewhere{.name = archiveName, .path = archive});
-    DeleteFileA(RESPONSE_FILE);
-    _chdir("data\\savegame");
-    DeleteFileA(name + ".MPK");
-    CFile::Rename(SAVE_HOLDER, name + ".MPK");
-    _chdir("..\\..");
-    DeleteFileA(archive);
-
-    tellDistributionFile(dpk, isWritten);
-    EndWaitCursor();
+    writeDistributionFile(*this, *static_cast<DreditorDoc*>(m_pDocument));
 }

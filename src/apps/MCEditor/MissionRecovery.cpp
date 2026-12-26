@@ -1,12 +1,12 @@
 #include "stdafx.h"
 #include "MissionRecovery.h"
-#include "DialogTheme.h"
 #include "EditorFiles.h"
-#include "resource.h"
+#include "EditorPath.h"
 
-#include <algorithm>
+#ifndef MC_EDITOR_PORTABLE
 #include <direct.h>
-#include <fstream>
+#endif
+#include <algorithm>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -49,7 +49,7 @@ namespace
     {
         const CString path = slotFolder(EditorDataPath(), slot) + COPY_FILE;
         WIN32_FILE_ATTRIBUTE_DATA attributes = {};
-        std::ifstream file(static_cast<LPCTSTR>(path));
+        FileIn file(path);
         std::string name;
         std::string map;
         std::string kind;
@@ -124,7 +124,7 @@ void ForgetRecoveryCopy(int32_t slot)
 
 CString RecoveryTime(const RecoveryCopy& copy)
 {
-    return COleDateTime(copy.written).Format(0, LANG_USER_DEFAULT);
+    return COleDateTime(copy.written).Format();
 }
 
 RecoveryFolder::RecoveryFolder(int32_t slot) : _slot(slot), _gameFolder(EditorDataPath())
@@ -195,7 +195,7 @@ bool RecoveryFolder::prepare()
 bool RecoveryFolder::complete(const RecoveryCopy& copy)
 {
     const CString path = EditorDataPath() + COPY_FILE;
-    std::ofstream file(static_cast<LPCTSTR>(path));
+    FileOut file(path);
     file << static_cast<LPCTSTR>(copy.name) << '\n'
          << static_cast<LPCTSTR>(copy.path) << '\n'
          << (copy.multiplayer ? MATCH_MAP : SOLO_MAP) << '\n';
