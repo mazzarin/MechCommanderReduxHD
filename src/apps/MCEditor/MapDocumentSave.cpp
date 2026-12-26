@@ -417,6 +417,11 @@ const ScenarioMap* MapDocument::movementNow()
     return _movement.get();
 }
 
+ProblemsState MapDocument::problemsState() const
+{
+    return {.map = mapState(), .scripts = map != nullptr ? looseUnitScripts(*map) : std::vector<std::string>()};
+}
+
 MapProblems MapDocument::findProblems()
 {
     if (map == nullptr)

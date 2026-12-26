@@ -367,7 +367,7 @@ void MainFrame::checkProblems()
     }
 
     auto* document = static_cast<DreditorDoc*>(view->GetDocument());
-    const MapState state = document->mapState();
+    const ProblemsState state = document->problemsState();
 
     if (_problemsState == state || document->map == nullptr)
     {

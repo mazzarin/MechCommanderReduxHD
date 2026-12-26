@@ -1,6 +1,11 @@
 #pragma once
 
+#include "GameFiles.h"
+
+#include <map>
+#include <optional>
 #include <string>
+#include <vector>
 
 class EditorMap;
 
@@ -36,10 +41,28 @@ OwnScript ownScriptOf(const CString& name);
 bool copyOwnScript(const CString& from, const CString& name);
 
 /// <summary>
-/// Whether a unit can run <paramref name="script"/>: the name of a file, without its ".abl", that is in the game's folder
-/// or its archives.
+/// The scripts units can run, as they are while it lives: each is looked for once, and the game's archives are read once,
+/// for the first that isn't loose.
 /// </summary>
-bool hasUnitScript(const std::string& script);
+class UnitScripts
+{
+public:
+    /// <summary>
+    /// Whether a unit can run <paramref name="script"/>: the name of a file, without its ".abl", that is in the game's
+    /// folder or its archives.
+    /// </summary>
+    bool has(const std::string& script);
+
+private:
+    std::map<std::string, bool> _known;
+    std::optional<GameFiles> _files;
+};
+
+/// <summary>
+/// The scripts of <paramref name="map"/>'s units that are loose in the game's folder, by their paths in it: another list
+/// once one is added, taken away or named.
+/// </summary>
+std::vector<std::string> looseUnitScripts(const EditorMap& map);
 
 /// <summary>The lines of a distribution file's list for the scripts of <paramref name="map"/>'s units that aren't the game's.</summary>
 CString unitScriptsToPack(const EditorMap& map);

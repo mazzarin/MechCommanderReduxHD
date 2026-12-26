@@ -294,24 +294,6 @@ namespace
         return units;
     }
 
-    /// <summary>The units whose own script isn't there.</summary>
-    std::vector<MCUnscriptedUnit> unscriptedUnits(const EditorMap& map)
-    {
-        std::vector<MCUnscriptedUnit> unscripted;
-
-        for (const EditorObject* unit : map.movers)
-        {
-            const std::string& script = static_cast<const MoverObject&>(*unit).script;
-
-            if (!script.empty() && !hasUnitScript(script))
-            {
-                unscripted.push_back({.Unit = pieceOf(*unit, objectLibrary->moverName(unit->id)), .Script = script});
-            }
-        }
-
-        return unscripted;
-    }
-
     /// <summary>
     /// Whether <paramref name="map"/>'s objectives are those a new map has: a side's one, to destroy all enemies.
     /// </summary>
@@ -522,6 +504,24 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
     }
 
     return facts;
+}
+
+std::vector<MCUnscriptedUnit> unscriptedUnits(const EditorMap& map)
+{
+    UnitScripts scripts;
+    std::vector<MCUnscriptedUnit> unscripted;
+
+    for (const EditorObject* unit : map.movers)
+    {
+        const std::string& script = static_cast<const MoverObject&>(*unit).script;
+
+        if (!script.empty() && !scripts.has(script))
+        {
+            unscripted.push_back({.Unit = pieceOf(*unit, objectLibrary->moverName(unit->id)), .Script = script});
+        }
+    }
+
+    return unscripted;
 }
 
 std::vector<MCMapPiece> stuckUnits(const EditorMap& map, const ScenarioMap& movement)

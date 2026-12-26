@@ -352,6 +352,34 @@ TEST_CASE("Editor core: a new map isn't told what a mission needs until it has s
     }
 }
 
+TEST_CASE("Editor core: a unit's own script is looked for again as it comes and goes")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("own-script");
+    const std::filesystem::path script = game.DataFolder() / "Missions" / "Warriors" / "lookout.abl";
+    MapDocument document;
+    MakeEmptyMap(document, false);
+    MoverObject& unit = AddMech(*document.map, 100, 100, MCMapSide::Team2);
+    unit.script = "lookout";
+    const std::string missing = std::format("{} runs the script \"lookout\", which isn't in "
+                                            "Data\\Missions\\Warriors.\n",
+                                            objectLibrary->moverName(unit.id));
+    const ProblemsState without = document.problemsState();
+    CHECK(ProblemsOf(document, MCMapProblemKind::UnscriptedUnit).ends_with(missing));
+    CHECK(document.problemsState() == without);
+
+    // Another program's, so the map is as it was.
+    MCEditorTestFiles::WriteBytes(script, "module lookout : integer;\n");
+    CHECK(document.problemsState() != without);
+    CHECK_EQ(ProblemsOf(document, MCMapProblemKind::UnscriptedUnit), "");
+    std::filesystem::remove(script);
+    CHECK(document.problemsState() == without);
+}
+
 TEST_CASE("Editor core: the path an event gives is checked as a unit's own is")
 {
     if (!MCEditorTestGame::HasEditor())
