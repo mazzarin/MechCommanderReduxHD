@@ -1,5 +1,5 @@
 """Port-only (the personal build): says in short what a run of the tests (mc_tests' output, kept in a file) came to: its
-counts, the end of what each failed test said, and the tests that took longest.
+counts, each failed test's first checks that failed and the last lines it said, and the tests that took longest.
 
 For a run whose output isn't to be shown whole (linux.yml's with the game's files, whose texts the tests quote).
 
@@ -14,9 +14,12 @@ RUN_MARK = "[ RUN  ] "
 PASSED_LINE = re.compile(r"\[   OK \] (.*) \((\d+) ms\)$")
 FAILED_LINE = "  FAILED: "
 COUNTS_LINE = re.compile(r"\d+ of \d+ tests passed")
+CHECK_LINE = re.compile(r"\S+\.(cpp|h)\(\d+\): ")
 
-# What's shown of a failed test: the last lines it said, each cut.
-MOST_LINES = 40
+# What's shown of a failed test: its first failed checks and the last lines it said, each cut; of a run that stopped, more.
+MOST_CHECKS = 12
+MOST_LINES = 6
+MOST_OF_STOPPED = 40
 MOST_LETTERS = 300
 SLOWEST_SHOWN = 30
 
@@ -50,9 +53,20 @@ def blocks_of(lines):
 
 
 def show(lines):
-    """Prints the last of some lines, each cut."""
-    for line in lines[-MOST_LINES:]:
+    """Prints some lines, each cut."""
+    for line in lines:
         print("    " + line[:MOST_LETTERS])
+
+
+def show_failed(lines):
+    """Prints a failed test's first failed checks, how many more there are, and the last lines it said."""
+    checks = [line for line in lines if CHECK_LINE.search(line)]
+    show(checks[:MOST_CHECKS])
+
+    if len(checks) > MOST_CHECKS:
+        print(f"    ({len(checks) - MOST_CHECKS} more checks failed)")
+
+    show(line for line in lines[-MOST_LINES:] if line not in checks)
 
 
 def main():
@@ -67,11 +81,11 @@ def main():
         print(counts[-1])
     else:
         print("The run stopped before its end. Its last lines:")
-        show(lines)
+        show(lines[-MOST_OF_STOPPED:])
 
     for name in failed:
         print(f"\nFAILED: {name}")
-        show(blocks.get(name, ["(nothing of it is in the output)"]))
+        show_failed(blocks.get(name, ["(nothing of it is in the output)"]))
 
     took = [(int(found[2]), found[1]) for found in map(PASSED_LINE.match, lines) if found]
     print(f"\nThe {SLOWEST_SHOWN} that took longest, of those that passed (ms):")
