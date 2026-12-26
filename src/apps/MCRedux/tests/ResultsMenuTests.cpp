@@ -14,6 +14,7 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCClassicParts.h"
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMenuScreens.h"
@@ -46,6 +47,7 @@
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlFlow.h"
+#include "ui/MCRmlGameFonts.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
 
@@ -1313,6 +1315,145 @@ TEST_CASE_ISOLATED("game: a match's results in CLASSIC with HD art: its sides' t
     RunFrames(SettleFrames);
     CHECK_EQ(results->PageShown(), size_t{1});
     CheckDrawnOnce(*results);
+}
+
+/// <summary>
+/// Port-only: with HD art and the smooth font off, CLASSIC's letters are drawn smaller than their places (2 of 1080
+/// lines' 2.25), and a name in the line of the others' choices is measured as it's drawn: whole where it fits. Red
+/// before: FIRESTORM lost its last letters with the line empty beside it.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's rematch choices write a name whole where it fits, with HD art too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCScratchFolder pack("mc_results_tests", "choices");
+    constexpr const char* Name = "FIRESTORM";
+    constexpr MCWindowSize SharpWindow{1920, 1080};
+    const MCTestGame::SaveGameCleanup saves;
+    StartClassicMission();
+    const std::shared_ptr<MCMultiPlayer> game = MakeMatch();
+    REQUIRE(HomeCommander() != nullptr);
+    AddPlayer(*game->SessionManager, 1, Name, HomeCommander()->GetId());
+    GHdArt = 1;
+    GSmoothFont = 0;
+    MCHdArt::SetPackFolder(pack.Path());
+    REQUIRE(MCHdArt::Active());
+    EndMission(Won, false);
+    const std::shared_ptr<MCResultsScreen> results = TheResults();
+    REQUIRE(results != nullptr);
+    REQUIRE(SetWindowPixels(SharpWindow.Width, SharpWindow.Height));
+    RunFrames(SettleFrames);
+    // The menus' art is chosen for HD ART and the window here, as whenever they come up.
+    MCRmlFlow::Menus();
+    RunFrames(SettleFrames);
+    // (The kills page may write the name too.)
+    const auto written = [&results, Name] { return std::ranges::count(ClassicOf(*results).Seen().Words, Name); };
+    const auto before = written();
+    MCRematch::MatchStarts({{.Name = Name, .Colour = {}, .Chooses = true, .HeardFrom = 1}});
+    MCRematch::Heard(1, std::to_underlying(MCRematch::MCChoice::Rematch));
+    RunFrames(SettleFrames);
+    REQUIRE(results->ChoicesShown());
+    REQUIRE(MCRmlGameFonts::Lettering().Share < 1.0f);
+    CHECK_EQ(written(), before + 1);
+    MCScreenInput::SaveWindowShot("results_classic_choices_hd");
+    MCRematch::Forget();
+}
+
+/// <summary>
+/// CLASSIC's scroll column (release 12's, MCClassicParts::MCScroll) at the panes that have one, over lists from just past
+/// the pane to one of thousands of lines: a press under the thumb pages down and one over it up, the thumb dragged to
+/// either end of its track shows the list's, and the wheel goes a line each way. No page passes over a line, and a thumb
+/// dragged up after the wheel goes up. Red before: a press just under a thumb shorter than the arrow paged up, a list of
+/// more than 19 panes never reached its last lines, and a page either way passed over some.
+/// </summary>
+TEST_CASE("classic: a list's column pages toward the press and drags to its end, however long the list")
+{
+    constexpr int ArrowHeight = MCClassicTokens::Scroll::ArrowHeight;
+    constexpr int LineHeight = MCClassicTokens::Results::SalvageStep;
+
+    for (const int pane : {MCClassicTokens::Results::SalvageHeight, 120, 184, 300, 380})
+    {
+        for (const int panes : {2, 4, 7, 15, 25, 100})
+        {
+            const MCTest::Scope scope(std::format("a pane of {}, {} panes of lines", pane, panes));
+            const int height = pane * panes / LineHeight * LineHeight;
+            // (An end's offset can be a rounding short of it, as release 12's.)
+            const int furthest = height - pane;
+            MCClassicParts::MCScroll scroll(pane);
+            scroll.SetRowHeight(LineHeight);
+            scroll.Show(height, false);
+            REQUIRE(scroll.Scrolls());
+            CHECK_EQ(scroll.SliderPos(), ArrowHeight);
+
+            CHECK(scroll.Wheel(MCClassicParts::WheelParts));
+            CHECK(scroll.Offset() >= LineHeight - 1);
+            CHECK(scroll.Offset() <= LineHeight);
+            CHECK(scroll.Wheel(-MCClassicParts::WheelParts));
+            CHECK_EQ(scroll.Offset(), 0);
+
+            // From the middle: under the thumb, then over it.
+            scroll.SetSliderPos((pane - scroll.SliderHeight()) / 2);
+            const int middle = scroll.Offset();
+            scroll.Press(scroll.SliderPos() + scroll.SliderHeight() + 1);
+            scroll.Release(true);
+            const int lower = scroll.Offset();
+            CHECK(lower > middle);
+            scroll.Press(scroll.SliderPos() - 1);
+            scroll.Release(true);
+            CHECK(scroll.Offset() < lower);
+
+            const auto drag = [&scroll](int to)
+            {
+                const int thumb = scroll.SliderPos() + 1;
+                scroll.Press(thumb);
+                scroll.Drag(thumb + to);
+                scroll.Release(true);
+            };
+
+            drag(pane);
+            CHECK(scroll.Offset() >= furthest - 1);
+            CHECK(scroll.Offset() <= furthest);
+            CHECK(scroll.SliderPos() + scroll.SliderHeight() <= pane - ArrowHeight);
+            // A line up by the wheel, then a pixel up by the thumb.
+            CHECK(scroll.Wheel(-MCClassicParts::WheelParts));
+            const int wheeled = scroll.Offset();
+            drag(-1);
+            CHECK(scroll.Offset() < wheeled);
+            drag(-pane);
+            CHECK_EQ(scroll.Offset(), 0);
+
+            for (int page = 0; page <= height && scroll.Offset() < furthest - 1; page++)
+            {
+                const int from = scroll.Offset();
+                scroll.Press(scroll.SliderPos() + scroll.SliderHeight() + 1);
+                scroll.Release(true);
+                CHECK(scroll.Offset() > from);
+                CHECK(scroll.Offset() - from <= pane);
+            }
+
+            CHECK(scroll.Offset() >= furthest - 1);
+
+            for (int page = 0; page <= height && scroll.Offset() > 0; page++)
+            {
+                // Held and moved across alone, the thumb stays.
+                const int from = scroll.Offset();
+                scroll.Press(scroll.SliderPos() + 1);
+                scroll.Drag(scroll.SliderPos() + 1);
+                scroll.Release(true);
+                CHECK_EQ(scroll.Offset(), from);
+
+                scroll.Press(scroll.SliderPos() - 1);
+                scroll.Release(true);
+                CHECK(scroll.Offset() < from);
+                CHECK(from - scroll.Offset() <= pane);
+            }
+
+            CHECK_EQ(scroll.Offset(), 0);
+        }
+    }
 }
 
 /// <summary>

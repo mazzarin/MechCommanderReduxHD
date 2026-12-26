@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -57,3 +58,13 @@ private:
     EditorMap& _map;
     std::vector<Unit> _units;
 };
+
+/// <summary>
+/// Gives <paramref name="units"/> <paramref name="equipment"/>, and <paramref name="unit"/> the variant
+/// <paramref name="variant"/>, none for a vehicle: one step to undo, named <paramref name="name"/>, or none when neither
+/// is new. A variant alone is a step too: undoing the equipment it came after would take it back otherwise.
+/// </summary>
+std::unique_ptr<EquipmentAction> equipUnits(const std::string& name, EditorMap& map,
+                                            const std::vector<MoverObject*>& units,
+                                            const std::optional<std::vector<MCNamedCount>>& equipment,
+                                            MoverObject& unit, std::optional<int32_t> variant);

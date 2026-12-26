@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "FitAbl.h"
+#include "QuietSave.h"
 #include "network/MCMapUnits.h"
 
 // FitAbl's ABL script writer (0x11026c80-0x11027ef0, 0x11038e50-0x11039c20, 0x11052a40-0x110593d0): the mission's
@@ -120,34 +121,7 @@ bool FitAbl::WriteMissionScript(const CString& outputPath, const CString& databa
             return false;
         }
 
-        // Port: held while the rows are read. Without it SQLite locks and checks the file again for every value, most of
-        // the time this took.
-        const DaoTransaction reading(database);
-
-        if (!openMission(missionId))
-        {
-            return false;
-        }
-
-        openVariableIncludes();
-        openMultiplayerInclude();
-
-        if (!writeScript(missionId))
-        {
-            return false;
-        }
-
-        writeStructures(missionId);
-
-        // Port-only (Redux HD): after what the objectives make capturable.
-        for (const int32_t part : allowedLater)
-        {
-            addInitialization("setCaptureable(" + CString(std::to_string(part).c_str()) + ", FALSE)", "");
-        }
-
-        closeVariableIncludes();
-        closeMultiplayerInclude();
-        return true;
+        return SayAfter([this, missionId] { return writeScriptFiles(missionId); });
     }
     catch (const VbError& error)
     {
@@ -162,6 +136,36 @@ bool FitAbl::WriteMissionScript(const CString& outputPath, const CString& databa
     }
 
     return false;
+}
+
+bool FitAbl::writeScriptFiles(short missionId)
+{
+    const std::optional<DaoTransaction> held = reading();
+
+    if (!openMission(missionId))
+    {
+        return false;
+    }
+
+    openVariableIncludes();
+    openMultiplayerInclude();
+
+    if (!writeScript(missionId))
+    {
+        return false;
+    }
+
+    writeStructures(missionId);
+
+    // Port-only (Redux HD): after what the objectives make capturable.
+    for (const int32_t part : allowedLater)
+    {
+        addInitialization("setCaptureable(" + CString(std::to_string(part).c_str()) + ", FALSE)", "");
+    }
+
+    closeVariableIncludes();
+    closeMultiplayerInclude();
+    return true;
 }
 
 bool FitAbl::openMission(short missionId)
@@ -755,6 +759,14 @@ bool FitAbl::writeScript(short missionId)
         }
     }
 
+    // The units' own script reads these too; each is 0 until a message comes.
+    if (ordersTold.has_value())
+    {
+        const std::string units = std::format("[{}]", ordersTold->Units);
+        addVariable(("eternal integer" + units).c_str(), std::string(MCOrdersTold::OrderName).c_str(), "");
+        addVariable(("eternal real" + units).c_str(), std::string(MCOrdersTold::SinceName).c_str(), "");
+    }
+
     for (const int32_t part : capturable)
     {
         CString allow;
@@ -932,6 +944,12 @@ bool FitAbl::writeScript(short missionId)
     script.Line("            endif;");
     script.Line("            PerimeterBreach = FALSE;");
     script.Line();
+
+    // Port-only (Redux HD): before any other message, for its code (MCOrdersTold::Code).
+    if (ordersTold.has_value())
+    {
+        addMultiplayerEvent(ordersTold->Message().c_str(), true);
+    }
 
     std::vector<int32_t> eventMessages;
 

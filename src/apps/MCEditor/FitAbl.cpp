@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "FitAbl.h"
+#include "QuietSave.h"
 
 // The class's public procedures, its database and output folder (0x11011880-0x11011fb0, 0x11026bd0), and the
 // recordset FitAbl's code reads through.
@@ -51,8 +52,12 @@ bool FitAbl::WriteMissionFITFile(const CString& outputPath, const CString& datab
             return false;
         }
 
-        const DaoTransaction reading(database);
-        return writeFitFile(missionId);
+        return SayAfter(
+            [this, missionId]
+            {
+                const std::optional<DaoTransaction> held = reading();
+                return writeFitFile(missionId);
+            });
     }
     catch (const VbError& error)
     {
@@ -90,6 +95,11 @@ bool FitAbl::openDatabase(const CString& path, const CString& name)
 
     databaseFile = line;
 
+    if (!isOwnDatabase)
+    {
+        return true;
+    }
+
     // On Error: DBEngine.OpenDatabase's failure is told and ends the call.
     try
     {
@@ -103,6 +113,16 @@ bool FitAbl::openDatabase(const CString& path, const CString& name)
     }
 
     return true;
+}
+
+std::optional<DaoTransaction> FitAbl::reading()
+{
+    if (!isOwnDatabase)
+    {
+        return std::nullopt;
+    }
+
+    return std::optional<DaoTransaction>(std::in_place, database, DaoAccess::Read);
 }
 
 bool FitAbl::setOutputPath(const CString& path)

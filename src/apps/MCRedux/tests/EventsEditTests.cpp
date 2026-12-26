@@ -388,6 +388,16 @@ TEST_CASE("Events box: events are added, copied, named, moved and taken out")
     CHECK_EQ(edit.nameMistake(2, "asks"), "Another event has this name.");
     CHECK_EQ(edit.nameMistake(2, "acts"), "");
     CHECK_EQ(edit.nameMistake(2, std::string(41, 'x')), "The name is too long.");
+    // Its letters count, as the mission's text has it, not their bytes.
+    std::string accented;
+
+    for (int32_t letter = 0; letter < 40; letter++)
+    {
+        accented += "\u00e9";
+    }
+
+    CHECK_EQ(edit.nameMistake(2, accented), "");
+    CHECK_EQ(edit.nameMistake(2, accented + "x"), "The name is too long.");
     edit.rename(2, "the tower falls");
     CHECK_EQ(edit.sentences(0, EventList::When)[11], "3 seconds have passed since \"the tower falls\"");
     CHECK_EQ(edit.sentences(0, EventList::OnlyIf)[1], "None of these: (any of these: the mission has run for 1:00; 5 % "
@@ -400,8 +410,8 @@ TEST_CASE("Events box: events are added, copied, named, moved and taken out")
         other.remove(1);
         other.add(std::nullopt);
         CHECK_EQ(other.events().back().Name, "event 3");
-        other.rename(1, std::string(37, 'x') + "\u00e9");
-        CHECK_EQ(other.events()[other.copy(1)].Name, std::string(37, 'x') + " 2");
+        other.rename(1, std::string(37, 'x') + "\u00e9\u00e9");
+        CHECK_EQ(other.events()[other.copy(1)].Name, std::string(37, 'x') + "\u00e9 2");
     }
 
     CHECK_EQ(edit.summary(2), "Wake the sleeper (and 14 more)");

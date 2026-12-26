@@ -197,7 +197,9 @@ CommandReport packCommand(const CommandOptions& options)
         return packCampaignCommand(options);
     }
 
-    const CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(options.name);
+    // Its turn is taken, as to write it: a package has the version and the id kept with the map, which another command
+    // packing it would read before this one writes them.
+    const CommandResult<std::unique_ptr<CommandMap>> open = openCommandMap(options.name, options.solo, true);
 
     if (!open)
     {
@@ -211,7 +213,7 @@ CommandReport packCommand(const CommandOptions& options)
         return CommandReport::notRun(std::format("{} isn't a map of your own, so it can't be packed.", (*open)->name));
     }
 
-    if (const std::optional<std::string> why = whyMapNotBuilt(name); why.has_value())
+    if (const std::optional<std::string> why = whyMapNotBuilt((*open)->document.database, name); why.has_value())
     {
         return CommandReport::notRun(*why);
     }

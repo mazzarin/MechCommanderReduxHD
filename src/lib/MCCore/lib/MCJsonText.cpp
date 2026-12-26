@@ -461,6 +461,25 @@ namespace
                 return Array(node, before, after, depth);
             }
 
+            // A list of one that the text has says no more than the one thing in it.
+            if (node.Value.is_array() && node.Items.size() == 1 && before.is_object())
+            {
+                return Array(node, MCOrderedJson::array({before}),
+                             after.is_array() ? after : MCOrderedJson::array({after}), depth);
+            }
+
+            // One order that is now the first of two, or the other way: a list of one is written as the thing itself.
+            if (const std::string_view own = _text.substr(node.Start, node.End - node.Start);
+                node.Value.is_object() && before.is_object() && after.is_array() && (HasComment(own) || HasLine(own)))
+            {
+                return OneOfList(node, before, after, depth);
+            }
+
+            if (node.Value.is_array() && before.is_array() && after.is_object() && before.size() == node.Items.size())
+            {
+                return LeftOfList(node, before, after, depth);
+            }
+
             return Fresh(after, ItemStart(node), node.Start, depth);
         }
 
@@ -544,9 +563,74 @@ namespace
         /// <summary>A new value where the text's line at <paramref name="lineOf"/> is set in as it is.</summary>
         std::string Fresh(const MCOrderedJson& value, size_t lineOf, size_t at, int32_t depth) const
         {
-            const size_t line = LineStart(lineOf);
-            const size_t indent = std::min(_text.find_first_not_of(" \t", line), _text.size()) - line;
-            return Laid(value, indent, at - LineStart(at), depth);
+            return Laid(value, IndentAt(lineOf), at - LineStart(at), depth);
+        }
+
+        /// <summary>How far the text's line at <paramref name="at"/> is set in.</summary>
+        size_t IndentAt(size_t at) const
+        {
+            const size_t line = LineStart(at);
+            return std::min(_text.find_first_not_of(" \t", line), _text.size()) - line;
+        }
+
+        /// <summary><paramref name="text"/>, set in <paramref name="from"/>, with its lines after the first set in <paramref name="to"/>.</summary>
+        static std::string SetIn(std::string_view text, size_t from, size_t to)
+        {
+            std::string moved;
+
+            for (size_t at = 0; at < text.size();)
+            {
+                const size_t end = std::min(text.find('\n', at), text.size() - 1) + 1;
+                std::string_view line = text.substr(at, end - at);
+
+                if (at > 0 && line != "\n")
+                {
+                    const size_t spaces = std::min(line.find_first_not_of(" \t"), line.size());
+                    line.remove_prefix(std::min(spaces, from));
+                    moved += std::string(to, ' ');
+                }
+
+                moved += line;
+                at = end;
+            }
+
+            return moved;
+        }
+
+        /// <summary>The list <paramref name="after"/>, which <paramref name="node"/> is now one of: its own text among the others.</summary>
+        std::string OneOfList(const MCJsonNode& node, const MCOrderedJson& before, const MCOrderedJson& after,
+                              int32_t depth)
+        {
+            const std::vector<std::optional<size_t>> from = Matched(MCOrderedJson::array({before}), after);
+            const size_t outer = IndentAt(ItemStart(node));
+            const size_t inner = outer + IndentStep;
+            const std::string lead = "\n" + std::string(inner, ' ');
+            std::string text = "[";
+
+            for (size_t i = 0; i < after.size(); i++)
+            {
+                text += (i > 0 ? "," : "") + lead;
+                text += from[i].has_value() && after[i].is_object()
+                            ? SetIn(Value(node, before, after[i], depth), outer, inner)
+                            : Laid(after[i], inner, inner, depth + 1);
+            }
+
+            return text + "\n" + std::string(outer, ' ') + "]";
+        }
+
+        /// <summary>The one thing the list <paramref name="node"/> is left with, <paramref name="after"/>, by its text there.</summary>
+        std::string LeftOfList(const MCJsonNode& node, const MCOrderedJson& before, const MCOrderedJson& after,
+                               int32_t depth)
+        {
+            const std::optional<size_t> from = Matched(before, MCOrderedJson::array({after})).front();
+
+            if (!from.has_value() || !before[*from].is_object())
+            {
+                return Fresh(after, ItemStart(node), node.Start, depth);
+            }
+
+            const MCJsonNode& item = node.Items[*from];
+            return SetIn(Value(item, before[*from], after, depth), IndentAt(item.Start), IndentAt(ItemStart(node)));
         }
 
         size_t LineStart(size_t at) const
@@ -774,9 +858,7 @@ namespace
                     const std::string& name, const MCOrderedJson& value) const
         {
             MCPiece piece;
-            const size_t line = LineStart(node.Start);
-            const size_t outer = std::min(_text.find_first_not_of(" \t", line), _text.size()) - line;
-            size_t indent = outer + IndentStep;
+            size_t indent = IndentAt(node.Start) + IndentStep;
 
             if (!pieces.empty())
             {
@@ -844,16 +926,13 @@ namespace
                 }
             }
 
-            const size_t line = LineStart(node.Start);
-            const size_t outer = std::min(_text.find_first_not_of(" \t", line), _text.size()) - line;
-
             if (pieces.empty())
             {
                 closing = HasComment(closing) ? closing : "";
             }
             else if (!HasLine(closing) && HasLine(pieces.back().Lead))
             {
-                closing += "\n" + std::string(outer, ' ');
+                closing += "\n" + std::string(IndentAt(node.Start), ' ');
             }
 
             return text + closing + _text[node.End - 1];
@@ -883,11 +962,18 @@ std::expected<MCJsonNode, MCTextMistake> MCJsonText::Read(std::string_view text)
     }
 }
 
-MCTextPlaces::MCTextPlaces(std::string_view text) : _text(text)
+MCTextPlaces::MCTextPlaces(std::string_view text) : _size(text.size())
 {
-    for (size_t end = text.find('\n'); end != std::string_view::npos; end = text.find('\n', end + 1))
+    for (size_t at = 0; at < text.size(); at++)
     {
-        _lineStarts.push_back(end + 1);
+        if (text[at] == '\n')
+        {
+            _lineStarts.push_back(at + 1);
+        }
+        else if (IsRestOfLetter(text[at]))
+        {
+            _restsOfLetters.push_back(at);
+        }
     }
 }
 
@@ -895,8 +981,10 @@ MCTextPlace MCTextPlaces::Of(size_t offset) const
 {
     const auto next = std::ranges::upper_bound(_lineStarts, offset);
     const size_t start = next == _lineStarts.begin() ? 0 : *std::prev(next);
-    const auto letters =
-        std::ranges::count_if(_text.substr(start, offset - start), [](char byte) { return !IsRestOfLetter(byte); });
+    const size_t end = (std::min)(offset, _size);
+    const auto rests =
+        std::ranges::lower_bound(_restsOfLetters, end) - std::ranges::lower_bound(_restsOfLetters, start);
+    const size_t letters = end - start - static_cast<size_t>(rests);
     return {.Line = static_cast<int32_t>(next - _lineStarts.begin()) + 1, .Column = static_cast<int32_t>(letters) + 1};
 }
 

@@ -220,10 +220,22 @@ namespace
                 const std::string held = HeldName(static_cast<size_t>(found - _facts.Held.begin()));
                 Met(isAny ? std::format("{} <> 0", held) : std::format("{} == {}", held, ask.Side));
             }
+            else if (isAny)
+            {
+                Met(std::format("isCaptured({}) == 1", part));
+            }
             else
             {
-                Met(isAny ? std::format("isCaptured({}) == 1", part)
-                          : std::format("(isCaptured({0}) == 1) AND (objectSide({0}) == {1})", part, ask.Side));
+                // The player and the allies are of one side: only the commander it has of the unit that captured it tells
+                // them apart.
+                constexpr int32_t PlayersSide = 1;
+                constexpr int32_t AlliesCommander = 2;
+                const bool byAllies = ask.Side == MCAlliedCaptors;
+                const int32_t side = byAllies ? PlayersSide : ask.Side;
+                const std::string by = side == PlayersSide ? std::format(" AND (objectCommander({}) {} {})", part,
+                                                                         byAllies ? "==" : "<>", AlliesCommander)
+                                                           : "";
+                Met(std::format("(isCaptured({0}) == 1) AND (objectSide({0}) == {1}){2}", part, side, by));
             }
         }
 
@@ -520,6 +532,7 @@ namespace
                 }
 
                 const std::string set = std::format("setCaptureable({}, {});", part, ScriptFlag(act.IsOn));
+                _text.Line(4, std::format("{} = {};", MCEventsScript::RefusedOf(part), act.IsOn ? 0 : 1));
 
                 if (!_facts.IsMatch)
                 {
@@ -700,25 +713,25 @@ namespace
         const MCEventFacts& _facts;
     };
 
-    /// <summary>The numbers of the units <paramref name="events"/> give orders to, each once.</summary>
-    std::set<int32_t> GivenOrders(const std::vector<MCScriptEvent>& events)
+    /// <summary>The numbers of what <paramref name="events"/> do <paramref name="kind"/> to, each once.</summary>
+    std::set<int32_t> PartsOf(const std::vector<MCScriptEvent>& events, MCEventAct kind)
     {
-        std::set<int32_t> units;
+        std::set<int32_t> parts;
 
         for (const MCScriptEvent& event : events)
         {
             for (const MCScriptAct& act : event.Do)
             {
-                if (act.Act == MCEventAct::Orders)
+                if (act.Act == kind)
                 {
-                    units.insert(act.Parts.begin(), act.Parts.end());
+                    parts.insert(act.Parts.begin(), act.Parts.end());
                 }
             }
         }
 
         // One that isn't there.
-        units.erase(0);
-        return units;
+        parts.erase(0);
+        return parts;
     }
 
     /// <summary>Whether <paramref name="asks"/>, or those in them, have one <paramref name="wanted"/> says yes to.</summary>
@@ -782,6 +795,11 @@ std::string MCEventsScript::VariableOf(size_t place, std::string_view count)
     return std::format("Event{}{}", place + 1, count);
 }
 
+std::string MCEventsScript::RefusedOf(int32_t part)
+{
+    return std::format("Refused_{}", part);
+}
+
 MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MCScriptObjective> objectives,
                                bool isMatch)
     : _events(std::move(events)), _objectives(std::move(objectives)), _isMatch(isMatch)
@@ -808,6 +826,15 @@ MCEventsScript::MCEventsScript(std::vector<MCScriptEvent> events, std::vector<MC
             {
                 _waiting.push_back(place);
             }
+        }
+    }
+
+    // A match's objectives ask the host's game what was captured, and the next host's must say the same.
+    for (const MCScriptObjective& objective : _objectives)
+    {
+        if (_isMatch)
+        {
+            AddHeld(objective.Captures, _held);
         }
     }
 
@@ -854,8 +881,13 @@ std::vector<MCScriptVariable> MCEventsScript::Variables() const
         variables.push_back({.Type = "static integer", .Name = std::string(MCMayQuakeName), .Start = "1"});
     }
 
+    for (const int32_t part : PartsOf(_events, MCEventAct::Capture))
+    {
+        variables.push_back({.Type = "static integer", .Name = RefusedOf(part), .Start = "0"});
+    }
+
     // The units' own script reads these too.
-    for (const int32_t unit : GivenOrders(_events))
+    for (const int32_t unit : PartsOf(_events, MCEventAct::Orders))
     {
         variables.push_back({.Type = "eternal integer", .Name = MCGivenOrdersOf(unit), .Start = "0"});
         variables.push_back({.Type = "eternal integer", .Name = MCTimesToldOf(unit), .Start = "0"});
@@ -1024,7 +1056,8 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
         }
         else
         {
-            // Its "only if" is asked as the "when" comes true, even while it rests, and the answer kept till it has.
+            // Its "only if" is asked as the "when" comes true, even while it rests, and the answer kept till it has: a yes
+            // though the "when" is over by then.
             const std::string judged = VariableOf(i, "Judged");
             text.Line(inHost, std::format("if ({} == 0) then", stage));
             text.Line(inHost + 1, std::format("if ({}) then", VariableOf(i, "Ready")));
@@ -1034,11 +1067,13 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
             text.Line(inHost + 4, std::format("{} = {};", judged, FirstPart));
             text.Line(inHost + 3, "endif;");
             text.Line(inHost + 2, "endif;");
-            text.Line(inHost + 2, std::format("if ({}) then", isRested));
-            send(inHost + 3, i, judged);
+            text.Line(inHost + 1, "else");
+            text.Line(inHost + 2, std::format("if ({} == {}) then", judged, StoppedPart));
             text.Line(inHost + 3, std::format("{} = {};", judged, NotJudged));
             text.Line(inHost + 2, "endif;");
-            text.Line(inHost + 1, "else");
+            text.Line(inHost + 1, "endif;");
+            text.Line(inHost + 1, std::format("if (({} <> {}) AND ({})) then", judged, NotJudged, isRested));
+            send(inHost + 2, i, judged);
             text.Line(inHost + 2, std::format("{} = {};", judged, NotJudged));
             text.Line(inHost + 1, "endif;");
         }

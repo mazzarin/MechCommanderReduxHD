@@ -17,6 +17,7 @@
 #include "gui/MCGuiSystem.h"
 #include "gui/MCUpdateDisplay.h"
 #include "lib/MCFatal.h"
+#include "lib/MCFirstUse.h"
 #include "lib/MCFitIniFile.h"
 #include "lib/MCPacketFile.h"
 #include "logistics/MCDriverNotice.h"
@@ -1280,6 +1281,9 @@ TEST_CASE("reports: the graphics driver's error is its call and result alone, ou
              std::string("vkMapMemory VK_ERROR_MEMORY_MAP_FAILED"));
     CHECK_EQ(MCTelemetry::DriverError("vkGetFenceStatus: VK_ERROR_DEVICE_LOST"),
              std::string("vkGetFenceStatus VK_ERROR_DEVICE_LOST"));
+    // SDL 3.4.22 names this one call in quotes.
+    CHECK_EQ(MCTelemetry::DriverError(R"(a movie's picture: "vkCreateImageView" VK_ERROR_OUT_OF_DEVICE_MEMORY)"),
+             std::string("vkCreateImageView VK_ERROR_OUT_OF_DEVICE_MEMORY"));
     CHECK_EQ(MCTelemetry::DriverError("Jane's ground: Unable to bind memory for texture! (4096 x 16384)"),
              std::string("Unable to bind memory for texture!"));
 
@@ -1380,6 +1384,29 @@ TEST_CASE("reports: a crash says its campaign, a package only by an id the relea
         SetGlobalLog({});
         MCTelemetry::PlayLoading("mc2mp_03", false);
         CHECK(Holds(crash(), R"("campaign":"expansion"})"));
+
+        // Its results, which have no logistics either (red before: no campaign), until the mission is let go.
+        SetGlobalLog(logistics);
+        MCTelemetry::Frame(0.0);
+        SetGlobalLog({});
+        const auto end = []
+        {
+            MCTelemetry::PlayLoading("mc2mp_03", false);
+            MCTelemetry::PlayStarted(1, true);
+            MCTelemetry::PlayEnded();
+        };
+
+        end();
+        const std::string results = crash();
+        CHECK(Holds(results, R"("phase":"results")"));
+        CHECK(Holds(results, R"("campaign":"expansion")"));
+        SetGlobalLog(logistics);
+        MCTelemetry::Frame(0.0);
+        SetGlobalLog({});
+        end();
+        MCTelemetry::Frame(0.0);
+        MCTelemetry::PlayEnded();
+        CHECK(!Holds(crash(), R"("campaign")"));
         CurPlanet = 0;
         SetGlobalLog(logistics);
         CHECK(Holds(crash(), R"("campaign":"original")"));
@@ -2094,6 +2121,8 @@ TEST_CASE("reports: a freeze's wait to be shown is its own frame's, and the menu
     using std::chrono::microseconds;
     using std::chrono::milliseconds;
     CHECK(!MCFrameLog::Enabled());
+    // No mission is played, whatever ran before.
+    MCFirstUses::PlayEnded();
 
     struct MCFrameLogClock
     {
@@ -2128,22 +2157,39 @@ TEST_CASE("reports: a freeze's wait to be shown is its own frame's, and the menu
         reports.Log->Awake += work + show;
     };
 
+    // The part of a frame's work that waits on the graphics chip's driver.
+    const auto driver = [&clock](milliseconds time)
+    {
+        const MCFrameLog::GraphicsScope wait;
+        clock.Pass(time);
+    };
+
     MCTelemetry::PlayLoading("mc2mp_01", true);
     // The load's pictures wait for the screen too: not the first frame's, nor are those the player doesn't see.
     frame(milliseconds(0), milliseconds(700));
     MCTelemetry::PlayStarted(2, true);
     MCTelemetry::Frame();
     frame(milliseconds(10), milliseconds(190));
+    driver(milliseconds(5));
     MCTelemetry::Frame();
     frame(milliseconds(0), milliseconds(400));
+    driver(milliseconds(300));
     MCTelemetry::Unseen();
     MCTelemetry::Frame();
     frame(milliseconds(120), milliseconds(3));
+    driver(milliseconds(40));
+    // Another thread's is its own.
+    std::jthread(driver, milliseconds(70)).join();
+    MCTelemetry::Frame();
+    // A freeze that waits on nothing of the driver's says so.
+    frame(milliseconds(110), milliseconds(0));
     MCTelemetry::Frame();
     Play(130.0);
     MCTelemetry::PlayEnded();
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
-    CHECK(Holds(reports.Log->Requests[0].second, R"("over100":2,"freezes":{"ms":323.00,"showMs":193.00,)"));
+    CHECK(Holds(reports.Log->Requests[0].second, R"("over100":3,"freezes":{"ms":433.00,"showMs":193.00,)"));
+    // Two freezes to the player, the last two frames one. The waits on files aren't known, with no mission playing here.
+    CHECK(Holds(reports.Log->Requests[0].second, R"("bursts":2,"graphicsMs":45.00},)"));
 
     // The results and the menus after it: 32.25 ms a frame, 10.25 of them work, one frame in ten 14.25; the rest the wait
     // to show it, and every other frame 5 ms of the game's own hold.
@@ -2174,15 +2220,59 @@ TEST_CASE("reports: a freeze's wait to be shown is its own frame's, and the menu
     CHECK(menus.contains(R"("workP50":10.50,"workP95":14.50})"));
 }
 
+TEST_CASE("reports: a freeze's wait on files is its own frame's, as the game's thread reads in play")
+{
+    static constexpr std::chrono::milliseconds Read{20};
+    constexpr double Freeze = 150.0;
+    MCFakeReports reports;
+    StartReporting(reports);
+    // A frame of the game's loop that reads a file, or doesn't, as long as it takes to be a freeze.
+    const auto frame = [&reports](bool reads)
+    {
+        if (reads)
+        {
+            const MCFirstUseScope use(MCFirstUseKind::Read);
+            std::this_thread::sleep_for(Read);
+        }
+
+        reports.Log->Awake += std::chrono::milliseconds(static_cast<int64_t>(Freeze));
+        MCTelemetry::Frame();
+    };
+
+    MCTelemetry::PlayLoading("mc2mp_01", true);
+    MCTelemetry::PlayStarted(2, true);
+    MCFirstUses::PlayStarted();
+    MCTelemetry::Frame();
+    frame(true);
+    frame(false);
+    Play(130.0);
+    MCTelemetry::PlayEnded();
+    MCFirstUses::PlayEnded();
+    static_cast<void>(MCFirstUses::Take());
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    const std::string freezes = From(reports, R"("freezes":)");
+    CHECK(freezes.starts_with(R"("freezes":{"ms":300.00,)"));
+    constexpr std::string_view Key = R"("filesMs":)";
+    const size_t at = freezes.find(Key);
+    REQUIRE(at != std::string::npos);
+    const double files = std::strtod(freezes.c_str() + at + Key.size(), nullptr);
+    // The one read, however late the sleep woke, and never more than its frame.
+    constexpr double OneRead = std::chrono::duration<double, std::milli>(Read).count();
+    CHECK(files >= OneRead);
+    CHECK(files <= Freeze);
+}
+
 TEST_CASE("reports: a mission's freezes are kept over a restart, and play an older build kept says no frame times")
 {
     constexpr double PlaySeconds = 130.0;
     constexpr std::string_view Kept =
         R"("freezes":{"ms":150.50,"showMs":120.25,"slices":[1,0,0,0,0,0,0,0,0,0,0,0],"bursts":1,"waitTimeouts":1,)"
-        R"("cpuMs":31.25,"busyMs":300.00,"capacityMs":602.00},"late":{"count":1,"slices":[1,0,0,0,0,0,0,0,0,0,0,0]})";
+        R"("cpuMs":31.25,"busyMs":300.00,"capacityMs":602.00,"graphicsMs":4.50,"filesMs":10.25},)"
+        R"("late":{"count":1,"slices":[1,0,0,0,0,0,0,0,0,0,0,0]})";
     constexpr std::string_view Both =
         R"("freezes":{"ms":301.00,"showMs":240.50,"slices":[2,0,0,0,0,0,0,0,0,0,0,0],"bursts":2,"waitTimeouts":2,)"
-        R"("cpuMs":62.50,"busyMs":600.00,"capacityMs":1204.00},"late":{"count":2,"slices":[2,0,0,0,0,0,0,0,0,0,0,0]})";
+        R"("cpuMs":62.50,"busyMs":600.00,"capacityMs":1204.00,"graphicsMs":9.00,"filesMs":20.50},)"
+        R"("late":{"count":2,"slices":[2,0,0,0,0,0,0,0,0,0,0,0]})";
     const auto mission = []
     {
         MCTelemetry::PlayLoading("mis0101", false);
@@ -2191,6 +2281,8 @@ TEST_CASE("reports: a mission's freezes are kept over a restart, and play an old
         MCTelemetry::Frame(150.5, {.ShowMilliseconds = 120.25,
                                    .WaitTimeouts = 1,
                                    .HeldMilliseconds = 0.0,
+                                   .GraphicsMilliseconds = 4.5,
+                                   .FilesMilliseconds = 10.25,
                                    .Used = UsedIn(31.25, 300.0, 602.0)});
         MCTelemetry::PlayEnded();
     };

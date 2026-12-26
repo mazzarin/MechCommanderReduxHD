@@ -24,6 +24,7 @@ StaticObject::StaticObject(const EditorObject& other)
     side = other.side;
     shapeSlot = other.shapeSlot;
     name = other.name;
+    isNamedByAuthor = other.isNamedByAuthor;
     salvage = other.salvage;
 }
 

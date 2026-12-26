@@ -343,7 +343,9 @@ namespace
                 Note("teams/team 1/briefing/title", "team 1's title is the mission's own \"title\"");
             }
 
-            if (match && MCThirdSideNameOf(_mission.ThirdSide) != _mission.ThirdSide)
+            // As the game has it, whose letters are a byte each: its length is counted in them.
+            if (const std::string name = MCWindows1252::BytesOf(_mission.ThirdSide).value_or(_mission.ThirdSide);
+                match && MCThirdSideNameOf(name) != name)
             {
                 Note("third side/name", "third side: \"name\" can't be empty, or have a \" in it or a space at an end");
             }

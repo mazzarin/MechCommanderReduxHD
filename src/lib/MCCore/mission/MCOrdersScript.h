@@ -3,6 +3,7 @@
 #include "mission/MCScriptPlace.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -119,6 +120,11 @@ inline constexpr int32_t MCHasLeft = -2;
 /// 1998's have none for: an Elemental, and a 'Mech without weapons. An earlier game answers 0.
 /// </summary>
 inline constexpr int32_t MCOwnStrength = -2;
+/// <summary>
+/// getWeaponShots's weapon, beside the unit's own by their numbers: how many of them still work, those reloading too. An
+/// earlier game answers -1.
+/// </summary>
+inline constexpr int32_t MCWorkingWeapons = -2;
 
 // What the mission's own script tells this one of the unit numbered <paramref name="unit"/>, as 1998's scripts tell their
 // units of an alarm: variables both read by name, the mission's compiled first.
@@ -128,12 +134,46 @@ std::string MCGivenOrdersOf(int32_t unit);
 /// <summary>The variable with how many times events have given the unit orders.</summary>
 std::string MCTimesToldOf(int32_t unit);
 
+/// <summary>
+/// How the games of a match know which order each unit of the script is on, for the one that becomes the host to go on
+/// from. The units' script runs in the host's game alone: as an order begins it sends a message, which has the mission's
+/// own script, in every other game, keep the order and the time. A unit's script begins from those where it first runs
+/// in a game after the match's start.
+/// </summary>
+struct MCOrdersTold
+{
+    /// <summary>
+    /// The message's code (network/MCScriptEvents.h): the first of the mission's, which is thus one with the whole of its
+    /// parameter to itself.
+    /// </summary>
+    static constexpr int32_t Code = 1;
+    // The mission's script's variables with each unit's order (0: none told) and when it began, by the unit's number.
+    static constexpr std::string_view OrderName = "UnitsOrder";
+    static constexpr std::string_view SinceName = "UnitsOrderSince";
+
+    /// <summary>How many of each there are, from 0: the highest unit's number and one, and the same of an order's.</summary>
+    int32_t Units = 0;
+    int32_t Orders = 0;
+
+    /// <summary>
+    /// That of <paramref name="units"/>; none without units, nor where a message's one number can't tell all their orders
+    /// apart (232 units, and one of more than 273 orders with its events', each list's end one more): each list then
+    /// begins again with a new host.
+    /// </summary>
+    static std::optional<MCOrdersTold> Of(const std::vector<MCScriptUnitOrders>& units);
+
+    /// <summary>What the mission's handleMessage does of the message.</summary>
+    std::string Message() const;
+};
+
 /// <summary>Whether <paramref name="unit"/> withdraws, by its own orders or those an event gives it.</summary>
 bool MCOrdersWithdraw(const MCScriptUnitOrders& unit);
 
 /// <summary>
 /// The script for <paramref name="units"/>. One that withdraws runs to the nearest of <paramref name="waysOut"/>, places
 /// past the map's edge, where a withdrawing unit is gone; without any, it runs from the enemies near it, as 1998's order
-/// has it.
+/// has it. In a match, <paramref name="told"/> is theirs (<see cref="MCOrdersTold::Of"/>); without it, as in a solo
+/// mission, no game is told.
 /// </summary>
-std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const std::vector<MCScriptPlace>& waysOut);
+std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const std::vector<MCScriptPlace>& waysOut,
+                           const std::optional<MCOrdersTold>& told = std::nullopt);

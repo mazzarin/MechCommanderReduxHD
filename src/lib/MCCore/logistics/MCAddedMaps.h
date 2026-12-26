@@ -64,41 +64,51 @@ namespace MCAddedMaps
 
         /// <summary>
         /// The loose files of map <paramref name="file"/> to pack: its own, what its mission names of units, pilots,
-        /// values and scripts that isn't the game's, and what its scripts include. A solo mission's save game names units
-        /// too, which <paramref name="named"/> gives: their files' names without extensions, in small letters.
+        /// values and scripts that isn't the game's, and what its scripts include; or why it can't be packed: a script
+        /// of its units' that is nowhere, or only in an archive that came with somebody's map, stops the game for whoever
+        /// lacks it. A solo mission's save game names units too, which <paramref name="named"/> gives: their files' names
+        /// without extensions, in small letters.
         /// </summary>
         MCMapPackage::MCResult<std::vector<MCMapPackage::MCMapFile>> FilesOf(
             std::string_view file, MCMapPackage::MCKind kind, std::set<std::string, std::less<>> named) const;
 
         /// <summary>
-        /// The loose scripts among <paramref name="paths"/>, and what they include that isn't the game's own; or why one
-        /// can't go along. For a .dpk, which has them by their own names and the map's files by a made-up one: a script
-        /// can't include one of those.
+        /// The loose scripts among <paramref name="units"/>, units' by their names, and the one at the path
+        /// <paramref name="missions"/>, with what they include that isn't the game's own; or why one can't go along. For a
+        /// .dpk, which has them by their own names and the map's files by a made-up one: a script can't include one of
+        /// those.
         /// </summary>
-        MCMapPackage::MCResult<std::vector<MCMapPackage::MCMapFile>> ScriptsAt(
-            const std::vector<std::string>& paths) const;
+        MCMapPackage::MCResult<std::vector<MCMapPackage::MCMapFile>> ScriptsOf(const std::set<std::string>& units,
+                                                                               const std::string& missions) const;
 
     private:
         /// <summary>Loose files, by their paths as a list has them.</summary>
         using MCLooseFiles = std::map<std::string, std::filesystem::path, std::less<>>;
+        using MCPaths = std::set<std::string, std::less<>>;
 
         static MCLooseFiles LooseIn(const std::filesystem::path& folder);
         void AddArchives(const std::filesystem::path& folder);
         /// <summary>
-        /// Adds to <paramref name="files"/> what the scripts at <paramref name="roots"/> include that isn't the
-        /// game's own, by their paths; or why that can't go along.
+        /// The files in the archives every player has: 1998's and the release's. Any other archive in the game's folder
+        /// came with somebody's map.
+        /// </summary>
+        MCPaths GamesOwn() const;
+        /// <summary>
+        /// Adds to <paramref name="files"/> what the scripts at <paramref name="roots"/> include that isn't among
+        /// <paramref name="games"/>, the game's own, by their paths; or why that can't go along.
         /// </summary>
         std::optional<std::string> AddIncluded(std::vector<MCMapPackage::MCMapFile>& files,
-                                               const std::vector<std::string>& roots) const;
+                                               const std::vector<std::string>& roots, const MCPaths& games) const;
 
+        std::filesystem::path _Game;
         /// <summary>The game folder's, and those of the player's own folder, which play in place of any other.</summary>
         MCLooseFiles _Loose;
         MCLooseFiles _Players;
         /// <summary>The archives' files, and the names they go by in each folder: "data/terrain/swamp".</summary>
-        std::set<std::string, std::less<>> _Archived;
-        std::set<std::string, std::less<>> _Names;
+        MCPaths _Archived;
+        MCPaths _Names;
         /// <summary>The ids of the game's own fan campaigns.</summary>
-        std::set<std::string, std::less<>> _Campaigns;
+        MCPaths _Campaigns;
     };
 
     /// <summary>The packages in the Maps folder, each checked, and judged as the game does.</summary>

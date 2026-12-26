@@ -157,8 +157,10 @@ namespace
     class OpenedMap
     {
     public:
-        OpenedMap(std::string_view name, std::string_view text) : _Game(name)
+        /// <summary>Makes the map of <paramref name="text"/>'s mission, in Port Arthur's terrain or Cermak's.</summary>
+        OpenedMap(std::string_view name, std::string_view text, bool isCermak = false) : _Game(name)
         {
+            useTileSet(isCermak);
             const MCMissionReading reading = MCReadMission(text);
             REQUIRE_EQ(MCEditorPlay::LinesOf(reading.Mistakes), "");
             MCEditorPlay::MakeMap(Document, reading.Mission);
@@ -1142,12 +1144,10 @@ TEST_CASE("Editor tools: a unit on a dirt road isn't pasted into a crack of the 
             CHECK(fits(opened.Map(), false));
         }
 
-        useTileSet(true);
-        OpenedMap opened("tools-crack", Workshop);
+        OpenedMap opened("tools-crack", Workshop, /*isCermak=*/true);
         CHECK(objectLibrary->gTiles);
         CHECK_EQ(fits(opened.Map(), true), road == OVERLAY_PAVED_ROAD);
         CHECK_EQ(fits(opened.Map(), false), road == OVERLAY_PAVED_ROAD);
-        useTileSet(false);
     }
 
     static_cast<void>(MCEditorTestGame::Said());

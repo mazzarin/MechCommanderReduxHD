@@ -18,6 +18,48 @@ namespace
     /// <summary>A timer of the battle's: its number, its event, how long it runs and when it began.</summary>
     using MCSavedTimer = std::array<int32_t, 4>;
 
+    /// <summary>
+    /// A script's timer that OB-319 (fixed) gave a number of its own (MCAblScanner's Slips), <see cref="Own"/>. How long
+    /// it runs tells it from the other timer of its old number, <see cref="Shared"/>, which the script runs for longer:
+    /// under that number only a battle saved before, by 0.9.5 or older, has one so long.
+    /// </summary>
+    struct MCOwnTimer
+    {
+        std::string_view Script;
+        int32_t Shared;
+        int32_t Own;
+        int32_t Interval;
+    };
+
+    /// <summary>The turrets' 70 seconds without power in MIS0301, and in RIZZ0301, made from it; its ambush's are 135.</summary>
+    constexpr auto OwnTimers = std::to_array<MCOwnTimer>({
+        {"mis0301.abl", 7, 8, 70000},
+        {"rizz0301.abl", 7, 8, 70000},
+    });
+
+    /// <summary>The timers an older battle of <paramref name="script"/>'s saved, by the numbers it has for them now.</summary>
+    void NumberAsNow(std::vector<MCSavedTimer>& saved, std::string_view script)
+    {
+        // Its file's whole name: another mission's may end with it (a fan's XMIS0301), whose timers are its own.
+        const std::string_view name = script.substr(script.find_last_of("\\/") + 1);
+
+        for (const MCOwnTimer& timer : OwnTimers)
+        {
+            if (name != timer.Script)
+            {
+                continue;
+            }
+
+            for (auto& [id, event, interval, began] : saved)
+            {
+                if (event == MCScriptTimerEvent && id == timer.Shared && interval == timer.Interval)
+                {
+                    id = timer.Own;
+                }
+            }
+        }
+    }
+
     bool IsBattles(int32_t event)
     {
         return event == MCScriptTimerEvent || event == MCObjectiveTimerEvent;
@@ -293,6 +335,11 @@ auto MCSaveFields::Timers(MCSaveArchive& a) -> void
     if (!a.Reading())
     {
         return;
+    }
+
+    if (Scenario()->ScenarioBrain != nullptr)
+    {
+        NumberAsNow(saved, Scenario()->ScenarioBrain->Entry().FileName);
     }
 
     // Until the battle opens (MCMission::EnterSaved): the loading screen's time isn't theirs.

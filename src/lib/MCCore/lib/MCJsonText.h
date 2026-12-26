@@ -30,7 +30,10 @@ struct MCTextPlace
     bool operator==(const MCTextPlace&) const = default;
 };
 
-/// <summary>The places of a text's bytes, for a reader that asks for many: the text's lines are found once.</summary>
+/// <summary>
+/// The places of a text's bytes, for a reader that asks for many: the text is gone through once, whether it has lines or
+/// is all on one.
+/// </summary>
 class MCTextPlaces
 {
 public:
@@ -40,9 +43,11 @@ public:
     MCTextPlace Of(size_t offset) const;
 
 private:
-    std::string_view _text;
+    size_t _size = 0;
     /// <summary>The first byte of each line but the first.</summary>
     std::vector<size_t> _lineStarts;
+    /// <summary>The bytes that go on with a letter begun before them, which a column doesn't count.</summary>
+    std::vector<size_t> _restsOfLetters;
 };
 
 /// <summary>What is wrong with a text, and where.</summary>

@@ -154,9 +154,18 @@ namespace
             {
                 for (const MCMissionObjective& objective : _mission.Objectives[team])
                 {
-                    all.push_back({.Team = static_cast<int32_t>(team),
-                                   .IsPrimary = objective.Primary,
-                                   .AfterPrevious = objective.AfterPrevious});
+                    MCScriptObjective& made =
+                        all.emplace_back(MCScriptObjective{.Team = static_cast<int32_t>(team),
+                                                           .IsPrimary = objective.Primary,
+                                                           .AfterPrevious = objective.AfterPrevious});
+
+                    if (objective.Do == MCObjectiveKind::CaptureBuildings ||
+                        objective.Do == MCObjectiveKind::HoldBuildings)
+                    {
+                        std::ranges::transform(objective.Targets, std::back_inserter(made.Captures),
+                                               [this](const std::string& name)
+                                               { return partOf({.Name = name, .Cell = std::nullopt}); });
+                    }
                 }
             }
 
@@ -332,7 +341,7 @@ namespace
 
             if (*force == MCEventForce::Third)
             {
-                return _isMatch ? THIRD_SIDE : FIRST_SIDE;
+                return _isMatch ? THIRD_SIDE : MCAlliedCaptors;
             }
 
             return *force == MCEventForce::First ? FIRST_SIDE : SECOND_SIDE;
@@ -488,10 +497,10 @@ namespace
         }
 
     private:
-        /// <summary>What a thing's cell must have on it.</summary>
+        /// <summary>What a thing's cell must have on it: for Thing, a wall or bridge, or something the game has there.</summary>
         enum class Needs
         {
-            Wall,
+            Thing,
             Nothing,
             Gate,
             Capturable,
@@ -521,7 +530,7 @@ namespace
 
                 if (const std::optional<MCMapCell>& cell = things[i].Cell; cell.has_value())
                 {
-                    if (isOnMap(at, *cell) && needs == Needs::Wall &&
+                    if (isOnMap(at, *cell) && needs == Needs::Thing &&
                         _map.wallAtCell(cell->Col, cell->Row) == OVERLAY_NONE)
                     {
                         note(at, std::format("there is no wall or bridge at [{}, {}]", cell->Col, cell->Row));
@@ -535,7 +544,47 @@ namespace
                 {
                     capturable(at, things[i].Name);
                 }
+                else if (needs == Needs::Thing)
+                {
+                    target(at, things[i].Name);
+                }
             }
+        }
+
+        /// <summary>
+        /// Notes what <paramref name="things"/> have twice, which would count twice: a name, or a wall or bridge by two cells
+        /// of its tile.
+        /// </summary>
+        void twice(std::string_view path, std::string_view key, const std::vector<MCEventThing>& things)
+        {
+            for (size_t i = 1; i < things.size(); i++)
+            {
+                const auto isSame = [this, &thing = things[i]](const MCEventThing& other)
+                {
+                    return thing == other ||
+                           (thing.Cell.has_value() && other.Cell.has_value() && wallAt(*thing.Cell).has_value() &&
+                            wallAt(*thing.Cell) == wallAt(*other.Cell));
+                };
+
+                const auto last = things.begin() + static_cast<std::ptrdiff_t>(i);
+
+                if (const auto first = std::find_if(things.begin(), last, isSame); first != last)
+                {
+                    note(std::format("{}/{}/{}", path, key, i),
+                         things[i].Cell.has_value()
+                             ? std::format("[{}, {}] and [{}, {}] are the same wall or bridge", first->Cell->Col,
+                                           first->Cell->Row, things[i].Cell->Col, things[i].Cell->Row)
+                             : std::format("{} is named twice", things[i].Name));
+                }
+            }
+        }
+
+        /// <summary>The number the game knows a cell's wall or bridge by; none without one.</summary>
+        std::optional<int32_t> wallAt(const MCMapCell& at) const
+        {
+            return _map.isCellInGrid(at.Col, at.Row) && _map.wallAtCell(at.Col, at.Row) != OVERLAY_NONE
+                       ? std::optional(_map.wallPartId(at.Col, at.Row))
+                       : std::nullopt;
         }
 
         /// <summary>What stands where the building <paramref name="name"/> is; null for nothing.</summary>
@@ -554,6 +603,17 @@ namespace
             if (object != nullptr && objectIdClass(object->id) != OBJECT_CLASS_GATE)
             {
                 note(path, std::format("{} is a \"{}\", not a gate", name, objectTypeName(object->id)));
+            }
+        }
+
+        /// <summary>Notes a mine, which the game has no object for.</summary>
+        void target(std::string_view path, const std::string& name)
+        {
+            const EditorObject* object = standingAs(name);
+
+            if (object != nullptr && MCIsPassedOverOnMap(objectFrame(object->id).fitId))
+            {
+                note(path, std::format("{}: a \"{}\" can't be a target", name, objectTypeName(object->id)));
             }
         }
 
@@ -577,7 +637,13 @@ namespace
                 things(at, word, ask.Things,
                        ask.Ask == MCEventAsk::Near       ? Needs::Nothing
                        : ask.Ask == MCEventAsk::Captured ? Needs::Capturable
-                                                         : Needs::Wall);
+                                                         : Needs::Thing);
+
+                if (ask.Ask == MCEventAsk::Destroyed)
+                {
+                    twice(at, word, ask.Things);
+                }
+
                 conditions(at, word, ask.Among);
             }
         }
@@ -589,7 +655,7 @@ namespace
                    isPlace                          ? Needs::Nothing
                    : act.Act == MCEventAct::Gate    ? Needs::Gate
                    : act.Act == MCEventAct::Capture ? Needs::Capturable
-                                                    : Needs::Wall);
+                                                    : Needs::Thing);
 
             if (act.At.has_value())
             {

@@ -75,6 +75,31 @@ TEST_CASE("a mission's text is read with its comments, and each value knows its 
     CHECK((MCJsonText::PlaceOf("a\nbc\n", 5) == MCTextPlace{.Line = 3, .Column = 1}));
     // A column counts letters, not bytes.
     CHECK((MCJsonText::PlaceOf("\"\xC3\xA9\" x", 5) == MCTextPlace{.Line = 1, .Column = 5}));
+
+    // Every place of a text on one line, as many programs write it, and of one with lines, by the letters gone by.
+    for (const std::string_view text :
+         {"{\"\xC3\xA9t\xC3\xA9\":[1,\"\xE2\x82\xAC\"],\"b\":2}", "\xC3\xA9\n\n\xE2\x82\xAC \xC3\xA9\r\nb\n"})
+    {
+        const MCTextPlaces places(text);
+        MCTextPlace expected;
+
+        for (size_t at = 0; at <= text.size(); at++)
+        {
+            CHECK((places.Of(at) == expected));
+
+            if (at < text.size() && text[at] == '\n')
+            {
+                expected = {.Line = expected.Line + 1, .Column = 1};
+            }
+            else if (at < text.size() && (static_cast<uint8_t>(text[at]) & 0xc0) != 0x80)
+            {
+                expected.Column++;
+            }
+        }
+
+        // One past the text is its end.
+        CHECK((places.Of(text.size() + 1) == expected));
+    }
 }
 
 TEST_CASE("a mission's text with a mistake says what and where")
@@ -138,6 +163,77 @@ TEST_CASE("a thing taken out of a mission's text goes with its comments, and a n
     CHECK(none.contains("\"zones\": []\n"));
     CHECK_EQ(After("{ \"a\": [] }", [](MCOrderedJson& value) { value["a"] = Json("[[1, 2]]"); }),
              "{ \"a\": [[1, 2]] }");
+}
+
+TEST_CASE("a thing that becomes one of a list keeps its comments, and so does the one a list is left with")
+{
+    // A unit's order, and a second one after it.
+    constexpr std::string_view One = R"({
+  "units": {
+    "tank": {
+      "orders": { /* from the west */ "do": "go to", "path": [[150, 150]] }, // slowly
+      "at": [1, 2]
+    }
+  }
+}
+)";
+    constexpr std::string_view Two = R"({
+  "units": {
+    "tank": {
+      "orders": [
+        { /* from the west */ "do": "go to", "path": [[150, 150]] },
+        { "do": "attack" }
+      ], // slowly
+      "at": [1, 2]
+    }
+  }
+}
+)";
+    const auto orders = [](MCOrderedJson& value) -> MCOrderedJson& { return value["units"]["tank"]["orders"]; };
+    CHECK_EQ(After(One, [&](MCOrderedJson& value)
+                   { orders(value) = MCOrderedJson::array({orders(value), Json(R"({"do": "attack"})")}); }),
+             std::string(Two));
+    CHECK_EQ(After(Two, [&](MCOrderedJson& value) { orders(value) = MCOrderedJson(orders(value)[0]); }),
+             std::string(One));
+
+    // Set out over lines, with a new one before it; and changed, with one after it.
+    constexpr std::string_view Lines = R"({
+  "do": {
+    // The way out
+    "say": "Go"
+  }
+}
+)";
+    CHECK_EQ(After(Lines, [](MCOrderedJson& value) { value["do"] = Json(R"([{"wait": "0:30"}, {"say": "Go"}])"); }),
+             R"({
+  "do": [
+    { "wait": "0:30" },
+    {
+      // The way out
+      "say": "Go"
+    }
+  ]
+}
+)");
+    CHECK_EQ(After(Lines, [](MCOrderedJson& value) { value["do"] = Json(R"([{"say": "Stay"}, {"wait": "0:30"}])"); }),
+             R"({
+  "do": [
+    {
+      // The way out
+      "say": "Stay"
+    },
+    { "wait": "0:30" }
+  ]
+}
+)");
+
+    // A list of one in the text, of which the values say the one thing alone: it stays a list.
+    const std::string_view listed = R"({ "orders": [ /* first */ { "do": "go to" } ] })";
+    const MCOrderedJson before = Json(R"({"orders": {"do": "go to"}})");
+    CHECK_EQ(MCJsonText::Changed(listed, before, Json(R"({"orders": {"do": "sentry"}})")),
+             R"({ "orders": [ /* first */ { "do": "sentry" } ] })");
+    CHECK_EQ(MCJsonText::Changed(listed, before, Json(R"({"orders": [{"do": "go to"}, {"do": "attack"}]})")),
+             R"({ "orders": [ /* first */ { "do": "go to" }, { "do": "attack" } ] })");
 }
 
 TEST_CASE("a value a mission's text spells out though it needn't stays")

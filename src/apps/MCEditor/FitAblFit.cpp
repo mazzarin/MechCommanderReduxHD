@@ -647,7 +647,13 @@ bool FitAbl::writeFitFile(short missionId)
     {
         line = Vb::CStr(Vb::Cat(Vb::Cat(literal("[Objective"), counter2), literal("]")));
         fit.Line(line);
-        fit.Text("st Name = " + quote).Value(objectives["Description"]).Text(quote).EndLine();
+        // A quote in the name, or the end of a line, would end it for the game, which has no way to write either.
+        const COleVariant description = objectives["Description"];
+        CString name = Vb::IsNull(description) ? CString("Null") : Vb::CStr(description);
+        name.Replace('"', '\'');
+        name.Replace("\r\n", " ");
+        name.Replace('\n', ' ');
+        fit.Line("st Name = " + quote + name + quote);
         fit.Text("ul Type =").Value(objectives["Priority"]);
         fit.Line("                                                     //Types are 0=primary, 1=secondary, 2=other, "
                  "-1=invisible");

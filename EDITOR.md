@@ -787,7 +787,7 @@ An objective tells a team what to do to win. A solo mission can have 8 objective
 
 | Setting | Function |
 |---|---|
-| **Number** | How many of the units or buildings are necessary. If it is blank, all are necessary. **Guard Force** fails when the force has fewer units. **Let No Enemy Leave** fails when this number of units withdraws. |
+| **Number** | How many of the units or buildings are necessary. If it is blank, all are necessary. But in a solo mission, **Guard Units** without a number guards only the first unit. **Guard Force** fails when the force has fewer units. **Let No Enemy Leave** fails when this number of units withdraws. |
 | **Unit Type** | The type of the units. This setting is only for a solo mission. |
 | **Force** | The force to guard: **Own**, **Allies** or **Enemies**. A match map has no allies. |
 | **Who Must Be There** | The units that must be in the area: **One Unit**, **All Units** or **All Allies**. |
@@ -1062,8 +1062,9 @@ If you click when a part is red, the editor shows a message that gives the cause
 The editor adjusts the ground around the copy. You can open a different map and paste the copy there. The editor keeps
 the copy until you close the editor.
 
-A copied unit keeps its settings. If you did not copy the target of its order, the unit gets the order **Attack**. The
-editor then shows a message.
+A copied unit keeps its settings. If you also copied the target of its order, the order of the new unit is about the new
+target. If you did not, the order stays about the old target. If the old target is not on the map, the new unit gets the
+order **Attack**, and the editor shows a message.
 
 ### Undo
 
@@ -1126,6 +1127,7 @@ Click a problem to select its cause on the map.
 | "The path "Reinforce" gives...has a point at..., where units can't go." | Give the orders of that [event](#events) a new path. |
 | "...is past the map's edge, where no player sees it." | Change the position in the [event](#events). |
 | "This map has...objectives; a match holds 8." | Remove objectives until the two teams have 8 together. |
+| "...has no primary objective, so..." | Set the option **Primary** of one of the [objectives](#objectives) of that team or mission. |
 | "This mission has a guard objective but no time limit. It may never end." | Set a [time limit](#time-limit). |
 | "The time limit of...is longer than the mission's." | Decrease the time limit of the [objective](#objectives). |
 | "...guards only the first of its units. Give it a number." | Click **More...**. Then type the **Number** of units to guard. |
@@ -1134,7 +1136,8 @@ Click a problem to select its cause on the map.
 | A note about the files of a map of the game | Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
 
 A new map has no mission, and the pane shows that. The map has a mission after you add a unit, a drop zone, a link or an
-event, or change an objective. Until then, you can use **Save Map Only**.
+event, or change an objective. A map that has a [text file](#the-text-file-of-a-mission) also has a mission, such as a map
+from the [map command](#the-map-command). Without a mission, you can use **Save Map Only**.
 
 ## Save and Recover
 
@@ -1178,7 +1181,7 @@ To delete a map:
 3. Click **Delete**.
 4. Click **Yes**.
 
-If the editor cannot remove a file of the map, it shows the name of the file and removes nothing. The map stays in the
+If the editor cannot remove a file of the map, it shows the name of the file and keeps the full map. The map stays in the
 list. Make sure that the file is not read-only and that no other program uses it. Then delete the map again.
 
 ### Save
@@ -1218,6 +1221,9 @@ start shows a question about the copy.
 
 If another program changed the files of the map after the editor made the copy, the editor asks you a question. **Yes**
 opens the files, and you lose the copy. **No** keeps the copy. Your next save then replaces the files.
+
+If the editor stops during a save, the files of the map can be incomplete. The next start puts back the files from before
+the save, and a message tells you this. A recovery copy can have your last changes.
 
 ## Preview in Redux HD
 
@@ -1617,7 +1623,7 @@ You can set `"salvage"` only in this file. No box of the editor shows it.
 | `"pilot"` | `"green"`, `"regular"`, `"veteran"` or `"elite"`. A vehicle has a `"vehicle crew"`. | The editor selects it. |
 | `"color"` | A paint, such as `"gray/blue"`. Refer to [Names in the File](#names-in-the-file). | The editor selects it. |
 | `"equipment"` | All the weapons of the unit and their number, such as `{ "C ER PPC": 2 }`. Refer to [Equipment](#equipment). | The parts of the variant |
-| `"comes in at"` | The time when the unit comes in, such as `"3:00"`. `"never"` is **Out of play**. With `"asleep"`, the unit is on the map without power until an [event](#events-in-the-file) wakes it. | At the start |
+| `"comes in at"` | The time when the unit comes in, such as `"3:00"`, with a maximum of `"99:59"`. `"never"` is **Out of play**. With `"asleep"`, the unit is on the map without power until an [event](#events-in-the-file) wakes it. | At the start |
 | `"repairs at"` | The strength, from 1 to 99 percent, at which the unit goes to a [repair bay](#repairs) of its side. | It does not go |
 | `"script"` | The name of [a script that you wrote](#a-script-for-a-unit) for the unit, without `.abl`. The unit then does not use its orders. | It uses its orders |
 | `"orders"` | One order, or a list of a maximum of 16 orders | `"attack"` |
@@ -1637,7 +1643,7 @@ not write a different one. To remove one of them, give it the number 0.
 
 | Part | Value | Start value |
 |---|---|---|
-| `"do"` | `"attack"`, `"sentry"`, `"guard"`, `"go to"`, `"patrol loop"`, `"patrol linear"`, `"destroy structure"`, `"destroy unit"`, `"ambush"`, `"escort"`, `"none"`, `"withdraw"` or `"start over"`. Refer to [Orders](#orders). | `"attack"` |
+| `"do"` | `"attack"`, `"sentry"`, `"guard"`, `"go to"`, `"patrol loop"`, `"patrol linear"`, `"destroy structure"`, `"destroy unit"`, `"ambush"`, `"escort"`, `"none"`, `"withdraw"` or `"start over"`. Refer to [Orders](#orders). | You must write it. |
 | `"path"` | A list of 1 to 16 positions. `"go to"`, `"patrol loop"` and `"patrol linear"` must have it. | None |
 | `"target"` | The name of a building for `"guard"` and `"destroy structure"`. The name of a unit for `"destroy unit"` and `"escort"`. | None |
 | `"wall"` | For `"destroy structure"`, the position of a wall or a bridge. Do not write a `"target"` with it. | None |
@@ -1672,7 +1678,7 @@ write an order after it.
 | `"do"` | `"destroy all enemies"`, `"destroy units"`, `"destroy buildings"`, `"guard units"`, `"guard buildings"`, `"capture units"`, `"capture buildings"`, `"move to area"`, `"hold buildings"`, `"destroy enemies"`, `"let no enemy leave"`, `"guard force"` or `"decided by events"`. Refer to [Objectives](#objectives) and [Events in the File](#events-in-the-file). | You must write it. |
 | `"description"` | The text that the player reads, with a maximum of 40 characters | The name of the objective |
 | `"targets"` | A list of the names of 1 to 10 buildings or units. The objectives for units and buildings must have it. | None |
-| `"number"` | How many of the targets or units are necessary. For `"let no enemy leave"`, how many units withdraw before it fails. | All. For `"let no enemy leave"`, 1. |
+| `"number"` | How many of the targets or units are necessary. For `"let no enemy leave"`, how many units withdraw before it fails. | All. For `"let no enemy leave"`, 1. For `"guard units"` in a solo mission, only the first unit. |
 | `"at"` | The position of the area. `"move to area"` must have it. | None |
 | `"radius"` | The radius of the area, from 1 to 5,000 meters | `75` |
 | `"who"` | `"one unit"`, `"all units"` or `"all allies"` | `"one unit"` |
@@ -1689,6 +1695,13 @@ write an order after it.
 
 `"destroy enemies"` must have a `"number"` or a `"type"`. For a match map, the two teams together can have 8 objectives.
 The box in the editor shows 3 targets of an objective, but the file can have 10.
+
+In a solo mission, write a `"number"` for `"guard units"` with more than one unit. In this example, the player must keep
+the two trucks safe:
+
+```json
+{ "do": "guard units", "targets": ["truck 1", "truck 2"], "number": 2 }
+```
 
 ### Events in the File
 
@@ -1723,13 +1736,16 @@ In this example, two units come in 30 seconds after team 1 captures the headquar
 | `"do"` | One action, or a list of a maximum of 50 actions. They occur in the sequence of the list. You must write it. |
 | `"again"` | `true` lets the event occur each time that `"when"` becomes true. The start value is `false`, and the event occurs one time. |
 
-A mission can have 200 events. If the host leaves a match, the events continue in the game of the next host.
-The computer units start their list of orders again from its first order.
+A mission can have 200 events. If the host leaves a match, the events continue in the game of the next host. Each
+computer unit also continues with the order that it does, and the time of that order does not start again. But a patrol
+counts its **Rounds** again from the first round.
 
 #### Conditions
 
 A force is `"team 1"`, `"team 2"` or `"third side"`. In a solo mission, it is `"player"`, `"enemy"` or `"allied"`. Where
 the table shows a building, you can also write the position of a wall or a bridge, but not for `"captured"`.
+
+A time in an event is minutes and seconds, such as `"3:00"`, with a maximum of `"99:59"`.
 
 | Condition | True when |
 |---|---|
@@ -2017,7 +2033,11 @@ The editor can be open at the same time. If the command changes the map that is 
 again](#change-the-file).
 
 Two commands do not change the same map at the same time. The second command waits for a maximum of 10 seconds. If the
-first command does not stop in that time, the second command changes nothing, and its text tells you this.
+first command does not stop in that time, the second command changes nothing, and its text tells you this. The editor also
+does not save or delete a map while a command changes it.
+
+If you stop a command while it writes a map, the next command puts back the files from before it, and its text tells you
+this.
 
 ### Commands for a Full Map
 
@@ -2105,12 +2125,18 @@ The list is JSON, and it can contain comments. Each change has one of these word
 - `"path"` is a list of 1 to 256 positions. A path goes only along columns and rows. A path that ends at its start
   makes a closed wall.
 - Put a gate on the center of a tile. It replaces the wall there.
+- `"remove"` with `"at"` removes one thing. If a building is on a road, it removes the building, and the road stays. To
+  remove the two, use `"Everything"` with an `"area"`.
 - If a building of the other terrain set has the same name, write the set after it, such as `"Hangar (Cermak)"`.
 
 A list can have 1,000 changes and a size of 1 MB. One change of height, water or single trees can have 6,400 tiles.
 
 The command does all the changes or none. If one change is not possible, the text gives its number and the cause. You
 cannot remove a thing that the mission uses. First remove it from the text file.
+
+`"paint"`, `"lay"` and `"trees"` can change only a part of an `"area"`. For example, a road cannot be on water. The other
+tiles of the area get the road, and the text shows how many tiles stayed as they were. A `"path"` must be possible on all
+its tiles.
 
 The list does not put units, drop zones or sides on the map. These are in the text file.
 
@@ -2232,7 +2258,7 @@ To use `--data` each time, make a shortcut:
 | "...has neither the Mission Editor's files (a Teditor folder) nor its setup..." | Click **Browse...**. Then select the drive of the CD or the folder that contains `Teditor`. |
 | "Couldn't make...", "Couldn't copy..." or "Couldn't write..." during setup | Windows does not let the editor write in the game folder. Move the game out of `C:\Program Files` to a different folder, such as `C:\Games`. |
 | You clicked **Exit** in the **Mission Editor Setup** box | Start the editor again. The box opens again. |
-| "Couldn't write..." when you save | Make sure that the file is not read-only and that no other program uses it. Make sure that the disk is not full. Then save again. The files of the map stay as they were before the save. |
+| "Couldn't write..." or "Couldn't copy..." when you save | Make sure that the file is not read-only and that no other program uses it. Make sure that the disk is not full. Then save again. The files of the map stay as they were before the save. |
 | "The game is putting an update in place..." | Wait until the game starts. Then open the editor again. |
 | "The game's last update stopped partway..." | Start the game. Then open the editor again. |
 | "The editor doesn't know 3 of this map's objects..." | You can continue. The objects stay in the map when you save it. |
@@ -2250,6 +2276,9 @@ To use `--data` each time, make a shortcut:
 | "Not all of the copy of...could be read..." | Examine the units, the objectives and the events. Then save the map. |
 | "The editor doesn't know 3 of this mission's units..." | A save removes these units from the mission. To keep them, save the map with a different name. |
 | "Order 2, Attack, never ends..." | Set a condition that ends this order. As an alternative, remove the orders after it. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
+| "The editor stopped before it had written all of..." | The last save of the map stopped before its end. The files of the map are as they were before it. Make your last changes again, or open the recovery copy. |
+| "Couldn't put...back as it was..." | Make sure that the file is not read-only and that no other program uses it. Then start the editor again. |
+| "Another program is writing..." | The map command changes this map now. Wait until it stops. Then save again. |
 | "Another program changed..." | Refer to [Change the File](#change-the-file). |
 | "...has mistakes, so the map doesn't show what it says..." | Click **No**. Then correct the text. Refer to [Mistakes in the File](#mistakes-in-the-file). |
 | The text of the map command is not in the console | Write `\| more` after the command. Refer to [The Map Command](#the-map-command). |

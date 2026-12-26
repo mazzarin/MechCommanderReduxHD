@@ -1,10 +1,12 @@
 #include "stdafx.h"
 #include "MapPack.h"
+#include "DaoDatabase.h"
 #include "EditorFiles.h"
 #include "EditorMap.h"
 #include "EditorPath.h"
 #include "MissionForce.h"
 #include "MissionKind.h"
+#include "MissionRecordSet.h"
 #include "MissionTextFile.h"
 #include "MultiMap.h"
 #include "OwnScript.h"
@@ -194,19 +196,13 @@ namespace
     }
 
     /// <summary>
-    /// The files of <paramref name="map"/>, called <paramref name="name"/>, as its save wrote them, those of its units and
+    /// The files of the map called <paramref name="name"/>, as its save wrote them, those of its units and
     /// shop called <paramref name="own"/> among them; or why it can't be packed.
     /// </summary>
-    std::expected<std::vector<MCMapFile>, std::string> filesToPack(const EditorMap& map, const CString& name,
-                                                                   MCKind kind,
+    std::expected<std::vector<MCMapFile>, std::string> filesToPack(const CString& name, MCKind kind,
                                                                    const std::set<std::string, std::less<>>& own)
     {
         const std::string file = MCMapPackage::Lowered(static_cast<LPCTSTR>(name));
-
-        if (const std::optional<std::string> why = whyUnitScriptsStay(map); why.has_value())
-        {
-            return std::unexpected(std::format("{} can't be packed. {}", file, *why));
-        }
 
         MCMapPackage::MCResult<std::vector<MCMapFile>> files =
             MCAddedMaps::MCMapsThere(editorPlaces()).FilesOf(file, kind, own);
@@ -242,6 +238,17 @@ namespace
         }
 
         return std::move(*files);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="database"/> has mission <paramref name="name"/>, as an editor's save leaves it there: a
+    /// finished map from elsewhere hasn't.
+    /// </summary>
+    bool hasRow(DaoDatabase& database, const CString& name)
+    {
+        MissionRecordSet missions(&database);
+        missions.Open(dbOpenDynaset, nullptr, 0);
+        return missions.FindFirst("[MissionName] = '" + name + "'") != FALSE;
     }
 
     /// <summary>Whether the file at <paramref name="path"/> is of a mission's start alone: its save game and its shop.</summary>
@@ -324,7 +331,7 @@ std::optional<bool> keptExpansion(const CString& name)
     return keptPackOf(name).expansion;
 }
 
-std::optional<std::string> whyMapNotBuilt(const CString& name)
+std::optional<std::string> whyMapNotBuilt(DaoDatabase& database, const CString& name)
 {
     const CString base = EditorDataPath() + MISSIONS_FOLDER + name;
     const FileStamp text = FileStamp::of(missionTextPath(name));
@@ -348,11 +355,13 @@ std::optional<std::string> whyMapNotBuilt(const CString& name)
     }
 
     // Save Map Only writes the ground and the buildings alone: the mission's files name buildings by their places in them.
+    const bool isEditors = text != FileStamp() || hasRow(database, name);
+
     for (const char* ground : {".elv", ".obj"})
     {
         const FileStamp file = FileStamp::of(EditorDataPath() + "\\Data\\Terrain\\" + name + ground);
 
-        if (text != FileStamp() && file.written > built.written)
+        if (isEditors && file.written > built.written)
         {
             return changed(ground);
         }
@@ -384,8 +393,7 @@ std::expected<MCList, std::string> packMap(const EditorMap& map, const CString& 
     const std::string shown(trimmed(title));
     facts->Name = MCMapPackage::IsName(shown) ? shown : file;
     facts->Needs = needsOf(map);
-    std::expected<std::vector<MCMapFile>, std::string> files =
-        filesToPack(map, name, kind, ownNamesOf(map.ownFiles(name)));
+    std::expected<std::vector<MCMapFile>, std::string> files = filesToPack(name, kind, ownNamesOf(map.ownFiles(name)));
     return files.has_value() ? writePackage(*facts, std::move(*files), name, asked, to)
                              : std::unexpected(files.error());
 }
@@ -395,7 +403,7 @@ std::expected<void, std::string> CampaignPack::add(const EditorMap& map, const C
     const std::string file = MCMapPackage::Lowered(static_cast<LPCTSTR>(name));
     // The company it starts with is the first mission's: a later one's stays out, with the shop.
     std::expected<std::vector<MCMapFile>, std::string> files =
-        filesToPack(map, name, MCKind::Solo, ownNamesOf(isFirst ? map.ownFiles(name) : map.EditorMap::ownFiles(name)));
+        filesToPack(name, MCKind::Solo, ownNamesOf(isFirst ? map.ownFiles(name) : map.EditorMap::ownFiles(name)));
 
     if (!files.has_value())
     {

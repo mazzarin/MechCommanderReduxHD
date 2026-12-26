@@ -2,6 +2,7 @@
 #include "mission/MCOrdersScript.h"
 
 #include "mission/MCMissionSource.h"
+#include "network/MCScriptEvents.h"
 
 #include <algorithm>
 #include <array>
@@ -55,7 +56,7 @@ var
     static integer LastCause;       // and why the one before was
     static real    GoalX;
     static real    GoalY;
-{WayOutVariables}{RepairVariables}
+{WayOutVariables}{RepairVariables}{ToldVariables}
     integer Result;
     boolean Over;
     path    Route;
@@ -75,7 +76,7 @@ function Init;
         Told = 0;
         Cause = 0;
         LastCause = 0;
-{RepairInit}
+{RepairInit}{ToldInit}
 endfunction;
 
 //----------------------------------------------------------------------------------------
@@ -91,7 +92,8 @@ function Begin(boolean Run, integer Tactic, real Engage, boolean Fire);
         SetDisEngageRadius({DisengageRange});
         SetEngageRadius(Engage);    // the longer of the two holds for both
 
-        if (Fire) then
+        // One with nothing left to fire doesn't stop for an enemy: it would stand there for ever.
+        if (Fire OR (getWeaponShots({WorkingWeapons}) == 0)) then
             MoveAndFireON;
         else
             MoveAndFireOFF;
@@ -100,7 +102,7 @@ function Begin(boolean Run, integer Tactic, real Engage, boolean Fire);
         Orders.initOrders;
         Stage = 1;
         Began = gametime;
-
+{ToldBegin}
 endfunction;
 
 //----------------------------------------------------------------------------------------
@@ -119,7 +121,7 @@ function NextOrder;
         Stage = 0;
         LastCause = Cause;
         Cause = 0;
-{RepairOver}
+{RepairOver}{ToldOver}
 endfunction;
 
 //----------------------------------------------------------------------------------------
@@ -193,6 +195,11 @@ function GoAfter(integer Unit);
             Stage = 2;              // there: where is it now?
         endif;
 
+        if ((getWeaponShots({WorkingWeapons}) == 0) AND ((Result <> INCOMPLETE) OR (getTarget(Me) == Unit))) then
+            Over = TRUE;            // it has come to it, with nothing left to fire
+            {Impossible}
+        endif;
+
         if (Result == FAILED) then
             getObjectPosition(Unit, Place);
 
@@ -215,6 +222,12 @@ function DestroyAt(integer Building, real X, real Y);
             if (MoveTo(X, Y) <> INCOMPLETE) then
                 Stage = 2;          // there, or as near as it can get
             endif;
+        endif;
+
+        if ((Stage > 1) AND (getWeaponShots({WorkingWeapons}) == 0)) then
+            Over = TRUE;                // it has come to it, with nothing left to fire
+            {Impossible}
+            return;
         endif;
 
         if (Stage > 1) then
@@ -414,6 +427,7 @@ function GoesForRepairs(real Share) : boolean;
         endif;
 
         if (isDead(Bays[Bay])) then
+            orderPowerUp;           // it may have been in it, shut down
             Bay = -1;               // is there another?
             Asked = 0.0;
             return(FALSE);
@@ -468,6 +482,7 @@ function GoesForRepairs(real Share) : boolean;
             endif;
         endif;
 
+        orderPowerUp;               // taken while it was mended there, a bay leaves it shut down
         Bay = -1;
         return(FALSE);
 
@@ -489,6 +504,30 @@ function AttackFromPlace;
 endfunction;
 )";
 
+    // What a match's units tell the other games, and go on from in one that has become the host (MCOrdersTold).
+    constexpr std::string_view ToldVariables =
+        R"(    static real    Since;           // when the order it goes on with began, in a new host's game; else -1
+)";
+    constexpr std::string_view ToldInit = R"(
+        Since = -1.0;
+
+        if ({UnitsOrder}[UnitNumber] > 0) then
+            Order = {UnitsOrder}[UnitNumber];   // the host before this game told it
+            Since = {UnitsSince}[UnitNumber];
+            Told = -1;
+        endif;
+)";
+    constexpr std::string_view ToldBegin = R"(
+        if (Since < 0.0) then
+            {TellsOrder}
+        else
+            Began = Since;          // it was on it before this game was the host
+            Since = -1.0;
+        endif;
+)";
+    constexpr std::string_view ToldOver = R"(        Since = -1.0;
+)";
+
     /// <summary>How the script's body begins: each unit's own function follows, by its number.</summary>
     constexpr std::string_view Body = R"(
 //----------------------------------------------------------------------------------------
@@ -501,6 +540,13 @@ code
     std::string Flag(bool value)
     {
         return value ? "TRUE" : "FALSE";
+    }
+
+    /// <summary>Has a unit tell the other games of <paramref name="told"/> which order it is on.</summary>
+    std::string TellsOrder(const MCOrdersTold& told)
+    {
+        return std::format("sendMessage({}, UnitNumber * {} + Order - {});", MCOrdersTold::Code, told.Orders,
+                           MCScriptEvents::ParamLimit);
     }
 
     std::string CauseIs(MCOrderCause cause)
@@ -821,9 +867,11 @@ code
 
     /// <summary>
     /// Has a unit an event has just given orders let go of what it is doing and begin them; each of its lists' first
-    /// orders are <paramref name="firsts"/>, its own first.
+    /// orders are <paramref name="firsts"/>, its own first. In a match whose games are told of its orders
+    /// (<paramref name="ordersTold"/>), one that goes on with an order in a new host's game has had those it was given.
     /// </summary>
-    void WriteGiven(MCScriptText& text, const MCScriptUnitOrders& unit, const std::vector<size_t>& firsts)
+    void WriteGiven(MCScriptText& text, const MCScriptUnitOrders& unit, const std::vector<size_t>& firsts,
+                    const std::optional<MCOrdersTold>& ordersTold)
     {
         if (unit.Given.empty())
         {
@@ -831,6 +879,15 @@ code
         }
 
         const std::string told = MCTimesToldOf(unit.Number);
+
+        if (ordersTold.has_value())
+        {
+            text.Line(2, "if (Told < 0) then");
+            text.Line(3, std::format("Told = {};", told));
+            text.Line(2, "endif;");
+            text.Line(0, "");
+        }
+
         text.Line(2, std::format("if (Told <> {}) then", told));
         text.Line(3, std::format("Told = {};", told));
         text.Line(3, CauseIs(MCOrderCause::NewOrders));
@@ -846,6 +903,13 @@ code
         }
 
         text.Line(3, "endswitch;");
+
+        // Told here too: it may be mended before it begins them.
+        if (ordersTold.has_value() && unit.RepairsAt > 0)
+        {
+            text.Line(3, TellsOrder(*ordersTold));
+        }
+
         text.Line(2, "endif;");
         text.Line(0, "");
     }
@@ -956,8 +1020,30 @@ code
         return functions;
     }
 
+    /// <summary>
+    /// Puts what a match's units tell the other games in <paramref name="head"/>, by <paramref name="told"/>; nothing
+    /// without it.
+    /// </summary>
+    void PutInTold(std::string& head, const std::optional<MCOrdersTold>& told)
+    {
+        const auto orNone = [&told](std::string_view text) { return told.has_value() ? text : std::string_view(); };
+        PutIn(head, "{ToldVariables}", orNone(ToldVariables));
+        PutIn(head, "{ToldInit}", orNone(ToldInit));
+        PutIn(head, "{ToldBegin}", orNone(ToldBegin));
+        PutIn(head, "{ToldOver}", orNone(ToldOver));
+
+        if (told.has_value())
+        {
+            PutIn(head, "{UnitsOrder}", MCOrdersTold::OrderName);
+            PutIn(head, "{UnitsOrder}", MCOrdersTold::OrderName);
+            PutIn(head, "{UnitsSince}", MCOrdersTold::SinceName);
+            PutIn(head, "{TellsOrder}", TellsOrder(*told));
+        }
+    }
+
     /// <summary>The part before the units' own functions.</summary>
-    std::string HeadOf(const std::vector<MCScriptUnitOrders>& units, const std::vector<MCScriptPlace>& waysOut)
+    std::string HeadOf(const std::vector<MCScriptUnitOrders>& units, const std::vector<MCScriptPlace>& waysOut,
+                       const std::optional<MCOrdersTold>& told)
     {
         std::string head = std::string(MCOrdersScriptMark) + std::string(Head);
         const bool anyRepairs =
@@ -984,11 +1070,17 @@ code
         PutIn(head, "{RepairVariables}", orNone(RepairVariables));
         PutIn(head, "{RepairInit}", orNone(RepairInit));
         PutIn(head, "{RepairOver}", orNone(RepairOver));
+        PutInTold(head, told);
         PutIn(head, "{DisengageRange}", std::format("{}.0", DisengageRange));
         PutIn(head, "{SoughtRating}", std::format("{}.0", SoughtRating));
         PutIn(head, "{HasLeft}", std::to_string(MCHasLeft));
         PutIn(head, "{OwnStrength}", std::to_string(MCOwnStrength));
-        // Of a unit it goes after, and of a building.
+        // As an order begins, of a unit it goes after, and of a building.
+        PutIn(head, "{WorkingWeapons}", std::to_string(MCWorkingWeapons));
+        PutIn(head, "{WorkingWeapons}", std::to_string(MCWorkingWeapons));
+        PutIn(head, "{WorkingWeapons}", std::to_string(MCWorkingWeapons));
+        PutIn(head, "{Impossible}", CauseIs(MCOrderCause::Impossible));
+        PutIn(head, "{Impossible}", CauseIs(MCOrderCause::Impossible));
         PutIn(head, "{Impossible}", CauseIs(MCOrderCause::Impossible));
         PutIn(head, "{Impossible}", CauseIs(MCOrderCause::Impossible));
 
@@ -1021,16 +1113,48 @@ std::string MCTimesToldOf(int32_t unit)
     return std::format("Unit{}Told", unit);
 }
 
+std::optional<MCOrdersTold> MCOrdersTold::Of(const std::vector<MCScriptUnitOrders>& units)
+{
+    MCOrdersTold told;
+
+    for (const MCScriptUnitOrders& unit : units)
+    {
+        // Its lists, one after another, with an end after each.
+        size_t orders = unit.Orders.size() + 1;
+
+        for (const MCScriptGivenOrders& given : unit.Given)
+        {
+            orders += given.Orders.size() + 1;
+        }
+
+        told.Units = (std::max)(told.Units, unit.Number + 1);
+        told.Orders = (std::max)(told.Orders, static_cast<int32_t>(orders) + 1);
+    }
+
+    // From -ParamLimit to ParamLimit.
+    constexpr int64_t Numbers = int64_t{2} * MCScriptEvents::ParamLimit + 1;
+    return !units.empty() && int64_t{told.Units} * told.Orders <= Numbers ? std::optional(told) : std::nullopt;
+}
+
+std::string MCOrdersTold::Message() const
+{
+    // The switch has already gone by the code.
+    return std::format("MsgCode = (MsgParams + {0}) / {1}; {2}[MsgCode] = (MsgParams + {0}) MOD {1}; "
+                       "{3}[MsgCode] = gettime;",
+                       MCScriptEvents::ParamLimit, Orders, OrderName, SinceName);
+}
+
 bool MCOrdersWithdraw(const MCScriptUnitOrders& unit)
 {
     return Withdraws(unit.Orders) ||
            std::ranges::any_of(unit.Given, [](const MCScriptGivenOrders& given) { return Withdraws(given.Orders); });
 }
 
-std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const std::vector<MCScriptPlace>& waysOut)
+std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const std::vector<MCScriptPlace>& waysOut,
+                           const std::optional<MCOrdersTold>& told)
 {
     MCScriptText text;
-    text.Line(0, HeadOf(units, waysOut));
+    text.Line(0, HeadOf(units, waysOut, told));
 
     for (const MCScriptUnitOrders& unit : units)
     {
@@ -1053,7 +1177,7 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
             firsts.push_back(firsts.back() + list->size() + 1);
         }
 
-        WriteGiven(text, unit, firsts);
+        WriteGiven(text, unit, firsts, told);
         WriteRepairs(text, unit, lists);
         text.Line(2, "switch (Order)");
         MCOrderWriter writer(text, unit);

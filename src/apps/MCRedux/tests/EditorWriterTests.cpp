@@ -4,6 +4,7 @@
 #ifndef _WIN32
 
 #include "EditorTestFiles.h"
+#include "EditorTestGame.h"
 #include "../../MCEditor/stdafx.h"
 
 #include "../../MCEditor/DaoDatabase.h"
@@ -16,12 +17,14 @@
 
 #include <sqlite3.h>
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace
@@ -332,6 +335,69 @@ TEST_CASE("Editor core: the writer makes the Windows editor's files byte for byt
 }
 
 /// <summary>
+/// The window and the map command have the missions' database open at once, and so have two commands: the second to write
+/// failed at once, "database is locked".
+/// </summary>
+TEST_CASE("Editor database: one that writes waits until another has written")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("database-turns");
+    DaoDatabase first;
+    first.Open(game.DatabasePath().c_str());
+    first.Execute("CREATE TABLE Turns (Number INTEGER)");
+    // What the other one found, and why it stopped.
+    std::string found;
+    std::string error;
+
+    // It has read before it writes, as a save looks its mission's row up: SQLite gives that no turn at all once another
+    // has begun to write.
+    const auto writeToo = [&]
+    {
+        try
+        {
+            DaoDatabase second;
+            second.Open(game.DatabasePath().c_str());
+            DaoTransaction transaction(second);
+            const Statement count = Prepare(second, "SELECT COUNT(*) FROM Turns");
+            found = std::format("{} row, {}", sqlite3_step(count.get()) == SQLITE_ROW ? "a" : "no",
+                                sqlite3_column_int(count.get(), 0));
+            second.Execute("INSERT INTO Turns VALUES (2)");
+            transaction.Commit();
+        }
+        catch (DaoException* exception)
+        {
+            error = exception->m_strDescription.GetString();
+            exception->Delete();
+        }
+    };
+
+    {
+        DaoTransaction transaction(first);
+        first.Execute("INSERT INTO Turns VALUES (1)");
+        std::jthread other(writeToo);
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        transaction.Commit();
+    }
+
+    CHECK_EQ(error, "");
+    CHECK_EQ(found, "a row, 1");
+
+    // One that has begun to write has its turn, whether it has written yet or not; one that only reads needs none.
+    DaoTransaction transaction(first);
+    DaoDatabase reader;
+    reader.Open(game.DatabasePath().c_str());
+    const DaoTransaction reading(reader, DaoAccess::Read);
+    const Statement rows = Prepare(reader, "SELECT COUNT(*) FROM Turns");
+    CHECK_EQ(sqlite3_step(rows.get()), SQLITE_ROW);
+    CHECK_EQ(sqlite3_column_int(rows.get(), 0), 2);
+    CHECK(sqlite3_txn_state(first.GetHandle(), nullptr) == SQLITE_TXN_WRITE);
+}
+
+/// <summary>
 /// A .dpk's archive is made under a name of its own and called by its map's in the file: for a map called Terrain it was
 /// made, and then deleted, as the game's TERRAIN.FST.
 /// </summary>
@@ -362,14 +428,47 @@ TEST_CASE("Distribution file: the archive in it is kept under another name while
     CHECK(!sent.contains("copies.FST"));
     CHECK(sent.ends_with("a savethe map's files"));
 
-    // One that isn't all written, or lacks a file, isn't taken for made.
+    // One that isn't all written, or lacks a file, isn't taken for made, and the one before it stays.
+    const auto isKept = [&]
+    { return Bytes(folder.Path() / "sent.dpk") == sent && !std::filesystem::exists(folder.Path() / "sent.dpk.new"); };
     {
         const FullDisk full(sent.size() - 1);
         CHECK(!build());
     }
 
+    CHECK(isKept());
     std::filesystem::remove(folder.Path() / "copies.FST");
     CHECK(!build());
+    CHECK(isKept());
+}
+
+/// <summary>
+/// A script of the mission's that couldn't be copied was left out of the .dpk as if there were none, and the mission in it
+/// had units without their orders.
+/// </summary>
+TEST_CASE("Distribution file: a script that is there and can't be copied is listed, so no file is made without it")
+{
+    const MCScratchFolder folder("mc_editor", "distribution-scripts");
+    const CString missions((folder.Path().string() + "/").c_str());
+
+    for (const std::string_view script : {"yard_OWN.abi", "yardOrders.abl"})
+    {
+        const auto listed = [&]
+        {
+            CStringArray lines;
+            const CString line = script.contains("OWN") ? copyOwnScriptToPack("yard", "copy", missions, lines)
+                                                        : copyOrdersScript("yard", "copy", missions, 1, lines);
+            CHECK_EQ(lines.GetSize(), line.IsEmpty() ? 0 : 1);
+            return !line.IsEmpty();
+        };
+
+        MCTest::Scope named(script);
+        CHECK(!listed());
+        WriteBytes(folder.Path() / script, "a script");
+        CHECK(listed());
+        const WithoutRights sealed(folder.Path() / script, std::filesystem::perms::owner_read);
+        CHECK(listed());
+    }
 }
 
 /// <summary>

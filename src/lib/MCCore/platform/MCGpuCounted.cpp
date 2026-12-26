@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "platform/MCGpuCounted.h"
+#include "platform/MCFrameLog.h"
 
 namespace
 {
@@ -66,6 +67,7 @@ MCCountedGpuHandle<SDL_GPUTexture> MCGpuCounted::MakeTexture(const std::shared_p
                                                              const SDL_GPUTextureCreateInfo& info,
                                                              MCMemoryLedger::MCHolder holder)
 {
+    const MCFrameLog::GraphicsScope made;
     SDL_GPUTexture* texture = SDL_CreateGPUTexture(device.get(), &info);
     return texture != nullptr ? MCCountedGpuHandle<SDL_GPUTexture>(texture, Counted(device, holder, TextureBytes(info)))
                               : nullptr;
@@ -75,6 +77,7 @@ MCCountedGpuHandle<SDL_GPUBuffer> MCGpuCounted::MakeBuffer(const std::shared_ptr
                                                            const SDL_GPUBufferCreateInfo& info,
                                                            MCMemoryLedger::MCHolder holder)
 {
+    const MCFrameLog::GraphicsScope made;
     SDL_GPUBuffer* buffer = SDL_CreateGPUBuffer(device.get(), &info);
     return buffer != nullptr ? MCCountedGpuHandle<SDL_GPUBuffer>(buffer, Counted(device, holder, info.size)) : nullptr;
 }
@@ -83,6 +86,7 @@ MCCountedGpuHandle<SDL_GPUTransferBuffer> MCGpuCounted::MakeTransferBuffer(const
                                                                            const SDL_GPUTransferBufferCreateInfo& info,
                                                                            MCMemoryLedger::MCHolder holder)
 {
+    const MCFrameLog::GraphicsScope made;
     SDL_GPUTransferBuffer* buffer = SDL_CreateGPUTransferBuffer(device.get(), &info);
     return buffer != nullptr ? MCCountedGpuHandle<SDL_GPUTransferBuffer>(buffer, Counted(device, holder, info.size))
                              : nullptr;

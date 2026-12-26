@@ -12,6 +12,7 @@
 #include "lib/MCOptionalRef.h"
 #include "lib/MCVector2D.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCOrdersScript.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
@@ -570,7 +571,9 @@ auto ExecHbGetWeaponShots(MCAblRuntime& abl) -> MCAblTypeId
 
     if (IsMover(*abl.Brain.Object()))
     {
-        abl.Top().Integer = static_cast<MCMover&>(*abl.Brain.Object()).GetWeaponShots(weaponIndex);
+        auto& mover = static_cast<MCMover&>(*abl.Brain.Object());
+        abl.Top().Integer =
+            weaponIndex == MCWorkingWeapons ? mover.NumWorkingWeapons() : mover.GetWeaponShots(weaponIndex);
     }
 
     abl.GetCodeToken();

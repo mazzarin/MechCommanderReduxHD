@@ -530,6 +530,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A unit sent to capture something another of your units has taken by the time it gets there, or that is destroyed on the
   way, goes on to its next order (OB-314). In the original, and in 0.9.4, it stood there for the rest of the mission, and
   the orders you had queued after never came.
+- A unit you order to attack in a campaign whose rules stop it far from its target (Darkest Hours' and Prometheus's 150 m,
+  where 1998's say 70) comes as near as its own weapons need (OB-321). The original stopped every unit at the rules'
+  distance, so one with only short-range weapons circled out of their reach and never fired. 1998's campaigns and
+  multiplayer play as before.
 
 ### Logistics and Menus
 
@@ -698,6 +702,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A button that turns gray while you hold the mouse on it, as an order's does when its unit is lost, lets go of the mouse
   (OB-315). In the original, and in 0.9.4, it kept the mouse, and you could click nothing else for the rest of the
   battle.
+- **Redux HD.** A click just under a short scroll thumb, as a long chat's in CLASSIC's menus, scrolls down (OB-320). In
+  the original, and in 0.9.5, it scrolled up. The thumb dragged to the foot of its track shows the last line, however long
+  the list. Before, a very long one stopped short of it.
 - **Redux HD.** A mouse button you hold in the battle as MENU, a question or another program comes up does nothing there.
   Before, and in 0.9.4, your selected units set off for the spot under the mouse, a box you were drawing picked its units,
   and a strike you were aiming was called. The strike waits for you to pick its target again.
@@ -816,6 +823,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   first; never the art, sounds, movies or HD pack. A player whose data differ is named on the session screen and the
   mission isn't loaded, as for a player without the file. A player whose game sends no hash (an older one) is named
   and plays. On the release's own maps, a leftover file in the map's folder that the game never reads doesn't count.
+  Every file that a script's includes lead to does, whatever its ending.
   When both games have the same release, the session screen names the files that differ instead of saying to update.
 - **Redux HD.** A host that drops out of a match just as the battle updates' numbers come round from 65,535 to 0
   (about every 44 minutes with 256 units) no longer leaves another player's units standing still for the rest of it: a
@@ -859,8 +867,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   other players' chat says the host couldn't save it. SAVE AGAIN tries the whole win again, with the 'Mechs the mission
   hands over, which the second try left out.
 - **Redux HD.** In a co-op room, the host's button that gives an absent player's seat to a newcomer names who is
-  replaced ("Replace Kestrel") and asks first, as that player loses their company for good. It read "Seat 3" and was
-  done at once. If they come back before the host answers, they keep their seat.
+  replaced ("Replace Kestrel") and asks first, saying that the newcomer takes over the seat's 'Mechs, pilots and RP. It
+  read "Seat 3" and was done at once. If they come back before the host answers, they keep their seat.
 - **Redux HD.** In a co-op campaign every player starts with the campaign's full starting resource points, and three
   players who finish a mission earn 40% of its points each. A share of each left three players short of what one player
   or two could buy.
@@ -1353,7 +1361,6 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Tab goes through every row of the objectives. It went round in one.
 - Without the HD art, small units and buildings keep their proportions in the lists. Their pictures were stretched, and a
   windmill's had no sails.
-- A second editor can be opened beside the first. It had no tiles, and crashed when it saved.
 - Saving no longer empties the undo list: what you did before a save can still be undone.
 - Opening a side's objectives, or cancelling its settings, no longer marks the mission as changed.
 - Pressing OK again after one of the objectives was refused no longer adds a new objective twice, or reads one that was
@@ -1384,11 +1391,18 @@ adds are in the [README](README.md#what-redux-hd-adds).
   and the next save lost them for good.
 - A new map of 240 tiles has hills and water all over. Its lower part had none.
 - A map can be called Working. The editor wrote its own files over it.
-- A save that fails partway puts the map's files back as they were. It left some new and some old. A full disk is said too:
-  a mission script or a `.dpk` cut short passed for a whole one.
+- A save that fails partway leaves the map and its mission as they were. It left some of it new and some old. One that is
+  cut short, as by a crash or a power cut, is put back when the editor or the map command next starts. A full disk is said
+  too: a mission script or a `.dpk` cut short passed for a whole one.
+- A save that can't work out where units can move, as `Teditor\template.fit` is missing, fails. It wrote a map with nothing
+  in the way.
 - Cancelling a save no longer clears the orders of a unit whose wall is gone.
-- Deleting a map says which file couldn't be deleted, and the map stays in the list. It went from the list, and the game
-  could still show it.
+- Deleting a map says which file couldn't be deleted, and the map stays, whole. It went from the list, and the game could
+  still show it.
+- A `.dpk` that can't be written whole leaves the one that was there as it was, and none is made without its units'
+  orders. The one before was gone, and a `.dpk` that lacked a file passed for a good one.
+- A quotation mark in an objective's name no longer cuts the name short in the game, which shows it as '.
+- Undo takes back a new variant chosen in a 'Mech's settings.
 - Fixed several memory, file and handle leaks.
 
 ---

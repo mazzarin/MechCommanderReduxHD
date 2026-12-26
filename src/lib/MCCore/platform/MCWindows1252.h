@@ -53,4 +53,9 @@ namespace MCWindows1252
     /// The UTF-8 <paramref name="text"/> in Windows-1252; none when it has a character the game can't show, or isn't UTF-8.
     /// </summary>
     std::optional<std::string> BytesOf(std::string_view text);
+
+    /// <summary>
+    /// How long the UTF-8 <paramref name="text"/> is in the game, a byte a letter; one it can't show is as long as it is.
+    /// </summary>
+    size_t LengthOf(std::string_view text);
 }

@@ -453,6 +453,12 @@ namespace MCTelemetry
         std::optional<uint32_t> WaitTimeouts;
         /// <summary>The game's own hold of it to its pace (MCFrameLog::HoldScope).</summary>
         double HeldMilliseconds = 0.0;
+        /// <summary>
+        /// The wait on the graphics chip's driver (MCFrameLog::GraphicsScope), and on files (MCFirstUses::TakeFileWait):
+        /// none where they aren't timed, as with the presenter that has no GPU and outside play.
+        /// </summary>
+        std::optional<double> GraphicsMilliseconds;
+        std::optional<double> FilesMilliseconds;
         /// <summary>Whether a frame log was being written, the player's or <c>-framelog</c>'s, which takes some of its time.</summary>
         bool Logged = false;
         /// <summary>The processor time used in it.</summary>

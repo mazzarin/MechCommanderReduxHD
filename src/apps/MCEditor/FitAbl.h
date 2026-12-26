@@ -4,7 +4,9 @@
 #include "DaoRecordset.h"
 #include "OwnScript.h"
 #include "VbRuntime.h"
+#include "lib/MCOptionalRef.h"
 #include "mission/MCEventsScript.h"
+#include "mission/MCOrdersScript.h"
 #include "network/MCScriptEvents.h"
 
 #include <optional>
@@ -51,7 +53,15 @@ enum class UnitEntriesIn
 class FitAbl
 {
 public:
-    FitAbl() = default;
+    /// <summary>
+    /// Port-only (Redux HD): one that reads the rows through <paramref name="open"/>, a save's connection, which has them
+    /// before they are committed; without it, through one of its own.
+    /// </summary>
+    explicit FitAbl(MCOptionalRef<DaoDatabase> open = std::nullopt)
+        : isOwnDatabase(!open.has_value()), database(open.has_value() ? open->get() : ownDatabase)
+    {
+    }
+
     FitAbl(const FitAbl&) = delete;
     FitAbl& operator=(const FitAbl&) = delete;
 
@@ -93,6 +103,11 @@ public:
     /// them (MissionEvents.h).
     /// </summary>
     std::optional<MCEventsScript> events;
+    /// <summary>
+    /// Port-only (Redux HD): how a match's games know which orders its units are on (EditorMap::ordersTold), for before
+    /// the script is written.
+    /// </summary>
+    std::optional<MCOrdersTold> ordersTold;
     /// <summary>
     /// Port-only (Redux HD): the part numbers of what the script lets be captured from the start, for an event or a
     /// unit's orders that wait for it (partsToCapture).
@@ -222,6 +237,9 @@ private:
     /// <returns>False, after a message, when the objectives' data is wrong.</returns>
     /// <remarks>0x11053610.</remarks>
     bool writeScript(short missionId);
+    /// <summary>Port: writes all of <see cref="WriteMissionScript"/>'s files, the database held while it reads the rows.</summary>
+    /// <returns>False, after a message, when the mission's rows are wrong.</returns>
+    bool writeScriptFiles(short missionId);
     /// <summary>The game's id of the object on a map cell: block, vertex and the index of the object there.</summary>
     /// <remarks>0x110593d0.</remarks>
     static long objectId(short block, short vertex, short index);
@@ -276,8 +294,16 @@ private:
     /// <summary>The mission's id.</summary>
     short missionNumber = 0;
 
+    /// <summary>Port-only (Redux HD): the writer's own connection, when it isn't given one.</summary>
+    DaoDatabase ownDatabase;
+    bool isOwnDatabase;
     /// <summary>The database (DAO's Database object).</summary>
-    DaoDatabase database;
+    DaoDatabase& database;
+    /// <summary>
+    /// Port: a transaction to read the rows in while it lives. Without one SQLite locks and checks the file again for every
+    /// value, most of the time this took. A save's connection has its own.
+    /// </summary>
+    std::optional<DaoTransaction> reading();
     /// <summary>The database file's path.</summary>
     CString databaseFile;
     /// <summary>The output folder, ending with a backslash.</summary>

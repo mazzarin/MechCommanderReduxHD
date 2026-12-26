@@ -356,6 +356,28 @@ TEST_CASE("Mission read back: a map maker's own with units comes back whole")
     CHECK_EQ(MCMissionText(back->Mission), saved);
 }
 
+/// <summary>The files have Windows' letters, and the mission's text UTF-8.</summary>
+TEST_CASE("Mission read back: the third side's name keeps its accents")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_accents");
+    MapDocument document;
+    std::string text(Yard);
+    constexpr std::string_view Plain = "Wardens";
+    constexpr std::string_view Accented = "L\u00e9gion";
+    text.replace(text.find(Plain), Plain.size(), Accented);
+    SaveOnYard(game, document, text);
+    const std::optional<MissionReadBack> back =
+        readMissionBack(*document.map, document.database, SavedMap(YardMap), SavedReader(game));
+    REQUIRE(back.has_value());
+    CHECK_EQ(back->Mission.ThirdSide, Accented);
+    CHECK(MCReadMission(MCMissionText(back->Mission)).Mistakes.empty());
+}
+
 namespace
 {
     /// <summary>A mission on Achilles with what every kind of objective is about; its team 1's objectives are a test's.</summary>

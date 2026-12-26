@@ -14,6 +14,7 @@
 #include "MissionTimeOfDay.h"
 #include "MissionWeather.h"
 #include "mission/MCMissionEvents.h"
+#include "mission/MCOrdersScript.h"
 #include "mission/MCScriptPlace.h"
 
 class ControlLink;
@@ -921,6 +922,11 @@ public:
     /// pilots' numbers'; for the save alone, as an edit may delete one since. Not in the original's layout.
     /// </summary>
     std::vector<const MoverObject*> unitsAsWritten;
+    /// <summary>
+    /// Port-only (Redux HD): how a match's games know which orders those units are on, for the mission's script; none for
+    /// a map whose units have no script of their own, or a solo mission's. Not in the original's layout.
+    /// </summary>
+    std::optional<MCOrdersTold> ordersTold;
     /// <summary>
     /// Port-only (Redux HD): the marks on the briefing picture <see cref="writeTacticalImages"/> last wrote
     /// (<see cref="drawMissionMarks"/>'s), for its Redux HD one to name those it lacks; not in the original's
