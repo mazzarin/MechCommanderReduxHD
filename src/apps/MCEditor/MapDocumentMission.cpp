@@ -141,13 +141,19 @@ namespace
         return static_cast<int32_t>(std::sqrt(static_cast<double>(size.value_or(0)) / TILE_BYTES));
     }
 
+    /// <summary>Where the text of the mission <paramref name="name"/> is in the game's folder.</summary>
+    std::string missionTextOf(const std::string& name)
+    {
+        return "data\\missions\\" + name + MISSION_TEXT_SUFFIX;
+    }
+
     /// <summary>
     /// The mission's text that the map <paramref name="name"/> in the game's Maps folder came with; none when it has none,
     /// as a .dpk's, or has mistakes: its finished files then have its mission, as those of the game's maps do.
     /// </summary>
     std::optional<std::string> addedText(const GameFiles& files, const CString& name)
     {
-        const std::string path = std::string("data\\missions\\") + name.GetString() + MISSION_TEXT_SUFFIX;
+        const std::string path = missionTextOf(name.GetString());
         const auto bytes = files.isAdded(path) ? files.read(path) : std::nullopt;
 
         if (!bytes.has_value())
@@ -258,16 +264,24 @@ std::vector<MapListing> MapDocument::listMaps()
     }
 
     // Each by its package's own name, as the game's lists show it.
-    for (const MCMapPackage::MCFacts& added : files.addedMaps())
+    for (const AddedMap& added : files.addedMaps())
     {
-        if (!isListed(added.File))
+        const std::string& file = added.facts.File;
+
+        if (isListed(file) || isListed(added.ground))
         {
-            maps.push_back({.name = added.File.c_str(),
-                            .title = MCWindows1252::BytesOf(added.Name).value_or(std::string()),
-                            .added = true,
-                            .match = added.Kind == MCMapPackage::MCKind::Match,
-                            .tiles = tilesOf(files, added.File)});
+            continue;
         }
+
+        const bool isMatch = added.facts.Kind == MCMapPackage::MCKind::Match;
+        // A single-player mission is opened from its text alone: a .dpk's is a ground to the editor.
+        const bool hasMission = isMatch || files.isAdded(missionTextOf(file));
+        maps.push_back({.name = added.ground.c_str(),
+                        .title = MCWindows1252::BytesOf(added.facts.Name).value_or(std::string()),
+                        .room = added.ground == file ? std::string() : file,
+                        .added = true,
+                        .match = hasMission ? std::optional(isMatch) : std::nullopt,
+                        .tiles = tilesOf(files, added.ground)});
     }
 
     std::map<std::string, size_t> titles;
