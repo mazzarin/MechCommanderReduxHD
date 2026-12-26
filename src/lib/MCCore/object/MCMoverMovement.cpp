@@ -5,6 +5,7 @@
 #include "mission/MCCoopIds.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCMechWarrior.h"
+#include "object/MCMoverGameSystem.h"
 #include "object/MCMoverGroup.h"
 #include "object/MCElemental.h"
 #include "object/MCElementalType.h"
