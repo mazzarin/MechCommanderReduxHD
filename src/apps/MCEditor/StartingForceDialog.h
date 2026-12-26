@@ -2,9 +2,9 @@
 
 #include <vector>
 
+#include "CountField.h"
 #include "MissionForceEdit.h"
 #include "MissionStock.h"
-#include "NumberField.h"
 #include "SearchList.h"
 
 /// <summary>
@@ -64,5 +64,5 @@ private:
     ForceEdit _edit;
     SearchList _lines;
     SearchList _thingList;
-    NumberField _number;
+    CountField _number;
 };
