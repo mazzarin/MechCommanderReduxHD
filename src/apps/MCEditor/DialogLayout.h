@@ -46,7 +46,7 @@ namespace DialogLayout
     /// <summary>Shows <paramref name="number"/> in <paramref name="control"/>, nothing for 0.</summary>
     inline void showNumber(CWnd& dialog, int control, int32_t number)
     {
-        dialog.SetDlgItemText(control, numberText(number));
+        dialog.SetDlgItemText(control, numberFieldText(number));
     }
 
     /// <summary>

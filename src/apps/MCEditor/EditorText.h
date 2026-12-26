@@ -22,7 +22,7 @@ inline CString shownText(const std::string& text)
 }
 
 /// <summary><paramref name="number"/> as a box's field shows it: nothing for 0.</summary>
-inline CString numberText(int32_t number)
+inline CString numberFieldText(int32_t number)
 {
     return number > 0 ? std::to_string(number).c_str() : "";
 }

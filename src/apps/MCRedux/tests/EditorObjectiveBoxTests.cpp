@@ -284,6 +284,10 @@ TEST_CASE("Objectives box: More takes what its objective has")
     CHECK(place.save());
     CHECK_EQ(Text(ObjectiveMoreEdit(area, false).radius), radius);
     CHECK_EQ(ObjectiveMoreEdit(area, false).who, place.who);
+    // One about the allies, whom a match hasn't.
+    static_cast<AreaParameter&>(*area.parameters[0]).who = MCObjectiveMover::AllAllies;
+    CHECK(ObjectiveMoreEdit(area, false).offers(Setting::Clear));
+    CHECK(!ObjectiveMoreEdit(area, true).offers(Setting::Clear));
 }
 
 /// <summary>

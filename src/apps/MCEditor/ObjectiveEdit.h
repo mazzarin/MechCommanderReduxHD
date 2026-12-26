@@ -27,7 +27,9 @@ public:
     /// <summary>
     /// A row for <paramref name="objective"/> (none for an empty row) of side <paramref name="side"/>.
     /// </summary>
-    /// <param name="isFirst">The first row: no "None" kind and no Complete Previous.</param>
+    /// <param name="isFirst">
+    /// It is the side's first objective: no "None" kind and no Complete Previous. An empty row never is, as in the original.
+    /// </param>
     ObjectiveRowEdit(MCOptionalRef<Objective> objective, int32_t side, bool isFirst);
 
     /// <summary>The longest description.</summary>

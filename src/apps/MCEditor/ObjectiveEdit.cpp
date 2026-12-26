@@ -257,9 +257,9 @@ bool SideObjectivesEdit::put()
 }
 
 ObjectiveMoreEdit::ObjectiveMoreEdit(Objective& objective, bool isMatch)
-    : number(numberText(objectiveNumber(objective)))
+    : number(numberFieldText(objectiveNumber(objective)))
     , timeLimit(objectiveTimeText(objective.timeLimit).c_str())
-    , reward(numberText(objective.reward))
+    , reward(numberFieldText(objective.reward))
     , force(objective.force)
     , who(MCObjectiveMover::OneUnit)
     , withdrawnCount(objective.withdrawnCount)
@@ -282,7 +282,7 @@ ObjectiveMoreEdit::ObjectiveMoreEdit(Objective& objective, bool isMatch)
     {
         who = about->get().who;
         clearOfEnemies = about->get().clearOfEnemies;
-        radius = numberText(about->get().radius);
+        radius = numberFieldText(about->get().radius);
     }
 }
 
@@ -346,7 +346,9 @@ bool ObjectiveMoreEdit::offers(Setting setting) const
         case Setting::Withdrawn:
             return MCObjectiveMayCountWithdrawn(kind) && unitType.IsEmpty();
         case Setting::Clear:
-            return area().has_value() && who != MCObjectiveMover::OneUnit;
+            // Nor for the allies in a match, which has none: its list has no line for them.
+            return area().has_value() && who != MCObjectiveMover::OneUnit &&
+                   !(_isMatch && who == MCObjectiveMover::AllAllies);
         case Setting::EndsWithPrimaries:
             return !_objective.primary;
         default:
