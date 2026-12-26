@@ -901,7 +901,7 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         maker.TakeMapArchive();
         maker.TakeUnitArchive();
         REQUIRE_EQ(Run({"new", name, "--water", "5", "--forest", "10", "--hills", "20"}).Code, Done);
-        CHECK_EQ(Run({"pack", name, "--author", "Ronin"}).Text,
+        CHECK_EQ(Run({"pack", name, "--author", "Wren"}).Text,
                  "yard hasn't been built yet: --map build yard writes the files the game plays.\n");
         REQUIRE_EQ(Edit(maker, YardList).Code, Done);
         // A unit with equipment of its own has a file of its own.
@@ -934,11 +934,11 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
 
         CHECK_EQ(Run({"pack", name}).Text,
                  "Say who made the map: --author \"a name\". It's kept for its next packages.\n");
-        CHECK_EQ(Run({"pack", std::string(StockMap), "--author", "Ronin"}).Text,
+        CHECK_EQ(Run({"pack", std::string(StockMap), "--author", "Wren"}).Text,
                  "achilles isn't a map of your own, so it can't be packed.\n");
-        CHECK_EQ(Run({"pack", name, "--author", "Ronin", "--version", "one"}).Text,
+        CHECK_EQ(Run({"pack", name, "--author", "Wren", "--version", "one"}).Text,
                  "A version is a number, as 1 or 1.2, not \"one\".\n");
-        CHECK_EQ(Run({"pack", name, "--author", "Ronin", "--out", "yard.zip"}).Text,
+        CHECK_EQ(Run({"pack", name, "--author", "Wren", "--out", "yard.zip"}).Text,
                  "--out must be a .mcgmap file, not yard.zip.\n");
         CHECK(!std::filesystem::exists(package));
 
@@ -947,16 +947,16 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         const std::string rightly = Bytes(lookouts);
         WriteBytes(lookouts,
                    "// Lookout Point Include file for mission C:\\Users\\Ann\\MCG\\Data\\Missions\\yard_LOP.ABI\r\n");
-        CHECK(Has(Run({"pack", name, "--author", "Ronin"}).Text,
+        CHECK(Has(Run({"pack", name, "--author", "Wren"}).Text,
                   "an older editor wrote a folder of this computer in its files"));
         WriteBytes(lookouts, rightly);
 
         const nlohmann::json first =
-            Run({"pack", name, "--author", "Ronin, magicX", "--out", package.string(), "--json"}).Json();
+            Run({"pack", name, "--author", "Wren, Alder", "--out", package.string(), "--json"}).Json();
         CHECK_EQ(first["version"], "1");
         CHECK_EQ(first["name"], "The Yard");
         CHECK_EQ(first["kind"], "match map");
-        CHECK_EQ(first["authors"].dump(), R"(["Ronin","magicX"])");
+        CHECK_EQ(first["authors"].dump(), R"(["Wren","Alder"])");
         CHECK(std::ranges::contains(first["needs"], "ComputerUnits"));
 
         // The next has the same author and id, and the version after; an earlier one is nobody's to add.
@@ -1001,7 +1001,7 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
             REQUIRE(document.openMission(CString(name.c_str()), true));
             // A distribution file for the original game has the unit's script too.
             CHECK_EQ(std::string(unitScriptsToPack(*document.map)), "data\\missions\\warriors\\lookoutorders.abl\n");
-            CHECK(Has(packMap(*document.map, "my yard", {.author = "Ronin", .version = "1"}, package).error(),
+            CHECK(Has(packMap(*document.map, "my yard", {.author = "Wren", .version = "1"}, package).error(),
                       "save my yard under another name first"));
         }
 
@@ -1025,11 +1025,11 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
     CHECK_EQ(Run({"list"}).Text, "No maps are added: Maps has none.\n");
     const Ran added = Run({"add", package.string()});
     CHECK_EQ(added.Code, Done);
-    CHECK(added.Text.starts_with("Added yard 2, The Yard by Ronin and magicX, a match map\n"));
+    CHECK(added.Text.starts_with("Added yard 2, The Yard by Wren and Alder, a match map\n"));
     CHECK(Run({"add", package.string()}).Text.starts_with("It was there already: yard 2"));
     CHECK_EQ(Run({"add", (sent.Path() / "none.mcgmap").string()}).Text,
              "none.mcgmap wasn't added. There's no such file.\n");
-    CHECK_EQ(Run({"list"}).Text, "1 map added:\n  yard 2, The Yard by Ronin and magicX, a match map: yard.mcgmap\n");
+    CHECK_EQ(Run({"list"}).Text, "1 map added:\n  yard 2, The Yard by Wren and Alder, a match map: yard.mcgmap\n");
     const nlohmann::json listed = Run({"list", "--json"}).Json();
     CHECK_EQ(listed["maps"][0]["map"], name);
     CHECK_EQ(listed["maps"][0]["in the game"], true);
@@ -1059,7 +1059,7 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         MCAddedMaps::SetPlayed({});
         REQUIRE_EQ(maps.size(), size_t{1});
         CHECK_EQ(maps[0].File, name);
-        CHECK_EQ(maps[0].By, "Ronin and magicX");
+        CHECK_EQ(maps[0].By, "Wren and Alder");
         CHECK(maps[0].Listed);
     }
 

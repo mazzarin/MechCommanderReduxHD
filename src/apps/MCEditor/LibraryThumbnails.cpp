@@ -22,6 +22,25 @@ namespace
         std::memcpy(&value, p, sizeof(value));
         return value;
     }
+
+    /// <summary>The pixels a shape covers, about its hot spot: each edge's last.</summary>
+    struct ShapeBounds
+    {
+        int32_t left;
+        int32_t top;
+        int32_t right;
+        int32_t bottom;
+    };
+
+    /// <summary>The bounds of shape <paramref name="number"/> of <paramref name="table"/>.</summary>
+    ShapeBounds boundsOfShape(const uint8_t* table, int32_t number)
+    {
+        const uint8_t* shape = table + read32(table + 8 + number * 8);
+        return {.left = read32(shape + 0x08),
+                .top = read32(shape + 0x0c),
+                .right = read32(shape + 0x10),
+                .bottom = read32(shape + 0x14)};
+    }
 }
 
 HBITMAP TileLibrary::drawTextureThumbnail(HDC dc, uint8_t texture, BITMAPINFO* info, int32_t variant)
@@ -151,11 +170,26 @@ HBITMAP ObjectLibrary::drawSlotThumbnail(HDC dc, ShapeSlot* slot, BITMAPINFO* in
         return nullptr;
     }
 
-    const uint8_t* shape = table + read32(table + 8);
-    const int32_t shapeX0 = read32(shape + 0x08);
-    const int32_t shapeY0 = read32(shape + 0x0c);
-    const int32_t width = read32(shape + 0x10) - shapeX0 + 1;
-    const int32_t height = read32(shape + 0x14) - shapeY0 + 1;
+    if (slot->shape == nullptr)
+    {
+        slot->shape = objectLibrary->getShape(slot->id);
+    }
+
+    ShapeBounds bounds = boundsOfShape(table, 0);
+
+    // EB-203 fixed: the original gives the picture the first shape's bounds, which a windmill's sails, a derrick's arm
+    // and other second shapes reach past.
+    if (slot->delta)
+    {
+        const ShapeBounds second = boundsOfShape(table, 1);
+        bounds = {.left = (std::min)(bounds.left, second.left),
+                  .top = (std::min)(bounds.top, second.top),
+                  .right = (std::max)(bounds.right, second.right),
+                  .bottom = (std::max)(bounds.bottom, second.bottom)};
+    }
+
+    const int32_t width = bounds.right - bounds.left + 1;
+    const int32_t height = bounds.bottom - bounds.top + 1;
 
     if (width <= 0 || height <= 0)
     {
@@ -188,16 +222,11 @@ HBITMAP ObjectLibrary::drawSlotThumbnail(HDC dc, ShapeSlot* slot, BITMAPINFO* in
     std::memset(thumbnailBits, THUMBNAIL_BACKGROUND,
                 static_cast<size_t>(thumbnailWidth) * static_cast<size_t>(thumbnailHeight));
 
-    if (slot->shape == nullptr)
-    {
-        slot->shape = objectLibrary->getShape(slot->id);
-    }
-
-    drawShape(static_cast<uint8_t*>(drawnBits), pitch, height, slot->shape, 0, -shapeX0, -shapeY0);
+    drawShape(static_cast<uint8_t*>(drawnBits), pitch, height, slot->shape, 0, -bounds.left, -bounds.top);
 
     if (slot->delta)
     {
-        drawShape(static_cast<uint8_t*>(drawnBits), pitch, height, slot->shape, 1, -shapeX0, -shapeY0);
+        drawShape(static_cast<uint8_t*>(drawnBits), pitch, height, slot->shape, 1, -bounds.left, -bounds.top);
     }
 
     // EB-203 fixed: the original stretches the shape over the whole thumbnail, a small one (an Elemental, a car) to twice

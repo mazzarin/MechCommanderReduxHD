@@ -1308,6 +1308,10 @@ adds are in the [README](README.md#what-redux-hd-adds).
   leaves open.
 - A distribution file no longer holds the name of a folder on your computer.
 - The status bar says what the objectives' and settings' menu lines do. It showed words of other boxes for seven of them.
+- While you pick something on the map for a box, the status bar says what to click and how to go back.
+- Tab goes through every row of the objectives. It went round in one.
+- Without the HD art, small units and buildings keep their proportions in the lists. Their pictures were stretched, and a
+  windmill's had no sails.
 - A second editor can be opened beside the first. It had no tiles, and crashed when it saved.
 - Saving no longer empties the undo list: what you did before a save can still be undone.
 - Opening a side's objectives, or cancelling its settings, no longer marks the mission as changed.
