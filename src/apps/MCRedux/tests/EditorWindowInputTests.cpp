@@ -425,6 +425,40 @@ TEST_CASE_ISOLATED("Editor window: a list without a choice has none after Escape
               "message: Close without keeping the changes to the events?\n");
 }
 
+/// <summary>A number pasted with what isn't a digit in it keeps its digits, and none is cut off for the others' room.</summary>
+TEST_CASE_ISOLATED("Editor window: a number pasted with a comma keeps its size")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view Raid = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Mine",
+  "drop zones": [[176, 66], [182, 66], [188, 66]],
+  "units": { "first": { "type": "Mad Cat A", "at": [180, 180], "side": "enemy" } },
+  "objectives": [{ "do": "destroy all enemies" }]
+}
+)";
+    const MCEditorTestGame game("window-comma");
+    game.TakeUnitArchive();
+    MakeOwnMap(game, Raid);
+    RunWindow(game, std::string(Open) + "menu Mission > Starting Force...\n"
+                                        "type machine gun\n"
+                                        "key Enter\n"
+                                        "click #number\n"
+                                        "key Cmd+A\n"
+                                        "type 1,000\n"
+                                        "expect value #number 1000\n"
+                                        "expect text #force 1000\n"
+                                        "key Cmd+A\n"
+                                        "type 5,000\n"
+                                        "expect value #number 1000\n"
+                                        "key Esc\n");
+}
+
 /// <summary>A finished map whose files have what the editor can't keep says so as it opens, and nothing for one of its own.</summary>
 TEST_CASE_ISOLATED("Editor window: a finished map says that a save changes some of it")
 {
