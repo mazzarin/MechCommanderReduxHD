@@ -1740,6 +1740,10 @@ A mission can have 200 events. If the host leaves a match, the events continue i
 computer unit also continues with the order that it does, and the time of that order does not start again. But a patrol
 counts its **Rounds** again from the first round.
 
+In a map with 232 computer units, each unit can have approximately 250 orders, with the orders that events give to it. If
+one unit has more, all the units start again from their first order in the game of the next host. A map with fewer units
+has room for more orders.
+
 #### Conditions
 
 A force is `"team 1"`, `"team 2"` or `"third side"`. In a solo mission, it is `"player"`, `"enemy"` or `"allied"`. Where

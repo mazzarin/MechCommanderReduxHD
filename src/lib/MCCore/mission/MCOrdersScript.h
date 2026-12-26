@@ -136,8 +136,8 @@ std::string MCTimesToldOf(int32_t unit);
 
 /// <summary>
 /// How the games of a match know which order each unit of the script is on, for the one that becomes the host to go on
-/// from. The units' script runs in the host's game alone: as an order begins it sends a message, which has the mission's
-/// own script, in every other game, keep the order and the time. A unit's script begins from those where it first runs
+/// from. The units' script runs in the host's game alone: as an order begins, and as one ends for the next, it sends a
+/// message, which has the mission's own script, in every other game, keep the order and the time. A unit's script begins from those where it first runs
 /// in a game after the match's start.
 /// </summary>
 struct MCOrdersTold
