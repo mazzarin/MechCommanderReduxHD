@@ -170,7 +170,6 @@ On a Mac, you can do these tasks in the window of the editor:
 
 The window on a Mac has these differences:
 
-- **File > Open Recent** shows the last 4 maps.
 - The editor keeps the size of the window, the theme and the positions of the panes for the next start.
 - You can [move and close the panes](#move-and-close-the-panes). But a pane is always attached to an edge of the map or to
   another pane, and its title does not have a pin.
@@ -1224,6 +1223,8 @@ also shows the names of their files.
 The maps of the campaigns have the names of their missions, such as "Campaign 1-1: Liberate work camps". They are "Ground
 only": you get the ground, the buildings, the roads and the trees, but no units and no objectives. Use one as the start
 of a new map. When you save it, the editor asks you for a new name.
+
+**File > Open Recent** shows the last 4 maps that you used.
 
 You can also search for a size. To find the largest maps, type "240" or "180" in **Search**.
 

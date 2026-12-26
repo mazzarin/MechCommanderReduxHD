@@ -83,6 +83,10 @@ BEGIN
     BEGIN
         MENUITEM "&New...\tCtrl+N", ID_FILE_NEW
         MENUITEM "&Open...\tCtrl+O", ID_FILE_OPEN
+        POPUP "Open &Recent"
+        BEGIN
+            MENUITEM "Recent Map", ID_FILE_MRU_FILE1
+        END
         MENUITEM "&Save...\tCtrl+S", ID_FILE_SAVE
         MENUITEM "Save &As...", ID_FILE_SAVE_AS
         MENUITEM SEPARATOR
@@ -1702,6 +1706,10 @@ STRINGTABLE
 BEGIN
     ID_FILE_NEW                              "Create a new mission.\nNew"
     ID_FILE_OPEN                             "Open an existing mission.\nOpen"
+    ID_FILE_MRU_FILE1                        "Open this map.\nOpen Recent"
+    ID_FILE_MRU_FILE2                        "Open this map.\nOpen Recent"
+    ID_FILE_MRU_FILE3                        "Open this map.\nOpen Recent"
+    ID_FILE_MRU_FILE4                        "Open this map.\nOpen Recent"
     ID_FILE_CLOSE                            "Close the active mission.\nClose"
     ID_FILE_SAVE                             "Save the active mission.\nSave"
     ID_FILE_SAVE_MAP_ONLY                    "Save the map without its mission.\nSave Map Only"

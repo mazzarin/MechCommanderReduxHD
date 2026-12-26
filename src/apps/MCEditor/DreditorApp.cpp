@@ -165,6 +165,7 @@ ON_COMMAND(ID_FILE_NEW, &CWinApp::OnFileNew)
 ON_COMMAND(ID_FILE_OPEN, &CWinApp::OnFileOpen)
 ON_COMMAND(ID_FILE_PRINT_SETUP, &CWinApp::OnFilePrintSetup)
 ON_COMMAND_RANGE(ID_FILE_MRU_FIRST, ID_FILE_MRU_FILE16, &DreditorApp::OnFileMruFirstRange)
+ON_UPDATE_COMMAND_UI(ID_FILE_MRU_FILE1, &DreditorApp::OnUpdateRecentMaps)
 END_MESSAGE_MAP()
 
 BOOL DreditorApp::InitInstance()
@@ -479,4 +480,14 @@ void DreditorApp::OnFileMruFirstRange(UINT nID)
     }
 
     document.tellOfHiddenObjects();
+}
+
+void DreditorApp::OnUpdateRecentMaps(CCmdUI* pCmdUI)
+{
+    // As the File menu opens, MFC asks about the menu in it by that one's first item (m_pSubMenu), and its list would then
+    // put the maps in the File menu itself.
+    if (pCmdUI->m_pSubMenu == nullptr)
+    {
+        OnUpdateRecentFileMenu(pCmdUI);
+    }
 }

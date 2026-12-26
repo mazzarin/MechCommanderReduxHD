@@ -1409,6 +1409,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Cancelling a save no longer clears the orders of a unit whose wall is gone.
 - Deleting a map says which file couldn't be deleted, and the map stays, whole. It went from the list, and the game could
   still show it.
+- **File > Open Recent** opens one of the last four maps. The original kept the list, and no menu showed it.
 - The Delete key in the Save box deletes the map picked in the list. The original deleted the one whose name was typed below
   the list, whichever was picked.
 - A `.dpk` that can't be written whole leaves the one that was there as it was, and none is made without its units'
