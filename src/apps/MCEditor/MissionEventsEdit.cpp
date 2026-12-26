@@ -2,6 +2,7 @@
 #include "MissionEventsEdit.h"
 #include "EditorMap.h"
 #include "MissionFile.h"
+#include "platform/MCWindows1252.h"
 
 #include <algorithm>
 #include <format>
@@ -15,6 +16,14 @@ namespace
     constexpr std::string_view NEW_NAME = "event";
     /// <summary>What the list of events says of one that does nothing.</summary>
     constexpr std::string_view NOTHING = "Nothing yet";
+
+    /// <summary>Whether one of <paramref name="asks"/> waits for event <paramref name="name"/>.</summary>
+    bool waitsFor(const std::vector<MCEventCondition>& asks, const std::string& name)
+    {
+        return std::ranges::any_of(
+            asks, [&name](const MCEventCondition& ask)
+            { return (ask.Ask == MCEventAsk::After && ask.Event == name) || waitsFor(ask.Among, name); });
+    }
 
     /// <summary>The conditions of <paramref name="asks"/> that come after event <paramref name="from"/> come after <paramref name="to"/>.</summary>
     void renameAfter(std::vector<MCEventCondition>& asks, const std::string& from, const std::string& to)
@@ -80,12 +89,24 @@ bool EventsEdit::isChanged() const
 
 std::string EventsEdit::freeName(std::string_view start, int32_t first) const
 {
+    // Every name is of the game's own letters, a byte each here: a long one is cut by whole letters.
+    std::string letters = MCWindows1252::BytesOf(start).value_or(std::string(NEW_NAME));
+
     for (int32_t number = first;; number++)
     {
         const std::string tail = std::format(" {}", number);
-        std::string name = std::string(start.substr(0, MCMissionLimit::Name - tail.size())) + tail;
 
-        if (!std::ranges::contains(events(), name, &MCMissionEvent::Name))
+        while (MCWindows1252::Utf8Of(letters).size() + tail.size() > MCMissionLimit::Name)
+        {
+            letters.pop_back();
+        }
+
+        const std::string name = MCWindows1252::Utf8Of(letters) + tail;
+        // A name some event still waits for, though its own is gone, isn't given to another.
+        const auto isTaken = [&name](const MCMissionEvent& event)
+        { return event.Name == name || waitsFor(event.When, name) || waitsFor(event.OnlyIf, name); };
+
+        if (std::ranges::none_of(events(), isTaken))
         {
             return name;
         }

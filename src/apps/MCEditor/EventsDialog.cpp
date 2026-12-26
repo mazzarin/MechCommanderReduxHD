@@ -125,10 +125,10 @@ BOOL EventsDialog::OnInitDialog()
     }
 
     showEvents(_edit.events().empty() ? std::nullopt : std::optional(size_t{0}));
+    holdEditor(true);
     // The first thing to do: the list, or adding to an empty one.
     CWnd* const first = _edit.events().empty() ? GetDlgItem(IDC_EVENT_ADD) : &_events;
     first->SetFocus();
-    holdEditor(true);
     return FALSE;
 }
 
@@ -137,7 +137,7 @@ BOOL EventsDialog::PreTranslateMessage(MSG* pMsg)
     // A name typed, what sets the event off is next.
     if (pMsg->message == WM_KEYDOWN && pMsg->wParam == VK_RETURN && pMsg->hwnd == _name.m_hWnd)
     {
-        listOf(EventList::When).SetFocus();
+        GotoDlgCtrl(&listOf(EventList::When));
         return TRUE;
     }
 
@@ -609,7 +609,7 @@ void EventsDialog::openDraft()
     _draft.reset();
     showLines();
     pickLine(picked);
-    listOf(list).SetFocus();
+    GotoDlgCtrl(&listOf(list));
 }
 
 LRESULT EventsDialog::OnOpenDraft([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
@@ -657,9 +657,9 @@ LRESULT EventsDialog::OnPicked([[maybe_unused]] WPARAM wParam, LPARAM lParam)
 
 void EventsDialog::comeBack()
 {
+    holdEditor(true);
     ShowWindow(SW_SHOW);
     SetActiveWindow();
-    holdEditor(true);
 
     if (_draft != nullptr)
     {
@@ -671,6 +671,12 @@ void EventsDialog::comeBack()
 void EventsDialog::holdEditor(bool isHeld)
 {
     AfxGetMainWnd()->EnableWindow(isHeld ? FALSE : TRUE);
+
+    if (isHeld)
+    {
+        // The editor's window has every window of its own wait with it, this one too.
+        EnableWindow(TRUE);
+    }
 }
 
 void EventsDialog::close()
@@ -710,7 +716,8 @@ void EventsDialog::OnOK()
 
 void EventsDialog::OnCancel()
 {
-    if (_edit.isChanged() && MessageBox(resourceText(IDS_EVENTS_LEAVE), resourceText(IDS_EVENTS), MB_YESNO) != IDYES)
+    if (_edit.isChanged() &&
+        MessageBox(resourceText(IDS_EVENTS_LEAVE), resourceText(IDS_EVENTS), MB_YESNO | MB_DEFBUTTON2) != IDYES)
     {
         return;
     }

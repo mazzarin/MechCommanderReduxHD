@@ -250,6 +250,16 @@ void SearchList::OnPaint()
     CRect line;
     GetClientRect(&line);
     line.DeflateRect(TEXT_LEFT, TEXT_TOP);
+
+    // As far in as the lines' own text, which leaves room for a picture.
+    if (const CImageList* const pictures = GetImageList(LVSIL_SMALL); pictures != nullptr)
+    {
+        int width = 0;
+        int height = 0;
+        ImageList_GetIconSize(pictures->GetSafeHandle(), &width, &height);
+        line.left += width;
+    }
+
     CFont* before = dc.SelectObject(GetFont());
     dc.SetBkMode(TRANSPARENT);
     dc.SetTextColor(EditorTheme::get().colors().dimText);

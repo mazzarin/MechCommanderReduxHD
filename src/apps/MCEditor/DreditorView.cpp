@@ -2444,8 +2444,31 @@ void DreditorView::openUnitSettings(MoverObject& mover)
     openPausing(std::make_unique<UnitSettingsDialog>(*map(), mover, *m_pDocument, this), UnitSettingsDialog::IDD);
 }
 
+bool DreditorView::returnToEvents()
+{
+    auto* const events = dynamic_cast<EventsDialog*>(pausingDialog);
+
+    if (events == nullptr || events->isClosed())
+    {
+        return false;
+    }
+
+    if (!events->IsWindowVisible())
+    {
+        selectTool(false, ID_TOOLS_SELECT);
+        events->comeBack();
+    }
+
+    return true;
+}
+
 void DreditorView::openPausing(std::unique_ptr<CDialog> dialog, UINT id)
 {
+    if (returnToEvents())
+    {
+        return;
+    }
+
     if (pausingDialog != nullptr)
     {
         pausingDialog->DestroyWindow();
@@ -2462,12 +2485,6 @@ void DreditorView::openPausing(std::unique_ptr<CDialog> dialog, UINT id)
 
 void DreditorView::OnMissionEvents()
 {
-    if (auto* const events = dynamic_cast<EventsDialog*>(pausingDialog); events != nullptr && !events->isClosed())
-    {
-        events->comeBack();
-        return;
-    }
-
     openPausing(std::make_unique<EventsDialog>(*map(), this), EventsDialog::IDD);
 }
 
@@ -2600,6 +2617,11 @@ void DreditorView::OnUpdateThirdSide(CCmdUI* pCmdUI)
 void DreditorView::OnUnitSettings()
 {
     if (clickedObject == nullptr)
+    {
+        return;
+    }
+
+    if (returnToEvents())
     {
         return;
     }
