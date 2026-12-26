@@ -1,17 +1,6 @@
 #include "stdafx.h"
 #include "ObjectiveMoreDialog.h"
-#include "DialogLayout.h"
-#include "Objective.h"
-#include "ObjectiveSettings.h"
-#include "Parameter.h"
-#include "mission/MCMissionSource.h"
 #include "resource.h"
-
-#include <algorithm>
-#include <array>
-#include <optional>
-#include <string>
-#include <string_view>
 
 namespace
 {
@@ -20,32 +9,19 @@ namespace
     /// <summary>The type list's first line, and what it is there.</summary>
     const char* const ANY_TYPE = "Any";
     inline constexpr int ANY_TYPE_LINE = 0;
-    /// <summary>The number's, the radius's, the time's ("998:59") and the reward's lengths.</summary>
-    inline constexpr UINT NUMBER_DIGITS = 3;
-    inline constexpr UINT RADIUS_DIGITS = 4;
-    inline constexpr UINT TIME_LETTERS = 6;
-    inline constexpr UINT REWARD_DIGITS = 7;
 
     /// <summary>
     /// Fills <paramref name="list"/> with <paramref name="words"/>, a line each by its value, and picks
-    /// <paramref name="value"/>'s. A match map's list leaves out the allies, which are the word
-    /// <paramref name="allies"/>.
+    /// <paramref name="value"/>'s.
     /// </summary>
-    template <size_t Count>
-    void fillWords(CComboBox& list, const std::array<std::string_view, Count>& words, int32_t value, int32_t allies,
-                   bool isMatch)
+    void fillWords(CComboBox& list, const std::vector<ObjectiveMoreEdit::Word>& words, int32_t value)
     {
-        for (int32_t word = 0; word < static_cast<int32_t>(Count); word++)
+        for (const ObjectiveMoreEdit::Word& word : words)
         {
-            if (isMatch && word == allies)
-            {
-                continue;
-            }
+            const int line = list.AddString(word.name);
+            list.SetItemData(line, static_cast<DWORD_PTR>(word.value));
 
-            const int line = list.AddString(boxWord(words[static_cast<size_t>(word)]).c_str());
-            list.SetItemData(line, static_cast<DWORD_PTR>(word));
-
-            if (word == value)
+            if (word.value == value)
             {
                 list.SetCurSel(line);
             }
@@ -61,7 +37,7 @@ namespace
 }
 
 ObjectiveMoreDialog::ObjectiveMoreDialog(Objective& objective, bool isMatch, CWnd* pParent)
-    : CDialog(IDD, pParent), _objective(objective), _isMatch(isMatch)
+    : CDialog(IDD, pParent), _edit(objective, isMatch)
 {
 }
 
@@ -81,68 +57,81 @@ void ObjectiveMoreDialog::DoDataExchange(CDataExchange* pDX)
 BOOL ObjectiveMoreDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
-    const auto kind = static_cast<MCObjectiveKind>(_objective.type);
-    const AreaParameter* const area = areaOf();
-    SetWindowText(objectiveKindName(_objective.type));
+    SetWindowText(_edit.title());
     _typeList.AddString(ANY_TYPE);
+    _typeList.SetCurSel(ANY_TYPE_LINE);
 
-    for (const std::string& name : unitTypeNames())
+    for (const CString& name : _edit.unitTypes())
     {
-        _typeList.AddString(name.c_str());
+        const int line = _typeList.AddString(name);
+
+        if (name == _edit.unitType)
+        {
+            _typeList.SetCurSel(line);
+        }
     }
 
-    // The list's own search is of whole lines, whatever their capitals.
-    const int type = _objective.unitType.IsEmpty() ? CB_ERR : _typeList.FindStringExact(-1, _objective.unitType);
-    _typeList.SetCurSel(type != CB_ERR ? type : ANY_TYPE_LINE);
-    fillWords(_forceList, MCMissionWords::Forces, _objective.force, MCObjectiveForce::Allies, _isMatch);
-    fillWords(_whoList, MCMissionWords::Movers, area != nullptr ? area->who : MCObjectiveMover::OneUnit,
-              MCObjectiveMover::AllAllies, _isMatch);
-    DialogLayout::showNumber(*this, IDC_OBJECTIVE_RADIUS, area != nullptr ? area->radius : 0);
-    DialogLayout::showNumber(*this, IDC_OBJECTIVE_NUMBER, objectiveNumber(_objective));
-    DialogLayout::showNumber(*this, IDC_OBJECTIVE_REWARD, _objective.reward);
-    SetDlgItemText(IDC_OBJECTIVE_TIME, objectiveTimeText(_objective.timeLimit).c_str());
-    static_cast<CEdit*>(GetDlgItem(IDC_OBJECTIVE_NUMBER))->SetLimitText(NUMBER_DIGITS);
-    static_cast<CEdit*>(GetDlgItem(IDC_OBJECTIVE_RADIUS))->SetLimitText(RADIUS_DIGITS);
-    static_cast<CEdit*>(GetDlgItem(IDC_OBJECTIVE_REWARD))->SetLimitText(REWARD_DIGITS);
-    static_cast<CEdit*>(GetDlgItem(IDC_OBJECTIVE_TIME))->SetLimitText(TIME_LETTERS);
-    CheckDlgButton(IDC_OBJECTIVE_WITHDRAWN, _objective.withdrawnCount ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(IDC_OBJECTIVE_CLEAR, area != nullptr && area->clearOfEnemies ? BST_CHECKED : BST_UNCHECKED);
-    CheckDlgButton(IDC_OBJECTIVE_ENDS, _objective.endsWithPrimaries ? BST_CHECKED : BST_UNCHECKED);
+    fillWords(_forceList, _edit.forces(), _edit.force);
+    fillWords(_whoList, _edit.movers(), _edit.who);
 
-    const auto offer = [this](int label, int control, bool isOffered)
+    const auto show = [this](int control, const CString& text, Setting setting)
     {
-        GetDlgItem(label)->EnableWindow(isOffered ? TRUE : FALSE);
-        GetDlgItem(control)->EnableWindow(isOffered ? TRUE : FALSE);
+        SetDlgItemText(control, text);
+        static_cast<CEdit*>(GetDlgItem(control))->SetLimitText(static_cast<UINT>(ObjectiveMoreEdit::longest(setting)));
     };
 
-    offer(IDC_OBJECTIVE_NUMBER_LABEL, IDC_OBJECTIVE_NUMBER, MCObjectiveHasNumber(kind));
-    offer(IDC_OBJECTIVE_UNIT_TYPE_LABEL, IDC_OBJECTIVE_UNIT_TYPE, MCObjectiveHasType(kind) && !_isMatch);
-    offer(IDC_OBJECTIVE_FORCE_LABEL, IDC_OBJECTIVE_FORCE, kind == MCObjectiveKind::GuardForce);
-    offer(IDC_OBJECTIVE_WHO_LABEL, IDC_OBJECTIVE_WHO, area != nullptr);
-    offer(IDC_OBJECTIVE_RADIUS_LABEL, IDC_OBJECTIVE_RADIUS, area != nullptr);
-    offer(IDC_OBJECTIVE_REWARD_LABEL, IDC_OBJECTIVE_REWARD, !_isMatch);
-    GetDlgItem(IDC_OBJECTIVE_ENDS)->EnableWindow(_objective.primary ? FALSE : TRUE);
+    show(IDC_OBJECTIVE_NUMBER, _edit.number, Setting::Number);
+    show(IDC_OBJECTIVE_RADIUS, _edit.radius, Setting::Radius);
+    show(IDC_OBJECTIVE_REWARD, _edit.reward, Setting::Reward);
+    show(IDC_OBJECTIVE_TIME, _edit.timeLimit, Setting::TimeLimit);
+    CheckDlgButton(IDC_OBJECTIVE_WITHDRAWN, _edit.withdrawnCount ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(IDC_OBJECTIVE_CLEAR, _edit.clearOfEnemies ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(IDC_OBJECTIVE_ENDS, _edit.endsWithPrimaries ? BST_CHECKED : BST_UNCHECKED);
+    offer(IDC_OBJECTIVE_NUMBER_LABEL, Setting::Number);
+    offer(IDC_OBJECTIVE_NUMBER, Setting::Number);
+    offer(IDC_OBJECTIVE_UNIT_TYPE_LABEL, Setting::UnitType);
+    offer(IDC_OBJECTIVE_UNIT_TYPE, Setting::UnitType);
+    offer(IDC_OBJECTIVE_FORCE_LABEL, Setting::Force);
+    offer(IDC_OBJECTIVE_FORCE, Setting::Force);
+    offer(IDC_OBJECTIVE_WHO_LABEL, Setting::Who);
+    offer(IDC_OBJECTIVE_WHO, Setting::Who);
+    offer(IDC_OBJECTIVE_RADIUS_LABEL, Setting::Radius);
+    offer(IDC_OBJECTIVE_RADIUS, Setting::Radius);
+    offer(IDC_OBJECTIVE_REWARD_LABEL, Setting::Reward);
+    offer(IDC_OBJECTIVE_REWARD, Setting::Reward);
+    offer(IDC_OBJECTIVE_ENDS, Setting::EndsWithPrimaries);
     OnChoice();
     return TRUE;
 }
 
+void ObjectiveMoreDialog::offer(int control, Setting setting)
+{
+    GetDlgItem(control)->EnableWindow(_edit.offers(setting) ? TRUE : FALSE);
+}
+
 void ObjectiveMoreDialog::OnChoice()
 {
-    const auto kind = static_cast<MCObjectiveKind>(_objective.type);
-    const bool mayCount = MCObjectiveMayCountWithdrawn(kind) && typeChosen().IsEmpty();
-    const bool mayClear =
-        areaOf() != nullptr && valueOf(_whoList, MCObjectiveMover::OneUnit) != MCObjectiveMover::OneUnit;
-    GetDlgItem(IDC_OBJECTIVE_WITHDRAWN)->EnableWindow(mayCount ? TRUE : FALSE);
-    GetDlgItem(IDC_OBJECTIVE_CLEAR)->EnableWindow(mayClear ? TRUE : FALSE);
+    _edit.unitType = typeChosen();
+    _edit.who = valueOf(_whoList, _edit.who);
+    offer(IDC_OBJECTIVE_WITHDRAWN, Setting::Withdrawn);
+    offer(IDC_OBJECTIVE_CLEAR, Setting::Clear);
 }
 
 void ObjectiveMoreDialog::OnOK()
 {
-    CString typed;
-    GetDlgItemText(IDC_OBJECTIVE_TIME, typed);
-    const std::optional<int32_t> time = objectiveTimeOf(std::string(typed));
+    const auto isChecked = [this](int control) { return IsDlgButtonChecked(control) != BST_UNCHECKED; };
+    GetDlgItemText(IDC_OBJECTIVE_NUMBER, _edit.number);
+    GetDlgItemText(IDC_OBJECTIVE_RADIUS, _edit.radius);
+    GetDlgItemText(IDC_OBJECTIVE_TIME, _edit.timeLimit);
+    GetDlgItemText(IDC_OBJECTIVE_REWARD, _edit.reward);
+    _edit.unitType = typeChosen();
+    _edit.force = valueOf(_forceList, _edit.force);
+    _edit.who = valueOf(_whoList, _edit.who);
+    _edit.withdrawnCount = isChecked(IDC_OBJECTIVE_WITHDRAWN);
+    _edit.clearOfEnemies = isChecked(IDC_OBJECTIVE_CLEAR);
+    _edit.endsWithPrimaries = isChecked(IDC_OBJECTIVE_ENDS);
 
-    if (!time.has_value())
+    if (!_edit.save())
     {
         CString message;
         message.LoadString(IDS_OBJECTIVE_TIME);
@@ -153,48 +142,7 @@ void ObjectiveMoreDialog::OnOK()
         return;
     }
 
-    // A grey one's is kept as it was: a setting of the kind's own, or one there is none of.
-    const auto isOffered = [this](int control) { return GetDlgItem(control)->IsWindowEnabled() != FALSE; };
-    const auto isChecked = [this](int control) { return IsDlgButtonChecked(control) != BST_UNCHECKED; };
-    _objective.timeLimit = *time;
-
-    if (isOffered(IDC_OBJECTIVE_NUMBER))
-    {
-        _objective.count = DialogLayout::numberIn(*this, IDC_OBJECTIVE_NUMBER, MCMissionLimit::ForceUnits);
-    }
-
-    if (isOffered(IDC_OBJECTIVE_UNIT_TYPE))
-    {
-        _objective.unitType = typeChosen();
-    }
-
-    if (isOffered(IDC_OBJECTIVE_REWARD))
-    {
-        _objective.reward = DialogLayout::numberIn(*this, IDC_OBJECTIVE_REWARD, MCMissionLimit::ResourcePoints);
-    }
-
-    _objective.force = valueOf(_forceList, _objective.force);
-    _objective.withdrawnCount = isOffered(IDC_OBJECTIVE_WITHDRAWN) && isChecked(IDC_OBJECTIVE_WITHDRAWN);
-    _objective.endsWithPrimaries = isOffered(IDC_OBJECTIVE_ENDS) && isChecked(IDC_OBJECTIVE_ENDS);
-
-    if (AreaParameter* const area = areaOf(); area != nullptr)
-    {
-        area->who = valueOf(_whoList, area->who);
-        area->clearOfEnemies = isOffered(IDC_OBJECTIVE_CLEAR) && isChecked(IDC_OBJECTIVE_CLEAR);
-
-        if (const int32_t radius = DialogLayout::numberIn(*this, IDC_OBJECTIVE_RADIUS, MCMissionLimit::AreaRadius);
-            radius > 0)
-        {
-            area->radius = radius;
-        }
-    }
-
     EndDialog(IDOK);
-}
-
-AreaParameter* ObjectiveMoreDialog::areaOf()
-{
-    return _objective.type == OBJECTIVE_MOVE_TO_AREA ? static_cast<AreaParameter*>(_objective.parameters[0]) : nullptr;
 }
 
 CString ObjectiveMoreDialog::typeChosen() const

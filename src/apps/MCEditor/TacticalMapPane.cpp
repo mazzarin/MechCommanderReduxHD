@@ -4,35 +4,13 @@
 #include "EditorMap.h"
 #include "EditorPalette.h"
 #include "EditorTheme.h"
+#include "TacticalMapShape.h"
 
 namespace
 {
-    /// <summary>The colour of the map's corners, which its diamond leaves.</summary>
-    constexpr uint8_t BACKGROUND_COLOR = 0x10;
-    /// <summary>The outline's colour, cyan.</summary>
-    constexpr COLORREF OUTLINE_COLOR = RGB(0, 0xff, 0xff);
-    /// <summary>A tile is 3 pixels; the map turned 45 degrees takes half as many each way.</summary>
-    constexpr int32_t PIXELS_PER_TILE = 3;
-    /// <summary>The bitmap's rows are a multiple of this many pixels.</summary>
-    constexpr int32_t ROW_MULTIPLE = 4;
-    /// <summary>A click centres the outline, a little off (the original's adjustment).</summary>
-    const CPoint CLICK_OFFSET(6, 8);
-    /// <summary>The space around the map, in pixels at the standard scale.</summary>
-    constexpr int MARGIN = 10;
-    /// <summary>The HD map is drawn over a tactical picture of a pixel a cell, twice this one's.</summary>
-    constexpr int32_t HD_PIXELS = 2;
-    /// <summary>The timer that starts the HD drawing, how long the map has been still by then, in milliseconds, and the
-    /// message that one is done.</summary>
+    /// <summary>The timer that starts the HD drawing, and the message that one is done.</summary>
     constexpr UINT_PTR HD_TIMER = 0x4844;
-    constexpr UINT HD_DELAY = 600;
     constexpr UINT WM_HD_MAP_DRAWN = WM_APP + 1;
-
-    /// <summary>The bitmap's size along <paramref name="tiles"/> tiles.</summary>
-    int32_t bitmapSize(int32_t tiles)
-    {
-        const int32_t size = tiles * PIXELS_PER_TILE >> 1;
-        return (size + ROW_MULTIPLE - 1) / ROW_MULTIPLE * ROW_MULTIPLE;
-    }
 }
 
 TacticalMapPane* tacticalMap = nullptr;
@@ -56,16 +34,13 @@ void TacticalMapPane::setDocument(DreditorDoc* document)
 
 void TacticalMapPane::dropMap()
 {
-    _hd = {};
-    _drawingDropped = _drawer.isBusy();
+    _hd.drop();
     refresh();
 }
 
 void TacticalMapPane::setViewRect(const RECT& rect)
 {
-    _viewRect = rect;
-    _viewRect.top -= 2;
-    _viewRect.left -= 2;
+    _viewRect = tacticalViewRect(rect);
 
     if (m_hWnd != nullptr)
     {
@@ -75,10 +50,10 @@ void TacticalMapPane::setViewRect(const RECT& rect)
 
 void TacticalMapPane::refresh()
 {
-    _hdStale = true;
+    _hd.mapChanged();
 
     // The HD map stays until the next is drawn.
-    if (_hd.pixels.empty())
+    if (!_hd.isDrawn())
     {
         _shownSize = CSize(0, 0);
     }
@@ -93,7 +68,7 @@ void TacticalMapPane::refresh()
 void TacticalMapPane::awaitHdMap()
 {
     // Each change starts the wait again.
-    _hdAwaited = _document != nullptr && SetTimer(HD_TIMER, HD_DELAY, nullptr) != 0;
+    _hdAwaited = _document != nullptr && SetTimer(HD_TIMER, HdTacticalMap::DELAY, nullptr) != 0;
 }
 
 void TacticalMapPane::OnTimer(UINT_PTR nIDEvent)
@@ -105,7 +80,7 @@ void TacticalMapPane::OnTimer(UINT_PTR nIDEvent)
     }
 
     // Not in the middle of a drag, nor two at a time.
-    if (::GetCapture() != nullptr || _drawer.isBusy())
+    if (::GetCapture() != nullptr || _hd.isBusy())
     {
         return;
     }
@@ -114,35 +89,23 @@ void TacticalMapPane::OnTimer(UINT_PTR nIDEvent)
     _hdAwaited = false;
 
     // A hidden pane waits until it's shown (OnPaint).
-    if (!_hdStale || !IsWindowVisible() || !measureMap())
+    if (!_hd.isStale() || !IsWindowVisible() || !measureMap())
     {
         return;
     }
 
-    _hdStale = false;
-    std::expected<MCMapPictures::MCMapData, std::string> map = _document->mapNow();
-
-    if (!map.has_value())
+    if (!_hd.start(*_document, _size, [window = m_hWnd] { ::PostMessage(window, WM_HD_MAP_DRAWN, 0, 0); }))
     {
         // The 1998 map shows in its place.
-        TRACE("The HD tactical map: %s\n", map.error().c_str());
-        _hd = {};
         _shownSize = CSize(0, 0);
         Invalidate(FALSE);
-        return;
     }
-
-    _drawer.start(std::move(*map), static_cast<LPCTSTR>(_document->tileTablePath()),
-                  {_size.cx * HD_PIXELS, _size.cy * HD_PIXELS}, m_hWnd, WM_HD_MAP_DRAWN);
 }
 
 LRESULT TacticalMapPane::OnHdMapDrawn([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
 {
-    HdMap drawn = _drawer.take();
-
-    if (!std::exchange(_drawingDropped, false))
+    if (_hd.take())
     {
-        _hd = std::move(drawn);
         _shownSize = CSize(0, 0);
         Invalidate(FALSE);
     }
@@ -152,7 +115,7 @@ LRESULT TacticalMapPane::OnHdMapDrawn([[maybe_unused]] WPARAM wParam, [[maybe_un
 
 void TacticalMapPane::OnDestroy()
 {
-    _drawer.take();
+    _hd.take();
     EditorPane::OnDestroy();
 }
 
@@ -163,7 +126,7 @@ bool TacticalMapPane::measureMap()
         return false;
     }
 
-    _size = CSize(bitmapSize(_document->map->maxRow + 1), bitmapSize(_document->map->maxCol + 1));
+    _size = tacticalMapSize(*_document->map);
     return _size.cx > 0 && _size.cy > 0;
 }
 
@@ -176,15 +139,16 @@ void TacticalMapPane::drawShown(HDC dc, const CSize& size)
     SetStretchBltMode(memory, HALFTONE);
     SetBrushOrgEx(memory, 0, 0, nullptr);
 
-    if (!_hd.pixels.empty())
+    if (_hd.isDrawn())
     {
+        const HdMap& map = _hd.picture();
         BITMAPINFO info = {};
         info.bmiHeader.biSize = sizeof(info.bmiHeader);
-        info.bmiHeader.biWidth = _hd.size.cx;
-        info.bmiHeader.biHeight = -_hd.size.cy;
+        info.bmiHeader.biWidth = map.size.cx;
+        info.bmiHeader.biHeight = -map.size.cy;
         info.bmiHeader.biPlanes = 1;
         info.bmiHeader.biBitCount = 32;
-        StretchDIBits(memory, 0, 0, size.cx, size.cy, 0, 0, _hd.size.cx, _hd.size.cy, _hd.pixels.data(), &info,
+        StretchDIBits(memory, 0, 0, size.cx, size.cy, 0, 0, map.size.cx, map.size.cy, map.pixels.data(), &info,
                       DIB_RGB_COLORS, SRCCOPY);
     }
     else
@@ -196,7 +160,8 @@ void TacticalMapPane::drawShown(HDC dc, const CSize& size)
         info->bmiHeader.biWidth = _size.cx;
         info->bmiHeader.biHeight = -_size.cy;
         info->bmiHeader.biSizeImage = 0;
-        std::vector<uint8_t> pixels(static_cast<size_t>(_size.cx) * static_cast<size_t>(_size.cy), BACKGROUND_COLOR);
+        std::vector<uint8_t> pixels(static_cast<size_t>(_size.cx) * static_cast<size_t>(_size.cy),
+                                    TACTICAL_CORNER_COLOR);
         _document->map->drawTacticalMap(pixels.data(), _size.cx, _size.cy,
                                         reinterpret_cast<const uint8_t*>(editorPalette->bitmapInfo->bmiColors));
         StretchDIBits(memory, 0, 0, size.cx, size.cy, 0, 0, _size.cx, _size.cy, pixels.data(), info, DIB_RGB_COLORS,
@@ -212,19 +177,9 @@ CRect TacticalMapPane::mapRect() const
 {
     CRect client;
     GetClientRect(&client);
-    const int margin = EditorTheme::get().scaled(MARGIN);
+    const int margin = EditorTheme::get().scaled(TACTICAL_MARGIN);
     client.DeflateRect(margin, margin);
-
-    if (client.Width() <= 0 || client.Height() <= 0 || _size.cx <= 0 || _size.cy <= 0)
-    {
-        return CRect(0, 0, 0, 0);
-    }
-
-    // The side that runs out first sets the size.
-    const bool wide = MulDiv(client.Width(), _size.cy, _size.cx) > client.Height();
-    const CSize shown = wide ? CSize(MulDiv(client.Height(), _size.cx, _size.cy), client.Height())
-                             : CSize(client.Width(), MulDiv(client.Width(), _size.cy, _size.cx));
-    return CRect(CPoint(client.left + (client.Width() - shown.cx) / 2, client.top), shown);
+    return tacticalMapPlace(_size, client);
 }
 
 void TacticalMapPane::OnPaint()
@@ -247,7 +202,7 @@ void TacticalMapPane::OnPaint()
         return;
     }
 
-    if (_hdStale && !_hdAwaited)
+    if (_hd.isStale() && !_hdAwaited)
     {
         awaitHdMap();
     }
@@ -264,15 +219,12 @@ void TacticalMapPane::OnPaint()
     memory.SelectObject(oldBitmap);
 
     // The outline, kept inside the map's square.
-    CRect outline(shown.left + MulDiv(_viewRect.left, shown.Width(), _size.cx),
-                  shown.top + MulDiv(_viewRect.top, shown.Height(), _size.cy),
-                  shown.left + MulDiv(_viewRect.right, shown.Width(), _size.cx),
-                  shown.top + MulDiv(_viewRect.bottom, shown.Height(), _size.cy));
+    const CRect outline = tacticalOutline(_viewRect, _size, shown);
     const int saved = SaveDC(paint.dc());
     IntersectClipRect(paint.dc(), shown.left, shown.top, shown.right, shown.bottom);
     const HGDIOBJ oldPen = SelectObject(paint.dc(), GetStockObject(DC_PEN));
     const HGDIOBJ oldBrush = SelectObject(paint.dc(), GetStockObject(NULL_BRUSH));
-    SetDCPenColor(paint.dc(), OUTLINE_COLOR);
+    SetDCPenColor(paint.dc(), TACTICAL_OUTLINE_COLOR);
     Rectangle(paint.dc(), outline.left, outline.top, outline.right, outline.bottom);
     SelectObject(paint.dc(), oldPen);
     SelectObject(paint.dc(), oldBrush);
@@ -295,8 +247,7 @@ void TacticalMapPane::centreOn(CPoint point)
         return;
     }
 
-    POINT target = {MulDiv(point.x - shown.left, _size.cx, shown.Width()) + CLICK_OFFSET.x - _viewRect.Width() / 2,
-                    MulDiv(point.y - shown.top, _size.cy, shown.Height()) + CLICK_OFFSET.y - _viewRect.Height() / 2};
+    POINT target = tacticalTarget(point, _viewRect, _size, shown);
     view->SendMessage(WM_EDITOR_CENTRE_ON_TACTICAL, 1, reinterpret_cast<LPARAM>(&target));
     view->UpdateWindow();
 }

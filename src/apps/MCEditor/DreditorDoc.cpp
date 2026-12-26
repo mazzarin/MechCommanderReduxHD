@@ -71,10 +71,15 @@ BOOL DreditorDoc::SaveModified()
 {
     for (POSITION place = GetFirstViewPosition(); place != nullptr;)
     {
-        if (static_cast<DreditorView*>(GetNextView(place))->returnToEvents())
+        DreditorView& view = *static_cast<DreditorView*>(GetNextView(place));
+
+        if (view.returnToBox())
         {
             return FALSE;
         }
+
+        // Port: the original's asks nothing of a stroke under way, whose changes went with the map.
+        view.finishStroke();
     }
 
     return MapDocument::SaveModified();
@@ -95,14 +100,6 @@ void DreditorDoc::letGoOfMap()
     for (POSITION place = GetFirstViewPosition(); place != nullptr;)
     {
         static_cast<DreditorView*>(GetNextView(place))->closeMapDialogs();
-    }
-}
-
-DreditorDoc::~DreditorDoc()
-{
-    if (_copyKept)
-    {
-        ForgetRecoveryCopies();
     }
 }
 
@@ -235,13 +232,8 @@ bool DreditorDoc::newOrOpen(bool multiplayer, bool startup)
 
                 BeginWaitCursor();
                 playSteamSound();
-                const NewMapSettings settings{.size = newMap.mapSize,
-                                              .texture = newMap.terrain == 0,
-                                              .water = newMap.waterCoverage,
-                                              .forest = newMap.forestCoverage,
-                                              .hill = newMap.hillCoverage};
 
-                if (const std::optional<bool> made = makeMap(multiplayer, settings); made.has_value())
+                if (const std::optional<bool> made = makeMap(multiplayer, newMap.model.accept()); made.has_value())
                 {
                     result = *made;
                     done = true;

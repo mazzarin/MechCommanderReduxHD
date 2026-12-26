@@ -2,7 +2,7 @@
 #include "lib/MCSha256.h"
 #include "platform/MCUtf8Path.h"
 
-// libsodium is built as a static library (MCCore.vcxproj, src/mac/CMakeLists.txt); its headers are read the same.
+// libsodium is built as a static library (MCCore.vcxproj, src/cmake/libraries.cmake); its headers are read the same.
 #ifndef SODIUM_STATIC
 #define SODIUM_STATIC 1
 #endif

@@ -20,7 +20,7 @@ namespace MCTestVersion
 
 /// <summary>
 /// Port-only (personal): one version on every platform, from version.json and the branch's count of commits
-/// (src/mac/version.cmake on the Mac, MechCommander.props on Windows): the four-part version is the release and the
+/// (src/cmake/version.cmake on the Mac, MechCommander.props on Windows): the four-part version is the release and the
 /// build, and the one shown (the game, its reports, the updaters) the release with the build after it in brackets.
 /// </summary>
 TEST_CASE("updater: the version is version.json's release with the commit count as its build, shown as 0.2.1 (518)")

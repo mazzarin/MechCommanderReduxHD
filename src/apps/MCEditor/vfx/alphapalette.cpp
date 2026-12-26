@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "vfx/alphapalette.h"
-#include "lib/ffile.h"
-#include "lib/lzdecomp.h"
+#include "EditorPath.h"
+#include "GameFiles.h"
 
 #include <sstream>
 
@@ -108,35 +108,13 @@ bool InitAlphaLookup(const uint8_t* palette, const char* dataPath)
             return false;
         }
 
-        int32_t count = 0;
-        file.Read(&count, sizeof(count));
+        file.Close();
 
         // Original behaviour: without the entry the text stays empty, so every colour but 0 and 0xff is undefined.
-        for (int32_t i = 0; i < count; i++)
+        if (const std::optional<std::vector<uint8_t>> archived = archivedFile(filePath(fastFileName), ALPHA_FILE_NAME);
+            archived.has_value())
         {
-            FILEENTRY entry;
-            file.Read(&entry, sizeof(entry));
-
-            if (_stricmp(entry.name, ALPHA_FILE_NAME) != 0)
-            {
-                continue;
-            }
-
-            file.Seek(entry.offset, CFile::begin);
-            text.resize(entry.realSize);
-
-            if (entry.size != entry.realSize)
-            {
-                std::vector<uint8_t> packed(entry.size);
-                file.Read(packed.data(), entry.size);
-                LZDecomp(reinterpret_cast<uint8_t*>(text.data()), packed.data(), entry.size);
-            }
-            else
-            {
-                file.Read(text.data(), entry.realSize);
-            }
-
-            break;
+            text.assign(archived->begin(), archived->end());
         }
     }
     else

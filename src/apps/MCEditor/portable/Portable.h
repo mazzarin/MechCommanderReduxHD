@@ -24,6 +24,8 @@
 
 #include "PortableBitmap.h"
 
+#include "PortableDraw.h"
+
 #include "PortableVariant.h"
 
 #include "PortableMessage.h"

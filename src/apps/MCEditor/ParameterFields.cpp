@@ -2,13 +2,7 @@
 #include "ParameterFields.h"
 #include "DialogLayout.h"
 #include "DialogTheme.h"
-#include "EditorMap.h"
-#include "EditorObject.h"
 #include "EditorTheme.h"
-#include "MapPickTool.h"
-#include "ObjectLibrary.h"
-#include "Parameter.h"
-#include "mission/MCMissionSource.h"
 #include "resource.h"
 
 namespace
@@ -16,28 +10,21 @@ namespace
     /// <summary>The label's style and id.</summary>
     inline constexpr DWORD LABEL_STYLE = WS_CHILD | WS_VISIBLE;
     inline constexpr UINT LABEL_ID = 0xffff;
-    /// <summary>A location's text and a number's.</summary>
-    const char* const POINT_FORMAT = "(%ld, %ld)";
-    const char* const NUMBER_FORMAT = "%ld";
-    /// <summary>The number box: an edit box taking digits, or a list (disabled and hidden, as the original makes it).</summary>
+    /// <summary>The number box, which takes digits.</summary>
     inline constexpr DWORD NUMBER_EDIT_STYLE = WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_NUMBER;
-    inline constexpr DWORD NUMBER_LIST_STYLE = WS_DISABLED | WS_TABSTOP | DROP_DOWN_STYLE;
     /// <summary>How much taller a list's rectangle is than its box, for its drop-down.</summary>
     inline constexpr int32_t LIST_DROP_HEIGHT = 0x32;
-    /// <summary>The numbers a number list offers after All.</summary>
-    inline constexpr int32_t FIRST_LIST_NUMBER = 1;
-    inline constexpr int32_t LIST_NUMBER_END = 0x32;
     /// <summary>The target box's styles and the pick button's.</summary>
     inline constexpr DWORD TARGET_EX_STYLE = WS_EX_NOPARENTNOTIFY | WS_EX_CONTROLPARENT;
     inline constexpr DWORD TARGET_STYLE = WS_TABSTOP | WS_CLIPCHILDREN | SS_NOPREFIX;
-    inline constexpr DWORD BUTTON_STYLE = WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON;
+    // Port: Tab gets to it, which the original's went past.
+    inline constexpr DWORD BUTTON_STYLE = WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON;
     /// <summary>The target's pick button's id.</summary>
     inline constexpr UINT TARGET_BUTTON_ID = 0x75;
     /// <summary>The check box, under its label.</summary>
     inline constexpr DWORD CHECK_STYLE = WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX;
     /// <summary>The direction list.</summary>
     inline constexpr DWORD DIRECTION_STYLE = WS_CHILD | WS_VISIBLE | DROP_DOWN_STYLE;
-    inline constexpr int32_t DIRECTION_COUNT = 8;
 
     /// <summary>The window's font as a WPARAM, for WM_SETFONT.</summary>
     WPARAM fontOf(CWnd& window)
@@ -60,6 +47,25 @@ namespace
         field.GetDlgItem(text)->MoveWindow(box);
         field.GetDlgItem(pick)->MoveWindow(button);
     }
+
+    /// <summary>What is on each side of the text in a box for what was picked (drawPickedField), at the least.</summary>
+    constexpr int PICKED_TEXT_MARGIN = 6;
+
+    /// <summary>Whether <paramref name="text"/> is cut in <paramref name="box"/> of <paramref name="field"/>.</summary>
+    bool isCut(const CWnd& field, const CRect& box, const CString& text)
+    {
+        CClientDC dc(CWnd::FromHandle(field.m_hWnd));
+        CFont* const before = dc.SelectObject(field.GetFont());
+        const int width = dc.GetTextExtent(text).cx;
+        dc.SelectObject(before);
+        return width > box.Width() - 2 * EditorTheme::get().scaled(PICKED_TEXT_MARGIN);
+    }
+
+    /// <summary>What <see cref="WM_EDITOR_PICKED"/> says was picked on the map, but for a path.</summary>
+    MapPick pickOf(WPARAM wParam, LPARAM lParam)
+    {
+        return {.objectId = static_cast<uint32_t>(wParam), .point = *reinterpret_cast<const POINT*>(lParam)};
+    }
 }
 
 BEGIN_MESSAGE_MAP(ParameterField, CWnd)
@@ -67,7 +73,7 @@ ON_WM_RBUTTONDOWN()
 ON_MESSAGE(WM_EDITOR_PICK_LEFT, &ParameterField::OnPickLeft)
 END_MESSAGE_MAP()
 
-ParameterField::ParameterField(Parameter& parameter) : parameter(parameter)
+ParameterField::ParameterField(std::shared_ptr<ParameterEdit> edit) : _edit(std::move(edit))
 {
 }
 
@@ -83,9 +89,39 @@ BOOL ParameterField::createLabel(const RECT& rect, CWnd* parent)
     CRect above = rect;
     above.bottom = rect.top - DialogLayout::down(*parent, DialogLayout::CLOSE_GAP);
     above.top = above.bottom - DialogLayout::down(*parent, DialogLayout::TEXT_HEIGHT);
-    label.Create(parameter.name, LABEL_STYLE, above, parent, LABEL_ID);
+    label.Create(_edit->name(), LABEL_STYLE, above, parent, LABEL_ID);
     label.SendMessage(WM_SETFONT, fontOf(*parent), TRUE);
     return TRUE;
+}
+
+void ParameterField::place(const RECT& rect, bool isShown)
+{
+    const CRect field(rect);
+    SetWindowPos(nullptr, field.left, field.top, field.Width(), field.Height(),
+                 SWP_NOZORDER | SWP_NOACTIVATE | (isShown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+}
+
+INT_PTR ParameterField::OnToolHitTest(CPoint point, TOOLINFO* pTI) const
+{
+    constexpr INT_PTR PICKED_TIP = 1;
+    const CRect box = pickedBox();
+    const CString text = _edit->text();
+
+    if (box.PtInRect(point) == FALSE || !isCut(*this, box, text))
+    {
+        return -1;
+    }
+
+    if (pTI != nullptr)
+    {
+        pTI->hwnd = m_hWnd;
+        pTI->uId = PICKED_TIP;
+        pTI->rect = box;
+        // MFC frees the text.
+        pTI->lpszText = _strdup(text);
+    }
+
+    return PICKED_TIP;
 }
 
 void ParameterField::requestPick(int32_t mode)
@@ -109,8 +145,13 @@ LRESULT ParameterField::OnPickLeft([[maybe_unused]] WPARAM wParam, [[maybe_unuse
 
 void ParameterField::OnRButtonDown([[maybe_unused]] UINT nFlags, [[maybe_unused]] CPoint point)
 {
-    parameter.reset();
+    _edit->clear();
     Default();
+
+    if (_changed)
+    {
+        _changed();
+    }
 }
 
 BEGIN_MESSAGE_MAP(AreaField, ParameterField)
@@ -118,12 +159,8 @@ ON_COMMAND(IDC_OBJECTIVE_AREA_PICK, &AreaField::OnPickButton)
 ON_MESSAGE(WM_EDITOR_PICKED, &AreaField::OnPicked)
 END_MESSAGE_MAP()
 
-AreaField::AreaField(AreaParameter& area) : ParameterField(area), area(area), x(area.x), y(area.y)
+AreaField::AreaField(std::shared_ptr<ParameterEdit> edit) : ParameterField(std::move(edit)), text(_edit->text())
 {
-    if (area.x != -1)
-    {
-        text.Format(POINT_FORMAT, x, y);
-    }
 }
 
 BOOL AreaField::createField([[maybe_unused]] DWORD style, const RECT& rect, CWnd* parent, [[maybe_unused]] UINT id)
@@ -136,20 +173,6 @@ BOOL AreaField::createField([[maybe_unused]] DWORD style, const RECT& rect, CWnd
     return createLabel(rect, parent);
 }
 
-bool AreaField::save([[maybe_unused]] EditorMap& map)
-{
-    UpdateData(TRUE);
-
-    if (x == -1 && y == -1)
-    {
-        return false;
-    }
-
-    area.x = x;
-    area.y = y;
-    return true;
-}
-
 void AreaField::DoDataExchange(CDataExchange* pDX)
 {
     DDX_Text(pDX, IDC_OBJECTIVE_AREA_TEXT, text);
@@ -157,97 +180,34 @@ void AreaField::DoDataExchange(CDataExchange* pDX)
 
 void AreaField::OnPickButton()
 {
-    requestPick(PICK_LOCATION);
+    requestPick(_edit->pickMode());
 }
 
-LRESULT AreaField::OnPicked([[maybe_unused]] WPARAM wParam, LPARAM lParam)
+LRESULT AreaField::OnPicked(WPARAM wParam, LPARAM lParam)
 {
-    const POINT& point = *reinterpret_cast<const POINT*>(lParam);
-
-    // EB-204 fixed: the original takes a pick given up as the point (-1, -1).
-    if (point.x != NOTHING_PICKED)
-    {
-        x = point.x;
-        y = point.y;
-        text.Format(POINT_FORMAT, x, y);
-        UpdateData(FALSE);
-    }
-
+    _edit->setPicked(pickOf(wParam, lParam));
+    text = _edit->text();
+    UpdateData(FALSE);
     showOwnerDialog();
     return 0;
 }
 
-NumberField::NumberField(NumberParameter& number, bool list) : ParameterField(number), number(number), list(list)
-{
-}
-
 BOOL NumberField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT id)
 {
-    CRect box = rect;
-
-    if (!list)
-    {
-        // The edge of the dialogs' own edit boxes; WS_BORDER's is drawn by the box itself, inside the theme's.
-        CreateEx(WS_EX_CLIENTEDGE, "EDIT", nullptr, NUMBER_EDIT_STYLE, box, parent, id);
-    }
-    else
-    {
-        box.bottom += LIST_DROP_HEIGHT;
-        Create("COMBOBOX", nullptr, NUMBER_LIST_STYLE, box, parent, id, nullptr);
-    }
-
+    // The edge of the dialogs' own edit boxes; WS_BORDER's is drawn by the box itself, inside the theme's.
+    CreateEx(WS_EX_CLIENTEDGE, "EDIT", nullptr, NUMBER_EDIT_STYLE, rect, parent, id);
     SendMessage(WM_SETFONT, fontOf(*CWnd::FromHandle(::GetParent(m_hWnd))), TRUE);
-    CString all;
-    all.LoadString(IDS_ALL);
-
-    if (m_hWnd == nullptr || !list)
-    {
-        // Original behaviour: an edit box shows "All" as its number.
-        CString value;
-        value.Format(NUMBER_FORMAT, number.value);
-        SetWindowText(value);
-    }
-    else
-    {
-        SendMessage(CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(static_cast<LPCTSTR>(all)));
-
-        for (int32_t value = FIRST_LIST_NUMBER; value < LIST_NUMBER_END; value++)
-        {
-            char digits[0x100];
-            _ltoa_s(value, digits, 10);
-            SendMessage(CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(digits));
-        }
-
-        if (number.value == PARAMETER_ALL)
-        {
-            SendMessage(CB_SELECTSTRING, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(static_cast<LPCTSTR>(all)));
-        }
-        else
-        {
-            char digits[0x100];
-            _ltoa_s(number.value, digits, 10);
-            SendMessage(CB_SELECTSTRING, static_cast<WPARAM>(-1), reinterpret_cast<LPARAM>(digits));
-        }
-    }
-
+    SetWindowText(_edit->text());
     // The original passes its first argument, the style, as the label's (unused) style.
     static_cast<void>(style);
     return createLabel(rect, parent);
 }
 
-bool NumberField::save([[maybe_unused]] EditorMap& map)
+void NumberField::read()
 {
-    CString value;
-    GetWindowText(value);
-
-    if (!value.IsEmpty())
-    {
-        CString all;
-        all.LoadString(IDS_ALL);
-        number.value = value == all ? PARAMETER_ALL : atol(value);
-    }
-
-    return true;
+    CString typed;
+    GetWindowText(typed);
+    _edit->setText(typed);
 }
 
 BEGIN_MESSAGE_MAP(PathField, ParameterField)
@@ -255,15 +215,8 @@ ON_COMMAND(IDC_BROWSE_FIELD_PICK, &PathField::OnPickButton)
 ON_MESSAGE(WM_EDITOR_PICKED, &PathField::OnPicked)
 END_MESSAGE_MAP()
 
-PathField::PathField(PathParameter& path) : ParameterField(path), path(path)
+PathField::PathField(std::shared_ptr<ParameterEdit> edit) : ParameterField(std::move(edit)), text(_edit->text())
 {
-    for (const LocationParameter& point : path.points)
-    {
-        CString part;
-        part.Format(POINT_FORMAT, point.x, point.y);
-        text += part;
-        points.push_back({point.x, point.y});
-    }
 }
 
 BOOL PathField::createField([[maybe_unused]] DWORD style, const RECT& rect, CWnd* parent, [[maybe_unused]] UINT id)
@@ -274,23 +227,16 @@ BOOL PathField::createField([[maybe_unused]] DWORD style, const RECT& rect, CWnd
     fillWidth(*this, IDC_BROWSE_FIELD_TEXT, IDC_BROWSE_FIELD_PICK);
     ShowWindow(SW_SHOW);
     UpdateData(FALSE);
+    EnableToolTips(TRUE);
     return createLabel(rect, parent);
 }
 
-bool PathField::save([[maybe_unused]] EditorMap& map)
+CRect PathField::pickedBox() const
 {
-    UpdateData(TRUE);
-    path.points.clear();
-
-    for (const POINT& point : points)
-    {
-        LocationParameter location;
-        location.x = point.x;
-        location.y = point.y;
-        path.points.push_back(location);
-    }
-
-    return true;
+    CRect box;
+    GetDlgItem(IDC_BROWSE_FIELD_TEXT)->GetWindowRect(&box);
+    ScreenToClient(&box);
+    return box;
 }
 
 void PathField::DoDataExchange(CDataExchange* pDX)
@@ -300,29 +246,14 @@ void PathField::DoDataExchange(CDataExchange* pDX)
 
 void PathField::OnPickButton()
 {
-    requestPick(PICK_PATH);
+    requestPick(_edit->pickMode());
 }
 
 LRESULT PathField::OnPicked(WPARAM wParam, LPARAM lParam)
 {
-    if (wParam == 0)
-    {
-        showOwnerDialog();
-        return 0;
-    }
-
-    text.Empty();
-    points.clear();
-    const auto* picked = reinterpret_cast<const POINT*>(lParam);
-
-    for (WPARAM i = 0; i < wParam; i++)
-    {
-        CString part;
-        part.Format(POINT_FORMAT, picked[i].x, picked[i].y);
-        text += part;
-        points.push_back(picked[i]);
-    }
-
+    const auto* const points = reinterpret_cast<const POINT*>(lParam);
+    _edit->setPicked({.isPath = true, .path = {points, points + wParam}});
+    text = _edit->text();
     UpdateData(FALSE);
     showOwnerDialog();
     return 0;
@@ -332,16 +263,12 @@ BEGIN_MESSAGE_MAP(TargetField, ParameterField)
 ON_WM_CREATE()
 ON_COMMAND(TARGET_BUTTON_ID, &TargetField::OnPickButton)
 ON_MESSAGE(WM_EDITOR_PICKED, &TargetField::OnPicked)
+ON_WM_NCHITTEST()
 ON_WM_RBUTTONDOWN()
 ON_WM_PAINT()
 ON_WM_ERASEBKGND()
 ON_MESSAGE(WM_SETTEXT, &TargetField::OnSetText)
 END_MESSAGE_MAP()
-
-TargetField::TargetField(TargetParameter& target, int32_t filter, bool either)
-    : ParameterField(target), target(target), filter(filter), either(either)
-{
-}
 
 BOOL TargetField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT id)
 {
@@ -352,7 +279,31 @@ BOOL TargetField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT 
         ShowWindow(SW_HIDE);
     }
 
+    EnableToolTips(TRUE);
     return createLabel(rect, parent);
+}
+
+void TargetField::takeKeys()
+{
+    // The dialog moves its mark for the button that Enter presses along with them.
+    GetParent()->SendMessage(WM_NEXTDLGCTL, reinterpret_cast<WPARAM>(button.m_hWnd), TRUE);
+}
+
+CRect TargetField::pickedBox() const
+{
+    CRect box;
+    GetClientRect(&box);
+    CRect pick;
+    button.GetWindowRect(&pick);
+    ScreenToClient(&pick);
+    const CWnd* const dialog = CWnd::FromHandle(::GetParent(::GetParent(m_hWnd)));
+    box.right = pick.left - DialogLayout::across(*dialog, DialogLayout::CLOSE_GAP);
+    return box;
+}
+
+LRESULT TargetField::OnNcHitTest([[maybe_unused]] CPoint point)
+{
+    return HTCLIENT;
 }
 
 BOOL TargetField::PreCreateWindow(CREATESTRUCT& cs)
@@ -376,15 +327,8 @@ int TargetField::OnCreate([[maybe_unused]] LPCREATESTRUCT lpCreateStruct)
     button.Create("...", BUTTON_STYLE, rect, this, TARGET_BUTTON_ID);
     button.SendMessage(WM_SETFONT, fontOf(*this), TRUE);
 
-    if (target.objectId != -1)
-    {
-        SetWindowText(targetName(static_cast<uint32_t>(target.objectId)));
-    }
-
+    SetWindowText(_edit->text());
     ShowWindow(SW_SHOW);
-    cellCol = target.cellCol;
-    cellRow = target.cellRow;
-    objectId = target.objectId;
     return 0;
 }
 
@@ -395,14 +339,9 @@ void TargetField::OnPaint()
     CPaintDC dc(this);
     const BufferedPaint buffer(dc.m_hDC, client);
     fillRect(buffer.dc(), client, EditorTheme::get().colors().bar);
-    CRect pick;
-    button.GetWindowRect(&pick);
-    ScreenToClient(&pick);
-    CWnd* dialog = CWnd::FromHandle(::GetParent(CWnd::FromHandle(::GetParent(m_hWnd))->m_hWnd));
-    client.right = pick.left - DialogLayout::across(*dialog, DialogLayout::CLOSE_GAP);
     CString name;
     GetWindowText(name);
-    drawPickedField(m_hWnd, buffer.dc(), client, name);
+    drawPickedField(m_hWnd, buffer.dc(), pickedBox(), name);
 }
 
 BOOL TargetField::OnEraseBkgnd([[maybe_unused]] CDC* pDC)
@@ -419,61 +358,20 @@ LRESULT TargetField::OnSetText(WPARAM wParam, LPARAM lParam)
 
 void TargetField::OnPickButton()
 {
-    // A structure target picks a structure, a unit target a unit.
-    const int32_t kind = target.structure ? PICK_STRUCTURE : PICK_UNIT;
-    requestPick((either ? PICK_UNIT_OR_STRUCTURE : kind) | filter << 0x10);
-}
-
-bool TargetField::save(EditorMap& map)
-{
-    if (either && objectId != -1)
-    {
-        target.structure = !isMoverClass(objectIdClass(static_cast<uint32_t>(objectId)));
-    }
-
-    if (isWallTargetId(static_cast<uint32_t>(objectId)))
-    {
-        target.cellCol = cellCol;
-        target.cellRow = cellRow;
-        target.objectId = objectId;
-        return true;
-    }
-
-    if (const EditorObject* object = map.objectAt(cellCol, cellRow); object != nullptr)
-    {
-        target.cellCol = object->cellCol;
-        target.cellRow = object->cellRow;
-        target.objectId = objectId;
-        return true;
-    }
-
-    target.objectId = -1;
-    target.cellCol = -1;
-    target.cellRow = -1;
-    return true;
+    requestPick(_edit->pickMode());
 }
 
 LRESULT TargetField::OnPicked(WPARAM wParam, LPARAM lParam)
 {
-    // EB-204 fixed: the original empties the field for a pick given up.
-    if (const POINT& cell = *reinterpret_cast<const POINT*>(lParam); cell.x != NOTHING_PICKED)
+    if (const MapPick pick = pickOf(wParam, lParam); !pick.isNothing())
     {
-        cellCol = cell.x;
-        cellRow = cell.y;
-        const auto id = static_cast<uint32_t>(wParam);
-        SetWindowText(targetName(id));
-        objectId = static_cast<int32_t>(id);
-        showOwnerDialog();
+        _edit->setPicked(pick);
+        SetWindowText(_edit->text());
 
-        // The next fields (the following targets) show once one is picked.
-        if (CWnd* next = GetWindow(GW_HWNDNEXT); next != nullptr)
+        // Before the dialog comes back, as other fields may show now.
+        if (_changed)
         {
-            next->ShowWindow(SW_SHOW);
-
-            if (CWnd* after = next->GetWindow(GW_HWNDNEXT); after != nullptr)
-            {
-                after->ShowWindow(SW_SHOW);
-            }
+            _changed();
         }
     }
 
@@ -485,13 +383,6 @@ void TargetField::OnRButtonDown(UINT nFlags, CPoint point)
 {
     SetWindowText(nullptr);
     ParameterField::OnRButtonDown(nFlags, point);
-    cellCol = -1;
-    cellRow = -1;
-    objectId = -1;
-}
-
-BoolField::BoolField(BoolParameter& value) : ParameterField(value), value(value)
-{
 }
 
 BOOL BoolField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT id)
@@ -500,18 +391,13 @@ BOOL BoolField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT id
     static_cast<void>(style);
     createLabel(rect, parent);
     const BOOL created = Create("BUTTON", nullptr, CHECK_STYLE, rect, parent, id, nullptr);
-    SendMessage(BM_SETCHECK, value.value ? BST_CHECKED : BST_UNCHECKED, 0);
+    SendMessage(BM_SETCHECK, _edit->chosen() != 0 ? BST_CHECKED : BST_UNCHECKED, 0);
     return created;
 }
 
-bool BoolField::save([[maybe_unused]] EditorMap& map)
+void BoolField::read()
 {
-    value.value = SendMessage(BM_GETCHECK, 0, 0) == BST_CHECKED;
-    return true;
-}
-
-DirectionField::DirectionField(DirectionParameter& direction) : ParameterField(direction), direction(direction)
-{
+    _edit->choose(SendMessage(BM_GETCHECK, 0, 0) == BST_CHECKED ? 1 : 0);
 }
 
 BOOL DirectionField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT id)
@@ -523,26 +409,16 @@ BOOL DirectionField::createField(DWORD style, const RECT& rect, CWnd* parent, UI
     const BOOL created = Create("ComboBox", nullptr, DIRECTION_STYLE, list, parent, id, nullptr);
     SendMessage(WM_SETFONT, fontOf(*parent), TRUE);
 
-    for (int32_t i = 0; i < DIRECTION_COUNT; i++)
+    for (const CString& name : _edit->choices())
     {
-        CString name;
-        name.LoadString(IDS_NORTH + i);
-        SendMessage(CB_INSERTSTRING, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(static_cast<LPCTSTR>(name)));
+        SendMessage(CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(static_cast<LPCTSTR>(name)));
     }
 
-    SendMessage(CB_SETCURSEL, static_cast<WPARAM>(MCEscortDirection::Of(static_cast<int32_t>(direction.value))), 0);
+    SendMessage(CB_SETCURSEL, static_cast<WPARAM>(_edit->chosen()), 0);
     return created;
 }
 
-bool DirectionField::save([[maybe_unused]] EditorMap& map)
+void DirectionField::read()
 {
-    const auto chosen = static_cast<int32_t>(SendMessage(CB_GETCURSEL, 0, 0));
-
-    // One left as it is keeps its number, 1998's a few degrees off straight ahead.
-    if (chosen != MCEscortDirection::Of(static_cast<int32_t>(direction.value)))
-    {
-        direction.value = MCEscortDirection::Degrees(chosen);
-    }
-
-    return true;
+    _edit->choose(static_cast<int32_t>(SendMessage(CB_GETCURSEL, 0, 0)));
 }

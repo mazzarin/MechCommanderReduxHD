@@ -8,4 +8,4 @@ FNV-1a key that names the pack's files is worked out once a wave, to find its fi
 
 Kept unchanged and used header-only: the one file that hashes defines `XXH_INLINE_ALL` before including it, so there is
 nothing to build or list in the projects; both builds add this folder to MCCore's include path
-(`src/MechCommander.props`, `src/mac/CMakeLists.txt`).
+(`src/MechCommander.props`, `src/cmake/libraries.cmake`).

@@ -3,6 +3,7 @@
 #include "MapDocumentFiles.h"
 #include "DialogTheme.h"
 #include "EditorFiles.h"
+#include "EditorHdPictures.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorPalette.h"
@@ -65,6 +66,39 @@ namespace
     const char* const BDG_EXTENSION = ".bdg";
     const char* const TGA_EXTENSION = ".tga";
     const char* const LOGISTIC_TGA_EXTENSION = ".log.tga";
+
+    /// <summary>The packets of a packet file that holds them as they are, from the file's bytes.</summary>
+    std::vector<std::vector<uint8_t>> packetsOf(std::span<const uint8_t> bytes)
+    {
+        // The magic and the table's end, then where each packet begins.
+        constexpr size_t TABLE_START = 8;
+        const auto offsetAt = [&](size_t at)
+        {
+            uint32_t offset = 0;
+            std::memcpy(&offset, &bytes[at], sizeof(offset));
+            return static_cast<size_t>(offset);
+        };
+
+        std::vector<std::vector<uint8_t>> packets;
+
+        if (bytes.size() < TABLE_START)
+        {
+            return packets;
+        }
+
+        const size_t tableEnd = (std::min)(offsetAt(sizeof(uint32_t)), bytes.size());
+
+        for (size_t at = TABLE_START; at + sizeof(uint32_t) <= tableEnd; at += sizeof(uint32_t))
+        {
+            const size_t next = at + sizeof(uint32_t);
+            const size_t end = next < tableEnd ? (std::min)(offsetAt(next), bytes.size()) : bytes.size();
+            const size_t begin = (std::min)(offsetAt(at), end);
+            packets.emplace_back(bytes.begin() + static_cast<ptrdiff_t>(begin),
+                                 bytes.begin() + static_cast<ptrdiff_t>(end));
+        }
+
+        return packets;
+    }
 
     /// <summary>Port-only (Redux HD): one of the map's files, by its extension, and how a save writes it.</summary>
     struct MapFile
@@ -566,6 +600,27 @@ CString MapDocument::tileTablePath() const
     return dataPath + TEDITOR_FOLDER + TILES_TABLE;
 }
 
+std::expected<MCMapPictures::MCMapData, std::string> MapDocument::mapNow()
+{
+    // What's said of a missing template.fit is for a save.
+    const QuietSave quiet;
+    MapFileBytes files;
+    files.gTiles = tileSetStringOffset == GTILES_OFFSET;
+    files.elv = bytesWritten([this](CArchive& archive, CFile&) { return map->writeElevations(archive); });
+    files.objectBlocks =
+        packetsOf(bytesWritten([this](CArchive& archive, CFile& file) { return map->writeObjects(archive, file); }));
+
+    if (movementNow() == nullptr)
+    {
+        return std::unexpected(std::string("the map's movement map can't be made"));
+    }
+
+    CMemFile datFile(MEMORY_FILE_GROWTH);
+    _movement->write(&datFile);
+    files.dat = bytesOf(datFile);
+    return mapDataOf(files, objectTypesPath);
+}
+
 bool MapDocument::updatePathMaps(const CString& elvName)
 {
     ScenarioMap*& scenarioMap = map->scenarioMap;
@@ -974,4 +1029,69 @@ void MapDocument::warnStuckMovers()
         message.Format(IDS_THE_S_AT_LD, mover.Name.c_str(), static_cast<long>(x), static_cast<long>(y));
         AfxMessageBox(message, MB_OK, 0);
     }
+}
+
+bool MapDocument::saveUnder(const CString& path)
+{
+    if (!saveAll(path, true))
+    {
+        return false;
+    }
+
+    // EB-140 fixed: the original names the document before it saves too, so after a save that was refused or failed the
+    // next one went over the map of that name without asking.
+    nameDocument(path);
+    return true;
+}
+
+bool MapDocument::saveChecked(const AskPath& ask, bool asNew)
+{
+    if (!checkMission(CString()))
+    {
+        return false;
+    }
+
+    if (!asNew && !m_strPathName.IsEmpty())
+    {
+        return saveUnder(m_strPathName);
+    }
+
+    // Original behaviour: the mission of a map without a name is checked a second time.
+    if (!asNew && !checkMission(CString()))
+    {
+        return false;
+    }
+
+    const std::optional<CString> path = ask();
+
+    if (!path.has_value())
+    {
+        forgetOrdersToClear();
+        return false;
+    }
+
+    return saveUnder(*path);
+}
+
+bool MapDocument::saveMapOnly(const AskPath& ask)
+{
+    const std::optional<CString> path = m_strPathName.IsEmpty() ? ask() : m_strPathName;
+
+    if (!path.has_value())
+    {
+        return false;
+    }
+
+    if (!saveAll(*path, false))
+    {
+        CString message;
+        message.LoadString(AFX_IDP_FAILED_TO_SAVE_DOC);
+        CString caption;
+        caption.LoadString(IDS_MCEDITOR);
+        showMessageBox(message, caption, MB_OK);
+        return false;
+    }
+
+    nameDocument(*path);
+    return true;
 }

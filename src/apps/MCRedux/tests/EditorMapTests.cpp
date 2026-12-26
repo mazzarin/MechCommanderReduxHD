@@ -1,4 +1,4 @@
-// Port-only (Redux HD): the map editor's document without its windows (MapDocument, in src/mac/CMakeLists.txt's
+// Port-only (Redux HD): the map editor's document without its windows (MapDocument, in src/cmake/editor.cmake's
 // mc_editor): the game's own maps and a new one, saved and opened again; and what its tools change on a map, and an undo
 // takes back. Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
@@ -13,6 +13,7 @@
 #include "../../MCEditor/EditorTile.h"
 #include "../../MCEditor/EditorUtil.h"
 #include "../../MCEditor/EditorWindow.h"
+#include "../../MCEditor/GameFiles.h"
 #include "../../MCEditor/GroundTools.h"
 #include "../../MCEditor/GroupAction.h"
 #include "../../MCEditor/HillTool.h"
@@ -34,6 +35,7 @@
 #include "../../MCEditor/UnitBrain.h"
 #include "../../MCEditor/UnitRecord.h"
 #include "../../MCEditor/VertexTool.h"
+#include "../../MCEditor/lib/ffile.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -42,9 +44,11 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <list>
 #include <memory>
 #include <optional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -810,6 +814,179 @@ TEST_CASE("Editor tools: the whole map's height set twice is undone to what it w
     CHECK(GroundOf(map) != before);
     CHECK(action->undo());
     CheckSame("tile", before, GroundOf(map));
+}
+
+/// <summary>
+/// A stroke that comes back to ground it changed already, as beside a hill it raised, is undone to what was there before
+/// it, concrete and crops too: each tool in turn, over what the ones before it left.
+/// </summary>
+TEST_CASE("Editor tools: a stroke over ground it changed itself is undone to what it was")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr uint32_t Rounds = 6;
+    constexpr int32_t Presses = 14;
+    constexpr POINT Corner = {40, 40};
+    constexpr int32_t Across = 7;
+    constexpr int32_t LowerStep = -1;
+    const MCEditorTestGame game("tools-again");
+    MapDocument document;
+    MakeEmptyMap(document, true);
+    EditorMap& map = *document.map;
+    const auto ground = [&map]
+    {
+        std::vector<std::string> lines = GroundOf(map);
+
+        for (size_t tile = 0; tile < lines.size(); tile++)
+        {
+            lines[tile] += std::format(", concrete {}, crop {}", map.tiles[tile].concIndex, map.tiles[tile].cropIndex);
+        }
+
+        return lines;
+    };
+
+    TextureTool dirt(TEXTURE_DIRT, 0);
+    ConcreteTool concrete(TEXTURE_CONC, 1);
+    ConcreteTool crops(TEXTURE_CROP, 1);
+    VertexTool raise(RaiseStep, TEXTURE_GRASS, true, 0);
+    VertexTool lower(LowerStep, TEXTURE_GRASS, true, 0);
+    HillTool hills(false);
+    HillTool flatten(true);
+    CliffTool cliff;
+    WaterTool water;
+    const std::pair<std::string_view, EditorTool*> tools[] = {
+        {"dirt", &dirt},   {"concrete", &concrete}, {"hills", &hills},     {"crops", &crops}, {"raise", &raise},
+        {"cliff", &cliff}, {"lower", &lower},       {"flatten", &flatten}, {"water", &water}};
+    std::mt19937 places(1);
+    seedRandom(1);
+    int32_t changes = 0;
+
+    for (uint32_t round = 0; round < Rounds; round++)
+    {
+        for (const auto& [name, tool] : tools)
+        {
+            const std::vector<std::string> before = ground();
+            tool->begin(map);
+
+            for (int32_t press = 0; press < Presses; press++)
+            {
+                const auto middle = [&places](int32_t first)
+                { return (2 * (first + static_cast<int32_t>(places() % Across)) + 1) * tileWorldWidth / 2; };
+
+                const int32_t x = middle(Corner.x);
+                const int32_t y = middle(Corner.y);
+                int32_t viewX = 0;
+                int32_t viewY = 0;
+                map.mapToView(x, y, map.terrainHeight(x, y), &viewX, &viewY);
+                static_cast<void>(tool->apply(map, viewX, viewY, 0));
+            }
+
+            const std::unique_ptr<EditorAction> action(tool->end());
+
+            if (action == nullptr)
+            {
+                CheckSame("tile", before, ground());
+                continue;
+            }
+
+            changes++;
+            const std::string what = std::format("round {}, {}: tile", round, name);
+            const std::vector<std::string> after = ground();
+            CHECK(action->undo());
+            CheckSame(what, before, ground());
+            CHECK(action->redo());
+            CheckSame(what, after, ground());
+        }
+    }
+
+    CHECK(changes > static_cast<int32_t>(Rounds));
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+}
+
+/// <summary>
+/// The corner nearest to the pointer, which is looked for near it first, is the first of the nearest of them all, as in the
+/// original's search: over the map, on its edges and off it, at each zoom's size of a tile.
+/// </summary>
+TEST_CASE("Editor tools: the corner under the pointer is the nearest of the whole map's")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    struct View
+    {
+        POINT Vertex;
+        POINT At;
+    };
+
+    constexpr int32_t TileSizes[] = {158, 79, 39};
+    constexpr int32_t Steps = 24;
+    constexpr int32_t Beyond = 3;
+    OpenedMap opened("tools-corner", Workshop);
+    EditorMap& map = opened.Map();
+    // A cliff in the middle, whose corners are far up the view from where the ground's would be.
+    VertexTool heights(RaiseStep, TEXTURE_NONE, false, 0);
+    heights.begin(map);
+    map.selectedVertices.push_back({map.maxRow / 2, map.maxCol / 2});
+    heights.setSelectedElevation(map, 30);
+    const std::unique_ptr<EditorAction> action(heights.end());
+    const std::pair<int32_t, int32_t> before = {tileWorldWidth, tileWorldHeight};
+    size_t different = 0;
+
+    for (const int32_t size : TileSizes)
+    {
+        tileWorldWidth = size;
+        tileWorldHeight = size;
+        std::vector<View> views;
+
+        for (int32_t col = 0; col <= map.maxRow; col++)
+        {
+            for (int32_t row = 0; row <= map.maxCol; row++)
+            {
+                int32_t x = 0;
+                int32_t y = 0;
+                int32_t z = 0;
+                REQUIRE(map.getVertex(col, row, &x, &y, &z));
+                int32_t viewX = 0;
+                int32_t viewY = 0;
+                map.mapToView(x, y, z, &viewX, &viewY);
+                views.push_back({{col, row}, {viewX, viewY}});
+            }
+        }
+
+        const int32_t side = size * map.maxRow;
+
+        for (int32_t i = -Beyond; i <= Steps + Beyond; i++)
+        {
+            for (int32_t j = -Beyond; j <= Steps + Beyond; j++)
+            {
+                // Uneven steps, so that the points are anywhere in a tile.
+                const POINT at = {side * i / Steps - side * j / Steps + i,
+                                  (side * i / Steps + side * j / Steps) / 2 + j};
+                const auto distance = [&at](const View& view)
+                {
+                    const int64_t across = view.At.x - at.x;
+                    const int64_t down = view.At.y - at.y;
+                    return across * across + down * down;
+                };
+
+                const POINT nearest = std::ranges::min_element(views, {}, distance)->Vertex;
+                int32_t col = -1;
+                int32_t row = -1;
+                int32_t offsetX = 0;
+                int32_t offsetY = 0;
+                REQUIRE(map.findNearestVertex(at.x, at.y, &col, &row, &offsetX, &offsetY));
+                different += col != nearest.x || row != nearest.y ? 1 : 0;
+            }
+        }
+    }
+
+    std::tie(tileWorldWidth, tileWorldHeight) = before;
+    CHECK_EQ(different, size_t{0});
 }
 
 /// <summary>
@@ -1749,6 +1926,56 @@ TEST_CASE("Editor core: of a loose palette cut short, the archive's is the one u
     }
 
     CHECK_EQ(MCEditorTestGame::Said(), std::string());
+}
+
+/// <summary>An archive cut short, or whose directory can't be, gives the files it does have. (The original took it at its word.)</summary>
+TEST_CASE("Editor core: a damaged archive gives only the files it has")
+{
+    constexpr std::string_view Text = "whole";
+    constexpr const char* Whole = "data\\whole.txt";
+    constexpr const char* Cut = "data\\cut.txt";
+    constexpr const char* Wrong = "data\\wrong.txt";
+    constexpr int32_t Files = 3;
+    constexpr auto At = static_cast<int32_t>(sizeof(int32_t) + Files * sizeof(FILEENTRY));
+    constexpr auto Size = static_cast<int32_t>(Text.size());
+    const MCScratchFolder folder("mc_editor", "damaged-archive");
+    const std::filesystem::path path = folder.Path() / "damaged.fst";
+    const auto write = [&](int32_t count)
+    {
+        std::string bytes(reinterpret_cast<const char*>(&count), sizeof(count));
+
+        for (FILEENTRY entry : {FILEENTRY{.offset = At, .size = Size, .realSize = Size},
+                                FILEENTRY{.offset = At, .size = Size + 1, .realSize = Size + 1},
+                                FILEENTRY{.offset = At, .size = Size, .realSize = -1}})
+        {
+            const char* const name = entry.realSize < 0 ? Wrong : entry.size == Size ? Whole : Cut;
+            std::ranges::copy(std::string_view(name), entry.name);
+            bytes.append(reinterpret_cast<const char*>(&entry), sizeof(entry));
+        }
+
+        MCEditorTestFiles::WriteBytes(path, bytes.append(Text));
+    };
+
+    write(Files);
+    CHECK(archivedFile(path, "DATA\\Whole.txt") == std::vector<uint8_t>(Text.begin(), Text.end()));
+    CHECK(!archivedFile(path, Cut).has_value());
+    CHECK(!archivedFile(path, Wrong).has_value());
+    FastFile archive;
+    REQUIRE_EQ(archive.open(path.c_str()), NO_ERR);
+    CHECK(archive.openFast(Whole) != -1);
+    CHECK_EQ(archive.openFast(Cut), -1);
+    CHECK_EQ(archive.openFast(Wrong), -1);
+    archive.close();
+
+    // More files than it has room for, and fewer than none.
+    for (const int32_t count : {std::numeric_limits<int32_t>::max(), -1})
+    {
+        write(count);
+        CHECK(!archivedFile(path, Whole).has_value());
+        REQUIRE_EQ(archive.open(path.c_str()), NO_ERR);
+        CHECK_EQ(archive.openFast(Whole), -1);
+        archive.close();
+    }
 }
 
 TEST_CASE("Editor core: a file that's closed or can't be read throws, as MFC's does")

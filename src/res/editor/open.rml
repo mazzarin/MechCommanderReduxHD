@@ -1,0 +1,43 @@
+<rml>
+<head>
+    <title>Open Map</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 720dp; }
+        .columns { display: flex; flex-direction: row; }
+        .left { flex: 1 1 0; }
+        .right { flex: 0 0 220dp; margin-left: 16dp; padding-top: 22dp; }
+        #open-search { width: 100%; }
+        #open-list { height: 344dp; margin-top: 9dp; }
+        #open-picture { position: relative; width: 220dp; height: 180dp; background-color: #000000; }
+        #open-picture img { position: absolute; }
+        #open-size { height: 18dp; margin: 8dp 0 14dp 0; color: var(--dim); }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption">Open Map</div>
+            <div class="inside columns">
+                <div class="left">
+                    <div class="label">Search</div>
+                    <input type="text" id="open-search" act="open-search"/>
+                    <div id="open-list" class="list"></div>
+                </div>
+                <div class="right">
+                    <div id="open-picture"></div>
+                    <div id="open-size"></div>
+                    <button id="open-mission" class="check" act="open-mission"><div class="square"><img src="sign:6"/></div><div>Open its mission too</div></button>
+                </div>
+            </div>
+            <div class="foot">
+                <button id="open-delete" class="push start" act="open-delete">Delete</button>
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">Open</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

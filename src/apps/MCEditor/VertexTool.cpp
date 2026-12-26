@@ -106,11 +106,7 @@ EditorAction* VertexTool::end()
 
     if (EditorAction* painted = TextureTool::end(); painted != nullptr)
     {
-        for (const TileAction::TileRecord& record : static_cast<TileAction*>(painted)->records)
-        {
-            heightAction->recordTile(record.col, record.row, record.tile);
-        }
-
+        heightAction->takeRecords(*static_cast<TileAction*>(painted));
         delete painted;
     }
 

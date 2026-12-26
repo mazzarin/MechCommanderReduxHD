@@ -1,0 +1,149 @@
+/* The map editor's look on the systems without MFC, as EditorTheme and DialogTheme draw it on Windows: grounds, fields,
+   buttons and lists in the theme's colours (ThemeColors.h, by WindowUi's tokens), 14 px text. Sizes in points (dp). */
+
+body, div, p { display: block; }
+body { font-family: Editor; font-size: 13dp; font-weight: 400; line-height: 18dp; color: var(--text); }
+button { display: inline-block; box-sizing: border-box; cursor: pointer; tab-index: auto; focus: auto; }
+button:disabled, .off { cursor: arrow; tab-index: none; }
+
+input.text { display: block; box-sizing: border-box; height: 26dp; padding: 3dp 8dp; background-color: var(--field);
+             border: 1dp var(--edge); border-bottom-color: var(--under-edge); border-radius: 4dp; color: var(--text);
+             cursor: text; tab-index: auto; focus: auto; }
+input.text:focus { border-color: var(--edge); border-bottom-color: var(--accent); }
+input.text selection, textarea selection { background-color: var(--accent); color: var(--on-accent); }
+input.text:disabled { background-color: var(--bar); border-color: var(--line); color: var(--disabled); cursor: arrow; }
+textarea { display: block; box-sizing: border-box; width: 100%; padding: 5dp 8dp; background-color: var(--field);
+           border: 1dp var(--edge); border-bottom-color: var(--under-edge); border-radius: 4dp; color: var(--text);
+           cursor: text; tab-index: auto; focus: auto; }
+textarea:focus { border-bottom-color: var(--accent); }
+
+select { display: block; box-sizing: border-box; height: 26dp; background-color: var(--field); border: 1dp var(--edge);
+         border-bottom-color: var(--under-edge); border-radius: 4dp; cursor: pointer; tab-index: auto; focus: auto; }
+select:hover { background-color: var(--hover); }
+select:focus-visible { border-color: var(--accent); }
+select.off { background-color: var(--bar); border-color: var(--line); color: var(--disabled); }
+select.off selectarrow { opacity: 0.4; }
+select selectvalue { width: auto; margin-right: 24dp; padding: 3dp 8dp; height: 18dp; }
+select selectarrow { width: 12dp; height: 24dp; margin-right: 8dp; image-color: var(--dim);
+                     decorator: image("sign:3" contain center center); }
+select selectbox { box-sizing: border-box; padding: 3dp; margin-top: 2dp; background-color: var(--bar); border: 1dp var(--edge);
+                   border-radius: 6dp; max-height: 420dp; overflow: auto; }
+select option { display: block; padding: 4dp 7dp; border-radius: 4dp; }
+select option:hover { background-color: var(--hover); }
+select option.none { display: none; }
+select option:checked { background-color: var(--on); }
+
+scrollbarvertical { width: 12dp; }
+scrollbarvertical slidertrack { width: 12dp; background-color: transparent; }
+scrollbarvertical sliderbar { width: 6dp; margin-left: 3dp; min-height: 28dp; border-radius: 3dp; background-color: var(--under-edge); }
+scrollbarvertical sliderbar:hover, scrollbarvertical sliderbar:active { background-color: var(--dim); }
+scrollbarvertical sliderarrowdec, scrollbarvertical sliderarrowinc { width: 0; height: 0; }
+scrollbarhorizontal { height: 0; }
+scrollbarcorner { width: 0; height: 0; }
+
+/* A list: lines of a sign and columns. */
+.list { box-sizing: border-box; overflow: auto; background-color: var(--field); border: 1dp var(--edge); border-radius: 4dp;
+        padding: 4dp; }
+.list .content { position: relative; display: block; width: 100%; }
+.line { box-sizing: border-box; display: flex; flex-direction: row; align-items: center; padding: 0 6dp; border-radius: 4dp;
+        white-space: nowrap; }
+.line > div { flex: 0 0 92dp; overflow: hidden; height: 18dp; }
+.line > .wide { flex: 1 1 0; margin-right: 10dp; }
+.line > .sign { flex: 0 0 24dp; }
+.line .icon { width: 16dp; height: 16dp; margin-top: 1dp; image-color: var(--dim); }
+.line:hover { background-color: var(--hover); }
+.line.on { background-color: var(--accent); color: var(--on-accent); }
+.line.on .icon { image-color: var(--on-accent); }
+
+/* A list in columns with their names over it (PickList.h), which can have the keys. */
+.table { position: relative; box-sizing: border-box; display: flex; flex-direction: column; background-color: var(--field);
+         border: 1dp var(--edge); border-radius: 4dp; }
+.table > .heads { flex: 0 0 auto; box-sizing: border-box; display: flex; flex-direction: row; height: 26dp; line-height: 26dp;
+                  padding: 0 10dp; color: var(--dim); white-space: nowrap; }
+.table > .heads > div { box-sizing: border-box; padding-right: 8dp; overflow: hidden; height: 26dp; }
+.table > .list { flex: 1 1 0; border-width: 0; border-radius: 0; background-color: transparent; tab-index: auto; focus: auto; }
+.table > .heads.hidden { display: none; }
+.table > .heads + .list { border-top: 1dp var(--line); }
+.table > .heads.hidden + .list { border-top-width: 0; }
+.table .content { focus: none; }
+.table .line > div { flex: 0 0 auto; box-sizing: border-box; padding-right: 8dp; }
+.table .line > div { text-overflow: ellipsis; }
+.table .line > .tick { flex: 0 0 26dp; padding-right: 0; }
+.table .line > .sign { flex: 0 0 22dp; padding-right: 0; }
+.sign img { width: 16dp; height: 16dp; margin-top: 1dp; }
+.sign .stop, .finding .stop { image-color: var(--stop); }
+.sign .warning, .finding .warning { image-color: var(--warning); }
+.line.on .sign img { image-color: var(--on-accent); }
+.table > .empty { position: absolute; left: 11dp; top: 5dp; color: var(--dim); pointer-events: none; }
+.table > .empty.hidden { display: none; }
+
+/* A line that says what is wrong with what's in a box, after its sign, or what it comes to. */
+.finding { display: flex; flex-direction: row; overflow: hidden; }
+.finding img { flex: 0 0 16dp; width: 16dp; height: 16dp; margin: 1dp 6dp 0 0; }
+.finding div { flex: 1 1 0; }
+.finding.quiet { color: var(--dim); }
+
+/* A dialog box: a caption, what it asks, its buttons. */
+.shade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-color: #00000060; display: flex;
+         align-items: center; justify-content: center; }
+.box { box-sizing: border-box; display: flex; flex-direction: column; background-color: var(--bar); border: 1dp var(--edge);
+       border-radius: 8dp; }
+.box > .caption { flex: 0 0 auto; padding: 14dp 18dp 0 18dp; font-size: 15dp; line-height: 20dp; font-weight: 600; }
+.box > .inside { flex: 0 0 auto; padding: 14dp 18dp; }
+.box > .foot { flex: 0 0 auto; display: flex; flex-direction: row; align-items: center; padding: 12dp 18dp;
+               border-top: 1dp var(--line); }
+.space { flex: 1 1 0; }
+.label { color: var(--dim); height: 18dp; margin-bottom: 4dp; }
+.push { height: 28dp; padding: 4dp 12dp; min-width: 88dp; text-align: center; background-color: var(--field);
+        border: 1dp var(--edge); border-bottom-color: var(--under-edge); border-radius: 4dp; margin-left: 8dp; }
+.push:hover { background-color: var(--hover); }
+.push:focus-visible { border-color: var(--text); }
+.push.first { background-color: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.push.first:focus-visible { border-color: var(--text); }
+.push.off { background-color: var(--bar); border-color: var(--line); color: var(--disabled); }
+.push.start { margin-left: 0; }
+
+/* A field of a box (BoxFields.h): its name, and what's typed, chosen or picked on the map. */
+.field.off > .label { color: var(--disabled); }
+.pick { display: flex; flex-direction: row; }
+.picked { flex: 1 1 0; box-sizing: border-box; height: 26dp; padding: 3dp 8dp; background-color: var(--field); border: 1dp var(--edge);
+          border-radius: 4dp; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.pick .push { flex: 0 0 30dp; min-width: 30dp; height: 26dp; padding: 3dp 0; margin-left: 5dp; }
+
+.box .hidden { display: none; }
+
+/* A check box: a square with a tick, its words beside it. */
+.check { display: flex; flex-direction: row; align-items: center; height: 22dp; }
+.check .square { flex: 0 0 auto; box-sizing: border-box; width: 18dp; height: 18dp; margin-right: 8dp; border: 1dp var(--under-edge);
+                 border-radius: 4dp; background-color: var(--field); }
+.check .square img { display: none; width: 16dp; height: 16dp; image-color: var(--on-accent); }
+.check:focus-visible .square { border-color: var(--text); }
+.check.on .square { background-color: var(--accent); border-color: var(--accent); }
+.check.on .square img { display: block; }
+.check.off { color: var(--disabled); }
+.check.off .square { background-color: var(--bar); border-color: var(--disabled); }
+.check.off .square img { image-color: var(--disabled); }
+
+/* A radio button: a circle with a dot, its words beside it. */
+.radio { flex: 0 0 auto; display: flex; flex-direction: row; align-items: center; height: 20dp; margin-right: 16dp; }
+.radio .mark { display: block; box-sizing: border-box; width: 15dp; height: 15dp; margin-right: 6dp; border: 1dp var(--under-edge);
+               border-radius: 8dp; background-color: var(--field); }
+.radio .dot { display: none; width: 5dp; height: 5dp; margin: 4dp; border-radius: 3dp; background-color: var(--on-accent); }
+.radio.on .mark { background-color: var(--accent); border-color: var(--accent); }
+.radio.on .dot { display: block; }
+.radio.off { color: var(--disabled); }
+.radio.off .mark { border-color: var(--disabled); }
+
+/* A slider: a line with a round thumb, which the arrow keys move too. */
+input.range { display: block; box-sizing: border-box; width: 100%; height: 20dp; tab-index: auto; focus: auto; }
+input.range slidertrack { height: 4dp; margin-top: 8dp; border-radius: 2dp; background-color: var(--under-edge); }
+input.range sliderprogress { height: 4dp; border-radius: 2dp; background-color: var(--accent); }
+input.range sliderbar { width: 16dp; height: 16dp; margin-top: 2dp; border-radius: 8dp; background-color: var(--accent);
+                        cursor: pointer; }
+input.range:focus-visible sliderbar { background-color: var(--text); }
+input.range sliderarrowdec, input.range sliderarrowinc { width: 0; height: 0; }
+
+/* What a button is, or the whole of a text that is cut, under the pointer: in the window and in each box. */
+#tip { position: absolute; z-index: 20; padding: 3dp 8dp; background-color: var(--field); border: 1dp var(--edge); border-radius: 4dp;
+       font-size: 12dp; white-space: nowrap; pointer-events: none; }
+#tip.hidden { display: none; }

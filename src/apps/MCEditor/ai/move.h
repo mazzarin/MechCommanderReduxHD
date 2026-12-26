@@ -2,7 +2,9 @@
 
 #include "lib/cvmath.h"
 
-class PriorityQueue;
+#include <memory>
+
+class MCPriorityQueue;
 class EditorMap;
 
 // Map geometry. A terrain tile ("map tile") is split into MAPCELL_DIM x MAPCELL_DIM movement cells.
@@ -516,7 +518,7 @@ extern float worldUnitsMapSide;
 /// <summary>When set, the bridges' middle cells are made cheap for the search (GlobalMap::calcLinkCost).</summary>
 extern int ClearBridgeTiles;
 /// <summary>The A* open list both path finders share.</summary>
-extern PriorityQueue* openList;
+extern std::unique_ptr<MCPriorityQueue> openList;
 /// <summary>Never set in the editor.</summary>
 extern int JumpOnBlocked;
 /// <summary>Never set in the editor.</summary>

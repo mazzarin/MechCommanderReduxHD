@@ -1,5 +1,5 @@
-// Plain C++, built without the precompiled header (MCCore.vcxproj, src/mac's MC_CORE_NO_PCH): the map editor builds it
-// too (MCEditor.vcxproj), to write a match map's room packet.
+// Plain C++, built without the precompiled header (MCCore.vcxproj, src/cmake's MC_CORE_NO_PCH): the map editor builds
+// it too (MCEditor.vcxproj), to write a match map's room packet.
 
 #include "network/MCMapPacket.h"
 #include "network/MCMatchFeatures.h"

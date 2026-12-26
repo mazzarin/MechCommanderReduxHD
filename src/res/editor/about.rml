@@ -1,0 +1,27 @@
+<rml>
+<head>
+    <title>About</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 380dp; }
+        .fact { display: flex; flex-direction: row; }
+        .fact > .name { flex: 0 0 108dp; color: var(--dim); }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption">About MechCommander Mission Editor</div>
+            <div class="inside">
+                <div class="fact"><div class="name">Version</div><div id="version"></div></div>
+                <div class="fact"><div class="name">Original editor</div><div>Copyright (C) 1999</div></div>
+            </div>
+            <div class="foot">
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">OK</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

@@ -1,13 +1,13 @@
 # MechCommander Redux HD: the Map Editor
 
 With the map editor, you make maps and missions for MechCommander Redux HD ("Redux HD"). The editor is the program
-`MCEditor.exe`. Its title bar shows "MechCommander Mission Editor". It operates only on Windows. You can play the game
-without it.
+`MCEditor.exe` on Windows and the app "MechCommander Mission Editor" on a Mac. On a Mac, the editor has some differences.
+Refer to [The Editor on a Mac](#the-editor-on-a-mac). You can play the game without the editor.
 
 **Start here**
 
 - [What You Can Make](#what-you-can-make)
-- [Install the Editor](#install-the-editor)
+- [Install the Editor](#install-the-editor): [The Editor on a Mac](#the-editor-on-a-mac)
 - [The Window](#the-window)
 - [Make a Match Map](#make-a-match-map)
 - [Make a Solo Mission](#make-a-solo-mission)
@@ -130,6 +130,60 @@ copy of the game folder before you make maps.
 
 Only one editor can be open. If you start the editor again, Windows shows the editor that is open.
 
+### The Editor on a Mac
+
+The editor is the app **MechCommander Mission Editor**. The game puts it in the folder of the app of the game when you start
+the game for the first time. The game folder must contain the folder `Teditor` from an [installed editor](#do-the-setup).
+
+1. If you did not start the game before, start it one time. The editor uses the game folder that the game uses.
+2. Double-click **MechCommander Mission Editor**.
+
+To use a different game folder, write this in a Terminal, with the path of that folder:
+
+```
+open "/Applications/MechCommander Redux HD/MechCommander Mission Editor.app" --args --data "/Games/MechCommander Gold"
+```
+
+The menus are in the menu bar of the Mac. For a shortcut with Ctrl, push Command. To zoom, hold Command and turn the wheel
+of the mouse.
+
+On a Mac, you can do these tasks in the window of the editor:
+
+- Make a [new map](#the-new-map-box) for a match or for a solo mission.
+- Open a map of the game or a map of yours, with its mission or without it.
+- Look at the map and the **Tactical Map**.
+- Change the ground: paint terrain, put roads, walls and bridges, and change the height.
+- Put buildings, units and drop zones on the map. Select, move, turn, copy and delete them.
+- Link and damage buildings.
+- Change the [settings of a unit](#unit-settings), with its [orders](#orders) and its [equipment](#equipment).
+- Set the [objectives](#objectives) of each team.
+- Make the [events](#events) of a mission.
+- Set the time of day and the weather.
+- Write the description of a match map and the briefings.
+- Change the settings of each team or of a solo mission, the third side, the time limit and the match options.
+- Set the starting force and the shop of a solo mission, with the equipment of each unit.
+- Undo and redo.
+- [Find](#search-and-find) a thing on the map, and examine the [problems](#the-problems-pane).
+- Save the map and its mission, and [recover](#recover-a-map) a mission after the editor stops.
+- Look at a match map [in the game](#preview-in-redux-hd).
+- Write a file of the map [for other players](#give-a-map-to-other-players).
+
+The window on a Mac has these differences:
+
+- The editor keeps the size of the window, the theme and the positions of the panes for the next start.
+- You can [move and close the panes](#move-and-close-the-panes). But a pane is always attached to an edge of the map or to
+  another pane, and its title does not have a pin.
+- The box of **Mission > Description** shows 8 lines of the text. To see more lines, turn the wheel of the mouse.
+- If you start the editor again for the same game folder, a message tells you that the editor is open.
+- **Write Distribution File...** asks for **Made by**, **Version** and the type of the file first. Then it asks for the
+  folder and the name. There is no sound. The status bar shows "Wrote" and the name of the file.
+
+The window on a Mac does not have these functions of this guide:
+
+- The **Mission Editor Setup** box
+- The keys F7 and F8, which change the brightness of the picture
+- **Help** in the menu of the right button and the keys Shift+F1. To open this guide, push F1.
+
 ## The Window
 
 ![The window of the editor. Numbers show its eight parts.](docs/editor/window.png)
@@ -249,12 +303,15 @@ variant.
 - To hide a pane at the edge of the window, click the pin in its title.
 - To show a pane or a toolbar again, click its name in the **View** menu.
 
-The editor keeps the positions for the next start. It keeps different positions for each scale of Windows.
+To stop the movement of a pane or of an edge on a Mac, push Esc before you release the button of the mouse.
+
+The editor keeps the positions for the next start. On Windows, it keeps different positions for each scale of the screen.
 
 ### Light and Dark Themes
 
 The editor starts with the light or dark mode of Windows. To change the theme, click **View > Dark Theme**. The editor
-keeps this change until you close it. If a Windows contrast theme is on, the editor uses the colors of that theme.
+keeps this change until you close it. On a Mac, it also keeps the change for the next start. If a Windows contrast theme
+is on, the editor uses the colors of that theme.
 
 ## Make a Match Map
 
@@ -758,7 +815,8 @@ An objective tells a team what to do to win. A solo mission can have 8 objective
 1. Click **Mission > Objectives - Team 1**. In a solo mission, click **Mission > Objectives**.
 2. Select the objective in the first list.
 3. Type a **Description** of 40 characters or less. The player reads this text in the game.
-4. If the objective has a target, click the **...** button. Then click the target on the map.
+4. If the objective has a target, click the **...** button. Then click the target on the map. An empty line for the next
+   target shows below it. An objective can have 3 targets.
 5. Set the options of the objective.
 6. To set a number, a time limit or a reward, click **More...**. The line below the objective shows these settings.
 7. To see objectives 5 to 8, click **Objectives 5 to 8**.
@@ -1167,6 +1225,8 @@ The maps of the campaigns have the names of their missions, such as "Campaign 1-
 only": you get the ground, the buildings, the roads and the trees, but no units and no objectives. Use one as the start
 of a new map. When you save it, the editor asks you for a new name.
 
+**File > Open Recent** shows the last 4 maps that you used. On Windows, a map of another copy of the game is gray.
+
 You can also search for a size. To find the largest maps, type "240" or "180" in **Search**.
 
 **Open its mission too** opens the units, the drop zones, the objectives and the settings. If you clear it, you get only
@@ -1238,7 +1298,8 @@ The preview shows a match map in the game. It is not available for a solo missio
 3. Click RESUME to start the battle. The computer units then obey their orders.
 4. Click ABORT MISSION to close the game.
 
-The game file `MCRedux.exe` must be in the same folder as `MCEditor.exe`.
+On Windows, the game file `MCRedux.exe` must be in the same folder as `MCEditor.exe`. On a Mac, the editor starts the game
+that it came with.
 
 ## Give a Map to Other Players
 
@@ -1988,8 +2049,14 @@ start /wait MCRedux.exe --map build NAME
 
 `MCEditor.exe` has the same command. If you are not in the game folder, give the folder with `--data`.
 
-On a Mac, the command is in the program in `Contents/MacOS` of the app of the game. The game folder must contain the
-folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for the command.
+On a Mac, give the command to the program in the app of the game. For example, write this in a Terminal:
+
+```
+"/Applications/MechCommander Redux HD/MechCommander Redux HD.app/Contents/MacOS/MechCommander Redux" --map check NAME
+```
+
+The game folder must contain the folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for the
+command.
 
 | Command | Function |
 |---|---|
@@ -2265,6 +2332,7 @@ To use `--data` each time, make a shortcut:
 | Problem | Solution |
 |---|---|
 | "...isn't a MechCommander Gold folder: it has no SYSTEM.CFG." | Move `MCEditor.exe` into the game folder. As an alternative, use the option `--data`. |
+| "The map editor didn't find MechCommander Gold." (on a Mac) | Start the game. Then open the editor again. As an alternative, use the option `--data`. |
 | "...has neither the Mission Editor's files (a Teditor folder) nor its setup..." | Click **Browse...**. Then select the drive of the CD or the folder that contains `Teditor`. |
 | "Couldn't make...", "Couldn't copy..." or "Couldn't write..." during setup | Windows does not let the editor write in the game folder. Move the game out of `C:\Program Files` to a different folder, such as `C:\Games`. |
 | You clicked **Exit** in the **Mission Editor Setup** box | Start the editor again. The box opens again. |

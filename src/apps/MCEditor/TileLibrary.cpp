@@ -1,7 +1,7 @@
 #include "stdafx.h"
 #include "TileLibrary.h"
 #include "EditorUtil.h"
-#include "lib/lzdecomp.h"
+#include "lib/MCLz.h"
 #include "vfx/vfxnshape.h"
 #include "vfx/vfxtile.h"
 
@@ -1010,9 +1010,10 @@ uint8_t* TileLibrary::getTileData(int32_t tileId)
     else
     {
         std::memcpy(&entry.unpackedSize, packet, sizeof(entry.unpackedSize));
-        data = new uint8_t[entry.unpackedSize + 1];
+        const size_t size = size_t{entry.unpackedSize} + 1;
+        data = new uint8_t[size];
 
-        if (LZDecomp(data, packet + sizeof(uint32_t), entry.size) == 0)
+        if (LZDecomp({data, size}, {packet + sizeof(uint32_t), entry.size}) == 0)
         {
             delete[] data;
             // Original behaviour: the failed paths leave the view mapped.
@@ -1079,7 +1080,8 @@ uint8_t* TileLibrary::getMediumTileData(int32_t tileId)
     else
     {
         std::memcpy(&entry.unpackedSize, packet, sizeof(entry.unpackedSize));
-        data = new (std::nothrow) uint8_t[entry.unpackedSize + 1];
+        const size_t size = size_t{entry.unpackedSize} + 1;
+        data = new (std::nothrow) uint8_t[size];
 
         // Original behaviour: the failed paths leave the view mapped.
         if (data == nullptr)
@@ -1087,7 +1089,7 @@ uint8_t* TileLibrary::getMediumTileData(int32_t tileId)
             return nullptr;
         }
 
-        if (LZDecomp(data, packet + sizeof(uint32_t), entry.size) == 0)
+        if (LZDecomp({data, size}, {packet + sizeof(uint32_t), entry.size}) == 0)
         {
             delete[] data;
             return nullptr;

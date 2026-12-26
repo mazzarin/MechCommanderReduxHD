@@ -3,6 +3,7 @@
 #include "MCContentAtStart.h"
 #include "MCCrashTrace.h"
 #include "MCDisplayDriver.h"
+#include "MCEditorApp.h"
 #include "MCGameFolder.h"
 #include "MCHttpGet.h"
 #include "MCIceTrial.h"
@@ -93,20 +94,6 @@ namespace
         /// <summary>--campaign: the fan campaign the start plays (main/MCFanCampaign.h); without it, the game's own data.</summary>
         std::optional<std::string> Campaign;
     };
-
-    /// <summary>The player's own folder of settings and saves, which SDL keeps for the game (made if missing).</summary>
-    std::expected<std::filesystem::path, std::string> PlayerFolder()
-    {
-        const std::unique_ptr<char, decltype(&SDL_free)> prefPath(SDL_GetPrefPath(nullptr, "MechCommander Redux"),
-                                                                  &SDL_free);
-
-        if (prefPath == nullptr)
-        {
-            return std::unexpected(std::format("No save folder: {}", SDL_GetError()));
-        }
-
-        return MCFileSystem::FromUtf8(prefPath.get());
-    }
 
     /// <summary>The command line's words for the content's removal, and for getting it.</summary>
     constexpr std::string_view RemoveContentOption = "--remove-content";
@@ -371,60 +358,18 @@ namespace
         return chosen;
     }
 
+#if defined(__APPLE__) || defined(_WIN32)
+    /// <summary>
+    /// Port-only (Redux HD): runs the map command by the map editor beside the game (on a Mac, in its app), whose code it
+    /// is, with this command line's words after the program and this program's input and output.
+    /// </summary>
+    int RunMapCommand()
+    {
 #if defined(__APPLE__)
-    /// <summary>
-    /// Port-only (Redux HD): the game's folder for --map, where <see cref="FindGameData"/> looks for it but asking
-    /// nothing: a folder named is the one, a game's or not. Without any, the current folder, which the command then says
-    /// isn't one.
-    /// </summary>
-    std::filesystem::path MapFolder(const std::filesystem::path& named)
-    {
-        std::error_code error;
-        const std::filesystem::path current = std::filesystem::current_path(error);
-
-        if (!named.empty() || MCGameFolder::HasGameData(current))
-        {
-            return named.empty() ? current : named;
-        }
-
-        if (const auto player = PlayerFolder(); player.has_value())
-        {
-            if (const std::filesystem::path chosen = MCGameFolder::Remembered(*player);
-                !chosen.empty() && MCGameFolder::HasGameData(chosen))
-            {
-                return chosen;
-            }
-        }
-
-        const std::vector<std::filesystem::path> found = MCGameFolder::FindInUsualPlaces();
-        return found.size() == 1 ? found.front() : current;
-    }
-
-    /// <summary>
-    /// Runs the map command (MCEditor/MapCommand.h) with <paramref name="words"/>, the command line's without the program
-    /// and --map: --data is the game's, the rest its own.
-    /// </summary>
-    int RunMapCommand(std::span<const std::string_view> words)
-    {
-        const MapCommandLine line = mapCommandLineOf(words);
-        setMapCommandFolder(MapFolder(line.folder));
-        setMapCommandGame(MCProgramPath());
-
-        if (auto player = PlayerFolder(); player.has_value())
-        {
-            setMapCommandPlayer(*player);
-        }
-
-        return runMapCommand(line.arguments, std::cout);
-    }
-#elif defined(_WIN32)
-    /// <summary>
-    /// Port-only (Redux HD): runs the map command by the map editor beside the game, whose code it is, with this command
-    /// line's words after the program and this program's input and output.
-    /// </summary>
-    int RunMapCommand(std::span<const std::string_view>)
-    {
+        const std::filesystem::path editor = MCEditorApp::EditorFor(MCProgramPath());
+#else
         const std::filesystem::path editor = MCProgramPath().parent_path() / MCProgramSwap::EditorName;
+#endif
         const std::expected<int, uint32_t> ended = MCConsole::RunInPlace(editor);
 
         if (!ended.has_value())
@@ -510,7 +455,7 @@ namespace
 
         if (options.UserFolder.empty())
         {
-            auto player = PlayerFolder();
+            auto player = MCGameFolder::PlayerFolder();
 
             if (!player)
             {
@@ -526,7 +471,7 @@ namespace
         {
             std::error_code error;
 
-            if (auto player = PlayerFolder(); !player)
+            if (auto player = MCGameFolder::PlayerFolder(); !player)
             {
                 SDL_Log("Settings: the launcher's (%s)", player.error().c_str());
             }
@@ -873,7 +818,7 @@ int main(int argc, char** argv)
     // Wherever it stands: --data may come before it.
     if (std::ranges::contains(arguments, MAP_COMMAND_OPTION))
     {
-        return RunMapCommand(std::span(arguments).subspan(1));
+        return RunMapCommand();
     }
 #endif
 
@@ -1088,6 +1033,21 @@ int main(int argc, char** argv)
     MCFileSystem::SetLauncherRoot(played.Launcher);
     SDL_Log("Game data: %s", MCFileSystem::ToUtf8(options->DataFolder).c_str());
     SDL_Log("User data: %s", MCFileSystem::ToUtf8(options->UserFolder).c_str());
+
+#if defined(__APPLE__)
+    // Port-only (Redux HD): the map editor, which comes in the game's app, to open beside it.
+    if (const std::filesystem::path app = MCGameFolder::AppBundle(); !app.empty())
+    {
+        if (const auto linked = MCEditorApp::LinkBeside(app, options->UserFolder); !linked)
+        {
+            SDL_Log("Map editor: no link to it beside the game: %s", linked.error().c_str());
+        }
+        else if (*linked)
+        {
+            SDL_Log("Map editor: linked beside the game");
+        }
+    }
+#endif
 
     if (!played.Launcher.empty())
     {

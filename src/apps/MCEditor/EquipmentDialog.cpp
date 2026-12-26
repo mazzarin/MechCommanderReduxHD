@@ -2,11 +2,9 @@
 #include "EquipmentDialog.h"
 
 #include "DialogLayout.h"
-#include "EditorText.h"
+#include "MissionForceText.h"
 #include "resource.h"
 
-#include <cmath>
-#include <format>
 #include <utility>
 
 namespace
@@ -16,13 +14,6 @@ namespace
                                                    {.title = IDS_COLUMN_TONS, .share = 1}};
     constexpr SearchList::Column PART_COLUMNS[] = {{.title = IDS_COLUMN_PART, .share = 3},
                                                    {.title = IDS_COLUMN_TONS, .share = 1}};
-
-    /// <summary>A number of tons as the lists have it: 9.5, 0.25, 4.</summary>
-    CString tonsText(double tons)
-    {
-        constexpr double HUNDREDTHS = 100.0;
-        return std::format("{}", std::round(tons * HUNDREDTHS) / HUNDREDTHS).c_str();
-    }
 }
 
 EquipmentDialog::EquipmentDialog(MissionStock& stock, const std::string& type,
@@ -55,18 +46,7 @@ void EquipmentDialog::DoDataExchange(CDataExchange* pDX)
 BOOL EquipmentDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
-    CString title;
-
-    if (_units > 1)
-    {
-        title.Format(IDS_EQUIPMENT_OF_UNITS, _type.c_str(), static_cast<int>(_units));
-    }
-    else
-    {
-        title.Format(IDS_EQUIPMENT_OF_S, _type.c_str());
-    }
-
-    SetWindowText(title);
+    SetWindowText(equipmentTitle(_type, _units));
     CWnd* search = GetDlgItem(IDC_PART_SEARCH);
     _has.start(UNIT_COLUMNS);
     _parts.start(PART_COLUMNS, *search);
@@ -101,19 +81,12 @@ void EquipmentDialog::showUnit()
 
     for (const MCNamedCount& part : _edit.has())
     {
-        CString number;
-        number.Format("%d", part.Count);
-        lines.push_back({.key = lines.size(),
-                         .texts = {part.Name.c_str(), number, tonsText(_edit.tonsOf(part.Name) * part.Count)},
-                         .kind = {}});
+        lines.push_back({.key = lines.size(), .texts = carriedPartTexts(_edit, part), .kind = {}});
     }
 
     _has.setLines(std::move(lines));
-    const MCEquippedUnit& unit = _edit.checked();
-    CString tons;
-    tons.Format(IDS_TONS_FREE, static_cast<LPCTSTR>(tonsText((std::max)(unit.FreeTons, 0.0))));
-    SetDlgItemText(IDC_TONS_FREE, tons);
-    SetDlgItemText(IDC_FORCE_MISTAKE, unit.Mistakes.empty() ? "" : sentenceOf(unit.Mistakes.front().What).c_str());
+    SetDlgItemText(IDC_TONS_FREE, tonsFreeText(_edit));
+    SetDlgItemText(IDC_FORCE_MISTAKE, equipmentMistake(_edit).c_str());
     enableButtons();
 }
 

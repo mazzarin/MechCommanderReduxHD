@@ -14,7 +14,7 @@ HANDLE portableLoadImage(HINSTANCE module, const char* name, UINT type, int widt
 /// </summary>
 /// <returns>The rows copied.</returns>
 int portableGetDIBits(HDC dc, HBITMAP bitmap, UINT start, UINT lines, void* bits, BITMAPINFO* info, UINT usage);
-/// <summary>DeleteObject: they're the library's own, so nothing.</summary>
+/// <summary>DeleteObject: the bitmaps are the library's own, so only what PortableDraw.h made goes.</summary>
 BOOL portableDeleteObject(HGDIOBJ object);
 /// <summary>GetDC and ReleaseDC of the screen, which the calls above ask for and don't use.</summary>
 HDC portableGetDC(HWND window);

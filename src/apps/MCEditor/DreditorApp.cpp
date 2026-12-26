@@ -9,8 +9,10 @@
 #include "EditorHdArt.h"
 #include "EditorMap.h"
 #include "EditorMessage.h"
+#include "EditorPath.h"
 #include "EditorSetupDialog.h"
 #include "EditorTheme.h"
+#include "GameUpdate.h"
 #include "MainFrame.h"
 #include "MapCommand.h"
 #include "MultiView.h"
@@ -18,7 +20,6 @@
 #include "SplashDialog.h"
 #include "resource.h"
 #include "../MCRedux/MCCrashTrace.h"
-#include "update/MCContentSwap.h"
 #include "update/MCUpdateLock.h"
 
 #include <algorithm>
@@ -165,6 +166,7 @@ ON_COMMAND(ID_FILE_NEW, &CWinApp::OnFileNew)
 ON_COMMAND(ID_FILE_OPEN, &CWinApp::OnFileOpen)
 ON_COMMAND(ID_FILE_PRINT_SETUP, &CWinApp::OnFilePrintSetup)
 ON_COMMAND_RANGE(ID_FILE_MRU_FIRST, ID_FILE_MRU_FILE16, &DreditorApp::OnFileMruFirstRange)
+ON_UPDATE_COMMAND_UI_RANGE(ID_FILE_MRU_FIRST, ID_FILE_MRU_FILE16, &DreditorApp::OnUpdateRecentMaps)
 END_MESSAGE_MAP()
 
 BOOL DreditorApp::InitInstance()
@@ -253,42 +255,15 @@ std::optional<int> DreditorApp::runCommandLine()
 BOOL DreditorApp::HoldGameLock(const CString& dataPath)
 {
     // The editor is multibyte: the path is in the system's code page, as std::filesystem reads a char string.
-    const std::filesystem::path folder(static_cast<LPCTSTR>(dataPath));
-    std::error_code error;
+    auto held = holdGameUpdates(std::filesystem::path(static_cast<LPCTSTR>(dataPath)));
 
-    if (!std::filesystem::is_directory(folder / MCContentSwap::UpdateFolder, error))
+    if (!held)
     {
-        return TRUE;
-    }
-
-    // Held shared, it waits out a game putting an update in place right now, for as long as a game's start waits for
-    // one; a journal left after that is an update stopped midway, which the game's next start finishes, and a repair's
-    // file one the game is repairing.
-    _gameLock = MCUpdateLock::Open(folder, MCUpdateLock::GameLock);
-
-    if (_gameLock == nullptr)
-    {
-        return TRUE;
-    }
-
-    if (!_gameLock->SharedBy(std::chrono::steady_clock::now() + MCContentSwap::MidwayWait))
-    {
-        _gameLock.reset();
-        AfxMessageBox("The game is putting an update in place. Open the editor again once the game has started.",
-                      MB_OK | MB_ICONEXCLAMATION);
+        AfxMessageBox(held.error(), MB_OK | MB_ICONEXCLAMATION);
         return FALSE;
     }
 
-    if (std::filesystem::exists(folder / MCContentSwap::JournalFile, error) ||
-        std::filesystem::exists(folder / MCContentSwap::RepairFile, error))
-    {
-        _gameLock.reset();
-        AfxMessageBox(
-            "The game's last update stopped partway. Start the game to finish it, then open the editor again.",
-            MB_OK | MB_ICONEXCLAMATION);
-        return FALSE;
-    }
-
+    _gameLock = std::move(*held);
     return TRUE;
 }
 
@@ -470,6 +445,10 @@ CView* DreditorApp::SwitchView(int viewType)
     frame->attachView(static_cast<DreditorView*>(view), viewType == ChooseEditorDialog::EDITOR_MULTIPLAYER);
     frame->SetActiveView(view, TRUE);
     frame->RecalcLayout(TRUE);
+    // Port-only (Redux HD): a hidden view leaves the tactical map's outline to the shown one (showOnTactical), so the outline
+    // was still where the other view had it.
+    auto& shown = *static_cast<DreditorView*>(view);
+    shown.scrollTo(shown.scrollPosition());
     ::InvalidateRect(view->m_hWnd, nullptr, TRUE);
     frame->ActivateFrame(-1);
     return active;
@@ -484,8 +463,15 @@ void DreditorApp::OnAppAbout()
 void DreditorApp::OnFileMruFirstRange(UINT nID)
 {
     // The list holds the documents' paths (Data\Terrain\<name>.fit); the file's title is the mission's name.
-    const int index = static_cast<int>(nID - ID_FILE_MRU_FIRST);
-    CString name(m_pRecentFileList->m_arrNames[index]);
+    const CString path((*m_pRecentFileList)[static_cast<int>(nID - ID_FILE_MRU_FIRST)]);
+
+    // Port-only (Redux HD): another copy of the game's, off in the menu: the map of its name here would open.
+    if (!IsMapOfThisGame(filePath(path)))
+    {
+        return;
+    }
+
+    CString name(path);
     name = name.Right(name.GetLength() - name.ReverseFind('\\') - 1);
     name = name.Left(name.ReverseFind('.'));
     DreditorDoc& document = *static_cast<DreditorDoc*>(static_cast<CFrameWnd*>(m_pMainWnd)->GetActiveDocument());
@@ -501,9 +487,58 @@ void DreditorApp::OnFileMruFirstRange(UINT nID)
     // EB-133 fixed: the original opens the entry as a mission of the database's, so not a map saved without one.
     if (!document.openMission(name, document.map != nullptr && document.map->isMatchMap()))
     {
-        m_pRecentFileList->Remove(index);
+        // Port: the original takes out the place it was at, another map's once a save above put one before it.
+        for (int index = m_pRecentFileList->GetSize() - 1; index >= 0; index--)
+        {
+            if ((*m_pRecentFileList)[index].CompareNoCase(path) == 0)
+            {
+                m_pRecentFileList->Remove(index);
+            }
+        }
+
         return;
     }
 
     document.tellOfHiddenObjects();
+}
+
+bool DreditorApp::canOpenRecentMap(int index) const
+{
+    if (index >= m_pRecentFileList->GetSize() || (*m_pRecentFileList)[index].IsEmpty())
+    {
+        return false;
+    }
+
+    // All of them wait for a pick on the map, as the other commands do (MapView::waitsForPick).
+    const auto* view = dynamic_cast<const DreditorView*>(static_cast<CFrameWnd*>(m_pMainWnd)->GetActiveView());
+    return (view == nullptr || !view->isPicking()) && IsMapOfThisGame(filePath((*m_pRecentFileList)[index]));
+}
+
+void DreditorApp::OnUpdateRecentMaps(CCmdUI* pCmdUI)
+{
+    // As the File menu opens, MFC asks about the menu in it by that one's first item (m_pSubMenu), and its list would then
+    // put the maps in the File menu itself.
+    if (pCmdUI->m_pSubMenu != nullptr)
+    {
+        return;
+    }
+
+    // MFC's drawn menu asks about each of its lines as it shows, and turns one on that has a command and no answer.
+    if (pCmdUI->m_pMenu == nullptr || pCmdUI->m_nID != ID_FILE_MRU_FIRST)
+    {
+        pCmdUI->Enable(canOpenRecentMap(static_cast<int>(pCmdUI->m_nID - ID_FILE_MRU_FIRST)));
+        return;
+    }
+
+    // Puts all of them in the menu, on.
+    OnUpdateRecentFileMenu(pCmdUI);
+
+    // Port-only (Redux HD): every copy of the game has the one list; the maps of the others, shown with their folder, are off.
+    for (int index = 0; index < m_pRecentFileList->GetSize(); index++)
+    {
+        if (!(*m_pRecentFileList)[index].IsEmpty() && !canOpenRecentMap(index))
+        {
+            pCmdUI->m_pMenu->EnableMenuItem(ID_FILE_MRU_FIRST + index, MF_BYCOMMAND | MF_GRAYED);
+        }
+    }
 }

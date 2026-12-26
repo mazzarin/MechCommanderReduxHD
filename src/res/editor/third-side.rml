@@ -1,0 +1,39 @@
+<rml>
+<head>
+    <title>Third Side</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 380dp; }
+        .row { display: flex; flex-direction: row; }
+        .row .name { flex: 0 0 64dp; line-height: 26dp; }
+        .row input { flex: 1 1 0; }
+        #choices { flex: 1 1 0; margin-top: 3dp; }
+        #choices .radio { display: flex; margin: 0 0 6dp 0; }
+        #fights { margin-top: 12dp; }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption">Third Side</div>
+            <div class="inside">
+                <div class="row"><div class="name">Name</div><input type="text" id="side-name" act="side-name"/></div>
+                <div id="fights" class="row">
+                    <div class="name">Fights</div>
+                    <div id="choices">
+                        <button class="radio" act="fights" value="0"><span class="mark"><span class="dot"/></span><div>Both teams</div></button>
+                        <button class="radio" act="fights" value="1"><span class="mark"><span class="dot"/></span><div>Alongside Team 1</div></button>
+                        <button class="radio" act="fights" value="2"><span class="mark"><span class="dot"/></span><div>Alongside Team 2</div></button>
+                    </div>
+                </div>
+            </div>
+            <div class="foot">
+                <div class="space"></div>
+                <button id="ok" class="push first" act="ok">OK</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

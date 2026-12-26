@@ -22,6 +22,12 @@ struct AddedMap
 };
 
 /// <summary>
+/// Port-only (Redux HD): what the archive at <paramref name="archive"/> (*.FST) has at <paramref name="gamePath"/>, in any
+/// case, unpacked; none when it isn't there or is damaged.
+/// </summary>
+std::optional<std::vector<uint8_t>> archivedFile(const std::filesystem::path& archive, std::string_view gamePath);
+
+/// <summary>
 /// Port-only (Redux HD): the game's files as the game finds them: loose in its folder, or else in an archive beside
 /// SYSTEM.CFG (*.FST), where the game's own maps and missions are, or in a package of its Maps folder
 /// (logistics/MCAddedMaps.h), where the maps are that the player added. A file is named by its path in the game folder,

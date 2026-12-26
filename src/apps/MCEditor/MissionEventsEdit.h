@@ -57,6 +57,8 @@ public:
     std::string summary(size_t event) const;
     /// <summary>The sentences of one of an event's lists.</summary>
     std::vector<std::string> sentences(size_t event, EventList list) const;
+    /// <summary>How many lines it has.</summary>
+    size_t lineCount(size_t event, EventList list) const;
     /// <summary>Whether one more line fits in it.</summary>
     bool canAddLine(size_t event, EventList list) const;
     bool canEditLine(size_t event, const EventLine& at) const;

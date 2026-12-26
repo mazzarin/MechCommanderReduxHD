@@ -143,6 +143,22 @@ constexpr COLORREF RGB(int red, int green, int blue)
     return static_cast<BYTE>(red) | static_cast<BYTE>(green) << 8 | static_cast<BYTE>(blue) << 16;
 }
 
+/// <summary>A colour's parts.</summary>
+constexpr BYTE GetRValue(COLORREF color)
+{
+    return static_cast<BYTE>(color);
+}
+
+constexpr BYTE GetGValue(COLORREF color)
+{
+    return static_cast<BYTE>(color >> 8);
+}
+
+constexpr BYTE GetBValue(COLORREF color)
+{
+    return static_cast<BYTE>(color >> 16);
+}
+
 /// <summary>Whether <paramref name="result"/> says a call worked.</summary>
 constexpr bool SUCCEEDED(HRESULT result)
 {
@@ -172,6 +188,7 @@ inline constexpr UINT MB_OKCANCEL = 0x01;
 inline constexpr UINT MB_YESNOCANCEL = 0x03;
 inline constexpr UINT MB_YESNO = 0x04;
 inline constexpr UINT MB_TYPEMASK = 0x0f;
+inline constexpr UINT MB_ICONMASK = 0xf0;
 inline constexpr UINT MB_ICONHAND = 0x10;
 inline constexpr UINT MB_ICONERROR = MB_ICONHAND;
 inline constexpr UINT MB_ICONSTOP = MB_ICONHAND;
@@ -303,4 +320,23 @@ public:
     CSize() : tagSIZE{} {}
     CSize(int width, int height) : tagSIZE{width, height} {}
     CSize(const SIZE& size) : tagSIZE(size) {}
+};
+
+/// <summary>A point with MFC's constructors and difference.</summary>
+class CPoint : public POINT
+{
+public:
+    CPoint() : POINT{} {}
+    CPoint(int x, int y) : POINT{x, y} {}
+    CPoint(const POINT& point) : POINT(point) {}
+
+    CSize operator-(const POINT& from) const { return {static_cast<int>(x - from.x), static_cast<int>(y - from.y)}; }
+};
+
+/// <summary>The pointer as an hourglass while this lives: the system's own shows it without one.</summary>
+class CWaitCursor
+{
+public:
+    CWaitCursor() {}
+    ~CWaitCursor() {}
 };

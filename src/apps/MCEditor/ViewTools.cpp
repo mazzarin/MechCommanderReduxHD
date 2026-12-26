@@ -1,8 +1,8 @@
 #include "stdafx.h"
 #include "ViewTools.h"
 #include "EditorMap.h"
-#include "EditorTheme.h"
 #include "EditorTile.h"
+#include "EditorWindow.h"
 #include "resource.h"
 
 namespace
@@ -26,13 +26,6 @@ namespace
     inline constexpr int32_t FULL_ELEVATION_SCALE = 0x1c;
     inline constexpr int32_t MIDDLE_ELEVATION_SCALE = 0xe;
     inline constexpr int32_t SMALL_ELEVATION_SCALE = 7;
-
-    /// <summary>The main window.</summary>
-    HWND mainWindow()
-    {
-        CWnd* window = AfxGetMainWnd();
-        return window != nullptr ? window->m_hWnd : nullptr;
-    }
 }
 
 DragViewTool::DragViewTool()
@@ -56,20 +49,19 @@ bool DragViewTool::apply([[maybe_unused]] EditorMap& map, [[maybe_unused]] int32
 {
     if (last.x == MARK_ANYWHERE)
     {
-        GetCursorPos(&last);
+        last = pointerOnScreen();
         return true;
     }
 
-    POINT cursor;
-    GetCursorPos(&cursor);
+    const POINT cursor = pointerOnScreen();
     // Port: the map's pixels, which each take several of a fine screen's.
-    const int scale = EditorTheme::get().mapScale();
-    POINT delta = {last.x / scale - cursor.x / scale, last.y / scale - cursor.y / scale};
+    const int32_t scale = mapPixelScale();
+    const POINT delta = {last.x / scale - cursor.x / scale, last.y / scale - cursor.y / scale};
 
     // Original behaviour: it tests the cursor's position, not the movement.
     if (cursor.x != 0 || cursor.y != 0)
     {
-        ::SendMessage(mainWindow(), WM_EDITOR_SCROLL_VIEW, 0, reinterpret_cast<LPARAM>(&delta));
+        scrollMapView(delta);
     }
 
     last = cursor;
@@ -153,9 +145,7 @@ bool ZoomTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
     zoom = zoom + zoom;
     setTileSize();
     zoomed = true;
-    POINT centre = {x * 2, y * 2};
-    ::SendMessage(mainWindow(), WM_COMMAND, ID_ZOOM_IN, 0);
-    ::SendMessage(mainWindow(), WM_EDITOR_SCROLL_VIEW, 1, reinterpret_cast<LPARAM>(&centre));
+    zoomMapView(true, {x * 2, y * 2});
     return true;
 }
 
@@ -168,9 +158,7 @@ bool ZoomTool::applyAgain([[maybe_unused]] EditorMap& map, int32_t x, int32_t y,
 
     zoom = zoom * 0.5f;
     setTileSize();
-    ::SendMessage(mainWindow(), WM_COMMAND, ID_ZOOM_OUT, 0);
-    POINT centre = {x >> 1, y >> 1};
-    ::SendMessage(mainWindow(), WM_EDITOR_SCROLL_VIEW, 1, reinterpret_cast<LPARAM>(&centre));
+    zoomMapView(false, {x >> 1, y >> 1});
     zoomed = true;
     return true;
 }

@@ -1,5 +1,5 @@
-// Plain C++, built without the precompiled header (MCCore.vcxproj, src/mac's MC_CORE_NO_PCH): the map editor builds it
-// too (MCEditor.vcxproj).
+// Plain C++, built without the precompiled header (MCCore.vcxproj, src/cmake's MC_CORE_NO_PCH): the map editor builds
+// it too (MCEditor.vcxproj).
 
 #include "logistics/MCMapPackage.h"
 
@@ -10,8 +10,8 @@
 #include "network/MCMatchFeatures.h"
 #include "platform/MCSafePath.h"
 
-// miniz is built without stdio or time (MCCore.vcxproj, MCEditor.vcxproj, src/mac/CMakeLists.txt); its header is read
-// the same.
+// miniz is built without stdio or time (MCCore.vcxproj, MCEditor.vcxproj, src/cmake/libraries.cmake); its header is
+// read the same.
 #define MINIZ_NO_STDIO
 #define MINIZ_NO_TIME
 #include "miniz.h"

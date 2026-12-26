@@ -1,0 +1,32 @@
+<rml>
+<head>
+    <title>Save</title>
+    <link type="text/rcss" href="look.rcss"/>
+    <style>
+        body { width: 100%; height: 100%; }
+        .box { width: 500dp; }
+        #save-list { height: 264dp; }
+        #save-line { display: flex; flex-direction: row; align-items: center; flex: 1 1 0; }
+        #save-line .label { flex: 0 0 auto; margin: 0 10dp 0 0; }
+        #save-name { flex: 0 0 150dp; }
+    </style>
+</head>
+<body>
+    <div class="shade">
+        <div class="box">
+            <div class="caption">Save</div>
+            <div class="inside">
+                <div id="save-list" class="list"></div>
+            </div>
+            <div class="foot">
+                <div id="save-line">
+                    <div class="label">Map Name</div>
+                    <input type="text" id="save-name" act="save-name"/>
+                </div>
+                <button id="ok" class="push first" act="ok">OK</button>
+                <button id="cancel" class="push" act="cancel">Cancel</button>
+            </div>
+        </div>
+    </div>
+</body>
+</rml>

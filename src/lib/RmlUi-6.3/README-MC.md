@@ -11,11 +11,11 @@ Only its core and its font engine are kept, unchanged but for the two patches be
 with `src/lib/freetype-2.15.0`). No Lua, SVG, Lottie, debugger, back ends, samples or tests.
 
 Built as its own CMake builds a static library with `RMLUI_FONT_ENGINE` set to `freetype`: `RMLUI_STATIC_LIB` for
-every unit that includes its headers (`src/MechCommander.props`, `src/mac/CMakeLists.txt`), `RMLUI_VERSION="6.3"`
+every unit that includes its headers (`src/MechCommander.props`, `src/cmake/libraries.cmake`), `RMLUI_VERSION="6.3"`
 and `RMLUI_FONT_ENGINE_FREETYPE` for `Core.cpp`, FreeType's headers and configuration for `FreeTypeInterface.cpp`,
 in C++17. Its third-party containers (robin_hood, itlib) stay on, its default.
 
-Builds list its 191 C++ files in `src/lib/MCCore/MCCore.vcxproj` (their own ItemGroup); `src/mac/CMakeLists.txt`
+Builds list its 191 C++ files in `src/lib/MCCore/MCCore.vcxproj` (their own ItemGroup); `src/cmake/libraries.cmake`
 reads the list from there.
 
 Two patches are carried (the workspace's `tools/vendor/README.md` has each whole, and why):

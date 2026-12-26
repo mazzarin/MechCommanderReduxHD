@@ -217,6 +217,12 @@ public:
     bool findNearestVertex(int32_t viewX, int32_t viewY, int32_t* col, int32_t* row, int32_t* offsetX,
                            int32_t* offsetY);
     /// <summary>
+    /// Port-only (Redux HD): the same among the vertices no more than <paramref name="rows"/> rows from
+    /// <paramref name="viewX"/> in their column.
+    /// </summary>
+    bool findNearestVertexWithin(double rows, int32_t viewX, int32_t viewY, int32_t* col, int32_t* row,
+                                 int32_t* offsetX, int32_t* offsetY);
+    /// <summary>
     /// The map position under view position (<paramref name="viewX"/>, <paramref name="viewY"/>): where the view ray
     /// meets the plane of the nearest vertex and two of its neighbours.
     /// </summary>
@@ -777,13 +783,13 @@ public:
     /// own cell point to it.
     /// </summary>
     std::vector<EditorObject*> cellGrid;
-    /// <summary>A vertex's view position, as <see cref="findNearestVertex"/> computes it.</summary>
+    /// <summary>Port-only (Redux HD): a vertex's view position, and the map position it was worked out from.</summary>
     struct VertexView
     {
         int32_t x = 0;
         int32_t y = 0;
-        /// <summary>Whether it is a vertex (<see cref="getVertex"/>'s result).</summary>
-        bool valid = false;
+        POINT place = {-1, -1};
+        int32_t height = 0;
     };
 
     /// <summary>An object that covers a cell: its library group and type, and the cell it stands on itself.</summary>
@@ -859,11 +865,25 @@ public:
     /// </summary>
     int32_t unreadOrders = 0;
     /// <summary>
-    /// Port-only: every vertex's view position (column by column, <see cref="maxCol"/> + 1 a column) while
-    /// <see cref="readObjects"/> places the objects, which holds the map and its tile sizes still; empty otherwise.
-    /// <see cref="findNearestVertex"/> reads them, where it projected every vertex for each object.
+    /// Port-only (Redux HD): every vertex's view position (column by column, <see cref="maxCol"/> + 1 a column), as
+    /// <see cref="updateVertexViews"/> last found them: the drawing reads them, where it projected every vertex of the map
+    /// again, and <see cref="findNearestVertex"/> while <see cref="holdsVertexViews"/>.
     /// </summary>
     std::vector<VertexView> vertexViews;
+    /// <summary>
+    /// Port-only: <see cref="vertexViews"/> are right as they are, while <see cref="readObjects"/> places the objects: it
+    /// holds the map and its tile sizes still.
+    /// </summary>
+    bool holdsVertexViews = false;
+    /// <summary>
+    /// Port-only (Redux HD): works out the view positions of the vertices whose map positions changed since the last time.
+    /// </summary>
+    void updateVertexViews();
+    /// <summary>
+    /// Port-only (Redux HD): the view positions the outline of cell (<paramref name="cell"/>.x column, .y row) lies in,
+    /// whatever its terrain's height from 0 to <paramref name="highest"/>; a little more than it needs.
+    /// </summary>
+    static RECT outlineReach(const POINT& cell, int32_t highest);
     /// <summary>The tools' marks, in the order added (+0x7098).</summary>
     std::list<MapMark> marks;
     /// <summary>The selected vertices (column, row), in the order selected (+0x70a4).</summary>

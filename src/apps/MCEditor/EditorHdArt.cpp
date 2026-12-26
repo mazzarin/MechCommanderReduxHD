@@ -1,17 +1,27 @@
 #include "stdafx.h"
 #include "EditorHdArt.h"
+#include "EditorPath.h"
 #include "ObjectLibrary.h"
 #include "TileLibrary.h"
 #include "sprite/MCHdPicture.h"
 
 #include <filesystem>
 #include <format>
+#ifdef _WIN32
 #include <shlobj.h>
+#endif
+#include <utility>
 
 namespace
 {
-    /// <summary>The player's Redux folder, in the roaming application data, and the pack's folder in it or the game's.</summary>
+#ifdef _WIN32
+    /// <summary>The player's Redux folder, in the roaming application data.</summary>
     constexpr wchar_t REDUX_FOLDER[] = L"MechCommander Redux";
+#else
+    /// <summary>The player's Redux folder, as the program gave it.</summary>
+    std::filesystem::path givenPlayerFolder;
+#endif
+    /// <summary>The pack's folder in the player's folder or the game's.</summary>
     constexpr wchar_t PACK_FOLDER[] = L"HD";
     /// <summary>The pack's archives of the units' shapes and of the rest's, a file an appearance.</summary>
     constexpr char MOVER_SHAPES[] = "objects/shapes";
@@ -35,6 +45,8 @@ namespace
 EditorHdArt::EditorHdArt() = default;
 EditorHdArt::~EditorHdArt() = default;
 
+#ifdef _WIN32
+
 std::filesystem::path EditorHdArt::playerFolder()
 {
     PWSTR roaming = nullptr;
@@ -49,6 +61,20 @@ std::filesystem::path EditorHdArt::playerFolder()
     return folder;
 }
 
+#else
+
+std::filesystem::path EditorHdArt::playerFolder()
+{
+    return givenPlayerFolder;
+}
+
+void EditorHdArt::setPlayerFolder(std::filesystem::path folder)
+{
+    givenPlayerFolder = std::move(folder);
+}
+
+#endif
+
 EditorHdArt& EditorHdArt::get()
 {
     static EditorHdArt art;
@@ -58,8 +84,7 @@ EditorHdArt& EditorHdArt::get()
 void EditorHdArt::open(const CString& gameFolder)
 {
     // The editor is multibyte: the path is in the system's code page, as std::filesystem reads a char string.
-    for (const std::filesystem::path& folder :
-         {playerFolder(), std::filesystem::path(static_cast<LPCTSTR>(gameFolder))})
+    for (const std::filesystem::path& folder : {playerFolder(), filePath(gameFolder)})
     {
         std::error_code error;
 

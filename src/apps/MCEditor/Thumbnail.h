@@ -37,6 +37,10 @@ public:
     /// pieces of a wall or road beside each other.
     /// </summary>
     static void shareScale(const std::vector<Thumbnail*>& pictures);
+    /// <summary>What its pixels are drawn larger by in a box of this size, as <see cref="draw"/> does.</summary>
+    float scaleIn(float boxWidth, float boxHeight, float largest) const;
+    /// <summary>Its pixels, rows from the top: alpha in the high byte, then red, green and blue multiplied by it.</summary>
+    const std::vector<uint32_t>& pixels() const { return _pixels; }
 
 private:
     /// <summary>The pixels, alpha in the high byte and the colours multiplied by it.</summary>

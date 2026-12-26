@@ -28,4 +28,5 @@ code alone. Which instruction sets run is the CPU's, at run time (`src/x86/cpu.c
 takes several times as long as the average, which `MCHdMovie` takes up by decoding frames ahead.
 
 Builds list the C files in `src/lib/MCCore/MCCore.vcxproj` (their own ItemGroup) and the x86 assembly beside them;
-`src/mac/CMakeLists.txt` reads the C files from there, but for `src/x86/cpu.c`, and lists the arm64 files itself.
+`src/cmake/libraries.cmake` reads the C files from there, but for `src/x86/cpu.c`; `src/mac/CMakeLists.txt` lists the
+arm64 files.

@@ -3,7 +3,6 @@
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorPalette.h"
-#include "EditorStatusBar.h"
 #include "EditorTile.h"
 #include "EditorUtil.h"
 #include "LinkTool.h"
@@ -21,7 +20,6 @@ namespace
     inline constexpr int32_t PICK_HOT_Y = 0x10;
     /// <summary>The low word of the mode: the kind.</summary>
     inline constexpr int32_t KIND_MASK = 0xffff;
-    inline constexpr int32_t FILTER_SHIFT = 0x10;
     /// <summary>Where the flag's hot spot is in the cursor image.</summary>
     inline constexpr int32_t IMAGE_HOT_X = 0xa0;
     inline constexpr int32_t IMAGE_HOT_Y = 0x78;
@@ -29,21 +27,19 @@ namespace
     /// <summary>The colours of the path's lines between points and of the line to the cursor.</summary>
     inline constexpr COLORREF PATH_LINE_COLOR = 0xff;
     inline constexpr COLORREF CURSOR_LINE_COLOR = 0;
-    /// <summary>The command the active window gets when the pick is done (ID_PAINT: back to the select tool).</summary>
-    inline constexpr WPARAM DONE_COMMAND = ID_PAINT;
     /// <summary>No object id.</summary>
     inline constexpr uint32_t NO_ID = 0xffffffff;
 }
 
-MapPickTool::MapPickTool(int32_t mode, const CWnd& window)
-    : CursorTool(IDB_PICK_CURSOR, PICK_HOT_X, PICK_HOT_Y), mode(mode), window(window.m_hWnd)
+MapPickTool::MapPickTool(int32_t mode, std::unique_ptr<MapPickAsker> asker)
+    : CursorTool(IDB_PICK_CURSOR, PICK_HOT_X, PICK_HOT_Y), mode(mode), _asker(std::move(asker))
 {
-    showStatus(prompt());
+    _asker->showPrompt(prompt());
 }
 
 MapPickTool::~MapPickTool()
 {
-    showIdleStatus();
+    _asker->showPrompt("");
 
     // The view drops its tool before its map goes (closeMapDialogs).
     if (_marked.has_value())
@@ -51,10 +47,9 @@ MapPickTool::~MapPickTool()
         _marked->get().clearMarks();
     }
 
-    // EB-204 fixed: posted, for the box to come back once the view has its new tool. The box itself may be closing.
-    if (!picked && ::IsWindow(window))
+    if (!picked)
     {
-        ::PostMessageA(window, WM_EDITOR_PICK_LEFT, 0, 0);
+        _asker->left();
     }
 }
 
@@ -63,8 +58,9 @@ const char* MapPickTool::prompt() const
     switch (kind())
     {
         case PICK_STRUCTURE:
-            return (mode >> FILTER_SHIFT & PICK_WALLS) != 0 ? "Click a building, a wall or a bridge. Escape goes back."
-                                                            : "Click a building. Escape goes back.";
+            return (mode >> PICK_FILTER_SHIFT & PICK_WALLS) != 0
+                       ? "Click a building, a wall or a bridge. Escape goes back."
+                       : "Click a building. Escape goes back.";
         case PICK_UNIT:
             return "Click a unit. Escape goes back.";
         case PICK_UNIT_OR_STRUCTURE:
@@ -107,19 +103,11 @@ EditorAction* MapPickTool::end()
     if (kind() == PICK_PATH)
     {
         // EB-204 fixed: the original sends nothing for no points, and the box that asked never comes back.
-        std::vector<POINT> points(path.begin(), path.end());
-        ::SendMessageA(window, WM_EDITOR_PICKED, points.size(), reinterpret_cast<LPARAM>(points.data()));
+        _asker->picked({.isPath = true, .path = {path.begin(), path.end()}});
     }
     else
     {
-        POINT point = {x, y};
-        ::SendMessageA(window, WM_EDITOR_PICKED, pickedId, reinterpret_cast<LPARAM>(&point));
-    }
-
-    // The original asks the thread for its main window and drops the answer.
-    if (CWnd* active = CWnd::FromHandle(::GetActiveWindow()); active != nullptr)
-    {
-        ::PostMessageA(active->m_hWnd, WM_COMMAND, DONE_COMMAND, 0);
+        _asker->picked({.objectId = pickedId, .point = {x, y}});
     }
 
     return nullptr;
@@ -287,12 +275,12 @@ bool MapPickTool::canApply(EditorMap& map, int32_t viewX, int32_t viewY, ToolKey
         case PICK_STRUCTURE:
         {
             return pickableWall(map, col, row) != OVERLAY_NONE ||
-                   accepts(map.objectCoveringCell(col, row), PICK_STRUCTURE, mode >> FILTER_SHIFT);
+                   accepts(map.objectCoveringCell(col, row), PICK_STRUCTURE, mode >> PICK_FILTER_SHIFT);
         }
 
         case PICK_UNIT:
         {
-            return accepts(map.moverAt(col, row), PICK_UNIT, mode >> FILTER_SHIFT);
+            return accepts(map.moverAt(col, row), PICK_UNIT, mode >> PICK_FILTER_SHIFT);
         }
 
         case PICK_PATH:
@@ -318,8 +306,9 @@ bool MapPickTool::canApply(EditorMap& map, int32_t viewX, int32_t viewY, ToolKey
 
 int32_t MapPickTool::pickableWall(EditorMap& map, int32_t col, int32_t row) const
 {
-    return (mode >> FILTER_SHIFT & PICK_WALLS) != 0 && map.objectAtCell(col, row) == nullptr ? map.wallAtCell(col, row)
-                                                                                             : OVERLAY_NONE;
+    return (mode >> PICK_FILTER_SHIFT & PICK_WALLS) != 0 && map.objectAtCell(col, row) == nullptr
+               ? map.wallAtCell(col, row)
+               : OVERLAY_NONE;
 }
 
 const uint8_t* MapPickTool::cursorImage(EditorMap& map, const POINT& position, POINT* topLeft, SIZE* size, int32_t zoom)

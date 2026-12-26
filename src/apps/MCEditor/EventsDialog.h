@@ -3,10 +3,9 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
-#include <string>
 
+#include "EventsBoxEdit.h"
 #include "FindingText.h"
-#include "MissionEventsEdit.h"
 #include "SearchList.h"
 
 class EditorMap;
@@ -89,33 +88,22 @@ private:
     static constexpr size_t LISTS = 3;
 
     SearchList& listOf(EventList list) { return _lines[static_cast<size_t>(list)]; }
-    /// <summary>The line picked, in whichever list.</summary>
-    std::optional<EventLine> pickedLine() const;
     /// <summary>Picks a line, and no other of any list.</summary>
-    void pickLine(const std::optional<EventLine>& at);
+    void pickLine(const EventLine& at);
+    /// <summary>Picks in the lists the line that is picked in the box, alone.</summary>
+    void showPickedLine();
 
-    /// <summary>Lists the events and shows the one picked, <paramref name="event"/>.</summary>
-    void showEvents(std::optional<size_t> event);
+    /// <summary>Lists the events and shows the one picked.</summary>
+    void showEvents();
     /// <summary>Lists the events and the lines of the one picked again: names, signs and sentences may have changed.</summary>
     void showLines();
     /// <summary>Shows the event picked: its name, whether it can happen again, and its lines.</summary>
     void showEvent();
     /// <summary>Enables what can be done with the event and the line picked, and says what's wrong.</summary>
     void showState();
-    void showFinding();
-    /// <summary>The sign of a line of a list that has <paramref name="findings"/>.</summary>
-    static int iconOf(const std::vector<EventFinding>& findings);
 
-    /// <summary>
-    /// Gives the event the name typed, once it's whole: letter by letter it would take over whatever waits for an event of
-    /// one of the names on the way.
-    /// </summary>
+    /// <summary>Gives the event the name typed, before the box closes.</summary>
     void takeName();
-    /// <summary>
-    /// The name in the field, in UTF-8, once it isn't the one shown there: the field can't show every letter that a
-    /// mission's text can have in a name, so the event's own stays while no one changes it.
-    /// </summary>
-    std::optional<std::string> typedName() const;
     void moveEvent(int32_t step);
     void moveLine(int32_t step);
     /// <summary>Opens the box of a line of the event's, or of a new one.</summary>
@@ -128,18 +116,12 @@ private:
     void close();
 
     EditorMap& _map;
-    EventsEdit _edit;
-    /// <summary>The event shown.</summary>
-    std::optional<size_t> _event;
-    /// <summary>What's wrong with the name typed, which the event hasn't then.</summary>
-    std::string _nameMistake;
-    /// <summary>What the name's field was given to show.</summary>
-    CString _shownName;
+    EventsBoxEdit _box;
 
-    /// <summary>What the box of a condition or an action is changing, and where it goes.</summary>
+    /// <summary>What the box of a condition or an action is changing, and where it goes: no line for a new one.</summary>
     std::unique_ptr<EventPartDraft> _draft;
-    EventLine _draftPlace;
-    bool _isDraftNew = false;
+    EventList _draftList = EventList::When;
+    std::optional<size_t> _draftLine;
 
     CImageList _signs;
     SearchList _events;

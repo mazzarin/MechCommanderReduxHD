@@ -4,8 +4,9 @@
 #include "EditorFiles.h"
 #include "EditorIcons.h"
 #include "EditorText.h"
-#include "GameFiles.h"
 #include "MapDelete.h"
+#include "MapListText.h"
+#include "MapThumbnail.h"
 #include "resource.h"
 
 #include <algorithm>
@@ -18,26 +19,6 @@ namespace
     /// <summary>The missions' icons (makeMissionIcons).</summary>
     constexpr int SOLO_ICON = 0;
     constexpr int MATCH_ICON = 1;
-
-    /// <summary>What the list says of <paramref name="map"/>'s mission.</summary>
-    CString kindOf(const MapListing& map)
-    {
-        return resourceText(!map.match.has_value() ? IDS_MAP_GROUND_ONLY
-                            : *map.match           ? IDS_MAP_OF_MATCH
-                                                   : IDS_MAP_OF_SOLO);
-    }
-
-    CString sizeOf(const MapListing& map)
-    {
-        CString size;
-        size.Format(IDS_MAP_TILES_DD, map.tiles, map.tiles);
-        return size;
-    }
-
-    CString ownerOf(const MapListing& map)
-    {
-        return resourceText(map.own ? IDS_MAP_YOURS : map.added ? IDS_MAP_ADDED : IDS_MAP_OF_GAME);
-    }
 }
 
 OpenMapDialog::OpenMapDialog(MapDocument& document, CWnd* pParent)
@@ -81,13 +62,10 @@ void OpenMapDialog::showMaps()
 
     for (const MapListing& map : _maps)
     {
-        const CString kind = kindOf(map);
-        const CString owner = ownerOf(map);
         const int icon = !map.match.has_value() ? I_IMAGENONE : *map.match ? MATCH_ICON : SOLO_ICON;
-        // Its files' name finds one the game calls something else, and "240" the largest.
         lines.push_back({.key = lines.size(),
-                         .texts = {map.shown().c_str(), kind, owner},
-                         .kind = kind + " " + owner + " " + map.name + " " + sizeOf(map),
+                         .texts = {map.shown().c_str(), mapKindText(map), mapOwnerText(map)},
+                         .kind = mapSearchText(map),
                          .icon = icon});
     }
 
@@ -108,9 +86,7 @@ void OpenMapDialog::showPicked()
 
     if (any)
     {
-        const GameFiles files(EditorDataPath() + "\\");
-        const CString path = "data\\terrain\\" + map->name + ".tga";
-        _preview.load(files.folder() + path, files.read(path.GetString()));
+        _preview.show(mapThumbnail(*map));
     }
     else
     {
@@ -118,7 +94,7 @@ void OpenMapDialog::showPicked()
     }
 
     _preview.Invalidate();
-    SetDlgItemText(IDC_OPEN_SIZE, any && map->tiles > 0 ? sizeOf(*map) : CString());
+    SetDlgItemText(IDC_OPEN_SIZE, any && map->tiles > 0 ? mapSizeText(*map) : CString());
     GetDlgItem(IDOK)->EnableWindow(any);
     GetDlgItem(IDC_OPEN_MISSION)->EnableWindow(any && map->match.has_value());
     // The one just deleted by it leaves the button with the keys.

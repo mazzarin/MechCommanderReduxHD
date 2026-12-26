@@ -584,6 +584,50 @@ namespace
         return paintedProc(window, message, wParam, lParam, &pickedFieldProc, &paintPickedField);
     }
 
+    /// <summary>A static that is words, as a field's label.</summary>
+    bool isLabel(HWND control)
+    {
+        const LONG type = GetWindowLongA(control, GWL_STYLE) & SS_TYPEMASK;
+        return type == SS_LEFT || type == SS_CENTER || type == SS_RIGHT;
+    }
+
+    /// <summary>Draws a greyed label in one colour, where an enabled one's words are.</summary>
+    void paintGreyedLabel(HWND label)
+    {
+        paintControl(label,
+                     [label](HDC dc, const RECT& client)
+                     {
+                         const LONG style = GetWindowLongA(label, GWL_STYLE);
+                         const LONG type = style & SS_TYPEMASK;
+                         UINT format = DT_WORDBREAK | DT_EXPANDTABS;
+                         format |= type == SS_CENTER ? DT_CENTER : type == SS_RIGHT ? DT_RIGHT : DT_LEFT;
+                         format |= (style & SS_NOPREFIX) != 0 ? DT_NOPREFIX : prefixFlag(label);
+                         SetTextColor(dc, EditorTheme::get().colors().disabledText);
+                         RECT text = client;
+                         DrawTextA(dc, textOf(label), -1, &text, format);
+                     });
+    }
+
+    /// <summary>
+    /// The labels: their own painting until they are greyed. The system lays white letters under a greyed label's, which
+    /// smears it on a dark ground.
+    /// </summary>
+    LRESULT CALLBACK labelProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, [[maybe_unused]] UINT_PTR id,
+                               [[maybe_unused]] DWORD_PTR data)
+    {
+        if (IsWindowEnabled(window) == FALSE)
+        {
+            return paintedProc(window, message, wParam, lParam, &labelProc, &paintGreyedLabel);
+        }
+
+        if (message == WM_NCDESTROY)
+        {
+            RemoveWindowSubclass(window, &labelProc, SUBCLASS_ID);
+        }
+
+        return DefSubclassProc(window, message, wParam, lParam);
+    }
+
     /// <summary>An edit box of one line.</summary>
     bool isLineEdit(HWND control)
     {
@@ -1057,6 +1101,10 @@ namespace
             SetWindowLongA(control, GWL_EXSTYLE, GetWindowLongA(control, GWL_EXSTYLE) & ~WS_EX_CLIENTEDGE);
             remeasure(control);
             SetWindowSubclass(control, &pickedFieldProc, SUBCLASS_ID, 0);
+        }
+        else if (isLabel(control))
+        {
+            SetWindowSubclass(control, &labelProc, SUBCLASS_ID, 0);
         }
     }
 

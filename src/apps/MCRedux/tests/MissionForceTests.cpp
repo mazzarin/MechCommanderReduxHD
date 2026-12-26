@@ -1,6 +1,6 @@
 // Port-only (Redux HD; the workspace's SPEC-mission-files.md): the files a save writes for a mission's own equipment,
 // starting force and shop (MCEditor/MissionForce.h), on the map editor's core without its windows
-// (src/mac/CMakeLists.txt's mc_editor). Built as EditorWriterTests.cpp is.
+// (src/cmake/editor.cmake's mc_editor). Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 
 #include "EditorTestFiles.h"

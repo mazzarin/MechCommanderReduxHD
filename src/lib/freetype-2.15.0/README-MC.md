@@ -17,4 +17,4 @@ FreeType's own options without zlib, LZW, Mac fonts' resource forks and the envi
 and Windows (the remade screens' recorded frames are). Built as its own unity files say (`autofit.c`, `ftbase.c`,
 `ftbitmap.c`, `ftdebug.c`, `ftinit.c`, `ftmm.c`, `ftsystem.c`, `psnames.c`, `sfnt.c`, `smooth.c`, `truetype.c`)
 with `FT2_BUILD_LIBRARY`: in `src/lib/MCCore/MCCore.vcxproj`'s own ItemGroup on Windows (as C, its warnings off), and
-as the `mc_freetype` library in `src/mac/CMakeLists.txt` (`-ffp-contract=off`, so no fused multiply-adds either).
+as the `mc_freetype` library in `src/cmake/libraries.cmake` (`-ffp-contract=off`, so no fused multiply-adds either).

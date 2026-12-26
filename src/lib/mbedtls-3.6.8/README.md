@@ -10,7 +10,7 @@ The encryption of libdatachannel's links (DTLS) and WebSockets (TLS). Both build
 `library/CMakeLists.txt` builds into a library of its own (not `ecp_curves_new.c`, which it doesn't). Its configuration
 is its default with the game's additions, `mc/mc_mbedtls_config.h` (ours), which every unit that includes its headers
 reads (`MBEDTLS_USER_CONFIG_FILE=<mc_mbedtls_config.h>`: MechCommander.props on Windows, its library's public settings
-in `src/mac/CMakeLists.txt`):
+in `src/cmake/libraries.cmake`):
 - `MBEDTLS_THREADING_C` with `MBEDTLS_THREADING_ALT`: libdatachannel calls it from its own threads, so it locks its
   shared state with the game's mutexes (`mc/threading_alt.h`, ours; MCCore's `platform/MCTlsThreading`).
 - `MBEDTLS_SSL_DTLS_SRTP`: libdatachannel's DTLS offers its profiles whatever it carries.

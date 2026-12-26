@@ -2,6 +2,7 @@
 #include "ui/MCRmlLayer.h"
 #include "main/MCFrameRecording.h"
 #include "ui/MCMenusStyle.h"
+#include "ui/MCRmlInput.h"
 #include "ui/MCRmlKit.h"
 #include "platform/MCInput.h"
 
@@ -11,64 +12,26 @@
 
 #include <bitset>
 
+using MCRmlInput::ButtonOf;
+using MCRmlInput::EditingKeys;
+using MCRmlInput::KeyAt;
+using MCRmlInput::KeyOf;
+using MCRmlInput::ModifiersOf;
+using MCRmlInput::TextBoxModifiers;
+
 namespace
 {
-    /// <summary>SDL's keys the menus use, as RmlUi names them (the rest are the game's).</summary>
-    constexpr std::array<std::pair<SDL_Keycode, Rml::Input::KeyIdentifier>, 26> Keys = {{
-        {SDLK_UP, Rml::Input::KI_UP},
-        {SDLK_DOWN, Rml::Input::KI_DOWN},
-        {SDLK_LEFT, Rml::Input::KI_LEFT},
-        {SDLK_RIGHT, Rml::Input::KI_RIGHT},
-        {SDLK_RETURN, Rml::Input::KI_RETURN},
-        {SDLK_KP_ENTER, Rml::Input::KI_NUMPADENTER},
-        {SDLK_ESCAPE, Rml::Input::KI_ESCAPE},
-        {SDLK_TAB, Rml::Input::KI_TAB},
-        {SDLK_BACKSPACE, Rml::Input::KI_BACK},
-        {SDLK_DELETE, Rml::Input::KI_DELETE},
-        {SDLK_HOME, Rml::Input::KI_HOME},
-        {SDLK_END, Rml::Input::KI_END},
-        {SDLK_PAGEUP, Rml::Input::KI_PRIOR},
-        {SDLK_PAGEDOWN, Rml::Input::KI_NEXT},
-        {SDLK_SPACE, Rml::Input::KI_SPACE},
-        {SDLK_Q, Rml::Input::KI_Q},
-        {SDLK_E, Rml::Input::KI_E},
-        {SDLK_M, Rml::Input::KI_M},
-        {SDLK_A, Rml::Input::KI_A},
-        {SDLK_C, Rml::Input::KI_C},
-        {SDLK_V, Rml::Input::KI_V},
-        {SDLK_X, Rml::Input::KI_X},
-        {SDLK_Z, Rml::Input::KI_Z},
-        // DEPLOY's groups (SPEC-menus.md's cards): the unit the ring shows sent to group 1, 2 or 3, or one held while
-        // the right button sends a unit there.
-        {SDLK_1, Rml::Input::KI_1},
-        {SDLK_2, Rml::Input::KI_2},
-        {SDLK_3, Rml::Input::KI_3},
-    }};
-
     /// <summary>
     /// Which of the menus' keys are down now (Keys' order): the keyboard's, whichever layer's events say so, its screens
     /// shown or not (a key let go as the screens change still counts).
     /// </summary>
-    std::array<bool, Keys.size()> TheHeld{};
+    std::array<bool, MCRmlInput::Keys.size()> TheHeld{};
 
     /// <summary>
     /// Port-only (hotfix 0.8.1): the keys whose press the layers left to the game (Alt+Enter's full screen switch), by
     /// SDL's scancode, so their letting go goes there too: the game's key state never keeps one held.
     /// </summary>
     std::bitset<SDL_SCANCODE_COUNT> TheGames{};
-
-    /// <summary>Where SDL's key <paramref name="key"/> is in <see cref="Keys"/>; none for a key the menus don't use.</summary>
-    std::optional<size_t> KeyAt(SDL_Keycode key)
-    {
-        const auto found = std::ranges::find(Keys, key, &std::pair<SDL_Keycode, Rml::Input::KeyIdentifier>::first);
-        return found != Keys.end() ? std::optional(static_cast<size_t>(found - Keys.begin())) : std::nullopt;
-    }
-
-    Rml::Input::KeyIdentifier KeyOf(SDL_Keycode key)
-    {
-        const std::optional<size_t> at = KeyAt(key);
-        return at.has_value() ? Keys[*at].second : Rml::Input::KI_UNKNOWN;
-    }
 
     /// <summary>A key event of the menus' keys noted in <see cref="TheHeld"/>: down or let go.</summary>
     void NoteHeld(const SDL_Event& event)
@@ -93,30 +56,9 @@ namespace
         return key == Rml::Input::KI_1 || key == Rml::Input::KI_2 || key == Rml::Input::KI_3;
     }
 
-    int ModifiersOf(SDL_Keymod modifiers)
-    {
-        int state = 0;
-        state |= (modifiers & SDL_KMOD_CTRL) != 0 ? Rml::Input::KM_CTRL : 0;
-        state |= (modifiers & SDL_KMOD_SHIFT) != 0 ? Rml::Input::KM_SHIFT : 0;
-        state |= (modifiers & SDL_KMOD_ALT) != 0 ? Rml::Input::KM_ALT : 0;
-        state |= (modifiers & SDL_KMOD_GUI) != 0 ? Rml::Input::KM_META : 0;
-        return state;
-    }
-
-    /// <summary>Whether the build is the Mac's, whose text boxes edit with Command.</summary>
-    constexpr bool CommandEdits =
-#ifdef __APPLE__
-        true;
-#else
-        false;
-#endif
-
     /// <summary>The modifiers that make a letter a shortcut (Ctrl, Alt, Command), not a menu's key.</summary>
     constexpr int ShortcutModifiers = Rml::Input::KM_CTRL | Rml::Input::KM_ALT | Rml::Input::KM_META;
 
-    /// <summary>A text box's editing keys, RmlUi's with Control: select all, copy, cut and paste.</summary>
-    constexpr std::array<Rml::Input::KeyIdentifier, 4> EditingKeys = {Rml::Input::KI_A, Rml::Input::KI_C,
-                                                                      Rml::Input::KI_X, Rml::Input::KI_V};
     /// <summary>The editing keys that put a text box's selection on the clipboard: copy and cut.</summary>
     constexpr std::array<Rml::Input::KeyIdentifier, 2> CopyingKeys = {Rml::Input::KI_C, Rml::Input::KI_X};
     /// <summary>A text box's type (its input's type attribute) whose letters are a password's.</summary>
@@ -126,23 +68,6 @@ namespace
     bool IsPasswordBox(const Rml::Element& element)
     {
         return element.GetTagName() == "input" && element.GetAttribute<Rml::String>("type", "text") == PasswordType;
-    }
-
-    /// <summary>
-    /// Port-only (Redux HD): the modifiers RmlUi gets for <paramref name="key"/> pressed in a text box with
-    /// <paramref name="modifiers"/> held. On the Mac, Command with an editing key is sent as Control, which RmlUi's
-    /// text box edits with (SDL's Mac menus have no Edit menu to take Command-V); Command stays itself with every
-    /// other key, and out of a text box (the game's bindings).
-    /// </summary>
-    int TextBoxModifiers(Rml::Input::KeyIdentifier key, int modifiers)
-    {
-        if (!CommandEdits || (modifiers & Rml::Input::KM_META) == 0 ||
-            std::ranges::find(EditingKeys, key) == EditingKeys.end())
-        {
-            return modifiers;
-        }
-
-        return (modifiers & ~Rml::Input::KM_META) | Rml::Input::KM_CTRL;
     }
 
     /// <summary>
@@ -171,22 +96,6 @@ namespace
         const int held = ModifiersOf(key.mod);
         return (held & ShortcutModifiers) == 0 ||
                ((held & Rml::Input::KM_ALT) == 0 && std::ranges::contains(EditingKeys, known));
-    }
-
-    /// <summary>RmlUi's number for SDL's mouse button <paramref name="button"/> (left, right, middle); -1 for another.</summary>
-    int ButtonOf(uint8_t button)
-    {
-        switch (button)
-        {
-            case SDL_BUTTON_LEFT:
-                return 0;
-            case SDL_BUTTON_RIGHT:
-                return 1;
-            case SDL_BUTTON_MIDDLE:
-                return 2;
-            default:
-                return -1;
-        }
     }
 
     /// <summary>RmlUi's pseudo-class for a focus the keys moved (the ring shows on it).</summary>

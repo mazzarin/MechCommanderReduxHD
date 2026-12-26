@@ -1,5 +1,5 @@
-// Plain C++, built without the precompiled header (MCCore.vcxproj, src/mac's MC_CORE_NO_PCH): the map editor builds it
-// too (MCEditor.vcxproj), to know the components a map maker names.
+// Plain C++, built without the precompiled header (MCCore.vcxproj, src/cmake's MC_CORE_NO_PCH): the map editor builds
+// it too (MCEditor.vcxproj), to know the components a map maker names.
 
 #include "object/MCMasterComponent.h"
 

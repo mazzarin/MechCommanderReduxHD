@@ -96,6 +96,8 @@ its pull request template and checks apply. [CHANGES.md](CHANGES.md) lists a fix
 | `src/apps/MCEditor/`          | The Mission Editor                                                 |
 | `src/res/ui/`                 | The remade menus' screens, styles and art                          |
 | `src/mac/`                    | The macOS build (CMake) and its shader translator                  |
+| `src/cmake/`                  | The parts of that build that aren't the Mac's own: the source      |
+|                               | lists, the libraries, the map editor's core and the version        |
 | `src/installer/windows/`      | The Windows setup                                                  |
 | `src/lib/`                    | The libraries above, each in a folder named with its version       |
 | `HD_AUDIO.md`                 | The HD audio pack's layout, for pack makers                        |

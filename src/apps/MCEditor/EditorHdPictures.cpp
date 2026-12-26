@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "EditorHdPictures.h"
 #include "EditorFiles.h"
+#include "MapDocumentFiles.h"
 #include "lib/packet.h"
 
 #include <algorithm>
@@ -21,8 +22,17 @@
 
 namespace
 {
+    /// <summary>What a message says of a saved map's pictures.</summary>
+    const char* const HD_PICTURES_FAILED = "The Redux HD briefing map and minimap of %s weren't drawn: %s";
+    const char* const HD_MARKS_LEFT_OUT = "The Redux HD briefing map of %s was saved without these marks. Marks that "
+                                          "overlap or pass the map's edge can't "
+                                          "be drawn.\n%s";
+
+    /// <summary>What's said of a file that can't be read, and of a tile table without tiles.</summary>
+    constexpr const char UNREADABLE[] = "{} can't be read";
+    constexpr const char NO_TILES[] = "{} lists no tiles";
+
     /// <summary>The map files' extensions the drawing reads.</summary>
-    const char* const DAT_EXTENSION = ".dat";
     const char* const ELV_EXTENSION = ".elv";
     const char* const OBJ_EXTENSION = ".obj";
     const char* const TGA_EXTENSION = ".tga";
@@ -94,7 +104,7 @@ namespace
 
             if (!bytes.has_value())
             {
-                return std::unexpected(std::format("{} can't be read", names[i]));
+                return std::unexpected(std::format(UNREADABLE, names[i]));
             }
 
             files[i] = std::move(*bytes);
@@ -106,7 +116,7 @@ namespace
 
         if (objects.open(objName.c_str()) != NO_ERR)
         {
-            return std::unexpected(std::format("{} can't be read", objName));
+            return std::unexpected(std::format(UNREADABLE, objName));
         }
 
         std::vector<std::vector<uint8_t>> blocks;
@@ -131,6 +141,31 @@ namespace
         return {MCMapPictures::OwnPictureFile(base + LOGISTIC_TGA_EXTENSION),
                 MCMapPictures::OwnPictureFile(base + TGA_EXTENSION)};
     }
+}
+
+std::expected<MCMapPictures::MCTileTable, std::string> tileTableOf(std::span<const uint8_t> bytes, const char* file)
+{
+    MCMapPictures::MCTileTable tiles =
+        MCMapPictures::MCTileTable::Read(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
+
+    if (tiles.Empty())
+    {
+        return std::unexpected(std::format(NO_TILES, file));
+    }
+
+    return tiles;
+}
+
+std::expected<MCMapPictures::MCTileTable, std::string> readTileTable(const char* file)
+{
+    const std::optional<std::vector<uint8_t>> bytes = FileBytes(file);
+
+    if (!bytes.has_value())
+    {
+        return std::unexpected(std::format(UNREADABLE, file));
+    }
+
+    return tileTableOf(*bytes, file);
 }
 
 std::expected<MCMapPictures::MCMapData, std::string> mapDataOf(const MapFileBytes& files, const char* objectFile)
@@ -191,7 +226,7 @@ std::expected<MCMapPictures::MCMapData, std::string> mapDataOf(const MapFileByte
 
     if (typesFailed)
     {
-        return std::unexpected(std::format("{} can't be read", objectFile));
+        return std::unexpected(std::format(UNREADABLE, objectFile));
     }
 
     if (!read)
@@ -272,12 +307,11 @@ void OwnPictures::draw(const char* base, const char* objectFile, const char* til
         return;
     }
 
-    MCMapPictures::MCTileTable tiles = MCMapPictures::MCTileTable::Read(
-        std::string_view(reinterpret_cast<const char*>(inputs->tilesCsv.data()), inputs->tilesCsv.size()));
+    std::expected<MCMapPictures::MCTileTable, std::string> tiles = tileTableOf(inputs->tilesCsv, tilesFile);
 
-    if (tiles.Empty())
+    if (!tiles)
     {
-        fail(std::format("{} lists no tiles", tilesFile));
+        fail(tiles.error());
         return;
     }
 
@@ -289,7 +323,7 @@ void OwnPictures::draw(const char* base, const char* objectFile, const char* til
         return;
     }
 
-    _waiting.push_back(std::make_unique<Job>(path, std::move(*inputs), std::move(*map), std::move(tiles)));
+    _waiting.push_back(std::make_unique<Job>(path, std::move(*inputs), std::move(*map), std::move(*tiles)));
     startNext();
 }
 
@@ -379,4 +413,27 @@ void OwnPictures::finish()
 
         drawWindows();
     }
+}
+
+CString pictureNewsText(const OwnPictures::News& news)
+{
+    const CString name = mapNameOf(news.base.c_str());
+    CString message;
+
+    if (!news.failure.empty())
+    {
+        message.Format(HD_PICTURES_FAILED, static_cast<LPCTSTR>(name), news.failure.c_str());
+        return message;
+    }
+
+    CString marks;
+
+    for (const std::string& mark : news.leftOut)
+    {
+        marks += "\n";
+        marks += mark.c_str();
+    }
+
+    message.Format(HD_MARKS_LEFT_OUT, static_cast<LPCTSTR>(name), static_cast<LPCTSTR>(marks));
+    return message;
 }
