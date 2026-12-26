@@ -434,7 +434,10 @@ void MultiView::OnFileWriteDistributionFileDpk()
     // The list ends with an empty line.
     response.WriteString("\n");
     response.Close();
-    buildFastFile(RESPONSE_FILE, name + ".fst");
+    // Under the copies' name: NAME.FST can be the game's own, or one MCXTRACT.EXE put there.
+    const CString archive = guid + ".FST";
+    const CString archiveName = distributionArchiveName(name);
+    buildFastFile(RESPONSE_FILE, archive);
 
     // The copies go, from the missions, warriors and terrain folders.
     const CString copies = "*" + guid + "*.*";
@@ -460,20 +463,20 @@ void MultiView::OnFileWriteDistributionFileDpk()
     // The .dpk: a save of the mission as it is now, under the save's name, and the FastFile of its files.
     response.Open(RESPONSE_FILE, CFile::modeCreate | CFile::modeWrite);
     response.WriteString("data\\savegame\\" + name + ".MPK\n");
-    response.WriteString(name + ".FST\n\n");
+    response.WriteString(archiveName + "\n\n");
     response.Close();
     multiMap().writeSave(name, guid);
     _chdir("data\\savegame");
     CFile::Rename(name + ".MPK", SAVE_HOLDER);
     CFile::Rename(guid + ".MPK", name + ".MPK");
     _chdir("..\\..");
-    buildFastFile(RESPONSE_FILE, folder + dpkName + ".DPK");
+    buildFastFile(RESPONSE_FILE, folder + dpkName + ".DPK", ListedElsewhere{.name = archiveName, .path = archive});
     DeleteFileA(RESPONSE_FILE);
     _chdir("data\\savegame");
     DeleteFileA(name + ".MPK");
     CFile::Rename(SAVE_HOLDER, name + ".MPK");
     _chdir("..\\..");
-    DeleteFileA(name + ".FST");
+    DeleteFileA(archive);
 
     playDistributionSound();
     EndWaitCursor();

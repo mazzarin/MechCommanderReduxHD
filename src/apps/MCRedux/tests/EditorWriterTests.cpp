@@ -7,6 +7,7 @@
 #include "../../MCEditor/stdafx.h"
 
 #include "../../MCEditor/DaoDatabase.h"
+#include "../../MCEditor/DistributionFile.h"
 #include "../../MCEditor/FitAbl.h"
 #include "../../MCEditor/VbRuntime.h"
 #include "MCCore.h"
@@ -328,6 +329,32 @@ TEST_CASE("Editor core: the writer makes the Windows editor's files byte for byt
             MCTest::ReportFailure(__FILE__, __LINE__, std::format("{}: {}", set, message));
         }
     }
+}
+
+/// <summary>
+/// A .dpk's archive is made under a name of its own and called by its map's in the file: for a map called Terrain it was
+/// made, and then deleted, as the game's TERRAIN.FST.
+/// </summary>
+TEST_CASE("Distribution file: the archive in it is kept under another name while it's made")
+{
+    CHECK_EQ(std::string(distributionArchiveName("yard").GetString()), "yard.FST");
+    // MCXTRACT.EXE puts it in the game's folder under the name it has in the file.
+    CHECK_EQ(std::string(distributionArchiveName("Terrain").GetString()), "Terrain_MAP.FST");
+
+    const MCScratchFolder folder("mc_editor", "distribution");
+    const auto path = [&folder](std::string_view name) { return CString((folder.Path() / name).string().c_str()); };
+    WriteBytes(folder.Path() / "Terrain.sol", "a save");
+    WriteBytes(folder.Path() / "copies.FST", "the map's files");
+    const CString archiveName = distributionArchiveName("Terrain");
+    WriteBytes(folder.Path() / "list.rsp",
+               std::format("{}\r\n{}\r\n\r\n", path("Terrain.sol").GetString(), archiveName.GetString()));
+    buildFastFile(path("list.rsp"), path("sent.dpk"), ListedElsewhere{.name = archiveName, .path = path("copies.FST")});
+
+    // The directory's entry has the name listed, and its bytes are the other file's.
+    const std::string sent = Bytes(folder.Path() / "sent.dpk");
+    CHECK(sent.contains(std::string("Terrain_MAP.FST") + '\0'));
+    CHECK(!sent.contains("copies.FST"));
+    CHECK(sent.ends_with("a savethe map's files"));
 }
 
 #endif
