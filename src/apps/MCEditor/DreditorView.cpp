@@ -533,8 +533,15 @@ BOOL DreditorView::OnCmdMsg(UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINF
     // document, the window and the program, and a command that's off isn't done (CWnd::OnCommand).
     if (static_cast<UINT>(nCode) == CN_UPDATE_COMMAND_UI && isPicking() && waitsForPick(nID))
     {
-        static_cast<CCmdUI*>(pExtra)->Enable(FALSE);
-        return TRUE;
+        auto& command = *static_cast<CCmdUI*>(pExtra);
+
+        // The program puts the recent maps in their menu as it's asked about the first, and turns them off there
+        // (DreditorApp::OnUpdateRecentMaps).
+        if (nID != ID_FILE_MRU_FILE1 || command.m_pMenu == nullptr)
+        {
+            command.Enable(FALSE);
+            return TRUE;
+        }
     }
 
     return CView::OnCmdMsg(nID, nCode, pExtra, pHandlerInfo);
