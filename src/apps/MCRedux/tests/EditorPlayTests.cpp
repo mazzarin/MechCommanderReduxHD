@@ -902,6 +902,7 @@ namespace
     "sent": {
       "type": "Bulldog", "at": [100, 150], "side": "team 1", "repairs at": 10, "orders": { "do": "sentry" }
     },
+    "missed": { "type": "Bulldog", "at": [145, 270], "side": "team 1", "orders": { "do": "sentry" } },
     "starter": {
       "type": "Bulldog", "at": [100, 230], "side": "team 1",
       "orders": [{ "do": "none", "until": { "seconds": 40 } }, { "do": "go to", "path": [[115, 230]], "speed": "run" }]
@@ -923,7 +924,8 @@ namespace
             { "do": "go to", "path": [[100, 165]], "speed": "run" }
           ],
           "for": ["sent"]
-        }
+        },
+        { "orders": { "do": "go to", "path": [[145, 255]], "speed": "run" }, "for": ["missed"] }
       ]
     }
   },
@@ -953,7 +955,8 @@ namespace
 
 /// <summary>
 /// A game that becomes the host has the computer units go on with the orders they are on, the time each has had counted:
-/// the host before told every game which one each began. A unit still to come in begins its orders as it comes.
+/// the host before told every game which one each began. A unit still to come in begins its orders as it comes, and one
+/// that an event gave orders the host left too soon to begin begins them.
 /// </summary>
 TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders they are on")
 {
@@ -974,7 +977,7 @@ TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders
     constexpr uint32_t OwnControlData = 0xffffffff;
     std::map<std::string_view, int32_t> numbers;
 
-    for (const std::string_view name : {"holder", "sent", "starter", "late"})
+    for (const std::string_view name : {"holder", "sent", "missed", "starter", "late"})
     {
         const std::shared_ptr<MCMover> unit = played.Unit(name);
         game->AddToMoverRoster(unit);
@@ -1003,6 +1006,7 @@ TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders
 
     GamePaused = false;
     HearFromHost(*game, MCOrdersTold::Code, valueOf("starter", 1));
+    HearFromHost(*game, MCOrdersTold::Code, valueOf("missed", 1));
     Play(8);
     HearFromHost(*game, MCOrdersTold::Code, valueOf("holder", 2));
     // The event's own message is the next; its orders come after the unit's one and the end of that list.
@@ -1027,6 +1031,7 @@ TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders
     CHECK(played.IsAt("sent", 100.0f, 165.0f));
     CHECK(played.IsAt("starter", 115.0f, 230.0f));
     CHECK(played.IsAt("late", 100.0f, 190.0f));
+    CHECK(played.IsAt("missed", 145.0f, 255.0f));
 
     Play(24);
     CHECK(played.IsAt("late", 115.0f, 190.0f));

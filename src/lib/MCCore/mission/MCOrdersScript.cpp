@@ -868,10 +868,10 @@ code
     /// <summary>
     /// Has a unit an event has just given orders let go of what it is doing and begin them; each of its lists' first
     /// orders are <paramref name="firsts"/>, its own first. In a match whose games are told of its orders
-    /// (<paramref name="ordersTold"/>), one that goes on with an order in a new host's game has had those it was given.
+    /// (<paramref name="isTold"/>), one that goes on with an order in a new host's game begins those it was given last if
+    /// that order isn't of them: the host before left first.
     /// </summary>
-    void WriteGiven(MCScriptText& text, const MCScriptUnitOrders& unit, const std::vector<size_t>& firsts,
-                    const std::optional<MCOrdersTold>& ordersTold)
+    void WriteGiven(MCScriptText& text, const MCScriptUnitOrders& unit, const std::vector<size_t>& firsts, bool isTold)
     {
         if (unit.Given.empty())
         {
@@ -880,10 +880,23 @@ code
 
         const std::string told = MCTimesToldOf(unit.Number);
 
-        if (ordersTold.has_value())
+        if (isTold)
         {
             text.Line(2, "if (Told < 0) then");
             text.Line(3, std::format("Told = {};", told));
+            text.Line(0, "");
+            text.Line(3, std::format("switch ({})", MCGivenOrdersOf(unit.Number)));
+
+            for (size_t i = 0; i < unit.Given.size(); i++)
+            {
+                text.Line(4, std::format("case {}:", unit.Given[i].Number));
+                text.Line(5, std::format("if ((Order < {}) OR (Order >= {})) then", firsts[i + 1], firsts[i + 2]));
+                text.Line(6, "Told = Told - 1;");
+                text.Line(5, "endif;");
+                text.Line(5, "endcase;");
+            }
+
+            text.Line(3, "endswitch;");
             text.Line(2, "endif;");
             text.Line(0, "");
         }
@@ -903,13 +916,6 @@ code
         }
 
         text.Line(3, "endswitch;");
-
-        // Told here too: it may be mended before it begins them.
-        if (ordersTold.has_value() && unit.RepairsAt > 0)
-        {
-            text.Line(3, TellsOrder(*ordersTold));
-        }
-
         text.Line(2, "endif;");
         text.Line(0, "");
     }
@@ -1177,7 +1183,7 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
             firsts.push_back(firsts.back() + list->size() + 1);
         }
 
-        WriteGiven(text, unit, firsts, told);
+        WriteGiven(text, unit, firsts, told.has_value());
         WriteRepairs(text, unit, lists);
         text.Line(2, "switch (Order)");
         MCOrderWriter writer(text, unit);
