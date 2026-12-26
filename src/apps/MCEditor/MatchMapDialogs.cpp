@@ -59,7 +59,7 @@ void TimeLimitDialog::OnOK()
 
     if (!seconds.has_value())
     {
-        showMessageBox(seconds.error(), resourceText(IDS_MCEDITOR), MB_OK | MB_ICONEXCLAMATION);
+        showMessageBox(seconds.error(), resourceText(IDS_MCEDITOR), refusalStyle(seconds.error()));
         GotoDlgCtrl(GetDlgItem(IDC_TIME_LIMIT));
         return;
     }

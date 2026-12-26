@@ -106,6 +106,11 @@ CString timeLimitText(long seconds);
 /// minutes it has already, as a limit can have seconds that the box doesn't show.
 /// </summary>
 std::expected<long, CString> timeLimitTyped(const CString& typed, long before);
+/// <summary>
+/// The look of the message box that says <paramref name="refusal"/>, why a number typed can't be: with a warning sign, but
+/// for the original's own words on a time limit too short, which have none.
+/// </summary>
+UINT refusalStyle(const CString& refusal);
 /// <returns>Whether that's another than it had.</returns>
 bool putTimeLimit(MultiMap& map, long seconds);
 
