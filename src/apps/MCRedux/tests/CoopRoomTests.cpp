@@ -3096,35 +3096,58 @@ TEST_CASE_ISOLATED("game: a MechWarrior a co-op win hands over to a seat is for 
     std::optional<MCTestGame::PinnedSaves> pinned;
     StartRoomGame(pinned);
     HostKeptRoom(HandedOverPort, TwoSeats);
-    const auto offered =
-        std::ranges::find(GlobalLog()->PurPilotList->Pilots, MCPurPilotData::OffShop, &MCPurPilotData::Status);
-    REQUIRE(offered != GlobalLog()->PurPilotList->Pilots.end());
-    (*offered)->Status = MCPurPilotData::ForHire;
-    Session().SeatChanged(0);
-    Session().SeatChanged(IronsideSeat);
-    const int32_t him = (*offered)->DescIndex;
-    MCFitIniFile profile;
-    REQUIRE_EQ(profile.Open(GamePath(WarriorPath, (*offered)->FileName, ".fit")), 0);
-    const auto pilot = std::make_shared<MCMechWarrior>();
-    REQUIRE_EQ(pilot->Load(profile), 0);
-    REQUIRE_EQ(pilot->DescIndex, him);
+    // How the shop of seat <paramref name="seat"/>'s save has MechWarrior <paramref name="him"/>.
+    const auto statusFor = [](size_t seat, int32_t him)
+    {
+        const MCCoopHostSide::MCShopAside aside;
+        const std::vector<uint8_t> image = Session().SeatImages().at(seat);
+        REQUIRE(MCCoopCompany::FromImage(image, {}, CompanyOf(seat).NextSeatNumber).has_value());
+        const std::vector<std::shared_ptr<MCPurPilotData>>& pilots = GlobalLog()->PurPilotList->Pilots;
+        const auto entry = std::ranges::find(pilots, him, &MCPurPilotData::DescIndex);
+        REQUIRE(entry != pilots.end());
+        return (*entry)->Status;
+    };
 
-    // Ironside's results hand him over.
-    MCCoopAfterMission after = WinFor(0);
-    REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(after.ResultsFiles[IronsideSeat], {.Spares = {pilot}},
-                                                               after.FirstSpare[IronsideSeat]),
-               0);
-    after.Spares[IronsideSeat] = 1;
-    const int32_t mission = Session().Campaign.Mission;
-    Session().AfterMission = std::move(after);
-    MCCoopSession::ApplyResults();
-    REQUIRE_EQ(Session().Campaign.Mission, mission + 1);
-    CHECK_EQ(std::ranges::count(CompanyOf(IronsideSeat).WarriorList->Warriors, him, &MCLogWarrior::DescIndex), 1);
-    CHECK_EQ(std::ranges::count(CompanyOf(0).WarriorList->Warriors, him, &MCLogWarrior::DescIndex), 0);
-    const std::vector<std::shared_ptr<MCPurPilotData>>& pilots = GlobalLog()->PurPilotList->Pilots;
-    const auto now = std::ranges::find(pilots, him, &MCPurPilotData::DescIndex);
-    REQUIRE(now != pilots.end());
-    CHECK_EQ((*now)->Status, MCPurPilotData::Hired);
+    for (const size_t seat : {size_t{0}, IronsideSeat})
+    {
+        const MCTest::Scope scope(std::format("handed to seat {}", seat));
+        const auto offered =
+            std::ranges::find(GlobalLog()->PurPilotList->Pilots, MCPurPilotData::OffShop, &MCPurPilotData::Status);
+        REQUIRE(offered != GlobalLog()->PurPilotList->Pilots.end());
+        const int32_t him = (*offered)->DescIndex;
+        MCFitIniFile profile;
+        REQUIRE_EQ(profile.Open(GamePath(WarriorPath, (*offered)->FileName, ".fit")), 0);
+        const auto pilot = std::make_shared<MCMechWarrior>();
+        REQUIRE_EQ(pilot->Load(profile), 0);
+        REQUIRE_EQ(pilot->DescIndex, him);
+        (*offered)->Status = MCPurPilotData::ForHire;
+        Session().SeatChanged(0);
+        Session().SeatChanged(IronsideSeat);
+
+        MCCoopAfterMission after = WinFor(0);
+        REQUIRE_EQ(MCMissionLogisticsBridge::CoopSeatResultsWriter(after.ResultsFiles[seat], {.Spares = {pilot}},
+                                                                   after.FirstSpare[seat]),
+                   0);
+        after.Spares[seat] = 1;
+        const int32_t mission = Session().Campaign.Mission;
+        Session().AfterMission = std::move(after);
+        MCCoopSession::ApplyResults();
+        REQUIRE_EQ(Session().Campaign.Mission, mission + 1);
+
+        for (const size_t each : {size_t{0}, IronsideSeat})
+        {
+            const MCTest::Scope one(std::format("seat {}", each));
+            CHECK_EQ(std::ranges::count(CompanyOf(each).WarriorList->Warriors, him, &MCLogWarrior::DescIndex),
+                     each == seat ? 1 : 0);
+            CHECK_EQ(statusFor(each, him), MCPurPilotData::Hired);
+        }
+
+        // The shop the planning opens on.
+        const std::vector<std::shared_ptr<MCPurPilotData>>& pilots = GlobalLog()->PurPilotList->Pilots;
+        const auto now = std::ranges::find(pilots, him, &MCPurPilotData::DescIndex);
+        REQUIRE(now != pilots.end());
+        CHECK_EQ((*now)->Status, MCPurPilotData::Hired);
+    }
 }
 
 /// <summary>
