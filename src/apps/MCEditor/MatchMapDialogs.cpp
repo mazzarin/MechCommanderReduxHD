@@ -1,37 +1,14 @@
 #include "stdafx.h"
 #include "MatchMapDialogs.h"
-#include "SettingsPlayerDialog.h"
-#include "network/MCMapNeeds.h"
+#include "EditorText.h"
 #include "resource.h"
 
 #include <algorithm>
-#include <cctype>
-#include <string>
 
 // Port-only (Redux HD): a match map's Mission > Third Side, Time Limit and Match Options (MatchMapDialogs.h).
 
-namespace
-{
-    /// <summary>The radio buttons of whom the third side fights, in order: both teams, then each team alongside.</summary>
-    inline constexpr int FIGHTS_BOTH = 0;
-    /// <summary>The first Match Options choice of every row: its value left to the host.</summary>
-    const char* const HOSTS_CHOICE = "HOST'S CHOICE";
-
-    /// <summary><paramref name="word"/> in capitals, as the room shows its values ("off": "OFF").</summary>
-    CString inCapitals(std::string_view word)
-    {
-        std::string capitals(word);
-        std::ranges::transform(capitals, capitals.begin(), [](char letter)
-                               { return static_cast<char>(std::toupper(static_cast<unsigned char>(letter))); });
-        return capitals.c_str();
-    }
-}
-
 ThirdSideDialog::ThirdSideDialog(const MCThirdSide& start, CWnd* pParent)
-    : CDialog(IDD, pParent)
-    , side(start)
-    , _name(start.Name.c_str())
-    , _fights(start.Ally.has_value() ? FIGHTS_BOTH + 1 + *start.Ally : FIGHTS_BOTH)
+    : CDialog(IDD, pParent), side(start), _name(start.Name.c_str()), _fights(thirdSideFights(start))
 {
 }
 
@@ -56,33 +33,38 @@ void ThirdSideDialog::OnOK()
         return;
     }
 
-    side.Name = MCThirdSideNameOf(static_cast<LPCTSTR>(_name));
-    side.Ally = _fights > FIGHTS_BOTH ? std::optional<int32_t>(_fights - FIGHTS_BOTH - 1) : std::nullopt;
+    side = thirdSideOf(_name, _fights);
     EndDialog(IDOK);
 }
 
-TimeLimitDialog::TimeLimitDialog(long seconds, CWnd* pParent)
-    : CDialog(IDD, pParent), _minutes(static_cast<UINT>((std::max)(seconds, 0L) / SECONDS_PER_MINUTE))
+TimeLimitDialog::TimeLimitDialog(long seconds, CWnd* pParent) : CDialog(IDD, pParent), _seconds(seconds)
 {
-}
-
-long TimeLimitDialog::seconds() const
-{
-    return static_cast<long>(_minutes) * SECONDS_PER_MINUTE;
-}
-
-void TimeLimitDialog::DoDataExchange(CDataExchange* pDX)
-{
-    CDialog::DoDataExchange(pDX);
-    DDX_Text(pDX, IDC_TIME_LIMIT, _minutes);
-    CheckTimeLimit(pDX, *this, _minutes, IDC_TIME_LIMIT);
 }
 
 BOOL TimeLimitDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
-    static_cast<CEdit*>(GetDlgItem(IDC_TIME_LIMIT))->SetLimitText(TIME_LIMIT_DIGITS);
+    CEdit& minutes = *static_cast<CEdit*>(GetDlgItem(IDC_TIME_LIMIT));
+    minutes.SetLimitText(TIME_LIMIT_DIGITS);
+    minutes.SetWindowText(timeLimitText(_seconds));
     return TRUE;
+}
+
+void TimeLimitDialog::OnOK()
+{
+    CString typed;
+    GetDlgItemText(IDC_TIME_LIMIT, typed);
+    const std::expected<long, CString> seconds = timeLimitTyped(typed, _seconds);
+
+    if (!seconds.has_value())
+    {
+        showMessageBox(seconds.error(), resourceText(IDS_MCEDITOR), MB_OK | MB_ICONEXCLAMATION);
+        GotoDlgCtrl(GetDlgItem(IDC_TIME_LIMIT));
+        return;
+    }
+
+    _seconds = *seconds;
+    EndDialog(IDOK);
 }
 
 MatchOptionsDialog::MatchOptionsDialog(const std::vector<MCMapOptionValue>& start, CWnd* pParent)
@@ -104,22 +86,18 @@ BOOL MatchOptionsDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
 
-    for (size_t row = 0; row < MCMapOptionKeys.size(); row++)
-    {
-        const MCMapOptionKey& key = MCMapOptionKeys[row];
-        SetDlgItemText(IDC_MATCH_OPTION_LABEL_FIRST + static_cast<int>(row), inCapitals(key.Label));
-        CComboBox& box = _boxes[row];
-        box.AddString(HOSTS_CHOICE);
+    const std::vector<MatchOptionRow> rows = matchOptionRows(options);
 
-        for (const std::string_view value : key.Values)
+    for (size_t row = 0; row < rows.size(); row++)
+    {
+        SetDlgItemText(IDC_MATCH_OPTION_LABEL_FIRST + static_cast<int>(row), rows[row].name);
+
+        for (const CString& choice : rows[row].choices)
         {
-            box.AddString(inCapitals(value));
+            _boxes[row].AddString(choice);
         }
 
-        // The row's value, after the host's choice; the host's choice where the map sets none.
-        const auto set = std::ranges::find(options, key.Key, &MCMapOptionValue::Key);
-        const auto value = set != options.end() ? std::ranges::find(key.Values, set->Value) : key.Values.end();
-        box.SetCurSel(value != key.Values.end() ? 1 + static_cast<int>(value - key.Values.begin()) : 0);
+        _boxes[row].SetCurSel(static_cast<int>(rows[row].picked));
     }
 
     return TRUE;
@@ -127,17 +105,14 @@ BOOL MatchOptionsDialog::OnInitDialog()
 
 void MatchOptionsDialog::OnOK()
 {
-    options.clear();
+    std::vector<size_t> picked;
 
-    for (size_t row = 0; row < MCMapOptionKeys.size(); row++)
+    for (const CComboBox& box : _boxes)
     {
-        const MCMapOptionKey& key = MCMapOptionKeys[row];
-
-        if (const int choice = _boxes[row].GetCurSel(); choice > 0 && static_cast<size_t>(choice) <= key.Values.size())
-        {
-            options.push_back({.Key = std::string(key.Key), .Value = std::string(key.Values[choice - 1])});
-        }
+        // A box with nothing picked leaves its row to the host too.
+        picked.push_back(static_cast<size_t>((std::max)(box.GetCurSel(), 0)));
     }
 
+    options = matchOptionsPicked(picked);
     EndDialog(IDOK);
 }

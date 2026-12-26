@@ -6,10 +6,10 @@
 #include "MatchMapDialogs.h"
 #include "MissionDescriptionDialog.h"
 #include "MissionForce.h"
+#include "MissionSettingsEdit.h"
 #include "MultiMap.h"
 #include "ObjectivesTeamDialog.h"
 #include "OwnScript.h"
-#include "SettingsPlayerDialog.h"
 #include "ValueDialog.h"
 #include "resource.h"
 #include "EditorFiles.h"
@@ -93,38 +93,30 @@ MultiMap& MultiView::multiMap()
 
 void MultiView::OnMissionThirdSide()
 {
-    MultiMap& match = multiMap();
-    ThirdSideDialog dialog(match.thirdSide, this);
+    ThirdSideDialog dialog(multiMap().thirdSide, this);
 
-    if (dialog.DoModal() == IDOK && dialog.side != match.thirdSide)
+    if (dialog.DoModal() == IDOK && putThirdSide(multiMap(), dialog.side))
     {
-        match.thirdSide = dialog.side;
         m_pDocument->SetModifiedFlag(TRUE);
     }
 }
 
 void MultiView::OnMissionTimeLimit()
 {
-    MultiMap& match = multiMap();
-    MissionSettings settings = match.team1Settings();
-    TimeLimitDialog dialog(settings.timeLimit, this);
+    TimeLimitDialog dialog(multiMap().team1Settings().timeLimit, this);
 
-    if (dialog.DoModal() == IDOK && dialog.seconds() != settings.timeLimit)
+    if (dialog.DoModal() == IDOK && putTimeLimit(multiMap(), dialog.seconds()))
     {
-        settings.timeLimit = dialog.seconds();
-        match.setTeam1Settings(settings);
         m_pDocument->SetModifiedFlag(TRUE);
     }
 }
 
 void MultiView::OnMissionMatchOptions()
 {
-    MultiMap& match = multiMap();
-    MatchOptionsDialog dialog(match.matchOptions, this);
+    MatchOptionsDialog dialog(multiMap().matchOptions, this);
 
-    if (dialog.DoModal() == IDOK && dialog.options != match.matchOptions)
+    if (dialog.DoModal() == IDOK && putMatchOptions(multiMap(), dialog.options))
     {
-        match.matchOptions = dialog.options;
         m_pDocument->SetModifiedFlag(TRUE);
     }
 }
@@ -215,44 +207,12 @@ void MultiView::OnMissionObjectivesTeam2()
 
 void MultiView::OnMissionSettingsTeam1()
 {
-    MultiMap& match = multiMap();
-    MissionSettings settings = match.team1Settings();
-    // Redux HD: the mission's time limit is Mission > Time Limit's.
-    SettingsPlayerDialog dialog(match.missionText, settings, true, IDS_SETTINGS_TEAM_1, this, false);
-
-    const bool accepted = dialog.DoModal() == IDOK;
-
-    if (accepted)
-    {
-        match.setTeam1Settings(settings);
-    }
-
-    // The briefing's own OK keeps it, also when the settings are cancelled.
-    if (accepted || dialog.isBriefingChanged())
-    {
-        m_pDocument->SetModifiedFlag(TRUE);
-    }
+    openSettings(false);
 }
 
 void MultiView::OnMissionSettingsTeam2()
 {
-    // Team 2's dialog has no time limit: the mission's is team 1's.
-    MultiMap& match = multiMap();
-    MissionSettings settings = match.team2Settings();
-    SettingsPlayerDialog dialog(match.clanText, settings, true, IDS_SETTINGS_TEAM_2, this, false);
-
-    const bool accepted = dialog.DoModal() == IDOK;
-
-    if (accepted)
-    {
-        match.setTeam2Settings(settings);
-    }
-
-    // The briefing's own OK keeps it, also when the settings are cancelled.
-    if (accepted || dialog.isBriefingChanged())
-    {
-        m_pDocument->SetModifiedFlag(TRUE);
-    }
+    openSettings(true);
 }
 
 void MultiView::OnMissionDropZonesTeam2()

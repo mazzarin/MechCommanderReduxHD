@@ -2,9 +2,8 @@
 #include "StartingForceDialog.h"
 
 #include "DialogLayout.h"
-#include "EditorText.h"
 #include "EquipmentDialog.h"
-#include "ForceKindText.h"
+#include "MissionForceText.h"
 #include "resource.h"
 
 #include <utility>
@@ -88,24 +87,13 @@ BOOL StartingForceDialog::PreTranslateMessage(MSG* pMsg)
     return _thingList.takesKey(*pMsg) ? TRUE : CDialog::PreTranslateMessage(pMsg);
 }
 
-std::vector<CString> StartingForceDialog::textsOf(size_t line) const
-{
-    const ForceEdit::Line shown = _edit.lines()[line];
-    CString number;
-    number.Format("%d", shown.number);
-    const CString equipment = _edit.unitOf(line) == nullptr
-                                  ? CString()
-                                  : resourceText(shown.hasOwnEquipment ? IDS_EQUIPMENT_OWN : IDS_EQUIPMENT_STOCK);
-    return {shown.name.c_str(), number, equipment};
-}
-
 void StartingForceDialog::showForce()
 {
     std::vector<SearchList::Line> lines;
 
     for (size_t line = 0; line < _edit.lines().size(); line++)
     {
-        lines.push_back({.key = line, .texts = textsOf(line), .kind = {}});
+        lines.push_back({.key = line, .texts = forceLineTexts(_edit, line), .kind = {}});
     }
 
     _lines.setLines(std::move(lines));
@@ -115,9 +103,7 @@ void StartingForceDialog::showForce()
 
 void StartingForceDialog::showCount()
 {
-    CString units;
-    units.Format(IDS_FORCE_UNITS, static_cast<int>(MCUnitsIn(_edit.force())), static_cast<int>(MCForceLimit::Owned));
-    SetDlgItemText(IDC_FORCE_UNITS, units);
+    SetDlgItemText(IDC_FORCE_UNITS, forceUnitsText(_edit));
     const std::string mistake = _edit.mistake();
     SetDlgItemText(IDC_FORCE_MISTAKE, mistake.c_str());
     DialogLayout::enableButton(*this, IDOK, mistake.empty(), _lines);
@@ -211,7 +197,7 @@ void StartingForceDialog::OnNumberChanged()
     if (number.has_value() && line.has_value())
     {
         _edit.setNumber(*line, *number);
-        _lines.setTexts(*line, textsOf(*line));
+        _lines.setTexts(*line, forceLineTexts(_edit, *line));
         showCount();
     }
 }

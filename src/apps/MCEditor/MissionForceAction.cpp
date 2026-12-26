@@ -36,6 +36,20 @@ bool SoloStartAction::undo()
     return redo();
 }
 
+std::unique_ptr<SoloStartAction> startSolo(const std::string& name, SingleMap& map, const MCMissionForce& force,
+                                           const MCMissionShop& shop)
+{
+    if (force == map.force && shop == map.shop)
+    {
+        return nullptr;
+    }
+
+    auto action = std::make_unique<SoloStartAction>(name, map);
+    map.force = force;
+    map.shop = shop;
+    return action;
+}
+
 EquipmentAction::EquipmentAction(const std::string& name, EditorMap& map, const std::vector<MoverObject*>& units)
     : EditorAction(name), _map(map)
 {

@@ -156,6 +156,11 @@ protected:
     /// <remarks>The bodies of SingleView's and MultiView's slot 66 (0x00430ca0, 0x0042bcc0).</remarks>
     CMenu* loadPopupMenu(EditorObject* object, CMenu& menu, UINT missionMenu, UINT buildingMenu);
     /// <summary>
+    /// Opens the settings of the map's player, or of a match map's team 1, or its team 2 when
+    /// <paramref name="isTeam2"/>. The briefing's own OK keeps it, also when the settings are cancelled.
+    /// </summary>
+    void openSettings(bool isTeam2);
+    /// <summary>
     /// Replaces the unit settings dialog (if one is open) with a new one for <paramref name="mover"/>, shown centred.
     /// </summary>
     /// <remarks>Inlined in 0x00422d90 and 0x00423610.</remarks>
