@@ -7,6 +7,7 @@
 #include "MCTest.h"
 #include "MCTestTlsServer.h"
 #include "MCTestTrust.h"
+#include "MCTestVariable.h"
 #include "MCTestVersion.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCSocket.h"
@@ -391,6 +392,55 @@ TEST_CASE("reports' backend: a crash leaves MCCrashTrace's record in the user fo
         CHECK(std::ranges::any_of(crash->Frames,
                                   [](const std::string& frame) { return frame.starts_with("mc_tests +0x"); }));
         CHECK(std::ranges::none_of(crash->Frames, [](const std::string& frame) { return frame.contains('/'); }));
+    }
+}
+
+/// <summary>
+/// The question that must come before anything is sent (Germany's) hangs on the time zone where the region says nothing: a
+/// zone TZ gives as a file's whole path was no zone, and the server was asked for the country first.
+/// </summary>
+TEST_CASE("reports' backend: the time zone's country is known however TZ says the zone")
+{
+    constexpr std::string_view Zones = "/usr/share/zoneinfo/";
+    constexpr std::string_view Berlin = "Europe/Berlin";
+
+    if (!std::filesystem::exists(std::format("{}zone.tab", Zones)))
+    {
+        MCTest::ReportSkip("this system has no table of the time zones' countries");
+        return;
+    }
+
+    using MCCountries = std::vector<std::string>;
+    const MCScratchFolder folder(TestGroup, "zone");
+    const std::filesystem::path link = folder.Path() / "localtime";
+    std::filesystem::create_symlink(std::format("{}{}", Zones, Berlin), link);
+    const MCVariable region("LC_ALL", "C");
+    const auto backend = MCMakeTelemetryBackend(folder.Path(), UnusedServer);
+    REQUIRE(backend != nullptr);
+    const auto countries = [&backend](const std::optional<std::string>& zone)
+    {
+        const MCVariable set("TZ", zone);
+        return backend->LocalCountries();
+    };
+
+    for (const std::string& zone :
+         {std::string(Berlin), std::format(":{}", Berlin), std::format("{}{}", Zones, Berlin),
+          std::format(":{}{}", Zones, Berlin), std::format(":{}", MCFileSystem::ToUtf8(link))})
+    {
+        const MCTest::Scope scope(zone);
+        CHECK((countries(zone) == MCCountries{"DE"}));
+    }
+
+    for (const std::string& zone : {std::string("Nowhere/Nothing"), std::string(":/nowhere"), std::string("CET-1CEST")})
+    {
+        const MCTest::Scope scope(zone);
+        CHECK(countries(zone).empty());
+    }
+
+    // Unset, it's the computer's own, which most systems keep as a link.
+    if (constexpr const char* Own = "/etc/localtime"; std::filesystem::is_symlink(Own))
+    {
+        CHECK((countries(std::nullopt) == countries(std::format(":{}", Own))));
     }
 }
 

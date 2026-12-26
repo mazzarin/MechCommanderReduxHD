@@ -216,18 +216,36 @@ namespace
         return {};
     }
 
+    /// <summary>
+    /// The time zone ("Europe/Berlin") <paramref name="file"/> is of, by its place in the system's folder of them, its own
+    /// or that of what it links to; empty when neither is there.
+    /// </summary>
+    std::string ZoneOfFile(const std::string& file)
+    {
+        std::error_code error;
+
+        for (const std::string& path : {file, std::filesystem::read_symlink(file, error).string()})
+        {
+            if (const size_t at = path.rfind(ZoneFolder); at != std::string::npos)
+            {
+                return path.substr(at + ZoneFolder.size());
+            }
+        }
+
+        return {};
+    }
+
     /// <summary>The system's time zone ("Europe/Berlin"), or empty.</summary>
     std::string Zone()
     {
-        if (const char* const named = std::getenv("TZ"); named != nullptr && *named != '\0')
+        if (const char* const set = std::getenv("TZ"); set != nullptr && *set != '\0')
         {
-            return *named == ':' ? named + 1 : named;
+            const std::string named = *set == ':' ? set + 1 : set;
+            return named.starts_with('/') ? ZoneOfFile(named) : named;
         }
 
-        std::error_code error;
-        const std::string link = std::filesystem::read_symlink("/etc/localtime", error).string();
-        const size_t at = link.rfind(ZoneFolder);
-        return at == std::string::npos ? FirstLine("/etc/timezone") : link.substr(at + ZoneFolder.size());
+        const std::string zone = ZoneOfFile("/etc/localtime");
+        return zone.empty() ? FirstLine("/etc/timezone") : zone;
     }
 
     /// <summary>The country of time zone <paramref name="zone"/>, from the system's zone.tab.</summary>
