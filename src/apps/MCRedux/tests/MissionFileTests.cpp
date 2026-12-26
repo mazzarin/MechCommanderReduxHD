@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
@@ -725,6 +726,55 @@ TEST_CASE(
     // Nor is a save under another name.
     CHECK_EQ(SavedAndSaid(document, game.MapPath("other")), "saved\n");
     CHECK(ShowsChange(document));
+}
+
+/// <summary>
+/// A recovery copy is kept over the files it was made beside, but not over what another program wrote of them since: that
+/// is asked about as any other change.
+/// </summary>
+TEST_CASE("Mission file: a recovery copy isn't saved over what was changed after it without a question")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-recovered");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    const CString path = game.MapPath("mine");
+    REQUIRE_EQ(SavedAndSaid(document, path), "saved\n");
+    document.nameDocument(path);
+
+    // The copy is made after the last save, and is of the map as the editor had it.
+    const std::filesystem::path copy = game.DataFolder() / "copy.elv";
+    WriteBytes(copy, "a copy");
+    const FileStamp copied = FileStamp::of(CString(copy.string().c_str()));
+    document.keepOverDiskAsOf(copied);
+    CHECK(!ShowsChange(document));
+    CHECK_EQ(SavedAndSaid(document, path), "saved\n");
+
+    for (const std::filesystem::path& changed : {game.TextPath("mine"), game.TerrainFolder() / "mine.obj"})
+    {
+        for (const std::filesystem::path& file : {game.TextPath("mine"), game.TerrainFolder() / "mine.obj",
+                                                  game.TerrainFolder() / "mine.elv", game.TerrainFolder() / "mine.fit"})
+        {
+            std::filesystem::last_write_time(file, copied.written);
+        }
+
+        ChangeAsAnother(changed);
+        std::filesystem::last_write_time(changed, copied.written + std::chrono::seconds(1));
+        document.keepOverDiskAsOf(copied);
+        CHECK(ShowsChange(document));
+        CHECK_EQ(
+            SavedAndSaid(document, path),
+            std::format("saved\nAnother program changed {} after you opened it.\n\nReplace its changes with yours?\n",
+                        changed.filename().string()));
+        CHECK(!ShowsChange(document));
+    }
 }
 
 /// <summary>

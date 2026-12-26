@@ -649,7 +649,8 @@ MCTextPlace MCMissionReading::PlaceOf(std::string_view path) const
     return {};
 }
 
-MCMissionReading MCReadMission(std::string_view text)
+/// <summary>Reads <paramref name="text"/>; unless it <paramref name="isUnfinished"/>, what it says must go together.</summary>
+static MCMissionReading Read(std::string_view text, bool isUnfinished)
 {
     MCMissionReading reading;
     const std::expected<MCJsonNode, MCTextMistake> read = MCJsonText::Read(text);
@@ -686,11 +687,26 @@ MCMissionReading MCReadMission(std::string_view text)
     DescribeKind(reader, KindKey, reading.Mission.Kind, MCMissionWords::Kinds, MCNeed::Must);
     DescribeMission(reader, reading.Mission);
     reader.Done();
-    MCMissionChecks(reading).Run();
-    MCCheckEvents(reading);
+
+    if (!isUnfinished)
+    {
+        MCMissionChecks(reading).Run();
+        MCCheckEvents(reading);
+    }
+
     std::ranges::stable_sort(reading.Mistakes, {}, [](const MCTextMistake& mistake)
                              { return std::pair(mistake.At.Line, mistake.At.Column); });
     return reading;
+}
+
+MCMissionReading MCReadMission(std::string_view text)
+{
+    return Read(text, false);
+}
+
+MCMissionReading MCReadUnfinishedMission(std::string_view text)
+{
+    return Read(text, true);
 }
 
 std::string MCMissionText(const MCMissionSource& mission, std::string_view old)

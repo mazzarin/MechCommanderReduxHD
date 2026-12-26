@@ -160,6 +160,11 @@ public:
     /// </summary>
     void keepOverDisk();
     /// <summary>
+    /// Port-only (Redux HD): keeps the map, a copy of it whose file was <paramref name="copied"/>, over what was on the
+    /// disk then. What another program wrote since is a change still to be asked about: the copy hasn't it.
+    /// </summary>
+    void keepOverDiskAsOf(const FileStamp& copied);
+    /// <summary>
     /// Tells the map maker how many of the open map's objects, and of its mission's units, the editor doesn't know, if any,
     /// and what a save of a mission read from the game's files changes.
     /// </summary>

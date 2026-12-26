@@ -558,3 +558,21 @@ void MapDocument::keepOverDisk()
 
     noteFiles();
 }
+
+void MapDocument::keepOverDiskAsOf(const FileStamp& copied)
+{
+    keepOverDisk();
+
+    for (FileStamp& stamp : _stamps)
+    {
+        if (copied != FileStamp{} && stamp != FileStamp{} && stamp.written > copied.written)
+        {
+            stamp = {};
+        }
+    }
+
+    if (_stamps.back() == FileStamp{})
+    {
+        missionText = {};
+    }
+}

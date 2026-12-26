@@ -1741,13 +1741,13 @@ bool putKeptMission(EditorMap& map, const std::string& text)
 
     root->Value.erase(MCMissionFields::EventsKey);
 
-    if (!MCReadMission(MCJsonText::Written(root->Value)).Mistakes.empty())
+    if (!MCReadUnfinishedMission(MCJsonText::Written(root->Value)).Mistakes.empty())
     {
         return false;
     }
 
     // With its events here: a building can have a side only because one of them takes it.
-    const MCMissionReading reading = MCReadMission(text);
+    const MCMissionReading reading = MCReadUnfinishedMission(text);
 
     if (!MissionOnMapChecks(map, reading).runBesidesEvents().empty())
     {
