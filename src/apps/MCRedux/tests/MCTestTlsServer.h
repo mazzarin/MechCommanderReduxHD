@@ -135,7 +135,9 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
     /// A TLS server on 127.0.0.1 for one connection, with the test authority's certificate for localhost: it speaks
     /// <see cref="MCSetup::Alpn"/> (none: no protocol) and echoes what it's sent, or answers a request's head with
     /// <see cref="MCSetup::Answer"/> (or AnswerTo's) and ends; or, not <see cref="MCSetup::Speaks"/>,
-    /// takes the connection and never answers; or, not <see cref="MCSetup::Reads"/>, never reads past the handshake.
+    /// takes the connection and never answers; or, not <see cref="MCSetup::Reads"/>, never reads past the handshake, or
+    /// past the request it answers, and leaves the connection open. <see cref="MCSetup::Proxy"/>: it's a proxy to itself,
+    /// and first takes the CONNECT one is asked with.
     /// <see cref="MCSetup::Tls12"/>: it speaks nothing newer than TLS 1.2, and with <see cref="MCSetup::ClaimsTls13"/> its
     /// hello claims TLS 1.3 all the same. <see cref="MCSetup::Certificate"/> is what it shows instead, if any, a PEM of
     /// the same key's.
@@ -148,6 +150,7 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
             std::string Alpn{MCMcoRelay::Alpn};
             bool Speaks = true;
             bool Reads = true;
+            bool Proxy = false;
             bool Tls12 = false;
             bool ClaimsTls13 = false;
             std::string Answer;
@@ -178,6 +181,9 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
         uint16_t Port() const { return _Port; }
 
     private:
+        /// <summary>The end of a request's head.</summary>
+        static constexpr std::string_view HeadEnd = "\r\n\r\n";
+
         bool Wait(MCSocket::Handle socket, bool write) const
         {
             std::array<MCSocketTransport::MCWaiting, 1> waiting{MCSocketTransport::MCWaiting{socket, write}};
@@ -250,7 +256,7 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
                         mbedtls_ssl_setup(&ssl, &config) == 0;
             }
 
-            if (ready)
+            if (ready && (!_Setup.Proxy || LetThrough(socket)))
             {
                 mbedtls_ssl_set_bio(&ssl, &connection, &ServerSend, &ServerReceive, nullptr);
                 int code = 0;
@@ -286,6 +292,30 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
             mbedtls_x509_crt_free(&chain);
             mbedtls_ctr_drbg_free(&random);
             mbedtls_entropy_free(&entropy);
+        }
+
+        /// <summary>Takes a proxy's CONNECT and says the way through is made; false when none came.</summary>
+        bool LetThrough(MCSocket::Handle socket)
+        {
+            constexpr std::string_view Through = "HTTP/1.1 200 Connection established\r\n\r\n";
+            std::array<uint8_t, EchoBytes> bytes{};
+            std::string head;
+
+            while (!head.contains(HeadEnd))
+            {
+                const int read = Wait(socket, false) ? _Sockets.Receive(socket, bytes) : -1;
+
+                if (read < 0)
+                {
+                    return false;
+                }
+
+                head.append(bytes.begin(), bytes.begin() + read);
+            }
+
+            return head.starts_with("CONNECT ") &&
+                   _Sockets.Send(socket, {reinterpret_cast<const uint8_t*>(Through.data()), Through.size()}) ==
+                       static_cast<int>(Through.size());
         }
 
         /// <summary>Reads what the client sent next; 0 or less at its end.</summary>
@@ -341,7 +371,7 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
             std::array<unsigned char, EchoBytes> bytes{};
             std::string head;
 
-            while (!head.contains("\r\n\r\n"))
+            while (!head.contains(HeadEnd))
             {
                 const int read = Read(ssl, socket, bytes);
 
@@ -355,7 +385,8 @@ gv3drTclyl8SBjck4nPi6IiQifddrZC19iE1urrcJS8opY32E+j00fT6
 
             const std::string answer = _Setup.AnswerTo ? _Setup.AnswerTo(head) : _Setup.Answer;
 
-            if (Write(ssl, socket, {reinterpret_cast<const unsigned char*>(answer.data()), answer.size()}))
+            if (Write(ssl, socket, {reinterpret_cast<const unsigned char*>(answer.data()), answer.size()}) &&
+                _Setup.Reads)
             {
                 mbedtls_ssl_close_notify(&ssl);
             }
