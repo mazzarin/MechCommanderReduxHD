@@ -55,6 +55,12 @@ namespace
         return {text.begin(), text.end()};
     }
 
+    /// <summary>The file single-player mission <paramref name="file"/> is a campaign of one mission by.</summary>
+    std::string SoloMasterOf(std::string_view file)
+    {
+        return std::format("data/missions/campaign{}.fit", file);
+    }
+
     /// <summary>The files a map called <paramref name="file"/> can't be without, each holding its path and <paramref name="salt"/>.</summary>
     std::vector<MCMapFile> FilesFor(std::string_view file, std::string_view salt = "", MCKind kind = MCKind::Match)
     {
@@ -70,6 +76,13 @@ namespace
 
         const std::string save = std::format("data/savegame/{}.{}", file, kind == MCKind::Match ? "mpk" : "sol");
         files.push_back({.Path = save, .Bytes = BytesOf(save + std::string(salt))});
+
+        if (kind == MCKind::Solo)
+        {
+            const std::string master = SoloMasterOf(file);
+            files.push_back({.Path = master, .Bytes = BytesOf(master + std::string(salt))});
+        }
+
         return files;
     }
 
@@ -938,6 +951,46 @@ TEST_CASE("Added maps: a match on one compares the same as with its files copied
     CHECK_EQ(look(both.Files, makersStock), byHand);
 }
 
+TEST_CASE("Map package: a single-player mission has its campaign of one, and no other mission's briefing")
+{
+    MCFacts facts = FactsFor("ridge");
+    facts.Kind = MCKind::Solo;
+    std::vector<MCMapFile> files = FilesFor("ridge", "", MCKind::Solo);
+    std::erase_if(files, [](const MCMapFile& file) { return file.Path == SoloMasterOf("ridge"); });
+    const MCResult<std::vector<uint8_t>> without = Zip(facts, files);
+    REQUIRE(!without.has_value());
+    CHECK_EQ(without.error(), "It lacks data/missions/campaignridge.fit, which the game needs.");
+
+    // Two missions whose names differ by the letter a match's second briefing starts with.
+    const MCGameToAddTo maker("briefings");
+    const MCGameToAddTo game("briefings-friend");
+
+    for (const std::string_view name : {"ridge", "cridge"})
+    {
+        for (const MCMapFile& file : FilesFor(name, "", MCKind::Solo))
+        {
+            Write(maker.Places.Game / file.Path, Text(file.Bytes));
+        }
+
+        Write(maker.Places.Game / std::format("data/missions/{}.txt", name), "Orders");
+    }
+
+    for (const std::string_view name : {"ridge", "cridge"})
+    {
+        MCResult<std::vector<MCMapFile>> own = MCAddedMaps::MCMapsThere(maker.Places).FilesOf(name, MCKind::Solo, {});
+        REQUIRE(own.has_value());
+        CHECK(std::ranges::contains(*own, std::format("data/missions/{}.txt", name), &MCMapFile::Path));
+        facts = FactsFor(name);
+        facts.Kind = MCKind::Solo;
+        Write(game.Maps() / std::format("{}.mcgmap", name), Text(Packed(facts, std::move(*own))));
+    }
+
+    for (const MCAddedMaps::MCMap& map : MCAddedMaps::In(game.Places))
+    {
+        CHECK_EQ(map.Why, "");
+    }
+}
+
 TEST_CASE("Map package: what a map's own scripts include goes with it, but for the game's own")
 {
     const MCGameToAddTo maker("includes");
@@ -1111,7 +1164,7 @@ TEST_CASE("Campaign package: one that isn't right is refused")
     CHECK(Has(spoiled([](MCForged& it) { it.List["operations"][1]["missions"].push_back("relief"); }),
               "relief.fit, which the game needs"));
     CHECK(Has(spoiled([](MCForged& it) { it.List["operations"].erase(1); }),
-              "data/missions/convoy.abl isn't a file of the campaign frontier's missions"));
+              "data/missions/campaignconvoy.fit isn't a file of the campaign frontier's missions"));
 
     // Its list's own members.
     CHECK(Has(listed("id", "exodus"), "\"id\""));
