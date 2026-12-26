@@ -88,6 +88,25 @@ namespace
   },
   "objectives": [{ "do": "destroy all enemies", "description": "Destroy the keeper", "reward": 2500 }]
 })";
+    /// <summary>A third, for the campaign the game plays: its middle one.</summary>
+    constexpr std::string_view Ridge = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "The Ridge",
+  "drop zones": [[150, 120]],
+  "settings": { "drop weight": 200 },
+  "units": {
+    "lookout": { "type": "Armored Car", "at": [150, 175], "side": "enemy", "orders": { "do": "sentry" } }
+  },
+  "objectives": [{ "do": "destroy all enemies", "description": "Destroy the lookout", "reward": 4000 }]
+})";
+    constexpr std::string_view LongFrontier = R"({
+  "format": 1,
+  "name": "Frontier Days",
+  "summary": "Two days on the border, with one company.",
+  "missions": ["patrol", ["ridge", "river"]],
+  "operations": ["Border", "Crossing"]
+})";
     constexpr std::string_view Frontier = R"({
   "format": 1,
   "name": "Frontier Days",
@@ -321,6 +340,19 @@ TEST_CASE(
                              "patrol's.\n");
         CHECK(Run({"campaign", "frontier", "--build"}).Text.starts_with("frontier: nothing wrong.\n"));
 
+        // A mission left at a new one's drop weight pays for what the player's force doesn't weigh.
+        REQUIRE_EQ(Run({"new", "ridge", "--solo"}).Code, Done);
+        std::string unweighed(Ridge);
+        constexpr std::string_view Settings = R"(  "settings": { "drop weight": 200 },)";
+        unweighed.replace(unweighed.find(Settings), Settings.size(), "");
+        WriteBytes(maker.TextPath("ridge"), unweighed);
+        WriteBytes(CampaignText(maker, "heavy"),
+                   R"({ "format": 1, "name": "Heavy Days", "missions": ["patrol", "ridge"] })");
+        CHECK(Has(
+            Run({"campaign", "heavy", "--build"}).Text,
+            "ridge has a new mission's drop weight, 990 tons. The game pays for each ton the player doesn't use, so "
+            "set it in each mission.\n"));
+
         CHECK_EQ(Run({"pack", "frontier"}).Text,
                  "Say who made the campaign: --author \"a name\". It's kept for its next packages.\n");
         const Ran packed = Run({"pack", "frontier", "--author", "Ronin", "--out", package.string()});
@@ -377,6 +409,9 @@ TEST_CASE_ISOLATED("game: an added campaign is played from CAMPAIGNS to its last
         maker.TakeMapArchive();
         maker.TakeUnitArchive();
         MakeFrontier(maker);
+        REQUIRE_EQ(Run({"new", "ridge", "--solo"}).Code, Done);
+        WriteBytes(maker.TextPath("ridge"), Ridge);
+        WriteBytes(CampaignText(maker, "frontier"), LongFrontier);
         REQUIRE_EQ(Run({"campaign", "frontier", "--build"}).Code, Done);
         REQUIRE_EQ(Run({"pack", "frontier", "--author", "Ronin", "--out", package.string()}).Code, Done);
     }
@@ -393,7 +428,7 @@ TEST_CASE_ISOLATED("game: an added campaign is played from CAMPAIGNS to its last
 
     std::optional<MCMainMenuModel::MCCampaignEntry> row = RowOf("Frontier Days");
     REQUIRE(row.has_value());
-    CHECK_EQ(row->Line(), "Ronin \xC2\xB7 2 missions \xC2\xB7 Not started");
+    CHECK_EQ(row->Line(), "Ronin \xC2\xB7 3 missions \xC2\xB7 Not started");
     CHECK_EQ(row->Summary, "Two days on the border, with one company.");
     CHECK_EQ(row->Scenario, "patrol");
     CHECK(row->Stage == MCMainMenuModel::MCPackageStage::Got);
@@ -411,7 +446,7 @@ TEST_CASE_ISOLATED("game: an added campaign is played from CAMPAIGNS to its last
     CHECK_EQ(ResourcePoints, 45000);
     const std::string books = MCTestGame::BooksOf(*GlobalLog());
     Drop();
-    CHECK_EQ(Mission()->Scenarios.size(), 2u);
+    CHECK_EQ(Mission()->Scenarios.size(), 3u);
 
     CHECK_EQ(Stand(), ".");
     Win();
@@ -422,7 +457,7 @@ TEST_CASE_ISOLATED("game: an added campaign is played from CAMPAIGNS to its last
     REQUIRE(GlobalLog() != nullptr);
     CHECK_EQ(GlobalLog()->CurrentMission, 1);
     const MCCampaignMenu::MCMissionRead second = MCCampaignMenu::ReadMission();
-    CHECK_EQ(second.Title, "The River");
+    CHECK_EQ(second.Title, "The Ridge");
     CHECK_EQ(second.OperationName, "Crossing");
     CHECK_EQ(second.Operation, 2);
     CHECK_EQ(second.Mission, 1);
@@ -452,20 +487,40 @@ TEST_CASE_ISOLATED("game: an added campaign is played from CAMPAIGNS to its last
         CHECK_EQ(MCTestGame::BooksOf(*GlobalLog()), company);
     };
 
-    REQUIRE_EQ(MCLogistics::SaveCampaign("At the river"), 0);
+    REQUIRE_EQ(MCLogistics::SaveCampaign("At the ridge"), 0);
     toMain();
     row = RowOf("Frontier Days");
     REQUIRE(row.has_value());
     CHECK_EQ(row->Played, "Operation 2, Mission 1");
-    const MCOptionalRef<const MCSaves::MCSave> save = MCSaves::Game().Find("At the river", id);
+    const MCOptionalRef<const MCSaves::MCSave> save = MCSaves::Game().Find("At the ridge", id);
     REQUIRE(save.has_value());
     CHECK_EQ(save->get().OperationName, "Crossing");
     CHECK_EQ(MCTestGuest::Panel(MCMainPanel::Main).ContinueLine(), "Frontier Days \xC2\xB7 Operation 2, Mission 1");
     PressMain("continue");
     isBack();
     toMain();
-    LoadGame("At the river", id);
+    LoadGame("At the ridge", id);
     isBack();
+
+    // The middle mission won from the loaded save: the last one's briefing, in the same operation, with the same company
+    // and what the middle one paid.
+    Drop();
+    Win();
+    LeaveResults();
+    REQUIRE(MCCampaignMenu::Shown());
+    REQUIRE(GlobalLog() != nullptr);
+    CHECK_EQ(GlobalLog()->CurrentMission, 2);
+    const MCCampaignMenu::MCMissionRead third = MCCampaignMenu::ReadMission();
+    CHECK_EQ(third.Title, "The River");
+    CHECK_EQ(third.OperationName, "Crossing");
+    CHECK_EQ(third.Operation, 2);
+    CHECK_EQ(third.Mission, 2);
+    CHECK_EQ(ResourcePoints, 45000 + 7500 + 20000 + 4000 + 20000);
+    const std::string later = MCTestGame::BooksOf(*GlobalLog());
+    CHECK(Has(later, "HAWK"));
+    CHECK(Has(later, "SIREN"));
+    CHECK(!Has(later, "RONIN"));
+    CHECK_EQ(StoreIn(later), StoreIn(books));
 
     // The last mission won: the main menu, as the campaign has no movies. On Cermak, it has the campaign's planet still,
     // the first mission's (its music and its roads' speeds).
@@ -481,7 +536,7 @@ TEST_CASE_ISOLATED("game: an added campaign is played from CAMPAIGNS to its last
     CHECK(MCAddedMaps::Start(places).Campaigns.empty());
     MCFanCampaign::SetAdded({});
     CHECK(!RowOf("Frontier Days").has_value());
-    const MCOptionalRef<const MCSaves::MCSave> kept = MCSaves::Game().Find("At the river", id);
+    const MCOptionalRef<const MCSaves::MCSave> kept = MCSaves::Game().Find("At the ridge", id);
     REQUIRE(kept.has_value());
     CHECK(kept->get().Removed);
 }

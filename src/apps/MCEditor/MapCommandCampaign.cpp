@@ -213,6 +213,17 @@ namespace
         return std::format("The campaign starts with {}'s force and shop. Those of {} aren't used.", missions.front(),
                            MCMapPackage::NamesOf(later));
     }
+
+    /// <summary>
+    /// What there is to say of missions left at a new one's drop weight: the campaign pays for each ton not dropped.
+    /// </summary>
+    std::string dropWeightNote(const std::vector<std::string>& missions)
+    {
+        return std::format(
+            "{} a new mission's drop weight, {} tons. The game pays for each ton the player doesn't use, "
+            "so set it in each mission.",
+            MCMapPackage::NamesOf(missions) + (missions.size() == 1 ? " has" : " have"), MCMissionTeam().DropWeight);
+    }
 }
 
 bool isCommandCampaign(const std::string& name)
@@ -267,6 +278,7 @@ void openCampaignMissions(CommandCampaign& campaign, bool build,
     const std::vector<std::string> missions = MCCampaignMissions(campaign.source.Operations);
     std::vector<std::string> withForce;
     std::vector<std::string> elsewhere;
+    std::vector<std::string> unweighed;
 
     for (size_t i = 0; i < missions.size(); i++)
     {
@@ -282,6 +294,11 @@ void openCampaignMissions(CommandCampaign& campaign, bool build,
         }
 
         const auto& map = static_cast<const SingleMap&>((*open)->map());
+
+        if (map.settings().playerForceLimit == MCMissionTeam().DropWeight)
+        {
+            unweighed.push_back(missions[i]);
+        }
 
         if (i == 0)
         {
@@ -309,6 +326,11 @@ void openCampaignMissions(CommandCampaign& campaign, bool build,
     if (!withForce.empty())
     {
         campaign.notes.push_back(leftOutNote(missions, withForce));
+    }
+
+    if (!unweighed.empty())
+    {
+        campaign.notes.push_back(dropWeightNote(unweighed));
     }
 
     if (!elsewhere.empty())

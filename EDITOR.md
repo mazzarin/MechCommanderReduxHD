@@ -1291,7 +1291,8 @@ game does not use.
 - The player keeps the units and the pilots that remain after each mission.
 - The [reward](#objectives) of each objective increases the resource points.
 - The drop weight that the player does not use also increases the resource points, by 200 for each ton. The
-  990 tons of a new mission give too many. As a result, you must set the **Drop Weight** of each mission.
+  990 tons of a new mission give too many. As a result, you must set the **Drop Weight** of each mission. The command
+  shows you which missions have the 990 tons.
 - The shop has the same things for all of the campaign. A mission does not add to it.
 - The music and the speed on roads agree with the ground of the first mission, Port Arthur or Cermak.
 - After the last mission, the game goes to the main menu.
