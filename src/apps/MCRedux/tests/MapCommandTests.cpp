@@ -425,6 +425,8 @@ TEST_CASE("Map command: a new map, changed, given a mission and built, is the ma
     const nlohmann::json unread = Run({"show", name, "--json"}).Json();
     CHECK_EQ(unread["mistakes"], 1);
     CHECK_EQ(unread["title"], "");
+    CHECK(unread["kind"].is_null());
+    CHECK(Run({"show", name}).Text.starts_with("yard: a map, "));
     CHECK_EQ(unread["mission"], true);
 
     for (const std::string_view part : {"buildings", "units", "drop zones", "objectives", "events"})
