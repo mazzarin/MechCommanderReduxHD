@@ -906,6 +906,14 @@ MCResult<MCMap> MCAddedMaps::Remove(const MCPlaces& places, std::string_view nam
 
         found = std::ranges::find_if(maps, isMaps);
     }
+    else if (const auto map = std::ranges::find_if(maps, isMaps);
+             map != maps.end() && !found->List.Facts.File.empty() && !isMaps(*found))
+    {
+        // An unpacked map's folder may be called as another map is.
+        return std::unexpected(std::format("{} has the map {} in {}, and {} in the folder {}: remove {}, or {}.",
+                                           Folder, lowered, map->FileName(), found->List.Facts.File, found->FileName(),
+                                           found->List.Facts.File, map->FileName()));
+    }
 
     if (found == maps.end())
     {

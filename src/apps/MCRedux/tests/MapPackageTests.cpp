@@ -603,6 +603,23 @@ TEST_CASE("Added maps: one is added, listed, replaced by its next version, and t
     CHECK(Has(MCAddedMaps::Add(game.Places, first).error(), "has version 2 of it already"));
 
     CHECK(Has(MCAddedMaps::Remove(game.Places, "comet").error(), "No map called comet is added"));
+    // A folder with one map in it, called as another's package is: which is meant isn't guessed.
+    const MCResult<MCPackage> comet = MCMapPackage::FromBytes(Packed(FactsFor("comet"), FilesFor("comet")));
+    REQUIRE(comet.has_value());
+    Write(game.Maps() / "starfall" / ListName, TextOf(comet->List));
+
+    for (const MCMapFile& file : comet->Files)
+    {
+        Write(game.Maps() / "starfall" / file.Path, Text(file.Bytes));
+    }
+
+    const MCResult<MCAddedMaps::MCMap> either = MCAddedMaps::Remove(game.Places, "starfall");
+    REQUIRE(!either.has_value());
+    CHECK_EQ(either.error(), "Maps has the map starfall in starfall.mcgmap, and comet in the folder starfall: remove "
+                             "comet, or starfall.mcgmap.");
+    CHECK_EQ(game.InMaps(), std::vector<std::string>({"starfall", "starfall.mcgmap"}));
+    REQUIRE(MCAddedMaps::Remove(game.Places, "comet").has_value());
+    CHECK_EQ(game.InMaps(), std::vector<std::string>{"starfall.mcgmap"});
     REQUIRE(MCAddedMaps::Remove(game.Places, "STARFALL").has_value());
     std::filesystem::remove(game.Maps());
     CHECK_EQ(FolderContents(game.Places.Game), before);
