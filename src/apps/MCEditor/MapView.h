@@ -113,6 +113,11 @@ public:
     /// <summary>Port-only (Redux HD): whether the left button is down on the map, a tool in use.</summary>
     bool isDragging() const { return dragging; }
     /// <summary>
+    /// Port-only (Redux HD): ends the stroke under way, if there is one, as the button's release does. To call before the
+    /// map goes: what a stroke has done so far is a change only once it has ended.
+    /// </summary>
+    void finishStroke();
+    /// <summary>
     /// Port-only (Redux HD): whether a target or path is being picked on the map for a dialog, hidden meanwhile.
     /// </summary>
     bool isPicking() const;

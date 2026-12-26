@@ -91,9 +91,9 @@ void StartingForceDialog::showForce()
 {
     std::vector<SearchList::Line> lines;
 
-    for (size_t line = 0; line < _edit.lines().size(); line++)
+    for (std::vector<CString>& texts : forceTexts(_edit))
     {
-        lines.push_back({.key = line, .texts = forceLineTexts(_edit, line), .kind = {}});
+        lines.push_back({.key = lines.size(), .texts = std::move(texts), .kind = {}});
     }
 
     _lines.setLines(std::move(lines));

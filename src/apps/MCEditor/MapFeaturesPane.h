@@ -144,8 +144,15 @@ private:
     /// To call after what may have turned to another page or kind: fills the list of kinds, and lays the pictures out.
     /// </summary>
     void showListed();
-    /// <summary>Takes the pictures' states, and draws the pane again.</summary>
+    /// <summary>
+    /// To call after a pick, a side or a variant: takes the matches' states, the page's being known, and draws the pane
+    /// again.
+    /// </summary>
     void showPicked();
+    /// <summary>Whether match <paramref name="match"/> shows, or is the one Enter picks.</summary>
+    bool isMatchShown(size_t match) const;
+    /// <summary>Lays the pictures out again when the sides and variants came over the matches, or went.</summary>
+    void makeRoomForChoices();
 
     /// <summary>Works out where everything goes in the pane's width, and the scroll bar.</summary>
     void layOut();

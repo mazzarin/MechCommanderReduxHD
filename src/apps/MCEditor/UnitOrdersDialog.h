@@ -4,7 +4,8 @@
 #include <memory>
 #include <vector>
 
-class OrderEdit;
+#include "OrderEdit.h"
+
 class ParameterField;
 
 /// <summary>
@@ -81,8 +82,8 @@ protected:
     void showCommon();
     /// <summary>Shows what ends the order, and a patrol's rounds.</summary>
     void showEnd();
-    /// <summary>The place of the field in column <paramref name="column"/> of the row <paramref name="control"/> is in.</summary>
-    CRect fieldPlace(int control, int32_t column);
+    /// <summary>The place of a field at <paramref name="place"/> of the row <paramref name="control"/> is in.</summary>
+    CRect fieldPlace(int control, const OrderEdit::Place& place);
 
     /// <summary>The labels and lists of the common values (+0x5c, +0x98, +0xd4, +0x110, +0x14c, +0x188).</summary>
     CStatic tacticLabel;

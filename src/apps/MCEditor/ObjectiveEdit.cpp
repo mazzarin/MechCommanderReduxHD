@@ -115,7 +115,6 @@ void ObjectiveRowEdit::makeFields()
 {
     const auto count = (std::min)(static_cast<size_t>(parameterCount(*_objective)), FIELD_COLUMNS);
     _fields.clear();
-    _fieldsShown.assign(count, true);
 
     for (size_t i = 0; i < count; i++)
     {
@@ -123,21 +122,18 @@ void ObjectiveRowEdit::makeFields()
 
         if (parameter.type == PARAMETER_NUMBER)
         {
-            _fieldsShown.clear();
             return;
         }
 
         _fields.emplace_back(ParameterEdit::make(parameter, targetFilter(_objective->type, _objective->side)));
-        _fieldsShown[i] = i == 0 || _objective->parameters[i - 1]->isSet();
     }
 }
 
-void ObjectiveRowEdit::fieldChanged(size_t field)
+size_t ObjectiveRowEdit::shownFields() const
 {
-    if (field + 1 < _fieldsShown.size() && !_fields[field]->text().IsEmpty())
-    {
-        _fieldsShown[field + 1] = true;
-    }
+    const auto isSet = [](const std::shared_ptr<ParameterEdit>& field) { return !field->text().IsEmpty(); };
+    const auto last = std::ranges::find_if(_fields.rbegin(), _fields.rend(), isSet);
+    return (std::min)(static_cast<size_t>(_fields.rend() - last) + 1, _fields.size());
 }
 
 void ObjectiveRowEdit::setPrimary(bool isPrimary)

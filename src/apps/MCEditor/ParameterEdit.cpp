@@ -79,7 +79,10 @@ bool NumberEdit::save([[maybe_unused]] EditorMap& map)
 {
     if (!_text.IsEmpty())
     {
-        _number.value = _text == resourceText(IDS_ALL) ? PARAMETER_ALL : atol(_text);
+        // Port: one over what a mission's text can have is the most, in the map's script too. Its save took what is left of
+        // a larger one in 32 bits.
+        _number.value =
+            _text == resourceText(IDS_ALL) ? PARAMETER_ALL : typedNumber(_text, MCMissionLimit::DelaySeconds);
     }
 
     return true;

@@ -7,9 +7,11 @@
 #include "../../MCEditor/EditorMap.h"
 #include "../../MCEditor/EditorText.h"
 #include "../../MCEditor/ObjectiveEdit.h"
+#include "../../MCEditor/ObjectiveRowsLayout.h"
 #include "mission/MCMissionSource.h"
 
 #include <format>
+
 #include <optional>
 #include <string>
 #include <vector>
@@ -87,23 +89,9 @@ namespace
         return text.GetString();
     }
 
-    /// <summary>Which of a row's three targets show: "110" for the first two.</summary>
-    std::string ShownFields(const ObjectiveRowEdit& row)
-    {
-        std::string shown;
-
-        for (size_t field = 0; field < ObjectiveRowEdit::FIELD_COLUMNS; field++)
-        {
-            shown += row.isFieldShown(field) ? '1' : '0';
-        }
-
-        return shown;
-    }
-
     void PickIn(ObjectiveRowEdit& row, size_t field, const MapPick& pick)
     {
         row.fields()[field]->setPicked(pick);
-        row.fieldChanged(field);
     }
 }
 
@@ -129,7 +117,7 @@ TEST_CASE("Objectives box: a row has what its kind has")
     CHECK_EQ(second.kinds().front(), static_cast<int32_t>(OBJECTIVE_NONE));
     CHECK(!first.mayCompletePrevious());
     CHECK_EQ(first.kind(), static_cast<int32_t>(OBJECTIVE_DESTROY_BUILDINGS));
-    CHECK_EQ(ShownFields(first), std::string("110"));
+    CHECK_EQ(first.shownFields(), size_t{2});
     CHECK_EQ(Text(first.fields()[0]->text()), std::string("Processing Plant"));
     CHECK_EQ(first.fields()[1]->pickMode(), first.fields()[0]->pickMode());
 
@@ -139,15 +127,24 @@ TEST_CASE("Objectives box: a row has what its kind has")
     CHECK(!second.mayCompletePrevious());
     CHECK(!second.hasMore());
     CHECK(second.fields().empty());
+    CHECK_EQ(second.shownFields(), size_t{0});
 
     second.chooseKind(OBJECTIVE_DESTROY_UNITS);
     CHECK_EQ(Text(second.description), std::string("Destroy Units"));
     CHECK(second.isPrimary() && second.mayBePrimary() && second.mayHaveMarker() && second.mayCompletePrevious());
-    CHECK_EQ(ShownFields(second), std::string("100"));
+    CHECK_EQ(second.shownFields(), size_t{1});
     PickIn(second, 0, {});
-    CHECK_EQ(ShownFields(second), std::string("100"));
+    CHECK_EQ(second.shownFields(), size_t{1});
     PickIn(second, 0, open.Pick(Car));
-    CHECK_EQ(ShownFields(second), std::string("110"));
+    CHECK_EQ(second.shownFields(), size_t{2});
+    // One that's cleared takes the empty one after it along, but none that's set.
+    second.fields()[0]->clear();
+    CHECK_EQ(second.shownFields(), size_t{1});
+    PickIn(second, 0, open.Pick(Car));
+    PickIn(second, 1, open.Pick(Truck));
+    CHECK_EQ(second.shownFields(), size_t{3});
+    second.fields()[0]->clear();
+    CHECK_EQ(second.shownFields(), size_t{3});
 
     // Its number has no field, and there's no place to mark.
     second.chooseKind(OBJECTIVE_DESTROY_ALL);
@@ -207,7 +204,7 @@ TEST_CASE("Objectives box: a refused row leaves the map as it was")
     CHECK_EQ(Text(again.row(1).description), std::string("Stop them"));
     CHECK(!again.row(1).isPrimary());
     CHECK(again.row(1).completesPrevious);
-    CHECK_EQ(ShownFields(again.row(1)), std::string("111"));
+    CHECK_EQ(again.row(1).shownFields(), size_t{3});
     CHECK_EQ(Text(again.row(2).take(map)), std::string());
     CHECK_EQ(again.row(2).kind(), static_cast<int32_t>(OBJECTIVE_MOVE_TO_AREA));
     CHECK(!again.put());
@@ -326,6 +323,12 @@ TEST_CASE_ISOLATED("Objectives box: objectives made in the window are saved as t
                               "expect status Click a unit\n"
                               "click cell {1},{2}\n"
                               "expect text #row-1-value-0 Sedan\n"
+                              // The next target's line is under it, and goes with it.
+                              "expect class #row-1-value-1 field\n"
+                              "click #row-1-value-0 right\n"
+                              "expect class #row-1-value-1 hidden\n"
+                              "click #row-1-value-0-box\n"
+                              "click cell {1},{2}\n"
                               "click #row-1-value-1-box\n"
                               "click cell {3},{4}\n"
                               "click #row-1-description-box\n"
@@ -392,6 +395,63 @@ TEST_CASE_ISOLATED("Objectives box: objectives made in the window are saved as t
     REQUIRE(side.put());
     REQUIRE(open.Document.saveAll(open.Game.MapPath(OwnMap), true));
     CHECK_EQ(DifferentFiles(byWindow, FilesOf(open.Game)), "");
+}
+
+/// <summary>
+/// Windows' box, whose arithmetic is apart from its windows: a row is as high as its targets' lines, and the box as its
+/// rows, which scroll once the screen has no room for more.
+/// </summary>
+TEST_CASE("Editor window: the objectives' rows on Windows are as high as their targets need")
+{
+    using namespace ObjectiveRowsLayout;
+
+    // The template's row, with one target or none.
+    CHECK_EQ(rowHeight(1, false), LEAST_HEIGHT);
+    CHECK_EQ(rowHeight(1, true), LEAST_HEIGHT);
+    CHECK_EQ(settingsTop(1), 30);
+    CHECK_EQ(rowHeight(2, false), 44);
+    CHECK_EQ(rowHeight(2, true), 56);
+    CHECK_EQ(rowHeight(3, false), 62);
+    CHECK_EQ(rowHeight(3, true), 74);
+
+    constexpr int32_t Gap = 8;
+    constexpr int32_t Room = 400;
+    const std::vector<int32_t> least(SideObjectivesEdit::ROWS_SHOWN, LEAST_HEIGHT);
+    const Rows few = placeRows(least, Gap, Room);
+    // The room the template's box has for its rows.
+    CHECK_EQ(few.height, 176);
+    CHECK_EQ(few.shown, few.height);
+    CHECK(!few.scrolls());
+    CHECK_EQ(few.scrolledBy(Room), 0);
+    CHECK(placeRows({}, Gap, Room).tops.empty());
+
+    const std::vector<int32_t> uneven = {74, 38, 56, 38};
+    CHECK(placeRows(uneven, Gap, Room).tops == std::vector<int32_t>({0, 82, 128, 192}));
+
+    const std::vector<int32_t> all(SideObjectivesEdit::ROWS_SHOWN, 74);
+    CHECK(!placeRows(all, Gap, 320).scrolls());
+    const Rows many = placeRows(all, Gap, 200);
+    CHECK(many.scrolls());
+    CHECK_EQ(many.height, 320);
+    CHECK_EQ(many.shown, 200);
+    CHECK_EQ(many.scrolledBy(-1), 0);
+    CHECK_EQ(many.scrolledBy(1000), 120);
+
+    // No further than it takes, and what is in view stays.
+    CHECK_EQ(scrollToShow(many, 0, 10, 24), 0);
+    CHECK_EQ(scrollToShow(many, 0, 246, 320), 120);
+    CHECK_EQ(scrollToShow(many, 120, 164, 178), 120);
+    CHECK_EQ(scrollToShow(many, 120, 82, 100), 82);
+    // Of what is higher than the box, the top.
+    CHECK_EQ(scrollToShow(many, 0, 20, 320), 20);
+
+    constexpr int32_t ScreenTop = 0;
+    constexpr int32_t ScreenBottom = 1040;
+    CHECK_EQ(boxTop(300, 700, ScreenTop, ScreenBottom), 300);
+    CHECK_EQ(boxTop(300, 800, ScreenTop, ScreenBottom), 240);
+    CHECK_EQ(boxTop(300, 1040, ScreenTop, ScreenBottom), 0);
+    CHECK_EQ(boxTop(300, 1100, ScreenTop, ScreenBottom), 0);
+    CHECK_EQ(boxTop(-20, 1100, ScreenTop, ScreenBottom), -20);
 }
 
 #endif

@@ -1,17 +1,18 @@
 #include "stdafx.h"
 #include "HdMapDrawer.h"
+#include "EditorHdPictures.h"
 
 HdMapDrawer::~HdMapDrawer()
 {
     take();
 }
 
-void HdMapDrawer::start(MCMapPictures::MCMapData map, MCMapPictures::MCTileTable tiles,
-                        MCMapPictures::MCPictureSize size, std::function<void()> whenDone)
+void HdMapDrawer::start(MCMapPictures::MCMapData map, std::string tilesFile, MCMapPictures::MCPictureSize size,
+                        std::function<void()> whenDone)
 {
     ASSERT(!isBusy());
     _thread = std::thread(
-        [this, map = std::move(map), tiles = std::move(tiles), size, whenDone = std::move(whenDone)]
+        [this, map = std::move(map), tilesFile = std::move(tilesFile), size, whenDone = std::move(whenDone)]
         {
 #ifndef MC_EDITOR_PORTABLE
             SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
@@ -19,7 +20,7 @@ void HdMapDrawer::start(MCMapPictures::MCMapData map, MCMapPictures::MCTileTable
 
             try
             {
-                _drawn = draw(map, tiles, size);
+                _drawn = draw(map, tilesFile, size);
             }
             catch (const std::exception& error)
             {
@@ -44,10 +45,18 @@ HdMap HdMapDrawer::take()
     return std::exchange(_drawn, {});
 }
 
-HdMap HdMapDrawer::draw(const MCMapPictures::MCMapData& map, const MCMapPictures::MCTileTable& tiles,
+HdMap HdMapDrawer::draw(const MCMapPictures::MCMapData& map, const std::string& tilesFile,
                         MCMapPictures::MCPictureSize size)
 {
-    const std::expected<MCMapPictures::MCDrawn, std::string> drawn = MCMapPictures::DrawMinimap(map, tiles, size);
+    const std::expected<MCMapPictures::MCTileTable, std::string> tiles = readTileTable(tilesFile.c_str());
+
+    if (!tiles.has_value())
+    {
+        TRACE("The HD tactical map: %s\n", tiles.error().c_str());
+        return {};
+    }
+
+    const std::expected<MCMapPictures::MCDrawn, std::string> drawn = MCMapPictures::DrawMinimap(map, *tiles, size);
 
     if (!drawn.has_value())
     {

@@ -3,11 +3,12 @@
 #include "window/WindowNumbers.h"
 
 #include <string>
+#include <utility>
 
 namespace
 {
     constexpr char DISABLED[] = "disabled";
-    constexpr char LONGEST[] = "maxlength";
+
 }
 
 void NumberField::put(const std::string& text)
@@ -23,7 +24,6 @@ void NumberField::show(std::optional<int32_t> number, int32_t most)
 {
     _most = most;
     _isOn = number.has_value();
-    _field->SetAttribute(LONGEST, static_cast<int>(std::to_string(most).size()));
     put(number.has_value() ? std::to_string(*number) : std::string());
 
     if (_isOn)
@@ -45,10 +45,17 @@ std::optional<int32_t> NumberField::typed(const std::string& text)
         return std::nullopt;
     }
 
-    _text = text;
+    const std::string before = std::exchange(_text, text);
     const std::string digits = digitsOf(text);
+
+    // Counted without what a pasted number has between them: a comma would take the place of a digit.
+    if (digits.size() > std::to_string(_most).size())
+    {
+        put(before);
+        return std::nullopt;
+    }
+
     put(digits);
-    // No more digits than the most has.
     const int32_t number = wholeNumberOf(digits).value_or(0);
 
     if (number > _most)

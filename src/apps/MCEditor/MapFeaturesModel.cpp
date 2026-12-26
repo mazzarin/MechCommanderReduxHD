@@ -425,6 +425,7 @@ void MapFeaturesModel::pick(size_t index)
             other.isPicked = &other == &tile;
         }
 
+        _version++;
         _taker.takePiece(tile.piece.command);
     }
     else if (tile.isPicked)
@@ -501,7 +502,13 @@ bool MapFeaturesModel::askPage()
 
 bool MapFeaturesModel::update(const std::function<bool(size_t)>& isShown)
 {
-    bool isChanged = askPage();
+    const bool isPageChanged = askPage();
+    return updateFound(isShown) || isPageChanged;
+}
+
+bool MapFeaturesModel::updateFound(const std::function<bool(size_t)>& isShown)
+{
+    bool isChanged = false;
 
     for (size_t i = 0; i < _found.size(); i++)
     {

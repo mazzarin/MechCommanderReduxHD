@@ -16,6 +16,8 @@ namespace
     constexpr char OTHER_ROWS[] = "others";
     constexpr char MORE[] = "more";
     constexpr char OFF_CLASS[] = "off";
+    constexpr char PLACE_CLASS[] = "place";
+    constexpr char HIDDEN_CLASS[] = "hidden";
 
     // A row's fields, by what their ids have after the row's place; a target's or an area's is VALUE and its number.
     constexpr char KIND[] = "kind";
@@ -49,8 +51,9 @@ namespace
         return std::format(
             "<div class=\"row\"><div id=\"{}\" class=\"kind\"></div><div id=\"{}\" class=\"words\"></div>"
             "<div class=\"checks\"><div id=\"{}\"></div><div id=\"{}\"></div><div id=\"{}\"></div></div>"
-            "<div class=\"values\">{}</div><button id=\"{}\" class=\"push\" act=\"{}\" value=\"{}\">"
-            "More...</button><div id=\"{}\" class=\"settings\"></div></div>",
+            "<div class=\"parameters\"><div class=\"lines\"><div class=\"values\">{}</div>"
+            "<button id=\"{}\" class=\"push\" act=\"{}\" value=\"{}\">More...</button></div>"
+            "<div id=\"{}\" class=\"settings\"></div></div></div>",
             idIn(place, KIND), idIn(place, DESCRIPTION), idIn(place, PRIMARY), idIn(place, MARKER),
             idIn(place, COMPLETES_PREVIOUS), values, idIn(place, MORE), MORE, place, idIn(place, SETTINGS));
     }
@@ -162,15 +165,27 @@ void ObjectivesBox::showRow(size_t place)
     showCheck(MARKER, "Marker", row.hasMarker, row.mayHaveMarker());
     showCheck(COMPLETES_PREVIOUS, "Complete Previous", row.completesPrevious, row.mayCompletePrevious());
 
+    const size_t shown = row.shownFields();
+
     for (size_t i = 0; i < ObjectiveRowEdit::FIELD_COLUMNS; i++)
     {
         const std::string id = valueId(place, i);
         BoxField field = i < row.fields().size() ? boxFieldOf(*row.fields()[i], id) : BoxField{.id = id};
-        field.isShown = row.isFieldShown(i);
+        field.isShown = i < shown;
+
+        // One that goes as the target before it is cleared leaves the keys to that one.
+        if (!field.isShown && shown > 0 && _fields.hasKeys(id))
+        {
+            _fields.focus(valueId(place, shown - 1));
+        }
+
         _fields.show(field);
+        _document->GetElementById(id)->SetClass(PLACE_CLASS, row.isAboutPlace());
     }
 
-    _document->GetElementById(idIn(place, SETTINGS))->SetInnerRML(uiText(row.settingsText()));
+    Rml::Element& settings = *_document->GetElementById(idIn(place, SETTINGS));
+    settings.SetInnerRML(uiText(row.settingsText()));
+    settings.SetClass(HIDDEN_CLASS, row.settingsText().IsEmpty());
     _document->GetElementById(idIn(place, MORE))->SetClass(OFF_CLASS, !row.hasMore());
 }
 
@@ -232,7 +247,6 @@ void ObjectivesBox::change(size_t place, const std::string& part, const BoxField
     {
         const size_t field = wholeNumberOf<size_t>(part.substr(VALUE.size())).value_or(0);
         changeValue(*row.fields()[field], change, _host);
-        row.fieldChanged(field);
     }
 }
 

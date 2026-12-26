@@ -1,7 +1,6 @@
 #include "stdafx.h"
 #include "UnitOrdersDialog.h"
 #include "DialogLayout.h"
-#include "OrderEdit.h"
 #include "ParameterFields.h"
 #include "resource.h"
 
@@ -183,7 +182,7 @@ void UnitOrdersDialog::showCommon()
     moveSpeedList.SetCurSel(order->isRunning ? 1 : 0);
 }
 
-CRect UnitOrdersDialog::fieldPlace(int control, int32_t column)
+CRect UnitOrdersDialog::fieldPlace(int control, const OrderEdit::Place& place)
 {
     // The columns are the lists' above.
     CRect first;
@@ -195,13 +194,15 @@ CRect UnitOrdersDialog::fieldPlace(int control, int32_t column)
     ScreenToClient(&first);
     ScreenToClient(&second);
     ScreenToClient(&row);
-    const int left = first.left + column * (second.left - first.left);
-    return {left, row.top, left + first.Width(), row.bottom};
+    const int step = second.left - first.left;
+    const int left = first.left + place.column * step;
+    return {left, row.top, left + (place.columns - 1) * step + first.Width(), row.bottom};
 }
 
 void UnitOrdersDialog::makeFields()
 {
     const auto& edits = order->fields();
+    const std::vector<OrderEdit::Place> places = order->places();
 
     for (size_t i = 0; i < edits.size(); i++)
     {
@@ -209,7 +210,7 @@ void UnitOrdersDialog::makeFields()
 
         if (fields.back() != nullptr)
         {
-            fields.back()->createField(FIELD_STYLE, fieldPlace(IDC_ROUNDS, static_cast<int32_t>(i)), this,
+            fields.back()->createField(FIELD_STYLE, fieldPlace(IDC_ROUNDS, places[i]), this,
                                        FIRST_FIELD + static_cast<UINT>(i));
         }
     }
@@ -242,11 +243,12 @@ void UnitOrdersDialog::showEnd()
     }
 
     // The next row, as far below as this one is below the order's own.
-    const int apart = fieldPlace(IDC_END_AFTER, 0).top - fieldPlace(IDC_ROUNDS, 0).top;
+    const int apart = fieldPlace(IDC_END_AFTER, {}).top - fieldPlace(IDC_ROUNDS, {}).top;
 
     for (size_t i = 0; i < endFields.size(); i++)
     {
-        CRect place = fieldPlace(IDC_END_AFTER, static_cast<int32_t>(i));
+        CRect place = fieldPlace(IDC_END_AFTER, {.column = static_cast<int32_t>(i) * OrderEdit::END_FIELD_COLUMNS,
+                                                 .columns = OrderEdit::END_FIELD_COLUMNS});
         place.OffsetRect(0, apart);
         endFields[i]->createField(FIELD_STYLE, place, this, FIRST_END_FIELD + static_cast<UINT>(i));
     }

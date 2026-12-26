@@ -39,6 +39,14 @@ namespace
                 return numberText(count);
         }
     }
+
+    /// <summary>A line of the force, a unit's or another's.</summary>
+    std::vector<CString> textsOf(const ForceEdit::Line& line, bool isUnit)
+    {
+        const CString equipment =
+            isUnit ? resourceText(line.hasOwnEquipment ? IDS_EQUIPMENT_OWN : IDS_EQUIPMENT_STOCK) : CString();
+        return {line.name.c_str(), numberText(line.number), equipment};
+    }
 }
 
 CString forceKindText(ForceKind kind)
@@ -58,11 +66,19 @@ CString forceKindText(ForceKind kind)
 
 std::vector<CString> forceLineTexts(const ForceEdit& force, size_t line)
 {
-    const ForceEdit::Line shown = force.lines()[line];
-    const CString equipment = force.unitOf(line) == nullptr
-                                  ? CString()
-                                  : resourceText(shown.hasOwnEquipment ? IDS_EQUIPMENT_OWN : IDS_EQUIPMENT_STOCK);
-    return {shown.name.c_str(), numberText(shown.number), equipment};
+    return textsOf(force.lines()[line], force.unitOf(line) != nullptr);
+}
+
+std::vector<std::vector<CString>> forceTexts(const ForceEdit& force)
+{
+    std::vector<std::vector<CString>> texts;
+
+    for (const ForceEdit::Line& line : force.lines())
+    {
+        texts.push_back(textsOf(line, force.unitOf(texts.size()) != nullptr));
+    }
+
+    return texts;
 }
 
 CString forceUnitsText(const ForceEdit& force)

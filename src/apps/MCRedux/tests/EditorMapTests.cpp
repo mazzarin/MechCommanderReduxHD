@@ -813,6 +813,89 @@ TEST_CASE("Editor tools: the whole map's height set twice is undone to what it w
 }
 
 /// <summary>
+/// The corner nearest to the pointer, which is looked for near it first, is the first of the nearest of them all, as in the
+/// original's search: over the map, on its edges and off it, at each zoom's size of a tile.
+/// </summary>
+TEST_CASE("Editor tools: the corner under the pointer is the nearest of the whole map's")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    struct View
+    {
+        POINT Vertex;
+        POINT At;
+    };
+
+    constexpr int32_t TileSizes[] = {158, 79, 39};
+    constexpr int32_t Steps = 24;
+    constexpr int32_t Beyond = 3;
+    OpenedMap opened("tools-corner", Workshop);
+    EditorMap& map = opened.Map();
+    // A cliff in the middle, whose corners are far up the view from where the ground's would be.
+    VertexTool heights(RaiseStep, TEXTURE_NONE, false, 0);
+    heights.begin(map);
+    map.selectedVertices.push_back({map.maxRow / 2, map.maxCol / 2});
+    heights.setSelectedElevation(map, 30);
+    const std::unique_ptr<EditorAction> action(heights.end());
+    const std::pair<int32_t, int32_t> before = {tileWorldWidth, tileWorldHeight};
+    size_t different = 0;
+
+    for (const int32_t size : TileSizes)
+    {
+        tileWorldWidth = size;
+        tileWorldHeight = size;
+        std::vector<View> views;
+
+        for (int32_t col = 0; col <= map.maxRow; col++)
+        {
+            for (int32_t row = 0; row <= map.maxCol; row++)
+            {
+                int32_t x = 0;
+                int32_t y = 0;
+                int32_t z = 0;
+                REQUIRE(map.getVertex(col, row, &x, &y, &z));
+                int32_t viewX = 0;
+                int32_t viewY = 0;
+                map.mapToView(x, y, z, &viewX, &viewY);
+                views.push_back({{col, row}, {viewX, viewY}});
+            }
+        }
+
+        const int32_t side = size * map.maxRow;
+
+        for (int32_t i = -Beyond; i <= Steps + Beyond; i++)
+        {
+            for (int32_t j = -Beyond; j <= Steps + Beyond; j++)
+            {
+                // Uneven steps, so that the points are anywhere in a tile.
+                const POINT at = {side * i / Steps - side * j / Steps + i,
+                                  (side * i / Steps + side * j / Steps) / 2 + j};
+                const auto distance = [&at](const View& view)
+                {
+                    const int64_t across = view.At.x - at.x;
+                    const int64_t down = view.At.y - at.y;
+                    return across * across + down * down;
+                };
+
+                const POINT nearest = std::ranges::min_element(views, {}, distance)->Vertex;
+                int32_t col = -1;
+                int32_t row = -1;
+                int32_t offsetX = 0;
+                int32_t offsetY = 0;
+                REQUIRE(map.findNearestVertex(at.x, at.y, &col, &row, &offsetX, &offsetY));
+                different += col != nearest.x || row != nearest.y ? 1 : 0;
+            }
+        }
+    }
+
+    std::tie(tileWorldWidth, tileWorldHeight) = before;
+    CHECK_EQ(different, size_t{0});
+}
+
+/// <summary>
 /// Two buildings lost in one use, the first with its objective, whose place another has taken since: the undo says so and
 /// changes nothing, not even for the second.
 /// </summary>

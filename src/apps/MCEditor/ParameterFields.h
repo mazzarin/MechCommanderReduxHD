@@ -2,6 +2,8 @@
 
 #include "ParameterEdit.h"
 
+#include <functional>
+
 // The fields the order and objective dialogs make for their values, one per value with its name as a label above it
 // (the base's virtual table 0x004fd6b8; the kinds' 0x004faf98, 0x004fd358, 0x004fd8d0, 0x004fe018, 0x004fb080 and
 // 0x004fb270). The location, path and target fields pick their value on the map: they put a pick tool on the view
@@ -31,8 +33,20 @@ public:
     /// </summary>
     /// <remarks>Virtual table slot 47.</remarks>
     virtual void read() {}
+    /// <summary>
+    /// Port-only (Redux HD): shows the field in <paramref name="rect"/>, or hides it; the keys stay where they are.
+    /// </summary>
+    void place(const RECT& rect, bool isShown);
+    /// <summary>Port-only (Redux HD): leaves out its label: the first field's names them all.</summary>
+    void hideLabel() { label.ShowWindow(SW_HIDE); }
+    /// <summary>Port-only (Redux HD): <paramref name="changed"/> is told each time the value is picked or cleared.</summary>
+    void tellChanges(std::function<void()> changed) { _changed = std::move(changed); }
+    /// <summary>Port-only (Redux HD): what was picked, whole under the pointer where its box cuts it.</summary>
+    INT_PTR OnToolHitTest(CPoint point, TOOLINFO* pTI) const override;
 
 protected:
+    /// <summary>Port-only (Redux HD): the box in the field with what was picked; empty for a field without one.</summary>
+    virtual CRect pickedBox() const { return {}; }
     /// <summary>
     /// Takes the template's control info when a field makes its window from a dialog template (CreateDlg); modern
     /// MFC asserts in CWnd's own. The fields' templates have no ActiveX controls.
@@ -60,6 +74,7 @@ protected:
     CStatic label;
     /// <summary>The value (+0x78) as the field changes it.</summary>
     std::shared_ptr<ParameterEdit> _edit;
+    std::function<void()> _changed;
 
     DECLARE_MESSAGE_MAP()
 };
@@ -134,6 +149,7 @@ public:
     BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) override;
 
 protected:
+    CRect pickedBox() const override;
     /// <remarks>0x0042e730.</remarks>
     void DoDataExchange(CDataExchange* pDX) override;
     /// <summary>The button: picks a path.</summary>
@@ -166,6 +182,12 @@ public:
     BOOL createField(DWORD style, const RECT& rect, CWnd* parent, UINT id) override;
 
 protected:
+    CRect pickedBox() const override;
+    /// <summary>
+    /// Port-only (Redux HD): the pointer is on the field. A static leaves it to the dialog, and with it the right click that
+    /// clears the target.
+    /// </summary>
+    afx_msg LRESULT OnNcHitTest(CPoint point);
     /// <remarks>0x00431ca0.</remarks>
     BOOL PreCreateWindow(CREATESTRUCT& cs) override;
     /// <summary>Adds the button after the box, shows the target's type name and takes the target's cell and id.</summary>
@@ -175,7 +197,8 @@ protected:
     /// <remarks>0x00431cb0.</remarks>
     afx_msg void OnPickButton();
     /// <summary>
-    /// The picked object: shows its type name and the dialog again (and the two windows after the box).
+    /// The picked object: shows its type name and the dialog again. Port: the original also shows the two windows after the
+    /// box, the next target's; the dialog lays them out (<see cref="tellChanges"/>).
     /// </summary>
     /// <remarks>0x00431df0.</remarks>
     afx_msg LRESULT OnPicked(WPARAM wParam, LPARAM lParam);

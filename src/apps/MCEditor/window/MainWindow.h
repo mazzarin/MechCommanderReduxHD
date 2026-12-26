@@ -131,6 +131,8 @@ private:
     void keepRecoveryCopy();
     /// <summary>Asks about the open map, or opens it again, when another program changed its files.</summary>
     void checkFiles();
+    /// <summary>Whether what waits for a box or a pick on the map can go on: neither takes any more input.</summary>
+    bool isWaitOver() const;
     /// <summary>Does what the events, the shortcuts and the menus since the last round ask.</summary>
     void takeEvents();
     int32_t waitTime() const;
@@ -212,7 +214,13 @@ private:
     void setIndicator(const char* id, const CString& text);
     void openPopup(const PopupMenu& popup, SDL_FPoint point);
     void closePopup();
+    /// <summary>Shows what the button under the pointer is, or the text a field cuts, once the pointer rests there.</summary>
     void updateTip();
+    /// <summary>Gives the box <paramref name="document"/> a tip of its own: the window's is under it.</summary>
+    static void addTip(Rml::ElementDocument& document);
+    /// <summary>To call before another document comes to the front, and as the pointer or a key does something.</summary>
+    void hideTip();
+
     void togglePane(uint32_t command);
     /// <summary>Closes the pane <paramref name="id"/>, by the button in its corner.</summary>
     void closePane(std::string_view id);

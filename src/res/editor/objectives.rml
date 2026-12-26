@@ -5,19 +5,28 @@
     <style>
         body { width: 100%; height: 100%; }
         .box { width: 1040dp; max-width: 97%; }
-        .heads, .row { display: flex; flex-direction: row; align-items: center; }
+        .heads, .row { display: flex; flex-direction: row; }
         .heads { padding-bottom: 6dp; border-bottom: 1dp var(--line); color: var(--dim); }
-        .row { position: relative; height: 70dp; margin-top: 14dp; }
+        /* As tall as they need, and they scroll in a window too small for them and the box's top and foot. */
+        #rows { max-height: 65vh; overflow: hidden auto; }
+        /* A line for each target that shows, under the first one's name: what's beside them stays level with the first. */
+        .row { align-items: flex-start; min-height: 70dp; margin-top: 14dp; }
         .kind { flex: 0 0 170dp; }
         .words { flex: 0 1 200dp; min-width: 120dp; margin-left: 12dp; }
+        .row > .kind, .row > .words { margin-top: 21dp; }
         .row input.text, .row select { width: 100%; }
         .checks { flex: 0 0 146dp; margin-left: 14dp; }
-        .values { flex: 1 1 0; display: flex; flex-direction: row; margin: 0 12dp; }
-        .values .field { position: relative; flex: 0 1 120dp; margin-right: 8dp; min-width: 74dp; }
+        .row > .checks { margin-top: 2dp; }
+        .parameters { flex: 1 1 0; min-width: 0; margin-left: 12dp; }
+        .lines { display: flex; flex-direction: row; align-items: flex-start; margin-top: 21dp; }
+        .values { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; row-gap: 6dp; }
+        .values .field { position: relative; }
+        /* A place on the map needs no more. */
+        .values .field.place { width: 120dp; }
         .values .label { position: absolute; top: -21dp; left: 0; margin: 0; white-space: nowrap; }
-        .row > .push { flex: 0 0 76dp; min-width: 76dp; margin: 0; }
-        .settings { position: absolute; left: 554dp; right: 0; bottom: 0; height: 18dp; overflow: hidden; white-space: nowrap;
-                    text-overflow: ellipsis; color: var(--dim); }
+        .lines > .push { flex: 0 0 76dp; min-width: 76dp; margin: -1dp 0 0 12dp; }
+        .settings { height: 18dp; margin-top: 3dp; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+                    color: var(--dim); }
     </style>
 </head>
 <body>
@@ -29,7 +38,7 @@
                     <div class="kind">Objective</div>
                     <div class="words">Description</div>
                     <div class="checks"></div>
-                    <div class="values"><div>Parameters</div></div>
+                    <div class="parameters">Parameters</div>
                 </div>
                 <div id="rows"></div>
             </div>

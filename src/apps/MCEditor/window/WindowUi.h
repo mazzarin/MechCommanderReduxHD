@@ -25,6 +25,9 @@ std::string signRml(FindingTone tone);
 
 /// <summary>Picks the whole text of <paramref name="field"/>, when it's a field of one line.</summary>
 void pickTextOf(Rml::Element& field);
+/// <summary>The attribute of an element whose text is shown whole under the pointer while the element cuts it.</summary>
+inline constexpr char SHOWN_WHOLE[] = "shown-whole";
+
 /// <summary>
 /// Gives <paramref name="field"/> the keys, the text of a field of one line picked, as Windows' boxes do. A field that was
 /// off until now can have them too.
@@ -50,7 +53,10 @@ struct UiAct
     static constexpr int32_t RIGHT_BUTTON = 1;
 };
 
-/// <summary>Collects the events of documents.</summary>
+/// <summary>
+/// Collects the events of documents. What the arrows go over in an open drop-down list isn't chosen yet: the choice comes
+/// once the list has closed, and it's the one before when that was by Escape.
+/// </summary>
 class UiListener final : public Rml::EventListener
 {
 public:
@@ -60,10 +66,12 @@ public:
     void listenTo(Rml::ElementDocument& document);
     void ProcessEvent(Rml::Event& event) override;
     /// <summary>The events since the last call.</summary>
-    std::vector<UiAct> take() { return std::exchange(_acts, {}); }
+    std::vector<UiAct> take();
 
 private:
     std::vector<UiAct> _acts;
+    /// <summary>The list that is or was open with another choice than it had.</summary>
+    Rml::ObserverPtr<Rml::Element> _openList;
 };
 
 class WindowUi
@@ -110,6 +118,12 @@ public:
     bool isTyping() const;
     /// <summary>Whether to one of several lines, where Enter starts another.</summary>
     bool isTypingLines() const;
+    /// <summary>
+    /// Has the field that has the keys take what <paramref name="type"/> gives RmlUi: a letter, or what is pasted. The
+    /// documents are told of a change in every case; RmlUi tells of none where what came has nothing for the field, as a
+    /// line's end alone, and only took what was selected in it.
+    /// </summary>
+    void typeInField(const std::function<void()>& type);
     /// <summary>Lays the documents out and moves what moves in them.</summary>
     void update();
     std::expected<void, std::string> draw();
