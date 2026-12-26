@@ -949,6 +949,59 @@ TEST_CASE("Editor tools: a turret linked after an undo is its control's")
 }
 
 /// <summary>
+/// A turret control given to a power station and then to another is the second's alone, though its own set of turrets comes
+/// before theirs; undone and done again too.
+/// </summary>
+TEST_CASE("Editor tools: a turret control given to another power station leaves the first")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const std::string text =
+        MCEditorPlay::With(Workshop, R"("control": {)", R"("main": { "type": "Main Power", "at": [200, 150] },
+    "spare": { "type": "Main Power", "at": [240, 150] },
+    "control": {)");
+    OpenedMap opened("tools-power", text);
+    EditorMap& map = opened.Map();
+    const EditorObject& control = opened.Get("control");
+    REQUIRE(map.controlLinkFor(control) != nullptr);
+    const auto isLinked = [&](std::string_view station)
+    {
+        const ControlLink* const links = map.controlLinkFor(opened.Get(station));
+        return links != nullptr && links->isLinked(control);
+    };
+
+    std::vector<std::unique_ptr<EditorAction>> actions;
+
+    for (const std::string_view station : {"main", "spare"})
+    {
+        LinkTool link(opened.Document, true);
+        link.begin(map);
+
+        for (const EditorObject* object : {&std::as_const(opened.Get(station)), &control})
+        {
+            const POINT at = ViewOf(map, *object);
+            CHECK(link.apply(map, at.x, at.y, 0));
+        }
+
+        actions.emplace_back(link.end());
+        REQUIRE(actions.back() != nullptr);
+        CHECK(isLinked(station));
+    }
+
+    CHECK(!isLinked("main"));
+    CHECK(actions.back()->undo());
+    CHECK(isLinked("main"));
+    CHECK(!isLinked("spare"));
+    CHECK(actions.back()->redo());
+    CHECK(!isLinked("main"));
+    CHECK(isLinked("spare"));
+    CHECK(map.controlLinkFor(control)->isLinked(opened.Get("gun")));
+}
+
+/// <summary>
 /// A lake pasted level with the ground beside a wall and a bridge: its shore takes the wall off, as the water tool does,
 /// and leaves the bridge, which crosses water.
 /// </summary>

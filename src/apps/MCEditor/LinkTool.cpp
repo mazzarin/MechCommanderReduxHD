@@ -342,10 +342,15 @@ bool LinkTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         linkAction->record(*links, LinkAction::Change::Created);
     }
 
-    if (ControlLink* owner = map.controlLinkWith(*target); owner != nullptr && owner != links)
+    // Port: the control structure that has it. The original takes the first set that names it, which for a turret control may
+    // be its own, so two power stations had it.
+    const auto owner = std::ranges::find_if(map.controlLinks, [links, target](const ControlLink* other)
+                                            { return other != links && other->isLinked(*target); });
+
+    if (owner != map.controlLinks.end())
     {
-        linkAction->record(*owner, LinkAction::Change::Changed);
-        owner->removeLinked(*target);
+        linkAction->record(**owner, LinkAction::Change::Changed);
+        (*owner)->removeLinked(*target);
     }
 
     // EB-086 (fixed): the original recorded this only for a structure another control had, so linking any other one

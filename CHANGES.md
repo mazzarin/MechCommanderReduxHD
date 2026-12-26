@@ -1320,6 +1320,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   one drag can be undone too, and a turret clicked after Undo took back the click on its control is still linked to it.
 - Redoing the unlinking of a turret control no longer takes its power station's links instead, and undoing a power station's
   no longer changes its turret controls' side.
+- A turret control linked to another power station leaves the first. In the original both could keep it.
 - Team 2 wins by its own number of objectives. The original counted team 1's for it, so a match whose teams had different
   numbers could end too soon or never. The game's own maps play as they did.
 - A 240-tile map gets a movement map of its own size. The original gave it a 180-tile map's.
