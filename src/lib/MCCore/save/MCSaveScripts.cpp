@@ -40,9 +40,12 @@ namespace
     /// <summary>The timers an older battle of <paramref name="script"/>'s saved, by the numbers it has for them now.</summary>
     void NumberAsNow(std::vector<MCSavedTimer>& saved, std::string_view script)
     {
+        // Its file's whole name: another mission's may end with it (a fan's XMIS0301), whose timers are its own.
+        const std::string_view name = script.substr(script.find_last_of("\\/") + 1);
+
         for (const MCOwnTimer& timer : OwnTimers)
         {
-            if (!script.ends_with(timer.Script))
+            if (name != timer.Script)
             {
                 continue;
             }

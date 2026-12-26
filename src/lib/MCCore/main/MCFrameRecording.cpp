@@ -261,6 +261,19 @@ namespace
         return {found.begin(), found.end()};
     }
 
+    /// <summary>The log that <paramref name="unsent"/> marks to be sent.</summary>
+    std::filesystem::path LogOf(std::filesystem::path unsent)
+    {
+        unsent.replace_extension(LogExtension);
+        return unsent;
+    }
+
+    bool Deleted(const std::filesystem::path& path)
+    {
+        std::error_code error;
+        return !std::filesystem::exists(path, error) && !error;
+    }
+
     /// <summary>The first of the logs that wait is dealt with: its unsent file gone unless <paramref name="kept"/>.</summary>
     void NextUnsent(bool kept)
     {
@@ -325,10 +338,8 @@ namespace
         if (!Packing.has_value())
         {
             PackingId = id;
-            std::filesystem::path log = Unsent->front();
-            log.replace_extension(LogExtension);
             Packing = Packer().Ask(
-                [log = std::move(log), like = MCCurrentThreadPriority()]
+                [log = LogOf(Unsent->front()), like = MCCurrentThreadPriority()]
                 {
                     constexpr bool Below = true;
 
@@ -364,6 +375,13 @@ namespace
         if (!packed->has_value() || (*packed)->size() > MostPackedBytes)
         {
             DontSend(packed->has_value() ? MCNotSent{.Why = "it's too large"} : packed->error());
+            return;
+        }
+
+        // Its log, or the file that marks it, deleted since it was read (a new log puts off this one's sending).
+        if (Deleted(LogOf(Unsent->front())) || Deleted(Unsent->front()))
+        {
+            DontSend({.Why = "it was deleted"});
             return;
         }
 

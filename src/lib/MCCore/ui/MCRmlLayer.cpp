@@ -146,13 +146,16 @@ namespace
     }
 
     /// <summary>
-    /// Port-only (Redux HD): whether a text box typed in uses <paramref name="key"/>: a letter or sign it types, an
-    /// editing key's with Ctrl or Command, or one it edits, moves or submits with (Backspace, the arrows, Enter).
+    /// Port-only (Redux HD): whether a text box typed in uses <paramref name="key"/>: a letter or sign it types (the
+    /// keypad's too), an editing key's with Ctrl or Command (with Alt as well RmlUi's box doesn't edit), or one it edits,
+    /// moves or submits with (Backspace, the arrows, Enter).
     /// </summary>
     bool TextBoxUses(const SDL_KeyboardEvent& key)
     {
         const Rml::Input::KeyIdentifier known = KeyOf(key.key);
-        const bool types = key.key >= SDLK_SPACE && key.key != SDLK_DELETE && (key.key & SDLK_SCANCODE_MASK) == 0;
+        const bool keypad = key.key >= SDLK_KP_DIVIDE && key.key <= SDLK_KP_PERIOD && key.key != SDLK_KP_ENTER;
+        const bool types =
+            keypad || (key.key >= SDLK_SPACE && key.key != SDLK_DELETE && (key.key & SDLK_SCANCODE_MASK) == 0);
 
         if (!types)
         {
@@ -161,7 +164,7 @@ namespace
 
         const int held = ModifiersOf(key.mod);
         return (held & ShortcutModifiers) == 0 ||
-               ((held & (Rml::Input::KM_CTRL | Rml::Input::KM_META)) != 0 && std::ranges::contains(EditingKeys, known));
+               ((held & Rml::Input::KM_ALT) == 0 && std::ranges::contains(EditingKeys, known));
     }
 
     /// <summary>RmlUi's number for SDL's mouse button <paramref name="button"/> (left, right, middle); -1 for another.</summary>

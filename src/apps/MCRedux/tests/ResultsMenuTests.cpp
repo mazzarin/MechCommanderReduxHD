@@ -1365,8 +1365,9 @@ TEST_CASE_ISOLATED("game: CLASSIC's rematch choices write a name whole where it 
 /// <summary>
 /// CLASSIC's scroll column (release 12's, MCClassicParts::MCScroll) at the panes that have one, over lists from just past
 /// the pane to one of thousands of lines: a press under the thumb pages down and one over it up, the thumb dragged to
-/// either end of its track shows the list's, and the wheel goes a line each way. Red before: a press just under a thumb
-/// shorter than the arrow paged up, and a list of more than 19 panes never reached its last lines.
+/// either end of its track shows the list's, and the wheel goes a line each way. No page passes over a line, and a thumb
+/// dragged up after the wheel goes up. Red before: a press just under a thumb shorter than the arrow paged up, a list of
+/// more than 19 panes never reached its last lines, and a page of one passed over some.
 /// </summary>
 TEST_CASE("classic: a list's column pages toward the press and drags to its end, however long the list")
 {
@@ -1415,8 +1416,24 @@ TEST_CASE("classic: a list's column pages toward the press and drags to its end,
             CHECK(scroll.Offset() >= furthest - 1);
             CHECK(scroll.Offset() <= furthest);
             CHECK(scroll.SliderPos() + scroll.SliderHeight() <= pane - ArrowHeight);
+            // A line up by the wheel, then a pixel up by the thumb.
+            CHECK(scroll.Wheel(-MCClassicParts::WheelParts));
+            const int wheeled = scroll.Offset();
+            drag(-1);
+            CHECK(scroll.Offset() < wheeled);
             drag(-pane);
             CHECK_EQ(scroll.Offset(), 0);
+
+            for (int page = 0; page <= height && scroll.Offset() < furthest - 1; page++)
+            {
+                const int from = scroll.Offset();
+                scroll.Press(scroll.SliderPos() + scroll.SliderHeight() + 1);
+                scroll.Release(true);
+                CHECK(scroll.Offset() > from);
+                CHECK(scroll.Offset() - from <= pane);
+            }
+
+            CHECK(scroll.Offset() >= furthest - 1);
         }
     }
 }

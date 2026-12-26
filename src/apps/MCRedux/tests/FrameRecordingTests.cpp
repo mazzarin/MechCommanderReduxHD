@@ -371,6 +371,18 @@ TEST_CASE_ISOLATED(
     static_cast<void>(sent());
     CHECK(LogFiles(".unsent").empty());
     CHECK_EQ(reports.Log->Requests.size(), size_t{1});
+
+    // Nor one deleted once it's packed, before its turn to go.
+    constexpr auto LongerThanPacking = std::chrono::milliseconds(200);
+    std::ofstream(MCFrameRecording::Folder() / "2026-01-01 00-00-00.unsent") << MCTelemetry::ReportingId();
+    MCFrameRecording::StartAgainForTests();
+    static_cast<void>(sent());
+    REQUIRE_EQ(LogFiles(".unsent").size(), size_t{1});
+    std::this_thread::sleep_for(LongerThanPacking);
+    REQUIRE(std::filesystem::remove(MCFrameRecording::Folder() / "2026-01-01 00-00-00.log"));
+    static_cast<void>(sent());
+    CHECK(LogFiles(".unsent").empty());
+    CHECK_EQ(reports.Log->Requests.size(), size_t{1});
 }
 
 /// <summary>
@@ -493,8 +505,8 @@ TEST_CASE_ISOLATED("game: a frame log ends at its five minutes during a full-scr
 }
 
 /// <summary>
-/// FRAME LOG's key while a text box is typed in: one the box types, edits or submits with stays the box's; any other
-/// (ALT+L, a function key) starts and stops a log there too. Red before: Backspace started a log and took no letter.
+/// FRAME LOG's key while a text box is typed in: one the box types (the keypad's too), edits or submits with stays the
+/// box's; any other (ALT+L, a function key, Ctrl+Alt with a letter) starts and stops a log there too. Red before: Backspace started a log and took no letter.
 /// </summary>
 TEST_CASE_ISOLATED("game: a text box keeps its keys from FRAME LOG's binding, which works in it by any other key")
 {
@@ -505,7 +517,9 @@ TEST_CASE_ISOLATED("game: a text box keeps its keys from FRAME LOG's binding, wh
 
     constexpr uint32_t BackspaceKey = 0x0e;
     constexpr uint32_t LetterKey = 0x10;
+    constexpr uint32_t KeypadKey = 0x4f;
     constexpr uint32_t FunctionKey = 0x57;
+    constexpr uint32_t PasteKey = 0x2f;
     REQUIRE(MCTestGame::StartLogistics());
     MCTestGame::RunWhileChanging(FrameSeconds);
     MCMenuScreens::LeaveCampaign();
@@ -534,10 +548,21 @@ TEST_CASE_ISOLATED("game: a text box keeps its keys from FRAME LOG's binding, wh
     MCScreenInput::RealKey(SDL_SCANCODE_Q);
     CHECK(!MCFrameRecording::Running());
 
+    bind(KeypadKey);
+    MCScreenInput::RealKey(SDL_SCANCODE_KP_1, SDL_KMOD_NUM);
+    CHECK(!MCFrameRecording::Running());
+
     bind(FunctionKey);
     MCScreenInput::RealKey(SDL_SCANCODE_F11);
     CHECK(MCFrameRecording::Running());
     MCScreenInput::RealKey(SDL_SCANCODE_F11);
+    CHECK(!MCFrameRecording::Running());
+
+    // Ctrl+Alt+V, which pastes nothing.
+    bind(PasteKey | KeyCtrl | KeyAlt);
+    MCScreenInput::RealKey(SDL_SCANCODE_V, SDL_KMOD_LCTRL | SDL_KMOD_LALT);
+    CHECK(MCFrameRecording::Running());
+    MCScreenInput::RealKey(SDL_SCANCODE_V, SDL_KMOD_LCTRL | SDL_KMOD_LALT);
     CHECK(!MCFrameRecording::Running());
 
     MCKeyBindings::SetPlayer(MCKeyBindings::Defaults());
