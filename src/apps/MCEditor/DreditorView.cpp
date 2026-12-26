@@ -1734,9 +1734,11 @@ void DreditorView::OnTerrainCommand(UINT nID)
 
 void DreditorView::OnOverlayCommand(UINT nID)
 {
+    // The one in use is put away, which changes nothing in the frame.
+    const bool isPutAway = toolCommand == static_cast<int32_t>(nID);
     overlayCommand(nID);
 
-    if (auto* frame = static_cast<CFrameWnd*>(AfxGetApp()->GetMainWnd()); frame != nullptr)
+    if (auto* frame = static_cast<CFrameWnd*>(AfxGetApp()->GetMainWnd()); frame != nullptr && !isPutAway)
     {
         frame->RecalcLayout(TRUE);
     }
