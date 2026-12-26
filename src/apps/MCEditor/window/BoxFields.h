@@ -85,6 +85,8 @@ public:
     const CString& text(const std::string& id) const { return _shown.at(id).text; }
     /// <summary>Gives the keys to the field <paramref name="id"/>.</summary>
     void focus(const std::string& id) const;
+    /// <summary>Whether the field <paramref name="id"/> has the keys.</summary>
+    bool hasKeys(const std::string& id) const;
 
 private:
     Rml::Element& hostOf(const std::string& id) const;

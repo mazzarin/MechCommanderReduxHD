@@ -10,6 +10,7 @@
 #include "mission/MCMissionSource.h"
 
 #include <format>
+
 #include <optional>
 #include <string>
 #include <vector>
@@ -87,23 +88,9 @@ namespace
         return text.GetString();
     }
 
-    /// <summary>Which of a row's three targets show: "110" for the first two.</summary>
-    std::string ShownFields(const ObjectiveRowEdit& row)
-    {
-        std::string shown;
-
-        for (size_t field = 0; field < ObjectiveRowEdit::FIELD_COLUMNS; field++)
-        {
-            shown += row.isFieldShown(field) ? '1' : '0';
-        }
-
-        return shown;
-    }
-
     void PickIn(ObjectiveRowEdit& row, size_t field, const MapPick& pick)
     {
         row.fields()[field]->setPicked(pick);
-        row.fieldChanged(field);
     }
 }
 
@@ -129,7 +116,7 @@ TEST_CASE("Objectives box: a row has what its kind has")
     CHECK_EQ(second.kinds().front(), static_cast<int32_t>(OBJECTIVE_NONE));
     CHECK(!first.mayCompletePrevious());
     CHECK_EQ(first.kind(), static_cast<int32_t>(OBJECTIVE_DESTROY_BUILDINGS));
-    CHECK_EQ(ShownFields(first), std::string("110"));
+    CHECK_EQ(first.shownFields(), size_t{2});
     CHECK_EQ(Text(first.fields()[0]->text()), std::string("Processing Plant"));
     CHECK_EQ(first.fields()[1]->pickMode(), first.fields()[0]->pickMode());
 
@@ -139,15 +126,24 @@ TEST_CASE("Objectives box: a row has what its kind has")
     CHECK(!second.mayCompletePrevious());
     CHECK(!second.hasMore());
     CHECK(second.fields().empty());
+    CHECK_EQ(second.shownFields(), size_t{0});
 
     second.chooseKind(OBJECTIVE_DESTROY_UNITS);
     CHECK_EQ(Text(second.description), std::string("Destroy Units"));
     CHECK(second.isPrimary() && second.mayBePrimary() && second.mayHaveMarker() && second.mayCompletePrevious());
-    CHECK_EQ(ShownFields(second), std::string("100"));
+    CHECK_EQ(second.shownFields(), size_t{1});
     PickIn(second, 0, {});
-    CHECK_EQ(ShownFields(second), std::string("100"));
+    CHECK_EQ(second.shownFields(), size_t{1});
     PickIn(second, 0, open.Pick(Car));
-    CHECK_EQ(ShownFields(second), std::string("110"));
+    CHECK_EQ(second.shownFields(), size_t{2});
+    // One that's cleared takes the empty one after it along, but none that's set.
+    second.fields()[0]->clear();
+    CHECK_EQ(second.shownFields(), size_t{1});
+    PickIn(second, 0, open.Pick(Car));
+    PickIn(second, 1, open.Pick(Truck));
+    CHECK_EQ(second.shownFields(), size_t{3});
+    second.fields()[0]->clear();
+    CHECK_EQ(second.shownFields(), size_t{3});
 
     // Its number has no field, and there's no place to mark.
     second.chooseKind(OBJECTIVE_DESTROY_ALL);
@@ -207,7 +203,7 @@ TEST_CASE("Objectives box: a refused row leaves the map as it was")
     CHECK_EQ(Text(again.row(1).description), std::string("Stop them"));
     CHECK(!again.row(1).isPrimary());
     CHECK(again.row(1).completesPrevious);
-    CHECK_EQ(ShownFields(again.row(1)), std::string("111"));
+    CHECK_EQ(again.row(1).shownFields(), size_t{3});
     CHECK_EQ(Text(again.row(2).take(map)), std::string());
     CHECK_EQ(again.row(2).kind(), static_cast<int32_t>(OBJECTIVE_MOVE_TO_AREA));
     CHECK(!again.put());
@@ -326,6 +322,12 @@ TEST_CASE_ISOLATED("Objectives box: objectives made in the window are saved as t
                               "expect status Click a unit\n"
                               "click cell {1},{2}\n"
                               "expect text #row-1-value-0 Sedan\n"
+                              // The next target's line is under it, and goes with it.
+                              "expect class #row-1-value-1 field\n"
+                              "click #row-1-value-0 right\n"
+                              "expect class #row-1-value-1 hidden\n"
+                              "click #row-1-value-0-box\n"
+                              "click cell {1},{2}\n"
                               "click #row-1-value-1-box\n"
                               "click cell {3},{4}\n"
                               "click #row-1-description-box\n"

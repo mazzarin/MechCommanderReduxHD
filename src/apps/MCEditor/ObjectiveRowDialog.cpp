@@ -162,7 +162,8 @@ void ObjectiveRowDialog::showFields()
         fields.push_back(row.kind() == OBJECTIVE_MOVE_TO_AREA
                              ? std::unique_ptr<ParameterField>(std::make_unique<AreaField>(edits[i]))
                              : std::make_unique<TargetField>(edits[i]));
-        fields.back()->createField(row.isFieldShown(i) ? SHOWN_FIELD : HIDDEN_FIELD, rect, this, static_cast<UINT>(i));
+        fields.back()->createField(i < row.shownFields() ? SHOWN_FIELD : HIDDEN_FIELD, rect, this,
+                                   static_cast<UINT>(i));
         rect.left = rect.right + gap;
         rect.right = rect.left + width;
     }

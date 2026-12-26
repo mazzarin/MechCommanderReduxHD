@@ -91,6 +91,11 @@ void BoxFields::focus(const std::string& id) const
     giveKeysTo(controlOf(id));
 }
 
+bool BoxFields::hasKeys(const std::string& id) const
+{
+    return hostOf(id).Contains(_document->GetContext()->GetFocusElement());
+}
+
 void BoxFields::make(const BoxField& field, Rml::Element& host) const
 {
     const bool hasNameOver = field.kind != BoxField::Kind::Check && !field.name.IsEmpty();
