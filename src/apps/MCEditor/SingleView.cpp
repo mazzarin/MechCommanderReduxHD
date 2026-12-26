@@ -4,6 +4,7 @@
 #include "EditorMap.h"
 #include "MainFrame.h"
 #include "ObjectivesTeamDialog.h"
+#include "DistributionDialog.h"
 #include "DistributionFile.h"
 #include "EditorText.h"
 #include "MissionForce.h"
@@ -18,14 +19,12 @@
 #include "EditorFiles.h"
 
 #include <direct.h>
-#include <mmsystem.h>
 #include <rpc.h>
 
 namespace
 {
     /// <summary>The distribution file's extension and the save dialog's filter.</summary>
     const char* const DPK_EXTENSION = ".dpk";
-    const char* const DPK_FILTER = "MCX Distribution Files (*.dpk)|*.dpk|All Files (*.*)|*.*||";
     /// <summary>The folders the mission's files are in, from the editor's current folder.</summary>
     const char* const MISSIONS_FOLDER = "data\\missions\\";
     const char* const TERRAIN_FOLDER = "data\\terrain\\";
@@ -144,6 +143,12 @@ void SingleView::OnMissionShop()
 
 void SingleView::OnFileWriteDistributionFileDpk()
 {
+    // Port-only (Redux HD): saved in full first, as the match maps' is, so the files packed are the map's as it is now.
+    if (!static_cast<DreditorDoc*>(m_pDocument)->saveChecked())
+    {
+        return;
+    }
+
     CString name = m_pDocument->GetTitle();
 
     if (name.IsEmpty())
@@ -167,42 +172,18 @@ void SingleView::OnFileWriteDistributionFileDpk()
         name = name.Left(name.GetLength() - 4);
     }
 
-    // Where the .dpk goes: asked until a file there can be made.
-    CString folder;
-    CString dpkName;
-    CFileDialog dialog(FALSE, DPK_EXTENSION, name + DPK_EXTENSION,
-                       OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_OVERWRITEPROMPT, DPK_FILTER, nullptr);
-    bool chosen = false;
+    // Port-only (Redux HD): its own package is written there; the rest is the original's .dpk.
+    CString folder = askDistributionFile(*this, *static_cast<DreditorDoc*>(m_pDocument), name);
 
-    while (!chosen)
+    if (folder.IsEmpty())
     {
-        if (dialog.DoModal() != IDOK)
-        {
-            return;
-        }
-
-        folder = dialog.GetPathName();
-        CFile test;
-        CFileException exception;
-
-        if (test.Open(folder, CFile::modeCreate | CFile::modeNoTruncate, &exception))
-        {
-            if (const int slash = folder.ReverseFind('\\'); slash != -1)
-            {
-                dpkName = folder.Right(folder.GetLength() - slash - 1);
-                dpkName.Replace(DPK_EXTENSION, "");
-                folder = folder.Left(slash + 1);
-            }
-            else
-            {
-                dpkName = folder;
-                dpkName.Replace(DPK_EXTENSION, "");
-                folder.Empty();
-            }
-
-            chosen = true;
-        }
+        return;
     }
+
+    const int slash = folder.ReverseFind('\\');
+    CString dpkName = folder.Mid(slash + 1);
+    dpkName.Replace(DPK_EXTENSION, "");
+    folder = folder.Left(slash + 1);
 
     BeginWaitCursor();
 
@@ -325,8 +306,6 @@ void SingleView::OnFileWriteDistributionFileDpk()
     DeleteFileA(RESPONSE_FILE);
     DeleteFileA(name + ".FST");
 
-    CString sound = EditorDataPath();
-    sound += "\\Data\\Sound\\cmpwin.wav";
-    PlaySoundA(sound, nullptr, SND_FILENAME | SND_ASYNC);
+    playDistributionSound();
     EndWaitCursor();
 }

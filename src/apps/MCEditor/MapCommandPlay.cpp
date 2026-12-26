@@ -5,6 +5,7 @@
 #include "EditorPath.h"
 #include "EditorTile.h"
 #include "MapCommandParts.h"
+#include "MapPack.h"
 #include "MapOverlay.h"
 #include "MissionFile.h"
 #include "MoverObject.h"
@@ -540,28 +541,6 @@ namespace
         std::optional<double> _endedAt;
         std::string _stopped;
     };
-
-    /// <summary>Why a map of the player's own can't be played as it is; nothing for one built from its text as it stands.</summary>
-    std::optional<std::string> whyNotBuilt(const CommandMap& open)
-    {
-        const CString missions = EditorDataPath() + "\\Data\\Missions\\" + open.name.c_str();
-        std::error_code textError;
-        std::error_code builtError;
-        const auto text = std::filesystem::last_write_time(filePath(missions + MISSION_TEXT_SUFFIX), textError);
-        const auto built = std::filesystem::last_write_time(filePath(missions + ".fit"), builtError);
-
-        if (builtError)
-        {
-            return std::format("{} hasn't been built yet: --map build {} writes the files the game plays.", open.name,
-                               open.name);
-        }
-
-        // A save writes the mission's text before the files built from it.
-        return !textError && text > built
-                   ? std::optional(std::format("{} has changed since the map was built: --map build {} first.",
-                                               open.textName(), open.name))
-                   : std::nullopt;
-    }
 }
 
 void setMapCommandGame(const std::filesystem::path& program)
@@ -580,7 +559,7 @@ CommandReport playCommand(const CommandOptions& options)
 
     if ((*open)->own)
     {
-        if (const std::optional<std::string> why = whyNotBuilt(**open); why.has_value())
+        if (const std::optional<std::string> why = whyMapNotBuilt((*open)->name.c_str()); why.has_value())
         {
             return CommandReport::notRun(*why);
         }

@@ -86,7 +86,7 @@ BEGIN
         MENUITEM "&Save...\tCtrl+S", ID_FILE_SAVE
         MENUITEM "Save &As...", ID_FILE_SAVE_AS
         MENUITEM SEPARATOR
-        MENUITEM "&Write Distribution File (DPK)...", ID_FILE_WRITE_DISTRIBUTION_FILE_DPK
+        MENUITEM "&Write Distribution File...", ID_FILE_WRITE_DISTRIBUTION_FILE_DPK
         MENUITEM SEPARATOR
         MENUITEM "Save &Map Only", ID_FILE_SAVE_MAP_ONLY
         MENUITEM SEPARATOR

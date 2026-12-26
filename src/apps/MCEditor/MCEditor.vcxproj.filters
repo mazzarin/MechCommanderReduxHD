@@ -27,6 +27,7 @@
     <ClCompile Include="DaoDatabase.cpp" />
     <ClCompile Include="DaoRecordset.cpp" />
     <ClCompile Include="DialogTheme.cpp" />
+    <ClCompile Include="DistributionDialog.cpp" />
     <ClCompile Include="DistributionFile.cpp" />
     <ClCompile Include="DreditorApp.cpp" />
     <ClCompile Include="DreditorDoc.cpp" />
@@ -107,6 +108,7 @@
     <ClCompile Include="MapCommand.cpp" />
     <ClCompile Include="MapCommandEdit.cpp" />
     <ClCompile Include="MapCommandFiles.cpp" />
+    <ClCompile Include="MapCommandPack.cpp" />
     <ClCompile Include="MapCommandPicture.cpp" />
     <ClCompile Include="MapCommandPlay.cpp" />
     <ClCompile Include="MapCommandShow.cpp" />
@@ -122,6 +124,7 @@
     <ClCompile Include="MapFindDraw.cpp" />
     <ClCompile Include="MapName.cpp" />
     <ClCompile Include="MapOverlay.cpp" />
+    <ClCompile Include="MapPack.cpp" />
     <ClCompile Include="MapPickFilter.cpp" />
     <ClCompile Include="MapPickTool.cpp" />
     <ClCompile Include="MapPicture.cpp" />
@@ -271,6 +274,7 @@
     <ClInclude Include="DaoRecordset.h" />
     <ClInclude Include="DialogLayout.h" />
     <ClInclude Include="DialogTheme.h" />
+    <ClInclude Include="DistributionDialog.h" />
     <ClInclude Include="DistributionFile.h" />
     <ClInclude Include="DreditorApp.h" />
     <ClInclude Include="DreditorDoc.h" />
@@ -355,6 +359,7 @@
     <ClInclude Include="MapMarker.h" />
     <ClInclude Include="MapName.h" />
     <ClInclude Include="MapOverlay.h" />
+    <ClInclude Include="MapPack.h" />
     <ClInclude Include="MapPickTool.h" />
     <ClInclude Include="MapPicture.h" />
     <ClInclude Include="MapPictureGround.h" />

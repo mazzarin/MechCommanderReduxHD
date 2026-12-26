@@ -85,6 +85,7 @@
     <ClCompile Include="DaoDatabase.cpp" />
     <ClCompile Include="DaoRecordset.cpp" />
     <ClCompile Include="DialogTheme.cpp" />
+    <ClCompile Include="DistributionDialog.cpp" />
     <ClCompile Include="DistributionFile.cpp" />
     <ClCompile Include="DreditorApp.cpp" />
     <ClCompile Include="DreditorDoc.cpp" />
@@ -149,6 +150,7 @@
     <ClCompile Include="MapCommand.cpp" />
     <ClCompile Include="MapCommandEdit.cpp" />
     <ClCompile Include="MapCommandFiles.cpp" />
+    <ClCompile Include="MapCommandPack.cpp" />
     <ClCompile Include="MapCommandPicture.cpp" />
     <ClCompile Include="MapCommandPlay.cpp" />
     <ClCompile Include="MapCommandShow.cpp" />
@@ -164,6 +166,7 @@
     <ClCompile Include="MapFindDraw.cpp" />
     <ClCompile Include="MapName.cpp" />
     <ClCompile Include="MapOverlay.cpp" />
+    <ClCompile Include="MapPack.cpp" />
     <ClCompile Include="MapPickFilter.cpp" />
     <ClCompile Include="MapPickTool.cpp" />
     <ClCompile Include="MapPicture.cpp" />
@@ -314,6 +317,7 @@
     <ClInclude Include="DaoRecordset.h" />
     <ClInclude Include="DialogLayout.h" />
     <ClInclude Include="DialogTheme.h" />
+    <ClInclude Include="DistributionDialog.h" />
     <ClInclude Include="DistributionFile.h" />
     <ClInclude Include="DreditorApp.h" />
     <ClInclude Include="DreditorDoc.h" />
@@ -380,6 +384,7 @@
     <ClInclude Include="MapMarker.h" />
     <ClInclude Include="MapName.h" />
     <ClInclude Include="MapOverlay.h" />
+    <ClInclude Include="MapPack.h" />
     <ClInclude Include="MapPickTool.h" />
     <ClInclude Include="MapPicture.h" />
     <ClInclude Include="MapPictureGround.h" />
@@ -498,14 +503,14 @@
       <PreprocessorDefinitions>SQLITE_THREADSAFE=1;SQLITE_OMIT_LOAD_EXTENSION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemGroup>
-  <!-- miniz (src\lib\miniz-3.0.2, MIT): its inflate unpacks the Gold CD's editor setup (InstallShieldCabinet). One C
-       unit outside the editor, so its own ItemGroup too. -->
+  <!-- miniz (src\lib\miniz-3.0.2, MIT): its inflate unpacks the Gold CD's editor setup (InstallShieldCabinet), and its
+       zips are the maps' packages (logistics/MCMapPackage.h). One C unit outside the editor, so its own ItemGroup too. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)miniz-3.0.2\miniz.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <CompileAs>CompileAsC</CompileAs>
       <WarningLevel>Level1</WarningLevel>
-      <PreprocessorDefinitions>MINIZ_NO_ARCHIVE_APIS;MINIZ_NO_TIME;MINIZ_NO_STDIO;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>MINIZ_NO_TIME;MINIZ_NO_STDIO;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
   </ItemGroup>
   <!-- The game's crash trace (a symbolized stack and a minidump beside the exe on a crash, never a dialog), shared from
@@ -885,6 +890,437 @@
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCScriptPlace.h" />
     <ClInclude Include="$(MCLibDir)MCCore\mission\MCOrdersScript.h" />
     <ClInclude Include="$(MCLibDir)MCCore\platform\MCWindows1252.h" />
+  </ItemGroup>
+  <!-- A map's package and the game's added maps (logistics/MCMapPackage.h, logistics/MCAddedMaps.h), shared from MCCore,
+       which the editor doesn't link: plain C++, without the precompiled header. Their SHA-256 (lib/MCSha256.h) includes
+       MCCore's own stdafx.h, and is libsodium's, below. -->
+  <ItemGroup>
+    <ClCompile Include="$(MCLibDir)MCCore\logistics\MCAddedMaps.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\logistics\MCMapPackage.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\platform\MCSafePath.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)MCCore\lib\MCSha256.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(MCLibDir)MCCore;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <ClInclude Include="$(MCLibDir)MCCore\logistics\MCAddedMaps.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\logistics\MCMapPackage.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\platform\MCSafePath.h" />
+    <ClInclude Include="$(MCLibDir)MCCore\lib\MCSha256.h" />
+  </ItemGroup>
+  <!-- libsodium 1.0.22 (src\lib\libsodium-1.0.22, ISC), the files MCInstaller.vcxproj links for SHA-256, with its settings
+       (MCCore.vcxproj's comment). -->
+  <ItemGroup Label="libsodium">
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_aead\aegis128l\aead_aegis128l.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_aead\aegis128l\aegis128l_aesni.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_aead\aegis128l\aegis128l_soft.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_aead\aegis256\aead_aegis256.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_aead\aegis256\aegis256_aesni.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_aead\aegis256\aegis256_soft.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_core\ed25519\ref10\ed25519_ref10.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_core\salsa\ref\core_salsa_ref.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_core\softaes\softaes.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_generichash\blake2b\ref\blake2b-compress-avx2.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_generichash\blake2b\ref\blake2b-compress-ref.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_generichash\blake2b\ref\blake2b-compress-sse41.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_generichash\blake2b\ref\blake2b-compress-ssse3.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_generichash\blake2b\ref\blake2b-ref.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_generichash\blake2b\ref\generichash_blake2b.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_hash\sha256\cp\hash_sha256_cp.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_hash\sha512\cp\hash_sha512_cp.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_onetimeauth\poly1305\donna\poly1305_donna.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_onetimeauth\poly1305\onetimeauth_poly1305.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_onetimeauth\poly1305\sse2\poly1305_sse2.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_pwhash\argon2\argon2-core.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_pwhash\argon2\argon2-fill-block-avx2.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_pwhash\argon2\argon2-fill-block-avx512f.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_pwhash\argon2\argon2-fill-block-ref.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_pwhash\argon2\argon2-fill-block-ssse3.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_pwhash\argon2\blake2b-long.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_scalarmult\curve25519\ref10\x25519_ref10.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_scalarmult\curve25519\scalarmult_curve25519.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_sign\ed25519\ref10\open.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_sign\ed25519\ref10\sign.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_stream\chacha20\dolbeau\chacha20_dolbeau-avx2.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_stream\chacha20\dolbeau\chacha20_dolbeau-ssse3.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_stream\chacha20\ref\chacha20_ref.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_stream\chacha20\stream_chacha20.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_stream\salsa20\ref\salsa20_ref.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_stream\salsa20\stream_salsa20.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_stream\salsa20\xmm6int\salsa20_xmm6int-avx2.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_stream\salsa20\xmm6int\salsa20_xmm6int-sse2.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_verify\verify.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\randombytes\randombytes.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\randombytes\sysrandom\randombytes_sysrandom.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\sodium\codecs.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\sodium\core.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\sodium\runtime.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\sodium\utils.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)libsodium\</ObjectFileName>
+      <AdditionalIncludeDirectories>$(MCLibDir)libsodium-1.0.22\src\libsodium\include;$(MCLibDir)libsodium-1.0.22\src\libsodium\include\sodium;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
   </ItemGroup>
   <!-- A FIT file's text (lib/MCFitText.h), the refit's rules with the parts they're about (logistics/MCRefitRules.h,
        object/MCMasterComponent.h), and what a mission's player starts with and its units carry

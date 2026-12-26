@@ -209,6 +209,10 @@
     <ClCompile Include="linkup\MCSessionManagerPlayers.cpp" />
     <ClCompile Include="linkup\MCSessionManagerReceive.cpp" />
     <ClCompile Include="linkup\MCSessionManagerSend.cpp" />
+    <ClCompile Include="logistics\MCAddedMaps.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="logistics\MCBriefingText.cpp" />
     <ClCompile Include="logistics\MCCampaignClassic.cpp" />
     <ClCompile Include="logistics\MCCampaignMenu.cpp" />
@@ -245,6 +249,10 @@
     <ClCompile Include="logistics\MCLogPort.cpp" />
     <ClCompile Include="logistics\MCMainMenuModel.cpp" />
     <ClCompile Include="logistics\MCMainMenuScreen.cpp" />
+    <ClCompile Include="logistics\MCMapPackage.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="logistics\MCMatchMaps.cpp" />
     <ClCompile Include="logistics\MCMatchOptionRows.cpp" />
     <ClCompile Include="logistics\MCMatchOptionsWindow.cpp" />
@@ -595,6 +603,10 @@
     <ClCompile Include="platform\MCRegisteredBlock.cpp" />
     <ClCompile Include="platform\MCRegistry.cpp" />
     <ClCompile Include="platform\MCRenderer.cpp" />
+    <ClCompile Include="platform\MCSafePath.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="platform\MCSavedUnder.cpp" />
     <ClCompile Include="platform\MCSdlDirect3D.cpp">
       <!-- Direct3D's headers come with windows.h, which must not meet the game's Win32 stand-ins in the precompiled
@@ -965,6 +977,7 @@
     <ClInclude Include="linkup\MCFidpSession.h" />
     <ClInclude Include="linkup\MCLinkupMessages.h" />
     <ClInclude Include="linkup\MCSessionManager.h" />
+    <ClInclude Include="logistics\MCAddedMaps.h" />
     <ClInclude Include="logistics\MCBriefingText.h" />
     <ClInclude Include="logistics\MCCampaignClassic.h" />
     <ClInclude Include="logistics\MCCampaignMenu.h" />
@@ -1002,6 +1015,7 @@
     <ClInclude Include="logistics\MCLogPort.h" />
     <ClInclude Include="logistics\MCMainMenuModel.h" />
     <ClInclude Include="logistics\MCMainMenuScreen.h" />
+    <ClInclude Include="logistics\MCMapPackage.h" />
     <ClInclude Include="logistics\MCMatchMaps.h" />
     <ClInclude Include="logistics\MCMatchOptionRows.h" />
     <ClInclude Include="logistics\MCMatchOptionsWindow.h" />
@@ -1296,6 +1310,7 @@
     <ClInclude Include="platform\MCRegisteredBlock.h" />
     <ClInclude Include="platform\MCRegistry.h" />
     <ClInclude Include="platform\MCRenderer.h" />
+    <ClInclude Include="platform\MCSafePath.h" />
     <ClInclude Include="platform\MCSavedUnder.h" />
     <ClInclude Include="platform\MCSdlDirect3D.h" />
     <ClInclude Include="platform\MCSdlHandle.h" />
