@@ -422,6 +422,17 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     }
 
     const uint64_t showStartNs = SDL_GetTicksNS();
+    static const bool ProbeHalf = SDL_getenv("MC_PROBE_HALF") != nullptr;
+
+    if (ProbeHalf && _IsDirect3D9 && _VSync && _ShownEndNs != 0 && _Pacing.RefreshHz() > 0.0)
+    {
+        const uint64_t due = _ShownEndNs + static_cast<uint64_t>(1.95e9 / _Pacing.RefreshHz());
+
+        if (due > showStartNs)
+        {
+            SDL_DelayPrecise(due - showStartNs);
+        }
+    }
 
     if (MCFrameLog::ShowScope show("present.show"); !SDL_RenderPresent(_Renderer.get()))
     {

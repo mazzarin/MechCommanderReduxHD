@@ -22,6 +22,7 @@ void MCHalfRateWatch::Frame(double frameMs, double showMs, double refreshHz)
 bool MCHalfRateWatch::EndBattle()
 {
     const MCHalfRateWatch battle = std::exchange(*this, {});
-    return battle._BattleMs >= LeastBattleMs &&
+    static const char* const ProbeMs = SDL_getenv("MC_PROBE_BATTLE_MS");
+    return battle._BattleMs >= (ProbeMs != nullptr ? SDL_atof(ProbeMs) : LeastBattleMs) &&
            static_cast<double>(battle._Held) >= static_cast<double>(battle._Frames) * HeldShare;
 }
