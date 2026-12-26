@@ -1408,6 +1408,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Cancelling a save no longer clears the orders of a unit whose wall is gone.
 - Deleting a map says which file couldn't be deleted, and the map stays, whole. It went from the list, and the game could
   still show it.
+- The Delete key in the Save box deletes the map picked in the list. The original deleted the one whose name was typed below
+  the list, whichever was picked.
 - A `.dpk` that can't be written whole leaves the one that was there as it was, and none is made without its units'
   orders. The one before was gone, and a `.dpk` that lacked a file passed for a good one.
 - A quotation mark in an objective's name no longer cuts the name short in the game, which shows it as '.
