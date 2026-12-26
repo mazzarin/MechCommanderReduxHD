@@ -1259,6 +1259,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A damaged tile, shape, FIT entry or order in the data no longer crashes the editor or reads past its buffers.
 - Objects near the map's edges no longer write outside the map, the tactical map picture or the mission marks
   picture, and objects near the top and left edges are no longer drawn or hidden at random.
+- The editor reads a palette of the game's (`hb.pal` or `ghb.pal`) that lies loose in its palette folder. The original
+  looked for it under a path with the game folder written twice, and then opened no map.
 - Long words in the editor's tables, `System.cfg` and the dispatch text, and a dispatch file shorter than 256 bytes,
   no longer overrun memory.
 - The pathfinding maps no longer overrun memory on maps with more than 5000 doors or very long routes.

@@ -163,6 +163,10 @@ public:
     /// them count.
     /// </summary>
     bool guardsFirstOnly(EditorMap& map) const;
+    /// <summary>
+    /// Port-only (Redux HD): whether it is as a new map's are: to destroy all enemies, with no setting of its own.
+    /// </summary>
+    bool isAsNew() const;
     /// <summary>Whether it has what its kind is about, so that a save writes it.</summary>
     bool isSet() const;
     /// <summary>Port-only (Redux HD): whether <paramref name="other"/> has the same kind, values and settings.</summary>

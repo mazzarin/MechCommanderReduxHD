@@ -273,6 +273,37 @@ namespace
     }
 }
 
+TEST_CASE("Map command: a campaign's mission is refused once a script its units run is gone, built or not")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame maker("campaign-script");
+    maker.TakeMapArchive();
+    maker.TakeUnitArchive();
+    MakeFrontier(maker);
+    std::string scripted(Patrol);
+    constexpr std::string_view Orders = R"("orders": { "do": "sentry" })";
+    scripted.replace(scripted.find(Orders), Orders.size(), R"("script": "lookout")");
+    WriteBytes(maker.TextPath("patrol"), scripted);
+    const std::filesystem::path script = maker.DataFolder() / "Missions" / "Warriors" / "lookout.abl";
+    WriteBytes(script, "module lookout : integer;\n");
+    REQUIRE_EQ(Run({"campaign", "frontier", "--build"}).Code, Done);
+    CHECK_EQ(Run({"campaign", "frontier"}).Code, Done);
+    std::filesystem::remove(script);
+
+    for (const std::vector<std::string>& check :
+         {std::vector<std::string>{"campaign", "frontier"}, {"campaign", "frontier", "--build"}})
+    {
+        const Ran gone = Run(check);
+        CHECK_EQ(gone.Code, HasMistakes);
+        CHECK(gone.Text.starts_with("frontier: 1 mistake.\n  frontier.campaign.json, line 5: a unit of patrol runs the "
+                                    "script \"lookout\", which isn't in Data/Missions/Warriors\n"));
+    }
+}
+
 TEST_CASE(
     "Map command: a campaign is checked with its missions, built, packed and added, and its mistakes told by line")
 {

@@ -1514,6 +1514,13 @@ TEST_CASE("map editor: a mission's problems are what a save refuses it for, in t
     mission.DropZones = {0, 1};
     mission.Weight.PlayObjects = 100000;
     CHECK(MCMapProblemsOf(mission).empty());
+
+    // As many units as the editor places, and one more from a mission's text.
+    mission.Units = MCMapLimit::ComputerUnits;
+    CHECK(MCMapProblemsOf(mission).empty());
+    mission.Units++;
+    CHECK((Sentences(MCMapProblemsOf(mission)) ==
+           std::vector<std::string>{"! This map has 233 computer units; a solo mission holds 232."}));
 }
 
 TEST_CASE("map editor: a match map's problems are what a save refuses it for, in the save's order")
@@ -1579,13 +1586,18 @@ TEST_CASE("map editor: a map without a mission yet isn't told what a mission nee
     begun.DropZones = {0, 1};
     CHECK(MCHasMission(begun));
     begun = map;
-    begun.Objectives = {1, 0};
+    begun.IsBegun = true;
     CHECK(MCHasMission(begun));
     begun = map;
     begun.HasLinks = true;
     CHECK(MCHasMission(begun));
 
-    // A new match map has an objective already. What is wrong with the map itself shows all the same.
+    // A new map has an objective already.
+    MCMapFacts solo = map;
+    solo.Objectives = {0, 1};
+    CHECK(!MCHasMission(solo));
+
+    // What is wrong with the map itself shows all the same.
     MCMapFacts match{.IsMatch = true, .Objectives = {0, 1}};
     CHECK(!MCHasMission(match));
     match.Weight.Objects = 1000000;
@@ -1611,7 +1623,7 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     mission.StuckUnits = {carrier};
     mission.UnmendedUnits = {{atlas, "Mech Repair Bay"}};
     mission.BlockedDropZones = {{{"", 11, 12, 13}, 0}, {{"", 14, 15, 16}, 2}};
-    mission.BlockedPoints = {{atlas, 17, 18}};
+    mission.BlockedPoints = {{atlas, 17, 18, ""}, {cat, 19, 20, "Reinforce"}};
     mission.UnlinkedControls = {{control, "gate"}};
     mission.LateObjectives = {"Guard Units"};
     mission.FirstUnitObjectives = {"Keep them safe"};
@@ -1632,6 +1644,8 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
                                       "A drop zone is where its units can't move.",
                                       "A Team 2 drop zone is where its units can't move.",
                                       "The path of an Atlas has a point at [17, 18], where units can't go.",
+                                      "The path \"Reinforce\" gives a Mad Cat has a point at [19, 20], where units "
+                                      "can't go.",
                                       "A Gate Control isn't linked to a gate.",
                                   }));
     CHECK(problems[0].Piece == cat);
@@ -1640,7 +1654,8 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     CHECK(problems[9].Piece == atlas);
     CHECK(problems[11].Piece == mission.BlockedDropZones[1].Zone);
     CHECK(problems[12].Piece == atlas);
-    CHECK(problems[13].Piece == control);
+    CHECK(problems[13].Piece == cat);
+    CHECK(problems[14].Piece == control);
 
     // The game stops on a unit whose script isn't there.
     mission = SoundMission();

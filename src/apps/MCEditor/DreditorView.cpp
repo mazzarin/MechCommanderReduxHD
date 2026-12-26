@@ -1832,6 +1832,9 @@ void DreditorView::OnRButtonUp([[maybe_unused]] UINT nFlags, CPoint point)
     if (map()->viewToCell(origin.x + onMap.x, origin.y + onMap.y, &col, &row))
     {
         clickedObject = map()->objectAt(col, row);
+        clickedTopic = clickedObject == nullptr                         ? GuideTopic::Select
+                       : isMoverClass(objectIdClass(clickedObject->id)) ? GuideTopic::Units
+                                                                        : GuideTopic::Buildings;
 
         if (clickedObject != nullptr && !clickedObject->selected && canEditObjects())
         {
@@ -2435,6 +2438,7 @@ void DreditorView::closeMapDialogs()
 {
     // Port: the original keeps the object last right-clicked, which goes with its map.
     clickedObject = nullptr;
+    clickedTopic = GuideTopic::Select;
 
     if (objectivesDialog == nullptr && pausingDialog == nullptr)
     {
@@ -2686,18 +2690,14 @@ void DreditorView::OnContextHelp()
     }
     else if (command < MOVER_COMMANDS || command > LAST_MOVER_HELP_COMMAND)
     {
-        // The select tools tell by the object of the last right click.
+        // The select tools tell by what was right-clicked last. Port: kept then, as the object may be gone.
         if (command != ID_TOOLS_SELECT_AREA && command != ID_TOOLS_SELECT)
         {
             topic = GuideTopic::Ground;
         }
-        else if (clickedObject == nullptr)
+        else
         {
-            topic = GuideTopic::Select;
-        }
-        else if (!isMoverClass(objectIdClass(clickedObject->id)))
-        {
-            topic = GuideTopic::Buildings;
+            topic = clickedTopic;
         }
     }
 
@@ -3377,7 +3377,8 @@ void DreditorView::centreOn(POINT position)
 
 void DreditorView::showPiece(const MCMapPiece& piece)
 {
-    EditorObject* object = pieceAt(*map(), piece);
+    // A map that failed to open leaves none, and the last one's problems listed.
+    EditorObject* object = map() != nullptr ? pieceAt(*map(), piece) : nullptr;
 
     if (object == nullptr || dragging)
     {

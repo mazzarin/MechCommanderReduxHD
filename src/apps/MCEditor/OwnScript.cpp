@@ -2,13 +2,14 @@
 #include "OwnScript.h"
 #include "EditorFiles.h"
 #include "EditorMap.h"
-#include "GameFiles.h"
+#include "EditorPath.h"
 #include "MoverObject.h"
 #include "mission/MCOrdersScript.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -21,6 +22,13 @@ namespace
     std::string unitScriptPath(const std::string& script)
     {
         return "data\\missions\\warriors\\" + script + ".abl";
+    }
+
+    /// <summary>Whether <paramref name="path"/>, a file of the game's, is loose in its folder.</summary>
+    bool isLooseFile(const std::string& path)
+    {
+        std::error_code error;
+        return std::filesystem::is_regular_file(filePath(EditorDataPath() + "\\" + path.c_str()), error);
     }
 
     bool isNameLetter(char letter)
@@ -114,7 +122,7 @@ bool copyOwnScript(const CString& from, const CString& name)
            ReplaceFileBytes(ownScriptPath(name), *bytes);
 }
 
-bool hasUnitScript(const std::string& script)
+bool UnitScripts::has(const std::string& script)
 {
     static constexpr std::string_view OTHER_LETTERS = "-. ";
 
@@ -124,14 +132,25 @@ bool hasUnitScript(const std::string& script)
         return false;
     }
 
-    const GameFiles files(EditorDataPath() + "\\");
-    const std::string path = unitScriptPath(script);
-    return files.isLoose(path) || files.isArchived(path) || files.isAdded(path);
+    const auto [known, isNew] = _known.try_emplace(script, false);
+
+    if (isNew)
+    {
+        const std::string path = unitScriptPath(script);
+        known->second = isLooseFile(path);
+
+        if (!known->second)
+        {
+            const GameFiles& files = _files.has_value() ? *_files : _files.emplace(EditorDataPath() + "\\");
+            known->second = files.isArchived(path) || files.isAdded(path);
+        }
+    }
+
+    return known->second;
 }
 
-CString unitScriptsToPack(const EditorMap& map)
+std::vector<std::string> looseUnitScripts(const EditorMap& map)
 {
-    const GameFiles files(EditorDataPath() + "\\");
     std::set<std::string> paths;
 
     for (const EditorObject* unit : map.movers)
@@ -142,14 +161,18 @@ CString unitScriptsToPack(const EditorMap& map)
         }
     }
 
+    std::vector<std::string> loose;
+    std::ranges::copy_if(paths, std::back_inserter(loose), isLooseFile);
+    return loose;
+}
+
+CString unitScriptsToPack(const EditorMap& map)
+{
     CString lines;
 
-    for (const std::string& path : paths)
+    for (const std::string& path : looseUnitScripts(map))
     {
-        if (files.isLoose(path))
-        {
-            lines += CString(path.c_str()) + "\n";
-        }
+        lines += CString(path.c_str()) + "\n";
     }
 
     return lines;

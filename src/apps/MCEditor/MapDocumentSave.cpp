@@ -342,6 +342,7 @@ bool MapDocument::writeMovement(const CString& datName)
     }
 
     movement->write(&datFile);
+    datFile.Close();
     return true;
 }
 
@@ -471,6 +472,11 @@ const ScenarioMap* MapDocument::movementNow()
     return _movement.get();
 }
 
+ProblemsState MapDocument::problemsState() const
+{
+    return {.map = mapState(), .scripts = map != nullptr ? looseUnitScripts(*map) : std::vector<std::string>()};
+}
+
 MapProblems MapDocument::findProblems()
 {
     if (map == nullptr)
@@ -481,7 +487,8 @@ MapProblems MapDocument::findProblems()
     const ScenarioMap* movement = movementNow();
     MCMapFacts facts = mapFactsOf(*map, movement);
     facts.MovementMissing = movement == nullptr;
-    const bool hasMission = MCHasMission(facts);
+    // A text that says little yet is a mission's all the same. One with mistakes isn't on the map, whatever that lacks.
+    const bool hasMission = MCHasMission(facts) || (!missionText.text.empty() && missionText.mistakes.empty());
     std::vector<MCMapProblem> problems = MCProblemsToShow(MCMapProblemsOf(facts), hasMission);
     // The text's mistakes come first: the map isn't what it says until they're mended.
     std::vector<MCMapProblem> mistakes;
@@ -647,6 +654,8 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
         }
 
         map->globalMap->write(&gmmFile);
+        // Port: closed here, as the ones below, for the last of it to be written, or the save to fail.
+        gmmFile.Close();
         CFile preFile;
 
         if (!preFile.Open(preName, CFile::modeCreate | CFile::modeWrite))
@@ -657,6 +666,7 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
 
         useTiles(*map);
         map->writePreload(preFile);
+        preFile.Close();
         map->writeTacticalImages(reinterpret_cast<const uint8_t*>(editorPalette->bitmapInfo->bmiColors), tgaName,
                                  nullptr, logisticName);
         drawHdPictures(base);

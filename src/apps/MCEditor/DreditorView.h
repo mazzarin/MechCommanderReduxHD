@@ -1,5 +1,6 @@
 #pragma once
 
+#include "EditorGuide.h"
 #include "EditorTool.h"
 
 class BrushTool;
@@ -162,6 +163,8 @@ protected:
     bool pickingForUnit = false;
     /// <summary>The object the last right click was on (+0xa8), for its popup menu.</summary>
     EditorObject* clickedObject = nullptr;
+    /// <summary>Port-only (Redux HD): what Help tells of after that click, also once the object is gone.</summary>
+    GuideTopic clickedTopic = GuideTopic::Select;
     /// <summary>The cursor drawn when there is no tool (+0xac).</summary>
     CursorTool defaultCursor;
     /// <summary>The cached enablings below are worked out again on the next update (+0x8bc).</summary>

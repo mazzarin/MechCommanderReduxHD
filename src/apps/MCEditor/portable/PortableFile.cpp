@@ -268,6 +268,16 @@ void CFile::Abort()
     }
 }
 
+std::FILE* CFile::Stream() const
+{
+    if (m_hFile == hFileNull)
+    {
+        throw new CFileException(CFileException::invalidFile, EBADF, m_strFileName);
+    }
+
+    return static_cast<std::FILE*>(m_hFile);
+}
+
 void CFile::Turn(bool writes)
 {
     if (wrote != writes)
@@ -364,6 +374,11 @@ BOOL CStdioFile::Open(LPCTSTR path, UINT flags, CFileException* error)
 int CStdioFile::NextCharacter()
 {
     const int character = std::fgetc(Stream());
+
+    if (character == EOF && std::ferror(Stream()) != 0)
+    {
+        throw new CFileException(CFileException::hardIO, errno, m_strFileName);
+    }
 
     if (!text || character != '\r')
     {

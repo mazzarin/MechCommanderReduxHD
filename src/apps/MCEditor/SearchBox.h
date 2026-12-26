@@ -18,7 +18,8 @@ protected:
 
 /// <summary>
 /// A box to search in: a magnifier, the text, and maybe a cross that clears it once there is some. The keys typed in it are
-/// its own, not the frame's shortcuts, but for those with Ctrl or Alt and the function keys.
+/// its own, not the frame's shortcuts, but for those with Ctrl or Alt and the function keys. What a text field takes of
+/// those stays its own too, and the keys of Undo and Redo.
 /// </summary>
 /// <remarks>Port-only (Redux HD).</remarks>
 class SearchBox : public CWnd
