@@ -142,3 +142,8 @@ input.range sliderbar { width: 16dp; height: 16dp; margin-top: 2dp; border-radiu
                         cursor: pointer; }
 input.range:focus-visible sliderbar { background-color: var(--text); }
 input.range sliderarrowdec, input.range sliderarrowinc { width: 0; height: 0; }
+
+/* What a button is, or the whole of a text that is cut, under the pointer: in the window and in each box. */
+#tip { position: absolute; z-index: 20; padding: 3dp 8dp; background-color: var(--field); border: 1dp var(--edge); border-radius: 4dp;
+       font-size: 12dp; white-space: nowrap; pointer-events: none; }
+#tip.hidden { display: none; }

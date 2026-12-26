@@ -197,13 +197,13 @@ bool UnitSettingsEdit::askToLose(const Ask& ask) const
     return true;
 }
 
-bool UnitSettingsEdit::changeAlignment(int32_t choice, const Ask& ask)
+UnitSettingsEdit::SideChange UnitSettingsEdit::changeAlignment(int32_t choice, const Ask& ask)
 {
     // Port-only (Redux HD): the side it has already, whose button Windows tells of too: the original asked, and a Yes took
     // the orders away.
     if (choice == _alignment)
     {
-        return true;
+        return SideChange::Changed;
     }
 
     const int32_t own = alignmentOf(_mover.side, _map.isMatchMap());
@@ -211,7 +211,7 @@ bool UnitSettingsEdit::changeAlignment(int32_t choice, const Ask& ask)
     // What refers to the unit goes when it changes sides: asked about once, as its own side is left.
     if (choice != own && _alignment == own && !askToLose(ask))
     {
-        return false;
+        return SideChange::Refused;
     }
 
     const bool resetsOrders = std::ranges::any_of(_orders, [](const std::unique_ptr<UnitBrain>& order)
@@ -219,7 +219,7 @@ bool UnitSettingsEdit::changeAlignment(int32_t choice, const Ask& ask)
 
     if (resetsOrders && !ask(resourceText(IDS_CHANGING_THIS_UNITS_ALIGNMENT)))
     {
-        return false;
+        return SideChange::Refused;
     }
 
     // Port: the original's orders pick for the new side even when it's refused.
@@ -235,7 +235,7 @@ bool UnitSettingsEdit::changeAlignment(int32_t choice, const Ask& ask)
     }
 
     _alignment = choice;
-    return true;
+    return resetsOrders ? SideChange::OrdersReset : SideChange::Changed;
 }
 
 CString UnitSettingsEdit::unitNumber() const

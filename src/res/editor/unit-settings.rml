@@ -12,6 +12,9 @@
         .beside { flex: 0 0 250dp; }
         .column { flex: 0 0 144dp; margin-right: 12dp; }
         .column.last { margin-right: 0; }
+        .column.over-2 { flex-basis: 300dp; }
+        .column.over-3 { flex-basis: 456dp; }
+
         .column input, .column select { width: 100%; }
         #equipment { width: 100%; height: 26dp; padding-top: 3dp; margin: 0; }
         #entries { align-items: center; margin-bottom: 20dp; }

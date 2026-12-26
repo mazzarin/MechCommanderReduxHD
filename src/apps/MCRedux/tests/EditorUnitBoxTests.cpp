@@ -23,6 +23,7 @@
 namespace
 {
     using namespace MCEditorWindowRun;
+    using SideChange = UnitSettingsEdit::SideChange;
     using At = UnitSettingsEdit::Refusal::At;
 
     /// <summary>A 'Mech with three orders, one after another unit's life, and two vehicles near the middle, where the view starts.</summary>
@@ -238,6 +239,37 @@ TEST_CASE("Unit settings: an order has what its kind has")
     }
 }
 
+/// <summary>A target or a path takes the columns its row has empty, and a patrol's rounds keep the last.</summary>
+TEST_CASE("Unit settings: a picked value takes the empty room of its row")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const auto placesOf = [](int32_t kind)
+    {
+        const std::unique_ptr<UnitBrain> order(createBrain(kind));
+        const OrderEdit edit(*order, 1);
+        std::string text;
+
+        for (size_t field = 0; field < edit.fields().size(); field++)
+        {
+            const OrderEdit::Place place = edit.places()[field];
+            text += edit.fields()[field] != nullptr ? std::format("[{}+{}]", place.column, place.columns) : "-";
+        }
+
+        return text;
+    };
+
+    CHECK_EQ(placesOf(BRAIN_GOTO), "[0+1][1+1][2+2]");
+    CHECK_EQ(placesOf(BRAIN_PATROL), "[0+1][1+1][2+1]");
+    CHECK_EQ(placesOf(BRAIN_DESTROY), "[0+1][1+1][2+2]");
+    CHECK_EQ(placesOf(BRAIN_GUARD), "[0+2]");
+    CHECK_EQ(placesOf(BRAIN_ESCORT), "[0+1][1+2][3+1]");
+    CHECK_EQ(placesOf(BRAIN_NULL), "");
+}
+
 /// <summary>
 /// The orders are added after the one shown, moved, removed and made others; those that can't be done are refused, and shown.
 /// </summary>
@@ -357,20 +389,21 @@ TEST_CASE("Unit settings: another side asks about what it takes away")
         CHECK_EQ(edit.alignment(), Team1);
         const std::string number = Text(edit.unitNumber());
         Asked no{.answer = false};
-        CHECK(!edit.changeAlignment(Team2, std::ref(no)));
+        CHECK(edit.changeAlignment(Team2, std::ref(no)) == SideChange::Refused);
         CHECK_EQ(no.questions.size(), size_t{1});
         CHECK(no.questions.front().starts_with("This Harasser is the target of objective "));
         CHECK_EQ(edit.alignment(), Team1);
 
         Asked yes;
-        CHECK(edit.changeAlignment(Team2, std::ref(yes)));
+        // Its own orders are after nobody: they stay, and so do their fields.
+        CHECK(edit.changeAlignment(Team2, std::ref(yes)) == SideChange::Changed);
         REQUIRE_EQ(yes.questions.size(), size_t{2});
         CHECK(yes.questions.back().starts_with("This Harasser is targeted by an enemy Mad Cat."));
         CHECK_EQ(edit.alignment(), Team2);
         CHECK(Text(edit.unitNumber()) != number);
         // Asked once: on to a third side, and back.
-        CHECK(edit.changeAlignment(ThirdSide, std::ref(yes)));
-        CHECK(edit.changeAlignment(Team1, std::ref(yes)));
+        CHECK(edit.changeAlignment(ThirdSide, std::ref(yes)) == SideChange::Changed);
+        CHECK(edit.changeAlignment(Team1, std::ref(yes)) == SideChange::Changed);
         CHECK_EQ(yes.questions.size(), size_t{2});
         CHECK_EQ(Text(edit.unitNumber()), number);
     }
@@ -379,7 +412,7 @@ TEST_CASE("Unit settings: another side asks about what it takes away")
     const size_t objectives = open.Map().objectives.size();
     Asked yes;
     UnitSettingsEdit moved(open.Map(), truck);
-    CHECK(moved.changeAlignment(Team2, std::ref(yes)));
+    CHECK(moved.changeAlignment(Team2, std::ref(yes)) == SideChange::Changed);
     CHECK_EQ(SaidOf(moved.accept()), "");
     CHECK(moved.isChanged());
     CHECK_EQ(open.Map().objectives.size(), objectives - 1);
@@ -393,19 +426,19 @@ TEST_CASE("Unit settings: another side asks about what it takes away")
     hunting.showOrder(0);
     const int32_t picksFrom = hunting.order().fields().front()->pickMode();
     Asked no{.answer = false};
-    CHECK(!hunting.changeAlignment(Team1, std::ref(no)));
+    CHECK(hunting.changeAlignment(Team1, std::ref(no)) == SideChange::Refused);
     CHECK_EQ(no.questions.size(), size_t{1});
     CHECK_EQ(OrdersOf(hunting), "1. Destroy Unit, 2. Go To");
     // The side it's on already asks about nothing, and takes nothing away.
     REQUIRE_EQ(hunting.alignment(), Team2);
-    CHECK(hunting.changeAlignment(Team2, std::ref(no)));
+    CHECK(hunting.changeAlignment(Team2, std::ref(no)) == SideChange::Changed);
     CHECK_EQ(no.questions.size(), size_t{1});
     CHECK_EQ(OrdersOf(hunting), "1. Destroy Unit, 2. Go To");
     // Red before: its orders picked their targets for the side refused.
     hunting.showOrder(1);
     hunting.showOrder(0);
     CHECK_EQ(hunting.order().fields().front()->pickMode(), picksFrom);
-    CHECK(hunting.changeAlignment(Team1, std::ref(yes)));
+    CHECK(hunting.changeAlignment(Team1, std::ref(yes)) == SideChange::OrdersReset);
     CHECK_EQ(OrdersOf(hunting), "1. Attack");
 }
 
@@ -551,6 +584,10 @@ TEST_CASE_ISOLATED("Unit settings: what is set in the window is saved as the set
                               "click cell {1},{2} right\n"
                               "click \"Unit Settings\"\n"
                               "expect text #title Mad Cat\n"
+                              // A path that's cut shows whole under the pointer.
+                              "move #value-2\n"
+                              "later 1\n"
+                              "expect text #tip )(\n"
                               "choose #color-box White/Red\n"
                               "choose #pilot-box Elite\n"
                               "click #variant-1\n"

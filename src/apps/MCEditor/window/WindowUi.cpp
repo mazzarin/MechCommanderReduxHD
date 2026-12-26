@@ -9,6 +9,7 @@
 #include <RmlUi/Core/Core.h>
 #include <RmlUi/Core/Element.h>
 #include <RmlUi/Core/Elements/ElementFormControlInput.h>
+#include <RmlUi/Core/Elements/ElementFormControlSelect.h>
 #include <RmlUi/Core/Factory.h>
 #include <RmlUi/Core/StringUtilities.h>
 
@@ -158,8 +159,30 @@ void UiListener::listenTo(Rml::ElementDocument& document)
     }
 }
 
+std::vector<UiAct> UiListener::take()
+{
+    if (auto* const list = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(_openList.get());
+        list != nullptr && !list->IsSelectBoxVisible())
+    {
+        _openList.reset();
+        // Before the click elsewhere that closed it.
+        _acts.insert(_acts.begin(), {.name = list->GetAttribute<Rml::String>(ACT, ""),
+                                     .kind = Rml::EventId::Change,
+                                     .typed = list->GetValue()});
+    }
+
+    return std::exchange(_acts, {});
+}
+
 void UiListener::ProcessEvent(Rml::Event& event)
 {
+    if (auto* const list = rmlui_dynamic_cast<Rml::ElementFormControlSelect*>(event.GetTargetElement());
+        list != nullptr && event == Rml::EventId::Change && list->IsSelectBoxVisible())
+    {
+        _openList = event.GetTargetElement()->GetObserverPtr();
+        return;
+    }
+
     for (Rml::Element* element = event.GetTargetElement(); element != nullptr; element = element->GetParentNode())
     {
         if (element->HasAttribute(ACT))
@@ -347,6 +370,23 @@ bool WindowUi::isTyping() const
     return focus != nullptr &&
            (focus->GetTagName() == MANY_LINES_TAG ||
             (focus->GetTagName() == "input" && focus->GetAttribute<Rml::String>("type", "text") == "text"));
+}
+
+void WindowUi::typeInField(const std::function<void()>& type)
+{
+    auto* const field = rmlui_dynamic_cast<Rml::ElementFormControl*>(_context->GetFocusElement());
+    const Rml::String before = field != nullptr ? field->GetValue() : Rml::String();
+    type();
+
+    if (field == nullptr || field != _context->GetFocusElement())
+    {
+        return;
+    }
+
+    if (const Rml::String after = field->GetValue(); after.size() < before.size())
+    {
+        field->DispatchEvent(Rml::EventId::Change, {{"value", Rml::Variant(after)}});
+    }
 }
 
 bool WindowUi::isTypingLines() const

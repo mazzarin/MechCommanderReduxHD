@@ -5,6 +5,7 @@
 #include "MapDocument.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
+#include "ToolFactory.h"
 #include "resource.h"
 
 #include <cmath>
@@ -339,7 +340,7 @@ void MapPanel::zoom(bool zoomIn, const POINT& centre)
 bool MapPanel::doCommand(UINT id)
 {
     // As in the MFC view: with no map there's none to take one, and a tool in use takes only its own.
-    if (map() == nullptr || (dragging && !isTakenInUse(id)))
+    if (map() == nullptr || !canTake(id))
     {
         return hasCommand(id);
     }
@@ -361,7 +362,8 @@ MoverObject* MapPanel::unitOfMenu() const
 
 bool MapPanel::hasCommand(UINT id)
 {
-    return std::ranges::contains(VIEW_COMMANDS, id) ||
+    return std::ranges::contains(VIEW_COMMANDS, id) || (id >= TERRAIN_COMMANDS && id <= TERRAIN_COMMANDS_END) ||
+           (id >= OVERLAY_COMMANDS && id <= OVERLAY_COMMANDS_LAST) ||
            (id >= ID_MISSION_TIME_OF_DAY_DAY && id <= ID_MISSION_TIME_OF_DAY_NIGHT) ||
            (id >= ID_MISSION_WEATHER_CLEAR && id <= ID_MISSION_WEATHER_BLIZZARD);
 }

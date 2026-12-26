@@ -84,10 +84,14 @@ public:
     /// <summary>
     /// Asks the view again which of the page's pieces can be picked and which one is, and the same of the matches that
     /// <paramref name="isShown"/> says show: with much of the map selected, each takes a walk over it. A window asks again
-    /// as it gets the time, and after each step here.
+    /// as it gets the time.
     /// </summary>
     /// <returns>Whether any of it changed.</returns>
     bool update(const std::function<bool(size_t)>& isShown);
+    /// <summary>
+    /// Asks of the matches alone: enough after a pick, a side or a variant, which asked of the page's pieces themselves.
+    /// </summary>
+    bool updateFound(const std::function<bool(size_t)>& isShown);
     /// <summary>The picture of match <paramref name="index"/>, drawn the first time it shows.</summary>
     const Thumbnail& foundPicture(size_t index);
     /// <summary>Whether a match drawn has no picture: the same search again leaves it out, as its page does.</summary>

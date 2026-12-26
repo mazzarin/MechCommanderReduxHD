@@ -30,7 +30,7 @@ void showEditorMessagesBy(std::function<int(const EditorMessage&)> show)
 
 bool areEditorMessagesCollected()
 {
-    return areCollected;
+    return areCollected && !shownBy;
 }
 
 int collectEditorMessage(LPCSTR text, LPCSTR caption, UINT style)

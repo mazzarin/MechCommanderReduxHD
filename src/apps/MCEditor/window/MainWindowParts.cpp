@@ -60,6 +60,7 @@ namespace
     };
 
     constexpr char HIDDEN[] = "hidden";
+    constexpr char TIP[] = "tip";
 
     /// <summary>How long the map's problems wait for the edits to stop, in milliseconds.</summary>
     constexpr uint64_t PROBLEMS_DELAY = 600;
@@ -264,6 +265,12 @@ MenuItemState MainWindow::stateOf(uint32_t command)
     if (isFieldCommand(command))
     {
         return {};
+    }
+
+    // A field here takes nothing back, and the map's last change isn't what is meant: Windows' fields keep these too.
+    if (_ui->isTyping() && (command == ID_UNDO || command == ID_REDO))
+    {
+        return {.isEnabled = false};
     }
 
     // The box that waits for a pick comes back to the map it knows, and no other box opens over it.
@@ -638,26 +645,45 @@ void MainWindow::closePopup()
     }
 }
 
+void MainWindow::addTip(Rml::ElementDocument& document)
+{
+    Rml::ElementPtr tip = document.CreateElement("div");
+    tip->SetId(TIP);
+    tip->SetClass(HIDDEN, true);
+    document.AppendChild(std::move(tip));
+}
+
+void MainWindow::hideTip()
+{
+    _tip.clear();
+    find(TIP)->SetClass(HIDDEN, true);
+}
+
 void MainWindow::updateTip()
 {
     std::string tip;
 
-    for (const Rml::Element* element = _ui->context().GetHoverElement(); element != nullptr && tip.empty();
+    for (Rml::Element* element = _ui->context().GetHoverElement(); element != nullptr && tip.empty();
          element = element->GetParentNode())
     {
         tip = element->GetAttribute<Rml::String>("title", "");
+
+        if (element->HasAttribute(SHOWN_WHOLE) && element->GetScrollWidth() > element->GetClientWidth())
+        {
+            tip = element->GetInnerRML();
+        }
     }
 
-    Rml::Element& shown = part("tip");
-    const uint64_t now = SDL_GetTicks();
+    Rml::Element& shown = *find(TIP);
+    const uint64_t time = now();
 
     if (tip != _tip)
     {
         _tip = tip;
-        _tipAt = now + TIP_DELAY;
+        _tipAt = time + TIP_DELAY;
         shown.SetClass(HIDDEN, true);
     }
-    else if (!tip.empty() && now >= _tipAt && shown.IsClassSet(HIDDEN) && !isBoxShown())
+    else if (!tip.empty() && time >= _tipAt && shown.IsClassSet(HIDDEN))
     {
         shown.SetInnerRML(tip);
         shown.SetClass(HIDDEN, false);

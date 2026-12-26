@@ -235,9 +235,9 @@ void StartingForceBox::showForce()
 {
     std::vector<PickList::Line> lines;
 
-    for (size_t line = 0; line < _edit.lines().size(); line++)
+    for (std::vector<CString>& texts : forceTexts(_edit))
     {
-        lines.push_back({.key = line, .texts = forceLineTexts(_edit, line)});
+        lines.push_back({.key = lines.size(), .texts = std::move(texts)});
     }
 
     _lines.setLines(std::move(lines));

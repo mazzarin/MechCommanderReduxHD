@@ -815,7 +815,8 @@ An objective tells a team what to do to win. A solo mission can have 8 objective
 1. Click **Mission > Objectives - Team 1**. In a solo mission, click **Mission > Objectives**.
 2. Select the objective in the first list.
 3. Type a **Description** of 40 characters or less. The player reads this text in the game.
-4. If the objective has a target, click the **...** button. Then click the target on the map.
+4. If the objective has a target, click the **...** button. Then click the target on the map. An empty line for the next
+   target shows below it. An objective can have 3 targets.
 5. Set the options of the objective.
 6. To set a number, a time limit or a reward, click **More...**. The line below the objective shows these settings.
 7. To see objectives 5 to 8, click **Objectives 5 to 8**.

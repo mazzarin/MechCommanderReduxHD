@@ -67,10 +67,12 @@ public:
     /// showed.
     /// </summary>
     const std::vector<std::shared_ptr<ParameterEdit>>& fields() const { return _fields; }
-    /// <summary>Whether target <paramref name="field"/> shows: only once the one before it is set.</summary>
-    bool isFieldShown(size_t field) const { return field < _fieldsShown.size() && _fieldsShown[field]; }
-    /// <summary>To call once <paramref name="field"/> has another value: the next shows once it's set.</summary>
-    void fieldChanged(size_t field);
+    /// <summary>
+    /// How many of them show, the first ones, a line each: those up to the last that's set, and the next one to set.
+    /// </summary>
+    size_t shownFields() const;
+    /// <summary>Whether it's about a place on the map, whose one field is as wide as its text needs.</summary>
+    bool isAboutPlace() const { return kind() == OBJECTIVE_MOVE_TO_AREA; }
 
     /// <summary>The objective's other settings, in one line (<see cref="objectiveSettingsText"/>).</summary>
     CString settingsText() const { return objectiveSettingsText(*_objective).c_str(); }
@@ -104,7 +106,6 @@ private:
     bool _isNew;
     bool _isPrimary = false;
     std::vector<std::shared_ptr<ParameterEdit>> _fields;
-    std::vector<bool> _fieldsShown;
 };
 
 /// <summary>A side's objectives: the rows of the Objectives box, of which half show at a time.</summary>

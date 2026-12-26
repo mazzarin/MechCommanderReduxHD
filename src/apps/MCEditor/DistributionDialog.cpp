@@ -121,8 +121,10 @@ namespace
             }
 
             const CWaitCursor wait;
-            // The save's pictures may still be being drawn.
+            // The save's pictures may still be being drawn. What kept them from being so is told now: the file is made
+            // without them.
             document.finishHdPictures();
+            document.tellHdPictures();
             const auto packed = packMap(*document.map, name, asked, filePath(path));
 
             if (packed.has_value())
@@ -163,8 +165,9 @@ void writeDistributionFile(CWnd& parent, DreditorDoc& document)
     }
 
     const CWaitCursor wait;
-    // The save's pictures may still be being drawn.
+    // As above.
     document.finishHdPictures();
+    document.tellHdPictures();
 
     // The original played the sound either way.
     if (writeDpk(document, name, dpk))

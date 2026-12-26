@@ -354,12 +354,15 @@ void MainWindow::round()
     }
 
     // A box or a pick that's done goes first.
-    const bool isWaitOver = _isPickDone || (isBoxShown() && _boxes.back().box.get().isDone());
-
-    if (_options.whenIdle && !_isClosed && !_failure.has_value() && !isWaitOver)
+    if (_options.whenIdle && !_isClosed && !_failure.has_value() && !isWaitOver())
     {
         _options.whenIdle();
     }
+}
+
+bool MainWindow::isWaitOver() const
+{
+    return _isPickDone || (isBoxShown() && _boxes.back().box.get().isDone());
 }
 
 void MainWindow::takeEvents()
@@ -370,22 +373,39 @@ void MainWindow::takeEvents()
     {
         do
         {
-            // Of many movements the last is enough: each has the map drawn.
+            // Of many movements the last is enough, but for a stroke: its tool works on what the pointer went over.
             if (event.type == SDL_EVENT_MOUSE_MOTION)
             {
                 _pointer = {event.motion.x * density(), event.motion.y * density()};
                 _isPointerMoved = true;
+
+                if (_map->needsEveryMove())
+                {
+                    takeMotion();
+                }
+
                 continue;
             }
 
             takeMotion();
             take(event);
             takeActs();
+
+            // What's left is for what comes after the box or the pick, as in Windows' boxes.
+            if (isWaitOver())
+            {
+                return;
+            }
         } while (SDL_PollEvent(&event));
     }
 
     takeMotion();
     takeActs();
+
+    if (isWaitOver())
+    {
+        return;
+    }
 
     for (const uint32_t command : std::exchange(_chosen, {}))
     {
@@ -397,7 +417,14 @@ void MainWindow::takeEvents()
         _isClosing = false;
 
         // As with MFC a box is answered first, but for one without a map to lose.
-        if (_document.map == nullptr || (_boxes.empty() && _document.mayGo()))
+        if (_document.map != nullptr && !_boxes.empty())
+        {
+            return;
+        }
+
+        _map->finishStroke();
+
+        if (_document.mayGo())
         {
             _document.finishPictures();
             _isClosed = true;
@@ -451,7 +478,7 @@ void MainWindow::take(const SDL_Event& event)
         {
             if (_ui->isTyping())
             {
-                _ui->context().ProcessTextInput(event.text.text);
+                _ui->typeInField([&] { _ui->context().ProcessTextInput(event.text.text); });
             }
 
             break;
@@ -507,7 +534,7 @@ void MainWindow::takeMotion()
 void MainWindow::takePress(const SDL_MouseButtonEvent& button)
 {
     const Rml::Element* hovered = _ui->context().GetHoverElement();
-    _tip.clear();
+    hideTip();
 
     if (_isPopupOpen && (hovered == nullptr || hovered->Closest("#popup") == nullptr))
     {
@@ -731,7 +758,7 @@ void MainWindow::takeBoxKey(const SDL_KeyboardEvent& key)
 
 void MainWindow::takeKey(const SDL_KeyboardEvent& key)
 {
-    _tip.clear();
+    hideTip();
 
     if (_panes->isHeld() && key.key == SDLK_ESCAPE)
     {
@@ -808,6 +835,11 @@ void MainWindow::takeActs()
     for (const UiAct& act : _listener.take())
     {
         takeAct(act);
+
+        if (isWaitOver())
+        {
+            return;
+        }
     }
 }
 
@@ -868,10 +900,13 @@ bool MainWindow::runBox(WindowBox& box)
     }
 
     closePopup();
-    _tip.clear();
+    hideTip();
     _map->pointerLeft();
     _listener.listenTo(*document);
+    addTip(*document);
+
     document->get().Show(Rml::ModalFlag::Modal, Rml::FocusFlag::None);
+
     _boxes.push_back({box, *document});
     const auto close = [this](Rml::ElementDocument* shown)
     {
@@ -945,6 +980,7 @@ std::optional<MapPick> MainWindow::pickOnMap(int32_t mode)
         }
     };
 
+    hideTip();
     showBoxes(false);
 
     while (!_isPickDone && !_failure.has_value() && !_isClosed)
@@ -959,7 +995,7 @@ std::optional<MapPick> MainWindow::pickOnMap(int32_t mode)
     }
 
     closePopup();
-    _tip.clear();
+    hideTip();
     _map->pointerLeft();
     _isPickDone = false;
     showBoxes(true);
@@ -1290,11 +1326,12 @@ void MainWindow::doCommand(uint32_t command)
 {
     if (isFieldCommand(command))
     {
-        _ui->context().ProcessKeyDown(*fieldKeyOf(command), Rml::Input::KM_CTRL);
+        _ui->typeInField([&] { _ui->context().ProcessKeyDown(*fieldKeyOf(command), Rml::Input::KM_CTRL); });
         return;
     }
 
-    if (!stateOf(command).isEnabled)
+    // As in Windows' editor a stroke's end is waited for, but for what closes the window: that ends it.
+    if (!stateOf(command).isEnabled || (command != ID_APP_EXIT && !_map->canTake(command)))
     {
         return;
     }

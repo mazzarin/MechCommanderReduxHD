@@ -60,9 +60,13 @@ namespace
                 return std::format("<select {}>{}</select>", known, choicesRml(field));
             case BoxField::Kind::Pick:
                 return std::format(
-                    "<div class=\"pick\"><div class=\"picked\" act=\"{}\"></div><button {} class=\"push\" "
+                    "<div class=\"pick\"><div class=\"picked\" act=\"{}\" {}=\"\"></div><button {} class=\"push\" "
                     "value=\"{}\">...</button></div>",
-                    field.id, known, PICK_BUTTON);
+                    field.id, SHOWN_WHOLE, known, PICK_BUTTON);
+
+            case BoxField::Kind::Number:
+                // Its digits are counted as they're taken (BoxFields::take).
+                return std::format("<input type=\"text\" {}/>", known);
             default:
                 return std::format("<input type=\"text\" {}{}/>", known,
                                    field.longest > 0 ? std::format(" maxlength=\"{}\"", field.longest) : "");
@@ -89,6 +93,11 @@ Rml::Element& BoxFields::controlOf(const std::string& id) const
 void BoxFields::focus(const std::string& id) const
 {
     giveKeysTo(controlOf(id));
+}
+
+bool BoxFields::hasKeys(const std::string& id) const
+{
+    return hostOf(id).Contains(_document->GetContext()->GetFocusElement());
 }
 
 void BoxFields::make(const BoxField& field, Rml::Element& host) const
@@ -191,7 +200,17 @@ std::optional<BoxFieldChange> BoxFields::take(const UiAct& act)
 
     if (isTyped(field.kind) && act.kind == Rml::EventId::Change)
     {
-        const CString text = windowsText(field.kind == BoxField::Kind::Number ? digitsOf(act.typed) : act.typed);
+        const bool isNumber = field.kind == BoxField::Kind::Number;
+        const std::string typed = isNumber ? digitsOf(act.typed) : act.typed;
+
+        // One with too many digits is refused whole: cut, it would be another number.
+        if (isNumber && field.longest > 0 && typed.size() > static_cast<size_t>(field.longest))
+        {
+            setText(field);
+            return std::nullopt;
+        }
+
+        const CString text = windowsText(typed);
         const bool isOther = text != field.text;
         field.text = text;
 

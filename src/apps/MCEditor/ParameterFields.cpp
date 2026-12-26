@@ -47,6 +47,19 @@ namespace
         field.GetDlgItem(pick)->MoveWindow(button);
     }
 
+    /// <summary>What is on each side of the text in a box for what was picked (drawPickedField), at the least.</summary>
+    constexpr int PICKED_TEXT_MARGIN = 6;
+
+    /// <summary>Whether <paramref name="text"/> is cut in <paramref name="box"/> of <paramref name="field"/>.</summary>
+    bool isCut(const CWnd& field, const CRect& box, const CString& text)
+    {
+        CClientDC dc(CWnd::FromHandle(field.m_hWnd));
+        CFont* const before = dc.SelectObject(field.GetFont());
+        const int width = dc.GetTextExtent(text).cx;
+        dc.SelectObject(before);
+        return width > box.Width() - 2 * EditorTheme::get().scaled(PICKED_TEXT_MARGIN);
+    }
+
     /// <summary>What <see cref="WM_EDITOR_PICKED"/> says was picked on the map, but for a path.</summary>
     MapPick pickOf(WPARAM wParam, LPARAM lParam)
     {
@@ -80,6 +93,36 @@ BOOL ParameterField::createLabel(const RECT& rect, CWnd* parent)
     return TRUE;
 }
 
+void ParameterField::place(const RECT& rect, bool isShown)
+{
+    const CRect field(rect);
+    SetWindowPos(nullptr, field.left, field.top, field.Width(), field.Height(),
+                 SWP_NOZORDER | SWP_NOACTIVATE | (isShown ? SWP_SHOWWINDOW : SWP_HIDEWINDOW));
+}
+
+INT_PTR ParameterField::OnToolHitTest(CPoint point, TOOLINFO* pTI) const
+{
+    constexpr INT_PTR PICKED_TIP = 1;
+    const CRect box = pickedBox();
+    const CString text = _edit->text();
+
+    if (box.PtInRect(point) == FALSE || !isCut(*this, box, text))
+    {
+        return -1;
+    }
+
+    if (pTI != nullptr)
+    {
+        pTI->hwnd = m_hWnd;
+        pTI->uId = PICKED_TIP;
+        pTI->rect = box;
+        // MFC frees the text.
+        pTI->lpszText = _strdup(text);
+    }
+
+    return PICKED_TIP;
+}
+
 void ParameterField::requestPick(int32_t mode)
 {
     // The original asks the thread for its main window and drops the answer.
@@ -103,6 +146,11 @@ void ParameterField::OnRButtonDown([[maybe_unused]] UINT nFlags, [[maybe_unused]
 {
     _edit->clear();
     Default();
+
+    if (_changed)
+    {
+        _changed();
+    }
 }
 
 BEGIN_MESSAGE_MAP(AreaField, ParameterField)
@@ -178,7 +226,16 @@ BOOL PathField::createField([[maybe_unused]] DWORD style, const RECT& rect, CWnd
     fillWidth(*this, IDC_BROWSE_FIELD_TEXT, IDC_BROWSE_FIELD_PICK);
     ShowWindow(SW_SHOW);
     UpdateData(FALSE);
+    EnableToolTips(TRUE);
     return createLabel(rect, parent);
+}
+
+CRect PathField::pickedBox() const
+{
+    CRect box;
+    GetDlgItem(IDC_BROWSE_FIELD_TEXT)->GetWindowRect(&box);
+    ScreenToClient(&box);
+    return box;
 }
 
 void PathField::DoDataExchange(CDataExchange* pDX)
@@ -205,6 +262,7 @@ BEGIN_MESSAGE_MAP(TargetField, ParameterField)
 ON_WM_CREATE()
 ON_COMMAND(TARGET_BUTTON_ID, &TargetField::OnPickButton)
 ON_MESSAGE(WM_EDITOR_PICKED, &TargetField::OnPicked)
+ON_WM_NCHITTEST()
 ON_WM_RBUTTONDOWN()
 ON_WM_PAINT()
 ON_WM_ERASEBKGND()
@@ -220,7 +278,25 @@ BOOL TargetField::createField(DWORD style, const RECT& rect, CWnd* parent, UINT 
         ShowWindow(SW_HIDE);
     }
 
+    EnableToolTips(TRUE);
     return createLabel(rect, parent);
+}
+
+CRect TargetField::pickedBox() const
+{
+    CRect box;
+    GetClientRect(&box);
+    CRect pick;
+    button.GetWindowRect(&pick);
+    ScreenToClient(&pick);
+    const CWnd* const dialog = CWnd::FromHandle(::GetParent(::GetParent(m_hWnd)));
+    box.right = pick.left - DialogLayout::across(*dialog, DialogLayout::CLOSE_GAP);
+    return box;
+}
+
+LRESULT TargetField::OnNcHitTest([[maybe_unused]] CPoint point)
+{
+    return HTCLIENT;
 }
 
 BOOL TargetField::PreCreateWindow(CREATESTRUCT& cs)
@@ -256,14 +332,9 @@ void TargetField::OnPaint()
     CPaintDC dc(this);
     const BufferedPaint buffer(dc.m_hDC, client);
     fillRect(buffer.dc(), client, EditorTheme::get().colors().bar);
-    CRect pick;
-    button.GetWindowRect(&pick);
-    ScreenToClient(&pick);
-    CWnd* dialog = CWnd::FromHandle(::GetParent(CWnd::FromHandle(::GetParent(m_hWnd))->m_hWnd));
-    client.right = pick.left - DialogLayout::across(*dialog, DialogLayout::CLOSE_GAP);
     CString name;
     GetWindowText(name);
-    drawPickedField(m_hWnd, buffer.dc(), client, name);
+    drawPickedField(m_hWnd, buffer.dc(), pickedBox(), name);
 }
 
 BOOL TargetField::OnEraseBkgnd([[maybe_unused]] CDC* pDC)
@@ -289,17 +360,11 @@ LRESULT TargetField::OnPicked(WPARAM wParam, LPARAM lParam)
     {
         _edit->setPicked(pick);
         SetWindowText(_edit->text());
-        showOwnerDialog();
 
-        // The next fields (the following targets) show once one is picked.
-        if (CWnd* next = GetWindow(GW_HWNDNEXT); next != nullptr)
+        // Before the dialog comes back, as other fields may show now.
+        if (_changed)
         {
-            next->ShowWindow(SW_SHOW);
-
-            if (CWnd* after = next->GetWindow(GW_HWNDNEXT); after != nullptr)
-            {
-                after->ShowWindow(SW_SHOW);
-            }
+            _changed();
         }
     }
 

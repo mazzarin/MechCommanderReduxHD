@@ -3,6 +3,8 @@
 #include "DialogTheme.h"
 #include <algorithm>
 #include <climits>
+#include <cmath>
+#include <limits>
 #include <sstream>
 #include <tuple>
 #include "ControlLink.h"
@@ -45,6 +47,10 @@ namespace
     inline constexpr float VIEW_DIRECTION_Z = 0.573575974f;
     /// <summary>How far behind the view plane viewToMap starts its ray.</summary>
     inline constexpr double VIEW_RAY_START = 100.0;
+    /// <summary>How many rows either side of the pointer's in a column findNearestVertex looks at first.</summary>
+    inline constexpr double NEAR_ROWS = 4.0;
+    /// <summary>The most a vertex's view position is rounded by, and a little more.</summary>
+    inline constexpr double ROUNDED_OFF = 2.0;
     /// <summary>Added to a double to leave its value, rounded to the nearest integer, in the low word.</summary>
     inline constexpr double ROUNDING_MAGIC = 6755399441055744.0;
     /// <summary>The map sides (in tiles, less one) from which a mission counts as large, and as the largest.</summary>
@@ -88,6 +94,12 @@ namespace
     {
         return roundToInt(X87Extended(z) * X87Extended(row[2]) + X87Extended(y) * X87Extended(row[1]) +
                           X87Extended(x) * X87Extended(row[0]));
+    }
+
+    /// <summary>How far to the left of a vertex in the view the next one in its column is.</summary>
+    double rowWidth()
+    {
+        return -static_cast<double>(VIEW_MATRIX[0][1]) * tileWorldHeight;
     }
 
     /// <summary>One coordinate of viewToMap's ray start: view x and y along a column, then back from the view plane.</summary>
@@ -390,6 +402,26 @@ void EditorMap::mapToView(int32_t x, int32_t y, int32_t z, int32_t* viewX, int32
 bool EditorMap::findNearestVertex(int32_t viewX, int32_t viewY, int32_t* col, int32_t* row, int32_t* offsetX,
                                   int32_t* offsetY)
 {
+    // Port: the original looks at every vertex of the map, each time. A vertex's height moves it down the view alone, so
+    // one further off across the view than another is far can't be the nearest.
+    const double reach = NEAR_ROWS * rowWidth() - ROUNDED_OFF;
+    int32_t nearCol = 0;
+    int32_t nearRow = 0;
+
+    if (findNearestVertexWithin(NEAR_ROWS, viewX, viewY, &nearCol, &nearRow, offsetX, offsetY) &&
+        std::hypot(*offsetX, *offsetY) < reach)
+    {
+        *col = nearCol;
+        *row = nearRow;
+        return true;
+    }
+
+    return findNearestVertexWithin(std::numeric_limits<double>::infinity(), viewX, viewY, col, row, offsetX, offsetY);
+}
+
+bool EditorMap::findNearestVertexWithin(double rows, int32_t viewX, int32_t viewY, int32_t* col, int32_t* row,
+                                        int32_t* offsetX, int32_t* offsetY)
+{
     *offsetX = 0x7fffffff;
     *offsetY = 0x7fffffff;
     // The original keeps the best distance as a float, so the comparisons are against its rounded value.
@@ -400,7 +432,13 @@ bool EditorMap::findNearestVertex(int32_t viewX, int32_t viewY, int32_t* col, in
 
     for (int32_t c = 0; c <= maxRow; c++)
     {
-        for (int32_t r = 0; r <= maxCol; r++)
+        // The row at viewX in this column.
+        const double middle = (static_cast<double>(VIEW_MATRIX[0][0]) * tileWorldWidth * c - viewX) / rowWidth();
+        const auto first = static_cast<int32_t>(std::clamp(std::ceil(middle - rows), 0.0, maxCol + 1.0));
+        const auto last =
+            static_cast<int32_t>(std::clamp(std::floor(middle + rows), -1.0, static_cast<double>(maxCol)));
+
+        for (int32_t r = first; r <= last; r++)
         {
             int32_t vertexX;
             int32_t vertexY;

@@ -57,6 +57,11 @@ public:
 
     // The mouse, in the window's pixels.
 
+    /// <summary>
+    /// Whether a tool is in use that works where the pointer goes, as the eraser: it needs every move, where a selection
+    /// (as in <see cref="MapView::moveTo"/>) and the pointer alone need the last.
+    /// </summary>
+    bool needsEveryMove() const { return dragging && !selectMode; }
     void pointerMoved(SDL_FPoint point, SDL_Keymod held);
     void pointerLeft();
     void pressed(SDL_FPoint point, SDL_Keymod held);
@@ -77,6 +82,8 @@ public:
     /// <summary>Scrolls so that the thumb starts at <paramref name="start"/> of its track.</summary>
     void moveBar(bool isAcross, float start);
 
+    /// <summary>Whether <paramref name="id"/> can come now: in the middle of a stroke few do.</summary>
+    bool canTake(UINT id) const { return !dragging || isTakenInUse(id); }
     /// <summary>Does the command; none of the view's says false.</summary>
     bool doCommand(UINT id);
     /// <summary>Whether <paramref name="id"/> is one of the view's.</summary>

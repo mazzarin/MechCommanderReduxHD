@@ -80,6 +80,7 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorUnitBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWindowFileTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorWindowInputTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWindowPaneTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorWindowTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
@@ -88,7 +89,8 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorFieldTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorObjectiveBoxTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/EditorUnitBoxTests.cpp
-                            ${MC_SRC}/apps/MCRedux/tests/EditorWindowFileTests.cpp PROPERTIES
+                            ${MC_SRC}/apps/MCRedux/tests/EditorWindowFileTests.cpp
+                            ${MC_SRC}/apps/MCRedux/tests/EditorWindowInputTests.cpp PROPERTIES
                             INCLUDE_DIRECTORIES ${MC_EDITOR_DIR})
 target_link_libraries(mc_tests PRIVATE mc_editor_window)
 add_dependencies(mc_tests mc_editor_ui)

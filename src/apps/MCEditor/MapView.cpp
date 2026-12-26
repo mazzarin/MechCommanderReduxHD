@@ -371,6 +371,14 @@ void MapView::useTool(EditorMap& editorMap, int32_t x, int32_t y, ToolKeys keys)
     }
 }
 
+void MapView::finishStroke()
+{
+    if (dragging)
+    {
+        endDrag();
+    }
+}
+
 void MapView::endDrag()
 {
     if (_usingTool)

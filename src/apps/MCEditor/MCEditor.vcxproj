@@ -612,6 +612,7 @@
     <ClInclude Include="ObjectiveMoreDialog.h" />
     <ClInclude Include="ObjectiveRecord.h" />
     <ClInclude Include="ObjectiveRowDialog.h" />
+    <ClInclude Include="ObjectiveRowsLayout.h" />
     <ClInclude Include="ObjectiveSettings.h" />
     <ClInclude Include="ObjectivesTeamDialog.h" />
     <ClInclude Include="ObjectLibrary.h" />

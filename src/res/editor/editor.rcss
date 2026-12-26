@@ -137,8 +137,5 @@ body { width: 100%; height: 100%; }
 #popup .item.off .keys { color: var(--disabled); }
 #popup .rule { height: 1dp; margin: 4dp 0; background-color: var(--line); }
 
-#tip { position: absolute; z-index: 20; padding: 3dp 8dp; background-color: var(--field); border: 1dp var(--edge); border-radius: 4dp;
-       font-size: 12dp; white-space: nowrap; pointer-events: none; }
-
 /* After every rule that shows one. */
-#window .hidden, #popup.hidden, #tip.hidden { display: none; }
+#window .hidden, #popup.hidden { display: none; }

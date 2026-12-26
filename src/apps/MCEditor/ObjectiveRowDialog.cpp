@@ -2,6 +2,7 @@
 #include "ObjectiveRowDialog.h"
 #include "DialogLayout.h"
 #include "ObjectiveMoreDialog.h"
+#include "ObjectiveRowsLayout.h"
 #include "ParameterFields.h"
 #include "resource.h"
 
@@ -9,8 +10,7 @@ namespace
 {
     /// <summary>The caption of the dialogs' message boxes ("MCEditor").</summary>
     inline constexpr UINT MESSAGE_CAPTION = IDS_MCEDITOR;
-    /// <summary>A field's style: shown, or hidden until the target before it is set.</summary>
-    inline constexpr DWORD SHOWN_FIELD = WS_CHILD | WS_VISIBLE;
+    /// <summary>A field's style: it shows once it has its place.</summary>
     inline constexpr DWORD HIDDEN_FIELD = WS_CHILD;
 }
 
@@ -130,6 +130,22 @@ void ObjectiveRowDialog::OnPrimary()
 void ObjectiveRowDialog::showSettings()
 {
     SetDlgItemText(IDC_OBJECTIVE_SETTINGS, row.settingsText());
+
+    // A row with several targets is less high without them.
+    if (_heightChanged)
+    {
+        _heightChanged();
+    }
+}
+
+size_t ObjectiveRowDialog::fieldLines() const
+{
+    return (std::max)(row.shownFields(), size_t{1});
+}
+
+int32_t ObjectiveRowDialog::neededHeight() const
+{
+    return DialogLayout::down(*this, ObjectiveRowsLayout::rowHeight(fieldLines(), !row.settingsText().IsEmpty()));
 }
 
 void ObjectiveRowDialog::showFields()
@@ -147,27 +163,70 @@ void ObjectiveRowDialog::showFields()
         primaryBox.SetCheck(BST_UNCHECKED);
     }
 
-    constexpr auto FIELD_COLUMNS = static_cast<int32_t>(ObjectiveRowEdit::FIELD_COLUMNS);
     CRect area;
     fieldsArea.GetWindowRect(&area);
     ScreenToClient(&area);
-    const int32_t gap = DialogLayout::across(*this, DialogLayout::APART_GAP);
-    const int32_t width = (area.Width() - (FIELD_COLUMNS - 1) * gap) / FIELD_COLUMNS;
-    CRect rect(area.left, area.top, area.left + width, area.bottom);
     const auto& edits = row.fields();
+    // Tab goes down the lines, then to More.
+    const CWnd* before = &fieldsArea;
 
     for (size_t i = 0; i < edits.size(); i++)
     {
-        // A target's, or an area's.
-        fields.push_back(row.kind() == OBJECTIVE_MOVE_TO_AREA
-                             ? std::unique_ptr<ParameterField>(std::make_unique<AreaField>(edits[i]))
-                             : std::make_unique<TargetField>(edits[i]));
-        fields.back()->createField(row.isFieldShown(i) ? SHOWN_FIELD : HIDDEN_FIELD, rect, this, static_cast<UINT>(i));
-        rect.left = rect.right + gap;
-        rect.right = rect.left + width;
+        // A target's, or an area's, which is as wide as its text needs.
+        ParameterField& field = *fields.emplace_back(
+            row.isAboutPlace() ? std::unique_ptr<ParameterField>(std::make_unique<AreaField>(edits[i]))
+                               : std::make_unique<TargetField>(edits[i]));
+        field.createField(HIDDEN_FIELD, area, this, static_cast<UINT>(i));
+        field.tellChanges([this] { placeFields(); });
+        field.SetWindowPos(before, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        before = &field;
+
+        if (i > 0)
+        {
+            field.hideLabel();
+        }
     }
 
+    placeFields();
     markerBox.RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
+}
+
+void ObjectiveRowDialog::placeFields()
+{
+    // Where a control goes, with its top moved.
+    const auto movedTo = [this](const CWnd& control, int units)
+    {
+        CRect rect;
+        control.GetWindowRect(&rect);
+        ScreenToClient(&rect);
+        rect.MoveToY(DialogLayout::down(*this, units));
+        return rect;
+    };
+
+    const size_t shown = row.shownFields();
+
+    // An area's field keeps the place it was made at.
+    for (size_t i = 0; !row.isAboutPlace() && i < fields.size(); i++)
+    {
+        ParameterField& field = *fields[i];
+
+        // One that goes as the target before it is cleared leaves the keys to that one.
+        if (const CWnd* const focus = GetFocus();
+            i >= shown && shown > 0 && focus != nullptr && (focus == &field || field.IsChild(focus) != FALSE))
+        {
+            fields[shown - 1]->SetFocus();
+        }
+
+        field.place(movedTo(field, ObjectiveRowsLayout::lineTop(i)), i < shown);
+    }
+
+    CWnd& settings = *GetDlgItem(IDC_OBJECTIVE_SETTINGS);
+    settings.MoveWindow(movedTo(settings, ObjectiveRowsLayout::settingsTop(fieldLines())));
+
+    if (_heightChanged)
+    {
+        _heightChanged();
+    }
 }
 
 bool ObjectiveRowDialog::take(EditorMap& map)

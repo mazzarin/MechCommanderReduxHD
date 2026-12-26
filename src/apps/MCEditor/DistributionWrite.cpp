@@ -82,9 +82,27 @@ namespace
 
         ~MissionCopies()
         {
+            removePacked();
+            removeFrom({SAVES_FOLDER, "."});
+            DeleteFileA(RESPONSE_FILE);
+        }
+
+        MissionCopies(const MissionCopies&) = delete;
+        MissionCopies& operator=(const MissionCopies&) = delete;
+
+        /// <summary>
+        /// Removes those the archive has, or had no room for: the file it goes in next takes as much room again.
+        /// </summary>
+        void removePacked() const { removeFrom({MISSIONS_FOLDER, WARRIORS_FOLDER, TERRAIN_FOLDER}); }
+
+        const CString name;
+
+    private:
+        void removeFrom(std::initializer_list<const char*> folders) const
+        {
             const std::string text = static_cast<LPCTSTR>(name);
 
-            for (const char* folder : {MISSIONS_FOLDER, WARRIORS_FOLDER, TERRAIN_FOLDER, SAVES_FOLDER, "."})
+            for (const char* folder : folders)
             {
                 std::error_code error;
                 std::vector<std::filesystem::path> copies;
@@ -103,14 +121,7 @@ namespace
                     std::filesystem::remove(copy, error);
                 }
             }
-
-            DeleteFileA(RESPONSE_FILE);
         }
-
-        MissionCopies(const MissionCopies&) = delete;
-        MissionCopies& operator=(const MissionCopies&) = delete;
-
-        const CString name;
     };
 
     /// <summary>The list's lines for the copies of <paramref name="extensions"/> in <paramref name="folder"/>.</summary>
@@ -358,6 +369,7 @@ bool writeDpk(MapDocument& document, CString name, const CString& path)
         return false;
     }
 
+    copies.removePacked();
     // The .dpk: the mission's save and the FastFile of its files. A match map's save is made of the mission as it is now,
     // and listed under its own name.
     const CString archiveName = distributionArchiveName(name);
