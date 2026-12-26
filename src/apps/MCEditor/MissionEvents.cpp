@@ -561,9 +561,8 @@ namespace
             {
                 const auto isSame = [this, &thing = things[i]](const MCEventThing& other)
                 {
-                    return thing == other ||
-                           (thing.Cell.has_value() && other.Cell.has_value() && wallAt(*thing.Cell).has_value() &&
-                            wallAt(*thing.Cell) == wallAt(*other.Cell));
+                    return thing == other || (thing.Cell.has_value() && other.Cell.has_value() && isWall(*thing.Cell) &&
+                                              tileOf(*thing.Cell) == tileOf(*other.Cell));
                 };
 
                 const auto last = things.begin() + static_cast<std::ptrdiff_t>(i);
@@ -579,12 +578,18 @@ namespace
             }
         }
 
-        /// <summary>The number the game knows a cell's wall or bridge by; none without one.</summary>
-        std::optional<int32_t> wallAt(const MCMapCell& at) const
+        bool isWall(const MCMapCell& at) const
         {
-            return _map.isCellInGrid(at.Col, at.Row) && _map.wallAtCell(at.Col, at.Row) != OVERLAY_NONE
-                       ? std::optional(_map.wallPartId(at.Col, at.Row))
-                       : std::nullopt;
+            return _map.isCellInGrid(at.Col, at.Row) && _map.wallAtCell(at.Col, at.Row) != OVERLAY_NONE;
+        }
+
+        /// <summary>
+        /// The tile a cell is on, which has one wall or bridge at most. Its number would tell two apart as well, but takes a
+        /// look at every object of the map (EditorMap::wallPartId).
+        /// </summary>
+        static MCMapCell tileOf(const MCMapCell& at)
+        {
+            return {.Col = at.Col / MAP_CELLS_PER_TILE, .Row = at.Row / MAP_CELLS_PER_TILE};
         }
 
         /// <summary>What stands where the building <paramref name="name"/> is; null for nothing.</summary>
