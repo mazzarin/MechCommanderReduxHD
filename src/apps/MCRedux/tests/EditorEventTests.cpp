@@ -243,6 +243,69 @@ namespace
   }
 }
 )";
+    /// <summary>
+    /// What an event does and what another, or an objective, then asks about it: a capture whose building can't be taken
+    /// again, a gate's damage, a unit's arrival, a force that has yet to come, and an objective that waits for the one
+    /// above it.
+    /// </summary>
+    constexpr std::string_view Agreed = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Events agreed",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "plant": { "type": "Processing Plant", "at": [160, 200], "side": "team 2" },
+    "shut": { "type": "Processing Plant", "at": [110, 230] },
+    "mill": { "type": "Processing Plant", "at": [160, 250] },
+    "gate": { "type": "Large Gate", "at": [220, 180] }
+  },
+  "units": {
+    "taker": { "type": "Bulldog", "at": [150, 200], "side": "team 1", "orders": { "do": "none" } },
+    "late": { "type": "Bulldog", "at": [100, 185], "side": "team 1", "comes in at": "0:06", "orders": { "do": "none" } },
+    "reserve": { "type": "Bulldog", "at": [250, 100], "side": "team 2", "comes in at": "never", "orders": { "do": "none" } }
+  },
+  "events": {
+    "taken": { "when": { "captured": "plant" }, "do": { "capture": "plant", "is": "refused" } },
+    "shut taken": { "when": { "captured": "shut" }, "do": { "alarm": "on" } },
+    "opened": { "when": { "time": "0:08" }, "do": { "capture": "shut", "is": "allowed" } },
+    "arrives": {
+      "when": { "time": "0:06" }, "only if": { "near": [100, 185], "within": 100, "who": ["late"] },
+      "do": { "voice": "objective complete" }
+    },
+    "no reserve": { "when": { "units left": ["reserve"], "at most": 0 }, "do": { "voice": "objective complete" } },
+    "both left": { "when": { "units left": ["taker", "late"], "at most": 1 }, "do": { "voice": "objective complete" } },
+    "all there": {
+      "when": { "near": [160, 250], "within": 50, "who": "team 2", "at least": "all" },
+      "do": { "voice": "objective complete" }
+    },
+    "hits": {
+      "when": { "time": "0:03" },
+      "do": [{ "damage": ["gate", "mill"], "to": 29 }, { "wait": "0:04" }, { "destroy": "gate" }]
+    },
+    "gate hit": { "when": { "damaged": "gate", "to": 29 }, "do": { "voice": "objective complete" } },
+    "gate worse": { "when": { "damaged": "gate", "to": 60 }, "do": { "voice": "objective complete" } },
+    "gate gone": { "when": { "destroyed": "gate" }, "do": { "voice": "objective complete" } },
+    "mill hit": { "when": { "damaged": "mill", "to": 29 }, "do": { "voice": "objective complete" } },
+    "early": { "when": { "time": "0:02" }, "do": { "objective": 2, "of": "team 2", "is": "done" } },
+    "flips": {
+      "when": [
+        { "time": "0:12" },
+        { "any of": [{ "not": { "objective": 1, "of": "team 2", "is": "failed" } }, { "time": "0:13" }] }
+      ],
+      "again": true,
+      "do": { "voice": "objective complete" }
+    },
+    "first lost": { "when": { "time": "0:12" }, "do": { "objective": 1, "of": "team 2", "is": "failed" } }
+  },
+  "objectives": {
+    "team 1": [
+      { "do": "capture buildings", "targets": ["plant"] },
+      { "do": "capture buildings", "targets": ["shut"], "primary": false }
+    ],
+    "team 2": [{ "do": "decided by events", "primary": false }, { "do": "decided by events", "complete previous": true }]
+  }
+}
+)";
     // The events' places in the mission.
     constexpr size_t FirstLight = 0;
     constexpr size_t Taken = 1;
@@ -485,6 +548,81 @@ TEST_CASE_ISOLATED("game: a mission's events tell, show and allow a player what 
 }
 
 /// <summary>
+/// What an event does holds for what is asked next: of a building by its objective, of a gate or a building it damaged by
+/// another event, and of a unit that comes in at the moment it asks; and one that hasn't come in is neither left nor near.
+/// </summary>
+TEST_CASE_ISOLATED("game: a mission's events, its objectives and its units coming in agree on what happened")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    enum Event : size_t
+    {
+        TakenIt,
+        ShutTaken,
+        Opened,
+        Arrives,
+        NoReserve,
+        BothLeft,
+        AllThere,
+        Hits,
+        GateHit,
+        GateWorse,
+        GateGone,
+        MillHit,
+        Early,
+        Flips,
+    };
+
+    const PlayedMission played = Start(Agreed);
+    const auto times = [](size_t event) { return CountOf(event, MCEventCount::Times); };
+    const std::shared_ptr<MCGameObject> gate = played.Building("gate");
+
+    // One that has yet to come in isn't left, nor is a force of such units near a place.
+    CHECK_EQ(times(NoReserve), 1);
+    CHECK_EQ(times(BothLeft), 1);
+    CHECK_EQ(times(AllThere), 0);
+    // Its objective doesn't open what an event opens later.
+    CHECK(played.Building("plant")->IsCaptureable() != 0);
+    CHECK(played.Building("shut")->IsCaptureable() == 0);
+
+    Capture(played, "taker", "plant");
+    Play(4);
+    CHECK_EQ(times(Hits), 1);
+    CHECK(gate->GetDamage() > 0.0f);
+    CHECK(gate->IsDestroyed() == 0);
+    CHECK_EQ(times(GateHit), 1);
+    CHECK_EQ(times(GateWorse), 0);
+    CHECK_EQ(times(GateGone), 0);
+    CHECK_EQ(times(MillHit), 1);
+    // An event's success waits for the objective above, as any other does.
+    CHECK_EQ(times(Early), 1);
+    CHECK_EQ(Stand().substr(2), "..");
+
+    Play(5);
+    CHECK(gate->IsDestroyed() != 0);
+    CHECK_EQ(times(GateWorse), 1);
+    CHECK_EQ(times(GateGone), 1);
+    CHECK_EQ(times(Arrives), 1);
+    CHECK_EQ(CountOf(Arrives, MCEventCount::Stops), 0);
+    CHECK_EQ(times(Opened), 1);
+    CHECK(played.Building("shut")->IsCaptureable() != 0);
+
+    // Untrue for less than a second and true again, it happens again.
+    Play(6);
+    CHECK_EQ(times(Flips), 2);
+    CHECK_EQ(Stand().substr(2), "LW");
+
+    Play(10);
+    CHECK_EQ(times(TakenIt), 1);
+    CHECK(played.Building("plant")->IsCaptured() != 0);
+    CHECK(played.Building("plant")->IsCaptureable() == 0);
+    CHECK_EQ(Stand().front(), 'W');
+}
+
+/// <summary>
 /// An event's orders take the place of those a unit is on, whatever it is doing, each list by itself; one still asleep
 /// begins them once it wakes.
 /// </summary>
@@ -593,8 +731,8 @@ bool MCWavesMap::CanMake()
 
 MCWavesMap::MCGiven MCWavesMap::Give()
 {
-    // The depot beside team 1's drop zones; the second wave 12 seconds after the first, with a strike and an earthquake
-    // apart from each other.
+    // The depot beside team 1's drop zones, which nobody can take again; the second wave 12 seconds after the first, with
+    // a strike and an earthquake apart from each other.
     const std::string mission = std::format(R"({{
   "format": 1,
   "kind": "match",
@@ -621,7 +759,8 @@ MCWavesMap::MCGiven MCWavesMap::Give()
     "waves": {{
       "when": {{ "captured": "depot", "by": "team 1" }},
       "do": [
-        {{ "wake": "first" }}, {{ "say": "{}" }}, {{ "wait": "0:12" }}, {{ "wake": "second" }}, {{ "say": "{}" }},
+        {{ "wake": "first" }}, {{ "say": "{}" }}, {{ "capture": "depot", "is": "refused" }},
+        {{ "wait": "0:12" }}, {{ "wake": "second" }}, {{ "say": "{}" }},
         {{ "strike": "shed" }}, {{ "earthquake": "barn", "within": {} }}
       ]
     }},

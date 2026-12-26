@@ -221,7 +221,7 @@ bool FitAbl::writeMatchUnits(short missionId, const COleVariant& brainParameterF
     return true;
 }
 
-bool FitAbl::writeUnitEntries(short missionId, bool match)
+bool FitAbl::writeUnitEntries(short missionId, bool match, UnitEntriesIn code)
 {
     std::vector<MCMissionUnit> units;
 
@@ -258,6 +258,13 @@ bool FitAbl::writeUnitEntries(short missionId, bool match)
     script.Line(CString(SCRIPT_INDENT) + "//---------------------------------------");
     script.Line(CString(SCRIPT_INDENT) + "// Units Coming In");
     script.Line(CString(SCRIPT_INDENT) + "//---------------------------------------");
+    // The host's game alone decides that they come.
+    const bool asksForHost = match && code == UnitEntriesIn::EveryGame;
+
+    if (asksForHost)
+    {
+        script.Line(CString(SCRIPT_INDENT) + "if (isServer) then");
+    }
 
     for (const auto& [seconds, parts] : comingIn)
     {
@@ -293,6 +300,11 @@ bool FitAbl::writeUnitEntries(short missionId, bool match)
             script.Line(CString(SCRIPT_INNER_INDENT) + flag + " = TRUE;");
         }
 
+        script.Line(CString(SCRIPT_INDENT) + "endif;");
+    }
+
+    if (asksForHost)
+    {
         script.Line(CString(SCRIPT_INDENT) + "endif;");
     }
 

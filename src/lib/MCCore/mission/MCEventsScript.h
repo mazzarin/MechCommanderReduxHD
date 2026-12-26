@@ -64,6 +64,8 @@ struct MCScriptAsk
     int32_t Seconds = 0;
     /// <summary>What must be captured (one), destroyed, or damaged (one).</summary>
     std::vector<int32_t> Parts;
+    /// <summary>Whether what must be damaged is a gate.</summary>
+    bool IsGate = false;
     /// <summary>The side it is captured by; <see cref="MCAnySide"/> for any.</summary>
     int32_t Side = MCAnySide;
     /// <summary>The place units are near, and how near, in metres.</summary>
@@ -116,11 +118,15 @@ struct MCScriptEvent
     bool Again = false;
 };
 
-/// <summary>An objective as the events' script needs it: whose it is, and whether the team must reach it.</summary>
+/// <summary>
+/// An objective as the events' script needs it: whose it is, whether the team must reach it, and whether what is done
+/// counts only once the one above it is won or lost.
+/// </summary>
 struct MCScriptObjective
 {
     int32_t Team = 0;
     bool IsPrimary = true;
+    bool AfterPrevious = false;
 };
 
 /// <summary>A variable of the mission's script.</summary>
@@ -180,4 +186,6 @@ private:
     bool _isMatch = false;
     /// <summary>In a match, the buildings whose capture an event asks about, each once.</summary>
     std::vector<int32_t> _held;
+    /// <summary>The places of the objectives an event may win before the one above, which they wait for, is decided.</summary>
+    std::vector<size_t> _waiting;
 };
