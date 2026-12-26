@@ -459,6 +459,41 @@ TEST_CASE_ISOLATED("Editor window: a number pasted with a comma keeps its size")
                                         "key Esc\n");
 }
 
+/// <summary>The Open box shows the picture of the map it names, whatever the box before it showed.</summary>
+TEST_CASE_ISOLATED("Editor window: the Open box shows its own map's picture after one that was cancelled")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-open-picture");
+    game.TakeStockMap("Achilles");
+    MakeOwnMap(game, Mission);
+    const auto picturedAs = [&game](const std::string& before, const char* file)
+    {
+        const std::filesystem::path picture = game.DataFolder() / file;
+        CHECK_EQ(SaidBy(game, before + std::format("menu File > Open...\n"
+                                                   "type mine\n"
+                                                   "expect text #open-size x\n"
+                                                   "picture {}\n"
+                                                   "key Esc\n",
+                                                   picture.string())),
+                 "");
+        return MCEditorTestFiles::Bytes(picture);
+    };
+
+    const std::string first = picturedAs(Open.data(), "first.png");
+    const std::string second = picturedAs(std::string(Open) + "menu File > Open...\n"
+                                                              // As many letters, each of which picks a map.
+                                                              "type achi\n"
+                                                              "expect text #open-size x\n"
+                                                              "picture other.png\n"
+                                                              "key Esc\n",
+                                          "second.png");
+    CHECK(first == second);
+}
+
 /// <summary>A finished map whose files have what the editor can't keep says so as it opens, and nothing for one of its own.</summary>
 TEST_CASE_ISOLATED("Editor window: a finished map says that a save changes some of it")
 {

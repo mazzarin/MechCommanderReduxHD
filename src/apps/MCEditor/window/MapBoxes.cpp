@@ -118,6 +118,8 @@ void OpenBox::pick(const std::optional<size_t>& map)
     {
         WindowUi::forgetPicture(std::format("{}{}", MAP_PICTURE, _pictures));
         _pictures++;
+        // The box before this one may have shown another map's by that name.
+        WindowUi::forgetPicture(std::format("{}{}", MAP_PICTURE, _pictures));
         const float scale = _picture.scaleIn(PREVIEW_WIDTH, PREVIEW_HEIGHT, PREVIEW_WIDTH);
         const auto width = static_cast<float>(_picture.size().cx) * scale;
         const auto height = static_cast<float>(_picture.size().cy) * scale;
