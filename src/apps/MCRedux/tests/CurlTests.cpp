@@ -286,15 +286,15 @@ TEST_CASE("curl: a POST that may be sent twice goes on the connection kept from 
     CHECK_EQ(server.Connections(), size_t{3});
 }
 
-TEST_CASE("curl: a host whose headers come slowly isn't given up on while they come")
+TEST_CASE("curl: a host whose headers come slowly, a few bytes at a time, isn't given up on while they come")
 {
-    // Longer in all than the wait for each step, each line a tenth of it.
+    // One header longer in all than the wait for each step, each piece a tenth of it.
     constexpr auto HeadStep = 3000ms;
-    constexpr auto LineWait = 300ms;
-    constexpr int Lines = 12;
+    constexpr auto PieceWait = 300ms;
+    constexpr int Pieces = 12;
     const std::string file = Bytes(FileBytes);
     MCTestHost host({{std::string(FileName), file}});
-    host.SlowHead(Lines, LineWait);
+    host.SlowHead(Pieces, PieceWait);
     const auto transfer = MCMakeCurlGet(HeadStep);
     const MCFetched slow = Fetch(*transfer, FileAt(host));
     CHECK_EQ(slow.Reason(), std::string());
