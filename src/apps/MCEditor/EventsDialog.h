@@ -111,7 +111,7 @@ private:
     /// <summary>Goes away for the value the draft asks to be picked on the map.</summary>
     void pickOnMap();
     /// <summary>Has the editor's window wait while the box is shown, or not.</summary>
-    static void holdEditor(bool isHeld);
+    void holdEditor(bool isHeld);
     void close();
 
     EditorMap& _map;

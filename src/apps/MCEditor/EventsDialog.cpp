@@ -125,10 +125,10 @@ BOOL EventsDialog::OnInitDialog()
     }
 
     showEvents(_edit.events().empty() ? std::nullopt : std::optional(size_t{0}));
+    holdEditor(true);
     // The first thing to do: the list, or adding to an empty one.
     CWnd* const first = _edit.events().empty() ? GetDlgItem(IDC_EVENT_ADD) : &_events;
     first->SetFocus();
-    holdEditor(true);
     return FALSE;
 }
 
@@ -657,9 +657,9 @@ LRESULT EventsDialog::OnPicked([[maybe_unused]] WPARAM wParam, LPARAM lParam)
 
 void EventsDialog::comeBack()
 {
+    holdEditor(true);
     ShowWindow(SW_SHOW);
     SetActiveWindow();
-    holdEditor(true);
 
     if (_draft != nullptr)
     {
@@ -671,6 +671,12 @@ void EventsDialog::comeBack()
 void EventsDialog::holdEditor(bool isHeld)
 {
     AfxGetMainWnd()->EnableWindow(isHeld ? FALSE : TRUE);
+
+    if (isHeld)
+    {
+        // The editor's window has every window of its own wait with it, this one too.
+        EnableWindow(TRUE);
+    }
 }
 
 void EventsDialog::close()
