@@ -1308,7 +1308,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   leaves open.
 - A distribution file no longer holds the name of a folder on your computer.
 - The status bar says what the objectives' and settings' menu lines do. It showed words of other boxes for seven of them.
-- While you pick something on the map for a box, the status bar says what to click and how to go back.
+- While you pick something on the map for a box, the status bar says what to click and how to go back. Esc then brings the
+  box back as it was. The original emptied the field, and before a path's first point the unit's settings didn't come back.
 - Tab goes through every row of the objectives. It went round in one.
 - Without the HD art, small units and buildings keep their proportions in the lists. Their pictures were stretched, and a
   windmill's had no sails.

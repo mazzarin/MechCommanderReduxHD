@@ -609,7 +609,7 @@ To give a path:
 2. Click the **...** button.
 3. Click each point of the path on the map, in sequence. A path can have 16 points.
 4. If a point is wrong, push Backspace to remove it.
-5. Push Enter.
+5. Push Enter. To keep the previous path, push Esc.
 
 A unit cannot go to a point on water, on a cliff, on a building or in a [corner of the map](#positions-on-the-map). The
 [Problems pane](#the-problems-pane) shows such a point.

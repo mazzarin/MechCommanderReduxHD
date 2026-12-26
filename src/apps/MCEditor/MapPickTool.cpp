@@ -35,8 +35,8 @@ namespace
     inline constexpr uint32_t NO_ID = 0xffffffff;
 }
 
-MapPickTool::MapPickTool(int32_t mode, CWnd* window)
-    : CursorTool(IDB_PICK_CURSOR, PICK_HOT_X, PICK_HOT_Y), mode(mode), window(window)
+MapPickTool::MapPickTool(int32_t mode, const CWnd& window)
+    : CursorTool(IDB_PICK_CURSOR, PICK_HOT_X, PICK_HOT_Y), mode(mode), window(window.m_hWnd)
 {
     showStatus(prompt());
 }
@@ -44,6 +44,12 @@ MapPickTool::MapPickTool(int32_t mode, CWnd* window)
 MapPickTool::~MapPickTool()
 {
     showIdleStatus();
+
+    // EB-204 fixed: posted, for the box to come back once the view has its new tool. The box itself may be closing.
+    if (!picked && ::IsWindow(window))
+    {
+        ::PostMessageA(window, WM_EDITOR_PICK_LEFT, 0, 0);
+    }
 }
 
 const char* MapPickTool::prompt() const
@@ -58,7 +64,8 @@ const char* MapPickTool::prompt() const
         case PICK_UNIT_OR_STRUCTURE:
             return "Click a unit or a building. Escape goes back.";
         case PICK_PATH:
-            return "Click each point of the path in turn. Enter ends the path, and Delete takes its last point off.";
+            return "Click each point of the path in turn. Enter ends the path, Backspace takes its last point off, and "
+                   "Escape goes back.";
         default:
             return "Click a place. Escape goes back.";
     }
@@ -94,16 +101,14 @@ EditorAction* MapPickTool::end()
 
     if (kind() == PICK_PATH)
     {
-        if (!path.empty())
-        {
-            std::vector<POINT> points(path.begin(), path.end());
-            ::SendMessageA(window->m_hWnd, WM_EDITOR_PICKED, points.size(), reinterpret_cast<LPARAM>(points.data()));
-        }
+        // EB-204 fixed: the original sends nothing for no points, and the box that asked never comes back.
+        std::vector<POINT> points(path.begin(), path.end());
+        ::SendMessageA(window, WM_EDITOR_PICKED, points.size(), reinterpret_cast<LPARAM>(points.data()));
     }
     else
     {
         POINT point = {x, y};
-        ::SendMessageA(window->m_hWnd, WM_EDITOR_PICKED, pickedId, reinterpret_cast<LPARAM>(&point));
+        ::SendMessageA(window, WM_EDITOR_PICKED, pickedId, reinterpret_cast<LPARAM>(&point));
     }
 
     // The original asks the thread for its main window and drops the answer.
@@ -363,6 +368,12 @@ void MapPickTool::finish(EditorMap& map)
     endMarker = nullptr;
     picked = true;
     end();
+}
+
+void MapPickTool::giveUp(EditorMap& map)
+{
+    path.clear();
+    finish(map);
 }
 
 void MapPickTool::removeLastPoint(EditorMap& map)

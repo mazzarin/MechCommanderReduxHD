@@ -16,9 +16,13 @@ inline constexpr UINT WM_EDITOR_PICK = WM_USER + 261;
 /// <summary>
 /// The message a pick tool sends the window that asked: for a path, wParam the number of points and lParam an array of
 /// their map positions (POINT); else wParam the object id (0 for a location) and lParam the POINT picked (a location's
-/// map position, an object's cell).
+/// map position, an object's cell). A pick that was given up has no points, or <see cref="NOTHING_PICKED"/> as its
+/// column: what the window had stays.
 /// </summary>
 inline constexpr UINT WM_EDITOR_PICKED = WM_USER + 262;
+inline constexpr LONG NOTHING_PICKED = -1;
+/// <summary>Port-only (Redux HD): posted to the window that asked when another tool took the pick's place.</summary>
+inline constexpr UINT WM_EDITOR_PICK_LEFT = WM_USER + 264;
 
 /// <summary>What a pick tool picks: the low word of its mode.</summary>
 enum MapPickKind : int32_t
@@ -68,7 +72,7 @@ int32_t ordersTargetFilter(int32_t orders, int32_t side);
 
 /// <summary>
 /// The tool that picks a value on the map for the window that asked: a click picks a location, structure or unit; for a
-/// path each click adds a point (a line follows the cursor from the last) until Enter, Escape or the 16th point. The
+/// path each click adds a point (a line follows the cursor from the last) until Enter or the 16th point. The
 /// value goes to the window (<see cref="WM_EDITOR_PICKED"/>), and the view goes back to the select tool.
 /// </summary>
 /// <remarks>0x1343c bytes, virtual table 0x00502468 (11 slots).</remarks>
@@ -83,10 +87,10 @@ public:
 
     /// <summary>A tool picking by <paramref name="mode"/> (kind and filter) for <paramref name="window"/>.</summary>
     /// <remarks>0x0046f700.</remarks>
-    MapPickTool(int32_t mode, CWnd* window);
+    MapPickTool(int32_t mode, const CWnd& window);
     /// <remarks>
     /// 0x0046f7d0. Original behaviour: the line marker stays on the map. Port-only (Redux HD): the status bar's prompt
-    /// goes.
+    /// goes, and the window hears of a pick that has no answer (<see cref="WM_EDITOR_PICK_LEFT"/>).
     /// </remarks>
     ~MapPickTool() override;
 
@@ -128,9 +132,14 @@ public:
     /// (MapPickFilter) takes <paramref name="object"/>, the one on the cell; not for null.
     /// </summary>
     static bool accepts(const EditorObject* object, int32_t kind, int32_t filter);
-    /// <summary>Ends the pick (Enter, Escape): takes the marks off the map and sends what was picked.</summary>
+    /// <summary>Ends the pick (Enter): takes the marks off the map and sends what was picked.</summary>
     /// <remarks>0x004703e0.</remarks>
     void finish(EditorMap& map);
+    /// <summary>
+    /// Escape: ends the pick with nothing. EB-204 fixed: the original's Escape ends a path as Enter does, and empties the
+    /// field of another pick.
+    /// </summary>
+    void giveUp(EditorMap& map);
     /// <summary>The Erase key: takes the path's last point off, or with none left ends the pick.</summary>
     /// <remarks>0x00470400.</remarks>
     void removeLastPoint(EditorMap& map);
@@ -176,7 +185,7 @@ private:
     /// <summary>The path's points in map units (+0x828).</summary>
     std::list<POINT> path;
     /// <summary>The window the value goes to (+0x830).</summary>
-    CWnd* window;
+    HWND window;
     /// <summary>The location cursor's image (+0x834), 0xff transparent.</summary>
     uint8_t pickImage[IMAGE_WIDTH * IMAGE_HEIGHT] = {};
     /// <summary>The line from the path's last point to the cursor (+0x13434); the map's marks own it.</summary>

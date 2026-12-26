@@ -2104,7 +2104,7 @@ void DreditorView::OnKeyEscape()
 
     if (toolCommand == ORDERS_PATH_COMMAND && tool != nullptr)
     {
-        static_cast<MapPickTool*>(tool)->finish(*map());
+        static_cast<MapPickTool*>(tool)->giveUp(*map());
     }
 
     if (!dragging)
@@ -3255,7 +3255,7 @@ LRESULT DreditorView::OnPickOnMap(WPARAM wParam, LPARAM lParam)
     }
 
     delete tool;
-    tool = new MapPickTool(static_cast<int32_t>(wParam), reinterpret_cast<CWnd*>(lParam));
+    tool = new MapPickTool(static_cast<int32_t>(wParam), *reinterpret_cast<const CWnd*>(lParam));
     toolCommand = ORDERS_PATH_COMMAND;
 
     // The dialog that asked is hidden while the pick goes on; the flag tells which.

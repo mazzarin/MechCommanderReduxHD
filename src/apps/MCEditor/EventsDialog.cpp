@@ -27,8 +27,6 @@ namespace
 
     /// <summary>The filter of a pick (the high word of its mode).</summary>
     constexpr int PICK_FILTER_SHIFT = 16;
-    /// <summary>What a pick that was given up gives for a column.</summary>
-    constexpr LONG NOTHING_PICKED = -1;
 
     /// <summary>The pick tool's mode (WM_EDITOR_PICK) for setting <paramref name="id"/> of <paramref name="edit"/>.</summary>
     int32_t pickModeOf(const EventPartEdit& edit, EventSettingId id)
