@@ -2,19 +2,24 @@
 #include "MultiMap.h"
 #include "DaoDatabase.h"
 #include "EditorObject.h"
+#include "MissionKind.h"
 #include "MissionRecordSet.h"
 #include "Objective.h"
 #include "ObjectLibrary.h"
 #include "TileLibrary.h"
 #include "resource.h"
 #include "EditorFiles.h"
+#include "EditorPath.h"
 #include "EditorThirdSide.h"
 #include "MissionWeather.h"
+#include "MoverObject.h"
+#include "WaysOut.h"
 #include "network/MCMapUnits.h"
 
 #include <algorithm>
-#include <fstream>
+#ifndef MC_EDITOR_PORTABLE
 #include <io.h>
+#endif
 #include <iterator>
 #include <string>
 
@@ -26,20 +31,14 @@ namespace
     /// </summary>
     inline constexpr int32_t MULTI_MAX_DROP_ZONES = 6;
     inline constexpr int32_t MULTI_MAX_PLAYERS = 6;
-    /// <summary>The drop zones each team needs.</summary>
-    inline constexpr int32_t TEAM_DROP_ZONES = 3;
     /// <summary>The side of team 1's objectives and drop zones; anything else is team 2's.</summary>
     inline constexpr int32_t TEAM1_SIDE = 2;
     /// <summary>The side of the second objective a new map gets.</summary>
     inline constexpr int32_t TEAM2_SIDE = 1;
-    /// <summary>Port-only (Redux HD): what goes between the lines of a message naming several problems.</summary>
-    const char* const MESSAGE_LINE_BREAK = "\n";
     /// <summary>The tile set string offset of the GTiles set (whose missions are on Garotte).</summary>
     inline constexpr int32_t GTILES_OFFSET = 0x32;
-    /// <summary>The map side (in tiles, less one) from which a mission counts as large.</summary>
-    inline constexpr int32_t LARGE_MAP_ROWS = 0x78;
     /// <summary>The longest description read by its packet's offsets; a longer one is read to the end of the file.</summary>
-    inline constexpr long DESCRIPTION_LIMIT = 1000;
+    inline constexpr int32_t DESCRIPTION_LIMIT = 1000;
 
     /// <summary>
     /// The save's packet file header: a signature (replaced by the checksum) and the offsets of its four packets
@@ -62,7 +61,7 @@ namespace
     /// </summary>
     std::optional<std::string> savedPacketText(const CString& savePath)
     {
-        std::ifstream save(static_cast<LPCTSTR>(savePath), std::ios::binary);
+        FileIn save(static_cast<LPCTSTR>(savePath), std::ios::binary);
 
         if (!save.is_open())
         {
@@ -86,7 +85,8 @@ namespace
     std::pair<CString, CString> dispatchPaths(const CString& name)
     {
         const CString folder = dataPath() + "\\Data\\Missions\\";
-        return {folder + "is" + (name + ".txt"), folder + "c" + (name + ".txt")};
+        const std::vector<CString> files = briefingFilesOf(name, true);
+        return {folder + files.front(), folder + files.back()};
     }
 
     /// <summary>A match map's save game, <paramref name="name"/>.mpk.</summary>
@@ -138,67 +138,6 @@ int32_t MultiMap::maxPlayers()
     return MULTI_MAX_PLAYERS;
 }
 
-bool MultiMap::checkMission([[maybe_unused]] DaoDatabase& database, [[maybe_unused]] const CString& name)
-{
-    const auto refuse = [](UINT text, long team1, long team2)
-    {
-        CString message;
-        message.Format(text, team1, team2);
-        CString caption;
-        caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, message, caption, MB_OK);
-        return false;
-    };
-
-    long team1Objectives = 0;
-    long team2Objectives = 0;
-
-    for (const Objective* objective : objectives)
-    {
-        (objective->side == TEAM1_SIDE ? team1Objectives : team2Objectives)++;
-    }
-
-    if (team1Objectives == 0 || team2Objectives == 0)
-    {
-        return refuse(IDS_A_MULTIPLAYER_MISSION_REQUIRES, team1Objectives, team2Objectives);
-    }
-
-    long team1Zones = 0;
-    long team2Zones = 0;
-
-    for (const EditorObject* zone : dropZones)
-    {
-        (zone->side == TEAM1_SIDE ? team1Zones : team2Zones)++;
-    }
-
-    if (team1Zones < TEAM_DROP_ZONES || team2Zones < TEAM_DROP_ZONES)
-    {
-        return refuse(IDS_YOU_MUST_ASSIGN_THREE, team1Zones, team2Zones);
-    }
-
-    // Port-only (Redux HD): the game's limits on a match map, a line each; then 1998's budgets hold a map that needs
-    // nothing of Redux HD, as the original's held every map, and a map that needs anything drops them.
-    const MCMapContents map = contents();
-    const std::vector<std::string> pastLimits = MCMapPastLimits(map);
-
-    if (!pastLimits.empty())
-    {
-        std::string message;
-
-        for (const std::string& line : pastLimits)
-        {
-            message += (message.empty() ? "" : MESSAGE_LINE_BREAK) + line;
-        }
-
-        CString caption;
-        caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, message.c_str(), caption, MB_OK);
-        return false;
-    }
-
-    return checkWallTargets() && (MCMapNeedsOf(map) != 0 || checkMissionSize());
-}
-
 MCMapContents MultiMap::contents() const
 {
     const auto onThirdSide = [](const EditorObject* object) { return object->side == MCMapSide::Third; };
@@ -210,6 +149,25 @@ MCMapContents MultiMap::contents() const
             keptObjects, [this](const KeptObject& kept)
             { return kept.id.has_value() && objectIdClass(*kept.id) == OBJECT_CLASS_TURRET && isStillThere(kept); }));
     map.ThirdSideBuildings = static_cast<int32_t>(std::ranges::count_if(objects, onThirdSide));
+
+    for (const MCMissionEvent& event : events)
+    {
+        map.Disasters = map.Disasters ||
+                        std::ranges::any_of(event.Do, [](const MCEventAction& act) { return MCIsDisaster(act.Act); });
+        map.ThirdSideBuildings += static_cast<int32_t>(
+            std::ranges::count_if(event.Do, [](const MCEventAction& act)
+                                  { return act.Act == MCEventAct::Side && act.Side == MCMapSide::Third; }));
+    }
+
+    // Those an earlier game doesn't play to their end: a unit that withdraws, or a vehicle that goes for repairs.
+    map.EditorOrders = std::ranges::any_of(movers,
+                                           [this](const EditorObject* object)
+                                           {
+                                               const auto& unit = static_cast<const MoverObject&>(*object);
+                                               const bool isMended = unit.repairsAt > 0 && unit.script.empty() &&
+                                                                     objectIdClass(unit.id) != OBJECT_CLASS_MECH;
+                                               return isMended || withdraws(*this, unit);
+                                           });
     map.Units = static_cast<int32_t>(movers.size());
     map.ThirdSideUnits = static_cast<int32_t>(std::ranges::count_if(movers, onThirdSide));
     map.ThirdSideAlly = thirdSide.Ally;
@@ -261,7 +219,7 @@ bool MultiMap::saveMission(DaoDatabase& database, CString& name, MissionSave sav
     mission.m_MissionFileName = name;
     mission.m_MissionName = name;
     mission.m_BriefingFileName = name + ".txt";
-    mission.m_MapSize = maxRow >= LARGE_MAP_ROWS ? 1 : 0;
+    mission.m_MapSize = sizeStep();
     mission.m_MissionDateTime = COleDateTime::GetCurrentTime();
     mission.m_Multiplayer = TRUE;
     mission.m_TerrainFileName = name;
@@ -284,8 +242,7 @@ bool MultiMap::saveMission(DaoDatabase& database, CString& name, MissionSave sav
     mission.FindLast(filter);
     const long missionId = mission.m_MissionID;
     // Port: rows not all written stop the save, which rolls them back (DaoTransaction); the original went on.
-    const bool unitsWritten = saveUnits(database, missionId, save);
-    const bool rowsWritten = writeDropZones(database, missionId) && unitsWritten;
+    const bool rowsWritten = saveUnits(database, missionId, save) && writeDropZones(database, missionId);
     mission.Close();
 
     if (!rowsWritten)
@@ -321,7 +278,7 @@ void MultiMap::writeSave(const CString& name, const char* saveName, MissionSave 
         needs = MCMapNeedsOfPacket(*saved);
     }
 
-    FILE* file = std::fopen(savePath, "w+b");
+    FILE* file = openFile(savePath, "w+b");
 
     if (file == nullptr)
     {
@@ -452,19 +409,19 @@ bool MultiMap::loadMission(DaoDatabase& database, const CString& name)
     // packet past the file's end makes its length negative; the port leaves the description empty.
     CFile packets;
 
-    if (packets.Open(savePath, CFile::modeRead))
+    if (packets.Open(savePath, CFile::modeRead | CFile::shareDenyNone))
     {
         packets.Seek(DESCRIPTION_OFFSET, CFile::begin);
-        long start = 0;
-        long end = 0;
+        int32_t start = 0;
+        int32_t end = 0;
         packets.Read(&start, sizeof(start));
         packets.Read(&end, sizeof(end));
         packets.Seek(start, CFile::begin);
-        long length = end - start;
+        int32_t length = end - start;
 
         if (length < 0 || length > DESCRIPTION_LIMIT)
         {
-            length = static_cast<long>(packets.GetLength()) - start;
+            length = static_cast<int32_t>(packets.GetLength()) - start;
         }
 
         if (length >= 0)

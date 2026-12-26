@@ -879,8 +879,10 @@ void MCCampaignScreen::ReadBriefing()
     const MCCampaignMenu::MCMissionRead mission = MCCampaignMenu::ReadMission();
     const MCBriefingText::MCRead& read = mission.Briefing;
     _Title = mission.Title;
-    _Eyebrow = mission.Mission > 0 ? std::format(MCCampaignMenu::EyebrowFormat, mission.OperationName, mission.Mission)
-                                   : mission.OperationName;
+    _Eyebrow = mission.Mission <= 0 ? mission.OperationName
+               : mission.OperationName.empty()
+                   ? std::format(MCCampaignMenu::NamelessEyebrowFormat, mission.Operation, mission.Mission)
+                   : std::format(MCCampaignMenu::EyebrowFormat, mission.OperationName, mission.Mission);
     _Objectives.clear();
 
     for (size_t at = 0; at < read.Objectives.size(); ++at)

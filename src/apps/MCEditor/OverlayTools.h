@@ -46,7 +46,10 @@ public:
     /// <summary>Whether a selected tile has an overlay or an object on its cells.</summary>
     /// <remarks>0x0040ea60.</remarks>
     bool hasTarget(EditorMap& map) override;
-    /// <summary>Takes the overlays off the selected tiles, then erases every selected object, drop zone and mover.</summary>
+    /// <summary>
+    /// Erases every selected object, drop zone and mover, then takes the overlays off the selected tiles; nothing after a
+    /// No.
+    /// </summary>
     /// <returns>true.</returns>
     /// <remarks>0x0040ec50.</remarks>
     bool applyToSelection(EditorMap& map, int32_t step) override;

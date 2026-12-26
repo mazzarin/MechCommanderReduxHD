@@ -33,6 +33,8 @@ public:
 
     /// <summary>The action's name.</summary>
     std::string name;
+    /// <summary>Port-only (Redux HD): why it can't be undone or redone now, when the action can tell; else empty.</summary>
+    CString refusal;
 };
 
 /// <summary>A change to some of the map's tiles: each changed tile's state before the change, swapped in and out.</summary>
@@ -63,11 +65,6 @@ public:
     void recordVertex(int32_t col, int32_t row);
     /// <summary>Whether tile (<paramref name="col"/>, <paramref name="row"/>) is recorded.</summary>
     bool isRecorded(int32_t col, int32_t row) const;
-    /// <summary>
-    /// Adds tile (<paramref name="col"/>, <paramref name="row"/>) as <paramref name="tile"/> is to the records without
-    /// marking it recorded, as the height tools do for the whole map.
-    /// </summary>
-    void appendRecord(int32_t col, int32_t row, const EditorTile& tile);
 
     /// <summary>One recorded tile: where and how it was.</summary>
     /// <remarks>0x3c bytes (a 0x44-byte list node).</remarks>

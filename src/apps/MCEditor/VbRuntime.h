@@ -25,6 +25,7 @@ namespace Vb
     inline constexpr int VB_ERROR_TYPE_MISMATCH = 13;
     inline constexpr int VB_ERROR_BAD_FILE_NAME = 52;
     inline constexpr int VB_ERROR_FILE_NOT_FOUND = 53;
+    inline constexpr int VB_ERROR_DISK_FULL = 61;
     inline constexpr int VB_ERROR_PATH_NOT_FOUND = 76;
     inline constexpr int VB_ERROR_OBJECT_REQUIRED = 424;
     inline constexpr int VB_ERROR_INVALID_USE_OF_NULL = 94;
@@ -115,12 +116,12 @@ public:
     VbFile() = default;
     VbFile(const VbFile&) = delete;
     VbFile& operator=(const VbFile&) = delete;
-    /// <summary>Closes it.</summary>
+    /// <summary>Closes one an error left open.</summary>
     ~VbFile();
 
-    /// <summary>Open <paramref name="path"/> For Output: makes it empty, or raises "Path not found".</summary>
-    void Open(const CString& path);
-    /// <summary>Close: writes what is buffered.</summary>
+    /// <summary>Open <paramref name="name"/> For Output: makes it empty, or raises "Path not found".</summary>
+    void Open(const CString& name);
+    /// <summary>Close: writes what is buffered, or raises "Couldn't write" it when any of the file isn't written.</summary>
     void Close();
     /// <summary>Whether it is open.</summary>
     bool IsOpen() const;
@@ -142,6 +143,8 @@ public:
 private:
     /// <summary>The file, or null when closed.</summary>
     FILE* file = nullptr;
+    /// <summary>Its path.</summary>
+    CString path;
     /// <summary>The column the next character goes in (1-based).</summary>
     int column = 1;
 };

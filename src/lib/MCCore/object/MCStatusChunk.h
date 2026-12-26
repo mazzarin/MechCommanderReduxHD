@@ -11,6 +11,13 @@ class MCMover;
 class MCStatusChunk
 {
 public:
+    /// <summary>
+    /// Port-only (Redux HD): the <see cref="BodyState"/> of a match map's computer unit that has withdrawn on the host's
+    /// game, which decides it (MCMover::WithdrawalEnds): it leaves the others' too. 1998's states end at 4, and to an
+    /// older game it says nothing.
+    /// </summary>
+    static constexpr uint32_t WithdrawnBodyState = 6;
+
     /// <summary>Clears everything; no target cell.</summary>
     void Reset() { *this = MCStatusChunk{}; }
     /// <summary>Packs the fields into <see cref="Data"/>.</summary>

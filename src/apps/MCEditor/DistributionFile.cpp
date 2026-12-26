@@ -1,9 +1,14 @@
 #include "stdafx.h"
 #include "DistributionFile.h"
+#include "DialogTheme.h"
+#include "EditorFiles.h"
+#include "OwnScript.h"
 #include "lib/file.h"
 #include "lib/lzcomp.h"
+#include "mission/MCOrdersScript.h"
 #include "resource.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace
@@ -19,6 +24,10 @@ namespace
     inline constexpr int32_t RESPONSE_LINE_SIZE = 0xf9;
     /// <summary>A FastFile entry's name field.</summary>
     inline constexpr size_t ENTRY_NAME_SIZE = 250;
+
+    /// <summary>The game's own archives, in its folder, and what a map called as one adds to its archive's name.</summary>
+    constexpr const char* GAME_ARCHIVES[] = {"ART", "MISC", "MISSION", "SHAPES", "TERRAIN"};
+    constexpr const char* MAP_ARCHIVE_SUFFIX = "_MAP";
 
 #pragma pack(push, 1)
     /// <summary>A FastFile's directory entry.</summary>
@@ -37,12 +46,22 @@ namespace
 
     static_assert(sizeof(FastFileEntry) == 0x106);
 
-    /// <summary>Reads the whole of <paramref name="file"/>.</summary>
-    std::vector<uint8_t> readAll(File& file, int32_t size)
+    /// <summary>The <paramref name="size"/> bytes of <paramref name="file"/>, or none when it's read short.</summary>
+    std::optional<std::vector<uint8_t>> readAll(File& file, int32_t size)
     {
         std::vector<uint8_t> data(static_cast<size_t>(size));
-        file.read(data.data(), size);
-        return data;
+        return file.read(data.data(), size) == size ? std::optional(std::move(data)) : std::nullopt;
+    }
+
+    /// <summary>
+    /// Copies a script a mission needn't have, as <see cref="copyMissionFile"/> does. One that is there and couldn't be
+    /// copied is listed all the same: the distribution file then isn't made, not made without it.
+    /// </summary>
+    /// <returns>Whether the mission has it.</returns>
+    bool copyScript(const CString& name, const CString& copyName, const char* folder, const char* extension)
+    {
+        return copyMissionFile(name, copyName, folder, extension) ||
+               GetFileAttributesA(CString(folder) + name + extension) != INVALID_FILE_ATTRIBUTES;
     }
 }
 
@@ -69,6 +88,36 @@ CString copyHdPictures(const CString& name, const CString& copyName, const char*
     return lines;
 }
 
+CString copyOwnScriptToPack(const CString& name, const CString& copyName, const char* folder, CStringArray& lines)
+{
+    if (!copyScript(name, copyName, folder, OWN_SCRIPT_SUFFIX))
+    {
+        return CString();
+    }
+
+    lines.Add("#include_ \"" + name + OWN_SCRIPT_SUFFIX + "\"");
+    return CString(folder) + copyName + OWN_SCRIPT_SUFFIX + "\n";
+}
+
+CString copyOrdersScript(const CString& name, const CString& copyName, const char* folder, size_t units,
+                         CStringArray& lines)
+{
+    const CString suffix(MCOrdersScriptSuffix.data());
+    const CString file = suffix + ".abl";
+
+    if (!copyScript(name, copyName, folder, file))
+    {
+        return CString();
+    }
+
+    for (size_t unit = 0; unit < units; unit++)
+    {
+        lines.Add("st Brain = \"" + name + suffix + "\"");
+    }
+
+    return CString(folder) + copyName + file + "\n";
+}
+
 bool rewriteMissionFile(CString& name, const CString& copyName, const char* folder, const char* extension,
                         CStringArray& lines)
 {
@@ -86,7 +135,7 @@ bool rewriteMissionFile(CString& name, const CString& copyName, const char* fold
         format.LoadString(CANT_OPEN_MESSAGE);
         CString message;
         message.Format(format, static_cast<LPCTSTR>(copyPath));
-        MessageBoxA(nullptr, message, caption, MB_ICONERROR);
+        showMessageBox(message, caption, MB_ICONERROR);
         return false;
     }
 
@@ -141,13 +190,24 @@ bool rewriteMissionFile(CString& name, const CString& copyName, const char* fold
     return true;
 }
 
-void buildFastFile(const char* responseName, const char* fastFileName)
+CString distributionArchiveName(const CString& name)
 {
+    const bool isGames =
+        std::ranges::any_of(GAME_ARCHIVES, [&name](const char* archive) { return name.CompareNoCase(archive) == 0; });
+    return name + (isGames ? MAP_ARCHIVE_SUFFIX : "") + ".FST";
+}
+
+/// <summary>Writes the FastFile of <see cref="buildFastFile"/> over what is there; one it stops in is left unfinished.</summary>
+static bool writeFastFile(const char* responseName, const char* fastFileName,
+                          const std::optional<ListedElsewhere>& elsewhere)
+{
+    const auto pathOf = [&elsewhere](const char* name) -> CString
+    { return elsewhere.has_value() && elsewhere->name == name ? elsewhere->path : CString(name); };
     File response;
 
     if (response.open(responseName, READ, 50) != 0)
     {
-        return;
+        return false;
     }
 
     File fastFile;
@@ -158,10 +218,12 @@ void buildFastFile(const char* responseName, const char* fastFileName)
 
     if (fastFile.create(fastFileName) != 0)
     {
-        return;
+        return false;
     }
 
-    fastFile.writeLong(count);
+    bool isWhole = fastFile.writeLong(count) == NO_ERR;
+    const auto write = [&fastFile, &isWhole](const void* bytes, int32_t size)
+    { isWhole = fastFile.write(static_cast<const uint8_t*>(bytes), size) == size && isWhole; };
 
     // The directory: each file's sizes, packed in trial.
     for (FastFileEntry& entry : entries)
@@ -172,9 +234,9 @@ void buildFastFile(const char* responseName, const char* fastFileName)
         strcpy_s(entry.name, line);
         File source;
 
-        if (source.open(line, READ, 50) != 0)
+        if (source.open(pathOf(line), READ, 50) != 0)
         {
-            return;
+            return false;
         }
 
         entry.offset = offset;
@@ -185,14 +247,20 @@ void buildFastFile(const char* responseName, const char* fastFileName)
         {
             File data;
 
-            if (data.open(entry.name, READ, 50) != 0)
+            if (data.open(pathOf(entry.name), READ, 50) != 0)
             {
-                return;
+                return false;
             }
 
-            const std::vector<uint8_t> bytes = readAll(data, entry.size);
+            const std::optional<std::vector<uint8_t>> bytes = readAll(data, entry.size);
+
+            if (!bytes.has_value())
+            {
+                return false;
+            }
+
             std::vector<uint8_t> packed(LZCompressBound(entry.size));
-            const int32_t packedSize = LZCompress(packed.data(), bytes.data(), entry.size);
+            const int32_t packedSize = LZCompress(packed.data(), bytes->data(), entry.size);
 
             if (packedSize < entry.size)
             {
@@ -201,7 +269,7 @@ void buildFastFile(const char* responseName, const char* fastFileName)
         }
 
         offset += entry.size;
-        fastFile.write(reinterpret_cast<const uint8_t*>(&entry), static_cast<int32_t>(sizeof(entry)));
+        write(&entry, static_cast<int32_t>(sizeof(entry)));
     }
 
     response.close();
@@ -211,27 +279,47 @@ void buildFastFile(const char* responseName, const char* fastFileName)
     {
         File source;
 
-        if (source.open(entry.name, READ, 50) != 0)
+        if (source.open(pathOf(entry.name), READ, 50) != 0)
         {
-            return;
+            return false;
         }
 
         if (entry.realSize != 0)
         {
-            const std::vector<uint8_t> bytes = readAll(source, entry.realSize);
+            const std::optional<std::vector<uint8_t>> bytes = readAll(source, entry.realSize);
+
+            if (!bytes.has_value())
+            {
+                return false;
+            }
 
             if (entry.realSize == entry.size)
             {
-                fastFile.write(bytes.data(), entry.realSize);
+                write(bytes->data(), entry.realSize);
             }
             else
             {
                 std::vector<uint8_t> packed(LZCompressBound(entry.realSize));
-                const int32_t packedSize = LZCompress(packed.data(), bytes.data(), entry.realSize);
-                fastFile.write(packed.data(), packedSize);
+                const int32_t packedSize = LZCompress(packed.data(), bytes->data(), entry.realSize);
+                write(packed.data(), packedSize);
             }
         }
     }
 
     fastFile.close();
+    return isWhole;
+}
+
+bool buildFastFile(const char* responseName, const char* fastFileName, const std::optional<ListedElsewhere>& elsewhere)
+{
+    const CString beside = CString(fastFileName) + NEW_FILE_SUFFIX;
+
+    if (writeFastFile(responseName, beside, elsewhere) &&
+        MoveFileExA(beside, fastFileName, MOVEFILE_REPLACE_EXISTING) != FALSE)
+    {
+        return true;
+    }
+
+    DeleteFileA(beside);
+    return false;
 }

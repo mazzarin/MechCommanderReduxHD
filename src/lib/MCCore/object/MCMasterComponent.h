@@ -1,5 +1,11 @@
 #pragma once
 
+#include <array>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
 /// <summary>A component's kind: the "type" column of compbas.csv, an index into <see cref="ComponentFormString"/>.</summary>
 enum class MCComponentForm : int32_t
 {
@@ -113,6 +119,11 @@ public:
 /// </summary>
 int32_t InitMasterComponentListExcel(std::string_view fileName, int32_t numComponents, float weaponRangeFactor,
                                      float sensorRangeFactor);
+/// <summary>
+/// Port-only (Redux HD): the components of <paramref name="table"/>, the text of data\objects\compbas.csv, by id, with
+/// their ranges as the table has them: <see cref="MasterComponentList"/> without a game (the map editor's).
+/// </summary>
+std::vector<MCMasterComponent> MCMasterComponentsOf(std::string_view table);
 /// <summary>Rows in <see cref="MasterComponentList"/>.</summary>
 inline int32_t NumMasterComponents();
 
@@ -125,6 +136,8 @@ extern const std::array<std::string_view, 20> ComponentFormString;
 extern std::vector<MCMasterComponent> MasterComponentList;
 /// <summary>The rows <see cref="MasterComponentList"/> has: one per id a byte can hold.</summary>
 inline constexpr int32_t MaxMasterComponentRows = 256;
+/// <summary>The rows the game reads of its component file, and the map editor with it: ids 0 to 254.</summary>
+inline constexpr int32_t GameComponentRows = 255;
 /// <summary>The rows the component file filled (the count the game asked for).</summary>
 extern int32_t MasterComponentRows;
 /// <summary>The arm actuator's master id (from the file's header).</summary>

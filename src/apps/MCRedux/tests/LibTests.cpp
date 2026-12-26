@@ -152,6 +152,34 @@ TEST_CASE("lz: damaged data never writes past the output")
 }
 
 /// <summary>
+/// Data made to go on for ever stops once the output is full: a million codes, each a string as long as they get, take no
+/// longer than the few that fill it.
+/// </summary>
+TEST_CASE("lz: data that goes on past the output is left there")
+{
+    constexpr size_t Codes = 1'000'000;
+    const std::vector<uint8_t> packed = LZCompress(std::vector<uint8_t>(Codes, 7));
+    std::vector<uint8_t> endless(packed.begin(), packed.end() - 3);
+
+    // Its last code again and again.
+    while (endless.size() < Codes)
+    {
+        endless.insert(endless.end(), packed.end() - 9, packed.end() - 3);
+    }
+
+    std::array<uint8_t, 40> out{};
+    const auto started = std::chrono::steady_clock::now();
+
+    for (int32_t time = 0; time < 1000; time++)
+    {
+        CHECK_EQ(LZDecomp(out, endless), 40);
+    }
+
+    CHECK(std::chrono::steady_clock::now() - started < std::chrono::seconds(5));
+    CHECK(std::ranges::all_of(out, [](uint8_t b) { return b == 7; }));
+}
+
+/// <summary>
 /// A FastFile's entries are found by name with case ignored (the first of two equal names), read raw or unpacked,
 /// and an MCFile opens a path the disk lacks from the first FastFile that has it.
 /// </summary>

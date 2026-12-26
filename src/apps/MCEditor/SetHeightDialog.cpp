@@ -40,10 +40,20 @@ BEGIN_MESSAGE_MAP(SetHeightDialog, CDialog)
 ON_BN_CLICKED(IDC_APPLY, &SetHeightDialog::OnApply)
 END_MESSAGE_MAP()
 
-void SetHeightDialog::applyHeight()
+bool SetHeightDialog::applyHeight()
 {
     tool.setSelectedElevation(map, height);
+    const bool isDone = !tool.isRefused;
+
+    if (!isDone)
+    {
+        // The ground is as it was when the box opened; another height can be given.
+        static_cast<void>(tool.end());
+        tool.begin(map);
+    }
+
     ::RedrawWindow(::GetParent(m_hWnd), nullptr, nullptr, REDRAW_NOW);
+    return isDone;
 }
 
 void SetHeightDialog::OnApply()
@@ -62,7 +72,11 @@ void SetHeightDialog::OnOK()
 
     {
         CWaitCursor wait;
-        applyHeight();
+
+        if (!applyHeight())
+        {
+            return;
+        }
 
         if (EditorAction* action = tool.end(); action != nullptr)
         {

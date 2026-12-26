@@ -1942,7 +1942,8 @@ auto MCBattleMech::IsCaptureable() -> int
 
 auto MCBattleMech::GetTotalEffectiveness() -> float
 {
-    const float weaponRatio = WeaponEffectiveness / MaxWeaponEffectiveness;
+    // Port fix: the original divides 0 by 0 for a 'Mech without weapons, whose health didn't show.
+    const float weaponRatio = WeaponsLeft();
     float armorFactor = 0.0f;
 
     if (IsDestroyed() == 0 && IsDisabled() == 0)

@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "NewMapDialog.h"
-#include "EditorUtil.h"
 #include "ObjectLibrary.h"
 #include "TileLibrary.h"
 #include "resource.h"
@@ -30,6 +29,7 @@ void NewMapDialog::DoDataExchange(CDataExchange* pDX)
     DDX_Control(pDX, IDC_HILL_COVERAGE, _hillSlider);
     DDX_Control(pDX, IDC_FOREST_COVERAGE, _forestSlider);
     DDX_Control(pDX, IDC_WATER_COVERAGE, _waterSlider);
+    DDX_Radio(pDX, IDC_MAP_SIZE_120, mapSize);
     DDX_Radio(pDX, IDC_PORT_ARTHUR, locale);
     DDX_Radio(pDX, IDC_GRASS, terrain);
 }
@@ -37,9 +37,6 @@ void NewMapDialog::DoDataExchange(CDataExchange* pDX)
 BOOL NewMapDialog::OnInitDialog()
 {
     CDialog::OnInitDialog();
-    CString title;
-    title.LoadString(IDS_EDITOR_NAME);
-    SetWindowText(title);
     _waterSlider.SetRange(0, MAX_COVERAGE, FALSE);
     _forestSlider.SetRange(0, MAX_COVERAGE, FALSE);
     _hillSlider.SetRange(0, MAX_COVERAGE, FALSE);
@@ -58,15 +55,7 @@ void NewMapDialog::OnOK()
     UpdateData(TRUE);
     readSliders();
     UpdateData(TRUE);
-    const bool gTiles = locale != 0;
-    tileLibrary->setGTiles(gTiles);
-
-    if (objectLibrary->gTiles != gTiles)
-    {
-        objectLibrary->reloadNeeded = true;
-    }
-
-    objectLibrary->gTiles = gTiles;
+    useTileSet(locale != 0);
     CDialog::OnOK();
 }
 

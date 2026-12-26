@@ -30,10 +30,6 @@ float TotalLogisticsTime = 0.0f;
 
 namespace
 {
-    /// <summary>The block names of a mech's eight body locations, in location order.</summary>
-    constexpr std::array<std::string_view, 8> MechLocationNames = {"Head",    "CenterTorso", "LeftTorso", "RightTorso",
-                                                                   "LeftArm", "RightArm",    "LeftLeg",   "RightLeg"};
-
     /// <summary>The names of a mech's eleven armor facings, in armor order.</summary>
     constexpr std::array<std::string_view, 11> MechArmorNames = {
         "Head",    "CenterTorso", "LeftTorso",       "RightTorso",    "LeftArm",       "RightArm",

@@ -91,6 +91,9 @@ namespace MCParticles
     /// </summary>
     void AddBurst(const MCVector3D& position, MCBurstSize size, bool shakes);
 
+    /// <summary>Dust shaken off a building at <paramref name="position"/>, <paramref name="spread"/> pixels each way.</summary>
+    void AddDust(const MCVector3D& position, float spread);
+
     /// <summary>
     /// A fire's flame <paramref name="flame"/> burning at <paramref name="position"/> (MCFire::Render): embers and smoke
     /// rise from its bright pixels, as many as they are big.

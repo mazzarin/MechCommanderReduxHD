@@ -103,6 +103,11 @@ bool EditorObject::isSameAs(const EditorObject& other) const
     return cellCol == other.cellCol && cellRow == other.cellRow && id == other.id;
 }
 
+bool EditorObject::isLike(const EditorObject& other) const
+{
+    return cellCol == other.cellCol && cellRow == other.cellRow && isSameObjectType(id, other.id);
+}
+
 void EditorObject::setDestroyed(bool destroyed)
 {
     id = destroyed ? id | 1 : id & ~1u;

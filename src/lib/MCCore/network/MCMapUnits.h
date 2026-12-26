@@ -131,6 +131,12 @@ struct MCUnitSlot
 /// </summary>
 std::vector<int32_t> MCUnitPartIds(const std::vector<MCUnitSlot>& units, bool match);
 
+/// <summary>
+/// Each of <paramref name="units"/>' group and slot as a match map's mission numbers them (<see cref="MCUnitPartIds"/>):
+/// without the gaps <see cref="MCGroupUnits"/> may leave. The orders of its units name each other by these.
+/// </summary>
+std::vector<MCUnitPlace> MCMatchUnitPlaces(const std::vector<MCUnitSlot>& units);
+
 /// <summary>The part ids of the first tile's structures, a tile's, and the tiles of a map block (MCObjectBlockManager::NextPartId).</summary>
 inline constexpr int32_t MCFirstStructurePartId = 0x1000;
 inline constexpr int32_t MCStructurePartIdsPerTile = 8;
@@ -173,33 +179,44 @@ std::string MCUnitNumberText(int32_t partId);
 
 /// <summary>
 /// When a unit comes into play, as its MissionAssignments row keeps it (the port's EntryTime column, beside 1998's
-/// Exists): 0 in play from the start, -1 out of play (the map maker's own script brings it in), else the seconds into
-/// the mission it comes in at (the editor's script brings it in then).
+/// Exists and Active): 0 in play from the start, -1 out of play (an event or the map maker's own script brings it in),
+/// -2 on the map but asleep (one of those wakes it), else the seconds into the mission it comes in at (the editor's
+/// script brings it in then).
 /// </summary>
 namespace MCUnitEntry
 {
     inline constexpr int32_t InPlay = 0;
     inline constexpr int32_t OutOfPlay = -1;
+    inline constexpr int32_t Asleep = -2;
     /// <summary>The latest a unit comes in at: 99:59.</summary>
     inline constexpr int32_t Latest = 99 * 60 + 59;
 }
 
-/// <summary>Whether a unit of entry <paramref name="entry"/> (MCUnitEntry) is in play from the start (1998's Exists).</summary>
+/// <summary>Whether a unit of entry <paramref name="entry"/> (MCUnitEntry) is on the map from the start (1998's Exists).</summary>
 constexpr bool MCUnitExistsAtStart(int32_t entry)
 {
-    return entry == MCUnitEntry::InPlay;
+    return entry == MCUnitEntry::InPlay || entry == MCUnitEntry::Asleep;
+}
+
+/// <summary>Whether a unit of entry <paramref name="entry"/> is awake once it's on the map (1998's Active).</summary>
+constexpr bool MCUnitIsAwake(int32_t entry)
+{
+    return entry != MCUnitEntry::Asleep;
 }
 
 /// <summary>
-/// The entry (MCUnitEntry) a row keeps from its Exists and EntryTime columns: in play where it exists; where it
-/// doesn't, its time, or out of play for none (1998's missions' units brought in by their scripts).
+/// The entry (MCUnitEntry) a row keeps from its Exists, Active and EntryTime columns: in play where it exists, or
+/// asleep; where it doesn't, its time, or out of play for none (1998's missions' units brought in by their scripts).
 /// </summary>
-int32_t MCUnitEntryOf(bool exists, int32_t entryTime);
+int32_t MCUnitEntryOf(bool exists, bool isAwake, int32_t entryTime);
 
 /// <summary>
-/// The seconds a unit comes in at that the map maker typed (<paramref name="typed"/>): minutes and seconds ("3:00",
-/// "12:30") or minutes alone ("3"), blanks round it ignored; none for anything else, for 0:00 and past 99:59.
+/// The seconds of a time the map maker typed (<paramref name="typed"/>): minutes and seconds ("3:00", "12:30") or minutes
+/// alone ("3"), blanks round it ignored; none for anything else, for 0:00 and past <paramref name="most"/> seconds.
 /// </summary>
+std::optional<int32_t> MCMinutesOf(std::string_view typed, int32_t most);
+
+/// <summary>The seconds a unit comes in at that the map maker typed (<see cref="MCMinutesOf"/>): 99:59 at most.</summary>
 std::optional<int32_t> MCUnitEntryTimeOf(std::string_view typed);
 
 /// <summary>The minutes and seconds of <paramref name="seconds"/>, as the map maker types them: "3:00".</summary>

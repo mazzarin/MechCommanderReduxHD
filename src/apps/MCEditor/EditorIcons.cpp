@@ -66,6 +66,30 @@ namespace
                             "L16.5 12"},
     };
 
+    /// <summary>An icon that stands for no command, and its lines' width: a sign beside text has stronger ones.</summary>
+    struct PlainIcon
+    {
+        EditorIcon icon;
+        const char* path;
+        float width = LINE_WIDTH;
+    };
+
+    constexpr float SIGN_WIDTH = 1.6f;
+
+    constexpr PlainIcon PLAIN_ICONS[] = {
+        {EditorIcon::Search, "M8.75 3.38C5.78 3.38 3.38 5.78 3.38 8.75C3.38 11.72 5.78 14.13 8.75 14.13"
+                             "C11.72 14.13 14.13 11.72 14.13 8.75C14.13 5.78 11.72 3.38 8.75 3.38M12.75 12.75"
+                             "L16.88 16.88"},
+        {EditorIcon::Close, "M5 5L15 15M15 5L5 15"},
+        {EditorIcon::Previous, "M4.38 12.5L10 6.88L15.63 12.5"},
+        {EditorIcon::Next, "M4.38 7.5L10 13.13L15.63 7.5"},
+        {EditorIcon::Stop,
+         "M10 2C5.58 2 2 5.58 2 10C2 14.42 5.58 18 10 18C14.42 18 18 14.42 18 10"
+         "C18 5.58 14.42 2 10 2M7.13 7.13L12.88 12.88M12.88 7.13L7.13 12.88",
+         SIGN_WIDTH},
+        {EditorIcon::Warning, "M10 2.75L18.13 17L1.88 17ZM10 8.13L10 12.25M10 14.5L10 14.75", SIGN_WIDTH},
+    };
+
     /// <summary>The missions' icons, one person and two, in the lists' order.</summary>
     constexpr const char* MISSION_ICONS[] = {
         "M10 3.8C8.34 3.8 7 5.14 7 6.8C7 8.46 8.34 9.8 10 9.8C11.66 9.8 13 8.46 13 6.8C13 5.14 11.66 3.8 10 3.8Z"
@@ -78,6 +102,11 @@ namespace
     /// <summary>An icon's size, and the size of its place, which sets how high the lists' lines are.</summary>
     constexpr int MISSION_ICON_SIZE = 16;
     constexpr int MISSION_ICON_PLACE = 22;
+    constexpr int FINDING_ICON_SIZE = 14;
+    constexpr int FINDING_ICON_PLACE = 18;
+    /// <summary>A list's check box, and its place.</summary>
+    constexpr int CHECK_BOX_SIZE = 14;
+    constexpr int CHECK_BOX_PLACE = 18;
 
     /// <summary>Reads a path's letters and numbers into a GDI+ path.</summary>
     class PathReader
@@ -154,7 +183,8 @@ namespace
     };
 
     /// <summary>Draws <paramref name="lines"/> in the middle of <paramref name="rect"/>, <paramref name="size"/> pixels across.</summary>
-    void drawIcon(Gdiplus::Graphics& graphics, const char* lines, const RECT& rect, int size, COLORREF color)
+    void drawLines(Gdiplus::Graphics& graphics, const char* lines, const RECT& rect, int size, COLORREF color,
+                   float width = LINE_WIDTH)
     {
         Gdiplus::GraphicsPath path;
         PathReader(lines).addTo(path);
@@ -163,11 +193,35 @@ namespace
                                     static_cast<float>((rect.top + rect.bottom - size) / 2));
         const float scale = static_cast<float>(size) / GRID_SIZE;
         graphics.ScaleTransform(scale, scale);
-        Gdiplus::Pen pen(Gdiplus::Color(GetRValue(color), GetGValue(color), GetBValue(color)), LINE_WIDTH);
+        Gdiplus::Pen pen(Gdiplus::Color(GetRValue(color), GetGValue(color), GetBValue(color)), width);
         pen.SetLineJoin(Gdiplus::LineJoinRound);
         pen.SetStartCap(Gdiplus::LineCapRound);
         pen.SetEndCap(Gdiplus::LineCapRound);
         graphics.DrawPath(&pen, &path);
+    }
+
+    const PlainIcon& plainIcon(EditorIcon icon)
+    {
+        return *std::ranges::find(PLAIN_ICONS, icon, &PlainIcon::icon);
+    }
+
+    /// <summary>
+    /// Adds to <paramref name="images"/> a picture of <paramref name="lines"/>, <paramref name="size"/> pixels across in
+    /// the middle of a place of <paramref name="place"/>.
+    /// </summary>
+    void addLines(CImageList& images, int place, const char* lines, int size, COLORREF color, float width = LINE_WIDTH)
+    {
+        Gdiplus::Bitmap picture(place, place, PixelFormat32bppARGB);
+
+        {
+            Gdiplus::Graphics graphics(&picture);
+            drawLines(graphics, lines, CRect(0, 0, place, place), size, color, width);
+        }
+
+        HICON made = nullptr;
+        picture.GetHICON(&made);
+        images.Add(made);
+        DestroyIcon(made);
     }
 }
 
@@ -182,7 +236,14 @@ void drawCommandIcon(HDC dc, UINT command, const RECT& rect, int size, COLORREF 
     }
 
     Gdiplus::Graphics graphics(dc);
-    drawIcon(graphics, icon->path, rect, size, color);
+    drawLines(graphics, icon->path, rect, size, color);
+}
+
+void drawIcon(HDC dc, EditorIcon icon, const RECT& rect, int size, COLORREF color)
+{
+    const PlainIcon& drawn = plainIcon(icon);
+    Gdiplus::Graphics graphics(dc);
+    drawLines(graphics, drawn.path, rect, size, color, drawn.width);
 }
 
 void makeMissionIcons(CImageList& images)
@@ -193,17 +254,51 @@ void makeMissionIcons(CImageList& images)
 
     for (const char* icon : MISSION_ICONS)
     {
-        Gdiplus::Bitmap picture(place, place, PixelFormat32bppARGB);
+        addLines(images, place, icon, theme.scaled(MISSION_ICON_SIZE), theme.colors().dimText);
+    }
+}
+
+void makeFindingIcons(CImageList& images)
+{
+    const EditorTheme& theme = EditorTheme::get();
+    const ThemeColors& colors = theme.colors();
+    const int place = theme.scaled(FINDING_ICON_PLACE);
+    const std::pair<EditorIcon, COLORREF> signs[] = {{EditorIcon::Stop, colors.stop},
+                                                     {EditorIcon::Warning, colors.warning}};
+    images.Create(place, place, ILC_COLOR32, static_cast<int>(std::size(signs)), 1);
+
+    for (const auto& [icon, color] : signs)
+    {
+        const PlainIcon& drawn = plainIcon(icon);
+        addLines(images, place, drawn.path, theme.scaled(FINDING_ICON_SIZE), color, drawn.width);
+    }
+}
+
+void makeCheckBoxes(CImageList& images)
+{
+    const EditorTheme& theme = EditorTheme::get();
+    // The list's own ground, or the line's when it's picked, shows round the box.
+    const COLORREF ground = theme.colors().field;
+    const int place = theme.scaled(CHECK_BOX_PLACE);
+    CRect box(0, 0, place, place);
+    box.DeflateRect((place - theme.scaled(CHECK_BOX_SIZE)) / 2, (place - theme.scaled(CHECK_BOX_SIZE)) / 2);
+    images.Create(place, place, ILC_COLOR24 | ILC_MASK, 2, 1);
+    CWindowDC screen(nullptr);
+
+    for (const bool ticked : {false, true})
+    {
+        CBitmap picture;
+        picture.CreateCompatibleBitmap(&screen, place, place);
 
         {
-            Gdiplus::Graphics graphics(&picture);
-            drawIcon(graphics, icon, CRect(0, 0, place, place), theme.scaled(MISSION_ICON_SIZE),
-                     theme.colors().dimText);
+            CDC dc;
+            dc.CreateCompatibleDC(&screen);
+            CBitmap* before = dc.SelectObject(&picture);
+            dc.FillSolidRect(0, 0, place, place, ground);
+            drawCheckMark(dc, box, ticked, true, false);
+            dc.SelectObject(before);
         }
 
-        HICON made = nullptr;
-        picture.GetHICON(&made);
-        images.Add(made);
-        DestroyIcon(made);
+        images.Add(&picture, ground);
     }
 }

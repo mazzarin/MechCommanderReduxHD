@@ -17,6 +17,8 @@
 // play: the reports hear of none, and the updater's work waits. A map that isn't there, or that needs a feature this
 // game doesn't know, is said in the log and the game ends (exit code 1) before its window opens.
 //
+// A map's trial (main/MCMapTrial.h) plays its match map as a preview too, never revealed nor paused.
+//
 // The map's files are read from the game folder, where the editor saves them: a copy the user folder holds of its room
 // packet, its mission's files or its terrain's (which the game reads first, and may be an older one) is passed over,
 // and named in the log. A map only the user folder (or the FastFiles) has is read from there.

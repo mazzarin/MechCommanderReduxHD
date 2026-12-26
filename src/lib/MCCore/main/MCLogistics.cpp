@@ -197,7 +197,7 @@ auto MCLogistics::ReadSortTables() -> void
     for (uint32_t& entry : RangeSortList)
     {
         ReadSortLine(file, line, RangeSortLineLength);
-        entry = static_cast<uint32_t>(std::atol(line));
+        entry = static_cast<uint32_t>(std::atoi(line));
     }
 
     file.Close();
@@ -207,7 +207,7 @@ auto MCLogistics::ReadSortTables() -> void
     for (int32_t& sortOrder : ComponentSort)
     {
         ReadSortLine(file, line, ObjectSortLineLength);
-        sortOrder = static_cast<int32_t>(std::atol(line));
+        sortOrder = std::atoi(line);
     }
 
     file.Close();

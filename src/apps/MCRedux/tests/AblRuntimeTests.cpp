@@ -18,6 +18,7 @@
 #include "object/MCMover.h"
 #include "object/MCMoverGameSystem.h"
 #include "object/MCObjectQueue.h"
+#include "object/MCObjectSystem.h"
 #include "object/MCBrainParameters.h"
 #include "object/MCMechWarrior.h"
 
@@ -983,6 +984,51 @@ TEST_CASE_ISOLATED("game: mission 1's world through script routines: objects, si
     const MCTacticalOrder& order = lead->GetPilot()->TacOrderOf(MCOrderState::General);
     CHECK(order.Code == MCTacticalOrderCode::MoveToPoint);
     CHECK(order.Origin == MCOrderOrigin::Commander);
+
+    // Port-only (Redux HD): an event's damage (below 0) reads back as no less than its percentage, a percent at a time,
+    // and destroys at 100 alone. A gate's is read by getunitstatus.
+    std::vector<std::shared_ptr<MCGameObject>> structures;
+    ObjectList()->FindIf(
+        [&structures](MCBaseObject& object)
+        {
+            if (object.ObjectClass == MCObjectClass::Building || object.ObjectClass == MCObjectClass::Turret ||
+                object.ObjectClass == MCObjectClass::Gate)
+            {
+                structures.push_back(std::static_pointer_cast<MCGameObject>(object.shared_from_this()));
+            }
+
+            return false;
+        });
+    REQUIRE(structures.size() > 1);
+    // How many of the percentages read short once set. The least structures have no quarter point past the last.
+    const auto readShort = [&](const MCGameObject& structure, std::string_view set)
+    {
+        constexpr int32_t LastPercent = 95;
+        const int32_t part = structure.PartId;
+        const std::string isShort = structure.ObjectClass == MCObjectClass::Gate
+                                        ? std::format("getunitstatus({}) > 100.0 - percent", part)
+                                        : std::format("getobjectdamage({}) < percent", part);
+        return run(uller, Returns("var\r\n    integer percent;\r\n    integer short;\r\n",
+                                  std::format("    short = 0;\r\n    for percent = 1 to {} do\r\n"
+                                              "        setobjectdamage({}, {});\r\n        if ({}) then\r\n"
+                                              "            short = short + 1;\r\n        endif;\r\n    endfor;\r\n",
+                                              LastPercent, part, set, isShort),
+                                  "short"));
+    };
+
+    // The original's own still falls short of some.
+    CHECK(readShort(*structures.back(), "percent") > 0);
+    structures.pop_back();
+
+    for (const std::shared_ptr<MCGameObject>& structure : structures)
+    {
+        const MCTest::Scope named(
+            std::format("part {}, class {}", structure->PartId, static_cast<int32_t>(structure->ObjectClass)));
+        CHECK_EQ(readShort(*structure, "-percent"), 0);
+        CHECK(structure->IsDestroyed() == 0);
+        run(uller, Returns("", std::format("    setobjectdamage({}, -100);\r\n", structure->PartId), "0"));
+        CHECK(structure->IsDestroyed() != 0);
+    }
 }
 
 TEST_CASE("abl runtime: a match script's events, in shared codes too, each run by its own case with its own value")

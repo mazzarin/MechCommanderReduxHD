@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "network/MCGameDataHash.h"
+#include "abl/MCAblIncludes.h"
 #include "lib/MCReleaseData.h"
 #include "lib/MCFastFileSet.h"
 #include "lib/MCFitIniFile.h"
@@ -292,7 +293,11 @@ namespace
 
         for (const std::string& name : MCFileSystem::FindFiles(GamePath(folder, "*", "")))
         {
-            add(name);
+            // Port-only (Redux HD): an added map's units and pilots are its own, as a map's archive's are.
+            if (listed == MCListed::Mission || !MCFileSystem::IsAddedFile(GamePath(folder, name, "")))
+            {
+                add(name);
+            }
         }
 
         for (const std::unique_ptr<MCFastFile>& fastFile : MCGameContext::Current().FastFiles().Files())
@@ -321,76 +326,6 @@ namespace
     {
         const size_t slash = gamePath.rfind('\\');
         return slash == std::string_view::npos ? std::string_view() : gamePath.substr(0, slash + 1);
-    }
-
-    /// <summary>
-    /// The files ABL source <paramref name="source"/> includes, as MCAblScanner opens them: <c>#include "file"</c> as
-    /// written, <c>#include_ "file"</c> in <paramref name="moduleFolder"/> (the folder of the module's own file, the one
-    /// compiled, whatever file includes it). Comments are skipped.
-    /// </summary>
-    std::vector<std::string> Includes(std::span<const uint8_t> source, std::string_view moduleFolder)
-    {
-        constexpr std::string_view LineComment = "//";
-        constexpr std::string_view BlockCommentStart = "/*";
-        constexpr std::string_view BlockCommentEnd = "*/";
-        constexpr std::string_view Spaces = " \t";
-        constexpr std::string_view WordEnds = " \t\r\n";
-        const std::string_view text(reinterpret_cast<const char*>(source.data()), source.size());
-        std::vector<std::string> files;
-        size_t at = 0;
-
-        while (at < text.size())
-        {
-            const std::string_view rest = text.substr(at);
-
-            if (rest.starts_with(LineComment))
-            {
-                at = text.find('\n', at);
-                continue;
-            }
-
-            if (rest.starts_with(BlockCommentStart))
-            {
-                const size_t end = text.find(BlockCommentEnd, at + BlockCommentStart.size());
-                at = end == std::string_view::npos ? end : end + BlockCommentEnd.size();
-                continue;
-            }
-
-            if (rest.front() != '#')
-            {
-                at++;
-                continue;
-            }
-
-            const size_t wordEnd = std::min(text.find_first_of(WordEnds, at + 1), text.size());
-            const std::string_view directive = text.substr(at + 1, wordEnd - at - 1);
-            at = wordEnd;
-
-            if (directive != "include" && directive != "include_")
-            {
-                continue;
-            }
-
-            const size_t open = text.find_first_not_of(Spaces, at);
-
-            if (open == std::string_view::npos || text[open] != '"')
-            {
-                continue;
-            }
-
-            const size_t close = text.find('"', open + 1);
-
-            if (close == std::string_view::npos)
-            {
-                break;
-            }
-
-            const std::string_view name = text.substr(open + 1, close - open - 1);
-            files.push_back(directive == "include_" ? GamePath(moduleFolder, name, "") : std::string(name));
-            at = close + 1;
-        }
-
-        return files;
     }
 
     /// <summary>A file's length and XXH3-64 of its contents.</summary>
@@ -513,7 +448,7 @@ namespace
             {
                 const MCToRead next = std::move(_ToRead.front());
                 _ToRead.pop_front();
-                ReadFile(next.Path, next.ModuleFolder, next.Versions);
+                ReadFile(next);
 
                 if (!_ToRead.empty() && Late(until))
                 {
@@ -644,15 +579,18 @@ namespace
             std::string Path;
             std::string ModuleFolder;
             uint8_t Versions = AllVersions;
+            /// <summary>Whether a script includes it: ABL reads it as a source, whatever its ending.</summary>
+            bool Included = false;
         };
 
-        /// <summary>
-        /// Reads <paramref name="gamePath"/>, a source of the module whose file is in <paramref name="moduleFolder"/>, in
-        /// the hash at <paramref name="versions"/>.
-        /// </summary>
-        void ReadFile(std::string_view gamePath, std::string_view moduleFolder, uint8_t versions)
+        /// <summary>Reads <paramref name="toRead"/> into the hash at its versions.</summary>
+        void ReadFile(const MCToRead& toRead)
         {
+            const std::string& gamePath = toRead.Path;
+            const std::string& moduleFolder = toRead.ModuleFolder;
+            const uint8_t versions = toRead.Versions;
             const std::string key = Key(gamePath);
+            const bool isSource = toRead.Included || OfKind(key, ScriptKinds);
 
             if (OfKind(key, BackupKinds))
             {
@@ -661,8 +599,7 @@ namespace
 
             // A source is read for its includes once for each module folder it is a part of (#include_ follows it), and
             // the versions that reach it (its includes count in each).
-            if (OfKind(key, ScriptKinds) &&
-                !_Scanned.insert(std::format("{}|{}|{}", key, Key(moduleFolder), versions)).second)
+            if (isSource && !_Scanned.insert(std::format("{}|{}|{}", key, Key(moduleFolder), versions)).second)
             {
                 return;
             }
@@ -670,7 +607,7 @@ namespace
             auto [file, added] = _Files.try_emplace(key, MCDataFile{.Path = std::string(gamePath)});
             file->second.Versions |= versions;
 
-            if (!added && !OfKind(key, ScriptKinds))
+            if (!added && !isSource)
             {
                 return;
             }
@@ -693,14 +630,18 @@ namespace
 
             // Read next, in order, each with what it includes before the one after it (the order a file is first
             // found in names it in Paths).
-            if (OfKind(key, ScriptKinds))
+            if (isSource)
             {
                 std::vector<MCToRead> includes;
 
-                for (std::string& included : Includes(contents, moduleFolder))
+                const std::string_view source(reinterpret_cast<const char*>(contents.data()), contents.size());
+
+                for (std::string& included : MCAblIncludes(source, moduleFolder))
                 {
-                    includes.push_back(
-                        {.Path = std::move(included), .ModuleFolder = std::string(moduleFolder), .Versions = versions});
+                    includes.push_back({.Path = std::move(included),
+                                        .ModuleFolder = moduleFolder,
+                                        .Versions = versions,
+                                        .Included = true});
                 }
 
                 _ToRead.insert(_ToRead.begin(), std::make_move_iterator(includes.begin()),

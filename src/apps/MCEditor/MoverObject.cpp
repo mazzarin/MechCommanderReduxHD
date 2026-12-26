@@ -1,18 +1,21 @@
 #include "stdafx.h"
 #include "MoverObject.h"
+#include "DialogTheme.h"
 #include "DaoDatabase.h"
 #include "EditorPalette.h"
 #include "EditorUtil.h"
 #include "MechRecord.h"
-#include "MissionRecovery.h"
 #include "ObjectLibrary.h"
 #include "PilotRecord.h"
+#include "QuietSave.h"
 #include "UnitBrain.h"
 
 namespace
 {
     /// <summary>A mech type's id in the Mechs table: its TedIds.csv profile plus this.</summary>
     inline constexpr long MECH_ID_BASE = 100;
+    /// <summary>What a mech's variant adds to its type's profile for its MechID (variants 0, 1 and 2).</summary>
+    inline constexpr long VARIANT_OFFSETS[] = {MECH_ID_BASE, 400, 300};
     /// <summary>The fade table row of paint scheme row 0: a scheme's row is its PaintScheme plus this.</summary>
     inline constexpr long PAINT_SCHEME_FIRST_ROW = 0x20;
     /// <summary>Entries per fade table row.</summary>
@@ -21,6 +24,14 @@ namespace
     inline constexpr long LIGHT_TONNAGE = 0x27;
     inline constexpr long MEDIUM_TONNAGE = 0x37;
     inline constexpr long HEAVY_TONNAGE = 0x4b;
+
+    /// <summary>The Mechs row of the first variant of <paramref name="type"/>.</summary>
+    CString mechIdFilter(const ObjectType& type)
+    {
+        CString filter;
+        filter.Format("[ID] = %ld", type.profile + MECH_ID_BASE);
+        return filter;
+    }
 
     /// <summary>The fade table row the movers of paint scheme <paramref name="scheme"/> are remapped through.</summary>
     /// <remarks>The original's row can't be null; the port answers null when there is no fade table.</remarks>
@@ -43,6 +54,26 @@ const char* const PaintSchemeNames[PAINT_SCHEME_COUNT] = {"R/W", "W/R", "G/N", "
 long PaintSchemes[PAINT_SCHEME_COUNT] = {};
 
 std::list<std::pair<long, long>> MechTonnages;
+
+long unitFileNumber(const ObjectType& type, std::optional<int32_t> variant)
+{
+    const bool hasVariant =
+        variant.has_value() && *variant >= 0 && *variant < static_cast<int32_t>(std::size(VARIANT_OFFSETS));
+    return type.profile + (hasVariant ? VARIANT_OFFSETS[*variant] : 0);
+}
+
+std::optional<int32_t> gameTypeNumber(DaoDatabase& database, const ObjectType& type)
+{
+    if (type.objectClass != OBJECT_CLASS_MECH)
+    {
+        return type.frames.front().fitId;
+    }
+
+    MechRecord mechs(&database);
+    mechs.Open(dbOpenDynaset, nullptr, 0);
+    return mechs.FindFirst(mechIdFilter(type)) ? std::optional(static_cast<int32_t>(mechs.m_ObjectNumber))
+                                               : std::nullopt;
+}
 
 void loadMoverTables(DaoDatabase& database)
 {
@@ -87,7 +118,7 @@ void loadMoverTables(DaoDatabase& database)
     catch (DaoException* e)
     {
         // Original behaviour: the exception isn't deleted, and the searches below run on the closed recordset.
-        MessageBoxA(nullptr, e->m_strDescription, nullptr, MB_OK);
+        showMessageBox(e->m_strDescription, nullptr, MB_OK);
     }
 
     for (const ObjectGroup& group : objectLibrary->moverGroups)
@@ -97,13 +128,10 @@ void loadMoverTables(DaoDatabase& database)
             // The type is found again through its first frame's id.
             const uint32_t id = groupType.frames.front().slots[0].id;
             const ObjectType& type = objectLibrary->moverGroups[objectIdGroup(id)].types[objectIdType(id)];
-            const long mechId = type.profile + MECH_ID_BASE;
-            CString filter;
-            filter.Format("[ID] = %ld", mechId);
 
-            if (mechs.FindFirst(filter))
+            if (mechs.FindFirst(mechIdFilter(type)))
             {
-                MechTonnages.emplace_back(mechId, mechs.m_CurTonnage);
+                MechTonnages.emplace_back(type.profile + MECH_ID_BASE, mechs.m_CurTonnage);
             }
         }
     }
@@ -126,6 +154,9 @@ MoverObject::MoverObject(const MoverObject& other) : EditorObject(other)
     paintScheme = other.paintScheme;
     rank = other.rank;
     entryTime = other.entryTime;
+    equipment = other.equipment;
+    repairsAt = other.repairsAt;
+    script = other.script;
     // Original behaviour (EB-066): the copy's force group and role aren't set (the heap's garbage in the original); the
     // port's are 0.
     forceGroup = 0;
@@ -141,36 +172,20 @@ void MoverObject::drawSlot(ShapeSlot& slot, uint8_t* buffer, int32_t width, int3
                            int32_t size) const
 {
     const uint8_t* remap = paintSchemeRow(paintScheme);
-    uint8_t** shapes[] = {&slot.shape, &slot.halfShape, &slot.icon};
-
-    if (*shapes[size] == nullptr)
-    {
-        if (size == 0)
-        {
-            slot.shape = objectLibrary->getShape(slot.id);
-        }
-        else if (size == 1)
-        {
-            slot.halfShape = objectLibrary->getHalfShape(slot.id);
-        }
-        else if (size == 2)
-        {
-            objectLibrary->makeIcon(slot.id);
-        }
-    }
+    const uint8_t* shape = objectLibrary->slotShape(slot, size);
 
     if (remap != nullptr)
     {
-        drawShapeRemapped(buffer, width, height, *shapes[size], 0, x, y, remap);
+        drawShapeRemapped(buffer, width, height, shape, 0, x, y, remap);
     }
     else
     {
-        drawShape(buffer, width, height, *shapes[size], 0, x, y);
+        drawShape(buffer, width, height, shape, 0, x, y);
     }
 
     if (slot.delta && size != 2)
     {
-        drawShape(buffer, width, height, *shapes[size], 1, x, y);
+        drawShape(buffer, width, height, shape, 1, x, y);
     }
 }
 

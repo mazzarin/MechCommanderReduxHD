@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "object/MCMover.h"
+#include "ai/MCRefit.h"
 #include "lib/MCFatal.h"
 #include "main/MCMissionGlobals.h"
 #include "mission/MCMission.h"
@@ -231,6 +232,11 @@ auto MCMover::GetWeaponAmmoLevel(int32_t weaponIndex) -> float
 
     const MCAmmoTally& ammo = AmmoTypeTotal[Inventory[weaponIndex].AmmoIndex];
     return static_cast<float>(static_cast<double>(ammo.CurAmount) / ammo.StartAmount);
+}
+
+auto MCMover::WeaponsLeft() const -> float
+{
+    return MaxWeaponEffectiveness == 0.0f ? 1.0f : WeaponEffectiveness / MaxWeaponEffectiveness;
 }
 
 auto MCMover::CalcWeaponEffectiveness(int setMax) -> void
@@ -586,6 +592,18 @@ auto MCMover::IsWeaponWorking(int32_t weaponIndex) -> int
     return GetWeaponShots(weaponIndex) != 0 ? 1 : 0;
 }
 
+auto MCMover::NumWorkingWeapons() -> int32_t
+{
+    int32_t working = 0;
+
+    for (int32_t i = NumOther; i < NumOther + NumWeapons; i++)
+    {
+        working += IsWeaponWorking(i) != 0 ? 1 : 0;
+    }
+
+    return working;
+}
+
 auto MCMover::StartWeaponRecycle(int32_t weaponIndex) -> void
 {
     Inventory[weaponIndex].ReadyTime = MasterComponentList[Inventory[weaponIndex].MasterID].RecycleTime + ScenarioTime;
@@ -615,40 +633,8 @@ auto MCMover::NeedsRefit(int armorOnly) -> int
         return 0;
     }
 
-    if (armorOnly == 0)
-    {
-        for (int32_t i = 0; i < NumArmorLocations(); i++)
-        {
-            if (i < NumBodyLocations())
-            {
-                // A destroyed arm needs neither structure nor armor.
-                if ((i == MechLeftArm || i == MechRightArm) && BodyAt(i).DamageState == 2)
-                {
-                    continue;
-                }
-
-                if (BodyAt(i).CurInternalStructure < static_cast<float>(BodyAt(i).MaxInternalStructure))
-                {
-                    return 1;
-                }
-            }
-
-            if (Armor[i].CurArmor < static_cast<float>(Armor[i].MaxArmor))
-            {
-                return 1;
-            }
-        }
-    }
-
-    for (int32_t i = 0; i < NumAmmoTypes(); i++)
-    {
-        if (AmmoTypeTotal[i].CurAmount < AmmoTypeTotal[i].StartAmount)
-        {
-            return 1;
-        }
-    }
-
-    return 0;
+    // Its parameter is whether to look at the ammunition alone, whatever its name says.
+    return MCNeedsRefit(*this, armorOnly != 0) ? 1 : 0;
 }
 
 auto MCMover::ReduceAmmo(int32_t ammoMasterId, int32_t amount) -> int32_t

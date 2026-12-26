@@ -47,10 +47,6 @@ protected:
     /// <remarks>0x004293c0.</remarks>
     afx_msg void OnMissionObjectivesTeam2();
 
-    /// <summary>Opens a multiplayer mission.</summary>
-    /// <remarks>0x0042b740.</remarks>
-    afx_msg void OnFileOpen();
-
     /// <summary>
     /// Edits team 1's settings and dispatch. Redux HD: without the mission's time limit, which Mission > Time Limit
     /// sets.

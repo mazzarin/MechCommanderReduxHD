@@ -1,12 +1,16 @@
 #pragma once
 
 #include <list>
+#include <optional>
+#include <vector>
 
 #include "EditorObject.h"
+#include "mission/MCMissionForce.h"
 #include "network/MCMapUnits.h"
 
 class DaoDatabase;
 class UnitBrain;
+struct ObjectType;
 
 // The module of the placed mechs and vehicles (0x00477950-0x00478cb0: the classes with the virtual tables 0x00502d18,
 // 0x00502d30 and 0x00502d48, and the tables they colour and size themselves by). Its source file name wasn't kept;
@@ -29,6 +33,19 @@ extern long PaintSchemes[PAINT_SCHEME_COUNT];
 /// <summary>Each mech's tonnage (Mechs' CurTonnage) by its id (Mechs' ID: the object type's profile + 100).</summary>
 /// <remarks>Filled once; a mech's weight class (1-4) comes from it.</remarks>
 extern std::list<std::pair<long, long>> MechTonnages;
+
+/// <summary>
+/// The number of the file of a unit of <paramref name="type"/>, its MechID or VehicleID: a mech's
+/// <paramref name="variant"/> (MechObject::variant) adds to its type's; none for a vehicle.
+/// </summary>
+long unitFileNumber(const ObjectType& type, std::optional<int32_t> variant);
+
+/// <summary>
+/// Port-only (Redux HD): the number the game knows units of <paramref name="type"/> by, a mech's variants all one (its
+/// script's objectTypeId, a mission's ObjectNumber): the Mechs table's for a mech, the type's own for a vehicle; none for
+/// a mech the table hasn't.
+/// </summary>
+std::optional<int32_t> gameTypeNumber(DaoDatabase& database, const ObjectType& type);
 
 /// <summary>
 /// Reads <see cref="PaintSchemes"/> from the pilots and, the first time, <see cref="MechTonnages"/> from the mechs of
@@ -99,10 +116,23 @@ public:
     /// <summary>The paint scheme (an index into <see cref="PaintSchemeNames"/>).</summary>
     int32_t paintScheme = 0;
     /// <summary>
+    /// Port-only (Redux HD): the percentage of itself left at which it goes to a repair bay of its side; 0 for never.
+    /// </summary>
+    int32_t repairsAt = 0;
+    /// <summary>
+    /// Port-only (Redux HD): the map maker's own script it runs in place of its orders (OwnScript.h); empty for its orders.
+    /// </summary>
+    std::string script;
+    /// <summary>
     /// Port-only (Redux HD): when it comes into play (MCUnitEntry: in play from the start, out of play, or the seconds
     /// it comes in at); MissionAssignments' Exists and EntryTime.
     /// </summary>
     int32_t entryTime = MCUnitEntry::InPlay;
+    /// <summary>
+    /// Port-only (Redux HD): its own equipment, its weapons and sensors in place of its variant's
+    /// (mission/MCUnitEquipment.h); none for its variant's. In the mission's text alone: the database has no column for it.
+    /// </summary>
+    std::optional<std::vector<MCNamedCount>> equipment;
 
 protected:
     /// <summary>

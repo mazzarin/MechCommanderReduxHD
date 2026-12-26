@@ -1,7 +1,9 @@
 #pragma once
 
+#include "mission/MCMissionForce.h"
+
 /// <summary>The most mechs and vehicles the player may own (inventory and force; a game rule).</summary>
-inline constexpr int32_t OriginalMaxUnits = 50;
+inline constexpr int32_t OriginalMaxUnits = MCForceLimit::Owned;
 
 /// <summary>From this many units on, a purchase warns that the limit is near.</summary>
 inline constexpr int32_t OriginalUnitWarning = 40;

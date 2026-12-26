@@ -36,6 +36,7 @@
 #include "lib/MCFatal.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCCoopCampaign.h"
+#include "main/MCMapTrial.h"
 #include "main/MCPrefs.h"
 #include "MCPort.h"
 #include "platform/MCAllocator.h"
@@ -1135,6 +1136,11 @@ namespace
     }
 }
 
+std::string_view MCTest::Program()
+{
+    return ProgramPath();
+}
+
 std::future<MCTest::PeerResult> MCTest::StartPeer(std::string_view name,
                                                   std::vector<std::pair<std::string, std::string>> options,
                                                   std::optional<std::filesystem::path> tempFolder,
@@ -1199,6 +1205,14 @@ int main(int argc, char** argv)
     }
 
     ProgramPath() = arguments[0];
+
+    // The map command's play starts this program as the game (MapCommandTests.cpp).
+    if (arguments.size() > 1 && arguments[1] == MCTrialAsked::Option)
+    {
+        const std::vector<std::string_view> words(arguments.begin() + 2, arguments.end());
+        MCAssertHook = nullptr;
+        return MCMapTrial::Run(words);
+    }
 
     std::vector<std::string> filters;
     bool list = false;

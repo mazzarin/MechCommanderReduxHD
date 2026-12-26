@@ -2,7 +2,7 @@
 #include "MCTest.h"
 #include "RemadeScreens.h"
 #include "TestGame.h"
-#include "fakes/MCManualClock.h"
+#include "platform/MCManualClock.h"
 #include "gui/MCGuiGlobals.h"
 #include "gui/MCGuiSystem.h"
 #include "gui/MCScreenChange.h"

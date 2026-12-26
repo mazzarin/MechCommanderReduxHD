@@ -1,5 +1,8 @@
 #pragma once
 
+#include <memory>
+#include <optional>
+
 class MCUpdateLock;
 
 /// <summary>The animated 'Mech cursor (teditor\bMech.ani), loaded at startup.</summary>
@@ -29,6 +32,9 @@ public:
     /// <summary>Stops the theme.</summary>
     int ExitInstance() override;
 
+    /// <summary>Shows AfxMessageBox's messages; the map command has them collected.</summary>
+    int DoMessageBox(LPCTSTR text, UINT style, UINT help) override;
+
     /// <summary>Gives the splash screen the first look at every message.</summary>
     BOOL PreTranslateMessage(MSG* pMsg) override;
 
@@ -48,6 +54,13 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
+    /// <summary>
+    /// Port-only (Redux HD): runs the map command (MapCommand.h) on the command line, without a window, on the game folder
+    /// --data names, else the current one, else the editor's own.
+    /// </summary>
+    /// <returns>Its exit code; none when the command line has no command.</returns>
+    std::optional<int> runCommandLine();
+
     /// <summary>The rest of InitInstance, once no other editor is running.</summary>
     BOOL StartEditor();
 
@@ -67,6 +80,9 @@ private:
 
     /// <summary>Each view's Mission menu while the other view's is in the menu bar.</summary>
     HMENU _missionMenus[VIEW_COUNT] = {};
+
+    /// <summary>The map command's exit code, once it ran.</summary>
+    std::optional<int> _commandEnd;
 
     /// <summary>The game's lock, held shared while the editor runs (none in a copy that doesn't update).</summary>
     std::unique_ptr<MCUpdateLock> _gameLock;

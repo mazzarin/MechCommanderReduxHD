@@ -3,6 +3,7 @@
 #include "EditorMap.h"
 #include "EditorObject.h"
 #include "EditorPalette.h"
+#include "EditorStatusBar.h"
 #include "EditorTile.h"
 #include "EditorUtil.h"
 #include "LinkTool.h"
@@ -30,23 +31,64 @@ namespace
     inline constexpr COLORREF CURSOR_LINE_COLOR = 0;
     /// <summary>The command the active window gets when the pick is done (ID_PAINT: back to the select tool).</summary>
     inline constexpr WPARAM DONE_COMMAND = ID_PAINT;
-    /// <summary>The sides an object can be on.</summary>
-    inline constexpr int32_t ENEMY_SIDE = 1;
-    inline constexpr int32_t PLAYER_SIDE = 2;
-    /// <summary>Port-only (Redux HD): a match map's third side (MCMapSide::Third).</summary>
-    inline constexpr int32_t THIRD_SIDE = 3;
     /// <summary>No object id.</summary>
     inline constexpr uint32_t NO_ID = 0xffffffff;
 }
 
-MapPickTool::MapPickTool(int32_t mode, CWnd* window)
-    : CursorTool(IDB_PICK_CURSOR, PICK_HOT_X, PICK_HOT_Y), mode(mode), window(window)
+MapPickTool::MapPickTool(int32_t mode, const CWnd& window)
+    : CursorTool(IDB_PICK_CURSOR, PICK_HOT_X, PICK_HOT_Y), mode(mode), window(window.m_hWnd)
 {
+    showStatus(prompt());
+}
+
+MapPickTool::~MapPickTool()
+{
+    showIdleStatus();
+
+    // The view drops its tool before its map goes (closeMapDialogs).
+    if (_marked.has_value())
+    {
+        _marked->get().clearMarks();
+    }
+
+    // EB-204 fixed: posted, for the box to come back once the view has its new tool. The box itself may be closing.
+    if (!picked && ::IsWindow(window))
+    {
+        ::PostMessageA(window, WM_EDITOR_PICK_LEFT, 0, 0);
+    }
+}
+
+const char* MapPickTool::prompt() const
+{
+    switch (kind())
+    {
+        case PICK_STRUCTURE:
+            return (mode >> FILTER_SHIFT & PICK_WALLS) != 0 ? "Click a building, a wall or a bridge. Escape goes back."
+                                                            : "Click a building. Escape goes back.";
+        case PICK_UNIT:
+            return "Click a unit. Escape goes back.";
+        case PICK_UNIT_OR_STRUCTURE:
+            return "Click a unit or a building. Escape goes back.";
+        case PICK_PATH:
+            return "Click each point. Enter ends the path, Backspace takes a point off, Escape goes back.";
+        default:
+            return "Click a place. Escape goes back.";
+    }
 }
 
 int32_t MapPickTool::kind() const
 {
     return mode & KIND_MASK;
+}
+
+int32_t MapPickTool::kindOn(EditorMap& map, int32_t col, int32_t row) const
+{
+    if (kind() != PICK_UNIT_OR_STRUCTURE)
+    {
+        return kind();
+    }
+
+    return map.moverAt(col, row) != nullptr ? PICK_UNIT : PICK_STRUCTURE;
 }
 
 bool MapPickTool::begin([[maybe_unused]] EditorMap& map)
@@ -64,16 +106,14 @@ EditorAction* MapPickTool::end()
 
     if (kind() == PICK_PATH)
     {
-        if (!path.empty())
-        {
-            std::vector<POINT> points(path.begin(), path.end());
-            ::SendMessageA(window->m_hWnd, WM_EDITOR_PICKED, points.size(), reinterpret_cast<LPARAM>(points.data()));
-        }
+        // EB-204 fixed: the original sends nothing for no points, and the box that asked never comes back.
+        std::vector<POINT> points(path.begin(), path.end());
+        ::SendMessageA(window, WM_EDITOR_PICKED, points.size(), reinterpret_cast<LPARAM>(points.data()));
     }
     else
     {
         POINT point = {x, y};
-        ::SendMessageA(window->m_hWnd, WM_EDITOR_PICKED, pickedId, reinterpret_cast<LPARAM>(&point));
+        ::SendMessageA(window, WM_EDITOR_PICKED, pickedId, reinterpret_cast<LPARAM>(&point));
     }
 
     // The original asks the thread for its main window and drops the answer.
@@ -118,7 +158,7 @@ bool MapPickTool::apply(EditorMap& map, int32_t viewX, int32_t viewY, [[maybe_un
         return false;
     }
 
-    switch (kind())
+    switch (kindOn(map, col, row))
     {
         case PICK_LOCATION:
         {
@@ -177,6 +217,7 @@ bool MapPickTool::apply(EditorMap& map, int32_t viewX, int32_t viewY, [[maybe_un
             map.cellToWorld(col, row, &worldX, &worldY);
             const POINT point = {worldX, worldY};
             const POINT view = cellCentreView(map, col, row);
+            _marked = map;
 
             if (!path.empty())
             {
@@ -236,7 +277,7 @@ bool MapPickTool::canApply(EditorMap& map, int32_t viewX, int32_t viewY, ToolKey
         return false;
     }
 
-    switch (kind())
+    switch (kindOn(map, col, row))
     {
         case PICK_LOCATION:
         {
@@ -245,20 +286,13 @@ bool MapPickTool::canApply(EditorMap& map, int32_t viewX, int32_t viewY, ToolKey
 
         case PICK_STRUCTURE:
         {
-            if (pickableWall(map, col, row) != OVERLAY_NONE)
-            {
-                return true;
-            }
-
-            // A mine has no number in play for the target to be written by.
-            const EditorObject* object = map.objectCoveringCell(col, row);
-            return object != nullptr && !MCIsPassedOverOnMap(objectFrame(object->id).fitId) && passesFilter(object);
+            return pickableWall(map, col, row) != OVERLAY_NONE ||
+                   accepts(map.objectCoveringCell(col, row), PICK_STRUCTURE, mode >> FILTER_SHIFT);
         }
 
         case PICK_UNIT:
         {
-            const EditorObject* mover = map.moverAt(col, row);
-            return mover != nullptr && passesFilter(mover);
+            return accepts(map.moverAt(col, row), PICK_UNIT, mode >> FILTER_SHIFT);
         }
 
         case PICK_PATH:
@@ -288,55 +322,6 @@ int32_t MapPickTool::pickableWall(EditorMap& map, int32_t col, int32_t row) cons
                                                                                              : OVERLAY_NONE;
 }
 
-bool MapPickTool::passesFilter(const EditorObject* object) const
-{
-    if (object == nullptr)
-    {
-        return false;
-    }
-
-    const int32_t filter = mode >> FILTER_SHIFT;
-    bool passes = true;
-
-    if ((filter & PICK_CAPTURABLE) != 0 && !objectLibrary->isCapturable(object->id))
-    {
-        passes = false;
-    }
-
-    if ((filter & PICK_DESTROYABLE) != 0 && !objectLibrary->isDestroyable(object->id) &&
-        !isMoverClass(objectIdClass(object->id)))
-    {
-        passes = false;
-    }
-
-    if ((filter & PICK_PLAYERS) != 0 && object->side != PLAYER_SIDE)
-    {
-        passes = false;
-    }
-
-    if ((filter & PICK_ENEMYS) != 0 && object->side != ENEMY_SIDE)
-    {
-        passes = false;
-    }
-
-    if ((filter & PICK_NOT_PLAYERS) != 0 && object->side == PLAYER_SIDE)
-    {
-        passes = false;
-    }
-
-    if ((filter & PICK_NOT_ENEMYS) != 0 && object->side == ENEMY_SIDE)
-    {
-        return false;
-    }
-
-    if ((filter & PICK_NOT_THIRD) != 0 && object->side == THIRD_SIDE)
-    {
-        return false;
-    }
-
-    return passes;
-}
-
 const uint8_t* MapPickTool::cursorImage(EditorMap& map, const POINT& position, POINT* topLeft, SIZE* size, int32_t zoom)
 {
     if (kind() == PICK_LOCATION)
@@ -350,29 +335,12 @@ const uint8_t* MapPickTool::cursorImage(EditorMap& map, const POINT& position, P
         if (ShapeSlot* slot = flag != NO_ID ? objectLibrary->getShapeSlot(flag) : nullptr; slot != nullptr)
         {
             std::memset(pickImage, TRANSPARENT_PIXEL, sizeof(pickImage));
-            uint8_t** shapes[] = {&slot->shape, &slot->halfShape, &slot->icon};
-
-            if (*shapes[zoom] == nullptr)
-            {
-                if (zoom == 0)
-                {
-                    slot->shape = objectLibrary->getShape(slot->id);
-                }
-                else if (zoom == 1)
-                {
-                    slot->halfShape = objectLibrary->getHalfShape(slot->id);
-                }
-                else if (zoom == 2)
-                {
-                    objectLibrary->makeIcon(slot->id);
-                }
-            }
-
-            drawShape(pickImage, IMAGE_WIDTH, IMAGE_HEIGHT, *shapes[zoom], 0, IMAGE_HOT_X, IMAGE_HOT_Y);
+            const uint8_t* shape = objectLibrary->slotShape(*slot, zoom);
+            drawShape(pickImage, IMAGE_WIDTH, IMAGE_HEIGHT, shape, 0, IMAGE_HOT_X, IMAGE_HOT_Y);
 
             if (slot->delta && zoom != 2)
             {
-                drawShape(pickImage, IMAGE_WIDTH, IMAGE_HEIGHT, *shapes[zoom], 1, IMAGE_HOT_X, IMAGE_HOT_Y);
+                drawShape(pickImage, IMAGE_WIDTH, IMAGE_HEIGHT, shape, 1, IMAGE_HOT_X, IMAGE_HOT_Y);
             }
 
             for (uint8_t& pixel : pickImage)
@@ -404,8 +372,15 @@ void MapPickTool::finish(EditorMap& map)
     map.clearMarks();
     // The marks' markers are deleted with them; the original keeps the pointer (and moves the freed marker after).
     endMarker = nullptr;
+    _marked.reset();
     picked = true;
     end();
+}
+
+void MapPickTool::giveUp(EditorMap& map)
+{
+    path.clear();
+    finish(map);
 }
 
 void MapPickTool::removeLastPoint(EditorMap& map)

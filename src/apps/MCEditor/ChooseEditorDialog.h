@@ -45,6 +45,12 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
+    /// <summary>
+    /// Gives the name the height its picture has at its width, and closes the dialog up under it: at larger scales the
+    /// letters, and a dialog's measures with them, grow taller than they grow wide.
+    /// </summary>
+    void fitBanner();
+
     /// <summary>Not used; constructed -1 (+0x5c).</summary>
     int32_t _unused = -1;
     /// <summary>The mission recordset the caller opened (+0x60); the dialog doesn't use it.</summary>

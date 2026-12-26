@@ -4,8 +4,8 @@
 #include "sprite/MCHdPicture.h"
 #include "terrain/MCMapPictures.h"
 
-#include <array>
 #include <limits>
+#include <span>
 
 namespace
 {
@@ -13,7 +13,7 @@ namespace
     inline constexpr int32_t PREVIEW_COLORS = 256;
 
     /// <summary>The size of a TGA file's header.</summary>
-    inline constexpr UINT TGA_HEADER_SIZE = 0x12;
+    inline constexpr size_t TGA_HEADER_SIZE = 0x12;
     /// <summary>The header's image type byte, and the type of a colour-mapped image.</summary>
     inline constexpr size_t TGA_IMAGE_TYPE = 2;
     inline constexpr uint8_t TGA_COLOR_MAPPED = 1;
@@ -23,7 +23,7 @@ namespace
     inline constexpr size_t TGA_WIDTH = 12;
     inline constexpr size_t TGA_HEIGHT = 14;
     /// <summary>The colour map the picture takes: 256 blue, green, red triples.</summary>
-    inline constexpr UINT TGA_COLOR_MAP_SIZE = PREVIEW_COLORS * 3;
+    inline constexpr size_t TGA_COLOR_MAP_SIZE = PREVIEW_COLORS * 3;
     /// <summary>No colour of a minimap is see-through.</summary>
     inline constexpr int32_t NO_BACKGROUND = -1;
 
@@ -33,49 +33,27 @@ namespace
         return static_cast<uint16_t>(bytes[offset] | bytes[offset + 1] << 8);
     }
 
-    /// <summary>The 1998 minimap at <paramref name="path"/> as a DIB section, or null when it can't be read.</summary>
+    /// <summary>The 1998 minimap <paramref name="tga"/> as a DIB section, or null when it can't be read.</summary>
     /// <remarks>
     /// EB-054 fixed: the original kept the last picture's size for an image of another kind, then copied its pixels from a
     /// null pointer.
     /// </remarks>
-    HBITMAP bitmapOfTga(const CString& path)
+    HBITMAP bitmapOfTga(std::span<const uint8_t> tga)
     {
-        CFile file;
+        constexpr size_t PIXELS = TGA_HEADER_SIZE + TGA_COLOR_MAP_SIZE;
 
-        if (!file.Open(path, CFile::modeRead | CFile::shareDenyNone))
+        if (tga.size() < PIXELS || tga[TGA_IMAGE_TYPE] != TGA_COLOR_MAPPED ||
+            readWord(tga.data(), TGA_COLOR_MAP_LENGTH) != PREVIEW_COLORS)
         {
             return nullptr;
         }
 
-        std::array<uint8_t, TGA_HEADER_SIZE> header{};
-        std::array<uint8_t, TGA_COLOR_MAP_SIZE> colorMap{};
+        const std::span<const uint8_t> colorMap = tga.subspan(TGA_HEADER_SIZE, TGA_COLOR_MAP_SIZE);
+        const std::span<const uint8_t> pixels = tga.subspan(PIXELS);
+        const auto width = static_cast<int16_t>(readWord(tga.data(), TGA_WIDTH));
+        const auto height = static_cast<int16_t>(readWord(tga.data(), TGA_HEIGHT));
 
-        if (file.Read(header.data(), TGA_HEADER_SIZE) != TGA_HEADER_SIZE ||
-            header[TGA_IMAGE_TYPE] != TGA_COLOR_MAPPED ||
-            readWord(header.data(), TGA_COLOR_MAP_LENGTH) != PREVIEW_COLORS ||
-            file.Read(colorMap.data(), TGA_COLOR_MAP_SIZE) != TGA_COLOR_MAP_SIZE)
-        {
-            return nullptr;
-        }
-
-        const auto width = static_cast<int16_t>(readWord(header.data(), TGA_WIDTH));
-        const auto height = static_cast<int16_t>(readWord(header.data(), TGA_HEIGHT));
-
-        if (width <= 0 || height <= 0)
-        {
-            return nullptr;
-        }
-
-        const size_t size = static_cast<size_t>(width) * static_cast<size_t>(height);
-
-        if (file.GetLength() - file.GetPosition() < size)
-        {
-            return nullptr;
-        }
-
-        std::vector<uint8_t> pixels(size);
-
-        if (file.Read(pixels.data(), static_cast<UINT>(pixels.size())) != pixels.size())
+        if (width <= 0 || height <= 0 || pixels.size() < static_cast<size_t>(width) * static_cast<size_t>(height))
         {
             return nullptr;
         }
@@ -119,21 +97,13 @@ BEGIN_MESSAGE_MAP(MissionPreview, CStatic)
 ON_WM_PAINT()
 END_MESSAGE_MAP()
 
-void MissionPreview::load(const CString& path)
+void MissionPreview::load(const CString& path, const std::optional<std::vector<uint8_t>>& bytes)
 {
-    try
-    {
-        const std::expected<MCHdPicture, std::string> own =
-            ReadHdPictureFile(MCMapPictures::OwnPictureFile(static_cast<LPCTSTR>(path)));
-        _picture = own.has_value() ? Thumbnail(*own) : Thumbnail(bitmapOfTga(path), NO_BACKGROUND);
-    }
-    catch (CFileException* exception)
-    {
-        // A read that fails half way: the mission can still be opened, or say why it can't.
-        TRACE("The minimap %s can't be read (%d)\n", static_cast<LPCTSTR>(path), exception->m_cause);
-        exception->Delete();
-        _picture = {};
-    }
+    const std::expected<MCHdPicture, std::string> own =
+        ReadHdPictureFile(MCMapPictures::OwnPictureFile(static_cast<LPCTSTR>(path)));
+    _picture = own.has_value()     ? Thumbnail(*own)
+               : bytes.has_value() ? Thumbnail(bitmapOfTga(*bytes), NO_BACKGROUND)
+                                   : Thumbnail();
 }
 
 void MissionPreview::OnPaint()

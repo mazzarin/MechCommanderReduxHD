@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MissionText.h"
+#include "DialogTheme.h"
 #include "resource.h"
 
 namespace
@@ -33,7 +34,12 @@ namespace
             }
 
             section += line;
-            file.ReadString(line, LINE_SIZE);
+
+            // Port: the original goes on with the same line when there is no other to read.
+            if (file.ReadString(line, LINE_SIZE) == nullptr)
+            {
+                break;
+            }
         }
     }
 
@@ -66,7 +72,7 @@ void MissionText::read(const CString& path)
     CStdioFile file;
     CFileException error;
 
-    if (!file.Open(path, CFile::modeRead, &error))
+    if (!file.Open(path, CFile::modeRead | CFile::shareDenyNone, &error))
     {
         CString format;
         format.LoadString(IDS_DISPATCH_NOT_OPENED);
@@ -74,10 +80,15 @@ void MissionText::read(const CString& path)
         text.Format(format, static_cast<LPCTSTR>(path));
         CString caption;
         caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, text, caption, MB_OK);
+        showMessageBox(text, caption, MB_OK);
         return;
     }
 
+    read(file);
+}
+
+void MissionText::read(CStdioFile& file)
+{
     // EB-071 fixed: the original's buffer is the file's length, though every read may take 256 bytes; the port's is
     // at least 256 (and room for the longest section it copies back).
     const auto length = static_cast<size_t>(file.GetLength());
@@ -218,5 +229,7 @@ bool MissionText::write(const CString& path, long artillerySmall, long artillery
     file.WriteString(formatWithString("%%fm%%fc6%%c**%s**%%n\n", IDS_TACTICAL_NOTICE));
     writeSection(file, "%fs%fc2*", closing, SECTION_END);
     file.WriteString(formatWithString("%%fc6<<<<%s\n", IDS_END_DISPATCH));
+    // Port: closed here, for the last of it to be written, or the save to fail.
+    file.Close();
     return true;
 }

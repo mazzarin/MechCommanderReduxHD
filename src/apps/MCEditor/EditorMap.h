@@ -2,20 +2,27 @@
 
 #include <list>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "EditorFiles.h"
 #include "EditorTile.h"
+#include "KeptMovement.h"
+#include "MissionForce.h"
 #include "MissionText.h"
 #include "MissionTimeOfDay.h"
 #include "MissionWeather.h"
+#include "mission/MCMissionEvents.h"
+#include "mission/MCOrdersScript.h"
+#include "mission/MCScriptPlace.h"
 
 class ControlLink;
 class DaoDatabase;
 class EditorObject;
 class GlobalMap;
 class ScenarioMap;
+struct MCMapPiece; // network/MCMapProblems.h
 class MapMarker;
 class MoverObject;
 class Objective;
@@ -60,7 +67,7 @@ inline constexpr int32_t REGION_EDGE = -1;
 
 /// <summary>
 /// Port-only (Redux HD): what a save of the mission writes. A full save writes its mission FIT and scripts after its
-/// rows and save game (DreditorDoc::saveAll); a Quick Save only its rows, their orders (QuickOrdersPath) and save game,
+/// rows and save game (MapDocument::saveAll); a Quick Save only its rows, their orders (QuickOrdersPath) and save game,
 /// so a match map's save keeps the needs the last full save gave it (MultiMap::writeSave), which say what the mission on
 /// disk holds.
 /// </summary>
@@ -68,6 +75,25 @@ enum class MissionSave
 {
     Full,
     Quick,
+};
+
+/// <summary>
+/// Port-only (Redux HD): what goes with objects that are taken off a map, or with a unit's side, by the user's leave.
+/// </summary>
+struct LostReferences
+{
+    /// <summary>The objectives that refer to them.</summary>
+    std::vector<Objective*> objectives;
+    /// <summary>The other units whose orders aim at them.</summary>
+    std::vector<MoverObject*> units;
+};
+
+/// <summary>Port-only (Redux HD): what is selected on a map: its objects of all kinds, tiles and vertices.</summary>
+struct MapSelection
+{
+    std::vector<EditorObject*> objects;
+    std::vector<EditorTile*> tiles;
+    std::list<POINT> vertices;
 };
 
 /// <summary>A tool's mark: a shape at a view position.</summary>
@@ -105,13 +131,29 @@ public:
     /// <returns>Whether it was written.</returns>
     /// <remarks>Virtual table slot 1. Port-only (Redux HD): the save's kind.</remarks>
     virtual bool saveMission(DaoDatabase& database, CString& name, MissionSave save) = 0;
-    /// <summary>Checks that the mission can be saved, saying why not in a message.</summary>
-    /// <remarks>Virtual table slot 2; the arguments aren't used.</remarks>
-    virtual bool checkMission(DaoDatabase& database, const CString& name) = 0;
+    /// <summary>
+    /// Checks that the mission can be saved, saying why not in a message: the first of the map's problems that stops a
+    /// save (network/MCMapProblems.h, whose list the Problems pane shows), and a question of each order whose wall is gone.
+    /// </summary>
+    /// <param name="toClear">
+    /// Port-only (Redux HD): gets the units whose orders the map maker lets the save clear, for the caller to clear once it
+    /// is to be made; those in it aren't asked about again.
+    /// </param>
+    /// <remarks>
+    /// Virtual table slot 2 (0x00470650 on a single-player map, 0x00468de0 on a match map); the arguments aren't used.
+    /// Port-only (Redux HD): both maps' checks are one list. A single-player mission has no budget of objects: 1998's
+    /// were its game's memory, and it plays in Redux HD, which has no such limit.
+    /// </remarks>
+    bool checkMission(DaoDatabase& database, const CString& name, std::vector<MoverObject*>& toClear);
     /// <summary>Reads the mission <paramref name="name"/>'s data from <paramref name="database"/> onto the map.</summary>
     /// <returns>Whether it loaded.</returns>
     /// <remarks>Virtual table slot 3 (pure in the base; the slots 1-6 are).</remarks>
     virtual bool loadMission(DaoDatabase& database, const CString& name) = 0;
+    /// <summary>
+    /// The map's size as New Map and the mission's record count it: 0 for 120 tiles a side, 1 for 180, 2 for 240. The
+    /// mission's collision grid follows it.
+    /// </summary>
+    uint8_t sizeStep() const;
     /// <summary>The most turrets the mission may have.</summary>
     /// <remarks>Virtual table slot 4.</remarks>
     virtual int32_t maxTurrets() = 0;
@@ -126,6 +168,11 @@ public:
     /// document to check before its save writes any; the base's are the units' orders (<see cref="writeUnits"/>).
     /// </summary>
     virtual std::vector<EditorSaveFile> missionFiles(DaoDatabase& database, const CString& name, MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): the files of the mission <paramref name="name"/>'s own beside those every mission has
+    /// (MissionForce.h): its units' profiles.
+    /// </summary>
+    virtual std::vector<OwnFile> ownFiles(const CString& name) const;
     /// <summary>
     /// Draws the mission's marks (its drop zones and the like) on the tactical map picture <paramref name="image"/>
     /// (<paramref name="width"/> x <paramref name="height"/>, 3 bytes a pixel).
@@ -281,6 +328,11 @@ public:
     /// </summary>
     /// <remarks>Throws <see cref="DaoException"/> when it can't.</remarks>
     void keepOrders(MissionSave save);
+    /// <summary>
+    /// Port-only (Redux HD): whether a full save as mission <paramref name="name"/> writes no script of its units' orders
+    /// (<see cref="writeUnits"/>) over one that somebody wrote.
+    /// </summary>
+    bool mayWriteOrdersScript(const CString& name);
     /// <summary>Port-only (Redux HD): whether this is a match (multiplayer) map.</summary>
     bool isMatchMap() const;
     /// <summary>
@@ -294,6 +346,11 @@ public:
     /// it on <paramref name="side"/>, its force group as the save gives it (MCUnitPartIds); -1 when it would have none.
     /// </summary>
     int32_t unitPartId(const MoverObject& mover, int32_t side);
+    /// <summary>
+    /// Port-only (Redux HD): for the script's writer, by the objectives' numbers in the mission as <see cref="saveUnits"/>
+    /// gives them, the part ids of the targets it is to count (Objective::targetIds).
+    /// </summary>
+    std::vector<std::vector<int32_t>> objectiveTargetIds();
     /// <summary>Replaces the mission's DropZones rows with the drop zones, the other side's first.</summary>
     /// <returns>true.</returns>
     /// <remarks>0x0045ab80.</remarks>
@@ -314,6 +371,22 @@ public:
     /// <remarks>Inline in 0x0045b450.</remarks>
     bool writeStructureRow(StructureRecord& structures, long missionId, const EditorObject& object,
                            int32_t objectClass);
+    /// <summary>
+    /// Marks the building <paramref name="object"/> captureable in its Structure row, added if it has none. A database error
+    /// goes up.
+    /// </summary>
+    /// <returns>The row's StructureID.</returns>
+    long makeCaptureable(DaoDatabase& database, long missionId, const EditorObject& object);
+    /// <summary>
+    /// Port-only (Redux HD): writes the StructureSalvage rows of the buildings that give something
+    /// (<see cref="EditorObject::salvage"/>), each captureable then. A database error goes up.
+    /// </summary>
+    void writeSalvage(DaoDatabase& database, long missionId);
+    /// <summary>
+    /// Port-only (Redux HD): deletes the StructureSalvage rows of the mission's structures, before their own go. A
+    /// database error goes up.
+    /// </summary>
+    static void deleteSalvage(DaoDatabase& database, long missionId);
     /// <summary>Adds a StructureLinks row linking <paramref name="structure"/> to the controller's row.</summary>
     /// <remarks>Inline in 0x0045b450.</remarks>
     void addStructureLink(DaoDatabase& database, const EditorObject& structure, long controllerId);
@@ -372,6 +445,10 @@ public:
     /// </summary>
     void drawTileBox(const POINT& origin, HDC dc, int32_t col, int32_t row, int32_t zoom, COLORREF color, int32_t size,
                      int32_t margin);
+    /// <summary>Port-only (Redux HD): the view positions of <see cref="drawObjectBox"/>'s box.</summary>
+    RECT objectBox(const EditorObject& object, int32_t zoom, int32_t margin);
+    /// <summary>Port-only (Redux HD): the view positions of <see cref="drawTileBox"/>'s box.</summary>
+    RECT tileBox(int32_t col, int32_t row, int32_t zoom, int32_t margin);
     /// <summary>
     /// Marks <paramref name="object"/> as selected: a yellow box, and a tick in the middle of its left and right
     /// sides.
@@ -439,6 +516,13 @@ public:
     /// </summary>
     int32_t wallAtCell(int32_t col, int32_t row);
     /// <summary>
+    /// Port-only (Redux HD): the kind (OverlayKind) of the wall or bridge <paramref name="overlay"/> is, damaged or not;
+    /// OVERLAY_NONE for another overlay.
+    /// </summary>
+    static int32_t wallKind(const MapOverlay& overlay);
+    /// <summary><see cref="wallKind"/>, <c>OVERLAY_NONE</c> also for one that is damaged already.</summary>
+    static int32_t standingWallKind(const MapOverlay& overlay);
+    /// <summary>
     /// Port-only (Redux HD): the number in play (its part id, MCStructurePartId) of the wall or bridge on cell
     /// (<paramref name="col"/>, <paramref name="row"/>)'s tile: after the tile's placed objects.
     /// </summary>
@@ -448,6 +532,15 @@ public:
     /// </summary>
     /// <remarks>0x0045c4d0.</remarks>
     void structureIndex(const EditorObject& object, int32_t* block, int32_t* vertex, int32_t* number) const;
+    /// <summary>
+    /// Port-only (Redux HD): the number in play (its part id, MCStructurePartId) of <paramref name="object"/>, a building.
+    /// </summary>
+    int32_t objectPartId(const EditorObject& object) const;
+    /// <summary>
+    /// Port-only (Redux HD): the numbers in play of the repair bays that mend a unit of <paramref name="moverClass"/>
+    /// (OBJECT_CLASS_MECH or OBJECT_CLASS_VEHICLE), whoever's they are.
+    /// </summary>
+    std::vector<int32_t> repairBaysFor(int32_t moverClass) const;
     /// <summary>The <paramref name="number"/>th placed object on vertex <paramref name="vertex"/> of block <paramref name="block"/>.</summary>
     /// <returns>Null when there is none.</returns>
     /// <remarks>0x0045c660.</remarks>
@@ -474,6 +567,25 @@ public:
     /// <remarks>0x004034a0, a free function of the tools; the place and move tools compute it inline.</remarks>
     bool viewToCell(int32_t viewX, int32_t viewY, int32_t* col, int32_t* row);
     /// <summary>
+    /// Whether nothing but an area's flag stands on <paramref name="object"/>'s cell (always for a cell off the grid), or
+    /// no other flag for a flag. Another object's edge may cover it: the tools see to their own outlines.
+    /// </summary>
+    bool canPlace(const EditorObject& object);
+    /// <summary>Port-only (Redux HD): the list the map keeps <paramref name="object"/> in.</summary>
+    std::list<EditorObject*>& listOf(const EditorObject& object);
+    /// <summary>
+    /// Port-only (Redux HD): the map's object of <paramref name="object"/>'s type on its cell, or null; not one that only
+    /// covers the cell.
+    /// </summary>
+    EditorObject* findLike(const EditorObject& object);
+    /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
+    bool isCellInGrid(int32_t col, int32_t row) const;
+    /// <summary>
+    /// Port-only (Redux HD): whether cell (<paramref name="col"/>, <paramref name="row"/>) is far enough inside the grid
+    /// for an object to stand on, 4 cells.
+    /// </summary>
+    bool isClearOfEdge(int32_t col, int32_t row) const;
+    /// <summary>
     /// Whether <paramref name="object"/> may be added: its cell at least 4 cells inside the grid and free, a drop zone
     /// within the mission's count (and with 6 allowed, at most 3 per side), a turret within the mission's count.
     /// </summary>
@@ -495,6 +607,16 @@ public:
     /// <summary>Unselects everything: the vertices, the objects, movers and drop zones, and the tiles.</summary>
     /// <remarks>0x0045d3d0.</remarks>
     void deselectAll();
+    /// <summary>
+    /// Port-only (Redux HD): what is selected, and selects just that again, while the map still has all of it.
+    /// </summary>
+    MapSelection selection();
+    void select(const MapSelection& chosen);
+    /// <summary>
+    /// Port-only (Redux HD): selects the tiles <paramref name="chosen"/> with their vertices, after
+    /// <see cref="deselectAll"/>.
+    /// </summary>
+    void selectTiles(const std::vector<POINT>& chosen);
     /// <summary>Takes every tile's hover highlight off.</summary>
     /// <remarks>0x0045d490.</remarks>
     void clearHighlight();
@@ -510,6 +632,27 @@ public:
     /// another object stands there; null when there is none.
     /// </summary>
     EditorObject* areaFlagAt(int32_t col, int32_t row) const;
+    /// <summary>
+    /// Port-only (Redux HD): puts the flag of an area centred on cell (<paramref name="col"/>, <paramref name="row"/>) there;
+    /// another's on the cell does for both.
+    /// </summary>
+    void addAreaFlag(int32_t col, int32_t row);
+    /// <summary>Asks whether <paramref name="objective"/>, which refers to <paramref name="object"/>, may go with it.</summary>
+    bool askToDeleteObjective(const EditorObject& object, const Objective& objective);
+    /// <summary>
+    /// Asks whether <paramref name="unit"/>, whose orders aim at <paramref name="object"/>, may get new ones.
+    /// </summary>
+    bool askToResetOrders(const EditorObject& object, const EditorObject& unit);
+    /// <summary>
+    /// Port-only (Redux HD): asks about everything that refers to <paramref name="group"/>, objects on this map to be taken
+    /// off together, before any of them goes. The group's own units aren't asked about.
+    /// </summary>
+    /// <returns>What refers to them; nothing after a No. The map is as it was.</returns>
+    std::optional<LostReferences> askToTakeOff(const std::vector<EditorObject*>& group);
+    /// <summary>Port-only (Redux HD): every objective that refers to <paramref name="object"/>, and every other unit's orders.</summary>
+    LostReferences referencesTo(const EditorObject& object);
+    /// <summary>Port-only (Redux HD): deletes the objectives of <paramref name="lost"/> and gives its units new orders.</summary>
+    void loseReferences(const LostReferences& lost);
     /// <summary>
     /// Removes the object like <paramref name="object"/> (same cell and id) from the map and deletes it. With
     /// <paramref name="checkReferences"/>, objectives that refer to it are deleted and units whose orders do get new
@@ -544,6 +687,11 @@ public:
     /// <returns>false when it isn't one of the map's.</returns>
     /// <remarks>0x00458ce0.</remarks>
     bool removeObjective(Objective* objective);
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="removeObjective"/>, with the events' numbers for those after it kept right
+    /// (<see cref="renumberObjectives"/>).
+    /// </summary>
+    void loseObjective(Objective& objective);
     /// <summary>Adds <paramref name="link"/> to <see cref="controlLinks"/>, which takes it, unless an equal one is there.</summary>
     /// <returns>Whether it was added; the caller keeps it otherwise.</returns>
     /// <remarks>0x0045b340.</remarks>
@@ -696,6 +844,21 @@ public:
     /// </summary>
     std::vector<KeptObject> keptObjects;
     /// <summary>
+    /// Port-only (Redux HD): where the map's own file lets units move otherwise than the editor makes it; empty for a map
+    /// the editor made (MapDocument::keepMovement).
+    /// </summary>
+    KeptMovement keptMovement;
+    /// <summary>
+    /// Port-only (Redux HD): how many units of the mission aren't on the map, their types not in the library (EB-169). A save
+    /// of the mission leaves them out.
+    /// </summary>
+    int32_t unlistedUnits = 0;
+    /// <summary>
+    /// Port-only (Redux HD): the units read whose orders are in the mission's own script (mission/MCOrdersScript.h), which
+    /// only the mission's text tells of: their orders are the editor's first choice until then.
+    /// </summary>
+    int32_t unreadOrders = 0;
+    /// <summary>
     /// Port-only: every vertex's view position (column by column, <see cref="maxCol"/> + 1 a column) while
     /// <see cref="readObjects"/> places the objects, which holds the map and its tile sizes still; empty otherwise.
     /// <see cref="findNearestVertex"/> reads them, where it projected every vertex for each object.
@@ -713,8 +876,19 @@ public:
     std::list<Objective*> objectives;
     /// <summary>The control structures' links (+0x70d4).</summary>
     std::list<ControlLink*> controlLinks;
+    /// <summary>
+    /// Port-only (Redux HD): the mission's events, in order, in its text alone (MissionEvents.h): they name its buildings,
+    /// units and objectives as the text does; not in the original's layout.
+    /// </summary>
+    std::vector<MCMissionEvent> events;
+    /// <summary>Port-only (Redux HD): where the units that withdraw go (WaysOut.h), as a save of the mission finds it.</summary>
+    std::vector<MCScriptPlace> waysOut;
     /// <summary>The placed mechs and vehicles, sorted by cell row, then column (+0x70e0).</summary>
     std::list<EditorObject*> movers;
+    /// <summary>Port-only (Redux HD): the next map's <see cref="serial"/>.</summary>
+    static inline uint32_t nextSerial = 0;
+    /// <summary>Port-only (Redux HD): tells this map from the others opened since the editor started.</summary>
+    uint32_t serial = nextSerial++;
     /// <summary>The mission's dispatch text (+0x70ec).</summary>
     MissionText missionText;
     /// <summary>The number of turrets placed.</summary>
@@ -744,6 +918,16 @@ public:
     /// </summary>
     CString quickOrdersPath;
     /// <summary>
+    /// Port-only (Redux HD): the units in the order the last <see cref="writeUnits"/> wrote their rows, which is their
+    /// pilots' numbers'; for the save alone, as an edit may delete one since. Not in the original's layout.
+    /// </summary>
+    std::vector<const MoverObject*> unitsAsWritten;
+    /// <summary>
+    /// Port-only (Redux HD): how a match's games know which orders those units are on, for the mission's script; none for
+    /// a map whose units have no script of their own, or a solo mission's. Not in the original's layout.
+    /// </summary>
+    std::optional<MCOrdersTold> ordersTold;
+    /// <summary>
     /// Port-only (Redux HD): the marks on the briefing picture <see cref="writeTacticalImages"/> last wrote
     /// (<see cref="drawMissionMarks"/>'s), for its Redux HD one to name those it lacks; not in the original's
     /// layout.
@@ -759,18 +943,15 @@ public:
 
 protected:
     /// <summary>
-    /// The mission size checks both maps' <see cref="checkMission"/> end with: the bytes the game needs for the
-    /// objects, units, drop zones and buildings, then the game play objects; each refusal said in a message.
+    /// Port-only (Redux HD): the unit at <paramref name="piece"/> that's ordered to destroy a wall or bridge gone from the
+    /// map, none of <paramref name="asked"/>; null without one.
     /// </summary>
-    /// <returns>Whether the mission is within both.</returns>
-    /// <remarks>Inline in 0x00470650 and 0x00468de0.</remarks>
-    bool checkMissionSize();
+    MoverObject* moverWithoutWall(const MCMapPiece& piece, std::span<MoverObject* const> asked);
     /// <summary>
-    /// Port-only (Redux HD): asks about each unit ordered to destroy a wall or bridge that's gone from the map; yes
-    /// clears its orders.
+    /// Port-only (Redux HD): asks whether <paramref name="mover"/>, a <see cref="moverWithoutWall"/>, is to be saved with
+    /// its orders cleared.
     /// </summary>
-    /// <returns>false at the first no.</returns>
-    bool checkWallTargets();
+    bool askOfGoneWall(const MoverObject& mover);
     /// <summary>The text of <paramref name="path"/> with a terminator after it.</summary>
     /// <remarks>
     /// Inline in the saves (0x00470a90, 0x00471990, 0x0046a0b0). EB-118 fixed: the original reads the file into a
@@ -785,13 +966,6 @@ protected:
     static void closeWritten(FILE* file, const CString& path);
 
 private:
-    /// <summary>
-    /// Whether nothing but an area's flag stands on <paramref name="object"/>'s cell (always for a cell off the grid), or
-    /// no other flag for a flag. Another object's edge may cover it: the tools see to their own outlines.
-    /// </summary>
-    bool canPlace(const EditorObject& object);
-    /// <summary>Whether cell (<paramref name="col"/>, <paramref name="row"/>) lies on the cell grid.</summary>
-    bool isCellInGrid(int32_t col, int32_t row) const;
     /// <summary>Where the cell grid has cell (<paramref name="col"/>, <paramref name="row"/>), on it or not.</summary>
     int64_t cellIndex(int32_t col, int32_t row) const;
     /// <summary>Whether <paramref name="object"/> stands on the cell the grid has at <paramref name="cell"/>.</summary>
@@ -811,12 +985,23 @@ private:
     /// around it to <paramref name="value"/> (null to clear them). A cell another object stands on stays that one's.
     /// </summary>
     void setFootprintCells(uint32_t id, int32_t col, int32_t row, EditorObject* value);
+#ifndef MC_EDITOR_PORTABLE
     /// <summary>The view, for the questions the removals ask.</summary>
     static CView* activeView();
+#endif
+    /// <summary>Asks <paramref name="question"/> in a message box over the view.</summary>
+    /// <returns>Whether the answer was Yes.</returns>
+    static bool ask(const CString& question);
     /// <summary>Inserts <paramref name="object"/> into <paramref name="list"/> before the first object after it by row, then column.</summary>
     /// <param name="inOrder">Port-only: the list is in order (a move leaves an object where it was in it).</param>
     static void insertSorted(std::list<EditorObject*>& list, EditorObject* object, bool inOrder = false);
 };
+
+/// <summary>
+/// Draws the corners of <paramref name="box"/>, each two arms <paramref name="arm"/> long, <paramref name="width"/>
+/// pixels wide.
+/// </summary>
+void drawBoxCorners(HDC dc, const RECT& box, int32_t arm, COLORREF color, int32_t width = 1);
 
 /// <summary>A single-player mission's settings, as the Settings dialog edits them.</summary>
 /// <remarks>0x20 bytes, laid out as the map's settings from +0x7114.</remarks>
@@ -885,12 +1070,8 @@ public:
     bool saveMission(DaoDatabase& database, CString& name, MissionSave save) override;
     /// <summary>The orders, then the dispatch text, the campaign file and the save with its working files.</summary>
     std::vector<EditorSaveFile> missionFiles(DaoDatabase& database, const CString& name, MissionSave save) override;
-    /// <summary>
-    /// Checks the mission has an objective, a drop zone and a unit, isn't too big (objects, units, drop zones and
-    /// overlays) and hasn't too many game play objects.
-    /// </summary>
-    /// <remarks>0x00470650.</remarks>
-    bool checkMission(DaoDatabase& database, const CString& name) override;
+    /// <summary>The units' profiles, then the starting force's and the shop.</summary>
+    std::vector<OwnFile> ownFiles(const CString& name) const override;
     /// <summary>
     /// Writes the save game Data\Savegame\&lt;<paramref name="saveName"/> or <paramref name="name"/>&gt;.sol: Teditor\sol.txt
     /// filled with the save name, whether the map is on Garotte and the resource points, packed with the player's
@@ -898,6 +1079,13 @@ public:
     /// </summary>
     /// <remarks>0x00471990. Port: throws as <see cref="saveMission"/> does.</remarks>
     void writeSave(const CString& name, const char* saveName);
+    /// <summary>
+    /// Port-only (Redux HD): the files of the mission <paramref name="name"/>'s starting force and shop, the force in
+    /// <paramref name="start"/>, its start file's text.
+    /// </summary>
+    SoloStartFiles startFilesOf(const CString& name, std::string_view start) const;
+    /// <summary>Port-only (Redux HD): the shop of the mission's technology base.</summary>
+    MCShopStart baseShop() const { return noUller ? MCShopStart::InnerSphere : MCShopStart::Clan; }
     /// <remarks>0x00471d40.</remarks>
     std::vector<std::string> drawMissionMarks(uint8_t* image, int32_t width, int32_t height) override;
 
@@ -917,4 +1105,10 @@ public:
     long resourcePoints = 100000;
     /// <summary>Whether the save's inventory has no Uller; constructed true.</summary>
     bool noUller = true;
+    /// <summary>
+    /// Port-only (Redux HD): what the player starts with and can buy, in the mission's text alone (MissionForce.h); not in
+    /// the original's layout.
+    /// </summary>
+    MCMissionForce force;
+    MCMissionShop shop;
 };

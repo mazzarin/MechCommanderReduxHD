@@ -174,7 +174,8 @@ void EditorVisualManager::OnDrawCaptionButton(CDC* pDC, CMFCCaptionButton* pButt
     if (!bDisabled && (pButton->m_bFocused || pButton->m_bPushed))
     {
         const COLORREF ground = pButton->m_bPushed ? colors().on : colors().hover;
-        fillRounded(pDC->GetSafeHdc(), rect, EditorTheme::get().scaled(BUTTON_RADIUS), ground, ground);
+        const EditorTheme& theme = EditorTheme::get();
+        fillRounded(pDC->GetSafeHdc(), rect, theme.scaled(BUTTON_RADIUS), ground, theme.hotEdge(ground));
     }
 
     const auto image =
@@ -210,8 +211,9 @@ void EditorVisualManager::OnDrawMenuBorder(CDC* pDC, [[maybe_unused]] CMFCPopupM
 void EditorVisualManager::OnHighlightMenuItem(CDC* pDC, [[maybe_unused]] CMFCToolBarMenuButton* pButton, CRect rect,
                                               COLORREF& clrText)
 {
-    rect.DeflateRect(EditorTheme::get().scaled(HIGHLIGHT_INSET), 0);
-    fillRounded(pDC->GetSafeHdc(), rect, EditorTheme::get().scaled(BUTTON_RADIUS), colors().hover, colors().hover);
+    const EditorTheme& theme = EditorTheme::get();
+    rect.DeflateRect(theme.scaled(HIGHLIGHT_INSET), 0);
+    fillRounded(pDC->GetSafeHdc(), rect, theme.scaled(BUTTON_RADIUS), colors().hover, theme.hotEdge(colors().hover));
     clrText = colors().text;
 }
 
@@ -239,8 +241,9 @@ void EditorVisualManager::OnFillButtonInterior(CDC* pDC, CMFCToolBarButton* pBut
 
     const bool on = checked || state == ButtonsIsPressed;
     const COLORREF ground = on ? colors().on : colors().hover;
-    fillRounded(pDC->GetSafeHdc(), rect, EditorTheme::get().scaled(BUTTON_RADIUS), ground,
-                checked ? colors().accent : ground);
+    const EditorTheme& theme = EditorTheme::get();
+    fillRounded(pDC->GetSafeHdc(), rect, theme.scaled(BUTTON_RADIUS), ground,
+                checked ? colors().accent : theme.hotEdge(ground));
 }
 
 void EditorVisualManager::OnDrawButtonBorder([[maybe_unused]] CDC* pDC, [[maybe_unused]] CMFCToolBarButton* pButton,

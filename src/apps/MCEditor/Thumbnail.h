@@ -24,6 +24,8 @@ public:
 
     /// <summary>Whether there is nothing to draw.</summary>
     bool isEmpty() const { return _pixels.empty(); }
+    /// <summary>The picture's size, in its own pixels.</summary>
+    CSize size() const { return {_width, _height}; }
     /// <summary>
     /// Draws it as large as fits <paramref name="box"/> (no larger than <paramref name="largest"/> times its size in 1998,
     /// or twice that from the HD art pack), its shape kept, in the middle; faint when it isn't

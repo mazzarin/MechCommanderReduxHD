@@ -960,8 +960,10 @@ void MCSavesScreen::ShowPick()
     // Port-only (SPEC-mission-save.md): a single mission's has no campaign, and no place in one.
     const bool placed = read && !shown->IsSolo();
     _PickCampaign = placed ? NameOf(shown->Campaign, shownPackage) : read ? std::string(SoloText) : std::string();
-    _PickOperation =
-        placed ? std::format("{}{}{}", shown->Operation, OperationDot, shown->OperationName) : std::string();
+    _PickOperation = !placed ? std::string()
+                     : shown->OperationName.empty()
+                         ? std::to_string(shown->Operation)
+                         : std::format("{}{}{}", shown->Operation, OperationDot, shown->OperationName);
     _PickMission = placed ? std::to_string(shown->Mission) : std::string();
     _PickSaved = read ? SavedText(*shown) : std::string();
     _PickPoints = read ? MCSaves::PointsText(shown->ResourcePoints) : std::string();

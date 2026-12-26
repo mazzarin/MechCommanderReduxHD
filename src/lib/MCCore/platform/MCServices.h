@@ -110,6 +110,12 @@ struct MCFoundFile
 };
 
 /// <summary>
+/// Port-only (Redux HD): the files of the maps a player added (logistics/MCAddedMaps.h) on the disk, by their game paths in
+/// small letters with <c>\</c> between their parts.
+/// </summary>
+using MCAddedFiles = std::map<std::string, std::filesystem::path, std::less<>>;
+
+/// <summary>
 /// Where the game's files come from: the paths the original spells (relative DOS paths, any case) mapped to files.
 /// The methods are those of <c>MCFileSystem</c> (platform/MCFileSystem.h), which forwards to the current source.
 /// </summary>
@@ -135,6 +141,16 @@ public:
 
     /// <summary>The launcher's folder, or empty.</summary>
     virtual const std::filesystem::path& LauncherRoot() const = 0;
+
+    /// <summary>Port-only (Redux HD): sets the added maps' files. A source that isn't the disk's has none.</summary>
+    virtual void SetAddedFiles([[maybe_unused]] const MCAddedFiles& files) {}
+
+    /// <summary>The added maps' files.</summary>
+    virtual const MCAddedFiles& AddedFiles() const
+    {
+        static const MCAddedFiles None;
+        return None;
+    }
 
     /// <summary>
     /// Sets a fan campaign's package folder, laid over the folders of the packages it sits on (<paramref name="bases"/>,
@@ -212,6 +228,8 @@ public:
     const std::filesystem::path& UserRoot() const override;
     void SetLauncherRoot(const std::filesystem::path& root) override;
     const std::filesystem::path& LauncherRoot() const override;
+    void SetAddedFiles(const MCAddedFiles& files) override;
+    const MCAddedFiles& AddedFiles() const override;
     void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes,
                           std::span<const std::filesystem::path> bases) override;
     const std::filesystem::path& CampaignRoot() const override;
@@ -265,10 +283,14 @@ private:
     /// </summary>
     std::optional<std::filesystem::path> InLauncherFolder(std::string_view gamePath) const;
 
+    /// <summary>An added map's file at <paramref name="gamePath"/>; none in a fan campaign, whose data is its own.</summary>
+    std::optional<std::filesystem::path> InAddedMaps(std::string_view gamePath) const;
+
     std::filesystem::path _Root;
     std::filesystem::path _UserRoot;
     /// <summary>A launcher's folder, read for its maps and mods only and never written (empty: none).</summary>
     std::filesystem::path _LauncherRoot;
+    MCAddedFiles _AddedFiles;
     /// <summary>
     /// A fan campaign's package, then the packages it sits on, top first (SetCampaignRoots' bases): read in that order,
     /// and never written (empty: none).

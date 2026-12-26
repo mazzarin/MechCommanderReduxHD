@@ -1,0 +1,774 @@
+// Port-only (Redux HD; the workspace's SPEC-mission-files.md): the game's finished match maps in the map editor
+// (MCEditor/FinishedMaps.h): listed by the names the game shows, open with their missions, and never saved over. Built as
+// MissionFileTests.cpp is.
+#ifndef _WIN32
+
+#include "EditorTestFiles.h"
+#include "EditorTestGame.h"
+#include "MCFastFileFixture.h"
+
+#include "../../MCEditor/DaoDatabase.h"
+#include "../../MCEditor/EditorMap.h"
+#include "../../MCEditor/FinishedMaps.h"
+#include "../../MCEditor/GameFiles.h"
+#include "../../MCEditor/MapCommand.h"
+#include "../../MCEditor/MapDocument.h"
+#include "../../MCEditor/MapDocumentFiles.h"
+#include "../../MCEditor/MissionFile.h"
+#include "../../MCEditor/MissionRecordSet.h"
+#include "../../MCEditor/TileLibrary.h"
+#include "../../MCEditor/VertexTool.h"
+#include "logistics/MCMapPackage.h"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <format>
+#include <map>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace
+{
+    /// <summary>A map maker's own map, made from one of the game's.</summary>
+    constexpr const char* OwnMap = "mybase";
+
+    using namespace MCEditorTestFiles;
+    using MCFastFileFixture::BuildFastFile;
+    using MCFastFileFixture::FastEntry;
+
+    constexpr int Done = 0;
+    constexpr int NotRun = 2;
+
+    /// <summary>A ground four of 1998's missions are on, two of them, and their names in the game.</summary>
+    constexpr std::string_view SharedGround = "mp0701";
+    constexpr std::string_view BaseRoom = "cptrbase";
+    constexpr std::string_view LockedRoom = "cptrlock";
+    constexpr std::string_view BaseTitle = "Capture Base";
+    constexpr ptrdiff_t SharedMissions = 4;
+    /// <summary>A mission whose objectives are the map editor's own, and its ground: a copy of it can be saved.</summary>
+    constexpr std::string_view WholeRoom = "arena";
+    constexpr std::string_view WholeGround = "mp0703";
+
+    /// <summary>What a map command said, and its exit code.</summary>
+    struct Ran
+    {
+        int Code = NotRun;
+        std::string Text;
+    };
+
+    Ran Run(const std::vector<std::string>& arguments)
+    {
+        std::ostringstream out;
+        const int code = runMapCommand(arguments, out);
+        return {.Code = code, .Text = out.str()};
+    }
+
+    /// <summary>Gives <paramref name="game"/> the maps and missions of the game as an install has them.</summary>
+    void TakeMissions(const MCEditorTestGame& game)
+    {
+        game.TakeMapArchive();
+        game.TakeUnitArchive();
+        game.TakeRoomFiles();
+    }
+
+    const MapListing* ByRoom(const std::vector<MapListing>& maps, std::string_view room)
+    {
+        const auto found = std::ranges::find(maps, room, &MapListing::room);
+        return found != maps.end() ? &*found : nullptr;
+    }
+
+    /// <summary>
+    /// Makes a match map of a map maker's own in <paramref name="game"/>, saves it, and takes its finished files: all but
+    /// the mission's text.
+    /// </summary>
+    std::vector<std::pair<std::string, std::string>> MakeOwnMap(const MCEditorTestGame& game)
+    {
+        const Ran copied = Run({"new", OwnMap, "--from", std::string(WholeRoom)});
+        CHECK_EQ(std::format("{}: {}", copied.Code, copied.Code == Done ? "" : copied.Text), "0: ");
+        const Ran built = Run({"build", OwnMap});
+        CHECK_EQ(std::format("{}: {}", built.Code, built.Code == Done ? "" : built.Text), "0: ");
+        std::vector<std::pair<std::string, std::string>> files;
+
+        for (auto& [file, bytes] : FilesIn(game.DataFolder()))
+        {
+            if (file.contains(OwnMap) && !file.ends_with(".mission.json"))
+            {
+                files.emplace_back(file, bytes);
+            }
+        }
+
+        return files;
+    }
+}
+
+TEST_CASE("Finished map: the game's match maps are listed by the names it shows, whatever their files are called")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("finished-list");
+    TakeMissions(game);
+    WriteBytes(game.DataFolder().parent_path() / "ui" / "missions.json",
+               R"({"maps": {"captisld.mpk": "Capture Island", "cptrbase.mpk": 7},
+                   "missions": {"brf0101.txt": "Liberate work camps", "brf0506.txt": "The spaceport",
+                                "xbrf0305.txt": "The last stand"}})");
+    WriteBytes(game.DataFolder() / "savegame" / "fan_maps.json",
+               R"({"maps": {"fort.mpk": {"listed": false}, "arena.mpk": {"name": "The Arena"}, "three.mpk": null}})");
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const std::vector<MapListing> maps = document.listMaps();
+    const size_t rooms = GameFiles(EditorDataPath() + "\\").looseNames("data\\savegame", ".mpk").size();
+    CHECK_EQ(std::ranges::count_if(maps, [](const MapListing& map) { return !map.room.empty(); }),
+             static_cast<ptrdiff_t>(rooms) - 1);
+    CHECK_EQ(ByRoom(maps, "fort"), nullptr);
+
+    const auto shownFor = [&maps](std::string_view room)
+    {
+        const MapListing* map = ByRoom(maps, room);
+        return map != nullptr ? map->shown() : std::string("not listed");
+    };
+
+    CHECK_EQ(shownFor("captisld"), "Capture Island");
+    CHECK_EQ(shownFor("arena"), "The Arena");
+    CHECK_EQ(shownFor("three"), "3 is a Magic Number (three)");
+    // Two of 1998's have one name.
+    CHECK_EQ(shownFor(BaseRoom), std::format("{} ({})", BaseTitle, BaseRoom));
+    CHECK_EQ(std::ranges::count(maps, CString(std::string(SharedGround).c_str()), &MapListing::name), SharedMissions);
+    const MapListing* base = ByRoom(maps, BaseRoom);
+    REQUIRE(base != nullptr);
+    CHECK(!base->own);
+    CHECK_EQ(base->match, std::optional(true));
+
+    // The campaigns' are grounds alone, by the missions fought on them, whatever their files' numbers say.
+    const auto ground = [&maps](std::string_view name)
+    {
+        const auto map = std::ranges::find(maps, name, [](const MapListing& one) { return one.name.GetString(); });
+        return map == maps.end()
+                   ? std::string("not listed")
+                   : std::format("{}, {}{}", map->shown(), map->tiles, map->match.has_value() ? ", mission" : "");
+    };
+
+    CHECK_EQ(ground("m0101"), "Campaign 1-1: Liberate work camps, 120");
+    CHECK_EQ(ground("m0506"), "Campaign 5-6: The spaceport (m0506), 240");
+    CHECK_EQ(ground("m0506m"), "Campaign 5-6: The spaceport (m0506m), 180");
+    CHECK_EQ(ground("mx0305"), "Expansion 3-5: The last stand, 120");
+    CHECK_EQ(ground("m0203"), "m0203, 180");
+}
+
+TEST_CASE("Finished map: a match map of the game opens with its mission, and a copy of it keeps that")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("finished-open");
+    TakeMissions(game);
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const CString ground(std::string(SharedGround).c_str());
+    REQUIRE(document.openMission(ground, false, std::string(LockedRoom)));
+    CHECK(document.map->isMatchMap());
+    CHECK(!document.map->objects.empty());
+    // The game's own has no name to be saved under.
+    CHECK(document.GetPathName().IsEmpty());
+    REQUIRE(document.readBackNotes.has_value());
+    const auto listed = [&document]
+    {
+        return static_cast<size_t>(
+            std::ranges::count(document.findProblems().list, MCMapProblemKind::ReadBack, &MCMapProblem::Kind));
+    };
+
+    CHECK_EQ(listed(), document.readBackNotes->size());
+    const std::string locked = MCMissionText(missionOf(*document.map));
+
+    // Another mission of the same ground is another mission.
+    REQUIRE(document.openMission(ground, false, std::string(BaseRoom)));
+    CHECK(MCMissionText(missionOf(*document.map)) != locked);
+    REQUIRE(document.openMission(CString(std::string(WholeGround).c_str()), false, std::string(WholeRoom)));
+
+    // What a save changes is said in the copy's text, until it's written over the text it then has.
+    document.readBackNotes = {"One thing.", "Another."};
+    const std::string mission = MCMissionText(missionOf(*document.map));
+    static_cast<void>(MCEditorTestGame::Said());
+    const bool saved = document.saveAll(game.MapPath(OwnMap), true);
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+    REQUIRE(saved);
+    CHECK(!document.readBackNotes.has_value());
+    CHECK_EQ(listed(), size_t{0});
+    const std::string text = Bytes(game.TextPath(OwnMap));
+    CHECK_EQ(text,
+             "// Read from the finished map's files. What of them isn't as it was:\n// One thing.\n// Another.\n" +
+                 mission);
+    CHECK(MCReadMission(text).Mistakes.empty());
+    CHECK_EQ(MCMissionText(MCReadMission(text).Mission), mission);
+}
+
+TEST_CASE("Finished map: units move in a copy as in the game's map, but where the map maker changed it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    // One of 1998's whose movement map isn't what the editor makes of its ground.
+    constexpr std::string_view Ground = "m0103";
+    constexpr const char* MovementEnd = ".dat";
+    const MCEditorTestGame game("finished-movement");
+    TakeMissions(game);
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const CString folder = EditorDataPath() + "\\";
+    const std::string ground = std::format("Data\\Terrain\\{}", Ground);
+    REQUIRE(document.openMap(folder + ground.c_str() + ".fit", false));
+    const std::optional<std::vector<uint8_t>> archived = GameFiles(folder).read(ground + MovementEnd);
+    REQUIRE(archived.has_value());
+    const std::string original(archived->begin(), archived->end());
+    const auto saved = [&]
+    {
+        REQUIRE(document.saveAll(game.MapPath(OwnMap), false));
+        return Bytes(game.TerrainFolder() / (std::string(OwnMap) + MovementEnd));
+    };
+
+    // As the editor makes the ground, with nothing kept.
+    const auto made = [&]
+    {
+        const KeptMovement kept = std::exchange(document.map->keptMovement, {});
+        document.SetModifiedFlag();
+        const std::string bytes = saved();
+        document.map->keptMovement = kept;
+        document.SetModifiedFlag();
+        return bytes;
+    };
+
+    const auto tileOf = [](const std::string& bytes, size_t tile)
+    {
+        constexpr size_t Header = 3 * sizeof(int32_t);
+        constexpr size_t TileSize = 2 * sizeof(uint32_t);
+        return bytes.substr(Header + tile * TileSize, TileSize);
+    };
+
+    const auto width = static_cast<size_t>(document.map->maxCol + 1);
+    const auto differing = [&](const std::string& one, const std::string& other)
+    {
+        std::vector<size_t> tiles;
+
+        for (size_t i = 0; i < width * width; i++)
+        {
+            if (tileOf(one, i) != tileOf(other, i))
+            {
+                tiles.push_back(i);
+            }
+        }
+
+        return tiles;
+    };
+
+    const std::vector<size_t> kept = differing(original, made());
+    constexpr size_t Many = 100;
+    REQUIRE(kept.size() > Many);
+    CHECK(saved() == original);
+
+    // Opened again, and saved again.
+    REQUIRE(document.openMap(game.MapPath(OwnMap), false));
+    CHECK(saved() == original);
+
+    // One of them paved is as the editor makes it, and the others stay.
+    const auto tileAt = [&](size_t i)
+    { return document.map->getTile(static_cast<int32_t>(i % width), static_cast<int32_t>(i / width)); };
+
+    const auto unpaved =
+        std::ranges::find_if(kept, [&tileAt](size_t i)
+                             { return !tileAt(i)->hasTexture(TEXTURE_CONC) && !tileAt(i)->hasTexture(TEXTURE_WATER); });
+    REQUIRE(unpaved != kept.end());
+    const size_t paved = *unpaved;
+    const uint8_t concrete[] = {TEXTURE_CONC, TEXTURE_CONC, TEXTURE_CONC, TEXTURE_CONC};
+    REQUIRE(tileAt(paved)->setTextures(concrete));
+    const std::string remade = made();
+    const std::string after = saved();
+    CHECK(tileOf(after, paved) == tileOf(remade, paved));
+    CHECK(tileOf(after, paved) != tileOf(original, paved));
+    CHECK_EQ(differing(after, original).size(), size_t{1});
+}
+
+/// <summary>
+/// A tile's height is told over the map's lowest: lowering that gives every other tile another word, and loses nothing the
+/// map's own file has of them.
+/// </summary>
+TEST_CASE("Finished map: a new lowest ground leaves the other tiles' own movement")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr const char* MovementEnd = ".dat";
+    constexpr size_t Header = 3 * sizeof(int32_t);
+    constexpr size_t TileSize = 2 * sizeof(uint32_t);
+    // A bit of a tile's first word for a cell that units can pass, past its type and height.
+    constexpr size_t PassByte = 2;
+    constexpr char PassBit = 0x10;
+    constexpr POINT Own = {40, 60};
+    constexpr POINT Raised = {80, 60};
+    constexpr POINT Lowered = {60, 30};
+    const MCEditorTestGame game("finished-lowest");
+    const std::filesystem::path movement = game.TerrainFolder() / (std::string(OwnMap) + MovementEnd);
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(
+        document.makeMap(false, NewMapSettings{.size = 0, .texture = TEXTURE_GRASS, .water = 0, .forest = 0, .hill = 0})
+            .value_or(false));
+    const auto saved = [&]
+    {
+        REQUIRE(document.saveAll(game.MapPath(OwnMap), false));
+        return Bytes(movement);
+    };
+
+    const auto width = static_cast<size_t>(document.map->maxCol + 1);
+    const auto placeOf = [width](const POINT& tile)
+    { return Header + (static_cast<size_t>(tile.y) * width + static_cast<size_t>(tile.x)) * TileSize; };
+
+    // The file of a map that wasn't made here: two of its tiles aren't as the editor makes them.
+    std::string file = saved();
+    const std::string plain = file;
+
+    for (const POINT& tile : {Own, Raised})
+    {
+        file[placeOf(tile) + PassByte] = static_cast<char>(file[placeOf(tile) + PassByte] ^ PassBit);
+    }
+
+    WriteBytes(movement, file);
+    const std::filesystem::path settings = game.TerrainFolder() / (std::string(OwnMap) + ".fit");
+    WriteBytes(settings, Bytes(settings) + KEPT_MOVEMENT_LINE);
+    REQUIRE(document.openMap(game.MapPath(OwnMap), false));
+    CHECK(saved() == file);
+
+    // The lowest ground goes down, and one of the two up.
+    VertexTool heights(1, TEXTURE_NONE, true, 0);
+
+    for (const auto& [tile, step] : {std::pair(Lowered, -1), std::pair(Raised, 1)})
+    {
+        heights.begin(*document.map);
+        document.map->selectedVertices.clear();
+        document.map->setVertexSelected(tile.x, tile.y, true);
+        heights.applyToSelection(*document.map, step);
+        document.map->selectedVertices.clear();
+        delete heights.end();
+    }
+
+    document.SetModifiedFlag();
+    const std::string after = saved();
+    document.map->keptMovement = {};
+    document.SetModifiedFlag();
+    std::string expected = saved();
+    CHECK(expected.substr(placeOf(Own), TileSize) != plain.substr(placeOf(Own), TileSize));
+    expected[placeOf(Own) + PassByte] = static_cast<char>(expected[placeOf(Own) + PassByte] ^ PassBit);
+    CHECK(after == expected);
+}
+
+TEST_CASE("Finished map: no map is saved under the name of one the game brings")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("finished-names");
+    TakeMissions(game);
+    // As Redux HD's own maps are: the room file is loose, and its mission is in an archive.
+    const std::filesystem::path rooms = game.DataFolder() / "savegame";
+    std::filesystem::copy_file(rooms / "CPTRBASE.MPK", rooms / "winter.mpk");
+    const auto isGames = [](const std::string& name) { return isGamesMap(GameFiles(EditorDataPath() + "\\"), name); };
+    CHECK(isGames("Winter"));
+    CHECK(isGames("cptrbase"));
+    CHECK(!isGames("mybase"));
+    const Ran refused = Run({"new", "winter"});
+    CHECK_EQ(refused.Code, NotRun);
+    CHECK_EQ(refused.Text, "winter is a map of the game's own. Choose another name.\n");
+
+    // A map maker's that was there first stays theirs.
+    WriteBytes(game.TerrainFolder() / "winter.fit", "");
+    CHECK(!isGames("winter"));
+}
+
+TEST_CASE("Finished map: the command takes the game's names, and writes the text of a map maker's own finished map")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    std::string text;
+    std::vector<std::pair<std::string, std::string>> files;
+
+    {
+        const MCEditorTestGame game("finished-command");
+        TakeMissions(game);
+        const Ran shown = Run({"show", "king of the hill"});
+        CHECK_EQ(std::format("{}: {}", shown.Code, shown.Code == Done ? "" : shown.Text), "0: ");
+        CHECK_EQ(shown.Text.substr(0, shown.Text.find('"')), "kinghill: ");
+        // By a name with an accent too, which the command line has in UTF-8.
+        WriteBytes(game.DataFolder() / "savegame" / "fan_maps.json",
+                   "{\"maps\": {\"captisld.mpk\": {\"name\": \"Le Caf\u00e9\"}}}");
+        CHECK_EQ(Run({"show", "le caf\u00e9"}).Text.substr(0, 10), "captisld: ");
+        CHECK_EQ(Run({"show", std::string(BaseTitle)}).Text,
+                 "Capture Base has 2 missions: cptbasna (Capture Base), cptrbase (Capture Base). Name one of them.\n");
+        const Ran many = Run({"show", std::string(SharedGround)});
+        CHECK_EQ(many.Code, NotRun);
+        CHECK(many.Text.starts_with("mp0701 has 4 missions: "));
+        CHECK(many.Text.ends_with("Name one of them.\n"));
+        CHECK(Run({"read", std::string(BaseRoom)}).Text.starts_with("cptrbase is a map of the game's own"));
+
+        files = MakeOwnMap(game);
+        text = Bytes(game.TextPath(OwnMap));
+    }
+
+    // The same map in another player's folder, as a finished one: no text, and nothing of it in the editor's database.
+    const MCEditorTestGame game("finished-command-other");
+    game.TakeUnitArchive();
+
+    for (const auto& [file, bytes] : files)
+    {
+        WriteBytes(game.DataFolder() / file, bytes);
+    }
+
+    const Ran refused = Run({"build", OwnMap});
+    CHECK_EQ(refused.Code, NotRun);
+    CHECK_EQ(refused.Text,
+             "mybase's mission is only in its finished files. --map read mybase writes its text, which can "
+             "then be changed.\n");
+    // It's packed as it came, in whatever order its files were put there: here its ground after its mission.
+    const Ran packed = Run({"pack", OwnMap, "--author", "Wren", "--out", (game.DataFolder() / "sent.mcgmap").string()});
+    CHECK_EQ(std::format("{}: {}", packed.Code, packed.Code == Done ? "" : packed.Text), "0: ");
+    const Ran read = Run({"read", OwnMap});
+    CHECK_EQ(std::format("{}: {}", read.Code, read.Code == Done ? "" : read.Text), "0: ");
+    const MCMissionReading was = MCReadMission(text);
+    const MCMissionReading is = MCReadMission(Bytes(game.TextPath(OwnMap)));
+    CHECK(was.Mistakes.empty());
+    CHECK(is.Mistakes.empty());
+    CHECK_EQ(is.Mission.Units.size(), was.Mission.Units.size());
+    CHECK_EQ(is.Mission.Title, was.Mission.Title);
+    CHECK_EQ(Run({"read", OwnMap}).Text, "mybase's mission has its text already: Data/Missions/mybase.mission.json.\n");
+    CHECK_EQ(Run({"build", OwnMap}).Code, Done);
+}
+
+TEST_CASE("Finished map: a map in the game's Maps folder opens with its mission, and stays as it is")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    static constexpr std::string_view TextEnd = ".mission.json";
+    static constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
+    std::string packed;
+    std::string text;
+
+    {
+        const MCEditorTestGame game("finished-packed");
+        TakeMissions(game);
+        WriteBytes(game.DataFolder() / "Missions" / "mybase_OWN.abi", OwnPart);
+        static_cast<void>(MakeOwnMap(game));
+        const std::filesystem::path package = game.DataFolder().parent_path() / "sent.mcgmap";
+        const Ran made = Run({"pack", OwnMap, "--author", "Wren", "--out", package.string()});
+        REQUIRE_EQ(std::format("{}: {}", made.Code, made.Code == Done ? "" : made.Text), "0: ");
+        packed = Bytes(package);
+        text = Bytes(game.TextPath(OwnMap));
+    }
+
+    const MCMissionReading was = MCReadMission(text);
+    MCMapPackage::MCResult<MCMapPackage::MCPackage> sent =
+        MCMapPackage::FromBytes(std::vector<uint8_t>(packed.begin(), packed.end()));
+    REQUIRE(sent.has_value());
+    // Without its text, as 1998's .dpk has none: its mission is then in its finished files alone.
+    std::erase_if(sent->Files, [](const MCMapPackage::MCMapFile& file) { return file.Path.ends_with(TextEnd); });
+    const MCMapPackage::MCResult<std::vector<uint8_t>> bare =
+        MCMapPackage::Zip(sent->List.Facts, std::move(sent->Files));
+    REQUIRE(bare.has_value());
+
+    for (const bool hasText : {true, false})
+    {
+        MCTest::Scope named(hasText ? "with its text" : "without it");
+        const MCEditorTestGame game(hasText ? "finished-added" : "finished-added-bare");
+        game.TakeUnitArchive();
+        const std::string bytes = hasText ? packed : std::string(bare->begin(), bare->end());
+        WriteBytes(game.DataFolder().parent_path() / "Maps" / "sent.mcgmap", bytes);
+
+        {
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            const std::vector<MapListing> maps = document.listMaps();
+            const auto listed = std::ranges::find(maps, CString(OwnMap), &MapListing::name);
+            REQUIRE(listed != maps.end());
+            CHECK(listed->added);
+            CHECK(!listed->own);
+            CHECK(!listed->mayBeDeleted());
+            CHECK_EQ(listed->shown(), was.Mission.Title);
+            CHECK(listed->match == std::optional(true));
+            CHECK_EQ(listed->tiles, 120);
+        }
+
+        const Ran shown = Run({"show", OwnMap});
+        CHECK_EQ(shown.Code, Done);
+        CHECK(shown.Text.contains(", an added map.\n"));
+        CHECK_EQ(Run({"check", OwnMap}).Code, Done);
+        CHECK_EQ(Run({"build", OwnMap}).Text,
+                 "mybase is an added map, in the Maps folder, which stays as it is. Make a "
+                 "copy to change: --map new NAME --from mybase\n");
+        CHECK_EQ(Run({"new", OwnMap}).Text, "mybase is an added map, in the Maps folder. Choose another name.\n");
+
+        for (const auto& [file, contents] : FilesIn(game.DataFolder()))
+        {
+            CHECK(!file.contains(OwnMap));
+        }
+
+        const Ran copied = Run({"new", "mycopy", "--from", OwnMap});
+        CHECK_EQ(std::format("{}: {}", copied.Code, copied.Code == Done ? "" : copied.Text), "0: ");
+        const MCMissionReading is = MCReadMission(Bytes(game.TextPath("mycopy")));
+        CHECK(is.Mistakes.empty());
+        CHECK_EQ(is.Mission.Title, was.Mission.Title);
+        CHECK_EQ(is.Mission.Units.size(), was.Mission.Units.size());
+        // Its script comes too, which is in the package alone, to a copy the window saves as well.
+        CHECK(copied.Text.contains("\n  Data/Missions/mycopy_OWN.abi\n"));
+        CHECK_EQ(Run({"build", "mycopy"}).Code, Done);
+
+        {
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(OwnMap), true));
+            REQUIRE(document.saveAll(game.MapPath("saved"), true));
+        }
+
+        const std::filesystem::path missions = game.DataFolder() / "Missions";
+
+        // Nor is it lost to Save Map Only, which names the map and leaves its mission to the next save.
+        {
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(OwnMap), true));
+
+            for (const bool withMission : {false, true})
+            {
+                REQUIRE(document.saveAll(game.MapPath("ground"), withMission));
+                document.nameDocument(game.MapPath("ground"));
+                CHECK_EQ(std::filesystem::exists(missions / "ground_OWN.abi"), withMission);
+            }
+
+            // From then on it's the file's: one deleted isn't brought back.
+            std::filesystem::rename(missions / "ground_OWN.abi", missions / "ground_OWN.old");
+            const auto script = document.ownScript();
+            CHECK(script.has_value() && !script->has_value());
+            std::filesystem::rename(missions / "ground_OWN.old", missions / "ground_OWN.abi");
+        }
+
+        // Another's script that has the name isn't taken for it.
+        {
+            const std::filesystem::path theirs = missions / "theirs_OWN.abi";
+            WriteBytes(theirs, "// theirs\n");
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(OwnMap), true));
+            REQUIRE(document.saveAll(game.MapPath("theirs"), false));
+            document.nameDocument(game.MapPath("theirs"));
+
+            for (const MissionSave save : {MissionSave::Quick, MissionSave::Full})
+            {
+                answerNextEditorMessage(IDNO);
+                CHECK(!document.saveWhole(game.MapPath("theirs"), true, save));
+                CHECK_EQ(Bytes(theirs), "// theirs\n");
+            }
+
+            answerNextEditorMessage(IDYES);
+            CHECK(document.saveWhole(game.MapPath("theirs"), true, MissionSave::Full));
+        }
+
+        // Quick Save leaves all of the mission for the next time the map is open.
+        for (const MissionSave save : {MissionSave::Quick, MissionSave::Full})
+        {
+            MapDocument document;
+            REQUIRE(document.openMissions() != nullptr);
+            REQUIRE(document.openMission(CString(save == MissionSave::Quick ? OwnMap : "quick"), true));
+            CHECK(document.saveWhole(game.MapPath("quick"), true, save));
+            CHECK_EQ(Bytes(missions / "quick_OWN.abi"), OwnPart);
+        }
+
+        for (const std::string_view copy : {"mycopy", "saved", "ground", "theirs", "quick"})
+        {
+            CHECK_EQ(Bytes(missions / std::format("{}_OWN.abi", copy)), OwnPart);
+            CHECK(Bytes(missions / std::format("{}.ABL", copy)).contains(" OwnPass;"));
+        }
+
+        CHECK_EQ(Bytes(game.DataFolder().parent_path() / "Maps" / "sent.mcgmap"), bytes);
+    }
+}
+
+/// 1998's .dpk gives its map's ground a name of its own, and the list took it for the map's: the map was there to open, and
+/// opening it failed ("Couldn't open the ...\\Data\\Terrain\\mybase.fit file.").
+TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's name, whatever its ground is called")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view GroundName = "3f2504e0_4f89_11d3_9a0c_0305e82c3301";
+    constexpr std::string_view Terrain = "terrain/";
+    std::vector<FastEntry> packed;
+    FastEntry room;
+    MCMissionReading was;
+
+    {
+        const MCEditorTestGame game("finished-dpk-made");
+        TakeMissions(game);
+
+        for (auto& [file, bytes] : MakeOwnMap(game))
+        {
+            std::string path = file;
+            std::ranges::transform(path, path.begin(), [](unsigned char c) { return static_cast<char>(tolower(c)); });
+
+            if (path.starts_with(Terrain))
+            {
+                path = std::format("{}{}{}", Terrain, GroundName, path.substr(Terrain.size() + strlen(OwnMap)));
+            }
+            else if (path == std::format("missions/{}.fit", OwnMap))
+            {
+                const std::string named = std::format("TerrainFileName = \"{}\"", OwnMap);
+                const size_t at = bytes.find(named);
+                REQUIRE(at != std::string::npos);
+                bytes.replace(at, named.size(), std::format("TerrainFileName = \"{}\"", GroundName));
+            }
+
+            std::ranges::replace(path, '/', '\\');
+            const bool isRoom = path.ends_with(".mpk");
+            (isRoom ? room : packed.emplace_back()) = {.Name = "data\\" + path, .Data = {bytes.begin(), bytes.end()}};
+        }
+
+        was = MCReadMission(Bytes(game.TextPath(OwnMap)));
+        REQUIRE(was.Mistakes.empty());
+    }
+
+    REQUIRE(!room.Name.empty());
+    const auto dpk = [&packed](FastEntry start)
+    {
+        const std::vector<uint8_t> made =
+            BuildFastFile({std::move(start), {.Name = "sent.fst", .Data = BuildFastFile(packed)}});
+        return std::string(made.begin(), made.end());
+    };
+
+    const MCEditorTestGame game("finished-dpk");
+    game.TakeUnitArchive();
+    const std::filesystem::path maps = game.DataFolder().parent_path() / "Maps";
+    WriteBytes(maps / "sent.dpk", dpk(room));
+
+    {
+        MapDocument document;
+        REQUIRE(document.openMissions() != nullptr);
+        const std::vector<MapListing> listed = document.listMaps();
+        const MapListing* const map = ByRoom(listed, OwnMap);
+        REQUIRE(map != nullptr);
+        CHECK(map->added);
+        CHECK(!map->mayBeDeleted());
+        CHECK(map->match == std::optional(true));
+        CHECK_EQ(map->shown(), OwnMap);
+        CHECK_EQ(map->tiles, 120);
+        REQUIRE(document.openMission(map->name, true, map->room));
+        CHECK_EQ(document.GetTitle(), CString(OwnMap));
+        CHECK(document.GetPathName().IsEmpty());
+    }
+
+    CHECK_EQ(Run({"check", OwnMap}).Code, Done);
+    const Ran copied = Run({"new", "mycopy", "--from", OwnMap});
+    CHECK_EQ(std::format("{}: {}", copied.Code, copied.Code == Done ? "" : copied.Text), "0: ");
+    const MCMissionReading is = MCReadMission(Bytes(game.TextPath("mycopy")));
+    CHECK(is.Mistakes.empty());
+    CHECK_EQ(is.Mission.Units.size(), was.Mission.Units.size());
+
+    // A single-player one is a ground to the editor, which reads only the match maps' finished missions.
+    const MCEditorTestGame other("finished-dpk-solo");
+    other.TakeUnitArchive();
+    packed.push_back({.Name = std::format("data\\missions\\campaign{}.fit", OwnMap), .Data = {'[', ']'}});
+    WriteBytes(other.DataFolder().parent_path() / "Maps" / "sent.dpk",
+               dpk({.Name = std::format("data\\savegame\\{}.sol", OwnMap), .Data = {'x'}}));
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const std::vector<MapListing> listed = document.listMaps();
+    const MapListing* const map = ByRoom(listed, OwnMap);
+    REQUIRE(map != nullptr);
+    CHECK(map->added);
+    CHECK(!map->match.has_value());
+    CHECK(document.openMapAlone(map->name, true));
+    const Ran shown = Run({"show", OwnMap});
+    CHECK_EQ(shown.Code, Done);
+    CHECK(shown.Text.contains("Its mission isn't shown: it came without its text"));
+}
+
+TEST_CASE("Finished map: a mission on another map's ground is never saved as that map's own")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr std::string_view RoomEnd = ".mpk";
+    std::vector<std::pair<std::string, std::string>> files;
+
+    {
+        const MCEditorTestGame game("finished-ground");
+        TakeMissions(game);
+        files = MakeOwnMap(game);
+    }
+
+    // Another player's folder has it finished, with a second room on its ground.
+    const MCEditorTestGame game("finished-ground-other");
+    game.TakeUnitArchive();
+
+    for (const auto& [file, bytes] : files)
+    {
+        WriteBytes(game.DataFolder() / file, bytes);
+
+        if (file.ends_with(RoomEnd))
+        {
+            WriteBytes((game.DataFolder() / file).parent_path() / "other.mpk", bytes);
+        }
+    }
+
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+
+    for (const char* const verb : {"build", "read"})
+    {
+        const Ran refused = Run({verb, "other"});
+        CHECK_EQ(refused.Code, NotRun);
+        CHECK_EQ(refused.Text,
+                 "other is on the ground of mybase, which stays as it is. Make a copy to change: --map new "
+                 "NAME --from other\n");
+    }
+
+    CHECK(FilesIn(game.DataFolder()) == before);
+
+    // The editor's document has no file yet, so Save asks for a name; and its notes go with it.
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const std::vector<MapListing> maps = document.listMaps();
+    const auto other = std::ranges::find(maps, "other", &MapListing::room);
+    REQUIRE(other != maps.end());
+    CHECK_EQ(other->shown(), "mybase (other)");
+    // Its ground is the other's too.
+    CHECK(!other->mayBeDeleted());
+    CHECK(std::ranges::find(maps, OwnMap, &MapListing::room)->mayBeDeleted());
+    REQUIRE(document.openMission(OwnMap, true, "other"));
+    CHECK(document.missionName().IsEmpty());
+    CHECK(document.readBackNotes.has_value());
+    const std::optional<bool> made =
+        document.makeMap(true, NewMapSettings{.size = 0, .texture = 0, .water = 0, .forest = 0, .hill = 0});
+    CHECK(made.has_value() && *made);
+    CHECK(!document.readBackNotes.has_value());
+}
+#endif

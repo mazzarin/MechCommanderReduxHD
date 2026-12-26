@@ -2,6 +2,8 @@
 
 #include "abl/MCAblCode.h"
 
+#include <optional>
+
 class MCAblBreakPointManager;
 class MCAblRuntime;
 class MCAblWatchManager;
@@ -148,6 +150,12 @@ public:
     /// <summary>Sets static real <paramref name="staticName"/>.</summary>
     MCAblStaticResult SetStaticReal(std::string_view staticName, float value);
 
+    /// <summary>Port-only (Redux HD): the value of static integer <paramref name="staticName"/>; none for no such one.</summary>
+    std::optional<int32_t> StaticInteger(std::string_view staticName) const;
+
+    /// <summary>Port-only (Redux HD): the value of static real <paramref name="staticName"/>; none for no such one.</summary>
+    std::optional<float> StaticReal(std::string_view staticName) const;
+
     /// <summary>
     /// Copies <paramref name="values"/> into static array <paramref name="staticName"/> (as many as fit; the element
     /// type isn't checked).
@@ -181,6 +189,9 @@ private:
     /// allocates its statics).
     /// </summary>
     void Attach(MCAblRuntime& runtime, int32_t moduleHandle);
+
+    /// <summary>The value of static <paramref name="staticName"/>, if it is of <paramref name="type"/>.</summary>
+    template <typename TValue> std::optional<TValue> StaticValue(std::string_view staticName, MCAblTypeId type) const;
 
     /// <summary>Where static variable <paramref name="symbol"/> is: its item in the static data.</summary>
     MCAblAddress StaticItem(const MCAblSymbol& symbol) const;

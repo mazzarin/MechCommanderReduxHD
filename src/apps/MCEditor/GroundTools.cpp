@@ -2,6 +2,7 @@
 #include "GroundTools.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "EditorWindow.h"
 #include "MapOverlay.h"
 #include "ObjectLibrary.h"
 #include "PlaceObjectTool.h"
@@ -82,17 +83,9 @@ void abandonUse(EditorTool& tool, bool release)
         delete action;
     }
 
-    if (!release)
+    if (release)
     {
-        return;
-    }
-
-    if (auto* frame = static_cast<CFrameWnd*>(AfxGetMainWnd()); frame != nullptr)
-    {
-        if (CView* view = frame->GetActiveView(); view != nullptr)
-        {
-            ::SendMessage(view->m_hWnd, WM_LBUTTONUP, 0, 0);
-        }
+        endViewDrag();
     }
 }
 
@@ -128,13 +121,6 @@ EditorAction* WaterTool::end()
     }
 
     action = nullptr;
-
-    if (height != nullptr && static_cast<TileAction*>(height)->records.empty())
-    {
-        delete height;
-        height = nullptr;
-    }
-
     return height;
 }
 
@@ -165,9 +151,9 @@ bool WaterTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
 
     vertex.setSelectedElevation(map, waterLevel);
     map.selectedVertices.clear();
-    const bool result = TextureTool::apply(map, x, y, keys);
+    const bool result = !vertex.isRefused && TextureTool::apply(map, x, y, keys);
 
-    if (vertex.removeStrandedObjects(map) == -1)
+    if (vertex.takeRefusal(map))
     {
         abandonUse(*this, true);
         return false;
@@ -252,9 +238,9 @@ bool WaterTool::applyToSelection(EditorMap& map, int32_t step)
         map.setVertexSelected(vertexAt.x, vertexAt.y, false);
     }
 
-    const bool result = TextureTool::applyToSelection(map, step);
+    const bool result = !vertex.isRefused && TextureTool::applyToSelection(map, step);
 
-    if (vertex.removeStrandedObjects(map) == -1)
+    if (vertex.takeRefusal(map))
     {
         abandonUse(*this, false);
         return false;
@@ -408,17 +394,6 @@ EditorAction* CliffTool::end()
         }
 
         mergeRecords(painted, height);
-    }
-
-    if (height == nullptr)
-    {
-        return nullptr;
-    }
-
-    if (static_cast<TileAction*>(height)->records.empty())
-    {
-        delete height;
-        return nullptr;
     }
 
     return height;
@@ -996,17 +971,6 @@ EditorAction* ConcreteTool::end()
         mergeRecords(painted, height);
     }
 
-    if (height == nullptr)
-    {
-        return nullptr;
-    }
-
-    if (static_cast<TileAction*>(height)->records.empty())
-    {
-        delete height;
-        return nullptr;
-    }
-
     return height;
 }
 
@@ -1124,6 +1088,13 @@ bool ConcreteTool::applyToSelection(EditorMap& map, [[maybe_unused]] int32_t ste
     }
 
     vertex.setSelectedElevation(map, sum);
+
+    // The use's end, which the caller comes to next, takes the heights back.
+    if (vertex.isRefused)
+    {
+        return false;
+    }
+
     bool result = true;
 
     for (int32_t col = 0; col < map.maxRow; col++)

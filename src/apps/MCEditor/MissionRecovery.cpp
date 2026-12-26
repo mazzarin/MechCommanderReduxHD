@@ -1,13 +1,16 @@
 #include "stdafx.h"
 #include "MissionRecovery.h"
+#include "DialogTheme.h"
 #include "EditorFiles.h"
 #include "resource.h"
 
 #include <algorithm>
 #include <direct.h>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace
 {
@@ -30,8 +33,6 @@ namespace
     const char* const SAVE_TEMPLATES[] = {"\\Teditor\\sol.txt", "\\Teditor\\MPK.txt", "\\Teditor\\campaign.txt",
                                           "\\Teditor\\issolo.pur", "\\Teditor\\clansolo.pur"};
 
-    /// <summary>The saves that say nothing alive.</summary>
-    int32_t quietSaves = 0;
     /// <summary>Whether each folder's database was copied this session.</summary>
     std::array<bool, RECOVERY_SLOTS> databaseCopied = {};
 
@@ -60,11 +61,19 @@ namespace
             return std::nullopt;
         }
 
+        std::vector<std::string> notes;
+
+        for (std::string note; std::getline(file, note);)
+        {
+            notes.push_back(note);
+        }
+
         return RecoveryCopy{.slot = slot,
                             .name = name.c_str(),
                             .path = map.c_str(),
                             .multiplayer = kind == MATCH_MAP,
-                            .written = attributes.ftLastWriteTime};
+                            .written = attributes.ftLastWriteTime,
+                            .notes = std::move(notes)};
     }
 
     /// <summary>Deletes the file that says the copy in the folder <paramref name="folder"/> is whole.</summary>
@@ -128,8 +137,8 @@ RecoveryFolder::RecoveryFolder(int32_t slot) : _slot(slot), _gameFolder(EditorDa
     const CString folder = slotFolder(_gameFolder, slot);
     CreateDirectoryA(_gameFolder + RECOVERY_FOLDER, nullptr);
     CreateDirectoryA(folder, nullptr);
-    SetEditorDataPath(folder);
-    // A save's working files and a solo mission's campaign file go to the current folder.
+    SetEditorDataPath(folder, _gameFolder);
+    // A save's working files go to the current folder.
     _chdir(folder);
 }
 
@@ -190,6 +199,7 @@ bool RecoveryFolder::complete(const RecoveryCopy& copy)
     file << static_cast<LPCTSTR>(copy.name) << '\n'
          << static_cast<LPCTSTR>(copy.path) << '\n'
          << (copy.multiplayer ? MATCH_MAP : SOLO_MAP) << '\n';
+    std::ranges::copy(copy.notes, std::ostream_iterator<std::string>(file, "\n"));
     file.close();
 
     if (!file)
@@ -199,26 +209,4 @@ bool RecoveryFolder::complete(const RecoveryCopy& copy)
     }
 
     return true;
-}
-
-void SayOfSave(const CString& text)
-{
-    if (quietSaves > 0)
-    {
-        return;
-    }
-
-    CString caption;
-    caption.LoadString(IDS_MCEDITOR);
-    MessageBoxA(nullptr, text, caption, MB_OK);
-}
-
-QuietSave::QuietSave()
-{
-    quietSaves++;
-}
-
-QuietSave::~QuietSave()
-{
-    quietSaves--;
 }

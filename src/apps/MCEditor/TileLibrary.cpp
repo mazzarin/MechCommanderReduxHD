@@ -75,9 +75,6 @@ const TileRange TILE_RANGES[] = {{0, 0, TEXTURE_DIRT, TEXTURE_DIRT},
 
 namespace
 {
-    /// <summary>The bytes the editor copies of a BITMAPINFO with 256 colours.</summary>
-    inline constexpr size_t BITMAPINFO_256_SIZE = 0x428;
-
     /// <summary>A little-endian 32-bit value at <paramref name="p"/>.</summary>
     int32_t read32(const uint8_t* p)
     {
@@ -237,7 +234,7 @@ namespace
             return count < 1 ? -1 : 0;
         }
 
-        const int32_t roll = std::rand();
+        const int32_t roll = nextRandom();
 
         if (probability <= roll % 100)
         {
@@ -378,7 +375,7 @@ bool TileLibrary::init(const char* tile90File, const char* tileFile, const char*
 
     CFile csv;
 
-    if (!csv.Open(csvFile, CFile::modeRead))
+    if (!csv.Open(csvFile, CFile::modeRead | CFile::shareDenyNone))
     {
         return false;
     }
@@ -649,6 +646,30 @@ int32_t TileLibrary::pickTile(const uint8_t* textures, const uint8_t* heights, i
     return tileId;
 }
 
+bool TileLibrary::hasTile(const uint8_t* textures, const uint8_t* heights) const
+{
+    const uint8_t first = textures[0];
+    const uint8_t* const end = textures + 4;
+    const uint8_t* const other = std::find_if(textures, end, [first](uint8_t texture) { return texture != first; });
+    const uint8_t second = other != end ? *other : first;
+
+    if (std::any_of(other, end, [first, second](uint8_t texture) { return texture != first && texture != second; }) ||
+        sets[first][second] == nullptr)
+    {
+        return false;
+    }
+
+    const int32_t shape = shapeIndex(heights);
+
+    if (first == second)
+    {
+        return !static_cast<const PureTileSet*>(sets[first][first])->shapes[shape].empty();
+    }
+
+    const auto* set = static_cast<const TransitionTileSet*>(sets[first][second]);
+    return !set->shapes[shape * TRANSITION_TYPES + transitionType(textures)].empty();
+}
+
 const int32_t* TileLibrary::findOverlayTile(const int32_t* kinds, const uint8_t* heights, bool damaged)
 {
     int32_t kind = OVERLAY_NONE;
@@ -713,7 +734,7 @@ const int32_t* TileLibrary::findOverlayTile(const int32_t* kinds, const uint8_t*
 
     if (count > 1)
     {
-        return &tilesOfShape[static_cast<size_t>(std::rand() % count)];
+        return &tilesOfShape[static_cast<size_t>(nextRandom() % count)];
     }
 
     if (count == 1)
@@ -763,31 +784,6 @@ int32_t TileLibrary::textureTile(uint8_t texture, int32_t variant) const
     return tileId;
 }
 
-HBITMAP TileLibrary::drawTextureThumbnail(HDC dc, uint8_t texture, BITMAPINFO* info, int32_t variant)
-{
-    const uint8_t* tile = getTileData(textureTile(texture, variant));
-
-    // Original behaviour: a texture with no tile is drawn from a null pointer (a crash); the port draws nothing.
-    if (tile == nullptr)
-    {
-        return nullptr;
-    }
-
-    const uint8_t tileHeight = tile[2];
-    const LONG height = info->bmiHeader.biHeight;
-    void* bits = nullptr;
-    const HBITMAP bitmap = CreateDIBSection(dc, info, DIB_RGB_COLORS, &bits, nullptr, 0);
-
-    if (bitmap == nullptr)
-    {
-        return nullptr;
-    }
-
-    VFX_nTile_draw(static_cast<uint8_t*>(bits), info->bmiHeader.biWidth, -info->bmiHeader.biHeight, tile, 0,
-                   -static_cast<int32_t>(tileHeight >> 1) - height / 2, nullptr, VFX_NO_OUTLINE);
-    return bitmap;
-}
-
 int32_t TileLibrary::overlayTile(int32_t kind, const int32_t* corners) const
 {
     // The layouts drawn without corners: all four corners for forest and rough, else layout 10.
@@ -819,80 +815,6 @@ int32_t TileLibrary::overlayTile(int32_t kind, const int32_t* corners) const
     }
 
     return set->shapes[layout][0];
-}
-
-HBITMAP TileLibrary::drawOverlayThumbnail(HDC dc, int32_t kind, BITMAPINFO* info, const int32_t* corners)
-{
-    // EB-143 fixed: the original's canvas, 128 pixels wide, cut the forest, the roads and the runway off at the right.
-    constexpr int32_t CANVAS_SIZE = 0x100;
-    // The colour the canvas is cleared to.
-    constexpr uint8_t BACKGROUND = 0xe7;
-    const uint8_t* table = getTileData(overlayTile(kind, corners));
-
-    if (table == nullptr)
-    {
-        return nullptr;
-    }
-
-    std::vector<uint8_t> canvas(static_cast<size_t>(CANVAS_SIZE) * CANVAS_SIZE, BACKGROUND);
-    const uint8_t* shape = table + read32(table + 8);
-    int16_t hotX;
-    int16_t hotY;
-    std::memcpy(&hotX, shape + 4, sizeof(hotX));
-    std::memcpy(&hotY, shape + 6, sizeof(hotY));
-    VFX_nShape_draw(canvas.data(), CANVAS_SIZE, CANVAS_SIZE, table, 0, hotX, hotY, nullptr);
-
-    // Port: the bitmap is what was drawn, unshrunk: the button fits it to itself (Thumbnail).
-    int32_t left = CANVAS_SIZE;
-    int32_t right = -1;
-    int32_t top = CANVAS_SIZE;
-    int32_t bottom = -1;
-
-    for (int32_t y = 0; y < CANVAS_SIZE; y++)
-    {
-        for (int32_t x = 0; x < CANVAS_SIZE; x++)
-        {
-            if (canvas[static_cast<size_t>(y) * CANVAS_SIZE + x] != BACKGROUND)
-            {
-                left = (std::min)(left, x);
-                right = (std::max)(right, x);
-                top = (std::min)(top, y);
-                bottom = y;
-            }
-        }
-    }
-
-    if (bottom < top)
-    {
-        return nullptr;
-    }
-
-    const int32_t width = right - left + 1;
-    const int32_t height = bottom - top + 1;
-    std::vector<uint8_t> header(BITMAPINFO_256_SIZE);
-    std::memcpy(header.data(), info, BITMAPINFO_256_SIZE);
-    auto* pictureInfo = reinterpret_cast<BITMAPINFO*>(header.data());
-    pictureInfo->bmiHeader.biWidth = width;
-    pictureInfo->bmiHeader.biHeight = -height;
-    pictureInfo->bmiHeader.biSizeImage = 0;
-    void* bits = nullptr;
-    const HBITMAP picture = CreateDIBSection(dc, pictureInfo, DIB_RGB_COLORS, &bits, nullptr, 0);
-
-    if (picture == nullptr)
-    {
-        return nullptr;
-    }
-
-    // A bitmap's lines are whole 32-bit words.
-    const size_t stride = (static_cast<size_t>(width) + 3) & ~static_cast<size_t>(3);
-
-    for (int32_t y = 0; y < height; y++)
-    {
-        std::memcpy(static_cast<uint8_t*>(bits) + static_cast<size_t>(y) * stride,
-                    canvas.data() + static_cast<size_t>(top + y) * CANVAS_SIZE + left, static_cast<size_t>(width));
-    }
-
-    return picture;
 }
 
 const char* TileLibrary::overlayName(int32_t kind) const

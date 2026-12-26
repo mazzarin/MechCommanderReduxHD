@@ -12,6 +12,17 @@ void stopDialogTheme();
 void refreshDialogTheme();
 /// <summary>A dialog box or message box of this thread's is on the screen.</summary>
 bool isDialogOpen();
+/// <summary>
+/// EB-161 (fixed): a message box over the editor's window, or over the dialog box that's open. The original's have no
+/// owner: a click on the map puts one behind the window, where it waits unseen, and the autosave and the Problems list
+/// wait for it.
+/// </summary>
+/// <returns>The button chosen (IDOK, IDYES, ...).</returns>
+int showMessageBox(LPCSTR text, LPCSTR caption, UINT style);
+
+// The core's build without windows (stdafx.h) has the message boxes alone, answered by portable/PortableMessage.h.
+#ifndef MC_EDITOR_PORTABLE
+
 /// <summary>The style of every drop-down list: the theme draws its lines (<see cref="answerDropDown"/>).</summary>
 inline constexpr DWORD DROP_DOWN_STYLE = WS_VSCROLL | CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS;
 /// <summary>Themes a drop-down list outside a dialog box, <paramref name="height"/> pixels high when closed.</summary>
@@ -32,3 +43,5 @@ bool isKeyForOpenDropDown(const MSG& message, HWND frame);
 /// in the window's font, cut with dots where it's too long.
 /// </summary>
 void drawPickedField(HWND window, HDC dc, const RECT& box, const CString& text);
+
+#endif

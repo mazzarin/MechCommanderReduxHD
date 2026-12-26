@@ -4,9 +4,13 @@
 #include "EditorMap.h"
 #include "MapPickTool.h"
 #include "Objective.h"
+#include "ObjectiveMoreDialog.h"
+#include "ObjectiveSettings.h"
 #include "Parameter.h"
 #include "ParameterFields.h"
 #include "resource.h"
+
+#include <algorithm>
 
 namespace
 {
@@ -16,14 +20,22 @@ namespace
     inline constexpr int32_t PLAYER_SIDE = 2;
     /// <summary>The longest description.</summary>
     inline constexpr int MAX_DESCRIPTION = 0x28;
-    /// <summary>The number of fields the area is split for.</summary>
+    /// <summary>The number of fields the area is split for, and so the most a row shows.</summary>
     inline constexpr int32_t FIELD_COLUMNS = 3;
     /// <summary>A field's style: shown, or hidden until the target before it is set.</summary>
     inline constexpr DWORD SHOWN_FIELD = WS_CHILD | WS_VISIBLE;
     inline constexpr DWORD HIDDEN_FIELD = WS_CHILD;
 
-    /// <summary>Whether each kind can have a marker (0x00502248): all but "Destroy All Enemies".</summary>
-    inline constexpr bool KIND_HAS_MARKER[OBJECTIVE_COUNT] = {false, true, true, true, true, true, true, true};
+    /// <summary>Whether each kind can have a marker (0x00502248): those about a place on the map.</summary>
+    inline constexpr bool KIND_HAS_MARKER[OBJECTIVE_COUNT] = {false, true, true,  true,  true,  true, true,
+                                                              true,  true, false, false, false, false};
+
+    /// <summary>Whether an objective of <paramref name="type"/> can have a marker.</summary>
+    bool canHaveMarker(int32_t type)
+    {
+        // EB-178 fixed: for "None" the original reads what is before its table.
+        return type != OBJECTIVE_NONE && KIND_HAS_MARKER[type];
+    }
 
     /// <summary>The number of values <paramref name="objective"/> has.</summary>
     int32_t parameterCount(const Objective& objective)
@@ -62,6 +74,7 @@ namespace
 
             case OBJECTIVE_CAPTURE_UNITS:
             case OBJECTIVE_CAPTURE_BUILDINGS:
+            case OBJECTIVE_HOLD_BUILDINGS:
             {
                 return (player ? PICK_NOT_PLAYERS : PICK_NOT_ENEMYS) | PICK_CAPTURABLE;
             }
@@ -73,20 +86,15 @@ namespace
         }
     }
 
-    /// <summary>Whether the kind <paramref name="type"/> targets units.</summary>
-    bool targetsUnits(int32_t type)
-    {
-        return type == OBJECTIVE_DESTROY_UNITS || type == OBJECTIVE_GUARD_UNITS || type == OBJECTIVE_CAPTURE_UNITS;
-    }
 }
 
-ObjectiveRowDialog::ObjectiveRowDialog(Objective* objective, bool otherSide, CWnd* pParent, bool noUnitObjectives,
-                                       bool first)
+ObjectiveRowDialog::ObjectiveRowDialog(Objective* objective, bool otherSide, CWnd* pParent, bool isMatch, bool first)
     : CDialog(IDD, pParent)
     , original(objective)
     , objective(objective != nullptr ? new Objective(*objective) : new Objective())
-    , noUnitObjectives(noUnitObjectives)
+    , isMatch(isMatch)
     , first(first)
+    , isNew(objective == nullptr)
 {
     marker = this->objective->hasMarker ? 1 : 0;
     completePrevious = this->objective->afterLastAction;
@@ -115,6 +123,8 @@ void ObjectiveRowDialog::deleteObjective()
 BEGIN_MESSAGE_MAP(ObjectiveRowDialog, CDialog)
 ON_WM_CREATE()
 ON_CBN_SELCHANGE(IDC_OBJECTIVE_KIND, &ObjectiveRowDialog::OnSelchangeObjectiveKind)
+ON_BN_CLICKED(IDC_OBJECTIVE_MORE, &ObjectiveRowDialog::OnMore)
+ON_BN_CLICKED(IDC_PRIMARY, &ObjectiveRowDialog::OnPrimary)
 ON_WM_CLOSE()
 END_MESSAGE_MAP()
 
@@ -144,14 +154,7 @@ BOOL ObjectiveRowDialog::OnInitDialog()
     // The first row has no "None".
     for (int32_t kind = first ? 0 : OBJECTIVE_NONE; kind < OBJECTIVE_COUNT; kind++)
     {
-        if (noUnitObjectives && targetsUnits(kind))
-        {
-            continue;
-        }
-
-        CString text;
-        text.LoadString(IDS_DESTROY_ALL_ENEMIES + kind);
-        const int item = kindList.AddString(text);
+        const int item = kindList.AddString(objectiveKindName(kind));
         kindList.SetItemData(item, static_cast<DWORD_PTR>(kind));
     }
 
@@ -181,12 +184,23 @@ BOOL ObjectiveRowDialog::OnInitDialog()
     return TRUE;
 }
 
+BOOL ObjectiveRowDialog::PreTranslateMessage(MSG* pMsg)
+{
+    return CWnd::PreTranslateMessage(pMsg);
+}
+
 void ObjectiveRowDialog::OnOK()
 {
+    // EB-156 fixed: the original does nothing, so Enter was dead once a box in here had the keys. The box this is a part of
+    // takes it. Posted: it deletes this one.
+    GetParent()->PostMessage(WM_COMMAND, IDOK);
 }
 
 void ObjectiveRowDialog::OnCancel()
 {
+    // EB-156 fixed: the original does nothing, so Esc was dead once a box in here had the keys. The box this is a part of
+    // takes it. Posted: it deletes this one.
+    GetParent()->PostMessage(WM_COMMAND, IDCANCEL);
 }
 
 void ObjectiveRowDialog::OnClose()
@@ -201,54 +215,54 @@ void ObjectiveRowDialog::OnSelchangeObjectiveKind()
     deleteObjective();
     objective = new Objective(kind);
     objective->side = side;
+    isNew = true;
     description = objective->name;
     marker = objective->hasMarker ? 1 : 0;
     completePrevious = objective->afterLastAction;
     primary = objective->primary ? 1 : 0;
-    UpdateData(FALSE);
-
-    if (!KIND_HAS_MARKER[objective->type])
-    {
-        marker = 0;
-        markerBox.ModifyStyle(0, WS_DISABLED, 0);
-    }
-    else
-    {
-        markerBox.ModifyStyle(WS_DISABLED, 0, 0);
-    }
-
     showFields();
     UpdateData(FALSE);
+}
+
+void ObjectiveRowDialog::OnMore()
+{
+    OnPrimary();
+
+    if (ObjectiveMoreDialog(*objective, isMatch, this).DoModal() == IDOK)
+    {
+        showSettings();
+    }
+}
+
+void ObjectiveRowDialog::OnPrimary()
+{
+    objective->primary = primaryBox.GetCheck() == BST_CHECKED;
+    showSettings();
+}
+
+void ObjectiveRowDialog::showSettings()
+{
+    SetDlgItemText(IDC_OBJECTIVE_SETTINGS, objectiveSettingsText(*objective).c_str());
 }
 
 void ObjectiveRowDialog::showFields()
 {
     markerBox.ShowWindow(SW_SHOW);
     completePreviousBox.ShowWindow(SW_SHOW);
-    markerBox.EnableWindow(TRUE);
-    completePreviousBox.EnableWindow(TRUE);
+    markerBox.EnableWindow(canHaveMarker(objective->type) ? TRUE : FALSE);
+    completePreviousBox.EnableWindow(first ? FALSE : TRUE);
     primaryBox.EnableWindow(TRUE);
-
-    if (first)
-    {
-        completePreviousBox.EnableWindow(FALSE);
-    }
-
-    if (objective->type == OBJECTIVE_DESTROY_ALL)
-    {
-        completePreviousBox.EnableWindow(FALSE);
-        markerBox.EnableWindow(FALSE);
-    }
+    GetDlgItem(IDC_OBJECTIVE_MORE)->EnableWindow(objective->type != OBJECTIVE_NONE ? TRUE : FALSE);
+    showSettings();
 
     if (objective->type == OBJECTIVE_NONE)
     {
         completePreviousBox.EnableWindow(FALSE);
-        markerBox.EnableWindow(FALSE);
         primaryBox.EnableWindow(FALSE);
         primaryBox.SetCheck(BST_UNCHECKED);
     }
 
-    const int32_t count = parameterCount(*objective);
+    const int32_t count = (std::min)(parameterCount(*objective), FIELD_COLUMNS);
     fields.assign(static_cast<size_t>(count), nullptr);
     CRect area;
     fieldsArea.GetWindowRect(&area);
@@ -315,16 +329,14 @@ void ObjectiveRowDialog::showFields()
     markerBox.RedrawWindow(nullptr, nullptr, RDW_INVALIDATE | RDW_ERASE | RDW_UPDATENOW);
 }
 
-int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed, EditorMap& map)
+bool ObjectiveRowDialog::take(EditorMap& map)
 {
-    removed = false;
-    added = false;
     UpdateData(TRUE);
     const int32_t count = parameterCount(*objective);
     CString caption;
     caption.LoadString(MESSAGE_CAPTION);
 
-    for (int32_t i = 0; i < count; i++)
+    for (int32_t i = 0; i < static_cast<int32_t>(fields.size()); i++)
     {
         if (fields[i] == nullptr || !fields[i]->save(map))
         {
@@ -343,7 +355,7 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
             }
 
             MessageBox(message, caption, MB_OK);
-            return 0;
+            return false;
         }
     }
 
@@ -352,7 +364,7 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
         CString message;
         message.Format(IDS_THE_S_PARAMETER_IS, static_cast<LPCTSTR>(objective->parameters[0]->name));
         MessageBox(message, caption, MB_OK);
-        return 0;
+        return false;
     }
 
     for (int32_t i = 0; i < count; i++)
@@ -367,7 +379,7 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
                 CString message;
                 message.Format(IDS_NO_TWO_PARAMETERS_CAN, i + 1, j + 1, static_cast<LPCTSTR>(objective->name));
                 MessageBox(message, caption, MB_OK);
-                return 0;
+                return false;
             }
         }
     }
@@ -376,35 +388,18 @@ int32_t ObjectiveRowDialog::save(Objective*& result, bool& added, bool& removed,
     objective->hasMarker = marker != 0;
     objective->name = description;
     objective->primary = primary != 0;
+    return true;
+}
 
-    if (original != nullptr)
-    {
-        if (objective->type == OBJECTIVE_NONE)
-        {
-            removed = true;
-            result = original;
-        }
-        else
-        {
-            // The edited copy takes the original's place; adding it first keeps the marks both refer to.
-            Objective* old = original;
-            original = new Objective(*objective);
-            map.addObjective(original);
-            map.removeObjective(old);
-        }
-
-        return 2;
-    }
-
+ObjectiveRow ObjectiveRowDialog::result() const
+{
     if (objective->type == OBJECTIVE_NONE)
     {
-        result = nullptr;
-        removed = false;
-        added = false;
-        return 1;
+        return {.was = original, .now = nullptr};
     }
 
-    result = new Objective(*objective);
-    added = true;
-    return 2;
+    // Settled as it is kept, not here: a later row may be refused, and this one's targets changed before OK again.
+    auto kept = std::make_unique<Objective>(*objective);
+    settleObjective(*kept, isNew);
+    return {.was = original, .now = std::move(kept)};
 }

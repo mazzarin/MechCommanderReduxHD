@@ -43,7 +43,8 @@ protected:
 
 private:
     /// <summary>Sets the selected vertices to <see cref="height"/> and redraws the view.</summary>
-    void applyHeight();
+    /// <returns>false after a No to losing what refers to an object: the ground is as it was when the box opened.</returns>
+    bool applyHeight();
 
     /// <summary>The height (+0x5c).</summary>
     int height = 0;

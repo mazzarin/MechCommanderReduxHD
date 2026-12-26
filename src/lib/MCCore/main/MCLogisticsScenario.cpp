@@ -1309,7 +1309,8 @@ auto MCLogistics::WriteStartFile(std::string_view scenarioName, std::string_view
 
     // And the logistics state the mission reads back: start<n>.fit for the next mission. Port-only (Redux HD 0.9.1): one
     // not written is said (the original asserted, and went on).
-    result = MCMissionLogisticsBridge::LogisticsStartingFitWriter(std::format("start{}", CurrentMission + 1), false);
+    result = MCMissionLogisticsBridge::LogisticsStartingFitWriter(
+        std::format("{}{}", CampaignStateFile, CurrentMission + 1), false);
 
     if (result != 0)
     {

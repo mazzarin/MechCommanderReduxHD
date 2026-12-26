@@ -4,7 +4,12 @@
 #include "EditorObject.h"
 #include "MoverObject.h"
 #include "TileLibrary.h"
+#include "mission/MCMissionSource.h"
+#include "mission/MCOrdersScript.h"
 #include "network/MCMapUnits.h"
+
+#include <algorithm>
+#include <iterator>
 
 const char* const BRAIN_NAMES[BRAIN_COUNT] = {"DredAttack01", "DredSentry01", "DredGuard01",   "DredGoto01",
                                               "DredCircle01", "DredPatrol01", "Dreddestroy01", "DredKill01",
@@ -19,6 +24,12 @@ namespace
     /// is skipped (harmless: it starts "FITini").
     /// </summary>
     inline constexpr std::streamoff REWIND_POSITION = 1;
+    /// <summary>
+    /// Port-only (Redux HD): the most numbers a list has that is read, and the furthest a place is, in map units: past any
+    /// map's. A list with more or a place beyond is no unit's orders.
+    /// </summary>
+    inline constexpr long MOST_VALUES = 10'000;
+    inline constexpr double FURTHEST_PLACE = 1'000'000.0;
     /// <summary>Structure ids per map block: 400 tiles of 8 objects.</summary>
     inline constexpr long STRUCTURE_IDS_PER_BLOCK = MCMapBlockTiles * MCStructurePartIdsPerTile;
 
@@ -145,10 +156,14 @@ namespace
     }
 
     /// <summary>
-    /// Reads a list of floats (0x0043ae20): the "NumValues" line's count, then, after the "Values" line, one value per
-    /// line up to its comma.
+    /// Reads a list of floats (0x0043ae20), all places: the "NumValues" line's count, then, after the "Values" line, one
+    /// value per line up to its comma.
     /// </summary>
     /// <returns>Whether the list was found.</returns>
+    /// <remarks>
+    /// Port-only (Redux HD): a file is a stranger's too (MissionReadBack.cpp), so the list ends where the file does, and
+    /// one of too many values, or with one that is no place on any map, isn't a list.
+    /// </remarks>
     bool readFloats(std::istream& stream, std::vector<float>* values, int32_t warrior, int32_t cell, bool isStatic)
     {
         char line[FIT_LINE_SIZE];
@@ -160,18 +175,37 @@ namespace
 
         const long count = std::atol(trailingNumber(line, false));
         values->clear();
+
+        if (count > MOST_VALUES)
+        {
+            return false;
+        }
+
         stream.getline(line, FIT_LINE_SIZE);
 
         for (long i = 0; i < count; i++)
         {
             stream.getline(line, FIT_LINE_SIZE);
 
+            if (stream.fail())
+            {
+                break;
+            }
+
             if (char* comma = std::strchr(line, ','); comma != nullptr)
             {
                 *comma = '\0';
             }
 
-            values->push_back(static_cast<float>(std::atof(line)));
+            const double value = std::atof(line);
+
+            if (!(std::abs(value) <= FURTHEST_PLACE))
+            {
+                values->clear();
+                return false;
+            }
+
+            values->push_back(static_cast<float>(value));
         }
 
         return true;
@@ -248,13 +282,145 @@ UnitBrain::UnitBrain(int32_t type) : type(type)
 }
 
 UnitBrain::UnitBrain(const UnitBrain& other)
-    : type(other.type), text(other.text), engageRadius(other.engageRadius), run(other.run), tactic(other.tactic)
+    : type(other.type)
+    , text(other.text)
+    , engageRadius(other.engageRadius)
+    , run(other.run)
+    , tactic(other.tactic)
+    , until(other.until)
+    , rounds(other.rounds)
 {
+    for (const std::unique_ptr<UnitBrain>& next : other.then)
+    {
+        then.emplace_back(next->clone());
+    }
 }
 
 const char* UnitBrain::brainName() const
 {
-    return BRAIN_NAMES[type];
+    return type < BRAIN_COUNT ? BRAIN_NAMES[type] : "";
+}
+
+bool OrderEnd::isSet() const
+{
+    return seconds > 0 || hit || enemyWithin > 0 || damagedTo > 0 || destroyed.isSet() || captured.isSet();
+}
+
+TargetParameter* UnitBrain::target()
+{
+    switch (type)
+    {
+        case BRAIN_GUARD:
+            return &static_cast<GuardBrain&>(*this).structure;
+        case BRAIN_DESTROY:
+            return &static_cast<DestroyBrain&>(*this).structure;
+        case BRAIN_KILL:
+            return &static_cast<KillBrain&>(*this).unit;
+        case BRAIN_ESCORT:
+            return &static_cast<EscortBrain&>(*this).unit;
+        default:
+            return nullptr;
+    }
+}
+
+PathParameter* UnitBrain::path()
+{
+    const bool hasPath = type == BRAIN_GOTO || type == BRAIN_CIRCLE || type == BRAIN_PATROL;
+    return hasPath ? &static_cast<PathBrain&>(*this).path : nullptr;
+}
+
+BoolParameter* UnitBrain::moveAndFireValue()
+{
+    switch (type)
+    {
+        case BRAIN_GOTO:
+        case BRAIN_CIRCLE:
+        case BRAIN_PATROL:
+            return &static_cast<PathBrain&>(*this).moveAndFire;
+        case BRAIN_DESTROY:
+            return &static_cast<DestroyBrain&>(*this).moveAndFire;
+        case BRAIN_KILL:
+            return &static_cast<KillBrain&>(*this).moveAndFire;
+        case BRAIN_ESCORT:
+            return &static_cast<EscortBrain&>(*this).moveAndFire;
+        default:
+            return nullptr;
+    }
+}
+
+NumberParameter* UnitBrain::delayValue()
+{
+    switch (type)
+    {
+        case BRAIN_GOTO:
+        case BRAIN_CIRCLE:
+        case BRAIN_PATROL:
+            return &static_cast<PathBrain&>(*this).delay;
+        case BRAIN_DESTROY:
+            return &static_cast<DestroyBrain&>(*this).delay;
+        case BRAIN_KILL:
+            return &static_cast<KillBrain&>(*this).delay;
+        default:
+            return nullptr;
+    }
+}
+
+std::vector<OrderValue> UnitBrain::values()
+{
+    std::vector<OrderValue> all;
+
+    for (int32_t i = 0; i < parameterCount(); i++)
+    {
+        all.push_back({.value = *parameter(i), .order = *this});
+    }
+
+    for (TargetParameter* target : {&until.destroyed, &until.captured})
+    {
+        if (target->isSet())
+        {
+            all.push_back({.value = *target, .order = *this, .ends = true});
+        }
+    }
+
+    for (const std::unique_ptr<UnitBrain>& next : then)
+    {
+        std::ranges::copy(next->values(), std::back_inserter(all));
+    }
+
+    return all;
+}
+
+const TargetParameter* UnitBrain::goneWall(EditorMap& map)
+{
+    for (const OrderValue& each : values())
+    {
+        if (each.value.type != PARAMETER_STRUCTURE)
+        {
+            continue;
+        }
+
+        if (const auto& wall = static_cast<const TargetParameter&>(each.value); wall.isWall() && !wall.wallStands(map))
+        {
+            return &wall;
+        }
+    }
+
+    return nullptr;
+}
+
+bool UnitBrain::isScripted() const
+{
+    // 1998's script of a patrol there and back reads outside a path of one point, which ends the game.
+    const bool isPatrolOfOnePoint =
+        type == BRAIN_PATROL && static_cast<const PathBrain&>(*this).path.points.size() == 1;
+    // Its scripts take no engage radius past its editor's longest.
+    const bool engagesFarther = engageRadius.value > MCEngageRadii.back() && engageRadius.value != PARAMETER_ALL;
+    return !then.empty() || until.isSet() || rounds > 0 || type >= BRAIN_COUNT || isPatrolOfOnePoint || engagesFarther;
+}
+
+bool UnitBrain::ends() const
+{
+    return until.isSet() || MCMissionOrders{.Do = static_cast<MCUnitOrder>(type), .Rounds = rounds}.Ends();
 }
 
 Parameter* UnitBrain::parameter(int32_t index)
@@ -267,12 +433,9 @@ bool UnitBrain::drawParameters(EditorMap& map, const POINT& origin, uint8_t* buf
 {
     bool drawn = true;
 
-    for (int32_t i = 0; i < parameterCount(); i++)
+    for (const OrderValue& each : values())
     {
-        if (!parameter(i)->draw(map, origin, buffer, width, height, zoom))
-        {
-            drawn = false;
-        }
+        drawn = each.value.draw(map, origin, buffer, width, height, zoom) && drawn;
     }
 
     return drawn;
@@ -280,28 +443,23 @@ bool UnitBrain::drawParameters(EditorMap& map, const POINT& origin, uint8_t* buf
 
 bool UnitBrain::referencesObject(const EditorObject& object, EditorMap& map)
 {
-    for (int32_t i = 0; i < parameterCount(); i++)
-    {
-        if (parameter(i)->referencesObject(object, map))
-        {
-            return true;
-        }
-    }
-
-    return false;
+    return std::ranges::any_of(values(),
+                               [&](const OrderValue& each) { return each.value.referencesObject(object, map); });
 }
 
 bool UnitBrain::moveReferences(const EditorObject& object, EditorMap& map, int32_t col, int32_t row)
 {
-    for (int32_t i = 0; i < parameterCount(); i++)
+    bool moved = false;
+
+    for (const OrderValue& each : values())
     {
-        if (parameter(i)->referencesObject(object, map))
+        if (each.value.referencesObject(object, map))
         {
-            return parameter(i)->moveReference(object, map, col, row);
+            moved = each.value.moveReference(object, map, col, row) || moved;
         }
     }
 
-    return false;
+    return moved;
 }
 
 bool UnitBrain::readCommon(std::istream& stream, int32_t warrior)
@@ -551,11 +709,6 @@ bool DestroyBrain::read(std::istream& stream, EditorMap& map, int32_t warrior)
     return found;
 }
 
-const TargetParameter* DestroyBrain::wallTarget() const
-{
-    return structure.isWall() ? &structure : nullptr;
-}
-
 int32_t DestroyBrain::parameterCount() const
 {
     return 6;
@@ -710,6 +863,26 @@ UnitBrain* NullBrain::clone() const
     return new NullBrain(*this);
 }
 
+ScriptOnlyBrain::ScriptOnlyBrain(int32_t type) : UnitBrain(type)
+{
+}
+
+bool ScriptOnlyBrain::read([[maybe_unused]] std::istream& stream, [[maybe_unused]] EditorMap& map,
+                           [[maybe_unused]] int32_t warrior)
+{
+    return false;
+}
+
+int32_t ScriptOnlyBrain::parameterCount() const
+{
+    return 0;
+}
+
+UnitBrain* ScriptOnlyBrain::clone() const
+{
+    return new ScriptOnlyBrain(*this);
+}
+
 UnitBrain* createBrain(int32_t type)
 {
     UnitBrain* brain;
@@ -761,6 +934,12 @@ UnitBrain* createBrain(int32_t type)
         case BRAIN_NULL:
         {
             brain = new NullBrain();
+            break;
+        }
+        case BRAIN_WITHDRAW:
+        case BRAIN_START_OVER:
+        {
+            brain = new ScriptOnlyBrain(type);
             break;
         }
         default:

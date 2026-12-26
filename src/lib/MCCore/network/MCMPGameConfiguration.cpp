@@ -72,13 +72,15 @@ namespace
         MissionInfo info;
         info.Needs = MCMatchNeedsOf(iniFile.Read<std::string>(MCMatchNeedsKey).value_or(""));
 
-        // Port-only (Redux HD): and what its mission's own weather and time of day need, as a room works them out.
+        // Port-only (Redux HD): and what its mission's own weather, time of day and turrets need, as a room works them out.
         if (const MCFitResult<std::string> mission = iniFile.Read<std::string>(MCMissionNameKey); mission.has_value())
         {
             if (const std::optional<MCMissionSettings> own = MCReadMissionSettings(*mission); own.has_value())
             {
                 info.Needs.Features |= MCNeedsOf(*own, info.Needs.Features);
             }
+
+            info.Needs.Features |= MCTurretNeedsOf(*mission, info.Needs.Features);
         }
 
         if (iniFile.SeekBlock("ResourcePoints") != 0)

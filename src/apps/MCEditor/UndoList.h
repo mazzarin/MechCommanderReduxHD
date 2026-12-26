@@ -43,14 +43,13 @@ public:
     /// <remarks>0x00437f20.</remarks>
     bool canRedo() const;
     /// <summary>
-    /// Undoes the current action and makes the one before it current; marks the document unmodified when the list is
-    /// empty.
+    /// Undoes the current action and makes the one before it current; marks the document modified.
     /// </summary>
-    /// <returns>Whether the action could be undone.</returns>
+    /// <returns>Whether the action could be undone; if not, it stays the current one.</returns>
     /// <remarks>0x00437fe0.</remarks>
     bool undo();
-    /// <summary>Redoes the action after the current one and makes it current.</summary>
-    /// <returns>Whether it could be redone.</returns>
+    /// <summary>Redoes the action after the current one and makes it current; marks the document modified.</summary>
+    /// <returns>Whether it could be redone; if not, the current one stays.</returns>
     /// <remarks>0x00437f60.</remarks>
     bool redo();
 

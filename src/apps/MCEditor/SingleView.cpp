@@ -4,22 +4,26 @@
 #include "EditorMap.h"
 #include "MainFrame.h"
 #include "ObjectivesTeamDialog.h"
+#include "DistributionDialog.h"
 #include "DistributionFile.h"
+#include "EditorText.h"
+#include "MissionForce.h"
+#include "MissionForceAction.h"
 #include "MissionRecordSet.h"
+#include "OwnScript.h"
 #include "SettingsPlayerDialog.h"
+#include "ShopDialog.h"
+#include "StartingForceDialog.h"
+#include "UndoList.h"
 #include "ValueDialog.h"
 #include "resource.h"
 #include "EditorFiles.h"
 
 #include <direct.h>
-#include <mmsystem.h>
 #include <rpc.h>
 
 namespace
 {
-    /// <summary>The distribution file's extension and the save dialog's filter.</summary>
-    const char* const DPK_EXTENSION = ".dpk";
-    const char* const DPK_FILTER = "MCX Distribution Files (*.dpk)|*.dpk|All Files (*.*)|*.*||";
     /// <summary>The folders the mission's files are in, from the editor's current folder.</summary>
     const char* const MISSIONS_FOLDER = "data\\missions\\";
     const char* const TERRAIN_FOLDER = "data\\terrain\\";
@@ -62,28 +66,23 @@ CMenu* SingleView::popupMenu(EditorObject* object, CMenu& menu)
 
 BEGIN_MESSAGE_MAP(SingleView, DreditorView)
 ON_COMMAND(ID_MISSION_OBJECTIVES_TEAM_1, &SingleView::OnMissionObjectivesTeam1)
-ON_COMMAND(ID_FILE_OPEN, &SingleView::OnFileOpen)
 ON_COMMAND(ID_MISSION_SETTINGS_TEAM_1, &SingleView::OnMissionSettingsTeam1)
+ON_COMMAND(ID_MISSION_STARTING_FORCE, &SingleView::OnMissionStartingForce)
+ON_COMMAND(ID_MISSION_SHOP, &SingleView::OnMissionShop)
 ON_COMMAND(ID_FILE_WRITE_DISTRIBUTION_FILE_DPK, &SingleView::OnFileWriteDistributionFileDpk)
 END_MESSAGE_MAP()
 
 void SingleView::OnMissionObjectivesTeam1()
 {
     delete objectivesDialog;
-    objectivesDialog = new ObjectivesTeamDialog(*map(), this, false, false);
+    objectivesDialog = new ObjectivesTeamDialog(*map(), *m_pDocument, this, false, false);
 
     // The dialog is titled as the menu command, without its '&'.
     CString title = MainFrame::commandText(ID_MISSION_OBJECTIVES_TEAM_1);
     title.Remove('&');
     objectivesDialog->Create(ObjectivesTeamDialog::IDD, this);
     objectivesDialog->SetWindowText(title);
-    m_pDocument->SetModifiedFlag(TRUE);
     pickingForUnit = false;
-}
-
-void SingleView::OnFileOpen()
-{
-    static_cast<DreditorDoc*>(m_pDocument)->openMission(false, false);
 }
 
 void SingleView::OnMissionSettingsTeam1()
@@ -92,16 +91,63 @@ void SingleView::OnMissionSettingsTeam1()
     MissionSettings settings = singleMap.settings();
     SettingsPlayerDialog dialog(singleMap.missionText, settings, false, IDS_SETTINGS, this, true);
 
-    if (dialog.DoModal() == IDOK)
+    const bool accepted = dialog.DoModal() == IDOK;
+
+    if (accepted)
     {
         singleMap.setSettings(settings);
     }
 
-    m_pDocument->SetModifiedFlag(TRUE);
+    // EB-155 fixed: the original marks the mission changed whatever is pressed.
+    if (accepted || dialog.isBriefingChanged())
+    {
+        m_pDocument->SetModifiedFlag(TRUE);
+    }
+}
+
+void SingleView::changeStart(const MCMissionForce& force, const MCMissionShop& shop, UINT name)
+{
+    auto& singleMap = static_cast<SingleMap&>(*map());
+
+    if (force == singleMap.force && shop == singleMap.shop)
+    {
+        return;
+    }
+
+    auto action = std::make_unique<SoloStartAction>(static_cast<LPCTSTR>(resourceText(name)), singleMap);
+    singleMap.force = force;
+    singleMap.shop = shop;
+    undoList->push(action.release());
+}
+
+void SingleView::OnMissionStartingForce()
+{
+    const auto& singleMap = static_cast<const SingleMap&>(*map());
+
+    if (StartingForceDialog dialog(singleMap.force, this); dialog.DoModal() == IDOK)
+    {
+        changeStart(dialog.force(), singleMap.shop, IDS_STARTING_FORCE);
+    }
+}
+
+void SingleView::OnMissionShop()
+{
+    const auto& singleMap = static_cast<const SingleMap&>(*map());
+
+    if (ShopDialog dialog(singleMap.shop, singleMap.baseShop(), this); dialog.DoModal() == IDOK)
+    {
+        changeStart(singleMap.force, dialog.shop(), IDS_SHOP);
+    }
 }
 
 void SingleView::OnFileWriteDistributionFileDpk()
 {
+    // Port-only (Redux HD): saved in full first, as the match maps' is, so the files packed are the map's as it is now.
+    if (!static_cast<DreditorDoc*>(m_pDocument)->saveChecked())
+    {
+        return;
+    }
+
     CString name = m_pDocument->GetTitle();
 
     if (name.IsEmpty())
@@ -125,41 +171,12 @@ void SingleView::OnFileWriteDistributionFileDpk()
         name = name.Left(name.GetLength() - 4);
     }
 
-    // Where the .dpk goes: asked until a file there can be made.
-    CString folder;
-    CString dpkName;
-    CFileDialog dialog(FALSE, DPK_EXTENSION, name + DPK_EXTENSION,
-                       OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_OVERWRITEPROMPT, DPK_FILTER, nullptr);
-    bool chosen = false;
+    // Port-only (Redux HD): its own package is written there; the rest is the original's .dpk.
+    const CString dpk = askDistributionFile(*this, *static_cast<DreditorDoc*>(m_pDocument), name);
 
-    while (!chosen)
+    if (dpk.IsEmpty())
     {
-        if (dialog.DoModal() != IDOK)
-        {
-            return;
-        }
-
-        folder = dialog.GetPathName();
-        CFile test;
-        CFileException exception;
-
-        if (test.Open(folder, CFile::modeCreate | CFile::modeNoTruncate, &exception))
-        {
-            if (const int slash = folder.ReverseFind('\\'); slash != -1)
-            {
-                dpkName = folder.Right(folder.GetLength() - slash - 1);
-                dpkName.Replace(DPK_EXTENSION, "");
-                folder = folder.Left(slash + 1);
-            }
-            else
-            {
-                dpkName = folder;
-                dpkName.Replace(DPK_EXTENSION, "");
-                folder.Empty();
-            }
-
-            chosen = true;
-        }
+        return;
     }
 
     BeginWaitCursor();
@@ -196,7 +213,9 @@ void SingleView::OnFileWriteDistributionFileDpk()
         copyMissionFile(name, guid, TERRAIN_FOLDER, extension);
     }
 
-    // Port-only (Redux HD): the map's own pictures, packed with its terrain files.
+    // Port-only (Redux HD): the map's own pictures, packed with its terrain files. The last save's may still be being
+    // drawn.
+    static_cast<DreditorDoc*>(m_pDocument)->finishHdPictures();
     const CString hdPictures = copyHdPictures(name, guid, TERRAIN_FOLDER);
     copyMissionFile(name, guid, WARRIORS_FOLDER, "Params.fit");
 
@@ -205,6 +224,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
     lines.SetSize(0);
     lines.Add("#include_ \"" + name + "_VAR.ABI\"");
     lines.Add("#include_ \"" + name + "_INIT.ABI\"");
+    const CString ownScript = copyOwnScriptToPack(name, guid, MISSIONS_FOLDER, lines);
     lines.Add("#include_ \"" + name + "_STR.ABI\"");
     lines.Add("#include_ \"" + name + "_LOP.ABI\"");
     rewriteMissionFile(name, guid, MISSIONS_FOLDER, ".ABL", lines);
@@ -215,14 +235,16 @@ void SingleView::OnFileWriteDistributionFileDpk()
     lines.Add("st BriefingFile = \"" + name);
     lines.Add("st MapFile = \"" + name + "\"");
     lines.Add("st BrainParameterFile = \"" + name + "Params");
+    const CString ordersScript = copyOrdersScript(name, guid, WARRIORS_FOLDER, map()->movers.size(), lines);
     rewriteMissionFile(name, guid, MISSIONS_FOLDER, ".FIT", lines);
     lines.SetSize(0);
     lines.Add("st Scenario0 = \"" + name + "\"");
     rewriteMissionFile(name, guid, CAMPAIGN_PREFIX, ".FIT", lines);
 
-    // The campaign file is kept aside while the copy takes the .dpk's name.
+    // The campaign file is kept aside while the copy takes its name: the save's, which the game finds it by. (The
+    // original gave it the .dpk's, so a mission sent under another name couldn't be played.)
     CFile::Rename(CAMPAIGN_PREFIX + name + ".FIT", CAMPAIGN_HOLDER);
-    CFile::Rename(CAMPAIGN_PREFIX + guid + ".FIT", CAMPAIGN_PREFIX + dpkName + ".FIT");
+    CFile::Rename(CAMPAIGN_PREFIX + guid + ".FIT", CAMPAIGN_PREFIX + name + ".FIT");
 
     CStdioFile response;
     response.Open(RESPONSE_FILE, CFile::modeCreate | CFile::modeWrite);
@@ -233,7 +255,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
         response.WriteString(MISSIONS_FOLDER + guid + extension);
     }
 
-    response.WriteString(CAMPAIGN_PREFIX + dpkName + ".FIT\n");
+    response.WriteString(CAMPAIGN_PREFIX + name + ".FIT\n");
 
     for (const char* extension :
          {".BDG\n", ".DAT\n", ".ELV\n", ".FIT\n", ".GMM\n", ".OBJ\n", ".PRE\n", ".TGA\n", ".LOG.TGA\n"})
@@ -242,9 +264,17 @@ void SingleView::OnFileWriteDistributionFileDpk()
     }
 
     response.WriteString(hdPictures);
+    response.WriteString(ordersScript);
+    response.WriteString(ownScript);
+    response.WriteString(ownProfilesToPack(*map(), name));
+    // Asked before the file was: they can go along.
+    response.WriteString(unitScriptsToPack(*map(), name).value_or(CString()));
     response.WriteString(WARRIORS_FOLDER + guid + "Params.fit\n\n");
     response.Close();
-    buildFastFile(RESPONSE_FILE, name + ".fst");
+    // Under the copies' name: NAME.FST can be the game's own, or one MCXTRACT.EXE put there.
+    const CString archive = guid + ".FST";
+    const CString archiveName = distributionArchiveName(name);
+    const bool isPacked = buildFastFile(RESPONSE_FILE, archive);
 
     // The copies go, from the terrain, missions and warriors folders.
     const CString copies = "*" + guid + "*.*";
@@ -266,20 +296,19 @@ void SingleView::OnFileWriteDistributionFileDpk()
     }
 
     _chdir("..\\..\\..");
-    DeleteFileA(CAMPAIGN_PREFIX + dpkName + ".FIT");
+    DeleteFileA(CAMPAIGN_PREFIX + name + ".FIT");
     CFile::Rename(CAMPAIGN_HOLDER, CAMPAIGN_PREFIX + name + ".Fit");
 
     // The .dpk: the mission's save and the FastFile of its files.
     response.Open(RESPONSE_FILE, CFile::modeCreate | CFile::modeWrite);
     response.WriteString("data\\savegame\\" + name + ".sol\n");
-    response.WriteString(name + ".FST\n\n");
+    response.WriteString(archiveName + "\n\n");
     response.Close();
-    buildFastFile(RESPONSE_FILE, folder + dpkName + DPK_EXTENSION);
+    const bool isWritten =
+        isPacked && buildFastFile(RESPONSE_FILE, dpk, ListedElsewhere{.name = archiveName, .path = archive});
     DeleteFileA(RESPONSE_FILE);
-    DeleteFileA(name + ".FST");
+    DeleteFileA(archive);
 
-    CString sound = EditorDataPath();
-    sound += "\\Data\\Sound\\cmpwin.wav";
-    PlaySoundA(sound, nullptr, SND_FILENAME | SND_ASYNC);
+    tellDistributionFile(dpk, isWritten);
     EndWaitCursor();
 }

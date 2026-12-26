@@ -29,6 +29,12 @@ namespace MCCrashTrace
     void SetBoxAsk(bool (*showsBox)());
 
     /// <summary>
+    /// Port-only (Redux HD): a crash writes no file beside the executable, only its stack to stderr: for a map's trial
+    /// (main/MCMapTrial.h), whose crash is no player's, and whose stderr is a file of the trial's own.
+    /// </summary>
+    void KeepNoFiles();
+
+    /// <summary>
     /// Port (personal): a crash's stack also goes to <paramref name="path"/> (none when empty) as the reports' record
     /// (MCTelemetryWin.cpp): the exception's line, then a frame a line as its module's name and offset, with no paths.
     /// </summary>

@@ -1,8 +1,8 @@
 #include "stdafx.h"
 #include "EditorMap.h"
+#include "DialogTheme.h"
 #include <algorithm>
 #include <climits>
-#include <fstream>
 #include <sstream>
 #include <tuple>
 #include "ControlLink.h"
@@ -17,6 +17,7 @@
 #include "Objective.h"
 #include "ObjectiveMainRecord.h"
 #include "ObjectLibrary.h"
+#include "OwnScript.h"
 #include "StaticObject.h"
 #include "StructureLink.h"
 #include "StructureRecord.h"
@@ -26,9 +27,12 @@
 #include "UnitRecord.h"
 #include "X87Extended.h"
 #include "lib/packet.h"
+#include "mission/MCOrdersScript.h"
+#include "network/MCMapNeeds.h"
 #include "network/MCMapUnits.h"
 #include "vfx/vfxtile.h"
 #include "EditorFiles.h"
+#include "EditorPath.h"
 
 namespace
 {
@@ -43,8 +47,14 @@ namespace
     inline constexpr double VIEW_RAY_START = 100.0;
     /// <summary>Added to a double to leave its value, rounded to the nearest integer, in the low word.</summary>
     inline constexpr double ROUNDING_MAGIC = 6755399441055744.0;
-    /// <summary>The single-player mission's most turrets, drop zones and players.</summary>
-    inline constexpr int32_t SINGLE_MAX_TURRETS = 200;
+    /// <summary>The map sides (in tiles, less one) from which a mission counts as large, and as the largest.</summary>
+    inline constexpr int32_t LARGE_MAP_ROWS = 0x78;
+    inline constexpr int32_t LARGEST_MAP_ROWS = 0xb4;
+    /// <summary>
+    /// The single-player mission's most turrets, drop zones and players. Port-only (Redux HD): a match's number of
+    /// turrets; 1998's was 200, which nothing in the game asks for.
+    /// </summary>
+    inline constexpr int32_t SINGLE_MAX_TURRETS = MCMapLimit::Turrets;
     inline constexpr int32_t SINGLE_MAX_DROP_ZONES = 3;
     inline constexpr int32_t SINGLE_MAX_PLAYERS = 1;
     /// <summary>The fallback step to a neighbour vertex outside the map.</summary>
@@ -58,16 +68,6 @@ namespace
     inline constexpr int32_t OBJECT_TILE_WIDTH = 0x9e;
     /// <summary>The overlay number of no overlay in a .elv file.</summary>
     inline constexpr int16_t ELV_NO_OVERLAY = 0x29;
-    /// <summary>The cell display's colours: blocked cells red, cells that block sight cyan, doors yellow.</summary>
-    inline constexpr COLORREF BLOCKED_CELL_COLOR = RGB(0xff, 0, 0);
-    inline constexpr COLORREF SIGHT_CELL_COLOR = RGB(0, 0xff, 0xff);
-    inline constexpr COLORREF DOOR_COLOR = RGB(0xff, 0xff, 0);
-    /// <summary>A scenario map tile's cell bits: per cell, passable and see-through, from bit 14.</summary>
-    inline constexpr int32_t PASSABLE_CELL_BIT = 14;
-    inline constexpr int32_t SEE_THROUGH_CELL_BIT = 15;
-    /// <summary>A global map door's first direction: the door runs down or across.</summary>
-    inline constexpr char DOOR_VERTICAL = 1;
-    inline constexpr char DOOR_HORIZONTAL = 2;
     /// <summary>Tiles of a .elv block side less one: the map's tile count is blocks * 20 - 1.</summary>
     inline constexpr uint32_t ELV_BLOCK_DIVISOR = MAP_BLOCK_TILES - 1;
 
@@ -120,12 +120,6 @@ namespace
     inline constexpr float CELL_CENTRE = 1.0f;
     /// <summary>Half a cell, in cells.</summary>
     inline constexpr double HALF = 0.5;
-    /// <summary>How far a cell's outline lies in from its edges, in map units.</summary>
-    inline constexpr float CELL_OUTLINE_INSET = 2.0f;
-    /// <summary>The highest terrain a cell outline is drawn on.</summary>
-    inline constexpr int32_t CELL_OUTLINE_TOP = 0x80;
-    /// <summary>The footprint outlines' colour (cyan).</summary>
-    inline constexpr COLORREF FOOTPRINT_COLOR = RGB(0, 0xff, 0xff);
 
     /// <summary>Whether tile <paramref name="index"/> of the drawn-tile bits was drawn.</summary>
     bool isTileDrawn(const std::vector<uint32_t>& bits, int32_t index)
@@ -141,30 +135,6 @@ namespace
 
         return (bits[static_cast<size_t>(word)] & (1u << (index & 7))) != 0;
     }
-
-    /// <summary>The colours of the boxes around objects on a side: side 2's, the others'.</summary>
-    inline constexpr COLORREF SIDE_2_BOX_COLOR = RGB(0, 0xff, 0);
-    inline constexpr COLORREF OTHER_SIDE_BOX_COLOR = RGB(0xff, 0, 0);
-    /// <summary>
-    /// Port-only (Redux HD): the box of a match map's third side, the deep orange the game's map draws it in against
-    /// the player (MCTacticalMap::ThirdSideEnemyColor).
-    /// </summary>
-    inline constexpr COLORREF THIRD_SIDE_BOX_COLOR = RGB(244, 116, 0);
-    /// <summary>A side's box: arm length and margin.</summary>
-    inline constexpr int32_t SIDE_BOX_SIZE = 8;
-    inline constexpr int32_t SIDE_BOX_MARGIN = 4;
-    /// <summary>A selected object's box: colour, arm length and margin.</summary>
-    inline constexpr COLORREF SELECTION_COLOR = RGB(0xff, 0xff, 0);
-    inline constexpr int32_t SELECTION_BOX_SIZE = 0xc;
-    inline constexpr int32_t SELECTION_BOX_MARGIN = 8;
-    /// <summary>The length of the ticks on a selected object's sides.</summary>
-    inline constexpr int32_t SELECTION_TICK = 8;
-    /// <summary>How far a vertex may lie outside the view and still be marked.</summary>
-    inline constexpr int32_t VERTEX_MARK_SLACK = 2;
-    /// <summary>How far right of its vertex a vertex's square is drawn.</summary>
-    inline constexpr int32_t VERTEX_MARK_OFFSET = 7;
-    /// <summary>Half the side of a vertex's square.</summary>
-    inline constexpr int32_t VERTEX_MARK_HALF = 3;
 
     /// <summary>
     /// The frame whose bounds the boxes use: a mover's, a drop zone's by the id's frame field (always the first drop
@@ -216,25 +186,6 @@ namespace
         *y = static_cast<int32_t>((down + down + halfCell).truncate());
     }
 
-    /// <summary>Draws the corners of <paramref name="box"/>, each two arms <paramref name="arm"/> long.</summary>
-    void drawBoxCorners(HDC dc, const RECT& box, int32_t arm, COLORREF color)
-    {
-        const POINT topLeft[3] = {{box.left + arm, box.top}, {box.left, box.top}, {box.left, box.top + arm}};
-        const POINT bottomLeft[3] = {
-            {box.left, box.bottom - arm}, {box.left, box.bottom}, {box.left + arm, box.bottom}};
-        const POINT topRight[3] = {{box.right - arm, box.top}, {box.right, box.top}, {box.right, box.top + arm}};
-        const POINT bottomRight[3] = {
-            {box.right, box.bottom - arm}, {box.right, box.bottom}, {box.right - arm, box.bottom}};
-        HPEN pen = CreatePen(PS_SOLID, 1, color);
-        HGDIOBJ oldPen = SelectObject(dc, pen);
-        Polyline(dc, topLeft, 3);
-        Polyline(dc, bottomLeft, 3);
-        Polyline(dc, topRight, 3);
-        Polyline(dc, bottomRight, 3);
-        SelectObject(dc, oldPen);
-        DeleteObject(pen);
-    }
-
     /// <summary>The object takes one of its tile's numbers in play (<see cref="MCStructurePartId"/>).</summary>
     bool takesNumber(const EditorObject& object)
     {
@@ -254,9 +205,6 @@ namespace
 
 int32_t gridLineColor = 0xff;
 int32_t selectedTileColor = 10;
-COLORREF vertexMarkColor = RGB(0xff, 0xff, 0);
-bool showVertexHeights = true;
-COLORREF linkLineColor = RGB(0x8b, 0x8d, 0xd1);
 
 EditorMap::EditorMap(int32_t maxRow, int32_t maxCol) : maxRow(maxRow), maxCol(maxCol)
 {
@@ -795,336 +743,25 @@ bool EditorMap::drawTerrain(const POINT& origin, uint8_t* buffer, int32_t width,
     return true;
 }
 
-bool EditorMap::drawFootprints(const POINT& origin, HDC dc, [[maybe_unused]] int32_t width,
-                               [[maybe_unused]] int32_t height, bool cells, int32_t zoom)
-{
-    constexpr int32_t FOOTPRINT_SIDE = 8;
-    constexpr int32_t FOOTPRINT_CENTRE = 4;
-    std::list<POINT> covered;
-
-    for (const EditorObject* object : objects)
-    {
-        const uint64_t footprint = frameFootprint(objectFrame(object->id));
-
-        for (int32_t r = 0; r < FOOTPRINT_SIDE; r++)
-        {
-            for (int32_t c = 0; c < FOOTPRINT_SIDE; c++)
-            {
-                if ((footprint >> (r * FOOTPRINT_SIDE + c) & 1) != 0)
-                {
-                    covered.push_back({c + object->cellCol - FOOTPRINT_CENTRE, r + object->cellRow - FOOTPRINT_CENTRE});
-                }
-            }
-        }
-    }
-
-    HPEN pen = CreatePen(PS_SOLID, 0, FOOTPRINT_COLOR);
-    HGDIOBJ oldPen = SelectObject(dc, pen);
-
-    for (const POINT& cell : covered)
-    {
-        drawCellOutline(dc, cell, origin, zoom);
-    }
-
-    SelectObject(dc, oldPen);
-    DeleteObject(pen);
-
-    // With cells: the drawn tiles' cells the scenario map blocks (red) and blocks the sight through (cyan), then the
-    // global map's doors (yellow). Toggle Cells builds both maps before it turns cells on; the original reads the
-    // scenario map's tiles without testing that it has any.
-    if (!cells || scenarioMap->map == nullptr)
-    {
-        return true;
-    }
-
-    HPEN blockedPen = CreatePen(PS_SOLID, 0, BLOCKED_CELL_COLOR);
-    HPEN sightPen = CreatePen(PS_SOLID, 0, SIGHT_CELL_COLOR);
-    oldPen = SelectObject(dc, blockedPen);
-
-    for (int32_t row = 0; row < maxRow; row++)
-    {
-        for (int32_t col = 0; col < maxRow; col++)
-        {
-            const int32_t index = row * MAP_VISIBLE_ROW + col;
-
-            if ((visibleTiles[static_cast<size_t>(index >> 3)] & 1u << (index & 7)) == 0)
-            {
-                continue;
-            }
-
-            const uint32_t tileCells = scenarioMap->map[scenarioMap->width * row + col].cells;
-
-            for (int32_t cellCol = 0; cellCol < MAP_CELLS_PER_TILE; cellCol++)
-            {
-                for (int32_t cellRow = 0; cellRow < MAP_CELLS_PER_TILE; cellRow++)
-                {
-                    // Each cell has two bits from bit 14 on: passable and see-through.
-                    const int32_t shift = cellCol * 2 + cellRow * 6;
-                    const POINT cell = {MAP_CELLS_PER_TILE * col + cellCol, MAP_CELLS_PER_TILE * row + cellRow};
-
-                    if ((tileCells >> (shift + PASSABLE_CELL_BIT) & 1) == 0)
-                    {
-                        SelectObject(dc, blockedPen);
-                        drawCellOutline(dc, cell, origin, zoom);
-                    }
-
-                    if ((tileCells >> (shift + SEE_THROUGH_CELL_BIT) & 1) == 0)
-                    {
-                        SelectObject(dc, sightPen);
-                        drawCellOutline(dc, cell, origin, zoom);
-                    }
-                }
-            }
-        }
-    }
-
-    SelectObject(dc, oldPen);
-    DeleteObject(blockedPen);
-    DeleteObject(sightPen);
-    HPEN doorPen = CreatePen(PS_SOLID, 0, DOOR_COLOR);
-    oldPen = SelectObject(dc, doorPen);
-    const int32_t cellSize = tileWorldWidth / MAP_CELLS_PER_TILE;
-
-    for (int32_t i = 0; i < globalMap->numDoors; i++)
-    {
-        // The door's cells as a quadrangle on the terrain: from its first cell's corner, its length across (a
-        // horizontal door) or down (a vertical one). The original goes through floats, exactly.
-        const GlobalMapDoor& door = globalMap->doors[i];
-        const int32_t across = door.direction[0] == DOOR_HORIZONTAL ? door.length : 1;
-        const int32_t down = door.direction[0] == DOOR_VERTICAL ? door.length : 1;
-        const int32_t left = door.col * tileWorldWidth + door.cellC * cellSize;
-        const int32_t top = door.row * tileWorldHeight + door.cellR * cellSize;
-        const int32_t right = left + across * cellSize;
-        const int32_t bottom = top + down * cellSize;
-        const POINT mapCorners[4] = {{left, top}, {right, top}, {right, bottom}, {left, bottom}};
-        POINT corners[5];
-
-        for (int32_t c = 0; c < 4; c++)
-        {
-            int32_t viewX = 0;
-            int32_t viewY = 0;
-            mapToView(mapCorners[c].x, mapCorners[c].y, terrainHeight(mapCorners[c].x, mapCorners[c].y), &viewX,
-                      &viewY);
-            corners[c] = {viewX - origin.x, viewY - origin.y};
-        }
-
-        corners[4] = corners[0];
-        Polyline(dc, corners, 5);
-    }
-
-    SelectObject(dc, oldPen);
-    DeleteObject(doorPen);
-    return true;
-}
-
-void EditorMap::drawCellOutline(HDC dc, const POINT& cell, const POINT& origin, [[maybe_unused]] int32_t zoom)
-{
-    using X = X87Extended;
-    const X cellSize((X(tileWorldWidth) / X(MAP_CELLS_PER_TILE)).toFloat());
-    const X inset(CELL_OUTLINE_INSET);
-    const X one(CELL_CENTRE);
-    const auto nearEdge = [&](int32_t index) { return static_cast<int32_t>((X(index) * cellSize + inset).truncate()); };
-    const auto farEdge = [&](int32_t index)
-    { return static_cast<int32_t>(((X(index) + one) * cellSize - inset).truncate()); };
-
-    const int32_t left = nearEdge(cell.x);
-    const int32_t top = nearEdge(cell.y);
-    const int32_t right = farEdge(cell.x);
-    const int32_t bottom = farEdge(cell.y);
-    const int32_t corners[4][2] = {{left, top}, {right, top}, {right, bottom}, {left, bottom}};
-    POINT points[5];
-
-    for (int32_t i = 0; i < 4; i++)
-    {
-        const int32_t z = terrainHeight(corners[i][0], corners[i][1]);
-
-        if (z < 0 || z > CELL_OUTLINE_TOP)
-        {
-            return;
-        }
-
-        int32_t x;
-        int32_t y;
-        mapToView(corners[i][0], corners[i][1], z, &x, &y);
-        points[i] = {x, y};
-    }
-
-    points[4] = points[0];
-
-    for (POINT& point : points)
-    {
-        point.x -= origin.x;
-        point.y -= origin.y;
-    }
-
-    Polyline(dc, points, 5);
-}
-
-bool EditorMap::drawMarks(const POINT& origin, HDC dc, int32_t width, int32_t height, int32_t zoom, bool links)
-{
-    bool marksDrawn = true;
-
-    for (const MapMark& mark : marks)
-    {
-        if (!mark.marker->draw(dc, width, height, mark.x - origin.x, mark.y - origin.y, zoom))
-        {
-            marksDrawn = false;
-        }
-    }
-
-    const bool drawn = drawVertexMarks(origin, dc, width, height) && marksDrawn;
-
-    // The objects, then the drop zones (one iterator runs through both lists), then the movers.
-    const auto drawBoxes = [&](const EditorObject& object)
-    {
-        if (object.side != 0)
-        {
-            const COLORREF color = object.side == MCMapSide::Team1   ? SIDE_2_BOX_COLOR
-                                   : object.side == MCMapSide::Third ? THIRD_SIDE_BOX_COLOR
-                                                                     : OTHER_SIDE_BOX_COLOR;
-            drawObjectBox(origin, dc, object, zoom, color, SIDE_BOX_SIZE, SIDE_BOX_MARGIN);
-        }
-
-        if (object.selected)
-        {
-            drawSelectionBox(origin, dc, object, zoom);
-        }
-    };
-
-    for (const EditorObject* object : objects)
-    {
-        drawBoxes(*object);
-    }
-
-    for (const EditorObject* object : dropZones)
-    {
-        drawBoxes(*object);
-    }
-
-    for (const EditorObject* mover : movers)
-    {
-        drawBoxes(*mover);
-    }
-
-    for (Objective* objective : objectives)
-    {
-        objective->drawMarks(*this, origin, dc, width, height, false, zoom);
-    }
-
-    if (links)
-    {
-        using X = X87Extended;
-        const float cellSize = (X(tileWorldWidth) / X(MAP_CELLS_PER_TILE)).toFloat();
-        const auto toMap = [&](int32_t cell) { return static_cast<int32_t>((X(cell) * X(cellSize)).truncate()); };
-
-        for (const ControlLink* link : controlLinks)
-        {
-            POINT cell;
-            link->getCell(&cell);
-            const int32_t startX = toMap(cell.x);
-            const int32_t startY = toMap(cell.y);
-            int32_t startViewX;
-            int32_t startViewY;
-            mapToView(startX, startY, terrainHeight(startX, startY), &startViewX, &startViewY);
-            const int32_t count = link->linkedCount();
-            std::vector<POINT> cells(static_cast<size_t>(count));
-            link->getLinkedCells(cells.data(), count);
-
-            for (POINT& target : cells)
-            {
-                target.x = toMap(target.x);
-                target.y = toMap(target.y);
-                int32_t viewX;
-                int32_t viewY;
-                mapToView(target.x, target.y, terrainHeight(target.x, target.y), &viewX, &viewY);
-                const int32_t x = startViewX - origin.x;
-                const int32_t y = startViewY - origin.y;
-                HPEN pen = CreatePen(PS_DASH, 1, linkLineColor);
-                HGDIOBJ oldPen = SelectObject(dc, pen);
-                MoveToEx(dc, x, y, nullptr);
-                LineTo(dc, viewX - startViewX + x, viewY - startViewY + y);
-                SelectObject(dc, oldPen);
-                DeleteObject(pen);
-            }
-        }
-    }
-
-    return drawn;
-}
-
-bool EditorMap::drawVertexMarks(const POINT& origin, HDC dc, int32_t width, int32_t height)
-{
-    bool drawn = true;
-    const COLORREF oldColor = SetBkColor(dc, vertexMarkColor);
-    const int oldMode = SetBkMode(dc, TRANSPARENT);
-    // Original behaviour: a vertex outside the map keeps the view position of the one before, and the first one the
-    // old background mode in both coordinates.
-    int32_t viewX = oldMode;
-    int32_t viewY = oldMode;
-
-    for (const POINT& vertex : selectedVertices)
-    {
-        if (!getVertexView(vertex.x, vertex.y, &viewX, &viewY))
-        {
-            drawn = false;
-        }
-
-        if (viewX < origin.x - VERTEX_MARK_SLACK || viewX > origin.x + width + VERTEX_MARK_SLACK ||
-            viewY < origin.y - VERTEX_MARK_SLACK || viewY > origin.y + height + VERTEX_MARK_SLACK)
-        {
-            continue;
-        }
-
-        const int32_t x = viewX + VERTEX_MARK_OFFSET - origin.x;
-        const int32_t y = viewY - origin.y;
-        const RECT square = {x - VERTEX_MARK_HALF, y - VERTEX_MARK_HALF, x + VERTEX_MARK_HALF, y + VERTEX_MARK_HALF};
-        ExtTextOutA(dc, 0, 0, ETO_OPAQUE, &square, nullptr, 0, nullptr);
-
-        if (showVertexHeights)
-        {
-            // Original behaviour: the elevation is read without testing the vertex (left unset outside the map; the
-            // port's is 0).
-            int32_t mapX = 0;
-            int32_t mapY = 0;
-            int32_t mapZ = 0;
-            getVertex(vertex.x, vertex.y, &mapX, &mapY, &mapZ);
-            char text[256];
-            _itoa_s(mapZ / elevationScale, text, 10);
-            TextOutA(dc, x + VERTEX_MARK_HALF, y + VERTEX_MARK_HALF, text, static_cast<int>(std::strlen(text)));
-        }
-    }
-
-    SetBkColor(dc, oldColor);
-    SetBkMode(dc, oldMode);
-    return drawn;
-}
-
-bool EditorMap::drawObjectBox(const POINT& origin, HDC dc, const EditorObject& object, int32_t zoom, COLORREF color,
-                              int32_t size, int32_t margin)
+RECT EditorMap::objectBox(const EditorObject& object, int32_t zoom, int32_t margin)
 {
     int32_t bounds[4];
     boxBounds(object, zoom, margin, bounds);
-    const int32_t arm = size >> zoom;
     int32_t x;
     int32_t y;
     boxCentre(object.cellCol, object.cellRow, &x, &y);
     int32_t viewX;
     int32_t viewY;
     mapToView(x, y, terrainHeight(x, y), &viewX, &viewY);
-    drawBoxCorners(dc,
-                   {bounds[0] + viewX - origin.x, bounds[1] + viewY - origin.y, bounds[2] + viewX - origin.x,
-                    bounds[3] + viewY - origin.y},
-                   arm, color);
-    return true;
+    return {bounds[0] + viewX, bounds[1] + viewY, bounds[2] + viewX, bounds[3] + viewY};
 }
 
-void EditorMap::drawTileBox(const POINT& origin, HDC dc, int32_t col, int32_t row, int32_t zoom, COLORREF color,
-                            int32_t size, int32_t margin)
+RECT EditorMap::tileBox(int32_t col, int32_t row, int32_t zoom, int32_t margin)
 {
     const int32_t left = col / MAP_CELLS_PER_TILE * tileWorldWidth;
     const int32_t top = row / MAP_CELLS_PER_TILE * tileWorldHeight;
     const int32_t height = terrainHeight(left + tileWorldWidth / 2, top + tileWorldHeight / 2);
-    RECT box = {LONG_MAX, LONG_MAX, LONG_MIN, LONG_MIN};
+    RECT box = {INT32_MAX, INT32_MAX, INT32_MIN, INT32_MIN};
 
     for (const POINT corner : {POINT{left, top}, POINT{left + tileWorldWidth, top}, POINT{left, top + tileWorldHeight},
                                POINT{left + tileWorldWidth, top + tileWorldHeight}})
@@ -1132,41 +769,16 @@ void EditorMap::drawTileBox(const POINT& origin, HDC dc, int32_t col, int32_t ro
         int32_t viewX = 0;
         int32_t viewY = 0;
         mapToView(corner.x, corner.y, height, &viewX, &viewY);
-        box.left = (std::min)(box.left, viewX - origin.x);
-        box.top = (std::min)(box.top, viewY - origin.y);
-        box.right = (std::max)(box.right, viewX - origin.x);
-        box.bottom = (std::max)(box.bottom, viewY - origin.y);
+        const POINT view = {viewX, viewY};
+        box.left = (std::min)(box.left, view.x);
+        box.top = (std::min)(box.top, view.y);
+        box.right = (std::max)(box.right, view.x);
+        box.bottom = (std::max)(box.bottom, view.y);
     }
 
     const int32_t out = margin >> zoom;
     InflateRect(&box, out, out);
-    drawBoxCorners(dc, box, size >> zoom, color);
-}
-
-bool EditorMap::drawSelectionBox(const POINT& origin, HDC dc, const EditorObject& object, int32_t zoom)
-{
-    drawObjectBox(origin, dc, object, zoom, SELECTION_COLOR, SELECTION_BOX_SIZE, SELECTION_BOX_MARGIN);
-    int32_t bounds[4];
-    boxBounds(object, zoom, SELECTION_BOX_MARGIN, bounds);
-    const int32_t tick = SELECTION_TICK >> zoom;
-    int32_t x;
-    int32_t y;
-    boxCentre(object.cellCol, object.cellRow, &x, &y);
-    int32_t viewX;
-    int32_t viewY;
-    mapToView(x, y, terrainHeight(x, y), &viewX, &viewY);
-    const int32_t left = bounds[0] + viewX - origin.x;
-    const int32_t right = bounds[2] + viewX - origin.x;
-    const int32_t top = ((bounds[3] - bounds[1]) >> 1) - (tick >> 1) - origin.y + viewY + bounds[1];
-    const POINT leftTick[2] = {{left, top}, {left, top + tick}};
-    const POINT rightTick[2] = {{right, top + tick}, {right, top}};
-    HPEN pen = CreatePen(PS_SOLID, 1, SELECTION_COLOR);
-    HGDIOBJ oldPen = SelectObject(dc, pen);
-    Polyline(dc, leftTick, 2);
-    Polyline(dc, rightTick, 2);
-    SelectObject(dc, oldPen);
-    DeleteObject(pen);
-    return true;
+    return box;
 }
 
 bool EditorMap::addMark(MapMarker* marker, int32_t x, int32_t y)
@@ -1559,28 +1171,7 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
         int16_t block;
         BYTE damage;
         archive >> objectNum >> offsetX >> offsetY >> vertex >> block >> damage;
-        uint32_t id = 0xffffffff;
-        const std::vector<ObjectGroup>& groups = objectLibrary->objectGroups;
-
-        // The last type with a frame of this FIT id wins, with its first such frame.
-        for (size_t g = 0; g < groups.size(); g++)
-        {
-            for (size_t t = 0; t < groups[g].types.size(); t++)
-            {
-                const ObjectType& type = groups[g].types[t];
-
-                for (size_t f = 0; f < type.frames.size(); f++)
-                {
-                    if (type.frames[f].fitId == objectNum)
-                    {
-                        id = makeObjectId(static_cast<uint32_t>(g), static_cast<uint32_t>(t), static_cast<uint32_t>(f),
-                                          static_cast<uint32_t>(type.objectClass));
-                        break;
-                    }
-                }
-            }
-        }
-
+        const uint32_t id = objectIdOfFitId(objectNum);
         const int32_t vertexCol = vertex % MAP_BLOCK_TILES + block % blocksPerRow * MAP_BLOCK_TILES;
         const int32_t vertexRow = vertex / MAP_BLOCK_TILES + block / blocksPerRow * MAP_BLOCK_TILES;
         int32_t x;
@@ -1595,7 +1186,7 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
         viewToMap(vertexViewX + offsetX, vertexViewY + offsetY, &x, &y, &z);
         const auto cellCol = static_cast<int32_t>((X87Extended(x) / X87Extended(cellSize)).truncate());
         const auto cellRow = static_cast<int32_t>((X87Extended(y) / X87Extended(cellSize)).truncate());
-        const bool unknown = id == 0xffffffff;
+        const bool unknown = id == NO_OBJECT_ID;
         // One off the map, which a damaged file can hold, stopped the save at its block: the objects after it were lost.
         const bool onMap = cellCol >= 0 && cellCol < (maxRow + 1) * MAP_CELLS_PER_TILE && cellRow >= 0 &&
                            cellRow < (maxCol + 1) * MAP_CELLS_PER_TILE;
@@ -1644,6 +1235,13 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
     tileWorldHeight = savedHeight;
     tileWorldWidth = savedWidth;
     return result;
+}
+
+uint8_t EditorMap::sizeStep() const
+{
+    // EB-168 (fixed): the original gave every map past the smallest 1, so a 240-tile map saved by the editor got a
+    // 180-tile one's collision grid (36 cells a side where the game's own have 48).
+    return maxRow >= LARGEST_MAP_ROWS ? 2 : maxRow >= LARGE_MAP_ROWS ? 1 : 0;
 }
 
 SingleMap::SingleMap(int32_t maxRow, int32_t maxCol) : EditorMap(maxRow, maxCol)
@@ -1715,6 +1313,17 @@ EditorObject* EditorMap::areaFlagAt(int32_t col, int32_t row) const
         std::ranges::find_if(objects, [&](const EditorObject* object)
                              { return object->cellCol == col && object->cellRow == row && isAreaFlag(object->id); });
     return found != objects.end() ? *found : nullptr;
+}
+
+void EditorMap::addAreaFlag(int32_t col, int32_t row)
+{
+    auto flag = std::make_unique<StaticObject>(flagObjectId(), col, row, 0);
+
+    if (addObject(flag.get()))
+    {
+        // The map's now.
+        static_cast<void>(flag.release());
+    }
 }
 
 std::optional<EditorMap::Cover> EditorMap::coverAt(int32_t col, int32_t row) const
@@ -1806,17 +1415,25 @@ int32_t EditorMap::wallAtCell(int32_t col, int32_t row)
 
     const EditorTile* tile = getTile(col / MAP_CELLS_PER_TILE, row / MAP_CELLS_PER_TILE);
     const MapOverlay* overlay = tile != nullptr ? tile->overlay : nullptr;
+    return overlay == nullptr ? OVERLAY_NONE : standingWallKind(*overlay);
+}
 
-    if (overlay == nullptr || overlay->damaged || !overlay->isBuilding())
+int32_t EditorMap::standingWallKind(const MapOverlay& overlay)
+{
+    return overlay.damaged ? OVERLAY_NONE : wallKind(overlay);
+}
+
+int32_t EditorMap::wallKind(const MapOverlay& overlay)
+{
+    if (!overlay.isBuilding())
     {
         return OVERLAY_NONE;
     }
 
     // The game makes the building its first corner's kind (EditorMap::writeBuildings).
-    const auto* const kind =
-        std::ranges::find_if(overlay->kinds, [](int32_t corner) { return corner != OVERLAY_NONE; });
+    const auto* const kind = std::ranges::find_if(overlay.kinds, [](int32_t corner) { return corner != OVERLAY_NONE; });
 
-    if (kind == std::end(overlay->kinds))
+    if (kind == std::end(overlay.kinds))
     {
         return OVERLAY_NONE;
     }
@@ -1884,6 +1501,30 @@ void EditorMap::structureIndex(const EditorObject& object, int32_t* block, int32
             *number += takesNumber(*other) ? 1 : 0;
         }
     }
+}
+
+int32_t EditorMap::objectPartId(const EditorObject& object) const
+{
+    int32_t block = 0;
+    int32_t vertex = 0;
+    int32_t number = 0;
+    structureIndex(object, &block, &vertex, &number);
+    return MCStructurePartId(block, vertex, number);
+}
+
+std::vector<int32_t> EditorMap::repairBaysFor(int32_t moverClass) const
+{
+    std::vector<int32_t> bays;
+
+    for (const EditorObject* object : objects)
+    {
+        if (objectLibrary->isRepairBayFor(object->id, moverClass))
+        {
+            bays.push_back(objectPartId(*object));
+        }
+    }
+
+    return bays;
 }
 
 EditorObject* EditorMap::structureAt(long block, long vertex, long number) const
@@ -1967,6 +1608,9 @@ bool EditorMap::loadMissionData(DaoDatabase& database, long missionId)
                 {
                     objective->name = record.m_Description;
                     objective->primary = record.m_Priority != 1;
+                    // Whole seconds and no less than none: what the mission's text has.
+                    objective->timeLimit = static_cast<int32_t>((std::max)(record.m_TimeLeft, 0.0f));
+                    objective->reward = static_cast<int32_t>((std::max)(record.m_ResourcePoints, 0L));
                     objectives.push_back(objective);
                     objective->side = record.m_Alignment;
                 }
@@ -1981,7 +1625,7 @@ bool EditorMap::loadMissionData(DaoDatabase& database, long missionId)
         text.Format(format, static_cast<LPCTSTR>(e->m_strDescription));
         CString caption;
         caption.LoadString(IDS_MCEDITOR);
-        MessageBoxA(nullptr, text, caption, MB_OK);
+        showMessageBox(text, caption, MB_OK);
         e->Delete();
     }
 
@@ -2002,7 +1646,7 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
     warriorPath += ".fit";
     // Port-only (Redux HD): a map last saved by a Quick Save has that save's orders in a file apart, numbered as the
     // rows it wrote are (writeUnits); the warrior FIT is numbered as the last full save's.
-    std::ifstream warriors(static_cast<LPCTSTR>(QuickOrdersPath(mission.m_ScriptFileName)));
+    FileIn warriors(static_cast<LPCTSTR>(QuickOrdersPath(mission.m_ScriptFileName)));
 
     // A warrior FIT that doesn't open leaves the stream failed: every orders read fails.
     if (!warriors.is_open())
@@ -2033,6 +1677,9 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
         unit.MoveFirst();
         // The variant of the last mech read, for a mech whose id doesn't give one.
         int32_t variant = 1;
+        // Port: the unit each row made, null for none, as the orders are read in a second pass. The original looks for it on
+        // the row's cell, where another may stand.
+        std::vector<MoverObject*> made;
 
         while (!unit.IsEOF())
         {
@@ -2041,15 +1688,28 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             unitCell(&col, &row);
             // Port-only (Redux HD): "Third" is a match map's third side.
             const int32_t side = MCUnitSideOf(static_cast<LPCTSTR>(unit.m_Alignment));
+            const bool isMech = !unit.IsFieldNull(&unit.m_MechID);
+            const auto type = static_cast<int32_t>(isMech ? unit.m_MechID : unit.m_VehicleID);
+            const uint32_t frame = objectLibrary->findMoverFrame(type, static_cast<int32_t>(unit.m_Rotation));
+
+            // EB-169 fixed: the original makes a unit of a type the library doesn't have, or that faces a way its art
+            // doesn't, all the same, and stops working as it reads its art. The port leaves it out, and says so
+            // (MapDocument::openMission).
+            if (frame == ObjectLibrary::NoFrame)
+            {
+                unlistedUnits++;
+                made.push_back(nullptr);
+                unit.MoveNext();
+                continue;
+            }
+
             MoverObject* mover;
 
-            if (!unit.IsFieldNull(&unit.m_MechID))
+            if (isMech)
             {
                 char digits[0x20];
-                _itoa(static_cast<int32_t>(unit.m_MechID), digits, 10);
+                _itoa(type, digits, 10);
                 const char variantDigit = digits[3];
-                const uint32_t frame = objectLibrary->findMoverFrame(static_cast<int32_t>(unit.m_MechID),
-                                                                     static_cast<int32_t>(unit.m_Rotation));
 
                 if (variantDigit == '1')
                 {
@@ -2068,8 +1728,6 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             }
             else
             {
-                const uint32_t frame = objectLibrary->findMoverFrame(static_cast<int32_t>(unit.m_VehicleID),
-                                                                     static_cast<int32_t>(unit.m_Rotation));
                 mover = new VehicleObject(frame, col, row, side);
             }
 
@@ -2078,27 +1736,25 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             // EB-135 fixed: the original read no unit's Exists and saved every unit in play, so a unit a 1998 mission
             // brought in by its script was in play from the start once the editor saved it. Port-only (Redux HD): with
             // the time it comes in at, if the editor's script brings it in.
-            mover->entryTime = MCUnitEntryOf(unit.m_Exists != FALSE, unit.m_EntryTime);
+            mover->entryTime = MCUnitEntryOf(unit.m_Exists != FALSE, unit.m_Active != FALSE, unit.m_EntryTime);
             mover->setPilot(database, static_cast<long>(unit.m_MWID));
 
             // Original behaviour (EB-072: the port deletes it): a unit that can't be placed stays allocated.
             if (!addMover(mover))
             {
                 delete mover;
+                mover = nullptr;
             }
 
+            made.push_back(mover);
             unit.MoveNext();
         }
 
         unit.MoveFirst();
         int32_t warrior = 1;
 
-        while (!unit.IsEOF())
+        for (MoverObject* const mover : made)
         {
-            int32_t col;
-            int32_t row;
-            unitCell(&col, &row);
-            auto* mover = static_cast<MoverObject*>(moverAt(col, row));
             UnitBrain* brain = readBrain(unit.m_BrainFile, warriors, *this, warrior);
 
             // EB-073 fixed: the original stores the orders in the unit on the record's cell without checking there is
@@ -2112,6 +1768,11 @@ bool EditorMap::loadAssignments(DaoDatabase& database, long missionId)
             else
             {
                 delete brain;
+
+                if (mover != nullptr && isOrdersScript(unit.m_BrainFile))
+                {
+                    unreadOrders++;
+                }
             }
 
             warrior++;

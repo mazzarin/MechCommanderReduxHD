@@ -100,12 +100,20 @@ struct EditorTile
     bool hasOverlayFor(const int32_t* kinds, bool damaged) const;
 
     /// <summary>
+    /// Gives the tile's overlay the look for the corners' heights now, or takes it off when the library has none for them,
+    /// or the tile touches water (rough stays).
+    /// </summary>
+    void refitOverlay();
+
+    /// <summary>
     /// Whether the tile shows <paramref name="texture"/>: a concrete or crop tile only that; else on a corner, water
     /// also on a corner at elevation 0.
     /// </summary>
     /// <remarks>0x00416430 (a tool function the editor also inlines).</remarks>
     bool hasTexture(uint8_t texture) const;
 
+    /// <summary>The highest elevation a corner may have.</summary>
+    static constexpr int32_t MAX_ELEVATION = 0x80;
     /// <summary>A texture <see cref="setTextures"/> leaves as it is.</summary>
     static constexpr uint8_t KEEP_TEXTURE = 0xff;
     /// <summary>An elevation <see cref="setElevations"/> leaves as it is.</summary>

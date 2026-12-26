@@ -3,7 +3,7 @@
 #include "MCTest.h"
 #include "TestGame.h"
 #include "fakes/MCLoopbackTransport.h"
-#include "fakes/MCManualClock.h"
+#include "platform/MCManualClock.h"
 #include "fakes/MCMemoryFileSource.h"
 #include "fakes/MCNullAudioDevice.h"
 #include "fakes/MCScriptedRandom.h"

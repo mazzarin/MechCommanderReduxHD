@@ -108,7 +108,7 @@ namespace
     /// half the sum of both (water brightened on the planet set); a cliff takes over.
     /// </summary>
     /// <remarks>0x00457920.</remarks>
-    Bgr terrainColor(uint8_t first, uint8_t second, int32_t z, int32_t highest)
+    Bgr workOutTerrainColor(uint8_t first, uint8_t second, int32_t z, int32_t highest)
     {
         const X t = highest != 0 ? X(z) / X(highest) : X(0.0f);
 
@@ -161,6 +161,23 @@ namespace
         color.green = static_cast<uint8_t>(addClamped(color.green, green) >> 1);
         color.blue = static_cast<uint8_t>(addClamped(color.blue, blue) >> 1);
         return color;
+    }
+
+    /// <summary>
+    /// <see cref="workOutTerrainColor"/>, kept from the first time: a map's pictures have thousands of pixels of each, and
+    /// the x87's arithmetic is slow.
+    /// </summary>
+    Bgr terrainColor(uint8_t first, uint8_t second, int32_t z, int32_t highest)
+    {
+        static std::map<std::array<int32_t, 5>, Bgr> known;
+        const auto [color, isNew] = known.try_emplace({first, second, z, highest, tileSetStringOffset});
+
+        if (isNew)
+        {
+            color->second = workOutTerrainColor(first, second, z, highest);
+        }
+
+        return color->second;
     }
 
     /// <summary>The colour of overlay kind <paramref name="kind"/>.</summary>

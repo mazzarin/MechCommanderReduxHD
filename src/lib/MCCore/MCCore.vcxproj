@@ -55,6 +55,10 @@
     <ClCompile Include="abl\MCAblExecExpressions.cpp" />
     <ClCompile Include="abl\MCAblExecStatements.cpp" />
     <ClCompile Include="abl\MCAblExpressions.cpp" />
+    <ClCompile Include="abl\MCAblIncludes.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="abl\MCAblMissionRoutines.cpp" />
     <ClCompile Include="abl\MCAblModule.cpp" />
     <ClCompile Include="abl\MCAblObjectActionRoutines.cpp" />
@@ -68,6 +72,10 @@
     <ClCompile Include="abl\MCAblSymbolTable.cpp" />
     <ClCompile Include="abl\MCAblUnitRoutines.cpp" />
     <ClCompile Include="abl\MCScrollingTextWindow.cpp" />
+    <ClCompile Include="ai\MCAreaSteps.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="ai\MCGlobalMap.cpp" />
     <ClCompile Include="ai\MCMoveChunk.cpp" />
     <ClCompile Include="ai\MCMoveGeometry.cpp" />
@@ -177,7 +185,15 @@
     <ClCompile Include="lib\MCFilesAhead.cpp" />
     <ClCompile Include="lib\MCFirstUse.cpp" />
     <ClCompile Include="lib\MCFitIniFile.cpp" />
+    <ClCompile Include="lib\MCFitText.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="lib\MCInflate.cpp" />
+    <ClCompile Include="lib\MCJsonText.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="lib\MCLzCompress.cpp" />
     <ClCompile Include="lib\MCLzDecompress.cpp" />
     <ClCompile Include="lib\MCPackArchive.cpp" />
@@ -197,8 +213,16 @@
     <ClCompile Include="linkup\MCSessionManagerPlayers.cpp" />
     <ClCompile Include="linkup\MCSessionManagerReceive.cpp" />
     <ClCompile Include="linkup\MCSessionManagerSend.cpp" />
+    <ClCompile Include="logistics\MCAddedMaps.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="logistics\MCBriefingText.cpp" />
     <ClCompile Include="logistics\MCCampaignClassic.cpp" />
+    <ClCompile Include="logistics\MCCampaignFiles.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="logistics\MCCampaignMenu.cpp" />
     <ClCompile Include="logistics\MCCampaignsMenu.cpp" />
     <ClCompile Include="logistics\MCChatView.cpp" />
@@ -234,6 +258,10 @@
     <ClCompile Include="logistics\MCLogPort.cpp" />
     <ClCompile Include="logistics\MCMainMenuModel.cpp" />
     <ClCompile Include="logistics\MCMainMenuScreen.cpp" />
+    <ClCompile Include="logistics\MCMapPackage.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="logistics\MCMatchMaps.cpp" />
     <ClCompile Include="logistics\MCMatchOptionRows.cpp" />
     <ClCompile Include="logistics\MCMatchOptionsWindow.cpp" />
@@ -254,6 +282,10 @@
     <ClCompile Include="logistics\MCPurVehicleList.cpp" />
     <ClCompile Include="logistics\MCQuestionWindow.cpp" />
     <ClCompile Include="logistics\MCReadAtResults.cpp" />
+    <ClCompile Include="logistics\MCRefitRules.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="logistics\MCRegistrySettings.cpp" />
     <ClCompile Include="logistics\MCRemovable.cpp" />
     <ClCompile Include="logistics\MCReportsNotice.cpp" />
@@ -298,6 +330,7 @@
     <ClCompile Include="main\MCLogVehicleList.cpp" />
     <ClCompile Include="main\MCLogWarrior.cpp" />
     <ClCompile Include="main\MCLogWarriorList.cpp" />
+    <ClCompile Include="main\MCMapTrial.cpp" />
     <ClCompile Include="main\MCMatchComputerUnits.cpp" />
     <ClCompile Include="main\MCMissionGlobals.cpp" />
     <ClCompile Include="main\MCMPPlayerLights.cpp" />
@@ -305,17 +338,47 @@
     <ClCompile Include="main\MCPreviewMap.cpp" />
     <ClCompile Include="main\MCSystemConfig.cpp" />
     <ClCompile Include="main\MCTelemetry.cpp" />
+    <ClCompile Include="main\MCTrialReport.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="main\MCUpdater.cpp" />
     <ClCompile Include="main\MCWeaponBans.cpp" />
     <ClCompile Include="MCPort.cpp" />
+    <ClCompile Include="mission\MCCampaignSource.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCCoopIds.cpp" />
     <ClCompile Include="mission\MCCoopMission.cpp" />
     <ClCompile Include="mission\MCDifficultySettings.cpp" />
+    <ClCompile Include="mission\MCEarthquake.cpp" />
+    <ClCompile Include="mission\MCEventSentence.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="mission\MCEventsScript.cpp" />
     <ClCompile Include="mission\MCMission.cpp" />
     <ClCompile Include="mission\MCMissionEnd.cpp" />
     <ClCompile Include="mission\MCMissionEnding.cpp" />
+    <ClCompile Include="mission\MCMissionEvents.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="mission\MCMissionForce.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCMissionResults.cpp" />
+    <ClCompile Include="mission\MCMissionSource.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCNightLights.cpp" />
+    <ClCompile Include="mission\MCOrdersScript.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCResultsClassic.cpp" />
     <ClCompile Include="mission\MCResultsMenu.cpp" />
     <ClCompile Include="mission\MCResultsReads.cpp" />
@@ -324,8 +387,13 @@
     <ClCompile Include="mission\MCScenarioLoad.cpp" />
     <ClCompile Include="mission\MCScenarioObjectives.cpp" />
     <ClCompile Include="mission\MCScenarioPart.cpp" />
+    <ClCompile Include="mission\MCScriptPlace.cpp" />
     <ClCompile Include="mission\MCStagedBattle.cpp" />
     <ClCompile Include="mission\MCTrailerMission.cpp" />
+    <ClCompile Include="mission\MCUnitEquipment.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="mission\MCWeatherPlay.cpp" />
     <ClCompile Include="network\MCCoopDrift.cpp" />
     <ClCompile Include="network\MCCoopListing.cpp" />
@@ -344,6 +412,10 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="network\MCMapPacket.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="network\MCMapProblems.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -371,6 +443,10 @@
     <ClCompile Include="network\MCMultiPlayerHandlers.cpp" />
     <ClCompile Include="network\MCMultiPlayerSend.cpp" />
     <ClCompile Include="network\MCNameFilter.cpp" />
+    <ClCompile Include="network\MCNameSearch.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="network\MCNameWords.cpp" />
     <ClCompile Include="network\MCOrderTimes.cpp" />
     <ClCompile Include="network\MCRejoinNote.cpp" />
@@ -378,6 +454,10 @@
     <ClCompile Include="network\MCRemove.cpp" />
     <ClCompile Include="network\MCRoomEnd.cpp" />
     <ClCompile Include="network\MCScriptEvents.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="network\MCTileRuns.cpp">
       <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
@@ -442,6 +522,10 @@
     <ClCompile Include="object\MCLight.cpp" />
     <ClCompile Include="object\MCLightType.cpp" />
     <ClCompile Include="object\MCMasterComponent.cpp" />
+    <ClCompile Include="object\MCMasterComponentRow.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="object\MCMechDynamics.cpp" />
     <ClCompile Include="object\MCMechGameSystem.cpp" />
     <ClCompile Include="object\MCMechWarrior.cpp" />
@@ -510,6 +594,10 @@
     <ClCompile Include="platform\MCFlac.cpp" />
     <ClCompile Include="platform\MCFrameComposer.cpp" />
     <ClCompile Include="platform\MCFrameLog.cpp" />
+    <ClCompile Include="platform\MCGameCopy.cpp">
+      <!-- It includes windows.h, which must not meet the game's Win32 stand-ins; the map editor builds it too. -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="platform\MCGpuCounted.cpp" />
     <ClCompile Include="platform\MCGpuLimits.cpp">
       <!-- Vulkan's types, from SDL's copy of Khronos' headers, for this file alone. -->
@@ -524,6 +612,7 @@
     <ClCompile Include="platform\MCInput.cpp" />
     <ClCompile Include="platform\MCKeptScreen.cpp" />
     <ClCompile Include="platform\MCKeptWorld.cpp" />
+    <ClCompile Include="platform\MCManualClock.cpp" />
     <ClCompile Include="platform\MCMemoryLedger.cpp" />
     <ClCompile Include="platform\MCMemoryRoom.cpp" />
     <ClCompile Include="platform\MCNetSwitch.cpp" />
@@ -531,6 +620,10 @@
     <ClCompile Include="platform\MCRegisteredBlock.cpp" />
     <ClCompile Include="platform\MCRegistry.cpp" />
     <ClCompile Include="platform\MCRenderer.cpp" />
+    <ClCompile Include="platform\MCSafePath.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="platform\MCSavedUnder.cpp" />
     <ClCompile Include="platform\MCSdlDirect3D.cpp">
       <!-- Direct3D's headers come with windows.h, which must not meet the game's Win32 stand-ins in the precompiled
@@ -572,6 +665,10 @@
     <ClCompile Include="platform\MCVulkanPresenter.cpp" />
     <ClCompile Include="platform\MCVulkanRenderer.cpp" />
     <ClCompile Include="platform\MCVulkanShaders.cpp" />
+    <ClCompile Include="platform\MCWindows1252.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="platform\MCWindowShade.cpp" />
     <ClCompile Include="save\MCBattleSave.cpp" />
     <ClCompile Include="save\MCMissionLaunch.cpp" />
@@ -639,6 +736,10 @@
     <ClCompile Include="terrain\MCArtilleryButton.cpp" />
     <ClCompile Include="terrain\MCGroundMesh.cpp" />
     <ClCompile Include="terrain\MCGroundNames.cpp" />
+    <ClCompile Include="terrain\MCGroundStamp.cpp">
+      <!-- Plain C++, without the precompiled header: the map editor builds it too (MCEditor.vcxproj). -->
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
     <ClCompile Include="terrain\MCKeptGround.cpp" />
     <ClCompile Include="terrain\MCMapBlockManager.cpp" />
     <ClCompile Include="terrain\MCMapPictureData.cpp">
@@ -752,6 +853,7 @@
     <ClInclude Include="abl\MCAblDebuggerWindow.h" />
     <ClInclude Include="abl\MCAblEffects.h" />
     <ClInclude Include="abl\MCAblErrors.h" />
+    <ClInclude Include="abl\MCAblIncludes.h" />
     <ClInclude Include="abl\MCAblModule.h" />
     <ClInclude Include="abl\MCAblRoutineList.h" />
     <ClInclude Include="abl\MCAblRoutines.h" />
@@ -762,6 +864,7 @@
     <ClInclude Include="abl\MCAblToken.h" />
     <ClInclude Include="abl\MCAblTokenLists.h" />
     <ClInclude Include="abl\MCScrollingTextWindow.h" />
+    <ClInclude Include="ai\MCAreaSteps.h" />
     <ClInclude Include="ai\MCGlobalMap.h" />
     <ClInclude Include="ai\MCMoveChunk.h" />
     <ClInclude Include="ai\MCMoveGeometry.h" />
@@ -863,10 +966,12 @@
     <ClInclude Include="lib\MCFilesAhead.h" />
     <ClInclude Include="lib\MCFirstUse.h" />
     <ClInclude Include="lib\MCFitIniFile.h" />
+    <ClInclude Include="lib\MCFitText.h" />
     <ClInclude Include="lib\MCFnvHash.h" />
     <ClInclude Include="lib\MCFrameOfRef.h" />
     <ClInclude Include="lib\MCIDString.h" />
     <ClInclude Include="lib\MCInflate.h" />
+    <ClInclude Include="lib\MCJsonText.h" />
     <ClInclude Include="lib\MCKeptReads.h" />
     <ClInclude Include="lib\MCLz.h" />
     <ClInclude Include="lib\MCMsvcSort.h" />
@@ -891,8 +996,10 @@
     <ClInclude Include="linkup\MCFidpSession.h" />
     <ClInclude Include="linkup\MCLinkupMessages.h" />
     <ClInclude Include="linkup\MCSessionManager.h" />
+    <ClInclude Include="logistics\MCAddedMaps.h" />
     <ClInclude Include="logistics\MCBriefingText.h" />
     <ClInclude Include="logistics\MCCampaignClassic.h" />
+    <ClInclude Include="logistics\MCCampaignFiles.h" />
     <ClInclude Include="logistics\MCCampaignMenu.h" />
     <ClInclude Include="logistics\MCCampaignsMenu.h" />
     <ClInclude Include="logistics\MCChatView.h" />
@@ -929,6 +1036,7 @@
     <ClInclude Include="logistics\MCLogPort.h" />
     <ClInclude Include="logistics\MCMainMenuModel.h" />
     <ClInclude Include="logistics\MCMainMenuScreen.h" />
+    <ClInclude Include="logistics\MCMapPackage.h" />
     <ClInclude Include="logistics\MCMatchMaps.h" />
     <ClInclude Include="logistics\MCMatchOptionRows.h" />
     <ClInclude Include="logistics\MCMatchOptionsWindow.h" />
@@ -950,6 +1058,7 @@
     <ClInclude Include="logistics\MCPurVehicleList.h" />
     <ClInclude Include="logistics\MCQuestionWindow.h" />
     <ClInclude Include="logistics\MCReadAtResults.h" />
+    <ClInclude Include="logistics\MCRefitRules.h" />
     <ClInclude Include="logistics\MCRegistrySettings.h" />
     <ClInclude Include="logistics\MCRemovable.h" />
     <ClInclude Include="logistics\MCReportsNotice.h" />
@@ -990,6 +1099,7 @@
     <ClInclude Include="main\MCLogVehicleList.h" />
     <ClInclude Include="main\MCLogWarrior.h" />
     <ClInclude Include="main\MCLogWarriorList.h" />
+    <ClInclude Include="main\MCMapTrial.h" />
     <ClInclude Include="main\MCMatchComputerUnits.h" />
     <ClInclude Include="main\MCMissionGlobals.h" />
     <ClInclude Include="main\MCMPPlayerLights.h" />
@@ -998,18 +1108,31 @@
     <ClInclude Include="main\MCPreviewMap.h" />
     <ClInclude Include="main\MCSystemConfig.h" />
     <ClInclude Include="main\MCTelemetry.h" />
+    <ClInclude Include="main\MCTrialReport.h" />
     <ClInclude Include="main\MCUpdater.h" />
     <ClInclude Include="main\MCWeaponBans.h" />
     <ClInclude Include="MCCore.h" />
     <ClInclude Include="MCPort.h" />
+    <ClInclude Include="mission\MCCampaignSource.h" />
     <ClInclude Include="mission\MCCoopIds.h" />
     <ClInclude Include="mission\MCCoopMission.h" />
     <ClInclude Include="mission\MCDifficultySettings.h" />
+    <ClInclude Include="mission\MCEarthquake.h" />
+    <ClInclude Include="mission\MCEventSentence.h" />
+    <ClInclude Include="mission\MCEventsScript.h" />
     <ClInclude Include="mission\MCMission.h" />
     <ClInclude Include="mission\MCMissionEnd.h" />
     <ClInclude Include="mission\MCMissionEnding.h" />
+    <ClInclude Include="mission\MCMissionEventFields.h" />
+    <ClInclude Include="mission\MCMissionEvents.h" />
+    <ClInclude Include="mission\MCMissionFields.h" />
+    <ClInclude Include="mission\MCMissionForce.h" />
+    <ClInclude Include="mission\MCMissionOrderFields.h" />
+    <ClInclude Include="mission\MCMissionOrders.h" />
     <ClInclude Include="mission\MCMissionResults.h" />
+    <ClInclude Include="mission\MCMissionSource.h" />
     <ClInclude Include="mission\MCNightLights.h" />
+    <ClInclude Include="mission\MCOrdersScript.h" />
     <ClInclude Include="mission\MCResultsClassic.h" />
     <ClInclude Include="mission\MCResultsMenu.h" />
     <ClInclude Include="mission\MCResultsReads.h" />
@@ -1018,8 +1141,10 @@
     <ClInclude Include="mission\MCScenarioObjectives.h" />
     <ClInclude Include="mission\MCScenarioPart.h" />
     <ClInclude Include="mission\MCScenarioReading.h" />
+    <ClInclude Include="mission\MCScriptPlace.h" />
     <ClInclude Include="mission\MCStagedBattle.h" />
     <ClInclude Include="mission\MCTrailerMission.h" />
+    <ClInclude Include="mission\MCUnitEquipment.h" />
     <ClInclude Include="mission\MCWeatherPlay.h" />
     <ClInclude Include="network\MCCoopDrift.h" />
     <ClInclude Include="network\MCCoopListing.h" />
@@ -1036,6 +1161,7 @@
     <ClInclude Include="network\MCLobbyUpdate.h" />
     <ClInclude Include="network\MCMapNeeds.h" />
     <ClInclude Include="network\MCMapPacket.h" />
+    <ClInclude Include="network\MCMapProblems.h" />
     <ClInclude Include="network\MCMapSettings.h" />
     <ClInclude Include="network\MCMapUnits.h" />
     <ClInclude Include="network\MCMatchFeatures.h" />
@@ -1054,6 +1180,7 @@
     <ClInclude Include="network\MCMultiPlayerHandlers.h" />
     <ClInclude Include="network\MCMultiPlayerMessages.h" />
     <ClInclude Include="network\MCNameFilter.h" />
+    <ClInclude Include="network\MCNameSearch.h" />
     <ClInclude Include="network\MCNameWords.h" />
     <ClInclude Include="network\MCOrderTimes.h" />
     <ClInclude Include="network\MCRejoinNote.h" />
@@ -1061,6 +1188,7 @@
     <ClInclude Include="network\MCRemove.h" />
     <ClInclude Include="network\MCRoomEnd.h" />
     <ClInclude Include="network\MCScriptEvents.h" />
+    <ClInclude Include="network\MCTileRuns.h" />
     <ClInclude Include="network\MCWideMoverMessages.h" />
     <ClInclude Include="network\MCWideTurretMessages.h" />
     <ClInclude Include="network\MCWorldStateChunk.h" />
@@ -1121,6 +1249,7 @@
     <ClInclude Include="object\MCMechControlData.h" />
     <ClInclude Include="object\MCMechDynamics.h" />
     <ClInclude Include="object\MCMechGameSystem.h" />
+    <ClInclude Include="object\MCMechLocations.h" />
     <ClInclude Include="object\MCMechWarrior.h" />
     <ClInclude Include="object\MCMiscTerrainObject.h" />
     <ClInclude Include="object\MCMiscTerrainObjectType.h" />
@@ -1187,6 +1316,7 @@
     <ClInclude Include="platform\MCFlac.h" />
     <ClInclude Include="platform\MCFrameComposer.h" />
     <ClInclude Include="platform\MCFrameLog.h" />
+    <ClInclude Include="platform\MCGameCopy.h" />
     <ClInclude Include="platform\MCGpuCounted.h" />
     <ClInclude Include="platform\MCGpuLimits.h" />
     <ClInclude Include="platform\MCIceLink.h" />
@@ -1194,6 +1324,7 @@
     <ClInclude Include="platform\MCInput.h" />
     <ClInclude Include="platform\MCKeptScreen.h" />
     <ClInclude Include="platform\MCKeptWorld.h" />
+    <ClInclude Include="platform\MCManualClock.h" />
     <ClInclude Include="platform\MCMemoryLedger.h" />
     <ClInclude Include="platform\MCMemoryRoom.h" />
     <ClInclude Include="platform\MCNetSwitch.h" />
@@ -1202,6 +1333,7 @@
     <ClInclude Include="platform\MCRegisteredBlock.h" />
     <ClInclude Include="platform\MCRegistry.h" />
     <ClInclude Include="platform\MCRenderer.h" />
+    <ClInclude Include="platform\MCSafePath.h" />
     <ClInclude Include="platform\MCSavedUnder.h" />
     <ClInclude Include="platform\MCSdlDirect3D.h" />
     <ClInclude Include="platform\MCSdlHandle.h" />
@@ -1233,6 +1365,7 @@
     <ClInclude Include="platform\MCVulkanShaders.h" />
     <ClInclude Include="platform\MCWebSocket.h" />
     <ClInclude Include="platform\MCWin32Defs.h" />
+    <ClInclude Include="platform\MCWindows1252.h" />
     <ClInclude Include="platform\MCWindowShade.h" />
     <ClInclude Include="save\MCBattleSave.h" />
     <ClInclude Include="save\MCMissionLaunch.h" />
@@ -1294,6 +1427,7 @@
     <ClInclude Include="terrain\MCGroundMesh.h" />
     <ClInclude Include="terrain\MCGroundNames.h" />
     <ClInclude Include="terrain\MCGroundNamesKnown.h" />
+    <ClInclude Include="terrain\MCGroundStamp.h" />
     <ClInclude Include="terrain\MCKeptGround.h" />
     <ClInclude Include="terrain\MCMapBlockManager.h" />
     <ClInclude Include="terrain\MCMapPictureData.h" />

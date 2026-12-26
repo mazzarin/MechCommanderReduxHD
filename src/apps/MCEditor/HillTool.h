@@ -37,7 +37,7 @@ private:
     /// <remarks>0x00409680.</remarks>
     bool flattenAt(EditorMap& map, int32_t x, int32_t y);
     /// <summary>Moves the four vertices of the tile under (<paramref name="x"/>, <paramref name="y"/>) at random.</summary>
-    /// <returns>true; false off the map.</returns>
+    /// <returns>true; false off the map, and after a No to what it would take off.</returns>
     /// <remarks>0x00409820.</remarks>
     bool makeHillyAt(EditorMap& map, int32_t x, int32_t y);
     /// <summary>Selects the four vertices of tile (<paramref name="col"/>, <paramref name="row"/>).</summary>

@@ -354,6 +354,35 @@ namespace
     }
 
     /// <summary>
+    /// Adds the file <paramref name="name"/> to <paramref name="files"/> as <see cref="AddMatches"/> adds a folder's.
+    /// </summary>
+    void AddMatch(const std::string& name, const std::string& pattern, std::vector<MCFoundFile>& files,
+                  bool MCFoundFile::* found, const std::function<bool(std::string_view)>& wanted = {})
+    {
+        if (!MCFileSystem::WildcardMatch(pattern, name) || (wanted && !wanted(name)))
+        {
+            return;
+        }
+
+        const auto listed = std::ranges::find_if(files, [&](const MCFoundFile& other)
+                                                 { return MCPort::StrICmp(other.Name, name) == 0; });
+        MCFoundFile& file = listed != files.end() ? *listed : files.emplace_back(MCFoundFile{.Name = name});
+        file.*found = true;
+    }
+
+    /// <summary><paramref name="gamePath"/> as <see cref="MCAddedFiles"/> has it.</summary>
+    std::string AddedKey(std::string_view gamePath)
+    {
+        std::string key(gamePath);
+        std::ranges::transform(key, key.begin(),
+                               [](char c)
+                               {
+                                   return c == '/' ? '\\' : c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+                               });
+        return key;
+    }
+
+    /// <summary>
     /// Adds the files in <paramref name="folder"/> that match <paramref name="pattern"/> (and <paramref name="wanted"/>,
     /// when given) to <paramref name="files"/> (once each, case ignored), marked as found by <paramref name="found"/>.
     /// </summary>
@@ -374,17 +403,7 @@ namespace
                 continue;
             }
 
-            const std::string name = MCFileSystem::ToUtf8(entry.path().filename());
-
-            if (!MCFileSystem::WildcardMatch(pattern, name) || (wanted && !wanted(name)))
-            {
-                continue;
-            }
-
-            const auto listed = std::ranges::find_if(files, [&](const MCFoundFile& other)
-                                                     { return MCPort::StrICmp(other.Name, name) == 0; });
-            MCFoundFile& file = listed != files.end() ? *listed : files.emplace_back(MCFoundFile{.Name = name});
-            file.*found = true;
+            AddMatch(MCFileSystem::ToUtf8(entry.path().filename()), pattern, files, found, wanted);
         }
     }
 }
@@ -473,6 +492,27 @@ const std::filesystem::path& MCDiskFileSource::LauncherRoot() const
     return _LauncherRoot;
 }
 
+void MCDiskFileSource::SetAddedFiles(const MCAddedFiles& files)
+{
+    _AddedFiles = files;
+}
+
+const MCAddedFiles& MCDiskFileSource::AddedFiles() const
+{
+    return _AddedFiles;
+}
+
+std::optional<std::filesystem::path> MCDiskFileSource::InAddedMaps(std::string_view gamePath) const
+{
+    if (_AddedFiles.empty() || !_CampaignRoots.empty())
+    {
+        return std::nullopt;
+    }
+
+    const auto found = _AddedFiles.find(AddedKey(gamePath));
+    return found != _AddedFiles.end() ? std::optional(found->second) : std::nullopt;
+}
+
 void MCDiskFileSource::SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes,
                                         std::span<const std::filesystem::path> bases)
 {
@@ -541,6 +581,11 @@ std::filesystem::path MCDiskFileSource::Resolve(std::string_view gamePath)
         return std::move(*launcher);
     }
 
+    if (std::optional<std::filesystem::path> added = InAddedMaps(gamePath))
+    {
+        return std::move(*added);
+    }
+
     return ResolveFrom(_Root, gamePath);
 }
 
@@ -558,9 +603,9 @@ std::filesystem::path MCDiskFileSource::ResolveWrite(std::string_view gamePath, 
     if (copyExisting && !OverlayOnly(gamePath) && !std::filesystem::exists(user, error))
     {
         // The copy the game reads: a fan campaign's (its package's, else a base's), else a launcher's map or mod, else
-        // the install's (neither the campaign's packages nor the launcher's folder is ever written).
-        const std::filesystem::path installed =
-            InCampaignFolder(gamePath).value_or(InLauncherFolder(gamePath).value_or(ResolveFrom(_Root, gamePath)));
+        // an added map's, else the install's (none but the user folder's is ever written).
+        const std::filesystem::path installed = InCampaignFolder(gamePath).value_or(
+            InLauncherFolder(gamePath).value_or(InAddedMaps(gamePath).value_or(ResolveFrom(_Root, gamePath))));
 
         if (std::filesystem::is_regular_file(installed, error))
         {
@@ -647,6 +692,21 @@ std::vector<MCFoundFile> MCDiskFileSource::FindFileSources(std::string_view game
         AddMatches(ResolveFrom(_LauncherRoot, folder), pattern, files, &MCFoundFile::InLauncherFolder,
                    [&folder](std::string_view name)
                    { return MCFileSystem::IsLauncherContent(InFolder(folder, name)); });
+    }
+
+    // Port-only (Redux HD): the added maps list as the game's data.
+    if (_CampaignRoots.empty())
+    {
+        const std::string within = AddedKey(InFolder(folder, ""));
+
+        for (auto added = _AddedFiles.lower_bound(within);
+             added != _AddedFiles.end() && added->first.starts_with(within); ++added)
+        {
+            if (const std::string name = added->first.substr(within.size()); !name.contains('\\'))
+            {
+                AddMatch(name, pattern, files, &MCFoundFile::InGameFolder);
+            }
+        }
     }
 
     AddMatches(ResolveFrom(_Root, folder), pattern, files, &MCFoundFile::InGameFolder, notOverlayOnly);
@@ -956,6 +1016,22 @@ namespace MCFileSystem
     const std::filesystem::path& LauncherRoot()
     {
         return Files().LauncherRoot();
+    }
+
+    void SetAddedFiles(const MCAddedFiles& files)
+    {
+        Files().SetAddedFiles(files);
+    }
+
+    const MCAddedFiles& AddedFiles()
+    {
+        return Files().AddedFiles();
+    }
+
+    bool IsAddedFile(std::string_view gamePath)
+    {
+        // In a fan campaign none is played: its own files may have the same paths.
+        return CampaignRoot().empty() && AddedFiles().contains(AddedKey(gamePath));
     }
 
     void SetCampaignRoots(const std::filesystem::path& package, const std::filesystem::path& writes,

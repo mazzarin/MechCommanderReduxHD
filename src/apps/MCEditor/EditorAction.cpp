@@ -60,11 +60,6 @@ void TileAction::recordTile(int32_t col, int32_t row, const EditorTile& tile)
     recorded[bit >> 3] |= static_cast<uint8_t>(1u << (bit & 7));
 }
 
-void TileAction::appendRecord(int32_t col, int32_t row, const EditorTile& tile)
-{
-    records.push_back({col, row, tile});
-}
-
 void TileAction::recordVertex(int32_t col, int32_t row)
 {
     // The tiles up-left, up, left and at the vertex, as far as they exist.

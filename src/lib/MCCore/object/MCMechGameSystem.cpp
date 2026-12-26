@@ -7,7 +7,6 @@
 char MechSpeedStateArray[32] = {0, 0, 0, 1, 1, 1, 1, 2, 1, 1, 1, 1, 1,  1,  1,  1,
                                 2, 2, 1, 1, 2, 0, 0, 0, 0, 0, 0, 0, -1, -1, -1, -1};
 char MechStateByGesture[28] = {0, 1, 1, 2, 2, 2, 2, 3, 3, 4, 4, 5, 2, 2, 8, 7, 8, 7, 8, 7, 6, 7, 7, 7, 8, 0, 0, 0};
-int32_t NumLocationCriticalSpaces[NumMechBodyLocations] = {6, 12, 12, 12, 12, 12, 6, 6};
 int32_t MechHitSectionTable[5] = {1, 1, 0, 2, 1};
 int32_t AdjClippedCell[8][2] = {{0, 0}, {0, 2}, {2, 2}, {2, 4}, {4, 4}, {4, 6}, {6, 6}, {6, 0}};
 float RankVersusChassisCombatModifier[4][5] = {{0.0f, 0.0f, -5.0f, -15.0f, -25.0f},

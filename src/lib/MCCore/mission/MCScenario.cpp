@@ -11,8 +11,10 @@
 #include "ai/MCMoveSystem.h"
 #include "camera/MCCameraList.h"
 #include "gui/MCGuiSystem.h"
+#include "main/MCMapTrial.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCGameStrings.h"
+#include "mission/MCEarthquake.h"
 #include "mission/MCCoopIds.h"
 #include "mission/MCMission.h"
 #include "network/MCMultiPlayer.h"
@@ -205,6 +207,9 @@ auto MCScenario::Run() -> int32_t
         Update();
     }
 
+    // Port-only (Redux HD): the mission's earthquake, before the units and buildings it strikes have their turn.
+    MCEarthquake::Update();
+
     {
         MCFrameLog::Scope part("logic.camera");
         CameraList()->Update();
@@ -258,6 +263,12 @@ auto MCScenario::Run() -> int32_t
     if (Turn < 2)
     {
         StartObjectiveTimers();
+
+        // Port-only (Redux HD): a map's trial looks at what is there before its script does anything.
+        if (MCMapTrial::Running())
+        {
+            MCMapTrial::Begin();
+        }
     }
 
     {

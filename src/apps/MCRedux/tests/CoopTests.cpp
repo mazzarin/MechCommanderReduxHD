@@ -250,7 +250,9 @@ TEST_CASE("co-op: the script's effects made apart are the routines the ledger se
     {
         const auto key = static_cast<MCAblRoutineKey>(i);
         MCTest::Scope routine(std::format("routine {} ({})", i, MCAblRoutineName(key)));
-        CHECK_EQ(MCAblEffects::Shape(key).has_value(), MCCoopLedger(key).Carrier == MCCoopCarrier::CoopEffect);
+        // A strike goes both ways: a side's in the chunk, the map's own, by an event, as an effect.
+        CHECK_EQ(MCAblEffects::Shape(key).has_value(),
+                 MCCoopLedger(key).Carrier == MCCoopCarrier::CoopEffect || key == MCAblRoutineKey::CallStrikeEx);
     }
 
     // An objective's status: the objective and the status; its place, three reals.

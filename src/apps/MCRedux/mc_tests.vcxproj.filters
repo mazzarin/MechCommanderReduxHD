@@ -62,7 +62,16 @@
     <ClCompile Include="tests\CameraTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\CampaignEventTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\CampaignMenuTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\CampaignPlayTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\CampaignSourceTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\ClassicRoomTests.cpp">
@@ -122,6 +131,24 @@
     <ClCompile Include="tests\DirectPlayTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\EarthquakeTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorEventTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorMapTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorObjectiveTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorPlayTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EditorWriterTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\EffectTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -131,13 +158,16 @@
     <ClCompile Include="tests\EngineTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\EventsEditTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\EventSentenceTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\fakes\MCFakeSignaling.cpp">
       <Filter>tests\fakes</Filter>
     </ClCompile>
     <ClCompile Include="tests\fakes\MCLoopbackTransport.cpp">
-      <Filter>tests\fakes</Filter>
-    </ClCompile>
-    <ClCompile Include="tests\fakes\MCManualClock.cpp">
       <Filter>tests\fakes</Filter>
     </ClCompile>
     <ClCompile Include="tests\fakes\MCMemoryFileSource.cpp">
@@ -150,6 +180,9 @@
       <Filter>tests\fakes</Filter>
     </ClCompile>
     <ClCompile Include="tests\FanCampaignTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\FinishedMapTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\FirstUseTests.cpp">
@@ -254,6 +287,9 @@
     <ClCompile Include="tests\InternetScreenTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\JsonTextTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\KeptGroundTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -296,13 +332,22 @@
     <ClCompile Include="tests\MainMenuTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\MapCommandTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\MapEditorTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\MapPackageTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MapPictureTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MapPreviewTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\MapTrialTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MatchTests.cpp">
@@ -356,6 +401,15 @@
     <ClCompile Include="tests\MissionEndTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\MissionFileTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\MissionForceTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\MissionReadBackTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\MissionSaveFieldTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -363,6 +417,9 @@
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MissionSaveTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
+    <ClCompile Include="tests\MissionSourceTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
     <ClCompile Include="tests\MissionTests.cpp">
@@ -500,6 +557,9 @@
     <ClCompile Include="tests\TurretTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\UnitEquipmentTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\UpdaterTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -570,6 +630,15 @@
     <ClInclude Include="tests\ClassicStage.h">
       <Filter>tests</Filter>
     </ClInclude>
+    <ClInclude Include="tests\EditorPlayedMap.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\EditorTestFiles.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\EditorTestGame.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\fakes\MCFakeGamesService.h">
       <Filter>tests\fakes</Filter>
     </ClInclude>
@@ -595,9 +664,6 @@
       <Filter>tests\fakes</Filter>
     </ClInclude>
     <ClInclude Include="tests\fakes\MCLoopbackTransport.h">
-      <Filter>tests\fakes</Filter>
-    </ClInclude>
-    <ClInclude Include="tests\fakes\MCManualClock.h">
       <Filter>tests\fakes</Filter>
     </ClInclude>
     <ClInclude Include="tests\fakes\MCMemoryFileSource.h">
@@ -718,6 +784,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTwoGames.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCWavesMap.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\RemadeScreens.h">

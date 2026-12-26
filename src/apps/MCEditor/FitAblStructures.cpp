@@ -281,7 +281,8 @@ void FitAbl::writeStructures(short missionId)
                               "");
 
             // Its salvage.
-            salvage.FindFirst(Vb::CStr(Vb::Cat(literal("[StructureID] ="), structures["StructureID"])));
+            const CString salvageFilter = Vb::CStr(Vb::Cat(literal("[StructureID] ="), structures["StructureID"]));
+            salvage.FindFirst(salvageFilter);
 
             while (!salvage.noMatch)
             {
@@ -291,11 +292,9 @@ void FitAbl::writeStructures(short missionId)
                                 literal(",")),
                         Vb::Cat(salvage["Quantity"], literal(")")))),
                     "");
-                // Original behaviour (EB-106): "+" adds the text to the number, which raises Type mismatch.
-                salvage.FindNext(
-                    Vb::CStr(Vb::Cat(Vb::Cat(literal("[StructureID] = "),
-                                             Vb::Add(structures["StructureID"], literal(" AND [MissionID] ="))),
-                                     Vb::Integer(missionId))));
+                // EB-106 fixed: the original added the text of a filter on a column the table hasn't to the number, which
+                // raised Type mismatch: one with salvage couldn't be saved.
+                salvage.FindNext(salvageFilter);
             }
 
             if (Vb::IsTrue(structures["Captureable"]))
@@ -1202,7 +1201,9 @@ bool FitAbl::WriteLookOutIncludeFile(short missionId, const CString& pathName)
     line = folder + scriptName + "_LOP.ABI";
     file.Open(line);
     file.Line(SEPARATOR);
-    file.Text("// Lookout Point Include file for mission ").Text(line).EndLine();
+    // EB-179 fixed: the original wrote this file's whole path here, so a map given to others told them the map maker's
+    // folders (a Windows account's name among them, when the game is in them), and differed by who saved it.
+    file.Text("// Lookout Point Include file for mission ").Value((*mission)["MissionName"]).EndLine();
     file.Line();
     FitAblRecordset points(database);
     points.OpenDynaset("LookoutPoints");

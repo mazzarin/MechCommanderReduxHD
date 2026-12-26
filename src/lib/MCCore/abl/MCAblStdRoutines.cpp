@@ -125,7 +125,9 @@ auto ExecStdPrint(MCAblRuntime& abl) -> void
 
     // Port-only (Redux HD): in a match, the game's own line on the chat page, the tab blinking (the original wrote it as
     // a chat message from "?", unannounced). A script's prints are compiled only where it turns them on (#print_on).
-    if (BattleOpen())
+    // Only the mission's own script's show, in single player too, where the original showed none. A unit's are its writer's
+    // notes: dredgoto01.abl, the 1998 editor's Go To, prints its path each time it runs, and filled a match's chat with it.
+    if (BattleOpen() && abl.Brain.Object() == nullptr)
     {
         TacticalInterface()->ShowScriptLine(text);
     }

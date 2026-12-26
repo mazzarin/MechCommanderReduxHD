@@ -47,6 +47,8 @@ public:
     int32_t HandleWeaponHit(MCWeaponShotInfo& shotInfo, int addMultiplayChunk) override;
     /// <summary>Replaces the control (1 player, 2 AI, 3 keeps it) and gives it ElementalControlData.</summary>
     int32_t SetControl(uint32_t controlType, uint32_t controlData, int32_t controlParam) override;
+    /// <summary>Port-only (Redux HD): its pilot is never told, as it's updated no more once gone.</summary>
+    bool HasWithdrawn() const override { return Withdrawing && Removed; }
     /// <summary>Whether it rides in a carrier.</summary>
     int InTransport() override { return LockObject(Transport) != nullptr; }
     /// <summary>A marine is an elemental that can't jump.</summary>

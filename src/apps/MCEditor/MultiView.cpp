@@ -1,12 +1,15 @@
 #include "stdafx.h"
 #include "MultiView.h"
 #include "DreditorDoc.h"
+#include "DistributionDialog.h"
 #include "DistributionFile.h"
 #include "EditorObject.h"
 #include "MatchMapDialogs.h"
 #include "MissionDescriptionDialog.h"
+#include "MissionForce.h"
 #include "MultiMap.h"
 #include "ObjectivesTeamDialog.h"
+#include "OwnScript.h"
 #include "PlaceObjectTool.h"
 #include "SettingsPlayerDialog.h"
 #include "ValueDialog.h"
@@ -14,7 +17,6 @@
 #include "EditorFiles.h"
 
 #include <direct.h>
-#include <mmsystem.h>
 #include <rpc.h>
 
 namespace
@@ -25,9 +27,6 @@ namespace
     inline constexpr int32_t MAX_TEAM_2_DROP_ZONES = 2;
     /// <summary>The object id of team 2's drop zone: the drop zone's frame 1.</summary>
     inline constexpr uint32_t TEAM_2_DROP_ZONE_ID = 1 << 16 | 2;
-    /// <summary>The distribution file's extension and the save dialog's filter.</summary>
-    const char* const DPK_EXTENSION = ".dpk";
-    const char* const DPK_FILTER = "MCX Distribution Files (*.dpk)|*.dpk|All Files (*.*)|*.*||";
     /// <summary>The folders the mission's files are in, from the editor's current folder.</summary>
     const char* const MISSIONS_FOLDER = "data\\missions\\";
     const char* const TERRAIN_FOLDER = "data\\terrain\\";
@@ -49,8 +48,7 @@ namespace
     const char* const MISSION_EXTENSIONS[] = {"_VAR.ABI", "_STR.ABI", "_MP.ABI", "_INIT.ABI", "_LOP.ABI"};
     const char* const TERRAIN_EXTENSIONS[] = {".BDG", ".DAT", ".ELV", ".FIT",    ".GMM",
                                               ".OBJ", ".PRE", ".TGA", ".LOG.TGA"};
-    /// <summary>Port-only (Redux HD): the game beside the editor, and how the preview starts it.</summary>
-    const char* const GAME_PROGRAM = "MCRedux.exe";
+    /// <summary>Port-only (Redux HD): how the preview starts the game beside the editor.</summary>
     const char* const PREVIEW_COMMAND = "\"%s\" --data \"%s\" --preview-map \"%s\"";
 }
 
@@ -84,7 +82,6 @@ BEGIN_MESSAGE_MAP(MultiView, DreditorView)
 ON_COMMAND(ID_MISSION_OBJECTIVES_TEAM_1, &MultiView::OnMissionObjectivesTeam1)
 ON_UPDATE_COMMAND_UI(ID_MISSION_DROP_ZONES_TEAM_2, &MultiView::OnUpdateMissionDropZonesTeam2)
 ON_COMMAND(ID_MISSION_OBJECTIVES_TEAM_2, &MultiView::OnMissionObjectivesTeam2)
-ON_COMMAND(ID_FILE_OPEN, &MultiView::OnFileOpen)
 ON_COMMAND(ID_MISSION_SETTINGS_TEAM_1, &MultiView::OnMissionSettingsTeam1)
 ON_COMMAND(ID_MISSION_SETTINGS_TEAM_2, &MultiView::OnMissionSettingsTeam2)
 ON_COMMAND(ID_MISSION_DROP_ZONES_TEAM_2, &MultiView::OnMissionDropZonesTeam2)
@@ -158,11 +155,8 @@ void MultiView::OnMissionPreview()
         name = name.Left(dot);
     }
 
-    char editorPath[MAX_PATH] = {};
-    GetModuleFileNameA(nullptr, editorPath, MAX_PATH);
-    CString folder = editorPath;
-    folder = folder.Left(folder.ReverseFind('\\') + 1);
-    const CString game = folder + GAME_PROGRAM;
+    const CString game = GameProgram();
+    const CString folder = game.Left(game.ReverseFind('\\') + 1);
     CString command;
     command.Format(PREVIEW_COMMAND, static_cast<LPCTSTR>(game), static_cast<LPCTSTR>(EditorDataPath()),
                    static_cast<LPCTSTR>(name));
@@ -207,9 +201,8 @@ void MultiView::OnUpdateIndicatorStatus(CCmdUI* pCmdUI)
 void MultiView::openObjectives(bool team2)
 {
     delete objectivesDialog;
-    objectivesDialog = new ObjectivesTeamDialog(*map(), this, team2, true);
+    objectivesDialog = new ObjectivesTeamDialog(*map(), *m_pDocument, this, team2, true);
     objectivesDialog->Create(ObjectivesTeamDialog::IDD, this);
-    m_pDocument->SetModifiedFlag(TRUE);
     pickingForUnit = false;
 }
 
@@ -238,11 +231,6 @@ void MultiView::OnMissionObjectivesTeam2()
     openObjectives(true);
 }
 
-void MultiView::OnFileOpen()
-{
-    static_cast<DreditorDoc*>(m_pDocument)->openMission(true, false);
-}
-
 void MultiView::OnMissionSettingsTeam1()
 {
     MultiMap& match = multiMap();
@@ -250,9 +238,16 @@ void MultiView::OnMissionSettingsTeam1()
     // Redux HD: the mission's time limit is Mission > Time Limit's.
     SettingsPlayerDialog dialog(match.missionText, settings, true, IDS_SETTINGS_TEAM_1, this, false);
 
-    if (dialog.DoModal() == IDOK)
+    const bool accepted = dialog.DoModal() == IDOK;
+
+    if (accepted)
     {
         match.setTeam1Settings(settings);
+    }
+
+    // The briefing's own OK keeps it, also when the settings are cancelled.
+    if (accepted || dialog.isBriefingChanged())
+    {
         m_pDocument->SetModifiedFlag(TRUE);
     }
 }
@@ -264,16 +259,23 @@ void MultiView::OnMissionSettingsTeam2()
     MissionSettings settings = match.team2Settings();
     SettingsPlayerDialog dialog(match.clanText, settings, true, IDS_SETTINGS_TEAM_2, this, false);
 
-    if (dialog.DoModal() == IDOK)
+    const bool accepted = dialog.DoModal() == IDOK;
+
+    if (accepted)
     {
         match.setTeam2Settings(settings);
+    }
+
+    // The briefing's own OK keeps it, also when the settings are cancelled.
+    if (accepted || dialog.isBriefingChanged())
+    {
         m_pDocument->SetModifiedFlag(TRUE);
     }
 }
 
 void MultiView::OnMissionDropZonesTeam2()
 {
-    // Original behaviour: unlike team 1's command, no click sound, a tool also made during a drag, and no redraw.
+    // Original behaviour: unlike team 1's command, no click sound and no redraw.
     delete tool;
     tool = new PlaceObjectTool(TEAM_2_DROP_ZONE_ID, TEAM_2_SIDE, false);
     toolCommand = ID_MISSION_DROP_ZONES_TEAM_2;
@@ -325,41 +327,12 @@ void MultiView::OnFileWriteDistributionFileDpk()
         name = name.Left(name.GetLength() - 4);
     }
 
-    // Where the .dpk goes: asked until a file there can be made.
-    CString folder;
-    CString dpkName;
-    CFileDialog dialog(FALSE, DPK_EXTENSION, name + DPK_EXTENSION,
-                       OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_OVERWRITEPROMPT, DPK_FILTER, nullptr);
-    bool chosen = false;
+    // Port-only (Redux HD): its own package is written there; the rest is the original's .dpk.
+    const CString dpk = askDistributionFile(*this, *static_cast<DreditorDoc*>(m_pDocument), name);
 
-    while (!chosen)
+    if (dpk.IsEmpty())
     {
-        if (dialog.DoModal() != IDOK)
-        {
-            return;
-        }
-
-        folder = dialog.GetPathName();
-        CFile test;
-        CFileException exception;
-
-        if (test.Open(folder, CFile::modeCreate | CFile::modeNoTruncate, &exception))
-        {
-            if (const int slash = folder.ReverseFind('\\'); slash != -1)
-            {
-                dpkName = folder.Right(folder.GetLength() - slash - 1);
-                dpkName.Replace(DPK_EXTENSION, "");
-                folder = folder.Left(slash + 1);
-            }
-            else
-            {
-                dpkName = folder;
-                dpkName.Replace(DPK_EXTENSION, "");
-                folder.Empty();
-            }
-
-            chosen = true;
-        }
+        return;
     }
 
     BeginWaitCursor();
@@ -388,15 +361,19 @@ void MultiView::OnFileWriteDistributionFileDpk()
 
     // Port-only (Redux HD): the map's own pictures, packed with its terrain files; and its units' orders, which a map
     // with units has (every game of its match reads them: the match stops on a mission naming a file it lacks).
+    // The save's pictures may still be being drawn.
+    static_cast<DreditorDoc*>(m_pDocument)->finishHdPictures();
     const CString hdPictures = copyHdPictures(name, guid, TERRAIN_FOLDER);
     const CString ordersSuffix = CString(ORDERS_FILE_SUFFIX) + ORDERS_FILE_EXTENSION;
-    const bool orders = copyMissionFile(name, guid, WARRIORS_FOLDER, ordersSuffix);
+    // The FIT of a map with units names it: one that can't be copied is listed all the same, and no file is made.
+    const bool orders = copyMissionFile(name, guid, WARRIORS_FOLDER, ordersSuffix) || !map()->movers.empty();
 
     // The copies' script and FIT file name the copies. The first rewrite lower-cases the name.
     CStringArray lines;
     lines.SetSize(0);
     lines.Add("#include_ \"" + name + "_VAR.ABI\"");
     lines.Add("#include_ \"" + name + "_INIT.ABI\"");
+    const CString ownScript = copyOwnScriptToPack(name, guid, MISSIONS_FOLDER, lines);
     lines.Add("#include_ \"" + name + "_MP.ABI\"");
     lines.Add("#include_ \"" + name + "_STR.ABI\"");
     lines.Add("#include_ \"" + name + "_LOP.ABI\"");
@@ -413,6 +390,8 @@ void MultiView::OnFileWriteDistributionFileDpk()
     {
         lines.Add("st BrainParameterFile = \"" + name + ORDERS_FILE_SUFFIX);
     }
+
+    const CString ordersScript = copyOrdersScript(name, guid, WARRIORS_FOLDER, map()->movers.size(), lines);
 
     rewriteMissionFile(name, guid, MISSIONS_FOLDER, ".FIT", lines);
 
@@ -435,16 +414,25 @@ void MultiView::OnFileWriteDistributionFileDpk()
     }
 
     response.WriteString(hdPictures);
+    response.WriteString(ownProfilesToPack(*map(), name));
+    // Asked before the file was: they can go along.
+    response.WriteString(unitScriptsToPack(*map(), name).value_or(CString()));
 
     if (orders)
     {
         response.WriteString(WARRIORS_FOLDER + guid + ordersSuffix + "\n");
     }
 
+    response.WriteString(ordersScript);
+    response.WriteString(ownScript);
+
     // The list ends with an empty line.
     response.WriteString("\n");
     response.Close();
-    buildFastFile(RESPONSE_FILE, name + ".fst");
+    // Under the copies' name: NAME.FST can be the game's own, or one MCXTRACT.EXE put there.
+    const CString archive = guid + ".FST";
+    const CString archiveName = distributionArchiveName(name);
+    const bool isPacked = buildFastFile(RESPONSE_FILE, archive);
 
     // The copies go, from the missions, warriors and terrain folders.
     const CString copies = "*" + guid + "*.*";
@@ -470,23 +458,22 @@ void MultiView::OnFileWriteDistributionFileDpk()
     // The .dpk: a save of the mission as it is now, under the save's name, and the FastFile of its files.
     response.Open(RESPONSE_FILE, CFile::modeCreate | CFile::modeWrite);
     response.WriteString("data\\savegame\\" + name + ".MPK\n");
-    response.WriteString(name + ".FST\n\n");
+    response.WriteString(archiveName + "\n\n");
     response.Close();
     multiMap().writeSave(name, guid);
     _chdir("data\\savegame");
     CFile::Rename(name + ".MPK", SAVE_HOLDER);
     CFile::Rename(guid + ".MPK", name + ".MPK");
     _chdir("..\\..");
-    buildFastFile(RESPONSE_FILE, folder + dpkName + ".DPK");
+    const bool isWritten =
+        isPacked && buildFastFile(RESPONSE_FILE, dpk, ListedElsewhere{.name = archiveName, .path = archive});
     DeleteFileA(RESPONSE_FILE);
     _chdir("data\\savegame");
     DeleteFileA(name + ".MPK");
     CFile::Rename(SAVE_HOLDER, name + ".MPK");
     _chdir("..\\..");
-    DeleteFileA(name + ".FST");
+    DeleteFileA(archive);
 
-    CString sound = EditorDataPath();
-    sound += "\\Data\\Sound\\cmpwin.wav";
-    PlaySoundA(sound, nullptr, SND_FILENAME | SND_ASYNC);
+    tellDistributionFile(dpk, isWritten);
     EndWaitCursor();
 }

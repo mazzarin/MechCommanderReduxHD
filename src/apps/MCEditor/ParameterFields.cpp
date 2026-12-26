@@ -8,7 +8,7 @@
 #include "MapPickTool.h"
 #include "ObjectLibrary.h"
 #include "Parameter.h"
-#include "StaticObject.h"
+#include "mission/MCMissionSource.h"
 #include "resource.h"
 
 namespace
@@ -28,7 +28,7 @@ namespace
     inline constexpr int32_t FIRST_LIST_NUMBER = 1;
     inline constexpr int32_t LIST_NUMBER_END = 0x32;
     /// <summary>The target box's styles and the pick button's.</summary>
-    inline constexpr DWORD TARGET_EX_STYLE = WS_EX_NOPARENTNOTIFY;
+    inline constexpr DWORD TARGET_EX_STYLE = WS_EX_NOPARENTNOTIFY | WS_EX_CONTROLPARENT;
     inline constexpr DWORD TARGET_STYLE = WS_TABSTOP | WS_CLIPCHILDREN | SS_NOPREFIX;
     inline constexpr DWORD BUTTON_STYLE = WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON;
     /// <summary>The target's pick button's id.</summary>
@@ -45,10 +45,26 @@ namespace
         CFont* font = CFont::FromHandle(reinterpret_cast<HFONT>(window.SendMessage(WM_GETFONT, 0, 0)));
         return font != nullptr ? reinterpret_cast<WPARAM>(font->m_hObject) : 0;
     }
+
+    /// <summary>
+    /// Lays the box <paramref name="text"/> and the button <paramref name="pick"/> after it over the width of their
+    /// <paramref name="field"/>: placed by its template, the button can end a pixel past it, cut off.
+    /// </summary>
+    void fillWidth(CWnd& field, int text, int pick)
+    {
+        CRect box;
+        field.GetClientRect(box);
+        CRect button = box;
+        button.left = button.right - DialogLayout::across(field, DialogLayout::PICK_BUTTON_WIDTH);
+        box.right = button.left - DialogLayout::across(field, DialogLayout::CLOSE_GAP);
+        field.GetDlgItem(text)->MoveWindow(box);
+        field.GetDlgItem(pick)->MoveWindow(button);
+    }
 }
 
 BEGIN_MESSAGE_MAP(ParameterField, CWnd)
 ON_WM_RBUTTONDOWN()
+ON_MESSAGE(WM_EDITOR_PICK_LEFT, &ParameterField::OnPickLeft)
 END_MESSAGE_MAP()
 
 ParameterField::ParameterField(Parameter& parameter) : parameter(parameter)
@@ -85,6 +101,12 @@ void ParameterField::showOwnerDialog()
     CWnd::FromHandle(::GetParent(CWnd::FromHandle(::GetParent(m_hWnd))->m_hWnd))->ShowWindow(SW_SHOW);
 }
 
+LRESULT ParameterField::OnPickLeft([[maybe_unused]] WPARAM wParam, [[maybe_unused]] LPARAM lParam)
+{
+    showOwnerDialog();
+    return 0;
+}
+
 void ParameterField::OnRButtonDown([[maybe_unused]] UINT nFlags, [[maybe_unused]] CPoint point)
 {
     parameter.reset();
@@ -96,8 +118,7 @@ ON_COMMAND(IDC_OBJECTIVE_AREA_PICK, &AreaField::OnPickButton)
 ON_MESSAGE(WM_EDITOR_PICKED, &AreaField::OnPicked)
 END_MESSAGE_MAP()
 
-AreaField::AreaField(AreaParameter& area)
-    : ParameterField(area), enemiesAllowed(area.extractionZone), area(area), x(area.x), y(area.y)
+AreaField::AreaField(AreaParameter& area) : ParameterField(area), area(area), x(area.x), y(area.y)
 {
     if (area.x != -1)
     {
@@ -109,12 +130,13 @@ BOOL AreaField::createField([[maybe_unused]] DWORD style, const RECT& rect, CWnd
 {
     CreateDlg(MAKEINTRESOURCE(IDD_OBJECTIVE_AREA_DIALOG), parent);
     SetWindowPos(nullptr, rect.left, rect.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+    fillWidth(*this, IDC_OBJECTIVE_AREA_TEXT, IDC_OBJECTIVE_AREA_PICK);
     ShowWindow(SW_SHOW);
     UpdateData(FALSE);
     return createLabel(rect, parent);
 }
 
-bool AreaField::save(EditorMap& map)
+bool AreaField::save([[maybe_unused]] EditorMap& map)
 {
     UpdateData(TRUE);
 
@@ -123,36 +145,6 @@ bool AreaField::save(EditorMap& map)
         return false;
     }
 
-    int32_t col = 0;
-    int32_t row = 0;
-
-    if (!area.isSet())
-    {
-        // A new centre: the flag object goes on its cell, unless another area's is there.
-        map.worldToCell(x, y, &col, &row);
-        auto flag = std::make_unique<StaticObject>(flagObjectId(), col, row, 0);
-
-        if (map.addObject(flag.get()))
-        {
-            flag.release();
-        }
-    }
-    else
-    {
-        // The flag on the old centre's cell moves to the new one's.
-        map.worldToCell(area.x, area.y, &col, &row);
-        // EB-147 fixed: the original moves whatever stands there, a building too.
-        EditorObject* flag = map.areaFlagAt(col, row);
-        map.worldToCell(x, y, &col, &row);
-
-        // EB-093: the original moves no object (null) as well.
-        if (flag != nullptr)
-        {
-            map.moveObject(*flag, col, row);
-        }
-    }
-
-    area.extractionZone = enemiesAllowed != FALSE;
     area.x = x;
     area.y = y;
     return true;
@@ -160,7 +152,6 @@ bool AreaField::save(EditorMap& map)
 
 void AreaField::DoDataExchange(CDataExchange* pDX)
 {
-    DDX_Check(pDX, IDC_ENEMIES_ALLOWED_IN_AREA, enemiesAllowed);
     DDX_Text(pDX, IDC_OBJECTIVE_AREA_TEXT, text);
 }
 
@@ -172,14 +163,16 @@ void AreaField::OnPickButton()
 LRESULT AreaField::OnPicked([[maybe_unused]] WPARAM wParam, LPARAM lParam)
 {
     const POINT& point = *reinterpret_cast<const POINT*>(lParam);
-    x = point.x;
-    y = point.y;
-    CString picked;
-    picked.Format(POINT_FORMAT, x, y);
 
-    // The original empties the text for no point, then takes the formatted one anyway.
-    text = picked;
-    UpdateData(FALSE);
+    // EB-204 fixed: the original takes a pick given up as the point (-1, -1).
+    if (point.x != NOTHING_PICKED)
+    {
+        x = point.x;
+        y = point.y;
+        text.Format(POINT_FORMAT, x, y);
+        UpdateData(FALSE);
+    }
+
     showOwnerDialog();
     return 0;
 }
@@ -276,15 +269,9 @@ PathField::PathField(PathParameter& path) : ParameterField(path), path(path)
 BOOL PathField::createField([[maybe_unused]] DWORD style, const RECT& rect, CWnd* parent, [[maybe_unused]] UINT id)
 {
     CreateDlg(MAKEINTRESOURCE(IDD_BROWSE_FIELD_DIALOG), parent);
-    CRect field(rect);
+    const CRect field(rect);
     SetWindowPos(nullptr, field.left, field.top, field.Width(), field.Height(), SWP_NOZORDER);
-    // The box and its button fill the field's width.
-    field.OffsetRect(-field.TopLeft());
-    CRect pick = field;
-    pick.left = pick.right - DialogLayout::across(*this, DialogLayout::PICK_BUTTON_WIDTH);
-    field.right = pick.left - DialogLayout::across(*this, DialogLayout::CLOSE_GAP);
-    GetDlgItem(IDC_BROWSE_FIELD_TEXT)->MoveWindow(field);
-    GetDlgItem(IDC_BROWSE_FIELD_PICK)->MoveWindow(pick);
+    fillWidth(*this, IDC_BROWSE_FIELD_TEXT, IDC_BROWSE_FIELD_PICK);
     ShowWindow(SW_SHOW);
     UpdateData(FALSE);
     return createLabel(rect, parent);
@@ -318,6 +305,12 @@ void PathField::OnPickButton()
 
 LRESULT PathField::OnPicked(WPARAM wParam, LPARAM lParam)
 {
+    if (wParam == 0)
+    {
+        showOwnerDialog();
+        return 0;
+    }
+
     text.Empty();
     points.clear();
     const auto* picked = reinterpret_cast<const POINT*>(lParam);
@@ -345,8 +338,8 @@ ON_WM_ERASEBKGND()
 ON_MESSAGE(WM_SETTEXT, &TargetField::OnSetText)
 END_MESSAGE_MAP()
 
-TargetField::TargetField(TargetParameter& target, int32_t filter)
-    : ParameterField(target), target(target), filter(filter)
+TargetField::TargetField(TargetParameter& target, int32_t filter, bool either)
+    : ParameterField(target), target(target), filter(filter), either(either)
 {
 }
 
@@ -427,11 +420,17 @@ LRESULT TargetField::OnSetText(WPARAM wParam, LPARAM lParam)
 void TargetField::OnPickButton()
 {
     // A structure target picks a structure, a unit target a unit.
-    requestPick((target.structure ? PICK_STRUCTURE : PICK_UNIT) | filter << 0x10);
+    const int32_t kind = target.structure ? PICK_STRUCTURE : PICK_UNIT;
+    requestPick((either ? PICK_UNIT_OR_STRUCTURE : kind) | filter << 0x10);
 }
 
 bool TargetField::save(EditorMap& map)
 {
+    if (either && objectId != -1)
+    {
+        target.structure = !isMoverClass(objectIdClass(static_cast<uint32_t>(objectId)));
+    }
+
     if (isWallTargetId(static_cast<uint32_t>(objectId)))
     {
         target.cellCol = cellCol;
@@ -456,19 +455,11 @@ bool TargetField::save(EditorMap& map)
 
 LRESULT TargetField::OnPicked(WPARAM wParam, LPARAM lParam)
 {
-    const POINT& cell = *reinterpret_cast<const POINT*>(lParam);
-    cellCol = cell.x;
-    cellRow = cell.y;
-
-    if (cellCol == -1)
+    // EB-204 fixed: the original empties the field for a pick given up.
+    if (const POINT& cell = *reinterpret_cast<const POINT*>(lParam); cell.x != NOTHING_PICKED)
     {
-        cellCol = -1;
-        cellRow = -1;
-        objectId = -1;
-        SetWindowText(nullptr);
-    }
-    else
-    {
+        cellCol = cell.x;
+        cellRow = cell.y;
         const auto id = static_cast<uint32_t>(wParam);
         SetWindowText(targetName(id));
         objectId = static_cast<int32_t>(id);
@@ -539,12 +530,19 @@ BOOL DirectionField::createField(DWORD style, const RECT& rect, CWnd* parent, UI
         SendMessage(CB_INSERTSTRING, static_cast<WPARAM>(i), reinterpret_cast<LPARAM>(static_cast<LPCTSTR>(name)));
     }
 
-    SendMessage(CB_SETCURSEL, static_cast<WPARAM>(direction.value), 0);
+    SendMessage(CB_SETCURSEL, static_cast<WPARAM>(MCEscortDirection::Of(static_cast<int32_t>(direction.value))), 0);
     return created;
 }
 
 bool DirectionField::save([[maybe_unused]] EditorMap& map)
 {
-    direction.value = static_cast<long>(SendMessage(CB_GETCURSEL, 0, 0));
+    const auto chosen = static_cast<int32_t>(SendMessage(CB_GETCURSEL, 0, 0));
+
+    // One left as it is keeps its number, 1998's a few degrees off straight ahead.
+    if (chosen != MCEscortDirection::Of(static_cast<int32_t>(direction.value)))
+    {
+        direction.value = MCEscortDirection::Degrees(chosen);
+    }
+
     return true;
 }

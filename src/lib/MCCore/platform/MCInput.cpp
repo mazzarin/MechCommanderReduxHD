@@ -2,6 +2,7 @@
 #include "platform/MCInput.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCWindows1252.h"
 #include <exception>
 
 namespace
@@ -1933,49 +1934,14 @@ namespace MCInput
         return static_cast<int32_t>(value);
     }
 
-    namespace
-    {
-        /// <summary>Windows-1252's 0x80-0x9F: each byte's code point, 0 for the five it leaves undefined.</summary>
-        constexpr uint32_t Windows1252First = 0x80;
-        constexpr std::array<uint16_t, 32> Windows1252High = {
-            0x20ac, 0,      0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160,
-            0x2039, 0x0152, 0,      0x017d, 0,      0,      0x2018, 0x2019, 0x201c, 0x201d, 0x2022,
-            0x2013, 0x2014, 0x02dc, 0x2122, 0x0161, 0x203a, 0x0153, 0,      0x017e, 0x0178};
-    }
-
     int CodePointToWindows1252(uint32_t codePoint)
     {
-        if (codePoint < 0x80 || (codePoint >= 0xa0 && codePoint <= 0xff))
-        {
-            return static_cast<int>(codePoint);
-        }
-
-        // The five positions of 0x80..0x9F Windows-1252 leaves undefined map to themselves (as Windows does).
-        if (codePoint == 0x81 || codePoint == 0x8d || codePoint == 0x8f || codePoint == 0x90 || codePoint == 0x9d)
-        {
-            return static_cast<int>(codePoint);
-        }
-
-        for (size_t i = 0; i < Windows1252High.size(); i++)
-        {
-            if (Windows1252High[i] != 0 && Windows1252High[i] == codePoint)
-            {
-                return static_cast<int>(Windows1252First + i);
-            }
-        }
-
-        return -1;
+        const std::optional<uint8_t> byte = MCWindows1252::ByteOf(codePoint);
+        return byte.has_value() ? *byte : -1;
     }
 
     uint32_t Windows1252ToCodePoint(uint8_t byte)
     {
-        if (byte < Windows1252First || byte >= Windows1252First + Windows1252High.size())
-        {
-            return byte;
-        }
-
-        // The five positions Windows-1252 leaves undefined stay themselves (as Windows does).
-        const uint16_t point = Windows1252High[byte - Windows1252First];
-        return point != 0 ? point : byte;
+        return MCWindows1252::CodePointOf(byte);
     }
 }

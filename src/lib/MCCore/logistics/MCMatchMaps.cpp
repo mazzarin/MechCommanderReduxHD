@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "logistics/MCMatchMaps.h"
+#include "logistics/MCAddedMaps.h"
 #include "logistics/MCFanMaps.h"
 #include "logistics/MCMissionNames.h"
 #include "MCPort.h"
@@ -141,6 +142,11 @@ namespace
             map.By = fan->get().By;
             map.Listed = fan->get().Listed;
             MCFanMaps::FixDescription(map.File, map.Description);
+        }
+        else
+        {
+            // Port-only (Redux HD): a map the player added says who made it.
+            map.By = MCAddedMaps::AuthorsOf(map.File);
         }
 
         MCDropNameLine(map.Description, map.Name, map.Written);

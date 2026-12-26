@@ -98,7 +98,7 @@ bool InitAlphaLookup(const uint8_t* palette, const char* dataPath)
     {
         const CString fastFileName = CString(dataPath) + MISC_FAST_FILE;
 
-        if (!file.Open(fastFileName, CFile::modeRead))
+        if (!file.Open(fastFileName, CFile::modeRead | CFile::shareDenyNone))
         {
             CString message;
             message.LoadString(IDS_YOU_CANNOT_OPEN_MECHCOMMANDER);
@@ -144,7 +144,7 @@ bool InitAlphaLookup(const uint8_t* palette, const char* dataPath)
         text.resize(findData.nFileSizeLow);
         // Original behaviour (EB-042): the editor opens "AlphaPal.ini" in the current folder, which is the data path
         // once a document has been made (DreditorDoc's OnNewDocument changes to it), and ignores the result.
-        file.Open(path, CFile::modeRead);
+        file.Open(path, CFile::modeRead | CFile::shareDenyNone);
         file.Read(text.data(), findData.nFileSizeLow);
     }
 

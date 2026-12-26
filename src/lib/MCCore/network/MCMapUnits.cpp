@@ -32,7 +32,6 @@ namespace
     constexpr int32_t StartGesture = 2;
     /// <summary>Seconds a minute, and the most minutes and seconds' digits the map maker types.</summary>
     constexpr int32_t SecondsAMinute = 60;
-    constexpr size_t MinuteDigitsMost = 2;
     constexpr size_t SecondDigits = 2;
 
     /// <summary>The side a unit of <paramref name="side"/> is written and played on: a unit on none is Team 1's (1998's "Other").</summary>
@@ -289,22 +288,35 @@ std::vector<int32_t> MCUnitPartIds(const std::vector<MCUnitSlot>& units, bool ma
     return ids;
 }
 
+std::vector<MCUnitPlace> MCMatchUnitPlaces(const std::vector<MCUnitSlot>& units)
+{
+    std::vector<MCUnitPlace> places;
+    std::ranges::transform(GroupSlots(units, true), std::back_inserter(places),
+                           [](const GroupSlot& slot) { return MCUnitPlace{.Group = slot.Group, .Role = slot.Slot}; });
+    return places;
+}
+
 std::string MCUnitNumberText(int32_t partId)
 {
     return partId < 0 ? std::string("Unit -") : std::format("Unit 0x{:x}", partId);
 }
 
-int32_t MCUnitEntryOf(bool exists, int32_t entryTime)
+int32_t MCUnitEntryOf(bool exists, bool isAwake, int32_t entryTime)
 {
     if (exists)
     {
-        return MCUnitEntry::InPlay;
+        return isAwake ? MCUnitEntry::InPlay : MCUnitEntry::Asleep;
     }
 
     return entryTime > 0 ? entryTime : MCUnitEntry::OutOfPlay;
 }
 
 std::optional<int32_t> MCUnitEntryTimeOf(std::string_view typed)
+{
+    return MCMinutesOf(typed, MCUnitEntry::Latest);
+}
+
+std::optional<int32_t> MCMinutesOf(std::string_view typed, int32_t most)
 {
     constexpr std::string_view Blanks = " \t";
     const size_t first = typed.find_first_not_of(Blanks);
@@ -319,7 +331,9 @@ std::optional<int32_t> MCUnitEntryTimeOf(std::string_view typed)
     const std::string_view minutes = typed.substr(0, colon);
     const std::string_view seconds = colon == std::string_view::npos ? std::string_view("00") : typed.substr(colon + 1);
 
-    if (!AllDigits(minutes, MinuteDigitsMost) || seconds.size() != SecondDigits || !AllDigits(seconds, SecondDigits))
+    const size_t minuteDigits = std::to_string(most / SecondsAMinute).size();
+
+    if (!AllDigits(minutes, minuteDigits) || seconds.size() != SecondDigits || !AllDigits(seconds, SecondDigits))
     {
         return std::nullopt;
     }
@@ -327,7 +341,7 @@ std::optional<int32_t> MCUnitEntryTimeOf(std::string_view typed)
     const int32_t secondsPart = NumberOf(seconds);
     const int32_t total = NumberOf(minutes) * SecondsAMinute + secondsPart;
 
-    if (secondsPart >= SecondsAMinute || total <= 0 || total > MCUnitEntry::Latest)
+    if (secondsPart >= SecondsAMinute || total <= 0 || total > most)
     {
         return std::nullopt;
     }
@@ -408,7 +422,7 @@ MCMissionUnitsText MCMatchUnitsText(const std::vector<MCMissionUnit>& units, std
         text += std::format("f Rotation = {}\n", FitNumber(unit.Rotation));
         text += std::format("ul Gesture = {}\n", StartGesture);
         text += "f Velocity = 0.0\n";
-        text += "l Active = 1\n";
+        text += std::format("l Active = {}\n", MCUnitIsAwake(unit.Entry) ? 1 : 0);
         text += std::format("l Exists = {}\n\n", MCUnitExistsAtStart(unit.Entry) ? 1 : 0);
     }
 
