@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "SettingsPlayerDialog.h"
+#include "DialogTheme.h"
 #include "EditorText.h"
 #include "PlayerBriefingDialog.h"
 #include "resource.h"

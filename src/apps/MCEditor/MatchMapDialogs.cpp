@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MatchMapDialogs.h"
+#include "DialogTheme.h"
 #include "EditorText.h"
 #include "resource.h"
 
