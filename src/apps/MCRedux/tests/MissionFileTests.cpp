@@ -16,6 +16,7 @@
 #include "../../MCEditor/MoverObject.h"
 #include "../../MCEditor/Objective.h"
 #include "../../MCEditor/ObjectLibrary.h"
+#include "../../MCEditor/PieceCatalog.h"
 #include "../../MCEditor/StaticObject.h"
 #include "../../MCEditor/TileLibrary.h"
 #include "../../MCEditor/UnitBrain.h"
@@ -301,6 +302,42 @@ namespace
         REQUIRE(document.openMap(game.MapPath(YardMap), true));
         static_cast<void>(MCEditorTestGame::Said());
     }
+
+    /// <summary>The middle cell of the first tile of <paramref name="map"/> with a wall.</summary>
+    MCMapCell FirstWall(EditorMap& map)
+    {
+        for (int32_t tile = 0; tile < map.maxRow * map.maxCol; tile++)
+        {
+            const MCMapCell at{.Col = tile % map.maxCol * MAP_CELLS_PER_TILE + 1,
+                               .Row = tile / map.maxCol * MAP_CELLS_PER_TILE + 1};
+
+            if (map.wallAtCell(at.Col, at.Row) != OVERLAY_NONE)
+            {
+                return at;
+            }
+        }
+
+        FAIL("no wall");
+        return {};
+    }
+
+    /// <summary>The first kind of mines the editor places.</summary>
+    uint32_t MineId()
+    {
+        for (const PieceKind& kind : kindsOf(PiecePage::Buildings))
+        {
+            for (const Piece& piece : piecesOf(PiecePage::Buildings, kind.value))
+            {
+                if (MCIsPassedOverOnMap(objectFrame(piece.art.id).fitId))
+                {
+                    return piece.art.id;
+                }
+            }
+        }
+
+        FAIL("no mines");
+        return 0;
+    }
 }
 
 TEST_CASE("Mission file: a mission's text put on a stock map is saved and opened as it says")
@@ -402,16 +439,7 @@ TEST_CASE("Mission file: orders that wait for a wall to fall are kept, and a los
     {
         MapDocument document;
         OpenYard(document, game);
-        std::optional<MCMapCell> wall;
-
-        for (int32_t cell = 0; !wall.has_value() && cell < document.map->maxRow * document.map->maxCol; cell++)
-        {
-            const MCMapCell at{.Col = cell % document.map->maxCol * MAP_CELLS_PER_TILE + 1,
-                               .Row = cell / document.map->maxCol * MAP_CELLS_PER_TILE + 1};
-            wall = document.map->wallAtCell(at.Col, at.Row) != OVERLAY_NONE ? std::optional(at) : std::nullopt;
-        }
-
-        REQUIRE(wall.has_value());
+        const MCMapCell wall = FirstWall(*document.map);
         MCMissionReading reading = MCReadMission(Yard);
         MCMissionUnitSource& walker = reading.Mission.Units[1];
         MCMissionOrders patrol = walker.Orders;
@@ -955,6 +983,58 @@ TEST_CASE("Mission file: what a text says that isn't on its map is named with it
         "22: warden: there is no wall at [1, 1]\n");
     CHECK_EQ(mistakesWith("[[90, 90]]", "[[90, 90], [90, 700]]"),
              "37: a marker: [90, 700] is off the map, which has 357 columns and 357 rows\n");
+    // Its next order would never come.
+    CHECK_EQ(mistakesWith("\"do\": \"patrol loop\",",
+                          "\"do\": \"patrol loop\", \"until\": { \"captured\": \"left turret\" },"),
+             "26: walker: a \"Missile Turret\" can't be captured\n");
+    CHECK_EQ(
+        mistakesWith("\"do\": \"patrol loop\",", "\"do\": \"patrol loop\", \"until\": { \"captured\": \"plant\" },"),
+        "");
+
+    // An event's.
+    const auto mistakesOfEvent = [&mistakesWith](std::string_view when, std::string_view act)
+    {
+        return mistakesWith(
+            "\"markers\":",
+            std::format("\"events\": {{ \"one\": {{ \"when\": {}, \"do\": {} }} }}, \"markers\":", when, act));
+    };
+
+    constexpr std::string_view AtOnce = R"({ "time": "0:01" })";
+    constexpr std::string_view Alarm = R"({ "alarm": "on" })";
+    CHECK_EQ(mistakesOfEvent(AtOnce, R"({ "orders": { "do": "none", "until": { "captured": "left turret" } },
+                                          "for": "walker" })"),
+             "37: one: a \"Missile Turret\" can't be captured\n");
+
+    // What falls once counts once.
+    CHECK_EQ(mistakesOfEvent(R"({ "destroyed": ["plant", "left turret", "plant"], "at least": 2 })", Alarm),
+             "37: one: plant is named twice\n");
+    const MCMapCell wall = FirstWall(*document.map);
+    CHECK_EQ(mistakesOfEvent(std::format(R"({{ "destroyed": [[{0}, {1}], "plant", [{2}, {1}]], "at least": 2 }})",
+                                         wall.Col, wall.Row, wall.Col + 1),
+                             Alarm),
+             std::format("37: one: [{0}, {1}] and [{2}, {1}] are the same wall or bridge\n", wall.Col, wall.Row,
+                         wall.Col + 1));
+
+    // The game has no object for a mine, and gives its number to the next thing on its tile.
+    const MCMapCell mines{.Col = 150, .Row = 150};
+    REQUIRE(document.map->addObject(new StaticObject(MineId(), mines.Col, mines.Row, 0)));
+    const auto mistakesOfMines = [&](std::string_view when, std::string_view act)
+    {
+        const MCMissionReading reading = MCReadMission(Replaced(
+            Replaced(std::string(Yard), "\"plant\": {",
+                     std::format("\"mines\": {{ \"type\": \"{}\", \"at\": [{}, {}] }}, \"plant\": {{",
+                                 objectTypeName(MineId()), mines.Col, mines.Row)),
+            "\"markers\":",
+            std::format("\"events\": {{ \"one\": {{ \"when\": {}, \"do\": {} }} }}, \"markers\":", when, act)));
+        REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+        return LinesOf(mistakesOnMap(*document.map, reading));
+    };
+
+    const std::string noTarget = std::format("37: one: mines: a \"{}\" can't be a target\n", objectTypeName(MineId()));
+    CHECK_EQ(mistakesOfMines(AtOnce, R"({ "destroy": "mines" })"), noTarget);
+    CHECK_EQ(mistakesOfMines(R"({ "damaged": "mines", "to": 50 })", Alarm), noTarget);
+    // Its place is one all the same.
+    CHECK_EQ(mistakesOfMines(R"({ "near": "mines", "who": "team 1" })", Alarm), "");
 }
 
 /// <summary>

@@ -1172,7 +1172,8 @@ namespace
             }
 
             checkTarget(path + "/until/destroyed", who, orders.Until.Destroyed);
-            checkTarget(path + "/until/captured", who, orders.Until.Captured);
+            // An order waits for ever for what can't be captured.
+            checkCapture(path + "/until/captured", who, orders.Until.Captured);
         }
 
         void checkWall(const std::string& path, std::string_view who, const std::optional<MCMapCell>& wall)
