@@ -574,6 +574,41 @@ TEST_CASE("Mission read back: an objective that isn't read is noted")
     CHECK(left.contains("let no enemy leave"));
 }
 
+/// <summary>A profile more units have is read and looked up once, one that isn't there too.</summary>
+TEST_CASE("Mission read back: the profile of units of a kind is read once")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_profiles");
+    game.TakeUnitArchive();
+    std::string text = PostsWith({});
+
+    for (const std::string_view unit : {R"("type": "Mad Cat A", )", R"("type": "Mad Cat W", )"})
+    {
+        text.replace(text.find(unit), unit.size(), R"("type": "Mad Cat A", "equipment": { "C ER PPC": 1 }, )");
+    }
+
+    MapDocument document;
+    SaveOnYard(game, document, text);
+
+    for (const bool isThere : {true, false})
+    {
+        int32_t asked = 0;
+        const GameFileReader read = [&, saved = SavedReader(game)](std::string_view path)
+        {
+            const bool isOwn = lowerOf(path).starts_with("data\\missions\\profiles\\x");
+            asked += isOwn ? 1 : 0;
+            return isOwn && !isThere ? std::optional<std::vector<uint8_t>>() : saved(path);
+        };
+
+        REQUIRE(readMissionBack(*document.map, document.database, SavedMap(YardMap), read).has_value());
+        CHECK_EQ(asked, 1);
+    }
+}
+
 namespace
 {
     /// <summary>

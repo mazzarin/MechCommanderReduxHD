@@ -1530,7 +1530,7 @@ namespace
 
         /// <summary>
         /// The unit of a profile of the mission's own, "x3k09ab1", by its file: which it is, and its equipment. None for one
-        /// of the game's, and for a file no save writes.
+        /// of the game's, and for a file no save writes. Units with the same equipment have the same file, read once.
         /// </summary>
         std::optional<UnitOfProfile> equippedUnitOf(const std::string& profile)
         {
@@ -1539,6 +1539,18 @@ namespace
                 return std::nullopt;
             }
 
+            const auto [known, isNew] = _equipped.try_emplace(lowerOf(profile));
+
+            if (isNew)
+            {
+                known->second = readEquippedUnit(profile);
+            }
+
+            return known->second;
+        }
+
+        std::optional<UnitOfProfile> readEquippedUnit(const std::string& profile)
+        {
             const std::optional<std::string> file = gameTextOf(_read, PROFILES_FOLDER, profile, FIT_EXTENSION);
 
             if (!file.has_value())
@@ -2853,6 +2865,8 @@ namespace
         FitText _orders{{}};
         /// <summary>The game's units and parts, once a unit has equipment of its own.</summary>
         std::optional<MissionStock> _stock;
+        /// <summary>The units of the mission's own profiles, by their names in lower case; none for one that doesn't read.</summary>
+        std::map<std::string, std::optional<UnitOfProfile>> _equipped;
         MissionScript _script;
         MissionReadBack _result;
         /// <summary>The buildings, in the script's order, and the place in it of each it names.</summary>
