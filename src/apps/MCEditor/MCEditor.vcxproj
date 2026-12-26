@@ -128,6 +128,7 @@
     <ClCompile Include="EventsBoxEdit.cpp" />
     <ClCompile Include="EventsDialog.cpp" />
     <ClCompile Include="EventSettingsLayout.cpp" />
+    <ClCompile Include="FileNumbers.cpp" />
     <ClCompile Include="FindBar.cpp" />
     <ClCompile Include="FindingText.cpp" />
     <ClCompile Include="FindModel.cpp" />
@@ -525,6 +526,7 @@
     <ClInclude Include="EventsBoxEdit.h" />
     <ClInclude Include="EventsDialog.h" />
     <ClInclude Include="EventSettingsLayout.h" />
+    <ClInclude Include="FileNumbers.h" />
     <ClInclude Include="FindBar.h" />
     <ClInclude Include="FindingText.h" />
     <ClInclude Include="FindingTone.h" />

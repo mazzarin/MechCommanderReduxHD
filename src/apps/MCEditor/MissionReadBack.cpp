@@ -301,12 +301,12 @@ namespace
 
         MissionReadBack run()
         {
-            findOldNumbers();
             putMission(_map, settings());
             readTexts();
 
             noteUnreadFiles();
 
+            findNumbersByCell();
             readBuildings();
             const std::vector<ScriptCheck> checks = _script.checks();
             readStations(checks);
@@ -825,78 +825,93 @@ namespace
             return plain;
         }
 
-        /// <summary>The building of number <paramref name="partId"/>, or the one the 1998 editor meant by it.</summary>
-        EditorObject* objectOf(int32_t partId)
+        /// <summary>
+        /// The building the script means by number <paramref name="partId"/>: the one the game gives it, or the one the 1998
+        /// editor did where the game has none of it, or another (findNumbersByCell).
+        /// </summary>
+        EditorObject* meantBy(int32_t partId) const
         {
-            if (EditorObject* const object = objectInPlay(partId); object != nullptr)
+            if (_isByCell)
             {
-                return object;
+                return structureByCell(partId);
             }
 
-            const auto old = _oldNumbers.find(partId);
-
-            if (old == _oldNumbers.end())
-            {
-                return nullptr;
-            }
-
-            note("The script uses building number {}, which the game does not have. The editor reads it as the {} at "
-                 "{}.",
-                 partId, objectTypeName(old->second->id), placeName(*old->second));
-            return old->second;
+            EditorObject* const object = _map.structureInFile(partId);
+            return object != nullptr ? object : _map.structureOfOldNumber(partId);
         }
 
-        EditorObject* objectInPlay(int64_t partId) const
+        /// <summary>The building the map editor numbers <paramref name="partId"/>: it counts a tile's buildings by their cells.</summary>
+        EditorObject* structureByCell(int32_t partId) const
         {
-            constexpr int64_t IdsPerBlock = int64_t{MCMapBlockTiles} * MCStructurePartIdsPerTile;
-            const int64_t index = partId - MCFirstStructurePartId;
+            const int32_t index = partId - MCFirstStructurePartId;
 
             if (index < 0)
             {
                 return nullptr;
             }
 
-            const int64_t tile = index % IdsPerBlock;
-            return _map.structureAt(static_cast<long>(index / IdsPerBlock),
-                                    static_cast<long>(tile / MCStructurePartIdsPerTile),
-                                    static_cast<long>(tile % MCStructurePartIdsPerTile));
+            const int32_t tile = index / MCStructurePartIdsPerTile;
+            return _map.structureAt(tile / MCMapBlockTiles, tile % MCMapBlockTiles, index % MCStructurePartIdsPerTile);
         }
 
         /// <summary>
-        /// Finds the buildings the 1998 editor gave another number than the game: it counted the mines on their tile, and the
-        /// game passes over them. Read before the map's own Extraction Markers go.
+        /// Finds whether the script counts a tile's buildings by their cells, as the 1998 editor did, where the map's file has
+        /// them in another order: the names it made up ("Perimeter_Alarm_016260003") are then those of other kinds of
+        /// buildings than the game gives their numbers. The map maker meant the buildings of the names' kinds (BaseAssa's
+        /// Perimeter Alarm, which the game takes for a tree).
         /// </summary>
-        void findOldNumbers()
+        void findNumbersByCell()
         {
-            std::map<std::pair<int32_t, int32_t>, int32_t> counts;
-            std::map<std::pair<int32_t, int32_t>, bool> hasMine;
-
-            for (EditorObject* object : _map.objects)
+            for (const ScriptLine& line : linesOfInit())
             {
-                std::pair<int32_t, int32_t> tile;
-                _map.blockVertex(*object, &tile.first, &tile.second);
-                const int32_t number = counts[tile]++;
+                const size_t equals = line.text.find('=');
+                const std::string name = line.said.substr(0, line.said.find_first_of(" ="));
 
-                if (MCIsPassedOverOnMap(objectFrame(object->id).fitId))
+                if (equals == std::string::npos || !isMadeName(name))
                 {
-                    hasMine[tile] = true;
+                    continue;
                 }
-                else if (hasMine[tile])
+
+                const int32_t number = partIdOf(std::string_view(line.text).substr(equals + 1)).value_or(0);
+                const EditorObject* const inPlay = _map.structureInFile(number);
+                const EditorObject* const byCell = structureByCell(number);
+
+                if (inPlay == nullptr || byCell == nullptr || isOfKind(name, *inPlay) || !isOfKind(name, *byCell))
                 {
-                    _oldNumbers[MCStructurePartId(tile.first, tile.second, number)] = object;
+                    continue;
                 }
+
+                _isByCell = true;
+                note("The game uses the number of {} for the {} at {}. The editor reads it as the {} at {}.",
+                     inQuotes(name), objectTypeName(inPlay->id), placeName(*inPlay), objectTypeName(byCell->id),
+                     placeName(*byCell));
             }
         }
 
+        /// <summary>The building of number <paramref name="partId"/> (meantBy), with a note where the game has none of it.</summary>
+        EditorObject* objectOf(int32_t partId)
+        {
+            EditorObject* const object = meantBy(partId);
+
+            if (object != nullptr && !_isByCell && _map.structureInFile(partId) == nullptr)
+            {
+                note("The script uses building number {}, which the game does not have. The editor reads it as the "
+                     "{} at {}.",
+                     partId, objectTypeName(object->id), placeName(*object));
+            }
+
+            return object;
+        }
+
         /// <summary>
-        /// The building a script means by <paramref name="said"/>: its number, or its place (getTerrainObjectPartId). None for
-        /// another value; null where none stands.
+        /// The number a script calls a building by: the number itself, or its place, a block, a vertex and a number on it
+        /// (getTerrainObjectPartId). None for another value; no building's for a place off the map.
         /// </summary>
-        std::optional<EditorObject*> buildingOf(std::string_view said)
+        std::optional<int32_t> partIdOf(std::string_view said) const
         {
             if (const std::optional<int32_t> id = wholeNumberOf(said); id.has_value())
             {
-                return *id >= MCFirstStructurePartId ? std::optional(objectOf(*id)) : std::nullopt;
+                return *id >= MCFirstStructurePartId ? id : std::nullopt;
             }
 
             for (const std::string_view form : {"getterrainobjectpartid(?,?)", "getterrainobjectpartid(?,?,?)"})
@@ -910,11 +925,31 @@ namespace
                         place[i] = wholeNumberOf((*parts)[i]).value_or(-1);
                     }
 
-                    return _map.structureAt(place[0], place[1], place[2]);
+                    const auto [block, vertex, number] = place;
+                    const int32_t blocks = (_map.maxRow + 1) / MAP_BLOCK_TILES;
+                    const bool isPlace = block >= 0 && block < blocks * blocks && vertex >= 0 &&
+                                         vertex < MCMapBlockTiles && number >= 0 && number < MCStructurePartIdsPerTile;
+                    return isPlace ? MCStructurePartId(block, vertex, number) : 0;
                 }
             }
 
             return std::nullopt;
+        }
+
+        /// <summary>
+        /// The building a script means by <paramref name="said"/> (partIdOf). None for another value; null where none stands.
+        /// </summary>
+        std::optional<EditorObject*> buildingOf(std::string_view said)
+        {
+            const std::optional<int32_t> id = partIdOf(said);
+            return id.has_value() ? std::optional(objectOf(*id)) : std::nullopt;
+        }
+
+        /// <summary>The script's first time through, its "function init".</summary>
+        std::span<const ScriptLine> linesOfInit() const
+        {
+            const auto first = std::ranges::find(_script.lines, "function init", &ScriptLine::text);
+            return std::span(first, std::ranges::find(first, _script.lines.end(), "endfunction", &ScriptLine::text));
         }
 
         /// <summary>
@@ -923,13 +958,10 @@ namespace
         /// </summary>
         void readBuildings()
         {
-            const auto first = std::ranges::find(_script.lines, "function init", &ScriptLine::text);
-            const auto last = std::ranges::find(first, _script.lines.end(), "endfunction", &ScriptLine::text);
-
             // The control named last, whose buildings the lines after it are about.
             std::string control;
 
-            for (const ScriptLine& line : std::ranges::subrange(first, last))
+            for (const ScriptLine& line : linesOfInit())
             {
                 if (!readName(line, control) && !readSide(line, control))
                 {
@@ -1218,21 +1250,26 @@ namespace
         }
 
         /// <summary>
+        /// Whether a name the map editor made up is one it makes for a building as <paramref name="object"/> is.
+        /// </summary>
+        static bool isOfKind(const std::string& name, const EditorObject& object)
+        {
+            // A turret no control has: its class has no name. And any building a team is to capture has a bay's.
+            constexpr std::string_view Unlinked = "unlinkedturret";
+            constexpr std::string_view Captured = "mech_bay";
+            std::string own = lowerOf(static_cast<const char*>(ObjectLibrary::className(objectIdClass(object.id))));
+            std::ranges::replace(own, ' ', '_');
+            const std::string said = lowerOf(name.substr(0, name.rfind('_')));
+            return said == Captured || said == (own.empty() ? Unlinked : own);
+        }
+
+        /// <summary>
         /// Says so when the script's name for <paramref name="building"/> is of another kind than the building's own, so that
         /// the map editor can't give it the part the script does.
         /// </summary>
         void checkKind(const FoundBuilding& building)
         {
-            // A turret no control has: its class has no name. And any building a team is to capture has a bay's.
-            constexpr std::string_view Unlinked = "unlinkedturret";
-            constexpr std::string_view Captured = "mech_bay";
-            const int32_t objectClass = objectIdClass(building.object->id);
-            std::string own = lowerOf(static_cast<const char*>(ObjectLibrary::className(objectClass)));
-            std::ranges::replace(own, ' ', '_');
-
-            const std::string said = lowerOf(building.name.substr(0, building.name.rfind('_')));
-
-            if (isMadeName(building.name) && said != Captured && said != (own.empty() ? Unlinked : own))
+            if (isMadeName(building.name) && !isOfKind(building.name, *building.object))
             {
                 note("The script uses the {} at {} as a different type of building, {}. The editor cannot read what it "
                      "controls or does.",
@@ -1752,12 +1789,13 @@ namespace
             unit.brain = read.release();
         }
 
-        /// <summary>The building a guard has by the number the 1998 editor gave it (findOldNumbers).</summary>
+        /// <summary>The building a guard has by its number in the map's file; the orders' own reading counts as a save does.</summary>
         void findGuarded(GuardBrain& guard, int32_t warrior)
         {
             TargetParameter& target = guard.structure;
             const int32_t number = _orders.whole(std::format("Warrior{}Static0", warrior), "Value");
-            const EditorObject* const object = target.isSet() ? nullptr : objectOf(number);
+            const EditorObject* const object = objectOf(number);
+            target.reset();
 
             if (object != nullptr)
             {
@@ -2476,9 +2514,7 @@ namespace
         {
             const auto building = [this](int32_t number)
             {
-                const auto old = _oldNumbers.find(number);
-                EditorObject* const object = objectInPlay(number);
-                const EditorObject* const meant = object == nullptr && old != _oldNumbers.end() ? old->second : object;
+                const EditorObject* const meant = meantBy(number);
                 return meant != nullptr ? _map.objectPartId(*meant) : number;
             };
 
@@ -2972,8 +3008,8 @@ namespace
         std::vector<FoundBuilding> _buildings;
         std::map<std::string, size_t> _names;
         std::map<const EditorObject*, size_t> _places;
-        /// <summary>The buildings the 1998 editor numbered otherwise, by the numbers it gave them (findOldNumbers).</summary>
-        std::map<int32_t, EditorObject*> _oldNumbers;
+        /// <summary>Whether the script counts a tile's buildings by their cells (findNumbersByCell).</summary>
+        bool _isByCell = false;
         /// <summary>The names of those not on the ground.</summary>
         std::set<std::string> _gone;
         /// <summary>The objectives' markers, by their numbers; those that go on an objective are taken out.</summary>

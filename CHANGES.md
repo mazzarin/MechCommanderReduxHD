@@ -400,7 +400,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
   single-player mission.
 - **Redux HD.** **File > Open** lists your maps and the game's own by the names CHOOSE MAP shows, and opens a finished map
   with its mission: the units and their orders, the objectives and the settings. The original opened only maps made in
-  it. A mission written by hand keeps what the editor can't read out of its script as a note.
+  it. A mission written by hand keeps what the editor can't read out of its script as a note. Its buildings are known by
+  their places in the map's file, as in the game.
 - **Redux HD.** A computer unit takes up to 16 orders, one after another (**Orders**, in its settings). Each ends by itself
   or at what you choose: a time, a hit, damage, an enemy near, something destroyed or captured. A list can start over, and
   there are new orders to patrol for a number of rounds and to withdraw from the map. The original gave a unit one order

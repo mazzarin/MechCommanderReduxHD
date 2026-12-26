@@ -144,6 +144,7 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
     objects.sort(beforeByCell);
     std::list<EditorObject*> ordered = objects;
     ordered.sort(beforeByBlock);
+    numbersInFile = {};
     const GameTileSize gameSize;
     archive << MAP_FILE_SIGNATURE;
     const auto blocks = static_cast<uint32_t>(maxRow + 1) / MAP_BLOCK_TILES;
@@ -167,6 +168,7 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
         {
             if (isStillThere(*nextKept))
             {
+                numbersInFile.add(nextKept->fitId, nextKept->block, nextKept->vertex, std::nullopt);
                 archive << nextKept->fitId << nextKept->offsetX << nextKept->offsetY;
                 archive << static_cast<int16_t>(nextKept->vertex) << static_cast<int16_t>(nextKept->block);
                 archive << nextKept->flags;
@@ -225,6 +227,9 @@ bool EditorMap::writeObjects(CArchive& archive, CFile& file)
                 archive << static_cast<uint16_t>(tileInBlockCol + tileInBlockRow * MAP_BLOCK_TILES);
                 archive << static_cast<uint16_t>(blocks * objectBlockRow + objectBlockCol);
                 archive << static_cast<uint8_t>(objectIdSlot(object.id) | OBJECT_RECORD_FLAGS);
+                numbersInFile.add(frame.fitId, static_cast<int32_t>(slot) - 1,
+                                  tileInBlockCol + tileInBlockRow * MAP_BLOCK_TILES,
+                                  std::pair(object.cellCol, object.cellRow));
             }
 
             writeKept(static_cast<int32_t>(slot) - 1, nullptr);

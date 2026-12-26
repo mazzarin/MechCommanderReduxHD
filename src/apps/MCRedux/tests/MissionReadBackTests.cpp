@@ -12,9 +12,15 @@
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/MissionScriptText.h"
 #include "../../MCEditor/MultiMap.h"
+#include "../../MCEditor/ObjectLibrary.h"
+#include "../../MCEditor/StaticObject.h"
+
+#include "network/MCMapUnits.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -354,6 +360,197 @@ TEST_CASE("Mission read back: a map maker's own with units comes back whole")
     REQUIRE(back.has_value());
     CHECK_EQ(LinesOf(back->Notes), "");
     CHECK_EQ(MCMissionText(back->Mission), saved);
+}
+
+namespace
+{
+    constexpr int32_t TreeFitId = 208;
+
+    /// <summary>The numbers of a building and of what was put on its tile after it, as a save writes them.</summary>
+    struct TileNumbers
+    {
+        int32_t Building = 0;
+        int32_t Other = 0;
+    };
+
+    /// <summary>
+    /// Puts an object of <paramref name="id"/> on the tile of the building called <paramref name="name"/>, on a cell after the
+    /// building's own.
+    /// </summary>
+    TileNumbers PutOnTile(EditorMap& map, std::string_view name, uint32_t id)
+    {
+        REQUIRE(id != NO_OBJECT_ID);
+        const auto building = std::ranges::find(map.objects, name, &EditorObject::name);
+        REQUIRE(building != map.objects.end());
+        int32_t block = 0;
+        int32_t vertex = 0;
+        map.blockVertex(**building, &block, &vertex);
+
+        for (int32_t cell = 0; cell < MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE; cell++)
+        {
+            const int32_t col =
+                (*building)->cellCol / MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + cell % MAP_CELLS_PER_TILE;
+            const int32_t row =
+                (*building)->cellRow / MAP_CELLS_PER_TILE * MAP_CELLS_PER_TILE + cell / MAP_CELLS_PER_TILE;
+            auto other = std::make_unique<StaticObject>(id, col, row, 0);
+
+            if (std::pair(row, col) > std::pair((*building)->cellRow, (*building)->cellCol) && map.canPlace(*other))
+            {
+                REQUIRE(map.addObject(other.release()));
+                return {.Building = MCStructurePartId(block, vertex, 0), .Other = MCStructurePartId(block, vertex, 1)};
+            }
+        }
+
+        FAIL("no room on the tile");
+        return {};
+    }
+
+    /// <summary>
+    /// Has the objects' file <paramref name="path"/> say the two objects of the tile of number <paramref name="first"/> the
+    /// other way round, as the 1998 editor left one that was moved.
+    /// </summary>
+    void TurnRound(const std::filesystem::path& path, int32_t first)
+    {
+        constexpr size_t FirstObjectAt = 4;
+        constexpr size_t RecordSize = 11;
+        constexpr size_t VertexAt = 6;
+        std::vector<uint8_t> file = LooseBytes(path).value_or(std::vector<uint8_t>());
+        REQUIRE(file.size() > FirstObjectAt + sizeof(uint32_t));
+        uint32_t at = 0;
+        std::memcpy(&at, file.data() + FirstObjectAt, sizeof(at));
+        std::vector<uint8_t*> onTile;
+
+        for (; at + RecordSize <= file.size(); at += RecordSize)
+        {
+            std::array<int16_t, 2> place = {};
+            std::memcpy(place.data(), file.data() + at + VertexAt, sizeof(place));
+
+            if (MCStructurePartId(place[1], place[0], 0) == first)
+            {
+                onTile.push_back(file.data() + at);
+            }
+        }
+
+        REQUIRE_EQ(onTile.size(), size_t{2});
+        std::swap_ranges(onTile[0], onTile[0] + RecordSize, onTile[1]);
+        std::ofstream(path, std::ios::binary) << TextOf(file);
+    }
+
+    /// <summary>The files of <paramref name="read"/> with number <paramref name="from"/> made <paramref name="to"/>.</summary>
+    GameFileReader Renumbered(const GameFileReader& read, int32_t from, int32_t to)
+    {
+        return [read, was = std::to_string(from), is = std::to_string(to)](std::string_view path)
+        {
+            std::optional<std::vector<uint8_t>> bytes = read(path);
+
+            if (bytes.has_value() && !path.ends_with(".mpk"))
+            {
+                std::string text = TextOf(*bytes);
+
+                for (size_t found = text.find(was); found != std::string::npos; found = text.find(was, found + 1))
+                {
+                    text.replace(found, was.size(), is);
+                }
+
+                bytes->assign(text.begin(), text.end());
+            }
+
+            return bytes;
+        };
+    }
+}
+
+/// <summary>
+/// The game numbers a tile's objects in the order of the map's file, and the 1998 editor left some in another than by cell:
+/// the building a script, an objective or a unit's orders have is the one at that place in the file.
+/// </summary>
+TEST_CASE("Mission read back: a building is known by its place in the map's file")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t MinesFitId = 0x20a;
+    constexpr std::string_view Turret = "left turret";
+
+    for (const std::string_view name : {Turret, std::string_view("plant")})
+    {
+        MCTest::Scope named(name);
+        const MCEditorTestGame game("readback_order");
+        MapDocument document;
+        SaveYard(game, document);
+        const TileNumbers numbers = PutOnTile(*document.map, name, objectIdOfFitId(TreeFitId));
+        REQUIRE(document.saveAll(game.MapPath(YardMap), true));
+        const std::optional<MissionReadBack> whole =
+            readMissionBack(*document.map, document.database, SavedMap(YardMap), SavedReader(game));
+        REQUIRE(whole.has_value());
+        CHECK_EQ(LinesOf(whole->Notes), "");
+
+        TurnRound(game.TerrainFolder() / std::format("{}.obj", YardMap), numbers.Building);
+        MapDocument turned;
+        REQUIRE(turned.openMissions() != nullptr);
+        REQUIRE(turned.openMap(game.MapPath(YardMap), true));
+        const std::optional<MissionReadBack> back =
+            readMissionBack(*turned.map, turned.database, SavedMap(YardMap),
+                            Renumbered(SavedReader(game), numbers.Building, numbers.Other));
+        REQUIRE(back.has_value());
+        CHECK_EQ(LinesOf(back->Notes), "");
+        CHECK_EQ(MCMissionText(back->Mission), MCMissionText(whole->Mission));
+    }
+
+    // The 1998 editor counted the mines, which the game passes over: a building after them in the file has a number the
+    // game doesn't, and is known by it all the same.
+    const MCEditorTestGame game("readback_mines");
+    MapDocument document;
+    SaveYard(game, document);
+    const TileNumbers numbers = PutOnTile(*document.map, Turret, objectIdOfFitId(MinesFitId));
+    REQUIRE(document.saveAll(game.MapPath(YardMap), true));
+    TurnRound(game.TerrainFolder() / std::format("{}.obj", YardMap), numbers.Building);
+    MapDocument turned;
+    REQUIRE(turned.openMissions() != nullptr);
+    REQUIRE(turned.openMap(game.MapPath(YardMap), true));
+    const std::optional<MissionReadBack> back =
+        readMissionBack(*turned.map, turned.database, SavedMap(YardMap),
+                        Renumbered(SavedReader(game), numbers.Building, numbers.Other));
+    REQUIRE(back.has_value());
+    CHECK_EQ(LinesOf(back->Notes),
+             std::format("The script uses building number {}, which the game does not have. The editor reads it as the "
+                         "Missile Turret at [238, 112].\n",
+                         numbers.Other));
+}
+
+/// <summary>
+/// The 1998 editor made a building's name up of its kind and its number by cell. Where the file's order gives that number to
+/// a thing of another kind, the building of the name's kind is meant (BaseAssa's Perimeter Alarm).
+/// </summary>
+TEST_CASE("Mission read back: a building's made-up name says which of a tile's it is")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("readback_names");
+    MapDocument document;
+    SaveYard(game, document);
+    const TileNumbers numbers = PutOnTile(*document.map, "yard turrets", objectIdOfFitId(TreeFitId));
+    REQUIRE(document.saveAll(game.MapPath(YardMap), true));
+    const std::optional<MissionReadBack> whole =
+        readMissionBack(*document.map, document.database, SavedMap(YardMap), SavedReader(game));
+    REQUIRE(whole.has_value());
+
+    TurnRound(game.TerrainFolder() / std::format("{}.obj", YardMap), numbers.Building);
+    MapDocument turned;
+    REQUIRE(turned.openMissions() != nullptr);
+    REQUIRE(turned.openMap(game.MapPath(YardMap), true));
+    const std::optional<MissionReadBack> back =
+        readMissionBack(*turned.map, turned.database, SavedMap(YardMap), SavedReader(game));
+    REQUIRE(back.has_value());
+    REQUIRE_EQ(back->Notes.size(), size_t{1});
+    CHECK(back->Notes.front().starts_with("The game uses the number of \"Turret_Control_"));
+    CHECK(back->Notes.front().ends_with("The editor reads it as the Turret Control at [235, 112]."));
+    CHECK_EQ(MCMissionText(back->Mission), MCMissionText(whole->Mission));
 }
 
 /// <summary>The files have Windows' letters, and the mission's text UTF-8.</summary>

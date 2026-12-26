@@ -8,6 +8,7 @@
 
 #include "EditorFiles.h"
 #include "EditorTile.h"
+#include "FileNumbers.h"
 #include "KeptMovement.h"
 #include "MissionForce.h"
 #include "MissionText.h"
@@ -551,6 +552,14 @@ public:
     /// <returns>Null when there is none.</returns>
     /// <remarks>0x0045c660.</remarks>
     EditorObject* structureAt(long block, long vertex, long number) const;
+    /// <summary>
+    /// Port-only (Redux HD): the building a finished mission's scripts mean by number <paramref name="partId"/>, by its place
+    /// in the map's file (<see cref="numbersInFile"/>). Right until the map is changed after it's read or saved.
+    /// </summary>
+    /// <returns>Null when there is none, or the editor can't place it (<see cref="keptObjects"/>).</returns>
+    EditorObject* structureInFile(int32_t partId) const;
+    /// <summary>The same by the number the 1998 editor gave it, where that is another (FileNumbers::cellOfOld).</summary>
+    EditorObject* structureOfOldNumber(int32_t partId) const;
     /// <summary>The map position (y up) of cell (<paramref name="col"/>, <paramref name="row"/>)'s centre.</summary>
     /// <remarks>0x0045b140, in x87 extended precision as the original computes it.</remarks>
     void cellToWorld(int32_t col, int32_t row, int32_t* x, int32_t* y) const;
@@ -849,6 +858,10 @@ public:
     /// written back as they were.
     /// </summary>
     std::vector<KeptObject> keptObjects;
+    /// <summary>
+    /// Port-only (Redux HD): the numbers the objects have in the map's file, as it was last read or written.
+    /// </summary>
+    FileNumbers numbersInFile;
     /// <summary>
     /// Port-only (Redux HD): where the map's own file lets units move otherwise than the editor makes it; empty for a map
     /// the editor made (MapDocument::keepMovement).

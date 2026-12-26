@@ -1242,9 +1242,12 @@ bool EditorMap::readObjects(int32_t count, int32_t blocksPerRow, CArchive& archi
             if (addObject(object.get(), true))
             {
                 object.release();
+                numbersInFile.add(objectNum, block, vertex, std::pair(cellCol, cellRow));
                 continue;
             }
         }
+
+        numbersInFile.add(objectNum, block, vertex, std::nullopt);
 
         // EB-144 fixed: the original drops both kinds without a word, so a map saved again lost them (108 of the 1946
         // objects of the match map Starbase).
@@ -1592,6 +1595,18 @@ EditorObject* EditorMap::structureAt(long block, long vertex, long number) const
     }
 
     return nullptr;
+}
+
+EditorObject* EditorMap::structureInFile(int32_t partId) const
+{
+    const std::optional<FileNumbers::Cell> cell = numbersInFile.cellOf(partId);
+    return cell.has_value() ? objectStandingAt(cell->first, cell->second) : nullptr;
+}
+
+EditorObject* EditorMap::structureOfOldNumber(int32_t partId) const
+{
+    const std::optional<FileNumbers::Cell> cell = numbersInFile.cellOfOld(partId);
+    return cell.has_value() ? objectStandingAt(cell->first, cell->second) : nullptr;
 }
 
 void EditorMap::cellToWorld(int32_t col, int32_t row, int32_t* x, int32_t* y) const
