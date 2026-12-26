@@ -2,13 +2,23 @@
 #include "SearchList.h"
 
 #include "EditorText.h"
+#include "EditorTheme.h"
 #include "network/MCNameSearch.h"
 
 #include <numeric>
+#include <ranges>
 #include <utility>
+
+namespace
+{
+    /// <summary>Where the system draws the first line's text, in pixels at any scale.</summary>
+    constexpr int TEXT_LEFT = 6;
+    constexpr int TEXT_TOP = 2;
+}
 
 BEGIN_MESSAGE_MAP(SearchList, CListCtrl)
 ON_WM_SIZE()
+ON_WM_PAINT()
 END_MESSAGE_MAP()
 
 void SearchList::start(std::span<const Column> columns, MCOptionalRef<CWnd> search)
@@ -77,26 +87,48 @@ std::vector<size_t> SearchList::found() const
 
 void SearchList::list(const std::vector<size_t>& shown, const std::vector<size_t>& picked)
 {
+    // The same lines stay where they are, wherever the list is scrolled to: only their texts may be new.
+    const bool areSame = std::ranges::equal(
+        shown, std::views::iota(0, GetItemCount()), {}, [this](size_t place) { return _lines[place].key; },
+        [this](int item) { return static_cast<size_t>(GetItemData(item)); });
     SetRedraw(FALSE);
-    DeleteAllItems();
+
+    if (!areSame)
+    {
+        DeleteAllItems();
+    }
+
     // Narrow until it's known whether the lines need the scroll bar: any wider beside one, and they would get one across too.
     sizeColumns(true);
 
-    for (const size_t place : shown)
+    for (int item = 0; item < static_cast<int>(shown.size()); item++)
     {
-        const Line& line = _lines[place];
-        const int item = InsertItem(GetItemCount(), line.texts.front(), line.icon);
+        const Line& line = _lines[shown[static_cast<size_t>(item)]];
+
+        if (areSame)
+        {
+            SetItem(item, 0, LVIF_TEXT | LVIF_IMAGE, line.texts.front(), line.icon, 0, 0, 0);
+        }
+        else
+        {
+            InsertItem(item, line.texts.front(), line.icon);
+            SetItemData(item, line.key);
+        }
 
         for (size_t column = 1; column < line.texts.size(); column++)
         {
             SetItemText(item, static_cast<int>(column), line.texts[column]);
         }
 
-        SetItemData(item, line.key);
+        const bool isPicked = std::ranges::contains(picked, line.key);
 
-        if (std::ranges::contains(picked, line.key))
+        if (isPicked != (GetItemState(item, LVIS_SELECTED) != 0))
         {
-            SetItemState(item, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+            SetItemState(item, isPicked ? LVIS_SELECTED | LVIS_FOCUSED : 0, LVIS_SELECTED | LVIS_FOCUSED);
+        }
+
+        if (isPicked && !areSame)
+        {
             EnsureVisible(item, FALSE);
         }
     }
@@ -203,6 +235,26 @@ void SearchList::OnSize(UINT nType, int cx, int cy)
 {
     CListCtrl::OnSize(nType, cx, cy);
     sizeColumns(needsScrollBar());
+}
+
+void SearchList::OnPaint()
+{
+    Default();
+
+    if (_emptyText.IsEmpty() || GetItemCount() > 0)
+    {
+        return;
+    }
+
+    CClientDC dc(this);
+    CRect line;
+    GetClientRect(&line);
+    line.DeflateRect(TEXT_LEFT, TEXT_TOP);
+    CFont* before = dc.SelectObject(GetFont());
+    dc.SetBkMode(TRANSPARENT);
+    dc.SetTextColor(EditorTheme::get().colors().dimText);
+    dc.DrawText(_emptyText, line, DT_LEFT | DT_TOP | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    dc.SelectObject(before);
 }
 
 bool SearchList::needsScrollBar() const

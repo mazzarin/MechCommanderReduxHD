@@ -116,8 +116,8 @@ protected:
     afx_msg void OnAlliedRange(UINT nID);
 
     /// <summary>
-    /// Port-only (Redux HD): handles ON_COMMAND_RANGE(IDC_IN_PLAY, IDC_OUT_OF_PLAY): the time a unit comes in at is
-    /// typed only when it comes in at one.
+    /// Port-only (Redux HD): handles ON_COMMAND_RANGE(IDC_IN_PLAY, IDC_OUT_OF_PLAY) and IDC_ASLEEP: the time a unit comes
+    /// in at is typed only when it comes in at one.
     /// </summary>
     afx_msg void OnEntryRange(UINT nID);
 
@@ -157,7 +157,8 @@ protected:
     /// <summary>The Alignment button checked last (+0x1a4).</summary>
     UINT checkedAlignment = 0;
     /// <summary>
-    /// Port-only (Redux HD): the entry buttons' choice: 0 in play from the start, 1 comes in at a time, 2 out of play.
+    /// Port-only (Redux HD): the entry buttons' choice: 0 in play from the start, 1 comes in at a time, 2 out of play,
+    /// 3 asleep until an event wakes it.
     /// </summary>
     int entryChoice = 0;
     /// <summary>Port-only (Redux HD): its own equipment, none for its variant's.</summary>

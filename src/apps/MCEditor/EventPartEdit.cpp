@@ -1027,6 +1027,11 @@ std::vector<std::string> EventPartEdit::among() const
     return sentences;
 }
 
+bool EventPartEdit::canAddAmong() const
+{
+    return ask().Among.size() < MCEventLimit::Conditions;
+}
+
 bool EventPartEdit::canEditAmong(size_t line) const
 {
     return line < ask().Among.size() && canEdit(ask().Among[line], _mission.Kind, {_where.list, _where.event, true});

@@ -525,12 +525,12 @@ namespace MCMissionFields
                 // What is there may be one of them misspelled: the nearest, or all of them.
                 for (const MCJsonNode& item : _node.Items)
                 {
-                    if (const std::optional<std::string_view> near =
+                    if (const std::optional<std::string_view> nearest =
                             MCNearestWord(item.Key, {words.begin(), words.end()});
-                        near.has_value())
+                        nearest.has_value())
                     {
-                        Mistake(item.KeyStart,
-                                std::format("{} isn't known here; did you mean {}?", Quoted(item.Key), Quoted(*near)));
+                        Mistake(item.KeyStart, std::format("{} isn't known here; did you mean {}?", Quoted(item.Key),
+                                                           Quoted(*nearest)));
                         AskAll();
                         return false;
                     }
@@ -751,10 +751,10 @@ namespace MCMissionFields
 
         void Unknown(const MCJsonNode& item, const std::vector<std::string_view>& known) const
         {
-            const std::optional<std::string_view> near = MCNearestWord(item.Key, known);
+            const std::optional<std::string_view> nearest = MCNearestWord(item.Key, known);
             Mistake(item.KeyStart,
-                    near.has_value()
-                        ? std::format("{} isn't known here; did you mean {}?", Quoted(item.Key), Quoted(*near))
+                    nearest.has_value()
+                        ? std::format("{} isn't known here; did you mean {}?", Quoted(item.Key), Quoted(*nearest))
                         : std::format("{} isn't known here; it may have {}", Quoted(item.Key), Listed(known)));
         }
 
@@ -871,10 +871,10 @@ namespace MCMissionFields
                 return static_cast<int32_t>(found - words.begin());
             }
 
-            const std::optional<std::string_view> near = MCNearestWord(word, {words.begin(), words.end()});
-            Mistake(node.Start, near.has_value() ? std::format("{} can't be {}; did you mean {}?", Quoted(key),
-                                                               node.Value.dump(), Quoted(*near))
-                                                 : std::format("{} must be {}", Quoted(key), Listed(words)));
+            const std::optional<std::string_view> nearest = MCNearestWord(word, {words.begin(), words.end()});
+            Mistake(node.Start, nearest.has_value() ? std::format("{} can't be {}; did you mean {}?", Quoted(key),
+                                                                  node.Value.dump(), Quoted(*nearest))
+                                                    : std::format("{} must be {}", Quoted(key), Listed(words)));
             return std::nullopt;
         }
 
@@ -1188,9 +1188,9 @@ namespace MCMissionFields
 
             std::vector<std::string_view> names;
             std::ranges::transform(things, std::back_inserter(names), &T::Name);
-            const std::optional<std::string_view> near = MCNearestWord(name, names);
+            const std::optional<std::string_view> nearest = MCNearestWord(name, names);
             Note(path, std::format("no {} is named {}{}", kind, Quoted(name),
-                                   near.has_value() ? std::format("; did you mean {}?", Quoted(*near)) : ""));
+                                   nearest.has_value() ? std::format("; did you mean {}?", Quoted(*nearest)) : ""));
         }
 
         void Building(std::string_view path, std::string_view name)
@@ -1211,9 +1211,9 @@ namespace MCMissionFields
             std::vector<std::string_view> names;
             std::ranges::transform(_mission.Buildings, std::back_inserter(names), &MCMissionBuilding::Name);
             std::ranges::transform(_mission.Units, std::back_inserter(names), &MCMissionUnitSource::Name);
-            const std::optional<std::string_view> near = MCNearestWord(name, names);
+            const std::optional<std::string_view> nearest = MCNearestWord(name, names);
             Note(path, std::format("no building or unit is named {}{}", Quoted(name),
-                                   near.has_value() ? std::format("; did you mean {}?", Quoted(*near)) : ""));
+                                   nearest.has_value() ? std::format("; did you mean {}?", Quoted(*nearest)) : ""));
         }
 
         MCMissionReading& _reading;
