@@ -361,6 +361,12 @@ void MapView::useTool(EditorMap& editorMap, int32_t x, int32_t y, ToolKeys keys)
     if (canApply)
     {
         tool->apply(editorMap, x, y, keys);
+
+        // At the last zoom its pointer says so at once, not as it next moves.
+        if (toolCommand == ID_TOOLS_ZOOM_IN || toolCommand == ID_TOOLS_ZOOM_OUT)
+        {
+            canApply = tool->canApply(editorMap, x, y, keys);
+        }
     }
 
     _usingTool = false;

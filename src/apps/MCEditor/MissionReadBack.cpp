@@ -284,6 +284,12 @@ namespace
         std::array<std::optional<int32_t>, 3> point;
     };
 
+    /// <summary>The name of the script the settings <paramref name="fit"/> of the mission <paramref name="mission"/> give.</summary>
+    std::string scriptOf(const FitText& fit, const std::string& mission)
+    {
+        return fit.find("Script", "ScenarioScript").value_or(mission);
+    }
+
     /// <summary>Reads a finished map's mission onto its ground: <see cref="readMissionBack"/>.</summary>
     class MissionReader
     {
@@ -295,7 +301,7 @@ namespace
             , _finished(finished)
             , _read(read)
             , _fit(fit)
-            , _script(read, _fit.find("Script", "ScenarioScript").value_or(finished.Mission))
+            , _script(read, scriptOf(_fit, finished.Mission))
         {
         }
 
@@ -3055,7 +3061,7 @@ std::optional<FinishedMap> finishedMapOf(std::string_view roomFile, const GameFi
         return std::nullopt;
     }
 
-    FinishedMap finished{.RoomFile = std::string(roomFile), .Mission = {}, .Terrain = {}, .Title = {}};
+    FinishedMap finished{.RoomFile = std::string(roomFile), .Mission = {}, .Terrain = {}, .Title = {}, .Script = {}};
     const FitText room(packets.front());
     finished.Mission = room.find(MULTIPLAYER_BLOCK, MCMissionNameKey).value_or(std::string());
     finished.Title = room.find(MULTIPLAYER_BLOCK, "LongMissionName").value_or(std::string());
@@ -3066,7 +3072,16 @@ std::optional<FinishedMap> finishedMapOf(std::string_view roomFile, const GameFi
         return std::nullopt;
     }
 
-    finished.Terrain = FitText(*fit).find("TerrainSystem", "TerrainFileName").value_or(finished.Mission);
+    const FitText settings(*fit);
+    finished.Terrain = settings.find("TerrainSystem", "TerrainFileName").value_or(finished.Mission);
+    finished.Script = scriptOf(settings, finished.Mission);
+
+    // The mission is read without a script that has no file's name, which is said then.
+    if (!isFileName(finished.Script))
+    {
+        finished.Script = finished.Mission;
+    }
+
     return isFileName(finished.Terrain) ? std::optional(std::move(finished)) : std::nullopt;
 }
 
