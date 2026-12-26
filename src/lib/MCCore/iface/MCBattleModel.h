@@ -230,13 +230,14 @@ public:
 
     /// <summary>
     /// Drops the units wrecked since they were listed: SALVAGE's rule, every half second while it is open in single
-    /// player (1998's), whichever style shows it.
+    /// player (1998's), whichever style shows it. Port-only (Redux HD; the workspace's SPEC-coop.md, "Artillery and
+    /// salvage"): nothing in co-op, whose page shows what the host will deal, wrecks with it, whoever looks.
     /// </summary>
     void DropWreckedSalvage();
 
     /// <summary>
-    /// What is salvaged, in the order listed: the SALVAGE page shows it, and in single player the results and the
-    /// campaign take it as it is left.
+    /// What is salvaged, in the order listed: the SALVAGE page shows it, and the results and the campaign take it as it
+    /// is left (in co-op the host's, dealt among its players; a guest's is only shown).
     /// </summary>
     MCSalvageList Salvage;
 

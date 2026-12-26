@@ -1651,6 +1651,16 @@ namespace
         SDL_Log("MCMover: co-op salvage %d blown apart isn't in the roster; the guests learn it from the digest",
                 static_cast<int32_t>(mover.PartId));
     }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Artillery and salvage"): tells a co-op host's guests, for their
+    /// SALVAGE pages, that it has listed <paramref name="mover"/> as salvage, or taken it off its list.
+    /// </summary>
+    void TellSalvage(const MCMover& mover, bool listed)
+    {
+        MCAblEffects::Tell({.Routine = MCAblRoutineKey::SetSalvageStatus,
+                            .Integers = {MCCoopIds::ToScript(mover.PartId), listed ? 1 : 0}});
+    }
 }
 
 auto MCMover::Disable(uint32_t cause) -> void
@@ -1698,11 +1708,8 @@ auto MCMover::Disable(uint32_t cause) -> void
                 }
                 else
                 {
-                    // Port-only (Redux HD): on a co-op guest's SALVAGE page too. One blown apart later leaves every
-                    // game's list by itself (MCBattleModel::DropWreckedSalvage).
                     TacticalInterface()->AddSalvage(SharedAs<MCGameObject>());
-                    MCAblEffects::Tell(
-                        {.Routine = MCAblRoutineKey::SetSalvageStatus, .Integers = {MCCoopIds::ToScript(PartId), 1}});
+                    TellSalvage(*this, true);
                 }
             }
             else if (CantBlowSalvage == 0 && SalvageRoll == 0)
@@ -1713,7 +1720,12 @@ auto MCMover::Disable(uint32_t cause) -> void
                 }
 
                 Status = 2;
-                TacticalInterface()->RemoveSalvage(*this, 1);
+
+                if (TacticalInterface()->RemoveSalvage(*this, 1) != 0)
+                {
+                    TellSalvage(*this, false);
+                }
+
                 TellBlownApart(*this);
             }
         }

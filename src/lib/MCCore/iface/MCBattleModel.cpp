@@ -139,6 +139,12 @@ auto MCBattleModel::HasChatPage() -> bool
 
 auto MCBattleModel::DropWreckedSalvage() -> void
 {
+    // Port-only (Redux HD): co-op's host deals from this list, so an open page mustn't change it.
+    if (MultiPlayer() != nullptr)
+    {
+        return;
+    }
+
     Salvage.RemoveIf([](const std::shared_ptr<MCGameObject>& obj)
                      { return obj != nullptr && IsMoverClass(obj->ObjectClass) && obj->IsDestroyed() != 0; });
 }
