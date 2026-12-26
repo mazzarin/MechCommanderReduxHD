@@ -1074,4 +1074,51 @@ TEST_CASE("Mission file: the third side's name keeps its accents, and so does a 
     REQUIRE(again.openMission(CString(YardMap), true));
     CHECK_EQ(FirstDifference(text, MCMissionText(missionOf(*again.map))), "the same");
 }
+
+/// <summary>
+/// A building its author named as the editor names one it needs a name for, and that nothing is about, stays in the text;
+/// a name the editor gave goes with what it was for.
+/// </summary>
+TEST_CASE("Mission file: a building named by its author stays, however its name looks")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("mission-names");
+    game.TakeStockMap(YardMap);
+    const std::string text = Replaced(
+        std::string(Yard), "\"at\": [145, 103] }",
+        "\"at\": [145, 103] }, \"Processing Plant 7\": { \"type\": \"Processing Plant\", \"at\": [150, 103] }");
+    const MCMissionReading reading = MCReadMission(text);
+    REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+
+    {
+        MapDocument document;
+        OpenYard(document, game);
+        REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
+        putMission(*document.map, reading.Mission);
+        CHECK_EQ(FirstDifference(MCMissionText(reading.Mission), MCMissionText(missionOf(*document.map))), "the same");
+        CHECK_EQ(SavedAndSaid(document, game.MapPath(YardMap)), "saved\n");
+    }
+
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMission(CString(YardMap), true));
+    CHECK_EQ(FirstDifference(MCMissionText(reading.Mission), MCMissionText(missionOf(*document.map))), "the same");
+
+    // The plant named as the editor would, for the objective and the guard that are about it: without them it goes.
+    MCMissionSource used = MCReadMission(Yard).Mission;
+    constexpr std::string_view Made = "Processing Plant 1";
+    std::ranges::find(used.Buildings, "plant", &MCMissionBuilding::Name)->Name = Made;
+    used.Units[0].Orders.Target = Made;
+    used.Objectives[0][0].Targets = {std::string(Made)};
+    putMission(*document.map, used);
+    CHECK(missionOf(*document.map).FindBuilding(Made).has_value());
+    document.map->removeObjective(document.map->objectives.front());
+    static_cast<MoverObject&>(*document.map->movers.front()).resetBrain();
+    CHECK(!missionOf(*document.map).FindBuilding(Made).has_value());
+}
 #endif

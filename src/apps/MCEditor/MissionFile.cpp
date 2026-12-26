@@ -393,7 +393,8 @@ namespace
             {
                 if (!isAreaFlag(object->id) &&
                     ((object->side != MCMapSide::Neutral && canHaveSide(*object)) ||
-                     (!object->name.empty() && !isMadeName(*object)) || !object->salvage.empty()))
+                     (!object->name.empty() && (object->isNamedByAuthor || !isMadeName(*object))) ||
+                     !object->salvage.empty()))
                 {
                     addBuilding(object);
                 }
@@ -1409,9 +1410,33 @@ namespace
 
             std::ranges::for_each(_mission.Markers, [this](const MCMapCell& at) { putMarker(at); });
             _map.events = _mission.Events;
+            keepAuthorsNames();
         }
 
     private:
+        /// <summary>
+        /// Marks the buildings a save would leave out, named as the editor names one and with nothing about them: the text
+        /// has them because its author named them.
+        /// </summary>
+        void keepAuthorsNames()
+        {
+            std::vector<EditorObject*> made;
+            std::ranges::copy_if(_map.objects, std::back_inserter(made), [](const EditorObject* object)
+                                 { return !object->name.empty() && isMadeName(*object); });
+
+            if (made.empty())
+            {
+                return;
+            }
+
+            const MCMissionSource saved = missionOf(_map);
+
+            for (EditorObject* const object : made)
+            {
+                object->isNamedByAuthor = !saved.FindBuilding(object->name).has_value();
+            }
+        }
+
         /// <summary>Takes the map's own mission off it, its Extraction Markers too: the text has all there are.</summary>
         void takeOff()
         {
@@ -1439,6 +1464,7 @@ namespace
             {
                 object->side = MCMapSide::Neutral;
                 object->name.clear();
+                object->isNamedByAuthor = false;
             }
         }
 
