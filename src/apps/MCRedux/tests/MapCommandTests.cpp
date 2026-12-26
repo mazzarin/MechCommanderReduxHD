@@ -271,6 +271,15 @@ TEST_CASE("Map command: what it can't run is said, and its exit code is 2")
     // In JSON, the one document is the reason.
     CHECK_EQ(Run({"check", "nosuch", "--json"}).Json()["error"], "There is no map called nosuch.");
 
+    // An option isn't the value of the one before it: --json still has its document.
+    CHECK_EQ(refused({"picture", "yard", "--at", "--size", "30"}), "--at needs a value after it.\n");
+    CHECK_EQ(Run({"pack", "yard", "--author", "--json"}).Json()["error"], "--author needs a value after it.");
+    constexpr std::array<std::string_view, 5> noFolder = {"--map", "check", "yard", "--data", "--json"};
+    const MapCommandLine line = mapCommandLineOf(noFolder);
+    CHECK(line.folder.empty());
+    CHECK_EQ(Run(line.arguments).Json()["error"], "--data needs a value after it.");
+    CHECK_EQ(refused(mapCommandLineOf(std::span(noFolder).first(4)).arguments), "--data needs a value after it.\n");
+
     setMapCommandFolder(game.DataFolder());
     CHECK(Has(refused({"check", "achilles"}), "isn't a MechCommander folder: it has no SYSTEM.CFG."));
 }
