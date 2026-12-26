@@ -463,6 +463,9 @@ namespace MCTestHosts
             return _Requests;
         }
 
+        /// <summary>How many connections have come.</summary>
+        size_t Connections() const { return _Connections; }
+
     private:
         void Serve()
         {
@@ -483,6 +486,7 @@ namespace MCTestHosts
                     continue;
                 }
 
+                _Connections += waiting[1].Ready ? 0 : 1;
                 bool keep = false;
 
                 if (std::string request = Read(client); !request.empty())
@@ -576,6 +580,7 @@ namespace MCTestHosts
         MCSocket::Handle _Listener = MCSocket::InvalidHandle;
         uint16_t _Port = 0;
         std::atomic<bool> _Stop = false;
+        std::atomic<size_t> _Connections = 0;
         std::mutex _Lock;
         std::vector<std::string> _Requests;
         std::thread _Thread;

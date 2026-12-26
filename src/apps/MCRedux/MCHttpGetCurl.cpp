@@ -216,8 +216,9 @@ namespace
             _Runner.Header("Expect:");
             _Runner.Set<CURLOPT_POST>(true);
             // On a connection of its own: when one kept from before ends with no answer, curl sends the request again,
-            // and the host may have done what the first asked (made an account, which the second is then refused).
-            _Runner.Set<CURLOPT_FRESH_CONNECT>(true);
+            // and the host may have done what the first asked (made an account, which the second is then refused). A
+            // poll, every second or so, has no such answer to lose, and goes on the one kept.
+            _Runner.Set<CURLOPT_FRESH_CONNECT>(!post.Repeatable);
             _Runner.Set<CURLOPT_POSTFIELDSIZE_LARGE>(post.Body.size());
             _Runner.Set<CURLOPT_POSTFIELDS>(post.Body.data());
 

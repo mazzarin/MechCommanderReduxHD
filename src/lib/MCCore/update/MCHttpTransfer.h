@@ -60,6 +60,12 @@ namespace MCHttpSource
         std::string Body;
         /// <summary>The User-Agent header (empty: the transfer's own, "MechCommander Redux").</summary>
         std::string UserAgent;
+        /// <summary>
+        /// The host may take it twice and no harm done: it asks, and changes nothing (a poll). Then it may go on a
+        /// connection kept from before, with no new one's round trips, though a transfer sends it again when that
+        /// connection turns out to have ended (Linux's; Windows' and the Mac's keep their connections for any).
+        /// </summary>
+        bool Repeatable = false;
     };
 
     /// <summary>What a transfer that can't POST answers one (MCGet::Post's own).</summary>
