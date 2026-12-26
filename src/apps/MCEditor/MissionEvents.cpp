@@ -357,6 +357,7 @@ namespace
                     break;
                 case MCEventAct::Reveal:
                 case MCEventAct::Strike:
+                case MCEventAct::Earthquake:
                     act.At = placeOf(source.Things);
                     break;
                 case MCEventAct::Orders:
@@ -516,7 +517,7 @@ namespace
 
         void action(const std::string& path, const MCEventAction& act)
         {
-            const bool isPlace = act.Act == MCEventAct::Reveal || act.Act == MCEventAct::Strike;
+            const bool isPlace = act.Act == MCEventAct::Reveal || MCIsDisaster(act.Act);
             things(path, MCEventWords::Acts[static_cast<size_t>(act.Act)], act.Things,
                    isPlace                          ? Needs::Nothing
                    : act.Act == MCEventAct::Gate    ? Needs::Gate

@@ -50,7 +50,14 @@ enum class MCEventAct : int32_t
     Marker = 13,
     Strike = 14,
     Orders = 15,
+    Earthquake = 16,
 };
+
+/// <summary>Whether a match map with <paramref name="act"/> needs a game that makes it (MCMatchFeature::Disasters).</summary>
+constexpr bool MCIsDisaster(MCEventAct act)
+{
+    return act == MCEventAct::Strike || act == MCEventAct::Earthquake;
+}
 
 /// <summary>What a gate is told, by <see cref="MCEventWords::Gates"/>.</summary>
 enum class MCGateState : int32_t
@@ -75,9 +82,9 @@ namespace MCEventWords
     inline constexpr std::array<std::string_view, 12> Asks = {"time",      "time left", "captured",   "destroyed",
                                                               "damaged",   "near",      "units left", "after",
                                                               "objective", "chance",    "any of",     "not"};
-    inline constexpr std::array<std::string_view, 16> Acts = {
-        "wait", "wake",    "bring in", "say",       "voice",  "alarm",  "destroy", "damage",
-        "side", "capture", "gate",     "objective", "reveal", "marker", "strike",  "orders"};
+    inline constexpr std::array<std::string_view, 17> Acts = {
+        "wait",    "wake", "bring in",  "say",    "voice",  "alarm",  "destroy", "damage",    "side",
+        "capture", "gate", "objective", "reveal", "marker", "strike", "orders",  "earthquake"};
     inline constexpr std::array<std::string_view, 3> Gates = {"open", "closed", "free"};
     inline constexpr std::array<std::string_view, 3> MatchForces = {"team 1", "team 2", "third side"};
     inline constexpr std::array<std::string_view, 3> SoloForces = {"player", "enemy", "allied"};
@@ -107,6 +114,9 @@ namespace MCEventLimit
     /// <summary>In meters.</summary>
     inline constexpr int32_t Within = 2000;
     inline constexpr int32_t WithinStart = 100;
+    inline constexpr int32_t QuakeWithinStart = 500;
+    /// <summary>An earthquake's strength, in percent.</summary>
+    inline constexpr int32_t Strength = 100;
     inline constexpr int32_t Units = 384;
 }
 
@@ -161,7 +171,10 @@ struct MCEventAction
     std::string Line;
     /// <summary>The team it's for (none for everyone), or whose objective or strike it is.</summary>
     std::optional<int32_t> Team;
-    /// <summary>The line's place among the voices, the damage in percent, or the objective's number, from 1.</summary>
+    /// <summary>
+    /// The line's place among the voices, the damage or an earthquake's strength in percent, or the objective's number,
+    /// from 1.
+    /// </summary>
     int32_t Number = 0;
     /// <summary>Whether it's the first of its kind's two words: on, allowed, done, large artillery.</summary>
     bool IsFirst = true;

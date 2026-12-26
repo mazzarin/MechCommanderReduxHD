@@ -172,11 +172,16 @@ namespace MCMatchFeature
     /// </summary>
     inline constexpr uint32_t CoopRoster = 4194304;
     /// <summary>
+    /// The map's events bring artillery strikes or earthquakes (the workspace's SPEC-mission-events.md), which every
+    /// game makes by itself as the event happens. An earlier game's script stops it at one.
+    /// </summary>
+    inline constexpr uint32_t Disasters = 8388608;
+    /// <summary>
     /// Every feature this build has that a map can need (each named in MCMatchFeatureNames); co-op is a room's, not a
     /// map's.
     /// </summary>
     inline constexpr uint32_t MapNeeds = ManyTurrets | RogueTurrets | ComputerUnits | ManyUnits | Renegades |
-                                         MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders;
+                                         MoreUnits | AlliedSide | WeatherPlay | NightLights | UnitOrders | Disasters;
     /// <summary>
     /// Every feature this build has: a map's needs, co-op, REMATCH for every player, All tech, the MCO room's hand-over,
     /// its menus' start, a match's critical hits and ejections in order, co-op's changes, its teams by their slots,
@@ -226,6 +231,7 @@ inline constexpr std::array MCMatchFeatureNames = {
     MCMatchFeatureName{.Bit = MCMatchFeature::CoopNumbers, .Word = "CoopNumbers", .Shown = "CO-OP", .Plural = false},
     MCMatchFeatureName{.Bit = MCMatchFeature::AllTech, .Word = "AllTech", .Shown = "TECH BASE", .Plural = false},
     MCMatchFeatureName{.Bit = MCMatchFeature::CoopStates, .Word = "CoopStates", .Shown = "CO-OP", .Plural = false},
+    MCMatchFeatureName{.Bit = MCMatchFeature::Disasters, .Word = "Disasters", .Shown = "DISASTERS"},
 };
 
 /// <summary>Port-only (Redux HD): what a co-op room needs of every game: co-op and what it relies on.</summary>

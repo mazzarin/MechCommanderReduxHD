@@ -58,6 +58,11 @@ uint32_t MCMapNeedsOf(const MCMapContents& map)
         needs |= MCMatchFeature::MoreUnits;
     }
 
+    if (map.Disasters)
+    {
+        needs |= MCMatchFeature::Disasters;
+    }
+
     return needs | MCEnvironmentNeeds(map.ClearWeather, map.Night);
 }
 

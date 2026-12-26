@@ -119,6 +119,31 @@ namespace
 
         CreateExplosion(MineExplosion, minePos, MineSplashDamage, WorldUnitsPerMeter * MineSplashRange);
     }
+
+    /// <summary>
+    /// Makes a strike of <see cref="ArtilleryTypeTable"/>'s <paramref name="strikeType"/> for the side of
+    /// <paramref name="alignment"/>; <see cref="CallArtillery"/> says what its numbers are.
+    /// </summary>
+    void MakeStrike(int32_t strikeType, MCVector3D location, int32_t seconds, bool randomOffset, int32_t alignment)
+    {
+        std::shared_ptr<MCArtillery> newStrike =
+            CreateObjectAs<MCArtillery>(ArtilleryTypeTable[static_cast<size_t>(strikeType)]);
+        MCArtillery& strike = *newStrike;
+        strike.RandomOffset = randomOffset;
+        strike.SetAlignment(alignment);
+        AddToDefaultList(std::move(newStrike));
+        strike.SetPosition(location);
+
+        if (seconds != -1)
+        {
+            strike.TimeToImpact = static_cast<float>(seconds);
+        }
+
+        if (seconds < 3)
+        {
+            strike.TimeToImpact = -1.0f;
+        }
+    }
 } // namespace
 
 bool HasArtillerySide(int32_t commanderId)
@@ -192,34 +217,26 @@ void CallArtillery(int32_t commanderId, int32_t strikeType, MCVector3D location,
         strikeType -= 4;
     }
 
-    std::shared_ptr<MCArtillery> newStrike =
-        CreateObjectAs<MCArtillery>(ArtilleryTypeTable[static_cast<size_t>(strikeType)]);
-    MCArtillery& strike = *newStrike;
-    strike.RandomOffset = randomOffset != 0;
-    strike.SetAlignment(commander->GetTeam()->Alignment);
-    AddToDefaultList(std::move(newStrike));
-
-    strike.SetPosition(location);
+    MakeStrike(strikeType, location, seconds, randomOffset != 0, commander->GetTeam()->Alignment);
 
     if (commander == HomeCommander() || pooled)
     {
         MCTacticalInterface::DrawSupports();
     }
 
-    if (seconds != -1)
-    {
-        strike.TimeToImpact = static_cast<float>(seconds);
-    }
-
-    if (seconds < 3)
-    {
-        strike.TimeToImpact = -1.0f;
-    }
-
     if (MultiPlayer() != nullptr && MultiPlayer()->IsServer != 0)
     {
         MultiPlayer()->AddArtilleryChunk(commanderId, strikeType, location, seconds);
     }
+}
+
+void CallMapStrike(bool isLarge, const MCVector3D& location, int32_t seconds)
+{
+    // The kinds any commander's strikes in a match are.
+    constexpr int32_t SmallStrike = 0;
+    constexpr int32_t LargeStrike = 1;
+    constexpr int32_t NoSide = 0;
+    MakeStrike(isLarge ? LargeStrike : SmallStrike, location, seconds, false, NoSide);
 }
 
 MCArtillery::MCArtillery() = default;

@@ -18,6 +18,8 @@ namespace MCWavesMap
     /// <summary>Its events' places: the depot taken brings two waves; the depot held after them wins it for team 1.</summary>
     inline constexpr size_t Waves = 0;
     inline constexpr size_t Held = 1;
+    /// <summary>How far from the barn the first event's earthquake does damage, in metres.</summary>
+    inline constexpr int32_t QuakeWithin = 200;
     /// <summary>What the first event says to everyone as each wave comes.</summary>
     inline constexpr std::string_view FirstLine = "The first wave is here.";
     inline constexpr std::string_view SecondLine = "The second wave is here.";
@@ -29,6 +31,9 @@ namespace MCWavesMap
         int32_t Depot = 0;
         int32_t First = 0;
         int32_t Second = 0;
+        /// <summary>What the strike with the second wave falls on, and the middle of the earthquake with it.</summary>
+        int32_t Shed = 0;
+        int32_t Barn = 0;
     };
 
     /// <summary>Whether the tests' game has what the map editor makes maps from.</summary>

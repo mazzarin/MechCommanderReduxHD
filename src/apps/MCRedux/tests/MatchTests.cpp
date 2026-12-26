@@ -45,6 +45,7 @@
 #include "main/MCMatchComputerUnits.h"
 #include "main/MCMissionGlobals.h"
 #include "main/MCPrefs.h"
+#include "mission/MCEarthquake.h"
 #include "mission/MCEventsScript.h"
 #include "mission/MCMission.h"
 #include "mission/MCResultsMenu.h"
@@ -4413,6 +4414,13 @@ namespace
         CHECK(!IsAwake(map.Second));
         PlayTo("the second wave", [&map] { return IsAwake(map.Second); });
         CHECK_EQ(MultiPlayer()->IsServer != 0, hosts);
+        // The strike and the earthquake with it: each game makes both, and what the host's do is so in the other's.
+        const auto building = [](int32_t part)
+        { return std::static_pointer_cast<MCGameObject>(ObjectList()->FindObjectFromPart(part)); };
+        CHECK_EQ(building(map.Barn)->GetDamage(), 0.0f);
+        PlayTo("the ground shaking", [] { return MCEarthquake::Shaking() > 0.0f; });
+        PlayTo("the strike", [&] { return building(map.Shed)->IsDestroyed() != 0; });
+        PlayTo("the earthquake's damage", [&] { return building(map.Barn)->GetDamage() > 0.0f; });
         CHECK_EQ(TimesOf(MCWavesMap::Held), 0);
         const std::string places = PlacesOf(ResultsUp());
         CHECK_EQ(TimesOf(MCWavesMap::Waves), 1);

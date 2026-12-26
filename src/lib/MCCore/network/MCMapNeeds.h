@@ -32,6 +32,8 @@ struct MCMapContents
     /// The team the third side fights alongside (MCThirdSide::Ally: 0 Team 1, 1 Team 2); none, both teams' enemy.
     /// </summary>
     std::optional<int32_t> ThirdSideAlly;
+    /// <summary>An event of it brings an artillery strike or an earthquake (MCMatchFeature::Disasters).</summary>
+    bool Disasters = false;
     /// <summary>Its mission's weather is a clear sky (else MCMatchFeature::WeatherPlay).</summary>
     bool ClearWeather = true;
     /// <summary>Its mission is at night (MCMatchFeature::NightLights; dusk needs nothing).</summary>

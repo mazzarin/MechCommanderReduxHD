@@ -3,6 +3,7 @@
 #include "mission/MCMissionEventFields.h"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <functional>
 #include <optional>
@@ -273,8 +274,20 @@ namespace
 
             switch (act.Act)
             {
-                case MCEventAct::Wait:
                 case MCEventAct::Say:
+                {
+                    // The game's script reader takes them as its own, in a text too.
+                    constexpr std::array<std::string_view, 3> Taken = {"#", "//", "/*"};
+
+                    if (std::ranges::any_of(Taken, [&act](std::string_view own) { return act.Line.contains(own); }))
+                    {
+                        Note(std::format("{}/{}", path, key),
+                             std::format("{} can't have #, // or /* in it", Quoted(key)));
+                    }
+
+                    break;
+                }
+                case MCEventAct::Wait:
                 case MCEventAct::Voice:
                 case MCEventAct::Alarm:
                     break;
@@ -291,20 +304,10 @@ namespace
                 }
                 case MCEventAct::Destroy:
                 case MCEventAct::Reveal:
-                    Buildings(path, key, act.Things, Cells::May);
-                    break;
                 case MCEventAct::Strike:
-                {
+                case MCEventAct::Earthquake:
                     Buildings(path, key, act.Things, Cells::May);
-
-                    // A script's strike stops the game in a match (MCAblRoutineKey::CallStrike).
-                    if (_mission.Kind == MCMissionKind::Match)
-                    {
-                        Note(path, std::format("{} is a solo mission's", Quoted(key)));
-                    }
-
                     break;
-                }
                 case MCEventAct::Side:
                 case MCEventAct::Capture:
                 case MCEventAct::Gate:

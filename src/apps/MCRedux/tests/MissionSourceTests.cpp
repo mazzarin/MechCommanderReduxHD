@@ -298,13 +298,6 @@ namespace
         MCEventAction Action()
         {
             MCEventAction act{.Act = static_cast<MCEventAct>(Pick(MCEventWords::Acts.size()))};
-
-            // A solo mission's.
-            if (_match && act.Act == MCEventAct::Strike)
-            {
-                act.Act = MCEventAct::Orders;
-            }
-
             const auto team = [&] { act.Team = _match ? std::optional(Pick(2)) : std::nullopt; };
 
             switch (act.Act)
@@ -385,6 +378,13 @@ namespace
                 {
                     act.Things = {HouseOrCell()};
                     act.IsFirst = Pick(2) == 0;
+                    break;
+                }
+                case MCEventAct::Earthquake:
+                {
+                    act.Things = {HouseOrCell()};
+                    act.Within = 1 + Pick(MCEventLimit::Within);
+                    act.Number = 1 + Pick(MCEventLimit::Strength);
                     break;
                 }
                 case MCEventAct::Orders:
@@ -878,7 +878,7 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
         { "bring in": "late" }, { "objective": 1, "of": "team 1", "is": "done" }
       ]
     },
-    "last": { "when": { "after": "taken", "seconds": 5 }, "do": { "strike": [100, 100] } },
+    "last": { "when": { "after": "taken", "seconds": 5 }, "do": { "earthquake": [100, 100] } },
     "sent": {
       "when": { "time": "2:00" },
       "do": { "orders": [{ "do": "go to", "path": [[90, 90]] }, { "do": "guard", "target": "tower" }], "for": "late" }
@@ -913,12 +913,19 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
     const std::vector<std::string> about = {"tower", "south gate"};
     CHECK_EQ(MCBuildingsOfEvents(reading.Mission.Events), about);
 
-    // A strike is a solo mission's; it is the text's one mistake.
-    REQUIRE_EQ(reading.Mistakes.size(), 1);
-    CHECK_EQ(reading.Mistakes[0].What, "last: \"strike\" is a solo mission's");
-    text.replace(text.find("{ \"strike\": [100, 100] }"), 24, "{ \"reveal\": [100, 100] }");
-    CHECK_EQ(MistakesWith("[100, 100]", "[100, 101]", text), "");
+    // An earthquake reaches further than units are looked for near a place, and is at its hardest.
+    const MCEventAction& quake = reading.Mission.Events[1].Do.front();
+    CHECK_EQ(quake.Within, MCEventLimit::QuakeWithinStart);
+    CHECK_EQ(quake.Number, MCEventLimit::Strength);
+    CHECK_EQ(reading.Mistakes.size(), 0);
+    CHECK_EQ(MistakesWith("{ \"earthquake\": [100, 100] }", "{ \"strike\": \"tower\", \"with\": \"small artillery\" }",
+                          text),
+             "");
+    CHECK_EQ(MistakesWith("\"earthquake\": [100, 100]", "\"earthquake\": [100, 100], \"strength\": 101", text),
+             "33: events, last, do: \"strength\" must be a whole number from 1 to 100");
 
+    CHECK_EQ(MistakesWith("\"say\": \"Taken.\"", "\"say\": \"Tower #2 is ours.\"", text),
+             "29: taken: \"say\" can't have #, // or /* in it");
     CHECK_EQ(MistakesWith("\"captured\": \"tower\"", "\"captured\": \"towre\"", text),
              "26: taken: no building is named \"towre\"; did you mean \"tower\"?");
     CHECK_EQ(MistakesWith("\"captured\": \"tower\"", "\"captured\": [102, 69]", text),

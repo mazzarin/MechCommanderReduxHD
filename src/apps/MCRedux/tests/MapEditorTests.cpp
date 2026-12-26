@@ -196,6 +196,9 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.Units = 2, .ThirdSideAlly = 0}), ComputerUnits | ManyUnits);
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.ThirdSideBuildings = 1, .ThirdSideAlly = 0}), RogueTurrets | AlliedSide);
 
+    // An event's strike or earthquake.
+    CHECK_EQ(MCMapNeedsOf(MCMapContents{.Disasters = true}), Disasters);
+
     // The mission's weather and time of day.
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.ClearWeather = false}), WeatherPlay);
     CHECK_EQ(MCMapNeedsOf(MCMapContents{.Night = true}), NightLights);
@@ -208,6 +211,7 @@ TEST_CASE("map editor: what a match map needs is worked out from what it holds")
                                    .Units = 232,
                                    .ThirdSideUnits = 1,
                                    .ThirdSideAlly = 0,
+                                   .Disasters = true,
                                    .ClearWeather = false,
                                    .Night = true};
     CHECK_EQ(MCMapNeedsOf(everything), MCMatchFeature::MapNeeds & ~MCMatchFeature::UnitOrders);

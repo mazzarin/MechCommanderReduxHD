@@ -972,7 +972,7 @@ auto MCTacticalInterface::UpdateInterface() const -> void
 
 auto MCTacticalInterface::CallStrike(int32_t strikeType, std::optional<MCVector3D> position,
                                      std::shared_ptr<MCGameObject> target, bool forCommander, bool forClans,
-                                     float delay, MCStrikeSight sight) -> void
+                                     float delay) -> void
 {
     const auto entry = std::ranges::find(StrikeTypes, strikeType, &MCStrikeTypeEntry::ObjectType);
 
@@ -1023,7 +1023,7 @@ auto MCTacticalInterface::CallStrike(int32_t strikeType, std::optional<MCVector3
     const int32_t artilleryType = entry->StrikeType[team->Id];
     const bool needsSight = artilleryType == 0 || artilleryType == 1 || artilleryType == 4 || artilleryType == 5;
 
-    if (needsSight && sight == MCStrikeSight::Needed && team->LineOfSight(location) == 0)
+    if (needsSight && team->LineOfSight(location) == 0)
     {
         SoundSystem()->PlayInterfaceSample(0x33);
         return;

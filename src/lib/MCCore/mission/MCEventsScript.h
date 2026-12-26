@@ -24,10 +24,29 @@
 /// <summary>Everyone, where a team is asked for.</summary>
 inline constexpr int32_t MCEveryTeam = -1;
 /// <summary>
-/// callStrikeEx's target for a strike on a place whether or not its side sees it: an event's. 1998's scripts all give -1,
-/// which calls none out of sight.
+/// callStrikeEx's target for the map's own strike, an event's: no side's, spending none, wherever it falls. 1998's scripts
+/// all give -1, a side's strike on a place it sees.
 /// </summary>
-inline constexpr int32_t MCStrikeUnseen = -2;
+inline constexpr int32_t MCMapStrikeTarget = -2;
+
+/// <summary>callStrikeEx's strikes, for <see cref="MCMapStrikeTarget"/>.</summary>
+namespace MCMapStrike
+{
+    /// <summary>The game's object types, as 1998's scripts name them.</summary>
+    inline constexpr int32_t Large = 507;
+    inline constexpr int32_t Small = 508;
+    /// <summary>
+    /// An earthquake: its height is its radius in metres and its delay its strength in percent. No strike has this number,
+    /// so a game without earthquakes does nothing.
+    /// </summary>
+    inline constexpr int32_t Earthquake = 1000;
+}
+
+/// <summary>
+/// The variable a script with an earthquake has: the game reads the rumble's sound as the mission loads, not as it starts.
+/// </summary>
+inline constexpr std::string_view MCMayQuakeName = "MayQuake";
+
 /// <summary>Any side, where a condition may ask for one: the game's own numbers are 1, -1 and 3, and 0 for neutral.</summary>
 inline constexpr int32_t MCAnySide = -99;
 
@@ -72,11 +91,11 @@ struct MCScriptAct
     std::vector<int32_t> Parts;
     /// <summary>What is said, in the game's letters.</summary>
     std::string Text;
-    /// <summary>The team it is for, or whose objective or strike it is: 0, 1 or <see cref="MCEveryTeam"/>.</summary>
+    /// <summary>The team it is for, or whose objective it is: 0, 1 or <see cref="MCEveryTeam"/>.</summary>
     int32_t Team = MCEveryTeam;
     /// <summary>
-    /// The spoken line, the damage in percent, the objective's place among the mission's, or the orders' number
-    /// (MCScriptGivenOrders).
+    /// The spoken line, the damage or an earthquake's strength in percent, the objective's place among the mission's, or
+    /// the orders' number (MCScriptGivenOrders).
     /// </summary>
     int32_t Number = 0;
     /// <summary>Whether the alarm is on, a building may be captured, an objective is done, or a strike is a large one.</summary>

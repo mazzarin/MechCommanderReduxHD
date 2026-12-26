@@ -148,6 +148,8 @@ MCMapContents MultiMap::contents() const
 
     for (const MCMissionEvent& event : events)
     {
+        map.Disasters = map.Disasters ||
+                        std::ranges::any_of(event.Do, [](const MCEventAction& act) { return MCIsDisaster(act.Act); });
         map.ThirdSideBuildings += static_cast<int32_t>(
             std::ranges::count_if(event.Do, [](const MCEventAction& act)
                                   { return act.Act == MCEventAct::Side && act.Side == MCMapSide::Third; }));

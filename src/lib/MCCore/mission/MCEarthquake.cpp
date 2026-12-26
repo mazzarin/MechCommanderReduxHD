@@ -1,6 +1,8 @@
 #include "stdafx.h"
 #include "mission/MCEarthquake.h"
 #include "abl/MCAblRoutineList.h"
+#include "camera/MCCamera.h"
+#include "camera/MCCameraList.h"
 #include "lib/MCDice.h"
 #include "lib/MCFitIniFile.h"
 #include "main/MCMissionGlobals.h"
@@ -64,10 +66,17 @@ namespace
     /// <summary>How wide the dust off a building is each way, in pixels.</summary>
     constexpr float BuildingDust = 24.0f;
     constexpr float Percent = 0.01f;
+    /// <summary>
+    /// How much of an earthquake is felt far from it, from twice its radius on: it is only seen and heard there. It fades
+    /// to this from the edge of its radius.
+    /// </summary>
+    constexpr float FarShare = 0.3f;
 
     struct State
     {
-        std::optional<MCQuake> Quake;
+        /// <summary>The mission's own, if any, and those its events have started.</summary>
+        std::vector<MCQuake> Quakes;
+        bool Expected = false;
         std::optional<MCQuake> Forced;
         /// <summary>The mission's time at the last frame: a shock strikes in the frame that passes it.</summary>
         float Last = 0.0f;
@@ -80,21 +89,84 @@ namespace
         return state;
     }
 
-    /// <summary>Whether <paramref name="at"/> came between the last frame and this one.</summary>
+    /// <summary>Whether <paramref name="at"/> came between the last frame and this one: one that starts now comes next.</summary>
     bool Reached(float at, float last, float now)
     {
-        return last < at && at <= now;
+        return last <= at && at < now;
     }
 
+    float DistanceFrom(const MCQuake& quake, const MCVector3D& at)
+    {
+        return quake.Centre.has_value() ? std::hypot(quake.Centre->X - at.X, quake.Centre->Y - at.Y) : 0.0f;
+    }
+
+    /// <summary>Whether <paramref name="quake"/> damages what stands at <paramref name="at"/>.</summary>
+    bool Strikes(const MCQuake& quake, const MCVector3D& at)
+    {
+        return DistanceFrom(quake, at) <= quake.Radius;
+    }
+
+    /// <summary>How much of <paramref name="quake"/> is felt where the player looks, 0 to 1.</summary>
+    float Felt(const MCQuake& quake)
+    {
+        const std::shared_ptr<MCCamera> camera = ActiveMainCamera();
+
+        if (!quake.Centre.has_value() || quake.Radius <= 0.0f || camera == nullptr)
+        {
+            return 1.0f;
+        }
+
+        const float past = DistanceFrom(quake, camera->GetPosition()) / quake.Radius - 1.0f;
+        return std::lerp(1.0f, FarShare, std::clamp(past, 0.0f, 1.0f));
+    }
+
+    /// <summary>How hard <paramref name="quake"/> shakes at <paramref name="since"/> its start, at its middle.</summary>
+    float ShakingAt(const MCQuake& quake, float since)
+    {
+        float most = 0.0f;
+
+        for (const Phase& phase : Phases)
+        {
+            const float at = since - phase.Start;
+            const float falling = at - phase.Rise - phase.Hold;
+
+            if (at <= 0.0f || falling >= phase.Fall)
+            {
+                continue;
+            }
+
+            const float share = at < phase.Rise ? at / phase.Rise : falling > 0.0f ? 1.0f - falling / phase.Fall : 1.0f;
+            most = std::max(most, share * phase.Strength);
+        }
+
+        return most * quake.Strength;
+    }
+
+    /// <summary>Whether this game does the damage: the host's of a multiplayer game, which tells the others.</summary>
+    bool Decides()
+    {
+        return MultiPlayer() == nullptr || MultiPlayer()->IsServer != 0;
+    }
+
+    /// <summary>
+    /// Damages <paramref name="object"/> as an explosion does, in every game of a match: a hit is told in quarters of a
+    /// point, so many at most, and more in another hit (MCWeaponHitChunk).
+    /// </summary>
     void Hit(MCGameObject& object, float damage)
     {
-        MCWeaponShotInfo shot;
-        shot.Init(nullptr, -1, damage, 0, 0.0f);
-        object.HandleWeaponHit(shot, 0);
+        constexpr float Quarters = 4.0f;
+        constexpr float Most = 255.0f;
+
+        for (float left = std::floor(damage * Quarters) / Quarters; left > 0.0f; left -= Most)
+        {
+            MCWeaponShotInfo shot;
+            shot.Init(nullptr, -1, std::min(left, Most), 0, 0.0f);
+            object.HandleWeaponHit(shot, MultiPlayer() != nullptr ? 1 : 0);
+        }
     }
 
-    /// <summary>Every standing mech checks its footing, as after a hit to its leg.</summary>
-    void CheckFooting()
+    /// <summary>Every standing mech in reach checks its footing, as after a hit to its leg.</summary>
+    void CheckFooting(const MCQuake& quake)
     {
         for (const std::shared_ptr<MCObjectList>& list : AllMechLists())
         {
@@ -107,7 +179,7 @@ namespace
 
                 auto& mech = static_cast<MCBattleMech&>(*object);
 
-                if (mech.IsDisabled() == 0 && mech.IsJumping() == 0)
+                if (mech.IsDisabled() == 0 && mech.IsJumping() == 0 && Strikes(quake, mech.GetPosition()))
                 {
                     mech.PilotingCheck(0, 0.0f);
                 }
@@ -148,19 +220,24 @@ namespace
         return found;
     }
 
-    void DamageStructures(const Shock& shock, float strength)
+    void DamageStructures(const Shock& shock, const MCQuake& quake)
     {
         for (const std::shared_ptr<MCGameObject>& structure : Objects(IsStructure))
         {
             uint32_t level = 0;
 
-            if (structure->IsDestroyed() != 0 || !GetDamageLevel(*structure, level))
+            if (structure->IsDestroyed() != 0 || !Strikes(quake, structure->GetPosition()) ||
+                !GetDamageLevel(*structure, level))
             {
                 continue;
             }
 
-            const int32_t percent = shock.LeastDamage + RandomNumber(shock.MostDamage - shock.LeastDamage + 1);
-            Hit(*structure, static_cast<float>(level) * static_cast<float>(percent) * Percent * strength);
+            if (Decides())
+            {
+                const int32_t percent = shock.LeastDamage + RandomNumber(shock.MostDamage - shock.LeastDamage + 1);
+                Hit(*structure, static_cast<float>(level) * static_cast<float>(percent) * Percent * quake.Strength);
+            }
+
             MCParticles::AddDust(structure->GetPosition(), BuildingDust);
         }
     }
@@ -202,6 +279,30 @@ namespace
             Hit(*span, static_cast<float>(level));
         }
     }
+
+    void Strike(const MCQuake& quake, const Shock& shock)
+    {
+        if (shock.Footing)
+        {
+            CheckFooting(quake);
+        }
+
+        if (shock.MostDamage > 0)
+        {
+            DamageStructures(shock, quake);
+        }
+
+        if (shock.Bridge && quake.Bridge && Decides())
+        {
+            DropBridge();
+        }
+    }
+
+    bool IsOver(const MCQuake& quake)
+    {
+        const Phase& last = Phases.back();
+        return ScenarioTime > quake.Time + last.Start + last.Rise + last.Hold + last.Fall;
+    }
 }
 
 std::optional<MCQuake> MCEarthquake::Read(MCFitIniFile& file)
@@ -228,7 +329,16 @@ std::optional<MCQuake> MCEarthquake::Read(MCFitIniFile& file)
 void MCEarthquake::Set(const std::optional<MCQuake>& quake)
 {
     State& state = TheState();
-    state.Quake = MultiPlayer() != nullptr ? std::nullopt : state.Forced.has_value() ? state.Forced : quake;
+    state.Quakes.clear();
+    state.Expected = false;
+
+    // A mission's own isn't among what a room's games agree on.
+    if (const std::optional<MCQuake>& own = state.Forced.has_value() ? state.Forced : quake;
+        own.has_value() && MultiPlayer() == nullptr)
+    {
+        state.Quakes.push_back(*own);
+    }
+
     Resume();
 }
 
@@ -244,9 +354,26 @@ void MCEarthquake::Force(const MCQuake& quake)
     TheState().Forced = quake;
 }
 
-const std::optional<MCQuake>& MCEarthquake::Planned()
+void MCEarthquake::Start(const MCQuake& quake)
 {
-    return TheState().Quake;
+    TheState().Quakes.push_back(quake);
+}
+
+void MCEarthquake::Expect()
+{
+    TheState().Expected = true;
+}
+
+bool MCEarthquake::MayCome()
+{
+    return TheState().Expected || !TheState().Quakes.empty();
+}
+
+std::vector<MCQuake> MCEarthquake::Unfinished()
+{
+    std::vector<MCQuake> quakes = TheState().Quakes;
+    std::erase_if(quakes, [](const MCQuake& quake) { return !quake.Centre.has_value() || IsOver(quake); });
+    return quakes;
 }
 
 void MCEarthquake::Update()
@@ -255,72 +382,43 @@ void MCEarthquake::Update()
     // A clock put back starts the shocks from there.
     const float last = std::exchange(state.Last, ScenarioTime);
 
-    if (!state.Quake.has_value() || ScenarioTime < last)
+    if (ScenarioTime < last)
     {
         return;
     }
 
-    const MCQuake quake = *state.Quake;
-
-    for (const Phase& phase : Phases)
+    for (const MCQuake& quake : state.Quakes)
     {
-        if (Reached(quake.Time + phase.Start, last, ScenarioTime))
+        for (const Phase& phase : Phases)
         {
-            state.Rumble = phase.Strength * quake.Strength;
+            if (Reached(quake.Time + phase.Start, last, ScenarioTime))
+            {
+                state.Rumble = std::max(state.Rumble.value_or(0.0f), phase.Strength * quake.Strength * Felt(quake));
+            }
+        }
+
+        for (const Shock& shock : Shocks)
+        {
+            if (Reached(quake.Time + shock.At, last, ScenarioTime))
+            {
+                Strike(quake, shock);
+            }
         }
     }
 
-    for (const Shock& shock : Shocks)
-    {
-        if (!Reached(quake.Time + shock.At, last, ScenarioTime))
-        {
-            continue;
-        }
-
-        if (shock.Footing)
-        {
-            CheckFooting();
-        }
-
-        if (shock.MostDamage > 0)
-        {
-            DamageStructures(shock, quake.Strength);
-        }
-
-        if (shock.Bridge && quake.Bridge)
-        {
-            DropBridge();
-        }
-    }
+    std::erase_if(state.Quakes, IsOver);
 }
 
 float MCEarthquake::Shaking()
 {
-    const State& state = TheState();
-
-    if (!state.Quake.has_value())
-    {
-        return 0.0f;
-    }
-
-    const float since = ScenarioTime - state.Quake->Time;
     float most = 0.0f;
 
-    for (const Phase& phase : Phases)
+    for (const MCQuake& quake : TheState().Quakes)
     {
-        const float at = since - phase.Start;
-        const float falling = at - phase.Rise - phase.Hold;
-
-        if (at <= 0.0f || falling >= phase.Fall)
-        {
-            continue;
-        }
-
-        const float share = at < phase.Rise ? at / phase.Rise : falling > 0.0f ? 1.0f - falling / phase.Fall : 1.0f;
-        most = std::max(most, share * phase.Strength);
+        most = std::max(most, ShakingAt(quake, ScenarioTime - quake.Time) * Felt(quake));
     }
 
-    return most * state.Quake->Strength;
+    return most;
 }
 
 std::optional<float> MCEarthquake::TakeRumble()

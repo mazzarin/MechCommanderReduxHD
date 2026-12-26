@@ -25,9 +25,6 @@ namespace
     constexpr int32_t RestSeconds = 1;
     /// <summary>The warning of a strike, in seconds (the campaign's scripts').</summary>
     constexpr int32_t StrikeWarning = 3;
-    /// <summary>A strike's shells, by the game's object types: the players' own strikes.</summary>
-    constexpr int32_t LargeStrike = 507;
-    constexpr int32_t SmallStrike = 508;
     constexpr int32_t Percent = 100;
 
     std::string ScriptFlag(bool value)
@@ -66,6 +63,27 @@ namespace
         }
     }
 
+    /// <summary>What a match's script keeps of a building that was captured and that an event then gave to no side.</summary>
+    constexpr int32_t HeldByNone = 99;
+
+    /// <summary>How deep the "any of" in <paramref name="asks"/> go: each keeps an answer of its own.</summary>
+    int32_t AnyDepth(const std::vector<MCScriptAsk>& asks)
+    {
+        int32_t deepest = 0;
+
+        for (const MCScriptAsk& ask : asks)
+        {
+            deepest = (std::max)(deepest, AnyDepth(ask.Among) + (ask.Ask == MCEventAsk::AnyOf ? 1 : 0));
+        }
+
+        return deepest;
+    }
+
+    std::string AnyName(int32_t depth)
+    {
+        return std::format("Any{}", depth);
+    }
+
     /// <summary>A mission's facts as an event's functions need them.</summary>
     struct MCEventFacts
     {
@@ -92,7 +110,12 @@ namespace
             _text.Line();
             _text.Line(1, "var");
             _text.Line(2, "boolean Met;");
-            _text.Line(2, "boolean Any;");
+
+            for (int32_t depth = 1; depth <= AnyDepth(asks); depth++)
+            {
+                _text.Line(2, std::format("boolean {};", AnyName(depth)));
+            }
+
             _text.Line(2, "integer Count;");
             _text.Line(2, "real[3] Place;");
             _text.Line();
@@ -115,6 +138,9 @@ namespace
         }
 
     private:
+        /// <summary>The "any of" being asked: 0 out of any, 1 in one, 2 in one in it.</summary>
+        int32_t _depth = 0;
+
         void Met(std::string_view expression) { _text.Line(2, std::format("Met = ({});", expression)); }
 
         /// <summary>Counts the ones of <paramref name="parts"/> for which <paramref name="test"/>, of a part, is true.</summary>
@@ -196,17 +222,19 @@ namespace
 
         void AnyOf(const MCScriptAsk& ask)
         {
-            _text.Line(2, "Any = FALSE;");
+            const std::string any = AnyName(++_depth);
+            _text.Line(2, std::format("{} = FALSE;", any));
 
             for (const MCScriptAsk& one : ask.Among)
             {
                 Ask(one);
                 _text.Line(2, "if (Met) then");
-                _text.Line(3, "Any = TRUE;");
+                _text.Line(3, std::format("{} = TRUE;", any));
                 _text.Line(2, "endif;");
             }
 
-            Met("Any");
+            _depth--;
+            Met(any);
         }
 
         void Ask(const MCScriptAsk& ask)
@@ -382,6 +410,13 @@ namespace
             }
         }
 
+        /// <summary>The map's own strike or earthquake (MCMapStrike), which every game makes.</summary>
+        void MapStrike(int32_t kind, const MCScriptPlace& at, int32_t height, int32_t amount)
+        {
+            _text.Line(4, std::format("callStrikeEx({}, {}, {}.0, {}.0, {}.0, {}, {}.0);", kind, MCMapStrikeTarget,
+                                      at.X, at.Y, height, ScriptFlag(false), amount));
+        }
+
         void Objective(const MCScriptAct& act)
         {
             const auto place = static_cast<size_t>(act.Number);
@@ -506,12 +541,14 @@ namespace
                     Each(act, 4,
                          [&act](int32_t part) { return std::format("objectChangeSides({}, {});", part, act.Side); });
 
-                    // It is held by that side as if captured, or by none.
+                    // One captured before is that side's now, as in a solo mission; a gift alone is no capture.
                     for (size_t i = 0; _facts.IsMatch && i < _facts.Held.size(); i++)
                     {
                         if (std::ranges::contains(act.Parts, _facts.Held[i]))
                         {
-                            _text.Line(4, std::format("{} = {};", HeldName(i), act.Side));
+                            _text.Line(4, std::format("if ({} <> 0) then", HeldName(i)));
+                            _text.Line(5, std::format("{} = {};", HeldName(i), act.Side != 0 ? act.Side : HeldByNone));
+                            _text.Line(4, "endif;");
                         }
                     }
 
@@ -553,14 +590,10 @@ namespace
                     _text.Line(4, std::format("setObjectivePos({}, {}.0, {}.0, 0.0);", act.Number, act.At.X, act.At.Y));
                     break;
                 case MCEventAct::Strike:
-                    OnHost(
-                        [&](int32_t level)
-                        {
-                            _text.Line(level,
-                                       std::format("callStrikeEx({}, {}, {}.0, {}.0, 0.0, {}, {}.0);",
-                                                   act.IsOn ? LargeStrike : SmallStrike, MCStrikeUnseen, act.At.X,
-                                                   act.At.Y, ScriptFlag(act.Team != 0), StrikeWarning));
-                        });
+                    MapStrike(act.IsOn ? MCMapStrike::Large : MCMapStrike::Small, act.At, 0, StrikeWarning);
+                    break;
+                case MCEventAct::Earthquake:
+                    MapStrike(MCMapStrike::Earthquake, act.At, act.Within, act.Number);
                     break;
                 case MCEventAct::Orders:
                 {
@@ -666,6 +699,12 @@ std::vector<MCScriptVariable> MCEventsScript::Variables() const
         variables.push_back({.Type = "static integer", .Name = HeldName(i), .Start = "0"});
     }
 
+    if (std::ranges::any_of(_events, [](const MCScriptEvent& event)
+                            { return std::ranges::contains(event.Do, MCEventAct::Earthquake, &MCScriptAct::Act); }))
+    {
+        variables.push_back({.Type = "static integer", .Name = std::string(MCMayQuakeName), .Start = "1"});
+    }
+
     // The units' own script reads these too.
     for (const int32_t unit : GivenOrders(_events))
     {
@@ -756,8 +795,9 @@ std::string MCEventsScript::Checks(std::span<const int32_t> messages) const
 
         for (size_t i = 0; i < _held.size(); i++)
         {
-            text.Line(
-                4, std::format("if ((isCaptured({0}) == 1) AND (objectSide({0}) <> {1})) then", _held[i], HeldName(i)));
+            text.Line(4, std::format(
+                             "if ((isCaptured({0}) == 1) AND (objectSide({0}) <> {1}) AND (objectSide({0}) <> 0)) then",
+                             _held[i], HeldName(i)));
             text.Line(5, MCScriptEventSend(messages[i], std::format("objectSide({})", _held[i])) + ";");
             text.Line(5, "handleMessage;");
             text.Line(4, "endif;");

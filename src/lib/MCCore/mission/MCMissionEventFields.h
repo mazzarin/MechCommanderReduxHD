@@ -254,6 +254,20 @@ namespace MCMissionFields
                 io.Either("with", act.IsFirst, MCEventWords::Strikes, MCNeed::May);
                 break;
             }
+            case MCEventAct::Earthquake:
+            {
+                // Its reach isn't the one other actions start with.
+                if constexpr (!std::is_const_v<T>)
+                {
+                    act.Within = MCEventLimit::QuakeWithinStart;
+                    act.Number = MCEventLimit::Strength;
+                }
+
+                io.Things(key, act.Things, 1);
+                io.Number(WithinKey, act.Within, 1, MCEventLimit::Within, MCEventLimit::QuakeWithinStart);
+                io.Number("strength", act.Number, 1, MCEventLimit::Strength, MCEventLimit::Strength);
+                break;
+            }
             case MCEventAct::Orders:
             {
                 io.OneOrList(key, act.Orders, MCMissionLimit::Orders, MCNeed::Must, DescribeOrders);

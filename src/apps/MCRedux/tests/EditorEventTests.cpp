@@ -11,8 +11,10 @@
 #include "ai/MCMoveGeometry.h"
 #include "engine/MCByteFlag.h"
 #include "iface/MCBattleNotice.h"
+#include "mission/MCEarthquake.h"
 #include "mission/MCEventsScript.h"
 #include "network/MCMapNeeds.h"
+#include "network/MCMultiPlayer.h"
 #include "object/MCGate.h"
 #include "terrain/MCTerrain.h"
 
@@ -100,7 +102,14 @@ namespace
     "either": {
       "when": { "any of": [{ "time": "50:00" }, { "not": { "units left": ["prey"], "at most": 0 } }] },
       "do": { "reveal": [120, 120], "within": 80 }
-    }
+    },
+    "either in either": {
+      "when": {
+        "any of": [{ "time": "0:02" }, { "any of": [{ "time": "50:00" }, { "destroyed": "hill" }] }]
+      },
+      "do": { "voice": "objective complete", "to": "team 1" }
+    },
+    "given": { "when": { "captured": "hill" }, "do": { "destroy": "hill" } }
   },
   "objectives": {
     "team 1": [{ "do": "destroy all enemies" }, { "do": "capture buildings", "targets": ["hill"], "primary": false }],
@@ -241,6 +250,8 @@ namespace
     constexpr size_t Passes = 5;
     constexpr size_t Thinned = 6;
     constexpr size_t Either = 7;
+    constexpr size_t EitherInEither = 8;
+    constexpr size_t Given = 9;
 
     /// <summary>What the mission's script counts of its event <paramref name="place"/>.</summary>
     int32_t CountOf(size_t place, std::string_view count)
@@ -263,6 +274,29 @@ namespace
 
         return times;
     }
+
+    constexpr std::string_view Struck = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Struck",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "shed": { "type": "Farmhouse", "at": [150, 110] },
+    "barn": { "type": "Processing Plant", "at": [200, 150] },
+    "apart": { "type": "Processing Plant", "at": [200, 230] }
+  },
+  "events": {
+    "storm": {
+      "when": { "time": "0:02" },
+      "do": [{ "strike": "shed" }, { "earthquake": "barn", "within": 200, "strength": 80 }, { "alarm": "on" }]
+    },
+    "after it": { "when": { "after": "storm", "seconds": 9 }, "do": { "say": "It is over." } }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }], "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
 }
 
 /// <summary>
@@ -306,6 +340,8 @@ TEST_CASE_ISOLATED("game: a mission's events happen when they should and do what
     CHECK(!isThere("late"));
 
     play(3);
+    // The one that is true among them, whatever those after it say.
+    CHECK_EQ(CountOf(EitherInEither, MCEventCount::Times), 1);
     // Its time came with nothing captured: it doesn't happen, and the first of its "only if" is why.
     CHECK_EQ(CountOf(Stopped, MCEventCount::Stops), 1);
     CHECK_EQ(CountOf(Stopped, MCEventCount::Why), 1);
@@ -321,7 +357,9 @@ TEST_CASE_ISOLATED("game: a mission's events happen when they should and do what
     play(20);
     CHECK(played.Building("depot")->IsCaptured() != 0);
     CHECK_EQ(CountOf(Taken, MCEventCount::Times), 1);
+    // Given to a side by an event, it wasn't captured.
     CHECK_EQ(played.Building("hill")->GetAlignment(), played.Unit("taker")->GetAlignment());
+    CHECK_EQ(CountOf(Given, MCEventCount::Times), 0);
     CHECK_EQ(CountOf(Hurt, MCEventCount::Times), 1);
     CHECK(played.Building("old")->IsDestroyed() != 0);
     CHECK(played.Building("plant")->IsDestroyed() == 0);
@@ -442,11 +480,30 @@ TEST_CASE_ISOLATED("game: a mission's events give units new orders, in place of 
              "40: move: [400, 210] is off the map, which has 357 columns and 357 rows\n");
 }
 
+/// <summary>A strike and an earthquake fall where the map maker put them and nowhere else, and are no side's.</summary>
+TEST_CASE_ISOLATED("game: a match's events bring a strike and an earthquake")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = Start(Struck);
+    CHECK(MCEarthquake::MayCome());
+    Play(3);
+    CHECK(MCEarthquake::Shaking() > 0.0f);
+    Play(11);
+    CHECK(played.Building("shed")->IsDestroyed() != 0);
+    CHECK(played.Building("barn")->GetDamage() > 0.0f);
+    CHECK_EQ(played.Building("apart")->GetDamage(), 0.0f);
+    CHECK_EQ(Happened(2), "11");
+}
+
 /// <summary>
 /// A building only an event gives to the third side makes a match map need what one placed there does: a game that has no
 /// third side mustn't play it.
 /// </summary>
-TEST_CASE_ISOLATED("a match map whose event gives a building to the third side needs a game that has one")
+TEST_CASE_ISOLATED("a match map whose events have a third side's building or a disaster needs a game that has them")
 {
     if (!MCEditorTestGame::HasEditor())
     {
@@ -468,6 +525,9 @@ TEST_CASE_ISOLATED("a match map whose event gives a building to the third side n
     CHECK_EQ(needs(Watched) & MCMatchFeature::RogueTurrets, 0U);
     CHECK_EQ(needs(With(Watched, Given, R"("side": "hill", "is": "third side")")) & MCMatchFeature::RogueTurrets,
              MCMatchFeature::RogueTurrets);
+    CHECK_EQ(needs(Watched) & MCMatchFeature::Disasters, 0U);
+    CHECK_EQ(needs(With(Watched, Given, R"("earthquake": "hill")")) & MCMatchFeature::Disasters,
+             MCMatchFeature::Disasters);
 }
 
 bool MCWavesMap::CanMake()
@@ -477,13 +537,18 @@ bool MCWavesMap::CanMake()
 
 MCWavesMap::MCGiven MCWavesMap::Give()
 {
-    // The depot beside team 1's drop zones; the second wave 12 seconds after the first.
+    // The depot beside team 1's drop zones; the second wave 12 seconds after the first, with a strike and an earthquake
+    // apart from each other.
     const std::string mission = std::format(R"({{
   "format": 1,
   "kind": "match",
   "title": "Waves",
   "drop zones": {{ "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] }},
-  "buildings": {{ "depot": {{ "type": "Processing Plant", "at": [182, 80] }} }},
+  "buildings": {{
+    "depot": {{ "type": "Processing Plant", "at": [182, 80] }},
+    "shed": {{ "type": "Farmhouse", "at": [150, 110] }},
+    "barn": {{ "type": "Processing Plant", "at": [200, 150] }}
+  }},
   "units": {{
     "first": {{
       "type": "Bulldog", "at": [100, 165], "side": "team 2", "comes in at": "asleep", "orders": {{ "do": "none" }}
@@ -499,11 +564,12 @@ MCWavesMap::MCGiven MCWavesMap::Give()
     "waves": {{
       "when": {{ "captured": "depot", "by": "team 1" }},
       "do": [
-        {{ "wake": "first" }}, {{ "say": "{}" }}, {{ "wait": "0:12" }}, {{ "wake": "second" }}, {{ "say": "{}" }}
+        {{ "wake": "first" }}, {{ "say": "{}" }}, {{ "wait": "0:12" }}, {{ "wake": "second" }}, {{ "say": "{}" }},
+        {{ "strike": "shed" }}, {{ "earthquake": "barn", "within": {} }}
       ]
     }},
     "held": {{
-      "when": [{{ "captured": "depot", "by": "team 1" }}, {{ "after": "waves", "seconds": 16 }}],
+      "when": [{{ "captured": "depot", "by": "team 1" }}, {{ "after": "waves", "seconds": 24 }}],
       "do": {{ "objective": 1, "of": "team 1", "is": "done" }}
     }}
   }},
@@ -513,11 +579,13 @@ MCWavesMap::MCGiven MCWavesMap::Give()
   }}
 }}
 )",
-                                            FirstLine, SecondLine);
+                                            FirstLine, SecondLine, QuakeWithin);
     PlayedMission played = GiveMap(mission);
     return {.Files = std::shared_ptr<GivenFiles>(std::move(played.Files)),
             .Depot = played.Parts.at("depot"),
             .First = played.Parts.at("first"),
-            .Second = played.Parts.at("second")};
+            .Second = played.Parts.at("second"),
+            .Shed = played.Parts.at("shed"),
+            .Barn = played.Parts.at("barn")};
 }
 #endif
