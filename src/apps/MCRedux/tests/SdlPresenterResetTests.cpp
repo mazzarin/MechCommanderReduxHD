@@ -20,6 +20,14 @@ namespace
         return made.has_value() ? std::string() : made.error();
     }
 
+    /// <summary>What keeps <paramref name="presenter"/>'s frames to the refreshes, for the test's output.</summary>
+    std::string_view By(const MCSdlPresenter& presenter)
+    {
+        return presenter.VSyncBy() == MCVSyncBy::Times  ? "the game, at Windows' refresh times"
+               : presenter.VSyncBy() == MCVSyncBy::Rate ? "the game, at the screen's rate alone"
+                                                        : "the renderer";
+    }
+
     /// <summary>A presenter on a hidden window, shown a screen of one shade and menus of one picture.</summary>
     class MCResetBench
     {
@@ -210,7 +218,7 @@ TEST_CASE_ISOLATED("presenter: a frame without menus lets go of the last menus' 
 
 /// <summary>
 /// Port-only (Redux HD): on SDL's Direct3D 9 renderer the game keeps the frames to the screen's refreshes itself
-/// (MCRefreshPacing), where Windows' compositor gives their times: never more frames than the screen's rate. VSync off
+/// (MCRefreshPacing), by the times Windows' compositor gives or by the screen's rate: never more frames than the screen's rate. VSync off
 /// ends it, on begins it again; every other renderer, and system, has its own vsync.
 /// </summary>
 TEST_CASE_ISOLATED(
@@ -226,9 +234,8 @@ TEST_CASE_ISOLATED(
     {
         MCResetBench bench;
         bench.Presenter().SetVSync(true);
-        CHECK(!bench.Presenter().KeepsRefreshes() || bench.Presenter().Name() == "software (direct3d)");
-        std::cout << std::format("  {}: the refreshes kept by the {}\n", bench.Presenter().Name(),
-                                 bench.Presenter().KeepsRefreshes() ? "game" : "renderer");
+        CHECK(bench.Presenter().VSyncBy() == MCVSyncBy::Renderer || bench.Presenter().Name() == "software (direct3d)");
+        std::cout << std::format("  {}: the refreshes kept by {}\n", bench.Presenter().Name(), By(bench.Presenter()));
     }
 
 #ifdef _WIN32
@@ -252,10 +259,10 @@ TEST_CASE_ISOLATED(
         MCResetBench bench;
         MCSdlPresenter& presenter = bench.Presenter();
         CHECK_EQ(presenter.Name(), "software (direct3d)");
-        CHECK(!presenter.KeepsRefreshes());
+        CHECK(presenter.VSyncBy() == MCVSyncBy::Renderer);
         presenter.SetVSync(true);
-        const bool keeps = presenter.KeepsRefreshes();
-        std::cout << std::format("  {}: the refreshes kept by the {}\n", presenter.Name(), keeps ? "game" : "renderer");
+        const bool keeps = presenter.VSyncBy() != MCVSyncBy::Renderer;
+        std::cout << std::format("  {}: the refreshes kept by {}\n", presenter.Name(), By(presenter));
 
         if (keeps)
         {
@@ -272,16 +279,16 @@ TEST_CASE_ISOLATED(
             }
 
             const double seconds = static_cast<double>(SDL_GetTicksNS() - startNs) / NsPerSecond;
-            std::cout << std::format("  {} frames in {:.2f} s at {:.2f} Hz, the refreshes kept by the {}\n", Frames,
-                                     seconds, mode->refresh_rate, presenter.KeepsRefreshes() ? "game" : "renderer");
+            std::cout << std::format("  {} frames in {:.2f} s at {:.2f} Hz, the refreshes kept by {}\n", Frames,
+                                     seconds, mode->refresh_rate, By(presenter));
             // The first is shown at once, the second up to a refresh sooner than one after it.
             CHECK(Frames - 2 <= seconds * mode->refresh_rate * (1.0 + MCRefreshPacing::PeriodApartShare));
         }
 
         presenter.SetVSync(false);
-        CHECK(!presenter.KeepsRefreshes());
+        CHECK(presenter.VSyncBy() == MCVSyncBy::Renderer);
         presenter.SetVSync(true);
-        CHECK_EQ(presenter.KeepsRefreshes(), keeps);
+        CHECK_EQ(presenter.VSyncBy() != MCVSyncBy::Renderer, keeps);
         CHECK_EQ(bench.Present(nullptr), "");
     }
 

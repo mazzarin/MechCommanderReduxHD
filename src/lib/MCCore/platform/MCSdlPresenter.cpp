@@ -57,7 +57,7 @@ std::expected<std::unique_ptr<MCSdlPresenter>, std::string> MCSdlPresenter::Crea
     presenter->_VSync = vsync;
     const char* const name = SDL_GetRendererName(presenter->_Renderer.get());
     presenter->_MayPace = MCRefreshPacing::Suits(name != nullptr ? name : "", WindowsComposes());
-    presenter->ApplyVSync(presenter->_MayPace);
+    presenter->ApplyVSync(true);
     presenter->_TakesIndexed = TakesIndexed(*presenter->_Renderer);
     presenter->_Direct3D = std::make_unique<MCSdlDirect3D>(*presenter->_Renderer);
     presenter->_UiChip = ChipFor(*presenter->_Renderer);
@@ -157,28 +157,42 @@ void MCSdlPresenter::SetPresentation(const MCPresentation& presentation)
 void MCSdlPresenter::SetVSync(bool on)
 {
     _VSync = on;
-    ApplyVSync(_MayPace);
+    ApplyVSync(true);
     _Direct3D->SetVSync(on);
 }
 
-MCSdlPresenter::MCScreen MCSdlPresenter::ScreenNow() const
+MCRefreshPacing::MCScreen MCSdlPresenter::ScreenNow() const
 {
+    if ((SDL_GetWindowFlags(_Window.get()) & SDL_WINDOW_FULLSCREEN) != 0 &&
+        SDL_GetWindowFullscreenMode(_Window.get()) != nullptr)
+    {
+        return {};
+    }
+
     const SDL_DisplayID id = SDL_GetDisplayForWindow(_Window.get());
-    const bool exclusive = (SDL_GetWindowFlags(_Window.get()) & SDL_WINDOW_FULLSCREEN) != 0 &&
-                           SDL_GetWindowFullscreenMode(_Window.get()) != nullptr;
-    const SDL_DisplayMode* const mode =
-        !exclusive && id == SDL_GetPrimaryDisplay() ? SDL_GetCurrentDisplayMode(id) : nullptr;
-    return {.Id = id, .Hz = mode != nullptr ? static_cast<double>(mode->refresh_rate) : 0.0};
+    const SDL_DisplayMode* const mode = SDL_GetCurrentDisplayMode(id);
+    return {.Hz = mode != nullptr ? static_cast<double>(mode->refresh_rate) : 0.0,
+            .Timed = id == SDL_GetPrimaryDisplay()};
 }
 
-void MCSdlPresenter::ApplyVSync(bool mayPace)
+bool MCSdlPresenter::KeepsRefreshes() const
+{
+    return MCRefreshPacing::Keeps(ScreenNow().Hz, _Refreshes.has_value() && !_Refreshes->ByRate(),
+                                  _QueuedFrames > MCFrameQueuePacing::Fewest);
+}
+
+void MCSdlPresenter::ApplyVSync(bool mayKeep)
 {
     _Refreshes.reset();
 
     if (_MayPace && _VSync)
     {
-        _PacedOn = ScreenNow();
-        _Refreshes = mayPace ? MCRefreshPacing::Begin(WindowsRefreshes(), _PacedOn.Hz) : std::nullopt;
+        _Refreshes = mayKeep ? MCRefreshPacing::Begin(WindowsRefreshes(), ScreenNow()) : std::nullopt;
+
+        if (_Refreshes.has_value() && !KeepsRefreshes())
+        {
+            _Refreshes.reset();
+        }
 
         if (_Refreshes.has_value())
         {
@@ -186,7 +200,9 @@ void MCSdlPresenter::ApplyVSync(bool mayPace)
         }
 
         SDL_Log("MCSdlPresenter: the frames are kept to the screen's refreshes by %s",
-                _Refreshes.has_value() ? "the game" : "the renderer's vsync");
+                !_Refreshes.has_value() ? "the renderer's vsync"
+                : _Refreshes->ByRate()  ? "the game, at the screen's rate alone"
+                                        : "the game, at Windows' refresh times");
     }
 
     const int wanted = _VSync && !_Refreshes.has_value() ? 1 : 0;
@@ -199,21 +215,9 @@ void MCSdlPresenter::ApplyVSync(bool mayPace)
     }
 }
 
-void MCSdlPresenter::CheckRefreshes()
+MCVSyncBy MCSdlPresenter::VSyncBy() const
 {
-    if (!_MayPace || !_VSync)
-    {
-        return;
-    }
-
-    if (_Refreshes.has_value() && _Refreshes->Failed())
-    {
-        ApplyVSync(false);
-    }
-    else if (!_Refreshes.has_value() && ScreenNow() != _PacedOn)
-    {
-        ApplyVSync(true);
-    }
+    return !_Refreshes.has_value() ? MCVSyncBy::Renderer : _Refreshes->ByRate() ? MCVSyncBy::Rate : MCVSyncBy::Times;
 }
 
 std::expected<void, std::string> MCSdlPresenter::Discard(const MCFrame&)
@@ -387,7 +391,12 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     // at each part's end, so each part's draws count in it, not in the show).
     std::optional<MCFrameLog::Scope> part(std::in_place, "present.frame");
 
-    CheckRefreshes();
+    // Redux HD: on Direct3D 9, the refreshes kept by the game or by the renderer's vsync, whichever is better now.
+    if (_MayPace && _VSync && _Refreshes.has_value() != KeepsRefreshes())
+    {
+        ApplyVSync(!_Refreshes.has_value());
+    }
+
     auto uploaded = Upload(frame);
 
     // Port fix: a device gone since the last frame (its driver restarted) fails the upload first, and SDL makes another
@@ -485,7 +494,7 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
 
     _ShownEndNs = _Refreshes.has_value() ? showNs : SDL_GetTicksNS();
     _Direct3D->Presented();
-    const uint64_t takenInNs = _Refreshes.has_value() ? _Refreshes->Shown(ScreenNow().Hz) : 0;
+    const uint64_t takenInNs = _Refreshes.has_value() ? _Refreshes->Shown(ScreenNow()) : 0;
 
     if (_Refreshes.has_value())
     {
@@ -739,7 +748,7 @@ void MCSdlPresenter::PaceQueue()
     const double takenGapMs = std::exchange(_TakenGapMs, 0.0);
 
     // The loop's own holds would count as the frames' work.
-    if (!(_Direct3D->Has() || _Refreshes.has_value()) || !_VSync || _ShownEndNs == 0 || _Pacing.HoldMs() > 0.0)
+    if (!(_Direct3D->Has() || _MayPace) || !_VSync || _ShownEndNs == 0 || _Pacing.HoldMs() > 0.0)
     {
         return;
     }
@@ -756,12 +765,18 @@ void MCSdlPresenter::PaceQueue()
     // Asked once a change: a device that refuses keeps the queue it has.
     _QueuedFrames = frames;
 
-    if (_Refreshes.has_value())
+    if (_MayPace)
     {
         const bool ahead = frames > MCFrameQueuePacing::Fewest;
-        _Refreshes->Ahead(ahead);
-        MCFrameLog::Note(std::format("screen: each frame started {} (the frames' work {} a refresh)",
-                                     ahead ? "as the last is shown" : "once the screen has taken the last",
+
+        if (_Refreshes.has_value())
+        {
+            _Refreshes->Ahead(ahead);
+        }
+
+        MCFrameLog::Note(std::format("screen: {} (the frames' work {} a refresh)",
+                                     ahead ? "each frame started as the last is shown"
+                                           : "each frame started once the screen has taken the last",
                                      ahead ? "near" : "well within"));
         return;
     }

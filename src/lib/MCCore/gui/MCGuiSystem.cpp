@@ -68,6 +68,14 @@ namespace
         return mode != nullptr ? mode->refresh_rate : 0.0;
     }
 
+    /// <summary>Port-only (Redux HD): VSync on, as <see cref="Describe"/> says it.</summary>
+    std::string_view VSyncOn(MCVSyncBy by)
+    {
+        return by == MCVSyncBy::Times  ? "on (kept by the game, at Windows' refresh times)"
+               : by == MCVSyncBy::Rate ? "on (kept by the game, at the screen's rate alone)"
+                                       : "on";
+    }
+
     /// <summary>Port-only: <paramref name="display"/>'s window, its screen and how it's drawn (DisplayDescription).</summary>
     std::string Describe(const MCDisplay& display)
     {
@@ -78,7 +86,7 @@ namespace
         const bool fullScreen = (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
         return std::format("{}x{} pixels at {:.2f} Hz, {}, vsync {}, {}", width, height, RefreshOf(display),
                            fullScreen ? "full screen" : "in a window",
-                           GVSync             ? (display.Presenter().KeepsRefreshes() ? "on (kept by the game)" : "on")
+                           GVSync             ? VSyncOn(display.Presenter().VSyncBy())
                            : GUnlimitedFrames ? "off"
                                               : "off, limited",
                            display.RendererName());

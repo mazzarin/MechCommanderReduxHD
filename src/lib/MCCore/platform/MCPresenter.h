@@ -193,6 +193,17 @@ struct MCWindowFrame
     std::vector<SDL_Color> Pixels;
 };
 
+/// <summary>Port-only (Redux HD): what keeps the frames to the screen's refreshes with vsync on.</summary>
+enum class MCVSyncBy : uint8_t
+{
+    /// <summary>The renderer's own vsync.</summary>
+    Renderer,
+    /// <summary>The game, the renderer's vsync off (MCRefreshPacing): by the refreshes' times as Windows gives them.</summary>
+    Times,
+    /// <summary>The same, by the screen's rate alone: Windows' times can't be relied on.</summary>
+    Rate,
+};
+
 /// <summary>
 /// Port-only: whether a frame shown now can reach the screen, and how long the game's loop holds each frame while the
 /// screen doesn't (MCGuiSystem::Run). A frame can't reach it while its window is minimized or covered (another Space
@@ -517,10 +528,9 @@ public:
     virtual void ShowBeforeInput() {}
 
     /// <summary>
-    /// Port-only (Redux HD): whether, with vsync on, the game keeps the frames to the screen's refreshes itself, the
-    /// renderer's own vsync off (MCRefreshPacing); for the frame log.
+    /// Port-only (Redux HD): with vsync on, how the frames are kept to the screen's refreshes; for the frame log.
     /// </summary>
-    virtual bool KeepsRefreshes() const { return false; }
+    virtual MCVSyncBy VSyncBy() const { return MCVSyncBy::Renderer; }
 
     /// <summary>
     /// Port-only: the worlds drawn on a grid of their own (MCDrawnGrid) under the screen of the frame presented last,

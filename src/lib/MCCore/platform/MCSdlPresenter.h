@@ -47,7 +47,7 @@ public:
     /// input read next is no older when its frame is shown; on Direct3D 9, as <see cref="_Refreshes"/> has it.
     /// </summary>
     void ShowBeforeInput() override;
-    bool KeepsRefreshes() const override { return _Refreshes.has_value(); }
+    MCVSyncBy VSyncBy() const override;
     std::expected<std::vector<SDL_Color>, std::string> ReadFrame(const MCFrame& frame) override;
     std::expected<std::vector<SDL_Color>, std::string> ReadOverlay(const MCUiDraws& overlay) override;
     uint64_t OverlayRedraws() const override { return _OverlayUploads; }
@@ -93,28 +93,17 @@ private:
     /// <summary>With the frame log open, runs the renderer's queued draws now, so they count in the part made.</summary>
     void RunQueueForLog();
     /// <summary>
-    /// Port-only (Redux HD): a screen, for <see cref="_Refreshes"/>: which one, and its rate where the refreshes Windows
-    /// gives are its (0: they aren't, or it isn't known).
+    /// Port-only (Redux HD): the screen the window is on, for <see cref="_Refreshes"/>; no rate for a window that has the
+    /// screen to itself, past Windows' compositor (the game never asks for that).
     /// </summary>
-    struct MCScreen
-    {
-        SDL_DisplayID Id = 0;
-        double Hz = 0.0;
-        bool operator==(const MCScreen&) const = default;
-    };
-
-    /// <summary>The screen the window is on.</summary>
-    MCScreen ScreenNow() const;
+    MCRefreshPacing::MCScreen ScreenNow() const;
     /// <summary>
     /// Sets the renderer's vsync for <see cref="_VSync"/>; Redux HD: off where the game keeps the refreshes itself
-    /// (<see cref="_Refreshes"/>, begun anew, if <paramref name="mayPace"/>).
+    /// (<see cref="_Refreshes"/>, begun anew if it may, <paramref name="mayKeep"/>).
     /// </summary>
-    void ApplyVSync(bool mayPace);
-    /// <summary>
-    /// Port-only (Redux HD): before a frame is drawn, the renderer's vsync back once Windows' refreshes aren't to be relied
-    /// on, and the game's pacing tried again once the window is on another screen, or the screen at another rate.
-    /// </summary>
-    void CheckRefreshes();
+    void ApplyVSync(bool mayKeep);
+    /// <summary>Port-only (Redux HD): whether the game is to keep the refreshes itself now (MCRefreshPacing::Keeps).</summary>
+    bool KeepsRefreshes() const;
     /// <summary>
     /// Port-only: as a frame is about to be shown, how many frames the screen may queue (<see cref="MCFrameQueuePacing"/>),
     /// from its work since the last was shown; with vsync on, while the screen holds the frames.
@@ -140,8 +129,6 @@ private:
     /// </summary>
     std::optional<MCRefreshPacing> _Refreshes;
     bool _MayPace = false;
-    /// <summary>The screen the pacing was last begun on, or tried.</summary>
-    MCScreen _PacedOn;
     /// <summary>Port-only: how many frames the screen may queue, and how many it was last told.</summary>
     MCFrameQueuePacing _QueuePacing;
     uint32_t _QueuedFrames = MCFrameQueuePacing::Fewest;
