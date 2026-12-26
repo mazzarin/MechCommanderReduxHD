@@ -5,6 +5,7 @@
 #include "OwnScript.h"
 #include "VbRuntime.h"
 #include "mission/MCEventsScript.h"
+#include "mission/MCOrdersScript.h"
 #include "network/MCScriptEvents.h"
 
 #include <optional>
@@ -93,6 +94,11 @@ public:
     /// them (MissionEvents.h).
     /// </summary>
     std::optional<MCEventsScript> events;
+    /// <summary>
+    /// Port-only (Redux HD): how a match's games know which orders its units are on (EditorMap::ordersTold), for before
+    /// the script is written.
+    /// </summary>
+    std::optional<MCOrdersTold> ordersTold;
     /// <summary>
     /// Port-only (Redux HD): the part numbers of what the script lets be captured from the start, for an event or a
     /// unit's orders that wait for it (partsToCapture).

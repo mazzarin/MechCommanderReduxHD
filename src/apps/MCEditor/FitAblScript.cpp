@@ -755,6 +755,14 @@ bool FitAbl::writeScript(short missionId)
         }
     }
 
+    // The units' own script reads these too; each is 0 until a message comes.
+    if (ordersTold.has_value())
+    {
+        const std::string units = std::format("[{}]", ordersTold->Units);
+        addVariable(("eternal integer" + units).c_str(), std::string(MCOrdersTold::OrderName).c_str(), "");
+        addVariable(("eternal real" + units).c_str(), std::string(MCOrdersTold::SinceName).c_str(), "");
+    }
+
     for (const int32_t part : capturable)
     {
         CString allow;
@@ -932,6 +940,12 @@ bool FitAbl::writeScript(short missionId)
     script.Line("            endif;");
     script.Line("            PerimeterBreach = FALSE;");
     script.Line();
+
+    // Port-only (Redux HD): before any other message, for its code (MCOrdersTold::Code).
+    if (ordersTold.has_value())
+    {
+        addMultiplayerEvent(ordersTold->Message().c_str(), true);
+    }
 
     // Port-only (Redux HD): the events, which every game of a match follows.
     if (events.has_value())

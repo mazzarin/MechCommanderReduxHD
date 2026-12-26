@@ -698,6 +698,7 @@ bool MapDocument::saveAll(const CString& path, bool withMission)
 
             writer.objectiveTargets = map->objectiveTargetIds();
             writer.events = eventsScriptOf(*map);
+            writer.ordersTold = map->ordersTold;
             writer.capturable = partsToCapture(*map);
             writer.allowedLater = partsAllowedLater(*map);
             writer.takenSides = sidesOfTaken(*map);

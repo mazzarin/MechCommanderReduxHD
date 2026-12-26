@@ -108,12 +108,12 @@ namespace
     /// one an earlier save wrote goes.
     /// </summary>
     void writeOrdersScript(const CString& path, const std::vector<MCScriptUnitOrders>& units,
-                           const std::vector<MCScriptPlace>& waysOut)
+                           const std::vector<MCScriptPlace>& waysOut, const std::optional<MCOrdersTold>& told)
     {
         if (!units.empty())
         {
             FileOut script(static_cast<LPCTSTR>(path));
-            script << MCOrdersScript(units, waysOut);
+            script << MCOrdersScript(units, waysOut, told);
             script.close();
 
             if (!script)
@@ -630,10 +630,12 @@ bool EditorMap::writeUnits(DaoDatabase& database, long missionId, MissionSave sa
         ThrowCannotWrite(ordersPath);
     }
 
+    ordersTold = isMatchMap() ? MCOrdersTold::Of(scripted) : std::nullopt;
+
     if (save == MissionSave::Full)
     {
         writeOrdersScript(warriorsFolder() + ordersScriptOf(mission.m_MissionFileName) + SCRIPT_EXTENSION, scripted,
-                          waysOut);
+                          waysOut, ordersTold);
     }
 
     return true;

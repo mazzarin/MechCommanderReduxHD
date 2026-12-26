@@ -4,6 +4,7 @@
 #ifndef _WIN32
 
 #include "EditorPlayedMap.h"
+#include "MCTestGuest.h"
 
 #include "../../MCEditor/UnitBrain.h"
 
@@ -11,15 +12,24 @@
 #include "ai/MCRefit.h"
 #include "gui/MCGuiGlobals.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCOrdersScript.h"
 #include "mission/MCScenario.h"
+#include "network/MCMultiPlayer.h"
+#include "network/MCMultiPlayerHandlers.h"
+#include "network/MCWorldStateChunk.h"
 #include "object/MCMechWarrior.h"
 
+#include <array>
+#include <bit>
 #include <cmath>
+#include <cstdint>
 #include <format>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <vector>
 
 namespace
 {
@@ -658,6 +668,183 @@ TEST_CASE_ISOLATED("game: a match map's unit goes after the one its order names,
     GamePaused = false;
     Play(40);
     CHECK(played.At("guard").Row > 215.0f);
+}
+
+namespace
+{
+    /// <summary>
+    /// Units a new host takes over in the middle of their orders: of their own, of an event's, on the first yet, and one
+    /// still to come in.
+    /// </summary>
+    constexpr std::string_view Rollover = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Rollover",
+  "description": "Units another game takes over.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "units": {
+    "holder": {
+      "type": "Bulldog", "at": [100, 110], "side": "team 1",
+      "orders": [
+        { "do": "go to", "path": [[115, 110]], "speed": "run" },
+        { "do": "none", "until": { "seconds": 30 } },
+        { "do": "go to", "path": [[100, 125]], "speed": "run" }
+      ]
+    },
+    "sent": { "type": "Bulldog", "at": [100, 150], "side": "team 1", "orders": { "do": "sentry" } },
+    "starter": {
+      "type": "Bulldog", "at": [100, 230], "side": "team 1",
+      "orders": [{ "do": "none", "until": { "seconds": 40 } }, { "do": "go to", "path": [[115, 230]], "speed": "run" }]
+    },
+    "late": {
+      "type": "Bulldog", "at": [100, 190], "side": "team 1", "comes in at": "0:45",
+      "orders": [{ "do": "none", "until": { "seconds": 15 } }, { "do": "go to", "path": [[115, 190]], "speed": "run" }]
+    },
+    "foe": { "type": "Bulldog", "at": [240, 260], "side": "team 2", "orders": { "do": "none" } }
+  },
+  "events": {
+    "called": {
+      "when": { "time": "0:05" },
+      "do": [
+        {
+          "orders": [
+            { "do": "go to", "path": [[115, 150]], "speed": "run" },
+            { "do": "none", "until": { "seconds": 30 } },
+            { "do": "go to", "path": [[100, 165]], "speed": "run" }
+          ],
+          "for": ["sent"]
+        }
+      ]
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+
+    /// <summary>Gives this game, a match's guest, the host's word of the mission's script: a message of that code and value.</summary>
+    void HearFromHost(const MCMultiPlayer& game, int32_t code, int32_t value)
+    {
+        // The header, how many there are, a byte that isn't read, and each.
+        constexpr size_t CountAt = 8;
+        constexpr size_t ChunksAt = 10;
+        MCWorldStateChunk chunk;
+        chunk.BuildMissionScriptMessage(code, value);
+        chunk.Pack();
+        std::vector<uint8_t> message(ChunksAt);
+        message[CountAt] = 1;
+        const auto bytes = std::bit_cast<std::array<uint8_t, sizeof(chunk.Data)>>(chunk.Data);
+        message.insert(message.end(), bytes.begin(), bytes.end());
+        HandleAppWorldStateUpdate(game.ServerID, message);
+    }
+}
+
+/// <summary>
+/// A game that becomes the host has the computer units go on with the orders they are on, the time each has had counted:
+/// the host before told every game which one each began. A unit still to come in begins its orders as it comes.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders they are on")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(Rollover);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    // A guest: another game's units, which do nothing here that the host doesn't say.
+    const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch("29040", "ANN", "ROLLOVER", 2);
+    NumLanPlayers = 2;
+    game->InMission = true;
+    game->IsServer = false;
+    // A guest's unit's control (MCMover::SetControl), until its game is the host.
+    constexpr uint32_t NetworkControl = 3;
+    constexpr uint32_t OwnControlData = 0xffffffff;
+    std::map<std::string_view, int32_t> numbers;
+
+    for (const std::string_view name : {"holder", "sent", "starter", "late"})
+    {
+        const std::shared_ptr<MCMover> unit = played.Unit(name);
+        game->AddToMoverRoster(unit);
+        // The preview, its own host, ran their script as the mission began; in a guest's game it never ran.
+        MCMechWarrior& pilot = *unit->GetPilot();
+        const std::optional<int32_t> number = pilot.Brain->StaticInteger(MCOrdersScriptUnit);
+        REQUIRE(number.has_value());
+        numbers[name] = *number;
+        pilot.SetBrain(pilot.Brain->Handle());
+        pilot.Brain->SetStaticInteger(MCOrdersScriptUnit, *number);
+        pilot.ClearMoveOrders();
+        REQUIRE_EQ(unit->SetControl(NetworkControl, OwnControlData, -1), 0);
+    }
+
+    // The value a unit's message has: its number, and its order's.
+    const std::string script = Written(std::format("Warriors/{}Orders.abl", PlayedMap));
+    constexpr std::string_view Factor = "UnitNumber * ";
+    const size_t factor = script.find(Factor);
+    REQUIRE(factor != std::string::npos);
+    const int32_t orders = std::stoi(script.substr(factor + Factor.size()));
+    const auto valueOf = [&](std::string_view name, int32_t order)
+    {
+        constexpr int32_t Least = -32000;
+        return numbers.at(name) * orders + order + Least;
+    };
+
+    GamePaused = false;
+    HearFromHost(*game, MCOrdersTold::Code, valueOf("starter", 1));
+    Play(8);
+    HearFromHost(*game, MCOrdersTold::Code, valueOf("holder", 2));
+    // The event's own message is the next; its orders come after the unit's one and the end of that list.
+    constexpr int32_t EventCode = MCOrdersTold::Code + 1;
+    HearFromHost(*game, EventCode, 1);
+    HearFromHost(*game, MCOrdersTold::Code, valueOf("sent", 4));
+    Play(15);
+
+    // The host is gone, and this game is it. What it says from now on stays with it, to be looked at.
+    game->SetServer(game->SessionManager->MyPlayer()->Id);
+    REQUIRE(game->IsServer);
+    game->WorldStateChunks.clear();
+    constexpr float Never = 1.0e6f;
+    game->NextWorldStateUpdateTime = Never;
+    Play(10);
+    CHECK(played.IsAt("holder", 100.0f, 110.0f));
+    CHECK(played.IsAt("sent", 100.0f, 150.0f));
+    CHECK(played.IsAt("starter", 100.0f, 230.0f));
+
+    Play(23);
+    CHECK(played.IsAt("holder", 100.0f, 125.0f));
+    CHECK(played.IsAt("sent", 100.0f, 165.0f));
+    CHECK(played.IsAt("starter", 115.0f, 230.0f));
+    CHECK(played.IsAt("late", 100.0f, 190.0f));
+
+    Play(24);
+    CHECK(played.IsAt("late", 115.0f, 190.0f));
+
+    // What each began since, told in its turn to the games left; nothing of those that went on.
+    std::vector<int32_t> told;
+
+    for (const uint32_t data : game->WorldStateChunks)
+    {
+        MCWorldStateChunk chunk;
+        chunk.Data = data;
+        REQUIRE(chunk.Unpack());
+
+        if (chunk.Type == MCWorldStateChunk::MissionScriptMessage && chunk.Param1 == MCOrdersTold::Code)
+        {
+            told.push_back(chunk.Param2);
+        }
+    }
+
+    for (const auto& [name, order] : {std::pair("holder", 3), std::pair("sent", 5), std::pair("starter", 2),
+                                      std::pair("late", 1), std::pair("late", 2)})
+    {
+        CHECK_EQ(std::ranges::count(told, valueOf(name, order)), 1);
+    }
+
+    CHECK_EQ(std::ranges::count(told, valueOf("holder", 2)), 0);
+    CHECK_EQ(std::ranges::count(told, valueOf("sent", 4)), 0);
+    NumLanPlayers = 1;
 }
 
 /// <summary>
