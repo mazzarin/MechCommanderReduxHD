@@ -1373,8 +1373,8 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
             const WithoutRights sealed(script, std::filesystem::perms::owner_read);
             const Ran stopped = Run({"new", "yard2", "--from", name});
             CHECK_EQ(stopped.Code, NotRun);
-            CHECK(Has(stopped.Text, std::format("{}.\n", script.filename().string())));
-            CHECK(stopped.Text.starts_with("Couldn't read "));
+            CHECK(
+                Has(stopped.Text, std::format("{} can't be read. Nothing was written.\n", script.filename().string())));
         }
 
         CHECK(Bytes(copysPart) == "// Another\n");
