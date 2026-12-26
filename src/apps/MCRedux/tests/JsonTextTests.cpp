@@ -69,6 +69,10 @@ TEST_CASE("a mission's text is read with its comments, and each value knows its 
     CHECK(!read->Find("nothing").has_value());
     // A comma after the last, a byte order mark and Windows' line ends are read too.
     CHECK(MCJsonText::Read("\xEF\xBB\xBF{\r\n \"a\": [1, 2,],\r\n}\r\n").has_value());
+    // At a line's start, at its end, and at the text's.
+    CHECK((MCJsonText::PlaceOf("a\nbc\n", 1) == MCTextPlace{.Line = 1, .Column = 2}));
+    CHECK((MCJsonText::PlaceOf("a\nbc\n", 2) == MCTextPlace{.Line = 2, .Column = 1}));
+    CHECK((MCJsonText::PlaceOf("a\nbc\n", 5) == MCTextPlace{.Line = 3, .Column = 1}));
     // A column counts letters, not bytes.
     CHECK((MCJsonText::PlaceOf("\"\xC3\xA9\" x", 5) == MCTextPlace{.Line = 1, .Column = 5}));
 }

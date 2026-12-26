@@ -161,7 +161,7 @@ std::optional<int32_t> objectiveTimeOf(std::string_view typed)
         return minutes == 0 || isLimit ? std::optional(minutes * SECONDS_A_MINUTE) : std::nullopt;
     }
 
-    const std::optional<int32_t> seconds = MCUnitEntryTimeOf(typed);
+    const std::optional<int32_t> seconds = MCMinutesOf(typed, MCMissionLimit::TimeLimitMinutes * SECONDS_A_MINUTE);
     return seconds.has_value() && *seconds >= MCMissionLimit::ObjectiveMinutesLeast * SECONDS_A_MINUTE ? seconds
                                                                                                        : std::nullopt;
 }

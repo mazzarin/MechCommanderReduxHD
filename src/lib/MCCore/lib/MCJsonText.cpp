@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <unordered_set>
 #include <utility>
@@ -781,14 +782,26 @@ std::expected<MCJsonNode, MCTextMistake> MCJsonText::Read(std::string_view text)
     }
 }
 
+MCTextPlaces::MCTextPlaces(std::string_view text) : _text(text)
+{
+    for (size_t end = text.find('\n'); end != std::string_view::npos; end = text.find('\n', end + 1))
+    {
+        _lineStarts.push_back(end + 1);
+    }
+}
+
+MCTextPlace MCTextPlaces::Of(size_t offset) const
+{
+    const auto next = std::ranges::upper_bound(_lineStarts, offset);
+    const size_t start = next == _lineStarts.begin() ? 0 : *std::prev(next);
+    const auto letters =
+        std::ranges::count_if(_text.substr(start, offset - start), [](char byte) { return !IsRestOfLetter(byte); });
+    return {.Line = static_cast<int32_t>(next - _lineStarts.begin()) + 1, .Column = static_cast<int32_t>(letters) + 1};
+}
+
 MCTextPlace MCJsonText::PlaceOf(std::string_view text, size_t offset)
 {
-    const std::string_view before = text.substr(0, offset);
-    const size_t end = before.rfind('\n');
-    const std::string_view line = before.substr(end == std::string_view::npos ? 0 : end + 1);
-    const auto letters = std::ranges::count_if(line, [](char byte) { return !IsRestOfLetter(byte); });
-    return {.Line = static_cast<int32_t>(std::ranges::count(before, '\n')) + 1,
-            .Column = static_cast<int32_t>(letters) + 1};
+    return MCTextPlaces(text).Of(offset);
 }
 
 std::string MCJsonText::OnOneLine(const MCOrderedJson& value)

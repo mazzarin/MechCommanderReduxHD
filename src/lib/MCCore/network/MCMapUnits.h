@@ -205,9 +205,12 @@ constexpr bool MCUnitIsAwake(int32_t entry)
 int32_t MCUnitEntryOf(bool exists, bool isAwake, int32_t entryTime);
 
 /// <summary>
-/// The seconds a unit comes in at that the map maker typed (<paramref name="typed"/>): minutes and seconds ("3:00",
-/// "12:30") or minutes alone ("3"), blanks round it ignored; none for anything else, for 0:00 and past 99:59.
+/// The seconds of a time the map maker typed (<paramref name="typed"/>): minutes and seconds ("3:00", "12:30") or minutes
+/// alone ("3"), blanks round it ignored; none for anything else, for 0:00 and past <paramref name="most"/> seconds.
 /// </summary>
+std::optional<int32_t> MCMinutesOf(std::string_view typed, int32_t most);
+
+/// <summary>The seconds a unit comes in at that the map maker typed (<see cref="MCMinutesOf"/>): 99:59 at most.</summary>
 std::optional<int32_t> MCUnitEntryTimeOf(std::string_view typed);
 
 /// <summary>The minutes and seconds of <paramref name="seconds"/>, as the map maker types them: "3:00".</summary>
