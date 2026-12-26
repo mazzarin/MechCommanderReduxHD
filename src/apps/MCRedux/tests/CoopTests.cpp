@@ -11058,6 +11058,12 @@ namespace
     /// </summary>
     constexpr std::string_view SweepPackageOption = "coop-sweep-package";
     /// <summary>
+    /// The players' units mended after every frame, on every game (MendPlayersUnits): a force that lives to meet the
+    /// mission's objectives, so its script's later parts play too. Its runs are compared with each other only, in an out
+    /// folder of their own.
+    /// </summary>
+    constexpr std::string_view SweepMendedOption = "coop-sweep-mended";
+    /// <summary>
     /// The mission's seconds a run's trace (MCSweepTrace) notes every unit in every frame, as "from-to"; else once a
     /// second.
     /// </summary>
@@ -11101,10 +11107,17 @@ namespace
     constexpr float SweepSpeed = 4.0f;
     /// <summary>This run's pace (<see cref="SweepSpeedOption"/>).</summary>
     float SweepPace = SweepSpeed;
+    /// <summary>
+    /// Whether the mission is played at that pace too, as the lossy play's is: a lost message is sent again by the wall's
+    /// clock, and games twenty times as fast as it gave each other up over messages a real game has long had.
+    /// </summary>
+    bool SweepKeepsPace = false;
     /// <summary>This run's lost messages in the lossy play, in percent (<see cref="SweepLossOption"/>).</summary>
     int32_t SweepLostPercent = LossyLostPercent;
     /// <summary>Whether this run's orders aim at the train first (<see cref="SweepAimOption"/>).</summary>
     bool SweepAimsAtTrain = false;
+    /// <summary>Whether this run's players' units are mended every frame (<see cref="SweepMendedOption"/>).</summary>
+    bool SweepMends = false;
     /// <summary>This run's lag of its second lance's orders (<see cref="SweepLagOption"/>), in frames.</summary>
     int32_t SweepLagFrames = 0;
 
@@ -11854,7 +11867,7 @@ namespace
     /// The co-op games' frame: the game's own fifteenth of a second, paced at SweepPace by the clock, so both games' play
     /// goes on together. Frames fallen behind (the game busy, or waiting in the menus) catch up a quarter of a second at
     /// most, then keep pace from there. In the mission, the games keep in step with each other instead
-    /// (MCTwoGames::StepFrame).
+    /// (MCTwoGames::StepFrame), as fast as they go, but for the lossy play's (SweepKeepsPace).
     /// </summary>
     void SweepFrame()
     {
@@ -11864,13 +11877,22 @@ namespace
             std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(FixedFrameSeconds / SweepPace));
         static Clock::time_point due = Clock::now();
 
-        if (MCTwoGames::StepFrame())
+        const bool stepped = MCTwoGames::StepFrame();
+
+        if (stepped && !SweepKeepsPace)
         {
             due = Clock::now();
             return;
         }
 
         std::this_thread::sleep_until(due);
+
+        if (stepped)
+        {
+            due = std::max(due + interval, Clock::now() - std::chrono::duration_cast<Clock::duration>(MostBehind));
+            return;
+        }
+
         MCTestGame::RunFrame(FixedFrameSeconds);
         due = std::max(due + interval, Clock::now() - std::chrono::duration_cast<Clock::duration>(MostBehind));
     }
@@ -13286,6 +13308,38 @@ namespace
     };
 
     /// <summary>
+    /// The players' units still up with all their armor, structure and ammunition again (<see cref="SweepMendedOption"/>):
+    /// every co-op game does so to its own, so they stay alike.
+    /// </summary>
+    void MendPlayersUnits()
+    {
+        for (int32_t partId = MCMover::FirstPartId; partId < MCMover::EndPartId; partId++)
+        {
+            const std::shared_ptr<MCMover> mover = GetMoverFromPartId(partId);
+
+            if (mover == nullptr || !IsPlayersCommander(mover->GetCommanderId()) || mover->IsDisabled() != 0)
+            {
+                continue;
+            }
+
+            for (MCBodyLocation& location : mover->Body)
+            {
+                location.CurInternalStructure = static_cast<float>(location.MaxInternalStructure);
+            }
+
+            for (MCArmorLocation& location : mover->Armor)
+            {
+                location.CurArmor = static_cast<float>(location.MaxArmor);
+            }
+
+            for (MCAmmoTally& ammo : mover->AmmoTypeTotal)
+            {
+                ammo.CurAmount = ammo.StartAmount;
+            }
+        }
+    }
+
+    /// <summary>
     /// Plays this game's part of the mission on the sweep's orders, its frames by <paramref name="frame"/>, until the
     /// mission ends, <paramref name="cap"/> seconds into it or <paramref name="stop"/>.
     /// </summary>
@@ -13339,6 +13393,11 @@ namespace
                 run.Time = ScenarioTime;
                 run.Hits = hits.Lines();
                 return run;
+            }
+
+            if (SweepMends)
+            {
+                MendPlayersUnits();
             }
 
             traced.Note();
@@ -13961,6 +14020,7 @@ namespace
         if (play == MCSweepPlay::Lossy)
         {
             MakeLossy(seed, SweepLostPercent);
+            SweepKeepsPace = true;
         }
 
         if (play != MCSweepPlay::Traffic)
@@ -14073,6 +14133,11 @@ namespace
             if (SweepAimsAtTrain)
             {
                 options.emplace_back(SweepAimOption, SweepAimTrain);
+            }
+
+            if (SweepMends)
+            {
+                options.emplace_back(SweepMendedOption, "1");
             }
 
             guests.push_back(
@@ -14270,7 +14335,8 @@ namespace
 /// <c>--coop-sweep-aim train</c> its orders shoot the train off its rails once near it before anything else, with
 /// <c>--coop-sweep-lag frames</c> (split only) its second lance's taken that many frames late, as a co-op host takes a
 /// guest's, or with <c>--coop-sweep-lag-from file</c> when a co-op host took each (SweepLagFromOption); with
-/// <c>--coop-sweep-package id</c> the mission is a fan campaign's, of that package in the game folder. A co-op
+/// <c>--coop-sweep-package id</c> the mission is a fan campaign's, of that package in the game folder; with
+/// <c>--coop-sweep-mended 1</c> the players' units are mended every frame (SweepMendedOption). A co-op
 /// run writes <c>&lt;mission&gt;-&lt;play&gt;.txt</c> there and checks that its games end alike and as single player's
 /// did. Every run writes each game's trace and hits there (MCSweepTrace, MCSweepHits: "mission-play[-guestN]-trace.txt"
 /// and "-hits.txt"), each unit in every frame of <c>--coop-sweep-detail from-to</c>'s seconds.
@@ -14333,6 +14399,7 @@ TEST_CASE_ISOLATED(SweepTestName)
     const std::optional<std::string_view> aim = MCTest::Option(SweepAimOption);
     REQUIRE((!aim.has_value() || *aim == SweepAimTrain));
     SweepAimsAtTrain = aim.has_value();
+    SweepMends = MCTest::Option(SweepMendedOption).has_value();
     SweepLagFrames = 0;
     SweepLagged.clear();
     SweepTaken.clear();
