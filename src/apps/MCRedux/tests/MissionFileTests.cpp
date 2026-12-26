@@ -921,6 +921,12 @@ TEST_CASE("Mission file: a save over another map asks about the scripts written 
 
     CHECK(calls("mine") == std::pair(false, true));
 
+    // A function in a comment isn't there for the game, which would stop at the call of it.
+    WriteBytes(script("mine"), std::format("{}/*\n{}*/\n// function OwnPass;\n", Others, Mine));
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    CHECK(calls("mine") == std::pair(true, false));
+    WriteBytes(script("mine"), Mine);
+
     WriteBytes(script("other"), Others);
     CHECK_EQ(SavedAndSaid(document, game.MapPath("other")),
              "saved\nother_OWN.abi is there already, with another script.\n\nReplace it with mine_OWN.abi?\n");

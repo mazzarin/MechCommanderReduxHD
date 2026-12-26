@@ -19,6 +19,11 @@
 std::string lowerOf(std::string_view text);
 /// <summary><paramref name="text"/> without the spaces and line breaks around it.</summary>
 std::string_view trimmed(std::string_view text);
+/// <summary>
+/// <paramref name="text"/>, a script's, with blanks for its comments: from "//" to the line's end, and "/* ... */", which
+/// may go on over lines, or on to the end. In quotes too, as the game reads them (MCAblScanner::NextChar).
+/// </summary>
+std::string withoutComments(std::string text);
 
 /// <summary>The missions' folder, as the game's paths have it.</summary>
 inline constexpr std::string_view MISSIONS_FOLDER = "data\\missions\\";
