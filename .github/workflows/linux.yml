@@ -182,7 +182,12 @@ jobs:
       - name: Pack the AppImage
         id: pack
         if: ${{ !cancelled() && steps.packing.outcome == 'success' }}
-        run: src/linux/appimage.sh src/linux/build dist/MechCommander-Redux-HD.AppImage
+        # tested.txt: the size and SHA-256 of the file the tests below get. A release takes no other (make_release.py's
+        # linux_tested).
+        run: |
+          appimage=dist/MechCommander-Redux-HD.AppImage
+          src/linux/appimage.sh src/linux/build "$appimage"
+          echo "$(stat -c %s "$appimage") $(sha256sum < "$appimage" | cut -c1-64)" > dist/tested.txt
 
       # The programs as built, of the same link as those packed: a crash's places are read with them (addr2line). Beside
       # them, the version's header, which a release reads.
@@ -219,6 +224,13 @@ jobs:
         run: >-
           xvfb-run -a src/linux/test_update.sh dist/MechCommander-Redux-HD.AppImage src/linux/build/mc_tests
           src/linux/build/appimage
+
+      - name: Check the AppImage is still the one the tests got
+        if: ${{ !cancelled() && steps.pack.outcome == 'success' }}
+        run: |
+          read -r size sha256 < dist/tested.txt
+          [ "$(stat -c %s dist/MechCommander-Redux-HD.AppImage)" = "$size" ]
+          sha256sum --check --strict <<< "$sha256  dist/MechCommander-Redux-HD.AppImage"
 
       # Only of a run with nothing wrong in it, the tests too: a release takes its AppImage from here.
       - name: Keep the AppImage and the programs with their symbols
