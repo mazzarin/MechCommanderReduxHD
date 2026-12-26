@@ -16,5 +16,5 @@ zstd 0.8. Its xxHash is its own, under the `ZSTD_` prefix, apart from `src/lib/x
 Packed over a packet at level 19, the pack stores 90.5% of today's DEFLATE bytes and unpacks 1.2 to 2.2 times as fast
 as libdeflate on an M4 Pro core (`tools/scratch-archive/4ec4f832/pack-v2-codec/README.md` in the workspace).
 
-Builds list its 23 C files in `src/lib/MCCore/MCCore.vcxproj` (their own ItemGroup); `src/mac/CMakeLists.txt` reads
+Builds list its 23 C files in `src/lib/MCCore/MCCore.vcxproj` (their own ItemGroup); `src/cmake/libraries.cmake` reads
 the list from there.

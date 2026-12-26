@@ -19,7 +19,7 @@ endif()
 # Built as the core is, with the same stand-ins for Windows' types.
 add_library(mc_editor_window STATIC ${MC_EDITOR_WINDOW_SOURCES} ${MC_EDITOR_MENU_BAR})
 target_compile_definitions(mc_editor_window PRIVATE MC_EDITOR_PORTABLE)
-target_compile_options(mc_editor_window PRIVATE -Werror=mismatched-tags)
+target_compile_options(mc_editor_window PRIVATE ${MC_EDITOR_OPTIONS})
 target_include_directories(mc_editor_window PRIVATE ${MC_EDITOR_DIR} ${MC_GENERATED_DIR}/editor)
 target_precompile_headers(mc_editor_window PRIVATE ${MC_EDITOR_DIR}/stdafx.h)
 target_link_libraries(mc_editor_window PUBLIC mc_editor MCCore)

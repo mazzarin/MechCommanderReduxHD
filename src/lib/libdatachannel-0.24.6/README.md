@@ -11,4 +11,4 @@ builds compile every C++ file its CMake builds (MCCore.vcxproj lists them, `tool
 workspace writes the list) into a library of its own, in C++17, with its CMake's settings under Mbed TLS:
 `USE_MBEDTLS=1 USE_GNUTLS=0 USE_NICE=0 RTC_SYSTEM_JUICE=0 RTC_SYSTEM_SRTP=0 RTC_EXPORTS`, and for everything that
 includes its headers `RTC_STATIC RTC_ENABLE_MEDIA=0 RTC_ENABLE_WEBSOCKET=1` (MechCommander.props on Windows, its
-library's public settings in `src/mac/CMakeLists.txt`).
+library's public settings in `src/cmake/libraries.cmake`).

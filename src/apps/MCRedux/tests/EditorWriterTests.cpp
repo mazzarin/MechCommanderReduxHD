@@ -1,4 +1,4 @@
-// Port-only (Redux HD): the map editor's core built without its windows (src/mac/CMakeLists.txt's mc_editor), which
+// Port-only (Redux HD): the map editor's core built without its windows (src/cmake/editor.cmake's mc_editor), which
 // opens, changes and saves a map or a mission as MCEditor does on Windows. Built without the precompiled header, with
 // the core's own MC_EDITOR_PORTABLE. The core is no part of the Windows projects' tests.
 #ifndef _WIN32

@@ -1,4 +1,4 @@
-// Port-only (Redux HD): the map editor's document without its windows (MapDocument, in src/mac/CMakeLists.txt's
+// Port-only (Redux HD): the map editor's document without its windows (MapDocument, in src/cmake/editor.cmake's
 // mc_editor): the game's own maps and a new one, saved and opened again; and what its tools change on a map, and an undo
 // takes back. Built as EditorWriterTests.cpp is.
 #ifndef _WIN32

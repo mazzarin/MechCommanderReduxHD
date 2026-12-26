@@ -1,5 +1,5 @@
 // Port-only (Redux HD; the workspace's SPEC-mission-files.md): a finished map's mission read back from the files the game
-// plays (MCEditor/MissionReadBack.h), on the map editor's core without its windows (src/mac/CMakeLists.txt's mc_editor).
+// plays (MCEditor/MissionReadBack.h), on the map editor's core without its windows (src/cmake/editor.cmake's mc_editor).
 // Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 

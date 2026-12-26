@@ -1794,7 +1794,7 @@
   <!-- Zstandard 1.5.7 (src\lib\zstd-1.5.7, BSD): its decompressor unpacks the version 2 HD art pack's streams, and
        its compressor (single-threaded) packs the map pictures the map editor draws (terrain\MCMapPictures.h); its
        README.md. C units outside MCCore, so their own ItemGroup, each object in a folder of its own;
-       src\mac\CMakeLists.txt reads the list from here. -->
+       src\cmake\libraries.cmake reads the list from here. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)zstd-1.5.7\lib\common\debug.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -2005,7 +2005,7 @@
   <!-- libsodium 1.0.22 (src\lib\libsodium-1.0.22, ISC): checks updates' signatures (Ed25519) and files (SHA-256),
        update\MCSignedFile and lib\MCSha256. Every C file, with the settings of libsodium's own builds\msvc projects
        (its README.md), each object in a folder of its own, as its names meet others' (utils.c). Outside MCCore, so its
-       own ItemGroup, which sync_projects.py leaves alone; src\mac\CMakeLists.txt reads the list from here. -->
+       own ItemGroup, which sync_projects.py leaves alone; src\cmake\libraries.cmake reads the list from here. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)libsodium-1.0.22\src\libsodium\crypto_aead\aegis128l\aead_aegis128l.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -3315,7 +3315,7 @@
        core's every C++ file and its FreeType font engine (FontEngineDefault), as its own CMake builds a static
        library with RMLUI_FONT_ENGINE freetype (RMLUI_STATIC_LIB, which its headers read, MechCommander.props), in
        C++17 as there. Outside MCCore, so its own ItemGroup, which sync_projects.py leaves alone;
-       src\mac\CMakeLists.txt reads the list from here. -->
+       src\cmake\libraries.cmake reads the list from here. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)RmlUi-6.3\Source\Core\BaseXMLParser.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -4660,7 +4660,7 @@
   </ItemGroup>
   <!-- FreeType 2.15.0 (src\lib\freetype-2.15.0, the FreeType License): the letters under RmlUi's font engine. Its
        base and the TrueType modules alone, as its README-MC.md says: FT2_BUILD_LIBRARY, its modules and options
-       the game's own (mc\mc_ftmodule.h, mc\mc_ftoption.h), C without /sdl. src\mac\CMakeLists.txt reads the list
+       the game's own (mc\mc_ftmodule.h, mc\mc_ftoption.h), C without /sdl. src\cmake\libraries.cmake reads the list
        from here. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)freetype-2.15.0\src\autofit\autofit.c">
@@ -4768,7 +4768,7 @@
        its WebSockets (TLS). Every C file its library\CMakeLists.txt builds, with its default configuration and the
        game's additions (mc\mc_mbedtls_config.h: its locks, the game's mutexes, MCTlsThreading), which every unit
        including its headers reads (MBEDTLS_USER_CONFIG_FILE, MechCommander.props). Outside MCCore, so its own
-       ItemGroup, which sync_projects.py leaves alone; src\mac\CMakeLists.txt reads the list from here. -->
+       ItemGroup, which sync_projects.py leaves alone; src\cmake\libraries.cmake reads the list from here. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)mbedtls-3.6.8\library\aes.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -5746,7 +5746,7 @@
   <!-- usrsctp (src\lib\usrsctp-fec583d5, BSD 3-clause): SCTP in the program, which carries libdatachannel's data
        channels (reliable and in order, as TCP) inside DTLS. Every C file, as libdatachannel builds it: over its own
        links only (sctp_inet and sctp_inet6 off), with usrsctp's settings for Windows. Outside MCCore, so its own
-       ItemGroup, which sync_projects.py leaves alone; src\mac\CMakeLists.txt reads the list from here. -->
+       ItemGroup, which sync_projects.py leaves alone; src\cmake\libraries.cmake reads the list from here. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)usrsctp-fec583d5\usrsctplib\netinet\sctp_asconf.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -5959,7 +5959,7 @@
   <!-- libjuice 1.7.4 (src\lib\libjuice-1.7.4, MPL 2.0): ICE, which finds a UDP path between two games (direct
        through their routers, or through a relay). Every C file its CMake builds, as libdatachannel builds it (its own
        hashes, not Nettle's), without its STUN and TURN server (NO_SERVER). Outside MCCore, so its own ItemGroup, which
-       sync_projects.py leaves alone; src\mac\CMakeLists.txt reads the list from here. -->
+       sync_projects.py leaves alone; src\cmake\libraries.cmake reads the list from here. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)libjuice-1.7.4\src\addr.c">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -6155,7 +6155,7 @@
        links, and the WebSockets to the service, over Mbed TLS, usrsctp, libjuice and plog (src\lib\plog-94899e0b, MIT,
        header-only). Every C++ file its CMake builds, in C++17 as there, without audio and video (RTC_ENABLE_MEDIA=0,
        MechCommander.props, with RTC_STATIC and RTC_ENABLE_WEBSOCKET=1, which its headers read). Outside MCCore, so its
-       own ItemGroup, which sync_projects.py leaves alone; src\mac\CMakeLists.txt reads the list from here. -->
+       own ItemGroup, which sync_projects.py leaves alone; src\cmake\libraries.cmake reads the list from here. -->
   <ItemGroup>
     <ClCompile Include="$(MCLibDir)libdatachannel-0.24.6\src\av1rtppacketizer.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -6782,7 +6782,7 @@
   <!-- dav1d 1.5.5 (src\lib\dav1d-1.5.5, BSD 2-clause): VideoLAN's AV1 decoder, for the HD art pack's movies
        (sprite\MCHdMovie). Its C code, 8 bits a sample (its README.md); the template files are built with BITDEPTH=8,
        as dav1d's meson build does. Outside MCCore, so its own ItemGroup, which sync_projects.py leaves alone;
-       src\mac\CMakeLists.txt reads the list from here (all but src\x86\cpu.c, the x86-64 assembly's C half, below;
+       src\cmake\libraries.cmake reads the list from here (all but src\x86\cpu.c, the x86-64 assembly's C half, below;
        the Mac adds its arm64 assembly). Without /sdl, as dav1d's own builds: it makes C4703 (a pointer maybe used
        unset, which dav1d's flow rules out) an error. -->
   <ItemGroup>

@@ -1,4 +1,4 @@
-# The source lists are read from the Visual Studio projects, so the Mac build compiles exactly what the Windows build
+# The source lists are read from the Visual Studio projects, so a CMake build compiles exactly what the Windows build
 # does and follows files being added or removed there. CMake configures again whenever a project file changes.
 
 # The items of kind <item> (ClCompile, CustomBuild, ...) in <project_file> whose path matches <pattern>, as full paths.

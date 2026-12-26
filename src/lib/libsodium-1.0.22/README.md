@@ -10,5 +10,5 @@ scripts and tests aren't taken.
 The game checks updates' signatures (Ed25519) and files (SHA-256) with it (`update/MCSignedFile`, `lib/MCSha256`).
 Both builds compile every C file into a library of its own, with libsodium's own settings: on Windows those of its
 `builds/msvc` projects (`inline=__inline;NATIVE_LITTLE_ENDIAN;_CRT_SECURE_NO_WARNINGS;SODIUM_STATIC`, MCCore.vcxproj
-lists the files), on the Mac its portable C (`CONFIGURED=1 NATIVE_LITTLE_ENDIAN=1`, `src/mac/CMakeLists.txt`). Code
+lists the files), on the Mac its portable C (`CONFIGURED=1 NATIVE_LITTLE_ENDIAN=1`, `src/cmake/libraries.cmake`). Code
 that includes its headers defines `SODIUM_STATIC` first.
