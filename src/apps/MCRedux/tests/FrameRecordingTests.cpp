@@ -436,3 +436,58 @@ TEST_CASE_ISOLATED("game: a frame log another program holds for a moment is sent
         CHECK(LogFiles(".unsent").empty());
     }
 }
+
+/// <summary>
+/// The five minutes are up during a full-screen movie, which runs none of the menus' callbacks: the log ends then, in the
+/// game's own loop. Red before: it went on to the movie's end.
+/// </summary>
+TEST_CASE_ISOLATED("game: a frame log ends at its five minutes during a full-screen movie too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    constexpr auto Between = std::chrono::milliseconds(5);
+    REQUIRE(MCTestGame::StartLogistics());
+    MCLogsStage stage;
+    MCTestGame::RunFrame(FrameSeconds);
+    PressFrameLog();
+    REQUIRE(MCFrameRecording::Running());
+    REQUIRE_EQ(GuiSystem().StartSmackerMovie("data\\movies\\PILOT00A.smk"), 0);
+    REQUIRE(GuiSystem().SmackerWindow != nullptr);
+    stage.Now += MCFrameRecording::Longest;
+    // Looked at from the loop's own messages, a few milliseconds apart, until the log or the movie ends.
+    bool endedInMovie = false;
+    MCInput::SetEventLayer(
+        [&endedInMovie](const SDL_Event&)
+        {
+            const bool movie = GuiSystem().SmackerWindow != nullptr;
+
+            if (!MCFrameRecording::Running() || !movie)
+            {
+                endedInMovie = endedInMovie || (movie && !MCFrameRecording::Running());
+                MCInput::PostQuitMessage(0);
+            }
+
+            return true;
+        });
+
+    {
+        const std::jthread events(
+            [Between](const std::stop_token& stop)
+            {
+                while (!stop.stop_requested())
+                {
+                    std::this_thread::sleep_for(Between);
+                    SDL_Event event{};
+                    event.type = SDL_EVENT_USER;
+                    SDL_PushEvent(&event);
+                }
+            });
+        GuiSystem().Run();
+    }
+
+    MCInput::SetEventLayer({});
+    CHECK(endedInMovie);
+}
