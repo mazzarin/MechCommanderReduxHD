@@ -2016,11 +2016,29 @@ TEST_CASE_ISOLATED("game: a left click's attack stops within reach of the unit's
         CHECK(shots[unit] > 0);
     }
 
-    // The PPC gone under way, the same order brings the rest to bear.
     REQUIRE_EQ(farthest->GetFireRange(ByDefault), FanRange);
-    REQUIRE_EQ(farthest->GetPilot()->CurTacOrder.AttackParams.Range, ByDefault);
-    CHECK_EQ(farthest->GetPilot()->OrderFireRange, FanRange);
-    farthest->Inventory[farthest->LongestRangeWeapon].Disabled = 1;
+    const std::shared_ptr<MCMechWarrior> pilot = farthest->GetPilot();
+    REQUIRE_EQ(pilot->CurTacOrder.AttackParams.Range, ByDefault);
+    CHECK_EQ(pilot->OrderFireRange, FanRange);
+
+    // Conserving ammunition, as far as its weapons that need none: its PPC made one that does.
+    MCInventoryItem& farthestWeapon = farthest->Inventory[farthest->LongestRangeWeapon];
+    auto& ammunition = MasterComponentList[farthestWeapon.MasterID].MissileType;
+    const auto none = std::exchange(ammunition, 1);
+    farthest->AmmoTypeTotal.emplace_back().CurAmount = 1;
+    const auto ammoIndex = std::exchange(farthestWeapon.AmmoIndex, static_cast<int16_t>(farthest->NumAmmoTypes() - 1));
+    const int32_t attackType = std::exchange(pilot->CurTacOrder.AttackParams.Type, 3);
+    CHECK(farthest->GetFireRange(ByDefault) < FanRange);
+    pilot->CurTacOrder.AttackParams.Type = attackType;
+    farthestWeapon.AmmoIndex = ammoIndex;
+    farthest->AmmoTypeTotal.pop_back();
+    ammunition = none;
+    CHECK_EQ(farthest->GetFireRange(ByDefault), FanRange);
+
+    // The PPC gone under way, the same order brings the rest to bear, also one stored at another long weapon's reach.
+    constexpr float LostReach = 120.0f;
+    pilot->OrderFireRange = LostReach;
+    farthestWeapon.Disabled = 1;
     farthest->CalcLongestRangeWeapon();
     CHECK_EQ(farthest->GetFireRange(ByDefault), farthest->GetFireRange(Longest));
     CHECK(farthest->GetFireRange(ByDefault) < FanRange);
