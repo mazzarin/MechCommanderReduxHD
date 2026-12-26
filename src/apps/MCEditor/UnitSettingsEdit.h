@@ -37,16 +37,26 @@ public:
 
     // Its side.
 
+    /// <summary>What choosing a side came to.</summary>
+    enum class SideChange : uint8_t
+    {
+        /// <summary>Nothing, after a No.</summary>
+        Refused,
+        Changed,
+        /// <summary>It changed, and the unit's orders are one to attack: there are others to show.</summary>
+        OrdersReset,
+    };
+
     /// <summary>The sides to choose from: a match map has a third.</summary>
     std::vector<CString> alignments() const;
+
     int32_t alignment() const { return _alignment; }
     /// <summary>
     /// Chooses the side <paramref name="choice"/>, asking first about what refers to the unit, which goes with its side as it's
     /// accepted, and about orders whose targets depend on the side, which are all reset.
     /// </summary>
-    /// <returns>Whether it was changed; false after a No.</returns>
     /// <remarks>0x004379a0 and 0x00419670.</remarks>
-    bool changeAlignment(int32_t choice, const Ask& ask);
+    SideChange changeAlignment(int32_t choice, const Ask& ask);
     /// <summary>The unit's number in play on the side chosen ("Unit 0x2a4").</summary>
     CString unitNumber() const;
 

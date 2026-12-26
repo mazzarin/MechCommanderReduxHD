@@ -23,6 +23,7 @@
 namespace
 {
     using namespace MCEditorWindowRun;
+    using SideChange = UnitSettingsEdit::SideChange;
     using At = UnitSettingsEdit::Refusal::At;
 
     /// <summary>A 'Mech with three orders, one after another unit's life, and two vehicles near the middle, where the view starts.</summary>
@@ -357,20 +358,21 @@ TEST_CASE("Unit settings: another side asks about what it takes away")
         CHECK_EQ(edit.alignment(), Team1);
         const std::string number = Text(edit.unitNumber());
         Asked no{.answer = false};
-        CHECK(!edit.changeAlignment(Team2, std::ref(no)));
+        CHECK(edit.changeAlignment(Team2, std::ref(no)) == SideChange::Refused);
         CHECK_EQ(no.questions.size(), size_t{1});
         CHECK(no.questions.front().starts_with("This Harasser is the target of objective "));
         CHECK_EQ(edit.alignment(), Team1);
 
         Asked yes;
-        CHECK(edit.changeAlignment(Team2, std::ref(yes)));
+        // Its own orders are after nobody: they stay, and so do their fields.
+        CHECK(edit.changeAlignment(Team2, std::ref(yes)) == SideChange::Changed);
         REQUIRE_EQ(yes.questions.size(), size_t{2});
         CHECK(yes.questions.back().starts_with("This Harasser is targeted by an enemy Mad Cat."));
         CHECK_EQ(edit.alignment(), Team2);
         CHECK(Text(edit.unitNumber()) != number);
         // Asked once: on to a third side, and back.
-        CHECK(edit.changeAlignment(ThirdSide, std::ref(yes)));
-        CHECK(edit.changeAlignment(Team1, std::ref(yes)));
+        CHECK(edit.changeAlignment(ThirdSide, std::ref(yes)) == SideChange::Changed);
+        CHECK(edit.changeAlignment(Team1, std::ref(yes)) == SideChange::Changed);
         CHECK_EQ(yes.questions.size(), size_t{2});
         CHECK_EQ(Text(edit.unitNumber()), number);
     }
@@ -379,7 +381,7 @@ TEST_CASE("Unit settings: another side asks about what it takes away")
     const size_t objectives = open.Map().objectives.size();
     Asked yes;
     UnitSettingsEdit moved(open.Map(), truck);
-    CHECK(moved.changeAlignment(Team2, std::ref(yes)));
+    CHECK(moved.changeAlignment(Team2, std::ref(yes)) == SideChange::Changed);
     CHECK_EQ(SaidOf(moved.accept()), "");
     CHECK(moved.isChanged());
     CHECK_EQ(open.Map().objectives.size(), objectives - 1);
@@ -391,10 +393,10 @@ TEST_CASE("Unit settings: another side asks about what it takes away")
     hunting.changeKind(BRAIN_KILL);
     hunting.addOrder();
     Asked no{.answer = false};
-    CHECK(!hunting.changeAlignment(Team1, std::ref(no)));
+    CHECK(hunting.changeAlignment(Team1, std::ref(no)) == SideChange::Refused);
     CHECK_EQ(no.questions.size(), size_t{1});
     CHECK_EQ(OrdersOf(hunting), "1. Destroy Unit, 2. Go To");
-    CHECK(hunting.changeAlignment(Team1, std::ref(yes)));
+    CHECK(hunting.changeAlignment(Team1, std::ref(yes)) == SideChange::OrdersReset);
     CHECK_EQ(OrdersOf(hunting), "1. Attack");
 }
 

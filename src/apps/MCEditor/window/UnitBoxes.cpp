@@ -276,9 +276,8 @@ void UnitSettingsBox::takeRadio(const UiAct& act)
 
 void UnitSettingsBox::changeAlignment(int32_t choice)
 {
-    if (_edit.changeAlignment(choice, ask))
+    if (_edit.changeAlignment(choice, ask) == UnitSettingsEdit::SideChange::OrdersReset)
     {
-        // The orders may have been reset.
         showOrders();
     }
 

@@ -197,25 +197,27 @@ bool UnitSettingsEdit::askToLose(const Ask& ask) const
     return true;
 }
 
-bool UnitSettingsEdit::changeAlignment(int32_t choice, const Ask& ask)
+UnitSettingsEdit::SideChange UnitSettingsEdit::changeAlignment(int32_t choice, const Ask& ask)
 {
     const int32_t own = alignmentOf(_mover.side, _map.isMatchMap());
 
     // What refers to the unit goes when it changes sides: asked about once, as its own side is left.
     if (choice != own && _alignment == own && !askToLose(ask))
     {
-        return false;
+        return SideChange::Refused;
     }
 
     // Original behaviour: the orders' next fields pick for the new side even when it's refused.
     _targetsSide = ALIGNMENT_SIDES[choice];
 
-    if (std::ranges::any_of(_orders,
-                            [](const std::unique_ptr<UnitBrain>& order) { return dependsOnSide(order->type); }))
+    const bool isReset = std::ranges::any_of(_orders, [](const std::unique_ptr<UnitBrain>& order)
+                                             { return dependsOnSide(order->type); });
+
+    if (isReset)
     {
         if (!ask(resourceText(IDS_CHANGING_THIS_UNITS_ALIGNMENT)))
         {
-            return false;
+            return SideChange::Refused;
         }
 
         // Back to attack orders.
@@ -226,7 +228,7 @@ bool UnitSettingsEdit::changeAlignment(int32_t choice, const Ask& ask)
     }
 
     _alignment = choice;
-    return true;
+    return isReset ? SideChange::OrdersReset : SideChange::Changed;
 }
 
 CString UnitSettingsEdit::unitNumber() const

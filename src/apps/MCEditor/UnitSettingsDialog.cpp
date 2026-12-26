@@ -88,8 +88,17 @@ BOOL UnitSettingsDialog::OnInitDialog()
     {
         if (i < sides.size())
         {
-            SetDlgItemText(ALIGNMENT_BUTTONS[i], sides[i]);
+            // A side the template has a caption for keeps it, with the letter that picks it: a match's teams have none.
+            CString caption;
+            GetDlgItemText(ALIGNMENT_BUTTONS[i], caption);
+            caption.Remove('&');
+
+            if (caption != sides[i])
+            {
+                SetDlgItemText(ALIGNMENT_BUTTONS[i], sides[i]);
+            }
         }
+
         else if (CWnd* button = GetDlgItem(ALIGNMENT_BUTTONS[i]); button != nullptr)
         {
             button->EnableWindow(FALSE);
@@ -351,13 +360,15 @@ void UnitSettingsDialog::OnAlliedRange(UINT nID)
     ordersDialog->read();
     const auto ask = [this](const CString& question) { return showMessage(*this, question, MB_YESNO) == IDYES; };
 
-    if (edit.changeAlignment(choice, ask))
+    const UnitSettingsEdit::SideChange change = edit.changeAlignment(choice, ask);
+
+    // Only then: fields made again lose the keys, and the marks of the letters that pick the others.
+    if (change == UnitSettingsEdit::SideChange::OrdersReset)
     {
-        // The orders may have been reset.
         ordersDialog->show(edit.order());
         listOrders();
     }
-    else
+    else if (change == UnitSettingsEdit::SideChange::Refused)
     {
         // The button checked before is checked again (port: the others unchecked, as a match map has three).
         for (size_t i = 0; i < std::size(ALIGNMENT_BUTTONS); i++)
