@@ -607,6 +607,11 @@ public:
     /// another object stands there; null when there is none.
     /// </summary>
     EditorObject* areaFlagAt(int32_t col, int32_t row) const;
+    /// <summary>
+    /// Port-only (Redux HD): puts the flag of an area centred on cell (<paramref name="col"/>, <paramref name="row"/>) there;
+    /// another's on the cell does for both.
+    /// </summary>
+    void addAreaFlag(int32_t col, int32_t row);
     /// <summary>Asks whether <paramref name="objective"/>, which refers to <paramref name="object"/>, may go with it.</summary>
     bool askToDeleteObjective(const EditorObject& object, const Objective& objective);
     /// <summary>
@@ -653,6 +658,11 @@ public:
     /// <returns>false when it isn't one of the map's.</returns>
     /// <remarks>0x00458ce0.</remarks>
     bool removeObjective(Objective* objective);
+    /// <summary>
+    /// Port-only (Redux HD): <see cref="removeObjective"/>, with the events' numbers for those after it kept right
+    /// (<see cref="renumberObjectives"/>).
+    /// </summary>
+    void loseObjective(Objective& objective);
     /// <summary>Adds <paramref name="link"/> to <see cref="controlLinks"/>, which takes it, unless an equal one is there.</summary>
     /// <returns>Whether it was added; the caller keeps it otherwise.</returns>
     /// <remarks>0x0045b340.</remarks>

@@ -164,7 +164,7 @@ namespace
             }
         }
 
-        void Objective(std::string_view path, int32_t number, std::optional<int32_t> team)
+        void Objective(std::string_view path, std::string_view key, int32_t number, std::optional<int32_t> team)
         {
             const bool match = _mission.Kind == MCMissionKind::Match;
 
@@ -176,7 +176,15 @@ namespace
 
             const auto place = static_cast<size_t>(match ? *team : 0);
 
-            if (number > static_cast<int32_t>(_mission.Objectives[place].size()))
+            if (number < 1)
+            {
+                // One a text gives that can't be is named already.
+                if (!_reading.Places.contains(std::format("{}/{}", path, key)))
+                {
+                    Note(path, "its objective is gone");
+                }
+            }
+            else if (number > static_cast<int32_t>(_mission.Objectives[place].size()))
             {
                 Note(path, match ? std::format("{} has no objective {}", MCMissionWords::Teams[place], number)
                                  : std::format("there's no objective {}", number));
@@ -242,7 +250,7 @@ namespace
                     break;
                 }
                 case MCEventAsk::Objective:
-                    Objective(path, ask.Number, ask.Team);
+                    Objective(path, key, ask.Number, ask.Team);
                     break;
                 case MCEventAsk::Chance:
                 {
@@ -338,7 +346,7 @@ namespace
                     [[fallthrough]];
                 }
                 case MCEventAct::Objective:
-                    Objective(path, act.Number, act.Team);
+                    Objective(path, key, act.Number, act.Team);
                     break;
                 case MCEventAct::Orders:
                 {

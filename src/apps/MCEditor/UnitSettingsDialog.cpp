@@ -647,7 +647,7 @@ void UnitSettingsDialog::OnAlliedRange(UINT nID)
         {
             // EB-153 fixed: Cancel doesn't bring back the objective, nor the orders below. The original doesn't mark the
             // mission changed for them, so closing it lost them without the question to save.
-            map.removeObjective(objective);
+            map.loseObjective(*objective);
             document.SetModifiedFlag(TRUE);
         }
 

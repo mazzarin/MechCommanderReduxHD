@@ -2,6 +2,7 @@
 #include "EditorMap.h"
 #include "ControlLink.h"
 #include "EditorObject.h"
+#include "MissionFile.h"
 #include "MoverObject.h"
 #include "ObjectLibrary.h"
 #include "Objective.h"
@@ -475,9 +476,7 @@ bool EditorMap::removeObject(const EditorObject& object, bool checkReferences)
                 return false;
             }
 
-            objectives.remove(objective);
-            objective->release(*this);
-            delete objective;
+            loseObjective(*objective);
 
             // The object is looked for again on its cell (the objective may have taken it with it).
             current = objectCoveringCell(col, row);
@@ -611,9 +610,7 @@ bool EditorMap::removeMover(const EditorObject& mover, bool checkReferences)
                 return false;
             }
 
-            objectives.remove(objective);
-            objective->release(*this);
-            delete objective;
+            loseObjective(*objective);
             objective = findObjective();
         }
 
@@ -711,6 +708,13 @@ bool EditorMap::removeObjective(Objective* objective)
     objective->release(*this);
     delete objective;
     return true;
+}
+
+void EditorMap::loseObjective(Objective& objective)
+{
+    const NumberedObjectives numbered = numberedObjectives(*this);
+    removeObjective(&objective);
+    renumberObjectives(*this, numbered);
 }
 
 Objective* EditorMap::objectiveFor(const EditorObject& object)

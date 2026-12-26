@@ -1315,6 +1315,17 @@ EditorObject* EditorMap::areaFlagAt(int32_t col, int32_t row) const
     return found != objects.end() ? *found : nullptr;
 }
 
+void EditorMap::addAreaFlag(int32_t col, int32_t row)
+{
+    auto flag = std::make_unique<StaticObject>(flagObjectId(), col, row, 0);
+
+    if (addObject(flag.get()))
+    {
+        // The map's now.
+        static_cast<void>(flag.release());
+    }
+}
+
 std::optional<EditorMap::Cover> EditorMap::coverAt(int32_t col, int32_t row) const
 {
     const EditorObject* object = objectStandingAt(col, row);

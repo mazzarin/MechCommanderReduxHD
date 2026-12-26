@@ -1,11 +1,13 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+class EditorMap;
 class Objective;
 
 // Port-only (Redux HD; the workspace's SPEC-mission-files.md): what an objective says besides its kind and its targets, as
@@ -43,3 +45,19 @@ int32_t objectiveNumber(const Objective& objective);
 /// several units guards them all (<see cref="Objective::guardsFirstOnly"/>).
 /// </summary>
 void settleObjective(Objective& objective, bool isNew);
+
+/// <summary>A row of the Objectives box as its OK keeps it.</summary>
+struct ObjectiveRow
+{
+    /// <summary>The map's objective it showed; null for an empty row.</summary>
+    Objective* was = nullptr;
+    /// <summary>What it is now; null for "None".</summary>
+    std::unique_ptr<Objective> now;
+};
+
+/// <summary>
+/// Puts the <paramref name="rows"/> of a side's box on <paramref name="map"/>: each objective in its place among the map's,
+/// a new one after them, with the flags of their areas. The map's events stay about the ones they were about (<see cref="renumberObjectives"/>).
+/// </summary>
+/// <returns>Whether anything is changed.</returns>
+bool putObjectives(EditorMap& map, std::vector<ObjectiveRow> rows);

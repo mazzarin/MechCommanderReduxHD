@@ -144,7 +144,7 @@ struct MCEventCondition
     int32_t Within = MCEventLimit::WithinStart;
     /// <summary>
     /// How many at least (0 for all of what is destroyed; one unit near), or at most left; the damage or chance in
-    /// percent; the objective's number in its team's list, from 1.
+    /// percent; the objective's number in its team's list, from 1, or less for one that is gone.
     /// </summary>
     int32_t Number = 0;
     /// <summary>The team whose objective it is, from 0.</summary>
@@ -173,7 +173,7 @@ struct MCEventAction
     std::optional<int32_t> Team;
     /// <summary>
     /// The line's place among the voices, the damage or an earthquake's strength in percent, or the objective's number,
-    /// from 1.
+    /// from 1, or less for one that is gone.
     /// </summary>
     int32_t Number = 0;
     /// <summary>Whether it's the first of its kind's two words: on, allowed, done, large artillery.</summary>

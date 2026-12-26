@@ -2,6 +2,7 @@
 #include "GroupAction.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "MissionFile.h"
 #include "MoverObject.h"
 #include "ObjectCopy.h"
 #include "ObjectLibrary.h"
@@ -156,6 +157,7 @@ bool GroupAction::takeOff()
         return false;
     }
 
+    const NumberedObjectives numbered = numberedObjectives(*objectMap);
     // The objects, as they are now: their sides, settings and orders may have changed since they were recorded.
     forgetObjects();
 
@@ -196,6 +198,8 @@ bool GroupAction::takeOff()
         _objectives.push_back({place, std::unique_ptr<Objective>(*objective), ofSide[(*objective)->side]});
         objective = objectMap->objectives.erase(objective);
     }
+
+    renumberObjectives(*objectMap, numbered);
 
     for (const EditorObject* recorded : objects)
     {
@@ -278,6 +282,7 @@ bool GroupAction::putBack(bool select)
 
     restoreLinks();
     restoreOrders();
+    const NumberedObjectives numbered = numberedObjectives(*objectMap);
 
     for (TakenObjective& taken : _objectives)
     {
@@ -286,6 +291,7 @@ bool GroupAction::putBack(bool select)
     }
 
     _objectives.clear();
+    renumberObjectives(*objectMap, numbered);
     return true;
 }
 

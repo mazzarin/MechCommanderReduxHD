@@ -291,13 +291,17 @@ void EventsEdit::check()
     _findings = eventFindings(_map, _mission);
 }
 
-EventsAction::EventsAction(const std::string& name, EditorMap& map) : EditorAction(name), _map(map), _events(map.events)
+EventsAction::EventsAction(const std::string& name, EditorMap& map)
+    : EditorAction(name), _map(map), _events(map.events), _objectives(numberedObjectives(map))
 {
 }
 
 bool EventsAction::redo()
 {
+    NumberedObjectives now = numberedObjectives(_map);
     std::swap(_map.events, _events);
+    renumberObjectives(_map, _objectives);
+    _objectives = std::move(now);
     return true;
 }
 

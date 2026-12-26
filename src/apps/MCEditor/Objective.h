@@ -164,6 +164,8 @@ public:
     bool guardsFirstOnly(EditorMap& map) const;
     /// <summary>Whether it has what its kind is about, so that a save writes it.</summary>
     bool isSet() const;
+    /// <summary>Port-only (Redux HD): whether <paramref name="other"/> has the same kind, values and settings.</summary>
+    bool equals(const Objective& other) const;
 
     /// <summary>The values (null where the kind has none).</summary>
     Parameter* parameters[PARAMETER_SLOTS] = {};
@@ -194,8 +196,19 @@ public:
     int32_t reward = 0;
     /// <summary>Whether it is lost once every primary objective of its side is won.</summary>
     bool endsWithPrimaries = false;
+    /// <summary>
+    /// Its own from its making on, which its copies keep: the map's events go by it when the objectives' numbers change
+    /// (<see cref="renumberObjectives"/>). From 1.
+    /// </summary>
+    int32_t identity = nextIdentity();
 
 private:
+    static int32_t nextIdentity();
+    /// <summary>
+    /// Port-only (Redux HD): whether the lance of its first unit has its units and no other. One that a later objective names
+    /// too is in that one's (MCGroupUnits).
+    /// </summary>
+    bool isOneLance(EditorMap& map) const;
     /// <summary>The settings after the values, for the copies.</summary>
     void copySettings(const Objective& other);
     /// <summary>

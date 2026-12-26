@@ -180,6 +180,25 @@ void Objective::copySettings(const Objective& other)
     timeLimit = other.timeLimit;
     reward = other.reward;
     endsWithPrimaries = other.endsWithPrimaries;
+    identity = other.identity;
+}
+
+int32_t Objective::nextIdentity()
+{
+    static int32_t last = 0;
+    return ++last;
+}
+
+bool Objective::equals(const Objective& other) const
+{
+    const auto isSame = [](const Parameter* one, const Parameter* another)
+    { return one == nullptr || another == nullptr ? one == another : one->equals(*another); };
+
+    return type == other.type && (afterLastAction != 0) == (other.afterLastAction != 0) &&
+           hasMarker == other.hasMarker && name == other.name && side == other.side && primary == other.primary &&
+           count == other.count && unitType == other.unitType && force == other.force &&
+           withdrawnCount == other.withdrawnCount && timeLimit == other.timeLimit && reward == other.reward &&
+           endsWithPrimaries == other.endsWithPrimaries && std::ranges::equal(parameters, other.parameters, isSame);
 }
 
 Objective::~Objective()

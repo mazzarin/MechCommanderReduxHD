@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <optional>
@@ -22,6 +23,23 @@ class MoverObject;
 /// another has the same (<see cref="EditorObject::name"/>).
 /// </summary>
 MCMissionSource missionOf(EditorMap& map);
+
+/// <summary>
+/// The objectives of each team that a map's mission has, in order, by their own numbers (<see cref="Objective::identity"/>):
+/// an event calls a team's first one 1.
+/// </summary>
+using NumberedObjectives = std::array<std::vector<int32_t>, MCMissionWords::Teams.size()>;
+
+/// <summary><paramref name="map"/>'s objectives as its events number them.</summary>
+NumberedObjectives numberedObjectives(EditorMap& map);
+
+/// <summary>
+/// Gives <paramref name="map"/>'s events the numbers that the objectives they are about have now. To call after any change of
+/// its list of them, or an event would be about another. One that is gone leaves its events about none, which stops a save
+/// (<see cref="eventMistakes"/>); when it comes back, as an undo brings it, they are about it again.
+/// </summary>
+/// <param name="before">The objectives as the events number them until now.</param>
+void renumberObjectives(EditorMap& map, const NumberedObjectives& before);
 
 /// <summary>
 /// What <paramref name="reading"/>'s mission says that isn't so on <paramref name="map"/>: a type that doesn't exist, a
