@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "OpenMapDialog.h"
+#include "DialogLayout.h"
 #include "EditorFiles.h"
 #include "EditorIcons.h"
 #include "EditorText.h"
@@ -120,7 +121,8 @@ void OpenMapDialog::showPicked()
     SetDlgItemText(IDC_OPEN_SIZE, any && map->tiles > 0 ? sizeOf(*map) : CString());
     GetDlgItem(IDOK)->EnableWindow(any);
     GetDlgItem(IDC_OPEN_MISSION)->EnableWindow(any && map->match.has_value());
-    GetDlgItem(IDC_DELETE)->EnableWindow(any && map->mayBeDeleted());
+    // The one just deleted by it leaves the button with the keys.
+    DialogLayout::enableButton(*this, IDC_DELETE, any && map->mayBeDeleted(), *GetDlgItem(IDC_OPEN_SEARCH));
 }
 
 void OpenMapDialog::OnOK()

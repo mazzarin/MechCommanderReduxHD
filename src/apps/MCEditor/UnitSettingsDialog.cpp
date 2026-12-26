@@ -525,6 +525,10 @@ bool UnitSettingsDialog::checkEquipment()
 
 void UnitSettingsDialog::giveEquipment()
 {
+    // With another variant picked since, it's what that one carries: the others keep theirs.
+    std::erase_if(equipped, [this, type = typeName()](const MoverObject* unit)
+                  { return unit != &mover && unitTypeNameOf(*unit) != type; });
+
     if (std::ranges::all_of(equipped, [this](const MoverObject* unit) { return unit->equipment == equipment; }))
     {
         return;
