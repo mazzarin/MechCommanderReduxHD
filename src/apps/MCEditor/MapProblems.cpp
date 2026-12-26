@@ -310,6 +310,29 @@ namespace
     }
 
     /// <summary>
+    /// Whose objectives have none that <paramref name="map"/>'s script counts as primary (FitAbl::writeScript): it counts
+    /// those a save writes, by their sides, and an event only decides one of them. A match's team without an objective has
+    /// a problem of its own (MCMapProblemKind::TeamObjectives).
+    /// </summary>
+    std::array<bool, MULTI_TEAMS> lacksPrimary(const EditorMap& map)
+    {
+        std::array<int32_t, MULTI_TEAMS> placed{};
+        std::array<int32_t, MULTI_TEAMS> primaries{};
+        bool isAnyWritten = false;
+
+        for (const Objective* objective : map.objectives)
+        {
+            const size_t team = map.isMatchMap() && objective->side == MCMapSide::Team2 ? 1 : 0;
+            placed[team]++;
+            primaries[team] += objective->primary && objective->isSet() ? 1 : 0;
+            isAnyWritten = isAnyWritten || objective->isSet();
+        }
+
+        const auto lacks = [&](size_t team) { return isAnyWritten && placed[team] > 0 && primaries[team] == 0; };
+        return {lacks(0), lacks(1)};
+    }
+
+    /// <summary>
     /// An objective only the end of the time wins, without a time limit of its own, which the save writes
     /// (EditorMap::saveUnits).
     /// </summary>
@@ -432,6 +455,8 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
         facts.Objectives[teamOf(objective->side)]++;
         facts.HasGuardObjective = facts.HasGuardObjective || guardsSomething(*objective);
     }
+
+    facts.LacksPrimary = lacksPrimary(map);
 
     for (const EditorObject* zone : map.dropZones)
     {

@@ -1398,6 +1398,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Cancelling a save no longer clears the orders of a unit whose wall is gone.
 - Deleting a map says which file couldn't be deleted, and the map stays in the list. It went from the list, and the game
   could still show it.
+- A quotation mark in an objective's name no longer cuts the name short in the game, which shows it as '.
+- Undo takes back a new variant chosen in a 'Mech's settings.
 - Fixed several memory, file and handle leaks.
 
 ---

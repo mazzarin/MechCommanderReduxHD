@@ -5,6 +5,7 @@
 #include "EditorPath.h"
 #include "GameFiles.h"
 #include "MapPack.h"
+#include "MissionScriptText.h"
 #include "MoverObject.h"
 #include "logistics/MCAddedMaps.h"
 #include "mission/MCOrdersScript.h"
@@ -126,7 +127,8 @@ OwnScript ownScriptOf(const CString& name)
         return {};
     }
 
-    const std::string_view text(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    // A function in a comment isn't there for the game: the mission's script can't call it.
+    const std::string text = withoutComments(std::string(bytes->begin(), bytes->end()));
     return {.isThere = true,
             .starts = hasFunction(text, OWN_START_FUNCTION),
             .passes = hasFunction(text, OWN_PASS_FUNCTION)};

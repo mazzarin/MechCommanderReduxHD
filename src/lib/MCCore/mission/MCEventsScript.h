@@ -48,6 +48,8 @@ inline constexpr std::string_view MCMayQuakeName = "MayQuake";
 
 /// <summary>Any side, where a condition may ask for one: the game's own numbers are 1, -1 and 3, and 0 for neutral.</summary>
 inline constexpr int32_t MCAnySide = -99;
+/// <summary>A solo mission's allies as the captors of a building, which is then of the player's side, 1, as they are.</summary>
+inline constexpr int32_t MCAlliedCaptors = 2;
 
 /// <summary>Units a script asks about: a force by its name (<see cref="MCScriptForces"/>), or each by its part number.</summary>
 struct MCScriptUnits
@@ -66,7 +68,7 @@ struct MCScriptAsk
     std::vector<int32_t> Parts;
     /// <summary>Whether what must be damaged is a gate.</summary>
     bool IsGate = false;
-    /// <summary>The side it is captured by; <see cref="MCAnySide"/> for any.</summary>
+    /// <summary>The side it is captured by, or <see cref="MCAlliedCaptors"/>; <see cref="MCAnySide"/> for any.</summary>
     int32_t Side = MCAnySide;
     /// <summary>The place units are near, and how near, in metres.</summary>
     MCScriptPlace At;

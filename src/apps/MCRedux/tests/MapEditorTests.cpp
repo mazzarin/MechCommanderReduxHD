@@ -1686,6 +1686,7 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     mission.BlockedDropZones = {{{"", 11, 12, 13}, 0}, {{"", 14, 15, 16}, 2}};
     mission.BlockedPoints = {{atlas, 17, 18, ""}, {cat, 19, 20, "Reinforce"}};
     mission.UnlinkedControls = {{control, "gate"}};
+    mission.LacksPrimary = {true, false};
     mission.LateObjectives = {"Guard Units"};
     mission.FirstUnitObjectives = {"Keep them safe"};
     mission.ShortObjectives = {{"Destroy Enemies", 3, 2}, {"Guard Force", 1, 0}};
@@ -1695,6 +1696,7 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
                                       "A Mad Cat is ordered to destroy a Regular Wall that is no longer on the map.",
                                       "An Atlas is ordered to guard an Oil Derrick that is no longer on the map.",
                                       "An LRM Carrier is ordered to escort, but has no target.",
+                                      "This mission has no primary objective, so the player wins whatever happens.",
                                       "This mission has a guard objective but no time limit. It may never end.",
                                       "The time limit of \"Guard Units\" is longer than the mission's.",
                                       "\"Destroy Enemies\" is about 3 units, and the map has 2.",
@@ -1712,11 +1714,11 @@ TEST_CASE("map editor: a warning names its piece and doesn't stop the save")
     CHECK(problems[0].Piece == cat);
     CHECK(problems[1].Piece == atlas);
     CHECK(!problems[3].Piece.has_value());
-    CHECK(problems[9].Piece == atlas);
-    CHECK(problems[11].Piece == mission.BlockedDropZones[1].Zone);
-    CHECK(problems[12].Piece == atlas);
-    CHECK(problems[13].Piece == cat);
-    CHECK(problems[14].Piece == control);
+    CHECK(problems[10].Piece == atlas);
+    CHECK(problems[12].Piece == mission.BlockedDropZones[1].Zone);
+    CHECK(problems[13].Piece == atlas);
+    CHECK(problems[14].Piece == cat);
+    CHECK(problems[15].Piece == control);
 
     // The game stops on a unit whose script isn't there.
     mission = SoundMission();

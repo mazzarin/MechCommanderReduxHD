@@ -68,7 +68,7 @@ struct MCOrderEnd
     int32_t EnemyWithin = 0;
     /// <summary>The unit is damaged to this percentage of itself.</summary>
     int32_t DamagedTo = 0;
-    /// <summary>The name of a building or unit that is destroyed, and of one that is captured.</summary>
+    /// <summary>The name of a building or unit that is destroyed, and of a building that is captured.</summary>
     std::string Destroyed;
     std::string Captured;
     /// <summary>A wall or bridge that is destroyed, in place of a building or unit.</summary>

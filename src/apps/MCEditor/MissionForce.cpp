@@ -423,22 +423,22 @@ std::vector<ForceMistake> mistakesInForces(const MCMissionSource& mission)
                : std::vector<ForceMistake>();
 }
 
-CString shopRefusal(const EditorMap& map, const CString& name)
+CString ownFilesRefusal(const std::vector<OwnFile>& files)
 {
-    if (map.isMatchMap() || !hasOwnShop(static_cast<const SingleMap&>(map).shop))
-    {
-        return "";
-    }
-
-    const CString path = shopPathOf(name);
-    const std::string before = bytesOf(path);
     CString message;
 
-    if (!before.empty() && !before.contains(MCOwnShopMark))
+    for (const OwnFile& file : files)
     {
-        message.Format(
-            "%s was made by hand. This mission's own shop would be written over it: move it to another folder first.",
-            static_cast<LPCTSTR>(path));
+        const bool isShop = file.text.contains(MCOwnShopMark);
+        const std::string before = bytesOf(file.path);
+
+        if (!before.empty() && !before.contains(isShop ? MCOwnShopMark : OWN_MARK))
+        {
+            message.Format(
+                "%s was made by hand. This mission's own %s would be written over it: move it to another folder first.",
+                static_cast<LPCTSTR>(file.path), isShop ? "shop" : "equipment");
+            break;
+        }
     }
 
     return message;

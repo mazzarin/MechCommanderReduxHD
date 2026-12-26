@@ -17,6 +17,7 @@
 #include "../../MCEditor/MoverObject.h"
 #include "../../MCEditor/Objective.h"
 #include "../../MCEditor/ObjectLibrary.h"
+#include "../../MCEditor/PieceCatalog.h"
 #include "../../MCEditor/StaticObject.h"
 #include "../../MCEditor/TileLibrary.h"
 #include "../../MCEditor/UnitBrain.h"
@@ -304,6 +305,42 @@ namespace
         REQUIRE(document.openMap(game.MapPath(YardMap), true));
         static_cast<void>(MCEditorTestGame::Said());
     }
+
+    /// <summary>The middle cell of the first tile of <paramref name="map"/> with a wall.</summary>
+    MCMapCell FirstWall(EditorMap& map)
+    {
+        for (int32_t tile = 0; tile < map.maxRow * map.maxCol; tile++)
+        {
+            const MCMapCell at{.Col = tile % map.maxCol * MAP_CELLS_PER_TILE + 1,
+                               .Row = tile / map.maxCol * MAP_CELLS_PER_TILE + 1};
+
+            if (map.wallAtCell(at.Col, at.Row) != OVERLAY_NONE)
+            {
+                return at;
+            }
+        }
+
+        FAIL("no wall");
+        return {};
+    }
+
+    /// <summary>The first kind of mines the editor places.</summary>
+    uint32_t MineId()
+    {
+        for (const PieceKind& kind : kindsOf(PiecePage::Buildings))
+        {
+            for (const Piece& piece : piecesOf(PiecePage::Buildings, kind.value))
+            {
+                if (MCIsPassedOverOnMap(objectFrame(piece.art.id).fitId))
+                {
+                    return piece.art.id;
+                }
+            }
+        }
+
+        FAIL("no mines");
+        return 0;
+    }
 }
 
 TEST_CASE("Mission file: a mission's text put on a stock map is saved and opened as it says")
@@ -433,16 +470,7 @@ TEST_CASE("Mission file: orders that wait for a wall to fall are kept, and a los
     {
         MapDocument document;
         OpenYard(document, game);
-        std::optional<MCMapCell> wall;
-
-        for (int32_t cell = 0; !wall.has_value() && cell < document.map->maxRow * document.map->maxCol; cell++)
-        {
-            const MCMapCell at{.Col = cell % document.map->maxCol * MAP_CELLS_PER_TILE + 1,
-                               .Row = cell / document.map->maxCol * MAP_CELLS_PER_TILE + 1};
-            wall = document.map->wallAtCell(at.Col, at.Row) != OVERLAY_NONE ? std::optional(at) : std::nullopt;
-        }
-
-        REQUIRE(wall.has_value());
+        const MCMapCell wall = FirstWall(*document.map);
         MCMissionReading reading = MCReadMission(Yard);
         MCMissionUnitSource& walker = reading.Mission.Units[1];
         MCMissionOrders patrol = walker.Orders;
@@ -946,6 +974,12 @@ TEST_CASE("Mission file: a save over another map asks about the scripts written 
 
     CHECK(calls("mine") == std::pair(false, true));
 
+    // A function in a comment isn't there for the game, which would stop at the call of it.
+    WriteBytes(script("mine"), std::format("{}/*\n{}*/\n// function OwnPass;\n", Others, Mine));
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    CHECK(calls("mine") == std::pair(true, false));
+    WriteBytes(script("mine"), Mine);
+
     WriteBytes(script("other"), Others);
     CHECK_EQ(SavedAndSaid(document, game.MapPath("other")),
              "saved\nother_OWN.abi is there already, with another script.\n\nReplace it with mine_OWN.abi?\n");
@@ -1207,5 +1241,142 @@ TEST_CASE("Mission file: what a text says that isn't on its map is named with it
         "22: warden: there is no wall at [1, 1]\n");
     CHECK_EQ(mistakesWith("[[90, 90]]", "[[90, 90], [90, 700]]"),
              "37: a marker: [90, 700] is off the map, which has 357 columns and 357 rows\n");
+    // Its next order would never come.
+    CHECK_EQ(mistakesWith("\"do\": \"patrol loop\",",
+                          "\"do\": \"patrol loop\", \"until\": { \"captured\": \"left turret\" },"),
+             "26: walker: a \"Missile Turret\" can't be captured\n");
+    CHECK_EQ(
+        mistakesWith("\"do\": \"patrol loop\",", "\"do\": \"patrol loop\", \"until\": { \"captured\": \"plant\" },"),
+        "");
+
+    // An event's.
+    const auto mistakesOfEvent = [&mistakesWith](std::string_view when, std::string_view act)
+    {
+        return mistakesWith(
+            "\"markers\":",
+            std::format("\"events\": {{ \"one\": {{ \"when\": {}, \"do\": {} }} }}, \"markers\":", when, act));
+    };
+
+    constexpr std::string_view AtOnce = R"({ "time": "0:01" })";
+    constexpr std::string_view Alarm = R"({ "alarm": "on" })";
+    CHECK_EQ(mistakesOfEvent(AtOnce, R"({ "orders": { "do": "none", "until": { "captured": "left turret" } },
+                                          "for": "walker" })"),
+             "37: one: a \"Missile Turret\" can't be captured\n");
+
+    // What falls once counts once.
+    CHECK_EQ(mistakesOfEvent(R"({ "destroyed": ["plant", "left turret", "plant"], "at least": 2 })", Alarm),
+             "37: one: plant is named twice\n");
+    const MCMapCell wall = FirstWall(*document.map);
+    CHECK_EQ(mistakesOfEvent(std::format(R"({{ "destroyed": [[{0}, {1}], "plant", [{2}, {1}]], "at least": 2 }})",
+                                         wall.Col, wall.Row, wall.Col + 1),
+                             Alarm),
+             std::format("37: one: [{0}, {1}] and [{2}, {1}] are the same wall or bridge\n", wall.Col, wall.Row,
+                         wall.Col + 1));
+
+    // The game has no object for a mine, and gives its number to the next thing on its tile.
+    const MCMapCell mines{.Col = 150, .Row = 150};
+    REQUIRE(document.map->addObject(new StaticObject(MineId(), mines.Col, mines.Row, 0)));
+    const auto mistakesOfMines = [&](std::string_view when, std::string_view act)
+    {
+        const MCMissionReading reading = MCReadMission(Replaced(
+            Replaced(std::string(Yard), "\"plant\": {",
+                     std::format("\"mines\": {{ \"type\": \"{}\", \"at\": [{}, {}] }}, \"plant\": {{",
+                                 objectTypeName(MineId()), mines.Col, mines.Row)),
+            "\"markers\":",
+            std::format("\"events\": {{ \"one\": {{ \"when\": {}, \"do\": {} }} }}, \"markers\":", when, act)));
+        REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+        return LinesOf(mistakesOnMap(*document.map, reading));
+    };
+
+    const std::string noTarget = std::format("37: one: mines: a \"{}\" can't be a target\n", objectTypeName(MineId()));
+    CHECK_EQ(mistakesOfMines(AtOnce, R"({ "destroy": "mines" })"), noTarget);
+    CHECK_EQ(mistakesOfMines(R"({ "damaged": "mines", "to": 50 })", Alarm), noTarget);
+    // Its place is one all the same.
+    CHECK_EQ(mistakesOfMines(R"({ "near": "mines", "who": "team 1" })", Alarm), "");
+}
+
+/// <summary>
+/// A name with an accent is UTF-8 in the mission's text and Windows' letters in the map, its .FIT and its boxes.
+/// </summary>
+TEST_CASE("Mission file: the third side's name keeps its accents, and so does a unit's script")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("mission-accents");
+    game.TakeStockMap(YardMap);
+    std::string text =
+        Replaced(Replaced(std::string(Yard), "\"Wardens\"", "\"L\u00e9gion\""), "\"comes in at\": \"2:00\"",
+                 "\"comes in at\": \"2:00\", \"script\": \"\u00e9t\u00e9\"");
+    const MCMissionReading reading = MCReadMission(text);
+    REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, reading.Mission);
+    CHECK_EQ(static_cast<const MultiMap&>(*document.map).thirdSide.Name, "L\xe9gion");
+    CHECK_EQ(static_cast<const MoverObject&>(*document.map->movers.back()).script, "\xe9t\xe9");
+    text = MCMissionText(missionOf(*document.map));
+    CHECK_EQ(FirstDifference(MCMissionText(reading.Mission), text), "the same");
+
+    // There is no script of that name, which stops a save.
+    static_cast<MoverObject&>(*document.map->movers.back()).script.clear();
+    text = MCMissionText(missionOf(*document.map));
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath(YardMap)), "saved\n");
+    CHECK(Bytes(game.DataFolder() / "Missions" / std::format("{}.fit", YardMap)).contains("\"L\xe9gion\""));
+
+    MapDocument again;
+    REQUIRE(again.openMissions() != nullptr);
+    REQUIRE(again.openMission(CString(YardMap), true));
+    CHECK_EQ(FirstDifference(text, MCMissionText(missionOf(*again.map))), "the same");
+}
+
+/// <summary>
+/// A building its author named as the editor names one it needs a name for, and that nothing is about, stays in the text;
+/// a name the editor gave goes with what it was for.
+/// </summary>
+TEST_CASE("Mission file: a building named by its author stays, however its name looks")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("mission-names");
+    game.TakeStockMap(YardMap);
+    const std::string text = Replaced(
+        std::string(Yard), "\"at\": [145, 103] }",
+        "\"at\": [145, 103] }, \"Processing Plant 7\": { \"type\": \"Processing Plant\", \"at\": [150, 103] }");
+    const MCMissionReading reading = MCReadMission(text);
+    REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+
+    {
+        MapDocument document;
+        OpenYard(document, game);
+        REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");
+        putMission(*document.map, reading.Mission);
+        CHECK_EQ(FirstDifference(MCMissionText(reading.Mission), MCMissionText(missionOf(*document.map))), "the same");
+        CHECK_EQ(SavedAndSaid(document, game.MapPath(YardMap)), "saved\n");
+    }
+
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    REQUIRE(document.openMission(CString(YardMap), true));
+    CHECK_EQ(FirstDifference(MCMissionText(reading.Mission), MCMissionText(missionOf(*document.map))), "the same");
+
+    // The plant named as the editor would, for the objective and the guard that are about it: without them it goes.
+    MCMissionSource used = MCReadMission(Yard).Mission;
+    constexpr std::string_view Made = "Processing Plant 1";
+    std::ranges::find(used.Buildings, "plant", &MCMissionBuilding::Name)->Name = Made;
+    used.Units[0].Orders.Target = Made;
+    used.Objectives[0][0].Targets = {std::string(Made)};
+    putMission(*document.map, used);
+    CHECK(missionOf(*document.map).FindBuilding(Made).has_value());
+    document.map->removeObjective(document.map->objectives.front());
+    static_cast<MoverObject&>(*document.map->movers.front()).resetBrain();
+    CHECK(!missionOf(*document.map).FindBuilding(Made).has_value());
 }
 #endif

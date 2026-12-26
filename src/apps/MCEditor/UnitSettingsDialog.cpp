@@ -529,14 +529,16 @@ void UnitSettingsDialog::giveEquipment()
     std::erase_if(equipped, [this, type = typeName()](const MoverObject* unit)
                   { return unit != &mover && unitTypeNameOf(*unit) != type; });
 
-    if (std::ranges::all_of(equipped, [this](const MoverObject* unit) { return unit->equipment == equipment; }))
-    {
-        return;
-    }
+    const bool isVariantAlone =
+        std::ranges::all_of(equipped, [this](const MoverObject* unit) { return unit->equipment == equipment; });
+    std::unique_ptr<EquipmentAction> action =
+        equipUnits(static_cast<LPCTSTR>(resourceText(isVariantAlone ? IDS_VARIANT : IDS_EQUIPMENT)), map, equipped,
+                   equipment, mover, variant != NO_VARIANT ? std::optional<int32_t>(variant) : std::nullopt);
 
-    auto action = std::make_unique<EquipmentAction>(static_cast<LPCTSTR>(resourceText(IDS_EQUIPMENT)), map, equipped);
-    std::ranges::for_each(equipped, [this](MoverObject* unit) { unit->equipment = equipment; });
-    undoList->push(action.release());
+    if (action != nullptr)
+    {
+        undoList->push(action.release());
+    }
 }
 
 int32_t UnitSettingsDialog::changeSide(int32_t side)
@@ -594,7 +596,6 @@ void UnitSettingsDialog::OnOK()
         return;
     }
 
-    // Before the variant is taken, so that undoing the equipment brings back the variant it was for.
     giveEquipment();
     std::unique_ptr<UnitBrain> first = std::move(orders.front());
     std::move(orders.begin() + 1, orders.end(), std::back_inserter(first->then));
@@ -625,13 +626,6 @@ void UnitSettingsDialog::OnOK()
     mover.entryTime = entry;
     mover.repairsAt = repairsAt;
     mover.script = std::move(script);
-
-    if (variant != NO_VARIANT && objectIdClass(mover.id) == OBJECT_CLASS_MECH)
-    {
-        auto& mech = static_cast<MechObject&>(mover);
-        changed = changed || mech.variant != variant;
-        mech.variant = variant;
-    }
 
     // EB-136 fixed: the original doesn't mark the mission changed, so a session of only unit settings (orders, pilot,
     // paint, side, and in Redux HD the entry time) was lost without the question to save it on closing.

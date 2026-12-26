@@ -284,7 +284,27 @@ TEST_CASE("Mission force: a solo mission's force, shop and units' equipment are 
     CHECK(refused.starts_with("not saved\n"));
     CHECK(refused.contains("was made by hand."));
     CHECK_EQ(Bytes(shopPath), handMade);
+
+    // One that starts as 1998's and changes nothing of it writes none, so the file stays and the save goes on.
+    const MCMissionShop sells = map.shop;
+    map.shop = {.Start = static_cast<int32_t>(MCShopStart::Clan), .Pilots = {{"Hawk", 1}}};
+    CHECK_EQ(Saved(document, game, RaidMap), "saved\n");
+    CHECK_EQ(Bytes(shopPath), handMade);
+    map.shop = sells;
     std::ofstream(shopPath, std::ios::binary) << ours;
+
+    // Nor is a profile, by its first lines: a save's says whose it is.
+    const std::filesystem::path profilePath =
+        game.DataFolder() / "Missions" / "Profiles" / std::format("{}.fit", parts[1]);
+    const std::string profile = Bytes(profilePath);
+    REQUIRE(!profile.empty());
+    std::ofstream(profilePath, std::ios::binary) << handMade;
+    const std::string keeps = Saved(document, game, RaidMap);
+    CHECK(keeps.starts_with("not saved\n"));
+    CHECK(keeps.contains(" was made by hand. This mission's own equipment would be written over it: "));
+    CHECK_EQ(Bytes(profilePath), handMade);
+    std::ofstream(profilePath, std::ios::binary) << profile;
+    CHECK_EQ(Saved(document, game, RaidMap), "saved\n");
 
     // Opened by its text it's the same mission, and with a unit's equipment and the shop gone so are their files.
     MapDocument again;
@@ -480,6 +500,19 @@ TEST_CASE("Mission force: the box of a unit's equipment swaps its sensor, and sa
     CHECK(missionOf(map) == before);
     CHECK(action.redo());
     CHECK(missionOf(map) == after);
+
+    // Another variant alone is a step of its own, before the equipment it had already is undone.
+    constexpr int32_t VariantW = 1;
+    MoverObject& changed = *units[0];
+    CHECK(equipUnits("Variant", map, units, given.equipment(), changed, 0) == nullptr);
+    const std::unique_ptr<EquipmentAction> step = equipUnits("Variant", map, {}, given.equipment(), changed, VariantW);
+    REQUIRE(step != nullptr);
+    CHECK_EQ(unitTypeNameOf(changed), "Mad Cat W");
+    CHECK(changed.equipment == given.equipment());
+    CHECK(step->undo());
+    CHECK(missionOf(map) == after);
+    CHECK(step->redo());
+    CHECK_EQ(unitTypeNameOf(changed), "Mad Cat W");
 }
 
 TEST_CASE("Mission force: the box of the starting force keeps to a player's 50 units")

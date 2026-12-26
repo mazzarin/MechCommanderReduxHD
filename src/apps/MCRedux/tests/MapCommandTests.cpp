@@ -377,6 +377,19 @@ TEST_CASE("Map command: a new map, changed, given a mission and built, is the ma
              "yard.mission.json has 1 mistake, so its mission can't be copied: check yard lists them.\n");
     CHECK(!std::filesystem::exists(game.DataFolder() / "SaveGame" / "yard.mpk"));
 
+    // A warning is said, and the mission is built.
+    constexpr std::string_view Last = "\"description\": \"Destroy all enemies\"";
+    std::string warned(YardMission);
+    warned.replace(warned.find(Last), Last.size(), std::format("{}, \"primary\": false", Last));
+    WriteBytes(game.TextPath(name), warned);
+
+    for (const std::string_view command : {"check", "build"})
+    {
+        const Ran ran = Run({std::string(command), name});
+        CHECK_EQ(ran.Code, Done);
+        CHECK(Has(ran.Text, "  (warning) Team 2 has no primary objective, so it wins whatever happens.\n"));
+    }
+
     WriteBytes(game.TextPath(name), YardMission);
     const Ran built = Run({"build", name});
     CHECK_EQ(built.Code, Done);
