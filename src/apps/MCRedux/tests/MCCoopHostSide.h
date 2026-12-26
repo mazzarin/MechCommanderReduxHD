@@ -17,6 +17,7 @@
 #include "main/MCLogistics.h"
 #include "main/MCLogisticsShared.h"
 #include "network/MCCoopSeatMessages.h"
+#include "network/MCMultiPlayer.h"
 
 #include <cstdint>
 #include <deque>
@@ -24,6 +25,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -68,6 +70,49 @@ namespace MCCoopHostSide
         session.SaveIfDue(true);
         MCCoopCampaign::FinishKeeping();
         session.SaveIfDue(false);
+    }
+
+    /// <summary>A room's host elsewhere, as this game's player knows it: no player of this session.</summary>
+    constexpr uint32_t HostElsewhere = 0x7A11;
+
+    /// <summary>
+    /// This game, hosting its room, its guest instead: told <paramref name="table"/> by a host elsewhere, then sent that
+    /// host's save <paramref name="save"/> whole, as its pieces come (none when empty).
+    /// </summary>
+    inline void AsGuestTold(const MCCoopSeatTable& table, const std::vector<uint8_t>& save = {})
+    {
+        REQUIRE(MCCoopSession::Current().has_value());
+        MCCoopSession& session = *MCCoopSession::Current();
+        MultiPlayer()->IsHost = 0;
+        session.Hosting = false;
+        session.Campaign = {};
+        session.HoldImages({});
+        MCCoopSession::TakeSeatTable(table);
+
+        if (save.empty())
+        {
+            return;
+        }
+
+        for (const std::vector<uint8_t>& message : MCCoopImageMessages(
+                 MCMPMessageType::CoopSave, {.CampaignId = table.CampaignId, .Serial = table.Serial}, save))
+        {
+            std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
+            REQUIRE(piece.has_value());
+            REQUIRE(MCCoopSession::TakeSavePiece(HostElsewhere, std::move(*piece)));
+        }
+
+        REQUIRE(session.MakeSave().value_or(std::vector<uint8_t>()) == save);
+    }
+
+    /// <summary>
+    /// That host, <paramref name="name"/>, gone, the room this game's, as a rollover leaves it (MCMultiPlayer::PlayerLeftGame).
+    /// </summary>
+    inline void HostGone(std::string_view name)
+    {
+        MultiPlayer()->IsHost = 1;
+        MultiPlayer()->TakeRoomOptions();
+        GlobalLog()->Room.TakeOverRoom(name);
     }
 
     /// <summary>The host's game to this one, a co-op guest planning with nothing out: its seat and shop as they are now.</summary>

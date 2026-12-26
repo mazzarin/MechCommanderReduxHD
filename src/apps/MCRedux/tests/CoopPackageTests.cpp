@@ -90,6 +90,7 @@ namespace
     constexpr std::string_view TwoGamesPort = "29224";
     constexpr std::string_view UpdatedPort = "29226";
     constexpr std::string_view ChosenMapPort = "29230";
+    constexpr std::string_view LeftAskingPort = "29242";
     /// <summary>What a game without a file answers of it.</summary>
     constexpr uint32_t NoFile = 0;
     constexpr std::string_view Extension = ".mpk";
@@ -807,6 +808,47 @@ TEST_CASE_ISOLATED("game: CHOOSE CAMPAIGN shows a fan campaign's mission on its 
 }
 
 /// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a fan campaign's room whose host asks about another
+/// map, then leaves without loading it, goes on under this game with the campaign, its package's data in play again. Red
+/// before: they were off since the host asked, its save wasn't read, and the players were sent back to their games.
+/// </summary>
+TEST_CASE_ISOLATED("game: a fan campaign's room left to a guest as its host asked about another map goes on")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    const MCTestGame::SaveGameCleanup cleanup;
+    const MCPackGot pack("mc_coop_packages_left");
+
+    if (!pack.Linked())
+    {
+        return;
+    }
+
+    MCTestGuest::OpenLan();
+    HostRoom(LeftAskingPort);
+    REQUIRE(MCChooseCampaignModel::Host(PackChoice()));
+    Settle();
+    const std::string id = Session().Campaign.Id;
+    const std::vector<uint8_t> save = MCCoopCampaign::ReadCopy(id).value_or(std::vector<uint8_t>());
+    REQUIRE(!save.empty());
+    MCCoopHostSide::AsGuestTold(Session().TableShown(), save);
+    CHECK(!MCCoopRoom::Provide(GamePath(SavePath, "ARENA", Extension)).has_value());
+    REQUIRE(OwnDataPlay());
+    MCCoopHostSide::HostGone(GuestName);
+    REQUIRE(MCCoopSession::Current().has_value());
+    CHECK(Session().Hosting);
+    CHECK_EQ(Session().Campaign.Id, id);
+    CHECK(PackPlays());
+    Settle();
+    CHECK(MCTestGuest::InRoom());
+    CHECK_EQ(MCTestGuest::DialogText(), std::string());
+}
+
+/// <summary>
 /// Port-only (Redux HD; the workspace's SPEC-coop.md, "Hosting"): the door of a fan campaign's co-op room lets in a game
 /// with the same package; refuses one without it, or with another version, by its name, and a build before co-op's fan
 /// campaigns by the co-op it lacks, the words that build's games list shows as it knows them.
@@ -984,8 +1026,19 @@ TEST_CASE_ISOLATED("game: a guest's game plays the room's fan campaign's data, i
     CHECK(OwnDataPlay());
     fox.reset();
 
-    // The host gone.
+    // Told of the campaign, then the host loads a match's map: the campaign goes with its data (red before: kept, for
+    // the room to go back to once its host had left).
     join();
+    fox->SendFileInquiry(MultiPlayer()->SessionManager->MyPlayerID, packet);
+    REQUIRE(SettleUntil(PackPlays));
+    MCCoopSession::TakeSeatTable({.CampaignId = MCRandomId(), .Package = PackHere()});
+    REQUIRE(MCCoopSession::Current().has_value());
+    fox->SendFileInquiry(MultiPlayer()->SessionManager->MyPlayerID, match);
+    fox->SendLoadMission(MultiPlayer()->SessionManager->MyPlayerID, match);
+    CHECK(SettleUntil([] { return !MCCoopSession::Current().has_value(); }));
+    CHECK(OwnDataPlay());
+
+    // The host gone.
     fox->SendFileInquiry(MultiPlayer()->SessionManager->MyPlayerID, packet);
     REQUIRE(SettleUntil(PackPlays));
     fox->Close();

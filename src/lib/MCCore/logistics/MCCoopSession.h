@@ -489,6 +489,12 @@ public:
     /// </summary>
     static void RoomTakenOver();
     /// <summary>
+    /// Port fix (Redux HD): the room's host has loaded a match's map: the co-op campaign a guest was told of goes, with
+    /// its data, as the host's went (MCRoomModel::ChooseMission). A room left by its host then is a match's to take over.
+    /// </summary>
+    static void RoomPlaysMatch();
+
+    /// <summary>
     /// Port-only (the workspace's SPEC-coop.md, "Leaving"): whether this game's room is a co-op campaign's by its host's
     /// word (a seat table), which can come before the room's mission has loaded here.
     /// </summary>

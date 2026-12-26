@@ -2261,6 +2261,11 @@ void HandleAppLoadMission(uint32_t fromID, std::span<const uint8_t> msg)
             return;
         }
 
+        if (!MCCoopRoom::Named(fileName).has_value())
+        {
+            MCCoopSession::RoomPlaysMatch();
+        }
+
         GlobalLog()->Room.LoadMission(fileName);
     }
 }

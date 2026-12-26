@@ -4204,6 +4204,10 @@ bool MCCoopSession::TakeOverRoom()
         return false;
     }
 
+    // (Its data again, where its host had asked about another map, which this game's room never came to play.)
+    static_cast<void>(
+        MCCoopPackages::Lay(table.Package.transform([](const MCCoopPackage& package) { return package.Id; })));
+
     if (std::expected<MCCoopCampaign, std::string> campaign = MCCoopCampaign::FromImage(save);
         !campaign.has_value() || !session.TakeCampaign(std::move(*campaign), save))
     {
@@ -4270,6 +4274,17 @@ void MCCoopSession::RoomTakenOver()
     if (const std::shared_ptr<MCMultiPlayer> game = MultiPlayer(); game != nullptr && game->SessionManager != nullptr)
     {
         game->SessionManager->ReopenSession();
+    }
+}
+
+void MCCoopSession::RoomPlaysMatch()
+{
+    // (A planning's seat is given back as the planning is left: LetGo's other callers.)
+    if (const MCOptionalRef<MCCoopSession> current = Current();
+        current.has_value() && !current->get().Hosting && !current->get().OwnSeatIn.has_value())
+    {
+        SDL_Log("Co-op: the room's host plays a match now");
+        LetGo();
     }
 }
 

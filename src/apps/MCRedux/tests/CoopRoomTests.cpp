@@ -101,6 +101,8 @@
 // by key at once, a newcomer waiting until the host seats them. With --coop-room-shots 1 and --shots <folder> the host's
 // room, a guest's and a newcomer's waiting are saved at 1920x1080.
 
+using MCCoopHostSide::AsGuestTold;
+using MCCoopHostSide::HostElsewhere;
 using MCTestGuest::Guest;
 using MCTestGuest::Settle;
 using MCTestGuest::SettleUntil;
@@ -243,6 +245,7 @@ namespace
     constexpr std::string_view RosterPort = "29918";
     constexpr std::string_view HostsRosterPort = "29112";
     constexpr std::string_view EscortLeftPort = "29920";
+    constexpr std::string_view LeftForMatchPort = "29233";
     /// <summary>What the guest's drop weighs in those rooms.</summary>
     constexpr int32_t GuestDropTons = 20;
     /// <summary>A press's frame, and how long the guest's game is waited for at most to hear this one's ask.</summary>
@@ -1684,43 +1687,10 @@ namespace
         return Session().MakeSave().value_or(std::vector<uint8_t>());
     }
 
-    /// <summary>A room's host elsewhere, as this game's player knows it: no player of this session.</summary>
-    constexpr uint32_t HostElsewhere = 0x7A11;
-
-    /// <summary>
-    /// This game, hosting its room, its guest instead: told <paramref name="table"/> by a host elsewhere, then sent that
-    /// host's save <paramref name="save"/> whole, as its pieces come (none when empty).
-    /// </summary>
-    void AsGuestTold(const MCCoopSeatTable& table, const std::vector<uint8_t>& save = {})
-    {
-        MultiPlayer()->IsHost = 0;
-        Session().Hosting = false;
-        Session().Campaign = {};
-        Session().HoldImages({});
-        MCCoopSession::TakeSeatTable(table);
-
-        if (save.empty())
-        {
-            return;
-        }
-
-        for (const std::vector<uint8_t>& message : MCCoopImageMessages(
-                 MCMPMessageType::CoopSave, {.CampaignId = table.CampaignId, .Serial = table.Serial}, save))
-        {
-            std::optional<MCCoopImagePiece> piece = MCReadCoopImage(message);
-            REQUIRE(piece.has_value());
-            REQUIRE(MCCoopSession::TakeSavePiece(HostElsewhere, std::move(*piece)));
-        }
-
-        REQUIRE(SaveHeld() == save);
-    }
-
-    /// <summary>That host gone, the room this game's, as a rollover leaves it (MCMultiPlayer::PlayerLeftGame).</summary>
+    /// <summary>The host elsewhere (MCCoopHostSide::AsGuestTold), Ironside, gone: the room this game's.</summary>
     void HostGone()
     {
-        MultiPlayer()->IsHost = 1;
-        MultiPlayer()->TakeRoomOptions();
-        GlobalLog()->Room.TakeOverRoom(IronsideName);
+        MCCoopHostSide::HostGone(IronsideName);
     }
 
     /// <summary>The save the host was sending lost with it: none of it held.</summary>
@@ -2037,6 +2007,43 @@ TEST_CASE_ISOLATED("game: a co-op room left to a guest as its next mission's roo
     REQUIRE(Session().Hosting);
     CHECK(SaveHeld() == saved);
     CheckRoomGoesOn();
+}
+
+/// <summary>
+/// Port fix (Redux HD; the workspace's SPEC-coop.md, "Leaving"): a room whose host went from a co-op campaign to a
+/// match's map, then left, goes on under this game as a match's: the campaign it was told of is let go of as the map is
+/// loaded, not as it's asked about. Red before: the room was the campaign's again, or its players sent back to their
+/// games where its save hadn't come.
+/// </summary>
+TEST_CASE_ISOLATED("game: a room that went from a co-op campaign to a match stays a match's when its host leaves")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    std::optional<MCTestGame::PinnedSaves> pinned;
+    StartRoomGame(pinned);
+    HostKeptRoom(LeftForMatchPort, TwoSeats);
+    AsGuestTold(Session().TableShown(), KeptBytes(Session().Campaign.Id));
+    constexpr std::string_view Match = "data\\savegame\\ARENA.mpk";
+    MCMPFileNameMessage named{};
+    named.Header = PlainHeader(MCMPMessageType::LoadMission);
+    const std::span<const uint8_t> head = LinkupBytes(named);
+    std::vector<uint8_t> load(head.begin(), head.end());
+    std::ranges::copy(Match, std::back_inserter(load));
+    load.push_back(0);
+    static_cast<void>(MCCoopRoom::Provide(Match));
+    CHECK(MCCoopSession::RoomTold());
+    HandleAppLoadMission(HostElsewhere, load);
+    CHECK(!MCCoopSession::Current().has_value());
+    HostGone();
+    Settle();
+    CHECK(!MCCoopSession::Current().has_value());
+    CHECK(MCTestGuest::InRoom());
+    CHECK_EQ(MCTestGuest::DialogText(), std::string());
+    CHECK(!MCCoopRoom::MissionOf(GlobalLog()->Room.LoadedMission).has_value());
 }
 
 /// <summary>
