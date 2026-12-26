@@ -34,6 +34,8 @@ struct MCMapContents
     std::optional<int32_t> ThirdSideAlly;
     /// <summary>An event of it brings an artillery strike or an earthquake (MCMatchFeature::Disasters).</summary>
     bool Disasters = false;
+    /// <summary>A unit of it withdraws, or a vehicle goes for repairs (MCMatchFeature::EditorOrders).</summary>
+    bool EditorOrders = false;
     /// <summary>Its mission's weather is a clear sky (else MCMatchFeature::WeatherPlay).</summary>
     bool ClearWeather = true;
     /// <summary>Its mission is at night (MCMatchFeature::NightLights; dusk needs nothing).</summary>

@@ -357,6 +357,11 @@ namespace
                 return std::format("a 'Mech can't have a \"{}\"", name);
             }
 
+            if (MCRefitRules::UsesAmmo(part.Form) && Part(part.AmmoMasterId).Form != MCComponentForm::Ammo)
+            {
+                return std::format("the game's parts have no ammunition for a \"{}\"", name);
+            }
+
             switch (fit)
             {
                 case MCFit::OneFitted:
@@ -423,7 +428,16 @@ namespace
                 }
             }
 
-            std::ranges::for_each(_items.Ammo, [&](uint8_t masterID) { add(masterID, "l Amount = -1\n"); });
+            for (const uint8_t masterID : _items.Ammo)
+            {
+                // Without a slot no hit could reach it.
+                if (!add(masterID, "l Amount = -1\n").has_value() && _isMech)
+                {
+                    Mistake("", "its arms and side torsos have no room for all its ammunition");
+                    return;
+                }
+            }
+
             _fit.Set(InventoryInfo, "uc", "NumOther", std::to_string(_items.Others.size()));
             _fit.Set(InventoryInfo, "uc", "NumWeapons", std::to_string(_items.Weapons.size()));
             _fit.Set(InventoryInfo, "uc", "NumAmmo", std::to_string(_items.Ammo.size()));

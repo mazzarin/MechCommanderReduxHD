@@ -249,6 +249,8 @@ public:
     virtual int32_t GetWeaponShots(int32_t weaponIndex);
     virtual float GetWeaponAmmoLevel(int32_t weaponIndex);
     virtual void CalcWeaponEffectiveness(int setMax);
+    /// <summary>The share of its weapons' effect it has left (<see cref="WeaponEffectiveness"/>); all of it without weapons.</summary>
+    float WeaponsLeft() const;
     virtual void CalcWeaponRangeRatings();
     /// <summary>Totals the rounds of each ammo type the weapons use (9999 for a weapon without ammo).</summary>
     virtual void CalcAmmoTotals();

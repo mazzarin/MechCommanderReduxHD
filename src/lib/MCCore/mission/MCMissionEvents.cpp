@@ -361,7 +361,28 @@ namespace
                     }
 
                     OrderList("", act.Units, orders, paths);
+                    CheckTargets(act.Orders, paths);
                     break;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Notes the <paramref name="orders"/>, each at its own of <paramref name="paths"/>, that don't say what they are
+        /// about: a unit is given them by hand in the mission's text, and would be done with them at once.
+        /// </summary>
+        void CheckTargets(const std::vector<MCMissionOrders>& orders, const std::vector<std::string>& paths)
+        {
+            for (size_t i = 0; i < orders.size(); i++)
+            {
+                const MCMissionOrders& order = orders[i];
+                const bool isAboutOne = OrderHasUnit(order.Do) || OrderHasBuilding(order.Do);
+
+                if (isAboutOne && order.Target.empty() && !order.Wall.has_value())
+                {
+                    Note(paths[i], std::format("{} needs a \"target\"{}",
+                                               Quoted(MCMissionWords::Orders[static_cast<size_t>(order.Do)]),
+                                               order.Do == MCUnitOrder::DestroyStructure ? " or a \"wall\"" : ""));
                 }
             }
         }

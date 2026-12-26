@@ -11,6 +11,7 @@
 #include "object/MCMasterComponent.h"
 
 #include <algorithm>
+#include <expected>
 #include <format>
 #include <iterator>
 #include <map>
@@ -148,8 +149,44 @@ TEST_CASE("equipment: what a unit can't have is said as the refit has it, with t
     CHECK_EQ(MistakesOf("pm207100", {{"C Sensor - Adv", 2}}),
              "C Sensor - Adv: it can have one sensor, and has one already");
     CHECK_EQ(MistakesOf("pm207100", {{"Machine Gun", 33}}), ": it has 33 weapons, and may have 32");
+    // As many weapons as there may be, and no slot for all their ammunition.
+    CHECK_EQ(MistakesOf("pm207100", {{"Machine Gun", 32}}),
+             ": its arms and side torsos have no room for all its ammunition");
     CHECK_EQ(MistakesOf("pv20500", {{"Heavy Flamer", 1}}), "Heavy Flamer: a vehicle can't have a \"Heavy Flamer\"");
     CHECK_EQ(MistakesOf("pv20500", {{"Laser", 1}}), "");
+}
+
+TEST_CASE("equipment: a gun without rounds, and a part past those the game reads, are none a unit can have")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    constexpr std::string_view Rifle = "C Gauss Rifle";
+    const std::expected<uint8_t, std::string> rifle = MCPartNamed(Parts(), Rifle);
+    REQUIRE(rifle.has_value());
+    std::vector<MCMasterComponent> parts = Parts();
+    // A map maker's own table may have a gun and not its rounds.
+    parts[parts[*rifle].AmmoMasterId].Form = MCComponentForm::Simple;
+    const std::vector<MCNamedCount> equipment = {{std::string(Rifle), 1}};
+    const MCEquippedUnit unit = MCEquipUnit(ProfileText("pm207100"), equipment, parts);
+    REQUIRE_EQ(unit.Mistakes.size(), size_t{1});
+    CHECK_EQ(unit.Mistakes.front().What, "the game's parts have no ammunition for a \"C Gauss Rifle\"");
+    CHECK(!unit.Profile.has_value());
+
+    // A row past those the game reads is none.
+    std::string table = TextOf("data\\objects\\compbas.csv");
+    const size_t sensor = table.find("\n13,Sensor - Basic,");
+    const size_t last = table.find("\n254,");
+    REQUIRE(sensor != std::string::npos);
+    REQUIRE(last != std::string::npos);
+    std::string row = table.substr(sensor, table.find('\n', sensor + 1) - sensor);
+    row.replace(row.find("13,Sensor - Basic"), std::string_view("13,Sensor - Basic").size(), "255,Sensor - Own");
+    const size_t end = table.find('\n', last + 1);
+    table.insert(end != std::string::npos ? end : table.size(), row);
+    CHECK(!MCPartNamed(MCMasterComponentsOf(table), "Sensor - Own").has_value());
 }
 
 TEST_CASE("equipment: a profile of its own is its variant's with the items it says, each weapon in a slot")

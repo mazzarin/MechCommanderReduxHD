@@ -1116,7 +1116,7 @@ TEST_CASE("Map command: play tells what a mission does as it starts, what falls,
 }
 
 /// <summary>Elementals, which only a solo mission can have: one with two orders, one that leaves, one beside the map's
-/// edge that leaves over it, one that fights.</summary>
+/// edge that leaves over it, one that fights; and one that waits until it is damaged, which nothing does.</summary>
 TEST_CASE("Map command: a single-player mission's Elementals follow their orders, fight and withdraw")
 {
     if (!MCEditorTestGame::HasEditor())
@@ -1140,6 +1140,8 @@ TEST_CASE("Map command: a single-player mission's Elementals follow their orders
                 "orders": [{ "do": "go to", "path": [[186, 150]] }, { "do": "sentry" }] },
     "leaver": { "type": "Elemental", "at": [280, 135], "side": "enemy", "orders": { "do": "withdraw" } },
     "over": { "type": "Elemental", "at": [250, 258], "side": "enemy", "orders": { "do": "withdraw" } },
+    "waiter": { "type": "Elemental", "at": [240, 100], "side": "enemy",
+                "orders": [{ "do": "none", "until": { "damaged to": 1 } }, { "do": "withdraw" }] },
     "hunter": { "type": "Elemental", "at": [180, 220], "side": "enemy", "orders": { "do": "attack" } },
     "prey": { "type": "Harasser", "at": [186, 220], "side": "allied", "orders": { "do": "sentry" } }
   },
@@ -1153,16 +1155,16 @@ TEST_CASE("Map command: a single-player mission's Elementals follow their orders
     CHECK_EQ(ran.Code == Done ? "" : ran.Text, "");
     REQUIRE_EQ(ran.Code, Done);
     const nlohmann::json json = ran.Json();
-    CHECK(EventOf(json, "next order")["name"] == "walker");
-    const auto withdrew = [&json](std::string_view name)
+    const auto happened = [&json](std::string_view what, std::string_view name)
     {
-        return std::ranges::any_of(
-            json["events"], [name](const nlohmann::json& event)
-            { return event.value("what", "") == "withdrew" && event.value("name", "") == name; });
+        return std::ranges::any_of(json["events"], [what, name](const nlohmann::json& event)
+                                   { return event.value("what", "") == what && event.value("name", "") == name; });
     };
 
-    CHECK(withdrew("leaver"));
-    CHECK(withdrew("over"));
+    CHECK(happened("next order", "walker"));
+    CHECK(happened("withdrew", "leaver"));
+    CHECK(happened("withdrew", "over"));
+    CHECK(!happened("next order", "waiter"));
     // One of the two that meet is lost.
     CHECK((EventOf(json, "was destroyed")["name"] == "hunter" || EventOf(json, "was destroyed")["name"] == "prey"));
     // What a unit can be is told by the kind of map.

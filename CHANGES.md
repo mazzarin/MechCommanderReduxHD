@@ -1152,6 +1152,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - A mech icon part for a location without armor no longer divides by zero when it picks its colour. It shows red, as
   in the original.
 - The health bar over popup turrets and gates is green, yellow and red again instead of black.
+- The health bar of a mech without weapons shows its health. The original divided zero by zero for it.
 - A Light Transport is named as one in battle (Lt. Transport), as the store names it (OB-309). The original called it
   an Armored Car on the info page, its tag and the results, though it carries no weapons.
 - Buildings, trees, mechs and vehicles scrolled into view from any edge are drawn from the first frame any of them

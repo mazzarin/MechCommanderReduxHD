@@ -29,6 +29,21 @@ struct MCTextPlace
     bool operator==(const MCTextPlace&) const = default;
 };
 
+/// <summary>The places of a text's bytes, for a reader that asks for many: the text's lines are found once.</summary>
+class MCTextPlaces
+{
+public:
+    explicit MCTextPlaces(std::string_view text);
+
+    /// <summary>The place of byte <paramref name="offset"/>.</summary>
+    MCTextPlace Of(size_t offset) const;
+
+private:
+    std::string_view _text;
+    /// <summary>The first byte of each line but the first.</summary>
+    std::vector<size_t> _lineStarts;
+};
+
 /// <summary>What is wrong with a text, and where.</summary>
 struct MCTextMistake
 {

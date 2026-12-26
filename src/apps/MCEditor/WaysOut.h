@@ -5,6 +5,7 @@
 #include <vector>
 
 class EditorMap;
+class MoverObject;
 class ScenarioMap;
 
 /// <summary>
@@ -12,6 +13,12 @@ class ScenarioMap;
 /// its edge, which cuts its corners off: no player's unit gets there (MCMover::SetPosition).
 /// </summary>
 bool isPastEdge(const EditorMap& map, int32_t col, int32_t row);
+
+/// <summary>
+/// Port-only (Redux HD): whether <paramref name="unit"/> withdraws, by its own orders or those an event of
+/// <paramref name="map"/> gives it.
+/// </summary>
+bool withdraws(const EditorMap& map, const MoverObject& unit);
 
 /// <summary>
 /// Port-only (Redux HD): the places past the edge of <paramref name="map"/> that its units which withdraw run to

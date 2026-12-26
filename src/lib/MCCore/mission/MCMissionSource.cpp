@@ -661,7 +661,8 @@ static MCMissionReading Read(std::string_view text, bool isUnfinished)
         return reading;
     }
 
-    MCFieldReader reader(text, *read, "", reading);
+    const MCTextPlaces places(text);
+    MCFieldReader reader(places, *read, "", reading);
 
     if (!read->Value.is_object())
     {

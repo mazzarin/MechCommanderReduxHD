@@ -24,6 +24,7 @@
 #include "object/MCObjectSystem.h"
 #include "object/MCObjectType.h"
 
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -189,6 +190,13 @@ namespace MCEditorPlay
         const MCEditorTestGame game("editor-play");
         const MCMissionReading reading = MCReadMission(text);
         REQUIRE_EQ(LinesOf(reading.Mistakes), "");
+
+        // A unit's own equipment is put in its type's file.
+        if (std::ranges::any_of(reading.Mission.Units, [](const auto& unit) { return unit.Equipment.has_value(); }))
+        {
+            game.TakeUnitArchive();
+        }
+
         MapDocument document;
         MakeMap(document, reading.Mission);
         REQUIRE_EQ(LinesOf(mistakesOnMap(*document.map, reading)), "");

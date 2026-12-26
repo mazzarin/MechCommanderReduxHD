@@ -11,6 +11,7 @@
 #include "lib/MCFrameOfRef.h"
 #include "lib/MCVector2D.h"
 #include "main/MCMissionGlobals.h"
+#include "mission/MCOrdersScript.h"
 #include "mission/MCScenario.h"
 #include "network/MCMultiPlayer.h"
 #include "object/MCArtillery.h"
@@ -438,7 +439,13 @@ auto ExecHbInArea(MCAblRuntime& abl) -> MCAblTypeId
         // Original behaviour: with a count of 0 a single object is always in the area.
         abl.Top().Integer = 1;
 
-        if (numRequired != 0)
+        // Port-only (Redux HD): the map editor's orders ask whether the unit has withdrawn.
+        if (numRequired == MCHasLeft)
+        {
+            const auto unit = std::dynamic_pointer_cast<MCMover>(FindObject(abl, partId));
+            abl.Top().Integer = unit != nullptr && unit->HasWithdrawn() ? 1 : 0;
+        }
+        else if (numRequired != 0)
         {
             abl.Top().Integer = 0;
             std::shared_ptr<MCGameObject> object = FindObject(abl, partId);

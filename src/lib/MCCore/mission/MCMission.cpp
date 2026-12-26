@@ -514,8 +514,8 @@ auto LoadComponentListIfSwitched() -> void
     gameSystemFile.Close();
 
     std::string componentName = GamePath(ObjectPath, "compbas", ".csv");
-    const int32_t loadResult =
-        InitMasterComponentListExcel(componentName.data(), 0xff, maxVisualRange / maxWeaponRange, baseSensorRange);
+    const int32_t loadResult = InitMasterComponentListExcel(componentName.data(), GameComponentRows,
+                                                            maxVisualRange / maxWeaponRange, baseSensorRange);
     Assert(loadResult == 0, static_cast<uint32_t>(loadResult), " Could not load compBas.csv ");
 }
 

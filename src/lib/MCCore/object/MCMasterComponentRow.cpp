@@ -249,7 +249,7 @@ std::vector<MCMasterComponent> MCMasterComponentsOf(std::string_view table)
     std::vector<MCMasterComponent> components(static_cast<size_t>(MaxMasterComponentRows));
     size_t row = 0;
 
-    for (size_t line = 0; !table.empty() && row < components.size(); line++)
+    for (size_t line = 0; !table.empty() && row < static_cast<size_t>(GameComponentRows); line++)
     {
         const size_t end = std::min(table.find('\n'), table.size());
         std::string_view text = table.substr(0, end);

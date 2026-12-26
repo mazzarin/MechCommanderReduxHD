@@ -230,6 +230,11 @@ auto MCMover::GetWeaponAmmoLevel(int32_t weaponIndex) -> float
     return static_cast<float>(static_cast<double>(ammo.CurAmount) / ammo.StartAmount);
 }
 
+auto MCMover::WeaponsLeft() const -> float
+{
+    return MaxWeaponEffectiveness == 0.0f ? 1.0f : WeaponEffectiveness / MaxWeaponEffectiveness;
+}
+
 auto MCMover::CalcWeaponEffectiveness(int setMax) -> void
 {
     int32_t effectiveness = 0;

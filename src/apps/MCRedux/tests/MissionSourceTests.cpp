@@ -736,11 +736,34 @@ TEST_CASE("each mistake in a mission's text is named with its line")
              "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
     CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": 2"),
              "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
+    // Minutes and seconds go as far as minutes do.
+    CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": \"120:30\""), "");
+    CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": \"999:00\""), "");
+    CHECK_EQ(MistakesWith("\"time limit\": 20", "\"time limit\": \"999:01\""),
+             "9: \"time limit\" must be 0 for none, or 3 to 999 minutes");
+    CHECK_EQ(MistakesWith("\"3:00\"", "\"100:00\""),
+             "29: units, breacher: \"comes in at\" must be minutes and seconds, as "
+             "\"3:00\", up to \"99:59\", or \"asleep\" or \"never\"");
     CHECK_EQ(MistakesWith("[31, 341], \"side\": \"team 2\"", "[31, 341], \"side\": \"neutral\""),
              "31: shadow: a unit has a side, not \"neutral\"");
     CHECK_EQ(MistakesWith("\"title\": \"Pad\"", "\"title\": \"Pad \u732b 2\""),
              "5: \"title\" has a letter the game can't show: \"\u732b\"");
     CHECK_EQ(MistakesWith("\"title\": \"Pad\"", "\"title\": \"D\u00e9p\u00f4t \u2122\""), "");
+    // A name's length is its letters', not its bytes'.
+    const auto named = [](size_t letters)
+    {
+        std::string name = "\"";
+
+        for (size_t letter = 0; letter < letters; letter++)
+        {
+            name += "\u00e9";
+        }
+
+        return MistakesWith("\"guard 1\"", name + "\"");
+    };
+
+    CHECK_EQ(named(MCMissionLimit::Name), "");
+    CHECK_EQ(named(MCMissionLimit::Name + 1), "25: a name in \"units\" has 1 to 40 characters");
     CHECK_EQ(MistakesWith("\"small artillery\": 2", "\"briefing\": { \"title\": \"Ours\" }"),
              "11: team 1's title is the mission's own \"title\"");
     CHECK_EQ(MistakesWith("\"name\": \"Garrison\"", "\"name\": \" Garrison\""),
@@ -951,6 +974,16 @@ TEST_CASE("a mission's events read as they say, and each mistake in one is named
              "36: sent: no unit is named \"later\"; did you mean \"late\"?");
     CHECK_EQ(MistakesWith("\"do\": \"go to\", \"path\": [[90, 90]]", "\"do\": \"attack\"", text),
              "36: sent: \"attack\" never ends, so the orders after it are never done; give it an \"until\"");
+    // A unit is given an event's orders to do something about one thing: it says which.
+    CHECK_EQ(MistakesWith(", \"target\": \"tower\" }]", " }]", text), "36: sent: \"guard\" needs a \"target\"");
+    CHECK_EQ(MistakesWith("\"guard\", \"target\": \"tower\" }]", "\"escort\" }]", text),
+             "36: sent: \"escort\" needs a \"target\"");
+    CHECK_EQ(MistakesWith("\"guard\", \"target\": \"tower\" }]", "\"destroy unit\" }]", text),
+             "36: sent: \"destroy unit\" needs a \"target\"");
+    CHECK_EQ(MistakesWith("\"guard\", \"target\": \"tower\" }]", "\"destroy structure\" }]", text),
+             "36: sent: \"destroy structure\" needs a \"target\" or a \"wall\"");
+    CHECK_EQ(MistakesWith("\"guard\", \"target\": \"tower\" }]", "\"destroy structure\", \"wall\": [102, 69] }]", text),
+             "");
     CHECK_EQ(MistakesWith("\"wait\": \"0:10\"", "\"wiat\": \"0:10\"", text),
              "29: events, taken, do, 2: \"wiat\" isn't known here; did you mean \"wait\"?");
 }

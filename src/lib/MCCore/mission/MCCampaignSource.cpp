@@ -238,7 +238,8 @@ MCCampaignReading MCReadCampaign(std::string_view text)
 
     // The mission's reader, which notes its mistakes in a mission's reading.
     MCMissionReading noted;
-    MCFieldReader reader(text, *read, "", noted);
+    const MCTextPlaces places(text);
+    MCFieldReader reader(places, *read, "", noted);
 
     if (!read->Value.is_object())
     {

@@ -88,8 +88,8 @@ function Begin(boolean Run, integer Tactic, real Engage, boolean Fire);
         Orders.defaultBrainInit;
         SetSpeed(Run);
         SetTactic(Tactic);
-        SetEngageRadius(Engage);
         SetDisEngageRadius({DisengageRange});
+        SetEngageRadius(Engage);    // the longer of the two holds for both
 
         if (Fire) then
             MoveAndFireON;
@@ -123,6 +123,43 @@ function NextOrder;
 endfunction;
 
 //----------------------------------------------------------------------------------------
+//  Whether a unit withdrew from the battle: isDeadOrFled knows only of a force's.
+//----------------------------------------------------------------------------------------
+function HasLeft(integer Unit) : boolean;
+
+    var
+
+        position Anywhere;
+
+    code
+
+        getObjectPosition(Unit, Anywhere);
+        return(inArea(Unit, Anywhere, -1.0, {HasLeft}));
+
+endfunction;
+
+//----------------------------------------------------------------------------------------
+//  What the unit has left of itself, in percent.
+//----------------------------------------------------------------------------------------
+function Strength : real;
+
+    var
+
+        real Left;
+
+    code
+
+        Left = getUnitStatus({OwnStrength});
+
+        if (Left <= 0.0) then
+            Left = getUnitStatus(Me);   // an earlier game's
+        endif;
+
+        return(Left);
+
+endfunction;
+
+//----------------------------------------------------------------------------------------
 //  Goes after a unit wherever it is, and fights it first.
 //----------------------------------------------------------------------------------------
 function GoAfter(integer Unit);
@@ -138,7 +175,7 @@ function GoAfter(integer Unit);
             Stage = 2;
         endif;
 
-        if (isDeadOrFled(Unit)) then
+        if (isDeadOrFled(Unit) OR HasLeft(Unit)) then
             Over = TRUE;
             return;
         endif;
@@ -150,8 +187,47 @@ function GoAfter(integer Unit);
             Stage = 3;
         endif;
 
-        if (MoveTo(GoalX, GoalY) <> INCOMPLETE) then
+        Result = MoveTo(GoalX, GoalY);
+
+        if (Result <> INCOMPLETE) then
             Stage = 2;              // there: where is it now?
+        endif;
+
+        if (Result == FAILED) then
+            getObjectPosition(Unit, Place);
+
+            if ((Place[0] == GoalX) AND (Place[1] == GoalY) AND (getTarget(Me) <> Unit)) then
+                Over = TRUE;        // it stands where there is no way to it, nor a shot at it
+                {Impossible}
+            endif;
+        endif;
+
+endfunction;
+
+//----------------------------------------------------------------------------------------
+//  Goes to a building and attacks it. One it was called away from, to be mended, it goes back to.
+//----------------------------------------------------------------------------------------
+function DestroyAt(integer Building, real X, real Y);
+
+    code
+
+        if (Stage == 1) then
+            if (MoveTo(X, Y) <> INCOMPLETE) then
+                Stage = 2;          // there, or as near as it can get
+            endif;
+        endif;
+
+        if (Stage > 1) then
+            if (AttackObject(Building, FALSE, FALSE) <> FAILED) then
+                Stage = 3;
+            else
+                if (Stage == 3) then
+                    Stage = 1;      // it is away from it
+                else
+                    Over = TRUE;    // from as near as it gets, its weapons don't reach
+                    {Impossible}
+                endif;
+            endif;
         endif;
 
 endfunction;
@@ -311,7 +387,7 @@ function GoesForRepairs(real Share) : boolean;
     code
 
         if (Bay < 0) then
-            if ((BayCount < 1) OR Asleep OR (getUnitStatus(Me) > Share)) then
+            if ((BayCount < 1) OR Asleep OR (Strength > Share)) then
                 return(FALSE);
             endif;
 
@@ -352,6 +428,12 @@ function GoesForRepairs(real Share) : boolean;
 
             Answer = getFixed(Me, Bays[Bay], {MendsVehicles});
         else
+            if (objectSide(Bays[Bay]) <> objectSide(Me)) then
+                Bay = -1;           // it was captured: is there another?
+                Asked = 0.0;
+                return(FALSE);
+            endif;
+
             getObjectPosition(Bays[Bay], Goal);
 
             if (WalkTo(Goal[0], Goal[1]) <> FAILED) then
@@ -367,12 +449,17 @@ function GoesForRepairs(real Share) : boolean;
         Asked = 0.0;
 
         if ((Answer == 4) OR (Answer == 5)) then
-            FireAtWill;             // another is: it waits its turn
+            if (getIntegerMemory(I_MOVE_STATUS) <> NOT_MOVING) then
+                orderWait(0.0, FALSE);      // another is: it waits its turn here, not in the other's way out
+                setIntegerMemory(I_MOVE_STATUS, NOT_MOVING);
+            endif;
+
+            FireAtWill;
             return(TRUE);
         endif;
 
         if (Answer == 6) then       // mended
-            if (getUnitStatus(Me) <= Share) then
+            if (Strength <= Share) then
                 BayCount = 0;       // what is left of it can't be
             endif;
         else
@@ -421,6 +508,41 @@ code
         return std::format("Cause = {};", static_cast<int32_t>(cause));
     }
 
+    /// <summary>Whether the unit has <paramref name="percent"/> of itself left or less, as the script asks it.</summary>
+    std::string IsDamagedTo(int32_t percent)
+    {
+        return std::format("Strength <= {}.0", percent);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="order"/> has a unit stay in the battle and fight: not where it does nothing, or leaves. It
+    /// goes for repairs only on such an order.
+    /// </summary>
+    bool StaysToFight(const MCScriptOrder& order)
+    {
+        return order.Do != MCUnitOrder::None && order.Do != MCUnitOrder::Withdraw;
+    }
+
+    /// <summary>
+    /// Has <paramref name="use"/> take each order of <paramref name="lists"/>, which are a unit's one after another with an
+    /// end after each, with its number.
+    /// </summary>
+    template <typename Use> void ForEachOrder(const std::vector<const std::vector<MCScriptOrder>*>& lists, Use&& use)
+    {
+        size_t number = 1;
+
+        for (const std::vector<MCScriptOrder>* list : lists)
+        {
+            for (const MCScriptOrder& order : *list)
+            {
+                use(order, number++);
+            }
+
+            // The list's end.
+            number++;
+        }
+    }
+
     /// <summary>One of a unit's orders, written into its function's list of them.</summary>
     class MCOrderWriter
     {
@@ -444,10 +566,7 @@ code
                 return;
             }
 
-            _text.Line(4, "if (Stage == 0) then");
-            _text.Line(5, std::format("Begin({}, {}, {}.0, {});", Flag(order.Run), order.Tactic, order.Engage,
-                                      Flag(order.MoveAndFire)));
-            _text.Line(4, "endif;");
+            BeginOrder(4, order);
 
             if (order.Delay > 0)
             {
@@ -470,18 +589,38 @@ code
             _text.Line(4, "endcase;");
         }
 
-        /// <summary>Writes what the unit does past the last order of a list with another after it.</summary>
-        void WriteEnd(size_t number)
+        /// <summary>
+        /// Writes what the unit does past <paramref name="last"/>, the last order of a list with another after it.
+        /// </summary>
+        void WriteEnd(size_t number, const MCScriptOrder& last)
         {
             _text.Line(3, std::format("case {}:", number));
-            WriteAfterLast(4);
+            WriteAfterLast(4, last);
             _text.Line(4, "endcase;");
         }
 
-        /// <summary>Writes what it does past the last order.</summary>
-        void WriteAfterLast(int32_t level) { Attack(level, "// after the last one"); }
+        /// <summary>
+        /// Writes what it does past the last order: it attacks, as that order had it fight, else as a new unit's orders have
+        /// it. It begins as an order does, or it would go on without what the last one took from it (None's, its weapons).
+        /// </summary>
+        void WriteAfterLast(int32_t level, const MCScriptOrder& last)
+        {
+            BeginOrder(level, StaysToFight(last)
+                                  ? last
+                                  : MCScriptOrder{.Do = MCUnitOrder::Attack, .Engage = MCMissionOrders{}.Engage});
+            Attack(level, "// after the last one");
+        }
 
     private:
+        /// <summary>Begins <paramref name="order"/> the first time the unit comes to it.</summary>
+        void BeginOrder(int32_t level, const MCScriptOrder& order)
+        {
+            _text.Line(level, "if (Stage == 0) then");
+            _text.Line(level + 1, std::format("Begin({}, {}, {}.0, {});", Flag(order.Run), order.Tactic, order.Engage,
+                                              Flag(order.MoveAndFire)));
+            _text.Line(level, "endif;");
+        }
+
         /// <summary>It fights what comes near its place; <paramref name="note"/> is the line's comment.</summary>
         void Attack(int32_t level, std::string_view note = "")
         {
@@ -541,14 +680,8 @@ code
             _text.Line(level, std::format("if (isDead({})) then", order.Target));
             _text.Line(level + 1, "Over = TRUE;");
             _text.Line(level, "else");
-            _text.Line(level + 1, "if (Stage == 1) then");
-            _text.Line(level + 2, std::format("if (MoveTo({}.0, {}.0) <> INCOMPLETE) then", order.Path.at(0).X,
-                                              order.Path.at(0).Y));
-            _text.Line(level + 3, "Stage = 2;");
-            _text.Line(level + 2, "endif;");
-            _text.Line(level + 1, "else");
-            _text.Line(level + 2, std::format("Result = AttackObject({}, FALSE, TRUE);", order.Target));
-            _text.Line(level + 1, "endif;");
+            _text.Line(level + 1,
+                       std::format("DestroyAt({}, {}.0, {}.0);", order.Target, order.Path.at(0).X, order.Path.at(0).Y));
             _text.Line(level, "endif;");
         }
 
@@ -621,9 +754,15 @@ code
                     Ambush(level);
                     break;
                 case MCUnitOrder::Escort:
-                    OverAfter(level, std::format("Escort({}, {}.0)", order.Target,
-                                                 MCEscortDirection::Degrees(order.Direction)));
+                {
+                    _text.Line(level, std::format("if (HasLeft({})) then", order.Target));
+                    _text.Line(level + 1, "Over = TRUE;");
+                    _text.Line(level, "else");
+                    OverAfter(level + 1, std::format("Escort({}, {}.0)", order.Target,
+                                                     MCEscortDirection::Degrees(order.Direction)));
+                    _text.Line(level, "endif;");
                     break;
+                }
                 case MCUnitOrder::None:
                     Nothing(level);
                     break;
@@ -662,12 +801,12 @@ code
 
             if (order.UntilDamagedTo > 0)
             {
-                over(MCOrderCause::DamagedTo, std::format("getUnitStatus(Me) <= {}.0", order.UntilDamagedTo));
+                over(MCOrderCause::DamagedTo, IsDamagedTo(order.UntilDamagedTo));
             }
 
             if (order.UntilDestroyed != 0)
             {
-                over(MCOrderCause::Destroyed, std::format("isDeadOrFled({})", order.UntilDestroyed));
+                over(MCOrderCause::Destroyed, std::format("isDeadOrFled({0}) OR HasLeft({0})", order.UntilDestroyed));
             }
 
             if (order.UntilCaptured != 0)
@@ -712,6 +851,30 @@ code
     }
 
     /// <summary>
+    /// Ends an order that lasts until the unit is damaged to what it is before it is mended, which would undo that; of
+    /// <paramref name="lists"/>, those in which it goes for repairs.
+    /// </summary>
+    void WriteEndsBeforeRepairs(MCScriptText& text, const std::vector<const std::vector<MCScriptOrder>*>& lists)
+    {
+        ForEachOrder(lists,
+                     [&text](const MCScriptOrder& order, size_t number)
+                     {
+                         if (order.UntilDamagedTo == 0 || !StaysToFight(order))
+                         {
+                             return;
+                         }
+
+                         text.Line(2, std::format("if ((Order == {}) AND ({})) then", number,
+                                                  IsDamagedTo(order.UntilDamagedTo)));
+                         text.Line(3, "Over = TRUE;");
+                         text.Line(3, CauseIs(MCOrderCause::DamagedTo));
+                         text.Line(3, "return;");
+                         text.Line(2, "endif;");
+                         text.Line(0, "");
+                     });
+    }
+
+    /// <summary>
     /// Has a unit that goes for repairs do so before its orders, which are <paramref name="lists"/> one after another; but
     /// for those in which it doesn't move, or leaves.
     /// </summary>
@@ -734,25 +897,16 @@ code
         text.Line(2, "endif;");
         text.Line(0, "");
 
+        WriteEndsBeforeRepairs(text, lists);
         std::string others;
-        size_t number = 1;
-
-        for (const std::vector<MCScriptOrder>* list : lists)
-        {
-            for (const MCScriptOrder& order : *list)
-            {
-                if (order.Do == MCUnitOrder::None || order.Do == MCUnitOrder::Withdraw)
-                {
-                    others += std::format("(Order <> {}) AND ", number);
-                }
-
-                number++;
-            }
-
-            // The end between the lists.
-            number++;
-        }
-
+        ForEachOrder(lists,
+                     [&others](const MCScriptOrder& order, size_t number)
+                     {
+                         if (!StaysToFight(order))
+                         {
+                             others += std::format("(Order <> {}) AND ", number);
+                         }
+                     });
         int32_t level = 2;
 
         if (!others.empty())
@@ -832,6 +986,11 @@ code
         PutIn(head, "{RepairOver}", orNone(RepairOver));
         PutIn(head, "{DisengageRange}", std::format("{}.0", DisengageRange));
         PutIn(head, "{SoughtRating}", std::format("{}.0", SoughtRating));
+        PutIn(head, "{HasLeft}", std::to_string(MCHasLeft));
+        PutIn(head, "{OwnStrength}", std::to_string(MCOwnStrength));
+        // Of a unit it goes after, and of a building.
+        PutIn(head, "{Impossible}", CauseIs(MCOrderCause::Impossible));
+        PutIn(head, "{Impossible}", CauseIs(MCOrderCause::Impossible));
 
         if (anyRepairs)
         {
@@ -910,7 +1069,7 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
 
             if (place + 1 < lists.size())
             {
-                writer.WriteEnd(number);
+                writer.WriteEnd(number, lists[place]->back());
             }
         }
 
@@ -919,7 +1078,7 @@ std::string MCOrdersScript(const std::vector<MCScriptUnitOrders>& units, const s
         text.Line(2, "endswitch;");
         text.Line(0, "");
         text.Line(2, std::format("if (Order >= {}) then", end));
-        writer.WriteAfterLast(3);
+        writer.WriteAfterLast(3, lists.back()->back());
         text.Line(2, "endif;");
         text.Line(0, "");
         text.Line(0, "endfunction;");
