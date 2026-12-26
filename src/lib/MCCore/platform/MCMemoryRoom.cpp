@@ -268,7 +268,11 @@ MCMemoryRoom::MCArtRoom MCMemoryRoom::ArtRoom()
     MCRoomState& state = TheState();
     std::scoped_lock lock(state.Lock);
     const uint64_t most = state.ArtMost.value_or(plan);
-    return MCArtRoom{.Bytes = std::min(plan, most), .Shared = shared, .Limited = most < plan};
+    const bool limited = most < plan;
+    return MCArtRoom{.Bytes = std::min(plan, most),
+                     .Shared = shared,
+                     .Limited = limited,
+                     .Scarce = limited && state.Stood != MCStanding::Plenty};
 }
 
 namespace
@@ -364,7 +368,6 @@ MCMemoryRoom::MCFrameRoom MCMemoryRoom::MCReader::Frame(uint64_t held)
     if (!_NextRead.has_value() || now >= *_NextRead || asked != _Asked)
     {
         _Asked = asked;
-        _NextRead = now + CardReadInterval;
         // A card that says it gives the game nothing is one the system can't speak for: taken as over its budget, every
         // frame would be short and the hold given back.
         _Card = system != nullptr ? Spoken(system->Card(_DeviceName)) : std::nullopt;
@@ -389,6 +392,8 @@ MCMemoryRoom::MCFrameRoom MCMemoryRoom::MCReader::Frame(uint64_t held)
 
         _Room = counted.has_value() ? CardRoom(*counted, held) : MostHdBytes;
         _CardShort = _Card.has_value() && _Card->Used > _Card->Budget;
+        // Over its budget, asked again by the art's next step: a step may have been enough.
+        _NextRead = now + (_CardShort ? std::chrono::steady_clock::duration(LowStepInterval) : CardReadInterval);
     }
 
     // A card the system can't speak for is taken as sharing the machine's memory, so it follows the memory's signals.

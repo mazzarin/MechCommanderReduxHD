@@ -1890,7 +1890,7 @@ TEST_CASE("hd art: while memory is low the frames kept go a step at a time, neve
     MCMemoryRoom::MCReader reader{"Test GPU", clock.Reads()};
 
     // A frame begins (MCHdArt::NextFrame as the renderer calls it) and draws the last `drawn` tiles.
-    const auto frameDrawn = [&](size_t drawn = Drawn)
+    const auto frameDrawn = [&](size_t drawn)
     {
         MCHdArt::NextFrame(reader.Frame(0).MemoryShort);
 
@@ -1913,16 +1913,16 @@ TEST_CASE("hd art: while memory is low the frames kept go a step at a time, neve
     CHECK_EQ(MCHdArt::FramesRead(), read);
 
     // A few of them drawn: the rest go as the room falls, a step at a time (to a frame more), none between the steps.
-    frameDrawn();
-    size_t kept = frameDrawn();
+    frameDrawn(Drawn);
+    size_t kept = frameDrawn(Drawn);
     CHECK(kept < Frames * frameBytes);
 
     for (size_t steps = 0; steps < Frames * frameBytes / Step; ++steps)
     {
         clock.Now += MCMemoryRoom::LowStepInterval;
-        const size_t now = frameDrawn();
+        const size_t now = frameDrawn(Drawn);
         CHECK(now + Step + frameBytes >= kept);
-        CHECK_EQ(frameDrawn(), now);
+        CHECK_EQ(frameDrawn(Drawn), now);
         kept = now;
     }
 
@@ -1930,26 +1930,26 @@ TEST_CASE("hd art: while memory is low the frames kept go a step at a time, neve
     CHECK(kept <= Least);
     CHECK(kept + Step > Least);
     clock.Now += MCMemoryRoom::LowStepInterval;
-    CHECK_EQ(frameDrawn(), kept);
+    CHECK_EQ(frameDrawn(Drawn), kept);
     CHECK_EQ(MCHdArt::FramesRead(), read);
 
     // Between low and plenty: those kept stay, and no more are kept however many are drawn.
     system->Stands = MCMemoryRoom::MCStanding::Between;
-    CHECK_EQ(frameDrawn(), kept);
+    CHECK_EQ(frameDrawn(Drawn), kept);
     frameDrawn(Frames);
 
     for (size_t steps = 0; steps < Frames * frameBytes / Step; ++steps)
     {
-        frameDrawn();
+        frameDrawn(Drawn);
     }
 
-    CHECK(frameDrawn() <= Least);
+    CHECK(frameDrawn(Drawn) <= Least);
 
     // Plenty: the frames asked for are read again and kept.
     system->Stands = MCMemoryRoom::MCStanding::Plenty;
     system->Spare = Total;
     CHECK_EQ(frameDrawn(Frames), Frames * frameBytes);
-    CHECK_EQ(frameDrawn(), Frames * frameBytes);
+    CHECK_EQ(frameDrawn(Drawn), Frames * frameBytes);
 
     GHdArt = previous;
     MCHdArt::SetPackFolder({});
@@ -4796,6 +4796,25 @@ TEST_CASE("hd art: the hold stops while memory is low and reads on after, let go
         MCHdArt::NextFrame(false);
         MCHdArt::WaitForHold();
         CHECK_EQ(MCHdArt::HeldBytes(), Archives * pack.HeldBytes());
+    }
+
+    {
+        // A load begun while it waits: it reads on what it gave back, nothing handed it again.
+        MCTest::Scope scope("a load after memory low");
+        system->Total = NoRoom;
+        MCHdArt::NextFrame(true);
+        CHECK_EQ(MCHdArt::HeldBytes(), 0u);
+        system->Total = EightGb;
+        MCHdArt::StartLoadFill();
+        MCHdArt::FinishLoadFill([] {});
+        CHECK_EQ(MCHdArt::HeldBytes(), Archives * pack.HeldBytes());
+        // And all held and told to stop: the load reads none of it again.
+        const uint64_t reads = MCHdArt::HeldReads();
+        MCHdArt::NextFrame(true);
+        MCHdArt::StartLoadFill();
+        MCHdArt::FinishLoadFill([] {});
+        CHECK_EQ(MCHdArt::HeldBytes(), Archives * pack.HeldBytes());
+        CHECK_EQ(MCHdArt::HeldReads(), reads);
     }
 
     {

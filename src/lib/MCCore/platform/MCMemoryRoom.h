@@ -32,7 +32,10 @@ namespace MCMemoryRoom
     /// </summary>
     inline constexpr size_t TrimmedBytesPerFrame = size_t{64} << 20;
 
-    /// <summary>How often the card is asked again, as other programs take memory there or give it back.</summary>
+    /// <summary>
+    /// How often the card is asked again, as other programs take memory there or give it back; over its budget, each
+    /// LowStepInterval.
+    /// </summary>
     inline constexpr std::chrono::seconds CardReadInterval{2};
 
     /// <summary>What the system says of the card the game draws on.</summary>
@@ -159,6 +162,12 @@ namespace MCMemoryRoom
     /// </summary>
     inline constexpr uint64_t WorkingSetBytes = uint64_t{1} << 30;
 
+    /// <summary>
+    /// Port-only (SPEC-memory.md's "When the system says memory is short"): WorkingSetBytes while memory is scarce
+    /// (MCArtRoom::Scarce), those just drawn kept whatever they take: a picture is made again from the mission packed.
+    /// </summary>
+    inline constexpr uint64_t ScarceWorkingSetBytes = uint64_t{256} << 20;
+
     /// <summary>Port-only (SPEC-memory.md's plan): the room for the HD art, and the side it's in.</summary>
     struct MCArtRoom
     {
@@ -176,6 +185,8 @@ namespace MCMemoryRoom
         bool Shared = true;
         /// <summary>Whether the system's memory leaves the art less than the plan would.</summary>
         bool Limited = false;
+        /// <summary>Limited, and the system hasn't plenty now: what comes back without the disk gives way first.</summary>
+        bool Scarce = false;
     };
 
     /// <summary>

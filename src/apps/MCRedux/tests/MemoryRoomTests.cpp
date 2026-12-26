@@ -247,9 +247,9 @@ TEST_CASE("hd caches: the card is asked every two seconds, a shared one short is
     CHECK_EQ(room.PictureBytes, GB / 2);
     CHECK(room.MemoryShort);
 
-    // Under its budget again (the pictures let go of some), it says so at the next reading.
+    // Under its budget again (the pictures let go of some), it says so at the next reading, a step's time away.
     held = GB / 4;
-    clock.Now += MCMemoryRoom::CardReadInterval;
+    clock.Now += MCMemoryRoom::LowStepInterval;
     room = reader.Frame(held);
     CHECK(!room.MemoryShort);
     CHECK_EQ(room.PictureBytes, GB / 2);
@@ -340,11 +340,13 @@ TEST_CASE("hd caches: the art's room follows how the system's memory stands, a s
     system->Spare = GB;
     const uint64_t art = room().Bytes - GB;
     CHECK(MCMemoryRoom::ArtRoom().Limited);
+    CHECK(!MCMemoryRoom::ArtRoom().Scarce);
     CHECK(art >= static_cast<uint64_t>(Held));
 
     // Between: what it takes, however much it would take after.
     system->Stands = Standing::Between;
     CHECK_EQ(room().Bytes, art);
+    CHECK(MCMemoryRoom::ArtRoom().Scarce);
     holds(2 * Held);
     CHECK_EQ(room().Bytes, art);
     holds(Held);

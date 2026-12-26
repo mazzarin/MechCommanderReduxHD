@@ -1496,7 +1496,7 @@ namespace
         if (parts.Room.Shared)
         {
             plan.PictureBytes = std::max(Less(room, parts.Rest + parts.Held + parts.Floor),
-                                         std::min(Less(room, parts.Rest + parts.Floor), MCMemoryRoom::WorkingSetBytes));
+                                         std::min(Less(room, parts.Rest + parts.Floor), parts.WorkingSet));
         }
 
         if (memoryShort || !(settings.Hold.value_or(false) || parts.Room.Limited))

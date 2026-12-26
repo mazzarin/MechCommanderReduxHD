@@ -1248,11 +1248,16 @@ namespace MCHdArtParts
         uint64_t Kept = 0;
         /// <summary>
         /// The frames' records (never let go of while the GPU holds their pictures) and the colours always kept past them
-        /// (ColourFloorBytes, or LimitedColourFloorBytes where the system's memory leaves the art less than the plan).
+        /// (ColourFloorBytes, or ScarceColourFloorBytes while memory is scarce).
         /// </summary>
         uint64_t Floor = 0;
         /// <summary>The GPU's HD pictures when they're in the same room (shared memory), else 0.</summary>
         uint64_t Pictures = 0;
+        /// <summary>
+        /// The pictures' working set, kept before the hold on shared memory (MCMemoryRoom::WorkingSetBytes, or
+        /// ScarceWorkingSetBytes while memory is scarce).
+        /// </summary>
+        uint64_t WorkingSet = 0;
     };
 
     /// <summary>
