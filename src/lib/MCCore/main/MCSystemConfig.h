@@ -86,7 +86,7 @@ namespace MCPrefsDefaults
 /// Port: PREFS.CFG's "PrefsVersion", the format <see cref="SavePrefs"/> writes. Missing: written by a build that wrote
 /// every setting, defaults too. 1: only the settings that differ from their defaults. A release that must change a
 /// setting even where the player chose it does so once, for files older than its own version, and writes its version:
-/// 2 turned BRAKING off (7 Dec), which no build since 26 Dec reads.
+/// 2 turned BRAKING off (7 Dec). That setting is gone since 26 Dec, so nothing reads the version now.
 /// </summary>
 inline constexpr int32_t PrefsVersion = 2;
 

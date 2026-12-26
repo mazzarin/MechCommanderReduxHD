@@ -4387,7 +4387,7 @@ TEST_CASE("network: a guest's attack and stop orders say no way point after a ch
 /// The match plays by the server's rules beyond the original (NoArtillery and the like) that every player's build
 /// plays by: a player's rules message is kept by its id; the match's is taken only from the server or host, keeping
 /// the rules this build plays by, and a short one is dropped. Port-only (7 Dec): in a match mechs never brake, whatever
-/// the rules (an earlier server's MechBraking left out) and the player's own MechBraking. This build's game says
+/// the rules (an earlier server's MechBraking left out) and GMechBraking. This build's game says
 /// braking's old rules too (MCMatchRule::Said, so that an older host that chose BRAKING lets it in), and keeps only
 /// what it plays of what it reads. The rules agreed: those wanted that every player said it plays by, none with a
 /// player that said none (a build without them).
@@ -4472,7 +4472,7 @@ TEST_CASE("network: the log names a player's rules, a whole group by its name")
 /// Port: what a match plays of its host's match options (the session screen's MATCH OPTIONS) is taken only from the
 /// host or the server, kept as far as this build knows it (a weather or time of day it doesn't is the mission's own;
 /// rules it doesn't play by are left out, an earlier host's braking among them), and a short message is dropped. The
-/// rules the server wants are the host's, never braking (7 Dec), whatever it chose or its PREFS say.
+/// rules the server wants are the host's, never braking (7 Dec), whatever it chose or GMechBraking says.
 /// </summary>
 TEST_CASE("network: a guest keeps what the match plays of the host's options as far as its build knows them")
 {
@@ -4518,7 +4518,7 @@ TEST_CASE("network: a guest keeps what the match plays of the host's options as 
     CHECK(!game.Played.TimeOfDay.has_value());
     CHECK(game.Played.Rules == 0u);
 
-    // The host's choice, never braking (an earlier launcher's), nor the server's own PREFS'.
+    // The host's choice, never braking (an earlier launcher's), nor GMechBraking.
     game.MatchOptions.Rules = MCMatchRule::MechBraking | MCMatchRule::BrakingV2 | MCMatchRule::NoMines;
     CHECK_EQ(game.WantedRules(), MCMatchRule::NoMines);
     game.MatchOptions.Rules.reset();

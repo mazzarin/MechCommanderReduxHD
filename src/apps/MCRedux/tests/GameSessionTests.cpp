@@ -291,6 +291,9 @@ TEST_CASE("system config: PREFS.CFG gives the display, difficulty and volumes, w
     CHECK_EQ(GUiResolution, 0);
     CHECK_EQ(GMechBraking, 0);
     CHECK_EQ(GBattleResolution, 900);
+    ReadPrefsText("FITini\r\n[MechCommander]\r\nl UIResolution=720\r\nFITend\r\n");
+    CHECK_EQ(GInterfaceSize, AutoInterfaceSize);
+    CHECK_EQ(GUiResolution, 0);
     ReadPrefsText("FITini\r\n[MechCommander]\r\nl BattleResolution=540\r\nl InterfaceSize=125\r\nFITend\r\n");
     CHECK_EQ(GInterfaceSize, 125);
     CHECK_EQ(GBattleResolution, 0);

@@ -16968,9 +16968,9 @@ namespace
 /// <c>--showcase-range-rings-held 0</c>: selected, the key up, for the take without them). The player's mechs are
 /// printed first, and
 /// each second's mix level, state and the force's health bars.
-/// A run plays out the same every time, so two runs with the same gameplay settings (MechBraking, MoreUnits,
+/// A run plays out the same every time, so two runs with the same gameplay settings (MoreUnits, BetterPathfinding,
 /// RepairWalkOut) and sound differ only in how they look and sound; a 1998 run (--hd-original 1) parts from the
-/// player's game where its rules differ (a mech braking to a stop).
+/// player's game where its rules differ (units finding their way as a group).
 /// </summary>
 TEST_CASE_ISOLATED("tool: --showcase records a mission's battle, picture and sound, for a before/after video")
 {
