@@ -45,7 +45,7 @@ namespace
     using MCUpdater::MCStage;
 
     constexpr std::string_view Group = "mc_appimage_tests";
-    constexpr std::string_view LinuxPlatform = "linux";
+    using MCReleaseFile::LinuxPlatform;
     constexpr std::string_view AppImageName = "Redux HD.AppImage";
     constexpr std::string_view ProgramsAddress = "https://example.test/linux";
     constexpr uint64_t OldBuild = 500;
@@ -393,30 +393,38 @@ TEST_CASE("AppImage: a copy updates the file APPIMAGE names, links resolved, onl
     {
         const MCVariable folder("APPDIR", mount.Path().string());
         const MCVariable file("APPIMAGE", link.string());
-        const auto running = MCAppImage::Running(*disk, program);
+        const auto running = MCAppImage::Running(program);
         REQUIRE(running.has_value());
         CHECK(running->Path == install.Path());
         CHECK_EQ(running->Mark.Size, uint64_t{Script(OldBuild).size()});
         CHECK(MCAppImage::There(*disk, *running, Named(NewBuild, "new")) == MCThere::Started);
 
         // A launcher that is an AppImage hands its own name down: it would be the launcher that's replaced.
-        CHECK(!MCAppImage::Running(*disk, elsewhere.Path()).has_value());
+        CHECK(!MCAppImage::Running(elsewhere.Path()).has_value());
+        CHECK(!MCAppImage::Of(elsewhere.Path()).has_value());
 
         std::filesystem::permissions(install.Folder.Path(),
                                      std::filesystem::perms::owner_read | std::filesystem::perms::owner_exec);
-        CHECK(!MCAppImage::Running(*disk, program).has_value());
+        CHECK(!MCAppImage::Running(program).has_value());
+        // No update goes in there, but RESTART still starts that file.
+        const auto kept = MCAppImage::Of(program);
         std::filesystem::permissions(install.Folder.Path(), OwnersOwn);
+        REQUIRE(kept.has_value());
+        CHECK(kept->Path == install.Path());
+        CHECK(kept->Unpacked);
+        // The program's folder, as the game's search asks.
+        CHECK(MCAppImage::Of(program.parent_path() / "").has_value());
     }
 
     {
         const MCVariable folder("APPDIR", mount.Path().string());
         const MCVariable file("APPIMAGE", (elsewhere.Path() / "gone.AppImage").string());
-        CHECK(!MCAppImage::Running(*disk, program).has_value());
+        CHECK(!MCAppImage::Running(program).has_value());
     }
 
     const MCVariable folder("APPDIR", std::nullopt);
     const MCVariable file("APPIMAGE", std::nullopt);
-    CHECK(!MCAppImage::Running(*disk, program).has_value());
+    CHECK(!MCAppImage::Running(program).has_value());
 }
 
 TEST_CASE("AppImage: a new file is tried as the old one runs: its permissions, no helper's variables, unpacked when "
@@ -1178,7 +1186,7 @@ TEST_CASE("tool: --update-to puts the AppImage it names in place of the one this
 #else
     const std::filesystem::path program = MCTest::Program();
 #endif
-    const auto file = MCAppImage::Running(*MakeDisk(), program);
+    const auto file = MCAppImage::Running(program);
     say(file ? std::format("from: {} {}", file->Unpacked ? "unpacked" : "mounted", std::getenv("APPDIR"))
              : file.error());
     REQUIRE(file.has_value());

@@ -19,7 +19,9 @@
 /// the user folder), the places a copy is usually kept, and otherwise the player's choice from a folder dialog. On
 /// macOS the usual places are beside the app, the folders in /Applications and ~/Applications, the Windows drives of
 /// Wine wrappers there (Wineskin, Porting Kit) and CrossOver's bottles; on Windows the folders the original's installer
-/// recorded (its own registry key, and DirectPlay's entry for lobbies, which MechCommander Online writes too).
+/// recorded (its own registry key, and DirectPlay's entry for lobbies, which MechCommander Online writes too); on Linux
+/// beside the game's program, the download's folder, $WINEPREFIX and the home folder's places (MCHomeSearch.h).
+/// (Linux's places and its way to choose again are from Lukas-tek-no-logic's Linux build, pull request 7.)
 /// </summary>
 class MCUpdateDisk;
 
@@ -38,6 +40,18 @@ namespace MCGameFolder
     bool IsInstall(const std::filesystem::path& folder);
 
     /// <summary>
+    /// The folder the player keeps the game's program in: the program's own (SDL's base path), or on Linux the
+    /// AppImage's when it runs from one, whose files are in a folder made for the run. Empty when it can't be told.
+    /// </summary>
+    std::filesystem::path ProgramFolder();
+
+    /// <summary>
+    /// How deep a Wine prefix's C: drive is searched: Program Files\MicroProse\MCX, where the original's installer puts
+    /// it, is 3.
+    /// </summary>
+    constexpr int WineDriveDepth = 4;
+
+    /// <summary>
     /// The installs in <paramref name="root"/> and the folders under it, at most <paramref name="depth"/> levels down,
     /// sorted. An install's own subfolders (mods) aren't searched. An app bundle is searched only as a Wine wrapper
     /// (its Windows drive), and Windows' own folders, user profiles and symbolic links (a Wine profile links the Mac
@@ -45,13 +59,21 @@ namespace MCGameFolder
     /// </summary>
     std::vector<std::filesystem::path> FindInstalls(const std::filesystem::path& root, int depth);
 
+    /// <summary>
+    /// Adds the installs of <paramref name="more"/> that <paramref name="found"/> lacks, in order; one reached by another
+    /// path (a link) is the same.
+    /// </summary>
+    void AddNew(std::vector<std::filesystem::path>& found, const std::vector<std::filesystem::path>& more);
+
     /// <summary>The installs in the usual places (see the namespace), nearest first, each once.</summary>
     std::vector<std::filesystem::path> FindInUsualPlaces();
 
     /// <summary>
     /// The folder an installer prepares for the game's content, which the game downloads at its first start: on
     /// Windows the program's own folder (the install folder is the game folder), on macOS the
-    /// <c>MechCommander Gold</c> folder beside the app; empty when there's none (an app run from a translocated copy).
+    /// <c>MechCommander Gold</c> folder beside the app; empty when there's none (an app run from a translocated copy). On
+    /// Linux, which has no installer, the <c>MechCommander Gold</c> folder in the player's own (<see
+    /// cref="PlayerFolder"/>), which the question's download fills: the program's may be one no one can write to.
     /// </summary>
     std::filesystem::path InstallFolder();
 
@@ -155,7 +177,10 @@ namespace MCGameFolder
     /// <returns>Empty, or what couldn't be copied.</returns>
     std::string CarryOver(const std::filesystem::path& store, const std::filesystem::path& userFolder);
 
-    /// <summary>Whether the player asks to choose the game again (holding Option on macOS as the app opens).</summary>
+    /// <summary>
+    /// Whether the player asks to choose the game again: holding Option on macOS as the app opens, or on Linux, where no
+    /// key held can be told without a window, MCREDUX_CHOOSE_FOLDER set in the environment.
+    /// </summary>
     bool ChoiceRequested();
 
     /// <summary>

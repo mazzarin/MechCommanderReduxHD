@@ -106,6 +106,18 @@ jobs:
         if: ${{ !cancelled() }}
         run: cmake --build src/linux/build -- -k 0 2>&1 | tee -a build.log
 
+      # As an update's try of a new version runs it (MCAppImage::Try): its build, the count of commits, with no window. Its
+      # --map is the map editor's program, beside it.
+      - name: Start the game
+        run: |
+          build=$(src/linux/build/MCRedux --starts | tail -1)
+          echo "Build $build"
+          [ "$build" = "$(git rev-list --count HEAD)" ]
+          code=0
+          said=$(src/linux/build/MCRedux --map) || code=$?
+          echo "Exit code $code"
+          grep -q "Say what to do with the map." <<< "$said" && [ "$code" -eq 2 ]
+
       # The game: tests need the retail install (--game), which the runner doesn't have; they're skipped, and counted so. The
       # run's summary says how many were for want of the game and how many the runner can't run, and names them.
       - name: Test
