@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -110,7 +111,9 @@ struct EventSetting
     int32_t least = 0;
     int32_t most = 0;
     std::string text;
-    std::optional<MCMapCell> cell;
+    /// <summary>A Cell's column and row, as far as they are typed.</summary>
+    std::optional<int32_t> col;
+    std::optional<int32_t> row;
     EventPick pick = EventPick::None;
     /// <summary>What a list with nothing to choose says in its place.</summary>
     std::string nothing;
@@ -165,7 +168,8 @@ public:
     /// <summary>Sets a Text, or what is typed for a Clock.</summary>
     void setText(EventSettingId id, const std::string& text);
     void setTicked(EventSettingId id, size_t name, bool isTicked);
-    void setCell(EventSettingId id, const std::optional<MCMapCell>& cell);
+    /// <summary>Sets a Cell's column and row as far as they are typed: with both it's a place.</summary>
+    void setCell(EventSettingId id, std::optional<int32_t> col, std::optional<int32_t> row);
     /// <summary>
     /// Takes what stands on <paramref name="cell"/>, picked on the map for the setting: a building without a name is given
     /// one (nameBuilding). What can't be meant is said by <see cref="mistake"/>, until the next change.
@@ -215,6 +219,7 @@ private:
     EventSetting numberSetting(std::string caption, int32_t least, int32_t most) const;
     EventSetting withinSetting() const;
     EventSetting clockSetting(std::string caption, int32_t least) const;
+    EventSetting cellSetting(EventSettingId id, std::string caption, const std::optional<MCMapCell>& cell) const;
     EventSetting objectiveSetting() const;
     EventSetting stateSetting(std::string caption, std::vector<std::string> choices) const;
     EventSetting teamSetting() const;
@@ -230,8 +235,9 @@ private:
     EventPick wanted() const;
     /// <summary>Why it can't be about <paramref name="object"/>, a word or two; empty when it can.</summary>
     std::string unfit(const EditorObject& object) const;
-    /// <summary>The map's building named <paramref name="name"/>; null for none.</summary>
-    const EditorObject* buildingNamed(const std::string& name) const;
+    /// <summary>The map's buildings by their names, for a list of them: the first where two have one name.</summary>
+    using NamedBuildings = std::unordered_map<std::string_view, const EditorObject*>;
+    NamedBuildings namedBuildings() const;
     /// <summary>Whether it's about one building or place, not a list of them.</summary>
     bool isAtOnePlace() const;
     /// <summary>What its list of buildings, or of units, has: the map's that fit, then those it has named itself.</summary>
@@ -242,7 +248,7 @@ private:
     std::vector<std::string> offeredEvents() const;
     /// <summary>The numbers and teams of the mission's objectives.</summary>
     std::vector<std::pair<int32_t, int32_t>> offeredObjectives() const;
-    EventName nameOf(const MCEventThing& thing) const;
+    EventName nameOf(const MCEventThing& thing, const NamedBuildings& buildings) const;
     EventName nameOfUnit(const std::string& name) const;
     void tick(const MCEventThing& thing);
     /// <summary>Keeps what it names now in its lists, though it may be ticked no more.</summary>
@@ -265,6 +271,9 @@ private:
     std::vector<std::string> _seenUnits;
     /// <summary>What is typed for a clock while it isn't one.</summary>
     std::optional<std::string> _badClock;
+    /// <summary>What is typed for a cell while it has only one of the two.</summary>
+    std::optional<int32_t> _typedCol;
+    std::optional<int32_t> _typedRow;
     /// <summary>What was wrong with the last pick on the map.</summary>
     std::string _pickMistake;
 };
