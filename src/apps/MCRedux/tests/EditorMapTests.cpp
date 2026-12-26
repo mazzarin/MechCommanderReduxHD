@@ -1163,6 +1163,13 @@ TEST_CASE("Editor core: the path an event gives is checked as a unit's own is")
     CHECK(found.starts_with("The path \"Reinforce\" gives "));
     CHECK(found.ends_with(" has a point at [0, 0], where units can't go.\n"));
     CHECK_EQ(std::ranges::count(found, '\n'), 1);
+
+    // An event's orders do nothing to a unit that runs its own script: they are another's, or nobody's.
+    unit.script = "lookout";
+    CHECK_EQ(ProblemsOf(document, MCMapProblemKind::BlockedPoint), "");
+    AddMech(*document.map, 120, 120, MCMapSide::Team2).name = "second";
+    document.map->events.front().Do.front().Units.push_back("second");
+    CHECK_EQ(std::ranges::count(ProblemsOf(document, MCMapProblemKind::BlockedPoint), '\n'), 1);
 }
 
 TEST_CASE("Editor core: a third side that fights alongside a team is mended at that team's bays")

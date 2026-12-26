@@ -107,12 +107,17 @@ namespace
     }
 
     /// <summary>
-    /// The first unit of <paramref name="map"/> that <paramref name="act"/> gives orders to; null for another act.
+    /// The first unit of <paramref name="map"/> that <paramref name="act"/> gives orders to; null for another act. One that
+    /// runs its own script takes none.
     /// </summary>
     const EditorObject* firstOrderedBy(const EditorMap& map, const MCEventAction& act)
     {
         const auto isOrdered = [&act](const EditorObject* unit)
-        { return !unit->name.empty() && std::ranges::contains(act.Units, unit->name); };
+        {
+            return !unit->name.empty() && static_cast<const MoverObject*>(unit)->script.empty() &&
+                   std::ranges::contains(act.Units, unit->name);
+        };
+
         const auto found =
             act.Act == MCEventAct::Orders ? std::ranges::find_if(map.movers, isOrdered) : map.movers.end();
         return found != map.movers.end() ? *found : nullptr;
