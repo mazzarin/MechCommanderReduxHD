@@ -5,17 +5,28 @@
 #include "TestGame.h"
 #include "fakes/MCFakeReports.h"
 #include "gui/MCGuiGlobals.h"
+#include "gui/MCGuiSmackerWindow.h"
 #include "gui/MCGuiSystem.h"
+#include "gui/MCScreenFlow.h"
 #include "iface/MCKeyBindings.h"
+#include "logistics/MCMenuScreens.h"
+#include "logistics/MCSavesMenu.h"
 #include "main/MCFrameRecording.h"
 #include "main/MCTelemetry.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameLog.h"
+#include "platform/MCInput.h"
 #include "update/MCUpdateJson.h"
 
 #include <miniz.h>
 
+#include <cstdio>
 #include <fstream>
+#include <thread>
+
+#ifdef _WIN32
+#include <share.h>
+#endif
 
 // The player's own frame log (main/MCFrameRecording): its key in the menus and in a battle, its time over both, its end by
 // itself, its file, and its way to the reports' server once no battle runs.
@@ -107,6 +118,43 @@ namespace
     {
         return std::format("Frame log {} {} stops it.", time, MCFrameRecording::KeyLabel());
     }
+
+    /// <summary>
+    /// A file no other can read for the scope's length: held as a scanner or a backup holds one on Windows, its reading
+    /// not allowed elsewhere.
+    /// </summary>
+    class MCHeldFile
+    {
+    public:
+        explicit MCHeldFile(std::filesystem::path path) : _Path(std::move(path))
+        {
+#ifdef _WIN32
+            _Held.reset(_wfsopen(_Path.c_str(), L"rb", _SH_DENYRW));
+            REQUIRE(_Held != nullptr);
+#else
+            std::filesystem::permissions(_Path, std::filesystem::perms::none);
+#endif
+            REQUIRE(!std::ifstream(_Path, std::ios::binary).is_open());
+        }
+
+        ~MCHeldFile()
+        {
+#ifndef _WIN32
+            std::error_code error;
+            std::filesystem::permissions(
+                _Path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write, error);
+#endif
+        }
+
+        MCHeldFile(const MCHeldFile&) = delete;
+        MCHeldFile& operator=(const MCHeldFile&) = delete;
+
+    private:
+        std::filesystem::path _Path;
+#ifdef _WIN32
+        std::unique_ptr<std::FILE, decltype(&std::fclose)> _Held{nullptr, &std::fclose};
+#endif
+    };
 
     /// <summary>Runs a second of frames.</summary>
     void RunFrames()
@@ -323,4 +371,68 @@ TEST_CASE_ISOLATED(
     static_cast<void>(sent());
     CHECK(LogFiles(".unsent").empty());
     CHECK_EQ(reports.Log->Requests.size(), size_t{1});
+}
+
+/// <summary>
+/// A log, or the file that marks it to be sent, that another program holds as its turn comes waits for the next start; the
+/// logs after it go. One whose log the player deleted waits no more. Red before: the mark was removed, the log never sent.
+/// </summary>
+TEST_CASE_ISOLATED("game: a frame log another program holds for a moment is sent at a later start")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    REQUIRE(MCTestGame::StartLogistics());
+    MCLogsStage stage;
+    MCFakeReports reports;
+    StartReporting(reports);
+    std::filesystem::create_directories(MCFrameRecording::Folder());
+    const auto file = [](std::string_view name, std::string_view extension)
+    { return MCFrameRecording::Folder() / (std::string(name) + std::string(extension)); };
+    const auto write = [&file](std::string_view name)
+    {
+        std::ofstream(file(name, ".log")) << "frame " << name << "\n";
+        std::ofstream(file(name, ".unsent")) << MCTelemetry::ReportingId();
+    };
+
+    // The next start: the first log it sends goes, the server taking it.
+    const auto startAgain = [&reports]
+    {
+        reports.Log->Requests.clear();
+        reports.Log->Replies.clear();
+        MCFrameRecording::StartAgainForTests();
+        REQUIRE(FramesUntil([&reports] { return !reports.Log->Requests.empty(); }));
+        reports.Reply(0, HttpOk);
+    };
+
+    constexpr std::string_view Deleted = "2026-01-01 00-00-00";
+    constexpr std::string_view Held = "2026-01-02 00-00-00";
+    constexpr std::string_view After = "2026-01-03 00-00-00";
+
+    for (const std::string_view extension : {".log", ".unsent"})
+    {
+        const MCTest::Scope scope(extension);
+
+        for (const std::string_view name : {Deleted, Held, After})
+        {
+            write(name);
+        }
+
+        std::filesystem::remove(file(Deleted, ".log"));
+
+        {
+            const MCHeldFile held(file(Held, extension));
+            startAgain();
+            CHECK(LogFiles(".unsent") == std::vector{file(Held, ".unsent")});
+        }
+
+        if (!LogFiles(".unsent").empty())
+        {
+            startAgain();
+        }
+
+        CHECK(LogFiles(".unsent").empty());
+    }
 }
