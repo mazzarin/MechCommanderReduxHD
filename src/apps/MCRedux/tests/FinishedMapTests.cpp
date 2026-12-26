@@ -14,6 +14,7 @@
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionRecordSet.h"
+#include "../../MCEditor/TileLibrary.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -22,6 +23,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace
@@ -199,6 +201,93 @@ TEST_CASE("Finished map: a match map of the game opens with its mission, and a c
                  mission);
     CHECK(MCReadMission(text).Mistakes.empty());
     CHECK_EQ(MCMissionText(MCReadMission(text).Mission), mission);
+}
+
+TEST_CASE("Finished map: units move in a copy as in the game's map, but where the map maker changed it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    // One of 1998's whose movement map isn't what the editor makes of its ground.
+    constexpr std::string_view Ground = "m0103";
+    constexpr const char* MovementEnd = ".dat";
+    const MCEditorTestGame game("finished-movement");
+    TakeMissions(game);
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const CString folder = EditorDataPath() + "\\";
+    const std::string ground = std::format("Data\\Terrain\\{}", Ground);
+    REQUIRE(document.openMap(folder + ground.c_str() + ".fit", false));
+    const std::optional<std::vector<uint8_t>> archived = GameFiles(folder).read(ground + MovementEnd);
+    REQUIRE(archived.has_value());
+    const std::string original(archived->begin(), archived->end());
+    const auto saved = [&]
+    {
+        REQUIRE(document.saveAll(game.MapPath(OwnMap), false));
+        return Bytes(game.TerrainFolder() / (std::string(OwnMap) + MovementEnd));
+    };
+
+    // As the editor makes the ground, with nothing kept.
+    const auto made = [&]
+    {
+        const KeptMovement kept = std::exchange(document.map->keptMovement, {});
+        document.SetModifiedFlag();
+        const std::string bytes = saved();
+        document.map->keptMovement = kept;
+        document.SetModifiedFlag();
+        return bytes;
+    };
+
+    const auto tileOf = [](const std::string& bytes, size_t tile)
+    {
+        constexpr size_t Header = 3 * sizeof(int32_t);
+        constexpr size_t TileSize = 2 * sizeof(uint32_t);
+        return bytes.substr(Header + tile * TileSize, TileSize);
+    };
+
+    const auto width = static_cast<size_t>(document.map->maxCol + 1);
+    const auto differing = [&](const std::string& one, const std::string& other)
+    {
+        std::vector<size_t> tiles;
+
+        for (size_t i = 0; i < width * width; i++)
+        {
+            if (tileOf(one, i) != tileOf(other, i))
+            {
+                tiles.push_back(i);
+            }
+        }
+
+        return tiles;
+    };
+
+    const std::vector<size_t> kept = differing(original, made());
+    constexpr size_t Many = 100;
+    REQUIRE(kept.size() > Many);
+    CHECK(saved() == original);
+
+    // Opened again, and saved again.
+    REQUIRE(document.openMap(game.MapPath(OwnMap), false));
+    CHECK(saved() == original);
+
+    // One of them paved is as the editor makes it, and the others stay.
+    const auto tileAt = [&](size_t i)
+    { return document.map->getTile(static_cast<int32_t>(i % width), static_cast<int32_t>(i / width)); };
+
+    const auto unpaved =
+        std::ranges::find_if(kept, [&tileAt](size_t i)
+                             { return !tileAt(i)->hasTexture(TEXTURE_CONC) && !tileAt(i)->hasTexture(TEXTURE_WATER); });
+    REQUIRE(unpaved != kept.end());
+    const size_t paved = *unpaved;
+    const uint8_t concrete[] = {TEXTURE_CONC, TEXTURE_CONC, TEXTURE_CONC, TEXTURE_CONC};
+    REQUIRE(tileAt(paved)->setTextures(concrete));
+    const std::string remade = made();
+    const std::string after = saved();
+    CHECK(tileOf(after, paved) == tileOf(remade, paved));
+    CHECK(tileOf(after, paved) != tileOf(original, paved));
+    CHECK_EQ(differing(after, original).size(), size_t{1});
 }
 
 TEST_CASE("Finished map: no map is saved under the name of one the game brings")

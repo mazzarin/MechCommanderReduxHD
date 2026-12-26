@@ -11,6 +11,13 @@
 inline constexpr UINT MESSAGE_CAPTION = 2;
 /// <summary>The extension of the map's settings, the file a map is opened by.</summary>
 inline constexpr const char* FIT_EXTENSION = ".fit";
+/// <summary>The extension of the map's movement map.</summary>
+inline constexpr const char* DAT_EXTENSION = ".dat";
+/// <summary>
+/// Port-only (Redux HD): the line of a map's settings that says its movement map has tiles the editor would make otherwise
+/// (KeptMovement). The game doesn't read it.
+/// </summary>
+inline constexpr const char* KEPT_MOVEMENT_LINE = "b KeptMovement=1";
 /// <summary>The editor's folder under the game folder, and FitAbl's database in it.</summary>
 inline constexpr const char* TEDITOR_FOLDER = "Teditor";
 inline constexpr const char* FITABL_DATABASE = "FitAbl.mdb";

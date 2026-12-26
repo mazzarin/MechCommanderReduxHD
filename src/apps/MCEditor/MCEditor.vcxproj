@@ -133,6 +133,7 @@
     <ClCompile Include="HillTool.cpp" />
     <ClCompile Include="InstallShieldCabinet.cpp" />
     <ClCompile Include="JetDatabase.cpp" />
+    <ClCompile Include="KeptMovement.cpp" />
     <ClCompile Include="lib\aerror.cpp" />
     <ClCompile Include="lib\fastfile.cpp" />
     <ClCompile Include="lib\ffile.cpp" />
@@ -354,6 +355,7 @@
     <ClInclude Include="HillTool.h" />
     <ClInclude Include="InstallShieldCabinet.h" />
     <ClInclude Include="JetDatabase.h" />
+    <ClInclude Include="KeptMovement.h" />
     <ClInclude Include="lib\aerror.h" />
     <ClInclude Include="lib\cvmath.h" />
     <ClInclude Include="lib\fastfile.h" />

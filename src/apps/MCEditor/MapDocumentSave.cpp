@@ -47,7 +47,6 @@ namespace
     const char* const ELV_EXTENSION = ".elv";
     const char* const OBJ_EXTENSION = ".obj";
     const char* const GMM_EXTENSION = ".gmm";
-    const char* const DAT_EXTENSION = ".dat";
     const char* const PRE_EXTENSION = ".pre";
     const char* const BDG_EXTENSION = ".bdg";
     const char* const TGA_EXTENSION = ".tga";
@@ -87,6 +86,9 @@ namespace
     /// <summary>The files the save writes: made, written only, other writers kept out.</summary>
     inline constexpr UINT SAVE_OPEN_FLAGS = CFile::modeCreate | CFile::shareDenyWrite | CFile::modeWrite;
     inline constexpr UINT PATH_MAP_OPEN_FLAGS = CFile::modeCreate | CFile::modeWrite;
+    /// <summary>What a map's settings end with, and what goes before it for one whose movement is kept.</summary>
+    const char* const FIT_END = "FITend";
+    const char* const KEPT_MOVEMENT_BLOCK = "[MovementData]\r\n%s\r\n\r\n%s";
     /// <summary>Port-only (Redux HD): the editor's tile table under Teditor.</summary>
     const char* const TILES_TABLE = "\\Tiles.csv";
 
@@ -168,6 +170,10 @@ std::vector<EditorSaveFile> MapDocument::filesOfSave(const CString& path, bool w
     if (save == MissionSave::Full)
     {
         addMapFiles(FULL_SAVE_MAP_FILES);
+    }
+    else if (!map->keptMovement.isEmpty())
+    {
+        files.push_back({base + DAT_EXTENSION, EditorFileWrite::Alone});
     }
 
     if (withMission)
@@ -265,6 +271,21 @@ bool MapDocument::writeMission(DaoDatabase& rows, CString& name, MissionSave sav
     return true;
 }
 
+bool MapDocument::writeMovement(const CString& datName)
+{
+    const ScenarioMap* movement = movementNow();
+    CFile datFile;
+
+    if (movement == nullptr || !datFile.Open(datName, PATH_MAP_OPEN_FLAGS))
+    {
+        reportOpenFailure(FILE_WRITE_FAILED, datName);
+        return false;
+    }
+
+    movement->write(&datFile);
+    return true;
+}
+
 bool MapDocument::writeMap(const CString& base)
 {
     CreateDirectoryA(base.Left(lastSeparator(base)), nullptr);
@@ -309,8 +330,6 @@ bool MapDocument::writeMap(const CString& base)
         loadTemplate();
     }
 
-    FILE* fit = nullptr;
-    fopen_s(&fit, fitName, "w+");
     int32_t highest = 0;
     int32_t lowest = 0x7fffffff;
 
@@ -328,7 +347,26 @@ bool MapDocument::writeMap(const CString& base)
     const char* const tileSet = objectLibrary->gTiles ? "GTiles" : "Tiles";
 
     // Original behaviour (EB-097): the lowest elevation goes in as HighestPoint and the highest as LowestPoint.
-    const bool printed = fit != nullptr && fprintf(fit, templateText, blocks, lowest + 1, highest + 1, tileSet) >= 0;
+    CString settings;
+    settings.Format(templateText, blocks, lowest + 1, highest + 1, tileSet);
+
+    // Port-only (Redux HD): a map with movement of its own says so, and has its file with every save, a Quick Save's too:
+    // what the editor would make of the ground alone is another (KeptMovement).
+    if (!map->keptMovement.isEmpty())
+    {
+        CString end;
+        end.Format(KEPT_MOVEMENT_BLOCK, KEPT_MOVEMENT_LINE, FIT_END);
+        settings.Replace(FIT_END, end);
+
+        if (!writeMovement(base + DAT_EXTENSION))
+        {
+            return false;
+        }
+    }
+
+    FILE* fit = nullptr;
+    fopen_s(&fit, fitName, "w+");
+    const bool printed = fit != nullptr && fputs(settings, fit) >= 0;
 
     // Port: a file that didn't open (read-only) or isn't all written (a full disk) fails the save, as the two above do.
     if (fit == nullptr || fclose(fit) != 0 || !printed)

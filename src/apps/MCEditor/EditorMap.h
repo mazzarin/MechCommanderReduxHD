@@ -8,6 +8,7 @@
 
 #include "EditorFiles.h"
 #include "EditorTile.h"
+#include "KeptMovement.h"
 #include "MissionForce.h"
 #include "MissionText.h"
 #include "MissionTimeOfDay.h"
@@ -793,6 +794,11 @@ public:
     /// written back as they were.
     /// </summary>
     std::vector<KeptObject> keptObjects;
+    /// <summary>
+    /// Port-only (Redux HD): where the map's own file lets units move otherwise than the editor makes it; empty for a map
+    /// the editor made (MapDocument::keepMovement).
+    /// </summary>
+    KeptMovement keptMovement;
     /// <summary>
     /// Port-only (Redux HD): how many units of the mission aren't on the map, their types not in the library (EB-169). A save
     /// of the mission leaves them out.
