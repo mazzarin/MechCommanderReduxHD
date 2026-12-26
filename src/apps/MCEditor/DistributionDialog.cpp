@@ -1,12 +1,13 @@
 #include "stdafx.h"
 #include "DistributionDialog.h"
+#include "DistributionWrite.h"
 #include "DreditorDoc.h"
 #include "EditorFiles.h"
 #include "EditorMap.h"
 #include "EditorPath.h"
 #include "EditorStatusBar.h"
+#include "EditorText.h"
 #include "MapPack.h"
-#include "OwnScript.h"
 #include "resource.h"
 #include "platform/MCWindows1252.h"
 
@@ -14,12 +15,11 @@
 
 namespace
 {
-    const char* const PACKAGE_EXTENSION = ".mcgmap";
-    const char* const DPK_EXTENSION = ".dpk";
-    const char* const DISTRIBUTION_FILTER = "Redux HD Maps (*.mcgmap)|*.mcgmap|"
-                                            "MCX Distribution Files, for the original game (*.dpk)|*.dpk||";
-    const char* const AUTHOR_LABEL = "Made by";
-    const char* const VERSION_LABEL = "Version";
+    /// <summary>The kinds of file as the box's list has them: each its words and its files.</summary>
+    CString distributionFilter()
+    {
+        return CString(PACKAGE_KIND) + "|*" + PACKAGE_EXTENSION + "|" + DPK_KIND + "|*" + DPK_EXTENSION + "||";
+    }
 
     /// <summary>What the box has besides a save box's own.</summary>
     enum DistributionControl : DWORD
@@ -45,11 +45,11 @@ namespace
         /// <summary>One that proposes <paramref name="file"/> and <paramref name="asked"/>, which it changes.</summary>
         DistributionBox(CWnd& parent, const CString& file, MapPackAsked& asked)
             : CFileDialog(FALSE, PACKAGE_EXTENSION, file, OFN_HIDEREADONLY | OFN_NOCHANGEDIR | OFN_OVERWRITEPROMPT,
-                          DISTRIBUTION_FILTER, &parent)
+                          distributionFilter(), &parent)
             , _asked(asked)
         {
-            add(AuthorGroup, AUTHOR_LABEL, AuthorBox, asked.author);
-            add(VersionGroup, VERSION_LABEL, VersionBox, asked.version);
+            add(AuthorGroup, PACKAGE_AUTHOR_LABEL, AuthorBox, asked.author);
+            add(VersionGroup, PACKAGE_VERSION_LABEL, VersionBox, asked.version);
         }
 
     protected:
@@ -77,80 +77,102 @@ namespace
         MapPackAsked& _asked;
     };
 
-    bool endsWith(const CString& path, const CString& extension)
+    /// <summary>Plays the sound a distribution file is done with.</summary>
+    void playDistributionSound()
     {
-        return path.Right(extension.GetLength()).CompareNoCase(extension) == 0;
+        const CString sound = EditorDataPath() + "\\Data\\Sound\\cmpwin.wav";
+        PlaySoundA(sound, nullptr, SND_FILENAME | SND_ASYNC);
     }
-}
 
-CString askDistributionFile(CWnd& parent, DreditorDoc& document, const CString& name)
-{
-    MapPackAsked asked = nextMapPack(name);
-    CString file = name + PACKAGE_EXTENSION;
-    CString caption;
-    caption.LoadString(IDS_MCEDITOR);
-
-    for (;;)
+    /// <summary>
+    /// Asks where map <paramref name="name"/>'s distribution file goes, and writes it when it's Redux HD's own.
+    /// </summary>
+    /// <returns>The path of the .dpk to write; empty when there's none to.</returns>
+    CString askDistributionFile(CWnd& parent, DreditorDoc& document, const CString& name)
     {
-        // A new one each time, with what the last one had.
-        DistributionBox dialog(parent, file, asked);
+        MapPackAsked asked = nextMapPack(name);
+        CString file = name + PACKAGE_EXTENSION;
+        const CString caption = resourceText(IDS_MCEDITOR);
 
-        if (dialog.DoModal() != IDOK)
+        for (;;)
         {
-            return CString();
-        }
+            // A new one each time, with what the last one had.
+            DistributionBox dialog(parent, file, asked);
 
-        const CString path = dialog.GetPathName();
-        file = dialog.GetFileName();
-
-        if (endsWith(path, DPK_EXTENSION))
-        {
-            if (const auto scripts = unitScriptsToPack(*document.map, name); !scripts.has_value())
+            if (dialog.DoModal() != IDOK)
             {
-                parent.MessageBox(editorText(scripts.error()), caption, MB_ICONERROR);
+                return CString();
+            }
+
+            const CString path = dialog.GetPathName();
+            file = dialog.GetFileName();
+
+            if (isDpkPath(path))
+            {
+                const std::optional<CString> why = whyNotDpk(document, name, path);
+
+                if (!why.has_value())
+                {
+                    return path;
+                }
+
+                parent.MessageBox(*why, caption, MB_ICONERROR);
                 continue;
             }
 
-            CFile test;
+            const CWaitCursor wait;
+            // The save's pictures may still be being drawn.
+            document.finishHdPictures();
+            const auto packed = packMap(*document.map, name, asked, filePath(path));
 
-            if (test.Open(path, CFile::modeCreate | CFile::modeNoTruncate))
+            if (packed.has_value())
             {
-                return path;
+                showStatus("Wrote " + file + ".");
+                playDistributionSound();
+                return CString();
             }
 
-            parent.MessageBox(path + " can't be written.", caption, MB_ICONERROR);
-            continue;
+            parent.MessageBox(editorText(packed.error()), caption, MB_ICONERROR);
         }
-
-        const CWaitCursor wait;
-        // The save's pictures may still be being drawn.
-        document.finishHdPictures();
-        const auto packed = packMap(*document.map, name, asked, filePath(path));
-
-        if (packed.has_value())
-        {
-            showStatus("Wrote " + file + ".");
-            playDistributionSound();
-            return CString();
-        }
-
-        parent.MessageBox(editorText(packed.error()), caption, MB_ICONERROR);
     }
 }
 
-void playDistributionSound()
+void writeDistributionFile(CWnd& parent, DreditorDoc& document)
 {
-    const CString sound = EditorDataPath() + "\\Data\\Sound\\cmpwin.wav";
-    PlaySoundA(sound, nullptr, SND_FILENAME | SND_ASYNC);
-}
-
-void tellDistributionFile(const CString& path, bool isWritten)
-{
-    if (isWritten)
+    // Saved in full first, as Preview is, so the mission FIT the .dpk carries from disk is the map's as it is now, as the
+    // save written beside it from the map is (a Quick Save or edits since would leave them apart: a save needing computer
+    // units over a FIT without them).
+    if (!document.saveChecked())
     {
-        playDistributionSound();
         return;
     }
 
-    AfxMessageBox("Couldn't write " + path + ".", MB_OK | MB_ICONERROR);
+    const CString name = distributionNameOf(document);
+
+    if (name.IsEmpty())
+    {
+        parent.MessageBox(resourceText(IDS_THE_MISSION_MUST_BE), resourceText(IDS_MCEDITOR), MB_ICONERROR);
+        return;
+    }
+
+    const CString dpk = askDistributionFile(parent, document, name);
+
+    if (dpk.IsEmpty())
+    {
+        return;
+    }
+
+    const CWaitCursor wait;
+    // The save's pictures may still be being drawn.
+    document.finishHdPictures();
+
+    // The original played the sound either way.
+    if (writeDpk(document, name, dpk))
+    {
+        playDistributionSound();
+    }
+    else
+    {
+        AfxMessageBox(distributionNotWritten(dpk), MB_OK | MB_ICONERROR);
+    }
 }

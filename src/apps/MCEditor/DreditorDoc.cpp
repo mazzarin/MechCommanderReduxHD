@@ -98,14 +98,6 @@ void DreditorDoc::letGoOfMap()
     }
 }
 
-DreditorDoc::~DreditorDoc()
-{
-    if (_copyKept)
-    {
-        ForgetRecoveryCopies();
-    }
-}
-
 BEGIN_MESSAGE_MAP(DreditorDoc, CDocument)
 ON_COMMAND(ID_QUICK_SAVE, &DreditorDoc::OnQuickSave)
 ON_COMMAND(ID_FILE_SAVE, &DreditorDoc::OnFileSave)
@@ -235,13 +227,8 @@ bool DreditorDoc::newOrOpen(bool multiplayer, bool startup)
 
                 BeginWaitCursor();
                 playSteamSound();
-                const NewMapSettings settings{.size = newMap.mapSize,
-                                              .texture = newMap.terrain == 0,
-                                              .water = newMap.waterCoverage,
-                                              .forest = newMap.forestCoverage,
-                                              .hill = newMap.hillCoverage};
 
-                if (const std::optional<bool> made = makeMap(multiplayer, settings); made.has_value())
+                if (const std::optional<bool> made = makeMap(multiplayer, newMap.model.accept()); made.has_value())
                 {
                     result = *made;
                     done = true;

@@ -88,6 +88,7 @@
     <ClCompile Include="DialogTheme.cpp" />
     <ClCompile Include="DistributionDialog.cpp" />
     <ClCompile Include="DistributionFile.cpp" />
+    <ClCompile Include="DistributionWrite.cpp" />
     <ClCompile Include="DreditorApp.cpp" />
     <ClCompile Include="DreditorDoc.cpp" />
     <ClCompile Include="DreditorDocSave.cpp" />
@@ -126,6 +127,7 @@
     <ClCompile Include="EventsDialog.cpp" />
     <ClCompile Include="FindBar.cpp" />
     <ClCompile Include="FindingText.cpp" />
+    <ClCompile Include="FindModel.cpp" />
     <ClCompile Include="FinishedMaps.cpp" />
     <ClCompile Include="FitAbl.cpp" />
     <ClCompile Include="FitAblFit.cpp" />
@@ -167,6 +169,7 @@
     <ClCompile Include="MapDelete.cpp" />
     <ClCompile Include="MapDocument.cpp" />
     <ClCompile Include="MapDocumentMission.cpp" />
+    <ClCompile Include="MapDocumentRecovery.cpp" />
     <ClCompile Include="MapDocumentSave.cpp" />
     <ClCompile Include="MapEditList.cpp" />
     <ClCompile Include="MapEditor.cpp" />
@@ -212,6 +215,7 @@
     <ClCompile Include="MultiMap.cpp" />
     <ClCompile Include="MultiView.cpp" />
     <ClCompile Include="NewMapDialog.cpp" />
+    <ClCompile Include="NewMapModel.cpp" />
     <ClCompile Include="ObjectCopy.cpp" />
     <ClCompile Include="Objective.cpp" />
     <ClCompile Include="ObjectiveMainRecord.cpp" />
@@ -334,6 +338,10 @@
     <ClCompile Include="vfx\vfxtile.cpp" />
     <ClCompile Include="ViewTools.cpp" />
     <ClCompile Include="WaysOut.cpp" />
+    <ClCompile Include="window\FormBox.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
     <ClCompile Include="window\IconPicture.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
@@ -359,6 +367,14 @@
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
     <ClCompile Include="window\MenuModel.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\NumberField.cpp">
+      <!-- The window of the systems without MFC (window/MainWindow.h). -->
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </ClCompile>
+    <ClCompile Include="window\PickList.cpp">
       <!-- The window of the systems without MFC (window/MainWindow.h). -->
       <ExcludedFromBuild>true</ExcludedFromBuild>
     </ClCompile>
@@ -405,6 +421,7 @@
     <ClInclude Include="DialogTheme.h" />
     <ClInclude Include="DistributionDialog.h" />
     <ClInclude Include="DistributionFile.h" />
+    <ClInclude Include="DistributionWrite.h" />
     <ClInclude Include="DreditorApp.h" />
     <ClInclude Include="DreditorDoc.h" />
     <ClInclude Include="DreditorView.h" />
@@ -440,6 +457,7 @@
     <ClInclude Include="EventsDialog.h" />
     <ClInclude Include="FindBar.h" />
     <ClInclude Include="FindingText.h" />
+    <ClInclude Include="FindModel.h" />
     <ClInclude Include="FinishedMaps.h" />
     <ClInclude Include="FitAbl.h" />
     <ClInclude Include="FitAblSchema.h" />
@@ -515,6 +533,7 @@
     <ClInclude Include="MultiMap.h" />
     <ClInclude Include="MultiView.h" />
     <ClInclude Include="NewMapDialog.h" />
+    <ClInclude Include="NewMapModel.h" />
     <ClInclude Include="ObjectCopy.h" />
     <ClInclude Include="Objective.h" />
     <ClInclude Include="ObjectiveMainRecord.h" />
@@ -597,6 +616,7 @@
     <ClInclude Include="vfx\vfxtile.h" />
     <ClInclude Include="ViewTools.h" />
     <ClInclude Include="WaysOut.h" />
+    <ClInclude Include="window\FormBox.h" />
     <ClInclude Include="window\IconPicture.h" />
     <ClInclude Include="window\LibraryPanel.h" />
     <ClInclude Include="window\MainWindow.h" />
@@ -604,6 +624,8 @@
     <ClInclude Include="window\MapPanel.h" />
     <ClInclude Include="window\MenuBar.h" />
     <ClInclude Include="window\MenuModel.h" />
+    <ClInclude Include="window\NumberField.h" />
+    <ClInclude Include="window\PickList.h" />
     <ClInclude Include="window\ScrollArea.h" />
     <ClInclude Include="window\TacticalPanel.h" />
     <ClInclude Include="window\WindowBox.h" />

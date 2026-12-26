@@ -90,6 +90,7 @@ bool FindBar::open(DreditorView& view)
     // The map is drawn round the bar, not under it.
     view.ModifyStyle(0, WS_CLIPCHILDREN);
     _view = &view;
+    _find.open(view, *static_cast<DreditorDoc*>(view.GetDocument()));
     place();
     ShowWindow(SW_SHOWNA);
     _box.focus();
@@ -107,7 +108,7 @@ void FindBar::close()
     DreditorView& view = *_view;
     const bool hadKeys = _box.isFocused();
     _view = nullptr;
-    _find = MapFind();
+    _find.close();
     _hot.reset();
     ShowWindow(SW_HIDE);
 
@@ -175,65 +176,33 @@ void FindBar::themeChanged()
     }
 }
 
-void FindBar::update()
-{
-    auto* document = static_cast<DreditorDoc*>(_view->GetDocument());
-
-    if (document->map != nullptr && _find.update(*document->map, document->mapState(), _view->viewPlace()))
-    {
-        // The count may be another.
-        Invalidate(FALSE);
-    }
-}
-
 void FindBar::drawMarks(const POINT& origin, HDC dc, const SIZE& size, int32_t zoom)
 {
     if (isOpen())
     {
-        update();
-        _find.drawMarks(*static_cast<DreditorDoc*>(_view->GetDocument())->map, origin, dc, size, zoom);
+        if (_find.update())
+        {
+            // The count may be another.
+            Invalidate(FALSE);
+        }
+
+        _find.drawMarks(origin, dc, size, zoom);
     }
 }
 
-void FindBar::showFound()
+void FindBar::redraw()
 {
-    auto* document = static_cast<DreditorDoc*>(_view->GetDocument());
-
-    if (const FoundPiece* found = _find.shown(); found != nullptr && document->map != nullptr)
-    {
-        if (std::optional<POINT> middle = MapFind::middleOf(*document->map, *found, _view->viewPlace().zoom);
-            middle.has_value())
-        {
-            _view->centreOn(*middle);
-        }
-    }
-
     _view->Invalidate();
     Invalidate(FALSE);
 }
 
 void FindBar::searchChanged()
 {
-    if (!isOpen())
+    if (isOpen())
     {
-        return;
+        _find.look(_box.text());
+        redraw();
     }
-
-    CString typed = _box.text();
-    typed.Trim();
-    const std::optional<FoundPiece> before = _find.shown() != nullptr ? std::optional(*_find.shown()) : std::nullopt;
-    _find.setText(typed);
-    update();
-
-    // Typing on doesn't move the map while the piece it shows still matches.
-    if (const FoundPiece* found = _find.shown(); found != nullptr && before.has_value() && found->isSame(*before))
-    {
-        _view->Invalidate();
-        Invalidate(FALSE);
-        return;
-    }
-
-    showFound();
 }
 
 bool FindBar::searchKey(UINT key, bool shift)
@@ -289,9 +258,8 @@ void FindBar::press(Button button)
 
 void FindBar::step(int32_t delta)
 {
-    update();
     _find.step(delta);
-    showFound();
+    redraw();
 }
 
 std::optional<FindBar::Button> FindBar::buttonAt(CPoint point) const
@@ -328,7 +296,7 @@ void FindBar::OnPaint()
 
     for (size_t i = 0; i < _buttons.size(); i++)
     {
-        const bool usable = i == CLOSE || _find.shown() != nullptr;
+        const bool usable = i == CLOSE || _find.hasFound();
 
         if (usable && _hot == static_cast<Button>(i))
         {

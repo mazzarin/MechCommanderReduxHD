@@ -67,9 +67,8 @@ protected:
     afx_msg void OnMissionDescription();
 
     /// <summary>
-    /// Writes a .dpk: a FastFile holding a fresh save of the mission (Data\Savegame\&lt;name&gt;.MPK, written under a
-    /// GUID and swapped in for the mission's own while the .dpk is made) and a FastFile of the mission's files, copied
-    /// under the GUID with the script and FIT file rewritten to name the copies.
+    /// Writes the map's file for other players (<see cref="writeDistributionFile"/>): Redux HD's package or a .dpk, a
+    /// FastFile holding a fresh save of the mission (Data\Savegame\&lt;name&gt;.MPK) and a FastFile of the mission's files.
     /// </summary>
     /// <remarks>
     /// 0x00429910. Unlike the solo view's, it doesn't look the mission up in the database and packs both teams'

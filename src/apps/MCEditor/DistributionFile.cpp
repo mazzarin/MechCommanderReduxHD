@@ -9,6 +9,7 @@
 #include "resource.h"
 
 #include <algorithm>
+#include <optional>
 #include <vector>
 
 namespace
@@ -54,11 +55,11 @@ namespace
     }
 
     /// <summary>
-    /// Copies a script a mission needn't have, as <see cref="copyMissionFile"/> does. One that is there and couldn't be
+    /// Copies a file a mission needn't have, as <see cref="copyMissionFile"/> does. One that is there and couldn't be
     /// copied is listed all the same: the distribution file then isn't made, not made without it.
     /// </summary>
     /// <returns>Whether the mission has it.</returns>
-    bool copyScript(const CString& name, const CString& copyName, const char* folder, const char* extension)
+    bool copyOptionalFile(const CString& name, const CString& copyName, const char* folder, const char* extension)
     {
         return copyMissionFile(name, copyName, folder, extension) ||
                GetFileAttributesA(CString(folder) + name + extension) != INVALID_FILE_ATTRIBUTES;
@@ -79,7 +80,7 @@ CString copyHdPictures(const CString& name, const CString& copyName, const char*
 
     for (const char* extension : {".LOG.HD", ".TGA.HD"})
     {
-        if (copyMissionFile(name, copyName, folder, extension))
+        if (copyOptionalFile(name, copyName, folder, extension))
         {
             lines += CString(folder) + copyName + extension + "\n";
         }
@@ -90,7 +91,7 @@ CString copyHdPictures(const CString& name, const CString& copyName, const char*
 
 CString copyOwnScriptToPack(const CString& name, const CString& copyName, const char* folder, CStringArray& lines)
 {
-    if (!copyScript(name, copyName, folder, OWN_SCRIPT_SUFFIX))
+    if (!copyOptionalFile(name, copyName, folder, OWN_SCRIPT_SUFFIX))
     {
         return CString();
     }
@@ -105,7 +106,7 @@ CString copyOrdersScript(const CString& name, const CString& copyName, const cha
     const CString suffix(MCOrdersScriptSuffix.data());
     const CString file = suffix + ".abl";
 
-    if (!copyScript(name, copyName, folder, file))
+    if (!copyOptionalFile(name, copyName, folder, file))
     {
         return CString();
     }
@@ -199,10 +200,15 @@ CString distributionArchiveName(const CString& name)
 
 /// <summary>Writes the FastFile of <see cref="buildFastFile"/> over what is there; one it stops in is left unfinished.</summary>
 static bool writeFastFile(const char* responseName, const char* fastFileName,
-                          const std::optional<ListedElsewhere>& elsewhere)
+                          std::span<const ListedElsewhere> elsewhere)
 {
-    const auto pathOf = [&elsewhere](const char* name) -> CString
-    { return elsewhere.has_value() && elsewhere->name == name ? elsewhere->path : CString(name); };
+    const auto pathOf = [elsewhere](const char* name) -> CString
+    {
+        const auto kept =
+            std::ranges::find_if(elsewhere, [name](const ListedElsewhere& file) { return file.name == name; });
+        return kept != elsewhere.end() ? kept->path : CString(name);
+    };
+
     File response;
 
     if (response.open(responseName, READ, 50) != 0)
@@ -310,7 +316,7 @@ static bool writeFastFile(const char* responseName, const char* fastFileName,
     return isWhole;
 }
 
-bool buildFastFile(const char* responseName, const char* fastFileName, const std::optional<ListedElsewhere>& elsewhere)
+bool buildFastFile(const char* responseName, const char* fastFileName, std::span<const ListedElsewhere> elsewhere)
 {
     const CString beside = CString(fastFileName) + NEW_FILE_SUFFIX;
 
