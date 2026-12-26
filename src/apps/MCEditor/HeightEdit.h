@@ -3,7 +3,7 @@
 #include "VertexTool.h"
 
 #include <cstdint>
-#include <optional>
+#include <expected>
 
 class EditorMap;
 
@@ -19,12 +19,12 @@ public:
     explicit HeightEdit(EditorMap& map);
 
     int32_t height() const { return _height; }
-    /// <summary>Takes the height typed, from 0 to 128.</summary>
-    /// <returns>What to say when it can't be: the last good one stays. Nothing when it's taken.</returns>
-    std::optional<CString> take(const CString& typed);
-    /// <summary>Sets the selected vertices to the height.</summary>
-    /// <returns>false after a No to losing what refers to an object: the ground is as it was when the box opened.</returns>
-    bool apply();
+    /// <summary>Sets the selected vertices to the height typed, from 0 to 128.</summary>
+    /// <returns>
+    /// false after a No to losing what refers to an object: the ground is as it was when the box opened. What to say of a
+    /// height that can't be, which changes nothing.
+    /// </returns>
+    std::expected<bool, CString> apply(const CString& typed);
     /// <summary>Puts what was done on the undo list: for OK.</summary>
     void keep();
     /// <summary>Takes back what was done: for Cancel.</summary>

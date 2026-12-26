@@ -27,38 +27,35 @@ BOOL SetHeightDialog::OnInitDialog()
     return TRUE;
 }
 
-bool SetHeightDialog::takeHeight()
+bool SetHeightDialog::applyHeight()
 {
     CString typed;
     GetDlgItemText(IDC_HEIGHT, typed);
-    const std::optional<CString> refusal = edit.take(typed);
+    std::expected<bool, CString> isDone = false;
 
-    if (refusal.has_value())
     {
-        showMessageBox(*refusal, resourceText(IDS_MCEDITOR), MB_OK | MB_ICONEXCLAMATION);
+        const CWaitCursor wait;
+        isDone = edit.apply(typed);
+        ::RedrawWindow(::GetParent(m_hWnd), nullptr, nullptr, REDRAW_NOW);
+    }
+
+    if (!isDone.has_value())
+    {
+        showMessageBox(isDone.error(), resourceText(IDS_MCEDITOR), MB_OK | MB_ICONEXCLAMATION);
         GotoDlgCtrl(GetDlgItem(IDC_HEIGHT));
     }
 
-    return !refusal.has_value();
-}
-
-bool SetHeightDialog::applyHeight()
-{
-    const CWaitCursor wait;
-    const bool isDone = edit.apply();
-    ::RedrawWindow(::GetParent(m_hWnd), nullptr, nullptr, REDRAW_NOW);
-    return isDone;
+    return isDone.value_or(false);
 }
 
 void SetHeightDialog::OnApply()
 {
-    takeHeight();
     applyHeight();
 }
 
 void SetHeightDialog::OnOK()
 {
-    if (takeHeight() && applyHeight())
+    if (applyHeight())
     {
         edit.keep();
         CDialog::OnOK();

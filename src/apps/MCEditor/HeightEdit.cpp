@@ -29,16 +29,16 @@ HeightEdit::HeightEdit(EditorMap& map) : _map(map), _tool(RAISE_STEP, TEXTURE_NO
     _height = sum / count;
 }
 
-std::optional<CString> HeightEdit::take(const CString& typed)
+std::expected<bool, CString> HeightEdit::apply(const CString& typed)
 {
     const std::expected<int32_t, CString> height = checkedNumber(typed, 0, MAX_HEIGHT);
-    _height = height.value_or(_height);
-    return height.has_value() ? std::nullopt : std::optional(height.error());
-}
 
-bool HeightEdit::apply()
-{
-    _tool.setSelectedElevation(_map, _height);
+    if (!height.has_value())
+    {
+        return std::unexpected(height.error());
+    }
+
+    _tool.setSelectedElevation(_map, *height);
 
     if (!_tool.isRefused)
     {

@@ -38,12 +38,12 @@ protected:
 
 private:
     /// <summary>
-    /// Takes what is typed in the box (0x00423c20: from 0 to 128). One it can't be is said, and the box gets the keys.
+    /// Sets the selected vertices to the height typed (0x00423c20: from 0 to 128) and redraws the view. One it can't be is
+    /// said, changes nothing, and the box gets the keys.
     /// </summary>
-    /// <returns>Whether it was taken.</returns>
-    bool takeHeight();
-    /// <summary>Sets the selected vertices to the height and redraws the view.</summary>
-    /// <returns>false after a No to losing what refers to an object: the ground is as it was when the box opened.</returns>
+    /// <returns>
+    /// false then, and after a No to losing what refers to an object: the ground is as it was when the box opened.
+    /// </returns>
     bool applyHeight();
 
     HeightEdit edit;

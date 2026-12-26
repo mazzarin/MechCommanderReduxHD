@@ -359,6 +359,9 @@ TEST_CASE_ISOLATED("Editor window: Set Height tries a height, keeps it as one ch
                      "answer ok\n"
                      "key Enter\n"
                      "expect message between 0 and 128\n"
+                     "answer ok\n"
+                     "click #apply\n"
+                     "expect message between 0 and 128\n"
                      "type 12\n"
                      "click #apply\n"
                      "click #ok\n"
@@ -367,6 +370,7 @@ TEST_CASE_ISOLATED("Editor window: Set Height tries a height, keeps it as one ch
                      "expect menu off Edit > Undo\n"
                      "menu Edit > Redo\n"
                      "key Cmd+S\n",
+              "message: Enter an integer between 0 and 128.\n"
               "message: Enter an integer between 0 and 128.\n");
 
     MapDocument document;
@@ -375,7 +379,7 @@ TEST_CASE_ISOLATED("Editor window: Set Height tries a height, keeps it as one ch
     CHECK_EQ(VerticesAt(*document.map, Height), 4);
     CHECK_EQ(VerticesAt(*document.map, 20) + VerticesAt(*document.map, 30), 0);
 
-    // The box says the average of what's selected, and an Apply of a height it refuses applies the last good one.
+    // The box says the average of what's selected. One that can't be changes nothing, a slope neither.
     document.map->selectedVertices.clear();
 
     for (int32_t row = 0; row <= document.map->maxRow; row++)
@@ -391,13 +395,23 @@ TEST_CASE_ISOLATED("Editor window: Set Height tries a height, keeps it as one ch
 
     HeightEdit edit(*document.map);
     CHECK_EQ(edit.height(), Height);
-    CHECK(!edit.take("14").has_value());
-    CHECK(edit.take("200").has_value());
-    CHECK_EQ(edit.height(), 14);
-    CHECK(edit.apply());
+    CHECK_EQ(edit.apply("14").value_or(false), true);
     CHECK_EQ(VerticesAt(*document.map, 14), 4);
     edit.takeBack();
     CHECK_EQ(VerticesAt(*document.map, Height), 4);
+
+    const POINT corner = document.map->selectedVertices.front();
+    document.map->selectedVertices.push_back({corner.x - 1, corner.y - 1});
+    HeightEdit slope(*document.map);
+    CHECK(slope.height() < Height);
+
+    for (const char* typed : {"129", "200", "-1", "", "high"})
+    {
+        CHECK(!slope.apply(typed).has_value());
+        CHECK_EQ(VerticesAt(*document.map, Height), 4);
+    }
+
+    slope.takeBack();
 }
 
 /// <summary>

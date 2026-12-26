@@ -21,8 +21,8 @@ public:
 
 private:
     void fill() override;
-    /// <summary>Takes the height typed, or says why it can't be.</summary>
-    bool take();
+    /// <summary>Sets the selected vertices to the height typed, or says why it can't be.</summary>
+    /// <returns>Whether they were set.</returns>
     bool apply();
 
     HeightEdit _edit;

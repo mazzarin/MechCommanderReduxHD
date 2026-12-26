@@ -16,38 +16,30 @@ void HeightBox::fill()
     takeKeys(HEIGHT);
 }
 
-bool HeightBox::take()
-{
-    const std::optional<CString> why = _edit.take(text(HEIGHT));
-
-    if (why.has_value())
-    {
-        refuse(HEIGHT, *why);
-    }
-
-    return !why.has_value();
-}
-
 bool HeightBox::apply()
 {
-    const bool isDone = _edit.apply();
+    const std::expected<bool, CString> isDone = _edit.apply(text(HEIGHT));
     _redraw();
-    return isDone;
+
+    if (!isDone.has_value())
+    {
+        refuse(HEIGHT, isDone.error());
+    }
+
+    return isDone.value_or(false);
 }
 
 void HeightBox::act(const UiAct& act)
 {
-    // As Windows' box, which has it from the original: a height it refuses applies the last good one.
     if (isClickOn(act, APPLY))
     {
-        take();
         apply();
     }
 }
 
 void HeightBox::accept()
 {
-    if (take() && apply())
+    if (apply())
     {
         _edit.keep();
         end(true);
