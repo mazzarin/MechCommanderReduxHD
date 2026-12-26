@@ -46,11 +46,32 @@ add_custom_target(mc_editor_ui DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/mc_editor_ui.
 
 # The program beside the game's in the app, as MCEditor.exe is on Windows: its window, and the map command (--map,
 # apps/MCEditor/MapCommand.h). MCRedux copies it into the app and signs it.
-add_executable(MCEditor ${MC_EDITOR_DIR}/portable/PortableMain.cpp ${MC_SRC}/apps/MCRedux/MCGameFolder.cpp
-                        ${MC_SRC}/apps/MCRedux/MCRestart.cpp)
-target_link_libraries(MCEditor PRIVATE mc_editor_window mc_editor MCCore "-framework CoreGraphics" "-framework Foundation"
-                      "-framework IOKit" "-framework Metal" "-framework Security")
+set(MC_EDITOR_PROGRAM_SOURCES ${MC_EDITOR_DIR}/portable/PortableMain.cpp ${MC_SRC}/apps/MCRedux/MCGameFolder.cpp
+                              ${MC_SRC}/apps/MCRedux/MCRestart.cpp)
+set(MC_EDITOR_PROGRAM_LIBRARIES mc_editor_window mc_editor MCCore "-framework CoreGraphics" "-framework Foundation"
+                                "-framework IOKit" "-framework Metal" "-framework Security")
+add_executable(MCEditor ${MC_EDITOR_PROGRAM_SOURCES})
+target_link_libraries(MCEditor PRIVATE ${MC_EDITOR_PROGRAM_LIBRARIES})
 add_dependencies(MCEditor mc_editor_ui)
+
+if(APPLE)
+  # The same program as an app of its own beside the game's, "MechCommander Mission Editor.app", for a double click: the
+  # window's documents and the Windows editor's icon at the Mac's sizes (src/res/MCEditor.icns: its one picture, 32 pixels
+  # a side, each pixel kept square) in its resources. Built as MCEditorApp; MCEditorMac finishes it on every build, as
+  # MCRedux does the game's: the Info.plist version.cmake wrote, then the ad-hoc signature.
+  set(MC_EDITOR_ICON ${MC_SRC}/res/MCEditor.icns)
+  set_source_files_properties(${MC_EDITOR_ICON} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+  add_executable(MCEditorApp MACOSX_BUNDLE ${MC_EDITOR_PROGRAM_SOURCES} ${MC_EDITOR_UI_FILES} ${MC_EDITOR_ICON})
+  set_target_properties(MCEditorApp PROPERTIES OUTPUT_NAME "MechCommander Mission Editor")
+  target_link_libraries(MCEditorApp PRIVATE ${MC_EDITOR_PROGRAM_LIBRARIES})
+  add_custom_target(MCEditorMac ALL
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different ${MC_GENERATED_DIR}/EditorInfo.plist
+            $<TARGET_BUNDLE_CONTENT_DIR:MCEditorApp>/Info.plist
+    COMMAND codesign --force --sign - $<TARGET_BUNDLE_DIR:MCEditorApp>
+    COMMENT "Signing MechCommander Mission Editor.app (ad hoc)"
+    VERBATIM)
+  add_dependencies(MCEditorMac MCEditorApp mc_version)
+endif()
 
 # The window's tests run it unseen, by a script.
 set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/EditorEventBoxTests.cpp

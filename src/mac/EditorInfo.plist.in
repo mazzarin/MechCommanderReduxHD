@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The map editor's app's Info.plist; version.cmake fills in the version, the build and the oldest macOS, as the game's. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>MechCommander Mission Editor</string>
+  <key>CFBundleExecutable</key>
+  <string>MechCommander Mission Editor</string>
+  <key>CFBundleIconFile</key>
+  <string>MCEditor</string>
+  <key>CFBundleIdentifier</key>
+  <string>io.github.revenantbob.mechcommanderredux.editor</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>MechCommander Mission Editor</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>@MC_BUNDLE_VERSION@</string>
+  <key>CFBundleVersion</key>
+  <string>@MC_BUNDLE_BUILD@</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>@MC_MIN_MACOS@</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+</dict>
+</plist>

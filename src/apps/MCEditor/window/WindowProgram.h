@@ -53,5 +53,11 @@ std::expected<WindowOptions, std::string> windowOptionsOf(std::span<const std::s
 /// <returns>The program's exit code: 0, or 1 where it couldn't run or a step of the script went wrong.</returns>
 int runEditorWindow(const WindowOptions& options, std::ostream& out);
 
+/// <summary>
+/// The game's program for the editor's, <paramref name="editor"/>: the one beside it, as in the game's app; else that of an
+/// app in the folder the editor's own app is in, the first by name. Where there's neither, the one that would be beside it.
+/// </summary>
+std::filesystem::path gameProgramFor(const std::filesystem::path& editor);
+
 /// <summary>The file of the player's Redux folder <paramref name="player"/> that keeps the window's settings.</summary>
 std::filesystem::path windowSettingsIn(const std::filesystem::path& player);

@@ -1,8 +1,8 @@
 # MechCommander Redux HD: the Map Editor
 
 With the map editor, you make maps and missions for MechCommander Redux HD ("Redux HD"). The editor is the program
-`MCEditor.exe` on Windows. Its title bar shows "MechCommander Mission Editor". On a Mac, the editor has some
-differences. Refer to [The Editor on a Mac](#the-editor-on-a-mac). You can play the game without the editor.
+`MCEditor.exe` on Windows and the app "MechCommander Mission Editor" on a Mac. On a Mac, the editor has some differences.
+Refer to [The Editor on a Mac](#the-editor-on-a-mac). You can play the game without the editor.
 
 **Start here**
 
@@ -132,15 +132,20 @@ Only one editor can be open. If you start the editor again, Windows shows the ed
 
 ### The Editor on a Mac
 
-The editor is the program `MCEditor` in `Contents/MacOS` of the app of the game. The game folder must contain the folder
-`Teditor` from an [installed editor](#do-the-setup). To start the editor, write this in a Terminal:
+The editor is the app **MechCommander Mission Editor**. It is in the same folder as the app of the game. The game folder
+must contain the folder `Teditor` from an [installed editor](#do-the-setup).
+
+1. If you did not start the game before, start it one time. The editor uses the game folder that the game uses.
+2. Double-click **MechCommander Mission Editor**.
+
+To use a different game folder, write this in a Terminal, with the path of that folder:
 
 ```
-"/Applications/MechCommander Redux HD/MechCommander Redux HD.app/Contents/MacOS/MCEditor"
+open -a "MechCommander Mission Editor" --args --data "/Games/MechCommander Gold"
 ```
 
-If the editor does not find the game folder, give the folder with [`--data`](#command-line-options). The menus are in the
-menu bar of the Mac. For a shortcut with Ctrl, push Command. To zoom, hold Command and turn the wheel of the mouse.
+The menus are in the menu bar of the Mac. For a shortcut with Ctrl, push Command. To zoom, hold Command and turn the wheel
+of the mouse.
 
 On a Mac, you can do these tasks in the window of the editor:
 
@@ -1291,8 +1296,8 @@ The preview shows a match map in the game. It is not available for a solo missio
 3. Click RESUME to start the battle. The computer units then obey their orders.
 4. Click ABORT MISSION to close the game.
 
-On Windows, the game file `MCRedux.exe` must be in the same folder as `MCEditor.exe`. On a Mac, the editor starts the
-app that it is in.
+On Windows, the game file `MCRedux.exe` must be in the same folder as `MCEditor.exe`. On a Mac, the app of the game must be
+in the same folder as the app of the editor.
 
 ## Give a Map to Other Players
 
