@@ -706,6 +706,9 @@ TEST_CASE("Editor window: a mission's settings take what their boxes can have, a
     CHECK_EQ(said(solo.take(SettingNumber::TimeLimit, "2")),
              std::string(resourceText(IDS_THE_TIME_LIMIT_MUST).GetString()));
     CHECK_EQ(said(solo.take(SettingNumber::TimeLimit, "")), "Enter a positive integer.");
+    // The original's own message has no sign; the others have the warning's.
+    CHECK_EQ(refusalStyle(resourceText(IDS_THE_TIME_LIMIT_MUST)), static_cast<UINT>(MB_OK));
+    CHECK_EQ(refusalStyle("Enter a positive integer."), static_cast<UINT>(MB_OK | MB_ICONEXCLAMATION));
     CHECK_EQ(solo.settings().timeLimit, 750L);
     CHECK_EQ(said(solo.take(SettingNumber::TimeLimit, "0")), "");
     CHECK_EQ(solo.settings().timeLimit, 0L);

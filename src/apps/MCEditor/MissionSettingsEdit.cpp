@@ -212,6 +212,11 @@ std::expected<long, CString> timeLimitTyped(const CString& typed, long before)
     return *minutes == before / SECONDS_PER_MINUTE ? before : *minutes * SECONDS_PER_MINUTE;
 }
 
+UINT refusalStyle(const CString& refusal)
+{
+    return refusal == resourceText(IDS_THE_TIME_LIMIT_MUST) ? MB_OK : MB_OK | MB_ICONEXCLAMATION;
+}
+
 bool putTimeLimit(MultiMap& map, long seconds)
 {
     MissionSettings settings = map.team1Settings();
