@@ -148,13 +148,16 @@ namespace
     }
 
     /// <summary>
-    /// The mission's text that the map <paramref name="name"/> in the game's Maps folder came with; none when it has none,
-    /// as a .dpk's, or has mistakes: its finished files then have its mission, as those of the game's maps do.
+    /// The text of the mission <paramref name="name"/> where the game has it packed with its finished files: in its Maps
+    /// folder, or in its own archives, as a map of its own made in the editor. None when they came without it, as a .dpk's
+    /// and those of 1998's maps, or it has mistakes: they alone have the mission then.
     /// </summary>
-    std::optional<std::string> addedText(const GameFiles& files, const CString& name)
+    std::optional<std::string> packedText(const GameFiles& files, const std::string& name)
     {
-        const std::string path = missionTextOf(name.GetString());
-        const auto bytes = files.isAdded(path) ? files.read(path) : std::nullopt;
+        const std::string path = missionTextOf(name);
+        const std::string played = "data\\missions\\" + name + FIT_EXTENSION;
+        // The game plays a mission loose in its folder over a packed one of its name, whose text isn't that one's.
+        const auto bytes = files.isLoose(played) ? std::nullopt : files.read(path);
 
         if (!bytes.has_value())
         {
@@ -350,7 +353,18 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
 
         if (room.empty() && !isLooseText)
         {
-            text = addedText(files, mission);
+            text = packedText(files, mission.GetString());
+        }
+
+        // A finished map has its mission in the files the game plays, or in the text beside them, if it has one.
+        std::optional<FinishedMap> finished =
+            text.has_value() || hasRow ? std::nullopt : finishedMission(files, mission, room);
+        const std::string played = finished.has_value() ? finished->Script : std::string(mission.GetString());
+
+        if (finished.has_value())
+        {
+            text = packedText(files, finished->Mission);
+            finished = text.has_value() ? std::nullopt : std::move(finished);
         }
 
         const MCMissionReading reading = text.has_value() ? MCReadMission(*text) : MCMissionReading{};
@@ -365,21 +379,17 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
             match = row->second.match;
         }
 
-        // A finished map has its mission in the files the game plays.
-        const std::optional<FinishedMap> finished =
-            text.has_value() || hasRow ? std::nullopt : finishedMission(files, mission, room);
         match = match || finished.has_value();
         const CString fitPath = dataPath + "Data\\Terrain\\" + mission + FIT_EXTENSION;
         // One on another map's ground has no files to save over yet: those of the ground's name are the other mission's.
         const bool isAnothers = !room.empty() && mission.CompareNoCase(room.c_str()) != 0;
         const bool hasFiles = !isAnothers && FileStamp::of(fitPath) != FileStamp{};
-        // An added map's own script is in its package, as its mission is, under its script's name: without it, a save under
-        // another name would leave it out of the mission.
-        const bool isAddedText = text.has_value() && !isLooseText;
-        const std::string played = finished.has_value() ? finished->Script : std::string(mission.GetString());
+        // A packed map's own script is packed as its mission is, under its script's name: without it, a save under another
+        // name would leave it out of the mission.
+        const bool isPackedText = text.has_value() && !isLooseText;
         const std::string scriptPath = std::format("Data\\Missions\\{}{}", played, OWN_SCRIPT_SUFFIX);
         const bool isPacked =
-            (!hasFiles || isAddedText || finished.has_value()) && files.sizeOf(scriptPath).has_value();
+            (!hasFiles || isPackedText || finished.has_value()) && files.sizeOf(scriptPath).has_value();
         std::optional<std::vector<uint8_t>> script = isPacked ? files.read(scriptPath) : std::nullopt;
 
         if (isPacked && !script.has_value())

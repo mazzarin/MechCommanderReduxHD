@@ -756,6 +756,77 @@ TEST_CASE("Finished map: a .dpk in the game's Maps folder opens by its map's nam
     CHECK(shown.Text.contains("Its mission isn't shown: it came without its text"));
 }
 
+/// A map of the game's own that was made in the editor (the Starbase) is in its archives with its mission's text and script.
+TEST_CASE("Finished map: a map in the game's archives with its mission's text opens from that")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    static constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
+    std::vector<FastEntry> packed;
+    std::string text;
+    std::string room;
+    std::string settings;
+
+    {
+        const MCEditorTestGame game("finished-archived-made");
+        TakeMissions(game);
+        WriteBytes(game.DataFolder() / "Missions" / "mybase_OWN.abi", OwnPart);
+
+        for (auto& [file, bytes] : MakeOwnMap(game))
+        {
+            std::string path = "data\\" + file;
+            std::ranges::replace(path, '/', '\\');
+            std::ranges::transform(path, path.begin(), [](unsigned char c) { return static_cast<char>(tolower(c)); });
+            settings = path == "data\\missions\\mybase.fit" ? bytes : settings;
+
+            if (path.ends_with(".mpk"))
+            {
+                room = bytes;
+            }
+            else
+            {
+                packed.push_back({.Name = std::move(path), .Data = {bytes.begin(), bytes.end()}});
+            }
+        }
+
+        text = Bytes(game.TextPath(OwnMap));
+    }
+
+    REQUIRE(!room.empty());
+    REQUIRE(!settings.empty());
+    packed.push_back({.Name = "data\\missions\\mybase.mission.json", .Data = {text.begin(), text.end()}});
+    const std::vector<uint8_t> archive = BuildFastFile(packed);
+    const MCEditorTestGame game("finished-archived");
+    game.TakeUnitArchive();
+    WriteBytes(game.DataFolder().parent_path() / "MYBASE.FST", std::string(archive.begin(), archive.end()));
+    WriteBytes(game.DataFolder() / "savegame" / "mybase.mpk", room);
+    MapDocument document;
+    REQUIRE(document.openMissions() != nullptr);
+    const std::vector<MapListing> maps = document.listMaps();
+    const MapListing* const listed = ByRoom(maps, OwnMap);
+    REQUIRE(listed != nullptr);
+    REQUIRE(document.openMission(listed->name, true, listed->room));
+    // Nothing is read back out of the finished files.
+    CHECK(!document.readBackNotes.has_value());
+    CHECK_EQ(document.missionText.text, text);
+    const std::string mission = MCMissionText(MCReadMission(text).Mission);
+    CHECK_EQ(MCMissionText(missionOf(*document.map)), mission);
+    const auto script = document.ownScript();
+    REQUIRE(script.has_value() && script->has_value());
+    CHECK_EQ(std::string((*script)->begin(), (*script)->end()), OwnPart);
+    REQUIRE(document.saveAll(game.MapPath("mycopy"), true));
+    CHECK_EQ(MCMissionText(MCReadMission(Bytes(game.TextPath("mycopy"))).Mission), mission);
+    CHECK_EQ(Bytes(game.DataFolder() / "Missions" / "mycopy_OWN.abi"), OwnPart);
+
+    // The game plays a loose mission of the name instead, which the archive's text says nothing of.
+    WriteBytes(game.DataFolder() / "Missions" / "mybase.fit", settings);
+    REQUIRE(document.openMission(listed->name, true, listed->room));
+    CHECK(document.readBackNotes.has_value());
+}
+
 TEST_CASE("Finished map: a mission on another map's ground is never saved as that map's own")
 {
     if (!MCEditorTestGame::HasEditor())
