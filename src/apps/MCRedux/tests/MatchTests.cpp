@@ -4392,6 +4392,14 @@ namespace
         return unit->GetAwake() != 0;
     }
 
+    /// <summary>Whether a unit that withdraws has left this game's battle.</summary>
+    bool HasLeft(int32_t part)
+    {
+        const std::shared_ptr<MCMover> unit = GetMoverFromPartId(part);
+        REQUIRE(unit != nullptr);
+        return unit->HasWithdrawn();
+    }
+
     /// <summary>
     /// A guest's part of the waves' test: the first wave in BOB's battle, the second in ANN's, once in each game, and
     /// team 1's win by the depot it took while BOB hosted.
@@ -4409,6 +4417,8 @@ namespace
         PlayTo("the first wave", [&map] { return IsAwake(map.First); });
         CHECK_EQ(TimesOf(MCWavesMap::Waves), 1);
         CHECK(!IsAwake(map.Second));
+        // The computer's unit that withdraws leaves BOB's game, and with it this one.
+        PlayTo("the leaver gone", [&map] { return HasLeft(map.Leaver); });
         Say(WordOf(folder, HeardWord, name), "1");
         PlayTo("BOB's game gone", [] { return MCTestGuest::PlayerNamed(HostName) == nullptr; });
         CHECK(!IsAwake(map.Second));
@@ -4461,6 +4471,7 @@ namespace
         WaitForWord(folder, HeardWord, GuestName, ended);
         WaitForWord(folder, HeardWord, ThirdName, ended);
         CHECK(!IsAwake(map.Second));
+        CHECK(HasLeft(map.Leaver));
         DropLinks();
         Say(folder / HostActedSignal, "1");
 

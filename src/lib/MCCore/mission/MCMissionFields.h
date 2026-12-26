@@ -958,10 +958,7 @@ namespace MCMissionFields
 
         void Entry(std::string_view key, int32_t value)
         {
-            const std::string text = value == MCUnitEntry::OutOfPlay ? std::string(MCMissionWords::Never)
-                                     : value == MCUnitEntry::Asleep  ? std::string(MCMissionWords::Asleep)
-                                                                     : MCUnitEntryTimeText(value);
-            Put(key, text, value != MCUnitEntry::InPlay);
+            Put(key, MCMissionWords::EntryText(value), value != MCUnitEntry::InPlay);
         }
 
         void Cell(std::string_view key, const MCMapCell& value) { Put(key, Json(value), true); }

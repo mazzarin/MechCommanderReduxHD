@@ -81,6 +81,14 @@ struct MCBlockedDropZone
     int32_t Team = 0;
 };
 
+/// <summary>A point of a unit's path where no unit can go: in water, on a cliff or a building, or past the map's edge.</summary>
+struct MCBlockedPoint
+{
+    MCMapPiece Unit;
+    int32_t Col = 0;
+    int32_t Row = 0;
+};
+
 /// <summary>An objective about more units than its side of the map has: it can't be won, or is lost at once.</summary>
 struct MCShortObjective
 {
@@ -122,6 +130,7 @@ struct MCMapFacts
     std::vector<MCUnmendedUnit> UnmendedUnits;
     std::vector<MCUnscriptedUnit> UnscriptedUnits;
     std::vector<MCBlockedDropZone> BlockedDropZones;
+    std::vector<MCBlockedPoint> BlockedPoints;
     /// <summary>What stops its events from being played, a sentence each.</summary>
     std::vector<std::string> EventMistakes;
     /// <summary>What of its events will never come to anything, a sentence each.</summary>
@@ -166,6 +175,7 @@ enum class MCMapProblemKind
     StuckUnit,
     UnmendedUnit,
     BlockedDropZone,
+    BlockedPoint,
     MovementNotChecked,
     UnlinkedControl,
     // What a save changes of a mission read from a finished map's files.

@@ -74,6 +74,11 @@ public:
     /// </summary>
     /// <remarks>0x00450270.</remarks>
     static bool controls(int32_t controllerClass, int32_t targetClass);
+    /// <summary>
+    /// Port-only: whether what a controller of class <paramref name="controllerClass"/> controls has its side: a power
+    /// station's turret controls keep theirs.
+    /// </summary>
+    static bool givesSide(int32_t controllerClass);
 
     /// <summary>The controller's object id.</summary>
     uint32_t id;

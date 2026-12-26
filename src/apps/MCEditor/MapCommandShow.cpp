@@ -9,6 +9,8 @@
 #include "ObjectLibrary.h"
 #include "PieceCatalog.h"
 #include "TileLibrary.h"
+#include "mission/MCEventSentence.h"
+#include "mission/MCMissionEventFields.h"
 
 #include <format>
 #include <set>
@@ -57,10 +59,11 @@ namespace
                 showZones();
             }
 
-            // An area has no objectives of its own.
+            // An area has no objectives or events of its own.
             if (_hasMission && !_isArea)
             {
                 showObjectives();
+                showEvents();
             }
 
             showOthers();
@@ -134,8 +137,9 @@ namespace
             {
                 const auto cells = static_cast<size_t>(_area.right - _area.left + 1) *
                                    static_cast<size_t>(_area.bottom - _area.top + 1);
-                line(std::format("Units can't go to {} of {} {} cells: they're in the map's corners.", count,
-                                 _isArea ? "these" : "its", cells));
+                line(std::format(
+                    "Units can't go to {} of {} {} cells: the map's corners, and water and cliffs that reach them.",
+                    count, _isArea ? "these" : "its", cells));
             }
         }
 
@@ -230,7 +234,7 @@ namespace
             line(std::format("\nThe ground, a letter a tile (3 cells), each named by its first cell: {}.", legend));
             line(columns);
             _report.text += grounds;
-            line("\nHeights, at each tile's top left corner (0 is water):");
+            line("\nHeights, at each tile's top left corner:");
             line(columns);
             _report.text += heights;
         }
@@ -338,6 +342,20 @@ namespace
                     lines += " " + cellText(point.Col, point.Row);
                 }
 
+                for (const MCMissionOrders& next : unit.Then)
+                {
+                    const std::string_view word = MCMissionWords::Orders[static_cast<size_t>(next.Do)];
+                    json["then"].push_back(word);
+                    lines += std::format(", then {}", word);
+                }
+
+                if (unit.Entry != MCUnitEntry::InPlay)
+                {
+                    const std::string entry = MCMissionWords::EntryText(unit.Entry);
+                    json["comes in at"] = entry;
+                    lines += std::format(", comes in at \"{}\"", entry);
+                }
+
                 if (unit.RepairsAt > 0)
                 {
                     json["repairs at"] = unit.RepairsAt;
@@ -362,6 +380,36 @@ namespace
             }
 
             heading(count, "unit", "units");
+            _report.text += lines;
+        }
+
+        /// <summary>The mission's events in words.</summary>
+        void showEvents()
+        {
+            _report.json["events"] = MCOrderedJson::array();
+            std::string lines;
+
+            for (const MCMissionEvent& event : _mission.Events)
+            {
+                MCOrderedJson json = {{"name", event.Name}};
+                lines += std::format("  \"{}\"{}:\n", event.Name, event.Again ? ", again and again" : "");
+                const auto list = [&]<typename Part>(std::string_view key, const std::vector<Part>& parts)
+                {
+                    for (const Part& part : parts)
+                    {
+                        const std::string sentence = MCEventSentence(part, _mission);
+                        json[std::string(key)].push_back(sentence);
+                        lines += std::format("    {}: {}\n", key, sentence);
+                    }
+                };
+
+                list(MCMissionFields::WhenKey, event.When);
+                list(MCMissionFields::OnlyIfKey, event.OnlyIf);
+                list(MCMissionFields::DoKey, event.Do);
+                _report.json["events"].push_back(std::move(json));
+            }
+
+            heading(_mission.Events.size(), "event", "events");
             _report.text += lines;
         }
 

@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "MissionEvents.h"
+#include "ControlLink.h"
 #include "EditorMap.h"
 #include "EventFindings.h"
 #include "MissionFile.h"
@@ -7,6 +8,7 @@
 #include "ObjectLibrary.h"
 #include "TileLibrary.h"
 #include "UnitBrain.h"
+#include "WaysOut.h"
 
 #include "mission/MCMissionEventFields.h"
 #include "platform/MCWindows1252.h"
@@ -182,6 +184,37 @@ namespace
             return parts;
         }
 
+        /// <summary>
+        /// Adds what the control buildings among <paramref name="things"/> control to <paramref name="parts"/>, theirs: a
+        /// linked building has the side of its control (ControlLink::givesSide).
+        /// </summary>
+        void addControlled(const std::vector<MCEventThing>& things, std::vector<int32_t>& parts) const
+        {
+            for (const MCEventThing& thing : things)
+            {
+                const std::optional<MCMapCell> at = cellOf(thing);
+                const EditorObject* control = at.has_value() ? _map.objectCoveringCell(at->Col, at->Row) : nullptr;
+                const ControlLink* link = control != nullptr && ControlLink::givesSide(objectIdClass(control->id))
+                                              ? _map.controlLinkFor(*control)
+                                              : nullptr;
+
+                if (link == nullptr)
+                {
+                    continue;
+                }
+
+                for (const LinkedStructure& linked : link->linked)
+                {
+                    const EditorObject* object = _map.objectCoveringCell(linked.cellCol, linked.cellRow);
+
+                    if (object != nullptr && !std::ranges::contains(parts, _map.objectPartId(*object)))
+                    {
+                        parts.push_back(_map.objectPartId(*object));
+                    }
+                }
+            }
+        }
+
         MCScriptPlace placeAt(const MCMapCell& cell) const
         {
             MCScriptPlace place;
@@ -333,6 +366,9 @@ namespace
                 case MCEventAct::Wake:
                 case MCEventAct::BringIn:
                     act.Parts = unitsNamed(source.Units);
+                    break;
+                case MCEventAct::Side:
+                    addControlled(source.Things, act.Parts);
                     break;
                 case MCEventAct::Voice:
                     act.Number = MCEventWords::VoiceNumbers[static_cast<size_t>(source.Number)];
@@ -551,7 +587,32 @@ std::vector<std::string> eventMistakes(EditorMap& map)
 
 std::vector<std::string> eventWarnings(EditorMap& map)
 {
-    std::vector<std::string> warnings = MCEventWarnings(missionOf(map));
+    const MCMissionSource mission = missionOf(map);
+    std::vector<std::string> warnings = MCEventWarnings(mission);
+
+    // A place past the map's edge, which no player sees.
+    for (const MCMissionEvent& event : mission.Events)
+    {
+        for (const MCEventAction& act : event.Do)
+        {
+            if (act.Act != MCEventAct::Reveal && !MCIsDisaster(act.Act))
+            {
+                continue;
+            }
+
+            for (const MCEventThing& thing : act.Things)
+            {
+                if (thing.Cell.has_value() && isPastEdge(map, thing.Cell->Col, thing.Cell->Row))
+                {
+                    warnings.push_back(std::format("{}: {} at [{}, {}] is past the map's edge, where no player sees it",
+                                                   MCMissionFields::Quoted(event.Name),
+                                                   MCEventWords::Acts[static_cast<size_t>(act.Act)], thing.Cell->Col,
+                                                   thing.Cell->Row));
+                }
+            }
+        }
+    }
+
     std::ranges::transform(warnings, warnings.begin(), sentenceOf);
     return warnings;
 }

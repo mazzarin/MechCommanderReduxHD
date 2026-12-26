@@ -470,7 +470,7 @@ TEST_CASE("Events box: a mistake is said of its own event and line, and in the p
                     "\"three\": it needs something that sets it off\n"
                     "\"three\": it needs something to do\n"
                     "[0/0]\"four\": an event can't come after itself\n"
-                    "warning \"four\": it can't happen: \"four\" can't\n"
+                    "warning \"four\": it can't happen: it waits for \"four\", which can't\n"
                     "warning No event decides objective 1 of team 1\n");
     CHECK_EQ(edit.findingsOf(0).size(), 3U);
     CHECK_EQ(edit.findingsOf(1, EventLine{EventList::Do, 1}).size(), 1U);

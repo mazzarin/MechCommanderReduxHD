@@ -479,6 +479,17 @@ namespace
             addEvent(line, std::format("{} {}", name, what), json);
         }
 
+        /// <summary>
+        /// Whether both teams of a match map have units of the map's own. No one plays the teams, so one without is beaten as
+        /// the mission starts.
+        /// </summary>
+        bool hasEveryTeam() const
+        {
+            const auto has = [this](int32_t side)
+            { return std::ranges::contains(_mission.Units, side, &MCMissionUnitSource::Side); };
+            return has(MCMapSide::Team1) && has(MCMapSide::Team2);
+        }
+
         static std::string ordinal(size_t place) { return std::format("order {}", place + 1); }
 
         void tellObjective(const MCTrialLine& line)
@@ -549,9 +560,11 @@ namespace
                                           : result >= LOWEST_WON ? "the mission was won"
                                                                  : "the mission was lost";
             _report.json["result"] = what;
-            addEvent(line,
-                     std::format("The mission's script ended it: {}.{}", what,
-                                 _map.isMatchMap() ? " A match with players would be over; the trial plays on." : ""),
+            const std::string_view after =
+                !_map.isMatchMap() ? ""
+                : hasEveryTeam()   ? " A match with players would be over; the trial plays on."
+                                   : " A match with players, who have units, would go on, as the trial does.";
+            addEvent(line, std::format("The mission's script ended it: {}.{}", what, after),
                      {{"what", "result"}, {"result", what}});
         }
 
@@ -620,6 +633,13 @@ namespace
                 _report.text += std::format("{}  The mission began, with {}{}.\n", clockText(0.0),
                                             counted(_started, "unit", "units"),
                                             _waiting == 0 ? "" : std::format(" and {} to come", _waiting));
+
+                if (_map.isMatchMap() && !hasEveryTeam())
+                {
+                    _report.text +=
+                        "         No one plays the teams, and a team without units of the map's own is beaten "
+                        "at once.\n";
+                }
             }
 
             _report.text += _lines;

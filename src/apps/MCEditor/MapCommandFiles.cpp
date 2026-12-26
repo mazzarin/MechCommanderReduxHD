@@ -227,7 +227,9 @@ namespace
             return std::format("{} is a map of the game's own. Choose another name.", name);
         }
 
-        return known != maps.end() ? std::optional(std::format("There is a map called {} already.", name))
+        return known != maps.end() ? std::optional(std::format("There is a map called {0} already: --map edit {0} "
+                                                               "changes it. A new map needs another name.",
+                                                               name))
                                    : std::nullopt;
     }
 

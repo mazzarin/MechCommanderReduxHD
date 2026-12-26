@@ -168,6 +168,14 @@ namespace MCMissionWords
     inline constexpr std::string_view Never = "never";
     /// <summary>Of a unit that stands on the map and does nothing until an event wakes it.</summary>
     inline constexpr std::string_view Asleep = "asleep";
+
+    /// <summary>When a unit comes in (MCUnitEntry), as the text says it.</summary>
+    inline std::string EntryText(int32_t entry)
+    {
+        return entry == MCUnitEntry::OutOfPlay ? std::string(Never)
+               : entry == MCUnitEntry::Asleep  ? std::string(Asleep)
+                                               : MCUnitEntryTimeText(entry);
+    }
 }
 
 /// <summary>What a mission's text may hold.</summary>

@@ -383,6 +383,56 @@ TEST_CASE_ISOLATED("game: a mission's events happen when they should and do what
     CHECK_EQ(CountOf(Thinned, MCEventCount::Times), 1);
 }
 
+/// <summary>A turret control's turrets have its side, whether an event gives it to a side or a unit captures it.</summary>
+TEST_CASE_ISOLATED("game: a turret control's turrets go to the side it goes to, by an event and by a capture")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = Start(R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Turrets",
+  "description": "Two controls, each with a turret.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": {
+    "given": { "type": "Turret Control", "at": [160, 250], "side": "third side", "controls": ["given turret"] },
+    "given turret": { "type": "Laser Turret", "at": [220, 250] },
+    "won": { "type": "Turret Control", "at": [160, 200], "side": "third side", "controls": ["won turret"] },
+    "won turret": { "type": "Laser Turret", "at": [260, 200] }
+  },
+  "units": {
+    "taker": { "type": "Bulldog", "at": [150, 200], "side": "team 1", "orders": { "do": "none" } }
+  },
+  "events": {
+    "gift": { "when": { "time": "0:03" }, "do": { "side": "given", "is": "team 1" } }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies", "description": "Win" }],
+    "team 2": [{ "do": "destroy all enemies", "description": "Win" }]
+  }
+})");
+    const int32_t team1 = played.Unit("taker")->GetAlignment();
+    const auto sideOf = [&played](std::string_view name) { return played.Building(name)->GetAlignment(); };
+
+    for (const std::string_view name : {"given", "given turret", "won", "won turret"})
+    {
+        CHECK(sideOf(name) != team1);
+    }
+
+    Play(4);
+    CHECK_EQ(sideOf("given"), team1);
+    CHECK_EQ(sideOf("given turret"), team1);
+    CHECK(sideOf("won turret") != team1);
+
+    Capture(played, "taker", "won");
+    Play(20);
+    CHECK_EQ(sideOf("won"), team1);
+    CHECK_EQ(sideOf("won turret"), team1);
+}
+
 /// <summary>
 /// The conditions and actions the mission above hasn't: by the clock's other end and an objective, and what a player is
 /// told, shown and let do.
@@ -558,7 +608,8 @@ MCWavesMap::MCGiven MCWavesMap::Give()
     }},
     "walker": {{
       "type": "Bulldog", "at": [100, 205], "side": "team 2", "orders": {{ "do": "go to", "path": [[100, 225]] }}
-    }}
+    }},
+    "leaver": {{ "type": "Bulldog", "at": [60, 165], "side": "team 2", "orders": {{ "do": "withdraw" }} }}
   }},
   "events": {{
     "waves": {{
@@ -585,6 +636,7 @@ MCWavesMap::MCGiven MCWavesMap::Give()
             .Depot = played.Parts.at("depot"),
             .First = played.Parts.at("first"),
             .Second = played.Parts.at("second"),
+            .Leaver = played.Parts.at("leaver"),
             .Shed = played.Parts.at("shed"),
             .Barn = played.Parts.at("barn")};
 }

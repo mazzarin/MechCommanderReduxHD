@@ -992,9 +992,9 @@ TEST_CASE("a mission's events that can't happen are told of, and an objective no
     };
 
     CHECK_EQ(warnings(std::string(Text)), "\"too late\" can't happen: the mission ends at 10:00\n"
-                                          "\"next\" can't happen: \"too late\" can't\n"
-                                          "\"a\" can't happen: \"b\" can't\n"
-                                          "\"b\" can't happen: \"a\" can't\n"
+                                          "\"next\" can't happen: it waits for \"too late\", which can't\n"
+                                          "\"a\" can't happen: it waits for \"b\", which can't\n"
+                                          "\"b\" can't happen: it waits for \"a\", which can't\n"
                                           "No event decides objective 1 of team 1\n");
 
     // Without a time limit any time comes.
@@ -1003,10 +1003,10 @@ TEST_CASE("a mission's events that can't happen are told of, and an objective no
     endless.replace(endless.find(Left), Left.size(), "\"after\": \"b\"");
     constexpr std::string_view Limit = "  \"time limit\": 10,\n";
     endless.erase(endless.find(Limit), Limit.size());
-    CHECK_EQ(warnings(endless), "\"a\" can't happen: \"b\" can't\n"
-                                "\"b\" can't happen: \"a\" can't\n"
-                                "\"either\" can't happen: \"b\" can't\n"
-                                "\"not then\" can't happen: \"either\" can't\n"
+    CHECK_EQ(warnings(endless), "\"a\" can't happen: it waits for \"b\", which can't\n"
+                                "\"b\" can't happen: it waits for \"a\", which can't\n"
+                                "\"either\" can't happen: it waits for \"b\", which can't\n"
+                                "\"not then\" can't happen: it waits for \"either\", which can't\n"
                                 "No event decides objective 1 of team 1\n");
 }
 

@@ -31,6 +31,8 @@ namespace MCWavesMap
         int32_t Depot = 0;
         int32_t First = 0;
         int32_t Second = 0;
+        /// <summary>A unit that withdraws from the start.</summary>
+        int32_t Leaver = 0;
         /// <summary>What the strike with the second wave falls on, and the middle of the earthquake with it.</summary>
         int32_t Shed = 0;
         int32_t Barn = 0;

@@ -407,7 +407,7 @@ namespace
                     const auto found = std::ranges::find(_mission.Events, ask.Event, &MCMissionEvent::Name);
                     return found == _mission.Events.end() || _canHappen[found - _mission.Events.begin()]
                                ? std::nullopt
-                               : std::optional(std::format("{} can't", Quoted(ask.Event)));
+                               : std::optional(std::format("it waits for {}, which can't", Quoted(ask.Event)));
                 }
                 case MCEventAsk::AnyOf:
                 {

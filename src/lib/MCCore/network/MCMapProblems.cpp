@@ -280,6 +280,14 @@ std::vector<MCMapProblem> MCMapProblemsOf(const MCMapFacts& map)
                             zone.Zone});
     }
 
+    for (const MCBlockedPoint& point : map.BlockedPoints)
+    {
+        problems.push_back({MCMapProblemKind::BlockedPoint,
+                            std::format("The path of {} has a point at [{}, {}], where units can't go.",
+                                        InSentence(point.Unit.Name), point.Col, point.Row),
+                            point.Unit});
+    }
+
     if (map.MovementMissing)
     {
         problems.push_back({MCMapProblemKind::MovementNotChecked, "Where units can move couldn't be checked.", {}});

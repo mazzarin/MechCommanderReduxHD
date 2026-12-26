@@ -356,9 +356,10 @@ TEST_CASE("Mission force: what the game hasn't, or a unit can't have, is named w
         return LinesOf(mistakesOnMap(*document.map, reading));
     };
 
-    CHECK_EQ(mistakesWith("\"Mad Cat W\", \"number\"", "\"Mad Cat\", \"number\""),
-             "9: force: there is no \"Mad Cat\": a 'Mech's has its variant, \"Mad Cat A\", \"Mad Cat W\" or \"Mad Cat "
-             "J\"\n");
+    CHECK_EQ(
+        mistakesWith("\"Mad Cat W\", \"number\"", "\"Mad Cat\", \"number\""),
+        "9: force: there is no \"Mad Cat\": a 'Mech's type has its variant, \"Mad Cat A\", \"Mad Cat W\" or \"Mad Cat "
+        "J\"\n");
     CHECK_EQ(mistakesWith("\"Machine Gun\": 2", "\"Machine Gum\": 2"),
              "10: force, Commando A: there is no weapon or sensor \"Machine Gum\"; did you mean \"Machine Gun\"?\n");
     CHECK_EQ(mistakesWith("[\"Hawk\"", "[\"Hawx\""), "13: force: there is no pilot \"Hawx\"; did you mean \"HAWK\"?\n");

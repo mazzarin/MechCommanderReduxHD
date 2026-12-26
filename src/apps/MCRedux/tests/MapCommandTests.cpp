@@ -272,7 +272,8 @@ TEST_CASE("Map command: a new map, changed, given a mission and built, is the ma
     CHECK_EQ(made.Code, Done);
     CHECK(Has(made.Text, "yard: a match map of 120 tiles, 357 cells a side.\n"));
     CHECK(std::filesystem::exists(game.TextPath(name)));
-    CHECK_EQ(Run({"new", name}).Text, "There is a map called yard already.\n");
+    CHECK_EQ(Run({"new", name}).Text,
+             "There is a map called yard already: --map edit yard changes it. A new map needs another name.\n");
 
     // Its mission is empty yet: that stops a build, not a change.
     const Ran empty = Run({"build", name});
@@ -673,6 +674,17 @@ TEST_CASE("Map command: play has the game play the built map, and tells what hap
     CHECK_EQ(told, "too early: stopped {\"destroyed\":\"plant\"}\nplant down: happened\n");
     CHECK_EQ(json["never happened"].dump(),
              R"([{"name":"too early","state":"never"},{"name":"too late","state":"never","untrue":{"time":"30:00"}}])");
+
+    // The leaver goes on to its next order as its five seconds are up.
+    const nlohmann::json& next = EventOf(json, "next order");
+    CHECK(next["name"] == "leaver");
+    CHECK_EQ(next["order"].get<int32_t>(), 2);
+    CHECK(next["do"] == "withdraw");
+    CHECK(next["as"] == "its 5 seconds were up");
+    const Ran shown = Run({"show", std::string(OwnMap)});
+    CHECK(Has(shown.Text, "\"leaver\", Bulldog [100, 205], team 1, none, then withdraw"));
+    CHECK(Has(shown.Text,
+              "  \"plant down\":\n    when: The plant is destroyed\n    do: Say to team 1: The plant is down.\n"));
 
     // Each unit as the minute ends: where its orders took it, the leaver on its way out.
     CHECK_EQ(json["units"].size(), 4U);

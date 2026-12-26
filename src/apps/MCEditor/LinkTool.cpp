@@ -360,7 +360,7 @@ bool LinkTool::apply(EditorMap& map, int32_t x, int32_t y, ToolKeys keys)
         links->addLinked(*target);
     }
 
-    if (controllerClass != OBJECT_CLASS_POWER_STATION && target->side != controller->side)
+    if (ControlLink::givesSide(controllerClass) && target->side != controller->side)
     {
         linkAction->recordSide(*target);
         target->side = controller->side;

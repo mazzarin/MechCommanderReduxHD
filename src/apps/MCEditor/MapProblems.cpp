@@ -9,6 +9,7 @@
 #include "ObjectLibrary.h"
 #include "OwnScript.h"
 #include "UnitBrain.h"
+#include "WaysOut.h"
 #include "ai/move.h"
 #include "network/MCMapUnits.h"
 
@@ -102,6 +103,48 @@ namespace
         }
 
         return broken;
+    }
+
+    /// <summary>
+    /// The points of the units' paths that <paramref name="movement"/> or the map's edge lets no unit go to, in the units'
+    /// order. A path of a finished map's is as its author drew it, and the game goes as near as it can.
+    /// </summary>
+    std::vector<MCBlockedPoint> blockedPoints(EditorMap& map, const ScenarioMap& movement)
+    {
+        std::vector<MCBlockedPoint> blocked;
+
+        for (const EditorObject* object : map.movers)
+        {
+            const auto* mover = static_cast<const MoverObject*>(object);
+
+            if (mover->brain == nullptr)
+            {
+                continue;
+            }
+
+            for (const OrderValue& value : mover->brain->values())
+            {
+                if (value.value.type != PARAMETER_PATH)
+                {
+                    continue;
+                }
+
+                for (const LocationParameter& point : static_cast<const PathParameter&>(value.value).points)
+                {
+                    int32_t col = 0;
+                    int32_t row = 0;
+                    map.worldToCell(point.x, point.y, &col, &row);
+
+                    if (isCellBlocked(movement, col, row) || isPastEdge(map, col, row))
+                    {
+                        blocked.push_back(
+                            {.Unit = pieceOf(*mover, objectLibrary->moverName(mover->id)), .Col = col, .Row = row});
+                    }
+                }
+            }
+        }
+
+        return blocked;
     }
 
     /// <summary>What a control of <paramref name="objectClass"/> is for, or empty for one that does something without links.</summary>
@@ -371,6 +414,7 @@ MCMapFacts mapFactsOf(EditorMap& map, const ScenarioMap* movement)
     }
 
     facts.StuckUnits = stuckUnits(map, *movement);
+    facts.BlockedPoints = blockedPoints(map, *movement);
 
     for (const EditorObject* zone : map.dropZones)
     {

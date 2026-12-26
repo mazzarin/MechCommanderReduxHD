@@ -25,6 +25,14 @@ namespace
     /// <summary>The cells between one way out and the next, along the map's columns.</summary>
     constexpr int32_t CELLS_APART = 12;
 
+    /// <summary>
+    /// The cells from the middle of <paramref name="map"/> to its edge, along its columns and its rows together.
+    /// </summary>
+    int32_t cellsToEdge(const EditorMap& map)
+    {
+        return map.maxCol * MAP_CELLS_PER_TILE / 2 - static_cast<int32_t>(EDGE_UNITS / CELL_UNITS);
+    }
+
     /// <summary>A map's cells, by whether a unit can get to them from others.</summary>
     class Ground
     {
@@ -114,6 +122,12 @@ namespace
     }
 }
 
+bool isPastEdge(const EditorMap& map, int32_t col, int32_t row)
+{
+    const int32_t middle = map.maxCol * MAP_CELLS_PER_TILE / 2;
+    return std::abs(col - middle) + std::abs(row - middle) > cellsToEdge(map);
+}
+
 std::vector<MCScriptPlace> waysOutOf(const EditorMap& map, const ScenarioMap& movement)
 {
     Ground ground(map, movement);
@@ -136,7 +150,7 @@ std::vector<MCScriptPlace> waysOutOf(const EditorMap& map, const ScenarioMap& mo
     }
 
     const int32_t middle = ground.cols() / 2;
-    const int32_t toEdge = middle - static_cast<int32_t>(EDGE_UNITS / CELL_UNITS) + CELLS_PAST_EDGE;
+    const int32_t toEdge = cellsToEdge(map) + CELLS_PAST_EDGE;
     std::vector<MCScriptPlace> ways;
 
     // The map is a diamond on its cells: for each column a way out up its rows and one down them.

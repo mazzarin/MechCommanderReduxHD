@@ -118,7 +118,7 @@ namespace
     /// </summary>
     bool givesItsSide(const EditorObject& control)
     {
-        return objectIdClass(control.id) != OBJECT_CLASS_POWER_STATION;
+        return ControlLink::givesSide(objectIdClass(control.id));
     }
 
     bool isMech(const EditorObject& unit)
@@ -803,7 +803,7 @@ namespace
             mech != types.end())
         {
             const std::string& own = mech->type->name;
-            return std::format(": a 'Mech's has its variant, \"{} A\", \"{} W\" or \"{} J\"", own, own, own);
+            return std::format(": a 'Mech's type has its variant, \"{} A\", \"{} W\" or \"{} J\"", own, own, own);
         }
 
         return meantOf(name, names);

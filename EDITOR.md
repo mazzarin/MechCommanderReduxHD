@@ -363,7 +363,8 @@ To set an exact height:
 3. Type a **Height** from 0 to 128.
 4. Click **OK**. To see the result before you close the box, click **Apply**.
 
-If a slope is too steep, the editor also moves the adjacent ground. If a building cannot stand on the new slope, the
+The height changes by a maximum of 2 between a tile and the next tile. If a slope is too steep, the editor also moves the
+adjacent ground. For example, a hill of 8 more than its ground has a slope of 4 tiles on each side. If a building cannot stand on the new slope, the
 editor removes it. If the building is a target, the editor asks you first.
 
 **Flatten** on one tile uses the lowest corner of the tile. **Flatten** on a selection uses the average height.
@@ -376,6 +377,9 @@ editor removes it. If the building is a target, the editor asks you first.
 
 The editor gives the tile and the ground around it one level. A lake can be at each height. You cannot put water on a
 tile that has a building.
+
+The adjacent tiles become the shore. Roads, walls and buildings cannot be on the shore. Keep a minimum of 2 tiles between
+the water that you paint and a road along it.
 
 ### Roads and Walls
 
@@ -393,9 +397,12 @@ change it to connect it to the adjacent pieces. If the automatic shape is not co
 **Overlays** has two pictures of a bridge, one for each direction.
 
 1. Click the picture with the correct direction.
-2. Click each tile that the bridge must cross.
+2. Click each tile that the bridge must cross. Start and end on the shore tiles, not on the first tile of water.
 
-The ends of a bridge connect to a road.
+The ends of a bridge connect to a road. Units can use a bridge only from its ends. If a bridge ends in the water,
+units go around it.
+
+For the [map command](#the-list-of-changes), `Bridge 1` goes along a column, and `Bridge 2` goes along a row.
 
 ### Forest, Trees and Rocks
 
@@ -489,6 +496,10 @@ To link buildings:
 A building can have only one control. A linked building goes to the side of its control. But a turret control keeps its
 side when you link it to a power station.
 
+During the battle, the linked buildings also go to the new side of their control. For example, a unit captures a turret
+control. Its turrets then fight for the team of that unit. An [event](#events) that changes the side of a control does
+the same.
+
 To remove a link:
 
 1. Click **Tools > Unlink Buildings** (U).
@@ -556,7 +567,7 @@ them. The editor asks you first.
 | **Ambush** | Sensors do not find it until the fight starts. |
 | **Escort** | It moves with a unit of its side. |
 | **None** | It does not move and it does not attack. |
-| **Withdraw** | It leaves the battle and the map. |
+| **Withdraw** | It moves to the nearest edge of the map, and leaves the battle there. It fires when it moves. |
 | **Start Over** | It does its orders again, from the first. |
 
 Some orders have more fields:
@@ -590,7 +601,8 @@ To give a path:
 4. If a point is wrong, push Backspace to remove it.
 5. Push Enter.
 
-A point cannot be on water, on a cliff or on a building.
+A unit cannot go to a point on water, on a cliff, on a building or in a [corner of the map](#positions-on-the-map). The
+[Problems pane](#the-problems-pane) shows such a point.
 
 ### A Sequence of Orders
 
@@ -881,7 +893,8 @@ Settings**.
 
 A new mission has 100,000 resource points and a drop weight of 990 tons.
 
-**Mission > Description** is the text of a match map. It can have 360 characters.
+**Mission > Description** is the text of a match map. It can have 360 characters. In the [text
+file](#the-text-file-of-a-mission), it can have 1,000.
 
 ### Time of Day
 
@@ -1089,6 +1102,8 @@ Click a problem to select its cause on the map.
 | "...goes for repairs, but its side has no..." | Put that repair bay on the map. Then give it the side of the unit. As an alternative, remove the number from [Goes for repairs at (%)](#repairs). |
 | "...runs the script..., which isn't in Data\Missions\Warriors." | Put the file of the script in that folder. As an alternative, remove the name from **Own script**. Refer to [A Script for a Unit](#a-script-for-a-unit). |
 | "...is where it can't move." | Move the unit to a position from which it can move. |
+| "The path of...has a point at..., where units can't go." | Give the unit a new [path](#orders). |
+| "...is past the map's edge, where no player sees it." | Change the position in the [event](#events). |
 | "This map has...objectives; a match holds 8." | Remove objectives until the two teams have 8 together. |
 | "This mission has a guard objective but no time limit. It may never end." | Set a [time limit](#time-limit). |
 | "The time limit of...is longer than the mission's." | Decrease the time limit of the [objective](#objectives). |
@@ -1405,6 +1420,9 @@ editor shows the numbers of the cell below the pointer.
 
 - `[0, 0]` is the top corner of the map in the editor. The column increases to the bottom right. The row increases to
   the bottom left.
+- For a line from left to right on the screen of the player, increase the column and decrease the row by the same number.
+  For a line from top to bottom, increase the two.
+- In a picture that the [map command](#the-map-command) makes, `[0, 0]` is at the top left.
 - One cell is approximately 8.5 m on each side, and one tile is approximately 26 m.
 
 Units cannot go into the four corners of the grid. The ground where they can go is a diamond. To make sure that a unit
@@ -1651,6 +1669,24 @@ the table shows a building, you can also write the position of a wall or a bridg
 If only events can make an objective a success, write `"do": "decided by events"` for the objective. Without a success
 before the end of the mission, it is a failure.
 
+A team must complete all its primary objectives to win. If one of two things must be sufficient, use one primary objective
+and an event. In this example, team 1 wins if it captures the headquarters, or if team 2 has no units left:
+
+```json
+"objectives": {
+  "team 1": [{ "do": "capture buildings", "targets": ["headquarters"], "description": "Capture the headquarters" }],
+  "team 2": [{ "do": "capture buildings", "targets": ["headquarters"], "description": "Capture the headquarters" }]
+},
+"events": {
+  "team 2 is out": {
+    "when": [{ "time": "1:00" }, { "units left": "team 2", "at most": 0 }],
+    "do": { "objective": 1, "of": "team 1", "is": "done" }
+  }
+}
+```
+
+Write the same event for team 1. The first minute gives the units of the players time to land.
+
 The command [`--map play`](#play-without-a-player) shows when each event occurred. If an event did not occur, it shows
 the condition that was not true.
 
@@ -1810,12 +1846,12 @@ folder `Teditor` from an [installed editor](#do-the-setup). A Terminal waits for
 |---|---|
 | `check NAME` | Shows the mistakes in the [text file](#the-text-file-of-a-mission) with their lines. Then it shows the same problems as the [Problems pane](#the-problems-pane). |
 | `build NAME` | Does the work of `check`. If no problem stops a save, it writes all the files that the game uses. |
-| `show NAME` | Shows the buildings, the units, the drop zones and the objectives of the map. It also shows the numbers that [scripts](#write-scripts) use. |
+| `show NAME` | Shows the buildings, the units, the drop zones, the objectives and the events of the map. It also shows the numbers that [scripts](#write-scripts) use. |
 | `show NAME --at 180,180 --size 60` | Shows one area, with its ground and its heights. |
-| `show NAME --types` | Shows the names of all the things that you can put on the map. |
+| `show NAME --types` | Shows the names of all the things that you can put on the map. If you do not have a map, use one of the game, such as `starbase`. |
 | `picture NAME` | Makes a picture of the map from above, with positions and names. The file is `NAME.png` in the current folder. |
 | `play NAME` | [Plays the map](#play-without-a-player) and shows what occurred. |
-| `new NAME` | Makes a new map with an empty mission. |
+| `new NAME` | Makes a new map with an empty mission. It does not replace a map. |
 | `new NAME --from MAP` | Makes a copy of a map and its mission. The map can be one of the maps of the game. |
 | `edit NAME FILE` | Changes the map with a [list of changes](#the-list-of-changes). |
 | `read NAME` | Writes the text file of a map that does not have one, such as a map from a different person. |
@@ -1927,7 +1963,7 @@ The list is JSON, and it can contain comments. Each change has one of these word
 | `"paint": "Grass"` | `"area"` | Paints the ground. |
 | `"lay": "Paved Road"` | `"path"` or `"area"` | Puts a road, a wall, a bridge or a different overlay along the path or in the area. |
 | `"trees": "Forest"` | `"area"` | Puts forest on the tiles. `"Spray Trees"` puts single trees there. |
-| `"height": 12` | `"area"` | Gives the ground a height from 0 to 60. |
+| `"height": 12` | `"area"` | Gives the ground a height from 0 to 60. The maximum in the editor is 128. |
 | `"raise": 3` | `"area"` | Raises the ground by this number. A negative number lowers it. |
 | `"flatten": [150, 150, 209, 209]` | None | Makes this area flat at its average height. |
 | `"place": "Hangar"` | `"at"`, and optionally `"look"` | Puts a building or a tree there. `"look"` is the number of its direction, from 1. |
@@ -1953,16 +1989,25 @@ The list does not put units, drop zones or sides on the map. These are in the te
 `play` starts the game with no person at the controls. The game has no window and no sound, and it is faster than a
 usual battle. The map must have the files that `build` writes. After each change, use `build` again.
 
-- On a match map, only the units and the turrets of the map fight. The teams have no units of players. If a team wins,
-  the battle continues to the end of the time.
+- On a match map, only the units and the turrets of the map fight. The teams have no units of players. As a result, an
+  objective can fail at the start. If a team wins, the battle continues to the end of the time.
 - In a solo mission, the units of the [player](#the-force-and-the-shop) land and stay there. With `--attack`, they go to
   the nearest enemy and attack it.
 
-`--minutes 10` sets the time in the battle, from 1 to 60 minutes. Without this option, the time is 5 minutes.
+To examine the events of a match map, make a copy. Add units that act as the teams:
+
+1. Type `MCRedux.exe --map new test --from NAME`.
+2. In `test.mission.json`, add units with the side `"team 1"` or `"team 2"`. Give them a path to the location of the
+   event.
+3. Use `build test`. Then use `play test`.
+
+`--minutes 10` sets the time in the battle, from 1 to 60 minutes. Without this option, the time is 5 minutes. A battle of
+14 minutes takes approximately 2 minutes.
 
 The result shows these things:
 
 - When a unit came in, withdrew, or was damaged too much to continue
+- When a unit started the next of its orders, and the cause
 - Which units and buildings the weapons destroyed, and which side captured a building
 - Which objectives are complete, and which failed
 - Which side won
