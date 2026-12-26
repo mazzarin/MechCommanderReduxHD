@@ -90,6 +90,11 @@ protected:
 
     /// <summary>Handles ON_WM_QUERYNEWPALETTE(): passes it to every child window first.</summary>
     afx_msg BOOL OnQueryNewPalette();
+    /// <summary>
+    /// Handles ON_WM_HELPINFO(): Windows' own message for F1, from any window of the editor's: shows the guide. It comes
+    /// for Shift+F1 too, which is a shortcut (ID_CONTEXT_HELP). F1 can't be one as well: the guide would open twice.
+    /// </summary>
+    afx_msg BOOL OnHelpInfo(HELPINFO* pHelpInfo);
 
     /// <summary>Handles ON_COMMAND(ID_FILE_OPEN).</summary>
     afx_msg void OnFileOpen();
