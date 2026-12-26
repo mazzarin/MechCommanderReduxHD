@@ -6,6 +6,7 @@
 #include "MissionForce.h"
 #include "MissionTextFile.h"
 #include "MultiMap.h"
+#include "OwnScript.h"
 #include "lib/MCJsonText.h"
 #include "network/MCMapNeeds.h"
 #include "network/MCMatchFeatures.h"
@@ -192,13 +193,20 @@ namespace
     }
 
     /// <summary>
-    /// The files of map <paramref name="name"/> as its save wrote them, those of its units and shop called
-    /// <paramref name="own"/> among them; or why it can't be packed.
+    /// The files of <paramref name="map"/>, called <paramref name="name"/>, as its save wrote them, those of its units and
+    /// shop called <paramref name="own"/> among them; or why it can't be packed.
     /// </summary>
-    std::expected<std::vector<MCMapFile>, std::string> filesToPack(const CString& name, MCKind kind,
+    std::expected<std::vector<MCMapFile>, std::string> filesToPack(const EditorMap& map, const CString& name,
+                                                                   MCKind kind,
                                                                    const std::set<std::string, std::less<>>& own)
     {
         const std::string file = MCMapPackage::Lowered(static_cast<LPCTSTR>(name));
+
+        if (const std::optional<std::string> why = whyUnitScriptsStay(map); why.has_value())
+        {
+            return std::unexpected(std::format("{} can't be packed. {}", file, *why));
+        }
+
         MCMapPackage::MCResult<std::vector<MCMapFile>> files =
             MCAddedMaps::MCMapsThere(editorPlaces()).FilesOf(file, kind, own);
 
@@ -347,7 +355,8 @@ std::expected<MCList, std::string> packMap(const EditorMap& map, const CString& 
     const std::string shown(trimmed(title));
     facts->Name = MCMapPackage::IsName(shown) ? shown : file;
     facts->Needs = needsOf(map);
-    std::expected<std::vector<MCMapFile>, std::string> files = filesToPack(name, kind, ownNamesOf(map.ownFiles(name)));
+    std::expected<std::vector<MCMapFile>, std::string> files =
+        filesToPack(map, name, kind, ownNamesOf(map.ownFiles(name)));
     return files.has_value() ? writePackage(*facts, std::move(*files), name, asked, to)
                              : std::unexpected(files.error());
 }
@@ -357,7 +366,7 @@ std::expected<void, std::string> CampaignPack::add(const EditorMap& map, const C
     const std::string file = MCMapPackage::Lowered(static_cast<LPCTSTR>(name));
     // The company it starts with is the first mission's: a later one's stays out, with the shop.
     std::expected<std::vector<MCMapFile>, std::string> files =
-        filesToPack(name, MCKind::Solo, ownNamesOf(isFirst ? map.ownFiles(name) : map.EditorMap::ownFiles(name)));
+        filesToPack(map, name, MCKind::Solo, ownNamesOf(isFirst ? map.ownFiles(name) : map.EditorMap::ownFiles(name)));
 
     if (!files.has_value())
     {

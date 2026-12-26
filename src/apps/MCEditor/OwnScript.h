@@ -1,5 +1,7 @@
 #pragma once
 
+#include <expected>
+#include <optional>
 #include <string>
 
 class EditorMap;
@@ -41,8 +43,18 @@ bool copyOwnScript(const CString& from, const CString& name);
 /// </summary>
 bool hasUnitScript(const std::string& script);
 
-/// <summary>The lines of a distribution file's list for the scripts of <paramref name="map"/>'s units that aren't the game's.</summary>
-CString unitScriptsToPack(const EditorMap& map);
+/// <summary>
+/// Why the scripts of <paramref name="map"/>'s units can't go to another player with it, a sentence: one is neither in the
+/// game's folder nor its archives, as one that came with another map. None when they can.
+/// </summary>
+std::optional<std::string> whyUnitScriptsStay(const EditorMap& map);
+
+/// <summary>
+/// The lines of a distribution file's list for the scripts of <paramref name="map"/>'s units that aren't the game's, and
+/// what they and the map maker's own part of mission <paramref name="name"/>'s script include of such; or why they can't go
+/// along, a sentence.
+/// </summary>
+std::expected<CString, std::string> unitScriptsToPack(const EditorMap& map, const CString& name);
 
 /// <summary>The script a save writes for the units of mission <paramref name="name"/>, without its ".abl".</summary>
 CString ordersScriptOf(const CString& name);

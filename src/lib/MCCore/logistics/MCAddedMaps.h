@@ -73,6 +73,14 @@ namespace MCAddedMaps
         MCMapPackage::MCResult<std::vector<MCMapPackage::MCMapFile>> FilesOf(
             std::string_view file, MCMapPackage::MCKind kind, std::set<std::string, std::less<>> named) const;
 
+        /// <summary>
+        /// The loose scripts among <paramref name="paths"/>, and what they include that isn't the game's own; or why one
+        /// can't go along. For a .dpk, which has them by their own names and the map's files by a made-up one: a script
+        /// can't include one of those.
+        /// </summary>
+        MCMapPackage::MCResult<std::vector<MCMapPackage::MCMapFile>> ScriptsAt(
+            const std::vector<std::string>& paths) const;
+
     private:
         /// <summary>Loose files, by their paths as a list has them.</summary>
         using MCLooseFiles = std::map<std::string, std::filesystem::path, std::less<>>;
@@ -80,9 +88,11 @@ namespace MCAddedMaps
         static MCLooseFiles LooseIn(const std::filesystem::path& folder);
         void AddArchives(const std::filesystem::path& folder);
         /// <summary>
-        /// Adds to <paramref name="files"/> what its scripts include that isn't the game's own; or why that can't go along.
+        /// Adds to <paramref name="files"/> what the scripts at <paramref name="roots"/> include that isn't the
+        /// game's own, by their paths; or why that can't go along.
         /// </summary>
-        std::optional<std::string> AddIncluded(std::vector<MCMapPackage::MCMapFile>& files) const;
+        std::optional<std::string> AddIncluded(std::vector<MCMapPackage::MCMapFile>& files,
+                                               const std::vector<std::string>& roots) const;
 
         /// <summary>The game folder's, and those of the player's own folder, which play in place of any other.</summary>
         MCLooseFiles _Loose;

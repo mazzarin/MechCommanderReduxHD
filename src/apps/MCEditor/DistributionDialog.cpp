@@ -6,6 +6,7 @@
 #include "EditorPath.h"
 #include "EditorStatusBar.h"
 #include "MapPack.h"
+#include "OwnScript.h"
 #include "resource.h"
 #include "platform/MCWindows1252.h"
 
@@ -104,6 +105,12 @@ CString askDistributionFile(CWnd& parent, DreditorDoc& document, const CString& 
 
         if (endsWith(path, DPK_EXTENSION))
         {
+            if (const auto scripts = unitScriptsToPack(*document.map, name); !scripts.has_value())
+            {
+                parent.MessageBox(editorText(scripts.error()), caption, MB_ICONERROR);
+                continue;
+            }
+
             CFile test;
 
             if (test.Open(path, CFile::modeCreate | CFile::modeNoTruncate))

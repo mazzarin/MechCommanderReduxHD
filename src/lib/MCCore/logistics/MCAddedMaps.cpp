@@ -658,18 +658,16 @@ bool MCMapsThere::HasLoose(const MCListedFile& file) const
     return _Loose.contains(file.Path) || _Players.contains(file.Path);
 }
 
-std::optional<std::string> MCMapsThere::AddIncluded(std::vector<MCMapFile>& files) const
+std::optional<std::string> MCMapsThere::AddIncluded(std::vector<MCMapFile>& files,
+                                                    const std::vector<std::string>& roots) const
 {
-    // Each script with its module's folder, which its includes go by: the mission's and the units' own first.
+    // Each script with its module's folder, which its includes go by: one that two modules have is read for both.
     std::vector<std::pair<std::string, std::string>> scripts;
-    std::set<std::string> read;
+    std::set<std::pair<std::string, std::string>> read;
 
-    for (const MCMapFile& file : files)
+    for (const std::string& root : roots)
     {
-        if (file.Path.ends_with(ScriptExtension))
-        {
-            scripts.emplace_back(file.Path, file.Path.substr(0, file.Path.rfind('/') + 1));
-        }
+        scripts.emplace_back(root, root.substr(0, root.rfind('/') + 1));
     }
 
     for (size_t i = 0; i < scripts.size(); i++)
@@ -678,7 +676,7 @@ std::optional<std::string> MCMapsThere::AddIncluded(std::vector<MCMapFile>& file
         const auto [script, folder] = scripts[i];
         const auto file = std::ranges::find(files, script, &MCMapFile::Path);
 
-        if (file == files.end() || !read.insert(script).second)
+        if (file == files.end() || !read.emplace(script, folder).second)
         {
             continue;
         }
@@ -791,9 +789,46 @@ MCResult<std::vector<MCMapFile>> MCMapsThere::FilesOf(std::string_view file, MCK
         }
     }
 
-    unread = unread.has_value() ? unread : AddIncluded(files);
+    std::vector<std::string> roots;
+
+    for (const MCMapFile& taken : files)
+    {
+        if (taken.Path.ends_with(ScriptExtension))
+        {
+            roots.push_back(taken.Path);
+        }
+    }
+
+    unread = unread.has_value() ? unread : AddIncluded(files, roots);
     return unread.has_value() ? MCResult<std::vector<MCMapFile>>(std::unexpected(std::move(*unread)))
                               : std::move(files);
+}
+
+MCResult<std::vector<MCMapFile>> MCMapsThere::ScriptsAt(const std::vector<std::string>& paths) const
+{
+    std::vector<MCMapFile> files;
+
+    for (const std::string& path : paths)
+    {
+        const auto loose = _Loose.find(path);
+
+        if (loose == _Loose.end())
+        {
+            continue;
+        }
+
+        std::optional<std::vector<uint8_t>> bytes = MCMapPackage::BytesOf(loose->second);
+
+        if (!bytes.has_value())
+        {
+            return std::unexpected(std::format("{} can't be read.", MCFileSystem::ToUtf8(loose->second)));
+        }
+
+        files.push_back({.Path = path, .Bytes = std::move(*bytes)});
+    }
+
+    std::optional<std::string> why = AddIncluded(files, paths);
+    return why.has_value() ? MCResult<std::vector<MCMapFile>>(std::unexpected(std::move(*why))) : std::move(files);
 }
 
 namespace

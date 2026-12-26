@@ -421,7 +421,8 @@ void MultiView::OnFileWriteDistributionFileDpk()
 
     response.WriteString(hdPictures);
     response.WriteString(ownProfilesToPack(*map(), name));
-    response.WriteString(unitScriptsToPack(*map()));
+    // Asked before the file was: they can go along.
+    response.WriteString(unitScriptsToPack(*map(), name).value_or(CString()));
 
     if (orders)
     {

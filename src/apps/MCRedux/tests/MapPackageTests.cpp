@@ -1044,6 +1044,14 @@ TEST_CASE("Map package: what a map's own scripts include goes with it, but for t
     Write(missions / "starfall_own.abi", "#include_ \"shared.abi\"\n");
     CHECK_EQ(packed().error(), "data/missions/starfall_own.abi includes data/missions/shared.abi, which can't go in a "
                                "package: a map's scripts may include files in data/missions/warriors/.");
+
+    // One that a unit's script and the mission's both include has the includes of its own from each one's folder.
+    Write(missions / "warriors" / "Lookout.abl", "#include_ \"deeper.abi\"\n");
+    Write(missions / "warriors" / "deeper.abi", "#include_ \"local.abi\"\n");
+    Write(missions / "warriors" / "local.abi", "");
+    Write(missions / "starfall_own.abi", "#include \"data\\missions\\warriors\\deeper.abi\"\n");
+    CHECK_EQ(packed().error(),
+             "data/missions/warriors/deeper.abi includes data/missions/local.abi, which isn't there.");
 }
 
 TEST_CASE("Added maps: a new version keeps the place its map had before another map of its name")

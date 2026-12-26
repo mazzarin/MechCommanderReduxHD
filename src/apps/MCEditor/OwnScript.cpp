@@ -3,12 +3,16 @@
 #include "EditorFiles.h"
 #include "EditorMap.h"
 #include "GameFiles.h"
+#include "MapPack.h"
 #include "MoverObject.h"
+#include "logistics/MCAddedMaps.h"
 #include "mission/MCOrdersScript.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <format>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <set>
@@ -21,6 +25,30 @@ namespace
     std::string unitScriptPath(const std::string& script)
     {
         return "data\\missions\\warriors\\" + script + ".abl";
+    }
+
+    /// <summary>The scripts of <paramref name="map"/>'s units, each once, as its text has them.</summary>
+    std::set<std::string> unitScriptsOf(const EditorMap& map)
+    {
+        std::set<std::string> scripts;
+
+        for (const EditorObject* unit : map.movers)
+        {
+            if (const std::string& script = static_cast<const MoverObject*>(unit)->script; !script.empty())
+            {
+                scripts.insert(script);
+            }
+        }
+
+        return scripts;
+    }
+
+    /// <summary><paramref name="path"/> in the game's folder, as a package lists it.</summary>
+    std::string listedPath(const std::string& path)
+    {
+        std::string listed = MCMapPackage::Lowered(path);
+        std::ranges::replace(listed, '\\', '/');
+        return listed;
     }
 
     bool isNameLetter(char letter)
@@ -111,26 +139,54 @@ bool hasUnitScript(const std::string& script)
     return files.isLoose(path) || files.isArchived(path) || files.isAdded(path);
 }
 
-CString unitScriptsToPack(const EditorMap& map)
+std::optional<std::string> whyUnitScriptsStay(const EditorMap& map)
 {
     const GameFiles files(EditorDataPath() + "\\");
-    std::set<std::string> paths;
 
-    for (const EditorObject* unit : map.movers)
+    for (const std::string& script : unitScriptsOf(map))
     {
-        if (const std::string& script = static_cast<const MoverObject*>(unit)->script; !script.empty())
+        if (const std::string path = unitScriptPath(script); !files.isLoose(path) && !files.isArchived(path))
         {
-            paths.insert(static_cast<LPCTSTR>(CString(unitScriptPath(script).c_str()).MakeLower()));
+            return std::format("A unit runs the script \"{}\", which isn't in Data\\Missions\\Warriors. If another map "
+                               "brought it, copy it there first.",
+                               script);
         }
+    }
+
+    return std::nullopt;
+}
+
+std::expected<CString, std::string> unitScriptsToPack(const EditorMap& map, const CString& name)
+{
+    if (std::optional<std::string> why = whyUnitScriptsStay(map); why.has_value())
+    {
+        return std::unexpected(std::move(*why));
+    }
+
+    std::set<std::string> units;
+    std::ranges::transform(unitScriptsOf(map), std::inserter(units, units.end()),
+                           [](const std::string& script) { return listedPath(unitScriptPath(script)); });
+    // The map maker's own part goes under the copies' name: only what it includes is listed here.
+    const std::string own = listedPath(static_cast<LPCTSTR>("data\\missions\\" + name + OWN_SCRIPT_SUFFIX));
+    std::vector<std::string> paths(units.begin(), units.end());
+    paths.push_back(own);
+    const MCMapPackage::MCResult<std::vector<MCMapPackage::MCMapFile>> scripts =
+        MCAddedMaps::MCMapsThere(editorPlaces()).ScriptsAt(paths);
+
+    if (!scripts.has_value())
+    {
+        return std::unexpected(scripts.error());
     }
 
     CString lines;
 
-    for (const std::string& path : paths)
+    for (const MCMapPackage::MCMapFile& script : *scripts)
     {
-        if (files.isLoose(path))
+        if (script.Path != own)
         {
-            lines += CString(path.c_str()) + "\n";
+            CString line = script.Path.c_str();
+            line.Replace('/', '\\');
+            lines += line + "\n";
         }
     }
 
