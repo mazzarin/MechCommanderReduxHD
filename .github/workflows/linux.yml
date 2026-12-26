@@ -193,14 +193,21 @@ jobs:
           cp src/linux/build/generated/MCVersion.h src/linux/build/appimage/licences.txt dist/
           programs=src/linux/build/appimage/MCRedux.AppDir/usr/bin
 
+          # What readelf thinks of the other notes in a program (its exit code) doesn't matter here.
+          build_id() {
+            { readelf --notes --wide "$1" || echo "readelf ended with $?" >&2; } | sed -n 's/.*Build ID: //p'
+          }
+
           for name in MCRedux MCEditor; do
             cp "src/linux/build/$name" dist/symbols/
-            id=$(readelf --notes "dist/symbols/$name" | sed -n 's/.*Build ID: //p')
-            packed=$(readelf --notes "$programs/$name" | sed -n 's/.*Build ID: //p')
+            id=$(build_id "dist/symbols/$name")
+            packed=$(build_id "$programs/$name")
+            echo "$name: build ID $id, packed $packed"
+            [ -n "$id" ] && [ "$id" = "$packed" ]
             place=$(nm "dist/symbols/$name" | awk '$3 == "main" { print "0x" $1 }')
             line=$(addr2line -e "dist/symbols/$name" "$place")
-            echo "$name: build ID $id, main at $place is $line"
-            [ -n "$id" ] && [ "$id" = "$packed" ] && grep -qE '^src/apps/.*\.cpp:[0-9]+' <<< "$line"
+            echo "$name: main at $place is $line"
+            grep -qE '^src/apps/.*\.cpp:[0-9]+' <<< "$line"
           done
 
       - name: Update an older AppImage to it

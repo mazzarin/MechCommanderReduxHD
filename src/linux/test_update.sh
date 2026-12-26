@@ -199,6 +199,7 @@ $name" ] || fail "something was left beside the AppImage: $(ls -A "$folder/apps"
   # The older version's own mount is all there is, while it plays on.
   within "$end_time" same_mounts || fail "the new version's mount is still there"
   : > "$folder/go"
+  within "$start_time" gone "$started" || fail "the older version didn't end"
   wait "$started" || fail "the older version didn't play on"
   ends
 
@@ -223,12 +224,21 @@ pack() {
 }
 
 echo "== the AppImage: $new"
-build=$("$new" --starts | tail -1)
-unpacked=$("$new" --appimage-extract-and-run --starts | tail -1)
+# With limits: a start that fails where no terminal is shows a box, which waits to be answered.
+build=$(timeout "$start_time" "$new" --starts | tail -1)
+unpacked=$(timeout "$start_time" "$new" --appimage-extract-and-run --starts | tail -1)
 echo "build $build, mounted; $unpacked, unpacked"
 [ -n "$build" ] && [ "$build" = "$unpacked" ] || fail "it doesn't say its build"
-said=$("$new" --map) || true
+said=$(timeout "$start_time" "$new" --map) || true
 echo "$said" | grep -q "Say what to do with the map." || fail "the map editor's program doesn't start"
+
+# Where nothing can mount it, it says so and ends.
+if said=$(PATH=/nowhere /usr/bin/timeout "$start_time" "$new" --starts 2>&1); then
+  fail "it started with no way to mount it: $said"
+fi
+
+[ -n "$said" ] || fail "it doesn't say that it can't be mounted"
+echo "without fusermount3 it says: $said"
 
 (cd "$work" && "$new" --appimage-extract > /dev/null && mv squashfs-root new)
 strip --strip-all -o "$work/tests" "$tests"
