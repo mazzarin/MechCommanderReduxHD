@@ -1,6 +1,7 @@
 # Port-only (the personal build): builds the game, the map editor's program and the tests on Linux (src/linux) and runs
 # the tests, on a push of one of the fork's linux-* branches (or by hand from the Actions tab, once this file is on HD).
-# The build's log is kept as the run's artifact.
+# The build's log is kept as the run's artifact. On a linux-game* branch the tests run with the game's files instead, in
+# a job of their own (game).
 #
 # It reads the repository and nothing more: no secret, no right to write to it. GitHub's own actions are named by commit,
 # not by a tag that may move.
@@ -109,6 +110,7 @@ jobs:
       # The game: tests need the retail install (--game), which the runner doesn't have; they're skipped, and counted so. The
       # run's summary says how many were for want of the game and how many the runner can't run, and names them.
       - name: Test
+        if: ${{ !startsWith(github.ref_name, 'linux-game') }}
         timeout-minutes: 45
         env:
           SDL_AUDIO_DRIVER: dummy
@@ -150,3 +152,106 @@ jobs:
             src/linux/build/.ninja_log
           include-hidden-files: true
           retention-days: 30
+
+      # The program of the tests and the menus' files beside it, for the job below: ours, with nothing of the game's.
+      - name: Hand on the tests' program
+        if: ${{ startsWith(github.ref_name, 'linux-game') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-tests
+          path: |
+            src/linux/build/mc_tests
+            src/linux/build/ui
+          retention-days: 1
+
+  # The whole suite with the game's files, on a linux-game* branch alone. A job of its own, so that the machine that has
+  # the files keeps no cache and no log: they're the game's free content, fetched from the downloads' host as a first
+  # start fetches it, and they're never to go to GitHub. Of what the tests make here only the pictures named below leave
+  # it, for a day, and the last step deletes the rest. The suite's own output stays here too (it quotes the game's texts):
+  # the run's log has its counts and what a failed test said.
+  game:
+    if: ${{ startsWith(github.ref_name, 'linux-game') }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      GAME: /home/runner/game
+      # The tests' own folder (their users' folders, copies of the game's files, pictures), and what the suite said.
+      SCRATCH: /home/runner/game-tests
+      SAID: /home/runner/game-suite.txt
+      PICTURES: /home/runner/game-pictures
+      SDL_AUDIO_DRIVER: dummy
+    steps:
+      # The tests read a few of the repository's files, and the script below.
+      - name: Check out
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      # A screen without a monitor, Mesa's Vulkan, which draws in software, and what SDL loads for a window.
+      - name: Install the screen and the driver
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb mesa-vulkan-drivers libvulkan1 libx11-6 libxext6 \
+            libxcursor1 libxi6 libxfixes3 libxrandr2 libxss1 libxtst6 libxkbcommon0
+
+      - name: Get the tests' program
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: linux-tests
+          path: src/linux/build
+
+      # By the game's own updater's code: the signed list, then each file held to it. The game's files alone, no HD art.
+      - name: Fetch the game
+        timeout-minutes: 30
+        run: |
+          chmod +x src/linux/build/mc_tests
+          mkdir -p "$SCRATCH"
+          TMPDIR="$SCRATCH" src/linux/build/mc_tests --only "tool: --content-install installs a release's content from a host folder" \
+            --content-install "$GAME" --content-sets game
+          echo "$(find "$GAME" -type f | wc -l) files, $(du -sm "$GAME" | cut -f1) MB; $(nproc) cores"
+
+      - name: Test
+        timeout-minutes: 180
+        run: |
+          TMPDIR="$SCRATCH" xvfb-run -a -s "-screen 0 1920x1080x24" src/linux/build/mc_tests --game "$GAME" --missing-game fail \
+            --jobs "$(nproc)" --skips-to "$GITHUB_STEP_SUMMARY" > "$SAID" 2>&1
+
+      - name: What the tests said
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/ci/failed_tests.py "$SAID"
+
+      # The main menu, a briefing and a battle some seconds in, to look at beside the Mac's of the same tests, and what each
+      # cursor's picture comes to.
+      - name: Take the pictures
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: |
+          picture() {
+            TMPDIR="$SCRATCH" xvfb-run -a -s "-screen 0 1920x1080x24" src/linux/build/mc_tests --game "$GAME" "$@" \
+              > /dev/null 2>&1 || echo "not taken: $2"
+          }
+          picture --only "tool: --sharp-menus pictures the menus with HD art on or off" \
+            --sharp-menus "$PICTURES/menus" --hd-original 1 --window 1920x1080
+          picture --only "tool: --battle-shots shoots CLASSIC's battle interface, page by page" \
+            --battle-shots "$PICTURES/battle"
+          picture --only "tool: --hd-cursors pictures the cursors beside the original" \
+            --hd-cursors "$PICTURES/no-pack" --shots "$PICTURES/cursors"
+          cd "$PICTURES/cursors" && sha256sum *.png
+
+      - name: Keep three pictures for a day
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-pictures
+          path: |
+            /home/runner/game-pictures/menus/main_menu_original.png
+            /home/runner/game-pictures/menus/briefing_original.png
+            /home/runner/game-pictures/battle/1 map.png
+          retention-days: 1
+
+      - name: Delete the game
+        if: ${{ always() }}
+        run: |
+          rm -rf "$GAME" "$SCRATCH" "$SAID" "$PICTURES"
+          ls -A /home/runner
