@@ -45,6 +45,12 @@ MapPickTool::~MapPickTool()
 {
     showIdleStatus();
 
+    // The view drops its tool before its map goes (closeMapDialogs).
+    if (_marked.has_value())
+    {
+        _marked->get().clearMarks();
+    }
+
     // EB-204 fixed: posted, for the box to come back once the view has its new tool. The box itself may be closing.
     if (!picked && ::IsWindow(window))
     {
@@ -211,6 +217,7 @@ bool MapPickTool::apply(EditorMap& map, int32_t viewX, int32_t viewY, [[maybe_un
             map.cellToWorld(col, row, &worldX, &worldY);
             const POINT point = {worldX, worldY};
             const POINT view = cellCentreView(map, col, row);
+            _marked = map;
 
             if (!path.empty())
             {
@@ -365,6 +372,7 @@ void MapPickTool::finish(EditorMap& map)
     map.clearMarks();
     // The marks' markers are deleted with them; the original keeps the pointer (and moves the freed marker after).
     endMarker = nullptr;
+    _marked.reset();
     picked = true;
     end();
 }
