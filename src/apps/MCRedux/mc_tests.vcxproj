@@ -1002,6 +1002,7 @@
     <ClCompile Include="tests\CoopMissionTests.cpp" />
     <ClCompile Include="tests\CoopRoomTests.cpp" />
     <ClCompile Include="tests\CoopTests.cpp" />
+    <ClCompile Include="tests\CurlTests.cpp" />
     <ClCompile Include="tests\CursorTests.cpp" />
     <ClCompile Include="tests\DirectPlayTests.cpp" />
     <ClCompile Include="tests\EarthquakeTests.cpp" />
@@ -1257,6 +1258,7 @@
     <ClInclude Include="tests\MCTestLog.h" />
     <ClInclude Include="tests\MCTestMenus.h" />
     <ClInclude Include="tests\MCTestShapes.h" />
+    <ClInclude Include="tests\MCTestTlsServer.h" />
     <ClInclude Include="tests\MCTestVersion.h" />
     <ClInclude Include="tests\MCTwoGames.h" />
     <ClInclude Include="tests\MCWavesMap.h" />

@@ -2,6 +2,7 @@
 #include "../MCHttpGet.h"
 #include "MCRefusedNames.h"
 #include "MCTest.h"
+#include "MCTestHost.h"
 #include "fakes/MCFakeMcoService.h"
 #include "lib/MCSha256.h"
 #include "network/MCMcoApi.h"
@@ -9,19 +10,16 @@
 
 #include <nlohmann/json.hpp>
 
-#include <atomic>
 #include <chrono>
 #include <deque>
 #include <format>
-#include <map>
-#include <thread>
 
 // Port-only (Redux HD): MechCommander Online's services as network/MCMcoApi speaks them (SPEC-mco-rooms.md), against
 // a stand-in for MCO's answers, and the platform's POST (MCHttpGet) against a server on this machine.
 
 namespace
 {
-    using namespace std::chrono_literals;
+    using namespace MCTestHosts;
     using Json = nlohmann::json;
 
     constexpr std::string_view ChatUrl = "https://mco.test/chat_api.php";
@@ -505,183 +503,6 @@ TEST_CASE("mco api: a form encodes as .NET's FormUrlEncodedContent, a player's n
     CHECK(MCMcoApi::NewClientId() != MCMcoApi::NewClientId());
 }
 
-namespace
-{
-    /// <summary>A request's wait, and the server's step between tries.</summary>
-    constexpr auto RequestTime = 5s;
-    constexpr auto PollTime = 1ms;
-
-    /// <summary>
-    /// A server on this machine for the platform's POST: takes the requests that come, one connection at a time, each
-    /// read whole (its head, then its Content-Length's body) and kept, and answers each with the next scripted answer.
-    /// </summary>
-    class MCPostServer
-    {
-    public:
-        explicit MCPostServer(std::vector<std::string> answers) : _Answers(std::move(answers))
-        {
-            REQUIRE(_Net.Startup());
-            _Listener = _Net.ListenTcp(0);
-            REQUIRE(_Listener != MCSocket::InvalidHandle);
-            _Port = _Net.LocalPort(_Listener);
-            _Thread = std::thread([this] { Serve(); });
-        }
-
-        MCPostServer(const MCPostServer&) = delete;
-        MCPostServer& operator=(const MCPostServer&) = delete;
-
-        ~MCPostServer()
-        {
-            _Stop = true;
-            _Thread.join();
-            _Net.Close(_Listener);
-        }
-
-        std::string Address(std::string_view path) const { return std::format("http://127.0.0.1:{}{}", _Port, path); }
-
-        /// <summary>Each request as it came (its head and body).</summary>
-        std::vector<std::string> Requests()
-        {
-            const std::scoped_lock lock(_Lock);
-            return _Requests;
-        }
-
-    private:
-        void Serve()
-        {
-            size_t answered = 0;
-
-            while (!_Stop)
-            {
-                MCSocket::Address from;
-                const MCSocket::Handle client = _Net.AcceptTcp(_Listener, from);
-
-                if (client == MCSocket::InvalidHandle)
-                {
-                    std::this_thread::sleep_for(PollTime);
-                    continue;
-                }
-
-                if (std::string request = Read(client); !request.empty())
-                {
-                    {
-                        const std::scoped_lock lock(_Lock);
-                        _Requests.push_back(std::move(request));
-                    }
-
-                    if (answered < _Answers.size())
-                    {
-                        Send(client, _Answers[answered++]);
-                    }
-                }
-
-                _Net.Close(client);
-            }
-        }
-
-        /// <summary>A request whole, or empty when it doesn't come in time.</summary>
-        std::string Read(MCSocket::Handle client)
-        {
-            constexpr std::string_view HeadEnd = "\r\n\r\n";
-            constexpr std::string_view LengthField = "content-length: ";
-            std::string request;
-            std::optional<size_t> whole;
-            const auto deadline = std::chrono::steady_clock::now() + RequestTime;
-
-            while (!whole || request.size() < *whole)
-            {
-                std::array<uint8_t, 4096> buffer{};
-                const int got = _Net.Receive(client, buffer);
-
-                if (got < 0 || _Stop || std::chrono::steady_clock::now() > deadline)
-                {
-                    return {};
-                }
-
-                if (got == 0)
-                {
-                    std::this_thread::sleep_for(PollTime);
-                    continue;
-                }
-
-                request.append(reinterpret_cast<const char*>(buffer.data()), static_cast<size_t>(got));
-                const size_t headEnd = request.find(HeadEnd);
-
-                if (!whole && headEnd != std::string::npos)
-                {
-                    std::string head = request.substr(0, headEnd);
-                    std::ranges::transform(head, head.begin(), [](char c)
-                                           { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
-                    const size_t at = head.find(LengthField);
-                    const size_t length =
-                        at != std::string::npos ? std::stoul(head.substr(at + LengthField.size())) : 0;
-                    whole = headEnd + HeadEnd.size() + length;
-                }
-            }
-
-            return request;
-        }
-
-        void Send(MCSocket::Handle client, std::string_view data)
-        {
-            const auto deadline = std::chrono::steady_clock::now() + RequestTime;
-
-            while (!data.empty() && !_Stop && std::chrono::steady_clock::now() < deadline)
-            {
-                const int sent = _Net.Send(client, {reinterpret_cast<const uint8_t*>(data.data()), data.size()});
-
-                if (sent < 0)
-                {
-                    return;
-                }
-
-                if (sent == 0)
-                {
-                    std::this_thread::sleep_for(PollTime);
-                }
-
-                data.remove_prefix(static_cast<size_t>(sent));
-            }
-        }
-
-        MCSocketTransport _Net;
-        std::vector<std::string> _Answers;
-        MCSocket::Handle _Listener = MCSocket::InvalidHandle;
-        uint16_t _Port = 0;
-        std::atomic<bool> _Stop = false;
-        std::mutex _Lock;
-        std::vector<std::string> _Requests;
-        std::thread _Thread;
-    };
-
-    /// <summary>Gathers an answer's status and body.</summary>
-    class MCGathered final : public MCHttpSource::MCReply
-    {
-    public:
-        bool Status(int status, std::string_view /*contentRange*/) override
-        {
-            Code = status;
-            return true;
-        }
-
-        bool Body(std::span<const char> bytes) override
-        {
-            Text.append(bytes.data(), bytes.size());
-            return true;
-        }
-
-        int Code = 0;
-        std::string Text;
-    };
-
-    std::string Lowered(std::string text)
-    {
-        std::ranges::transform(text, text.begin(),
-                               [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
-        return text;
-    }
-}
-
 TEST_CASE("http: the platform's POST sends its body with its type, the user agent asked and asks for JSON, and a "
           "redirect is its answer, never followed")
 {
@@ -707,11 +528,11 @@ TEST_CASE("http: the platform's POST sends its body with its type, the user agen
 
     const std::vector<std::string> requests = server.Requests();
     REQUIRE_EQ(requests.size(), size_t{2});
-    const std::string head = Lowered(requests[0].substr(0, requests[0].find("\r\n\r\n")));
+    const std::string head = Lower(requests[0].substr(0, requests[0].find("\r\n\r\n")));
     const MCTest::Scope scope("the request: " + requests[0]);
     CHECK(requests[0].starts_with("POST /chat_api.php HTTP/1.1\r\n"));
     CHECK(head.contains(std::format("\r\ncontent-type: {}", FormType)));
-    CHECK(head.contains(std::format("\r\nuser-agent: {}", Lowered(std::string(TestAgent)))));
+    CHECK(head.contains(std::format("\r\nuser-agent: {}", Lower(std::string(TestAgent)))));
     CHECK(head.contains(std::format("\r\naccept: {}", JsonType)));
     CHECK(requests[0].ends_with("\r\n\r\naction=login&password=a+b%26c"));
     CHECK(requests[1].starts_with("POST /account_api.php HTTP/1.1\r\n"));

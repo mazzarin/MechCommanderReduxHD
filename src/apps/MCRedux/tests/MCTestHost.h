@@ -2,10 +2,16 @@
 
 #include "MCTest.h"
 #include "platform/MCSocket.h"
+#include "update/MCHttpTransfer.h"
 
+#include <atomic>
+#include <map>
 #include <thread>
 
-/// <summary>A host on this machine for the tests of what fetches a release (ContentSourceTests.cpp, InstallerTests.cpp).</summary>
+/// <summary>
+/// Hosts on this machine for the tests of what fetches a release (ContentSourceTests.cpp, InstallerTests.cpp) or posts
+/// (McoApiTests.cpp), and of a transfer itself (CurlTests.cpp).
+/// </summary>
 namespace MCTestHosts
 {
     constexpr std::string_view HostFolder = "/content/";
@@ -79,7 +85,10 @@ namespace MCTestHosts
             _Net.Close(_Listener);
         }
 
-        std::string Address() const { return std::format("http://127.0.0.1:{}{}", _Port, HostFolder); }
+        std::string Address() const { return Root() + std::string(HostFolder); }
+
+        /// <summary>This host's address without a folder; as a proxy's, it serves its own files' requests.</summary>
+        std::string Root() const { return std::format("http://127.0.0.1:{}", _Port); }
 
         void IgnoreRanges() { _IgnoreRanges = true; }
 
@@ -209,7 +218,14 @@ namespace MCTestHosts
             }
 
             const size_t pathStart = head.find(' ') + 1;
-            const std::string path = head.substr(pathStart, head.find(' ', pathStart) - pathStart);
+            std::string path = head.substr(pathStart, head.find(' ', pathStart) - pathStart);
+
+            // A proxy is asked for the whole address.
+            if (const std::string root = Root(); path.starts_with(root))
+            {
+                path.erase(0, root.size());
+            }
+
             const std::string lower = Lower(head);
             constexpr std::string_view RangeField = "\r\nrange: ";
             std::string range;
@@ -389,5 +405,172 @@ namespace MCTestHosts
         std::vector<std::string> _Ranges;
         std::vector<std::string> _Paths;
         std::map<std::string, std::string, std::less<>> _Redirects;
+    };
+
+    /// <summary>
+    /// A server on this machine for the platform's POST: takes the requests that come, one connection at a time, each
+    /// read whole (its head, then its Content-Length's body) and kept, and answers each with the next scripted answer.
+    /// </summary>
+    class MCPostServer
+    {
+    public:
+        explicit MCPostServer(std::vector<std::string> answers) : _Answers(std::move(answers))
+        {
+            REQUIRE(_Net.Startup());
+            _Listener = _Net.ListenTcp(0);
+            REQUIRE(_Listener != MCSocket::InvalidHandle);
+            _Port = _Net.LocalPort(_Listener);
+            _Thread = std::thread([this] { Serve(); });
+        }
+
+        MCPostServer(const MCPostServer&) = delete;
+        MCPostServer& operator=(const MCPostServer&) = delete;
+
+        ~MCPostServer()
+        {
+            _Stop = true;
+            _Thread.join();
+            _Net.Close(_Listener);
+        }
+
+        std::string Address(std::string_view path) const { return std::format("http://127.0.0.1:{}{}", _Port, path); }
+
+        /// <summary>Each request as it came (its head and body).</summary>
+        std::vector<std::string> Requests()
+        {
+            const std::scoped_lock lock(_Lock);
+            return _Requests;
+        }
+
+    private:
+        void Serve()
+        {
+            size_t answered = 0;
+
+            while (!_Stop)
+            {
+                MCSocket::Address from;
+                const MCSocket::Handle client = _Net.AcceptTcp(_Listener, from);
+
+                if (client == MCSocket::InvalidHandle)
+                {
+                    std::this_thread::sleep_for(PollTime);
+                    continue;
+                }
+
+                if (std::string request = Read(client); !request.empty())
+                {
+                    {
+                        const std::scoped_lock lock(_Lock);
+                        _Requests.push_back(std::move(request));
+                    }
+
+                    if (answered < _Answers.size())
+                    {
+                        Send(client, _Answers[answered++]);
+                    }
+                }
+
+                _Net.Close(client);
+            }
+        }
+
+        /// <summary>A request whole, or empty when it doesn't come in time.</summary>
+        std::string Read(MCSocket::Handle client)
+        {
+            constexpr std::string_view HeadEnd = "\r\n\r\n";
+            constexpr std::string_view LengthField = "content-length: ";
+            std::string request;
+            std::optional<size_t> whole;
+            const auto deadline = std::chrono::steady_clock::now() + RequestTime;
+
+            while (!whole || request.size() < *whole)
+            {
+                std::array<uint8_t, 4096> buffer{};
+                const int got = _Net.Receive(client, buffer);
+
+                if (got < 0 || _Stop || std::chrono::steady_clock::now() > deadline)
+                {
+                    return {};
+                }
+
+                if (got == 0)
+                {
+                    std::this_thread::sleep_for(PollTime);
+                    continue;
+                }
+
+                request.append(reinterpret_cast<const char*>(buffer.data()), static_cast<size_t>(got));
+                const size_t headEnd = request.find(HeadEnd);
+
+                if (!whole && headEnd != std::string::npos)
+                {
+                    std::string head = request.substr(0, headEnd);
+                    std::ranges::transform(head, head.begin(), [](char c)
+                                           { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; });
+                    const size_t at = head.find(LengthField);
+                    const size_t length =
+                        at != std::string::npos ? std::stoul(head.substr(at + LengthField.size())) : 0;
+                    whole = headEnd + HeadEnd.size() + length;
+                }
+            }
+
+            return request;
+        }
+
+        void Send(MCSocket::Handle client, std::string_view data)
+        {
+            const auto deadline = std::chrono::steady_clock::now() + RequestTime;
+
+            while (!data.empty() && !_Stop && std::chrono::steady_clock::now() < deadline)
+            {
+                const int sent = _Net.Send(client, {reinterpret_cast<const uint8_t*>(data.data()), data.size()});
+
+                if (sent < 0)
+                {
+                    return;
+                }
+
+                if (sent == 0)
+                {
+                    std::this_thread::sleep_for(PollTime);
+                }
+
+                data.remove_prefix(static_cast<size_t>(sent));
+            }
+        }
+
+        MCSocketTransport _Net;
+        std::vector<std::string> _Answers;
+        MCSocket::Handle _Listener = MCSocket::InvalidHandle;
+        uint16_t _Port = 0;
+        std::atomic<bool> _Stop = false;
+        std::mutex _Lock;
+        std::vector<std::string> _Requests;
+        std::thread _Thread;
+    };
+
+    /// <summary>Gathers an answer: its status, and how many it was told, its range and its body.</summary>
+    class MCGathered final : public MCHttpSource::MCReply
+    {
+    public:
+        bool Status(int status, std::string_view contentRange) override
+        {
+            Code = status;
+            ContentRange = contentRange;
+            ++Statuses;
+            return true;
+        }
+
+        bool Body(std::span<const char> bytes) override
+        {
+            Text.append(bytes.data(), bytes.size());
+            return true;
+        }
+
+        int Code = 0;
+        int Statuses = 0;
+        std::string ContentRange;
+        std::string Text;
     };
 }

@@ -125,6 +125,9 @@
     <ClCompile Include="tests\CoopTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\CurlTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\CursorTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -778,6 +781,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestShapes.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCTestTlsServer.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestVersion.h">
