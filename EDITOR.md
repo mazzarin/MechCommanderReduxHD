@@ -1087,6 +1087,8 @@ To clear the search box, push Esc.
 3. Push Enter to go to the next result. Push Shift+Enter to go to the result before it.
 4. Push Esc to close the bar.
 
+You can also type the name that the [text file](#the-text-file-of-a-mission) gives to a building or a unit.
+
 The bar shows the number of results. Orange corners show the current result. Light blue corners show the other results.
 **Find...** finds buildings, units, drop zones, walls and bridges.
 

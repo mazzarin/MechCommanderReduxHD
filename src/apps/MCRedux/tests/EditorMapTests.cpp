@@ -431,4 +431,25 @@ TEST_CASE("Editor core: a third side that fights alongside a team is mended at t
     unit.script = "lookout";
     CHECK_EQ(unmended(), "");
 }
+
+TEST_CASE("Editor core: Find finds a unit by its name in the mission")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("find");
+    MapDocument document;
+    MakeEmptyMap(document, false);
+    AddMech(*document.map, 100, 100, MCMapSide::Team2);
+    MoverObject& unit = AddMech(*document.map, 120, 120, MCMapSide::Team2);
+    unit.name = "w\u00e4rden";
+    MapFind find;
+    find.setText("w\xe4rd");
+    CHECK(find.update(*document.map, document.mapState(), {}));
+    REQUIRE(find.shown() != nullptr);
+    CHECK_EQ(find.shown()->piece.Col, 120);
+    CHECK_EQ(std::string(find.countText().GetString()), "1 of 1");
+}
 #endif
