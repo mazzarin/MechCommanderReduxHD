@@ -909,6 +909,45 @@ TEST_CASE("Mission file: a save over another map asks about the scripts written 
     CHECK(calls("other") == std::pair(true, false));
 }
 
+    CHECK(Bytes(script("other")) == Others);
+}
+
+/// <summary>
+/// A delete that can't take a file with it takes none: the ground and the rows went, the editor had no map to delete again,
+/// and the game still listed it by its room file.
+/// </summary>
+TEST_CASE("Mission file: a map with a file that can't be deleted stays whole, and is deleted later")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("delete-kept");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    REQUIRE_EQ(SavedAndSaid(document, game.MapPath("mine")), "saved\n");
+    const std::map<std::string, std::string> before = FilesIn(game.DataFolder());
+    const auto isListed = [&document]
+    { return std::ranges::contains(document.listMaps(), CString("mine"), &MapListing::name); };
+    {
+        const WithoutRights sealed(game.DataFolder() / "SaveGame" / "mine.mpk", std::filesystem::perms::owner_write);
+        CHECK(!deleteMap(document.database, "mine"));
+    }
+
+    const std::string said = MCEditorTestGame::Said();
+    CHECK(said.starts_with("Couldn't delete "));
+    CHECK(said.ends_with("mine.mpk. The map is still in the list.\n"));
+    CHECK(FilesIn(game.DataFolder()) == before);
+    CHECK(isListed());
+    CHECK(deleteMap(document.database, "mine"));
+    CHECK_EQ(MCEditorTestGame::Said(), "");
+    CHECK(!isListed());
+}
+
 TEST_CASE("Mission file: what a text says that isn't on its map is named with its line")
 {
     if (!MCEditorTestGame::HasEditor())
