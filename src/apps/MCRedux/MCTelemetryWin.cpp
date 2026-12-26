@@ -3,6 +3,7 @@
 
 #ifdef _WIN32
 
+#include "MCCrashRecord.h"
 #include "MCCrashTrace.h"
 #include "MCVersion.h"
 
@@ -19,26 +20,18 @@
 #include <cmath>
 #include <cwchar>
 #include <format>
-#include <fstream>
 #include <span>
 #include <string>
 #include <system_error>
 #include <thread>
 #include <vector>
 
-// The server: the project's reports Worker, as the Mac build's MC_REPORTS_URL (src/mac/CMakeLists.txt). A build can
-// define another; defined empty, it sends nothing.
-#ifndef MC_REPORTS_URL
-#define MC_REPORTS_URL "https://mechcommander-redux-reports.mazzarin.workers.dev"
-#endif
-
 namespace
 {
     constexpr std::string_view ServerUrl = MC_REPORTS_URL;
     constexpr std::string_view SecureScheme = "https://";
-    /// <summary>The black box's file, and MCCrashTrace's record of a crash, in the user folder.</summary>
+    /// <summary>The black box's file in the user folder.</summary>
     constexpr std::wstring_view BlackBoxName = L"blackbox.bin";
-    constexpr std::wstring_view CrashRecordName = L"crash-record.txt";
     /// <summary>The calls looked at from an error box, at most: a report keeps 40 frames.</summary>
     constexpr size_t MostStackCalls = 40;
     /// <summary>A request waits this long for each step (resolve, connect, send, receive).</summary>
@@ -247,7 +240,7 @@ namespace
             }
 
             // A crash's stack goes to a record of module names and offsets too, which the next start sends.
-            MCCrashTrace::SetRecordPath(_UserFolder / CrashRecordName);
+            MCCrashTrace::SetRecordPath(_UserFolder / MCCrashRecord::FileName);
         }
 
         ~MCWindowsBackend() override
@@ -429,39 +422,7 @@ namespace
 
         std::optional<MCTelemetry::MCCrash> Crash(int64_t started) override
         {
-            const std::filesystem::path path = _UserFolder / CrashRecordName;
-            std::error_code error;
-            const std::filesystem::file_time_type written = std::filesystem::last_write_time(path, error);
-
-            if (error || std::chrono::clock_cast<std::chrono::system_clock>(written) <
-                             std::chrono::system_clock::time_point(std::chrono::seconds(started)))
-            {
-                return std::nullopt;
-            }
-
-            // MCCrashTrace's record: the exception's line, then a frame a line (a module's name and offset).
-            std::ifstream record(path);
-            MCTelemetry::MCCrash crash;
-            std::string line;
-
-            while (std::getline(record, line))
-            {
-                if (line.empty())
-                {
-                    continue;
-                }
-
-                if (crash.What.empty())
-                {
-                    crash.What = line;
-                }
-                else
-                {
-                    crash.Frames.push_back(line);
-                }
-            }
-
-            return crash.What.empty() ? std::nullopt : std::optional(std::move(crash));
+            return MCCrashRecord::Read(_UserFolder / MCCrashRecord::FileName, started);
         }
 
         std::vector<std::string> Stack() override

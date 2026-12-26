@@ -12,6 +12,7 @@
 #include "MCTest.h"
 #include "MCTestHost.h"
 #include "MCTestTlsServer.h"
+#include "MCTestTrust.h"
 #include "MCTestVariable.h"
 #include "platform/MCUtf8Path.h"
 #include "update/MCHttpSource.h"
@@ -26,6 +27,7 @@
 namespace
 {
     using namespace MCTestHosts;
+    using namespace MCTestTls;
     using namespace std::chrono_literals;
     using MCHttpSource::MCUnreached;
 
@@ -41,28 +43,6 @@ namespace
     /// <summary>How soon a transfer cancelled or given up on ends, on a busy machine.</summary>
     constexpr auto EndsWithin = 5s;
     constexpr const char* HttpProxyVariable = "http_proxy";
-
-    /// <summary>Trusts the authorities of <paramref name="pem"/> alone, for as long as this lasts.</summary>
-    class MCTrusting
-    {
-    public:
-        MCTrusting(const MCScratchFolder& folder, std::string_view pem)
-            : _Variable(MCCertificates::FileVariable, Written(folder.Path() / "trusted.pem", pem))
-        {
-        }
-
-    private:
-        static std::string Written(const std::filesystem::path& path, std::string_view pem)
-        {
-            std::ofstream file(path, std::ios::binary | std::ios::trunc);
-            file << pem;
-            file.close();
-            REQUIRE(file.good());
-            return MCFileSystem::ToUtf8(path);
-        }
-
-        MCVariable _Variable;
-    };
 
     /// <summary>What a transfer passed on, and how it ended.</summary>
     struct MCFetched
