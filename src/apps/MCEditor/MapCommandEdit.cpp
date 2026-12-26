@@ -67,7 +67,8 @@ CommandReport editCommand(const CommandOptions& options)
         return CommandReport::notRun(text.error());
     }
 
-    const CommandResult<std::unique_ptr<CommandMap>> opened = openCommandMap(options.name);
+    const CommandResult<std::unique_ptr<CommandMap>> opened =
+        openCommandMap(options.name, /*solo=*/false, /*toWrite=*/true);
 
     if (!opened)
     {

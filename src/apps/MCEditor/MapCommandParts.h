@@ -15,6 +15,7 @@
 #include "MapDocument.h"
 #include "mission/MCCampaignSource.h"
 #include "mission/MCMissionSource.h"
+#include "update/MCUpdateLock.h"
 
 class EditorMap;
 class EditorObject;
@@ -128,6 +129,8 @@ private:
 /// <summary>The map a command works on, open as Open Map opens it.</summary>
 struct CommandMap
 {
+    /// <summary>This command's turn to write the map, let go last or as the program ends, however it ends.</summary>
+    std::unique_ptr<MCUpdateLock> turn;
     CommandDocument document;
     /// <summary>Its name, in lower case: its files', or for a mission of the game's its room file's.</summary>
     std::string name;
@@ -143,6 +146,8 @@ struct CommandMap
     /// <summary>Whether its mission is a text's.</summary>
     bool hasText = false;
 
+    /// <summary>Takes the turn to write the map called so, waiting a little for a command that has it.</summary>
+    CommandResult<void> takeTurn(std::string_view mapName);
     EditorMap& map() const { return *document.map; }
     /// <summary>What Problems shows of it; with a text, also what the text's mission lacks when it's empty yet.</summary>
     std::vector<MCMapProblem> problems();
@@ -167,9 +172,10 @@ std::optional<std::string> whyNotGameFolder();
 CommandResult<std::unique_ptr<CommandMap>> startEditor();
 /// <summary>
 /// The map <paramref name="name"/>, in any case, with its mission. One that hasn't a mission to say which it is opens as a
-/// match map, or with <paramref name="solo"/> as a single-player one.
+/// match map, or with <paramref name="solo"/> as a single-player one. To write it, its turn is taken first.
 /// </summary>
-CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& name, bool solo = false);
+CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& name, bool solo = false,
+                                                          bool toWrite = false);
 
 /// <summary>What a save wrote, by the files' paths in the game's folder, and what there is to tell of it.</summary>
 struct SavedFiles
@@ -200,6 +206,8 @@ struct CommandCampaign
     std::vector<std::string> notes;
     /// <summary>Why a mission couldn't be built that has no mistake: a file that couldn't be written.</summary>
     std::optional<std::string> notRun;
+    /// <summary>Why a mission can't be played as it is: its files aren't what its text says, or aren't there.</summary>
+    std::optional<std::string> notBuilt;
 };
 
 /// <summary>Whether <paramref name="name"/> is a campaign's: there's a text of one by it.</summary>
