@@ -389,6 +389,9 @@ tile that has a building.
 The adjacent tiles become the shore. Roads, walls and buildings cannot be on the shore. Keep a minimum of 2 tiles between
 the water that you paint and a road along it.
 
+A shore has one type of ground. If you paint dirt or grass adjacent to the water, the ground can change along the full
+shore. **Undo** puts all of it back.
+
 ### Roads and Walls
 
 1. Click the **Overlays** page.
@@ -1291,7 +1294,9 @@ the editor. As an alternative, do `--map build NAME`.
 The original game cannot open a `.mcgmap` file. For its players, select **MCX Distribution Files, for the original game
 (*.dpk)** in the list of file types. They open the `.dpk` file with `MCXTRACT.EXE` from the original game.
 
-Redux HD also opens `.dpk` files. Put them in `Maps`.
+Redux HD also opens `.dpk` files. Put them in `Maps`. The editor shows them in the **Open Map** box as **Added**. A `.dpk`
+file of a match map opens with its mission. A `.dpk` file of a single-player mission opens without its mission: the
+editor opens only its ground.
 
 ## Make a Campaign
 
@@ -2283,7 +2288,7 @@ To use `--data` each time, make a shortcut:
 | "Order 2, Attack, never ends..." | Set a condition that ends this order. As an alternative, remove the orders after it. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
 | "The editor stopped before it had written all of..." | The last save of the map stopped before its end. The files of the map are as they were before it. If there is a recovery copy, open it. If there is none, make your last changes again. |
 | "Couldn't put...back as it was..." | Make sure that the file is not read-only and that no other program uses it. Then start the editor again. |
-| "Another program is writing..." | The map command changes this map now. Wait until it stops. Then try again. |
+| "Another program is writing..." | The map command changes this map now. Wait until it stops. Then do it again. |
 | "Another program changed..." | Refer to [Change the File](#change-the-file). |
 | "...has mistakes, so the map doesn't show what it says..." | Click **No**. Then correct the text. Refer to [Mistakes in the File](#mistakes-in-the-file). |
 | The text of the map command is not in the console | Write `\| more` after the command. Refer to [The Map Command](#the-map-command). |
