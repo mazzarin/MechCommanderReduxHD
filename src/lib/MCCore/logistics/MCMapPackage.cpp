@@ -35,13 +35,17 @@ namespace
 {
     /// <summary>The one format there is so far: a game reads a map's of a later one only once it's updated.</summary>
     constexpr int64_t Format = 1;
-    /// <summary>The most bytes of map.json: a list of <see cref="MostFiles"/> takes a fifth of it.</summary>
+    /// <summary>The most bytes of map.json: a list of <see cref="MostCampaignFiles"/> takes most of it.</summary>
     constexpr uint64_t MostListBytes = 1ull << 20;
     /// <summary>The most entries of a zip: its files, its list, and the folders some programs give entries of their own.</summary>
-    constexpr uint32_t MostEntries = 2 * MostFiles;
+    constexpr uint32_t MostEntries = 2 * MostCampaignFiles;
     constexpr size_t MostAuthors = 8;
     constexpr size_t MostNeeds = 32;
     constexpr size_t LongestId = 48;
+    /// <summary>A campaign's names the folder of its saves (MCFanCampaign::IsId).</summary>
+    constexpr size_t LongestCampaignId = 32;
+    /// <summary>The digits, in base 16, a new id ends in, after a dash.</summary>
+    constexpr size_t IdDigits = 8;
     constexpr size_t LongestFile = 32;
     constexpr char Separator = '/';
 
@@ -59,6 +63,14 @@ namespace
     constexpr std::string_view FilesMember = "files";
     constexpr std::string_view PathMember = "path";
     constexpr std::string_view Sha256Member = "sha256";
+    // A campaign's; an operation's name and missions are members of it.
+    constexpr std::string_view SummaryMember = "summary";
+    constexpr std::string_view SlotMember = "slot";
+    constexpr std::string_view OperationsMember = "operations";
+    constexpr std::string_view MissionsMember = "missions";
+    /// <summary>MechCommander's slot and Desperate Measures', as campaign.json has them (MCFanCampaign::OriginalSlot).</summary>
+    constexpr std::array<std::string_view, 2> SlotWords = {"original", "expansion"};
+    constexpr std::string_view CampaignWord = "campaign";
 
     constexpr std::string_view SaveFolder = "data/savegame/";
     constexpr std::string_view MissionFolder = "data/missions/";
@@ -68,8 +80,8 @@ namespace
     constexpr std::array<std::string_view, 5> MapFolders = {SaveFolder, MissionFolder, WarriorFolder, ProfileFolder,
                                                             TerrainFolder};
 
-    /// <summary>The room file and the single-player start, by <see cref="MCKind"/>.</summary>
-    constexpr std::array<std::string_view, 2> SaveTypes = {".mpk", ".sol"};
+    /// <summary>The room file and the single-player start, by <see cref="MCKind"/>; a campaign's is a mission's.</summary>
+    constexpr std::array<std::string_view, 3> SaveTypes = {".mpk", ".sol", ".sol"};
     constexpr std::array<std::string_view, 6> MissionTypes = {".fit", ".abl", ".abi", ".txt", ".pur", ".mission.json"};
     constexpr std::array<std::string_view, 2> WarriorTypes = {".fit", ".abl"};
     constexpr std::array<std::string_view, 1> ProfileTypes = {".fit"};
@@ -106,8 +118,12 @@ namespace
                                                                                          {TerrainFolder, ".obj"},
                                                                                          {TerrainFolder, ".pre"}}};
 
+    /// <summary>A mission's briefing, which a campaign shows before each.</summary>
+    constexpr std::string_view BriefingType = ".txt";
+
     constexpr std::string_view NotAPackage = "It isn't a map package.";
     constexpr std::string_view TooLarge = "It holds more than a map can.";
+    constexpr std::string_view TooLargeCampaign = "It holds more than a campaign can.";
     constexpr std::string_view Damaged = "It's damaged.";
 
 #pragma pack(push, 1)
@@ -174,6 +190,51 @@ namespace
         return std::nullopt;
     }
 
+    /// <summary>The paths of what the game stops on without: a map's, or those of every mission of a campaign.</summary>
+    std::vector<std::string> NeededBy(const MCFacts& facts)
+    {
+        const bool isCampaign = facts.Kind == MCKind::Campaign;
+        std::vector<std::string> needed = {
+            isCampaign ? StartOf(facts)
+                       : std::format("{}{}{}", SaveFolder, facts.File, SaveTypes[static_cast<size_t>(facts.Kind)])};
+
+        for (const std::string& map :
+             isCampaign ? MCCampaignMissions(facts.Campaign.Operations) : std::vector<std::string>{facts.File})
+        {
+            std::ranges::transform(EveryMaps, std::back_inserter(needed), [&map](const auto& every)
+                                   { return std::format("{}{}{}", every.first, map, every.second); });
+
+            if (isCampaign)
+            {
+                needed.push_back(std::format("{}{}{}", MissionFolder, map, BriefingType));
+            }
+        }
+
+        return needed;
+    }
+
+    /// <summary>The paths a package may have files of its map's or its campaign's missions' at.</summary>
+    std::set<std::string, std::less<>> AllowedIn(const MCFacts& facts)
+    {
+        std::set<std::string, std::less<>> allowed;
+
+        if (facts.Kind != MCKind::Campaign)
+        {
+            std::ranges::move(OwnPathsOf(facts.File, facts.Kind), std::inserter(allowed, allowed.end()));
+            return allowed;
+        }
+
+        // Its first mission's start alone: another's would be a single-player mission of its own.
+        allowed.insert(StartOf(facts));
+
+        for (const std::string& map : MCCampaignMissions(facts.Campaign.Operations))
+        {
+            std::ranges::copy(OwnPathsOf(map, facts.Kind) | std::views::drop(1), std::inserter(allowed, allowed.end()));
+        }
+
+        return allowed;
+    }
+
     bool IsWhole(std::string_view text, bool (*fits)(char))
     {
         return !text.empty() && std::ranges::all_of(text, fits);
@@ -190,6 +251,17 @@ namespace
                IsWhole(text, [](char c) { return IsDigit(c) || (c >= 'a' && c <= 'z') || c == '-'; });
     }
 
+    /// <summary>
+    /// Whether <paramref name="text"/> can be a campaign's id. It ends as a new one does, which none of the release's
+    /// campaigns' does: its saves are kept by it, and theirs stay theirs, when the campaign is removed too.
+    /// </summary>
+    bool IsCampaignId(std::string_view text)
+    {
+        constexpr auto IsHex = [](char c) { return IsDigit(c) || (c >= 'a' && c <= 'f'); };
+        return IsId(text) && text.size() <= LongestCampaignId && text.size() > IdDigits + 1 && !text.starts_with('-') &&
+               text[text.size() - IdDigits - 1] == '-' && IsWhole(text.substr(text.size() - IdDigits), IsHex);
+    }
+
     /// <summary>Whether <paramref name="text"/> is a day as 2026-12-25.</summary>
     bool IsDay(std::string_view text)
     {
@@ -198,15 +270,25 @@ namespace
                                                                  { return shape == '0' ? IsDigit(c) : c == shape; });
     }
 
+    size_t MostFilesOf(MCKind kind)
+    {
+        return kind == MCKind::Campaign ? MostCampaignFiles : MostFiles;
+    }
+
     /// <summary>What's wrong with a list, however it came: its files' names, number and sizes, and what it lacks.</summary>
     std::optional<std::string> ListMistake(const MCList& list)
     {
-        if (list.Files.empty() || list.Files.size() > MostFiles)
+        const bool isCampaign = list.Facts.Kind == MCKind::Campaign;
+        const std::string_view tooLarge = isCampaign ? TooLargeCampaign : TooLarge;
+
+        if (list.Files.empty() || list.Files.size() > MostFilesOf(list.Facts.Kind))
         {
-            return std::string(list.Files.empty() ? NotAPackage : TooLarge);
+            return std::string(list.Files.empty() ? NotAPackage : tooLarge);
         }
 
         const std::string_view file = list.Facts.File;
+        const std::set<std::string, std::less<>> allowed = AllowedIn(list.Facts);
+        const uint64_t mostBytes = isCampaign ? MostCampaignBytes : MostBytes;
         std::set<std::string_view> paths;
         uint64_t bytes = 0;
 
@@ -223,9 +305,9 @@ namespace
             }
 
             // Compared before it's added, as a size may be any number at all.
-            if (listed.Bytes > MostBytes - bytes)
+            if (listed.Bytes > mostBytes - bytes)
             {
-                return std::string(TooLarge);
+                return std::string(tooLarge);
             }
 
             bytes += listed.Bytes;
@@ -234,20 +316,11 @@ namespace
             const bool isMaps =
                 list.Old ? !listed.Path.starts_with(SaveFolder) : NameIn(listed.Path).empty() && !file.empty();
 
-            if (!isMaps && !IsMapsOwn(listed.Path, file, list.Facts.Kind))
+            if (!isMaps && !allowed.contains(listed.Path))
             {
-                return std::format("{} isn't a file of the map {}.", listed.Path, file);
+                return isCampaign ? std::format("{} isn't a file of the campaign {}'s missions.", listed.Path, file)
+                                  : std::format("{} isn't a file of the map {}.", listed.Path, file);
             }
-        }
-
-        const std::string save =
-            std::format("{}{}{}", SaveFolder, file, SaveTypes[static_cast<size_t>(list.Facts.Kind)]);
-        std::vector<std::string> needed = {save};
-
-        if (!list.Old)
-        {
-            std::ranges::transform(EveryMaps, std::back_inserter(needed), [file](const auto& every)
-                                   { return std::format("{}{}{}", every.first, file, every.second); });
         }
 
         if (list.Old && std::ranges::none_of(paths, [](std::string_view path)
@@ -256,6 +329,9 @@ namespace
             return "It has no mission.";
         }
 
+        // Of a .dpk's names only its start's is known.
+        std::vector<std::string> needed = NeededBy(list.Facts);
+        needed.resize(list.Old ? 1 : needed.size());
         const auto lacking =
             std::ranges::find_if(needed, [&paths](const std::string& path) { return !paths.contains(path); });
         return lacking == needed.end() ? std::nullopt
@@ -300,6 +376,76 @@ namespace
         return std::format("Its {} has a wrong \"{}\", or none.", ListName, name);
     }
 
+    /// <summary>The kind <paramref name="word"/> is; none for a word this game doesn't know.</summary>
+    std::optional<MCKind> KindOf(std::string_view word)
+    {
+        const auto kind = std::ranges::find(MCMissionWords::Kinds, word);
+        return word == CampaignWord ? std::optional(MCKind::Campaign)
+               : kind != MCMissionWords::Kinds.end()
+                   ? std::optional(static_cast<MCKind>(kind - MCMissionWords::Kinds.begin()))
+                   : std::nullopt;
+    }
+
+    std::string_view WordOf(MCKind kind)
+    {
+        return kind == MCKind::Campaign ? CampaignWord : MCMissionWords::Kinds[static_cast<size_t>(kind)];
+    }
+
+    /// <summary>The operations <paramref name="json"/> lists, each with a mission at least; none for anything else.</summary>
+    std::optional<std::vector<MCCampaignOperation>> OperationsIn(const MCOrderedJson& json)
+    {
+        const auto listed = json.find(OperationsMember);
+
+        if (listed == json.end() || !listed->is_array() || listed->empty() ||
+            listed->size() > MCCampaignLimit::Missions)
+        {
+            return std::nullopt;
+        }
+
+        std::vector<MCCampaignOperation> operations;
+        std::set<std::string> missions;
+
+        for (const MCOrderedJson& entry : *listed)
+        {
+            std::optional<std::vector<std::string>> names =
+                entry.is_object() ? TextsIn(entry, MissionsMember, MCCampaignLimit::Missions) : std::nullopt;
+            const std::string name = entry.is_object() ? TextIn(entry, NameMember) : std::string();
+
+            if (!names.has_value() || names->empty() || !MCCampaignLineMistake(name, MCCampaignLimit::Name).empty() ||
+                !std::ranges::all_of(*names, [&missions](const std::string& mission)
+                                     { return IsFileName(mission) && missions.insert(mission).second; }))
+            {
+                return std::nullopt;
+            }
+
+            operations.push_back({.Name = name, .Missions = std::move(*names)});
+        }
+
+        return missions.size() <= MCCampaignLimit::Missions ? std::optional(std::move(operations)) : std::nullopt;
+    }
+
+    /// <summary>What <paramref name="json"/> says of a campaign besides what it says of any package.</summary>
+    MCResult<MCCampaignFacts> CampaignFactsOf(const MCOrderedJson& json)
+    {
+        const auto slot = std::ranges::find(SlotWords, TextIn(json, SlotMember));
+        std::optional<std::vector<MCCampaignOperation>> operations = OperationsIn(json);
+        MCCampaignFacts facts{.Summary = TextIn(json, SummaryMember), .Expansion = slot == SlotWords.begin() + 1};
+        const std::array<std::pair<std::string_view, bool>, 4> right = {
+            {{NameMember, MCCampaignLineMistake(TextIn(json, NameMember), MCCampaignLimit::Name).empty()},
+             {SummaryMember, MCCampaignLineMistake(facts.Summary, MCCampaignLimit::Summary).empty()},
+             {SlotMember, slot != SlotWords.end()},
+             {OperationsMember, operations.has_value()}}};
+
+        if (const auto wrong = std::ranges::find(right, false, &std::pair<std::string_view, bool>::second);
+            wrong != right.end())
+        {
+            return std::unexpected(BadMember(wrong->first));
+        }
+
+        facts.Operations = std::move(*operations);
+        return facts;
+    }
+
     /// <summary>What <paramref name="json"/> says of the map; a .dpk's has only its files' name and kind.</summary>
     MCResult<MCFacts> FactsOf(const MCOrderedJson& json, bool old)
     {
@@ -308,15 +454,15 @@ namespace
                       .Name = TextIn(json, NameMember),
                       .Made = TextIn(json, MadeMember),
                       .File = TextIn(json, FileMember)};
-        const auto kind = std::ranges::find(MCMissionWords::Kinds, TextIn(json, KindMember));
+        const std::optional<MCKind> kind = KindOf(TextIn(json, KindMember));
         std::optional<std::vector<std::string>> authors = TextsIn(json, AuthorsMember, MostAuthors);
         std::optional<std::vector<std::string>> needs = TextsIn(json, NeedsMember, MostNeeds);
         const std::array<std::pair<std::string_view, bool>, 8> right = {
-            {{IdMember, IsId(facts.Id)},
+            {{IdMember, !kind.has_value() || IsIdOf(facts.Id, *kind)},
              {VersionMember, old || IsVersion(facts.Version)},
              {NameMember, IsName(facts.Name)},
              {MadeMember, old || IsDay(facts.Made)},
-             {KindMember, kind != MCMissionWords::Kinds.end()},
+             {KindMember, kind.has_value()},
              {FileMember, old ? MCSafePath::Problem(facts.File).empty() : IsFileName(facts.File)},
              {AuthorsMember, authors.has_value() && std::ranges::all_of(*authors, IsName)},
              {NeedsMember, needs.has_value()}}};
@@ -327,13 +473,25 @@ namespace
             return std::unexpected(BadMember(wrong->first));
         }
 
-        facts.Kind = static_cast<MCKind>(kind - MCMissionWords::Kinds.begin());
+        facts.Kind = *kind;
         facts.Authors = std::move(*authors);
         facts.Needs = std::move(*needs);
 
         if (std::ranges::any_of(facts.Needs, [](const std::string& word) { return !MCMatchNeedsOf(word).Playable(); }))
         {
             return std::unexpected(std::format("{} needs a newer version of the game.", facts.Name));
+        }
+
+        if (facts.Kind == MCKind::Campaign)
+        {
+            MCResult<MCCampaignFacts> campaign = CampaignFactsOf(json);
+
+            if (!campaign.has_value())
+            {
+                return std::unexpected(campaign.error());
+            }
+
+            facts.Campaign = std::move(*campaign);
         }
 
         return facts;
@@ -736,8 +894,8 @@ namespace
         }
 
         // It has no id: its files' own hashes stand for one, so the same .dpk is the same map.
-        constexpr size_t IdDigits = 16;
-        list.Facts.Id = "dpk-" + MCSha256::Hex(MCSha256::Of(TextOf(list))).substr(0, IdDigits);
+        constexpr size_t HashDigits = 16;
+        list.Facts.Id = "dpk-" + MCSha256::Hex(MCSha256::Of(TextOf(list))).substr(0, HashDigits);
         return MCPackage{.List = std::move(list), .Files = std::move(files)};
     }
 
@@ -835,32 +993,22 @@ std::string_view MCMapPackage::NameIn(std::string_view path)
     return name.substr(0, name.find('.'));
 }
 
-bool MCMapPackage::IsMapsOwn(std::string_view path, std::string_view file, MCKind kind)
+std::vector<std::string> MCMapPackage::OwnPathsOf(std::string_view file, MCKind kind)
 {
-    const std::optional<size_t> folder = FolderOf(path);
+    std::vector<std::string> paths = {std::format("{}{}{}", SaveFolder, file, SaveTypes[static_cast<size_t>(kind)])};
+    std::ranges::transform(MissionNames, std::back_inserter(paths), [file](const auto& around)
+                           { return std::format("{}{}{}{}", MissionFolder, around.first, file, around.second); });
+    std::ranges::transform(TerrainTypes, std::back_inserter(paths),
+                           [file](std::string_view type) { return std::format("{}{}{}", TerrainFolder, file, type); });
+    return paths;
+}
 
-    if (!folder.has_value() || file.empty())
-    {
-        return false;
-    }
-
-    const std::string_view name = path.substr(MapFolders[*folder].size());
-    const auto isCalled = [name, file](std::string_view before, std::string_view after)
-    { return name == std::format("{}{}{}", before, file, after); };
-
-    if (MapFolders[*folder] == SaveFolder)
-    {
-        return isCalled("", SaveTypes[static_cast<size_t>(kind)]);
-    }
-
-    if (MapFolders[*folder] == MissionFolder)
-    {
-        return std::ranges::any_of(MissionNames,
-                                   [&isCalled](const auto& around) { return isCalled(around.first, around.second); });
-    }
-
-    return MapFolders[*folder] == TerrainFolder &&
-           std::ranges::any_of(TerrainTypes, [&isCalled](std::string_view type) { return isCalled("", type); });
+std::string MCMapPackage::StartOf(const MCFacts& facts)
+{
+    const std::vector<std::string> missions = MCCampaignMissions(facts.Campaign.Operations);
+    return missions.empty()
+               ? std::string()
+               : std::format("{}{}{}", SaveFolder, missions.front(), SaveTypes[static_cast<size_t>(MCKind::Campaign)]);
 }
 
 bool MCMapPackage::IsPackage(const std::filesystem::path& path)
@@ -892,7 +1040,7 @@ MCResult<MCPackage> MCMapPackage::Read(const std::filesystem::path& path)
     }
 
     // Packing can't make a map's files larger by more than its list and its zip's own, which are less than this.
-    constexpr uint64_t MostPackageBytes = MostBytes + 2 * MostListBytes;
+    constexpr uint64_t MostPackageBytes = MostCampaignBytes + 2 * MostListBytes;
     std::optional<std::vector<uint8_t>> bytes = BytesOf(path, MostPackageBytes);
 
     if (!bytes.has_value())
@@ -971,13 +1119,24 @@ std::string MCMapPackage::TextOf(const MCList& list)
     }
 
     const MCFacts& facts = list.Facts;
-    const MCOrderedJson json = {
-        {FormatMember, Format},         {IdMember, facts.Id},
-        {VersionMember, facts.Version}, {NameMember, facts.Name},
-        {MadeMember, facts.Made},       {KindMember, MCMissionWords::Kinds[static_cast<size_t>(facts.Kind)]},
-        {FileMember, facts.File},       {AuthorsMember, facts.Authors},
-        {NeedsMember, facts.Needs},     {BytesMember, bytes},
-        {FilesMember, std::move(files)}};
+    MCOrderedJson json = {{FormatMember, Format},   {IdMember, facts.Id},           {VersionMember, facts.Version},
+                          {NameMember, facts.Name}, {MadeMember, facts.Made},       {KindMember, WordOf(facts.Kind)},
+                          {FileMember, facts.File}, {AuthorsMember, facts.Authors}, {NeedsMember, facts.Needs}};
+
+    if (facts.Kind == MCKind::Campaign)
+    {
+        json[SummaryMember] = facts.Campaign.Summary;
+        json[SlotMember] = SlotWords[facts.Campaign.Expansion ? 1 : 0];
+        MCOrderedJson& operations = json[OperationsMember] = MCOrderedJson::array();
+
+        for (const MCCampaignOperation& operation : facts.Campaign.Operations)
+        {
+            operations.push_back({{NameMember, operation.Name}, {MissionsMember, operation.Missions}});
+        }
+    }
+
+    json[BytesMember] = bytes;
+    json[FilesMember] = std::move(files);
     constexpr int Indent = 1;
     return json.dump(Indent, ' ', false, MCOrderedJson::error_handler_t::replace) + "\n";
 }
@@ -1020,9 +1179,9 @@ MCResult<MCList> MCMapPackage::ListOf(std::string_view text, bool old)
         return std::unexpected(BadMember(FilesMember));
     }
 
-    if (files->size() > MostFiles)
+    if (files->size() > MostFilesOf(list.Facts.Kind))
     {
-        return std::unexpected(std::string(TooLarge));
+        return std::unexpected(std::string(list.Facts.Kind == MCKind::Campaign ? TooLargeCampaign : TooLarge));
     }
 
     uint64_t bytes = 0;
@@ -1051,9 +1210,15 @@ MCResult<MCList> MCMapPackage::ListOf(std::string_view text, bool old)
                                                : std::unexpected(BadMember(BytesMember));
 }
 
-std::string MCMapPackage::NewId(std::string_view file)
+bool MCMapPackage::IsIdOf(std::string_view text, MCKind kind)
 {
-    std::string id = std::format("{}-{:08x}", Lowered(file), std::random_device{}());
+    return kind == MCKind::Campaign ? IsCampaignId(text) : IsId(text);
+}
+
+std::string MCMapPackage::NewId(std::string_view file, MCKind kind)
+{
+    const size_t most = (kind == MCKind::Campaign ? LongestCampaignId : LongestId) - IdDigits - 1;
+    std::string id = std::format("{}-{:0{}x}", Lowered(file.substr(0, most)), std::random_device{}(), IdDigits);
     std::ranges::replace(id, '_', '-');
     return id;
 }

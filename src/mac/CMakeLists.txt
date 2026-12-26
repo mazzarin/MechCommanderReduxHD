@@ -305,7 +305,8 @@ target_precompile_headers(MCCore PRIVATE ${MC_SRC}/lib/MCCore/stdafx.h)
 # builds too, so without the precompiled header, as on Windows, and a missing include shows here.
 set(MC_CORE_NO_PCH ${MC_SRC}/lib/MCCore/ai/MCAreaSteps.cpp
                    ${MC_SRC}/lib/MCCore/lib/MCFitText.cpp ${MC_SRC}/lib/MCCore/lib/MCJsonText.cpp
-                   ${MC_SRC}/lib/MCCore/logistics/MCAddedMaps.cpp ${MC_SRC}/lib/MCCore/logistics/MCMapPackage.cpp
+                   ${MC_SRC}/lib/MCCore/logistics/MCAddedMaps.cpp ${MC_SRC}/lib/MCCore/logistics/MCCampaignFiles.cpp
+                   ${MC_SRC}/lib/MCCore/logistics/MCMapPackage.cpp ${MC_SRC}/lib/MCCore/mission/MCCampaignSource.cpp
                    ${MC_SRC}/lib/MCCore/logistics/MCRefitRules.cpp ${MC_SRC}/lib/MCCore/mission/MCMissionForce.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCMissionSource.cpp ${MC_SRC}/lib/MCCore/mission/MCUnitEquipment.cpp
                    ${MC_SRC}/lib/MCCore/mission/MCMissionEvents.cpp ${MC_SRC}/lib/MCCore/mission/MCEventSentence.cpp

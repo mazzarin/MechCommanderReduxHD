@@ -68,6 +68,9 @@
     <ClCompile Include="tests\CampaignMenuTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\CampaignSourceTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\ClassicRoomTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
