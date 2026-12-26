@@ -1396,7 +1396,7 @@ The editor reads the mission from the files that the game uses. These files can 
 change, such as music or lines that a person wrote in the script. When you save, these things are not in your copy. Each
 note tells you one of them. The same notes are at the top of the [text file](#the-text-file-of-a-mission) of your copy.
 
-> **CAUTION:** Examine the objectives before you save. For 32 of the match maps, a person wrote the script. These maps
+> **CAUTION:** Examine the objectives before you save. For 31 of the match maps, a person wrote the script. These maps
 > open without their objectives, and the notes tell you which objectives are not there.
 
 For a solo mission or a mission of a campaign, you can open only the ground and the buildings. Then add your units, drop
