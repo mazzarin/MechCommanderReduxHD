@@ -445,6 +445,10 @@ CView* DreditorApp::SwitchView(int viewType)
     frame->attachView(static_cast<DreditorView*>(view), viewType == ChooseEditorDialog::EDITOR_MULTIPLAYER);
     frame->SetActiveView(view, TRUE);
     frame->RecalcLayout(TRUE);
+    // Port-only (Redux HD): a hidden view leaves the tactical map's outline to the shown one (showOnTactical), so the outline
+    // was still where the other view had it.
+    auto& shown = *static_cast<DreditorView*>(view);
+    shown.scrollTo(shown.scrollPosition());
     ::InvalidateRect(view->m_hWnd, nullptr, TRUE);
     frame->ActivateFrame(-1);
     return active;
@@ -509,12 +513,16 @@ void DreditorApp::OnUpdateRecentMaps(CCmdUI* pCmdUI)
 
     OnUpdateRecentFileMenu(pCmdUI);
 
+    // All of them wait for a pick on the map, as the other commands do (MapView::waitsForPick).
+    const auto* view = dynamic_cast<const DreditorView*>(static_cast<CFrameWnd*>(m_pMainWnd)->GetActiveView());
+    const bool isPicking = view != nullptr && view->isPicking();
+
     // Port-only (Redux HD): every copy of the game has the one list; the maps of the others, shown with their folder, are off.
     for (int index = 0; pCmdUI->m_pMenu != nullptr && index < m_pRecentFileList->GetSize(); index++)
     {
         const CString& path = (*m_pRecentFileList)[index];
 
-        if (!path.IsEmpty() && !IsMapOfThisGame(filePath(path)))
+        if (!path.IsEmpty() && (isPicking || !IsMapOfThisGame(filePath(path))))
         {
             pCmdUI->m_pMenu->EnableMenuItem(ID_FILE_MRU_FIRST + index, MF_BYCOMMAND | MF_GRAYED);
         }
