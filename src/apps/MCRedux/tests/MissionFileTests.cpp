@@ -44,6 +44,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -854,6 +855,77 @@ TEST_CASE(
 }
 
 /// <summary>
+/// The window looked at the files, then waited for the map command that had the map, and saved over what that one had just
+/// written without a question.
+/// </summary>
+TEST_CASE("Mission file: what another program writes while a save waits isn't saved over")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    MCTestGame::OpenFastFiles();
+    const MCEditorTestGame game("save-waits");
+    game.TakeStockMap(YardMap);
+    MapDocument document;
+    OpenYard(document, game);
+    putMission(*document.map, MCReadMission(Yard).Mission);
+    const CString path = game.MapPath("mine");
+    REQUIRE_EQ(SavedAndSaid(document, path), "saved\n");
+    document.nameDocument(path);
+    const std::filesystem::path elevations = game.TerrainFolder() / "mine.elv";
+    const auto asked = [](std::string_view files)
+    {
+        return std::format("Another program changed {} after you opened it.\n\nReplace its changes with yours?\n",
+                           files);
+    };
+
+    constexpr std::string_view Refused =
+        "Another program changed mine.elv while the save waited. Nothing was saved: save "
+        "again to choose whose changes stay.\n";
+
+    // A command has the map as the last question is answered, and writes it before it lets go.
+    std::unique_ptr<MCUpdateLock> other = MCUpdateLock::Open(game.DatabasePath().parent_path(), "mine.lock");
+    std::jthread writing;
+    ChangeAsAnother(game.TextPath("mine"));
+    atNextEditorMessage(
+        [&]
+        {
+            CHECK(other->TryExclusive());
+            writing = std::jthread(
+                [&]
+                {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+                    ChangeAsAnother(elevations);
+                    other.reset();
+                });
+        });
+    CHECK_EQ(SavedAndSaid(document, path), std::format("not saved\n{}{}", asked("mine.mission.json"), Refused));
+    writing.join();
+    CHECK_EQ(SavedAndSaid(document, path), "saved\n" + asked("mine.elv and mine.mission.json"));
+
+    // A Quick Save and Save Map Only look again too.
+    for (const std::function<bool()>& save :
+         {std::function([&] { return document.saveWhole(path, true, MissionSave::Quick); }),
+          std::function([&] { return document.saveAll(path, false); })})
+    {
+        ChangeAsAnother(game.TerrainFolder() / "mine.obj");
+        atNextEditorMessage([&] { ChangeAsAnother(elevations); });
+        CHECK(!save());
+        CHECK_EQ(MCEditorTestGame::Said(), std::format("{}{}", asked("mine.obj"), Refused));
+        CHECK(save());
+        CHECK_EQ(MCEditorTestGame::Said(), asked("mine.elv and mine.obj"));
+    }
+
+    // Save Map Only doesn't write the mission's text, whoever changes it.
+    ChangeAsAnother(elevations);
+    atNextEditorMessage([&] { ChangeAsAnother(game.TextPath("mine")); });
+    CHECK(document.saveAll(path, false));
+    CHECK_EQ(MCEditorTestGame::Said(), asked("mine.elv"));
+}
+
+/// <summary>
 /// A recovery copy is kept over the files it was made beside, but not over what another program wrote of them since: that
 /// is asked about as any other change.
 /// </summary>
@@ -1345,6 +1417,10 @@ TEST_CASE("Mission file: a save that was cut short is put back when a map is nex
         CHECK(SavedAndSaid(document, game.MapPath("mine"))
                   .contains("Another program is writing mine. Nothing was saved"));
         CHECK(FilesIn(game.DataFolder()) == cut);
+        // Nor is it opened, or taken for a change that is finished.
+        CHECK(!ShowsChange(document));
+        CHECK(!document.openMission("mine", true));
+        CHECK_EQ(MCEditorTestGame::Said(), "Another program is writing mine. Open it again when that has finished.\n");
         OpenYard(document, game);
         CHECK(FilesIn(game.DataFolder()) == cut);
     }
@@ -1357,6 +1433,22 @@ TEST_CASE("Mission file: a save that was cut short is put back when a map is nex
     CHECK(!std::filesystem::exists(BackupOf(game, "mine")));
     CHECK(document.openMission("mine", true));
     CHECK_EQ(MCEditorTestGame::Said(), "");
+
+    // As the map itself opens: its text and its ground are of one save.
+    startSave();
+    CHECK(document.openMission("mine", true));
+    CHECK_EQ(MCEditorTestGame::Said(), PutBack);
+    CHECK_EQ(document.missionText.text, before.at("Missions/mine.mission.json"));
+    CHECK(document.missionText.mistakes.empty());
+    CHECK(FilesIn(game.DataFolder()) == before);
+
+    // As the open one's change on the disk is taken, which is none then.
+    startSave();
+    CHECK(ShowsChange(document));
+    CHECK(!document.takeFromDisk());
+    CHECK_EQ(MCEditorTestGame::Said(), PutBack);
+    CHECK(FilesIn(game.DataFolder()) == before);
+    CHECK(!ShowsChange(document));
 
     // As it opens a map, too, and a text somebody has written since is theirs.
     startSave();

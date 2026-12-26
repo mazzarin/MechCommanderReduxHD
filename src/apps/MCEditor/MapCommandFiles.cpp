@@ -254,7 +254,9 @@ namespace
 
         if (isCopy)
         {
-            CommandResult<std::unique_ptr<CommandMap>> copied = openCommandMap(options.from, options.solo);
+            // In its turn, as one to write is: half written, it would be so in the copy for good.
+            CommandResult<std::unique_ptr<CommandMap>> copied =
+                openCommandMap(options.from, options.solo, /*toWrite=*/true);
 
             if (!copied)
             {
@@ -605,6 +607,8 @@ CommandResult<std::unique_ptr<CommandMap>> openCommandMap(const std::string& nam
         return std::unexpected(turn.error());
     }
 
+    command.document.isOnlyRead = !toWrite;
+
     if (!command.document.openMission(listing->name, listing->match.value_or(!solo), listing->room))
     {
         return std::unexpected(whyFailed(std::format("{} couldn't be opened.", name)));
@@ -819,6 +823,8 @@ CommandReport newCommand(const CommandOptions& options)
     // A copy brings the map maker's own script, which isn't to go over another. A new map has none, but may take one that
     // was written for it.
     const std::expected<std::optional<std::vector<uint8_t>>, CString> ownScript = open.document.ownScript();
+    // All of the map it copies is read: others may have it.
+    open.turn.reset();
     const CString scriptPath = ownScriptPath(name);
 
     if (!ownScript.has_value() || (ownScript->has_value() && isFileUnread(scriptPath)))

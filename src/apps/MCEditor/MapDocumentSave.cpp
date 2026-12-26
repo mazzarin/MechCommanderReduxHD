@@ -650,9 +650,10 @@ bool MapDocument::saveWhole(const CString& path, bool withMission, MissionSave s
     try
     {
         // A file it couldn't write stops the save before the first is written, not halfway. The files are copied once every
-        // question is answered: another program may write them while one waits.
+        // question is answered: another program may write them while one waits, or while the save waits for its turn.
+        const std::array<FileStamp, 3> asked = stampsOf(withoutExtension(path));
         isSaved = canWriteSave(path, withMission, save) && mayBeSaved(path, withMission, save) &&
-                  SayAfter([&] { return writeWhole(path, withMission, save); });
+                  SayAfter([&] { return writeWhole(path, withMission, save, asked); });
     }
     catch (CException* exception)
     {
@@ -670,7 +671,8 @@ bool MapDocument::saveWhole(const CString& path, bool withMission, MissionSave s
     return isSaved;
 }
 
-bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave save)
+bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave save,
+                             const std::array<FileStamp, 3>& asked)
 {
     const CString name = mapNameOf(withoutExtension(path));
     const std::optional<MapTurn> turn = takeMapTurn(name, WINDOW_TURN_WAIT);
@@ -684,6 +686,11 @@ bool MapDocument::writeWhole(const CString& path, bool withMission, MissionSave 
     if (!putBackCutShort(name))
     {
         isPutBack = false;
+        return false;
+    }
+
+    if (!isAsAsked(withoutExtension(path), asked, withMission))
+    {
         return false;
     }
 
