@@ -324,7 +324,7 @@ namespace
 
             if (*force == MCEventForce::Third)
             {
-                return _isMatch ? THIRD_SIDE : FIRST_SIDE;
+                return _isMatch ? THIRD_SIDE : MCAlliedCaptors;
             }
 
             return *force == MCEventForce::First ? FIRST_SIDE : SECOND_SIDE;
