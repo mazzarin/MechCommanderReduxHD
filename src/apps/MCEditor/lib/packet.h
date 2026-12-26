@@ -59,7 +59,10 @@ public:
     int32_t readPacketOffset(int32_t packet, int32_t* packetType = nullptr);
 
     /// <summary>Reads (and unpacks) packet <paramref name="packet"/> into <paramref name="buffer"/>; -1 = the current one.</summary>
-    /// <returns>Its unpacked size, or 0 on failure: a damaged packet, or one larger than the buffer.</returns>
+    /// <returns>
+    /// Its unpacked size, or 0 on failure: a packet that holds less than it says, or one larger than the buffer. One that
+    /// says less than it holds gives as much as it says.
+    /// </returns>
     /// <remarks>The original wrote past the buffer with one of those (a port fix).</remarks>
     int32_t readPacket(int32_t packet, std::span<uint8_t> buffer);
 

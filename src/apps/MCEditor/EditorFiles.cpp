@@ -310,6 +310,13 @@ CString EditorDataPath()
     return CString(programFolder().string().c_str());
 }
 
+bool IsMapOfThisGame(const std::filesystem::path& map)
+{
+    constexpr char MAPS_FOLDER[] = "\\Data\\Terrain";
+    std::error_code error;
+    return fs::equivalent(map.parent_path(), filePath(EditorDataPath() + MAPS_FOLDER), error);
+}
+
 #ifndef MC_EDITOR_PORTABLE
 CString GameProgram()
 {

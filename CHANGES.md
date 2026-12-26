@@ -1411,6 +1411,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Deleting a map says which file couldn't be deleted, and the map stays, whole. It went from the list, and the game could
   still show it.
 - **File > Open Recent** opens one of the last four maps. The original kept the list, and no menu showed it.
+- **Redux HD.** In **Open Recent** on Windows, the maps of another copy of the game are grey. The map of the same name in
+  this copy would open in its place.
+- Closing the window while you pick a place, a unit or a building for a unit's settings or the objectives brings that box
+  back, with what you changed in it. The editor closed, and the changes were lost.
+- When you say No to a unit's change of side, its orders go on taking the targets of the side it stays on.
 - The Delete key in the Save box deletes the map picked in the list. The original deleted the one whose name was typed below
   the list, whichever was picked.
 - A `.dpk` that can't be written whole leaves the one that was there as it was, and none is made without its units'

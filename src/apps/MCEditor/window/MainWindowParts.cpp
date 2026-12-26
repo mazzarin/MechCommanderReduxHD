@@ -60,8 +60,6 @@ namespace
     };
 
     constexpr char HIDDEN[] = "hidden";
-    /// <summary>The map makers' maps, in the game's folder.</summary>
-    constexpr char MAPS_FOLDER[] = "\\Data\\Terrain";
 
     /// <summary>How long the map's problems wait for the edits to stop, in milliseconds.</summary>
     constexpr uint64_t PROBLEMS_DELAY = 600;
@@ -232,14 +230,13 @@ std::expected<void, std::string> MainWindow::writePicture(const std::filesystem:
 void MainWindow::showMenus()
 {
     _menus = menuBarOf(_isMatch, hasCommand);
-    const std::filesystem::path here = filePath(EditorDataPath() + MAPS_FOLDER);
     std::vector<std::string> names;
     _recentHere.clear();
 
     for (const std::filesystem::path& map : _settings.recentMaps)
     {
         // The maps of a copy of the game are only that copy's.
-        if (std::error_code error; std::filesystem::equivalent(map.parent_path(), here, error))
+        if (IsMapOfThisGame(map))
         {
             _recentHere.push_back(map);
             names.push_back(map.stem().string());

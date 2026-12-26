@@ -1224,7 +1224,7 @@ The maps of the campaigns have the names of their missions, such as "Campaign 1-
 only": you get the ground, the buildings, the roads and the trees, but no units and no objectives. Use one as the start
 of a new map. When you save it, the editor asks you for a new name.
 
-**File > Open Recent** shows the last 4 maps that you used.
+**File > Open Recent** shows the last 4 maps that you used. On Windows, a map of another copy of the game is gray.
 
 You can also search for a size. To find the largest maps, type "240" or "180" in **Search**.
 

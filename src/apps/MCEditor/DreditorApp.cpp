@@ -9,6 +9,7 @@
 #include "EditorHdArt.h"
 #include "EditorMap.h"
 #include "EditorMessage.h"
+#include "EditorPath.h"
 #include "EditorSetupDialog.h"
 #include "EditorTheme.h"
 #include "GameUpdate.h"
@@ -458,8 +459,15 @@ void DreditorApp::OnAppAbout()
 void DreditorApp::OnFileMruFirstRange(UINT nID)
 {
     // The list holds the documents' paths (Data\Terrain\<name>.fit); the file's title is the mission's name.
-    const int index = static_cast<int>(nID - ID_FILE_MRU_FIRST);
-    CString name(m_pRecentFileList->m_arrNames[index]);
+    const CString path((*m_pRecentFileList)[static_cast<int>(nID - ID_FILE_MRU_FIRST)]);
+
+    // Port-only (Redux HD): another copy of the game's, off in the menu: the map of its name here would open.
+    if (!IsMapOfThisGame(filePath(path)))
+    {
+        return;
+    }
+
+    CString name(path);
     name = name.Right(name.GetLength() - name.ReverseFind('\\') - 1);
     name = name.Left(name.ReverseFind('.'));
     DreditorDoc& document = *static_cast<DreditorDoc*>(static_cast<CFrameWnd*>(m_pMainWnd)->GetActiveDocument());
@@ -475,7 +483,15 @@ void DreditorApp::OnFileMruFirstRange(UINT nID)
     // EB-133 fixed: the original opens the entry as a mission of the database's, so not a map saved without one.
     if (!document.openMission(name, document.map != nullptr && document.map->isMatchMap()))
     {
-        m_pRecentFileList->Remove(index);
+        // Port: the original takes out the place it was at, another map's once a save above put one before it.
+        for (int index = m_pRecentFileList->GetSize() - 1; index >= 0; index--)
+        {
+            if ((*m_pRecentFileList)[index].CompareNoCase(path) == 0)
+            {
+                m_pRecentFileList->Remove(index);
+            }
+        }
+
         return;
     }
 
@@ -486,8 +502,21 @@ void DreditorApp::OnUpdateRecentMaps(CCmdUI* pCmdUI)
 {
     // As the File menu opens, MFC asks about the menu in it by that one's first item (m_pSubMenu), and its list would then
     // put the maps in the File menu itself.
-    if (pCmdUI->m_pSubMenu == nullptr)
+    if (pCmdUI->m_pSubMenu != nullptr)
     {
-        OnUpdateRecentFileMenu(pCmdUI);
+        return;
+    }
+
+    OnUpdateRecentFileMenu(pCmdUI);
+
+    // Port-only (Redux HD): every copy of the game has the one list; the maps of the others, shown with their folder, are off.
+    for (int index = 0; pCmdUI->m_pMenu != nullptr && index < m_pRecentFileList->GetSize(); index++)
+    {
+        const CString& path = (*m_pRecentFileList)[index];
+
+        if (!path.IsEmpty() && !IsMapOfThisGame(filePath(path)))
+        {
+            pCmdUI->m_pMenu->EnableMenuItem(ID_FILE_MRU_FIRST + index, MF_BYCOMMAND | MF_GRAYED);
+        }
     }
 }
