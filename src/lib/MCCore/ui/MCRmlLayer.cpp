@@ -147,8 +147,8 @@ namespace
 
     /// <summary>
     /// Port-only (Redux HD): whether a text box typed in uses <paramref name="key"/>: a letter or sign it types (the
-    /// keypad's too), an editing key's with Ctrl or Command (with Alt as well RmlUi's box doesn't edit), or one it edits,
-    /// moves or submits with (Backspace, the arrows, Enter).
+    /// keypad's too, and one with AltGr), an editing key's with Ctrl or Command (with Alt as well RmlUi's box doesn't edit),
+    /// or one it edits, moves or submits with (Backspace, the arrows, Enter).
     /// </summary>
     bool TextBoxUses(const SDL_KeyboardEvent& key)
     {
@@ -160,6 +160,12 @@ namespace
         if (!types)
         {
             return known != Rml::Input::KI_UNKNOWN;
+        }
+
+        // Right Alt alone types letters on many keyboards (AltGr+L is a Polish one's crossed l).
+        if ((key.mod & SDL_KMOD_ALT) == SDL_KMOD_RALT)
+        {
+            return true;
         }
 
         const int held = ModifiersOf(key.mod);

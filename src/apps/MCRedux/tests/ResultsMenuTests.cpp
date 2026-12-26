@@ -1367,7 +1367,7 @@ TEST_CASE_ISOLATED("game: CLASSIC's rematch choices write a name whole where it 
 /// the pane to one of thousands of lines: a press under the thumb pages down and one over it up, the thumb dragged to
 /// either end of its track shows the list's, and the wheel goes a line each way. No page passes over a line, and a thumb
 /// dragged up after the wheel goes up. Red before: a press just under a thumb shorter than the arrow paged up, a list of
-/// more than 19 panes never reached its last lines, and a page of one passed over some.
+/// more than 19 panes never reached its last lines, and a page either way passed over some.
 /// </summary>
 TEST_CASE("classic: a list's column pages toward the press and drags to its end, however long the list")
 {
@@ -1386,6 +1386,7 @@ TEST_CASE("classic: a list's column pages toward the press and drags to its end,
             scroll.SetRowHeight(LineHeight);
             scroll.Show(height, false);
             REQUIRE(scroll.Scrolls());
+            CHECK_EQ(scroll.SliderPos(), ArrowHeight);
 
             CHECK(scroll.Wheel(MCClassicParts::WheelParts));
             CHECK(scroll.Offset() >= LineHeight - 1);
@@ -1434,6 +1435,23 @@ TEST_CASE("classic: a list's column pages toward the press and drags to its end,
             }
 
             CHECK(scroll.Offset() >= furthest - 1);
+
+            for (int page = 0; page <= height && scroll.Offset() > 0; page++)
+            {
+                // Held and moved across alone, the thumb stays.
+                const int from = scroll.Offset();
+                scroll.Press(scroll.SliderPos() + 1);
+                scroll.Drag(scroll.SliderPos() + 1);
+                scroll.Release(true);
+                CHECK_EQ(scroll.Offset(), from);
+
+                scroll.Press(scroll.SliderPos() - 1);
+                scroll.Release(true);
+                CHECK(scroll.Offset() < from);
+                CHECK(from - scroll.Offset() <= pane);
+            }
+
+            CHECK_EQ(scroll.Offset(), 0);
         }
     }
 }

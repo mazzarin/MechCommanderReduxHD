@@ -558,6 +558,11 @@ TEST_CASE_ISOLATED("game: a text box keeps its keys from FRAME LOG's binding, wh
     MCScreenInput::RealKey(SDL_SCANCODE_F11);
     CHECK(!MCFrameRecording::Running());
 
+    // AltGr+L, a letter on some keyboards, with FRAME LOG on Alt+L.
+    MCKeyBindings::SetPlayer(MCKeyBindings::Defaults());
+    MCScreenInput::RealChord(SDL_SCANCODE_RALT, SDL_KMOD_RALT, SDL_SCANCODE_L);
+    CHECK(!MCFrameRecording::Running());
+
     // Ctrl+Alt+V, which pastes nothing.
     bind(PasteKey | KeyCtrl | KeyAlt);
     MCScreenInput::RealKey(SDL_SCANCODE_V, SDL_KMOD_LCTRL | SDL_KMOD_LALT);

@@ -544,8 +544,8 @@ void MCClassicParts::MCScroll::Show(int height, bool keep)
 
     _LastOffset = 0;
     SetUpSlider();
-    SetScrollPos(0.0f);
     _SliderMax = _PaneHeight - _SliderHeight - ArrowHeight;
+    SetScrollPos(0.0f);
 
     if (newScrollPos != 0.0f)
     {
@@ -629,7 +629,7 @@ void MCClassicParts::MCScroll::Press(int y)
             return;
         }
 
-        SetSliderPos(_SliderPos - BlackFont->Height());
+        StepSlider(false);
         return;
     }
 
@@ -641,7 +641,7 @@ void MCClassicParts::MCScroll::Press(int y)
         }
         else
         {
-            SetSliderPos(BlackFont->Height() + _SliderPos);
+            StepSlider(true);
         }
 
         _Arrow = 1;
@@ -658,17 +658,30 @@ void MCClassicParts::MCScroll::Press(int y)
 
     // OB-320 (fixed): the original took a press as under the slider from an arrow's height below its top, so one just
     // under a shorter slider (a long list's) paged up.
-    const bool down = _SliderPos + _SliderHeight <= y;
+    Page(_SliderPos + _SliderHeight <= y);
+}
 
-    // One at its least height stands for more than a pane, so a page by it passed over lines never shown.
-    if (_SliderHeight == SliderMinHeight)
+void MCClassicParts::MCScroll::Page(bool down)
+{
+    // The pane's own height, not the slider's as the original's: a long list's slider, in whole rows of its track, stands
+    // for more, and a page by it passed over lines never shown. (Half a row more, so the place comes to that row whatever
+    // a float's rounding.)
+    const int offset = Offset() + (down ? _PaneHeight : -_PaneHeight);
+    SetScrollPos(offset <= 0 ? 0.0f : (static_cast<float>(offset) + 0.5f) / _ScrollUnit);
+}
+
+void MCClassicParts::MCScroll::StepSlider(bool down)
+{
+    const int step = BlackFont->Height();
+
+    // (A row more: the slider's place is a whole one.)
+    if ((step + 1) * _ContentHeight > _PaneHeight * (_PaneHeight - 2 * ArrowHeight))
     {
-        const float page = static_cast<float>(_PaneHeight) / _ScrollUnit;
-        SetScrollPos(_ScrollPos + (down ? page : -page));
+        Page(down);
         return;
     }
 
-    SetSliderPos(down ? _SliderPos + _SliderHeight : _SliderPos - _SliderHeight);
+    SetSliderPos(down ? _SliderPos + step : _SliderPos - step);
 }
 
 void MCClassicParts::MCScroll::Release(bool overColumn)
@@ -686,7 +699,8 @@ void MCClassicParts::MCScroll::Release(bool overColumn)
 
 void MCClassicParts::MCScroll::Drag(int y)
 {
-    if (!_Grabbed || _Arrow != 0 || !_Dragging)
+    // (Moved across alone, it stays: a very long list's slider is at its track's foot before the last lines show.)
+    if (!_Grabbed || _Arrow != 0 || !_Dragging || y == _DragY)
     {
         return;
     }
@@ -699,7 +713,7 @@ void MCClassicParts::MCScroll::Repeat(int y)
 {
     if (_RowHeight <= 0)
     {
-        SetSliderPos(y < ArrowHeight ? _SliderPos - BlackFont->Height() : BlackFont->Height() + _SliderPos);
+        StepSlider(y >= ArrowHeight);
         return;
     }
 
