@@ -577,10 +577,17 @@ namespace
     /// <summary>
     /// What's kept of package <paramref name="played"/> in its writes folder as it's played (its record, a
     /// <c>campaign.json</c> of its id, names and campaigns), so its saves are named once the game folder no longer has it
-    /// (MCFanCampaign::Known). Written only when it differs; the log told when it can't be.
+    /// (MCFanCampaign::Known). Written only when it differs; the log told when it can't be. With the game folder as the
+    /// user folder (--user) the package's own campaign.json is there, which stays as it is: a record in its place lists
+    /// none of its files, and co-op and the updater couldn't tell its version.
     /// </summary>
     void WriteRecord(const MCFanCampaign::MCPlayed& played)
     {
+        if (std::error_code same; std::filesystem::equivalent(played.Writes, played.Package, same))
+        {
+            return;
+        }
+
         const std::expected<MCFanCampaign::MCPackage, std::string> package = ReadManifest(played.Package, played.Id);
 
         if (!package)
