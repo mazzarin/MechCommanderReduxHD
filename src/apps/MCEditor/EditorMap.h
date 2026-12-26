@@ -217,6 +217,12 @@ public:
     bool findNearestVertex(int32_t viewX, int32_t viewY, int32_t* col, int32_t* row, int32_t* offsetX,
                            int32_t* offsetY);
     /// <summary>
+    /// Port-only (Redux HD): the same among the vertices no more than <paramref name="rows"/> rows from
+    /// <paramref name="viewX"/> in their column.
+    /// </summary>
+    bool findNearestVertexWithin(double rows, int32_t viewX, int32_t viewY, int32_t* col, int32_t* row,
+                                 int32_t* offsetX, int32_t* offsetY);
+    /// <summary>
     /// The map position under view position (<paramref name="viewX"/>, <paramref name="viewY"/>): where the view ray
     /// meets the plane of the nearest vertex and two of its neighbours.
     /// </summary>
