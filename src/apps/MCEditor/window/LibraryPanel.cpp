@@ -7,9 +7,11 @@
 #include "window/WindowNumbers.h"
 
 #include <RmlUi/Core/ElementUtilities.h>
+#include <RmlUi/Core/Elements/ElementFormControl.h>
 
 #include <format>
 #include <ranges>
+#include <span>
 
 namespace
 {
@@ -334,8 +336,35 @@ std::optional<WindowUi::Picture> LibraryPanel::picture(std::string_view name) co
     return pictureOfThumbnail(*known->second);
 }
 
+void LibraryPanel::askStates()
+{
+    const auto [first, last] = _grid.inView();
+    const std::span cells(_cells.begin() + static_cast<ptrdiff_t>(first), last - first);
+    _model.update([cells](size_t piece) { return std::ranges::contains(cells, piece, &Cell::piece); });
+}
+
 void LibraryPanel::update()
 {
+    if (_model.hasLostMatch())
+    {
+        _model.search(shownText(rmlui_static_cast<Rml::ElementFormControl*>(&find(SEARCH))->GetValue()));
+    }
+
+    if (_shownListing != _model.listing())
+    {
+        _shownListing = _model.listing();
+        forgetOldPictures();
+        showPages();
+        showKinds();
+        layOut();
+    }
+    else if (_grid.width() != _shownWidth)
+    {
+        layOut();
+    }
+
+    askStates();
+
     if (_shownVersion != _model.version())
     {
         _shownVersion = _model.version();
@@ -344,22 +373,7 @@ void LibraryPanel::update()
         find(KINDS).SetClass("hidden", _model.kinds().empty() || _model.isSearching());
         find(PAGES).SetClass("hidden", _model.isSearching());
         find(SEARCH_CLEAR).SetClass("hidden", !_model.isSearching());
-
-        if (_shownListing != _model.listing())
-        {
-            _shownListing = _model.listing();
-            forgetOldPictures();
-            showPages();
-            showKinds();
-            // Its new width counts: the pages and kinds hidden or shown above it leave that as it was.
-            layOut();
-        }
-
         _grid.refresh();
-    }
-    else if (_grid.width() != _shownWidth)
-    {
-        layOut();
     }
 
     _grid.update();

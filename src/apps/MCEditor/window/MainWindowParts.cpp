@@ -168,7 +168,6 @@ void MainWindow::update()
     // Laid out first, as the lists make what's in view, and then with what they made.
     _ui->update();
     layOut();
-    _pieces.update();
     _library->update();
     _find->update();
     updateProblems();
