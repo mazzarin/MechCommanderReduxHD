@@ -45,6 +45,14 @@ namespace
             MCMissionReading reading{.Mission = _mission};
             reading.Places[std::string(MCMissionFields::EventsKey)] = {.Line = NO_LINE, .Column = NO_COLUMN};
 
+            // The events before their lines: a line's place stands where an event is called as one ("a/when/1"), as every
+            // mistake the checks find is of a line.
+            for (size_t event = 0; event < _mission.Events.size(); event++)
+            {
+                reading.Places[pathOf(_mission.Events[event])] = {.Line = static_cast<int32_t>(event),
+                                                                  .Column = NO_COLUMN};
+            }
+
             for (size_t event = 0; event < _mission.Events.size(); event++)
             {
                 addPlaces(event, reading);
@@ -65,11 +73,11 @@ namespace
             return std::format("{}/{}", MCMissionFields::EventsKey, event.Name);
         }
 
+        /// <summary>Notes the places of the lines of the event at <paramref name="place"/>.</summary>
         void addPlaces(size_t place, MCMissionReading& reading) const
         {
             const MCMissionEvent& event = _mission.Events[place];
             const auto line = static_cast<int32_t>(place);
-            reading.Places[pathOf(event)] = {.Line = line, .Column = NO_COLUMN};
 
             for (size_t list = 0; list < LISTS.size(); list++)
             {

@@ -138,7 +138,7 @@ protected:
     bool showCells = false;
     /// <summary>
     /// The select tool is in use (+0x6e): the palette's terrain and overlay buttons paint the selection instead of
-    /// picking a tool.
+    /// picking a tool. Not during a pick on the map.
     /// </summary>
     bool selectMode = false;
     /// <summary>The window position of the last mouse message (+0x70).</summary>
@@ -249,7 +249,7 @@ protected:
     /// <summary>Whether that is so and the copy has ground, and more than ground.</summary>
     bool canPasteWithoutGround() const;
     /// <summary>
-    /// Greys the Cut, Copy, Paste and Duplicate items of <paramref name="popup"/>, the menu of
+    /// Greys the Cut, Copy, Paste, Duplicate and Rotate items of <paramref name="popup"/>, the menu of
     /// <see cref="clickedObject"/>, that can't act.
     /// </summary>
     void enableEditItems(CMenu& popup) const;

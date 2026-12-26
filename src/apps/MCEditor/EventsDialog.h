@@ -111,6 +111,11 @@ private:
     /// one of the names on the way.
     /// </summary>
     void takeName();
+    /// <summary>
+    /// The name in the field, in UTF-8, once it isn't the one shown there: the field can't show every letter that a
+    /// mission's text can have in a name, so the event's own stays while no one changes it.
+    /// </summary>
+    std::optional<std::string> typedName() const;
     void moveEvent(int32_t step);
     void moveLine(int32_t step);
     /// <summary>Opens the box of a line of the event's, or of a new one.</summary>
@@ -128,6 +133,8 @@ private:
     std::optional<size_t> _event;
     /// <summary>What's wrong with the name typed, which the event hasn't then.</summary>
     std::string _nameMistake;
+    /// <summary>What the name's field was given to show.</summary>
+    CString _shownName;
 
     /// <summary>What the box of a condition or an action is changing, and where it goes.</summary>
     std::unique_ptr<EventPartDraft> _draft;

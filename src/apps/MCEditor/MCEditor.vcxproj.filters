@@ -23,6 +23,7 @@
     <ClCompile Include="ChoiceDialog.cpp" />
     <ClCompile Include="ChooseEditorDialog.cpp" />
     <ClCompile Include="ControlLink.cpp" />
+    <ClCompile Include="CountField.cpp" />
     <ClCompile Include="DamageTool.cpp" />
     <ClCompile Include="DaoDatabase.cpp" />
     <ClCompile Include="DaoRecordset.cpp" />
@@ -163,7 +164,6 @@
     <ClCompile Include="MultiMap.cpp" />
     <ClCompile Include="MultiView.cpp" />
     <ClCompile Include="NewMapDialog.cpp" />
-    <ClCompile Include="NumberField.cpp" />
     <ClCompile Include="ObjectCopy.cpp" />
     <ClCompile Include="Objective.cpp" />
     <ClCompile Include="ObjectiveMainRecord.cpp" />
@@ -280,6 +280,7 @@
     <ClInclude Include="ChoiceDialog.h" />
     <ClInclude Include="ChooseEditorDialog.h" />
     <ClInclude Include="ControlLink.h" />
+    <ClInclude Include="CountField.h" />
     <ClInclude Include="DamageTool.h" />
     <ClInclude Include="DaoDatabase.h" />
     <ClInclude Include="DaoRecordset.h" />
@@ -409,7 +410,6 @@
     <ClInclude Include="MultiMap.h" />
     <ClInclude Include="MultiView.h" />
     <ClInclude Include="NewMapDialog.h" />
-    <ClInclude Include="NumberField.h" />
     <ClInclude Include="ObjectCopy.h" />
     <ClInclude Include="Objective.h" />
     <ClInclude Include="ObjectiveMainRecord.h" />

@@ -1296,6 +1296,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Erasing a selection asks its questions first, and a No keeps all of it.
 - Undoing a turn no longer undoes the building's links, nor asks about its objectives.
 - Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
+- Backspace takes off a path's last point also while a unit is selected. It erased the unit, and OK in the unit's settings
+  then crashed the editor. The other commands no longer change what's selected during a pick on the map either.
+- A right click does nothing while you pick something on the map, and a unit can't be rotated from its menu while its
+  settings are open: they could be left with a unit that was gone.
+- Taking another tool while you pick a path takes the path's lines off the map.
 - A save no longer waits for the map's Redux HD briefing map and minimap: they are drawn while you go on, several times
   faster, and left as they are when nothing they show has changed.
 - The editor's messages stay in front of its window. A click on the map could put one behind it, and the autosave waited for

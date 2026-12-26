@@ -1,9 +1,9 @@
 #include "stdafx.h"
-#include "NumberField.h"
+#include "CountField.h"
 
 #include <string>
 
-void NumberField::show(std::optional<int32_t> number, int32_t most)
+void CountField::show(std::optional<int32_t> number, int32_t most)
 {
     _most = most;
     _isShowing = true;
@@ -21,7 +21,7 @@ void NumberField::show(std::optional<int32_t> number, int32_t most)
     _isShowing = false;
 }
 
-std::optional<int32_t> NumberField::typed()
+std::optional<int32_t> CountField::typed()
 {
     if (_isShowing)
     {
@@ -43,7 +43,7 @@ std::optional<int32_t> NumberField::typed()
     return number > 0 ? std::optional(number) : std::nullopt;
 }
 
-bool NumberField::lacksNumber() const
+bool CountField::lacksNumber() const
 {
     CString text;
     GetWindowText(text);

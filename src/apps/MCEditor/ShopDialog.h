@@ -4,9 +4,9 @@
 #include <optional>
 #include <vector>
 
+#include "CountField.h"
 #include "MissionForceEdit.h"
 #include "MissionStock.h"
-#include "NumberField.h"
 #include "SearchList.h"
 
 /// <summary>
@@ -64,5 +64,5 @@ private:
     ShopEdit _edit;
     SearchList _things;
     CComboBox _start;
-    NumberField _number;
+    CountField _number;
 };
