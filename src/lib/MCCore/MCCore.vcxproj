@@ -804,6 +804,7 @@
     <ClCompile Include="update\MCHttpSource.cpp" />
     <ClCompile Include="update\MCInstalled.cpp" />
     <ClCompile Include="update\MCKeyList.cpp" />
+    <ClCompile Include="update\MCProgramDownload.cpp" />
     <ClCompile Include="update\MCProgramSwap.cpp" />
     <ClCompile Include="update\MCReleaseCopy.cpp" />
     <ClCompile Include="update\MCReleaseFile.cpp" />
@@ -1479,6 +1480,7 @@
     <ClInclude Include="update\MCInstalled.h" />
     <ClInclude Include="update\MCInstalledJson.h" />
     <ClInclude Include="update\MCKeyList.h" />
+    <ClInclude Include="update\MCProgramDownload.h" />
     <ClInclude Include="update\MCProgramSwap.h" />
     <ClInclude Include="update\MCReleaseCopy.h" />
     <ClInclude Include="update\MCReleaseFile.h" />

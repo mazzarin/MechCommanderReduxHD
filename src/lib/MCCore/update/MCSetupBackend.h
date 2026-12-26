@@ -1,7 +1,7 @@
 #pragma once
 
 #include "main/MCUpdater.h"
-#include "update/MCContentStage.h"
+#include "update/MCProgramDownload.h"
 #include "update/MCProgramSwap.h"
 
 /// <summary>
@@ -51,9 +51,8 @@ namespace MCSetupBackend
     /// <summary>The program's swap's platform, from the backend's.</summary>
     MCProgramSwap::MCPlatform SwapPlatform(const MCPlatform& platform);
 
-    /// <summary>A transfer to the folder at an address (https), where a program is hosted, or why there's none.</summary>
-    using MCSourceFor =
-        std::function<std::expected<std::unique_ptr<MCContentStage::MCSource>, std::string>(std::string_view folder)>;
+    /// <summary>A transfer to the folder a program is hosted in.</summary>
+    using MCSourceFor = MCProgramDownload::MCSourceFor;
 
     /// <summary>
     /// The backend for the copy in <paramref name="gameFolder"/>, running version <paramref name="runningVersion"/>

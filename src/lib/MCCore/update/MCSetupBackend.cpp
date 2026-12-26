@@ -1,20 +1,14 @@
 #include "stdafx.h"
 #include "update/MCSetupBackend.h"
 #include "platform/MCFileSystem.h"
-#include "platform/MCInput.h"
+#include "update/MCProgramDownload.h"
 #include "update/MCReleaseFile.h"
 #include "update/MCUpdateDisk.h"
 #include "update/MCUpdateJson.h"
 #include "update/MCUpdateLock.h"
 
-#include <mutex>
-#include <stop_token>
-#include <thread>
-
 namespace
 {
-    using MCUpdater::MCAnswer;
-
     /// <summary>The armed record's keys.</summary>
     constexpr std::string_view BuildKey = "build";
     constexpr std::string_view Sha256Key = "sha256";
@@ -24,9 +18,6 @@ namespace
     /// <summary>A setup's file in the program folder: its build between these.</summary>
     constexpr std::string_view SetupPrefix = "setup-";
     constexpr std::string_view SetupSuffix = ".exe";
-
-    /// <summary>The bytes a program's file name may hold in its address: none needs escaping.</summary>
-    constexpr std::string_view NameBytes = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~";
 
     /// <summary>The setup armed: its build, hash, the arguments that run it silently, and its release's version.</summary>
     struct MCArmed
@@ -102,31 +93,14 @@ namespace
     }
 
     /// <summary>
-    /// <paramref name="url"/> as the folder it's in and its file's name, or why it can't be fetched (a name that would
-    /// need escaping, a query).
-    /// </summary>
-    std::expected<std::pair<std::string, std::string>, std::string> Split(std::string_view url)
-    {
-        const size_t slash = url.rfind('/');
-
-        if (slash == std::string_view::npos || slash + 1 == url.size() ||
-            url.find_first_not_of(NameBytes, slash + 1) != std::string_view::npos)
-        {
-            return std::unexpected(std::format("\"{}\" isn't a program's address the game fetches", url));
-        }
-
-        return std::pair{std::string(url.substr(0, slash)), std::string(url.substr(slash + 1))};
-    }
-
-    /// <summary>
     /// What's wrong with <paramref name="program"/> as release.json gives it, or empty: its files' zip, when <paramref
     /// name="swaps"/> (the game puts them in itself), else its setup.
     /// </summary>
-    std::string Problem(const MCReleaseFile::MCProgram& program, bool swaps)
+    std::string ProblemWith(const MCReleaseFile::MCProgram& program, bool swaps)
     {
         if (swaps)
         {
-            const auto split = Split(program.Zip->Url);
+            const auto split = MCProgramDownload::Split(program.Zip->Url);
             return program.Zip->Size == 0 ? "release.json gives the program's zip no size"
                    : split                ? std::string()
                                           : split.error();
@@ -142,57 +116,8 @@ namespace
             return "release.json gives no way to run the program's setup silently";
         }
 
-        const auto split = Split(program.Url);
+        const auto split = MCProgramDownload::Split(program.Url);
         return split ? std::string() : split.error();
-    }
-
-    /// <summary>The download's progress and end, shared by its thread and the frames that report it.</summary>
-    struct MCDownload
-    {
-        std::mutex Mutex;
-        uint64_t Received = 0;
-        bool Finished = false;
-        /// <summary>What failed; empty, it's in, checked and armed.</summary>
-        std::string Error;
-    };
-
-    /// <summary>A program's hosted file at <paramref name="url"/>: a transfer to its folder, and its name there.</summary>
-    struct MCHosted
-    {
-        std::unique_ptr<MCContentStage::MCSource> Source;
-        std::string Name;
-    };
-
-    std::expected<MCHosted, std::string> HostedAt(std::string_view url, const MCSetupBackend::MCSourceFor& sources)
-    {
-        const auto split = Split(url);
-
-        if (!split)
-        {
-            return std::unexpected(split.error());
-        }
-
-        auto source = sources ? sources(split->first)
-                              : std::expected<std::unique_ptr<MCContentStage::MCSource>, std::string>(
-                                    std::unexpected("this build has no transfer for programs"));
-
-        if (!source)
-        {
-            return std::unexpected(source.error());
-        }
-
-        return MCHosted{.Source = std::move(*source), .Name = split->second};
-    }
-
-    /// <summary>The download's count of bytes in, asked each piece whether to go on (not once stopped).</summary>
-    std::function<bool(uint64_t)> CountInto(MCDownload& download, const std::stop_token& stop)
-    {
-        return [&download, stop](uint64_t bytes)
-        {
-            const std::scoped_lock lock(download.Mutex);
-            download.Received += bytes;
-            return !stop.stop_requested();
-        };
     }
 
     /// <summary>
@@ -201,10 +126,10 @@ namespace
     /// </summary>
     std::expected<void, std::string> FetchFiles(const std::filesystem::path& gameFolder,
                                                 const MCReleaseFile::MCProgram& program,
-                                                const MCSetupBackend::MCSourceFor& sources, MCDownload& download,
-                                                const std::stop_token& stop)
+                                                const MCSetupBackend::MCSourceFor& sources,
+                                                MCProgramDownload::MCDownload& download, const std::stop_token& stop)
     {
-        auto hosted = HostedAt(program.Zip->Url, sources);
+        auto hosted = MCProgramDownload::HostedAt(program.Zip->Url, sources);
 
         if (!hosted)
         {
@@ -214,7 +139,7 @@ namespace
         // Let go of (Later, a new check) ends the download at once, even while the host sends nothing.
         const std::stop_callback cancel(stop, [&] { hosted->Source->Cancel(); });
         return MCProgramSwap::Stage(*MakeDisk(), *hosted->Source, hosted->Name, gameFolder, program,
-                                    CountInto(download, stop));
+                                    MCProgramDownload::CountInto(download, stop));
     }
 
     /// <summary>
@@ -224,35 +149,16 @@ namespace
     std::expected<void, std::string> FetchSetup(
         const std::filesystem::path& gameFolder, const MCReleaseFile::MCProgram& program, std::string_view version,
         const MCSetupBackend::MCSourceFor& sources,
-        const std::function<std::string(const std::filesystem::path&)>& runnable, MCDownload& download,
-        const std::stop_token& stop)
+        const std::function<std::string(const std::filesystem::path&)>& runnable,
+        MCProgramDownload::MCDownload& download, const std::stop_token& stop)
     {
-        auto hosted = HostedAt(program.Url, sources);
-
-        if (!hosted)
-        {
-            return std::unexpected(hosted.error());
-        }
-
-        // Let go of (Later, a new check) ends the download at once, even while the host sends nothing.
-        const std::stop_callback cancel(stop, [&] { hosted->Source->Cancel(); });
         const std::filesystem::path setup = SetupPath(gameFolder, program.Build);
         const std::unique_ptr<MCUpdateDisk> disk = MakeDisk();
-        const auto fetched = MCContentStage::FetchChecked(*disk, *hosted->Source, hosted->Name, setup, program.Size,
-                                                          *program.Sha256, CountInto(download, stop));
 
-        if (!fetched)
+        // Its bytes are on the disk before it's armed; the armed record's durable write flushes their folder.
+        if (auto fetched = MCProgramDownload::FetchFile(*disk, program, setup, sources, download, stop); !fetched)
         {
-            using MCKind = MCContentStage::MCFetchError::MCKind;
-            return std::unexpected(fetched.error().Kind == MCKind::NotAsNamed
-                                       ? std::string("the program's download isn't the one release.json names")
-                                       : fetched.error().Reason);
-        }
-
-        // Its bytes on the disk before it's armed; the armed record's durable write flushes their folder.
-        if (!disk->FlushFile(setup))
-        {
-            return std::unexpected(std::format("{} can't be flushed", MCFileSystem::ToUtf8(setup)));
+            return fetched;
         }
 
         if (const std::string refused = runnable ? runnable(setup) : std::string(); !refused.empty())
@@ -325,154 +231,28 @@ namespace
         std::filesystem::remove(folder, error);
     }
 
-    /// <summary>The backend: the program's setup, downloaded on a thread of its own and reported each frame.</summary>
-    class MCBackend final : public MCUpdater::MCBackend
+    /// <summary>
+    /// The backend: the program's setup or its files, as the shared download brings them (update/MCProgramDownload.h),
+    /// and what puts them in.
+    /// </summary>
+    class MCBackend final : public MCProgramDownload
     {
     public:
         MCBackend(std::filesystem::path gameFolder, std::string runningVersion, MCSetupBackend::MCSourceFor sources,
                   MCSetupBackend::MCPlatform platform)
-            : _GameFolder(std::move(gameFolder))
-            , _RunningVersion(std::move(runningVersion))
+            : MCProgramDownload(std::move(runningVersion), platform.Quit)
+            , _GameFolder(std::move(gameFolder))
             , _Sources(std::move(sources))
             , _Platform(std::move(platform))
         {
         }
 
-        ~MCBackend() override { StopDownload(); }
-        MCBackend(const MCBackend&) = delete;
-        MCBackend& operator=(const MCBackend&) = delete;
-
-        std::string RunningVersion() override { return _RunningVersion; }
-
-        void Offered(const MCReleaseFile::MCProgram& program, std::string_view version) override
-        {
-            _Program = program;
-            _Version = version;
-        }
-
-        void Check(std::optional<uint64_t> build) override
-        {
-            StopDownload();
-            _State = MCState::Idle;
-
-            // Only the build release.json gives this copy: none, or another, isn't out.
-            if (!build || !_Program || _Program->Build != *build)
-            {
-                Report([] { MCUpdater::Closed(); });
-                return;
-            }
-
-            // The program's files put in place by the game: in a copy of the player's own, and where the setup's work
-            // is as the copy's setup left it.
-            _Swaps = MCProgramSwap::Swaps(*MakeDisk(), _GameFolder, _Platform.SetupOwns, *_Program);
-
-            if (const std::string problem = Problem(*_Program, _Swaps); !problem.empty())
-            {
-                Report([problem] { MCUpdater::Failed(problem); });
-                return;
-            }
-
-            _State = MCState::Found;
-            Report([build = *build] { MCUpdater::Found(std::format("({})", build), std::string()); });
-        }
-
-        void Answer(MCAnswer answer) override
-        {
-            if (answer == MCAnswer::Install && _State == MCState::Found)
-            {
-                StartDownload();
-                return;
-            }
-
-            if (answer == MCAnswer::Install && _State == MCState::Ready)
-            {
-                // RESTART: the game quits, and the setup runs as it ends (Quit), then starts the new version.
-                SDL_Log("Updater: build %llu installs as the game quits, then starts",
-                        static_cast<unsigned long long>(_Program->Build));
-                _State = MCState::Installing;
-                _Restart = true;
-                MCUpdater::Installing();
-
-                if (_Platform.Quit)
-                {
-                    _Platform.Quit();
-                }
-                else
-                {
-                    MCInput::PostQuitMessage();
-                }
-
-                return;
-            }
-
-            // Skip once ready (the content couldn't be armed), or Later: the setup isn't run.
-            StopDownload();
-
-            if (_State == MCState::Ready || _State == MCState::Downloading)
-            {
-                Disarm(_GameFolder);
-            }
-
-            _State = MCState::Idle;
-            Report([] { MCUpdater::Closed(); });
-        }
-
-        void Frame() override
-        {
-            // Reports go out a frame after what caused them, as Sparkle's do: the updater is never called back from
-            // inside its own call.
-            for (const std::function<void()>& report : std::exchange(_Reports, {}))
-            {
-                report();
-            }
-
-            if (_State != MCState::Downloading || _Download == nullptr)
-            {
-                return;
-            }
-
-            uint64_t received = 0;
-            bool finished = false;
-            std::string error;
-
-            {
-                const std::scoped_lock lock(_Download->Mutex);
-                received = _Download->Received;
-                finished = _Download->Finished;
-                error = _Download->Error;
-            }
-
-            if (!finished)
-            {
-                if (received != _Shown)
-                {
-                    _Shown = received;
-                    MCUpdater::Downloading(received, DownloadSize());
-                }
-
-                return;
-            }
-
-            StopDownload();
-
-            if (!error.empty())
-            {
-                _State = MCState::Idle;
-                MCUpdater::Failed(error);
-                return;
-            }
-
-            _State = MCState::Ready;
-            MCUpdater::Downloading(DownloadSize(), DownloadSize());
-            MCUpdater::Ready();
-        }
-
         void Quit() override
         {
-            StopDownload();
+            MCProgramDownload::Quit();
 
             // The program's files are in already (InstallNow): nothing runs as the game ends.
-            if (_Swaps || (_State != MCState::Ready && _State != MCState::Installing))
+            if (_Swaps || (State() != MCState::Ready && State() != MCState::Installing))
             {
                 return;
             }
@@ -481,35 +261,35 @@ namespace
             if (!MCUpdater::CanStartAgain())
             {
                 SDL_Log("Updater: build %llu's setup stays armed: it runs at a start the player makes",
-                        static_cast<unsigned long long>(_Program->Build));
+                        static_cast<unsigned long long>(Program().Build));
                 return;
             }
 
-            const std::filesystem::path setup = SetupPath(_GameFolder, _Program->Build);
+            const std::filesystem::path setup = SetupPath(_GameFolder, Program().Build);
             const std::string failed = _Platform.Start
-                                           ? _Platform.Start(setup, SetupArguments(*_Program, _GameFolder), _Restart)
+                                           ? _Platform.Start(setup, SetupArguments(Program(), _GameFolder), Restarts())
                                            : std::string("this build can't run a setup");
 
             if (!failed.empty())
             {
                 SDL_Log("Updater: build %llu's setup didn't start (%s); the next start tries again",
-                        static_cast<unsigned long long>(_Program->Build), failed.c_str());
+                        static_cast<unsigned long long>(Program().Build), failed.c_str());
                 return;
             }
 
             SDL_Log("Updater: build %llu's setup installs it as the game ends",
-                    static_cast<unsigned long long>(_Program->Build));
+                    static_cast<unsigned long long>(Program().Build));
             Disarm(_GameFolder);
         }
 
         std::function<std::string()> InstallNow(std::string_view version) override
         {
-            if (!_Swaps || _State != MCState::Ready)
+            if (!_Swaps || State() != MCState::Ready)
             {
                 return {};
             }
 
-            return [folder = _GameFolder, program = *_Program, shown = std::string(version),
+            return [folder = _GameFolder, program = Program(), shown = std::string(version),
                     platform = MCSetupBackend::SwapPlatform(_Platform)]
             {
                 const auto swapped = MCProgramSwap::Swap(*MakeDisk(), folder, program, shown, platform);
@@ -527,73 +307,39 @@ namespace
             return MCUpdater::CanStartAgain() ? MCUpdater::MCGoesIn::AsItQuits : MCUpdater::MCGoesIn::PlayersStart;
         }
 
-    private:
-        enum class MCState : uint8_t
+    protected:
+        std::string Problem(const MCReleaseFile::MCProgram& program) override
         {
-            Idle,
-            Found,
-            Downloading,
-            Ready,
-            Installing,
-        };
+            // The program's files put in place by the game: in a copy of the player's own, and where the setup's work
+            // is as the copy's setup left it.
+            _Swaps = MCProgramSwap::Swaps(*MakeDisk(), _GameFolder, _Platform.SetupOwns, program);
+            return ProblemWith(program, _Swaps);
+        }
 
-        void Report(std::function<void()> report) { _Reports.push_back(std::move(report)); }
+        std::string_view DownloadName() const override { return _Swaps ? "files" : "setup"; }
 
         /// <summary>What the program's download is: its files' zip, or its setup.</summary>
-        uint64_t DownloadSize() const { return _Swaps ? _Program->Zip->Size : _Program->Size; }
+        uint64_t DownloadSize() const override { return _Swaps ? Program().Zip->Size : Program().Size; }
 
-        void StartDownload()
+        MCFetch Fetching() override
         {
-            SDL_Log("Updater: downloading build %llu's %s", static_cast<unsigned long long>(_Program->Build),
-                    _Swaps ? "files" : "setup");
-            _State = MCState::Downloading;
-            _Shown = 0;
-            _Download = std::make_shared<MCDownload>();
-            _Worker = std::jthread(
-                [download = _Download, folder = _GameFolder, program = *_Program, version = _Version,
-                 sources = _Sources, runnable = _Platform.Runnable, swaps = _Swaps](std::stop_token stop)
-                {
-                    const auto done = swaps ? FetchFiles(folder, program, sources, *download, stop)
-                                            : FetchSetup(folder, program, version, sources, runnable, *download, stop);
-                    const std::scoped_lock lock(download->Mutex);
-                    download->Finished = true;
-
-                    if (!done)
-                    {
-                        download->Error = done.error();
-                    }
-                });
-        }
-
-        /// <summary>Stops the download under way (what's in stays, for the next try) and waits for its thread.</summary>
-        void StopDownload()
-        {
-            if (_Worker.joinable())
+            return [folder = _GameFolder, program = Program(), version = Version(), sources = _Sources,
+                    runnable = _Platform.Runnable, swaps = _Swaps](MCDownload& download, const std::stop_token& stop)
             {
-                _Worker.request_stop();
-                _Worker.join();
-            }
-
-            _Download.reset();
+                return swaps ? FetchFiles(folder, program, sources, download, stop)
+                             : FetchSetup(folder, program, version, sources, runnable, download, stop);
+            };
         }
 
+        /// <summary>The setup isn't run.</summary>
+        void Dropped() override { Disarm(_GameFolder); }
+
+    private:
         std::filesystem::path _GameFolder;
-        std::string _RunningVersion;
         MCSetupBackend::MCSourceFor _Sources;
         MCSetupBackend::MCPlatform _Platform;
-        std::optional<MCReleaseFile::MCProgram> _Program;
-        /// <summary>Its release's version ("0.9.6").</summary>
-        std::string _Version;
         /// <summary>The program's files go in by the swap (update/MCProgramSwap.h), not its setup.</summary>
         bool _Swaps = false;
-        MCState _State = MCState::Idle;
-        /// <summary>RESTART: the setup starts the game again once it's in.</summary>
-        bool _Restart = false;
-        std::vector<std::function<void()>> _Reports;
-        std::shared_ptr<MCDownload> _Download;
-        std::jthread _Worker;
-        /// <summary>The bytes last reported.</summary>
-        uint64_t _Shown = 0;
     };
 }
 
