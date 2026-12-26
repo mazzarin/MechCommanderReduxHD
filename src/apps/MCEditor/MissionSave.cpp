@@ -19,6 +19,7 @@
 #include "ObjectiveMainRecord.h"
 #include "ObjectiveRecord.h"
 #include "ObjectLibrary.h"
+#include "OwnScript.h"
 #include "Parameter.h"
 #include "QuietSave.h"
 #include "SalvageRecord.h"
@@ -105,12 +106,6 @@ namespace
     CString ordersPathOf(const CString& scriptName)
     {
         return warriorsFolder() + scriptName + ".fit";
-    }
-
-    /// <summary>Port-only (Redux HD): the brain of the units of mission <paramref name="name"/>'s own script.</summary>
-    CString ordersScriptOf(const CString& name)
-    {
-        return name + CString(MCOrdersScriptSuffix.data());
     }
 
     /// <summary>

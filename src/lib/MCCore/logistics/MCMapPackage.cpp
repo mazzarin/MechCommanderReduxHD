@@ -176,6 +176,7 @@ namespace
         { return name.starts_with(before) && std::ranges::all_of(name.substr(before.size()), IsDigit); };
 
         return (folder == MissionFolder && name == MissionStartFile) ||
+               (folder == SaveFolder && IsCampaignStateFile(name)) ||
                (folder == ProfileFolder && (isNumbered(LaunchedUnitFile) || isNumbered(LaunchedMatchUnitFile))) ||
                (folder == WarriorFolder && isNumbered(LaunchedPilotFile));
     }
@@ -433,8 +434,12 @@ namespace
             const std::string name = entry.is_object() ? TextIn(entry, NameMember) : std::string();
 
             if (!names.has_value() || names->empty() || !MCCampaignLineMistake(name, MCCampaignLimit::Name).empty() ||
-                !std::ranges::all_of(*names, [&missions](const std::string& mission)
-                                     { return IsFileName(mission) && missions.insert(mission).second; }))
+                !std::ranges::all_of(*names,
+                                     [&missions](const std::string& mission)
+                                     {
+                                         return IsFileName(mission) && !IsCampaignStateFile(mission) &&
+                                                missions.insert(mission).second;
+                                     }))
             {
                 return std::nullopt;
             }

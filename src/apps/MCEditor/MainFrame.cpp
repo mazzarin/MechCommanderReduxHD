@@ -308,7 +308,8 @@ void MainFrame::checkFiles()
 {
     DreditorView* view = idleView();
 
-    if (view == nullptr)
+    // An Events box away for a pick would go with the map, and what was changed in it.
+    if (view == nullptr || view->hasEventsOpen())
     {
         return;
     }

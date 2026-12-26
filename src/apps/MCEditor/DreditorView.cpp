@@ -2455,14 +2455,20 @@ void DreditorView::openUnitSettings(MoverObject& mover)
     openPausing(std::make_unique<UnitSettingsDialog>(*map(), mover, *m_pDocument, this), UnitSettingsDialog::IDD);
 }
 
+bool DreditorView::hasEventsOpen() const
+{
+    const auto* const events = dynamic_cast<const EventsDialog*>(pausingDialog);
+    return events != nullptr && !events->isClosed();
+}
+
 bool DreditorView::returnToEvents()
 {
-    auto* const events = dynamic_cast<EventsDialog*>(pausingDialog);
-
-    if (events == nullptr || events->isClosed())
+    if (!hasEventsOpen())
     {
         return false;
     }
+
+    auto* const events = static_cast<EventsDialog*>(pausingDialog);
 
     if (!events->IsWindowVisible())
     {

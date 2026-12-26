@@ -2,6 +2,7 @@
 #include "EventPartEdit.h"
 #include "EditorMap.h"
 #include "EditorObject.h"
+#include "EventFindings.h"
 #include "MissionFile.h"
 #include "ObjectLibrary.h"
 #include "PieceCatalog.h"
@@ -977,14 +978,21 @@ void EventPartEdit::setPicked(EventSettingId id, const MCMapCell& cell)
 
     if (id == EventSettingId::Units)
     {
-        if (const EditorObject* unit = _map.moverAt(cell.Col, cell.Row); unit != nullptr)
+        const EditorObject* const there = _map.moverAt(cell.Col, cell.Row);
+        const auto unit = there != nullptr ? _mission.FindUnit(there->name) : std::nullopt;
+
+        if (!unit.has_value())
         {
-            addOnce(units(), unit->name);
-            see();
+            _pickMistake = "No unit stands there.";
+        }
+        else if (!isFit(unit->get()))
+        {
+            _pickMistake = std::format("{} {}.", there->name, act().Act == MCEventAct::Wake ? NOT_ASLEEP : IN_PLAY);
         }
         else
         {
-            _pickMistake = "No unit stands there.";
+            addOnce(units(), there->name);
+            see();
         }
 
         return;
@@ -998,7 +1006,10 @@ void EventPartEdit::setPicked(EventSettingId id, const MCMapCell& cell)
             return;
         }
 
-        tick({.Name = nameBuilding(_map, *building), .Cell = std::nullopt});
+        // Not by a name an event, or this part of one, has for a building that is gone.
+        std::vector<std::string> meant = MCNamesInEvents(_mission.Events);
+        std::ranges::transform(things(), std::back_inserter(meant), &MCEventThing::Name);
+        tick({.Name = nameBuilding(_map, *building, meant), .Cell = std::nullopt});
     }
     else if (wanted() == EventPick::Place ||
              (wanted() == EventPick::BuildingOrWall && _map.wallAtCell(cell.Col, cell.Row) != OVERLAY_NONE))
@@ -1264,16 +1275,18 @@ std::vector<MCEventThing> EventPartEdit::offeredThings() const
     return offered;
 }
 
+bool EventPartEdit::isFit(const MCMissionUnitSource& unit) const
+{
+    return !isAct() || unit.Entry == (act().Act == MCEventAct::Wake ? MCUnitEntry::Asleep : MCUnitEntry::OutOfPlay);
+}
+
 std::vector<std::string> EventPartEdit::offeredUnits() const
 {
     std::vector<std::string> offered;
 
     for (const MCMissionUnitSource& unit : _mission.Units)
     {
-        const bool isFit = !isAct() || (act().Act == MCEventAct::Wake ? unit.Entry == MCUnitEntry::Asleep
-                                                                      : unit.Entry == MCUnitEntry::OutOfPlay);
-
-        if (isFit)
+        if (isFit(unit))
         {
             offered.push_back(unit.Name);
         }

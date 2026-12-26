@@ -103,6 +103,11 @@ private:
     /// <summary>The sign of a line of a list that has <paramref name="findings"/>.</summary>
     static int iconOf(const std::vector<EventFinding>& findings);
 
+    /// <summary>
+    /// Gives the event the name typed, once it's whole: letter by letter it would take over whatever waits for an event of
+    /// one of the names on the way.
+    /// </summary>
+    void takeName();
     void moveEvent(int32_t step);
     void moveLine(int32_t step);
     /// <summary>Opens the box of a line of the event's, or of a new one.</summary>

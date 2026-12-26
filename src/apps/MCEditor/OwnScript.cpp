@@ -1,7 +1,9 @@
 #include "stdafx.h"
 #include "OwnScript.h"
 #include "EditorFiles.h"
+#include "EditorMap.h"
 #include "GameFiles.h"
+#include "MoverObject.h"
 #include "mission/MCOrdersScript.h"
 
 #include <algorithm>
@@ -9,12 +11,18 @@
 #include <cstdint>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace
 {
+    std::string unitScriptPath(const std::string& script)
+    {
+        return "data\\missions\\warriors\\" + script + ".abl";
+    }
+
     bool isNameLetter(char letter)
     {
         return std::isalnum(static_cast<unsigned char>(letter)) != 0 || letter == '_';
@@ -99,8 +107,39 @@ bool hasUnitScript(const std::string& script)
     }
 
     const GameFiles files(EditorDataPath() + "\\");
-    const std::string path = "data\\missions\\warriors\\" + script + ".abl";
+    const std::string path = unitScriptPath(script);
     return files.isLoose(path) || files.isArchived(path);
+}
+
+CString unitScriptsToPack(const EditorMap& map)
+{
+    const GameFiles files(EditorDataPath() + "\\");
+    std::set<std::string> paths;
+
+    for (const EditorObject* unit : map.movers)
+    {
+        if (const std::string& script = static_cast<const MoverObject*>(unit)->script; !script.empty())
+        {
+            paths.insert(static_cast<LPCTSTR>(CString(unitScriptPath(script).c_str()).MakeLower()));
+        }
+    }
+
+    CString lines;
+
+    for (const std::string& path : paths)
+    {
+        if (files.isLoose(path))
+        {
+            lines += CString(path.c_str()) + "\n";
+        }
+    }
+
+    return lines;
+}
+
+CString ordersScriptOf(const CString& name)
+{
+    return name + CString(MCOrdersScriptSuffix.data());
 }
 
 bool isOrdersScript(const CString& brainFile)

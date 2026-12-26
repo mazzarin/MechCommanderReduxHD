@@ -31,6 +31,8 @@ public:
     const MCMissionSource& mission() const { return _mission; }
     /// <summary>Whether they aren't the map's.</summary>
     bool isChanged() const;
+    /// <summary>Reads the map again, which may have changed while the box was away for a pick.</summary>
+    void refresh() { check(); }
     bool canAdd() const { return events().size() < MCEventLimit::Events; }
 
     /// <summary>Adds an event with a name of its own and nothing in it, after <paramref name="after"/> or as the last.</summary>

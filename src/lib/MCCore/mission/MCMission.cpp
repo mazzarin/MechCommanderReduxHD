@@ -2656,7 +2656,7 @@ auto MCMission::ReadCampaignOn(MCLogistics& logistics) -> int32_t
     logistics.CurrentMission = CurrentScenario;
     logistics.GetCurrentMission();
     const std::string startName =
-        std::format("start{}", replay ? logistics.CurrentMission + 1 : logistics.CurrentMission);
+        std::format("{}{}", CampaignStateFile, replay ? logistics.CurrentMission + 1 : logistics.CurrentMission);
     const MCFrameLog::Scope part("menus.campaign");
     return logistics.LoadCampaign(startName, StartFileExtension, replay, false);
 }

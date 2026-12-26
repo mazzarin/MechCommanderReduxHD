@@ -2,6 +2,8 @@
 
 #include <string>
 
+class EditorMap;
+
 // Port-only (Redux HD): the map maker's own scripts, written by hand in the game's script language, which no save writes:
 // their part of a mission's script, Data\Missions\NAME_OWN.abi, which the script includes, and a unit's, a file of
 // Data\Missions\Warriors, which it runs in place of its orders.
@@ -39,8 +41,14 @@ bool copyOwnScript(const CString& from, const CString& name);
 /// </summary>
 bool hasUnitScript(const std::string& script);
 
+/// <summary>The lines of a distribution file's list for the scripts of <paramref name="map"/>'s units that aren't the game's.</summary>
+CString unitScriptsToPack(const EditorMap& map);
+
+/// <summary>The script a save writes for the units of mission <paramref name="name"/>, without its ".abl".</summary>
+CString ordersScriptOf(const CString& name);
+
 /// <summary>
-/// Whether the unit script <paramref name="brainFile"/> is one a save writes, for its mission's units' orders
+/// Whether the unit script <paramref name="brainFile"/> is named as those a save writes, for its mission's units' orders
 /// (mission/MCOrdersScript.h), and not the map maker's.
 /// </summary>
 bool isOrdersScript(const CString& brainFile);

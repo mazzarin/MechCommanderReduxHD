@@ -14,6 +14,7 @@
 #include "../../MCEditor/MapPack.h"
 #include "../../MCEditor/MissionFile.h"
 #include "../../MCEditor/MissionRecordSet.h"
+#include "../../MCEditor/OwnScript.h"
 #include "../../MCEditor/PictureFont.h"
 
 #include "logistics/MCAddedMaps.h"
@@ -897,13 +898,13 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         std::string mission(YardMission);
         const std::string_view asItComes = R"("type": "Mad Cat A", )";
         mission.replace(mission.find(asItComes), asItComes.size(),
-                        R"("type": "Mad Cat A", "equipment": { "Machine Gun": 2 }, "script": "lookout", )");
+                        R"("type": "Mad Cat A", "equipment": { "Machine Gun": 2 }, "script": "LookoutOrders", )");
         WriteBytes(maker.TextPath(name), mission);
-        // The map maker's own scripts: a unit's must be there, and a save keeps both.
+        // The map maker's own scripts: a unit's must be there, and a save keeps both. It's named as those a save writes.
         const Ran unscripted = Run({"build", name});
         CHECK_EQ(unscripted.Code, HasMistakes);
-        CHECK(Has(unscripted.Text, "runs the script \"lookout\", which isn't in Data\\Missions\\Warriors."));
-        const std::filesystem::path lookout = maker.DataFolder() / "Missions" / "Warriors" / "lookout.abl";
+        CHECK(Has(unscripted.Text, "runs the script \"LookoutOrders\", which isn't in Data\\Missions\\Warriors."));
+        const std::filesystem::path lookout = maker.DataFolder() / "Missions" / "Warriors" / "LookoutOrders.abl";
         const std::filesystem::path ownPart = maker.DataFolder() / "Missions" / "yard_OWN.abi";
         constexpr std::string_view OwnPart = "function OwnPass;\ncode\n    Flag1 = TRUE;\nendfunction;\n";
         std::filesystem::create_directories(lookout.parent_path());
@@ -915,7 +916,7 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         CHECK(Has(script, "#include_ \"yard_OWN.abi\""));
         CHECK(Has(script, "            OwnPass;"));
         CHECK(!Has(script, "OwnStart"));
-        CHECK(Has(Run({"show", name}).Text, ", script \"lookout\""));
+        CHECK(Has(Run({"show", name}).Text, ", script \"LookoutOrders\""));
         // A copy has its own.
         REQUIRE_EQ(Run({"new", "yard2", "--from", name}).Code, Done);
         REQUIRE_EQ(Run({"build", "yard2"}).Code, Done);
@@ -969,7 +970,7 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
         for (const std::string_view file :
              {"data/savegame/yard.mpk", "data/terrain/yard.elv", "data/terrain/yard.log.hd", "data/terrain/yard.tga.hd",
               "data/missions/yard.fit", "data/missions/yard_mp.abi", "data/missions/yard.mission.json",
-              "data/missions/yard_own.abi", "data/missions/warriors/lookout.abl", "data/missions/isyard.txt",
+              "data/missions/yard_own.abi", "data/missions/warriors/lookoutorders.abl", "data/missions/isyard.txt",
               "data/missions/cyard.txt", "data/missions/warriors/yardparams.fit"})
         {
             CHECK_EQ(packed.contains(std::string(file)) ? "" : file, "");
@@ -988,6 +989,8 @@ TEST_CASE("Map command: a built map is packed, and another game adds it, lists i
             MapDocument document;
             document.openMissions();
             REQUIRE(document.openMission(CString(name.c_str()), true));
+            // A distribution file for the original game has the unit's script too.
+            CHECK_EQ(std::string(unitScriptsToPack(*document.map)), "data\\missions\\warriors\\lookoutorders.abl\n");
             CHECK(Has(packMap(*document.map, "my yard", {.author = "Ronin", .version = "1"}, package).error(),
                       "save my yard under another name first"));
         }

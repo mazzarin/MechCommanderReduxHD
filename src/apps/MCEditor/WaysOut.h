@@ -5,7 +5,7 @@
 #include <vector>
 
 class EditorMap;
-struct ScenarioMap;
+class ScenarioMap;
 
 /// <summary>
 /// Port-only (Redux HD): whether cell (<paramref name="col"/>, <paramref name="row"/>) of <paramref name="map"/> is past

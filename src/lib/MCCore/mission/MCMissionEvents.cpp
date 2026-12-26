@@ -33,6 +33,21 @@ namespace
         }
     }
 
+    void AddNames(const std::vector<std::string>& some, std::vector<std::string>& names)
+    {
+        std::ranges::copy_if(some, std::back_inserter(names),
+                             [&names](const std::string& name) { return !std::ranges::contains(names, name); });
+    }
+
+    void AddUnits(const std::vector<MCEventCondition>& asks, std::vector<std::string>& names)
+    {
+        for (const MCEventCondition& ask : asks)
+        {
+            AddNames(ask.Units, names);
+            AddUnits(ask.Among, names);
+        }
+    }
+
     /// <summary>The buildings that <paramref name="asks"/> wait to see captured.</summary>
     void AddCaptured(const std::vector<MCEventCondition>& asks, std::vector<std::string>& names)
     {
@@ -460,6 +475,20 @@ std::vector<std::string> MCBuildingsOfEvents(const std::vector<MCMissionEvent>& 
             AddBuildings(act.Things, names);
             std::ranges::for_each(act.Orders, [&names](const MCMissionOrders& orders) { AddTargets(orders, names); });
         }
+    }
+
+    return names;
+}
+
+std::vector<std::string> MCNamesInEvents(const std::vector<MCMissionEvent>& events)
+{
+    std::vector<std::string> names = MCBuildingsOfEvents(events);
+
+    for (const MCMissionEvent& event : events)
+    {
+        AddUnits(event.When, names);
+        AddUnits(event.OnlyIf, names);
+        std::ranges::for_each(event.Do, [&names](const MCEventAction& act) { AddNames(act.Units, names); });
     }
 
     return names;

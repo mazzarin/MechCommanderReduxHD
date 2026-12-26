@@ -1071,6 +1071,9 @@ TEST_CASE("Campaign package: one that isn't right is refused")
     CHECK(Has(listed("operations", {{{"name", "A \"\r\nl Scenario0Operation"}, {"missions", {"patrol"}}}}),
               "\"operations\""));
     CHECK(Has(listed("operations", {"patrol"}), "\"operations\""));
+    // The game writes the campaign's state for each mission as "start1", "start2", over a mission's results.
+    CHECK(Has(listed("operations", {{{"name", ""}, {"missions", {"patrol", "start2"}}}}), "\"operations\""));
+    CHECK(!Has(listed("operations", {{{"name", ""}, {"missions", {"patrol", "starter2"}}}}), "\"operations\""));
     CHECK(Has(listed("kind", "solo"), "isn't a file of the map frontier"));
 
     // Larger than any campaign: more files, and more bytes than it holds.
@@ -1141,6 +1144,19 @@ TEST_CASE("Added campaigns: one is unpacked for the game to play, beside maps wi
     CHECK(std::ranges::any_of(started.Notes, [](const std::string& note)
                               { return Has(note, "The game has a campaign of its own by its id"); }));
     std::filesystem::remove(game.Places.Game / "Campaigns" / facts.Id);
+
+    // A map by its id isn't a version of it: both are in, and each goes by itself.
+    MCFacts twin = FactsFor("outpost", "9", facts.Id);
+    twin.Kind = MCKind::Solo;
+    const std::filesystem::path twins = game.Sent("twin.mcgmap", Packed(twin, FilesFor("outpost", "", MCKind::Solo)));
+    const MCResult<MCAddedMaps::MCAdded> beside = MCAddedMaps::Add(game.Places, twins);
+    CHECK_EQ(beside.has_value() ? "" : beside.error(), "");
+    REQUIRE(beside.has_value());
+    CHECK(!beside->Replaced.has_value());
+    started = MCAddedMaps::Start(game.Places);
+    CHECK_EQ(started.Campaigns.size(), 1);
+    CHECK_EQ(Played(game, started, "data\\terrain\\outpost.elv"), "data/terrain/outpost.elv");
+    REQUIRE(MCAddedMaps::Remove(game.Places, beside->At.filename().string()).has_value());
 
     // One with a mission by the name of a map of the game's is refused.
     MCFacts taken = CampaignFacts();

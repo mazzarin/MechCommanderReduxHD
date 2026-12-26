@@ -455,16 +455,23 @@ void EventsDialog::OnNameChanged()
         return;
     }
 
-    const std::string typed = typedText(*this, IDC_EVENT_NAME);
-    _nameMistake = _edit.nameMistake(*_event, typed);
+    _nameMistake = _edit.nameMistake(*_event, typedText(*this, IDC_EVENT_NAME));
+    showState();
+}
 
-    if (_nameMistake.empty() && typed != _edit.events()[*_event].Name)
+void EventsDialog::takeName()
+{
+    if (_isShowing || !_event.has_value() || !_nameMistake.empty())
+    {
+        return;
+    }
+
+    if (const std::string typed = typedText(*this, IDC_EVENT_NAME); typed != _edit.events()[*_event].Name)
     {
         _edit.rename(*_event, typed);
         showLines();
+        showState();
     }
-
-    showState();
 }
 
 void EventsDialog::OnNameLeft()
@@ -472,6 +479,10 @@ void EventsDialog::OnNameLeft()
     if (!_nameMistake.empty())
     {
         showEvent();
+    }
+    else
+    {
+        takeName();
     }
 }
 
@@ -657,6 +668,10 @@ LRESULT EventsDialog::OnPicked([[maybe_unused]] WPARAM wParam, LPARAM lParam)
 
 void EventsDialog::comeBack()
 {
+    // The pick may have been given up for another tool, and the map changed since.
+    _edit.refresh();
+    showLines();
+    showState();
     holdEditor(true);
     ShowWindow(SW_SHOW);
     SetActiveWindow();
@@ -698,6 +713,9 @@ void EventsDialog::OnDestroy()
 
 void EventsDialog::OnOK()
 {
+    // The Enter key leaves the field as it is.
+    takeName();
+
     if (!_nameMistake.empty() || _edit.unfinished().has_value())
     {
         return;
@@ -716,6 +734,8 @@ void EventsDialog::OnOK()
 
 void EventsDialog::OnCancel()
 {
+    takeName();
+
     if (_edit.isChanged() &&
         MessageBox(resourceText(IDS_EVENTS_LEAVE), resourceText(IDS_EVENTS), MB_YESNO | MB_DEFBUTTON2) != IDYES)
     {

@@ -48,6 +48,8 @@ public:
     BOOL OnCmdMsg(UINT nID, int nCode, void* pExtra, AFX_CMDHANDLERINFO* pHandlerInfo) override;
     /// <summary>Port-only: closes the dialog boxes left open on the map's units and objectives, and what they were picking.</summary>
     void closeMapDialogs();
+    /// <summary>Whether the Events box is open: shown, or away for a pick on the map.</summary>
+    bool hasEventsOpen() const;
     /// <summary>
     /// Port-only (Redux HD): brings the Events box back when it is away for a pick on the map, with the changes made in it,
     /// for what would close it or another box in its place.

@@ -29,6 +29,7 @@ namespace
     constexpr const char* ID_KEY = "id";
     constexpr const char* AUTHOR_KEY = "author";
     constexpr const char* VERSION_KEY = "version";
+    constexpr const char* EXPANSION_KEY = "expansion";
     /// <summary>What a package is called until it's whole.</summary>
     constexpr const char* UNFINISHED_SUFFIX = ".new";
 
@@ -37,6 +38,8 @@ namespace
     {
         std::string id;
         MapPackAsked last;
+        /// <summary>A campaign's alone.</summary>
+        std::optional<bool> expansion;
     };
 
     KeptPack keptPackOf(const CString& name)
@@ -45,7 +48,10 @@ namespace
         const MCOrderedJson json = MCOrderedJson::parse(bytes, nullptr, false);
         const auto text = [&json](const char* key)
         { return json.is_object() && json.contains(key) && json[key].is_string() ? json[key].get<std::string>() : ""; };
-        return {.id = text(ID_KEY), .last = {.author = text(AUTHOR_KEY), .version = text(VERSION_KEY)}};
+        const bool hasGround = json.is_object() && json.contains(EXPANSION_KEY) && json[EXPANSION_KEY].is_boolean();
+        return {.id = text(ID_KEY),
+                .last = {.author = text(AUTHOR_KEY), .version = text(VERSION_KEY)},
+                .expansion = hasGround ? std::optional(json[EXPANSION_KEY].get<bool>()) : std::nullopt};
     }
 
     std::string_view trimmed(std::string_view text)
@@ -173,7 +179,11 @@ namespace
                             kept.last.version, asked.version, MCMapPackage::NextVersion(kept.last.version)));
         }
 
-        return MCFacts{.Id = MCMapPackage::IsIdOf(kept.id, kind) ? kept.id : MCMapPackage::NewId(file, kind),
+        // A campaign and a map called the same, one after the other, are two: only a campaign's keeps its ground.
+        const bool isSame =
+            MCMapPackage::IsIdOf(kept.id, kind) && (kind == MCKind::Campaign) == kept.expansion.has_value();
+
+        return MCFacts{.Id = isSame ? kept.id : MCMapPackage::NewId(file, kind),
                        .Version = asked.version,
                        .Made = today(),
                        .Kind = kind,
@@ -250,10 +260,14 @@ namespace
         }
 
         // What's kept goes first: a package without it would be another map's at the next.
-        const std::string text =
-            MCOrderedJson{{ID_KEY, facts.Id}, {AUTHOR_KEY, asked.author}, {VERSION_KEY, asked.version}}.dump(
-                1, ' ', false, MCOrderedJson::error_handler_t::replace) +
-            "\n";
+        MCOrderedJson kept{{ID_KEY, facts.Id}, {AUTHOR_KEY, asked.author}, {VERSION_KEY, asked.version}};
+
+        if (facts.Kind == MCKind::Campaign)
+        {
+            kept[EXPANSION_KEY] = facts.Campaign.Expansion;
+        }
+
+        const std::string text = kept.dump(1, ' ', false, MCOrderedJson::error_handler_t::replace) + "\n";
 
         if (!WriteFileBytes(mapPackPath(name), {reinterpret_cast<const uint8_t*>(text.data()), text.size()}))
         {
@@ -287,6 +301,11 @@ MapPackAsked nextMapPack(const CString& name)
     MapPackAsked next = keptPackOf(name).last;
     next.version = MCMapPackage::NextVersion(next.version);
     return next;
+}
+
+std::optional<bool> keptExpansion(const CString& name)
+{
+    return keptPackOf(name).expansion;
 }
 
 std::optional<std::string> whyMapNotBuilt(const CString& name)

@@ -409,6 +409,8 @@ namespace
 
             std::ranges::for_each(_buildings, keep);
             std::ranges::for_each(_map.movers, keep);
+            // Nor one an event has for a thing that is gone: the event would be about this one then.
+            taken.insert_range(MCNamesInEvents(_map.events));
             std::map<std::string, int32_t> numbers;
 
             for (EditorObject* object : unnamed)
@@ -889,7 +891,20 @@ namespace
 
         std::vector<MCTextMistake> run()
         {
-            if ((_mission.Kind == MCMissionKind::Match) != _map.isMatchMap())
+            std::vector<MCTextMistake> mistakes = runBesidesEvents();
+
+            if (isMapsKind())
+            {
+                std::ranges::move(eventMistakesOnMap(_map, _reading), std::back_inserter(mistakes));
+            }
+
+            return mistakes;
+        }
+
+        /// <summary>All but what its events say that isn't so.</summary>
+        std::vector<MCTextMistake> runBesidesEvents()
+        {
+            if (!isMapsKind())
             {
                 note("kind", _map.isMatchMap() ? "the map is a match's: \"kind\" must be \"match\""
                                                : "the map is a solo mission's: \"kind\" must be \"solo\"");
@@ -904,7 +919,6 @@ namespace
             checkMarkers();
             std::ranges::for_each(mistakesInForces(_mission),
                                   [this](const ForceMistake& mistake) { note(mistake.path, mistake.what); });
-            std::ranges::move(eventMistakesOnMap(_map, _reading), std::back_inserter(_mistakes));
             return std::move(_mistakes);
         }
 
@@ -927,6 +941,8 @@ namespace
         }
 
     private:
+        bool isMapsKind() const { return (_mission.Kind == MCMissionKind::Match) == _map.isMatchMap(); }
+
         void note(std::string_view path, std::string what)
         {
             _mistakes.push_back({.At = _reading.PlaceOf(path), .What = std::move(what)});
@@ -1672,12 +1688,12 @@ EditorObject* buildingOn(EditorMap& map, const MCMapCell& cell)
     return isBuilding ? object : nullptr;
 }
 
-std::string nameBuilding(EditorMap& map, EditorObject& building)
+std::string nameBuilding(EditorMap& map, EditorObject& building, const std::vector<std::string>& others)
 {
     const std::string type = typeNameOf(building);
-    const auto isTaken = [&map](const std::string& name)
+    const auto isTaken = [&map, &others](const std::string& name)
     {
-        return std::ranges::contains(map.objects, name, &EditorObject::name) ||
+        return std::ranges::contains(others, name) || std::ranges::contains(map.objects, name, &EditorObject::name) ||
                std::ranges::contains(map.movers, name, &EditorObject::name);
     };
 
@@ -1724,13 +1740,20 @@ bool putKeptMission(EditorMap& map, const std::string& text)
     }
 
     root->Value.erase(MCMissionFields::EventsKey);
-    const MCMissionReading others = MCReadMission(MCJsonText::Written(root->Value));
 
-    if (!others.Mistakes.empty() || !mistakesOnMap(map, others).empty())
+    if (!MCReadMission(MCJsonText::Written(root->Value)).Mistakes.empty())
     {
         return false;
     }
 
-    putMission(map, MCReadMission(text).Mission);
+    // With its events here: a building can have a side only because one of them takes it.
+    const MCMissionReading reading = MCReadMission(text);
+
+    if (!MissionOnMapChecks(map, reading).runBesidesEvents().empty())
+    {
+        return false;
+    }
+
+    putMission(map, reading.Mission);
     return true;
 }

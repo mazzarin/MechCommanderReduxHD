@@ -154,6 +154,12 @@ namespace
         return std::nullopt;
     }
 
+    /// <summary>Whether they are packages of one map or one campaign: a map with a campaign's id is another.</summary>
+    bool IsSameMap(const MCList& a, const MCList& b)
+    {
+        return a.Facts.Id == b.Facts.Id && (a.Facts.Kind == MCKind::Campaign) == (b.Facts.Kind == MCKind::Campaign);
+    }
+
     std::filesystem::file_time_type WrittenAt(const std::filesystem::path& package)
     {
         std::error_code error;
@@ -179,7 +185,7 @@ namespace
     {
         // Each map's packages, in the place of the first of them: a map in the game keeps its place with a new version.
         std::vector<std::vector<size_t>> packages;
-        std::map<std::string_view, size_t> places;
+        std::map<std::pair<bool, std::string_view>, size_t> places;
 
         for (size_t i = 0; i < maps.size(); i++)
         {
@@ -188,7 +194,9 @@ namespace
                 continue;
             }
 
-            const auto [place, isNew] = places.try_emplace(maps[i].List.Facts.Id, packages.size());
+            const MCMapPackage::MCFacts& facts = maps[i].List.Facts;
+            const auto [place, isNew] =
+                places.try_emplace({facts.Kind == MCKind::Campaign, std::string_view(facts.Id)}, packages.size());
 
             if (isNew)
             {
@@ -659,8 +667,9 @@ MCResult<std::vector<MCMapFile>> MCMapsThere::FilesOf(std::string_view file, MCK
         // The folders whose files aren't called after a map: units and pilots, their values and scripts.
         const std::string_view name = std::string_view(loose.first).substr(loose.first.rfind('/') + 1);
 
-        if (MCMapPackage::NameIn(loose.first).empty() && named.contains(name.substr(0, name.find('.'))) &&
-            !_Archived.contains(loose.first))
+        // A script's own name may have a dot in it.
+        if (MCMapPackage::NameIn(loose.first).empty() && !_Archived.contains(loose.first) &&
+            (named.contains(name.substr(0, name.find('.'))) || named.contains(name.substr(0, name.rfind('.')))))
         {
             take(loose);
         }
@@ -746,7 +755,7 @@ MCResult<MCAdded> MCAddedMaps::Add(const MCPlaces& places, const std::filesystem
 
     for (const MCMap& map : maps)
     {
-        if (map.List.Facts.Id != list.Facts.Id)
+        if (!IsSameMap(map.List, list))
         {
             continue;
         }
@@ -772,7 +781,7 @@ MCResult<MCAdded> MCAddedMaps::Add(const MCPlaces& places, const std::filesystem
 
     for (const MCMap& map : maps)
     {
-        if (!why.has_value() && map.Why.empty() && map.List.Facts.Id != list.Facts.Id)
+        if (!why.has_value() && map.Why.empty() && !IsSameMap(map.List, list))
         {
             why = WhyNotBeside(list, map.List);
         }

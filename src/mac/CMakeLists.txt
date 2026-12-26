@@ -382,6 +382,8 @@ target_compile_options(mc_sqlite PRIVATE -w)
 target_include_directories(mc_sqlite PUBLIC ${MC_SRC}/lib/sqlite-3.50.4)
 add_library(mc_editor STATIC ${MC_EDITOR_SOURCES} ${MC_EDITOR_PORTABLE_SOURCES} ${MC_EDITOR_RESOURCES})
 target_compile_definitions(mc_editor PRIVATE MC_EDITOR_PORTABLE)
+# Windows links a class declared as a struct as another type.
+target_compile_options(mc_editor PRIVATE -Werror=mismatched-tags)
 target_include_directories(mc_editor PRIVATE ${MC_EDITOR_DIR} ${MC_GENERATED_DIR}/editor)
 target_precompile_headers(mc_editor PRIVATE ${MC_EDITOR_DIR}/stdafx.h)
 target_link_libraries(mc_editor PUBLIC MCCore mc_sqlite)

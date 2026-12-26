@@ -420,6 +420,7 @@ void MultiView::OnFileWriteDistributionFileDpk()
 
     response.WriteString(hdPictures);
     response.WriteString(ownProfilesToPack(*map(), name));
+    response.WriteString(unitScriptsToPack(*map()));
 
     if (orders)
     {

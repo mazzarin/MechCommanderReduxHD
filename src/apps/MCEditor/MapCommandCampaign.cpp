@@ -214,6 +214,19 @@ namespace
                            MCMapPackage::NamesOf(later));
     }
 
+    /// <summary>What there is to say of missions that aren't on the ground the campaign has its music and roads by.</summary>
+    std::string otherGroundNote(const std::string& first, const std::vector<std::string>& elsewhere)
+    {
+        const std::string are = MCMapPackage::NamesOf(elsewhere) + (elsewhere.size() == 1 ? " is" : " are");
+        return elsewhere.front() == first
+                   ? std::format(
+                         "{} on the other tile set from the campaign's first package. It keeps that one's music "
+                         "and road speeds, so that players' saves go on.",
+                         are)
+                   : std::format("{} on the other tile set from {}: the campaign's music and road speeds are {}'s.",
+                                 are, first, first);
+    }
+
     /// <summary>
     /// What there is to say of missions left at a new one's drop weight: the campaign pays for each ton not dropped.
     /// </summary>
@@ -302,19 +315,16 @@ void openCampaignMissions(CommandCampaign& campaign, bool build,
 
         if (i == 0)
         {
-            campaign.expansion = isOnCermak();
+            campaign.expansion = keptExpansion(campaign.name.c_str()).value_or(isOnCermak());
         }
-        else
+        else if (map.force != MCMissionForce() || map.shop != MCMissionShop())
         {
-            if (map.force != MCMissionForce() || map.shop != MCMissionShop())
-            {
-                withForce.push_back(missions[i]);
-            }
+            withForce.push_back(missions[i]);
+        }
 
-            if (isOnCermak() != campaign.expansion)
-            {
-                elsewhere.push_back(missions[i]);
-            }
+        if (isOnCermak() != campaign.expansion)
+        {
+            elsewhere.push_back(missions[i]);
         }
 
         if (const CommandResult<void> visited = visit ? visit(**open, i == 0) : CommandResult<void>(); !visited)
@@ -335,10 +345,7 @@ void openCampaignMissions(CommandCampaign& campaign, bool build,
 
     if (!elsewhere.empty())
     {
-        campaign.notes.push_back(
-            std::format("{} on the other tile set from {}: the campaign's music and road speeds are {}'s.",
-                        MCMapPackage::NamesOf(elsewhere) + (elsewhere.size() == 1 ? " is" : " are"), missions.front(),
-                        missions.front()));
+        campaign.notes.push_back(otherGroundNote(missions.front(), elsewhere));
     }
 
     std::ranges::stable_sort(campaign.mistakes, {}, [](const MCTextMistake& mistake)

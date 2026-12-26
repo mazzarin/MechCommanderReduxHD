@@ -58,3 +58,16 @@ inline constexpr std::string_view LaunchedUnitFile = "mech";
 inline constexpr std::string_view LaunchedMatchUnitFile = "part";
 /// <summary>What their pilots' are called before theirs ("warr0000").</summary>
 inline constexpr std::string_view LaunchedPilotFile = "warr";
+
+/// <summary>
+/// What a campaign's state for each mission is called before its number ("start1" for the second), in the save folder,
+/// where a mission's results go by its own name.
+/// </summary>
+inline constexpr std::string_view CampaignStateFile = "start";
+
+/// <summary>Whether <paramref name="name"/>, in lower case, is one of those: a mission called so would write over it.</summary>
+inline bool IsCampaignStateFile(std::string_view name)
+{
+    return name.starts_with(CampaignStateFile) && name.size() > CampaignStateFile.size() &&
+           name.find_first_not_of("0123456789", CampaignStateFile.size()) == std::string_view::npos;
+}

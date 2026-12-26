@@ -56,8 +56,8 @@ void deleteMap(DaoDatabase& database, const CString& name)
 
         for (BOOL unit = units.FindFirst(ofUnits); unit; unit = units.FindNext(ofUnits))
         {
-            // Port-only (Redux HD): not a script the map maker wrote, which another map's units may run too.
-            if (isOrdersScript(units.m_BrainFile))
+            // Port-only (Redux HD): not a script the map maker wrote, whatever its name: another map's units may run it too.
+            if (units.m_BrainFile.CompareNoCase(ordersScriptOf(name)) == 0)
             {
                 DeleteFile(scripts + units.m_BrainFile + ".abl");
             }

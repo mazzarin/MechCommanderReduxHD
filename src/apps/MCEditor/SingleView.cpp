@@ -272,6 +272,7 @@ void SingleView::OnFileWriteDistributionFileDpk()
     response.WriteString(ordersScript);
     response.WriteString(ownScript);
     response.WriteString(ownProfilesToPack(*map(), name));
+    response.WriteString(unitScriptsToPack(*map()));
     response.WriteString(WARRIORS_FOLDER + guid + "Params.fit\n\n");
     response.Close();
     buildFastFile(RESPONSE_FILE, name + ".fst");

@@ -359,6 +359,36 @@ TEST_CASE(
         CHECK_EQ(packed.Code, Done);
         CHECK(Has(packed.Text, "frontier 1, Frontier Days by Ronin, a campaign, "));
         CHECK(Has(Run({"pack", "frontier", "--out", package.string()}).Text, "frontier 2, Frontier Days by Ronin"));
+
+        // Players' saves of it are the original's: a version that starts on the expansion's ground stays there.
+        const std::filesystem::path third = sent.Path() / "third.mcgmap";
+        WriteBytes(CampaignText(maker, "frontier"),
+                   R"({ "format": 1, "name": "Frontier Days", "missions": ["river", "patrol"] })");
+        CHECK(
+            Has(Run({"campaign", "frontier"}).Text,
+                "river is on the other tile set from the campaign's first package. It keeps that one's music and road "
+                "speeds, so that players' saves go on.\n"));
+        REQUIRE_EQ(Run({"pack", "frontier", "--out", third.string()}).Code, Done);
+        const MCMapPackage::MCResult<MCMapPackage::MCPackage> version = MCMapPackage::Read(third);
+        REQUIRE(version.has_value());
+        CHECK_EQ(version->List.Facts.Version, "3");
+        CHECK(!version->List.Facts.Campaign.Expansion);
+
+        // A map that takes the name of a campaign that is gone is another, with an id of its own.
+        std::filesystem::remove(CampaignText(maker, "frontier"));
+        REQUIRE_EQ(Run({"new", "frontier", "--solo"}).Code, Done);
+        WriteBytes(maker.TextPath("frontier"), Patrol);
+        REQUIRE_EQ(Run({"build", "frontier"}).Code, Done);
+        REQUIRE_EQ(Run({"pack", "frontier", "--author", "Ronin", "--version", "4", "--out", third.string()}).Code,
+                   Done);
+        const MCMapPackage::MCResult<MCMapPackage::MCPackage> map = MCMapPackage::Read(third);
+        REQUIRE(map.has_value());
+        CHECK(map->List.Facts.Kind == MCMapPackage::MCKind::Solo);
+        CHECK(map->List.Facts.Id != version->List.Facts.Id);
+
+        // Nor is a map called as the game's own files are.
+        CHECK_EQ(Run({"new", "start12", "--solo"}).Code, NotRun);
+        CHECK_EQ(Run({"new", "starter", "--solo"}).Code, Done);
     }
 
     const MCMapPackage::MCResult<MCMapPackage::MCPackage> read = MCMapPackage::Read(package);
