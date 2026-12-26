@@ -387,11 +387,11 @@ namespace
             constexpr DWORD replacingNothing = 0;
             return MoveWithFlags(from, to, replacingNothing);
 #else
-            // One step, failing with EEXIST when something is at to. (Linux's: from Lukas-tek-no-logic's Linux build,
-            // pull request 7.)
+            // One step, failing with EEXIST when something is at to.
 #ifdef __APPLE__
             const int moved = renamex_np(from.c_str(), to.c_str(), RENAME_EXCL);
 #else
+            // From Lukas-tek-no-logic's Linux build, pull request 7.
             const int moved = renameat2(AT_FDCWD, from.c_str(), AT_FDCWD, to.c_str(), RENAME_NOREPLACE);
 #endif
 

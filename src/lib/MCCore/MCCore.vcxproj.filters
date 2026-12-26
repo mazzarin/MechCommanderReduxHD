@@ -1955,6 +1955,9 @@
     <ClCompile Include="update\MCKeyList.cpp">
       <Filter>update</Filter>
     </ClCompile>
+    <ClCompile Include="update\MCProgramDownload.cpp">
+      <Filter>update</Filter>
+    </ClCompile>
     <ClCompile Include="update\MCProgramSwap.cpp">
       <Filter>update</Filter>
     </ClCompile>
@@ -3936,6 +3939,9 @@
       <Filter>update</Filter>
     </ClInclude>
     <ClInclude Include="update\MCKeyList.h">
+      <Filter>update</Filter>
+    </ClInclude>
+    <ClInclude Include="update\MCProgramDownload.h">
       <Filter>update</Filter>
     </ClInclude>
     <ClInclude Include="update\MCProgramSwap.h">

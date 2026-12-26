@@ -107,21 +107,23 @@ list(TRANSFORM MC_DAV1D_ASM_SOURCES REPLACE "^/\\$\\(MCLibDir\\)" "${MC_SRC}/lib
 set_source_files_properties(${MC_DAV1D_ASM_SOURCES} PROPERTIES INCLUDE_DIRECTORIES ${MC_SRC}/lib/dav1d-1.5.5/src)
 list(APPEND MC_DAV1D_ASM_SOURCES ${MC_SRC}/lib/dav1d-1.5.5/src/x86/cpu.c)
 include(${MC_SRC}/cmake/libraries.cmake)
+include(${MC_SRC}/cmake/curl.cmake)
 include(${MC_SRC}/cmake/editor.cmake)
 # bc7enc_rdo's ert.h leaves <cstdint> to the headers before it, which libstdc++'s don't bring in.
 set_source_files_properties(${MC_SRC}/lib/bc7enc_rdo/ert.cpp PROPERTIES COMPILE_OPTIONS "-w;-include;cstdint")
 
 include(${MC_SRC}/cmake/game.cmake)
 
-# TODO: what Linux does for the game where Windows has its *Win.cpp files and the Mac its *Mac.mm: the downloads and the
-# rooms over curl, the memory, the system's certificates and the reports. MCRedux and mc_tests compile without them and
-# don't link; each file is added here as it's written.
-set(MC_LINUX_BACKEND)
+# What Linux does for the game where Windows has its *Win.cpp files and the Mac its *Mac.mm: the downloads over curl, and
+# the AppImage's updates.
+# TODO: the rooms over curl, the memory, the system's certificates and the reports. MCRedux and mc_tests compile without
+# them and don't link; each file is added here as it's written.
+set(MC_LINUX_BACKEND ${MC_CURL_SOURCES} ${MC_APPIMAGE_SOURCES})
 
 add_executable(MCRedux ${MCREDUX_SOURCES} ${MC_LINUX_BACKEND})
 target_include_directories(MCRedux PRIVATE ${MC_SRC}/apps/MCRedux)
 target_precompile_headers(MCRedux PRIVATE ${MC_SRC}/apps/MCRedux/stdafx.h)
-target_link_libraries(MCRedux PRIVATE MCCore)
+target_link_libraries(MCRedux PRIVATE MCCore CURL::libcurl)
 
 # Port-only: the map editor's program beside the game's, as MCEditor.exe is on Windows: its core, and so the map command
 # (--map, apps/MCEditor/MapCommand.h), without its windows.
@@ -150,7 +152,7 @@ set_source_files_properties(${MC_SRC}/apps/MCRedux/tests/CampaignEventTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionForceTests.cpp
                             ${MC_SRC}/apps/MCRedux/tests/MissionReadBackTests.cpp PROPERTIES
                             SKIP_PRECOMPILE_HEADERS ON COMPILE_DEFINITIONS MC_EDITOR_PORTABLE)
-target_link_libraries(mc_tests PRIVATE mc_editor MCCore)
+target_link_libraries(mc_tests PRIVATE mc_editor MCCore CURL::libcurl)
 
 # The remade menus' files in a ui folder beside the programs, copied again whenever one changes.
 add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/mc_ui.stamp

@@ -44,6 +44,9 @@
     <ClCompile Include="tests\AllocatorTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
+    <ClCompile Include="tests\AppImageTests.cpp">
+      <Filter>tests</Filter>
+    </ClCompile>
     <ClCompile Include="tests\BattleApartTests.cpp">
       <Filter>tests</Filter>
     </ClCompile>
@@ -711,6 +714,9 @@
     <ClInclude Include="tests\MCCoopHostSide.h">
       <Filter>tests</Filter>
     </ClInclude>
+    <ClInclude Include="tests\MCCrashDisk.h">
+      <Filter>tests</Filter>
+    </ClInclude>
     <ClInclude Include="tests\MCEditorMarks.h">
       <Filter>tests</Filter>
     </ClInclude>
@@ -784,6 +790,9 @@
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestTlsServer.h">
+      <Filter>tests</Filter>
+    </ClInclude>
+    <ClInclude Include="tests\MCTestVariable.h">
       <Filter>tests</Filter>
     </ClInclude>
     <ClInclude Include="tests\MCTestVersion.h">
