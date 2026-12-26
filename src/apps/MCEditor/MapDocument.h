@@ -407,7 +407,8 @@ public:
     /// <summary>
     /// Port-only (Redux HD): the map maker's own script (OwnScript.h) of the open mission, for a save under another name:
     /// its file as it is now, or for a map without files of its own, as an added one, what it was as the map opened, until
-    /// a save writes it. None without one; the path of one that is there and can't be read.
+    /// a save writes it, whatever has the file's name by then. None without one; the path of one that is there and can't
+    /// be read.
     /// </summary>
     std::expected<std::optional<std::vector<uint8_t>>, CString> ownScript() const;
 
@@ -486,6 +487,8 @@ private:
     /// was there, and the rows in one transaction.
     /// </summary>
     bool writeWhole(const CString& path, bool withMission, MissionSave save);
+    /// <summary>Port-only (Redux HD): writes <see cref="ownScript"/> for the mission <paramref name="name"/>.</summary>
+    bool writeOwnScript(const CString& name);
     /// <summary>What a full save writes after <see cref="saveMap"/>.</summary>
     bool writeRest(const CString& path, bool withMission);
     /// <summary>A unit's orders that a save cleared.</summary>

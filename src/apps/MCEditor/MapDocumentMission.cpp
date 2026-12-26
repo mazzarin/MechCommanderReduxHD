@@ -511,8 +511,8 @@ std::expected<std::optional<std::vector<uint8_t>>, CString> MapDocument::ownScri
         return std::unexpected(path);
     }
 
-    // Save Map Only and Quick Save name the map without writing its script, which its next full save then does.
-    return script.has_value() ? script : _scriptAsOpened;
+    // Save Map Only names the map without writing its script, which its mission's next save then does.
+    return _scriptAsOpened.has_value() ? _scriptAsOpened : script;
 }
 
 bool MapDocument::mayTakeOwnScript(const CString& name)
@@ -520,7 +520,7 @@ bool MapDocument::mayTakeOwnScript(const CString& name)
     const CString from = missionName();
     const std::optional<std::vector<uint8_t>> there = FileBytes(ownScriptPath(name));
 
-    if (from.CompareNoCase(name) == 0 || !there.has_value())
+    if ((from.CompareNoCase(name) == 0 && !_scriptAsOpened.has_value()) || !there.has_value())
     {
         return true;
     }

@@ -80,8 +80,8 @@ namespace
             {
                 for (const MCEventAction& act : event.Do)
                 {
-                    std::ranges::transform(act.Orders, std::back_inserter(parts), [this](const MCMissionOrders& orders)
-                                           { return partOf({.Name = orders.Until.Captured, .Cell = std::nullopt}); });
+                    std::ranges::transform(scriptOrdersOf(_map, act.Orders), std::back_inserter(parts),
+                                           &MCScriptOrder::UntilCaptured);
                 }
             }
 
@@ -760,18 +760,22 @@ std::vector<MCTextMistake> eventMistakesOnMap(EditorMap& map, const MCMissionRea
 
 std::optional<MCEventsScript> eventsScriptOf(EditorMap& map)
 {
-    if (map.events.empty())
+    const MCMissionSource mission = missionOf(map);
+    EventNumbers numbers(map, mission);
+    const bool isMatch = mission.Kind == MCMissionKind::Match;
+    std::vector<int32_t> awaited = numbers.awaitedByOrders();
+
+    // Without events, a match's script still tells what was captured for the orders that wait for it: the next host's
+    // game goes by that.
+    if (map.events.empty() && (!isMatch || std::ranges::all_of(awaited, [](int32_t part) { return part == 0; })))
     {
         return std::nullopt;
     }
 
-    const MCMissionSource mission = missionOf(map);
-    EventNumbers numbers(map, mission);
     std::vector<MCScriptEvent> events;
     std::ranges::transform(mission.Events, std::back_inserter(events),
                            [&numbers](const MCMissionEvent& event) { return numbers.event(event); });
-    return MCEventsScript(std::move(events), numbers.objectives(), numbers.awaitedByOrders(),
-                          mission.Kind == MCMissionKind::Match);
+    return MCEventsScript(std::move(events), numbers.objectives(), awaited, isMatch);
 }
 
 std::vector<MCScriptGivenOrders> ordersGivenTo(EditorMap& map, const MoverObject& unit)

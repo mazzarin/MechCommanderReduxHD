@@ -968,6 +968,27 @@ namespace
         message.insert(message.end(), bytes.begin(), bytes.end());
         HandleAppWorldStateUpdate(game.ServerID, message);
     }
+
+    /// <summary>
+    /// Makes <paramref name="unit"/> the host's in this game, a guest, where it does nothing that the host doesn't say.
+    /// </summary>
+    /// <returns>Its number in the script of the units' orders.</returns>
+    int32_t GiveToHost(MCMultiPlayer& game, const std::shared_ptr<MCMover>& unit)
+    {
+        // A guest's unit's control (MCMover::SetControl), until its game is the host.
+        constexpr uint32_t NetworkControl = 3;
+        constexpr uint32_t OwnControlData = 0xffffffff;
+        game.AddToMoverRoster(unit);
+        // The preview, its own host, ran their script as the mission began; in a guest's game it never ran.
+        MCMechWarrior& pilot = *unit->GetPilot();
+        const std::optional<int32_t> number = pilot.Brain->StaticInteger(MCOrdersScriptUnit);
+        REQUIRE(number.has_value());
+        pilot.SetBrain(pilot.Brain->Handle());
+        pilot.Brain->SetStaticInteger(MCOrdersScriptUnit, *number);
+        pilot.ClearMoveOrders();
+        REQUIRE_EQ(unit->SetControl(NetworkControl, OwnControlData, -1), 0);
+        return *number;
+    }
 }
 
 /// <summary>
@@ -989,24 +1010,11 @@ TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders
     NumLanPlayers = 2;
     game->InMission = true;
     game->IsServer = false;
-    // A guest's unit's control (MCMover::SetControl), until its game is the host.
-    constexpr uint32_t NetworkControl = 3;
-    constexpr uint32_t OwnControlData = 0xffffffff;
     std::map<std::string_view, int32_t> numbers;
 
     for (const std::string_view name : {"holder", "sent", "missed", "waiter", "mended", "starter", "late"})
     {
-        const std::shared_ptr<MCMover> unit = played.Unit(name);
-        game->AddToMoverRoster(unit);
-        // The preview, its own host, ran their script as the mission began; in a guest's game it never ran.
-        MCMechWarrior& pilot = *unit->GetPilot();
-        const std::optional<int32_t> number = pilot.Brain->StaticInteger(MCOrdersScriptUnit);
-        REQUIRE(number.has_value());
-        numbers[name] = *number;
-        pilot.SetBrain(pilot.Brain->Handle());
-        pilot.Brain->SetStaticInteger(MCOrdersScriptUnit, *number);
-        pilot.ClearMoveOrders();
-        REQUIRE_EQ(unit->SetControl(NetworkControl, OwnControlData, -1), 0);
+        numbers[name] = GiveToHost(*game, played.Unit(name));
     }
 
     // The value a unit's message has: its number, and its order's.
@@ -1091,6 +1099,61 @@ TEST_CASE_ISOLATED("game: a match's new host has its units go on with the orders
 
     CHECK_EQ(timesTold("holder", 2), 0);
     CHECK_EQ(timesTold("sent", 4), 0);
+    NumLanPlayers = 1;
+}
+
+namespace
+{
+    /// <summary>A match without events, one of its units waiting for a capture.</summary>
+    constexpr std::string_view Waiting = R"({
+  "format": 1,
+  "kind": "match",
+  "title": "Waiting",
+  "description": "A unit waits for a capture.",
+  "drop zones": { "team 1": [[176, 66], [182, 66], [188, 66]], "team 2": [[170, 290], [176, 290], [182, 290]] },
+  "buildings": { "plant": { "type": "Processing Plant", "at": [240, 150] } },
+  "units": {
+    "waiter": {
+      "type": "Bulldog", "at": [160, 210], "side": "team 1",
+      "orders": [
+        { "do": "none", "until": { "captured": "plant" } },
+        { "do": "go to", "path": [[160, 225]], "speed": "run" }
+      ]
+    }
+  },
+  "objectives": {
+    "team 1": [{ "do": "destroy all enemies" }],
+    "team 2": [{ "do": "destroy all enemies" }]
+  }
+}
+)";
+}
+
+/// <summary>
+/// A match without events tells every game too what was captured for its units' orders that wait for it: any of them may be
+/// the next host.
+/// </summary>
+TEST_CASE_ISOLATED("game: a match without events tells its games what its units' orders wait to see captured")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const PlayedMission played = GiveMap(Waiting);
+    REQUIRE(MCTestGame::StartPreview(PlayedMap));
+    const std::shared_ptr<MCMultiPlayer> game = MCTestGuest::HostMatch("29041", "ANN", "WAITING", 2);
+    NumLanPlayers = 2;
+    game->InMission = true;
+    game->IsServer = false;
+    GiveToHost(*game, played.Unit("waiter"));
+    GamePaused = false;
+    Play(1);
+    CHECK_EQ(played.Building("plant")->IsCaptured(), 0);
+
+    HearFromHost(*game, MCOrdersTold::Code + 1, 1);
+    Play(1);
+    CHECK(played.Building("plant")->IsCaptured() != 0);
     NumLanPlayers = 1;
 }
 

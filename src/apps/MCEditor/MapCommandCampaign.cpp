@@ -186,9 +186,9 @@ namespace
         // It may be built as its text says, and a script of a unit's gone since.
         if (const std::vector<MCUnscriptedUnit> units = unscriptedUnits((*open)->map()); !units.empty())
         {
-            return std::unexpected(std::format("a unit of {} runs the script \"{}\", which isn't in "
-                                               "Data/Missions/Warriors",
-                                               name, units.front().Script));
+            return std::unexpected(std::format("a unit of {} runs the script \"{}\", {}", name, units.front().Script,
+                                               units.front().IsMisnamed ? "a name no script can have"
+                                                                        : "which isn't in Data/Missions/Warriors"));
         }
 
         const std::optional<std::string> why = whyMapNotBuilt((*open)->document.database, name.c_str());

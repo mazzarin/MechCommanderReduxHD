@@ -258,8 +258,8 @@ void MapDocument::nameDocument(const CString& path)
         noteFiles();
     }
 
-    // Its script is its own file's from here on: one deleted later isn't brought back.
-    if (FileBytes(ownScriptPath(missionName())).has_value())
+    // Once a save has written its script, it's the file's from here on: one deleted later isn't brought back.
+    if (_scriptAsOpened.has_value() && FileBytes(ownScriptPath(missionName())) == _scriptAsOpened)
     {
         _scriptAsOpened.reset();
     }

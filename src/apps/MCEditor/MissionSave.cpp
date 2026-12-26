@@ -677,9 +677,11 @@ void EditorMap::keepOrders(MissionSave save)
 
 bool EditorMap::mayWriteOrdersScript(const CString& name)
 {
-    const std::vector<uint8_t> there = FileBytes(ordersScriptPathOf(name)).value_or(std::vector<uint8_t>());
+    const CString path = ordersScriptPathOf(name);
+    const std::vector<uint8_t> there = FileBytes(path).value_or(std::vector<uint8_t>());
     const std::string_view script(reinterpret_cast<const char*>(there.data()), there.size());
-    return script.empty() || script.starts_with(MCOrdersScriptMark) ||
+    // One that can't be read may be somebody's.
+    return (script.empty() && !isFileUnread(path)) || script.starts_with(MCOrdersScriptMark) ||
            std::ranges::none_of(movers,
                                 [this](const EditorObject* object)
                                 {
