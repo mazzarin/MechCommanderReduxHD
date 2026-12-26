@@ -204,8 +204,7 @@ void ReadPreferences(MCFitIniFile& file)
     TouchpadNoticeSeen = file.Read<bool>("TouchpadNoticeSeen").value_or(MCPrefsDefaults::TouchpadNoticeSeen);
     GraphicsDriverNoticeSeen =
         file.Read<bool>("GraphicsDriverNoticeSeen").value_or(MCPrefsDefaults::GraphicsDriverNoticeSeen);
-    HalfRateBattles = std::clamp(file.Read<int32_t>("HalfRateBattles").value_or(MCPrefsDefaults::HalfRateBattles),
-                                 MCPrefsDefaults::HalfRateBattles, HalfRateBattlesToAct);
+    Direct3D9VSyncOff = file.Read<bool>("Direct3D9VSyncOff").value_or(MCPrefsDefaults::Direct3D9VSyncOff);
     // Port-only: the HD settings, from HDArt to RangeRings (main/MCHdSettings.h).
     MCHdSettings::Read(file);
 

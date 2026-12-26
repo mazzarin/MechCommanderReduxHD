@@ -39,7 +39,6 @@ public:
     void SetPresentation(const MCPresentation& presentation) override;
     void SetVSync(bool on) override;
     bool IsDirect3D9() const override { return _IsDirect3D9; }
-    double ShowWaitMs() const override { return _ShowWaitMs; }
     std::expected<void, std::string> Present(const MCFrame& frame) override;
     /// <summary>Port-only: a frame not shown (its window minimised): the frames' work measured again from the next shown.</summary>
     std::expected<void, std::string> Discard(const MCFrame& frame) override;
@@ -155,9 +154,8 @@ private:
     MCPresentation _Presentation;
     /// <summary>Port-only: whether vsync is on (SetVSync), for MCScreenPacing.</summary>
     bool _VSync = true;
-    /// <summary>Port-only (Redux HD): <see cref="IsDirect3D9"/>, and <see cref="ShowWaitMs"/>.</summary>
+    /// <summary>Port-only (Redux HD): <see cref="IsDirect3D9"/>.</summary>
     bool _IsDirect3D9 = false;
-    double _ShowWaitMs = 0.0;
     /// <summary>The screen fade the palette was last set with (<see cref="MCFrame::Fade"/>).</summary>
     int _Fade = 0;
     /// <summary>Port-only: whether that fade scaled the colours (<see cref="MCFrame::FadeScales"/>).</summary>

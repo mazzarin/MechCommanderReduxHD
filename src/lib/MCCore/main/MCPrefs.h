@@ -39,14 +39,10 @@ extern bool TouchpadNoticeSeen;
 extern bool GraphicsDriverNoticeSeen;
 
 /// <summary>
-/// Port-only (Redux HD): how many battles vsync held at half the screen's refresh (PREFS "HalfRateBattles";
-/// MCGuiSystem::NoteHalfRateBattle), counted up to <see cref="HalfRateBattlesToAct"/>: the game then turned VSync off,
-/// once, and it's the player's to set from then on.
+/// Port-only (Redux HD): the game turned VSync off for Direct3D 9 (PREFS "Direct3D9VSyncOff";
+/// MCGuiSystem::TurnVSyncOffOnce): it never does again, so the player who turns it on keeps it on.
 /// </summary>
-extern int32_t HalfRateBattles;
-
-/// <summary>So many battles are a PC that keeps missing its screen's refresh, not one bad evening's match.</summary>
-inline constexpr int32_t HalfRateBattlesToAct = 3;
+extern bool Direct3D9VSyncOff;
 
 /// <summary>
 /// OB-245 (fixed): writes the settings file <paramref name="target"/> (a game path: MCFileSystem::SettingsToWrite's)

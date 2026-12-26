@@ -11,7 +11,6 @@
 #include "main/MCFanCampaign.h"
 #include "main/MCHdSettings.h"
 #include "main/MCLogistics.h"
-#include "main/MCPrefs.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameLog.h"
@@ -1327,13 +1326,6 @@ namespace
             // The GPU was asked for but couldn't start: the CPU draws (MCDisplay's fallback).
             .Flag("gpuFailed", GpuFellBack())
             .Integer("interfaceSize", GInterfaceSize);
-
-        // Port-only (Redux HD): the battles vsync held at half the screen's refresh; at HalfRateBattlesToAct the game
-        // turned VSync off itself.
-        if (HalfRateBattles > 0)
-        {
-            json.Integer("halfRateBattles", HalfRateBattles);
-        }
 
         // Port-only (Redux HD): the CPU draws, so the renderer names no graphics chip: the one that shows its pictures,
         // where the system says.

@@ -68,9 +68,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 
 - **Redux HD.** Preferences can turn VSync off, in a mission too. Without it a frame a little late shows at once, not a
   whole refresh later, but the picture can tear. The game then draws a few more frames a second than the screen shows.
-- **Redux HD.** A PC that shows the game through Direct3D 9 and keeps just missing its screen's refresh played whole
-  battles at half of it (37 frames a second at 75 Hz). After three such battles the game turns VSync off, once; turned
-  on again in Preferences, it stays on.
+- **Redux HD.** VSync is off to begin with on a PC that shows the game through Direct3D 9, where a frame that just missed
+  the screen's refresh could wait for the whole of the next, battle after battle (37 frames a second at 75 Hz). The game
+  turns it off once; turned on again in Preferences, it stays on.
 - Missions render at your window's resolution (640x480 minimum) and follow the window live when it is resized. The
   `Resolution` setting in `PREFS.CFG` is no longer used, and the fan resolution patches aren't needed.
 - The terrain is built far enough to cover large screens. The original's terrain was sized for 640x480, so at higher

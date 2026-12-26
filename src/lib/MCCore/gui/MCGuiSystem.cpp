@@ -687,6 +687,13 @@ auto MCGuiSystem::Run() -> void
     UpdateDisplay(false, false, 0, false, 0);
     bool quit = false;
 
+    // Port-only (Redux HD): a benchmark, a map's trial or its preview leaves the player's settings alone.
+    if (_Display != nullptr && _Display->Presenter().IsDirect3D9() && !MCBenchmark::Running() &&
+        !MCMapTrial::Running() && !MCPreviewMap::Running())
+    {
+        TurnVSyncOffOnce();
+    }
+
     // Port-only: however the loop ends (a quit from inside a frame is thrown: MCGameQuit), the game's thread goes on as
     // it was.
     struct MCLowered
@@ -811,7 +818,6 @@ auto MCGuiSystem::Run() -> void
         PrevStart = PerfStartTime;
         const double elapsed = MCFrameCounts(PerfStartTime, PerfStopTime);
         const auto countsPerSecond = static_cast<double>(CountsPerSecond);
-        WatchHalfRate(elapsed * 1000.0 / countsPerSecond);
         FrameLength = static_cast<float>(elapsed / countsPerSecond);
         FrameRate = static_cast<float>(countsPerSecond / elapsed);
 
@@ -851,58 +857,22 @@ auto MCGuiSystem::Run() -> void
         _Display->ShowPresented();
     }
 
-    // Port-only (Redux HD): the game closed in a battle: it counts too.
-    if (_HalfRate.EndBattle())
-    {
-        NoteHalfRateBattle();
-    }
-
     // Port-only: a quick save asked for while another was being written begins at a frame's start, of which there are no
     // more: both are written before the game closes.
     MCQuickSave::Finish();
     MCFrameRecording::Stop();
 }
 
-auto MCGuiSystem::WatchHalfRate(double frameMs) -> void
+auto MCGuiSystem::TurnVSyncOffOnce() -> void
 {
-    // Not a run that shows no player's battle, nor once VSync was turned off for it: that's the player's from then on.
-    if (_Display == nullptr || HalfRateBattles >= HalfRateBattlesToAct || MCBenchmark::Running() ||
-        MCMapTrial::Running() || MCPreviewMap::Running())
+    if (Direct3D9VSyncOff)
     {
         return;
     }
 
-    if (InBattle())
-    {
-        if (const MCPresenter& presenter = _Display->Presenter();
-            GVSync && presenter.IsDirect3D9() && PlaysInFront(*_Display))
-        {
-            _HalfRate.Frame(frameMs, presenter.ShowWaitMs(), presenter.RefreshHz());
-        }
-    }
-    else if (_HalfRate.EndBattle())
-    {
-        NoteHalfRateBattle();
-    }
-}
-
-auto MCGuiSystem::NoteHalfRateBattle() -> void
-{
-    if (HalfRateBattles >= HalfRateBattlesToAct)
-    {
-        return;
-    }
-
-    ++HalfRateBattles;
-    SDL_Log("Half rate: vsync held the battle at half the screen's refresh (%d of %d before VSync goes off)",
-            HalfRateBattles, HalfRateBattlesToAct);
-
-    if (HalfRateBattles == HalfRateBattlesToAct)
-    {
-        MCFrameLog::Note("vsync: turned off by the game, having held its battles at half the screen's refresh");
-        SetVSync(false);
-    }
-
+    Direct3D9VSyncOff = true;
+    SDL_Log("MCGuiSystem: Direct3D 9 shows the game: VSync goes off, once");
+    SetVSync(false);
     SavePrefs();
 }
 

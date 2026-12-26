@@ -337,7 +337,6 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
     // The frame log's parts: the frame, the menus over it and the show (with the log open, the renderer's queue is run
     // at each part's end, so each part's draws count in it, not in the show).
     std::optional<MCFrameLog::Scope> part(std::in_place, "present.frame");
-    _ShowWaitMs = 0.0;
 
     auto uploaded = Upload(frame);
 
@@ -425,15 +424,12 @@ std::expected<void, std::string> MCSdlPresenter::Present(const MCFrame& frame)
         WaitForScreen();
     }
 
-    const uint64_t showStartNs = SDL_GetTicksNS();
-
     if (MCFrameLog::ShowScope show("present.show"); !SDL_RenderPresent(_Renderer.get()))
     {
         return std::unexpected(SdlError("SDL_RenderPresent"));
     }
 
     _ShownEndNs = SDL_GetTicksNS();
-    _ShowWaitMs = _IsDirect3D9 ? static_cast<double>(_ShownEndNs - showStartNs) / 1e6 : 0.0;
     _Direct3D->Presented();
 
     if (const uint32_t wakes = _Direct3D->TakeWakes(); wakes > 1 && MCFrameLog::Enabled())

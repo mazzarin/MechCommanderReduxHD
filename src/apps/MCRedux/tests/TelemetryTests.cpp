@@ -2738,11 +2738,6 @@ TEST_CASE_ISOLATED("game: a report of a game the CPU draws names the primary dis
 
     CHECK(display().contains(R"("renderer":"software ()"));
     CHECK(!display().contains(R"("adapter")"));
-    // The battles vsync held at half the refresh (NoteHalfRateBattle), with none nothing.
-    CHECK(!display().contains("halfRateBattles"));
-    HalfRateBattles = 2;
-    CHECK(display().contains(R"("halfRateBattles":2)"));
-    HalfRateBattles = 0;
     reports.Log->Adapter = "Intel(R) HD Graphics 4400";
     CHECK(display().ends_with(R"(,"adapter":"Intel(R) HD Graphics 4400")"));
 }

@@ -948,11 +948,10 @@ TEST_CASE_ISOLATED("game: VSync chosen in Preferences takes effect at once, is p
 }
 
 /// <summary>
-/// Port-only (Redux HD): battles held at half the screen's refresh turn VSync off at the third, kept in PREFS as the
-/// player's own choice is; the player who turns it on again keeps it on, however many such battles follow.
+/// Port-only (Redux HD): a game Direct3D 9 shows starts with VSync turned off, kept in PREFS as the player's own choice is;
+/// the player who turns it on again keeps it on at the next starts.
 /// </summary>
-TEST_CASE_ISOLATED(
-    "game: the third battle vsync holds at half the refresh turns VSync off, once; the player's on stays on")
+TEST_CASE_ISOLATED("game: VSync goes off once for Direct3D 9, and the player's on stays on")
 {
     if (!MCTestGame::Available())
     {
@@ -964,34 +963,23 @@ TEST_CASE_ISOLATED(
     REQUIRE(MCTestGame::StartLogistics());
     RunWhileChanging();
     GVSync = GVSyncPreference = true;
-    GUnlimitedFrames = false;
-    HalfRateBattles = 0;
-    const auto kept = []<class T>(std::string_view key) -> std::optional<T>
+    GUnlimitedFrames = Direct3D9VSyncOff = false;
+    const auto kept = [](std::string_view key)
     {
         FinishPrefsWrites();
         MCFitIniFile prefs;
         REQUIRE_EQ(prefs.Open(MCFileSystem::ToUtf8(MCTestGame::PrefsPath())), 0);
         REQUIRE_EQ(prefs.SeekBlock("MechCommander"), 0);
-        const MCFitResult<T> value = prefs.Read<T>(key);
-        return value.has_value() ? std::optional<T>(*value) : std::nullopt;
+        const MCFitResult<bool> value = prefs.Read<bool>(key);
+        return value.has_value() ? std::optional(*value) : std::nullopt;
     };
 
-    for (int32_t battle = 1; battle < HalfRateBattlesToAct; battle++)
-    {
-        GuiSystem().NoteHalfRateBattle();
-        RunFrames(SettleFrames);
-        CHECK(GVSync);
-        CHECK(GVSyncPreference);
-        CHECK_EQ(kept.operator()<int32_t>("HalfRateBattles"), std::optional(battle));
-        CHECK(!kept.operator()<bool>("VSync").has_value());
-    }
-
-    GuiSystem().NoteHalfRateBattle();
+    GuiSystem().TurnVSyncOffOnce();
     RunFrames(SettleFrames);
     CHECK(!GVSync);
     CHECK(!GVSyncPreference);
-    CHECK_EQ(kept.operator()<int32_t>("HalfRateBattles"), std::optional(HalfRateBattlesToAct));
-    CHECK_EQ(kept.operator()<bool>("VSync"), std::optional(false));
+    CHECK_EQ(kept("VSync"), std::optional(false));
+    CHECK_EQ(kept("Direct3D9VSyncOff"), std::optional(true));
 
     const std::shared_ptr<MCPrefsScreen> prefs = OpenPreferences();
     prefs->ShowSection(MCSection::Display);
@@ -1004,15 +992,12 @@ TEST_CASE_ISOLATED(
     CheckOnMainMenu();
     CHECK(GVSync);
 
-    for (int32_t battle = 0; battle < HalfRateBattlesToAct; battle++)
-    {
-        GuiSystem().NoteHalfRateBattle();
-    }
-
+    // The next starts.
+    GuiSystem().TurnVSyncOffOnce();
     RunFrames(SettleFrames);
     CHECK(GVSync);
-    CHECK_EQ(kept.operator()<int32_t>("HalfRateBattles"), std::optional(HalfRateBattlesToAct));
-    CHECK(!kept.operator()<bool>("VSync").has_value());
+    CHECK(!kept("VSync").has_value());
+    CHECK_EQ(kept("Direct3D9VSyncOff"), std::optional(true));
 }
 
 /// <summary>
