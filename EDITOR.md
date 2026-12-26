@@ -372,7 +372,8 @@ To set an exact height:
 
 The height changes by a maximum of 2 between a tile and the next tile. If a slope is too steep, the editor also moves the
 adjacent ground. For example, a hill of 8 more than its ground has a slope of 4 tiles on each side. If a building cannot stand on the new slope, the
-editor removes it. If the building is a target, the editor asks you first.
+editor removes it. If the building is a target, the editor asks you first. If you click **No**, the ground does not
+change.
 
 **Flatten** on one tile uses the lowest corner of the tile. **Flatten** on a selection uses the average height.
 

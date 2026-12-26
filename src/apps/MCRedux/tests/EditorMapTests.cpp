@@ -1,17 +1,30 @@
 // Port-only (Redux HD): the map editor's document without its windows (MapDocument, in src/mac/CMakeLists.txt's
-// mc_editor): the game's own maps and a new one, saved and opened again. Built as EditorWriterTests.cpp is.
+// mc_editor): the game's own maps and a new one, saved and opened again; and what its tools change on a map, and an undo
+// takes back. Built as EditorWriterTests.cpp is.
 #ifndef _WIN32
 
-#include "EditorTestGame.h"
+#include "EditorPlayedMap.h"
 
 #include "../../MCEditor/EditorMap.h"
 #include "../../MCEditor/EditorTile.h"
+#include "../../MCEditor/EditorWindow.h"
+#include "../../MCEditor/GroundTools.h"
+#include "../../MCEditor/GroupAction.h"
+#include "../../MCEditor/LinkTool.h"
 #include "../../MCEditor/MapDocument.h"
 #include "../../MCEditor/MapOverlay.h"
 #include "../../MCEditor/MissionRecordSet.h"
 #include "../../MCEditor/MoverObject.h"
+#include "../../MCEditor/ObjectCopy.h"
 #include "../../MCEditor/ObjectLibrary.h"
+#include "../../MCEditor/Objective.h"
+#include "../../MCEditor/PasteTool.h"
+#include "../../MCEditor/RotateTool.h"
 #include "../../MCEditor/StaticObject.h"
+#include "../../MCEditor/TileLibrary.h"
+#include "../../MCEditor/UnitBrain.h"
+#include "../../MCEditor/UnitRecord.h"
+#include "../../MCEditor/VertexTool.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -19,6 +32,7 @@
 #include <fstream>
 #include <iterator>
 #include <list>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -101,6 +115,163 @@ namespace
             FAIL_CHECK(std::format("{} {} was \"{}\", is \"{}\"", what, was - before.begin(), *was, *is));
         }
     }
+
+    /// <summary>What the tools' tests work on: a level, dry map with a little of each kind.</summary>
+    constexpr std::string_view Workshop = R"({
+  "format": 1,
+  "kind": "solo",
+  "title": "Workshop",
+  "drop zones": [[60, 60]],
+  "buildings": {
+    "first": { "type": "Processing Plant", "at": [160, 200] },
+    "second": { "type": "Processing Plant", "at": [160, 250] },
+    "control": { "type": "Turret Control", "at": [220, 200], "side": "enemy", "controls": ["gun"] },
+    "gun": { "type": "Laser Turret", "at": [235, 200], "side": "enemy" },
+    "other control": { "type": "Turret Control", "at": [220, 230], "side": "enemy" },
+    "other gun": { "type": "Laser Turret", "at": [235, 230], "side": "enemy" }
+  },
+  "units": {
+    "prey": { "type": "Sedan", "at": [250, 100], "side": "enemy", "orders": { "do": "none" } }
+  },
+  "objectives": [
+    { "do": "destroy buildings", "targets": ["first"] },
+    { "do": "destroy units", "targets": ["prey"], "primary": false }
+  ]
+}
+)";
+
+    /// <summary>A map of a text's mission, open in a game folder of its own.</summary>
+    class OpenedMap
+    {
+    public:
+        OpenedMap(std::string_view name, std::string_view text) : _Game(name)
+        {
+            const MCMissionReading reading = MCReadMission(text);
+            REQUIRE_EQ(MCEditorPlay::LinesOf(reading.Mistakes), "");
+            MCEditorPlay::MakeMap(Document, reading.Mission);
+            REQUIRE_EQ(MCEditorPlay::LinesOf(mistakesOnMap(*Document.map, reading)), "");
+            putMission(*Document.map, reading.Mission);
+        }
+
+        EditorMap& Map() { return *Document.map; }
+
+        /// <summary>The object named so; null for none on the map.</summary>
+        EditorObject* Find(std::string_view name)
+        {
+            for (const std::list<EditorObject*>* list : {&Map().objects, &Map().movers})
+            {
+                const auto found = std::ranges::find(*list, name, &EditorObject::name);
+
+                if (found != list->end())
+                {
+                    return *found;
+                }
+            }
+
+            return nullptr;
+        }
+
+        EditorObject& Get(std::string_view name)
+        {
+            EditorObject* object = Find(name);
+            REQUIRE(object != nullptr);
+            return *object;
+        }
+
+        /// <summary>All there is on it, a line each.</summary>
+        std::vector<std::string> Contents()
+        {
+            std::vector<std::string> lines = GroundOf(Map());
+
+            for (const std::list<EditorObject*>* list : {&Map().objects, &Map().dropZones, &Map().movers})
+            {
+                std::ranges::copy(ObjectsOf(*list), std::back_inserter(lines));
+            }
+
+            std::ranges::transform(Map().objectives, std::back_inserter(lines),
+                                   [](const Objective* objective) { return std::string(objective->name.GetString()); });
+            return lines;
+        }
+
+    private:
+        MCEditorTestGame _Game;
+
+    public:
+        MapDocument Document;
+    };
+
+    /// <summary>Where a click on the middle of a cell is, on the whole map's picture.</summary>
+    POINT ViewOf(EditorMap& map, int32_t col, int32_t row)
+    {
+        const auto middle = [](int32_t cell) { return (2 * cell + 1) * tileWorldWidth / (2 * MAP_CELLS_PER_TILE); };
+
+        const int32_t x = middle(col);
+        const int32_t y = middle(row);
+        int32_t viewX = 0;
+        int32_t viewY = 0;
+        map.mapToView(x, y, map.terrainHeight(x, y), &viewX, &viewY);
+        int32_t clickedCol = 0;
+        int32_t clickedRow = 0;
+        REQUIRE(map.viewToCell(viewX, viewY, &clickedCol, &clickedRow));
+        REQUIRE_EQ(std::pair(clickedCol, clickedRow), std::pair(col, row));
+        return {viewX, viewY};
+    }
+
+    POINT ViewOf(EditorMap& map, const EditorObject& object)
+    {
+        return ViewOf(map, object.cellCol, object.cellRow);
+    }
+
+    /// <summary>The middle of a tile, as <see cref="ViewOf"/> says.</summary>
+    POINT ViewOfTile(EditorMap& map, const POINT& tile)
+    {
+        return ViewOf(map, tile.x * MAP_CELLS_PER_TILE + 1, tile.y * MAP_CELLS_PER_TILE + 1);
+    }
+
+    POINT TileOf(const EditorObject& object)
+    {
+        return {object.cellCol / MAP_CELLS_PER_TILE, object.cellRow / MAP_CELLS_PER_TILE};
+    }
+
+    /// <summary>Selects the corners of <paramref name="tile"/> alone.</summary>
+    void SelectCorners(EditorMap& map, const POINT& tile)
+    {
+        map.selectedVertices.clear();
+
+        for (const int32_t down : {0, 1})
+        {
+            for (const int32_t across : {0, 1})
+            {
+                map.setVertexSelected(tile.x + across, tile.y + down, true);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Lays <paramref name="kind"/> over <paramref name="tile"/>, on as many of its corners as there is a picture for.
+    /// </summary>
+    void Lay(EditorTile& tile, int32_t kind)
+    {
+        for (int32_t corners = 15; corners > 0; corners--)
+        {
+            int32_t kinds[4];
+
+            for (int32_t corner = 0; corner < 4; corner++)
+            {
+                kinds[corner] = (corners >> corner & 1) != 0 ? kind : OVERLAY_NONE;
+            }
+
+            if (tile.hasOverlayFor(kinds, false))
+            {
+                REQUIRE(tile.setOverlay(kinds, false));
+                return;
+            }
+        }
+
+        FAIL(std::format("no overlay of kind {}", kind));
+    }
+
+    constexpr int32_t RaiseStep = 1;
 }
 
 /// <summary>
@@ -253,4 +424,171 @@ TEST_CASE("Editor core: a new map of each size is saved with its own collision g
         CheckSame(name, GroundOf(*document.map), GroundOf(*again.map));
     }
 }
+
+/// <summary>
+/// A height that would flood the unit an objective is about, answered with No: the ground is as it was, whichever tool
+/// lowers it, and nothing is there to undo.
+/// </summary>
+TEST_CASE("Editor tools: a No to losing an objective keeps its unit and the ground under it")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenedMap opened("tools-no", Workshop);
+    EditorMap& map = opened.Map();
+    const std::vector<std::string> before = opened.Contents();
+    const POINT tile = TileOf(opened.Get("prey"));
+    VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+    heights.begin(map);
+    SelectCorners(map, tile);
+    answerNextEditorMessage(IDNO);
+    heights.setSelectedElevation(map, 0);
+    CHECK(heights.isRefused);
+    CHECK(heights.end() == nullptr);
+    CheckSame("height box: line", before, opened.Contents());
+
+    WaterTool water;
+    water.begin(map);
+    SelectCorners(map, tile);
+    map.getTile(tile.x, tile.y)->selected = true;
+    answerNextEditorMessage(IDNO);
+    CHECK(!water.applyToSelection(map, RaiseStep));
+    CHECK(water.end() == nullptr);
+    CheckSame("water: line", before, opened.Contents());
+    CHECK(!MCEditorTestGame::Said().empty());
+
+    // A Yes takes it, with its objective, and one undo brings both back.
+    heights.begin(map);
+    SelectCorners(map, tile);
+    heights.setSelectedElevation(map, 0);
+    CHECK(!heights.isRefused);
+    const std::unique_ptr<EditorAction> action(heights.end());
+    REQUIRE(action != nullptr);
+    CHECK(opened.Find("prey") == nullptr);
+    CHECK_EQ(map.objectives.size(), size_t{1});
+    CHECK(action->undo());
+    CheckSame("undo: line", before, opened.Contents());
+}
+
+/// <summary>The height box's Apply twice on the whole map is one step, which an undo takes back to before the first.</summary>
+TEST_CASE("Editor tools: the whole map's height set twice is undone to what it was")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenedMap opened("tools-whole", Workshop);
+    EditorMap& map = opened.Map();
+    const std::vector<std::string> before = GroundOf(map);
+    VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+    heights.begin(map);
+
+    for (int32_t row = 0; row <= map.maxCol; row++)
+    {
+        for (int32_t col = 0; col <= map.maxRow; col++)
+        {
+            map.setVertexSelected(col, row, true);
+        }
+    }
+
+    for (const int32_t height : {9, 7})
+    {
+        heights.setSelectedElevation(map, height);
+    }
+
+    const std::unique_ptr<EditorAction> action(heights.end());
+    REQUIRE(action != nullptr);
+    CHECK(GroundOf(map) != before);
+    CHECK(action->undo());
+    CheckSame("tile", before, GroundOf(map));
+}
+
+/// <summary>
+/// Two buildings lost in one use, the first with its objective, whose place another has taken since: the undo says so and
+/// changes nothing, not even for the second.
+/// </summary>
+TEST_CASE("Editor tools: an undo that can't bring back everything brings back nothing")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    OpenedMap opened("tools-whole-undo", Workshop);
+    EditorMap& map = opened.Map();
+    const auto addAnother = [&map]
+    {
+        auto* const added = new Objective(OBJECTIVE_DESTROY_ALL);
+        added->side = map.objectives.front()->side;
+        REQUIRE(map.addObjective(added));
+        return added;
+    };
+
+    while (map.objectives.size() < MAX_SIDE_OBJECTIVES)
+    {
+        addAnother();
+    }
+
+    const std::vector<std::string> before = opened.Contents();
+    VertexTool heights(RaiseStep, TEXTURE_NONE, true, 0);
+    heights.begin(map);
+
+    for (const std::string_view building : {"first", "second"})
+    {
+        SelectCorners(map, TileOf(opened.Get(building)));
+        heights.setSelectedElevation(map, 0);
+        CHECK(opened.Find(building) == nullptr);
+    }
+
+    const std::unique_ptr<EditorAction> action(heights.end());
+    REQUIRE(action != nullptr);
+    Objective* const replacement = addAnother();
+    const std::vector<std::string> flooded = opened.Contents();
+    CHECK(!action->undo());
+    CHECK(!action->refusal.IsEmpty());
+    CheckSame("refused: line", flooded, opened.Contents());
+
+    REQUIRE(map.removeObjective(replacement));
+    CHECK(action->undo());
+    CheckSame("undone: line", before, opened.Contents());
+}
+
+/// <summary>
+/// A unit turned twice in one stroke turns back at once, and keeps what its settings box changed since, which is no step of
+/// its own.
+/// </summary>
+TEST_CASE("Editor tools: undoing a rotation turns the unit back and nothing else")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    constexpr int32_t EntryTime = 180;
+    OpenedMap opened("tools-rotate", Workshop);
+    EditorMap& map = opened.Map();
+    const uint32_t before = opened.Get("prey").id;
+    RotateTool rotate(RaiseStep);
+    rotate.begin(map);
+    rotate.rotateObject(map, opened.Get("prey"));
+    const uint32_t once = opened.Get("prey").id;
+    rotate.rotateObject(map, opened.Get("prey"));
+    const uint32_t twice = opened.Get("prey").id;
+    REQUIRE(once != before && twice != once && twice != before);
+    const std::unique_ptr<EditorAction> action(rotate.end());
+    static_cast<MoverObject&>(opened.Get("prey")).entryTime = EntryTime;
+
+    CHECK(action->undo());
+    CHECK_EQ(opened.Get("prey").id, before);
+    CHECK_EQ(static_cast<MoverObject&>(opened.Get("prey")).entryTime, EntryTime);
+    CHECK(action->redo());
+    CHECK_EQ(opened.Get("prey").id, twice);
+    CHECK_EQ(static_cast<MoverObject&>(opened.Get("prey")).entryTime, EntryTime);
+    CHECK(action->undo());
+    CHECK_EQ(opened.Get("prey").id, before);
+}
+
 #endif

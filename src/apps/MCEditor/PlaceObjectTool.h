@@ -50,7 +50,10 @@ public:
     /// </summary>
     /// <returns>Whether they are off the map; after a No nothing is changed.</returns>
     bool takeOff(const std::vector<EditorObject*>& group);
-    /// <summary>Whether <see cref="objects"/> has one like <paramref name="object"/> (same cell and id).</summary>
+    /// <summary>
+    /// Whether <see cref="objects"/> has one like <paramref name="object"/>: same cell and id, or in <see cref="replace"/>
+    /// mode type, whichever way it is turned.
+    /// </summary>
     bool isRecorded(const EditorObject& object) const;
 
     /// <summary>The objects were erased rather than placed (+0x1c44).</summary>
@@ -58,7 +61,7 @@ public:
     /// <summary>The map (+0x1c48).</summary>
     EditorMap* objectMap;
     /// <summary>
-    /// Each redo and undo swaps the object on each recorded one's cell with the recorded one (+0x1c4c); constructed
+    /// The objects were turned (+0x1c4c): each redo and undo swaps the way each is turned with its record's; constructed
     /// false.
     /// </summary>
     bool replace = false;
@@ -81,8 +84,7 @@ protected:
     /// <remarks>0x00403870.</remarks>
     bool placeRecorded();
     /// <summary>
-    /// Swaps each recorded object with the object on its cell: the one on the map is copied into the record and
-    /// removed, the recorded one placed.
+    /// Turns each recorded object's own on the map the way the record is turned, and the record as that was.
     /// </summary>
     void swapRecorded();
 

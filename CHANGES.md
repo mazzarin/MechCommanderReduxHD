@@ -1288,8 +1288,11 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - Undoing an erase brings back everything that went with it: a control's links, the objectives, and the orders of units that
   aimed at it. So does undoing water, a cliff or a change of height that took a building away. The original brought back the
   building alone, or after water on level ground, nothing.
-- Erasing a selection asks its questions first, and a No keeps all of it.
-- Undoing a turn no longer undoes the building's links, nor asks about its objectives.
+- Erasing a selection asks its questions first, and a No keeps all of it. A No to losing what stands where the height
+  changes leaves the ground as it was. The original changed it all the same, and could leave the unit in the water.
+- **Set Height** on the whole map, applied more than once, is undone to the ground there was before the first.
+- Undoing a turn no longer undoes the building's links, nor asks about its objectives. A unit keeps what its settings
+  changed since, and one turned more than once in a drag turns back all the way.
 - Double-clicking a unit while a target or path is picked on the map no longer crashes the editor when the pick ends.
 - A save no longer waits for the map's Redux HD briefing map and minimap: they are drawn while you go on, several times
   faster, and left as they are when nothing they show has changed.
