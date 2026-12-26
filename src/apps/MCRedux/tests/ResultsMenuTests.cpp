@@ -1025,6 +1025,8 @@ TEST_CASE_ISOLATED("game: a mission won in CLASSIC: 1998's results count up, the
     CHECK(Draws(*results, "mr_bkgd"));
     CHECK(Draws(*results, "mr_ms00"));
     CHECK(MCRemadeTest::Visible(*results, MoveOnId));
+    // F7 alone switches to MODERN here.
+    CHECK(MCRemadeTest::Find(*results, MCMenusStyle::ButtonId) == nullptr);
     CHECK(!MCRemadeTest::Visible(*results, RematchId));
     CHECK(!MCRemadeTest::Visible(*results, RetryId));
     // Nothing counted: no pilot, no objective, no number.

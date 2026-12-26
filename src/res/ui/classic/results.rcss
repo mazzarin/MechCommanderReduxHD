@@ -35,6 +35,3 @@ body.over-battle { background-color: transparent; }
 /* The salvage's list and its scroll column. */
 #salvage { left: var(--k-results-salvage-left)px; top: var(--k-results-salvage-top)px; width: var(--k-results-salvage-width)px; height: var(--k-results-salvage-height)px; }
 #salvage-column { left: var(--k-results-column-left)px; top: var(--k-results-salvage-top)px; width: var(--k-results-column-width)px; height: var(--k-results-salvage-height)px; drag: drag; }
-
-/* The switch to MODERN, under the panel's right end. */
-#style-button { right: var(--k-results-switch-right)px; top: var(--k-results-foot-top)px; }

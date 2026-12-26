@@ -18,12 +18,14 @@
 //     release PLACE                  lets go there
 //     choose #ID TEXT                chooses the line TEXT of a drop-down list
 //     wheel PLACE NUMBER             turns the wheel there, up for more than 0
+//     pinch PLACE NUMBER             moves two fingers on a trackpad there, that many times as far apart
 //     answer yes|no|cancel|ok        the answer to the message that comes next: one without stops the script
 //     file FILE                      the file chosen in the system's box that comes next, "none" to cancel it
 //     start                          asks what the editor asks as it starts, which a script's window doesn't
 //     later SECONDS                  has what the window does in its own time come that much sooner
 //     copy FILE to FILE              writes a file of the game's folder as another program would
 //     expect title|status|message TEXT          what the window's title, its status bar and the last message have in them
+//     expect pointer system|map                 whose pointer shows: the system's, or the tool's on the map
 //     expect menu on|off|checked PATH           what an item of the menus shows
 //     expect text #ID TEXT                      what an element has in it
 //     expect value #ID TEXT                     what a field has in it
@@ -72,6 +74,10 @@ private:
     Done choose(MainWindow& window, std::string rest);
     Done drag(MainWindow& window, const std::string& rest);
     Done wheel(MainWindow& window, const std::string& rest);
+    /// <summary>What a turn of the wheel, or a pinch, is given as: a place and how far.</summary>
+    static std::expected<std::pair<SDL_FPoint, float>, std::string> placeAndTurn(MainWindow& window,
+                                                                                 const std::string& rest);
+    static Done pinch(MainWindow& window, const std::string& rest);
     static Done copy(const std::string& rest);
     Done expect(MainWindow& window, const std::string& rest);
     Done wait(MainWindow& window, const std::string& rest);

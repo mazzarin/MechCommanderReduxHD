@@ -127,7 +127,7 @@ namespace
     inline constexpr UINT ERROR_TEXT_SIZE = 0x100;
     /// <summary>Port-only (Redux HD): what a text begins with whose mission was read from a finished map's files.</summary>
     inline constexpr const char* READ_BACK_COMMENT =
-        "// Read from the finished map's files. What of them isn't as it was:\n";
+        "// The editor read this mission from a finished map's files. These parts are different:\n";
     /// <summary>The files the save writes: made, written only, other writers kept out.</summary>
     inline constexpr UINT SAVE_OPEN_FLAGS = CFile::modeCreate | CFile::shareDenyWrite | CFile::modeWrite;
     inline constexpr UINT PATH_MAP_OPEN_FLAGS = CFile::modeCreate | CFile::modeWrite;

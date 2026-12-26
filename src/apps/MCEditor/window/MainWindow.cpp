@@ -40,6 +40,12 @@ namespace
     constexpr int32_t IDLE_WAIT = 250;
     /// <summary>How far a step of the wheel scrolls the map, in points.</summary>
     constexpr float WHEEL_STEP = 24.0f;
+    /// <summary>
+    /// How far a pinch goes for a step of the zoom, each twice the last: more than half way, so that fingers held there
+    /// don't go in and out.
+    /// </summary>
+    constexpr float PINCH_STEP = 1.5f;
+    constexpr float ZOOM_STEP = 2.0f;
     constexpr int MILLISECONDS = 1000;
     /// <summary>How many clicks one after another SDL counts for a double click.</summary>
     constexpr uint8_t DOUBLE_CLICK = 2;
@@ -346,6 +352,7 @@ void MainWindow::round()
             }
         });
     update();
+    showOnePointer();
     draw();
 
     if (!(_options.isHidden ? SDL_FlushRenderer(_renderer.get()) : SDL_RenderPresent(_renderer.get())))
@@ -462,6 +469,12 @@ void MainWindow::take(const SDL_Event& event)
         case SDL_EVENT_MOUSE_WHEEL:
             takeWheel(event.wheel);
             break;
+        case SDL_EVENT_PINCH_BEGIN:
+            _pinch = 1.0f;
+            break;
+        case SDL_EVENT_PINCH_UPDATE:
+            takePinch(event.pinch);
+            break;
         case SDL_EVENT_KEY_DOWN:
             takeKey(event.key);
             break;
@@ -521,7 +534,7 @@ void MainWindow::takeMotion()
             _map->centreOnTactical(*target);
         }
     }
-    else if (_map->isDragging() || isOverMap())
+    else if (_map->isDragging() || (isOverMap() && !_isPopupOpen))
     {
         _map->pointerMoved(_pointer, SDL_GetModState());
     }
@@ -662,7 +675,7 @@ void MainWindow::takeWheel(const SDL_MouseWheelEvent& wheel)
 
         if (std::abs(_wheelZoom) >= 1.0f)
         {
-            doCommand(_wheelZoom > 0.0f ? ID_VIEW_ZOOM_IN : ID_VIEW_ZOOM_OUT);
+            zoomAtPointer(_wheelZoom > 0.0f);
             _wheelZoom = 0.0f;
         }
 
@@ -671,6 +684,46 @@ void MainWindow::takeWheel(const SDL_MouseWheelEvent& wheel)
 
     const float step = WHEEL_STEP * _ui->scale();
     _map->scrolled(wheel.x * step, -wheel.y * step);
+}
+
+void MainWindow::takePinch(const SDL_PinchFingerEvent& pinch)
+{
+    if (!isOverMap() || pinch.scale <= 0.0f)
+    {
+        return;
+    }
+
+    _pinch *= pinch.scale;
+
+    if (_pinch >= PINCH_STEP)
+    {
+        zoomAtPointer(true);
+        _pinch /= ZOOM_STEP;
+    }
+    else if (_pinch <= 1.0f / PINCH_STEP)
+    {
+        zoomAtPointer(false);
+        _pinch *= ZOOM_STEP;
+    }
+}
+
+void MainWindow::zoomAtPointer(bool zoomIn)
+{
+    if (stateOf(zoomIn ? ID_VIEW_ZOOM_IN : ID_VIEW_ZOOM_OUT).isEnabled)
+    {
+        _map->zoomAt(_pointer, zoomIn);
+    }
+}
+
+void MainWindow::showOnePointer()
+{
+    const bool isDrawn = _map->showsPointer() && (_map->isDragging() || (isOverMap() && !_isPopupOpen));
+
+    if (isDrawn == SDL_CursorVisible() && !(isDrawn ? SDL_HideCursor() : SDL_ShowCursor()))
+    {
+        SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "The map editor can't %s the system's pointer: %s",
+                     isDrawn ? "hide" : "show", SDL_GetError());
+    }
 }
 
 void MainWindow::giveKey(const SDL_KeyboardEvent& key)

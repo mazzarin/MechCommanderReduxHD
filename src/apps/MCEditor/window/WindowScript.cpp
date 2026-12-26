@@ -449,6 +449,11 @@ WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
         return wheel(window, step.rest);
     }
 
+    if (step.verb == "pinch")
+    {
+        return pinch(window, step.rest);
+    }
+
     if (step.verb == "answer")
     {
         const auto* answer = std::ranges::find(ANSWERS, step.rest, &AnswerWord::word);
@@ -616,27 +621,59 @@ WindowScript::Done WindowScript::drag(MainWindow& window, const std::string& res
     return {};
 }
 
-WindowScript::Done WindowScript::wheel(MainWindow& window, const std::string& rest)
+std::expected<std::pair<SDL_FPoint, float>, std::string> WindowScript::placeAndTurn(MainWindow& window,
+                                                                                    const std::string& rest)
 {
     const size_t last = rest.rfind(' ');
     const auto turn = last != std::string::npos ? numberOf(trimmed(std::string_view(rest).substr(last))) : std::nullopt;
 
     if (!turn.has_value())
     {
-        return std::unexpected("the wheel turns at a place by a number");
+        return std::unexpected("the wheel and a pinch are at a place, by a number");
     }
 
     const auto point = pointOf(window, trimmed(std::string_view(rest).substr(0, last)));
+    return point ? std::expected<std::pair<SDL_FPoint, float>, std::string>({*point, *turn})
+                 : std::unexpected(point.error());
+}
 
-    if (!point)
+WindowScript::Done WindowScript::wheel(MainWindow& window, const std::string& rest)
+{
+    const auto asked = placeAndTurn(window, rest);
+
+    if (!asked)
     {
-        return std::unexpected(point.error());
+        return std::unexpected(asked.error());
     }
 
-    moveTo(*point);
+    const auto& [point, turn] = *asked;
+    moveTo(point);
     SDL_Event event{};
-    event.wheel = {.type = SDL_EVENT_MOUSE_WHEEL, .y = *turn, .mouse_x = point->x, .mouse_y = point->y};
+    event.wheel = {.type = SDL_EVENT_MOUSE_WHEEL, .y = turn, .mouse_x = point.x, .mouse_y = point.y};
     push(event);
+    return {};
+}
+
+WindowScript::Done WindowScript::pinch(MainWindow& window, const std::string& rest)
+{
+    const auto asked = placeAndTurn(window, rest);
+
+    if (!asked)
+    {
+        return std::unexpected(asked.error());
+    }
+
+    const auto& [point, scale] = *asked;
+    moveTo(point);
+
+    for (const auto& [type, by] : {std::pair(SDL_EVENT_PINCH_BEGIN, 0.0f), std::pair(SDL_EVENT_PINCH_UPDATE, scale),
+                                   std::pair(SDL_EVENT_PINCH_END, 0.0f)})
+    {
+        SDL_Event event{};
+        event.pinch = {.type = type, .scale = by};
+        push(event);
+    }
+
     return {};
 }
 
@@ -698,6 +735,11 @@ WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& r
     if (what == "title")
     {
         shown = window.title();
+    }
+    else if (what == "pointer")
+    {
+        // The system's, or the one the map draws.
+        shown = SDL_CursorVisible() ? "system" : "map";
     }
     else if (what == "status")
     {

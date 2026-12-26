@@ -410,6 +410,7 @@ bool MapDocument::openMission(const CString& name, bool match, const std::string
                 back.has_value())
             {
                 readBackNotes = std::move(back->Notes);
+                isScriptLost = back->IsScriptLost;
             }
             else
             {

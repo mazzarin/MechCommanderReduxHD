@@ -481,7 +481,7 @@ TEST_CASE("Mission file: a mission's text put on a stock map is saved and opened
         CHECK_EQ(document.map->movers.size(), reading.Mission.Units.size() - 1);
         static_cast<void>(MCEditorTestGame::Said());
         document.tellOfHiddenObjects();
-        CHECK(MCEditorTestGame::Said().contains("doesn't know 1 of this mission's units"));
+        CHECK(MCEditorTestGame::Said().contains("does not know 1 of this mission's units"));
     }
 }
 
@@ -562,7 +562,7 @@ TEST_CASE("Mission file: orders that wait for a wall to fall are kept, and a los
     std::filesystem::remove(game.TextPath(YardMap));
     MapDocument document;
     open(document);
-    CHECK(MCEditorTestGame::Said().starts_with("1 of this mission's units have orders that only its text file has"));
+    CHECK(MCEditorTestGame::Said().starts_with("The orders of 1 units are only in the mission's text file"));
 }
 
 namespace

@@ -72,6 +72,14 @@ public:
     std::optional<PopupMenu> menuAt(SDL_FPoint point, bool isMatch);
     /// <summary>Scrolls by <paramref name="x"/> and <paramref name="y"/> of the window's pixels.</summary>
     void scrolled(float x, float y);
+    /// <summary>
+    /// Zooms with what is at <paramref name="point"/> staying there, where View > Zoom In and Out keep the middle.
+    /// </summary>
+    void zoomAt(SDL_FPoint point, bool zoomIn);
+    /// <summary>
+    /// Whether the map draws the tool's pointer, in the place of the system's: that one is hidden for as long.
+    /// </summary>
+    bool showsPointer() const { return map() != nullptr && cursorInView && contains(_pointer); }
     /// <summary>A scroll bar's thumb: where it starts and how long it is, as parts of its track.</summary>
     struct Bar
     {

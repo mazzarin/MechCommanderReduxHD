@@ -144,8 +144,8 @@ To use a different game folder, write this in a Terminal, with the path of that 
 open "/Applications/MechCommander Redux HD/MechCommander Mission Editor.app" --args --data "/Games/MechCommander Gold"
 ```
 
-The menus are in the menu bar of the Mac. For a shortcut with Ctrl, push Command. To zoom, hold Command and turn the wheel
-of the mouse.
+The menus are in the menu bar of the Mac. For a shortcut with Ctrl, push Command. To zoom, pinch on
+the trackpad. As an alternative, hold Command and turn the wheel of the mouse.
 
 On a Mac, you can do these tasks in the window of the editor:
 
@@ -1483,8 +1483,8 @@ it is.
 9. Click **OK**.
 
 The editor reads the mission from the files that the game uses. These files can contain things that the editor cannot
-change, such as music or lines that a person wrote in the script. When you save, these things are not in your copy. Each
-note tells you one of them. The same notes are at the top of the [text file](#the-text-file-of-a-mission) of your copy.
+change, such as music or lines that a person wrote in the script. When you save, these things are not in your copy. If
+the editor cannot read all of the script, a message tells you when you open the map. Each note tells you one difference. The same notes are at the top of the [text file](#the-text-file-of-a-mission) of your copy.
 
 > **CAUTION:** Examine the objectives before you save. For 31 of the match maps, a person wrote the script. These maps
 > open without their objectives, and the notes tell you which objectives are not there.
@@ -2339,7 +2339,7 @@ To use `--data` each time, make a shortcut:
 | "Couldn't write..." or "Couldn't copy..." when you save | Make sure that the file is not read-only and that no other program uses it. Make sure that the disk is not full. Then save again. The files of the map stay as they were before the save. |
 | "The game is putting an update in place..." | Wait until the game starts. Then open the editor again. |
 | "The game's last update stopped partway..." | Start the game. Then open the editor again. |
-| "The editor doesn't know 3 of this map's objects..." | You can continue. The objects stay in the map when you save it. |
+| "The editor does not know 3 of this map's objects..." | You can continue. The objects stay in the map when you save it. |
 | "The Redux HD briefing map and minimap of...weren't drawn..." | You can use the map. The game shows the 1998 pictures. |
 | "The Redux HD briefing map of...was saved without these marks..." | Two marks are at the same position, or a mark is at the edge of the map. Move these things. Then save again. |
 | "The...is placed in an invalid area..." | The unit cannot move from its position. Move it to different ground. |
@@ -2348,11 +2348,11 @@ To use `--data` each time, make a shortcut:
 | The incorrect team wins a match | Open the map. Then save it again. This corrects a map on which the two teams have different numbers of primary objectives. |
 | "This map has no mission yet..." | Add a unit or a drop zone. The editor then examines the mission. |
 | "The...file is already used by MechCommander..." | Type a different name. The names of the maps of the game are not available. |
-| "This mission comes from the finished map's own files..." | You can continue. Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
+| "You can edit this map and save it with a new name..." | You can continue. The editor cannot read all of the map's script. Refer to [Change One of the Maps of the Game](#change-one-of-the-maps-of-the-game). |
 | "...is the briefing of...Save...under another name." | The two missions have a file with the same name. The briefings of the match map NAME are `isNAME.txt` and `cNAME.txt`. The briefing of the solo mission NAME is `NAME.txt`. Save the map with a different name. |
-| "...is cut short, as its save was stopped..." | The last save of the map stopped before its end. Some buildings and trees are not on the map. Put them on the map again. If you have a copy of the file, use the copy. |
+| "The last save of this map stopped before its end..." | The last save of the map stopped before its end. Some buildings and trees are not on the map. Put them on the map again. If you have a copy of the file, use the copy. |
 | "Not all of the copy of...could be read..." | Examine the units, the objectives and the events. Then save the map. |
-| "The editor doesn't know 3 of this mission's units..." | A save removes these units from the mission. To keep them, save the map with a different name. |
+| "The editor does not know 3 of this mission's units..." | A save removes these units from the mission. To keep them, save the map with a different name. |
 | "Order 2, Attack, never ends..." | Set a condition that ends this order. As an alternative, remove the orders after it. Refer to [A Sequence of Orders](#a-sequence-of-orders). |
 | "The editor stopped before it had written all of..." | The last save of the map stopped before its end. The files of the map are as they were before it. If there is a recovery copy, open it. If there is none, make your last changes again. |
 | "Couldn't put...back as it was..." | Make sure that the file is not read-only and that no other program uses it. Then start the editor again. |

@@ -142,6 +142,11 @@ private:
     void takePress(const SDL_MouseButtonEvent& button);
     void takeRelease(const SDL_MouseButtonEvent& button);
     void takeWheel(const SDL_MouseWheelEvent& wheel);
+    /// <summary>Two fingers on a trackpad moved apart or together: the map zooms where the pointer is.</summary>
+    void takePinch(const SDL_PinchFingerEvent& pinch);
+    void zoomAtPointer(bool zoomIn);
+    /// <summary>Shows one pointer: the system's, or over the map the tool's, which is drawn into it.</summary>
+    void showOnePointer();
     void takeKey(const SDL_KeyboardEvent& key);
     /// <summary>Gives <paramref name="key"/> to the drop-down list that has the keys, when it has a use for it.</summary>
     /// <returns>Whether it was given.</returns>
@@ -297,6 +302,8 @@ private:
     bool _isPointerMoved = false;
     bool _isTacticalHeld = false;
     float _wheelZoom = 0.0f;
+    /// <summary>How far a pinch has gone since its last step: 1 for not at all, 2 for twice as far apart.</summary>
+    float _pinch = 1.0f;
     std::vector<uint32_t> _toolbarCommands;
     std::vector<uint32_t> _chosen;
     std::string _status;

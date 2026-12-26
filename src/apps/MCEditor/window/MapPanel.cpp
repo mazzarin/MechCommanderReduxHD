@@ -306,6 +306,38 @@ void MapPanel::scrolled(float x, float y)
     scrollBy({whole(x), whole(y)});
 }
 
+void MapPanel::zoomAt(SDL_FPoint point, bool zoomIn)
+{
+    const UINT id = zoomIn ? ID_VIEW_ZOOM_IN : ID_VIEW_ZOOM_OUT;
+
+    if (map() == nullptr || !canTake(id))
+    {
+        return;
+    }
+
+    // By the place on the ground: the zooms round its height each in their own way.
+    EditorMap& editorMap = *map();
+    const CPoint at = toMap(point);
+    int32_t x = 0;
+    int32_t y = 0;
+    int32_t height = 0;
+    editorMap.viewToMap(origin.x + at.x, origin.y + at.y, &x, &y, &height);
+    const int32_t tileBefore = tileWorldWidth;
+    command(id);
+
+    if (tileWorldWidth == tileBefore)
+    {
+        return;
+    }
+
+    x = x * tileWorldWidth / tileBefore;
+    y = y * tileWorldWidth / tileBefore;
+    int32_t viewX = 0;
+    int32_t viewY = 0;
+    editorMap.mapToView(x, y, editorMap.terrainHeight(x, y), &viewX, &viewY);
+    scrollBy({viewX - origin.x - at.x, viewY - origin.y - at.y});
+}
+
 MapPanel::Bar MapPanel::bar(bool isAcross) const
 {
     const CSize area = mapArea();

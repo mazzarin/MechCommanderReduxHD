@@ -1600,8 +1600,8 @@ TEST_CASE("Editor core: a map whose objects weren't all written says so as it op
     const auto [all, nothing] = opened(whole);
     CHECK_EQ(nothing, "");
     constexpr std::string_view CutShort =
-        "achilles.obj is cut short, as its save was stopped. The map is open with the "
-        "objects that are in it: the others are missing.\n";
+        "The last save of this map stopped before its end, so achilles.obj is not complete. The map is open, but some "
+        "of its objects are missing.\n";
     uint32_t first = 0;
     std::memcpy(&first, whole.data() + sizeof(uint32_t), sizeof(first));
     REQUIRE(first > TableStart);

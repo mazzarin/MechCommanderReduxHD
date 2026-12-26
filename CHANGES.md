@@ -661,8 +661,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** CLASSIC's slide between BRIEFING, PURCHASING and the 'MECH BAY draws each page once and moves it. On a PC
   drawing without its graphics card, it drew both again every frame.
 - **Redux HD.** CLASSIC has the original's mission results again: its panel, its pilots' boxes and its salvage list,
-  which now scrolls from the keys too. F7 or the button under the panel switches to MODERN's and back; both show the same
-  results. After a co-op mission each player's MechWarriors have a tab.
+  which now scrolls from the keys too. F7 switches to MODERN's and back; both show the same results. After a co-op
+  mission each player's MechWarriors have a tab.
 - **Redux HD.** After a co-op mission NEXT MISSION is at the right, where a campaign's is, and Enter presses it. DONE is
   beside it.
 - **Redux HD.** CLASSIC's lists scroll by pressing the mouse wheel and moving the mouse, and by a finger on a touch
@@ -1419,6 +1419,8 @@ adds are in the [README](README.md#what-redux-hd-adds).
 - **Redux HD.** On a disk that is nearly full, a `.dpk` is no longer written without the map's Redux HD pictures. The editor
   says that it can't be written.
 - **Redux HD.** In **Map Features** of the map editor, a match that you pick no longer moves the list back to its top.
+- **Redux HD.** The map editor's messages about one of the game's own maps, and the notes on what a copy of it will not
+  have, are in short, plain sentences. Many notes about one kind of thing are one note.
 - Writing a `.dpk` of a map called Terrain, Mission, Art, Shapes or Misc no longer deletes the game's archive of that name
   (`TERRAIN.FST`). The original made its own under the map's name in the game's folder, and deleted it when it was done.
 - Deleting or saving a map no longer takes another mission's briefing. The original names a match map's briefings by a

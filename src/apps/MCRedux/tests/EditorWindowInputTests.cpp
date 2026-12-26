@@ -568,7 +568,7 @@ TEST_CASE_ISOLATED("Editor window: the Open box shows its own map's picture afte
 }
 
 /// <summary>A finished map whose files have what the editor can't keep says so as it opens, and nothing for one of its own.</summary>
-TEST_CASE_ISOLATED("Editor window: a finished map says that a save changes some of it")
+TEST_CASE_ISOLATED("Editor window: a finished map says what a copy of it will not have")
 {
     if (!MCEditorTestGame::HasEditor())
     {
@@ -585,9 +585,82 @@ TEST_CASE_ISOLATED("Editor window: a finished map says that a save changes some 
               "answer ok\n"
               "key Enter\n"
               "menu File > Exit\n",
-              "message: This mission comes from the finished map's own files. Not everything in them can be edited "
-              "here, so a "
-              "save changes some of it.\n\nThe Problems pane says what.\n");
+              "message: You can edit this map and save it with a new name. The original does not change.\n\nThe editor "
+              "cannot read all of the map's script. Your copy will not have some of its events or objectives.\n\nFor "
+              "the full list, select View > Problems.\n");
+}
+
+/// <summary>
+/// Over the map the tool's pointer shows, drawn into it, and the system's is hidden; everywhere else only the system's.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: one pointer shows at a time")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-pointer");
+    game.TakeMapArchive();
+    RunWindow(game, "menu File > Open...\n"
+                    "type achilles\n"
+                    "key Enter\n"
+                    "move 500,400\n"
+                    "expect pointer map\n"
+                    "menu Tools > Drag View\n"
+                    "expect pointer map\n"
+                    "press 500,400\n"
+                    "move 520,420\n"
+                    "expect pointer map\n"
+                    "release 520,420\n"
+                    "menu Tools > Select Area\n"
+                    "move 500,400\n"
+                    "expect pointer map\n"
+                    "move #tactical-view\n"
+                    "expect pointer system\n"
+                    "move 500,400\n"
+                    "expect pointer map\n"
+                    "click 500,400 right\n"
+                    "expect pointer system\n"
+                    "key Esc\n"
+                    "move 510,400\n"
+                    "expect pointer map\n"
+                    "menu File > Exit\n");
+}
+
+/// <summary>Two fingers on a trackpad zoom the map a step at a time, and what is under the pointer stays there.</summary>
+TEST_CASE_ISOLATED("Editor window: a pinch zooms the map where the pointer is")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-pinch");
+    game.TakeMapArchive();
+    RunWindow(game, "menu File > Open...\n"
+                    "type achilles\n"
+                    "key Enter\n"
+                    "move 500,400\n"
+                    "expect text #place-cell Cell 163, 167\n"
+                    "move 600,400\n"
+                    "expect text #place-cell Cell 166, 165\n"
+                    // Not far enough for a step.
+                    "pinch 500,400 1.2\n"
+                    "move 600,400\n"
+                    "expect text #place-cell Cell 166, 165\n"
+                    "pinch 500,400 1.6\n"
+                    "move 600,400\n"
+                    "expect text #place-cell Cell 164, 166\n"
+                    "move 500,400\n"
+                    "expect text #place-cell Cell 163, 167\n"
+                    "pinch 500,400 0.6\n"
+                    "pinch 500,400 0.6\n"
+                    "move 600,400\n"
+                    "expect text #place-cell Cell 169, 162\n"
+                    "move 500,400\n"
+                    "expect text #place-cell Cell 163, 167\n"
+                    "menu File > Exit\n");
 }
 
 #endif

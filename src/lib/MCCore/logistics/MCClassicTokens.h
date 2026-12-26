@@ -1648,10 +1648,9 @@ namespace MCClassicTokens
         inline constexpr int TabLitLine = TabsHeight + 1;
         inline constexpr uint8_t TabInk = 0xe8;
 
-        /// <summary>Port-only: under the panel: the others' choices, and the switch to MODERN at its right end.</summary>
+        /// <summary>Port-only: under the panel: the others' choices.</summary>
         inline constexpr int FootTop = PanelTop + PanelHeight + 3;
-        inline constexpr int SwitchRight = Screen::ScreenWidth - PanelLeft - PanelWidth;
-        inline constexpr int ChoicesWidth = PanelWidth - StyleSwitch::Width - ButtonGap;
+        inline constexpr int ChoicesWidth = PanelWidth;
         inline constexpr int ChoicesHeight = StyleSwitch::Height;
         inline constexpr int ChoicesInset = 6;
         inline constexpr int ChoicesTextTop = (ChoicesHeight - Letters::LettersHeight8) / 2;
@@ -1966,8 +1965,6 @@ namespace MCClassicTokens
         MCCssToken{"--k-results-salvage-height", Results::SalvageHeight},
         MCCssToken{"--k-results-column-left", Results::PanelLeft + Results::ColumnLeft},
         MCCssToken{"--k-results-column-width", Results::ColumnWidth},
-        MCCssToken{"--k-results-switch-right", Results::SwitchRight},
-        MCCssToken{"--k-results-foot-top", Results::FootTop},
         MCCssToken{"--k-add-plate-light", 0, "#c8c8c8", 0x1c},
         MCCssToken{"--k-add-plate-held", 0, "#303030", 0x13},
         // The carets: the chat's height, the width both share and their colour.

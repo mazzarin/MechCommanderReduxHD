@@ -190,7 +190,7 @@ public:
     /// Tells the map maker how many of the open map's objects, and of its mission's units, the editor doesn't know, if any,
     /// and what a save of a mission read from the game's files changes.
     /// </summary>
-    void tellOfHiddenObjects() const;
+    void tellOfHiddenObjects();
     /// <summary>
     /// Covers the new map with water, forests and hills (<paramref name="water"/>, <paramref name="forest"/> and
     /// <paramref name="hill"/> percent of it) at random.
@@ -456,6 +456,8 @@ public:
     /// (MissionReadBack::Notes), as Problems lists it; none for another mission, and once it's saved.
     /// </summary>
     std::optional<std::vector<std::string>> readBackNotes;
+    /// <summary>Port-only (Redux HD): and whether it loses something its script does (MissionReadBack::IsScriptLost).</summary>
+    bool isScriptLost = false;
     /// <summary>
     /// Port-only (Redux HD): whether the last save that failed left the files as they were; one it couldn't put back is
     /// said.

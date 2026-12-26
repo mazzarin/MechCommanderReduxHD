@@ -547,9 +547,12 @@ TEST_CASE("Mission read back: a script of units' orders is noted as the save's o
     }
 
     const std::string notes = LinesOf(ReadPosts(game, {}, text).Back.Notes);
-    CHECK_EQ(notes, "The orders of 1 unit are the map maker's own script, \"LookoutOrders\": they have none here.\n"
-                    "The orders of 1 unit are in the script a save writes for several orders or for repairs, "
-                    "\"achillesOrders\", which isn't read: they have none here.\n");
+    CHECK_EQ(
+        notes,
+        "The orders of 1 unit are in a hand-written script, \"LookoutOrders\". The editor cannot read it, so they have "
+        "no orders here.\n"
+        "The orders of 1 unit are in a script that the editor made, \"achillesOrders\". The editor cannot "
+        "read it back, so they have no orders here.\n");
 }
 
 /// <summary>An objective of a kind that isn't read is left out, and a note says so: none of them goes without a word.</summary>
@@ -573,7 +576,7 @@ TEST_CASE("Mission read back: an objective that isn't read is noted")
           std::pair(R"("do": "decided by events")", "Decided by Events")})
     {
         const std::string notes = LinesOf(ReadPosts(game, {std::format("{{ {} }}", kind)}).Back.Notes);
-        const std::string leftOut = std::format("team 1's objective 2, \"{}\", is left out", note);
+        const std::string leftOut = std::format("The editor cannot read team 1's objective 2, \"{}\"", note);
         CHECK_EQ(std::format("{}: {}", kind, notes.contains(leftOut) ? leftOut : notes),
                  std::format("{}: {}", kind, leftOut));
     }
@@ -586,10 +589,10 @@ TEST_CASE("Mission read back: an objective that isn't read is noted")
     const PostsRead waits = ReadPosts(game, {R"({ "do": "destroy units", "targets": ["prey 1"] })",
                                              R"({ "do": "destroy enemies", "number": 2, "complete previous": true })",
                                              R"({ "do": "let no enemy leave" })"});
-    CHECK(
-        LinesOf(waits.Back.Notes)
-            .contains("team 1's objective 3, \"Destroy Enemies\", is left out: it waits for objective 2, which is left "
-                      "out too."));
+    CHECK(LinesOf(waits.Back.Notes)
+              .contains(
+                  "The editor cannot read team 1's objective 3, \"Destroy Enemies\": it waits for objective 2, which "
+                  "the editor cannot read. Your copy will not have it."));
     const std::string left = MCMissionText(waits.Back.Mission);
     CHECK(!left.contains("complete previous"));
     CHECK(!left.contains("destroy enemies"));
@@ -852,8 +855,8 @@ TEST_CASE("Mission read back: an objective whose outcome or whose buildings' tim
     const std::string script = YardFile("", ".abl");
     const std::string messages = YardFile("", "_mp.abi");
     constexpr std::string_view Lost = "SetObjectiveStatus(1,FAILED)";
-    constexpr std::string_view GuardLeftOut = "team 1's objective 2, \"Guard Buildings\", is left out";
-    constexpr std::string_view DestroyLeftOut = "team 1's objective 3, \"Destroy Buildings\", is left out";
+    constexpr std::string_view GuardLeftOut = "The editor cannot read team 1's objective 2, \"Guard Buildings\"";
+    constexpr std::string_view DestroyLeftOut = "The editor cannot read team 1's objective 3, \"Destroy Buildings\"";
     CheckChanges(
         game,
         {{"a building lost by the number of it", messages, std::string(Lost), "SetObjectiveStatus(1,2)", ""},
@@ -904,37 +907,37 @@ TEST_CASE("Mission read back: what no save writes is noted")
     CheckChanges(
         game,
         {{"a path of two billion places", orders, "l NumValues = 4", "l NumValues = 2000000000",
-          "Unit 3's orders, \"DredCircle01\", don't read"},
+          "The editor cannot read unit 3's orders, \"DredCircle01\""},
          {"a path to a place off every map", orders, "Values = \n", "Values = \n1e30,\n",
-          "Unit 3's orders, \"DredCircle01\", don't read"},
+          "The editor cannot read unit 3's orders, \"DredCircle01\""},
          {"a mech's number for a vehicle", fit, "ObjectProfile = \"PM207400\"", "ObjectProfile = \"PV207400\"",
-          "Unit 2 is of a type the map editor doesn't have, \"PV207400\""},
+          "Unit 2 has a type that the editor does not have, \"PV207400\""},
          {"a vehicle's number for a mech", fit, "ObjectProfile = \"PV31500\"", "ObjectProfile = \"PM31500\"",
-          "Unit 5 is of a type the map editor doesn't have, \"PM31500\""},
+          "Unit 5 has a type that the editor does not have, \"PM31500\""},
          {"a unit's own file that isn't there", fit, "ObjectProfile = \"PM207400\"", "ObjectProfile = \"x0000000\"",
-          "Unit 2 is of a type the map editor doesn't have, \"x0000000\""},
+          "Unit 2 has a type that the editor does not have, \"x0000000\""},
          {"a guard of a building that isn't there", orders, "l Value = 32000", "l Value = 4100",
-          "Unit 2's orders, \"DredGuard01\", are about something that isn't there"},
+          "The target of unit 2's orders, \"DredGuard01\", is not on the map"},
          {"an escort of a unit that isn't there", orders, "\"VehicleMember\"\nl Value = 1",
-          "\"VehicleMember\"\nl Value = 11", "Unit 1's orders, \"DredEscort01\", are about something that isn't there"},
+          "\"VehicleMember\"\nl Value = 11", "The target of unit 1's orders, \"DredEscort01\", is not on the map"},
          {"the script's own variable", start, std::string(FirstLine), std::format("x = 43208;\n{}", FirstLine), ""},
          {"a second area", script, "aPoint[2] = 0.0;",
           "aPoint[2] = 0.0;\nif (distancetoposition(PLAYER_FORCE,aPoint) < 50) then sendMessage(1,0); handleMessage; "
           "else if (gettimeleft == 0.0) then sendMessage(1,0); handleMessage; endif; endif;",
-          "team 1's objective 2, \"Move to Area\", is left out"},
+          "The editor cannot read team 1's objective 2, \"Move to Area\""},
          {"an area off every map", script, "aPoint[0] = -2539;", "aPoint[0] = 2000000000;",
-          "team 1's objective 2, \"Move to Area\", is left out"},
+          "The editor cannot read team 1's objective 2, \"Move to Area\""},
          {"a marker off every map", start, "setObjectivePos(0,",
-          "setObjectivePos(0,2000000000.0,0.0,0.0);\nsetObjectivePos(0,", "puts a marker off the ground"},
+          "setObjectivePos(0,2000000000.0,0.0,0.0);\nsetObjectivePos(0,", "the script puts a marker off the map"},
          {"a long objective", fit, "\"Destroy the plant\"", std::format("\"{}\"", longName),
-          "The text of team 1's objective 1 has 41 letters, and a mission's text takes 40"},
-         {"a long briefing", briefing, "Take it.", longText, "team 1's briefing has 30001 letters"},
+          "The text of team 1's objective 1 has 41 letters. Your copy keeps the first 40."},
+         {"a long briefing", briefing, "Take it.", longText, "Team 1's briefing has 30001 letters"},
          {"more files than are read", script, "function init;", includes + "function init;",
-          "The script has more files than are read"},
+          "The script has too many files"},
          {"more lines than are read", start, std::string(FirstLine), lines + std::string(FirstLine),
-          "The script has more lines than are read"},
+          "The script has too many lines"},
          {"a time limit no text says to the second", fit, "l TimeLeft =1200", "l TimeLeft =7000",
-          "The time limit is 7000 seconds, and a mission's text takes whole minutes past 99:59: 116 minutes it is."},
+          "The time limit is 7000 seconds. After 99:59, the editor uses whole minutes, so your copy has 116 minutes."},
          {"fewer than no objectives", fit, "NumInnerSphereObjectives = 3", "NumInnerSphereObjectives = -2147483648",
           "The number of team 1's objectives is -2147483648"}});
 }
@@ -974,68 +977,65 @@ TEST_CASE("Mission read back: a script changed by hand is told from what a save 
     CheckChanges(
         game,
         {{"the messages of a success and a failure in each other's place", script, "sendMessage(7,0)",
-          "sendMessage(8,0)", "A save adds \"Obj_0_Action_1_Success = TRUE\", under \"if (isDead(x)) then\""},
+          "sendMessage(8,0)", "Your copy adds \"Obj_0_Action_1_Success = TRUE\", under \"if (isDead(x)) then\""},
          {"an objective met for no reason", script, std::string(Breach),
           std::format("{}if (gametime >= 60.0) then\nsetObjectiveStatus(3,SUCCESS);\nendif;\n", Breach),
           "\"setObjectiveStatus(3,SUCCESS)\", which meets team 2's objective 1"},
          {"a unit of the map maker's own", script, std::string(Breach), std::format("{}objectCreate(676);\n", Breach),
           "\"objectCreate(676)\", which brings a unit in"},
          {"no objective failed by a team's death", script, "if (ClanForceDead) then", "if (FALSE) then",
-          "\"if (FALSE) then\", where a save writes \"if (ClanForceDead) then\""},
+          "\"if (FALSE) then\". Your copy says \"if (ClanForceDead) then\""},
          {"a message that meets what it should fail", messages, "SetObjectiveStatus(0,FAILED)",
           "setObjectiveStatus(0,SUCCESS)",
-          "A save adds \"SetObjectiveStatus(0,FAILED)\", which fails team 1's objective 1"},
+          "Your copy adds \"SetObjectiveStatus(0,FAILED)\", which fails team 1's objective 1"},
          {"a win by fewer objectives", script, "if ((VictoryLevel >= 2) AND", "if ((VictoryLevel >= 1) AND",
-          "\"if ((VictoryLevel >= 1) AND (ClanVictoryLevel < 2)) then\", where a save writes"},
+          "\"if ((VictoryLevel >= 1) AND (ClanVictoryLevel < 2)) then\". Your copy says"},
          {"units in sooner than they say", script, "(gametime >= 120.0)", "(gametime >= 60.0)",
-          "\"if ((NOT UnitsIn_120) AND (gametime >= 60.0)) then\", where a save writes"},
+          "\"if ((NOT UnitsIn_120) AND (gametime >= 60.0)) then\". Your copy says"},
          {"a count that goes up after it is asked for", messages, std::string(Count) + std::string(Betty),
           std::string(Betty) + std::string(Count),
-          "\"VictoryLevel = VictoryLevel + 1\", comes after achilles_mp.abi, line 119, \"if (getHomeTeam == "
-          "PLAYER_FORCE) then\": a save has them the other way round"},
+          "\"VictoryLevel = VictoryLevel + 1\" comes after achilles_mp.abi, line 119, \"if (getHomeTeam == "
+          "PLAYER_FORCE) then\". Your copy has them in the opposite order."},
          {"an action that is done only sometimes", start, "Obj_0_Action_2_Success = TRUE;",
-          "if (gametime > 9.0) then\nObj_0_Action_2_Success = TRUE;\nendif;",
-          "is the map maker's own: \"Obj_0_Action_2_Success = TRUE\""},
+          "if (gametime > 9.0) then\nObj_0_Action_2_Success = TRUE;\nendif;", ": \"Obj_0_Action_2_Success = TRUE\""},
          {"a name given to another building", start, "objectChangeSides(35768,3);",
-          "objectChangeSides(35768,3);\nTurret_Control_009358000 = 34160;",
-          "is the map maker's own: \"Turret_Control_009358000 = 34160\""},
+          "objectChangeSides(35768,3);\nTurret_Control_009358000 = 34160;", ": \"Turret_Control_009358000 = 34160\""},
          {"a side asked for before it is changed", start, "Mech_Bay_009158000Alignment = NEUTRAL;",
           "Mech_Bay_009158000Alignment = CLAN;\nAlarmed = Mech_Bay_009158000Alignment;\n"
           "Mech_Bay_009158000Alignment = NEUTRAL;",
-          "is the map maker's own: \"Mech_Bay_009158000Alignment = CLAN\""},
+          ": \"Mech_Bay_009158000Alignment = CLAN\""},
          {"two loops", start, "LOP0 = TRUE;", "LOP0 = TRUE;\nfor i = 0 to 3 do\nendfor;\nfor i = 0 to 5 do\nendfor;",
-          "is the map maker's own: \"for i = 0 to 3 do\""},
+          ": \"for i = 0 to 3 do\""},
          {"places for the computer's mechs' repairs", start, "LOP0 = TRUE;",
           "LOP0 = TRUE;\nMechBays[0] = 34160;\nTotalMechBays = 1;", ""},
-         {"a line for every message", messages, "endcase;\n\n                 Case 8:",
-          "endcase;\nobjectCreate(676);\nCase 8:", "is the map maker's own: \"objectCreate(676)\""},
+         {"a line for every message", messages,
+          "endcase;\n\n                 Case 8:", "endcase;\nobjectCreate(676);\nCase 8:", ": \"objectCreate(676)\""},
          {"a second case of a message", messages,
-          "Case 9:", "Case 8:\nobjectCreate(676);\nendcase;\nCase 9:", "is the map maker's own: \"objectCreate(676)\""},
-         {"a lookout point that is off", start, "LOP0 = TRUE;", "LOP0 = FALSE;",
-          "is the map maker's own: \"LOP0 = FALSE\""},
+          "Case 9:", "Case 8:\nobjectCreate(676);\nendcase;\nCase 9:", ": \"objectCreate(676)\""},
+         {"a lookout point that is off", start, "LOP0 = TRUE;", "LOP0 = FALSE;", ": \"LOP0 = FALSE\""},
          {"a check of an objective that isn't read", script, std::string(Breach),
           std::format("{}if (checkObjectiveStatus(1) == INCOMPLETE) then\nobjectCreate(676);\nendif;\n"
                       "if (checkObjectiveStatus(1) == FAILED) then\nobjectCreate(677);\nendif;\n",
                       Breach),
-          "is the map maker's own: \"objectCreate(677)\""},
+          ": \"objectCreate(677)\""},
          {"a unit kept in the script's own variable", script, std::string(Breach),
-          std::format("{}x = objectCreate(676);\n", Breach), "is the map maker's own: \"x = objectCreate(676)\""},
-         {"a script that is all a comment", script, "//", "/*", "A save adds"},
+          std::format("{}x = objectCreate(676);\n", Breach), ": \"x = objectCreate(676)\""},
+         {"a script that is all a comment", script, "//", "/*", "Your copy adds"},
          {"a line in a comment", script, "if (ClanForceDead) then", "/* if (ClanForceDead) then */ if (FALSE) then",
-          "\"if (FALSE) then\", where a save writes \"if (ClanForceDead) then\""},
+          "\"if (FALSE) then\". Your copy says \"if (ClanForceDead) then\""},
          {"a comment over lines", script, std::string(Breach),
           std::string(Breach) + "/* objectCreate(676);\nendif;\n */\n", ""},
          {"a value that doubles", script, std::string(Breach), std::string(Breach) + doubles,
-          "The script does too much to be compared"},
+          "The script is too large to compare"},
          {"a message's value that doubles", messages, "SetObjectiveStatus(0,FAILED)",
-          "sendMessage(8,MsgParams + MsgParams);\nhandleMessage", "The script does too much to be compared"},
+          "sendMessage(8,MsgParams + MsgParams);\nhandleMessage", "The script is too large to compare"},
          {"an area's middle beside its cell's", script, "aPoint[0] = -2539;", "aPoint[0] = -2530;",
-          "where a save writes the same about another place"},
+          "Your copy says the same about another place"},
          {"an area checked at a height", script, "aPoint[2] = 0.0;", "aPoint[2] = 50.0;",
-          "team 1's objective 2, \"Move to Area\", is left out"},
+          "The editor cannot read team 1's objective 2, \"Move to Area\""},
          {"a side that changes again later", start, "Mech_Bay_009158000Alignment = NEUTRAL;",
           "Mech_Bay_009158000Alignment = CLAN;\nif (gametime > 9.0) then\nMech_Bay_009158000Alignment = 3;\nendif;",
-          "is the map maker's own: \"Mech_Bay_009158000Alignment = 3\""},
+          ": \"Mech_Bay_009158000Alignment = 3\""},
          {"another order and look", start, "LOP0 = TRUE;\n     LOP1 = TRUE;",
           "// The lookout points.\nLOP1 = true;\n\nlop0=TRUE;", ""},
          {"a building's side set twice", start, "Mech_Bay_009158000 = 34160;",
@@ -1047,8 +1047,7 @@ TEST_CASE("Mission read back: a script changed by hand is told from what a save 
          {"a message that nothing sends", messages, "PlayPASound = FALSE;",
           "PlayPASound = FALSE;\nsendMessage(MSG_PERIMETER_ALARM_OFF,0);\nhandleMessage;", ""},
          {"a message that sends itself", messages, "SetObjectiveStatus(0,FAILED)",
-          "sendMessage(8,0);\nhandleMessage;\nSetObjectiveStatus(0,FAILED)",
-          "The script does too much to be compared"}});
+          "sendMessage(8,0);\nhandleMessage;\nSetObjectiveStatus(0,FAILED)", "The script is too large to compare"}});
 }
 
 /// <summary>A briefing changed by hand keeps all its lines: in the dispatch when they aren't in the map editor's places.</summary>
@@ -1087,7 +1086,7 @@ TEST_CASE("Mission read back: a briefing changed by hand loses no line")
                      (briefing.Objectives + briefing.Description + briefing.TacticalWarnings + briefing.TacticalNotices)
                          .contains(Added)),
                  std::format("{}: true", mark));
-        CHECK(LinesOf(back->Notes).contains("isn't laid out as the map editor's"));
+        CHECK(LinesOf(back->Notes).contains("has a different layout"));
     }
 }
 

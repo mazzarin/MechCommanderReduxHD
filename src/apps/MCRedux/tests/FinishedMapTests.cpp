@@ -205,9 +205,9 @@ TEST_CASE("Finished map: a match map of the game opens with its mission, and a c
     CHECK(!document.readBackNotes.has_value());
     CHECK_EQ(listed(), size_t{0});
     const std::string text = Bytes(game.TextPath(OwnMap));
-    CHECK_EQ(text,
-             "// Read from the finished map's files. What of them isn't as it was:\n// One thing.\n// Another.\n" +
-                 mission);
+    CHECK_EQ(text, "// The editor read this mission from a finished map's files. These parts are different:\n// One "
+                   "thing.\n// Another.\n" +
+                       mission);
     CHECK(MCReadMission(text).Mistakes.empty());
     CHECK_EQ(MCMissionText(MCReadMission(text).Mission), mission);
 }

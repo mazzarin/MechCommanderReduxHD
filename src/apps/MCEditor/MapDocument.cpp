@@ -58,25 +58,27 @@ namespace
     /// <summary>The archive buffer the map files are read through.</summary>
     inline constexpr UINT MAP_ARCHIVE_BUFFER = 0x1000;
     /// <summary>Port-only (Redux HD): what a map maker is told of objects that a save stopped part way left out.</summary>
-    inline constexpr const char* OBJECTS_CUT_SHORT =
-        "%s is cut short, as its save was stopped. The map is open with the "
-        "objects that are in it: the others are missing.";
+    inline constexpr const char* OBJECTS_CUT_SHORT = "The last save of this map stopped before its end, so %s is not "
+                                                     "complete. The map is open, but some of its objects are missing.";
     /// <summary>Port-only (Redux HD): what a map maker is told of the objects the editor doesn't know.</summary>
-    inline constexpr const char* HIDDEN_OBJECTS = "The editor doesn't know %d of this map's objects, so they aren't "
-                                                  "shown. They stay in the map when you save it.";
+    inline constexpr const char* HIDDEN_OBJECTS = "The editor does not know %d of this map's objects, so it does not "
+                                                  "show them. They stay in the map when you save it.";
     /// <summary>Port-only (Redux HD): and of its mission's units (EB-169).</summary>
-    inline constexpr const char* UNLISTED_UNITS = "The editor doesn't know %d of this mission's units, so they aren't "
-                                                  "shown. If you save the mission, they are removed from it.";
+    inline constexpr const char* UNLISTED_UNITS = "The editor does not know %d of this mission's units, so it does not "
+                                                  "show them. If you save the mission, it removes them.";
     /// <summary>Port-only (Redux HD): and of a mission read from a finished map's files that a save changes.</summary>
-    inline constexpr const char* READ_BACK_NOTES =
-        "This mission comes from the finished map's own files. Not everything in "
-        "them can be edited here, so a save changes some of it.\n\nThe "
-        "Problems pane says what.";
+    inline constexpr const char* SCRIPT_LOST =
+        "You can edit this map and save it with a new name. The original does not change.\n\n"
+        "The editor cannot read all of the map's script. Your copy will not have some of its events or objectives.";
+    /// <summary>Port-only (Redux HD): and when that leaves a team without an objective, which no save takes.</summary>
+    inline constexpr const char* OBJECTIVES_LOST =
+        "\n\nBefore you save your copy, give each team an objective: select Mission > Objectives - Team 1 and "
+        "Objectives - Team 2.";
+    inline constexpr const char* WHERE_LISTED = "\n\nFor the full list, select View > Problems.";
     /// <summary>Port-only (Redux HD): and of units whose orders only the mission's text has.</summary>
     inline constexpr const char* UNREAD_ORDERS =
-        "%d of this mission's units have orders that only its text file has, and "
-        "it is missing or has mistakes. If you save the mission, they attack "
-        "from where they stand instead.";
+        "The orders of %d units are only in the mission's text file, and that file is missing or has mistakes. If you "
+        "save the mission, these units attack from where they stand.";
     /// <summary>The size of one tile's record in a .elv file.</summary>
     inline constexpr uint32_t ELV_RECORD_SIZE = 8;
     /// <summary>The size of one object record in a .obj file.</summary>
@@ -325,6 +327,7 @@ std::optional<bool> MapDocument::makeMap(bool multiplayer, const NewMapSettings&
     // The text, the notes and the script were the old map's.
     missionText = {};
     readBackNotes.reset();
+    isScriptLost = false;
     _scriptAsOpened.reset();
     // Original behaviour (EB-056): the old map is deleted but kept in map until a new one is made.
     delete map;
@@ -348,7 +351,7 @@ std::optional<bool> MapDocument::makeMap(bool multiplayer, const NewMapSettings&
     return map != nullptr && generateMap(size, size, settings.water, settings.forest, settings.hill);
 }
 
-void MapDocument::tellOfHiddenObjects() const
+void MapDocument::tellOfHiddenObjects()
 {
     const auto hidden = map != nullptr ? std::ranges::count_if(map->keptObjects, [](const EditorMap::KeptObject& kept)
                                                                { return !kept.id.has_value(); })
@@ -369,9 +372,12 @@ void MapDocument::tellOfHiddenObjects() const
     }
 
     // The map command lists its problems itself.
-    if (readBackNotes.has_value() && !readBackNotes->empty() && !areEditorMessagesCollected())
+    if (isScriptLost && !areEditorMessagesCollected())
     {
-        AfxMessageBox(READ_BACK_NOTES, MB_OK | MB_ICONINFORMATION);
+        const bool lacksObjectives =
+            std::ranges::contains(findProblems().list, MCMapProblemKind::TeamObjectives, &MCMapProblem::Kind);
+        AfxMessageBox(CString(SCRIPT_LOST) + (lacksObjectives ? OBJECTIVES_LOST : "") + WHERE_LISTED,
+                      MB_OK | MB_ICONINFORMATION);
     }
 
     if (map != nullptr && map->unreadOrders > 0)
@@ -561,6 +567,7 @@ bool MapDocument::openMap(const char* path, bool multiplayer)
     m_strPathName.Empty();
     missionText = {};
     readBackNotes.reset();
+    isScriptLost = false;
     _scriptAsOpened.reset();
     SetModifiedFlag(FALSE);
     letGoOfMap();
