@@ -61,7 +61,8 @@ src/linux/build/mc_tests --jobs "$(nproc)"
 ```
 
 The output goes to `src/linux/build/`: `MCRedux` (the game), `MCEditor` (the map editor's command), the menus' files in
-`ui`, and `mc_tests`. Without `--game <your MechCommander Gold folder>` the suite skips the tests that need the game.
+`ui`, and `mc_tests`. Without `--game <your MechCommander Gold folder>` the suite skips the tests that need the game;
+[TESTING.md](src/linux/TESTING.md) says how to run them all.
 SDL leaves out, without an error, the window and sound systems whose packages are missing.
 
 `src/linux/appimage.sh src/linux/build <output>.AppImage` packs the game as one file. It downloads the AppImage

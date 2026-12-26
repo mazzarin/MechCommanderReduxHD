@@ -1,7 +1,8 @@
 """Port-only (the personal build): says in short what a run of the tests (mc_tests' output, kept in a file) came to: its
-counts, each failed test's first checks that failed and the last lines it said, and the tests that took longest.
+counts, each failed test's first checks that failed and the last lines it said, and the tests that took longest. Of a run
+that was stopped, as far as it got.
 
-For a run whose output isn't to be shown whole (linux.yml's with the game's files, whose texts the tests quote).
+For a long run whose output is a file of its own (src/linux/test_with_game.sh's, with the game's files).
 
 Usage:
     python scripts/ci/failed_tests.py <the output's file>
@@ -11,15 +12,15 @@ import sys
 
 PROCESS_MARK = "[ PROC ] "
 RUN_MARK = "[ RUN  ] "
-PASSED_LINE = re.compile(r"\[   OK \] (.*) \((\d+) ms\)$")
+ENDED_LINE = re.compile(r"\[ (?:  OK|FAIL|SKIP|SKIP: no game) \] (.*) \((\d+) ms\)$")
+FAILED_MARK = "[ FAIL ] "
 FAILED_LINE = "  FAILED: "
 COUNTS_LINE = re.compile(r"\d+ of \d+ tests passed")
 CHECK_LINE = re.compile(r"\S+\.(cpp|h)\(\d+\): ")
 
-# What's shown of a failed test: its first failed checks and the last lines it said, each cut; of a run that stopped, more.
+# What's shown of a failed test: its first failed checks and the last lines it said, each cut.
 MOST_CHECKS = 12
 MOST_LINES = 6
-MOST_OF_STOPPED = 40
 MOST_LETTERS = 300
 SLOWEST_SHOWN = 30
 
@@ -77,20 +78,25 @@ def main():
     failed = dict.fromkeys(line[len(FAILED_LINE):] for line in lines if line.startswith(FAILED_LINE))
     blocks = blocks_of(lines)
 
+    ended = [(int(found[2]), found[1], line) for line in lines if (found := ENDED_LINE.match(line))]
+
+    # A stopped run has no summary: its failed tests by their own lines. The tests that share a process say theirs at its
+    # end, so of those nothing is here.
     if counts:
         print(counts[-1])
     else:
-        print("The run stopped before its end. Its last lines:")
-        show(lines[-MOST_OF_STOPPED:])
+        failed = dict.fromkeys(name for _, name, line in ended if line.startswith(FAILED_MARK))
+        print(f"The run stopped before its end: {len(ended)} tests had ended, {len(failed)} of them failed, but for "
+              "those that share a process, which say so at its end. The last that ended:")
+        show(line for _, _, line in ended[-MOST_LINES:])
 
     for name in failed:
         print(f"\nFAILED: {name}")
         show_failed(blocks.get(name, ["(nothing of it is in the output)"]))
 
-    took = [(int(found[2]), found[1]) for found in map(PASSED_LINE.match, lines) if found]
-    print(f"\nThe {SLOWEST_SHOWN} that took longest, of those that passed (ms):")
+    print(f"\nThe {SLOWEST_SHOWN} that took longest (ms):")
 
-    for time, name in sorted(took, reverse=True)[:SLOWEST_SHOWN]:
+    for time, name, _ in sorted(ended, reverse=True)[:SLOWEST_SHOWN]:
         print(f"{time:>9} {name[:MOST_LETTERS]}")
 
 
