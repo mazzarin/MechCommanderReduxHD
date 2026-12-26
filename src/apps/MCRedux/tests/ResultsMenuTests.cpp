@@ -14,6 +14,7 @@
 #include "linkup/MCSessionManager.h"
 #include "logistics/MCCampaignMenu.h"
 #include "logistics/MCChatView.h"
+#include "logistics/MCClassicParts.h"
 #include "logistics/MCClassicTokens.h"
 #include "logistics/MCMatchMaps.h"
 #include "logistics/MCMenuScreens.h"
@@ -46,6 +47,7 @@
 #include "ui/MCRmlChecks.h"
 #include "ui/MCRmlClassic.h"
 #include "ui/MCRmlFlow.h"
+#include "ui/MCRmlGameFonts.h"
 #include "ui/MCRmlLayer.h"
 #include "ui/MCRmlMenus.h"
 
@@ -1313,6 +1315,51 @@ TEST_CASE_ISOLATED("game: a match's results in CLASSIC with HD art: its sides' t
     RunFrames(SettleFrames);
     CHECK_EQ(results->PageShown(), size_t{1});
     CheckDrawnOnce(*results);
+}
+
+/// <summary>
+/// Port-only: with HD art and the smooth font off, CLASSIC's letters are drawn smaller than their places (2 of 1080
+/// lines' 2.25), and a name in the line of the others' choices is measured as it's drawn: whole where it fits. Red
+/// before: FIRESTORM lost its last letters with the line empty beside it.
+/// </summary>
+TEST_CASE_ISOLATED("game: CLASSIC's rematch choices write a name whole where it fits, with HD art too")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCScratchFolder pack("mc_results_tests", "choices");
+    constexpr const char* Name = "FIRESTORM";
+    constexpr MCWindowSize SharpWindow{1920, 1080};
+    const MCTestGame::SaveGameCleanup saves;
+    StartClassicMission();
+    const std::shared_ptr<MCMultiPlayer> game = MakeMatch();
+    REQUIRE(HomeCommander() != nullptr);
+    AddPlayer(*game->SessionManager, 1, Name, HomeCommander()->GetId());
+    GHdArt = 1;
+    GSmoothFont = 0;
+    MCHdArt::SetPackFolder(pack.Path());
+    REQUIRE(MCHdArt::Active());
+    EndMission(Won, false);
+    const std::shared_ptr<MCResultsScreen> results = TheResults();
+    REQUIRE(results != nullptr);
+    REQUIRE(SetWindowPixels(SharpWindow.Width, SharpWindow.Height));
+    RunFrames(SettleFrames);
+    // The menus' art is chosen for HD ART and the window here, as whenever they come up.
+    MCRmlFlow::Menus();
+    RunFrames(SettleFrames);
+    // (The kills page may write the name too.)
+    const auto written = [&results, Name] { return std::ranges::count(ClassicOf(*results).Seen().Words, Name); };
+    const auto before = written();
+    MCRematch::MatchStarts({{.Name = Name, .Colour = {}, .Chooses = true, .HeardFrom = 1}});
+    MCRematch::Heard(1, std::to_underlying(MCRematch::MCChoice::Rematch));
+    RunFrames(SettleFrames);
+    REQUIRE(results->ChoicesShown());
+    REQUIRE(MCRmlGameFonts::Lettering().Share < 1.0f);
+    CHECK_EQ(written(), before + 1);
+    MCScreenInput::SaveWindowShot("results_classic_choices_hd");
+    MCRematch::Forget();
 }
 
 /// <summary>
