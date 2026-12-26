@@ -32,6 +32,13 @@ struct MCWeaponShotInfo
 };
 
 /// <summary>
+/// Port-only (Redux HD): damages <paramref name="object"/> as an explosion does, by no one, in every game of a match (the
+/// host's does it and tells the others; nothing in another's). A hit is told in quarters of a point, so many at most, and
+/// more in another hit (MCWeaponHitChunk).
+/// </summary>
+void HitByNoOne(MCGameObject& object, float damage);
+
+/// <summary>
 /// The quadrant an entry angle comes from, as the chunks pack it: 0 front (-45 to 45), 2 left (-135 to -45), 3 right
 /// (45 to 135), 1 rear.
 /// </summary>
@@ -40,3 +47,5 @@ int8_t AngleQuadrant(float angle);
 float SnapAngle(float angle);
 /// <summary>Damage rounded down to quarter points, as the multiplayer chunks carry it.</summary>
 float QuarterPoints(float damage);
+/// <summary>Port-only (Redux HD): the least part of a point of damage a multiplayer chunk carries.</summary>
+inline constexpr float MCQuarterPoint = 0.25f;

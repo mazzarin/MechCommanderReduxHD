@@ -861,6 +861,58 @@ namespace
         target.HandleWeaponHit(shotInfo, 1);
         return true;
     }
+
+    /// <summary>What part of <paramref name="damageLevel"/> the damage is, in whole percent, as scripts are given it.</summary>
+    auto DamagePercent(double damage, uint32_t damageLevel) -> int32_t
+    {
+        return static_cast<int32_t>(
+            std::floor(damage / static_cast<double>(static_cast<int32_t>(damageLevel)) * 100.0));
+    }
+
+    /// <summary>
+    /// Port-only (Redux HD; the workspace's SPEC-mission-events.md): an event's damage, up to
+    /// <paramref name="percent"/> of what <paramref name="object"/> takes. Unlike the original's, it damages gates, and
+    /// what a script then reads is no less than the percentage: rounded up to what a match's messages carry, or to the
+    /// whole points a gate's damage is read in (getUnitStatus).
+    /// </summary>
+    auto DamageByEvent(MCGameObject& object, int32_t percent) -> void
+    {
+        uint32_t damageLevel = 0;
+        float step = MCQuarterPoint;
+
+        if (object.ObjectClass == MCObjectClass::Gate)
+        {
+            step = 1.0f;
+            damageLevel = static_cast<MCGateType&>(*object.GetObjectType()).DmgLevel;
+        }
+        else if (!GetDamageLevel(object, damageLevel))
+        {
+            return;
+        }
+
+        if (damageLevel == 0)
+        {
+            return;
+        }
+
+        const auto all = static_cast<float>(static_cast<int32_t>(damageLevel));
+        float wanted = all;
+
+        if (percent < 100)
+        {
+            wanted = std::ceil(all * static_cast<float>(percent) * 0.01f / step) * step;
+
+            while (DamagePercent(wanted, damageLevel) < percent)
+            {
+                wanted += step;
+            }
+
+            // Short of its end, which is all of it.
+            wanted = std::min(wanted, all - MCQuarterPoint);
+        }
+
+        HitByNoOne(object, std::ceil((wanted - object.GetDamage()) / MCQuarterPoint) * MCQuarterPoint);
+    }
 }
 
 auto ExecHbGetObjDamage(MCAblRuntime& abl) -> MCAblTypeId
@@ -878,16 +930,10 @@ auto ExecHbGetObjDamage(MCAblRuntime& abl) -> MCAblTypeId
     }
 
     const auto object = std::static_pointer_cast<MCGameObject>(baseObject);
-    double damage = object->GetDamage();
-    uint32_t damageLevel;
-
+    uint32_t damageLevel = 1;
     // Original behaviour: a misc terrain object getDamageLevel doesn't list gives its raw damage times 100.
-    if (GetDamageLevel(*object, damageLevel))
-    {
-        damage = damage / static_cast<double>(static_cast<int32_t>(damageLevel));
-    }
-
-    abl.Top().Integer = static_cast<int32_t>(std::floor(damage * 100.0));
+    GetDamageLevel(*object, damageLevel);
+    abl.Top().Integer = DamagePercent(object->GetDamage(), damageLevel);
     abl.GetCodeToken();
     return MCAblTypeId::Integer;
 }
@@ -927,6 +973,12 @@ auto ExecHbSetObjDamage(MCAblRuntime& abl) -> void
     }
 
     std::shared_ptr<MCBaseObject> baseObject = ScriptObject(partId);
+
+    // Port-only (Redux HD): below 0, for which the original does nothing, it is an event's (MCEventsScript).
+    if (baseObject && baseObject->GetObjectType() && percent < 0)
+    {
+        DamageByEvent(static_cast<MCGameObject&>(*baseObject), -std::max(percent, -100));
+    }
 
     if (baseObject && baseObject->GetObjectType() && percent > 0)
     {
