@@ -537,6 +537,10 @@ TEST_CASE("Map package: 1998's distribution file is read, whole or not at all")
     std::ranges::copy_n(shared.begin() + sizeof(int32_t), 3 * sizeof(int32_t),
                         shared.begin() + sizeof(int32_t) + RecordBytes);
     CHECK_EQ(FromBytes(shared).error(), "It's damaged.");
+    // A file said to be where the archive's own list is.
+    std::vector<uint8_t> inList = dpk("", false);
+    std::ranges::fill_n(inList.begin() + sizeof(int32_t), sizeof(int32_t), uint8_t{0});
+    CHECK_EQ(FromBytes(inList).error(), "It's damaged.");
     const FastEntry half = {
         .Name = "HALF.FST",
         .Data = BuildFastFile(std::vector<FastEntry>(MCMapPackage::MostFiles / 2, {.Name = "data\\missions\\a.fit"}))};
@@ -1121,6 +1125,27 @@ TEST_CASE("Added maps: a version that can't be unpacked leaves the one before it
              "data/terrain/starfall.elv two");
 }
 
+TEST_CASE("Added maps: a package's folder linked from elsewhere is taken out by its link alone")
+{
+    const MCGameToAddTo game("linked");
+    const MCResult<MCPackage> package = FromBytes(Packed(FactsFor(MapFile), FilesFor(MapFile)));
+    REQUIRE(package.has_value());
+    const std::filesystem::path elsewhere = game.Folder.Path() / "elsewhere";
+    Write(elsewhere / ListName, TextOf(package->List));
+
+    for (const MCMapFile& file : package->Files)
+    {
+        Write(elsewhere / file.Path, Text(file.Bytes));
+    }
+
+    const std::map<std::string, std::string> before = FolderContents(elsewhere);
+    std::filesystem::create_directories(game.Maps());
+    std::filesystem::create_directory_symlink(elsewhere, game.Maps() / "linked");
+    CHECK_EQ(MCAddedMaps::Start(game.Places).Files.size(), FilesFor(MapFile).size());
+    REQUIRE(MCAddedMaps::Remove(game.Places, "starfall").has_value());
+    CHECK(game.InMaps().empty());
+    CHECK_EQ(FolderContents(elsewhere), before);
+}
 #endif
 
 TEST_CASE("Added maps: an unpacked folder and a .dpk are added too")

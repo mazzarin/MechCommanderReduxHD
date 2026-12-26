@@ -508,7 +508,8 @@ namespace
     {
         std::error_code error;
 
-        if (!std::filesystem::is_directory(map.From, error))
+        // A link to a folder goes by itself: what it leads to is elsewhere, and stays.
+        if (std::filesystem::symlink_status(map.From, error).type() != std::filesystem::file_type::directory)
         {
             return std::filesystem::remove(map.From, error);
         }
@@ -974,9 +975,8 @@ MCResult<MCAdded> MCAddedMaps::Add(const MCPlaces& places, const std::filesystem
     std::error_code error;
 
     if (std::filesystem::exists(added.At, error) &&
-        std::ranges::none_of(
-            replaced, [&added](const MCMap& map)
-            { return MCMapPackage::Lowered(map.FileName()) == MCMapPackage::Lowered(NameOf(added.At)); }))
+        std::ranges::none_of(replaced, [&added, &error](const MCMap& map)
+                             { return std::filesystem::equivalent(map.From, added.At, error); }))
     {
         return std::unexpected(std::format("{} has another {} already.", Folder, NameOf(added.At)));
     }

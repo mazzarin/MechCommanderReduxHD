@@ -788,14 +788,16 @@ namespace
 
         room.Files -= entries->size();
         std::vector<MCMapFile> files;
+        const uint64_t directoryEnd = sizeof(int32_t) + entries->size() * sizeof(MCOldEntry);
         // Files that share their bytes would unpack a small archive again and again: together they're no more than it has.
-        uint64_t stillStored = archive.size() - sizeof(int32_t) - entries->size() * sizeof(MCOldEntry);
+        uint64_t stillStored = archive.size() - directoryEnd;
 
         for (const MCOldEntry& entry : *entries)
         {
             const bool isInside =
                 entry.Offset >= 0 && entry.Stored >= 0 && entry.Unpacked >= 0 &&
                 static_cast<uint64_t>(entry.Stored) <= stillStored &&
+                (entry.Stored == 0 || static_cast<uint64_t>(entry.Offset) >= directoryEnd) &&
                 static_cast<uint64_t>(entry.Offset) + static_cast<uint64_t>(entry.Stored) <= archive.size();
 
             if (!isInside)
