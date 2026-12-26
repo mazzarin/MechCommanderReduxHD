@@ -339,7 +339,7 @@ void MapPanel::zoom(bool zoomIn, const POINT& centre)
 bool MapPanel::doCommand(UINT id)
 {
     // As in the MFC view: with no map there's none to take one, and a tool in use takes only its own.
-    if (map() == nullptr || (dragging && !isTakenInUse(id)))
+    if (map() == nullptr || !canTake(id))
     {
         return hasCommand(id);
     }

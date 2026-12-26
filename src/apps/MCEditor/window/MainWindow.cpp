@@ -406,7 +406,14 @@ void MainWindow::takeEvents()
         _isClosing = false;
 
         // As with MFC a box is answered first, but for one without a map to lose.
-        if (_document.map == nullptr || (_boxes.empty() && _document.mayGo()))
+        if (_document.map != nullptr && !_boxes.empty())
+        {
+            return;
+        }
+
+        _map->finishStroke();
+
+        if (_document.mayGo())
         {
             _document.finishPictures();
             _isClosed = true;
@@ -1312,7 +1319,8 @@ void MainWindow::doCommand(uint32_t command)
         return;
     }
 
-    if (!stateOf(command).isEnabled)
+    // As in Windows' editor a stroke's end is waited for, but for what closes the window: that ends it.
+    if (!stateOf(command).isEnabled || (command != ID_APP_EXIT && !_map->canTake(command)))
     {
         return;
     }

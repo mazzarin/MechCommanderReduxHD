@@ -169,4 +169,43 @@ TEST_CASE_ISOLATED("Editor window: a pick that's done takes no more keys")
              "");
 }
 
+/// <summary>What a stroke has done so far is asked about as the window closes, and no other command comes in its middle.</summary>
+TEST_CASE_ISOLATED("Editor window: a stroke under way isn't lost as the window closes")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const std::string stroke = std::string(Open) + "key Cmd+Shift+F\n"
+                                                   "type hangar\n"
+                                                   "click piece Hangar\n"
+                                                   "press cell 180,189\n";
+    const std::string message = "message: Save changes to mine?\n";
+    std::map<std::string, std::string> quit;
+
+    {
+        const MCEditorTestGame game("window-stroke");
+        MakeOwnMap(game, Mission);
+        // Save waits for the button, as in Windows' editor.
+        CHECK_EQ(SaidBy(game, stroke + "key Cmd+S\n"
+                                       "answer cancel\n"
+                                       "menu File > Exit\n"
+                                       "expect menu on Edit > Undo\n"
+                                       "release cell 180,189\n"
+                                       "menu Edit > Undo\n"
+                                       "press cell 180,189\n"
+                                       "answer yes\n"
+                                       "menu File > Exit\n"),
+                 message + message);
+        quit = FilesOf(game);
+    }
+
+    const MCEditorTestGame game("window-stroke-saved");
+    MakeOwnMap(game, Mission);
+    RunWindow(game, stroke + "release cell 180,189\n"
+                             "key Cmd+S\n");
+    CHECK_EQ(DifferentFiles(quit, FilesOf(game)), "");
+}
+
 #endif

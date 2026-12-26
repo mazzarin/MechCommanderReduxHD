@@ -71,10 +71,15 @@ BOOL DreditorDoc::SaveModified()
 {
     for (POSITION place = GetFirstViewPosition(); place != nullptr;)
     {
-        if (static_cast<DreditorView*>(GetNextView(place))->returnToEvents())
+        DreditorView& view = *static_cast<DreditorView*>(GetNextView(place));
+
+        if (view.returnToEvents())
         {
             return FALSE;
         }
+
+        // Port: the original's asks nothing of a stroke under way, whose changes went with the map.
+        view.finishStroke();
     }
 
     return MapDocument::SaveModified();

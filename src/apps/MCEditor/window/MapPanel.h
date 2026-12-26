@@ -77,6 +77,8 @@ public:
     /// <summary>Scrolls so that the thumb starts at <paramref name="start"/> of its track.</summary>
     void moveBar(bool isAcross, float start);
 
+    /// <summary>Whether <paramref name="id"/> can come now: in the middle of a stroke few do.</summary>
+    bool canTake(UINT id) const { return !dragging || isTakenInUse(id); }
     /// <summary>Does the command; none of the view's says false.</summary>
     bool doCommand(UINT id);
     /// <summary>Whether <paramref name="id"/> is one of the view's.</summary>
