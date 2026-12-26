@@ -590,6 +590,26 @@ TEST_CASE_ISOLATED("Editor window: a start that finds no game says to start the 
 }
 
 /// <summary>
+/// A script whose editor can't start, as its database can't be read, tells the message. An empty one has
+/// no step at all to blame for the answer it doesn't have.
+/// </summary>
+TEST_CASE_ISOLATED("Editor window: a script tells why the editor can't start before its first step")
+{
+    if (!MCEditorTestGame::HasEditor())
+    {
+        return;
+    }
+
+    const MCEditorTestGame game("window-no-database");
+    MCEditorTestFiles::WriteBytes(Folder(game) / "Teditor" / "FitAbl.db", "not a database");
+    const std::filesystem::path script = Folder(game) / "window.txt";
+    MCEditorTestFiles::WriteBytes(script, "");
+    std::ostringstream said;
+    CHECK_EQ(runEditorWindow({.script = script}, said), 1);
+    CHECK(said.str().starts_with("message: "));
+}
+
+/// <summary>
 /// A map's files for other players: Redux HD's own package and the original game's have what the editor's own code packs.
 /// The map's files stay as they are, with nothing left beside them, and a place that can't be written to is said.
 /// </summary>

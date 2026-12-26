@@ -76,6 +76,8 @@ private:
     Done expect(MainWindow& window, const std::string& rest);
     Done wait(MainWindow& window, const std::string& rest);
     void fail(size_t line, const std::string& what);
+    /// <summary>The line of the step being done; 0 before the first, when the editor may ask already.</summary>
+    size_t stepLine() const;
 
     std::ostream& _out;
     std::vector<Step> _steps;
