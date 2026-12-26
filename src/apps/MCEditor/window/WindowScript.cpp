@@ -13,6 +13,9 @@ namespace
     constexpr std::string_view PLACES = " to ";
     constexpr std::string_view CELL_PLACE = "cell ";
     constexpr std::string_view PIECE_PLACE = "piece ";
+    constexpr std::string_view LINE_PLACE = "line ";
+    /// <summary>The class of a list's lines.</summary>
+    constexpr char LINE_CLASS[] = "line";
     constexpr std::string_view PATH_SEPARATOR = " > ";
     constexpr std::string_view COMMAND_KEY = "Cmd+";
     constexpr std::string_view SHIFT_KEY = "Shift+";
@@ -74,6 +77,24 @@ namespace
         return first.has_value() && second.has_value() ? std::optional(SDL_FPoint{*first, *second}) : std::nullopt;
     }
 
+    /// <summary>The line of a list "#ID TEXT" names: the first in view with the text in it; null for none.</summary>
+    Rml::Element* lineAt(MainWindow& window, std::string place)
+    {
+        const std::string id = takeWord(place);
+        Rml::Element* list = window.find(id.substr((std::min)(id.size(), size_t{1})));
+        Rml::ElementList lines;
+
+        if (list != nullptr)
+        {
+            list->GetElementsByClassName(lines, LINE_CLASS);
+        }
+
+        const auto line =
+            std::ranges::find_if(lines, [&place](const Rml::Element* shown)
+                                 { return shown->GetInnerRML().contains(uiText(std::string_view(place))); });
+        return line != lines.end() ? *line : nullptr;
+    }
+
     /// <summary>The element a script's place names; null for none.</summary>
     Rml::Element* elementAt(MainWindow& window, const std::string& place)
     {
@@ -87,6 +108,11 @@ namespace
         if (place.starts_with('#'))
         {
             return window.find(place.substr(1));
+        }
+
+        if (place.starts_with(LINE_PLACE))
+        {
+            return lineAt(window, place.substr(LINE_PLACE.size()));
         }
 
         const bool isQuoted = place.size() > 2 && place.starts_with('"') && place.ends_with('"');
@@ -319,6 +345,19 @@ WindowScript::Done WindowScript::run(MainWindow& window, const Step& step)
         return {};
     }
 
+    if (step.verb == "hold")
+    {
+        const bool isShift = step.rest == "Shift";
+
+        if (!isShift && step.rest != "Cmd" && step.rest != "none")
+        {
+            return std::unexpected(std::format("there is no key {} to hold", step.rest));
+        }
+
+        SDL_SetModState(isShift ? SDL_KMOD_LSHIFT : step.rest == "Cmd" ? COMMAND_HELD : SDL_KMOD_NONE);
+        return {};
+    }
+
     if (step.verb == "click")
     {
         return click(window, step.rest);
@@ -483,7 +522,7 @@ WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& r
     {
         shown = _lastMessage;
     }
-    else if (what == "text")
+    else if (what == "text" || what == "value" || what == "class")
     {
         const std::string id = takeWord(text);
         const Rml::Element* element = window.find(id.substr((std::min)(id.size(), size_t{1})));
@@ -493,7 +532,11 @@ WindowScript::Done WindowScript::expect(MainWindow& window, const std::string& r
             return std::unexpected(std::format("the window has no {}", id));
         }
 
-        shown = element->GetInnerRML();
+        shown = what == "text"    ? element->GetInnerRML()
+                : what == "value" ? element->GetAttribute<Rml::String>("value", "")
+                                  : " " + element->GetClassNames() + " ";
+        // A class is a word of its own.
+        text = what == "class" ? " " + text + " " : text;
     }
     else
     {
