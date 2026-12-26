@@ -36,9 +36,18 @@ BOOL NewMapDialog::OnInitDialog()
 
 void NewMapDialog::showCoverages()
 {
-    _waterSlider.SetPos(model.coverage(NewMapModel::Cover::Water));
-    _forestSlider.SetPos(model.coverage(NewMapModel::Cover::Forest));
-    _hillSlider.SetPos(model.coverage(NewMapModel::Cover::Hills));
+    const auto show = [this](CSliderCtrl& slider, NewMapModel::Cover cover)
+    {
+        // The one being dragged is there already, and is left alone.
+        if (const int percent = model.coverage(cover); slider.GetPos() != percent)
+        {
+            slider.SetPos(percent);
+        }
+    };
+
+    show(_waterSlider, NewMapModel::Cover::Water);
+    show(_forestSlider, NewMapModel::Cover::Forest);
+    show(_hillSlider, NewMapModel::Cover::Hills);
 }
 
 void NewMapDialog::OnHScroll(UINT nSBCode, UINT nPos, CScrollBar* pScrollBar)
