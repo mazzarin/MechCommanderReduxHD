@@ -1298,6 +1298,52 @@ std::vector<MCCoopCompany> MCCoopCompany::Deal(MCCoopCompany& start, size_t seat
 std::expected<std::vector<uint8_t>, std::string> MCCoopCompany::Image()
 {
     return Parts().and_then([](const MCCoopParts& parts) { return MCCoopImageOf(parts); });
+namespace
+{
+    /// <summary>The 'Mechs and vehicles <paramref name="company"/> has, in the force and spare.</summary>
+    size_t UnitsOf(const MCCoopCompany& company)
+    {
+        return company.ForceMechList->Mechs.size() + company.MechList->Mechs.size() +
+               company.ForceVehicleList->Vehicles.size() + company.VehicleList->Vehicles.size();
+    }
+}
+
+std::optional<std::vector<MCCoopCompany>> MCCoopCompany::DealFor(size_t seats, const MCStartReader& read)
+{
+    std::optional<MCCoopCompany> start = read();
+
+    while (start.has_value() && UnitsOf(*start) < seats)
+    {
+        std::optional<MCCoopCompany> again = read();
+
+        if (!again.has_value())
+        {
+            return std::nullopt;
+        }
+
+        MCLogVehicleList& vehicles = *again->ForceVehicleList;
+
+        if (vehicles.GetVehicleCount() == 0)
+        {
+            SDL_Log("Co-op: a start of %zu units for %zu players has no vehicle to deal again", UnitsOf(*start), seats);
+            break;
+        }
+
+        // At the force's end, so it's dealt after all the start has: to the first seat without.
+        while (vehicles.GetVehicleCount() > 0 && UnitsOf(*start) < seats)
+        {
+            start->ForceVehicleList->Vehicles.push_back(vehicles.ExtractVehicle(FirstPlace));
+        }
+    }
+
+    if (!start.has_value())
+    {
+        return std::nullopt;
+    }
+
+    return Deal(*start, seats);
+}
+
 }
 
 std::expected<MCCoopParts, std::string> MCCoopCompany::Parts()
@@ -1688,26 +1734,26 @@ bool MCCoopCampaign::DealStart(std::string_view startFile)
 
     if (seated > 0)
     {
-        std::optional<MCCoopCompany> start = readStart();
+        std::optional<std::vector<MCCoopCompany>> shares = MCCoopCompany::DealFor(seated, readStart);
 
-        if (!start.has_value())
+        if (!shares.has_value())
         {
             return false;
         }
 
-        dealt = MCCoopCompany::Deal(*start, seated);
+        dealt = std::move(*shares);
     }
 
     for (size_t seat = seated; seat < MostSeats; seat++)
     {
-        std::optional<MCCoopCompany> start = readStart();
+        std::optional<std::vector<MCCoopCompany>> shares = MCCoopCompany::DealFor(seat + 1, readStart);
 
-        if (!start.has_value())
+        if (!shares.has_value())
         {
             return false;
         }
 
-        dealt.push_back(std::move(MCCoopCompany::Deal(*start, seat + 1)[seat]));
+        dealt.push_back(std::move((*shares)[seat]));
     }
 
     if (Id.empty())

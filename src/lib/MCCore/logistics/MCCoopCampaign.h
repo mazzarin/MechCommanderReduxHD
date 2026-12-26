@@ -12,6 +12,7 @@
 
 #include <atomic>
 #include <expected>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -98,6 +99,17 @@ struct MCCoopCompany
     /// its own from 1 (MCLogistics::GiveSeatNumbers). The start is left empty.
     /// </summary>
     static std::vector<MCCoopCompany> Deal(MCCoopCompany& start, size_t seats);
+
+    /// <summary>Reads a campaign's start, the same each time it's called (<see cref="ReadStart"/>); none when it's refused.</summary>
+    using MCStartReader = std::function<std::optional<MCCoopCompany>()>;
+
+    /// <summary>
+    /// The start <paramref name="read"/> gives, dealt among <paramref name="seats"/> players (<see cref="Deal"/>). A
+    /// start of fewer 'Mechs and vehicles than players (Prometheus' and Repulse's two vehicles) has its vehicles dealt
+    /// round again, from the first, until everyone has something to field. Its 'Mechs aren't: each has its own
+    /// MechWarrior, and there is one of each. None when the start is refused.
+    /// </summary>
+    static std::optional<std::vector<MCCoopCompany>> DealFor(size_t seats, const MCStartReader& read);
 
     /// <summary>
     /// The company's image: single player's save of it (MCMissionLogisticsBridge::PackSaveGame, packed as a save file

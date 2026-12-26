@@ -1458,16 +1458,17 @@ namespace
     std::string DealtText(std::string_view startFile, size_t seats)
     {
         const MCCoopHostSide::MCShopAside aside;
-        std::optional<MCCoopCompany> start = MCCoopCompany::ReadStart(startFile);
+        const std::optional<std::vector<MCCoopCompany>> dealt =
+            MCCoopCompany::DealFor(seats, [startFile] { return MCCoopCompany::ReadStart(startFile); });
 
-        if (!start.has_value())
+        if (!dealt.has_value())
         {
             return "its start file isn't read";
         }
 
         std::string text;
 
-        for (const MCCoopCompany& seat : MCCoopCompany::Deal(*start, seats))
+        for (const MCCoopCompany& seat : *dealt)
         {
             text += std::format("{}{} 'Mechs, {} vehicles, {} pilots, {} RP", text.empty() ? "" : "; ",
                                 seat.MechList->Mechs.size() + seat.ForceMechList->Mechs.size(),
@@ -1479,6 +1480,10 @@ namespace
         return text;
     }
 }
+            // Everyone has something to field in the first mission.
+            CHECK(seat.MechList->Mechs.size() + seat.ForceMechList->Mechs.size() + seat.VehicleList->Vehicles.size() +
+                      seat.ForceVehicleList->Vehicles.size() >
+                  size_t{0});
 
 /// <summary>
 /// Tool (Redux HD; the workspace's SPEC-coop.md, "Done means"): with <c>--coop-packages 1</c>, as the ledger's test for
@@ -1586,8 +1591,13 @@ TEST_CASE_ISOLATED(
             std::ranges::transform(first, first.begin(), [](unsigned char c) { return std::tolower(c); });
             CHECK_EQ(named->Mission, first);
             CHECK(MCReadMatchMap(MCCoopRoom::PacketName(named->Mission, named->Package)).has_value());
-            std::cout << std::format("  {} ({}) deals two players {}\n", campaign.Name, package.Id,
-                                     DealtText(MCSaves::StartFileOf(slot), MCHostWindow::FewestPlayers));
+
+            for (size_t seats = MCHostWindow::FewestPlayers; seats <= MCCoopCampaign::MostSeats; seats++)
+            {
+                std::cout << std::format("  {} ({}) deals {} players {}\n", campaign.Name, package.Id, seats,
+                                         DealtText(MCSaves::StartFileOf(slot), seats));
+            }
+
             // Its place in words: an operation without a name by its number.
             const std::string where = room.Coop().Seen().Where;
             CHECK(where.starts_with(campaign.Name + " · "));

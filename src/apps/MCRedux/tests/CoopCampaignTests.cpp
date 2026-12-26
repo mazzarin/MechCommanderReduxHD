@@ -618,6 +618,62 @@ TEST_CASE_ISOLATED("game: co-op seats: START0 dealt between two seats and among 
 /// into an empty company put in, is the same: its mechs, each force mech's pilot, its spare pilots, components and
 /// points.
 /// </summary>
+/// <summary>
+/// Port-only (Redux HD; the workspace's SPEC-coop.md, "Seats and the save"): Prometheus and Repulse start with two
+/// vehicles and no 'Mech, so a third player had nothing to field in the first mission.
+/// </summary>
+TEST_CASE_ISOLATED("game: co-op seats: a start of two vehicles is dealt round again, so a third player has one too")
+{
+    if (!MCTestGame::Available() || !MCTestGame::StartLogistics())
+    {
+        return;
+    }
+
+    const MCTestGame::SaveGameCleanup cleanup;
+    static constexpr std::string_view Lighter = "pv21800";
+    static constexpr std::string_view Heavier = "pv21900";
+    constexpr int32_t Points = 1000;
+    // START0's campaign, its company Prometheus' start.
+    const auto twoVehicles = []
+    {
+        std::optional<MCCoopCompany> start = MCCoopCompany::ReadStart(StartFile);
+        REQUIRE(start.has_value());
+        MCCoopCompany company;
+        company.ForceVehicleList->AddVehicle(Heavier, false, false, true);
+        company.ForceVehicleList->AddVehicle(Lighter, false, false, true);
+        company.ResourcePoints = Points;
+        return std::optional(std::move(company));
+    };
+
+    const std::optional<MCCoopCompany> start = twoVehicles();
+    REQUIRE_EQ(start->ForceVehicleList->Vehicles.size(), size_t{2});
+    const std::string lighter = start->ForceVehicleList->Vehicles.front()->FileName;
+    const std::string heavier = start->ForceVehicleList->Vehicles.back()->FileName;
+    REQUIRE(lighter != heavier);
+
+    const std::optional<std::vector<MCCoopCompany>> two = MCCoopCompany::DealFor(2, twoVehicles);
+    REQUIRE(two.has_value());
+    REQUIRE_EQ(two->size(), size_t{2});
+    CheckHoldings(HoldingsOf((*two)[0]), {.ForceVehicles = lighter, .Points = Points});
+    CheckHoldings(HoldingsOf((*two)[1]), {.ForceVehicles = heavier, .Points = Points});
+
+    const std::optional<std::vector<MCCoopCompany>> three = MCCoopCompany::DealFor(3, twoVehicles);
+    REQUIRE(three.has_value());
+    REQUIRE_EQ(three->size(), size_t{3});
+    CheckHoldings(HoldingsOf((*three)[0]), {.ForceVehicles = lighter, .Points = Points});
+    CheckHoldings(HoldingsOf((*three)[1]), {.ForceVehicles = heavier, .Points = Points});
+    CheckHoldings(HoldingsOf((*three)[2]), {.ForceVehicles = lighter, .Points = Points});
+    // One each of its own.
+    CHECK((*three)[0].ForceVehicleList->Vehicles.front() != (*three)[2].ForceVehicleList->Vehicles.front());
+
+    // A start with no vehicle to go round again is dealt as it is; one that's refused isn't dealt.
+    const std::optional<std::vector<MCCoopCompany>> none =
+        MCCoopCompany::DealFor(2, [] { return std::optional<MCCoopCompany>(std::in_place); });
+    REQUIRE(none.has_value());
+    CheckHoldings(HoldingsOf((*none)[1]), {});
+    CHECK(!MCCoopCompany::DealFor(2, [] { return std::optional<MCCoopCompany>(); }).has_value());
+}
+
 TEST_CASE_ISOLATED("game: co-op seats: a seat's company saved and loaded back by single player's save is the same")
 {
     if (!MCTestGame::Available())
