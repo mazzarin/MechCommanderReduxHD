@@ -7,6 +7,7 @@
 #include "gui/MCGuiTimerManager.h"
 #include "logistics/MCSmuti.h"
 #include "platform/MCBlockStore.h"
+#include "platform/MCHalfRateWatch.h"
 #include "platform/MCRegisteredBlock.h"
 
 class MCDisplay;
@@ -71,6 +72,12 @@ public:
     /// started, but the choice is kept.
     /// </summary>
     void SetVSync(bool on);
+    /// <summary>
+    /// Port-only (Redux HD): a battle is over that vsync held at half the screen's refresh (MCHalfRateWatch), counted in
+    /// PREFS (<see cref="HalfRateBattles"/>): at the third, VSync goes off (<see cref="SetVSync"/>), once. A player who
+    /// turns it on again keeps it on.
+    /// </summary>
+    void NoteHalfRateBattle();
     /// <summary>
     /// Port-only: makes the screen the window's size in pixels (at least 640x480; no taller than PREFS "UIResolution",
     /// <see cref="GUiResolution"/>, at the window's aspect, and that many times fewer lines for PREFS "InterfaceSize",
@@ -347,6 +354,11 @@ private:
     /// that changes, or the system refused to lower the game's.
     /// </summary>
     void SetDrawingRaised(bool raised);
+    /// <summary>
+    /// Port-only (Redux HD): a frame of the loop, <paramref name="frameMs"/> long, counted while a battle is played in
+    /// front on Direct3D 9 with vsync on (MCHalfRateWatch); the battle's end told to <see cref="NoteHalfRateBattle"/>.
+    /// </summary>
+    void WatchHalfRate(double frameMs);
 
     /// <summary>The display (DirectDraw's objects and the window in the original).</summary>
     /// <summary>The display; shared, so the input layer can refer to it (weak_ptr).</summary>
@@ -369,6 +381,8 @@ private:
     int32_t _CallbacksRunning = 0;
     /// <summary>Port-only: whether the drawing threads were last told to run a step up (<see cref="SetDrawingRaised"/>).</summary>
     bool _DrawingRaised = false;
+    /// <summary>Port-only (Redux HD): the battle's frames, for <see cref="NoteHalfRateBattle"/> at its end.</summary>
+    MCHalfRateWatch _HalfRate;
     /// <summary>
     /// The cursor shapes by id. 128 are kept, though <c>cursors.pak</c> has fewer: the ids the game sets index the
     /// table, and an id past the file's shapes finds an empty slot.

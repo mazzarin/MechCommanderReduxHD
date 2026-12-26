@@ -58,7 +58,7 @@ adds are in the [README](README.md#what-redux-hd-adds).
   (`-benchmark rain,night`).
 - **Redux HD.** On a Windows PC drawing without its graphics card, a mission stays smooth beside a program that keeps
   the processor busy, such as OBS streaming it. Windows gave the game's core to the other program for 15-20 ms at a
-  time; the threads that draw the mission now run a step above it while the game is in front.
+  time; the threads that draw the mission now run a step above it while the game is in front, with VSync off too.
 - **Redux HD.** ALT+L starts a frame log, in the menus or a battle, and ALT+L again stops it, or it ends by itself after
   5 minutes. It records how long each frame took and why; its time shows at the top of the window while it runs. The
   logs are kept in the saves folder's `frame logs` (Preferences' Display section opens it), and while anonymous reports
@@ -68,6 +68,9 @@ adds are in the [README](README.md#what-redux-hd-adds).
 
 - **Redux HD.** Preferences can turn VSync off, in a mission too. Without it a frame a little late shows at once, not a
   whole refresh later, but the picture can tear. The game then draws a few more frames a second than the screen shows.
+- **Redux HD.** A PC that shows the game through Direct3D 9 and keeps just missing its screen's refresh played whole
+  battles at half of it (37 frames a second at 75 Hz). After three such battles the game turns VSync off, once; turned
+  on again in Preferences, it stays on.
 - Missions render at your window's resolution (640x480 minimum) and follow the window live when it is resized. The
   `Resolution` setting in `PREFS.CFG` is no longer used, and the fan resolution patches aren't needed.
 - The terrain is built far enough to cover large screens. The original's terrain was sized for 640x480, so at higher

@@ -11,6 +11,7 @@
 #include "main/MCFanCampaign.h"
 #include "main/MCHdSettings.h"
 #include "main/MCLogistics.h"
+#include "main/MCPrefs.h"
 #include "platform/MCDisplay.h"
 #include "platform/MCFileSystem.h"
 #include "platform/MCFrameLog.h"
@@ -241,7 +242,7 @@ namespace
         std::ranges::transform(counts, others, counts.begin(), std::plus<>());
     }
 
-    uint64_t Total(const MCMinuteCounts& counts)
+    uint64_t Total(std::span<const uint32_t> counts)
     {
         return std::accumulate(counts.begin(), counts.end(), uint64_t{0});
     }
@@ -441,8 +442,8 @@ namespace
         bool LowPower = false;
         std::vector<uint32_t> Histogram = std::vector<uint32_t>(Buckets);
         /// <summary>
-        /// Port-only (Redux HD): the menus' frames by their work alone (CountWork), in the histogram's buckets; empty for
-        /// a battle's, which doesn't say.
+        /// Port-only (Redux HD): the frames by their work alone (CountWork), in the histogram's buckets; fewer than the
+        /// histogram's when some are of a build that didn't count a battle's.
         /// </summary>
         std::vector<uint32_t> Work;
 
@@ -830,6 +831,7 @@ namespace
     {
         MCTally& tally = Play.Tally;
         CountFrame(tally, milliseconds, parts);
+        CountWork(tally, milliseconds, parts);
 
         if (weather < 1.0f)
         {
@@ -1037,6 +1039,14 @@ namespace
         const bool lateKept = ReadCounts(file, "LateSlices", tally.Late.Slices);
         const bool histogramKept = ReadCounts(file, "Histogram", tally.Histogram);
         tally.FramesKnown = (freezesKept && lateKept && histogramKept) || tally.Seconds <= 0.0;
+        tally.Work.resize(Buckets);
+
+        // Not kept by an older build: none known.
+        if (!ReadCounts(file, "Work", tally.Work))
+        {
+            tally.Work.clear();
+        }
+
         tally.Freezes.Bursts = CountKept(file.Read<int32_t>("FreezesBursts").value_or(0));
 
         if (const MCFitResult<int32_t> timeouts = file.Read<int32_t>("FreezesWaitTimeouts"); timeouts.has_value())
@@ -1148,6 +1158,11 @@ namespace
         file.WriteIdBoolean("Battery", tally.Battery);
         file.WriteIdBoolean("LowPower", tally.LowPower);
         file.WriteIdLongArray("Histogram", KeptCounts(tally.Histogram));
+
+        if (!tally.Work.empty())
+        {
+            file.WriteIdLongArray("Work", KeptCounts(tally.Work));
+        }
     }
 
     /// <summary>
@@ -1313,6 +1328,13 @@ namespace
             .Flag("gpuFailed", GpuFellBack())
             .Integer("interfaceSize", GInterfaceSize);
 
+        // Port-only (Redux HD): the battles vsync held at half the screen's refresh; at HalfRateBattlesToAct the game
+        // turned VSync off itself.
+        if (HalfRateBattles > 0)
+        {
+            json.Integer("halfRateBattles", HalfRateBattles);
+        }
+
         // Port-only (Redux HD): the CPU draws, so the renderer names no graphics chip: the one that shows its pictures,
         // where the system says.
         if (display->RendererKind() == MCRendererKind::Software)
@@ -1464,6 +1486,21 @@ namespace
     }
 
     /// <summary>
+    /// Port-only (Redux HD): a tally's frames by their work alone (CountWork), added to <paramref name="json"/> when every
+    /// one of its frames says it: beside the frame times, whether slow frames are long work or a long wait.
+    /// </summary>
+    MCJsonObject& WorkTimes(MCJsonObject& json, const MCTally& tally)
+    {
+        if (!tally.FramesKnown || tally.Work.empty() || Total(tally.Work) != Total(tally.Histogram))
+        {
+            return json;
+        }
+
+        return json.Number("workP50", MCTelemetry::Percentile(tally.Work, MedianShare))
+            .Number("workP95", MCTelemetry::Percentile(tally.Work, SlowShare));
+    }
+
+    /// <summary>
     /// A tally's play: how much, the loads, the frame times, what fell back to keep up, and the computer's heat and
     /// power; and the memory it had available where the system says (Windows): on average, and at the least.
     /// </summary>
@@ -1471,7 +1508,7 @@ namespace
     {
         MCJsonObject play;
         play.Integer("count", tally.Count);
-        FrameTimes(play, tally)
+        WorkTimes(FrameTimes(play, tally), tally)
             .Number("loadSeconds", tally.Count > 0 ? tally.LoadSeconds / tally.Count : 0.0)
             .Integer("moviesBehind", tally.MoviesBehind)
             .Number("weatherThinnedMinutes", tally.WeatherThinnedSeconds / SecondsPerMinute)
@@ -1512,9 +1549,7 @@ namespace
         if (menus != nullptr)
         {
             MCJsonObject json;
-            FrameTimes(json, *menus)
-                .Number("workP50", MCTelemetry::Percentile(menus->Work, MedianShare))
-                .Number("workP95", MCTelemetry::Percentile(menus->Work, SlowShare));
+            WorkTimes(FrameTimes(json, *menus), *menus);
             report.Raw("menus", json.Close());
         }
     }

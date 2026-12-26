@@ -22,6 +22,7 @@
 #include "main/MCBenchmark.h"
 #include "main/MCMapTrial.h"
 #include "main/MCPreviewMap.h"
+#include "main/MCPrefs.h"
 #include "main/MCGamePaths.h"
 #include "logistics/MCMissionLogisticsBridge.h"
 #include "logistics/MCPlanningActions.h"
@@ -116,16 +117,25 @@ namespace
     }
 
     /// <summary>
+    /// Port-only: whether a mission is played now (not paused, nor behind the loading screen, where a match waits for its
+    /// players), <paramref name="display"/>'s window in front.
+    /// </summary>
+    bool PlaysInFront(const MCDisplay& display)
+    {
+        const bool played = InBattle() && !GamePaused && !LoadingScreenUp && !MCScreenChange::Dark();
+        return played && (SDL_GetWindowFlags(&display.Window()) & SDL_WINDOW_INPUT_FOCUS) != 0;
+    }
+
+    /// <summary>
     /// Port-only: whether the drawing threads run a step up now (MCRaiseDrawingThreads): while a mission the CPU draws
-    /// is played (not paused, nor behind the loading screen, where a match waits for its players), in front, with vsync
-    /// on, whose waits leave the cores to the rest: once the graphics device is lost for good nothing waits.
+    /// is played in front, its frames held by vsync or, without it, by the game (MCScreenPacing::Limit), whose waits
+    /// leave the cores to the rest: once the graphics device is lost for good nothing waits.
     /// </summary>
     bool RaisesDrawing(const MCDisplay& display)
     {
-        const bool played = InBattle() && !GamePaused && !LoadingScreenUp && !MCScreenChange::Dark();
-        return played && GVSync && display.Presenter().Kind() == MCRendererKind::Software &&
-               !display.Presenter().DeviceLost() &&
-               (SDL_GetWindowFlags(&display.Window()) & SDL_WINDOW_INPUT_FOCUS) != 0;
+        const bool held = GVSync || !GUnlimitedFrames;
+        return held && display.Presenter().Kind() == MCRendererKind::Software && !display.Presenter().DeviceLost() &&
+               PlaysInFront(display);
     }
 
     /// <summary>
@@ -801,6 +811,7 @@ auto MCGuiSystem::Run() -> void
         PrevStart = PerfStartTime;
         const double elapsed = MCFrameCounts(PerfStartTime, PerfStopTime);
         const auto countsPerSecond = static_cast<double>(CountsPerSecond);
+        WatchHalfRate(elapsed * 1000.0 / countsPerSecond);
         FrameLength = static_cast<float>(elapsed / countsPerSecond);
         FrameRate = static_cast<float>(countsPerSecond / elapsed);
 
@@ -840,10 +851,59 @@ auto MCGuiSystem::Run() -> void
         _Display->ShowPresented();
     }
 
+    // Port-only (Redux HD): the game closed in a battle: it counts too.
+    if (_HalfRate.EndBattle())
+    {
+        NoteHalfRateBattle();
+    }
+
     // Port-only: a quick save asked for while another was being written begins at a frame's start, of which there are no
     // more: both are written before the game closes.
     MCQuickSave::Finish();
     MCFrameRecording::Stop();
+}
+
+auto MCGuiSystem::WatchHalfRate(double frameMs) -> void
+{
+    // Not a run that shows no player's battle, nor once VSync was turned off for it: that's the player's from then on.
+    if (_Display == nullptr || HalfRateBattles >= HalfRateBattlesToAct || MCBenchmark::Running() ||
+        MCMapTrial::Running() || MCPreviewMap::Running())
+    {
+        return;
+    }
+
+    if (InBattle())
+    {
+        if (const MCPresenter& presenter = _Display->Presenter();
+            GVSync && presenter.IsDirect3D9() && PlaysInFront(*_Display))
+        {
+            _HalfRate.Frame(frameMs, presenter.ShowWaitMs(), presenter.RefreshHz());
+        }
+    }
+    else if (_HalfRate.EndBattle())
+    {
+        NoteHalfRateBattle();
+    }
+}
+
+auto MCGuiSystem::NoteHalfRateBattle() -> void
+{
+    if (HalfRateBattles >= HalfRateBattlesToAct)
+    {
+        return;
+    }
+
+    ++HalfRateBattles;
+    SDL_Log("Half rate: vsync held the battle at half the screen's refresh (%d of %d before VSync goes off)",
+            HalfRateBattles, HalfRateBattlesToAct);
+
+    if (HalfRateBattles == HalfRateBattlesToAct)
+    {
+        MCFrameLog::Note("vsync: turned off by the game, having held its battles at half the screen's refresh");
+        SetVSync(false);
+    }
+
+    SavePrefs();
 }
 
 auto MCGuiSystem::SetDrawingRaised(bool raised) -> void

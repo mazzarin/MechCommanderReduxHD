@@ -499,13 +499,15 @@ TEST_CASE("reports: a stretch says how long a frame log was being written, a mis
 
     mission(false);
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
-    CHECK(Holds(reports.Log->Requests[0].second, R"("loggedMinutes":0.00,"loadSeconds")"));
+    CHECK(Holds(reports.Log->Requests[0].second,
+                R"("loggedMinutes":0.00,"workP50":20.50,"workP95":20.50,"loadSeconds")"));
     reports.Reply(0, HttpOk);
 
     mission(true);
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{2});
     CHECK(Holds(reports.Log->Requests[1].second, R"("play":{"count":1,"minutes":4.00,)"));
-    CHECK(Holds(reports.Log->Requests[1].second, R"("loggedMinutes":1.00,"loadSeconds")"));
+    CHECK(Holds(reports.Log->Requests[1].second,
+                R"("loggedMinutes":1.00,"workP50":20.50,"workP95":20.50,"loadSeconds")"));
     reports.Reply(1, ServerError);
 
     reports.Restart();
@@ -513,7 +515,8 @@ TEST_CASE("reports: a stretch says how long a frame log was being written, a mis
     mission(false);
     REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
     CHECK(Holds(reports.Log->Requests[0].second, R"("play":{"count":2,"minutes":7.00,)"));
-    CHECK(Holds(reports.Log->Requests[0].second, R"("loggedMinutes":1.00,"loadSeconds")"));
+    CHECK(Holds(reports.Log->Requests[0].second,
+                R"("loggedMinutes":1.00,"workP50":20.50,"workP95":20.50,"loadSeconds")"));
 }
 
 TEST_CASE(
@@ -2450,6 +2453,67 @@ TEST_CASE("reports: a mission's freezes are kept over a restart, and play an old
     CHECK(Holds(reports.Log->Requests[1].second, Kept));
 }
 
+/// <summary>
+/// Port-only (Redux HD): a battle's report says its frames' work beside their times, so a wait for the screen tells from
+/// long work; kept over a restart, and not said of play a build before it kept, whose frames don't say theirs.
+/// </summary>
+TEST_CASE("reports: a mission's frames say their work alone, unless some of the play is an older build's")
+{
+    constexpr int32_t Frames = 5000;
+    // 27 ms a frame, 15 of it the wait to show it.
+    constexpr std::string_view Times = R"("p50":27.50,"p95":27.50,"p99":27.50,)";
+    constexpr std::string_view Work = R"("workP50":12.50,"workP95":12.50,"loadSeconds")";
+    const auto mission = []
+    {
+        MCTelemetry::PlayLoading("mis0101", false);
+        MCTelemetry::PlayStarted(1, false);
+
+        for (int32_t i = 0; i < Frames; i++)
+        {
+            MCTelemetry::Frame(27.0, {.ShowMilliseconds = 15.0});
+        }
+
+        MCTelemetry::PlayEnded();
+    };
+
+    MCFakeReports reports;
+    StartReporting(reports);
+    mission();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, Work));
+    reports.Reply(0, ServerError);
+
+    reports.Restart();
+    MCTelemetry::Start();
+    mission();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("play":{"count":2,)"));
+    CHECK(Holds(reports.Log->Requests[0].second, Work));
+    reports.Reply(0, ServerError);
+
+    // The same file without the work, as 0.9.5 leaves it.
+    const std::filesystem::path path = MCTest::SettingsFolder() / StateFile;
+    std::string kept;
+    {
+        std::ifstream file(path, std::ios::binary);
+        kept.assign(std::istreambuf_iterator<char>(file), {});
+    }
+
+    constexpr std::string_view Key = "] Work=";
+    const size_t at = kept.find(Key);
+    REQUIRE(at != std::string::npos);
+    kept.replace(at, Key.size(), "] Past=");
+    REQUIRE(std::ofstream(path, std::ios::binary | std::ios::trunc) << kept);
+
+    reports.Restart();
+    MCTelemetry::Start();
+    mission();
+    REQUIRE_EQ(reports.Log->Requests.size(), size_t{1});
+    CHECK(Holds(reports.Log->Requests[0].second, R"("play":{"count":3,)"));
+    CHECK(Holds(reports.Log->Requests[0].second, Times));
+    CHECK(!Holds(reports.Log->Requests[0].second, "workP50"));
+}
+
 namespace
 {
     /// <summary>Frames for the menus to lay a new window out and draw it whole.</summary>
@@ -2674,6 +2738,11 @@ TEST_CASE_ISOLATED("game: a report of a game the CPU draws names the primary dis
 
     CHECK(display().contains(R"("renderer":"software ()"));
     CHECK(!display().contains(R"("adapter")"));
+    // The battles vsync held at half the refresh (NoteHalfRateBattle), with none nothing.
+    CHECK(!display().contains("halfRateBattles"));
+    HalfRateBattles = 2;
+    CHECK(display().contains(R"("halfRateBattles":2)"));
+    HalfRateBattles = 0;
     reports.Log->Adapter = "Intel(R) HD Graphics 4400";
     CHECK(display().ends_with(R"(,"adapter":"Intel(R) HD Graphics 4400")"));
 }

@@ -72,6 +72,8 @@ namespace MCPrefsDefaults
     inline constexpr bool TouchpadNoticeSeen = false;
     /// <summary>"GraphicsDriverNoticeSeen": the graphics driver notice not shown yet.</summary>
     inline constexpr bool GraphicsDriverNoticeSeen = false;
+    /// <summary>"HalfRateBattles": no battle vsync held at half the screen's refresh.</summary>
+    inline constexpr int32_t HalfRateBattles = 0;
     /// <summary>"UIResolution": native.</summary>
     inline constexpr int32_t UiResolution = 0;
     inline constexpr int32_t Difficulty = 1;

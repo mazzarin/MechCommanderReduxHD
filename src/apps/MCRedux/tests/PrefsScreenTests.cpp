@@ -948,6 +948,74 @@ TEST_CASE_ISOLATED("game: VSync chosen in Preferences takes effect at once, is p
 }
 
 /// <summary>
+/// Port-only (Redux HD): battles held at half the screen's refresh turn VSync off at the third, kept in PREFS as the
+/// player's own choice is; the player who turns it on again keeps it on, however many such battles follow.
+/// </summary>
+TEST_CASE_ISOLATED(
+    "game: the third battle vsync holds at half the refresh turns VSync off, once; the player's on stays on")
+{
+    if (!MCTestGame::Available())
+    {
+        return;
+    }
+
+    const MCTestGame::KeepPrefs keptPrefs;
+    GRenderer = static_cast<int>(MCRendererKind::Software);
+    REQUIRE(MCTestGame::StartLogistics());
+    RunWhileChanging();
+    GVSync = GVSyncPreference = true;
+    GUnlimitedFrames = false;
+    HalfRateBattles = 0;
+    const auto kept = []<class T>(std::string_view key) -> std::optional<T>
+    {
+        FinishPrefsWrites();
+        MCFitIniFile prefs;
+        REQUIRE_EQ(prefs.Open(MCFileSystem::ToUtf8(MCTestGame::PrefsPath())), 0);
+        REQUIRE_EQ(prefs.SeekBlock("MechCommander"), 0);
+        const MCFitResult<T> value = prefs.Read<T>(key);
+        return value.has_value() ? std::optional<T>(*value) : std::nullopt;
+    };
+
+    for (int32_t battle = 1; battle < HalfRateBattlesToAct; battle++)
+    {
+        GuiSystem().NoteHalfRateBattle();
+        RunFrames(SettleFrames);
+        CHECK(GVSync);
+        CHECK(GVSyncPreference);
+        CHECK_EQ(kept.operator()<int32_t>("HalfRateBattles"), std::optional(battle));
+        CHECK(!kept.operator()<bool>("VSync").has_value());
+    }
+
+    GuiSystem().NoteHalfRateBattle();
+    RunFrames(SettleFrames);
+    CHECK(!GVSync);
+    CHECK(!GVSyncPreference);
+    CHECK_EQ(kept.operator()<int32_t>("HalfRateBattles"), std::optional(HalfRateBattlesToAct));
+    CHECK_EQ(kept.operator()<bool>("VSync"), std::optional(false));
+
+    const std::shared_ptr<MCPrefsScreen> prefs = OpenPreferences();
+    prefs->ShowSection(MCSection::Display);
+    RunFrames(SettleFrames);
+    Find(*prefs, "vsync").Focus();
+    CHECK_EQ(MCRmlKit::Choice(Find(*prefs, "vsync")), 0);
+    MCScreenInput::RealKey(SDL_SCANCODE_RIGHT);
+    RunFrames(SettleFrames);
+    ClickOn(Find(*prefs, "accept"));
+    CheckOnMainMenu();
+    CHECK(GVSync);
+
+    for (int32_t battle = 0; battle < HalfRateBattlesToAct; battle++)
+    {
+        GuiSystem().NoteHalfRateBattle();
+    }
+
+    RunFrames(SettleFrames);
+    CHECK(GVSync);
+    CHECK_EQ(kept.operator()<int32_t>("HalfRateBattles"), std::optional(HalfRateBattlesToAct));
+    CHECK(!kept.operator()<bool>("VSync").has_value());
+}
+
+/// <summary>
 /// Escape in a single player mission opens the pause over the battlefield (its interface size; nothing spilling, every
 /// text readable at the recorded windows), the mission waiting behind it; Escape and RESUME go back to the battle. ALL
 /// PREFERENCES opens Preferences over the battlefield with the rows a mission can't take held, saying why, and Escape

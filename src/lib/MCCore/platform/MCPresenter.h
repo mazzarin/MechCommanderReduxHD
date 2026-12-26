@@ -414,6 +414,21 @@ public:
     /// </summary>
     virtual bool DeviceLost() const { return false; }
 
+    /// <summary>
+    /// Port-only (Redux HD): whether Direct3D 9 shows the frames, where vsync can hold a frame that just misses a refresh
+    /// for the whole of the next (MCHalfRateWatch).
+    /// </summary>
+    virtual bool IsDirect3D9() const { return false; }
+
+    /// <summary>
+    /// Port-only (Redux HD): how long (ms) the last frame waited to be shown, for MCHalfRateWatch; 0 where
+    /// <see cref="IsDirect3D9"/> isn't so, and for a frame that wasn't shown.
+    /// </summary>
+    virtual double ShowWaitMs() const { return 0.0; }
+
+    /// <summary>Port-only (Redux HD): the refresh (Hz) of the screen the last frame was shown on; 0 when not known.</summary>
+    double RefreshHz() const { return _Pacing.RefreshHz(); }
+
     /// <summary>A name for logs ("vulkan", "software (direct3d11)", ...).</summary>
     virtual std::string Name() const = 0;
 
