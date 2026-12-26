@@ -384,7 +384,10 @@ namespace
 
 namespace
 {
-    /// <summary>Two plants, one for the allies to take and one for the player, each with an event for either.</summary>
+    /// <summary>
+    /// Two plants, one for the allies to take and one for the player, each with an event for either; and an enemy's truck,
+    /// which only an ally's orders wait to see captured.
+    /// </summary>
     constexpr std::string_view Captors = R"text({
   "format": 1,
   "kind": "solo",
@@ -396,6 +399,14 @@ namespace
   },
   "units": {
     "friend": { "type": "Bulldog", "at": [150, 200], "side": "allied", "orders": { "do": "none" } },
+    "waiter": {
+      "type": "Bulldog", "at": [100, 200], "side": "allied",
+      "orders": [
+        { "do": "none", "until": { "captured": "truck" } },
+        { "do": "go to", "path": [[115, 200]], "speed": "run" }
+      ]
+    },
+    "truck": { "type": "Sedan", "at": [160, 270], "side": "enemy", "orders": { "do": "none" } },
     "foe": { "type": "Sedan", "at": [250, 100], "side": "enemy", "orders": { "do": "none" } }
   },
   "events": {
@@ -466,6 +477,14 @@ TEST_CASE_ISOLATED("Map editor: a solo mission's events tell the player's captur
     Capture(played, Players, "depot");
     Play(15);
     CHECK_EQ(Happened(), "0110");
+
+    // A vehicle is captured too, and the orders that wait for it go on.
+    CHECK(played.IsAt("waiter", 100.0f, 200.0f));
+    CHECK_EQ(played.Unit("truck")->IsCaptured(), 0);
+    Capture(played, Players, "truck");
+    Play(25);
+    CHECK(played.Unit("truck")->IsCaptured() != 0);
+    CHECK(played.IsAt("waiter", 115.0f, 200.0f));
 }
 
 /// <summary>What the events are held to: 1998's own script.</summary>

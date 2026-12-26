@@ -1248,6 +1248,13 @@ TEST_CASE("Mission file: what a text says that isn't on its map is named with it
     CHECK_EQ(
         mistakesWith("\"do\": \"patrol loop\",", "\"do\": \"patrol loop\", \"until\": { \"captured\": \"plant\" },"),
         "");
+    // Of the units, the game lets vehicles be captured.
+    CHECK_EQ(
+        mistakesWith("\"do\": \"patrol loop\",", "\"do\": \"patrol loop\", \"until\": { \"captured\": \"taxi\" },"),
+        "");
+    CHECK_EQ(
+        mistakesWith("\"do\": \"patrol loop\",", "\"do\": \"patrol loop\", \"until\": { \"captured\": \"warden\" },"),
+        "26: walker: a \"Mad Cat W\" can't be captured\n");
 
     // An event's.
     const auto mistakesOfEvent = [&mistakesWith](std::string_view when, std::string_view act)

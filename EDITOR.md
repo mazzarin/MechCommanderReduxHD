@@ -1663,7 +1663,7 @@ The parts of `"until"` have the same functions as the fields in [A Sequence of O
 | `"damaged to"` | 1 to 99, the part of its health in percent |
 | `"destroyed"` | The name of a building or a unit |
 | `"wall destroyed"` | The position of a wall or a bridge |
-| `"captured"` | The name of a building |
+| `"captured"` | The name of a building or a vehicle |
 
 `"none"` and `"withdraw"` can have only `"until"`. `"start over"` has no other parts. If an order has no end, do not
 write an order after it.
