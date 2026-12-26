@@ -19,7 +19,8 @@
 // frame, until it stops saying so. A card that shares the machine's memory (Apple silicon, integrated graphics) follows
 // both: the memory short trims the pictures too, and the card's room falling below what they hold trims the frames.
 // Both are what may be kept, never memory set aside. The platform's answers come from an MCSystem the app sets
-// (MCMemorySystemMac.mm, MCMemorySystemWin.cpp); with none, nothing is short and the pictures keep up to MostHdBytes.
+// (MCMemorySystemMac.mm, MCMemorySystemWin.cpp, MCMemorySystemLinux.cpp); with none, nothing is short and the pictures
+// keep up to MostHdBytes.
 
 namespace MCMemoryRoom
 {

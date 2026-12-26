@@ -147,7 +147,7 @@ private:
     MCNewFile(std::filesystem::path path, intptr_t handle) : _Path(std::move(path)), _Handle(handle) {}
 
     std::filesystem::path _Path;
-    /// <summary>The descriptor (the Mac's) or HANDLE (Windows'); <see cref="Closed"/> once closed.</summary>
+    /// <summary>The descriptor (the Mac's, Linux's) or HANDLE (Windows'); <see cref="Closed"/> once closed.</summary>
     intptr_t _Handle;
     static constexpr intptr_t Closed = -1;
 };

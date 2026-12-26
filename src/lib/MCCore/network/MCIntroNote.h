@@ -2,9 +2,9 @@
 
 // Port-only (SPEC-menus.md's "The intro movies"): the intro note, restart.cfg in the user folder. The intro movies play
 // at a start, but not when the game starts itself again: UPDATE's RESTART (Sparkle's relaunch on the Mac, the new copy
-// on Windows) and the content's RESTART leave the note as they quit, with the time; a start that finds one under two
-// minutes old takes it (the note goes) and opens on the main menu. A rejoin after an update starts in its room, with no
-// movies, as a lobby's start does; a note too old goes unread.
+// on Windows and Linux) and the content's RESTART leave the note as they quit, with the time; a start that finds one
+// under two minutes old takes it (the note goes) and opens on the main menu. A rejoin after an update starts in its room,
+// with no movies, as a lobby's start does; a note too old goes unread.
 
 namespace MCIntroNote
 {

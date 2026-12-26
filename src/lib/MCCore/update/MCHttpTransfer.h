@@ -1,7 +1,7 @@
 #pragma once
 
-// Only standard headers: the platforms' transfers (apps/MCRedux/MCHttpGetMac.mm, MCHttpGetWin.cpp) are built without
-// the precompiled header.
+// Only standard headers: the platforms' transfers (apps/MCRedux/MCHttpGetMac.mm, MCHttpGetWin.cpp, MCHttpGetCurl.cpp)
+// are built without the precompiled header.
 #include <cstdint>
 #include <expected>
 #include <span>

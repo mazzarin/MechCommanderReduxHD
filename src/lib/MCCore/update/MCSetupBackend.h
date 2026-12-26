@@ -6,14 +6,15 @@
 
 /// <summary>
 /// Port-only: the updater's program half where the game installs the program itself, with its own installer run
-/// silently (Windows: the Inno setup, src/installer/windows; main/MCUpdater.h's backend, as Sparkle is the Mac's). The
-/// program release.json gives this copy is that platform's setup: its address, size, SHA-256 and the arguments that
-/// run it silently (SPEC-install-and-updates.md's Releases). INSTALL downloads it into <c>Redux update/program/</c>
-/// (resuming a cut-off download), and it counts only once its size and SHA-256 are release.json's: updates trust
-/// release.json, never the system's signature. A setup the system won't run (Windows' Smart App Control) fails the
-/// update, saying why, and the old program runs on. Otherwise it's armed, recorded in <c>Redux update/program/</c>,
-/// and the content with it (MCUpdater); RESTART or quitting runs it as the game ends, RESTART asking it to start the
-/// game again. A start that finds a setup armed and never run (the game crashed or was ended first) runs it then.
+/// silently (Windows: the Inno setup, src/installer/windows; main/MCUpdater.h's backend, as Sparkle is the Mac's and
+/// apps/MCRedux/MCAppImageBackend.h Linux's). The program release.json gives this copy is that platform's setup: its
+/// address, size, SHA-256 and the arguments that run it silently (SPEC-install-and-updates.md's Releases). INSTALL
+/// downloads it into <c>Redux update/program/</c> (resuming a cut-off download), and it counts only once its size and
+/// SHA-256 are release.json's: updates trust release.json, never the system's signature. A setup the system won't run
+/// (Windows' Smart App Control) fails the update, saying why, and the old program runs on. Otherwise it's armed,
+/// recorded in <c>Redux update/program/</c>, and the content with it (MCUpdater); RESTART or quitting runs it as the
+/// game ends, RESTART asking it to start the game again. A start that finds a setup armed and never run (the game
+/// crashed or was ended first) runs it then.
 /// A release whose setup's level is the copy's gives the program's files instead, which the game puts in place itself as
 /// the update is armed (update/MCProgramSwap.h), the next start running them: no setup runs. So does every release for
 /// a copy the setup didn't install (the player's own: copied by hand, a mod's folder), and a setup runs only for the
